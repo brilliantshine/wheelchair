@@ -1,0 +1,1092 @@
+'use strict';
+require('./helpers/isolate-models.js');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { Readable } = require('node:stream');
+const { makeTemp } = require('../../test-support/run-dir.js');
+const { Hub, handle } = require('../app/hub.js');
+const liveRestart = require('../app/live-restart.js');
+const settingsStore = require('../app/settings.js');
+const handoff = require('../app/handoff.js');
+const { removeProject } = require('../app/routes.js');
+
+function withTimeout(promise, ms = 5000, label = 'gate') {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`Timed out waiting for ${label} after ${ms}ms`)), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+async function until(fn, { timeoutMs = 5000, intervalMs = 15, label = 'condition' } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const value = await fn();
+    if (value) return value;
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+  throw new Error(`Timed out waiting for ${label}`);
+}
+
+async function makeFixture({ codeVersion = 'commit-1', liveRestartCap = 1, accounts } = {}) {
+  const dir = await makeTemp('live-restart-');
+  const stateDir = path.join(dir, 'state');
+  const hub = new Hub({ stateDir, root: path.resolve(__dirname, '../..'), codeVersion });
+  await hub.state.init();
+  await fs.writeFile(path.join(stateDir, 'machines.json'), JSON.stringify({
+    hub: { name: 'hub', address: '127.0.0.1', port: 7374, secret: 'sec' },
+  }));
+  const machine = {
+    status: {
+      version: codeVersion,
+      live_restart: liveRestartCap,
+      claude: { installed: true, logged_in: true },
+      codex: { installed: true, logged_in: true },
+      accounts: accounts || [
+        { id: 'default-claude', cli: 'claude', logged_in: true },
+        { id: 'default-gpt', cli: 'codex', logged_in: true },
+      ],
+    },
+    sessions: new Map(),
+    calls: [],
+    stopHandler: null,
+    startHandler: null,
+    inspectHandler: null,
+    retireHandler: null,
+    submitHandler: null,
+    archiveHandler: null,
+    handoffHandler: null,
+    sessionsHandler: null,
+  };
+  hub.client.call = async (machineName, route, method, body) => {
+    machine.calls.push({ machine: machineName, route, method, body: body ? structuredClone(body) : undefined });
+    if (route === '/v1/status' && method === 'GET') {
+      const s = structuredClone(machine.status);
+      if (!s.sessions) {
+        s.sessions = [...machine.sessions.values()].map((entry) => ({ ...structuredClone(entry), managed: true, running: entry.status !== 'stopped' }));
+      }
+      return s;
+    }
+    if (route === '/v1/sessions' && method === 'GET') {
+      if (machine.sessionsHandler) return machine.sessionsHandler();
+      return [...machine.sessions.values()].map((entry) => ({ ...structuredClone(entry), managed: true, running: entry.status !== 'stopped' }));
+    }
+    if (route === '/v1/sessions' && method === 'POST') {
+      const created = machine.startHandler
+        ? await machine.startHandler(body)
+        : {
+          name: body.name,
+          role: body.role,
+          thread_id: body.thread_id,
+          restart_attempt: body.restart_attempt,
+          cli: body.cli,
+          account: body.account?.id || 'default-claude',
+          model: body.model ?? null,
+          status: 'ready',
+          worktree: body.worktree || '/tmp/wt',
+        };
+      if (created && created.name) {
+        machine.sessions.set(created.name, structuredClone({
+          role: body.role,
+          thread_id: body.thread_id,
+          restart_attempt: body.restart_attempt,
+          cli: body.cli,
+          account: body.account?.id || 'default-claude',
+          model: body.model ?? null,
+          ...created,
+        }));
+      }
+      return created;
+    }
+    if (route.endsWith('/restart') && method === 'POST') {
+      const name = decodeURIComponent(route.split('/')[3]);
+      if (body.action === 'stop') {
+        if (machine.stopHandler) return machine.stopHandler(name, body);
+        machine.sessions.delete(name);
+        return { state: 'stopped' };
+      }
+      if (body.action === 'inspect') {
+        if (machine.inspectHandler) return machine.inspectHandler(name, body);
+        const entry = machine.sessions.get(name);
+        if (!entry) return { state: 'absent' };
+        if (entry.status === 'stopped') return { state: 'stopped', session: structuredClone(entry) };
+        if (entry.status === 'starting') return { state: 'running', session: structuredClone(entry) };
+        return { state: 'running', session: structuredClone(entry) };
+      }
+      if (body.action === 'retire') {
+        if (machine.retireHandler) return machine.retireHandler(name, body);
+        machine.sessions.delete(name);
+        return { state: 'retired' };
+      }
+    }
+    if (route.endsWith('/submit') && method === 'POST') {
+      return machine.submitHandler ? machine.submitHandler(route, body) : { ok: true };
+    }
+    if (route === '/v1/archive' && method === 'POST') {
+      return machine.archiveHandler ? machine.archiveHandler(body) : { kept: [] };
+    }
+    if (route === '/v1/handoff' && method === 'POST') {
+      return machine.handoffHandler ? machine.handoffHandler(body) : { result: 'ok', head: 'a'.repeat(40), repository: 'o/r', branch: `wc/${body.thread_id}` };
+    }
+    if (route === '/v1/preflight' && method === 'POST') return { ok: true };
+    return {};
+  };
+  hub.client.prepareCall = async (machineName, route, method, body) => async () => {
+    const result = await hub.client.call(machineName, route, method, body);
+    await hub.markMachineSeen(machineName);
+    return result;
+  };
+  return { dir, stateDir, hub, machine };
+}
+
+async function seedLiveThread(hub, overrides = {}) {
+  const now = new Date().toISOString();
+  const thread = {
+    id: overrides.id || 't1',
+    title: 'Test Thread',
+    machine: 'hub',
+    project: '/tmp/proj',
+    worktree: '/tmp/wt/t1',
+    branch: 'wc/t1',
+    default_branch: 'main',
+    provider: 'claude',
+    cli: 'claude',
+    created_at: now,
+    user_at: now,
+    cards: [],
+    pinned: {},
+    sent: [],
+    queues: {},
+    sessions: [
+      {
+        name: 'wc-t1-lead',
+        role: 'lead',
+        token: 'secret-lead-token',
+        cli: 'claude',
+        provider: 'claude',
+        account: 'default-claude',
+        status: 'ready',
+        live: true,
+        ready: true,
+        launch_confirmed: true,
+        turn_ended: true,
+        created_at: now,
+        queue: [],
+      },
+    ],
+    ...overrides,
+  };
+  await hub.save(thread);
+  return thread;
+}
+
+async function api(hub, method, urlPath, body) {
+  let status, json;
+  const url = new URL(`http://localhost/wheelchair/api${urlPath}`);
+  const payload = body === undefined ? [] : [Buffer.from(JSON.stringify(body))];
+  const request = Object.assign(Readable.from(payload), { method, url: url.pathname + url.search, headers: {} });
+  const response = {
+    setHeader() {},
+    writeHead(code) { status = code; },
+    end(data) { json = data ? JSON.parse(data) : null; },
+  };
+  try {
+    await handle(hub, request, response, url);
+  } catch (error) {
+    status = error.status || 500;
+    json = { error: error.message };
+  }
+  return { status, body: json };
+}
+
+test('target, attempt_id validation, stale replay, and compatibility before disturbing outgoing lead', async () => {
+  const { hub, machine } = await makeFixture({ codeVersion: 'v1', liveRestartCap: 1 });
+  await seedLiveThread(hub, { id: 't1' });
+
+  // Missing or invalid fields -> 400 without touching machine
+  const bad1 = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: 'wc-t1-lead' });
+  assert.equal(bad1.status, 400);
+  const bad2 = await api(hub, 'POST', '/threads/t1/restart', { attempt_id: 'a1' });
+  assert.equal(bad2.status, 400);
+  for (const invalidId of ['', '   ', 'bad/id', 'bad id', 'att\nid', 'a'.repeat(129)]) {
+    const bad = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: 'wc-t1-lead', attempt_id: invalidId });
+    assert.equal(bad.status, 400, `expected 400 for attempt_id=${JSON.stringify(invalidId)}`);
+  }
+  assert.equal(machine.calls.length, 0);
+
+  // Stale / wrong expected_lead -> 409, no stop called
+  const stale = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: 'wc-t1-old', attempt_id: 'a1' });
+  assert.equal(stale.status, 409);
+  assert.equal(machine.calls.some((c) => c.route.endsWith('/restart')), false);
+
+  // Stopped-only POST without target still refuses live lead
+  const stoppedOnly = await api(hub, 'POST', '/threads/t1/restart', {});
+  assert.equal(stoppedOnly.status, 409);
+  assert.match(stoppedOnly.body.error, /still live/);
+
+  // Incompatible machine (missing live_restart: 1) -> 409, no stop called
+  machine.status.live_restart = 0;
+  const noCap = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'a1' });
+  assert.equal(noCap.status, 409);
+  assert.equal(machine.calls.some((c) => c.route.endsWith('/restart')), false);
+
+  // Out-of-date commit -> 409, no stop called
+  machine.status.live_restart = 1;
+  machine.status.version = 'old-commit';
+  const outOfDate = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'a1' });
+  assert.equal(outOfDate.status, 409);
+  assert.equal(machine.calls.some((c) => c.route.endsWith('/restart')), false);
+
+  // Replay binding preserved even after >25 failed attempts while same outgoing lead stayed live
+  machine.status.version = 'v1';
+  machine.stopHandler = () => { const e = new Error('stop refused'); e.status = 409; throw e; };
+  const firstFail = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'fail.bind_0' });
+  assert.equal(firstFail.status, 200);
+  assert.equal(firstFail.body.state, 'failed');
+  for (let i = 1; i <= 25; i++) {
+    const f = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: 'wc-t1-lead', attempt_id: `fail-more-${i}` });
+    assert.equal(f.body.state, 'failed');
+  }
+  const callsBeforeReplay = machine.calls.length;
+  const replayFailed = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'fail.bind_0' });
+  assert.equal(replayFailed.status, 200);
+  assert.deepEqual(replayFailed.body, firstFail.body);
+  assert.equal(machine.calls.length, callsBeforeReplay);
+
+  // Valid request with max-length attempt_id succeeds, inspects before adoption, and replays without second stop/launch
+  machine.stopHandler = null;
+  const stopsBeforeValid = machine.calls.filter((c) => c.route.endsWith('/restart') && c.body.action === 'stop').length;
+  const validLongId = `A_b.c-${'x'.repeat(122)}`;
+  assert.equal(validLongId.length, 128);
+  const ok = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: 'wc-t1-lead', attempt_id: validLongId });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.body, {
+    attempt_id: validLongId,
+    expected_lead: 'wc-t1-lead',
+    state: 'succeeded',
+    replacement: 'wc-t1-lead-2',
+  });
+  assert.deepEqual(Object.keys(ok.body).sort(), ['attempt_id', 'expected_lead', 'replacement', 'state']);
+  const stopCount = machine.calls.filter((c) => c.route.endsWith('/restart') && c.body.action === 'stop').length;
+  const startCount = machine.calls.filter((c) => c.route === '/v1/sessions' && c.method === 'POST').length;
+  const inspectCount = machine.calls.filter((c) => c.route.endsWith('/restart') && c.body.action === 'inspect').length;
+  assert.equal(stopCount, stopsBeforeValid + 1);
+  assert.equal(startCount, 1);
+  assert.equal(inspectCount, 1);
+
+  // Replay with same attempt_id + stale expected_lead returns same outcome without extra stop/start
+  const replay = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: 'wc-t1-lead', attempt_id: validLongId });
+  assert.equal(replay.status, 200);
+  assert.deepEqual(replay.body, ok.body);
+  assert.equal(machine.calls.filter((c) => c.route.endsWith('/restart') && c.body.action === 'stop').length, stopsBeforeValid + 1);
+  assert.equal(machine.calls.filter((c) => c.route === '/v1/sessions' && c.method === 'POST').length, 1);
+
+  // Stale expected_lead with new attempt_id -> 409, no stop
+  const staleNew = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'fresh-stale' });
+  assert.equal(staleNew.status, 409);
+  assert.equal(machine.calls.filter((c) => c.route.endsWith('/restart') && c.body.action === 'stop').length, stopsBeforeValid + 1);
+
+  // Replay with same attempt_id but different expected_lead -> 409
+  const mismatch = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: 'wc-t1-lead-2', attempt_id: validLongId });
+  assert.equal(mismatch.status, 409);
+
+  // Settled records retain publicOutcome-only history (no private placement, tokens, permissions, or receipts)
+  const settledThread = await hub.thread('t1');
+  assert.deepEqual(Object.keys(settledThread._live_restart).sort(), ['attempt_id', 'expected_lead', 'replacement', 'state']);
+  for (const item of settledThread._live_restart_history) {
+    assert.equal(Object.hasOwn(item, 'replacement_token'), false);
+    assert.equal(Object.hasOwn(item, 'placement'), false);
+    assert.equal(Object.hasOwn(item, 'launch_permissions'), false);
+    assert.equal(Object.hasOwn(item, 'launch_receipt'), false);
+    assert.equal(Object.hasOwn(item, 'phase'), false);
+  }
+});
+
+test('eligibility distinguishes launched still-starting lead from ordinary still-preparing session', async () => {
+  const { hub, machine } = await makeFixture();
+  // Ordinary unanswered/still-preparing initial session with existing checkout: NOT eligible!
+  await seedLiveThread(hub, {
+    id: 't-prep',
+    worktree: '/tmp/wt/t-prep',
+    sessions: [
+      {
+        name: 'wc-t-prep-lead',
+        role: 'lead',
+        token: 'tok-prep',
+        cli: 'claude',
+        provider: 'claude',
+        account: 'default-claude',
+        status: 'starting',
+        live: true,
+        ready: false,
+        created_at: new Date().toISOString(),
+        queue: [],
+      },
+    ],
+  });
+  const agentsBefore = await api(hub, 'GET', '/agents');
+  const prepRow = agentsBefore.body.leads.find((l) => l.thread_id === 't-prep');
+  assert.equal(prepRow.restart_eligible, false);
+  const refusedPrep = await api(hub, 'POST', '/threads/t-prep/restart', { expected_lead: 'wc-t-prep-lead', attempt_id: 'att-prep' });
+  assert.equal(refusedPrep.status, 409);
+  assert.match(refusedPrep.body.error, /not launched/i);
+  assert.equal(machine.calls.some((c) => c.route.endsWith('/restart')), false);
+
+  // Launched lead still getting ready (launch_confirmed: true, status: 'starting', ready: false): IS eligible!
+  await seedLiveThread(hub, {
+    id: 't-getting-ready',
+    worktree: '/tmp/wt/t-getting-ready',
+    sessions: [
+      {
+        name: 'wc-t-readying-lead',
+        role: 'lead',
+        token: 'tok-r',
+        cli: 'claude',
+        provider: 'claude',
+        account: 'default-claude',
+        status: 'starting',
+        live: true,
+        ready: false,
+        launch_confirmed: true,
+        first_message: false,
+        created_at: new Date().toISOString(),
+        queue: [],
+      },
+    ],
+  });
+  const agentsReady = await api(hub, 'GET', '/agents');
+  const readyRow = agentsReady.body.leads.find((l) => l.thread_id === 't-getting-ready');
+  assert.equal(readyRow.restart_eligible, true);
+  const okReady = await api(hub, 'POST', '/threads/t-getting-ready/restart', { expected_lead: 'wc-t-readying-lead', attempt_id: 'att-readying' });
+  assert.equal(okReady.status, 200);
+  assert.equal(okReady.body.state, 'succeeded');
+
+  // Unconfirmed hub record that HAS live machine evidence before dispatch is accepted
+  await seedLiveThread(hub, {
+    id: 't-mach-ev',
+    worktree: '/tmp/wt/t-mach-ev',
+    sessions: [
+      {
+        name: 'wc-t-mach-ev-lead',
+        role: 'lead',
+        token: 'tok-me',
+        cli: 'claude',
+        provider: 'claude',
+        account: 'default-claude',
+        status: 'starting',
+        live: true,
+        ready: false,
+        created_at: new Date().toISOString(),
+        queue: [],
+      },
+    ],
+  });
+  machine.sessions.set('wc-t-mach-ev-lead', {
+    name: 'wc-t-mach-ev-lead',
+    role: 'lead',
+    thread_id: 't-mach-ev',
+    status: 'starting',
+  });
+  const okMachEv = await api(hub, 'POST', '/threads/t-mach-ev/restart', { expected_lead: 'wc-t-mach-ev-lead', attempt_id: 'att-mach-ev' });
+  assert.equal(okMachEv.status, 200);
+  assert.equal(okMachEv.body.state, 'succeeded');
+});
+
+test('crash recovery resumes saved stop_intent (even after liveness ended) and reconciles launching via inspect', async () => {
+  const { hub, machine } = await makeFixture();
+  // Saved stop_intent remains allowed even after pollDead marked outgoing live=false
+  await seedLiveThread(hub, {
+    id: 't-crash-stop',
+    sessions: [
+      { name: 'wc-t1-lead', role: 'lead', live: false, status: 'ended', restart_hold: true, queue: [] },
+    ],
+    _live_restart: {
+      attempt_id: 'att-stop',
+      expected_lead: 'wc-t1-lead',
+      state: 'pending',
+      phase: 'stop_intent',
+      stop_dispatched: false,
+      created_at: new Date().toISOString(),
+    },
+  });
+  await liveRestart.reconcileThread(hub, 't-crash-stop');
+  const t1 = await hub.thread('t-crash-stop');
+  assert.equal(t1._live_restart.state, 'succeeded');
+  assert.equal(t1._live_restart.replacement, 'wc-t-crash-stop-lead');
+  assert.equal(machine.calls.filter((c) => c.route.endsWith('/restart') && c.body.action === 'stop').length, 1);
+
+  machine.calls.length = 0;
+  const defaults = await settingsStore.load(hub);
+  machine.inspectHandler = (name) => ({
+    state: 'running',
+    session: {
+      name,
+      role: 'lead',
+      thread_id: 't-crash-launch',
+      status: 'ready',
+      worktree: '/tmp/wt/t-crash-launch',
+      cli: 'claude',
+      restart_attempt: 'att-launch',
+      account: 'default-claude',
+      model: 'm1',
+    },
+  });
+  await seedLiveThread(hub, {
+    id: 't-crash-launch',
+    worktree: '/tmp/wt/t-crash-launch',
+    sessions: [
+      { name: 'wc-t1-lead', role: 'lead', live: false, status: 'stopped', queue: [] },
+      { name: 'wc-t1-lead-2', role: 'lead', live: true, status: 'starting', restart_hold: true, restart_attempt: 'att-launch', attempt_id: 'att-launch', queue: [{ id: 'q1', text: 'ctx', source: 'context', restart_context: true, at: new Date().toISOString() }] },
+    ],
+    _live_restart: {
+      attempt_id: 'att-launch',
+      expected_lead: 'wc-t1-lead',
+      replacement_name: 'wc-t1-lead-2',
+      replacement_token: 'tok-2',
+      state: 'pending',
+      phase: 'launching',
+      launch_dispatched: true,
+      placement: { provider: 'claude', account: 'default-claude', cli: 'claude', model: 'm1' },
+      launch_permissions: { permission_mode: defaults.permission_mode, codex_mode: defaults.codex_mode },
+      created_at: new Date().toISOString(),
+    },
+  });
+  await liveRestart.reconcileThread(hub, 't-crash-launch');
+  const t2 = await hub.thread('t-crash-launch');
+  assert.equal(t2._live_restart.state, 'succeeded');
+  assert.equal(machine.calls.some((c) => c.route === '/v1/sessions' && c.method === 'POST'), false);
+  assert.equal(machine.calls.some((c) => c.route.endsWith('/restart') && c.body.action === 'inspect'), true);
+
+  // Read-only recovery WITHOUT launch_permissions never adopts and never replays launch
+  machine.calls.length = 0;
+  await seedLiveThread(hub, {
+    id: 't-no-perms',
+    worktree: '/tmp/wt/t-no-perms',
+    sessions: [
+      { name: 'wc-t1-lead', role: 'lead', live: false, status: 'stopped', queue: [] },
+      { name: 'wc-t1-lead-2', role: 'lead', live: true, status: 'starting', restart_hold: true, restart_attempt: 'att-noperm', attempt_id: 'att-noperm', queue: [{ id: 'q1', text: 'keep-q', source: 'user', at: new Date().toISOString() }] },
+    ],
+    _live_restart: {
+      attempt_id: 'att-noperm',
+      expected_lead: 'wc-t1-lead',
+      replacement_name: 'wc-t1-lead-2',
+      replacement_token: 'tok-np',
+      state: 'pending',
+      phase: 'launching',
+      launch_dispatched: true,
+      placement: { provider: 'claude', account: 'default-claude', cli: 'claude', model: 'm1' },
+      created_at: new Date().toISOString(),
+    },
+  });
+  await liveRestart.reconcileThread(hub, 't-no-perms');
+  const tNoPerms = await hub.thread('t-no-perms');
+  assert.equal(tNoPerms._live_restart.state, 'failed');
+  assert.equal(tNoPerms._live_restart.recovery, true);
+  assert.equal(machine.calls.some((c) => c.route === '/v1/sessions' && c.method === 'POST'), false);
+  assert.equal(machine.calls.some((c) => c.route.endsWith('/restart') && c.body.action === 'retire'), true);
+  assert.equal(machine.calls.some((c) => c.route.endsWith('/submit')), false);
+});
+
+test('exact stop recovery: pending stop settles via maintenance, 4xx refusal resumes outgoing, closed holds stay closed', async () => {
+  const { hub, machine } = await makeFixture();
+  const thread = await seedLiveThread(hub, {
+    id: 't-stop',
+    cards: [
+      { id: 'c-perm', kind: 'needs', system: true, session: 'wc-t1-lead', reason: 'permission_prompt', title: 'Permission needed', body: 'x' },
+      { id: 'c-other', kind: 'needs', system: true, session: 'wc-t1-worker', reason: 'permission_prompt', title: 'Permission needed', body: 'y' },
+    ],
+  });
+  thread.sessions[0].queue = [{ id: 'u1', text: 'queued user msg', source: 'user', at: new Date().toISOString() }];
+  thread.queues['wc-t1-lead'] = thread.sessions[0].queue;
+  await hub.save(thread);
+
+  // Explicit 4xx refusal settles failed with recovery=false and resumes delivery to live outgoing lead
+  machine.stopHandler = () => { const e = new Error('session mismatch'); e.status = 409; throw e; };
+  const refused = await api(hub, 'POST', '/threads/t-stop/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-refuse' });
+  assert.equal(refused.status, 200);
+  assert.equal(refused.body.state, 'failed');
+  assert.equal(refused.body.recovery, false);
+  assert.equal(machine.calls.some((c) => c.route === '/v1/sessions/wc-t1-lead/submit'), true);
+
+  await hub.withThread('t-stop', async () => {
+    const cur = await hub.thread('t-stop');
+    cur.sessions[0].permission_open = true;
+    cur.sessions[0].needs_open = true;
+    await hub.save(cur);
+  });
+
+  let stopCalls = 0;
+  machine.stopHandler = () => (++stopCalls === 1 ? { state: 'running' } : { state: 'stopped' });
+  const pending = await api(hub, 'POST', '/threads/t-stop/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-pend' });
+  assert.equal(pending.body.state, 'pending');
+  await liveRestart.reconcilePending(hub);
+  const after = await hub.thread('t-stop');
+  assert.equal(after._live_restart.state, 'succeeded');
+  assert.equal(after.cards.find((c) => c.id === 'c-perm').answered, true);
+  assert.equal(Boolean(after.cards.find((c) => c.id === 'c-other').answered), false);
+
+  await hub.event({ thread_id: 't-stop', session: 'wc-t1-lead', type: 'prompt', notification_type: 'permission_prompt', delivery_id: 'late-perm' });
+  const afterLate = await hub.thread('t-stop');
+  assert.equal(afterLate.sessions[0].permission_open, false);
+  assert.equal(afterLate.cards.filter((c) => c.session === 'wc-t1-lead' && !c.answered).length, 0);
+});
+
+test('launch reply lost/delayed does not retry POST and retires absent replacement before failing', async () => {
+  const { hub, machine } = await makeFixture();
+  await seedLiveThread(hub, { id: 't-lost' });
+  machine.startHandler = () => { throw new Error('socket hang up'); };
+  machine.inspectHandler = () => ({ state: 'absent' });
+  let retiredCalled = false;
+  machine.retireHandler = () => { retiredCalled = true; return { state: 'retired' }; };
+
+  const res = await api(hub, 'POST', '/threads/t-lost/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-lost' });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.state, 'failed');
+  assert.equal(res.body.recovery, true);
+  assert.equal(retiredCalled, true);
+  assert.equal(machine.calls.filter((c) => c.route === '/v1/sessions' && c.method === 'POST').length, 1);
+});
+
+test('slow preparation releases locks, inspect starting/unknown stays held, and late callbacks merge safely', async () => {
+  const { hub, machine } = await makeFixture();
+  await seedLiveThread(hub, { id: 't-slow' });
+
+  let resolveStart, enteredStart;
+  const startEntered = withTimeout(new Promise((r) => { enteredStart = r; }), 5000, 'start entered');
+  machine.startHandler = (body) => new Promise((r) => {
+    enteredStart();
+    resolveStart = () => r({
+      name: body.name,
+      role: 'lead',
+      thread_id: 't-slow',
+      restart_attempt: body.restart_attempt,
+      cli: body.cli,
+      account: body.account.id,
+      model: body.model,
+      status: 'starting',
+      worktree: '/tmp/wt/t-slow',
+      token: 'forged-machine-token',
+      restart_hold: false,
+    });
+  });
+  let inspectStage = 0;
+  machine.inspectHandler = (name) => {
+    inspectStage++;
+    const base = {
+      name,
+      role: 'lead',
+      thread_id: 't-slow',
+      restart_attempt: 'att-slow',
+      cli: 'claude',
+      account: 'default-claude',
+      model: machine.calls.find((c) => c.route === '/v1/sessions' && c.method === 'POST').body.model,
+      worktree: '/tmp/wt/t-slow',
+      token: 'forged-machine-token',
+    };
+    if (inspectStage === 1) return { state: 'starting' };
+    if (inspectStage === 2) return { state: 'unknown' };
+    return { state: 'running', session: { ...base, status: 'starting' } };
+  };
+  machine.sessionsHandler = () => [];
+
+  const restartPromise = api(hub, 'POST', '/threads/t-slow/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-slow' });
+  await startEntered;
+
+  // Locks released while awaiting start: messages & callbacks proceed, and pollDead skips reserved replacement
+  const msgRes = await api(hub, 'POST', '/threads/t-slow/messages', { text: 'hello while starting' });
+  assert.equal(msgRes.status, 202);
+  await hub.event({ thread_id: 't-slow', session: 'wc-t-slow-lead', type: 'ready', delivery_id: 'r1' });
+  await hub.event({ thread_id: 't-slow', session: 'wc-t-slow-lead', type: 'turn-ended', cli_session_id: 'late-cli-id', delivery_id: 'te1' });
+  assert.equal(machine.calls.some((c) => c.route.endsWith('/submit')), false);
+
+  await hub.pollDead();
+  const mid = await hub.thread('t-slow');
+  assert.equal(mid.cards.some((c) => c.title === 'Sessions ended'), false);
+  const repMid = mid.sessions.find((s) => s.name === 'wc-t-slow-lead');
+  assert.equal(repMid.ready, true);
+  assert.equal(repMid.turn_ended, true);
+  assert.equal(repMid.cli_session_id, 'late-cli-id');
+
+  // Resolve HTTP start receipt -> inspect #1 returns 'starting' -> stays pending without resending POST /v1/sessions
+  resolveStart();
+  const pending1 = await withTimeout(restartPromise, 5000, 'first inspect starting');
+  assert.equal(pending1.body.state, 'pending');
+  assert.equal(machine.calls.filter((c) => c.route === '/v1/sessions' && c.method === 'POST').length, 1);
+
+  // Inspect #2 returns 'unknown' -> stays held by maintenance
+  await liveRestart.reconcilePending(hub);
+  const afterUnknown = await hub.thread('t-slow');
+  assert.equal(afterUnknown._live_restart.state, 'pending');
+  assert.equal(machine.calls.some((c) => c.route.endsWith('/submit')), false);
+
+  // Inspect #3 returns 'running' -> adopts, preserves late callbacks (turn_ended enabled immediate delivery of restart_context), ignores unsafe forged fields
+  await liveRestart.reconcilePending(hub);
+  const finalThread = await hub.thread('t-slow');
+  assert.equal(finalThread._live_restart.state, 'succeeded');
+  const repFinal = finalThread.sessions.find((s) => s.name === 'wc-t-slow-lead');
+  assert.equal(repFinal.ready, true);
+  assert.equal(repFinal.cli_session_id, 'late-cli-id');
+  assert.notEqual(repFinal.token, 'forged-machine-token');
+  assert.equal(machine.calls.filter((c) => c.route === '/v1/sessions' && c.method === 'POST').length, 1);
+  const submits = machine.calls.filter((c) => c.route === '/v1/sessions/wc-t-slow-lead/submit');
+  assert.equal(submits.length, 1);
+  assert.equal(submits[0].body.restart_context, true);
+  assert.equal(repFinal.queue.length, 1);
+  assert.equal(repFinal.queue[0].text, 'hello while starting');
+});
+
+test('successful HTTP receipt followed by stopped inspect or identity/placement mismatch retires without resend', async () => {
+  const { hub, machine } = await makeFixture();
+  const t = await seedLiveThread(hub, { id: 't-rec-stop' });
+  t.sessions[0].queue = [{ id: 'm1', text: 'preserve me', source: 'user', at: new Date().toISOString() }];
+  t.queues['wc-t1-lead'] = t.sessions[0].queue;
+  await hub.save(t);
+
+  // Successful POST /v1/sessions receipt, then inspect reports matching identity now 'stopped' (no hub exit callback!)
+  let retiredName = null;
+  machine.inspectHandler = (name, body) => ({
+    state: 'stopped',
+    session: {
+      name,
+      role: 'lead',
+      thread_id: 't-rec-stop',
+      restart_attempt: body.restart_attempt,
+      cli: 'claude',
+      account: 'default-claude',
+      model: machine.calls.find((c) => c.route === '/v1/sessions' && c.method === 'POST').body.model,
+      status: 'stopped',
+    },
+  });
+  machine.retireHandler = (name) => { retiredName = name; return { state: 'retired' }; };
+
+  const res = await api(hub, 'POST', '/threads/t-rec-stop/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-rec-stop' });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.state, 'failed');
+  assert.equal(res.body.recovery, true);
+  assert.equal(retiredName, 'wc-t-rec-stop-lead');
+  assert.equal(machine.calls.filter((c) => c.route === '/v1/sessions' && c.method === 'POST').length, 1);
+  assert.equal(machine.calls.some((c) => c.route.endsWith('/submit')), false);
+  const afterStop = await hub.thread('t-rec-stop');
+  assert.equal(afterStop.sessions.find((s) => s.name === 'wc-t-rec-stop-lead').queue.some((e) => e.text === 'preserve me'), true);
+
+  // Identity / placement mismatch on running inspect (wrong model/account) retires and never adopts
+  await seedLiveThread(hub, { id: 't-mismatch' });
+  let mismatchRetired = false;
+  machine.inspectHandler = (name, body) => ({
+    state: 'running',
+    session: {
+      name,
+      role: 'lead',
+      thread_id: 't-mismatch',
+      restart_attempt: body.restart_attempt,
+      cli: 'claude',
+      account: 'wrong-account',
+      model: 'wrong-model',
+      status: 'ready',
+    },
+  });
+  machine.retireHandler = () => { mismatchRetired = true; return { state: 'retired' }; };
+  const mismatchRes = await api(hub, 'POST', '/threads/t-mismatch/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-mismatch' });
+  assert.equal(mismatchRes.status, 200);
+  assert.equal(mismatchRes.body.state, 'failed');
+  assert.equal(mismatchRes.body.recovery, true);
+  assert.equal(mismatchRetired, true);
+  assert.equal(machine.calls.some((c) => c.route === '/v1/sessions/wc-t-mismatch-lead/submit'), false);
+});
+
+test('account wait keeps attempt pending, retryWaiting adopts same attempt, and connector policy preserved', async () => {
+  const { hub, machine } = await makeFixture({
+    accounts: [{ id: 'default-claude', cli: 'claude', logged_in: true }],
+  });
+  await settingsStore.update(hub, (s) => {
+    s.compaction_limits = { ...(s.compaction_limits || {}), claude: 150000 };
+    s.shared_tools_repo = 'org/tools';
+    s.saved_dirs = [{ name: 'proj', path: '/tmp/proj', machine: 'hub' }];
+  });
+  await seedLiveThread(hub, { id: 't-wait' });
+  await require('../app/usage.js').record(hub, {
+    account: 'default-claude',
+    at: new Date().toISOString(),
+    limited_until: new Date(Date.now() + 60_000).toISOString(),
+  });
+
+  const res = await api(hub, 'POST', '/threads/t-wait/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-wait' });
+  assert.equal(res.body.state, 'pending');
+  const agentsRes = await api(hub, 'GET', '/agents');
+  const row = agentsRes.body.leads.find((l) => l.thread_id === 't-wait');
+  assert.equal(row.restart_eligible, false);
+  assert.equal(row.restart.state, 'pending');
+
+  await require('../app/usage.js').record(hub, {
+    account: 'default-claude',
+    at: new Date(Date.now() + 1000).toISOString(),
+    limited_until: new Date(Date.now() - 1000).toISOString(),
+  });
+  await require('../app/sessions.js').retryWaiting(hub);
+  const after = await hub.thread('t-wait');
+  assert.equal(after._live_restart.state, 'succeeded');
+  assert.equal(after._live_restart.replacement, 'wc-t-wait-lead');
+  const startCall = machine.calls.find((c) => c.route === '/v1/sessions' && c.method === 'POST');
+  assert.equal(startCall.body.compaction_limit, 150000);
+  assert.deepEqual(startCall.body.shared_tools, { repo: 'org/tools', candidates: ['/tmp/proj'] });
+  assert.equal(startCall.body.restart_attempt, 'att-wait');
+  assert.ok(startCall.body.role_layers);
+});
+
+test('deterministic contention at final dispatch and durable adoption (settings & project marker)', async () => {
+  // 1) Pre-dispatch contention with project removal marker at final dispatch -> stays waiting_removal & resumes same replacement
+  {
+    const { hub, machine } = await makeFixture();
+    const t = await seedLiveThread(hub, { id: 't-disp-rem', project: '/tmp/proj-disp-rem' });
+    t.sessions[0].queue = [{ id: 'q-disp', text: 'queued before dispatch', source: 'user', at: new Date().toISOString() }];
+    t.queues['wc-t1-lead'] = t.sessions[0].queue;
+    await hub.save(t);
+
+    const key = settingsStore.projectKey('hub', '/tmp/proj-disp-rem');
+    let statusCalls = 0;
+    let enteredCompat, releaseCompat;
+    const compatHit = withTimeout(new Promise((r) => { enteredCompat = r; }), 5000, 'compat check');
+    const origCall = hub.client.call.bind(hub.client);
+    hub.client.call = async (machineName, route, method, body) => {
+      if (route === '/v1/status' && method === 'GET') {
+        statusCalls++;
+        if (statusCalls === 3) {
+          // Inside withProjectDispatch final compatibility check: publish marker via removeProject path before save!
+          enteredCompat();
+          await withTimeout(new Promise((r) => { releaseCompat = r; }), 5000, 'release compat');
+        }
+      }
+      return origCall(machineName, route, method, body);
+    };
+
+    const restartP = api(hub, 'POST', '/threads/t-disp-rem/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-disp-rem' });
+    await compatHit;
+    // Simulate marker racing right before final durable dispatch save
+    hub.removingProjects.add(key);
+    releaseCompat();
+
+    const paused = await withTimeout(restartP, 5000, 'paused dispatch');
+    assert.equal(paused.body.state, 'pending');
+    assert.equal(machine.calls.some((c) => c.route === '/v1/sessions' && c.method === 'POST'), false);
+    const mid = await hub.thread('t-disp-rem');
+    assert.equal(mid._live_restart.phase, 'waiting_removal');
+    assert.equal(mid._live_restart.launch_dispatched, false);
+    const savedRepName = mid._live_restart.replacement_name;
+
+    // Now removeProject fails (409 because restart is pending) and clears marker -> reconcileProject resumes same replacement!
+    hub.removingProjects.delete(key);
+    const remRes = await removeProject(hub, { path: '/tmp/proj-disp-rem' });
+    assert.equal(remRes.status, 409);
+    const after = await until(async () => {
+      const cur = await hub.thread('t-disp-rem');
+      return cur._live_restart?.state === 'succeeded' ? cur : null;
+    }, { label: 'resume after failed removeProject' });
+    assert.equal(after._live_restart.replacement, savedRepName);
+    assert.equal(machine.calls.filter((c) => c.route === '/v1/sessions' && c.method === 'POST').length, 1);
+  }
+
+  // 2) Contention at final dispatch with settings write: launch_permissions and startBody remain identical
+  {
+    const { hub, machine } = await makeFixture();
+    await seedLiveThread(hub, { id: 't-disp-set' });
+    let statusCalls = 0;
+    let enteredCompat, releaseCompat;
+    const compatHit = withTimeout(new Promise((r) => { enteredCompat = r; }), 5000, 'final compat');
+    const origCall = hub.client.call.bind(hub.client);
+    hub.client.call = async (machineName, route, method, body) => {
+      if (route === '/v1/status' && method === 'GET' && ++statusCalls === 3) {
+        enteredCompat();
+        await withTimeout(new Promise((r) => { releaseCompat = r; }), 5000, 'release final compat');
+      }
+      return origCall(machineName, route, method, body);
+    };
+
+    const restartP = api(hub, 'POST', '/threads/t-disp-set/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-disp-set' });
+    await compatHit;
+    const settingsUpdateP = settingsStore.update(hub, (s) => { s.permission_mode = 'bypass'; });
+    releaseCompat();
+    const [res] = await withTimeout(Promise.all([restartP, settingsUpdateP]), 5000, 'dispatch vs settings');
+    assert.equal(res.body.state, 'succeeded');
+    const startBody = machine.calls.find((c) => c.route === '/v1/sessions' && c.method === 'POST').body;
+    assert.equal(startBody.permission_mode, 'bypass');
+  }
+
+  // 3) Contention AT durable adoption (`state.save` settings-serialized `shouldCommit`): racing permission change retires without delivering
+  {
+    const { hub, machine } = await makeFixture();
+    const t = await seedLiveThread(hub, { id: 't-adopt-set' });
+    t.sessions[0].queue = [{ id: 'q-never', text: 'must not deliver', source: 'user', at: new Date().toISOString() }];
+    t.queues['wc-t1-lead'] = t.sessions[0].queue;
+    await hub.save(t);
+
+    let enteredSave, releaseSave;
+    const saveHit = withTimeout(new Promise((r) => { enteredSave = r; }), 5000, 'adoption save hook');
+    const origSave = hub.state.save.bind(hub.state);
+    let intercepted = false;
+    hub.state.save = async (thread, options) => {
+      if (!intercepted && options?.shouldCommit && thread?._live_restart?.state === 'succeeded') {
+        intercepted = true;
+        enteredSave();
+        await withTimeout(new Promise((r) => { releaseSave = r; }), 5000, 'release adoption save');
+      }
+      return origSave(thread, options);
+    };
+
+    const restartP = api(hub, 'POST', '/threads/t-adopt-set/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-adopt-set' });
+    await saveHit;
+    // Update settings BEFORE state.save enters withSettingsLock (it queues cleanly in settingsPath)
+    const updateP = settingsStore.update(hub, (s) => { s.permission_mode = 'bypass'; });
+    releaseSave();
+    await withTimeout(updateP, 5000, 'settings update');
+    const res = await withTimeout(restartP, 5000, 'adoption refusal');
+    assert.equal(res.body.state, 'failed');
+    assert.equal(res.body.recovery, true);
+    assert.equal(machine.calls.some((c) => c.route.endsWith('/restart') && c.body.action === 'retire'), true);
+    assert.equal(machine.calls.some((c) => c.route.endsWith('/submit')), false);
+    const after = await hub.thread('t-adopt-set');
+    assert.equal(after.sessions.find((s) => s.name === 'wc-t-adopt-set-lead').queue.some((e) => e.text === 'must not deliver'), true);
+  }
+
+  // 4) Publication of project-removal marker AT durable adoption + same-session adoption after removal refusal
+  {
+    const { hub, machine } = await makeFixture();
+    const t = await seedLiveThread(hub, { id: 't-adopt-rem', project: '/tmp/proj-adopt-rem' });
+    t.sessions[0].queue = [{ id: 'q-hold', text: 'deliver after refusal', source: 'user', at: new Date().toISOString() }];
+    t.queues['wc-t1-lead'] = t.sessions[0].queue;
+    await hub.save(t);
+
+    const key = settingsStore.projectKey('hub', '/tmp/proj-adopt-rem');
+    let enteredPublish, releasePublish;
+    const publishHit = withTimeout(new Promise((r) => { enteredPublish = r; }), 5000, 'adoption shouldPublish');
+    const origSave = hub.state.save.bind(hub.state);
+    let intercepted = false;
+    hub.state.save = async (thread, options) => {
+      if (!intercepted && options?.shouldPublish && thread?._live_restart?.state === 'succeeded') {
+        intercepted = true;
+        const origBeforeCommit = options.beforeCommit;
+        const origShouldPublish = options.shouldPublish;
+        options = {
+          ...options,
+          beforeCommit: async (...args) => {
+            if (origBeforeCommit) await origBeforeCommit(...args);
+            enteredPublish();
+            // Simulate concurrent marker publication right before atomic publish
+            hub.removingProjects.add(key);
+          },
+          shouldPublish: () => origShouldPublish(),
+        };
+      }
+      return origSave(thread, options);
+    };
+
+    const restartP = api(hub, 'POST', '/threads/t-adopt-rem/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-adopt-rem' });
+    await publishHit;
+    const paused = await withTimeout(restartP, 5000, 'paused at publish');
+    assert.equal(paused.body.state, 'pending');
+    assert.equal(machine.calls.some((c) => c.route.endsWith('/submit')), false);
+    const mid = await hub.thread('t-adopt-rem');
+    assert.equal(mid._live_restart.phase, 'adopting_pending');
+    const replacementName = mid._live_restart.replacement_name;
+    assert.equal(mid.sessions.find((s) => s.name === replacementName).restart_hold, true);
+
+    // Clear simulated lock marker and invoke removeProject -> fails 409 -> finally clears & resumes same replacement!
+    hub.removingProjects.delete(key);
+    const remRes = await removeProject(hub, { path: '/tmp/proj-adopt-rem' });
+    assert.equal(remRes.status, 409);
+    const after = await until(async () => {
+      const cur = await hub.thread('t-adopt-rem');
+      return cur._live_restart?.state === 'succeeded' ? cur : null;
+    }, { label: 'same-session adoption after removal refusal' });
+    assert.equal(after._live_restart.replacement, replacementName);
+    assert.equal(machine.calls.filter((c) => c.route === '/v1/sessions' && c.method === 'POST').length, 1);
+    assert.equal(machine.calls.some((c) => c.route === `/v1/sessions/${replacementName}/submit`), true);
+  }
+});
+
+test('confirmed provider exit after successful start receipt settles as failed with queue preserved', async () => {
+  const { hub, machine } = await makeFixture();
+  const t = await seedLiveThread(hub, { id: 't-exit' });
+  t.sessions[0].queue = [{ id: 'm1', text: 'keep me', source: 'user', at: new Date().toISOString() }];
+  t.queues['wc-t1-lead'] = t.sessions[0].queue;
+  await hub.save(t);
+
+  let resolveStart, enteredStart;
+  const startEntered = withTimeout(new Promise((r) => { enteredStart = r; }), 5000, 'exit start entered');
+  machine.startHandler = (body) => new Promise((r) => {
+    enteredStart();
+    resolveStart = () => r({
+      name: body.name,
+      role: 'lead',
+      thread_id: 't-exit',
+      restart_attempt: body.restart_attempt,
+      cli: body.cli,
+      account: body.account.id,
+      model: body.model,
+      status: 'ready',
+      worktree: '/tmp/wt/t-exit',
+    });
+  });
+  const p = api(hub, 'POST', '/threads/t-exit/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-exit' });
+  await startEntered;
+
+  await hub.withThread('t-exit', async () => {
+    const cur = await hub.thread('t-exit');
+    const rep = cur.sessions.find((s) => s.name === 'wc-t-exit-lead');
+    rep.live = false;
+    rep.status = 'ended';
+    await hub.save(cur);
+  });
+  resolveStart();
+  const res = await withTimeout(p, 5000, 'provider exit finish');
+  assert.equal(res.body.state, 'failed');
+  assert.equal(res.body.recovery, true);
+  assert.equal((await hub.thread('t-exit')).sessions.find((s) => s.name === 'wc-t-exit-lead').queue.some((e) => e.text === 'keep me'), true);
+});
+
+test('archive, handoff export, and handoff import refuse while live restart is pending or retiring', async () => {
+  const { hub, machine } = await makeFixture();
+  await seedLiveThread(hub, {
+    id: 't-guard',
+    sessions: [
+      { name: 'wc-t1-lead', role: 'lead', live: false, status: 'stopped', queue: [] },
+      { name: 'wc-t1-lead-2', role: 'lead', live: true, status: 'starting', restart_hold: true, queue: [] },
+    ],
+    _live_restart: {
+      attempt_id: 'att-guard',
+      expected_lead: 'wc-t1-lead',
+      replacement_name: 'wc-t1-lead-2',
+      state: 'pending',
+      phase: 'retiring',
+      created_at: new Date().toISOString(),
+    },
+  });
+
+  const arch = await api(hub, 'POST', '/threads/t-guard/archive', {});
+  assert.equal(arch.status, 409);
+  assert.equal(machine.calls.some((c) => c.route === '/v1/archive'), false);
+
+  await assert.rejects(handoff.exportThread(hub, 't-guard'), { status: 409 });
+  assert.equal(machine.calls.some((c) => c.route === '/v1/handoff' && c.body.action === 'push'), false);
+
+  const t = await hub.thread('t-guard');
+  assert.ok(handoff.quietReason(hub, t));
+});
+
+test('stopped retry, restart_context submit reconciliation, take-back, send-now, and route response privacy', async () => {
+  const { hub, machine } = await makeFixture();
+  const t = await seedLiveThread(hub, { id: 't-priv' });
+  t.sessions[0].queue = [
+    { id: 'u-unsent', text: 'unsent msg', source: 'user', at: '2026-01-01T00:00:01Z' },
+    { id: 'u-sent', text: 'maybe sent msg', source: 'user', submit_id: 'sub-old', at: '2026-01-01T00:00:02Z' },
+  ];
+  t.queues['wc-t1-lead'] = t.sessions[0].queue;
+  await hub.save(t);
+
+  machine.stopHandler = () => ({ state: 'running' });
+  const pendRes = await api(hub, 'POST', '/threads/t-priv/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-priv' });
+  assert.equal(pendRes.status, 200);
+  assert.deepEqual(Object.keys(pendRes.body).sort(), ['attempt_id', 'expected_lead', 'state']);
+
+  const sendNowRes = await api(hub, 'POST', '/threads/t-priv/send-now', { at: '2026-01-01T00:00:01Z' });
+  assert.equal(sendNowRes.status, 409);
+
+  const tbSent = await api(hub, 'POST', '/threads/t-priv/take-back', { id: 'u-sent' });
+  assert.equal(tbSent.status, 409);
+  const tbUnsent = await api(hub, 'POST', '/threads/t-priv/take-back', { id: 'u-unsent' });
+  assert.equal(tbUnsent.status, 200);
+
+  // Check raw HTTP responses via routes for status, identity, and settings privacy
+  const agentsRes = await api(hub, 'GET', '/agents');
+  const chatRes = await api(hub, 'GET', '/threads/t-priv/chat');
+  assert.equal(chatRes.status, 200, JSON.stringify(chatRes.body));
+  const listRes = await api(hub, 'GET', '/threads?view=list');
+  const agentRow = agentsRes.body.leads.find((l) => l.thread_id === 't-priv');
+  assert.equal(agentRow.restart_eligible, false);
+  assert.deepEqual(agentRow.restart, { attempt_id: 'att-priv', expected_lead: 'wc-t1-lead', state: 'pending' });
+  assert.equal(chatRes.body.thread.restart_pending, true);
+  assert.deepEqual(chatRes.body.thread.restart, { attempt_id: 'att-priv', expected_lead: 'wc-t1-lead', state: 'pending' });
+  for (const payload of [agentsRes.body, chatRes.body, listRes.body]) {
+    const text = JSON.stringify(payload);
+    for (const forbidden of ['_live_restart', 'secret-lead-token', 'replacement_token', 'launch_permissions', 'launch_receipt', 'launch_confirmed', 'restart_hold', 'restart_attempt', 'awaiting_turn_end_seq', 'applied_turn_end_seq', 'applied_restart_submit_id']) {
+      assert.equal(text.includes(forbidden), false, `forbidden key ${forbidden} leaked in route response`);
+    }
+  }
+
+  // Stop manually and test stopped retry + restart_context receipt with turn_end_seq (no turn_ended boolean!)
+  await hub.withThread('t-priv', async () => {
+    const cur = await hub.thread('t-priv');
+    cur.sessions[0].live = false;
+    cur.sessions[0].status = 'stopped';
+    delete cur.sessions[0].restart_hold;
+    delete cur._live_restart;
+    await hub.save(cur);
+  });
+
+  machine.submitHandler = (_route, body) => {
+    if (body.restart_context) return { ok: true, turn_start_seq: 0, turn_end_seq: 1 };
+    return { ok: true };
+  };
+  const stoppedRetry = await api(hub, 'POST', '/threads/t-priv/restart', {});
+  assert.equal(stoppedRetry.status, 201);
+  const afterCtx = await hub.thread('t-priv');
+  const rep = afterCtx.sessions.find((s) => s.name === stoppedRetry.body.name);
+  assert.equal(rep.awaiting_turn_end_seq, 1);
+  assert.equal(rep.queue.length, 1);
+  assert.equal(rep.queue[0].id, 'u-sent');
+  await hub.event({ thread_id: 't-priv', session: rep.name, type: 'turn-ended', turn_end_seq: 1, delivery_id: 'ctx-end' });
+  const afterEnd = await hub.thread('t-priv');
+  assert.equal(afterEnd.sessions.find((s) => s.name === rep.name).queue.length, 0);
+});
+
+test('permanent eligibility loss retires dispatched replacement and concurrent stub/package lock paths do not deadlock', async () => {
+  const { hub, machine } = await makeFixture();
+  await seedLiveThread(hub, { id: 'coord', project: '/tmp/proj-pkg', worktree: '/tmp/wt/coord', package: { rev: 1, confirmed_rev: 1, items: [{ id: 'i1', title: 'P1', thread: 't-pkg' }] } });
+  await seedLiveThread(hub, { id: 't-pkg', project: '/tmp/proj-pkg', worktree: '/tmp/wt/t-pkg', package_of: 'coord' });
+
+  let retireCalls = 0;
+  machine.retireHandler = () => (++retireCalls === 1 ? { state: 'running' } : { state: 'retired' });
+  let resolveStart, enteredStart;
+  const startEntered = withTimeout(new Promise((r) => { enteredStart = r; }), 5000, 'pkg start entered');
+  machine.startHandler = (body) => new Promise((r) => {
+    enteredStart();
+    resolveStart = () => r({
+      name: body.name,
+      role: 'lead',
+      thread_id: 't-pkg',
+      restart_attempt: body.restart_attempt,
+      cli: body.cli,
+      account: body.account.id,
+      model: body.model,
+      status: 'ready',
+      worktree: '/tmp/wt/t-pkg',
+    });
+  });
+
+  const restartP = api(hub, 'POST', '/threads/t-pkg/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-pkg' });
+  await startEntered;
+  const startReq = machine.calls.find((c) => c.route === '/v1/sessions' && c.method === 'POST').body;
+  assert.equal(startReq.package_coordinator, undefined);
+
+  const stubP = hub.createStub({ id: 'coord', machine: 'hub', project: '/tmp/proj-pkg', cli: 'claude', worktree: '/tmp/wt/coord' }, { text: 'new stub', context: 'ctx' });
+  await hub.withThread('t-pkg', async () => {
+    const cur = await hub.thread('t-pkg');
+    cur.handed_off = { at: new Date().toISOString(), head: 'a'.repeat(40), stage: 'planning' };
+    await hub.save(cur);
+  });
+
+  resolveStart();
+  const [res, stub] = await withTimeout(Promise.all([restartP, stubP]), 5000, 'pkg restart + stub');
+  assert.ok(stub.id);
+  assert.equal(res.body.state, 'pending');
+  const competing = await api(hub, 'POST', '/threads/t-pkg/restart', { expected_lead: 'wc-t-pkg-lead', attempt_id: 'att-pkg-2' });
+  assert.equal(competing.status, 409);
+
+  await liveRestart.reconcilePending(hub);
+  const after = await hub.thread('t-pkg');
+  assert.equal(after._live_restart.state, 'failed');
+  assert.equal(after._live_restart.recovery, true);
+});
