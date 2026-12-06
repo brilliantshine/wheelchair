@@ -769,10 +769,16 @@ test('account wait keeps attempt pending, retryWaiting adopts same attempt, and 
 
   const res = await api(hub, 'POST', '/threads/t-wait/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-wait' });
   assert.equal(res.body.state, 'pending');
+  assert.equal(res.body.replacement, 'wc-t-wait-lead');
+  assert.equal(machine.calls.some((call) => call.route === '/v1/sessions' && call.method === 'POST'), false);
   const agentsRes = await api(hub, 'GET', '/agents');
   const row = agentsRes.body.leads.find((l) => l.thread_id === 't-wait');
   assert.equal(row.restart_eligible, false);
   assert.equal(row.restart.state, 'pending');
+  assert.equal(row.restart.replacement, res.body.replacement);
+  assert.equal(row.session.name, res.body.replacement);
+  assert.equal(row.session.state, 'waiting');
+  assert.equal(row.session.waiting_on.label, 'Waiting for account slot');
 
   await require('../app/usage.js').record(hub, {
     account: 'default-claude',

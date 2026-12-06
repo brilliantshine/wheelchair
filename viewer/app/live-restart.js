@@ -1136,6 +1136,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
         },
       });
       op.phase = 'waiting_slot';
+      op.replacement = replacement.name;
       await require('./signin-requests.js').reconcileSelection(hub, thread, replacement, placement.selection);
       await hub.save(thread);
       launchStep = { done: true, outcome: publicOutcome(op) };

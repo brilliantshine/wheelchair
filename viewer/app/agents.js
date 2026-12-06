@@ -114,8 +114,12 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
       const node = nodes.get(s.name);
       if (s.turn_ended !== true && !node.turn_started_at && s.created_at) node.turn_started_at = s.created_at;
       node.children.sort((a, b) => String(a.created_at || a.started_at || '').localeCompare(String(b.created_at || b.started_at || '')));
+      const waitingForRestartSlot = s === lead && s.status === 'waiting'
+        && thread._live_restart?.phase === 'waiting_slot' && thread._live_restart.replacement_name === s.name;
       let waiting = null;
-      if (s.turn_ended === true) {
+      if (waitingForRestartSlot) {
+        waiting = { label: 'Waiting for account slot' };
+      } else if (s.turn_ended === true) {
         const starter = leadNames.has(s.started_by) ? lead : sessions.find((item) => item.name === s.started_by);
         const lastIndex = cards.findLastIndex ? cards.findLastIndex((card) => card.session === s.name) : (() => { for (let i = cards.length - 1; i >= 0; i--) if (cards[i].session === s.name) return i; return -1; })();
         const last = cards[lastIndex];
@@ -127,7 +131,7 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
         }
       }
       node.waiting_on = waiting;
-      node.state = !s.live || s.finished === true ? 'finished' : s.status === 'starting' || s.status === 'waiting' ? 'not-started' : s === lead && needs.length ? 'needs-you' : waiting ? 'waiting' : s.turn_ended !== true ? 'working' : 'idle';
+      node.state = !s.live || s.finished === true ? 'finished' : waitingForRestartSlot ? 'waiting' : s.status === 'starting' || s.status === 'waiting' ? 'not-started' : s === lead && needs.length ? 'needs-you' : waiting ? 'waiting' : s.turn_ended !== true ? 'working' : 'idle';
       const result = [...cards].reverse().find((card) => card.kind === 'result' && card.session === s.name && card.summary);
       node.display_title = displayTitle(s, thread);
       if (s.role !== 'lead' && result) node.result_summary = result.summary;
