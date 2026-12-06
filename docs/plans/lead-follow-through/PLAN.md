@@ -61,6 +61,7 @@ Empty.
 | F13 | Reconcile work and visibility from the saved input even before submit acknowledgement. Preserve reviewed authority and owed handoff steps across upgrade and export. | Upgrading, reading chat during a submit, or exporting just after Done should preserve privacy, decisions and unfinished work. | review-round-6 |
 | F14 | Consolidate the Spec around one record for each unfinished request or workflow step, with separate transport and publication evidence. | Preserve the agreed scope while giving the implementation one way to track and resume work. | user |
 | F15 | Keep each wait through its matching decision or delivery and use the existing terminal outcomes. | A closed card, stopped lead, or interrupted paste can still leave a step due. | review-round-7 |
+| F16 | Retain durable decisions through uncertain delivery, clear only verified application-owned paste residue, and reconcile pending starts before archive. | Uncertainty should not repeat a decision, send an unknown draft, or leave a child working on an archived thread. | review-round-8 |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -141,6 +142,12 @@ browser-local actions and technical retries as new inputs. A passive context can
    still waiting in the same composer, resume its existing Enter-only path under the original
    submit ID. Record that attempt before pressing Enter. Do not paste or press Enter on unverified
    composer contents.
+   A nonempty composer without an exact match is a delivery hold. Show the hold and preserve the
+   original input in the existing delivery state. Clear residue automatically only with positive
+   evidence that the whole composer belongs to the saved paste and a safe connector clear action.
+   Otherwise leave the draft available in the session and explain the hold in the existing queue
+   status. Detect when the composer becomes empty, route unresolved delivery to the outbox, and
+   release later queued inputs without resending the original. Do not treat clearance as acceptance.
 3. Verify acceptance per input from the saved claim or positive evidence of that exact submitted
    input. A ready pane, missing transcript, raw sequence advance, or a turn end shared with an
    earlier Send now input is insufficient. Use normal connector and hub acceptance checks for the
@@ -195,7 +202,14 @@ An active question, offer, approval, linked needs, permit, command, sudo, permis
 dependency can suspend its own work. Save a card decision or linked dismissal with its continuation
 even if no lead is live. Retain the original wait until the linked answer is delivered and handled.
 The answer has its own receipt. Its recorded outcome resumes or settles only the authorized work.
-A closed card alone cannot make an old reminder eligible. A typed consent or needs answer uses an authenticated resolve linking the
+A closed card alone cannot make an old reminder eligible. When the original answer submit leaves
+the queue with uncertain delivery, transition the exact wait to decision reconciliation. Keep the
+original attempt in the outbox and use the saved card decision as authority, not the possibly
+delivered input. If the work is still outstanding, send a trusted state continuation once under a
+distinct stable submit identity for that decision. It tells the lead to check current state and
+perform only the step still owed. Reconcile late acknowledgement and already completed work
+against the original decision. The continuation cannot replay the press or create new authority
+or another recovery budget. A typed consent or needs answer uses an authenticated resolve linking the
 exact accepted input and existing wait card. Save the resolution and linkage atomically. A dismissal
 does not grant edit authority. Declines and pauses settle only their identified work. Keep system
 needs and holds on existing routes.
@@ -273,7 +287,10 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   thread lock without another lead command. Unknown acceptance or account placement suspends only
   the matching approval receipt. A definitive refusal wakes that receipt. If canceled or
   superseded, fence delayed requests and stop or confirm absence under that identity without
-  dispatching. Retire the live-start guard only after a definitive outcome. A confirmed matching
+  dispatching. Apply that same fence and reconciliation before archive snapshots or stops its
+  sessions. Keep archive pending through the existing retry/error path until the machine confirms
+  stop or absence. Do not finalize archive and rely on the active-thread timer afterward.
+  Retire the live-start guard only after a definitive outcome. A confirmed matching
   sub-lead settles that step. A replacement for an ended sub-lead uses its own attempt under the
   same still-current build and original authority. Allow documented verification-time Deferred and
   Accepted Risks additions without granting authority over changed scope or mode. Transfer linked
@@ -375,6 +392,9 @@ multi-repo recovery after Done with its exact Check or required Two-part stub st
 Test a lost private submit acknowledgement across a limit continuation and a chat read racing
 new transcript bytes on a cold cache. Cover a legacy pinned approval with and without reliable
 review evidence, and export after Done before and after required cards settle.
+Cover a saved linked card decision whose submit becomes uncertain, archive racing an in-flight
+launch before machine registration, and an unverified nonempty composer that later clears.
+Confirm the next authorized action proceeds without replay or loss of the preserved original input.
 
 Run the affected fixtures in the existing isolated viewer and machine harnesses:
 
@@ -554,6 +574,14 @@ Intent review reported no findings.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Mechanics | major | A saved card decision can be stranded when its submit becomes uncertain. | upheld | Reconcile from the saved decision and use a once-only state continuation for outstanding work. |
+| Mechanics | major | Archive can miss a start that the machine has not yet registered. | upheld | Fence and reconcile the saved attempt before the archive can complete. |
+| Mechanics | major | An unverified nonempty composer can block the queue indefinitely. | upheld | Surface an exact delivery hold, safely clear only proven managed residue, and release when the composer clears. |
+
+### Round 9 — 2026-12-05
+
+**Changed since Round 8:** Preserve saved decisions when notification delivery is uncertain.
+Fence in-flight launches before archive and define a composer hold that releases after safe clearance.
 
 ## Prior Work
 
