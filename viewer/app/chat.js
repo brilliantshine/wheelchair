@@ -63,7 +63,7 @@ async function readLocalFallback(session, store, key, expectedEntry, thread, par
   return { items: module.exports.transcriptItems(session.cli, text, thread, session.name) };
 }
 
-async function sessionChatItems(hub, thread, session) {
+async function sessionChatItemsWithProof(hub, thread, session) {
   const key = `${thread.machine}/${session.name}`;
   const route = `/v1/sessions/${encodeURIComponent(session.name)}/transcript`;
   const store = hub.transcripts ??= new Map();
@@ -75,23 +75,31 @@ async function sessionChatItems(hub, thread, session) {
     if (ended && entry && entry.parsedKey === parsedKey && endedCheckedAt.has(entry) && now() - endedCheckedAt.get(entry) < ENDED_REVALIDATE_MS) {
       if (entry.hash === EMPTY_HASH) {
         const fallback = await readLocalFallback(session, store, key, entry, thread, parsedKey, now);
-        if (fallback) return fallback.items;
+        if (fallback) return { items: fallback.items, proved: false };
       }
       entry.lastRead = now();
-      return entry.parsed;
+      return { items: entry.parsed, proved: true };
     }
     const known = entry?.gen && entry.parsedKey === parsedKey ? `?known=${encodeURIComponent(`${entry.gen}:${entry.end}`)}` : '';
     let result = await hub.call(thread.machine, route + known, 'GET');
     if (result?.unchanged) {
       const current = store.get(key);
-      if (current && current.gen === result.gen && current.end === result.end) {
+      if (
+        current
+        && current.parsedKey === parsedKey
+        && typeof current.gen === 'string'
+        && current.gen.length > 0
+        && typeof current.end === 'number'
+        && current.gen === result.gen
+        && current.end === result.end
+      ) {
         if (current.hash === EMPTY_HASH) {
           const fallback = await readLocalFallback(session, store, key, current, thread, parsedKey, now);
-          if (fallback) return fallback.items;
+          if (fallback) return { items: fallback.items, proved: false };
         }
         current.lastRead = now();
         if (ended) endedCheckedAt.set(current, now());
-        return current.parsed;
+        return { items: current.parsed, proved: true };
       }
       result = await hub.call(thread.machine, route, 'GET');
     }
@@ -100,18 +108,17 @@ async function sessionChatItems(hub, thread, session) {
       if (current && current.parsedKey === parsedKey && current.gen === result.gen && typeof current.end === 'number' && typeof result.end === 'number' && result.end < current.end) {
         current.lastRead = now();
         if (ended) endedCheckedAt.set(current, now());
-        return current.parsed;
+        return { items: current.parsed, proved: true };
       }
       if (result.data === '') {
         // Preserve an existing populated entry against a no-gen empty receipt,
         // and keep consulting local transcript_path before caching an empty result.
         if (current && current.hash !== EMPTY_HASH && !result.gen) {
           current.lastRead = now();
-          if (ended) endedCheckedAt.set(current, now());
-          return current.parsed;
+          return { items: current.parsed, proved: false };
         }
         const fallback = await readLocalFallback(session, store, key, current, thread, parsedKey, now);
-        if (fallback) return fallback.items;
+        if (fallback) return { items: fallback.items, proved: false };
       }
       const hash = createHash('sha256').update(result.data).digest('hex');
       const parsed = current?.hash === hash && current.parsedKey === parsedKey
@@ -119,7 +126,7 @@ async function sessionChatItems(hub, thread, session) {
       const stored = { gen: result.gen, end: result.end, hash, parsedKey, parsed, lastRead: now(), thread: thread.id };
       store.set(key, stored);
       if (ended) endedCheckedAt.set(stored, now());
-      return parsed;
+      return { items: parsed, proved: true };
     }
   } catch {
     /* the service may be down or the session unknown to it */
@@ -129,16 +136,20 @@ async function sessionChatItems(hub, thread, session) {
       const current = store.get(key);
       if (current?.hash === hash && current.parsedKey === parsedKey) {
         current.lastRead = now();
-        return current.parsed;
+        return { items: current.parsed, proved: false };
       }
-      return module.exports.transcriptItems(session.cli, text, thread, session.name);
+      return { items: module.exports.transcriptItems(session.cli, text, thread, session.name), proved: false };
     }
   }
   const entry = store.get(key);
-  if (entry) { entry.lastRead = now(); return entry.parsed; }
+  if (entry) { entry.lastRead = now(); return { items: entry.parsed, proved: false }; }
   const text = session.transcript_path ? await fs.readFile(session.transcript_path, 'utf8').catch(() => '') : '';
-  if (text || !connectors.manifest(session.cli)) return module.exports.transcriptItems(session.cli, text, thread, session.name);
-  return [];
+  if (text || !connectors.manifest(session.cli)) return { items: module.exports.transcriptItems(session.cli, text, thread, session.name), proved: false };
+  return { items: [], proved: false };
+}
+
+async function sessionChatItems(hub, thread, session) {
+  return (await sessionChatItemsWithProof(hub, thread, session)).items;
 }
 
 // A reviewer's or verifier's report is the last assistant message of its turn.
@@ -219,9 +230,18 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
   }
   const canUsePrefetched = Boolean(prefetchedThread && thread === prefetchedThread);
   const leadSessions = (thread.sessions || []).filter((item) => item.role === 'lead');
-  const sessionParsed = canUsePrefetched && prefetched.sessionParsed !== undefined
-    ? prefetched.sessionParsed
-    : await Promise.all(leadSessions.map((session) => sessionChatItems(hub, thread, session)));
+  let sessionParsed;
+  let sessionProved;
+  if (canUsePrefetched && prefetched.sessionParsed !== undefined) {
+    sessionParsed = prefetched.sessionParsed;
+    sessionProved = Array.isArray(prefetched.sessionProved) && prefetched.sessionProved.length === leadSessions.length
+      ? prefetched.sessionProved
+      : leadSessions.map(() => false);
+  } else {
+    const sessionResults = await Promise.all(leadSessions.map((session) => sessionChatItemsWithProof(hub, thread, session)));
+    sessionParsed = sessionResults.map((entry) => entry.items);
+    sessionProved = sessionResults.map((entry) => entry.proved);
+  }
   const settingsStore = require('./settings.js');
   const settings = canUsePrefetched && prefetched.settings !== undefined
     ? prefetched.settings
@@ -262,6 +282,7 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
     slugPersisted,
     leadSessions,
     sessionParsed,
+    sessionProved,
     settings,
     notices,
     noticeVersion,
@@ -353,4 +374,4 @@ async function chatWithSnapshot(hub, id) {
   return { result, thread };
 }
 
-module.exports = { assembleChatFromDeps, cardBubble, chat, chatWithSnapshot, gatherDependencies, lastAssistantText, parentPrKey, sessionChatItems, sessionTranscript, stripStyleTrailer, textOf, transcriptItems, unwrap };
+module.exports = { assembleChatFromDeps, cardBubble, chat, chatWithSnapshot, gatherDependencies, lastAssistantText, parentPrKey, sessionChatItems, sessionChatItemsWithProof, sessionTranscript, stripStyleTrailer, textOf, transcriptItems, unwrap };

@@ -1712,3 +1712,259 @@ test('local fallback appearing after cached remote empty invalidates ended TTL a
   assert.deepEqual(JSON.parse(l3.bodyBytes.toString('utf8')).items.map((i) => i.text), ['live-local-appeared']);
   assert.equal(hubLive.transcripts.size, 0);
 });
+
+test('conditionalChat does not return 304 when machine transcript checks fail, return malformed/conflicting receipts, or miss cache, and recovers cleanly', async () => {
+  const { ChatResponseCache, conditionalChat } = require('../app/chat-cache.js');
+  const fsPromises = require('node:fs/promises');
+  const dir = await makeTemp('chat-r4-proof-');
+  const localTranscript = path.join(dir, 'live.jsonl');
+
+  const bigRows = Array.from({ length: 500 }, (_, i) => [
+    { type: 'user', origin: { kind: 'human' }, timestamp: `2026-01-01T00:00:${String(i % 60).padStart(2, '0')}.000Z`, message: { role: 'user', content: `Prompt ${i}` } },
+    { type: 'assistant', timestamp: `2026-01-01T00:01:${String(i % 60).padStart(2, '0')}.000Z`, message: { role: 'assistant', content: [{ type: 'text', text: `Reply ${i}` }] } },
+  ]).flat();
+  const populatedRaw = lines(bigRows);
+
+  // 1. Large cached live populated fixture: transport failure, malformed receipts, no-gen empty conflict, miss-path, and recovery
+  let mode = 'ok';
+  let decorateCalls = 0;
+  let now = 1_000;
+  const popThread = deepFreeze({
+    id: 't-r4-pop',
+    machine: 'm',
+    sessions: [{ name: 'wc-t-r4-pop-lead', role: 'lead', cli: 'claude', live: true }],
+    cards: [],
+    pinned: {},
+    queues: {},
+  });
+  const popHub = {
+    now: () => now,
+    transcripts: new Map(),
+    threadSnapshot: async () => popThread,
+    state: { settings: async () => null },
+    call: async (_m, route) => {
+      if (mode === 'throw') throw new Error('machine timeout');
+      if (mode === 'null') return null;
+      if (mode === 'empty-obj') return {};
+      if (mode === 'bad-data') return { data: 123 };
+      if (mode === 'bad-unchanged') return { unchanged: true };
+      if (mode === 'nogen-empty') return { offset: 0, data: '' };
+      return route.includes('?known=g-big%3A500')
+        ? { unchanged: true, gen: 'g-big', end: 500 }
+        : { data: populatedRaw, gen: 'g-big', end: 500 };
+    },
+  };
+  const cache = new ChatResponseCache({ maxBytes: 8 * 1024 * 1024, maxEntries: 16 });
+  const decorate = () => { decorateCalls++; };
+
+  const p1 = await conditionalChat(popHub, 't-r4-pop', { cache, decorate });
+  assert.equal(p1.status, 200);
+  assert.equal(JSON.parse(p1.bodyBytes.toString('utf8')).items.length, 1000);
+  assert.equal(decorateCalls, 1);
+
+  const p2 = await conditionalChat(popHub, 't-r4-pop', { ifNoneMatch: p1.etag, cache, decorate });
+  assert.equal(p2.status, 304);
+  assert.equal(p2.cacheHit, true);
+  assert.equal(decorateCalls, 1);
+
+  for (const failureMode of ['throw', 'throw', 'null', 'empty-obj', 'bad-data', 'bad-unchanged', 'nogen-empty']) {
+    mode = failureMode;
+    const failedRes = await conditionalChat(popHub, 't-r4-pop', { ifNoneMatch: p1.etag, cache, decorate });
+    assert.equal(failedRes.status, 200, `mode=${failureMode} must rebuild and return 200 instead of 304`);
+    assert.equal(failedRes.cacheHit, false);
+    assert.equal(JSON.parse(failedRes.bodyBytes.toString('utf8')).items.length, 1000, `mode=${failureMode} must preserve populated content`);
+    assert.equal(popHub.transcripts.get('m/wc-t-r4-pop-lead').parsed.length, 1000, `mode=${failureMode} must not lose cached transcript`);
+  }
+
+  // Miss path while machine is failing (hub.transcripts still has populated entry, cache cleared): must not publish or fallback304
+  cache.clear();
+  mode = 'throw';
+  const missFail = await conditionalChat(popHub, 't-r4-pop', { ifNoneMatch: p1.etag, cache, decorate });
+  assert.equal(missFail.status, 200);
+  assert.equal(missFail.cacheHit, false);
+  assert.equal(JSON.parse(missFail.bodyBytes.toString('utf8')).items.length, 1000);
+  assert.equal(cache.entries.size, 0, 'unproved miss must not populate response cache');
+
+  // Machine resumes: miss path rebuilds once, then subsequent healthy conditional checks return 304 without reassembly
+  mode = 'ok';
+  const afterResume = await conditionalChat(popHub, 't-r4-pop', { cache, decorate });
+  assert.equal(afterResume.status, 200);
+  const decBeforeHealthy = decorateCalls;
+  const resumedHit = await conditionalChat(popHub, 't-r4-pop', { ifNoneMatch: afterResume.etag, cache, decorate });
+  assert.equal(resumedHit.status, 304);
+  assert.equal(resumedHit.cacheHit, true);
+  assert.equal(decorateCalls, decBeforeHealthy, 'healthy check after recovery must return 304 without reassembly');
+
+  // Also verify direct cached-hit recovery without cache.clear(): fail -> resume -> immediate 304 without reassembly
+  mode = 'throw';
+  const hitFail = await conditionalChat(popHub, 't-r4-pop', { ifNoneMatch: afterResume.etag, cache, decorate });
+  assert.equal(hitFail.status, 200);
+  const decAfterHitFail = decorateCalls;
+  mode = 'ok';
+  const immediateRecoveryHit = await conditionalChat(popHub, 't-r4-pop', { ifNoneMatch: afterResume.etag, cache, decorate });
+  assert.equal(immediateRecoveryHit.status, 304);
+  assert.equal(immediateRecoveryHit.cacheHit, true);
+  assert.equal(decorateCalls, decAfterHitFail, 'recovery on cached entry must return 304 without reassembly');
+
+  // 2. Valid empty live fixture when subsequent check fails -> 200, then recovers -> 304
+  let emptyMode = 'ok';
+  let emptyDecorateCalls = 0;
+  const emptyThread = deepFreeze({
+    id: 't-r4-empty',
+    machine: 'm',
+    sessions: [{ name: 'wc-t-r4-empty-lead', role: 'lead', cli: 'claude', live: true }],
+    cards: [],
+    pinned: {},
+    queues: {},
+  });
+  const emptyHub = {
+    now: () => now,
+    transcripts: new Map(),
+    threadSnapshot: async () => emptyThread,
+    state: { settings: async () => null },
+    call: async (_m, route) => {
+      if (emptyMode === 'throw') throw new Error('machine down');
+      if (emptyMode === 'bad-unchanged') return { unchanged: true };
+      return route.includes('?known=g0%3A0') ? { unchanged: true, gen: 'g0', end: 0 } : { offset: 0, data: '', gen: 'g0', end: 0 };
+    },
+  };
+  const emptyDecorate = () => { emptyDecorateCalls++; };
+  const em1 = await conditionalChat(emptyHub, 't-r4-empty', { cache, decorate: emptyDecorate });
+  assert.equal(em1.status, 200);
+  assert.deepEqual(JSON.parse(em1.bodyBytes.toString('utf8')).items, []);
+  const em2 = await conditionalChat(emptyHub, 't-r4-empty', { ifNoneMatch: em1.etag, cache, decorate: emptyDecorate });
+  assert.equal(em2.status, 304);
+  assert.equal(em2.cacheHit, true);
+  assert.equal(emptyDecorateCalls, 1);
+
+  for (const failureMode of ['throw', 'bad-unchanged']) {
+    emptyMode = failureMode;
+    const emFail = await conditionalChat(emptyHub, 't-r4-empty', { ifNoneMatch: em1.etag, cache, decorate: emptyDecorate });
+    assert.equal(emFail.status, 200, `empty fixture mode=${failureMode} must not return 304`);
+    assert.deepEqual(JSON.parse(emFail.bodyBytes.toString('utf8')).items, []);
+  }
+  const decBeforeEmptyResume = emptyDecorateCalls;
+  emptyMode = 'ok';
+  const emResume = await conditionalChat(emptyHub, 't-r4-empty', { ifNoneMatch: em1.etag, cache, decorate: emptyDecorate });
+  assert.equal(emResume.status, 304);
+  assert.equal(emResume.cacheHit, true);
+  assert.equal(emptyDecorateCalls, decBeforeEmptyResume);
+
+  // 3. Ended populated session receiving no-gen empty receipt after 30s TTL must not refresh TTL or return 304
+  let endedMode = 'ok';
+  let endedNow = 1_000;
+  let endedCalls = 0;
+  const endedThread = deepFreeze({
+    id: 't-r4-ended-pop',
+    machine: 'm',
+    sessions: [{ name: 'wc-t-r4-ended-pop-lead', role: 'lead', cli: 'claude', live: false, ended_at: '2026-01-01T00:00:00Z' }],
+    cards: [],
+    pinned: {},
+    queues: {},
+  });
+  const endedHub = {
+    now: () => endedNow,
+    transcripts: new Map(),
+    threadSnapshot: async () => endedThread,
+    state: { settings: async () => null },
+    call: async (_m, route) => {
+      endedCalls++;
+      if (endedMode === 'nogen-empty') return { offset: 0, data: '' };
+      return route.includes('?known=g-end%3A500') ? { unchanged: true, gen: 'g-end', end: 500 } : { data: populatedRaw, gen: 'g-end', end: 500 };
+    },
+  };
+  const en1 = await conditionalChat(endedHub, 't-r4-ended-pop', { cache });
+  assert.equal(en1.status, 200);
+  endedNow += 31_000;
+  endedMode = 'nogen-empty';
+  const enConflict = await conditionalChat(endedHub, 't-r4-ended-pop', { ifNoneMatch: en1.etag, cache });
+  assert.equal(enConflict.status, 200);
+  assert.equal(JSON.parse(enConflict.bodyBytes.toString('utf8')).items.length, 1000);
+  // 5s later, ended session must STILL revalidate (TTL was not refreshed by conflicting no-gen empty)
+  endedNow += 5_000;
+  endedMode = 'ok';
+  const enRecover = await conditionalChat(endedHub, 't-r4-ended-pop', { ifNoneMatch: en1.etag, cache });
+  assert.equal(enRecover.status, 304);
+  assert.equal(endedCalls, 3);
+
+  // 4. Local fallback on failed machine (no hub.transcripts entry) must not trigger fallback304 and must pick up late edits
+  await fsPromises.writeFile(localTranscript, lines([{ type: 'user', origin: { kind: 'human' }, message: { content: 'local-1' } }]));
+  const localFailThread = deepFreeze({
+    id: 't-r4-local',
+    machine: 'm',
+    sessions: [{ name: 'wc-t-r4-local-lead', role: 'lead', cli: 'claude', live: true, transcript_path: localTranscript }],
+    cards: [],
+    pinned: {},
+    queues: {},
+  });
+  const localFailHub = {
+    now: () => now,
+    transcripts: new Map(),
+    threadSnapshot: async () => localFailThread,
+    state: { settings: async () => null },
+    call: async () => { throw new Error('machine down'); },
+  };
+  const lf1 = await conditionalChat(localFailHub, 't-r4-local', { cache });
+  assert.equal(lf1.status, 200);
+  const lf2 = await conditionalChat(localFailHub, 't-r4-local', { ifNoneMatch: lf1.etag, cache });
+  assert.equal(lf2.status, 200, 'unproved local fallback must not return fallback304');
+  await fsPromises.writeFile(localTranscript, lines([
+    { type: 'user', origin: { kind: 'human' }, message: { content: 'local-1' } },
+    { type: 'user', origin: { kind: 'human' }, message: { content: 'local-2-late' } },
+  ]));
+  const lf3 = await conditionalChat(localFailHub, 't-r4-local', { ifNoneMatch: lf1.etag, cache });
+  assert.equal(lf3.status, 200);
+  assert.deepEqual(JSON.parse(lf3.bodyBytes.toString('utf8')).items.map((i) => i.text), ['local-1', 'local-2-late']);
+});
+
+test('concurrent healthy and failed conditionalChat reads keep freshness proof request-local', async () => {
+  const { ChatResponseCache, conditionalChat } = require('../app/chat-cache.js');
+  const raw = lines([{ type: 'user', origin: { kind: 'human' }, message: { content: 'concurrent-msg' } }]);
+  const thread = deepFreeze({
+    id: 't-r4-concurrent',
+    machine: 'm',
+    sessions: [{ name: 'wc-t-r4-concurrent-lead', role: 'lead', cli: 'claude', live: true }],
+    cards: [],
+    pinned: {},
+    queues: {},
+  });
+
+  let callIndex = 0;
+  let releaseFailed;
+  const failedGate = new Promise((resolve) => { releaseFailed = resolve; });
+  let failedStarted;
+  const failedReady = new Promise((resolve) => { failedStarted = resolve; });
+
+  const hub = {
+    now: () => 1_000,
+    transcripts: new Map(),
+    threadSnapshot: async () => thread,
+    state: { settings: async () => null },
+    call: async (_m, route) => {
+      callIndex++;
+      if (callIndex === 1) return { data: raw, gen: 'g1', end: 10 };
+      if (callIndex === 2) {
+        failedStarted();
+        await failedGate;
+        throw new Error('request-2 failed');
+      }
+      return route.includes('?known=g1%3A10') ? { unchanged: true, gen: 'g1', end: 10 } : { data: raw, gen: 'g1', end: 10 };
+    },
+  };
+  const cache = new ChatResponseCache();
+  const seed = await conditionalChat(hub, 't-r4-concurrent', { cache });
+  assert.equal(seed.status, 200);
+
+  // Start request 2 (will fail), wait until it is in-flight, then run request 3 (healthy)
+  const failedReq = conditionalChat(hub, 't-r4-concurrent', { ifNoneMatch: seed.etag, cache });
+  await failedReady;
+  const healthyReq = await conditionalChat(hub, 't-r4-concurrent', { ifNoneMatch: seed.etag, cache });
+  assert.equal(healthyReq.status, 304, 'concurrent healthy read must still succeed with 304');
+  assert.equal(healthyReq.cacheHit, true);
+
+  releaseFailed();
+  const failedRes = await failedReq;
+  assert.equal(failedRes.status, 200, 'concurrent healthy read must not certify failed read as 304');
+  assert.equal(failedRes.cacheHit, false);
+  assert.deepEqual(JSON.parse(failedRes.bodyBytes.toString('utf8')).items.map((i) => i.text), ['concurrent-msg']);
+});
