@@ -478,7 +478,7 @@ Empty. W1 settled in D6.
 
 ### Round 24 — 2026-12-05
 
-**Lanes:** to be recorded from the start receipts.
+**Lanes:** intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
 
 **Changed since Round 23:** Identify initial spool wait, each relay request, and retry gaps. Separate first receipt from the matching preparation receipt, timestamp bridge entry, and explain live Codex step flushing.
 
