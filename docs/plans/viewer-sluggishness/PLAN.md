@@ -123,3 +123,5 @@ Keep application changes in the viewer. Update its router and API contract where
 ## Log
 
 - Ready check passed on hearth. The viewer and machine services are reachable and started together from the same checkout. The lead session is ready and Codex preflight passed.
+
+- 2026-12-06 — Merged current origin/main at 43ff7dd6a before integrating workers. Preserve the new live lead restart recovery fields and UI paths.
