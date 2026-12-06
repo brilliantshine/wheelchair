@@ -293,7 +293,7 @@ created: 2026-12-06
 
 ### Round 17 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 16:** Wait for ordinary delivery if guarded Send now or a shared turn boundary is unavailable, and test unread completion evidence and a Handoff freeze before dispatch.
 
