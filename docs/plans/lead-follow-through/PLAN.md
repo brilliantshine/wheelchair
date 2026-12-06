@@ -73,6 +73,7 @@ Empty.
 | F25 | Keep saved cancellation and workflow outcomes authoritative in every restart path. | Later notifications or changed settings should not launch stopped work or repeat settled decisions. | review-round-14 |
 | F26 | Record switch intent, member push outcomes and the actual verification and terminal results at their source. | A restart or settings change should preserve the outcome the lead already observed or committed to report. | review-round-15 |
 | F27 | Resume saved switch and PR work from the evidence of the step already reached. | Machine and lead restarts need the same evidence as uninterrupted work. | review-round-16 |
+| F28 | Commit a switch when its matching readiness arrives and reconcile a saved follow-up by identity. | Lost responses must preserve the chosen account and the original follow-up thread. | review-round-17 |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -208,13 +209,18 @@ browser-local actions and technical retries as new inputs. A passive context can
    Save the full switch intent alongside the limit and work bindings before scheduling switch
    dispatch. Reconcile it after restart under the original switch ID, including while no
    continuation submit exists. On the machine, save the original session state and persist
-   respawn intent before dispatch. Startup and same-ID retries reconcile that attempt.
+   respawn intent before dispatch. Keep one machine owner from preparation through respawn.
+   A same-ID retry while the owner can still dispatch returns pending. Reconcile an orphaned
+   attempt only after excluding any outstanding respawn from the old owner or its command.
    Before respawn intent, or when the original pane is confirmed unchanged, restore the
    original state and report failure. After respawn intent, use the switch identity on
    the launched pane to recover readiness without another respawn. If neither pane can
    be identified, use the existing failed-resume stop path and report failure once stop
    or absence is confirmed. Persist and replay the matching readiness or failure.
-   On switch readiness and on limit expiry, check
+   Matching readiness commits the saved destination account and switch history together with
+   the exact continuation decision, even if request acknowledgement has yet to arrive.
+   Acknowledgement and readiness replay converge on the same switch ID and cannot repeat
+   history or enqueue a second continuation. On switch readiness and on limit expiry, check
    the saved work and withdrawal before enqueueing a continuation, using a stable queue identity.
    Retire a continuation solely for withdrawn work. Preserve unrelated eligible work.
 
@@ -383,6 +389,8 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   work missed the merge, the single-repo dependent stub with missed commits, or the multi-repo
   independent stub with missed member commits and any required open-sibling notice, settles the
   handoff in place of Done and Check.
+  Reserve a stable child ID on the handoff before saving a required follow-up stub. A retry
+  reconciles any child already saved under that identity and completes the parent card once.
   Pushing, changing phase, opening a PR or posting Done alone cannot clear steps still due. For a
   terminal blocker such as a confirmed closed PR, require the existing terminal workflow condition
   and exact public explanation. A card wait does not count as terminal.
@@ -559,6 +567,9 @@ sub-lead starts verification but before its result reaches the hub.
 Test machine restart before respawn intent and after respawn but before readiness persistence,
 lead restart before Done after a Full result and a change to Skip, a closed-PR reply still
 owed when the PR reopens, and a landed member push whose authorized PR is still missing.
+Test matching switch readiness arriving before acknowledgement, a same-ID retry while the
+original owner is preparing the switch, and an interrupted parent save after creating its
+required follow-up thread.
 
 Run the affected fixtures in the existing isolated viewer and machine harnesses:
 
@@ -566,6 +577,7 @@ Run the affected fixtures in the existing isolated viewer and machine harnesses:
 - Public chat, tool steps, all connector renderers and prompt contract: `node --test viewer/test/app-chat.test.js viewer/test/protocol-rules.test.js`. Also check the rendered lead prompt from the machine prompt builder.
 - PR readiness, Done, check and post-verification: `node --test viewer/test/app-done-gate.test.js`.
 - Durable submit, turn-end ordering, connector and machine checks: `node --test machine/test/service.test.js machine/test/agy-submit-recovery.test.js machine/test/name-guard.test.js machine/test/connectors-contract.test.js`.
+- Account-switch ordering, reconciliation and replay: `node --test viewer/test/app-switch.test.js machine/test/switch.test.js machine/test/switch-http.test.js`.
 - Add any dedicated follow-through test files to the corresponding targeted command and confirm the test picker covers them. Keep synthetic inputs and isolated temp state.
 
 ## Accepted Risks
@@ -877,6 +889,15 @@ Intent review reported no findings.
 **Changed since Round 16:** Recover an interrupted machine switch from its pane identity,
 give the lead the saved verification cycle before Done, resume an owed closed-PR reply,
 and open an authorized member PR when its push already landed.
+
+Intent review reported no findings.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| Mechanics | major | Matching readiness can arrive before acknowledgement and leave the old account recorded (`viewer/app/sessions.js:794–810,918–926`). | upheld | Commit the destination and exact continuation decision together at matching readiness. |
+| Mechanics | major | Same-ID retry can fail an attempt with a live respawn owner (`machine/service.js:1078–1125`). | upheld | Keep retries pending while the owner can act and exclude outstanding dispatch before reconciliation. |
+| Mechanics | minor | Saving a child before its parent card can duplicate a required follow-up (`viewer/app/cards.js:412–424`). | upheld | Save a stable child ID and reuse it when recovering the parent card. |
+| Mechanics | minor | The targeted checks omit the existing switch suites (`CONTRIBUTING.md:79`). | upheld | Add the viewer and machine switch fixtures to targeted validation. |
 
 ## Prior Work
 
