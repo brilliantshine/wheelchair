@@ -698,10 +698,15 @@ Intent review reported no findings.
 
 ### Round 6 — 2026-12-05
 
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
 **Changed since Round 5:** Resolve peer replays from saved outcomes and surface uncertain answers.
 Save verifier quiet escalation while the lead is offline. Persist visibility before dispatch and
 through settlement for all private input classes. Finish exact-head post-Done cards during
 multi-repo restart.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
