@@ -374,6 +374,7 @@ class MachineService {
     this.idleTurnGraceMs = options.idleTurnGraceMs ?? 20_000;
     this.submitQueues = new Map(); this.submitting = new Set(); this.idleSince = new Map();
     this.pendingPastes = new Map(); this.readyChecks = new Set();
+    this.protectedReadiness = new WeakMap();
     this.acceptedSubmits = new Map(); this.compactionWatchers = new Map();
     this.toolRuns = new Map();
     this.projectToolsBoot = crypto.randomUUID();
@@ -1180,7 +1181,7 @@ class MachineService {
       }
       return { accepted: true, switch_id: input.switch_id, state: prior.state };
     }
-    if (Object.values(session.switches).some(item => item.state === 'running')) throw Object.assign(new Error('switch already running'), { status: 409 });
+    if (this.protectedReadiness.has(session) || Object.values(session.switches).some(item => item.state === 'running')) throw Object.assign(new Error('switch already running'), { status: 409 });
     const live = this.liveTmux();
     if (!live || !live.has(name)) throw Object.assign(new Error('session is not running'), { status: 409 });
     if (isProtected) {
@@ -1239,6 +1240,7 @@ class MachineService {
     const session = this.managed(name);
     const sw = Object.hasOwn(session.switches || {}, id) ? session.switches[id] : null;
     if (!sw) throw Object.assign(new Error('unknown switch'), { status: 404 });
+    if (this.protectedReadiness.get(session) === id) return { switch_id: id, state: 'running' };
     if (sw.state === 'done') {
       return {
         switch_id: id,
@@ -1768,9 +1770,17 @@ class MachineService {
         catch (error) { this.log(error); submitted = false; }
       }
       if (submitted) {
-        session.status = 'ready'; session.ready_at = new Date().toISOString();
+        const previousStatus = session.status;
+        const previousReadyAt = session.ready_at;
         const switchId = session.active_switch || null;
-        const sw = switchId ? session.switches?.[switchId] : null;
+        const previousSwitch = switchId ? session.switches?.[switchId] : null;
+        const sw = previousSwitch?.protected ? { ...previousSwitch } : previousSwitch;
+        if (sw?.protected) {
+          // Keep lookups and submissions behind the same write as the ready event.
+          this.protectedReadiness.set(session, switchId);
+          session.switches[switchId] = sw;
+        }
+        session.status = 'ready'; session.ready_at = new Date().toISOString();
         if (sw) {
           sw.state = 'done';
           sw.pane_generation = session.pane_generation || 1;
@@ -1780,7 +1790,21 @@ class MachineService {
           if (sw.protected) { sw.phase = 'ready'; delete sw.snapshot; }
         }
         if (switchId) delete session.active_switch;
-        await this.persistSessions();
+        try {
+          await this.persistSessions();
+        } catch (error) {
+          if (sw?.protected) {
+            session.switches[switchId] = previousSwitch;
+            if (!session.end_reason && session.status === 'ready') {
+              session.status = previousStatus;
+              session.ready_at = previousReadyAt;
+              session.active_switch = switchId;
+            }
+          }
+          throw error;
+        } finally {
+          if (sw?.protected) this.protectedReadiness.delete(session);
+        }
         await this.emitEvent({
           type: 'ready',
           session: session.name,
@@ -1996,6 +2020,7 @@ class MachineService {
     const assertLive = () => {
       if (this.sessions[name] !== session) throw Object.assign(new Error('session is not ready'), { status: 409 });
       if (session.end_reason) throw Object.assign(new Error(session.end_reason), { status: 409 });
+      if (this.protectedReadiness.has(session)) throw Object.assign(new Error('session is not ready'), { status: 409 });
       if (!(allowStarting ? ['starting', 'stuck'].includes(session.status) : session.status === 'ready'))
         throw Object.assign(new Error('session is not ready'), { status: 409 });
     };

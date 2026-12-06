@@ -110,6 +110,55 @@ const route = f => `/v1/sessions/${f.session.name}/switch`;
 const events = f => f.hub.calls.filter(c => c.path.endsWith('/events')).map(c => JSON.parse(c.body));
 const postSwitch = (f, input = f.input) => api(f.env, 'POST', route(f), input, hubHeader);
 
+test('protected switch lookup waits for durable readiness and retries a failed write', { timeout: 30_000 }, async t => {
+  const f = await setup('codex', 'lead');
+  const machine = f.env.instance;
+  f.session.turn_active = false;
+  const tmuxBin = path.join(f.env.fake.bin, 'tmux');
+  await fs.writeFile(tmuxBin, (await fs.readFile(tmuxBin, 'utf8'))
+    .replace('  tmux:capture-pane)', '  tmux:display-message) echo 1001 ;;\n  tmux:capture-pane)'));
+  const id = 'durable-lookup';
+  const body = { ...f.input, switch_id: id, protected: true, from: 'default-gpt', source_generation: 1 };
+  const endpoint = `${route(f)}/${id}`;
+  const persist = machine.persistSessions.bind(machine);
+  let atReadyWrite, finishWrite;
+  const writing = new Promise(resolve => { atReadyWrite = resolve; });
+  const writeGate = new Promise(resolve => { finishWrite = resolve; });
+  let checking;
+  t.after(async () => {
+    finishWrite();
+    await checking;
+    await f.close();
+  });
+  assert.equal((await postSwitch(f, body)).status, 202);
+  await waitFor(async () => {
+    const stored = JSON.parse(await fs.readFile(machine.sessionsPath, 'utf8'));
+    return stored[f.session.name].switches[id]?.phase === 'respawned';
+  });
+  machine.persistSessions = async () => {
+    atReadyWrite();
+    await writeGate;
+    throw new Error('readiness write failed');
+  };
+  checking = assert.rejects(machine.checkReady(f.session), /readiness write failed/);
+  await writing;
+  const stored = JSON.parse(await fs.readFile(machine.sessionsPath, 'utf8'));
+  assert.equal(stored[f.session.name].switches[id].state, 'running');
+  assert.equal((await api(f.env, 'GET', endpoint, undefined, hubHeader)).body.state, 'running');
+  assert.equal((await postSwitch(f, body)).body.state, 'running');
+  assert.equal(events(f).some(event => event.type === 'ready' && event.switch_id === id), false);
+
+  finishWrite();
+  await checking;
+  assert.equal((await api(f.env, 'GET', endpoint, undefined, hubHeader)).body.state, 'running');
+  machine.persistSessions = persist;
+  assert.equal(await machine.checkReady(f.session), true);
+  assert.equal((await api(f.env, 'GET', endpoint, undefined, hubHeader)).body.state, 'done');
+  const ready = JSON.parse(await fs.readFile(machine.sessionsPath, 'utf8'));
+  assert.equal(ready[f.session.name].switches[id].phase, 'ready');
+  assert.equal(events(f).filter(event => event.type === 'ready' && event.switch_id === id).length, 1);
+});
+
 test('overlapping protected switch posts with the same ID admit one respawn', { timeout: 30_000 }, async t => {
   const f = await setup('codex', 'lead');
   const machine = f.env.instance;

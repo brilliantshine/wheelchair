@@ -6,7 +6,7 @@ A thread is a place to describe work and follow it through to a pull request, a 
 
 A thread has its own worktree, a separate checkout of the project, and branch, a separate line of changes. Choose a project and machine and describe your request. A project with several repositories has a checkout for each; see [multi-repo projects](multi-repo.md). When the project has board groups, choose a **Group** on the New thread screen: **Auto (let lead pick)** is the default, or choose a group or **Ungrouped**.
 
-Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:861`, `viewer/pages/new.html:19`, `viewer/pages/new.html:21`, `viewer/pages/new.html:44`, `protocol/app/repo-law.md:3`
+Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:862`, `viewer/pages/new.html:19`, `viewer/pages/new.html:21`, `viewer/pages/new.html:44`, `protocol/app/repo-law.md:3`
 
 
 ## How do I try a thread in my own copy?
@@ -35,7 +35,7 @@ While a Claude, Codex, or Antigravity lead is busy on a turn, tap **Send now** o
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`, so pressing Enter directly in an Antigravity session's browser terminal while it is busy also joins the running turn, matching Claude and Codex. Antigravity sessions started before this update need a restart to pick up the setting.
 
-Source: `viewer/pages/thread.js:1405`, `viewer/app/sessions.js:669`, `viewer/app/sessions.js:673`, `viewer/app/sessions.js:706`, `viewer/app/sessions.js:709`, `viewer/app/sessions.js:785`, `viewer/app/sessions.js:788`, `viewer/app/sessions.js:808`, `viewer/app/sessions.js:926`, `machine/service.js:2050-2061`, `connectors/agy/machine.js:169`
+Source: `viewer/pages/thread.js:1405`, `viewer/app/sessions.js:669`, `viewer/app/sessions.js:673`, `viewer/app/sessions.js:706`, `viewer/app/sessions.js:709`, `viewer/app/sessions.js:785`, `viewer/app/sessions.js:788`, `viewer/app/sessions.js:808`, `viewer/app/sessions.js:926`, `machine/service.js:2075-2086`, `connectors/agy/machine.js:169`
 
 ### Can I take back a queued message?
 
@@ -123,4 +123,4 @@ When the lead is no longer live and the thread is eligible, **Restart lead** sta
 
 A package coordinator can archive once every linked part owned here is archived or has merged its current work. A reopened part or a linked part still starting blocks archive. A finished confirmed roadmap also needs its current closing summary card.
 
-Source: `viewer/pages/thread.js:1167`, `viewer/pages/thread.js:1017`, `protocol/app/lead.md:1181`, `viewer/pages/thread.js:583`, `viewer/app/threads.js:395`, `viewer/app/threads.js:397`, `protocol/app/lead.md:1319`, `viewer/app/threads.js:421-443`, `viewer/app/threads.js:463`, `viewer/app/threads.js:476`, `viewer/app/threads.js:493`, `viewer/app/threads.js:500`, `viewer/pages/threads.js:228`, `viewer/app/views.js:40`, `machine/service.js:2179`, `machine/service.js:2181`, `machine/service.js:2184`, `machine/service.js:2245`, `machine/service.js:2267`, `machine/service.js:2270`, `machine/service.js:2274`, `machine/service.js:2279`, `machine/service.js:2282`, `machine/service.js:2285`
+Source: `viewer/pages/thread.js:1167`, `viewer/pages/thread.js:1017`, `protocol/app/lead.md:1181`, `viewer/pages/thread.js:583`, `viewer/app/threads.js:395`, `viewer/app/threads.js:397`, `protocol/app/lead.md:1319`, `viewer/app/threads.js:421-443`, `viewer/app/threads.js:463`, `viewer/app/threads.js:476`, `viewer/app/threads.js:493`, `viewer/app/threads.js:500`, `viewer/pages/threads.js:228`, `viewer/app/views.js:40`, `machine/service.js:2204`, `machine/service.js:2206`, `machine/service.js:2209`, `machine/service.js:2270`, `machine/service.js:2292`, `machine/service.js:2295`, `machine/service.js:2299`, `machine/service.js:2304`, `machine/service.js:2307`, `machine/service.js:2310`
