@@ -87,6 +87,15 @@ created: 2026-12-06
 | Mechanics | Minor | Unsent restart context can show stale receipt state. | upheld | Render from settled history before pinning the context. |
 | Mechanics | Minor | Validation omits the machine name guard selected by the picker. | upheld | Add the targeted command. |
 
+### Round 2 — 2026-12-06
+
+**Lanes:** Starts pending.
+
+**Changed since Round 1:** Automatic unsent finalization, completion and usage before queue release, ownership of buffered drafts, Send now ordering and retry intent, Archive gating, refreshed restart context, and an added targeted test command.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
