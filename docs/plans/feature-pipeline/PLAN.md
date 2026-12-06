@@ -86,6 +86,7 @@ Empty. The Spec covers refresh, focus, and saved background behavior.
 | Intent | major | The original Spec scope missed the Projects Work guide entry required by repo law. | upheld | Fixed with the matching mechanics finding. The revised Spec names the Projects and tools answer and its index entry. |
 
 ### Round 2 — 2026-12-05
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 1:** The Spec now defines when selected-project data is ready, focus recovery if the rail disappears, an operable overflow cue near stage headings, explicit keyboard overflow coverage, the name-guard check, and the direct Projects Work guide entry.
 
