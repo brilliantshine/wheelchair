@@ -27,6 +27,7 @@ created: 2026-12-06
 | 9 | Keep current build-approval recovery in scope. | Collin chose Keep going on the build-approval recovery card. | user |
 | 10 | Keep resumable build acceptance and pending answers in scope. | Collin chose Keep going on the restart recovery review card. | user |
 | 11 | Keep earlier scope changes and interrupted answer relays in restart recovery. | Collin chose Keep going on the restart safeguards card. | user |
+| 12 | Continue with shared approval ordering and durable answer recovery. | Collin chose Keep going on the restart recovery card. | user |
 
 ## Spec
 
@@ -276,6 +277,15 @@ created: 2026-12-06
 | Mechanics | major | A saved answer or relay event could lose its recovery notice across hub exit. | upheld | Save the notice or a durable obligation with the triggering change. |
 | Mechanics | major | Rare path: a delayed Antigravity Stop hook may follow a synthetic end and a new submit. | accepted-risk | Record the narrow pre-existing connector timing window. |
 | Mechanics | minor | Handoff could treat inapplicable approval as a historical build start. | upheld | Teach the handoff stage check to honor applicability. |
+
+### Round 16 — 2026-12-06
+
+**Lanes:** Pending session placement.
+
+**Changed since Round 15:** Limit direct answer recovery to interrupted relays and preserve the lead's plan steps, share the earlier-input gate across both approval paths, save answer-recovery obligations, keep handoff eligibility correct, and record the Antigravity timing risk.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
 
 ## Prior Work
 
