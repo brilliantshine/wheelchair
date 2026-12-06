@@ -133,6 +133,9 @@ function closeSessionHolds(thread, sessionName, now = new Date().toISOString()) 
     target.permission_open = false;
     target.needs_open = false;
     delete target.restart_hold;
+    require('./lead-recovery.js').clearOnStop(thread, target);
+    delete target.managed_turn_generation;
+    delete target.managed_turn_guard;
   }
   for (const card of thread.cards || []) {
     if (

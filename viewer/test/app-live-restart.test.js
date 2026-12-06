@@ -204,6 +204,44 @@ async function api(hub, method, urlPath, body) {
   return { status, body: json };
 }
 
+test('a confirmed live restart settles protected recovery for the stopped lead', async () => {
+  const { hub } = await makeFixture();
+  const thread = await seedLiveThread(hub, { cli: 'codex', provider: 'gpt' });
+  const oldLead = thread.sessions[0];
+  Object.assign(oldLead, {
+    cli: 'codex',
+    provider: 'gpt',
+    account: 'default-gpt',
+    switching: { id: 'switch-1' },
+    recovery: { needs_card: 'recovery-card' },
+    active_submit_id: 'submit-1',
+    managed_turn_generation: 'turn-1',
+    managed_turn_guard: { generation: 'turn-1' },
+  });
+  thread.cards.push({
+    id: 'recovery-card',
+    kind: 'needs',
+    title: 'Lead model recovery needed',
+    system: true,
+    session: oldLead.name,
+    answered: false,
+  });
+  await hub.save(thread);
+
+  const reply = await api(hub, 'POST', '/threads/t1/restart', {
+    expected_lead: oldLead.name,
+    attempt_id: 'restart-during-protected-recovery',
+  });
+  assert.equal(reply.body.state, 'succeeded');
+  const updated = await hub.thread(thread.id);
+  const stopped = updated.sessions.find((session) => session.name === oldLead.name);
+  assert.equal(stopped.live, false);
+  for (const key of ['switching', 'recovery', 'active_submit_id', 'managed_turn_generation', 'managed_turn_guard']) {
+    assert.equal(Object.hasOwn(stopped, key), false, key);
+  }
+  assert.equal(updated.cards.find((card) => card.id === 'recovery-card').answered, true);
+});
+
 test('target, attempt_id validation, stale replay, and compatibility before disturbing outgoing lead', async () => {
   const { hub, machine } = await makeFixture({ codeVersion: 'v1', liveRestartCap: 1 });
   await seedLiveThread(hub, { id: 't1' });
