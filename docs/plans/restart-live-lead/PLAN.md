@@ -723,7 +723,7 @@ flowchart TD
 | R12 | tricky — Preserve replacement failure cards through late outgoing callbacks | viewer/app/sessions.js and restart queue tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-21 | restart queue and hub | done |
 | R13 | tricky — Keep a nonconfirming launch inspection pending | viewer/app/live-restart.js and lifecycle tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-20 | live restart, project removal and handoff | done |
 | R14 | tricky — Recheck the selected provider’s effective permission | same isolated checkout and owner as R13 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-20 | live restart, project removal and handoff | done |
-| R15 | tricky — Restore ordinary machine-start and cancellation compatibility | machine/service.js and focused machine tests | — | — | Kimi, multi-repo workspace, service and name guard | pending |
+| R15 | tricky — Restore ordinary machine-start and cancellation compatibility | machine/service.js and focused machine tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-23 | Kimi, multi-repo workspace, service and name guard | in_progress |
 | R16 | tricky — Stabilize the existing approval card press browser coverage | viewer/test/app-threads.spec.js | — | — | focused and repeated card press specs | pending |
 
 ## Log
