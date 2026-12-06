@@ -45,6 +45,7 @@ async function sessionTranscript(hub, thread, session, { strict = false, timeout
 
 const endedCheckedAt = new WeakMap();
 const ENDED_REVALIDATE_MS = 30_000;
+const EMPTY_HASH = createHash('sha256').update('').digest('hex');
 
 async function sessionChatItems(hub, thread, session) {
   const key = `${thread.machine}/${session.name}`;
@@ -63,14 +64,30 @@ async function sessionChatItems(hub, thread, session) {
       if (current && current.gen === result.gen && current.end === result.end) { current.lastRead = now(); if (ended) endedCheckedAt.set(current, now()); return current.parsed; }
       result = await hub.call(thread.machine, route, 'GET');
     }
-    if (result?.data) {
-      const hash = createHash('sha256').update(result.data).digest('hex');
+    if (typeof result?.data === 'string') {
       const current = store.get(key);
       if (current && current.parsedKey === parsedKey && current.gen === result.gen && typeof current.end === 'number' && typeof result.end === 'number' && result.end < current.end) {
         current.lastRead = now();
         if (ended) endedCheckedAt.set(current, now());
         return current.parsed;
       }
+      if (result.data === '') {
+        // Preserve an existing populated entry against a no-gen empty receipt,
+        // and keep consulting local transcript_path before caching an empty result.
+        if (current && current.hash !== EMPTY_HASH && !result.gen) {
+          current.lastRead = now();
+          if (ended) endedCheckedAt.set(current, now());
+          return current.parsed;
+        }
+        if (session.transcript_path) {
+          const text = await fs.readFile(session.transcript_path, 'utf8').catch(() => '');
+          if (text) {
+            if (current?.hash === EMPTY_HASH) store.delete(key);
+            return module.exports.transcriptItems(session.cli, text, thread, session.name);
+          }
+        }
+      }
+      const hash = createHash('sha256').update(result.data).digest('hex');
       const parsed = current?.hash === hash && current.parsedKey === parsedKey
         ? current.parsed : module.exports.transcriptItems(session.cli, result.data, thread, session.name);
       const stored = { gen: result.gen, end: result.end, hash, parsedKey, parsed, lastRead: now(), thread: thread.id };

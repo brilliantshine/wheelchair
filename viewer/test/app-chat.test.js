@@ -1346,3 +1346,192 @@ test('decorateChatResult and GET /threads/:id/chat route preserve exact wire hea
   assert.equal(second.body.length, 0);
   assert.equal(serializeChatResponse(undefined), undefined);
 });
+
+test('conditionalChat caches large mixed populated and no-gen empty historical lead transcripts across 304s and detects late writes', async () => {
+  const { ChatResponseCache, conditionalChat } = require('../app/chat-cache.js');
+  const cache = new ChatResponseCache({ maxBytes: 4 * 1024 * 1024, maxEntries: 16 });
+  const bigRows = Array.from({ length: 500 }, (_, i) => [
+    { type: 'user', origin: { kind: 'human' }, timestamp: `2026-01-01T00:00:${String(i % 60).padStart(2, '0')}.000Z`, message: { role: 'user', content: `Prompt ${i}` } },
+    { type: 'assistant', timestamp: `2026-01-01T00:01:${String(i % 60).padStart(2, '0')}.000Z`, message: { role: 'assistant', content: [{ type: 'text', text: `Reply ${i}` }] } },
+  ]).flat();
+  const populatedRaw = lines(bigRows);
+  let emptyLeadReply = { offset: 0, data: '' };
+  let now = 1_000;
+  let decorateCalls = 0;
+  let emptyLeadCalls = 0;
+  let liveLeadCalls = 0;
+
+  const thread = deepFreeze({
+    id: 'large-mixed',
+    machine: 'm',
+    sessions: [
+      { name: 'wc-large-mixed-lead-1', role: 'lead', cli: 'claude', live: false, ended_at: '2026-01-01T00:00:00Z' },
+      { name: 'wc-large-mixed-lead-2', role: 'lead', cli: 'claude', live: true },
+    ],
+    cards: [],
+    pinned: {},
+    queues: {},
+  });
+
+  const hub = {
+    now: () => now,
+    transcripts: new Map(),
+    threadSnapshot: async () => thread,
+    state: { settings: async () => null },
+    call: async (_m, route) => {
+      if (route.includes('wc-large-mixed-lead-1')) {
+        emptyLeadCalls++;
+        return emptyLeadReply;
+      }
+      liveLeadCalls++;
+      return route.includes('?known=g-pop%3A500')
+        ? { unchanged: true, gen: 'g-pop', end: 500 }
+        : { data: populatedRaw, gen: 'g-pop', end: 500 };
+    },
+  };
+  const decorate = () => { decorateCalls++; };
+
+  const first = await conditionalChat(hub, 'large-mixed', { cache, decorate });
+  assert.equal(first.status, 200);
+  assert.equal(first.cacheHit, false);
+  assert.equal(JSON.parse(first.bodyBytes.toString('utf8')).items.length, 1000);
+  assert.equal(decorateCalls, 1);
+  assert.equal(emptyLeadCalls, 1);
+  assert.equal(liveLeadCalls, 1);
+
+  for (let i = 0; i < 3; i++) {
+    now += 5_000;
+    const hit = await conditionalChat(hub, 'large-mixed', { ifNoneMatch: first.etag, cache, decorate });
+    assert.equal(hit.status, 304);
+    assert.equal(hit.cacheHit, true);
+    assert.equal(hit.etag, first.etag);
+  }
+  assert.equal(decorateCalls, 1, 'repeated idle 304s must do zero full assembly or serialization');
+  assert.equal(emptyLeadCalls, 1, 'ended empty lead stays within 30s revalidation TTL');
+  assert.equal(liveLeadCalls, 4, 'live lead still sends lightweight conditional checks');
+
+  // At t=31_000 (30s elapsed), ended empty lead revalidates; unchanged no-gen empty still hits 304 with zero assembly
+  now += 15_000;
+  const revalUnchanged = await conditionalChat(hub, 'large-mixed', { ifNoneMatch: first.etag, cache, decorate });
+  assert.equal(revalUnchanged.status, 304);
+  assert.equal(revalUnchanged.cacheHit, true);
+  assert.equal(decorateCalls, 1);
+  assert.equal(emptyLeadCalls, 2);
+
+  // Late write on the previously empty ended lead after the next 30s TTL changes output
+  emptyLeadReply = {
+    offset: 80,
+    gen: 'g-late',
+    end: 80,
+    data: lines([{ type: 'user', origin: { kind: 'human' }, message: { content: 'late-write-turn' } }]),
+  };
+  now += 30_000;
+  const afterLateWrite = await conditionalChat(hub, 'large-mixed', { ifNoneMatch: first.etag, cache, decorate });
+  assert.equal(afterLateWrite.status, 200);
+  assert.equal(decorateCalls, 2);
+  assert.equal(emptyLeadCalls, 3);
+  const afterParsed = JSON.parse(afterLateWrite.bodyBytes.toString('utf8'));
+  assert.equal(afterParsed.items.length, 1001);
+  assert.equal(afterParsed.items[0].text, 'late-write-turn');
+});
+
+test('file-backed empty transcripts send ?known=gen:0, malformed/failed responses are not cached empty, and local fallback remains usable', async () => {
+  const { sessionChatItems } = require('../app/chat.js');
+  const { ChatResponseCache, conditionalChat } = require('../app/chat-cache.js');
+  const fs = require('node:fs/promises');
+  const dir = await makeTemp('chat-empty-variants-');
+  const localTranscript = path.join(dir, 'fallback.jsonl');
+
+  // 1. File-backed empty transcript with gen/end sends ?known=g0:0 and preserves parsed identity
+  const routes = [];
+  const hubGenEmpty = {
+    now: () => 1000,
+    transcripts: new Map(),
+    call: async (_m, route) => {
+      routes.push(route);
+      return route.includes('?known=g0%3A0') ? { unchanged: true, gen: 'g0', end: 0 } : { offset: 0, data: '', gen: 'g0', end: 0 };
+    },
+  };
+  const threadEmpty = { id: 't-empty', machine: 'm' };
+  const liveEmptySession = { name: 'wc-t-empty-lead', cli: 'claude', live: true };
+  const emptyFirst = await sessionChatItems(hubGenEmpty, threadEmpty, liveEmptySession);
+  const emptySecond = await sessionChatItems(hubGenEmpty, threadEmpty, liveEmptySession);
+  assert.deepEqual(emptyFirst, []);
+  assert.strictEqual(emptySecond, emptyFirst);
+  assert.deepEqual(routes, [
+    '/v1/sessions/wc-t-empty-lead/transcript',
+    '/v1/sessions/wc-t-empty-lead/transcript?known=g0%3A0',
+  ]);
+
+  // 2. Transport failure, missing, and malformed responses are NOT stored as authoritative empty
+  for (const reply of [null, undefined, {}, { data: null }, { data: 123 }, new Error('timeout')]) {
+    const h = {
+      now: () => 1000,
+      transcripts: new Map(),
+      call: async () => {
+        if (reply instanceof Error) throw reply;
+        return reply;
+      },
+    };
+    const items = await sessionChatItems(h, threadEmpty, liveEmptySession);
+    assert.deepEqual(items, []);
+    assert.equal(h.transcripts.size, 0);
+  }
+
+  // 3. Out-of-order same-gen safety: slow end=0 empty response must not overwrite newer end=200
+  let releaseSlow;
+  const slowGate = new Promise((resolve) => { releaseSlow = resolve; });
+  let slowStarted;
+  const slowReady = new Promise((resolve) => { slowStarted = resolve; });
+  let oooCall = 0;
+  const raw200 = lines([{ type: 'user', origin: { kind: 'human' }, message: { content: 'newer-200' } }]);
+  const hubOoo = {
+    now: () => 1000,
+    transcripts: new Map(),
+    call: async () => {
+      oooCall++;
+      if (oooCall === 1) {
+        slowStarted();
+        await slowGate;
+        return { gen: 'g1', end: 0, data: '' };
+      }
+      return { gen: 'g1', end: 200, data: raw200 };
+    },
+  };
+  const slowRead = sessionChatItems(hubOoo, threadEmpty, liveEmptySession);
+  await slowReady;
+  const fastItems = await sessionChatItems(hubOoo, threadEmpty, liveEmptySession);
+  assert.deepEqual(fastItems.map((i) => i.text), ['newer-200']);
+  releaseSlow();
+  const slowItems = await slowRead;
+  assert.deepEqual(slowItems.map((i) => i.text), ['newer-200']);
+  assert.equal(hubOoo.transcripts.get('m/wc-t-empty-lead').end, 200);
+
+  // 4. Local fallback with empty remote response remains usable and uncached across local edits
+  await fs.writeFile(localTranscript, lines([{ type: 'user', origin: { kind: 'human' }, message: { content: 'local-initial' } }]));
+  const fallbackThread = deepFreeze({
+    id: 't-fallback',
+    machine: 'm',
+    sessions: [{ name: 'wc-t-fallback-lead', role: 'lead', cli: 'claude', live: false, ended_at: '2026-01-01T00:00:00Z', transcript_path: localTranscript }],
+    cards: [],
+    pinned: {},
+    queues: {},
+  });
+  const hubFallback = {
+    now: () => 1000,
+    transcripts: new Map(),
+    threadSnapshot: async () => fallbackThread,
+    state: { settings: async () => null },
+    call: async () => ({ offset: 0, data: '' }),
+  };
+  const cache = new ChatResponseCache();
+  const fb1 = await conditionalChat(hubFallback, 't-fallback', { cache });
+  assert.equal(fb1.status, 200);
+  assert.deepEqual(JSON.parse(fb1.bodyBytes.toString('utf8')).items.map((i) => i.text), ['local-initial']);
+  assert.equal(hubFallback.transcripts.size, 0);
+
+  await fs.writeFile(localTranscript, lines([{ type: 'user', origin: { kind: 'human' }, message: { content: 'local-updated' } }]));
+  const fb2 = await conditionalChat(hubFallback, 't-fallback', { ifNoneMatch: fb1.etag, cache });
+  assert.equal(fb2.status, 200);
+  assert.deepEqual(JSON.parse(fb2.bodyBytes.toString('utf8')).items.map((i) => i.text), ['local-updated']);
+});
