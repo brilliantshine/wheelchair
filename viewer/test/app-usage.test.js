@@ -496,6 +496,12 @@ test('protected placement requires fresh ordinary evidence after a cap or permis
   assert.equal(usage.hasRoom(source, (await placement()).readings[source.id], { loggedIn: true, now }), false);
   await usage.recordProbe(hub, ordinary(source.id, -13, { ordinary_allowed: true, week: room }));
   assert.equal(usage.hasRoom(source, (await placement()).readings[source.id], { loggedIn: true, now }), true);
+  await usage.recordProbe(hub, ordinary(source.id, -12, { quota_bucket: 'reserve', ordinary_allowed: null }));
+  assert.deepEqual(await ids(), [alternate.id]);
+  assert.equal((await usage.recoveryReading(hub, source.id)).quota_bucket, 'ordinary');
+  assert.equal((await usage.recoveryReading(hub, source.id)).week.used, 5);
+  await usage.recordProbe(hub, ordinary(source.id, -11, { ordinary_allowed: true, five_hour: null }));
+  assert.deepEqual(await ids(), [source.id, alternate.id]);
 });
 
 test('idle poll keeps stored usage on failure and throttles retries', async () => {

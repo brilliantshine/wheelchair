@@ -237,37 +237,47 @@ function migrateLegacyCurrentWeekly(data, id) {
 }
 // Recovery uses independently classified evidence, including probes that cannot replace
 // a live account's displayed reading and history. Null usage permission is informative.
-function recordOrdinary(data, reading) {
+function recordOrdinary(data, reading, { probe = false } = {}) {
   const at = Date.parse(reading.at);
-  if (reading.quota_bucket !== 'ordinary' || !Number.isFinite(at)) return false;
+  const classified = reading.quota_bucket === 'ordinary';
+  const allowed = reading.ordinary_allowed;
+  // The probe's account-level denial or null applies even if it returned no
+  // ordinary bucket. Reserve and unknown buckets can provide no positive proof.
+  const hasPermission = (classified && allowed === true) || ((classified || probe) && (allowed === false || allowed === null));
+  if ((!classified && !hasPermission) || !Number.isFinite(at)) return false;
   const ordinary = (data.ordinary_usage ||= {});
   const previous = ordinary[reading.account];
   const latest = Date.parse(previous?.reading?.at);
   const decision = previous?.decision;
-  const updatesReading = !(latest >= at);
-  const updatesDecision = typeof reading.ordinary_allowed === 'boolean' && !(Date.parse(decision?.at) >= at);
+  const permission = previous?.permission;
+  const updatesReading = classified && !(latest >= at);
+  const updatesPermission = hasPermission && !(Date.parse(permission?.at) >= at);
+  const updatesDecision = hasPermission && typeof allowed === 'boolean' && !(Date.parse(decision?.at) >= at);
   const windows = { ...previous?.windows };
   let updatesWindows = false;
   for (const key of ['five_hour', 'week']) {
-    if (isValidWeek(reading[key]) && !(Date.parse(windows[key]?.at) >= at)) {
+    if (classified && isValidWeek(reading[key]) && !(Date.parse(windows[key]?.at) >= at)) {
       windows[key] = { at: reading.at, value: normalizeWeek(reading[key]) };
       updatesWindows = true;
     }
   }
-  if (!updatesReading && !updatesDecision && !updatesWindows) return false;
+  if (!updatesReading && !updatesPermission && !updatesDecision && !updatesWindows) return false;
   ordinary[reading.account] = {
-    reading: updatesReading ? reading : previous.reading,
-    decision: updatesDecision ? { at: reading.at, allowed: reading.ordinary_allowed } : decision,
+    reading: updatesReading ? reading : previous?.reading,
+    probed: updatesReading ? probe : previous?.probed,
+    permission: updatesPermission ? { at: reading.at, allowed } : permission,
+    decision: updatesDecision ? { at: reading.at, allowed } : decision,
     windows,
   };
   return true;
 }
 function ordinaryReading(entry) {
-  if (!entry) return null;
+  if (!entry?.reading) return null;
   const reading = { ...entry.reading };
   reading.five_hour = entry.windows?.five_hour?.value ?? null;
   reading.week = entry.windows?.week?.value ?? null;
   if (entry.decision?.allowed === false) reading.ordinary_allowed = false;
+  else if (Date.parse(entry.permission?.at) >= Date.parse(reading.at)) reading.ordinary_allowed = entry.permission.allowed;
   return reading;
 }
 async function recoveryReading(hub, account) {
@@ -286,7 +296,11 @@ async function recordRecoveryLimit(hub, reading) {
 function positiveOrdinary(entry, since, now) {
   const reading = entry?.reading;
   if (!reading || !(Date.parse(reading.at) > since) || entry.decision?.allowed === false) return false;
+  const permissionAt = Date.parse(entry.permission?.at);
+  if (entry.permission?.allowed === true && permissionAt > since) return true;
+  if (permissionAt >= Date.parse(reading.at)) return false;
   if (Object.hasOwn(reading, 'ordinary_allowed')) return reading.ordinary_allowed === true;
+  if (!entry.probed) return false;
   const keys = ['five_hour', 'week'];
   if (keys.some(key => entry.windows?.[key]?.value.used >= 100 && !reading[key])) return false;
   return keys.some(key => {
@@ -301,7 +315,7 @@ async function recoveryPlacement(hub, accounts, { source, since, leave = 10, now
   const eligible = accounts.filter(({ id }) => {
     const entry = data.ordinary_usage?.[id];
     const reading = readings[id] = ordinaryReading(entry) || general[id];
-    if (reading?.ordinary_allowed === false) return false;
+    if (entry?.decision?.allowed === false || reading?.ordinary_allowed === false) return false;
     if (id === source && !positiveOrdinary(entry, Date.parse(since), now)) return false;
     const legacy = data.readings?.[id]?.quota_bucket !== 'ordinary';
     const old = general[id];
@@ -346,14 +360,14 @@ async function placementReadings(hub) {
   return buildPlacementReadings(data);
 }
 async function recordProbe(hub, reading, { publishCurrent = false, snapshotAtLaunch, recoveryOnly = false } = {}) {
-  if (!reading?.account || reading.quota_bucket === 'reserve') return false;
+  if (!reading?.account) return false;
   const id = reading.account;
   const probeMs = Date.parse(reading.at);
   if (!Number.isFinite(probeMs)) return false;
   let publishedSnapshot = false;
   const recorded = await change(hub, (data) => {
-    let any = recordOrdinary(data, reading);
-    if (recoveryOnly) return any;
+    let any = recordOrdinary(data, reading, { probe: true });
+    if (recoveryOnly || reading.quota_bucket === 'reserve') return any;
     migrateLegacyCurrentWeekly(data, id);
     const old = data.readings[id];
     if (publishCurrent && sameSnapshot(old, snapshotAtLaunch) && (!old || probeMs > Date.parse(old.at))) {
