@@ -1,0 +1,79 @@
+---
+slug: restart-live-lead
+status: ready-for-review
+created: 2026-12-06
+---
+
+# Restart a live lead from Agents
+
+**Idea:** [IDEA.md](IDEA.md)
+
+## Open Questions
+
+## Watch List
+
+## Decision Log
+
+| # | Decision | Rationale | Source |
+|---|---|---|---|
+| 1 | Put the live restart control on Agents. | Collin chose Agents and confirmed the idea. | user |
+| 2 | Use Thorough planning. | The placement answer continued planning without choosing a lighter mode. | defaulted |
+| 3 | Use the existing Agents details panel and a confirmation. Skip a mockup. | The visible change is a single action with a confirmation and error feedback in the existing panel. | defaulted |
+| 4 | Cover leads for work threads, including eligible package leads. | Assistant and project lead conversations have their own lifecycle and queue rules. | defaulted |
+| 5 | Use ordinary restart placement for the replacement. | Restart should respect the thread's provider and current account availability. | defaulted |
+
+## Spec
+
+### Agents control
+
+- In the selected work-thread lead's details, add **Restart lead** near **Open terminal**. Use hub-provided eligibility for a live or waiting root lead. Exclude assistant and project lead conversations, archived or frozen threads, and other nodes. Keep the existing stopped-lead recovery on the thread page.
+- Confirm before sending the request. Explain that restart ends the current turn and retains the thread and its saved work. Cancel leaves the lead running. Disable repeat submission while the request is pending.
+- On success, refresh and select the returned lead so its status, model and account are visible when available. Respect a user's selection change while the request is pending. Use the existing waiting state when no slot is available.
+- On refusal or failure, keep the error visible through refresh. If the old lead has stopped and there is no replacement, offer a link to its thread for the existing stopped-lead restart. Refresh on a stale request so the old selection does not encourage another restart of the wrong session.
+
+### Restart and recovery
+
+- Extend the authenticated thread restart operation with an explicit, validated expected lead session name for live restart. Existing requests without a target keep their stopped-only behavior. Check the target under the existing coordinated thread lock. Missing, stale or ineligible targets cannot stop a lead. Preserve existing project, package, handoff and admission checks and refuse archived threads on the live path.
+- Use the managed session stop lifecycle. For a waiting lead, remove it from the wait queue through that lifecycle. For a running lead, require a confirmed stop of the named machine session before starting a replacement. A pending or failed stop surfaces an error and starts nothing. Account for a machine that reports a session stopped while its process is still running. Keep stop behavior for other requests compatible.
+- Reuse normal restart placement, worktree and branch, and the normal restart context and queue transfer. Preserve saved files, commits, cards and queued messages. An active turn is interrupted and may be incomplete. Preserve queued messages for the next ordinary retry if start fails. Concurrent or retried requests with the old name cannot restart the replacement, including a replacement that is waiting.
+- Other managed sessions keep running. Preserve their ownership records and ensure later same-thread reports and messages addressed to an explicitly replaced lead reach its live successor, or stay queued for the next lead if there is none. Cover both card delivery and reviewer/verifier report delivery with the existing per-thread ordering. Keep existing routing for other recipients.
+- Update the page-facing restart API contract and the Agents guide and guide index. If the machine API contract changes, update its matching API documentation.
+
+### Validation
+
+- `node --test viewer/test/app-agents.test.js viewer/test/app-hub.test.js viewer/test/app-handoff-restart.test.js viewer/test/app-lead-messages.test.js viewer/test/app-session-meta.test.js`. Cover successful restart, saved worktree and queue reuse, waiting lead, stale or duplicate target, pending or failed stop, protected threads, start failure and retry, and continued child messages and reports.
+- `node --test machine/test/service.test.js`. If the stop boundary changes, cover exact target and confirmation when tmux still lists the old lead. Use fake tmux.
+- `npm --prefix viewer run test:browser -- app-views.spec.js app-threads.spec.js`. Cover Agents confirmation and cancellation, replacement selection, persistent failure and recovery, and the existing stopped-lead control.
+
+## Accepted Risks
+
+| Risk | Why accepted | Round |
+|---|---|---|
+
+## Check Once Built
+
+| # | What to check | Round |
+|---|---|---|
+
+## Review Rounds
+
+### Round 1 — 2026-12-06
+
+**Lanes:** Pending session placement.
+
+**Changed since Round 0:** n/a (first round, whole Spec in scope)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
+
+## Prior Work
+
+| Spec item | State | Evidence | Confidence |
+|---|---|---|---|
+
+## Implementation Tasks
+
+| # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
+|---|---|---|---|---|---|
+
+## Log

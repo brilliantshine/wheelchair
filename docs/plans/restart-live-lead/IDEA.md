@@ -1,6 +1,6 @@
 ---
 slug: restart-live-lead
-status: draft
+status: confirmed
 mode: thorough
 created: 2026-12-06
 ---
