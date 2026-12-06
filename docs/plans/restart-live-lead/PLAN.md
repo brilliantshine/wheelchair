@@ -417,7 +417,7 @@ created: 2026-12-06
 
 ### Round 27 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 26:** Finish the authorized exact stop if launch eligibility changes, coordinate pending restart with Archive and handoff, and use forwarded terminal-event evidence for scoped receipt recovery.
 
