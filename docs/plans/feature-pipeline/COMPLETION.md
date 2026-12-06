@@ -81,3 +81,17 @@ An isolated browser check saved a real background image, then exercised a rail w
 No known gaps at implementation handoff.
 
 ## Remediation rounds
+
+### Remediation 1
+
+The first verifier found a timing-sensitive native keyboard scroll test and visible gaps around the dots on the phone rail. The browser assertion now sends ArrowRight at a human-paced interval and waits for the focused rail to bring the trailing empty Merged stop into view. The phone wrapper now has a transparent background so the rail runs up to each dot.
+
+The keyboard correction is in `viewer/test/app-views.spec.js:1251`. The phone correction is in `viewer/pages/views.css:244`. The isolated capture script completed with exit 0 for all seven approved sizes and states. The worker report links the three corrected phone comparisons at `docs/plans/feature-pipeline/reports/T6.md:19`.
+
+```text
+$ npm --prefix viewer run test:browser -- app-views.spec.js -g 'narrow desktop rail' --repeat-each=3
+6 passed (19.4s)
+
+$ git diff --check
+exit 0
+```
