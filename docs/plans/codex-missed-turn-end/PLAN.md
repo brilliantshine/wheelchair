@@ -230,7 +230,7 @@ PR #328 added turn-end timing. The existing Antigravity fallback is an example o
 | T1 | tricky — Codex rollout evidence and machine recovery | `machine/service.js`, `machine/lib/managed-turns.js`, `connectors/codex/`, `connectors/contract.js`, `machine/test/codex-missed-turn-end.test.js` | standard gemini-4-hydrogen | wc-9a0ded45f298-worker | Approved machine command and connector export check | in_progress |
 | T2 | tricky — Hub queue recovery and delivery | `viewer/app/sessions.js`, `viewer/app/routes.js`, `viewer/app/views.js`, other viewer app modules only as needed | standard gemini-4-hydrogen | wc-9a0ded45f298-worker-2 | `node --test viewer/test/app-hub.test.js` | in_progress |
 | T3 | tricky — Real hub/machine regression and upgrade orders | `viewer/test/app-codex-missed-turn-end.test.js` | standard gemini-4-hydrogen | wc-9a0ded45f298-worker-3 | Approved viewer command | in_progress |
-| T4 | Document recovery boundary and remap guide citations | `machine/API.md`, `viewer/app/API.md`, `docs/guide/`, `connectors/README.md` | standard | — | `git diff --check` and guide citation audit | pending |
+| T4 | Document recovery boundary and remap guide citations | `machine/API.md`, `viewer/app/API.md`, `docs/guide/`, `connectors/README.md` | standard gemini-4-hydrogen | wc-9a0ded45f298-worker-4 | `git diff --check` and guide citation audit | in_progress |
 
 ## Log
 
