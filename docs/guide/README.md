@@ -7,7 +7,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What is a thread?](threads.md#what-is-a-thread)
 - [How do I try a thread in my own copy?](threads.md#how-do-i-try-a-thread-in-my-own-copy)
 - [What does Send now do?](threads.md#what-does-send-now-do)
-- [Can I take back a queued message?](threads.md#can-i-take-back-a-queued-message)
+- [Can I take back a queued message?](threads.md#can-i-take-back-a-queued-message) Includes held messages and attachment draft recovery during a restart.
 - [How do I copy a code block from chat?](threads.md#how-do-i-copy-a-code-block-from-chat)
 - [How does the lead choose between a small fix and a planned feature?](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature)
 - [What happens when a feature goes into planning?](threads.md#what-happens-when-a-feature-goes-into-planning)
@@ -16,7 +16,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Does the thread list remember collapsed packages?](threads.md#does-the-thread-list-remember-collapsed-packages)
 - [Can I resize the sidebars on desktop?](threads.md#can-i-resize-the-sidebars-on-desktop)
 - [What files does a planned feature leave behind?](threads.md#what-files-does-a-planned-feature-leave-behind)
-- [What if the lead stops or I am finished with a thread?](threads.md#what-if-the-lead-stops-or-i-am-finished-with-a-thread) Includes package archive checks.
+- [What if the lead stops or I am finished with a thread?](threads.md#what-if-the-lead-stops-or-i-am-finished-with-a-thread) Includes package archive checks and restart archive refusal.
 
 ## Plan modes
 
@@ -55,6 +55,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How are models chosen?](agents-and-models.md#how-are-models-chosen)
 - [Where can I see archived packages?](agents-and-models.md#where-can-i-see-archived-packages)
 - [Where can I see agents and their terminals?](agents-and-models.md#where-can-i-see-agents-and-their-terminals)
+- [How do I restart a live lead?](agents-and-models.md#how-do-i-restart-a-live-lead)
 - [Can I hide the Agents sidebars on desktop?](agents-and-models.md#can-i-hide-the-agents-sidebars-on-desktop)
 - [What are Internal agents on the Agents tree?](agents-and-models.md#what-are-internal-agents-on-the-agents-tree)
 

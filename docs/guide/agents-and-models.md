@@ -38,6 +38,16 @@ Open **Agents** to inspect the listed leads and their agents and open a session'
 
 Source: `viewer/pages/agents.js:232`, `viewer/pages/agents.js:361`, `viewer/pages/agents.js:39`, `viewer/pages/agents.html:32`, `viewer/pages/thread.js:541`, `viewer/pages/thread.js:1995`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`
 
+### How do I restart a live lead?
+
+On **Agents**, select an eligible live work-thread lead and press **Restart lead** near **Open terminal**. Eligible leads are live root leads with a launched session and a recorded checkout; leads waiting for an account slot, assistant and project lead conversations, archived or handed-off threads, and other agent roles do not show **Restart lead**.
+
+Confirm before interrupting the current turn: **Confirm restart** ends the current turn and starts a fresh lead in the same thread while keeping the thread, conversation, queued messages, and saved work; **Cancel** leaves the lead running. While the restart is in progress, repeat submission is disabled and **Agents** shows **Restarting lead…**.
+
+On success, **Agents** refreshes and selects the replacement lead (or shows it waiting for an account slot), keeping any selection change you made while waiting. On refusal or failure, the error stays visible through refreshes; if the old lead has already stopped and no replacement started, **Open thread to restart** opens the thread page for the existing stopped-lead recovery.
+
+Source: `viewer/app/API.md:40`, `viewer/app/API.md:200`, `protocol/app/lead.md:1182`, `protocol/app/cards.md:199`, `protocol/app/cards.md:207`
+
 ### Can I hide the Agents sidebars on desktop?
 
 Yes. On screens 900px and wider when a lead tree is shown, hover over the divider beside the **Leads** list or the **Details** panel to reveal a chevron tab, or reach it with **Tab**, and press it (click, **Enter**, or **Space**) to hide that panel so the tree uses the freed space. Once a panel is hidden, hover at the matching left or right outer edge of the screen (or tab to the edge button) to reveal the chevron tab and show it again. Each panel's state is saved independently in your browser, your current selection stays intact, and narrower screens ignore the saved desktop states and keep the existing Leads, tree and details navigation.
