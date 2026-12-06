@@ -201,7 +201,7 @@ function extractUserTexts(row) {
 function matchesInput(texts, target) {
   const needle = normalizeText(target);
   if (!needle) return false;
-  return texts.some(t => { const hay = normalizeText(t); return hay === needle || hay.includes(needle); });
+  return texts.some(t => normalizeText(t) === needle);
 }
 async function scanRollout(file) {
   const data = await fs.promises.readFile(file).catch(() => null);
@@ -254,8 +254,30 @@ function extractModelEvidence(records, session, event, prevUsageOffset) {
     const windowStart = Math.max(prevUsageOffset || 0, baselineOffset);
     const fresh = contexts.filter(tc => tc.start >= windowStart);
     if (fresh.length) {
-      const ids = new Set(fresh.map(tc => tc.turn_id).filter(Boolean));
-      if (ids.size === 1 || (ids.size === 0 && fresh.length === 1)) completed = fresh[fresh.length - 1];
+      const freshStarted = [];
+      const freshCompleted = new Set();
+      let completedWithoutId = false;
+      let trailingAfterComplete = false;
+      for (const rec of records) {
+        if (rec.start < windowStart) continue;
+        const row = rec.row, p = row?.payload || {};
+        if (row?.type === 'event_msg' && p.type === 'task_started') {
+          if (typeof p.turn_id === 'string' && p.turn_id) freshStarted.push(p.turn_id);
+          if (completedWithoutId) trailingAfterComplete = true;
+        } else if (row?.type === 'turn_context') {
+          if (completedWithoutId) trailingAfterComplete = true;
+        } else if (row?.type === 'event_msg' && p.type === 'task_complete') {
+          if (typeof p.turn_id === 'string' && p.turn_id) freshCompleted.add(p.turn_id);
+          else completedWithoutId = true;
+        }
+      }
+      const ids = new Set([...fresh.map(tc => tc.turn_id).filter(Boolean), ...freshStarted]);
+      if (ids.size === 1) {
+        const [onlyId] = ids;
+        if (freshCompleted.has(onlyId)) completed = fresh[fresh.length - 1];
+      } else if (ids.size === 0 && fresh.length === 1 && completedWithoutId && !trailingAfterComplete) {
+        completed = fresh[0];
+      }
     }
   }
   if (!completed) return null;
@@ -269,6 +291,8 @@ function extractModelEvidence(records, session, event, prevUsageOffset) {
 }
 function correlateSubmission(records, boundary) {
   const offset = typeof boundary.offset === 'number' && boundary.offset >= 0 ? boundary.offset : 0;
+  const createdMs = boundary.created_at ? Date.parse(boundary.created_at) : NaN;
+  const requireAfterCreated = Boolean(boundary.was_unbound || (offset === 0 && Number.isFinite(createdMs)));
   let currentTurnId = null, pendingMatch = false, matchedTurnId = null;
   const turnStates = new Map();
   for (const rec of records) {
@@ -282,10 +306,14 @@ function correlateSubmission(records, boundary) {
       if (!turnStates.has(p.turn_id)) turnStates.set(p.turn_id, 'running');
       if (pendingMatch && !matchedTurnId) { matchedTurnId = p.turn_id; pendingMatch = false; }
     } else if (rec.start >= offset) {
-      const texts = extractUserTexts(row);
-      if (texts.length && !matchedTurnId && matchesInput(texts, boundary.text)) {
-        if (currentTurnId) matchedTurnId = currentTurnId;
-        else pendingMatch = true;
+      const rowMs = typeof row?.timestamp === 'string' ? Date.parse(row.timestamp) : NaN;
+      const timeOk = !requireAfterCreated || (Number.isFinite(createdMs) && Number.isFinite(rowMs) && rowMs >= createdMs);
+      if (timeOk) {
+        const texts = extractUserTexts(row);
+        if (texts.length && !matchedTurnId && matchesInput(texts, boundary.text)) {
+          if (currentTurnId) matchedTurnId = currentTurnId;
+          else pendingMatch = true;
+        }
       }
     }
     if (row?.type === 'event_msg' && p.type === 'task_complete') {
@@ -357,6 +385,7 @@ module.exports = {
       transcript_path: file || null,
       offset,
       unbound: !(threadId && file),
+      was_unbound: !(threadId && file),
       state: 'running',
       turn_id: null,
       bound_at: threadId && file ? now : null,

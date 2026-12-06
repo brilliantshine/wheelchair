@@ -48,6 +48,7 @@ test('onTurnEnded handles hooks without turn-id only when newly read context is 
 
   fs.appendFileSync(file, [
     JSON.stringify({ timestamp: '2026-12-05T00:00:02Z', type: 'turn_context', payload: { turn_id: 't1', model: 'gpt-reserve', effort: 'low' } }),
+    JSON.stringify({ timestamp: '2026-12-05T00:00:03Z', type: 'event_msg', payload: { type: 'task_complete', turn_id: 't1' } }),
   ].join('\n') + '\n');
 
   const session = {
@@ -62,14 +63,20 @@ test('onTurnEnded handles hooks without turn-id only when newly read context is 
   const rOld = await codex.onTurnEnded({ ...session, usage_offset: baselineOffset }, { type: 'turn-ended', 'thread-id': 'th-2', 'turn-id': 't0' });
   assert.equal(rOld.model_evidence, undefined);
 
-  // Without turn-id, single new turn in newly read slice -> unambiguous, first-turn downgrade -> source_effort null
+  // Without turn-id, single completed turn in newly read slice -> unambiguous, first-turn downgrade -> source_effort null
   const rNew = await codex.onTurnEnded({ ...session, usage_offset: baselineOffset }, { type: 'turn-ended', 'thread-id': 'th-2' });
   assert.deepEqual(rNew.model_evidence, { model: 'gpt-reserve', effort: 'low', source_effort: null });
 
-  // Two new turns without turn-id -> ambiguous -> omitted
-  fs.appendFileSync(file, JSON.stringify({ timestamp: '2026-12-05T00:00:03Z', type: 'turn_context', payload: { turn_id: 't2', model: 'gpt-6-luna', effort: 'low' } }) + '\n');
-  const rAmb = await codex.onTurnEnded({ ...session, usage_offset: baselineOffset }, { type: 'turn-ended', 'thread-id': 'th-2' });
-  assert.equal(rAmb.model_evidence, undefined);
+  // Counterexample: ID-less hook with a trailing running turn (t2 started/context without task_complete) -> omitted
+  fs.appendFileSync(file, JSON.stringify({ timestamp: '2026-12-05T00:00:04Z', type: 'turn_context', payload: { turn_id: 't2', model: 'gpt-6-luna', effort: 'low' } }) + '\n');
+  const rTrailing = await codex.onTurnEnded({ ...session, usage_offset: baselineOffset }, { type: 'turn-ended', 'thread-id': 'th-2' });
+  assert.equal(rTrailing.model_evidence, undefined);
+
+  // Counterexample: ID-less hook with only a running turn (no task_complete) -> omitted
+  const runOnlyStart = fs.statSync(file).size;
+  fs.appendFileSync(file, JSON.stringify({ timestamp: '2026-12-05T00:00:05Z', type: 'turn_context', payload: { turn_id: 't3', model: 'gpt-6-luna', effort: 'low' } }) + '\n');
+  const rNoTerminal = await codex.onTurnEnded({ ...session, usage_offset: runOnlyStart }, { type: 'turn-ended', 'thread-id': 'th-2' });
+  assert.equal(rNoTerminal.model_evidence, undefined);
 });
 
 test('submissionBoundary and correlation handle new turn, delayed hook, steering, unbound startup, and turn_aborted', async () => {
@@ -99,6 +106,16 @@ test('submissionBoundary and correlation handle new turn, delayed hook, steering
   const finished = await codex.onTurnEnded(session, { type: 'turn-ended', 'thread-id': 'th-sub', 'turn-id': 't2' });
   assert.deepEqual(finished.submission, { id: 'sub-1', state: 'done' });
 
+  // Counterexample: substring input must not match exact submission boundary
+  const subSession = { account_dir: acctDir, model: 'gpt-6.1-sol', codex_thread_id: 'th-sub', source_transcript: file, pane_generation: 1 };
+  await codex.submissionBoundary(subSession, 'status', 'sub-exact');
+  fs.appendFileSync(file, [
+    JSON.stringify({ timestamp: '2026-12-05T00:00:07Z', type: 'event_msg', payload: { type: 'task_started', turn_id: 't2b' } }),
+    JSON.stringify({ timestamp: '2026-12-05T00:00:07Z', type: 'event_msg', payload: { type: 'user_message', message: 'check status now' } }),
+    JSON.stringify({ timestamp: '2026-12-05T00:00:07Z', type: 'event_msg', payload: { type: 'task_complete', turn_id: 't2b' } }),
+  ].join('\n') + '\n');
+  assert.deepEqual(await codex.submissionOutcome(subSession), { id: 'sub-exact', state: 'running' });
+
   // 2. Steered running turn + turn_aborted ignoring older abort
   const steerBoundary = await codex.submissionBoundary(session, 'steer this turn', 'sub-2');
   fs.appendFileSync(file, [
@@ -117,21 +134,35 @@ test('submissionBoundary and correlation handle new turn, delayed hook, steering
   assert.deepEqual(await codex.submissionOutcome(session), { id: 'sub-2', state: 'aborted' });
   assert.equal(steerBoundary.id, 'sub-2');
 
-  // 3. Unbound startup boundary bound on first [wc:role] completion
+  // 3. Unbound startup boundary bound on first [wc:role] completion, with timestamp evidence
   const unboundSession = { account_dir: acctDir, model: 'gpt-6.1-sol', pane_generation: 3 };
   const ub = await codex.submissionBoundary(unboundSession, 'early send now', 'sub-3');
   assert.equal(ub.unbound, true);
+  const preCreatedAt = new Date(Date.parse(ub.created_at) - 5000).toISOString();
+  const postCreatedAt = new Date(Date.parse(ub.created_at) + 1000).toISOString();
   writeRollout(root, 'acct', 'th-unbound', [
-    { timestamp: '2026-12-05T00:00:01Z', type: 'event_msg', payload: { type: 'task_started', turn_id: 'tu1' } },
-    { timestamp: '2026-12-05T00:00:02Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '[wc:role] start' }] } },
-    { timestamp: '2026-12-05T00:00:03Z', type: 'event_msg', payload: { type: 'user_message', message: 'early send now' } },
-    { timestamp: '2026-12-05T00:00:04Z', type: 'turn_context', payload: { turn_id: 'tu1', model: 'gpt-6.1-sol', effort: 'medium' } },
-    { timestamp: '2026-12-05T00:00:05Z', type: 'event_msg', payload: { type: 'task_complete', turn_id: 'tu1' } },
+    { timestamp: preCreatedAt, type: 'event_msg', payload: { type: 'task_started', turn_id: 'tu1' } },
+    { timestamp: preCreatedAt, type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '[wc:role] start' }] } },
+    // Counterexample: identical text before Send Now timestamp must not settle sub-3
+    { timestamp: preCreatedAt, type: 'event_msg', payload: { type: 'user_message', message: 'early send now' } },
+    { timestamp: preCreatedAt, type: 'turn_context', payload: { turn_id: 'tu1', model: 'gpt-6.1-sol', effort: 'medium' } },
+    { timestamp: preCreatedAt, type: 'event_msg', payload: { type: 'task_complete', turn_id: 'tu1' } },
   ]);
-  const rUnbound = await codex.onTurnEnded(unboundSession, { type: 'turn-ended', 'thread-id': 'th-unbound', 'turn-id': 'tu1', 'input-messages': ['[wc:role] start'] });
+  const rUnboundPre = await codex.onTurnEnded(unboundSession, { type: 'turn-ended', 'thread-id': 'th-unbound', 'turn-id': 'tu1', 'input-messages': ['[wc:role] start'] });
   assert.equal(unboundSession.codex_thread_id, 'th-unbound');
   assert.equal(unboundSession.protected_submit.unbound, false);
-  assert.deepEqual(rUnbound.submission, { id: 'sub-3', state: 'done' });
+  assert.deepEqual(rUnboundPre.submission, { id: 'sub-3', state: 'running' });
+
+  // Now the real Send Now input arrives after created_at and completes in tu2
+  const unboundFile = unboundSession.source_transcript;
+  fs.appendFileSync(unboundFile, [
+    JSON.stringify({ timestamp: postCreatedAt, type: 'event_msg', payload: { type: 'task_started', turn_id: 'tu2' } }),
+    JSON.stringify({ timestamp: postCreatedAt, type: 'event_msg', payload: { type: 'user_message', message: 'early send now' } }),
+    JSON.stringify({ timestamp: postCreatedAt, type: 'turn_context', payload: { turn_id: 'tu2', model: 'gpt-6.1-sol', effort: 'medium' } }),
+    JSON.stringify({ timestamp: postCreatedAt, type: 'event_msg', payload: { type: 'task_complete', turn_id: 'tu2' } }),
+  ].join('\n') + '\n');
+  const rUnboundPost = await codex.onTurnEnded(unboundSession, { type: 'turn-ended', 'thread-id': 'th-unbound', 'turn-id': 'tu2' });
+  assert.deepEqual(rUnboundPost.submission, { id: 'sub-3', state: 'done' });
 });
 
 test('usageFrom, onTurnEnded, and parseUsage classify ordinary, reserve, and bucketless readings', async () => {
