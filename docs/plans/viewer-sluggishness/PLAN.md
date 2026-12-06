@@ -122,7 +122,7 @@ Keep application changes in the viewer. Update its router and API contract where
 | T5 | Reconcile viewer router and guide source references | Viewer router and guide after code stabilizes | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-11 | Compare guide references with final code and run name guard | done |
 | R1 | Fix browser chat fixtures that assume upstream JSON | Viewer browser test fixtures | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-12 | Approved browser specs and changed fixtures | in_progress |
 | R2 | Reuse validated empty transcript identity | Viewer chat transcript/cache and server tests | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-13 | Spec 3 Node suites | done |
-| R3 | Cite queue text and remap remaining guide anchors | Guide Source lines after R2 | Standard · Gemini | — | Source check and name guard | pending |
+| R3 | Cite queue text and remap remaining guide anchors | Guide Source lines after R2 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-14 | Source check and name guard | in_progress |
 
 ## Log
 
