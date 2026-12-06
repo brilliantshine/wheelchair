@@ -331,7 +331,7 @@ created: 2026-12-06
 
 ### Round 20 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 19:** One pending attempt across both restart entry points, terminal ineligibility and queue release, ambiguous outgoing submit handling, and tracked waiting state in Agents.
 
