@@ -115,10 +115,10 @@ Keep application changes in the viewer. Update its router and API contract where
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Compact finished session payloads and preserve brief access | Session persistence, brief API and session tests | Standard · Gemini gemini-4-hydrogen xhigh | wc-115b92458eb3-worker-6 | Spec 1 Node suites, restart and handoff suites | done |
-| T2 | Index pending scheduled work and cache committed snapshots | Thread state and hub scheduling after T1 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-8 | Spec 2 Node suites | in_progress |
+| T2 | Index pending scheduled work and cache committed snapshots | Thread state and hub scheduling after T1 | Standard · Gemini gemini-4-hydrogen high | wc-115b92458eb3-worker-10 | Spec 2 Node suites | done |
 | T3 | Build conditional chat validation and notice indexing | Chat modules, chat and assistant Node suites | Standard · Gemini gemini-4-hydrogen high | wc-115b92458eb3-worker-7 | Chat and assistant Node suites | done |
-| T6 | Integrate conditional responses and committed notice updates | Hub, chat route and HTTP fixtures after T2 and T3 | Standard | — | All Spec 3 Node suites | pending |
-| T4 | Skip unchanged thread and popup rendering | Browser poll callers and browser specs | Standard · Gemini gemini-4-hydrogen high | wc-115b92458eb3-worker-4 | Spec 3 browser suites | in_progress |
+| T6 | Integrate conditional responses and committed notice updates | Hub, chat route and HTTP fixtures after T2 and T3 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-9 | All Spec 3 Node suites | in_progress |
+| T4 | Skip unchanged thread and popup rendering | Browser poll callers and browser specs | Standard · Gemini gemini-4-hydrogen high | wc-115b92458eb3-worker-4 | Spec 3 browser suites | done |
 | T5 | Reconcile viewer router and guide source references | Viewer router and guide after code stabilizes | Standard | — | Compare guide references with final code and run name guard | pending |
 
 ## Log
@@ -141,3 +141,14 @@ Keep application changes in the viewer. Update its router and API contract where
 - 2026-12-06 — Choice: T3, chat-cache.js: dedicated LRU response cache with a 32 MiB body/proof budget and 256 entries, weak proof identities and active-only invalidation tokens.
 - 2026-12-06 — Choice: T3, assistant-notices.js: streaming notice seed preserves concurrently touched IDs and publishes its version after completion.
 - 2026-12-06 — Choice: T3, handoff projection: one sampled set of dynamic inputs is used for decoration and proof, with due work retained.
+- 2026-12-06 — T6 begins with the chat route and independent HTTP fixtures. T2 retains shared hub and persistence files until acceptance.
+- 2026-12-06 — T2 self review found publication sampling after the asynchronous write, stale stat/unlink races, and ongoing per-file version retention. Retry also preserves startup work on a failed compaction and checks the liveness timer against the idle archive.
+- 2026-12-06 — T4 accepted (band: self): Final candidate 82ba34ab1 passed all 96 independently rerun Chromium and Firefox chat and popup cases. Checks included both command refresh paths, local clock expiry, relevant package changes, and same-project conversation replacement.
+- 2026-12-06 — Choice: T4, thread.js: partial render for package and clock state, monotonic command refresh generations, and targeted command-card DOM replacement preserving focus and scroll.
+- 2026-12-06 — Choice: T4, package polling: compare the union of relevant related IDs, including explicit package member links with absent or stale summary ownership.
+- 2026-12-06 — Choice: T4, assistant-popup.js: replace the conversation object on thread identity changes, cache newest and notice markers per applied data, and accept only a matching applied validator.
+- 2026-12-06 — T2 accepted (band: self): Final candidate 7f3ad3d8a passed 241 independently rerun Spec 2 and auto-merge checks. Oversized archive fixtures measured zero idle directory listings, archive stats, reads or parses, with bounded residency and active snapshot reuse.
+- 2026-12-06 — Choice: T2, state.js: 64-entry and 32 MiB cache defaults, hot/cold eviction, verified nanosecond identity from the renamed inode and exact normalized serialized snapshots.
+- 2026-12-06 — Choice: T2, state.js: bound concurrent read/scan metadata to live operations; preserve skipped commits and notify after committed unlink even if subsidiary cleanup fails.
+- 2026-12-06 — Choice: T2, scheduled work: one write-driven ID index with existing predicate owners, startup interleave protection, absence-scoped pruning and settled-job non-overlap.
+- 2026-12-06 — Choice: T2, test fixtures: isolated two auto-merge branch-deletion assertions from independent background merge polling after the cache made it complete sooner.
