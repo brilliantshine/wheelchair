@@ -41,7 +41,8 @@ function sessionProject(thread) {
 
 function isConfirmedAssignment(target, payload) {
   if (!payload || payload.model !== target.model) return false;
-  if (target.effort) return payload.effort === target.effort;
+  const expectedEffort = target.effort || target.source_effort || null;
+  if (expectedEffort) return payload.effort === expectedEffort;
   return payload.effort !== undefined;
 }
 
@@ -258,10 +259,16 @@ async function handleDowngradeEvent(hub, thread, target, payload, receivedAt) {
     if (evidence.source_effort) target.source_effort = evidence.source_effort;
     const effort = resolveRecoveryEffort(target, evidence);
     await recordSourceLimit(hub, thread, ls.from, receivedAt, payload.reading);
-    if (ls.confirmed) {
+    const stillConfirmed = Boolean(
+      ls.confirmed
+      && ls.model === target.model
+      && (!effort || ls.effort === effort),
+    );
+    if (stillConfirmed) {
       // Destination is already running the confirmed assignment; close out old evidence.
       return true;
     }
+    ls.confirmed = false;
     await beginHold(hub, thread, target, {
       source: null,
       since: receivedAt,
@@ -569,12 +576,29 @@ async function tick(hub, thread, target, helpers = {}) {
         return true;
       }
       if (statusRes?.state === 'unknown') {
-        // Never accepted by machine: retire unaccepted attempt and recheck eligibility below.
-        recheckDestination = attempt.to || null;
-        target.account = attempt.from;
-        delete target.switching;
-        rec.attempt = null;
-        changed = true;
+        // Never accepted by machine: revalidate destination and reuse ID if still eligible.
+        const stillEligible = typeof balancer.chooseRecovery === 'function'
+          ? await balancer.chooseRecovery(hub, thread, target, {
+              source: rec.reassess_destination ? null : rec.source,
+              since: rec.since,
+              destination: attempt.to,
+            })
+          : null;
+        if (stillEligible && stillEligible.account?.id === attempt.to && attempt.model === rec.model && (attempt.effort ?? null) === (rec.effort ?? null)) {
+          attempt.state = 'pending_dispatch';
+          changed = true;
+        } else {
+          target.account = attempt.from;
+          delete target.switching;
+          rec.attempt = null;
+          const retryAt = rec.reassess_destination
+            ? fallbackWaitIso()
+            : (await resolveOrdinaryLimit(hub, rec.source, null)).limitedUntil;
+          rec.retry_at = retryAt;
+          target.limited_until = retryAt;
+          await hub.save(thread);
+          return false;
+        }
       }
     }
   }
