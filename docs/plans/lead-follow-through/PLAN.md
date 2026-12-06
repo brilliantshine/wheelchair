@@ -72,6 +72,7 @@ Empty.
 | F24 | Apply saved-start and exact completion rules across entry points and fix cycles. | First launch, a failed turn, and an after-Done fix need the same restart handling as a planned build. | review-round-13 |
 | F25 | Keep saved cancellation and workflow outcomes authoritative in every restart path. | Later notifications or changed settings should not launch stopped work or repeat settled decisions. | review-round-14 |
 | F26 | Record switch intent, member push outcomes and the actual verification and terminal results at their source. | A restart or settings change should preserve the outcome the lead already observed or committed to report. | review-round-15 |
+| F27 | Resume saved switch and PR work from the evidence of the step already reached. | Machine and lead restarts need the same evidence as uninterrupted work. | review-round-16 |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -206,8 +207,14 @@ browser-local actions and technical retries as new inputs. A passive context can
    restriction even if acceptance remains uncertain.
    Save the full switch intent alongside the limit and work bindings before scheduling switch
    dispatch. Reconcile it after restart under the original switch ID, including while no
-   continuation submit exists. Distinguish pending switch, matched readiness, and definitive
-   failure using the existing machine outcome. On switch readiness and on limit expiry, check
+   continuation submit exists. On the machine, save the original session state and persist
+   respawn intent before dispatch. Startup and same-ID retries reconcile that attempt.
+   Before respawn intent, or when the original pane is confirmed unchanged, restore the
+   original state and report failure. After respawn intent, use the switch identity on
+   the launched pane to recover readiness without another respawn. If neither pane can
+   be identified, use the existing failed-resume stop path and report failure once stop
+   or absence is confirmed. Persist and replay the matching readiness or failure.
+   On switch readiness and on limit expiry, check
    the saved work and withdrawal before enqueueing a continuation, using a stable queue identity.
    Retire a continuation solely for withdrawn work. Preserve unrelated eligible work.
 
@@ -250,12 +257,13 @@ reply in the originating input or a trusted continuation. A later linked decisio
 Earlier updates cannot satisfy it. Keep the disposition provisional until its evidence is visible,
 and cancel a queued reminder on late settlement. One reply can settle several authorized receipts
 only when explicitly named and answered. Repeat submissions are idempotent.
-Before publishing a terminal reply that a tracked fix cannot proceed because the PR is closed,
-register the disposition with the exact reply digest and the observed closed-PR evidence using
-the authenticated path. Retain that observation with the disposition. This lets a restart match
-the already-published reply even if the PR later reopens. If registration is pending or refused,
-reconcile its outcome before presenting the terminal reply. Reopening alone cannot authorize
-replaying the original press.
+Before publishing a terminal reply that a tracked fix could not proceed because the PR was closed,
+register the intended public text and observed closed-PR evidence using the authenticated path.
+Bind the digest to that text and exact decision. If registration is pending or refused, reconcile
+its outcome before publishing. On restart, look for the attributed reply first. If absent, the
+remaining action is to report the saved outcome using the registered text in a trusted
+continuation. The text describes what happened when the decision was handled. A later reopening
+does not revive the original press. Settle when the attributed reply is recorded.
 
 Persist wait links with their cards or session requests. Use trusted associations or validated explicit
 receipt IDs. An unlinked action keeps its existing behavior and cannot suspend unrelated tracked work.
@@ -362,9 +370,11 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   plan, child and event, with commits and verification level. The sub-lead records the actual
   verification level when it starts the verification cycle and includes it in the authenticated
   build result for the produced commits. Extend the shared result contract and validate it as
-  Full, Quick or Skip. The hub uses the recorded level, not an account or thread setting read
-  when the result arrives. Preserve the current summary-based interpretation for legacy build
-  results without the field. The handoff remains due until the governing cycle's required
+  Full, Quick or Skip. Include the saved cycle in the delivered result and the tracked restart
+  context, including before Done. The hub gate and lead readiness workflow both use it.
+  Replace the lead protocol's pre-Done fallback to current settings for tracked work.
+  Keep the existing fallbacks for legacy work without a recorded cycle. The handoff
+  remains due until the governing cycle's required
   evidence exists. For an ordinary ready PR, require matching Done and
   any required exact-head Check. Full still requires Check when no verifier could try steps on the
   current head. Only an exact-head post-verification Skip waives it. Quick and Skip have no steps
@@ -389,7 +399,11 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   Reconcile and persist that outcome per changed member. Keep landed members and their evidence
   while resolving unpushed members. If a remaining member still matches the authorized local commit
   and remote preconditions, resume only that member's push. Follow existing recheck or question
-  rules where a member has diverged. PR readiness still requires the full intended set.
+  rules where a member has diverged. For authorized initial PRs, look up the saved head
+  branch and base in each pushed member across all PR states. Reuse a matching PR.
+  Open only a missing member PR after confirming that its pushed head and base still
+  match the planned targets. Follow the existing reconciliation path for mismatches or
+  incomplete lookups. PR readiness still requires the full intended set.
   A descendant remote PR head establishes that the repair landed when ancestry is confirmed for
   the relevant commits. Resume the existing open-head or merged-head change path where it
   authorizes the next step. The saved repair cycle still governs unless another repair produces
@@ -542,6 +556,9 @@ Fix it now whose PR later reopens.
 Test restart while a saved switch has no continuation submit, partial multi-repo push and resume,
 registration before the closed-PR terminal reply, and verification settings changing after a
 sub-lead starts verification but before its result reaches the hub.
+Test machine restart before respawn intent and after respawn but before readiness persistence,
+lead restart before Done after a Full result and a change to Skip, a closed-PR reply still
+owed when the PR reopens, and a landed member push whose authorized PR is still missing.
 
 Run the affected fixtures in the existing isolated viewer and machine harnesses:
 
@@ -843,6 +860,15 @@ export, persist after-Done fix evidence before push, and treat settled presses a
 **Changed since Round 15:** Reconcile saved account switches before export, preserve each repository's
 push outcome, anchor closed-PR replies to the decision they settle, and record the verification level
 used by the sub-lead.
+
+Intent review reported no findings.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| Mechanics | major | Machine restart can leave a persisted switch running indefinitely (`machine/service.js:1078–1089`). | upheld | Reconcile the original attempt using the pane boundary and report readiness or terminal failure. |
+| Mechanics | major | The lead's pre-Done fallback can use changed settings for a tracked build (`protocol/app/lead.md:916`). | upheld | Deliver and restore the saved cycle for the lead and the hub. |
+| Mechanics | major | A closed-PR disposition can outlive a reply that was never sent (`protocol/app/lead.md:779–784`). | upheld | Retain the intended public text and recover the owed reply. |
+| Mechanics | minor | A landed multi-repo push can still prompt for an already authorized missing PR (`protocol/app/lead.md:818`). | upheld | Look up the pushed member's PR and open only the missing authorized one. |
 
 ## Prior Work
 
