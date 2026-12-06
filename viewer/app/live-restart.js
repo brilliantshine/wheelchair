@@ -51,6 +51,10 @@ function latestOutcome(thread) {
   return publicOutcome(thread?._live_restart || thread?._live_restart_history?.at(-1) || null);
 }
 
+function publicHistory(thread) {
+  return (thread?._live_restart_history || []).map(publicOutcome).filter(Boolean);
+}
+
 function findAttempt(thread, attemptId) {
   if (!attemptId) return null;
   if (thread?._live_restart?.attempt_id === attemptId) return thread._live_restart;
@@ -1599,6 +1603,7 @@ module.exports = {
   isPending,
   publicOutcome,
   latestOutcome,
+  publicHistory,
   findAttempt,
   heldQueueTarget,
   canAcceptHeldInput,
