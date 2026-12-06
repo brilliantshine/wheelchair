@@ -267,7 +267,7 @@ created: 2026-12-06
 
 ### Round 15 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 14:** Persist deferred switch reevaluation across hub restart, preserve lock lifetime through stop cleanup, and test both at the relevant layer.
 
