@@ -129,7 +129,7 @@ test('submissionBoundary and correlation handle new turn, delayed hook, steering
     JSON.stringify({ timestamp: '2026-12-05T00:00:10Z', type: 'event_msg', payload: { type: 'task_started', turn_id: 't4' } }),
     JSON.stringify({ timestamp: '2026-12-05T00:00:11Z', type: 'event_msg', payload: { type: 'user_message', message: 'steer this turn' } }),
   ].join('\n') + '\n');
-  assert.deepEqual(await codex.submissionOutcome(session), { id: 'sub-2', state: 'running' });
+  assert.deepEqual(await codex.submissionOutcome(session), { id: 'sub-2', state: 'running', consumed: true });
   fs.appendFileSync(file, JSON.stringify({ timestamp: '2026-12-05T00:00:12Z', type: 'event_msg', payload: { type: 'turn_aborted', turn_id: 't4' } }) + '\n');
   assert.deepEqual(await codex.submissionOutcome(session), { id: 'sub-2', state: 'aborted' });
   assert.equal(steerBoundary.id, 'sub-2');

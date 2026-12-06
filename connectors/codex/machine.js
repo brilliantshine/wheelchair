@@ -403,7 +403,10 @@ module.exports = {
     const correlated = correlateSubmission(records, sub);
     sub.state = correlated.state;
     if (correlated.turn_id) sub.turn_id = correlated.turn_id;
-    return { id: correlated.id, state: correlated.state };
+    return {
+      id: correlated.id, state: correlated.state,
+      ...(correlated.state === 'running' && correlated.turn_id ? { consumed: true } : {}),
+    };
   },
   async onTurnEnded(session, event) {
     const threadId = event['thread-id'] || event.thread_id;
