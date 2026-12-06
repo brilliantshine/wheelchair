@@ -204,7 +204,7 @@ created: 2026-12-06
 
 ### Round 10 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 9:** Collin moved Archive stop and cleanup recovery and Pi/OpenRouter enrollment into two follow-ups. This release uses a pre-Archive refusal while receipt or turn evidence is pending and keeps Pi on its established input path.
 
