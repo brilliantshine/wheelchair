@@ -753,6 +753,14 @@ Intent review reported no findings.
 | Mechanics | major | A normal limit continuation can reveal private output (`connectors/hub-common.js:103–106,139–143`). | upheld | Preserve interrupted-input visibility through the continuation. |
 | Mechanics | minor | The guide index and selected machine check are missing (`CONTRIBUTING.md:43,79–82`, `test-support/test-map.json:143–148`). | upheld | Restore the guide index and machine name-guard check. |
 
+### Round 29 — 2026-12-06
+
+**Lanes:** Intent (waiting for an account) and mechanics (Gemini, gemini-4-neon).
+
+**Changed since Round 28:** Require positive submit evidence, cover both typed consent
+routes, prioritize queued corrections on restart, verify workflow entry against the
+starting state, and preserve attribution on Send now and normal limit continuations.
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
