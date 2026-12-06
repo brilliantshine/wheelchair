@@ -116,8 +116,9 @@ Keep application changes in the viewer. Update its router and API contract where
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Compact finished session payloads and preserve brief access | Session persistence, brief API and session tests | Standard · Gemini gemini-4-hydrogen high | wc-115b92458eb3-worker-3 | Spec 1 Node suites, restart and handoff suites | in_progress |
 | T2 | Index pending scheduled work and cache committed snapshots | Thread state and hub scheduling after T1 | Standard | — | Spec 2 Node suites | pending |
-| T3 | Serve conditional chat responses with dependency checks | Chat server and notice invalidation after T2 | Standard | — | Spec 3 Node suites | pending |
-| T4 | Skip unchanged thread and popup rendering | Browser poll callers and browser specs | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-2 | Spec 3 browser suites | pending |
+| T3 | Build conditional chat validation and notice indexing | Chat modules, chat and assistant Node suites | Standard | — | Chat and assistant Node suites | pending |
+| T6 | Integrate conditional responses and committed notice updates | Hub, chat route and HTTP fixtures after T2 and T3 | Standard | — | All Spec 3 Node suites | pending |
+| T4 | Skip unchanged thread and popup rendering | Browser poll callers and browser specs | Standard · Gemini gemini-4-hydrogen high | wc-115b92458eb3-worker-4 | Spec 3 browser suites | in_progress |
 | T5 | Reconcile viewer router and guide source references | Viewer router and guide after code stabilizes | Standard | — | Compare guide references with final code and run name guard | pending |
 
 ## Log
@@ -127,3 +128,4 @@ Keep application changes in the viewer. Update its router and API contract where
 - 2026-12-06 — Merged current origin/main at 43ff7dd6a before integrating workers. Preserve the new live lead restart recovery fields and UI paths.
 - 2026-12-06 — T1 initial diff review (bigger-scout) found the existing deletion route bypassing cleanup, a replacement brief could alter the previously committed reference, and brief writes lacked sync ordering. The retry also integrates and tests current main recovery.
 - 2026-12-06 — T4 initial diff review (bigger-scout) identified overlapping action refresh ordering, popup full-payload traversal and thread replacement, and explicit package member dependencies. Retry also verifies the integration with main.
+- 2026-12-06 — Split the chat engine from its HTTP and persistence wiring. T3 owns disjoint files and can start while compaction is refined. T6 wires the finished engine after both the committed snapshot and notice change interfaces stabilize.
