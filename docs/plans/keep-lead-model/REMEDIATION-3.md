@@ -28,3 +28,4 @@ Gemini passed. GPT confirmed that the previous compatibility gaps were resolved 
 ## Acceptance
 
 - R13 accepted (band: scout). The originating pane's validated explicit effort is optional on the event. A confirmed switch is used only for its matching destination account and generation. The acceptance command passed 90 tests, including evidence with and without explicit launch effort and delayed evidence from the preceding pane.
+- R12 accepted (band: scout). The quota scan starts after the later of the usage cursor and the active pane's copied rollout boundary. The per-turn model lookup remains independent. The connector and machine service suites passed 168 checks.
