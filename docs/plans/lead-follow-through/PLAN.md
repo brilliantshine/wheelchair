@@ -10,7 +10,14 @@ created: 2026-12-05
 
 ## Open Questions
 
-None.
+### Q1. Keep the agreed scope or move peer-lead questions to a follow-up?
+
+- **Context:** The plan has reached the review limit. The recent changes preserve unfinished work and
+  protect private replies through restarts. Peer-lead questions add delivery and recovery across two
+  threads. Chat, build, PR, card, and restart follow-through stay in scope either way.
+- **Options:** Continue reviewing the agreed scope, or plan peer-lead question follow-through separately.
+- **Recommendation:** Keep the agreed scope. The latest fixes also cover ordinary requests, approvals,
+  and verifier results, which both scopes need.
 
 ## Watch List
 
