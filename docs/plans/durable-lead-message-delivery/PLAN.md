@@ -216,7 +216,7 @@ created: 2026-12-06
 
 ### Round 11 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 10:** Serialize Archive at existing machine admission, preserve receipt evidence across current same-name pane respawn, and cover Pi legacy keys.
 
