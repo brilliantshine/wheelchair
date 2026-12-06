@@ -102,4 +102,3 @@ Independent verification 2 examined `e88be065cad8634b60da06e3ce519ee013204ffa` u
 | Agents live restart in Chromium and Firefox | 32 passed |
 
 The second five-session compaction probe shrank the thread from 704,834 to 1,499 bytes, with exact briefs, titles, cards and history preserved. Repeating it rewrote zero threads. Three isolated aside ticks over 128 archived threads performed zero directory listings, stats or reads. The private-secret and queue ticks made zero archive reads and five active snapshot lookups reused the same object. Three mixed-history polls emitted empty 304s without reassembly or serialization. A late transcript returned 200 with 1,001 items, and the local fallback became visible after an earlier empty receipt. A failed machine check still let old parsed data count as proof, and a failed Send now stayed busy after a 304. The failed Send now case passed on the comparison commit.
-
