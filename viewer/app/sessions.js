@@ -921,7 +921,7 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   const trimmed = thread.sent.splice(0, Math.max(0, thread.sent.length - 500));
   await hub.appendSent(thread, trimmed);
   await hub.save(thread);
-  if ((alreadyHandled || terminalReceipt) && canDeliver(hub, thread, target, midTurn)) {
+  if (alreadyHandled && canDeliver(hub, thread, target, midTurn)) {
     await deliver(hub, thread, target, { midTurn });
   }
   return true;

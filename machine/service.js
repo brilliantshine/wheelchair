@@ -1198,7 +1198,7 @@ class MachineService {
   async switchSession(name, input) {
     this.switchRequests ||= new Map();
     const previous = this.switchRequests.get(name) || Promise.resolve();
-    const request = previous.catch(() => {}).then(() => this.withSessionLock(name, () => this.withHookLock(name, () => this.acceptSwitch(name, input))));
+    const request = previous.catch(() => {}).then(() => this.withHookLock(name, () => this.acceptSwitch(name, input)));
     this.switchRequests.set(name, request);
     try {
       return await request;
