@@ -506,7 +506,7 @@ created: 2026-12-06
 
 ### Round 34 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 33:** Split archiving during restart and partial-Archive recovery. Archive now waits without changing either operation while a restart remains pending, and resumes its existing behavior after restart settles.
 
