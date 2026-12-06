@@ -1,0 +1,128 @@
+{
+  "schema": 1,
+  "title": "What happens when a delivery acknowledgment goes missing?",
+  "source": "plan-proposal",
+  "source_detail": "docs/plans/durable-lead-message-delivery/PLAN.md",
+  "explanation": "Follow the receipt on the original session, even if another lead takes over. The picture focuses on queued messages and leaves out drafts and terminal Enter.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "active",
+      "label": "Record delivery and wait for the turn to end",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "check",
+      "label": "Check what happened on the original session",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 390,
+      "y": 140
+    },
+    {
+      "id": "ended",
+      "label": "Record delivery and let the queue move",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 280
+    },
+    {
+      "id": "reserve",
+      "label": "Save the message and give it a receipt ID",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 390,
+      "y": 0
+    },
+    {
+      "id": "unknown",
+      "label": "Keep the message in place and check again",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 520,
+      "y": 280
+    },
+    {
+      "id": "unsent",
+      "label": "Close out the old request and keep the message in order",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 780,
+      "y": 280
+    }
+  ],
+  "edges": [
+    {
+      "id": "check->active",
+      "from": "check",
+      "to": "active",
+      "label": "accepted, turn active",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "check->ended",
+      "from": "check",
+      "to": "ended",
+      "label": "accepted, turn ended",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "check->unknown",
+      "from": "check",
+      "to": "unknown",
+      "label": "still uncertain",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "check->unsent",
+      "from": "check",
+      "to": "unsent",
+      "label": "confirmed unsent",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "reserve->check",
+      "from": "reserve",
+      "to": "check",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}
