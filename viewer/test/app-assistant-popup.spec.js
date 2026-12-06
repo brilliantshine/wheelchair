@@ -6,7 +6,7 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 
 const OLD = '2026-01-01T10:00:00.000Z';
 const NEW = '2026-01-01T11:00:00.000Z';
@@ -88,10 +88,9 @@ test.describe('assistant pop-up', () => {
     await seedAssistant(id, [['assistant', 'Old news', OLD]]);
     let restarted = false;
     await page.route(`**/api/threads/${id}/chat`, async (route) => {
-      const response = await route.fetch();
-      const data = await response.json();
+      const { response, json: data } = await fetchUnconditionalChat(route);
       if (restarted) data.items.push({ type: 'context', text: 'Assistant restarted · starting fresh', at: NEW });
-      await route.fulfill({ response, json: data });
+      await fulfillChatJson(route, response, data);
     });
     await page.goto(`${ctx.server.url}/app/threads`);
     await page.locator('.wc-asst-float').click();
@@ -694,9 +693,9 @@ test('switching to the assistant reveals only the first unread notice', async ({
   const waiting = new Promise(resolve => { arrived = resolve; });
   try {
     await page.route(`**/api/threads/${id}/chat`, async route => {
-      const response = await route.fetch(); const json = await response.json();
+      const { response, json } = await fetchUnconditionalChat(route);
       json.items = [first, ...Array.from({ length: 60 }, (_, i) => ({ type: 'human', text: 'History ' + i, at: '2026-02-01T00:00:00.000Z' })), last];
-      arrived(); await held; await route.fulfill({ response, json });
+      arrived(); await held; await fulfillChatJson(route, response, json);
     });
     await page.goto(`${ctx.server.url}/app/thread?id=${source.id}`);
     await page.locator('.wc-asst-float').click();
@@ -729,10 +728,10 @@ test('popup keeps a delayed older notice unread until opening reveals it', async
   const stoppedNotice = { type: 'notice', id: 'stopped-notice', at: '2026-03-01T00:00:00.000Z', text: 'Stopped update', thread: 'wc-source-1', title: 'Source', project: 'Project' };
   let publish = false, busy = false;
   await page.route(`**/api/threads/${id}/chat`, async route => {
-    const response = await route.fetch(); const json = await response.json();
+    const { response, json } = await fetchUnconditionalChat(route);
     json.thread.sessions = busy ? [{ role: 'lead', name: 'assistant-lead', live: true, ready: true, turn_ended: false, queue: [] }] : [];
     json.items = [...(publish ? [notice] : []), ...Array.from({ length: 60 }, (_, i) => ({ type: 'human', text: 'History ' + i, at: '2026-02-01T00:00:00.000Z' })), stoppedNotice];
-    await route.fulfill({ response, json });
+    await fulfillChatJson(route, response, json);
   });
   await page.goto(`${ctx.server.url}/app/threads`); await page.locator('.wc-asst-float').click();
   await expect(page.locator('.wc-asst-convo')).toContainText('History 59');
