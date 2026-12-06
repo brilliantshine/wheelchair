@@ -1,9 +1,21 @@
 {
-  "form":"timeline",
-  "explanation":"Follow a single notification ID across the steps. The timestamps show which part took time and leave chat and tool contents out.",
-  "events":[
-    {"when":"1","label":"The hook runs","detail":"Record the provider turn ID when available and give this trace its own ID."},
-    {"when":"2","label":"The machine receives and prepares the event","detail":"Record when it first saw the hook and whether it waited in the offline spool."},
-    {"when":"3","label":"Wheelchair receives and applies the event","detail":"Record when the hub saw it and when the turn state was saved."}
+  "form": "timeline",
+  "explanation": "Follow a single notification ID across the steps. The timestamps show which part took time and leave chat and tool contents out.",
+  "events": [
+    {
+      "when": "1",
+      "label": "The hook runs",
+      "detail": "The trace uses the provider turn ID to match Codex's earlier completion when it exists."
+    },
+    {
+      "when": "2",
+      "label": "The machine receives and prepares the event",
+      "detail": "Record first receipt, preparation, and each send attempt to see time spent waiting in the spool."
+    },
+    {
+      "when": "3",
+      "label": "Wheelchair receives and applies the event",
+      "detail": "Record arrival, entry to the thread lock, and when the turn state was saved."
+    }
   ]
 }
