@@ -2994,3 +2994,295 @@ test('version observations require complete strict semver for each CLI format', 
     for (const value of ['1.05.2', '1.2.3-01', '1.2.3-alpha..1', '1.2.3+', '1.2.3+build.', '1.2.3 trailing', '1.2.3\nextra']) assert.equal(adapter.versionObservation({ stdout: format(value) }), null, format(value));
   }
 });
+
+test('raw and spooled hooks carry origin stamps, prove legacy baseline, and pass model_evidence, quota fields, and pane_generation', async t => {
+  const root = await temp();
+  const codexHome = path.join(root, '.codex');
+  const priorCodex = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = codexHome;
+  t.after(() => { if (priorCodex === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = priorCodex; });
+  const rollout = path.join(codexHome, 'sessions', '2026', '12', '05', 'rollout-1-thread-1.jsonl');
+  await write(rollout, '{"type":"session_meta"}\n');
+
+  const hub = await hubServer();
+  const env = await service(root, { pane: readyCodex, config: { hub_url: hub.url } });
+  const codexAdapter = require('../../connectors/codex/machine');
+  const origOnTurnEnded = codexAdapter.onTurnEnded;
+  t.after(async () => { codexAdapter.onTurnEnded = origOnTurnEnded; await env.close(); await hub.close(); });
+
+  codexAdapter.onTurnEnded = async () => ({
+    model_evidence: { model: 'gpt-reserve', effort: 'low', source_effort: 'xhigh' },
+    reading: { at: '2026-12-05T00:00:00.000Z', five_hour: { used: 100, resets_at: '2026-12-05T05:00:00.000Z' }, week: null, quota_bucket: 'ordinary', ordinary_allowed: false },
+  });
+
+  const started = await start(env, { cli: 'codex', role: 'lead', token: 'alpha', model: 'gpt-5.4' });
+  const session = env.instance.sessions[started.name];
+  session.codex_thread_id = 'thread-1';
+  session.source_transcript = rollout;
+  assert.equal(session.pane_generation, 1);
+
+  // 1. Direct live hook gets current account and generation.
+  const direct = await api(env, 'POST', '/v1/agent/hooks', { type: 'turn-ended', transcript_path: rollout }, { 'x-wheelchair-session-token': 'alpha' });
+  assert.equal(direct.status, 202);
+  const directEv = JSON.parse(hub.calls.filter(c => c.path.endsWith('/events')).pop().body);
+  assert.equal(directEv.pane_generation, 1);
+  assert.deepEqual(directEv.model_evidence, { model: 'gpt-reserve', effort: 'low', source_effort: 'xhigh', account: 'default-gpt', generation: 1 });
+  assert.equal(directEv.reading.quota_bucket, 'ordinary');
+  assert.equal(directEv.reading.ordinary_allowed, false);
+  assert.equal(session.source_effort, 'xhigh');
+
+  // 2. Legacy raw spooled hook at gen 1 (no relaunch) with matching rollout is proven.
+  const legacyGen1 = await env.instance.hook(session.name, { type: 'turn-ended', transcript_path: rollout }, { spooled: true, spooledAt: Date.now() });
+  assert.equal(legacyGen1.event.pane_generation, 1);
+  assert.deepEqual(legacyGen1.event.model_evidence, { model: 'gpt-reserve', effort: 'low', source_effort: 'xhigh', account: 'default-gpt', generation: 1 });
+
+  // 3. Advance pane generation & relaunched_at:
+  session.pane_generation = 2;
+  session.account = 'other-gpt';
+  session.account_dir = path.join(root, '.wheelchair', 'accounts', 'other-gpt');
+  const otherRollout = path.join(session.account_dir, 'sessions', '2026', '12', '05', 'rollout-1-thread-1.jsonl');
+  await write(otherRollout, '{"type":"session_meta"}\n');
+  session.source_transcript = otherRollout;
+  const relaunchedAt = Date.now();
+  session.relaunched_at = new Date(relaunchedAt).toISOString();
+
+  // Stamped raw spooled hook from gen 1 preserves its origin account & generation even after relaunch,
+  // and its reading is tagged with the emitting account without overwriting the destination's last_reading.
+  session.last_reading = { account: 'other-gpt', five_hour: { used: 10, resets_at: '2026-12-05T05:00:00.000Z' } };
+  const stampedOld = await env.instance.hook(session.name, { type: 'turn-ended', origin: { account: 'default-gpt', generation: 1 } }, { spooled: true, spooledAt: relaunchedAt - 5000 });
+  assert.equal(stampedOld.event.pane_generation, 1);
+  assert.deepEqual(stampedOld.event.model_evidence, { model: 'gpt-reserve', effort: 'low', source_effort: 'xhigh', account: 'default-gpt', generation: 1 });
+  assert.equal(stampedOld.event.reading.account, 'default-gpt');
+  assert.equal(session.last_reading.account, 'other-gpt');
+  assert.equal(session.last_reading.five_hour.used, 10);
+
+  // Legacy raw spooled hook before relaunched_at is unproven -> model_evidence omitted.
+  const legacyOld = await env.instance.hook(session.name, { type: 'turn-ended', transcript_path: otherRollout }, { spooled: true, spooledAt: relaunchedAt - 5000 });
+  assert.equal(legacyOld.event.model_evidence, undefined);
+
+  // Legacy raw spooled hook at/after relaunched_at with matching rollout is proven at gen 2.
+  const legacyNew = await env.instance.hook(session.name, { type: 'turn-ended', transcript_path: otherRollout }, { spooled: true, spooledAt: relaunchedAt + 100 });
+  assert.equal(legacyNew.event.pane_generation, 2);
+  assert.deepEqual(legacyNew.event.model_evidence, { model: 'gpt-reserve', effort: 'low', source_effort: 'xhigh', account: 'other-gpt', generation: 2 });
+});
+
+test('protected submission boundary persists across restart and GET /submit/:id observes abort without hook', async t => {
+  const root = await temp();
+  const hub = await hubServer();
+  const env = await service(root, { pane: readyCodex, config: { hub_url: hub.url } });
+  const codexAdapter = require('../../connectors/codex/machine');
+  const origBoundary = codexAdapter.submissionBoundary;
+  const origOutcome = codexAdapter.submissionOutcome;
+  const origOnTurnEnded = codexAdapter.onTurnEnded;
+
+  let boundaryCalls = 0;
+  let outcomeState = 'running';
+  codexAdapter.submissionBoundary = async (session, text, id) => {
+    boundaryCalls++;
+    session.protected_submit = { id, state: 'running', text, model: session.model, generation: session.pane_generation || 1, offset: 42 };
+  };
+  codexAdapter.submissionOutcome = async (session) => {
+    if (!session.protected_submit) return null;
+    return { id: session.protected_submit.id, state: outcomeState };
+  };
+
+  let env2 = null;
+  t.after(async () => {
+    codexAdapter.submissionBoundary = origBoundary;
+    codexAdapter.submissionOutcome = origOutcome;
+    codexAdapter.onTurnEnded = origOnTurnEnded;
+    if (env2) await new Promise(resolve => env2.server.close(resolve));
+    await env.close();
+    await hub.close();
+  });
+
+  const started = await start(env, { cli: 'codex', role: 'lead', token: 'alpha', model: 'gpt-5.4' });
+  const session = env.instance.sessions[started.name];
+  process.env.FAKE_SESSIONS = session.name;
+  t.after(() => { delete process.env.FAKE_SESSIONS; });
+
+  // 1. Submit with submit_id captures boundary and returns running submission.
+  const sub = await api(env, 'POST', `/v1/sessions/${session.name}/submit`, { text: 'do work', submit_id: 'sub-1' }, hubHeader);
+  assert.equal(sub.status, 200);
+  assert.deepEqual(sub.body, { ok: true, submission: { id: 'sub-1', state: 'running' } });
+  assert.equal(boundaryCalls, 1);
+  assert.equal(session.protected_submit.id, 'sub-1');
+  assert.equal(session.protected_submit.offset, 42);
+
+  // Unknown submit ID returns 404.
+  assert.equal((await api(env, 'GET', `/v1/sessions/${session.name}/submit/unknown-id`, undefined, hubHeader)).status, 404);
+  const runningStatus = await api(env, 'GET', `/v1/sessions/${session.name}/submit/sub-1`, undefined, hubHeader);
+  assert.equal(runningStatus.status, 200);
+  assert.deepEqual(runningStatus.body, { submission: { id: 'sub-1', state: 'running' } });
+
+  // Non-terminal onTurnEnded does NOT mark submission terminal.
+  codexAdapter.onTurnEnded = async () => ({ submission: { id: 'sub-1', state: 'running' } });
+  await env.instance.hook(session.name, { type: 'turn-ended' });
+  assert.equal(session.accepted_submits['sub-1'].state, 'running');
+
+  // 2. Restart machine service on the same stateDir.
+  await new Promise(resolve => env.instance.server.close(resolve));
+  const listenPort = await port();
+  env2 = new MachineService({ win: noWsl, stateDir: env.state, host: '127.0.0.1', port: listenPort });
+  await env2.listen();
+  const base2 = `http://127.0.0.1:${listenPort}`;
+  const api2 = async (method, endpoint, body) => {
+    const res = await fetch(`${base2}${endpoint}`, { method, headers: { 'content-type': 'application/json', ...hubHeader }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, body: await res.json() };
+  };
+
+  // Duplicate submit after restart returns duplicate without re-typing.
+  const dup = await api2('POST', `/v1/sessions/${session.name}/submit`, { text: 'do work', submit_id: 'sub-1' });
+  assert.equal(dup.status, 200);
+  assert.deepEqual(dup.body, { ok: true, duplicate: true, submission: { id: 'sub-1', state: 'running' } });
+  assert.equal(boundaryCalls, 1);
+
+  // Observe abort without hook via GET /submit/:id.
+  outcomeState = 'aborted';
+  const aborted = await api2('GET', `/v1/sessions/${session.name}/submit/sub-1`);
+  assert.equal(aborted.status, 200);
+  assert.deepEqual(aborted.body, { submission: { id: 'sub-1', state: 'aborted' } });
+  assert.equal(env2.sessions[session.name].accepted_submits['sub-1'].state, 'aborted');
+});
+
+test('POST /v1/usage preserves quota_bucket and ordinary_allowed fields', async t => {
+  const root = await temp();
+  const env = await service(root, { pane: readyCodex });
+  const codexAdapter = require('../../connectors/codex/machine');
+  const origProbe = codexAdapter.usageProbe;
+  t.after(async () => { codexAdapter.usageProbe = origProbe; await env.close(); });
+  codexAdapter.usageProbe = async () => ({
+    five_hour: { used: 25, resets_at: '2026-12-05T05:00:00.000Z' },
+    week: { used: 10, resets_at: '2026-12-10T00:00:00.000Z' },
+    quota_bucket: 'ordinary',
+    ordinary_allowed: true,
+  });
+  const res = await api(env, 'POST', '/v1/usage', { account: 'default-gpt', cli: 'codex', dir: null }, hubHeader);
+  assert.equal(res.status, 200);
+  assert.equal(res.body.reading.quota_bucket, 'ordinary');
+  assert.equal(res.body.reading.ordinary_allowed, true);
+});
+
+test('overlapping managed Send Now IDs reconcile independently and Enter-to-ack retry checks consumption', async t => {
+  const root = await temp();
+  const hub = await hubServer();
+  const env = await service(root, { pane: readyCodex, config: { hub_url: hub.url } });
+  const codexAdapter = require('../../connectors/codex/machine');
+  const origBoundary = codexAdapter.submissionBoundary;
+  const origOutcome = codexAdapter.submissionOutcome;
+  const outcomes = new Map();
+  let boundaryCount = 0;
+
+  codexAdapter.submissionBoundary = async (session, text, id) => {
+    boundaryCount++;
+    session.protected_submit = { id, state: 'running', text, model: session.model, generation: session.pane_generation || 1, offset: boundaryCount * 10 };
+  };
+  codexAdapter.submissionOutcome = async (session) => {
+    const id = session.protected_submit?.id;
+    return id ? (outcomes.get(id) || { id, state: 'running' }) : null;
+  };
+  t.after(async () => {
+    codexAdapter.submissionBoundary = origBoundary;
+    codexAdapter.submissionOutcome = origOutcome;
+    delete process.env.FAKE_SESSIONS;
+    await env.close();
+    await hub.close();
+  });
+
+  const started = await start(env, { cli: 'codex', role: 'lead', token: 'alpha', model: 'gpt-5.4' });
+  const session = env.instance.sessions[started.name];
+  process.env.FAKE_SESSIONS = session.name;
+
+  // 1. Overlapping Send Now IDs: sub-1 followed by sub-2 before sub-1 finishes
+  assert.equal((await api(env, 'POST', `/v1/sessions/${session.name}/submit`, { text: 'first', submit_id: 'sub-1' }, hubHeader)).status, 200);
+  assert.equal((await api(env, 'POST', `/v1/sessions/${session.name}/submit`, { text: 'second', submit_id: 'sub-2', mid_turn: true }, hubHeader)).status, 200);
+  assert.equal(session.protected_submit.id, 'sub-2');
+  assert.ok(session.protected_submits['sub-1']);
+  assert.ok(session.protected_submits['sub-2']);
+
+  // sub-1 completes/aborts even though protected_submit now points to sub-2
+  outcomes.set('sub-1', { id: 'sub-1', state: 'done' });
+  const get1 = await api(env, 'GET', `/v1/sessions/${session.name}/submit/sub-1`, undefined, hubHeader);
+  assert.deepEqual(get1.body, { submission: { id: 'sub-1', state: 'done' } });
+  assert.equal(session.accepted_submits['sub-1'].state, 'done');
+  assert.equal(session.protected_submits['sub-1'], undefined);
+  assert.deepEqual((await api(env, 'GET', `/v1/sessions/${session.name}/submit/sub-2`, undefined, hubHeader)).body, { submission: { id: 'sub-2', state: 'running' } });
+
+  // 2. Enter-to-ack gap retry: consumed intent is NOT retyped; merely prepared unapplied intent IS submitted
+  session.accepted_submits['sub-consumed'] = { id: 'sub-consumed', state: 'running', accepted: false, turnEndSeq: null, at: new Date().toISOString() };
+  session.protected_submits['sub-consumed'] = { id: 'sub-consumed', state: 'running', offset: 99 };
+  outcomes.set('sub-consumed', { id: 'sub-consumed', state: 'done' });
+  const beforeConsumedCount = boundaryCount;
+  const retryConsumed = await api(env, 'POST', `/v1/sessions/${session.name}/submit`, { text: 'already consumed', submit_id: 'sub-consumed' }, hubHeader);
+  assert.equal(retryConsumed.status, 200);
+  assert.deepEqual(retryConsumed.body, { ok: true, duplicate: true, submission: { id: 'sub-consumed', state: 'done' } });
+  assert.equal(boundaryCount, beforeConsumedCount);
+
+  session.accepted_submits['sub-unapplied'] = { id: 'sub-unapplied', state: 'running', accepted: false, turnEndSeq: null, at: new Date().toISOString() };
+  session.protected_submits['sub-unapplied'] = { id: 'sub-unapplied', state: 'running', offset: 100 };
+  outcomes.set('sub-unapplied', { id: 'sub-unapplied', state: 'running' });
+  const retryUnapplied = await api(env, 'POST', `/v1/sessions/${session.name}/submit`, { text: 'not yet sent', submit_id: 'sub-unapplied' }, hubHeader);
+  assert.equal(retryUnapplied.status, 200);
+  assert.equal(retryUnapplied.body.duplicate, undefined);
+  assert.equal(boundaryCount, beforeConsumedCount + 1);
+  assert.equal(session.accepted_submits['sub-unapplied'].accepted, true);
+
+  // 3. Unbound boundary created_at advances past millisecond tie before Enter
+  let enterTime = 0;
+  let boundCreatedAt = 0;
+  const origTmux = env.instance.tmux.bind(env.instance);
+  env.instance.tmux = (args, opts) => {
+    if (args[0] === 'send-keys' && args.includes('Enter')) enterTime = Date.now();
+    return origTmux(args, opts);
+  };
+  codexAdapter.submissionBoundary = async (s, text, id) => {
+    boundCreatedAt = Date.now() + 3;
+    s.protected_submit = { id, state: 'running', text, unbound: true, created_at: boundCreatedAt };
+  };
+  const unboundRes = await api(env, 'POST', `/v1/sessions/${session.name}/submit`, { text: 'first turn unbound', submit_id: 'sub-unbound' }, hubHeader);
+  assert.equal(unboundRes.status, 200);
+  assert.ok(enterTime > boundCreatedAt, `expected Enter (${enterTime}) > created_at (${boundCreatedAt})`);
+
+  // 4. Unaccepted intent returns 'pending' on GET /submit/:id until consumed or acknowledged; tmux Enter rejection retires it
+  session.accepted_submits['sub-pending'] = { id: 'sub-pending', state: 'running', accepted: false, turnEndSeq: null, at: new Date().toISOString() };
+  session.protected_submits['sub-pending'] = { id: 'sub-pending', state: 'running', unbound: true, created_at: 1111 };
+  outcomes.set('sub-pending', { id: 'sub-pending', state: 'running' });
+  assert.deepEqual((await api(env, 'GET', `/v1/sessions/${session.name}/submit/sub-pending`, undefined, hubHeader)).body, { submission: { id: 'sub-pending', state: 'pending' } });
+  outcomes.set('sub-pending', { id: 'sub-pending', state: 'running', consumed: true });
+  assert.deepEqual((await api(env, 'GET', `/v1/sessions/${session.name}/submit/sub-pending`, undefined, hubHeader)).body, { submission: { id: 'sub-pending', state: 'running' } });
+  assert.equal(session.accepted_submits['sub-pending'].accepted, true);
+
+  // Definitive tmux Enter rejection retires the prepared intent (404 on GET /submit/:id)
+  env.instance.tmux = (args, opts) => (args[0] === 'send-keys' && args.includes('Enter')) ? { ok: false, status: 1, stdout: '', stderr: 'pane dead' } : origTmux(args, opts);
+  codexAdapter.submissionBoundary = async (s, text, id) => {
+    s.protected_submit = { id, state: 'running', text, unbound: true, created_at: Date.now() };
+  };
+  const rejectedEnter = await api(env, 'POST', `/v1/sessions/${session.name}/submit`, { text: 'enter fails', submit_id: 'sub-enter-fail' }, hubHeader);
+  assert.equal(rejectedEnter.status, 409);
+  assert.equal((await api(env, 'GET', `/v1/sessions/${session.name}/submit/sub-enter-fail`, undefined, hubHeader)).status, 404);
+  env.instance.tmux = origTmux;
+
+  // 5. Startup-hook-proven conversation binds all pending unbound boundaries, preserving individual times
+  const origOnTurnEnded = codexAdapter.onTurnEnded;
+  t.after(() => { codexAdapter.onTurnEnded = origOnTurnEnded; });
+  delete session.codex_thread_id;
+  delete session.source_transcript;
+  session.protected_submits = {
+    'ub-1': { id: 'ub-1', unbound: true, created_at: 2001 },
+    'ub-2': { id: 'ub-2', unbound: true, created_at: 2002 },
+  };
+  session.protected_submit = { id: 'ub-2', unbound: true, created_at: 2002 };
+  codexAdapter.onTurnEnded = async (s) => {
+    s.codex_thread_id = 'thread-bound';
+    s.source_transcript = '/tmp/rollout-bound.jsonl';
+    return {};
+  };
+  await env.instance.hook(session.name, { type: 'turn-ended' });
+  assert.equal(session.protected_submits['ub-1'].unbound, false);
+  assert.equal(session.protected_submits['ub-1'].thread_id, 'thread-bound');
+  assert.equal(session.protected_submits['ub-1'].transcript_path, '/tmp/rollout-bound.jsonl');
+  assert.equal(session.protected_submits['ub-1'].created_at, 2001);
+  assert.equal(session.protected_submits['ub-2'].unbound, false);
+  assert.equal(session.protected_submits['ub-2'].thread_id, 'thread-bound');
+  assert.equal(session.protected_submits['ub-2'].created_at, 2002);
+});

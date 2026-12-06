@@ -34,9 +34,13 @@ async function main() {
   const event = adapter?.hookEvent(raw);
   if (!event) return;
   const bridgeStartedAt = sanitizeIsoTimestamp(process.env.WHEELCHAIR_BRIDGE_STARTED_AT) || nowIso();
+  const originAccount = process.env.WHEELCHAIR_ACCOUNT || null;
+  const rawGen = Number(process.env.WHEELCHAIR_PANE_GENERATION);
+  const originGeneration = Number.isInteger(rawGen) && rawGen >= 1 ? rawGen : null;
+  const origin = originAccount && originGeneration ? { account: originAccount, generation: originGeneration } : null;
   const config = await fs.readFile(path.join(state, 'machine.json'), 'utf8').then(JSON.parse).catch(() => ({}));
   for (const item of Array.isArray(event) ? event : [event]) {
-  let payloadItem = item;
+  let payloadItem = origin ? { ...item, origin } : item;
   let hookTiming = null;
   try {
     hookTiming = buildBridgeHookTiming(raw, manifest, kind, item?.type, bridgeStartedAt);
