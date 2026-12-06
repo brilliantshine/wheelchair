@@ -165,7 +165,7 @@ Every timing log line has the prefix `hook_timing <stage> <JSON>` where `<stage>
 
 ### Schema and reading local logs
 
-`hook_timing` carries an explicit allowlisted subset of: `trace_id` (UUID), `bridge_started_at`, `machine_received_at`, `receipt_source` (`"direct"` or `"raw-spool"`), `provider`, `provider_event`, `provider_thread_id`, `provider_turn_id`, and `provider_session_id`. Log records (`hook_timing <stage> <JSON>`) also include `stage`, `session`, optional `delivery_id` (UUID), and (for `applied`) `applied_at`. Invalid optional IDs are omitted (`provider_thread_id`, `provider_turn_id`, and `provider_session_id` follow `^[a-zA-Z0-9._:-]{1,128}$` in `machine/lib/hook-timing.js`), and no transcript text or payload content is ever logged.
+`hook_timing` carries an explicit allowlisted subset of: `trace_id` (UUID), `bridge_started_at`, `machine_received_at`, `receipt_source` (`"direct"` or `"raw-spool"`), `provider`, `provider_event` (fixed allowlisted event label per provider), `provider_thread_id` (UUID), `provider_turn_id` (UUID or bounded decimal string `^\d{1,32}$`), and `provider_session_id` (UUID). Log records (`hook_timing <stage> <JSON>`) also include `stage`, `session`, optional `delivery_id` (UUID; required on `applied`), and (for `applied`) `applied_at`. Invalid optional native IDs are omitted (`machine/lib/hook-timing.js`), and timing output never logs transcript text or payload content.
 
 Machine and hub records are emitted through bounded, deferred asynchronous logging to the existing local service logs with their existing retention, with no synchronous `stderr` writes on the delivery path and no effect on responses or queue release if logging lags or fails.
 
@@ -186,7 +186,7 @@ Machine and hub records are emitted through bounded, deferred asynchronous loggi
 
 ### Read-only Codex rollout lookup
 
-To join a Codex `hook_timing` `provider_thread_id` (a Codex thread UUID matching `session_meta.payload.id`) and `provider_turn_id` (a selected turn UUID or decimal string matching `event_msg` with `payload.type === "task_complete"` and `payload.turn_id`) to the exact row `timestamp` in an existing read-only rollout JSONL file (never by nearest-time fallback; see Codex's [legacy_notify.rs](https://github.com/openai/codex/blob/main/codex-rs/hooks/src/legacy_notify.rs) and [rollout_reconstruction.rs](https://github.com/openai/codex/blob/main/codex-rs/core/src/session/rollout_reconstruction.rs)), first set the shell variables:
+To join a Codex `hook_timing` `provider_thread_id` (a Codex thread UUID matching `session_meta.payload.id`) and `provider_turn_id` (a selected turn UUID or bounded decimal string `^\d{1,32}$` matching `event_msg` with `payload.type === "task_complete"` and `payload.turn_id`) to the exact row `timestamp` in an existing read-only rollout JSONL file (never by nearest-time fallback; see Codex's [legacy_notify.rs](https://github.com/openai/codex/blob/main/codex-rs/hooks/src/legacy_notify.rs) and [rollout_reconstruction.rs](https://github.com/openai/codex/blob/main/codex-rs/core/src/session/rollout_reconstruction.rs)), first set the shell variables:
 
 ```bash
 rollout='/path/to/rollout.jsonl'
@@ -202,7 +202,7 @@ const fs = require("node:fs");
 const readline = require("node:readline");
 
 const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const turnRe = /^(?:[0-9]{1,128}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+const turnRe = /^(?:[0-9]{1,32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
 function validIsoUtc(ts) {
   if (typeof ts !== "string") return false;
