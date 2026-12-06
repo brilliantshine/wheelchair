@@ -185,6 +185,7 @@ node test-support/check-browser-cleanup.js
 | T4 | Verify pane and browser cancellation and detached fixture paths (tricky) | Pane and browser regressions, tool fixtures and audit | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-4 | Pane, browser cleanup, tool and command regressions | done |
 | R1-portable | Verify ownership through launcher exit and preserve interruption status (tricky) | Supervisor ownership and supervisor/run-dir tests | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-5 | Raw and supervised ownership tests plus backend probes | done |
 | R1-hub | Close restarted hub and diagnose standalone fixture failures (tricky) | app-hub fixture and helpers | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-6 | Standalone app-hub and grouped viewer commands | done |
+| R2-anchor | Hold verified ownership through TERM and KILL (tricky) | Group anchor, supervisor cleanup and regressions | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-7 | Linux and forced-ps late-child probes plus supervisor and browser gates | in_progress |
 
 ## Log
 
@@ -207,3 +208,4 @@ node test-support/check-browser-cleanup.js
 - 2026-12-06 — Choice: integration, timeout reporting: distinguish a stall after all known test files exit from a startup stall. The targeted fixture printed the revised diagnostic with status 124.
 - 2026-12-06 — R1-hub accepted (band: self): three focused app-hub checks and 55 viewer server and port-retry checks passed. The initial grouped acceptance exposed an isolated port collision in the atomic-write fault fixture. The worker switched it to the shared startup helper and its five-attempt retry handling.
 - 2026-12-06 — Choice: R1-hub, thread fixture: add exact creation status to diagnostics in the two affected cases. Preserve the shared fixture's existing callers and keep restart Hub teardown in finally.
+- 2026-12-06 — Verification 2 checked f4b47124a. All nine Spec commands and all named files passed. One gap remained in ownership of a child spawned during TERM shutdown.
