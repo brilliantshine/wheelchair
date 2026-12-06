@@ -493,7 +493,7 @@ created: 2026-12-06
 
 ### Round 33 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 32:** Resume the same Archive after hub interruption or a machine pending stop, verify the checkout after partial Archive, and record the narrow machine version race.
 
