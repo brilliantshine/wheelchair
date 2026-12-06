@@ -1132,10 +1132,12 @@ test('cache-root isolation never changes the live default cache', async () => {
 
 test('server helper bounds failed startup, spawn errors, and HTTP response reads', async () => {
   const missingCwd = path.join(await makeDir('missing-cwd-'), 'does-not-exist');
+  const spawnStart = Date.now();
   await assert.rejects(
-    startServer({ cwd: missingCwd, startupTimeoutMs: 1000 }),
-    (error) => Boolean(error),
+    startServer({ cwd: missingCwd, startupTimeoutMs: 2000 }),
+    (error) => error && (error.code === 'ENOENT' || /ENOENT|exited before ready/.test(error.message)),
   );
+  assert.ok(Date.now() - spawnStart < 1500, 'nonexistent cwd spawn error must settle promptly without hanging');
 
   const badRoot = await makeDir('bad-viewer-cwd-');
   await fs.mkdir(path.join(badRoot, 'viewer'), { recursive: true });

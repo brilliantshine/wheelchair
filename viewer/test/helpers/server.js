@@ -95,31 +95,55 @@ function waitForLine(child, startupTimeoutMs = 5000) {
   });
 }
 
-function waitForExit(child) {
+function trackChildExit(child) {
   return new Promise((resolve) => {
-    if (child.exitCode !== null || child.signalCode !== null) resolve();
-    else child.once('exit', resolve);
+    if (!child || child.exitCode !== null || child.signalCode !== null) {
+      resolve();
+      return;
+    }
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      child.removeListener('error', done);
+      child.removeListener('exit', done);
+      child.removeListener('close', done);
+      resolve();
+    };
+    child.once('error', done);
+    child.once('exit', done);
+    child.once('close', done);
   });
 }
 
-async function stopChild(child, termGraceMs = 1500) {
+async function waitForExitBounded(child, exitPromise, graceMs = 1500) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  let timer;
+  try {
+    await Promise.race([
+      exitPromise,
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, graceMs);
+        if (typeof timer.unref === 'function') timer.unref();
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function stopChild(child, exitPromise, termGraceMs = 1500, killGraceMs = 1500) {
   if (!child) return;
   if (child.exitCode === null && child.signalCode === null) {
     try { child.kill('SIGTERM'); } catch {}
+    await waitForExitBounded(child, exitPromise, termGraceMs);
   }
-  const timer = setTimeout(() => {
-    if (child.exitCode === null && child.signalCode === null) {
-      try { child.kill('SIGKILL'); } catch {}
-    }
-  }, termGraceMs);
-  if (typeof timer.unref === 'function') timer.unref();
-  try {
-    await waitForExit(child);
-  } finally {
-    clearTimeout(timer);
-    child.stdout?.destroy();
-    child.stderr?.destroy();
+  if (child.exitCode === null && child.signalCode === null) {
+    try { child.kill('SIGKILL'); } catch {}
+    await waitForExitBounded(child, exitPromise, killGraceMs);
   }
+  child.stdout?.destroy();
+  child.stderr?.destroy();
 }
 
 async function startServer({ open, cacheRoot, stateDir, port, env, cwd = ROOT, nextPort = freePort, allowReset = false, startupTimeoutMs = 5000 } = {}) {
@@ -134,7 +158,7 @@ async function startServer({ open, cacheRoot, stateDir, port, env, cwd = ROOT, n
   if (env?.WHEELCHAIR_MODELS === undefined) childEnv.WHEELCHAIR_MODELS = path.join(chosenStateDir, 'models');
   const graphPath = open || path.join(graphDir, 'canonical.json');
   const initialGraph = await fs.readFile(graphPath).catch((error) => { if (error.code === 'ENOENT') return null; throw error; });
-  let chosenPort; let child; let token;
+  let chosenPort; let child; let exitPromise; let token;
   for (let attempt = 0; attempt < 5; attempt++) {
     chosenPort = port === undefined ? await nextPort() : port;
     const args = ['viewer/server.js', '--port', String(chosenPort), '--cache-root', root, '--open', graphPath];
@@ -145,6 +169,7 @@ async function startServer({ open, cacheRoot, stateDir, port, env, cwd = ROOT, n
       env: childEnv,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
+    exitPromise = trackChildExit(child);
     trackChild(child);
     try {
       await waitForLine(child, startupTimeoutMs);
@@ -155,7 +180,7 @@ async function startServer({ open, cacheRoot, stateDir, port, env, cwd = ROOT, n
       try {
         if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
       } catch {}
-      await waitForExit(child);
+      await waitForExitBounded(child, exitPromise, 1500);
       child.stdout?.destroy();
       child.stderr?.destroy();
       if (port !== undefined || attempt === 4 || !/Refused to use a port held by a process it cannot identify|EADDRINUSE/.test(error.startupStderr || '')) throw error;
@@ -179,7 +204,7 @@ async function startServer({ open, cacheRoot, stateDir, port, env, cwd = ROOT, n
       return JSON.parse(text).stateDir;
     },
     async stop({ leaveLock = false } = {}) {
-      await stopChild(child);
+      await stopChild(child, exitPromise);
       if (!leaveLock) await fs.unlink(path.join(root, '.server')).catch(() => {});
     },
   };

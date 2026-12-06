@@ -65,6 +65,13 @@ async function hubServer(status = 200, { failAfterStore = false, delay = 0, answ
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   return { url: `http://127.0.0.1:${server.address().port}`, calls, delivered, setStatus: value => { current = value; }, close: () => closeHttpServer(server) };
 }
+function restoreEnv(prior) {
+  for (const [key, value] of Object.entries(prior)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+}
+
 async function service(root, options = {}) {
   const fake = await fakeBin(root, options.pane || readyClaude, options.realGit); const state = path.join(root, 'state'); const secret = path.join(root, 'secret'); const listen = await port();
   await write(secret, 'correct-secret\n', 0o600);
@@ -72,13 +79,19 @@ async function service(root, options = {}) {
   const prior = { PATH: process.env.PATH, FAKE_LOG: process.env.FAKE_LOG, FAKE_PANE: process.env.FAKE_PANE };
   process.env.PATH = `${fake.bin}:${prior.PATH}`; process.env.FAKE_LOG = fake.log; process.env.FAKE_PANE = fake.pane;
   let instance = new MachineService({ win: noWsl, stateDir: state, host: '127.0.0.1', port: listen });
-  try { await instance.listen(); } catch (error) { Object.assign(process.env, prior); throw error; }
+  try { await instance.listen(); } catch (error) { restoreEnv(prior); throw error; }
   clearInterval(instance.pollTimer); clearInterval(instance.trustTimer);
   return { instance, state, fake, base: `http://127.0.0.1:${listen}`, async close() {
     // A test that fails mid-start ends with that start still running. Wait for it before PATH
     // drops the fake tmux, or it launches a real session in the user's own tmux server.
-    while (instance.startingNames.size) await Promise.allSettled([...instance.startingNames.values()]);
-    await closeHttpServer(instance.server); Object.assign(process.env, prior); } };
+    try {
+      while (instance.startingNames.size) await Promise.allSettled([...instance.startingNames.values()]);
+      await closeHttpServer(instance.server);
+      while (instance.startingNames.size) await Promise.allSettled([...instance.startingNames.values()]);
+    } finally {
+      restoreEnv(prior);
+    }
+  } };
 }
 async function api(env, method, endpoint, body, headers = {}) {
   const response = await fetch(`${env.base}${endpoint}`, { method, headers: { 'content-type': 'application/json', ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });

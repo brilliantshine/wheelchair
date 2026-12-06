@@ -357,6 +357,12 @@ test('held active HTTP request is disposed during machine and proxy fixture clos
   await withContext(async (c) => {
     const proxy = await startProxy(c, 'hold');
     try {
+      let usageArrived;
+      const usageEntered = new Promise((resolve) => { usageArrived = resolve; });
+      c.machine.usageReply = async () => {
+        usageArrived();
+        return { status: 200, delay: 10_000 };
+      };
       const heldReq = fetch(`http://127.0.0.1:${c.machine.port}/v1/usage`, {
         method: 'POST',
         headers: {
@@ -365,7 +371,6 @@ test('held active HTTP request is disposed during machine and proxy fixture clos
         },
         body: JSON.stringify({ account: 'a', cli: 'claude' }),
       }).catch((error) => error);
-      c.machine.usageReply = { status: 200, delay: 10_000 };
 
       const heldProxyReq = fetch(`http://127.0.0.1:${JSON.parse(await require('node:fs/promises').readFile(require('node:path').join(c.state, 'machines.json'), 'utf8')).hub.port}/v1/sessions`, {
         method: 'POST',
@@ -375,7 +380,10 @@ test('held active HTTP request is disposed during machine and proxy fixture clos
         },
         body: JSON.stringify({ name: 'wc-held-lead', role: 'lead', cli: 'claude', thread_id: 'held' }),
       }).catch((error) => error);
-      await Promise.race([proxy.entered, new Promise((_, reject) => setTimeout(() => reject(new Error('proxy not reached')), 5000))]);
+      await Promise.race([
+        Promise.all([usageEntered, proxy.entered]),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('held requests did not reach servers')), 5000)),
+      ]);
 
       const start = Date.now();
       await proxy.close();

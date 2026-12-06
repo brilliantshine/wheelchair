@@ -127,6 +127,13 @@ async function hubServer(status = 200, { failAfterStore = false, delay = 0, answ
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   return { url: `http://127.0.0.1:${server.address().port}`, calls, delivered, setStatus: value => { current = value; }, close: () => closeHttpServer(server) };
 }
+function restoreEnv(prior) {
+  for (const [key, value] of Object.entries(prior)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+}
+
 async function service(root, options = {}) {
   const fake = await fakeBin(root, options.pane || readyClaude, options.realGit); const state = path.join(root, 'state'); const secret = path.join(root, 'secret'); const listen = await port();
   await write(secret, 'correct-secret\n', 0o600);
@@ -134,12 +141,18 @@ async function service(root, options = {}) {
   const prior = { PATH: process.env.PATH, FAKE_LOG: process.env.FAKE_LOG, FAKE_PANE: process.env.FAKE_PANE };
   process.env.PATH = `${fake.bin}:${prior.PATH}`; process.env.FAKE_LOG = fake.log; process.env.FAKE_PANE = fake.pane;
   let instance = new MachineService({ win: noWsl, stateDir: state, host: '127.0.0.1', port: listen, ...(options.serviceOptions || {}) });
-  try { await instance.listen(); } catch (error) { Object.assign(process.env, prior); throw error; }
+  try { await instance.listen(); } catch (error) { restoreEnv(prior); throw error; }
   return { instance, state, fake, base: `http://127.0.0.1:${listen}`, async close() {
     // A test that fails mid-start ends with that start still running. Wait for it before PATH
     // drops the fake tmux, or it launches a real session in the user's own tmux server.
-    while (instance.startingNames.size) await Promise.allSettled([...instance.startingNames.values()]);
-    await closeHttpServer(instance.server); Object.assign(process.env, prior); } };
+    try {
+      while (instance.startingNames.size) await Promise.allSettled([...instance.startingNames.values()]);
+      await closeHttpServer(instance.server);
+      while (instance.startingNames.size) await Promise.allSettled([...instance.startingNames.values()]);
+    } finally {
+      restoreEnv(prior);
+    }
+  } };
 }
 async function api(env, method, endpoint, body, headers = {}) {
   const response = await fetch(`${env.base}${endpoint}`, { method, headers: { 'content-type': 'application/json', ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -313,7 +326,7 @@ test('down-service hook is rebound to its session and drained when service start
   const root = await temp(); const first = await service(root); await start(first); await first.close();
   const state = path.join(root, 'state'); const configured = JSON.parse(await fs.readFile(path.join(state, 'machine.json'), 'utf8')); await write(path.join(state, 'machine.json'), JSON.stringify({ ...configured, host: '127.0.0.1', port: 1 }));
   const hook = path.join(process.cwd(), 'machine', 'hook.sh'); const priorState = process.env.WHEELCHAIR_STATE_DIR; const priorToken = process.env.WHEELCHAIR_SESSION_TOKEN;
-  process.env.WHEELCHAIR_STATE_DIR = state; process.env.WHEELCHAIR_SESSION_TOKEN = 'alpha'; spawnSync(hook, ['claude', 'wc-t-lead'], { input: JSON.stringify({ hook_event_name: 'Stop' }), encoding: 'utf8' }); Object.assign(process.env, { WHEELCHAIR_STATE_DIR: priorState, WHEELCHAIR_SESSION_TOKEN: priorToken });
+  process.env.WHEELCHAIR_STATE_DIR = state; process.env.WHEELCHAIR_SESSION_TOKEN = 'alpha'; spawnSync(hook, ['claude', 'wc-t-lead'], { input: JSON.stringify({ hook_event_name: 'Stop' }), encoding: 'utf8' }); restoreEnv({ WHEELCHAIR_STATE_DIR: priorState, WHEELCHAIR_SESSION_TOKEN: priorToken });
   const spooled = await Promise.all((await fs.readdir(path.join(state, 'spool', 'events'))).map(async file => JSON.parse(await fs.readFile(path.join(state, 'spool', 'events', file), 'utf8'))));
   // The first service's own ready event spooled too (no hub then); the hook's event has no thread_id until drained.
   const hooked = spooled.filter(event => event.type === 'turn-ended'); assert.equal(hooked.length, 1); assert.equal(hooked[0].thread_id, undefined);
@@ -3495,7 +3508,12 @@ test('machine service and hub fixture close disposes a held active HTTP request'
   const hub = await hubServer(200, { delay: 10_000 });
   try {
     env.instance.sessions['wc-held-req-lead'] = { name: 'wc-held-req-lead', thread_id: 'held-req' };
-    env.instance.stop = () => new Promise(() => {});
+    let stopArrived;
+    const stopEntered = new Promise((resolve) => { stopArrived = resolve; });
+    env.instance.stop = () => {
+      stopArrived();
+      return new Promise(() => {});
+    };
     const heldServiceReq = fetch(`${env.base}/v1/archive`, {
       method: 'POST',
       headers: { ...hubHeader, 'content-type': 'application/json' },
@@ -3506,7 +3524,15 @@ test('machine service and hub fixture close disposes a held active HTTP request'
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ thread_id: 't', session: 'wc-t-lead', kind: 'idea' }),
     }).catch((error) => error);
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    const deadline = Date.now() + 5000;
+    await Promise.race([
+      stopEntered,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('archive stop was not entered')), 5000)),
+    ]);
+    while (!hub.calls.some((c) => c.path.endsWith('/cards'))) {
+      if (Date.now() >= deadline) throw new Error('hub /cards request was not received');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
 
     const start = Date.now();
     await env.close();
