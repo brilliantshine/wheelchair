@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "title": "How to see every thread in a crowded stage",
+  "source": "plan-proposal",
+  "source_detail": "docs/plans/feature-pipeline/PLAN.md, Crowded stages",
+  "explanation": "The [crowded stage view](#crowded) opens the full list on demand and returns to the short preview when you close it. The mockups show how the controls are arranged on each screen.",
+  "groups": [
+    {
+      "id": "crowded",
+      "label": null,
+      "note": null,
+      "visible": false,
+      "nodes": [
+        "all",
+        "preview"
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "all",
+      "label": "Show every thread and Show fewer",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 264,
+      "y": 301
+    },
+    {
+      "id": "fits",
+      "label": "Show every thread",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 140
+    },
+    {
+      "id": "preview",
+      "label": "Show a short preview and Show all",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 140
+    },
+    {
+      "id": "stage",
+      "label": "Count threads in the stage",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": -60
+    }
+  ],
+  "edges": [
+    {
+      "id": "all->preview",
+      "from": "all",
+      "to": "preview",
+      "label": "Show fewer",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "preview->all",
+      "from": "preview",
+      "to": "all",
+      "label": "Show all",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "stage->fits",
+      "from": "stage",
+      "to": "fits",
+      "label": "Fits in the preview",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "stage->preview",
+      "from": "stage",
+      "to": "preview",
+      "label": "More than the preview limit",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

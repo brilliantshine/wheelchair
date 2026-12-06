@@ -74,9 +74,21 @@
         <div class="section-head"><h2>Needs you</h2><span id="needs-sub" class="section-sub"></span></div>
         <ul id="needs-list" class="needs-grid"></ul>
       </section>
-      <section class="v-features" aria-label="Features">
-        <div class="section-head"><h2>Features</h2><span class="section-sub">Each column is a stage. A feature only moves right when its stage passes.</span></div>
-        <div class="stages-scroll"><div id="groups" class="stages"></div></div>
+      <section class="v-features" aria-labelledby="features-heading">
+        <div class="section-head">
+          <h2 id="features-heading" tabindex="-1">Features</h2>
+          <div id="stages-overflow" class="stages-overflow" hidden>
+            <button type="button" id="stages-prev" class="stages-overflow-btn" aria-label="Scroll stages left">←</button>
+            <button type="button" id="stages-next" class="stages-overflow-btn" aria-label="Scroll stages right">More stages →</button>
+          </div>
+        </div>
+        <div id="stages-wrap" class="stages-wrap">
+          <div id="stages-scroll" class="stages-scroll" tabindex="0" role="region" aria-label="Feature stages">
+            <div id="groups" class="stages stages-rail"></div>
+          </div>
+          <div id="stages-fade-left" class="overflow-fade left" aria-hidden="true" hidden></div>
+          <div id="stages-fade-right" class="overflow-fade right" aria-hidden="true" hidden></div>
+        </div>
         <p id="empty" class="v-empty" hidden>No features yet. Start a thread to begin one.</p>
       </section>
     </div>

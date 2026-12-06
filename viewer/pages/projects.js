@@ -17,7 +17,8 @@
     ['merged', 'Merged'],
   ];
   const KIND = { question: 'Question', needs: 'Needs you', approval: 'Plan approved', reach: 'Cross-project', permit: 'Pull request', command: 'Run command', sudo: 'Run as root', merged: 'Merged' };
-  const DONE_SHOWN = 3;
+  const PREVIEW_LIMIT = { done: 3, merged: 3 };
+  const previewLimit = (key) => PREVIEW_LIMIT[key] || 4;
   const DISCOVERY_EVERY = 60000;
   const DISCOVERY_RETRY = 30000;
 
@@ -66,7 +67,15 @@
   // A link naming a machine other than 'hub' may use the hub's hostname; wait for /sessions
   // before mounting Project tools under it.
   let aliasPending = Boolean(selection && selection.machine !== 'hub');
-  let doneOpen = { done: false, merged: false };
+  const stageOpen = new Map(); // scopeKey -> Set<stageKey>
+  const scopeKey = () => (selection ? keyOf(canon(selection.machine), selection.path) : '');
+  const isStageExpanded = (scope, stage) => Boolean(stageOpen.get(scope)?.has(stage));
+  function setStageExpanded(scope, stage, open) {
+    let set = stageOpen.get(scope);
+    if (!set) { set = new Set(); stageOpen.set(scope, set); }
+    if (open) set.add(stage);
+    else set.delete(stage);
+  }
   let busy = false;         // a Project tools save is in flight: no project switching
   let mounted = null;       // { key, handle }
   let movedNotice = !selection && params.get('from') === 'tools';
@@ -331,10 +340,13 @@
         where: [about.project, about.slug].filter(Boolean).join(' / '),
       };
     });
+    const scope = scopeKey();
+    const scopeReady = Boolean(features) && (!selection || threadsLoaded);
     const stages = STAGES.map(([key, title]) => ({
       key,
       title,
       items: (features?.[key] || []).filter((f) => keep(f.id)).map((f) => ({
+        id: f.id,
         href: threadHref(f.id),
         title: info.get(f.id)?.title || f.slug,
         meta: selected ? f.slug : `${folderName(f.project)} / ${f.slug}`,
@@ -342,6 +354,8 @@
         status: f.label || f.status || (waiting.has(f.id) ? 'Waiting on you' : key),
       })),
     }));
+    const hasAny = stages.some((s) => s.items.length > 0);
+    const expandedStages = stages.map((s) => isStageExpanded(scope, s.key));
 
     paint('needs', needs, () => {
       const list = $('needs-list');
@@ -360,43 +374,115 @@
       $('needs-sub').textContent = needs.length === 1 ? '1 thing is waiting.' : `${needs.length} things are waiting.`;
     });
 
-    paint('stages', [stages, doneOpen], () => {
-      const root = $('groups');
+    const active = document.activeElement;
+    const featuresSection = document.querySelector('.v-features');
+    const scrollEl = $('stages-scroll');
+    const prevBtn = $('stages-prev');
+    const nextBtn = $('stages-next');
+    const root = $('groups');
+    let focusBefore = null;
+    if (active && featuresSection?.contains(active)) {
+      if (active === scrollEl) focusBefore = { type: 'scroll' };
+      else if (active === prevBtn || active === nextBtn) focusBefore = { type: 'overflow', id: active.id };
+      else if (root.contains(active)) {
+        const stageKey = active.closest('[data-stage]')?.dataset.stage || '';
+        if (active.matches('a.v-link')) focusBefore = { type: 'link', stageKey, threadId: active.dataset.threadId || '' };
+        else if (active.matches('.show-all-btn')) focusBefore = { type: 'toggle', stageKey, pos: active.dataset.pos || '' };
+        else if (active.matches('.stage-head h3')) focusBefore = { type: 'heading', stageKey };
+      }
+    }
+
+    let stagesRebuilt = false;
+    paint('stages', [scopeReady, stages, expandedStages], () => {
+      stagesRebuilt = true;
+      $('stages-wrap').hidden = !scopeReady || !hasAny;
       root.replaceChildren();
+      if (!scopeReady || !hasAny) return;
       for (const stage of stages) {
-        const { key, items } = stage;
-        const group = el('section', `v-group${items.length ? '' : ' empty'}`);
+        const { key, title, items } = stage;
+        const hasItems = items.length > 0;
+        const hasWaiting = items.some((item) => item.waiting);
+        const group = el('section', `v-group stage-col ${hasItems ? 'has-items' : 'empty'}${hasWaiting ? ' has-waiting' : ''}`);
         group.dataset.stage = key;
+
+        const stop = el('div', 'stage-stop');
+        const node = el('div', 'stage-node');
+        node.append(el('span', 'stage-dot'));
         const head = el('div', 'stage-head');
-        head.append(el('h3', '', stage.title), el('span', 'stage-count', String(items.length)));
-        group.append(head);
-        const list = el('ul', 'v-list');
-        const collapsed = ['done', 'merged'].includes(key) && !doneOpen[key] && items.length > DONE_SHOWN;
-        for (const item of collapsed ? items.slice(0, DONE_SHOWN) : items) {
-          const row = el('li', 'v-card feature');
-          const link = el('a', 'v-link');
-          link.href = item.href;
-          link.append(el('span', 'feature-title', item.title),
-            el('span', 'feature-state' + (item.waiting ? ' warn' : ''), item.status),
-            el('span', 'feature-meta', item.meta));
-          row.append(link);
-          list.append(row);
-        }
-        group.append(list);
-        if (['done', 'merged'].includes(key) && items.length > DONE_SHOWN) {
-          const more = el('button', 'link show-all', doneOpen[key] ? 'Show fewer' : `Show all ${items.length}`);
-          more.type = 'button';
-          more.addEventListener('click', () => {
-            doneOpen = { ...doneOpen, [key]: !doneOpen[key] };
-            refreshView();
-            root.querySelector(`[data-stage="${key}"] .show-all`)?.focus();
-          });
-          group.append(more);
+        const heading = el('h3', '', title);
+        heading.tabIndex = -1;
+        head.append(heading, el('span', 'stage-count', String(items.length)));
+        stop.append(node, head);
+        group.append(stop);
+
+        if (hasItems) {
+          const limit = previewLimit(key);
+          const canToggle = items.length > limit;
+          const expanded = canToggle && isStageExpanded(scope, key);
+          const listId = `stage-list-${key}`;
+          const makeToggle = (pos) => {
+            const btn = el('button', `show-all-btn${expanded ? ' open' : ''}`, expanded ? 'Show fewer' : `Show all ${items.length}`);
+            btn.type = 'button';
+            btn.dataset.pos = pos;
+            btn.setAttribute('aria-expanded', String(expanded));
+            btn.setAttribute('aria-controls', listId);
+            btn.setAttribute('aria-label', expanded ? `Show fewer in ${title}` : `Show all ${items.length} in ${title}`);
+            btn.addEventListener('click', () => {
+              const nextOpen = !expanded;
+              setStageExpanded(scope, key, nextOpen);
+              refreshView();
+              const target = nextOpen
+                ? root.querySelector(`[data-stage="${key}"] .show-all-btn[data-pos="top"]`)
+                : root.querySelector(`[data-stage="${key}"] .show-all-btn`);
+              if (target) {
+                target.focus();
+                if (!nextOpen) target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+              }
+            });
+            return btn;
+          };
+
+          if (expanded) group.append(makeToggle('top'));
+          const list = el('ul', 'v-list');
+          list.id = listId;
+          for (const item of expanded ? items : items.slice(0, limit)) {
+            const row = el('li', `v-card feature${item.waiting ? ' waiting' : ''}`);
+            const link = el('a', 'v-link');
+            link.href = item.href;
+            link.dataset.threadId = item.id;
+            link.append(el('span', 'feature-title', item.title),
+              el('span', 'feature-state' + (item.waiting ? ' warn' : ''), item.status),
+              el('span', 'feature-meta', item.meta));
+            row.append(link);
+            list.append(row);
+          }
+          group.append(list);
+          if (canToggle) group.append(makeToggle(expanded ? 'bottom' : 'preview'));
         }
         root.append(group);
       }
     });
-    $('empty').hidden = !features || stages.some((s) => s.items.length > 0);
+    $('empty').hidden = !scopeReady || hasAny;
+    updateOverflowControls();
+
+    if (stagesRebuilt && focusBefore) {
+      if ($('stages-wrap').hidden) {
+        $('features-heading')?.focus();
+      } else if (focusBefore.type === 'link') {
+        const found = root.querySelector(`[data-stage="${focusBefore.stageKey}"] a.v-link[data-thread-id="${CSS.escape(focusBefore.threadId)}"]`);
+        if (found) found.focus();
+        else (root.querySelector(`[data-stage="${focusBefore.stageKey}"] .stage-head h3`) || $('features-heading'))?.focus();
+      } else if (focusBefore.type === 'toggle') {
+        const found = root.querySelector(`[data-stage="${focusBefore.stageKey}"] .show-all-btn[data-pos="${focusBefore.pos}"]`)
+          || root.querySelector(`[data-stage="${focusBefore.stageKey}"] .show-all-btn`);
+        if (found) found.focus();
+        else (root.querySelector(`[data-stage="${focusBefore.stageKey}"] .stage-head h3`) || $('features-heading'))?.focus();
+      } else if (focusBefore.type === 'heading') {
+        (root.querySelector(`[data-stage="${focusBefore.stageKey}"] .stage-head h3`) || $('features-heading'))?.focus();
+      } else if (focusBefore.type === 'scroll') {
+        scrollEl.focus();
+      }
+    }
   }
 
   function renderHead(catalog) {
@@ -1151,6 +1237,53 @@
     $('group-delete').focus();
   });
   $('group-go').addEventListener('click', deleteGroup);
+  function updateOverflowControls() {
+    const wrap = $('stages-wrap');
+    const scrollEl = $('stages-scroll');
+    const bar = $('stages-overflow');
+    const prevBtn = $('stages-prev');
+    const nextBtn = $('stages-next');
+    const fadeLeft = $('stages-fade-left');
+    const fadeRight = $('stages-fade-right');
+    const active = document.activeElement;
+    const wide = window.matchMedia('(min-width: 900px)').matches;
+    const visible = !wrap.hidden && wide;
+    const maxScroll = visible ? Math.max(0, scrollEl.scrollWidth - scrollEl.clientWidth) : 0;
+    const hasOverflow = visible && maxScroll > 1;
+    bar.hidden = !hasOverflow;
+    const atStart = !hasOverflow || scrollEl.scrollLeft <= 1;
+    const atEnd = !hasOverflow || scrollEl.scrollLeft >= maxScroll - 1;
+    prevBtn.disabled = atStart;
+    nextBtn.disabled = atEnd;
+    fadeLeft.hidden = atStart;
+    fadeRight.hidden = atEnd;
+    if (active === prevBtn || active === nextBtn) {
+      if (wrap.hidden) $('features-heading')?.focus();
+      else if (active.disabled || bar.hidden) {
+        const other = active === prevBtn ? nextBtn : prevBtn;
+        if (!bar.hidden && !other.disabled) other.focus();
+        else scrollEl.focus();
+      }
+    }
+  }
+
+  function scrollStagesBy(direction) {
+    const scrollEl = $('stages-scroll');
+    const step = Math.max(220, Math.round(scrollEl.clientWidth * 0.65));
+    scrollEl.scrollLeft += direction * step;
+    updateOverflowControls();
+  }
+
+  $('stages-prev').addEventListener('click', () => scrollStagesBy(-1));
+  $('stages-next').addEventListener('click', () => scrollStagesBy(1));
+  $('stages-scroll').addEventListener('scroll', updateOverflowControls, { passive: true });
+  window.addEventListener('resize', updateOverflowControls);
+  if (typeof ResizeObserver === 'function') {
+    const ro = new ResizeObserver(updateOverflowControls);
+    ro.observe($('stages-scroll'));
+    ro.observe($('groups'));
+  }
+
   $('moved-dismiss').addEventListener('click', () => { movedNotice = false; refreshView(); });
 
   if (params.has('from')) syncUrl();
