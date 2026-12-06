@@ -60,6 +60,7 @@ Empty.
 | F12 | Persist delivery and visibility outcomes independently of active queues and unfinished work. | A queue exit, completed receipt, or restart must not change what was delivered or what can appear in chat. | review-round-5 |
 | F13 | Reconcile work and visibility from the saved input even before submit acknowledgement. Preserve reviewed authority and owed handoff steps across upgrade and export. | Upgrading, reading chat during a submit, or exporting just after Done should preserve privacy, decisions and unfinished work. | review-round-6 |
 | F14 | Consolidate the Spec around one record for each unfinished request or workflow step, with separate transport and publication evidence. | Preserve the agreed scope while giving the implementation one way to track and resume work. | user |
+| F15 | Keep each wait through its matching decision or delivery and use the existing terminal outcomes. | A closed card, stopped lead, or interrupted paste can still leave a step due. | review-round-7 |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -136,7 +137,10 @@ browser-local actions and technical retries as new inputs. A passive context can
    active-turn state before replying. After dispatch intent with unknown outcome, never paste a second
    time automatically. A definitively rejected pre-paste claim may retry under the original budget.
    Keep unsettled claims addressable under the original session even after it ends, until the hub
-   durably acknowledges the outcome.
+   durably acknowledges the outcome. If the connector positively identifies the exact saved paste
+   still waiting in the same composer, resume its existing Enter-only path under the original
+   submit ID. Record that attempt before pressing Enter. Do not paste or press Enter on unverified
+   composer contents.
 3. Verify acceptance per input from the saved claim or positive evidence of that exact submitted
    input. A ready pane, missing transcript, raw sequence advance, or a turn end shared with an
    earlier Send now input is insufficient. Use normal connector and hub acceptance checks for the
@@ -189,7 +193,9 @@ Persist wait links with their cards or session requests. Use trusted association
 receipt IDs. An unlinked action keeps its existing behavior and cannot suspend unrelated tracked work.
 An active question, offer, approval, linked needs, permit, command, sudo, permission, or delegated
 dependency can suspend its own work. Save a card decision or linked dismissal with its continuation
-even if no lead is live. A typed consent or needs answer uses an authenticated resolve linking the
+even if no lead is live. Retain the original wait until the linked answer is delivered and handled.
+The answer has its own receipt. Its recorded outcome resumes or settles only the authorized work.
+A closed card alone cannot make an old reminder eligible. A typed consent or needs answer uses an authenticated resolve linking the
 exact accepted input and existing wait card. Save the resolution and linkage atomically. A dismissal
 does not grant edit authority. Declines and pauses settle only their identified work. Keep system
 needs and holds on existing routes.
@@ -225,8 +231,9 @@ Add optional `answers` to the authenticated message card. It identifies one unan
 and must target its author over the existing same-thread or permitted peer route. A valid
 `passes_on` question suspends the child's exact ask until the linked user answer is handled and the
 matching answer is acknowledged by the child. An answer queued for an offline peer remains held
-through the existing route. A queued or wrong answer never settles an ask, and different asks from
-the same sender are independent.
+through the existing route. Saving a direct linked answer also suspends its exact ask through
+delivery and settlement. A queued or wrong answer never settles an ask. Other asks from the same
+sender remain independent.
 
 For peer asks and answers, save a pending transfer atomically with the sender card. Under the
 recipient lock, check the stable sender-thread and card ID against the saved recipient outcome
@@ -234,8 +241,10 @@ before checking route eligibility for a new transfer. Queue and deduplication co
 Retire the sender transfer only after a saved recipient outcome. Retry independently without
 nested thread locks. For linked answers, including child answers, apply durable submit claims even
 when the recipient otherwise has no receipt. Consume the queue answer and save its exact
-settlement together. Replay the settlement to the thread that owes the answer, once, using question
-and answer IDs. Failure from definitive route refusal or held removal on archive/handoff releases
+settlement together. Save failure atomically with a definitive transfer refusal or held removal
+on archive or handoff. Record uncertainty together with outbox removal. Retry saved settlements
+even after archive or freeze until the answering thread durably accepts the outcome. Use exact
+question and answer IDs. Failure from definitive route refusal or held removal on archive/handoff releases
 that exact wait and preserves the unsent outcome. Uncertain delivery leaving the active queue
 also releases the wait and records the original outbox answer. Require evidence before considering
 it delivered or available to resend. Never replay it automatically. Late confirmed acknowledgement
@@ -254,11 +263,15 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   For a legacy approval with no revision, reuse it only when reliable existing evidence binds the
   card to still-current reviewed content. Otherwise retire it and have the lead establish review
   and post a fresh approval with Ready. Pressing an old card cannot approve current content by
-  snapshot alone. Keep the prescribed acceptance commit and Deferred lock.
+  snapshot alone. Keep the prescribed acceptance commit and Deferred lock. Replace the restart
+  instruction to retract another lead's approval. Keep a valid pin, including in lighter modes,
+  and treat the hub's saved acceptance as authoritative regardless of issuer.
 - **Launch.** Verify current approval, plan, cancellation, archive and handoff before direct launch,
   retry or account placement. Use one stable first attempt tied to the approval and persist its full
   start request before dispatch. An uncertain launch stays pending under its original name and
-  attempt, outside the dead sweep. Reconcile the same start under the thread lock. If canceled or
+  attempt, outside the dead sweep. The existing retry timer reconciles that saved start under the
+  thread lock without another lead command. Unknown acceptance or account placement suspends only
+  the matching approval receipt. A definitive refusal wakes that receipt. If canceled or
   superseded, fence delayed requests and stop or confirm absence under that identity without
   dispatching. Retire the live-start guard only after a definitive outcome. A confirmed matching
   sub-lead settles that step. A replacement for an ended sub-lead uses its own attempt under the
@@ -268,12 +281,14 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   changing the original audit or launch identity.
 - **PR readiness.** Persist the successful child result and its queue entry atomically, keyed by
   plan, child and event, with commits and verification level. The handoff remains due until the
-  existing readiness rules produce the matching Done and any required exact-head Check and
-  dependent Two-part stub for nonempty Deferred. Full still requires Check when no verifier could
-  try steps on the current head. Only an exact-head post-verification Skip waives it. Quick and Skip
-  have no steps obligation. Match the required stub using the existing summary prefix and plan.
-  If the work missed the merge, require the single-repo dependent stub with missed commits, or the
-  multi-repo independent stub with missed member commits and any required open-sibling notice.
+  required evidence for its outcome exists. For an ordinary ready PR, require matching Done and
+  any required exact-head Check. Full still requires Check when no verifier could try steps on the
+  current head. Only an exact-head post-verification Skip waives it. Quick and Skip have no steps
+  obligation. Require a dependent follow-up stub only in Two-part mode with nonempty Deferred,
+  using the existing summary prefix and plan. Proof of concept records Deferred on Done. If the
+  work missed the merge, the single-repo dependent stub with missed commits, or the multi-repo
+  independent stub with missed member commits and any required open-sibling notice, settles the
+  handoff in place of Done and Check.
   Pushing, changing phase, opening a PR or posting Done alone cannot clear steps still due. For a
   terminal blocker such as a confirmed closed PR, require the existing terminal workflow condition
   and exact public explanation. A card wait does not count as terminal.
@@ -519,6 +534,19 @@ Intent review reported no findings.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Mechanics | major | Existing lighter-mode restart instructions can retract a valid open approval. | upheld | Preserve the valid pin and use the hub's acceptance across replacement. |
+| Mechanics | major | A lost launch response can leave the build waiting without a retry owner. | upheld | Assign same-attempt reconciliation to the existing timer and specify account waits and definitive refusal. |
+| Mechanics | major | A closed card can resume the original work before its answer is handled. | upheld | Keep the linked wait through handling and track the answer with its own receipt. |
+| Mechanics | major | A held direct answer can leave the ask eligible for another reply. | upheld | Suspend the exact ask while the saved answer is pending delivery or settlement. |
+| Mechanics | major | Archive or handoff can strand a failed peer answer settlement. | upheld | Save the terminal settlement atomically and retry even after the recipient freezes. |
+| Mechanics | major | Ambiguous handoff completion can demand extra Done, Check or stub cards. | upheld | State the missed-merge terminal path and require the Deferred stub only in Two-part mode. |
+| Mechanics | major | A verified pending paste can wedge delivery. | upheld | Preserve the connector's Enter-only path under the original claim for the exact saved paste. |
+
+### Round 8 — 2026-12-05
+
+**Changed since Round 7:** Spell out the saved-record transitions for linked answers and decisions,
+same-attempt launch retry, pending paste, and valid approvals after restart. Clarify terminal
+handoff evidence and delivery of settlements from archived or frozen threads.
 
 ## Prior Work
 
