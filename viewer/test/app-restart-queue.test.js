@@ -11,6 +11,7 @@ const { handle } = require('../app/routes.js');
 const settings = require('../app/settings.js');
 const threads = require('../app/threads.js');
 const sessions = require('../app/sessions.js');
+const liveRestart = require('../app/live-restart.js');
 
 async function makeFixture() {
   const dir = await makeDir('restart-queue-');
@@ -163,7 +164,7 @@ async function seedPendingThread(hub, id = 'tq-1', overrides = {}) {
 }
 
 test('(1) held text and upload queued during pending restart, and refused on project removal/disconnect, archive, and frozen', async () => {
-  const { hub } = await makeFixture();
+  const { hub, machine } = await makeFixture();
   await seedPendingThread(hub, 't-held');
 
   const chat0 = await api(hub, 'GET', '/threads/t-held/chat');
@@ -230,7 +231,7 @@ test('(1) held text and upload queued during pending restart, and refused on pro
 });
 
 test('(2) context priority across retry, late merge, prepends, lost ack, and special stopped compatibility', async () => {
-  const { hub } = await makeFixture();
+  const { hub, machine } = await makeFixture();
   const now = new Date().toISOString();
   const thread = {
     id: 't-merge',
@@ -489,7 +490,7 @@ test('(3) restart_context receipt earlier/later than end/failure, discarded hook
 });
 
 test('(4) Take back works for known-unsent only and (5) Send now guard rejects without reordering', async () => {
-  const { hub } = await makeFixture();
+  const { hub, machine } = await makeFixture();
   await seedPendingThread(hub, 't-tb', {
     sessions: [{
       name: 'wc-t-tb-lead',
@@ -544,7 +545,7 @@ test('(4) Take back works for known-unsent only and (5) Send now guard rejects w
 });
 
 test('(6) lead-bound card actions refused during pending gap stay unanswered and can be pressed again', async () => {
-  const { hub } = await makeFixture();
+  const { hub, machine } = await makeFixture();
   await seedPendingThread(hub, 't-cards', {
     cards: [
       { id: 'q1', kind: 'question', prompt: 'Pick?', options: [{ id: 'a', label: 'A' }], answered: false },
@@ -575,7 +576,7 @@ test('(6) lead-bound card actions refused during pending gap stay unanswered and
 });
 
 test('(9) ordinary stopped recovery compatibility and no leaked private evidence', async () => {
-  const { hub } = await makeFixture();
+  const { hub, machine } = await makeFixture();
   const now = new Date().toISOString();
   await hub.state.save({
     id: 't-stop-compat',
@@ -622,7 +623,7 @@ test('(9) ordinary stopped recovery compatibility and no leaked private evidence
 test('(2b) migrateEndedLeadQueues and ordinary stopped retry merge heads by timestamp while preserving per-queue order and prepend', async () => {
   // Live adoption with two interleaved ended queues, an intentional prepend, and a replacement queue
   {
-    const { hub } = await makeFixture();
+    const { hub, machine } = await makeFixture();
     await hub.state.save({
       id: 't-merge-live',
       title: 'Merge live',
@@ -685,7 +686,7 @@ test('(2b) migrateEndedLeadQueues and ordinary stopped retry merge heads by time
 
   // Ordinary stopped retry with two interleaved ended queues and an intentional prepend
   {
-    const { hub } = await makeFixture();
+    const { hub, machine } = await makeFixture();
     await hub.state.save({
       id: 't-merge-stop',
       title: 'Merge stopped',
@@ -1205,4 +1206,148 @@ test('(3f) ordinary mid-turn stale events after restart preserve updates while r
   saved = await hub.thread('t-mixed-stale');
   assert.equal(saved.sessions[0].turn_ended, false);
   assert.equal(saved.sessions[0].context_tokens, 321);
+});
+
+test('(3g) live restart adoption retires ended old leads cards and legacy ended notices while preserving replacement turn-failed card', async () => {
+  const { hub, machine } = await makeFixture();
+  const baseCall = hub.client.call.bind(hub.client);
+  hub.client.call = async (machineName, routePath, method, body) => {
+    if (routePath === '/v1/sessions/wc-t-r7-adopt-lead-2/restart' && method === 'POST' && body?.action === 'inspect') {
+      return {
+        state: 'running',
+        session: {
+          name: 'wc-t-r7-adopt-lead-2',
+          role: 'lead',
+          thread_id: 't-r7-adopt',
+          restart_attempt: 'att-r7',
+          cli: 'claude',
+          account: 'default-claude',
+          model: null,
+          status: 'ready',
+          worktree: '/tmp/wt/t-r7-adopt',
+        },
+      };
+    }
+    return baseCall(machineName, routePath, method, body);
+  };
+  const now = new Date().toISOString();
+  const currentSettings = settings.normalize({});
+  await hub.state.save({
+    id: 't-r7-adopt',
+    title: 'Adopt replacement failure',
+    machine: 'hub',
+    project: '/tmp/proj',
+    cli: 'claude',
+    provider: 'claude',
+    worktree: '/tmp/wt/t-r7-adopt',
+    branch: 'wc/t-r7-adopt',
+    sessions: [
+      {
+        name: 'wc-t-r7-adopt-lead',
+        role: 'lead',
+        provider: 'claude',
+        account: 'default-claude',
+        status: 'stopped',
+        live: false,
+        created_at: now,
+        queue: [],
+      },
+      {
+        name: 'wc-t-r7-adopt-lead-2',
+        role: 'lead',
+        provider: 'claude',
+        account: 'default-claude',
+        cli: 'claude',
+        model: null,
+        status: 'pending',
+        live: false,
+        restart_hold: true,
+        restart_attempt: 'att-r7',
+        created_at: now,
+        queue: [],
+      },
+    ],
+    cards: [
+      {
+        id: 'card-old-fail',
+        kind: 'needs',
+        title: "The lead's turn failed",
+        reason: 'lead_turn_failure',
+        session: 'wc-t-r7-adopt-lead',
+        answered: false,
+        system: true,
+        at: now,
+        created_at: now,
+      },
+      {
+        id: 'card-legacy-ended',
+        kind: 'needs',
+        title: 'Sessions ended',
+        reason: 'sessions_ended',
+        session: null,
+        answered: false,
+        system: true,
+        at: now,
+        created_at: now,
+      },
+    ],
+    pinned: {},
+    queues: {},
+    sent: [],
+    delivered_ids: [],
+    _live_restart: {
+      attempt_id: 'att-r7',
+      expected_lead: 'wc-t-r7-adopt-lead',
+      replacement_name: 'wc-t-r7-adopt-lead-2',
+      replacement_token: 'tok-r7-2',
+      state: 'pending',
+      phase: 'reconciling_launch',
+      stop_dispatched: true,
+      launch_dispatched: true,
+      created_at: now,
+      placement: { provider: 'claude', account: 'default-claude', model: null, cli: 'claude' },
+      launch_permissions: {
+        permission_mode: currentSettings.permission_mode,
+        codex_mode: currentSettings.codex_mode,
+      },
+    },
+  });
+
+  // Replacement emits a turn-failed callback during held startup before adoption
+  await hub.event({
+    thread_id: 't-r7-adopt',
+    session: 'wc-t-r7-adopt-lead-2',
+    type: 'turn-failed',
+    error: 'startup failure',
+    delivery_id: 'd-r7-rep-fail',
+  });
+
+  let before = await hub.thread('t-r7-adopt');
+  const repFailBefore = before.cards.find((c) => c.session === 'wc-t-r7-adopt-lead-2' && c.title === "The lead's turn failed");
+  assert.ok(repFailBefore);
+  assert.equal(repFailBefore.answered, false);
+
+  // Adopt without any later success callback
+  await liveRestart.reconcileThread(hub, 't-r7-adopt');
+
+  const after = await hub.thread('t-r7-adopt');
+  assert.equal(after._live_restart.state, 'succeeded');
+  assert.equal(after.cards.find((c) => c.id === 'card-old-fail').answered, true);
+  assert.equal(after.cards.find((c) => c.id === 'card-legacy-ended').answered, true);
+
+  const repFailAfter = after.cards.find((c) => c.id === repFailBefore.id);
+  assert.equal(repFailAfter.answered, false);
+
+  const ctxSubmit = machine.calls.find((c) => c.route === '/v1/sessions/wc-t-r7-adopt-lead-2/submit' && c.body?.restart_context === true);
+  assert.ok(ctxSubmit);
+  const ctxState = JSON.parse(ctxSubmit.body.text.split('Thread state:\n')[1]);
+  assert.equal(ctxState.cards.find((c) => c.id === 'card-old-fail').answered, true);
+  assert.equal(ctxState.cards.find((c) => c.id === 'card-legacy-ended').answered, true);
+  assert.equal(ctxState.cards.find((c) => c.id === repFailBefore.id).answered, false);
+
+  const chat = await api(hub, 'GET', '/threads/t-r7-adopt/chat');
+  assert.equal(chat.status, 200);
+  assert.equal(chat.body.cards.find((c) => c.id === 'card-old-fail').answered, true);
+  assert.equal(chat.body.cards.find((c) => c.id === 'card-legacy-ended').answered, true);
+  assert.equal(chat.body.cards.find((c) => c.id === repFailBefore.id).answered, false);
 });
