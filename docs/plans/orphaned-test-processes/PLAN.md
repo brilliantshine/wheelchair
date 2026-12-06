@@ -180,7 +180,7 @@ node test-support/check-browser-cleanup.js
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 | T1 | Build supervisor and durable fixture ownership (tricky) | Supervisor core, run-dir, their tests | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker | Supervisor and run-dir raw and supervised tests | done |
-| T2 | Supervise suite entry points and preserve full-run lock (tricky) | Suite wrappers, picker, runner tests, macOS CI, verification docs | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-2 | Full-run, picker, concurrency, standalone machine and viewer | in_progress |
+| T2 | Supervise suite entry points and preserve full-run lock (tricky) | Suite wrappers, picker, runner tests, macOS CI, verification docs | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-2 | Full-run, picker, concurrency, standalone machine and viewer | done |
 | T3 | Bound fixture synchronization and HTTP teardown (tricky) | Service and HTTP fixture tests, viewer server helper | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-3 | Reported machine and viewer files singly and in groups | done |
 | T4 | Verify pane and browser cancellation and detached fixture paths (tricky) | Pane and browser regressions, tool fixtures and audit | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-4 | Pane, browser cleanup, tool and command regressions | in_progress |
 
@@ -193,3 +193,6 @@ node test-support/check-browser-cleanup.js
 - 2026-12-06 — Choice: T1, process identity: a same-PID exec gate records group ownership before releasing detached payloads. Surviving member identities or a verified launch marker support reaped-leader cleanup. The watchdog exposes its suite label to distinguish the existing full-run payload from an intentionally nested fixture.
 - 2026-12-06 — T3 accepted (band: self): repeated combined machine and viewer commands with isolated state, 178 and 313 passed. The supervised repeats are part of final integration.
 - 2026-12-06 — Choice: T3, fixture teardown: share the HTTP fixture helper and use two seconds for close inspection, 15 seconds for response reads and five seconds for service mock synchronization. Track child settlement at spawn and bound the viewer server TERM and KILL waits separately.
+- 2026-12-06 — T2 accepted (band: self): reran entry-point, lock and picker checks through outer supervision, 41/41 passed. Targeted switch HTTP passed through the public machine wrapper.
+- 2026-12-06 — Choice: T2, deadline: 60 minutes for browser runs, with the standalone two-worker policy and measured full-run baselines of 1,024 to 1,493 seconds. Retain 15 minutes for viewer Node and machine and 10 minutes for smaller suites.
+- 2026-12-06 — Choice: T2, invocation: expand the default viewer Node files in the wrapper, skip a redundant supervisor only for a matching outer suite, preserve helper-suite status through one shell command, and report active browser specs through a second reporter alongside the list.
