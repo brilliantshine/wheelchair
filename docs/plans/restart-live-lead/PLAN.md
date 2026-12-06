@@ -455,7 +455,7 @@ created: 2026-12-06
 
 ### Round 30 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 29:** Persist the exact machine launch body, run the existing version gate before stop, release and recheck the settings lock around Archive cleanup, and guard handoff effects before checkout changes.
 
