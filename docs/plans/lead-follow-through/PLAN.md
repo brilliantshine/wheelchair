@@ -1054,6 +1054,14 @@ Intent review reported no findings.
 | Mechanics | major | A stale limit retained through upgrade can enqueue a legacy continuation (`viewer/app/sessions.js:869,1273`). | upheld | Require trusted evidence of the interrupted boundary before legacy continuation dispatch. |
 | Mechanics | major | The composite Check head can change while all member commits stay the same (`viewer/app/multi-repo.js:35`, `viewer/app/cards.js:289`). | upheld | Supersede the older obligation using the same head identity as the Check gate. |
 
+### Round 24 — 2026-12-05
+
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
+**Changed since Round 23:** Carry the pre-push checkpoint instructions on tracked lead-run fixes,
+require confirmed interruption evidence for legacy limit continuations, and use the Check gate's
+head identity for supersession.
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
