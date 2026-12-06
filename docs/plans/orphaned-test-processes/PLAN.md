@@ -151,7 +151,7 @@ node test-support/check-browser-cleanup.js
 
 ### Round 6 — 2026-12-06
 
-**Lanes:** pending.
+**Lanes:** intent gemini / gemini-4-neon, mechanics gpt / gpt-6.2-sol, cross-family yes.
 
 **Changed since Round 5:** Pin npm cancellation ownership and the shutdown barrier for intentionally nested fixture watchdogs. Require direct evidence of checkout deletion during cleanup and stale recovery after leader exit.
 
