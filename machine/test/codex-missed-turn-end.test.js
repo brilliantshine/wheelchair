@@ -267,13 +267,32 @@ test('(9) genuine hook first attaches top-level generation including guarded sen
   const e = await setup();
   try {
     const sub = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', { text: 'genuine first', submit_id: 's9' });
+    fs.appendFileSync(e.transcript, rowStarted('t1') + rowUser('t1', 'genuine first') + rowComplete('t1'));
     const h = await e.postAgent('/v1/agent/hooks', { type: 'turn-ended', 'thread-id': 'thread-1', 'turn-id': 't1', 'input-messages': ['genuine first'] });
     assert.equal(h.status, 202);
     assert.equal(e.events.length, 1);
     assert.equal(e.events[0].generation, sub.body.generation);
 
-    fs.appendFileSync(e.transcript, rowStarted('t1') + rowUser('t1', 'genuine first') + rowComplete('t1'));
     assert.deepEqual((await e.postHub('/v1/managed-turns/wc-t1-lead/recover', { generation: sub.body.generation })).body, { completion: null });
+  } finally { await e.close(); }
+});
+
+test('a genuine hook for another provider turn cannot claim a generation by matching text alone', async () => {
+  const e = await setup();
+  try {
+    const text = 'Repeated synthetic message';
+    const sub = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', { text, submit_id: 'same-text' });
+    assert.ok(sub.body.generation);
+    fs.appendFileSync(e.transcript, rowStarted('current') + rowUser('current', text));
+    const hook = await e.postAgent('/v1/agent/hooks', {
+      type: 'turn-ended',
+      'thread-id': 'thread-1',
+      'turn-id': 'another-turn',
+      'input-messages': [text],
+    });
+    assert.equal(hook.status, 202);
+    assert.equal(e.events.length, 1);
+    assert.equal(e.events[0].generation, undefined);
   } finally { await e.close(); }
 });
 
