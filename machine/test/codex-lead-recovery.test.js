@@ -35,6 +35,11 @@ test('onTurnEnded extracts model_evidence independently of usage_offset and reco
   // Second offline hook for t2 still finds t2's turn_context and pre-downgrade source_effort even though usage_offset reached end
   const r2 = await codex.onTurnEnded(session, { type: 'turn-ended', 'thread-id': 'th-1', 'turn-id': 't2' });
   assert.deepEqual(r2.model_evidence, { model: 'gpt-6-luna', effort: 'low', source_effort: 'high' });
+
+  delete session.model;
+  session.command = ['codex', '-m', 'gpt-6.1-sol'];
+  const legacy = await codex.onTurnEnded(session, { type: 'turn-ended', 'thread-id': 'th-1', 'turn-id': 't2' });
+  assert.deepEqual(legacy.model_evidence, r2.model_evidence);
 });
 
 test('onTurnEnded handles hooks without turn-id only when newly read context is unambiguous and respects pane_baseline', async () => {

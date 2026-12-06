@@ -281,10 +281,15 @@ function extractModelEvidence(records, session, event, prevUsageOffset) {
     }
   }
   if (!completed) return null;
+  // Older machine records kept the launch arguments but had no model field.
+  const modelFlag = Array.isArray(session.command) && session.command[0] === 'codex'
+    ? session.command.indexOf('-m')
+    : -1;
+  const assignedModel = session.model || (modelFlag >= 0 ? session.command[modelFlag + 1] : null);
   let source_effort = null;
-  if (typeof session.model === 'string' && session.model) {
+  if (typeof assignedModel === 'string' && assignedModel) {
     for (const tc of contexts) {
-      if (tc.end <= completed.end && tc.model === session.model && tc.effort) source_effort = tc.effort;
+      if (tc.end <= completed.end && tc.model === assignedModel && tc.effort) source_effort = tc.effort;
     }
   }
   return { model: completed.model, effort: completed.effort, source_effort };
