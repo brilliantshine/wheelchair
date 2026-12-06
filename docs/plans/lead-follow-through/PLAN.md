@@ -235,16 +235,15 @@ that saved outcome before appending again, then complete the parent card once.
    If a linked dependency reaches starter quiet escalation while the lead is offline, persist the
    exact notice even when the system already shows a needs card. Deliver it once after replacement
    if that dependency still owes a result. Supersede it on matching result or terminal outcome.
-5. Keep the existing account-limit lifecycle and delivery holds. An account-limit event cannot
-   arm chat follow-through. When an accepted limit ends a tracked turn, preserve its receipts
-   as interrupted and suspend automatic recovery for that work until the user explicitly
-   resumes it. Bind the interruption to the accepted generation. A stale boundary or an
-   unrelated event cannot pause newer work or create continuation authority. Existing account
-   continuations cannot resume, settle, or spend the budget of those receipts. On a continuation
-   sharing tracked history, a trusted instruction limits the legacy prompt to its existing
-   authority and excludes interrupted tracked work. Keep ambiguous output private under the
-   attribution rules below. This release adds no switch replay or receipt migration through
-   the limit continuation.
+5. When an accepted limit ends a tracked turn, record its exact interrupted generation and
+   hand recovery of that work to the existing account-limit workflow. This records who owns
+   recovery, with no claim that the user's work is complete. A stale boundary cannot hand
+   off newer receipts. The usual switch or refill continuation can carry on in scope without
+   another user message. It speaks only for the original authority, and preserves any explicit
+   stop or withdrawal. It creates no new chat receipt and cannot arm or spend the chat recovery
+   budget. Keep ambiguous output private under the attribution rules below. Leave switch and
+   refill dispatch, replay and transfer of receipt state to the existing workflow and its
+   follow-up.
 
 After a normal accepted end, the retry timer checks outstanding work under the thread lock after
 the existing 30-second quiet grace. Prefer queued user input and valid child results. Respect all
@@ -370,10 +369,10 @@ This export check cannot resume the withdrawn work or start a continuation.
 After fencing, confirmed machine stop or absence for the original session can
 clear the export hold too. Preserve interrupted outcomes as history. Neither failure nor
 session retirement can trigger normal turn-end recovery or claim completion. Keep export
-blocked when a possible running turn cannot be ruled out or confirmed ended. An interrupted
-receipt stays paused under the limit rule above. Existing delivery holds still apply, and an
-outstanding continuation or unresolved submit still has to become safe to export. Withdrawal
-never arms recovery or authorizes replay.
+blocked when a possible running turn cannot be ruled out or confirmed ended. The interrupted
+receipt handed to the existing account-limit workflow does not itself hold export. Existing
+delivery holds still apply, and an outstanding continuation or unresolved submit still has
+to become safe to export. Withdrawal never arms recovery or authorizes replay.
 
 Once ordinary chat has exhausted recovery and has no queue entry or active dependency, a missing
 completion receipt alone does not block export. Keep its original text as diagnostic history.
@@ -409,8 +408,9 @@ integration coverage for the following cases:
   settlement, terminal removal by archive or handoff, and another ask remaining independent.
 - Publication: exact public text only for private work, ambiguity in mixed turns, attribution
   after a lost acknowledgement and after settlement, cold-cache reads racing newer transcript
-  bytes, and full browser and export projections omitting private records. Check that an
-  account-limit continuation does not arm or spend the budget of an interrupted tracked receipt.
+  bytes, and full browser and export projections omitting private records. Check that existing
+  switch and refill continuations still carry on an interrupted request without a user prompt
+  or a second follow-through attempt.
 - Export: ordinary actionable work in the quiet grace, exhausted chat, a detached submit
   withdrawn before acceptance, a later accepted end or failure, and confirmed original lead
   death. Cover a withdrawn submit with a matching accepted limit end and a continuation
@@ -875,6 +875,7 @@ workflow. Move automatic build and PR handoffs and account-limit continuity to t
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | blocking | Pausing tracked work until explicit user input interrupts the existing switch and refill behavior (`viewer/app/sessions.js:789,895,921,1279`). | upheld | Hand recovery of the exact interrupted work to the existing account-limit workflow. |
 | Mechanics | major | A prepared handoff can retire consent before the workflow begins (`protocol/app/lead.md:602–614,818`). | upheld | Keep consent outstanding until durable entry evidence exists. |
 | Mechanics | major | Workflow questions can be mistaken for tracked dialogue (`protocol/app/lead.md:621–624,975–982`). | upheld | Classify by trusted producer and an explicit validated dialogue receipt. |
 | Mechanics | major | An accepted limit end can keep withdrawal export blocked forever (`viewer/app/sessions.js:869–895`). | upheld | Accept the exact limit end once any existing continuation is safe. |
