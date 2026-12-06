@@ -281,3 +281,65 @@ test('command passes explicit model and effort on resume', () => {
   ).argv;
   assert.ok(custom.includes('model_reasoning_effort="true"'));
 });
+
+test('onTurnEnded ignores pre-baseline source quota on replacement pane while keeping sourceView and later destination quota', async () => {
+  const root = makeTempSync('wc-codex-baseline-quota-');
+  const sourceAcctDir = path.join(root, 'source-acct');
+  const destAcctDir = path.join(root, 'dest-acct');
+  const sourceRows = [
+    { timestamp: '2026-12-05T00:00:01Z', type: 'event_msg', payload: { type: 'task_started', turn_id: 't1' } },
+    { timestamp: '2026-12-05T00:00:02Z', type: 'turn_context', payload: { turn_id: 't1', model: 'gpt-6.1-sol', effort: 'high' } },
+    { timestamp: '2026-12-05T00:00:03Z', type: 'event_msg', payload: { type: 'token_count', rate_limits: { limit_id: 'codex', limit_name: null, primary: { used_percent: 100, window_minutes: 300, resets_at: 1800000000 } } } },
+    { timestamp: '2026-12-05T00:00:04Z', type: 'event_msg', payload: { type: 'task_complete', turn_id: 't1' } },
+  ];
+  const sourceFile = writeRollout(root, 'source-acct', 'th-switch', sourceRows);
+  const destFile = writeRollout(root, 'dest-acct', 'th-switch', sourceRows);
+  const baselineOffset = fs.statSync(destFile).size;
+
+  // Replacement pane runs a turn with only a reserve quota row after the copied rollout boundary
+  fs.appendFileSync(destFile, [
+    JSON.stringify({ timestamp: '2026-12-05T00:01:01Z', type: 'event_msg', payload: { type: 'task_started', turn_id: 't2' } }),
+    JSON.stringify({ timestamp: '2026-12-05T00:01:02Z', type: 'turn_context', payload: { turn_id: 't2', model: 'gpt-reserve', effort: 'low' } }),
+    JSON.stringify({ timestamp: '2026-12-05T00:01:03Z', type: 'event_msg', payload: { type: 'token_count', rate_limits: { limit_id: 'base_model_inference', limit_name: 'gpt-reserve', primary: { used_percent: 10, window_minutes: 300, resets_at: 1800005000 } } } }),
+    JSON.stringify({ timestamp: '2026-12-05T00:01:04Z', type: 'event_msg', payload: { type: 'task_complete', turn_id: 't2' } }),
+  ].join('\n') + '\n');
+
+  const replacementSession = {
+    account_dir: destAcctDir,
+    model: 'gpt-6.1-sol',
+    codex_thread_id: 'th-switch',
+    source_transcript: destFile,
+    usage_offset: 0,
+    pane_generation: 2,
+    pane_baseline: { generation: 2, offset: baselineOffset },
+  };
+  const rReserveOnly = await codex.onTurnEnded(replacementSession, { type: 'turn-ended', 'thread-id': 'th-switch', 'turn-id': 't2' });
+  assert.equal(rReserveOnly.reading, null);
+  assert.deepEqual(rReserveOnly.model_evidence, { model: 'gpt-reserve', effort: 'low', source_effort: 'high' });
+
+  // Prior pane sourceView retains its own generation/baseline/cursor and still reads the unread 100% source quota
+  const sourceView = {
+    account_dir: sourceAcctDir,
+    model: 'gpt-6.1-sol',
+    codex_thread_id: 'th-switch',
+    source_transcript: sourceFile,
+    usage_offset: 0,
+    pane_generation: 1,
+    pane_baseline: { generation: 1, offset: 0 },
+  };
+  const rSource = await codex.onTurnEnded(sourceView, { type: 'turn-ended', 'thread-id': 'th-switch', 'turn-id': 't1' });
+  assert.equal(rSource.reading.quota_bucket, 'ordinary');
+  assert.equal(rSource.reading.five_hour.used, 100);
+
+  // Genuine ordinary destination row later is read normally
+  fs.appendFileSync(destFile, [
+    JSON.stringify({ timestamp: '2026-12-05T00:02:01Z', type: 'event_msg', payload: { type: 'task_started', turn_id: 't3' } }),
+    JSON.stringify({ timestamp: '2026-12-05T00:02:02Z', type: 'turn_context', payload: { turn_id: 't3', model: 'gpt-6.1-sol', effort: 'high' } }),
+    JSON.stringify({ timestamp: '2026-12-05T00:02:03Z', type: 'event_msg', payload: { type: 'token_count', rate_limits: { limit_id: 'codex', limit_name: null, primary: { used_percent: 15, window_minutes: 300, resets_at: 1800009000 } } } }),
+    JSON.stringify({ timestamp: '2026-12-05T00:02:04Z', type: 'event_msg', payload: { type: 'task_complete', turn_id: 't3' } }),
+  ].join('\n') + '\n');
+  const rGenuineDest = await codex.onTurnEnded(replacementSession, { type: 'turn-ended', 'thread-id': 'th-switch', 'turn-id': 't3' });
+  assert.equal(rGenuineDest.reading.quota_bucket, 'ordinary');
+  assert.equal(rGenuineDest.reading.five_hour.used, 15);
+  assert.deepEqual(rGenuineDest.model_evidence, { model: 'gpt-6.1-sol', effort: 'high', source_effort: 'high' });
+});
