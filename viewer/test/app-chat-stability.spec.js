@@ -243,8 +243,14 @@ test('304 clears load errors and completes forced command refresh', async ({ pag
       at: '2026-01-01T00:00:00.000Z',
     });
   });
+  await installChatSigCounter(page, 'Cmd sentinel');
 
   let mode = 'ok';
+  let holdNext304 = false;
+  let held304Started = null;
+  let releaseHeld304 = null;
+  const held304StartedPromise = new Promise((r) => { held304Started = r; });
+  const held304Gate = new Promise((r) => { releaseHeld304 = r; });
   await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
     const reqHeaders = route.request().headers();
     if (mode === 'fail') {
@@ -252,39 +258,69 @@ test('304 clears load errors and completes forced command refresh', async ({ pag
       return;
     }
     if (reqHeaders['if-none-match'] === '"cmd-v1"') {
+      if (holdNext304) {
+        holdNext304 = false;
+        held304Started();
+        await held304Gate;
+      }
       await route.fulfill({ status: 304, headers: { etag: '"cmd-v1"' }, body: '' });
       return;
     }
     const response = await route.fetch();
     const json = await response.json();
+    json.items = [{ type: 'human', text: 'Cmd sentinel', at: '2026-01-01T00:00:00.000Z' }];
     await route.fulfill({ status: 200, headers: { etag: '"cmd-v1"' }, json });
   });
 
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   const card = page.locator('#card-cmd-1');
   await expect(card).toBeVisible();
+  const sigAfterLoad = await page.evaluate(() => window.__chatSigCalls);
+  expect(sigAfterLoad).toBe(1);
 
-  // Trigger a load error, then recover via 304.
+  // Trigger a load error, then recover via 304 without recomputing chatSig.
   mode = 'fail';
   await expect(page.locator('#error')).toContainText('temporary outage', { timeout: 8000 });
   mode = 'ok';
   await expect(page.locator('#error')).toBeHidden({ timeout: 8000 });
+  expect(await page.evaluate(() => window.__chatSigCalls)).toBe(sigAfterLoad);
 
-  // Fail a command press + its forced poll so commandSending enters 'refreshing',
-  // then let the next 304 poll complete and clear the pending state.
+  // Successful command press whose forced poll returns 304 must update the card
+  // and clear commandSending without recomputing chatSig.
+  let pressMode = 'ok';
   let pressCount = 0;
   await page.route(`**/api/threads/${made.id}/cards/cmd-1/press`, async (route) => {
     pressCount += 1;
-    mode = 'fail';
-    await route.abort('failed');
+    if (pressMode === 'fail') {
+      mode = 'fail';
+      await route.abort('failed');
+      return;
+    }
+    holdNext304 = true;
+    await route.fulfill({ status: 200, json: { ok: true } });
   });
   await card.getByRole('button', { name: 'Decline' }).click();
   await expect.poll(() => pressCount).toBe(1);
+  await held304StartedPromise;
+  await expect(card.getByRole('button', { name: 'Declining…' })).toBeDisabled();
+  const sigBeforeForced304 = await page.evaluate(() => window.__chatSigCalls);
+  releaseHeld304();
+  await expect(card.getByRole('button', { name: 'Decline' })).toBeEnabled({ timeout: 5000 });
+  expect(await page.evaluate(() => window.__chatSigCalls)).toBe(sigBeforeForced304);
+  expect(sigBeforeForced304).toBe(sigAfterLoad);
+
+  // Fail a command press + its forced poll so commandSending enters 'refreshing',
+  // then let the next 304 poll complete and clear the pending state without recomputing chatSig.
+  pressMode = 'fail';
+  await card.getByRole('button', { name: 'Decline' }).click();
+  await expect.poll(() => pressCount).toBe(2);
   await expect(card.getByRole('button', { name: 'Decline' })).toBeDisabled({ timeout: 5000 });
+  const sigBefore304Clear = await page.evaluate(() => window.__chatSigCalls);
 
   mode = 'ok';
   await expect(card.getByRole('button', { name: 'Decline' })).toBeEnabled({ timeout: 8000 });
   await expect(page.locator('#error')).toBeHidden();
+  expect(await page.evaluate(() => window.__chatSigCalls)).toBe(sigBefore304Clear);
 });
 
 test('out-of-order chat response during verification save does not apply data or validator', async ({ page }) => {
@@ -452,6 +488,7 @@ test('overlapping command actions with a delayed old poll only clear covered ref
       { id: 'cmd-2', kind: 'command', title: 'Run two', command: 'echo 2', state: 'running', at: '2026-01-01T00:00:01.000Z' },
     );
   });
+  await installChatSigCounter(page, 'Overlap cmd sentinel');
 
   let chatCall = 0;
   let etagVersion = 1;
@@ -475,6 +512,7 @@ test('overlapping command actions with a delayed old poll only clear covered ref
     const response = await route.fetch();
     const json = await response.json();
     const tag = `"cmd-v${etagVersion}"`;
+    json.items = [{ type: 'human', text: 'Overlap cmd sentinel', at: '2026-01-01T00:00:00.000Z' }];
     json.cards = json.cards.map((c) => {
       if (c.id === 'cmd-1') return { ...c, state: cmd1State };
       if (c.id === 'cmd-2') return { ...c, state: cmd2State };
@@ -550,15 +588,19 @@ test('overlapping command actions with a delayed old poll only clear covered ref
   await expect(card1.getByRole('button', { name: 'Decline' })).toBeDisabled();
   await expect(card2.getByRole('button', { name: 'Stopping…' })).toBeDisabled();
 
-  // Call 4 returns 304: it started before cmd-1 entered 'refreshing', so cmd-1 stays disabled while cmd-2 completes.
+  // Call 4 returns 304: it started before cmd-1 entered 'refreshing', so cmd-1 stays disabled while cmd-2 completes without recomputing chatSig.
+  const sigBeforeCall4 = await page.evaluate(() => window.__chatSigCalls);
   gates[4].release('304');
   await gateSignals[5].started;
   await expect(card2.getByRole('button', { name: 'Stop' })).toBeEnabled();
   await expect(card1.getByRole('button', { name: 'Decline' })).toBeDisabled();
+  expect(await page.evaluate(() => window.__chatSigCalls)).toBe(sigBeforeCall4);
 
-  // Call 5 started after cmd-1 entered 'refreshing', so 304 clears cmd-1.
+  // Call 5 started after cmd-1 entered 'refreshing', so 304 clears cmd-1 without recomputing chatSig.
+  const sigBefore304Clear = await page.evaluate(() => window.__chatSigCalls);
   gates[5].release('304');
   await expect(card1.getByRole('button', { name: 'Decline' })).toBeEnabled();
+  expect(await page.evaluate(() => window.__chatSigCalls)).toBe(sigBefore304Clear);
 
   // Part B (200 path + 'refreshing-stop'):
   // Hold delayed old poll (call 6), trigger overlapping cmd-2 Stop (succeeds) and cmd-1 Decline (succeeds).

@@ -286,15 +286,51 @@
   let commandRefreshSeq = 0;
   const commandRefreshTokens = {};
   function clearCoveredCommandRefreshes(startSeq) {
-    let cleared = false;
+    const cleared = [];
     for (const k of Object.keys(commandSending)) {
       if ((commandSending[k] === 'refreshing' || commandSending[k] === 'refreshing-stop') && (commandRefreshTokens[k] || 0) <= startSeq) {
         delete commandSending[k];
         delete commandRefreshTokens[k];
-        cleared = true;
+        cleared.push(k);
       }
     }
     return cleared;
+  }
+  function refreshCommandCards(cardIds) {
+    if (!data || !cardIds.length) return;
+    const place = chatPlace();
+    const pinned = pinnedIds();
+    let changed = false;
+    for (const cardId of cardIds) {
+      const node = chatEl.querySelector('[data-key="card:' + CSS.escape(cardId) + '"]');
+      const card = data.cards.find((c) => c.id === cardId);
+      if (!node || !card) continue;
+      const focused = node.dataset.kind === 'command' && node.querySelector('.actions button');
+      const hadFocus = focused && focused.contains(document.activeElement);
+      const output = node.dataset.kind === 'command' && node.querySelector('.sudo-output');
+      const savedOutput = output ? { bottom: output.scrollHeight - output.scrollTop - output.clientHeight <= 8, top: output.scrollTop } : null;
+      const next = renderCard(card);
+      if (!next) continue;
+      if (pinned.has(card.id)) for (const elNode of [next, ...next.querySelectorAll('[id]')]) { elNode.dataset.chatId = elNode.id; elNode.removeAttribute('id'); }
+      next.dataset.key = node.dataset.key;
+      next._sig = cardSig(card, pinned);
+      node.replaceWith(next);
+      changed = true;
+      if (savedOutput) {
+        const nextOutput = next.querySelector('.sudo-output');
+        if (nextOutput) nextOutput.scrollTop = savedOutput.bottom ? nextOutput.scrollHeight : savedOutput.top;
+      }
+      if (hadFocus) {
+        const btn = next.querySelector('.actions button');
+        if (btn && !btn.disabled) btn.focus();
+      }
+    }
+    if (changed) {
+      placeIds();
+      restorePlace(place);
+      markVisibleNotices();
+      syncJump();
+    }
   }
   const formCache = new Map();
   let attachments = [];
@@ -1850,7 +1886,7 @@
     commandSending[card.id] = action;
     delete commandRefreshTokens[card.id];
     delete commandAsk[card.id]; delete cardErrors[card.id];
-    sigs.chat = null; render();
+    refreshCommandCards([card.id]);
     let refreshed = true;
     let failed = false;
     try {
@@ -1868,7 +1904,7 @@
       commandSending[card.id] = action === 'stop' ? 'refreshing-stop' : 'refreshing';
       commandRefreshTokens[card.id] = ++commandRefreshSeq;
     }
-    sigs.chat = null; render();
+    refreshCommandCards([card.id]);
   }
   // Run takes a second tap; this only shows or hides the question.
   function askToRun(card, asking) {
@@ -3172,8 +3208,9 @@
         await refreshPackageInfo(data.thread, true);
         if (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq) return false;
         showError('');
-        if (clearCoveredCommandRefreshes(refreshAtStart)) { sigs.chat = null; render(); }
-        else refreshLocalDisplays();
+        const cleared = clearCoveredCommandRefreshes(refreshAtStart);
+        if (cleared.length) refreshCommandCards(cleared);
+        refreshLocalDisplays();
         return true;
       }
       const out = await res.json().catch(() => ({}));
