@@ -3429,6 +3429,7 @@ test('failed first retire marker save keeps launch fenced, rejects overlapping/i
 test('ordinary untagged start retry and cancellation stay compatible while restart-tagged incarnations enforce identity', async () => {
   const root = await temp();
   const env = await service(root);
+  let releasePrep;
   try {
     // Legacy persisted record without role still allows ordinary untagged retry (201),
     // but rejects a restart-tagged request (409).
@@ -3475,7 +3476,6 @@ test('ordinary untagged start retry and cancellation stay compatible while resta
 
     // Ordinary untagged in-flight start: tracks startingMeta for restart route validation,
     // allows untagged retry to join, rejects tagged retry (409), and returns 400 on ordinary cancellation.
-    let releasePrep;
     const prepWait = new Promise(resolve => { releasePrep = resolve; });
     const origPrepare = env.instance.prepareLaunch.bind(env.instance);
     env.instance.prepareLaunch = async (...args) => { await prepWait; return origPrepare(...args); };
@@ -3518,5 +3518,5 @@ test('ordinary untagged start retry and cancellation stay compatible while resta
     }, hubHeader);
     assert.equal(cancelled.status, 400);
     assert.equal(cancelled.body.error, 'session start was cancelled');
-  } finally { await env.close(); }
+  } finally { releasePrep?.(); await env.close(); }
 });
