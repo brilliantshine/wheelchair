@@ -725,7 +725,7 @@ flowchart TD
 | R14 | tricky — Recheck the selected provider’s effective permission | same isolated checkout and owner as R13 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-20 | live restart, project removal and handoff | done |
 | R15 | tricky — Restore ordinary machine-start and cancellation compatibility | machine/service.js and focused machine tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-23 | Kimi, multi-repo workspace, service and name guard | done |
 | R16 | tricky — Stabilize the existing approval card press browser coverage | viewer/test/app-threads.spec.js | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-22 | focused and repeated card press specs | done |
-| R17 | tricky — Resolve a superseded tab’s exact restart outcome | Agents projection, page, API contract and focused tests | — | — | Agents and restart lifecycle, Chromium and Firefox | pending |
+| R17 | tricky — Resolve a superseded tab’s exact restart outcome | Agents projection, page, API contract and focused tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-25 | Agents and restart lifecycle, Chromium and Firefox | in_progress |
 | R18 | tricky — Revalidate replacement identity after retirement-marker persistence | machine service and focused service test | — | — | service/name guard and first full-run machine retry | pending |
 
 ## Log
