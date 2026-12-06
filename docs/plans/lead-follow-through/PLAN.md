@@ -62,6 +62,7 @@ Empty.
 | F14 | Consolidate the Spec around one record for each unfinished request or workflow step, with separate transport and publication evidence. | Preserve the agreed scope while giving the implementation one way to track and resume work. | user |
 | F15 | Keep each wait through its matching decision or delivery and use the existing terminal outcomes. | A closed card, stopped lead, or interrupted paste can still leave a step due. | review-round-7 |
 | F16 | Retain durable decisions through uncertain delivery, clear only verified application-owned paste residue, and reconcile pending starts before archive. | Uncertainty should not repeat a decision, send an unknown draft, or leave a child working on an archived thread. | review-round-8 |
+| F17 | Apply those rules to all saved starts, all unfinished work on export, and the verification cycle for the current PR head. | Archive, export and repair should not bypass the same evidence used in ordinary follow-through. | review-round-9 |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -146,8 +147,9 @@ browser-local actions and technical retries as new inputs. A passive context can
    original input in the existing delivery state. Clear residue automatically only with positive
    evidence that the whole composer belongs to the saved paste and a safe connector clear action.
    Otherwise leave the draft available in the session and explain the hold in the existing queue
-   status. Detect when the composer becomes empty, route unresolved delivery to the outbox, and
-   release later queued inputs without resending the original. Do not treat clearance as acceptance.
+   status. Detect when the composer becomes empty and reconcile the original claim and turn
+   boundary in step 3 before releasing later inputs. The composer can become empty because someone
+   pressed Enter. Clearance alone establishes neither acceptance nor idle.
 3. Verify acceptance per input from the saved claim or positive evidence of that exact submitted
    input. A ready pane, missing transcript, raw sequence advance, or a turn end shared with an
    earlier Send now input is insufficient. Use normal connector and hub acceptance checks for the
@@ -157,6 +159,8 @@ browser-local actions and technical retries as new inputs. A passive context can
    If still uncertain while the pane is verifiably idle with no pending paste, move the original
    input to existing delivery error/outbox state and continue later inputs. Keep a recovery attempt
    within its original budget. Surface the uncertainty without claiming delivery or replaying it.
+   A saved-decision continuation follows the same release gate. Any newly accepted work must finish
+   through the existing turn-end signal before another normal input can dispatch.
 4. Use the same pre-dispatch persistence for first-input and replacement starts. Save the full
    replayable lead-start request, stable input identity, attachments and, for replacement, exact
    receipt bindings before launching. Reconcile a live starting row under the saved name, token
@@ -184,6 +188,13 @@ Recovery tells the lead to check what already happened and take only the next au
 An ordinary answered chat missing its receipt can get one internal reconciliation and settle
 silently. No further model calls, idle card or automatic lead replacement follow an exhausted attempt.
 
+Archive records a pending archive fence under the thread lock before inspecting sessions. All
+saved starts for the thread, including first and replacement leads, sub-leads, and verifiers,
+are fenced and reconciled under their original names. Pending archive blocks new starts,
+same-attempt re-dispatch and account placement retries. Confirm stopped or absent at the machine
+before taking the final archive snapshot and completing archive. Keep transient failures on
+the existing Archive retry path and do not rely on the active-thread timer after archive.
+
 ### Links, evidence, and public replies
 
 A lead-only authenticated disposition uses the existing card path. It may name an answered receipt,
@@ -208,7 +219,10 @@ original attempt in the outbox and use the saved card decision as authority, not
 delivered input. If the work is still outstanding, send a trusted state continuation once under a
 distinct stable submit identity for that decision. It tells the lead to check current state and
 perform only the step still owed. Reconcile late acknowledgement and already completed work
-against the original decision. The continuation cannot replay the press or create new authority
+against the original decision. When linked to that same decision, a confirmed continuation can
+satisfy its delivery requirement, and its matching handled outcome satisfies the wait even if
+the original claim stays uncertain. Record the outcome once. The continuation cannot replay the
+press or create new authority
 or another recovery budget. A typed consent or needs answer uses an authenticated resolve linking the
 exact accepted input and existing wait card. Save the resolution and linkage atomically. A dismissal
 does not grant edit authority. Declines and pauses settle only their identified work. Keep system
@@ -287,9 +301,7 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   thread lock without another lead command. Unknown acceptance or account placement suspends only
   the matching approval receipt. A definitive refusal wakes that receipt. If canceled or
   superseded, fence delayed requests and stop or confirm absence under that identity without
-  dispatching. Apply that same fence and reconciliation before archive snapshots or stops its
-  sessions. Keep archive pending through the existing retry/error path until the machine confirms
-  stop or absence. Do not finalize archive and rely on the active-thread timer afterward.
+  dispatching. Archive uses the common saved-start fence above.
   Retire the live-start guard only after a definitive outcome. A confirmed matching
   sub-lead settles that step. A replacement for an ended sub-lead uses its own attempt under the
   same still-current build and original authority. Allow documented verification-time Deferred and
@@ -298,6 +310,7 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   changing the original audit or launch identity.
 - **PR readiness.** Persist the successful child result and its queue entry atomically, keyed by
   plan, child and event, with commits and verification level. The handoff remains due until the
+  governing cycle's
   required evidence for its outcome exists. For an ordinary ready PR, require matching Done and
   any required exact-head Check. Full still requires Check when no verifier could try steps on the
   current head. Only an exact-head post-verification Skip waives it. Quick and Skip have no steps
@@ -309,6 +322,11 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   Pushing, changing phase, opening a PR or posting Done alone cannot clear steps still due. For a
   terminal blocker such as a confirmed closed PR, require the existing terminal workflow condition
   and exact public explanation. A card wait does not count as terminal.
+  If a PR repair produces the pushed head, use the exact-head verification outcome of the latest
+  repair cycle instead of inheriting the child's level. Persist the governing cycle and commits
+  with the handoff for restart and derive remaining Done and Check requirements from that cycle,
+  including existing multi-repo rules and exact-head Skip. Apply the existing loss-of-match
+  behavior if readiness advances the head.
 - **Post-verification.** A running card suspends only while its exact-head bound verifier or saved
   launch is pending. Start the missing verifier on the existing card, reuse a valid active one,
   and retain its exact result through Finished, Done, and Check, including broken steps. Transfer
@@ -319,9 +337,11 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   for legacy cycles with no evidence.
 - **Restart and export.** Update the role so a matching multi-repo Done can satisfy readiness while
   required post-Done steps remain due. Rebind unfinished handoffs and linked waits, and inspect
-  branch, PRs and cards before acting. Block export through the existing eligibility gate while
-  a tracked PR handoff still owes workflow steps, including the idle interval after Done.
-  Revalidate before freezing the source. A settled handoff can export normally.
+  branch, PRs and cards before acting. Export uses the same work records to refuse freezing the
+  source while unfinished tracked work would be discarded by the history-only export. This
+  includes acknowledged chat requests, corrections, linked decisions and post-Done steps during
+  quiet grace. Enforce the check in eligibility and immediately before freezing under the thread
+  lock. Explain what remains due. Settled work exports through the existing path without private records.
 
 Update the lead role, shared card contract and lead-only card contract. Check the actually rendered
 starting instructions. Keep child quiet behavior for unrelated sessions. Update the thread guide
@@ -395,6 +415,10 @@ review evidence, and export after Done before and after required cards settle.
 Cover a saved linked card decision whose submit becomes uncertain, archive racing an in-flight
 launch before machine registration, and an unverified nonempty composer that later clears.
 Confirm the next authorized action proceeds without replay or loss of the preserved original input.
+Test settlement from the saved-decision continuation alone, manual Enter on a held composer,
+archive fencing first and replacement leads and a verifier as well as a build, and export during
+the recovery grace for acknowledged ordinary work. Test a Quick build repaired under Full and
+a Full build repaired under Quick or Skip.
 
 Run the affected fixtures in the existing isolated viewer and machine harnesses:
 
@@ -589,6 +613,11 @@ Intent review reported no findings.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Mechanics | major | An accepted decision continuation can leave the original wait suspended. | upheld | Match it to the same decision and let its confirmed delivery and handling satisfy the exact wait. |
+| Mechanics | major | A saved lead or verifier start can race archive. | upheld | Fence all saved starts and block new or retried dispatch while archive is pending. |
+| Mechanics | major | Manual Enter can empty the composer without ending the resulting work. | upheld | Apply the claim and turn-boundary release gate after clearance, including for decision continuations. |
+| Mechanics | major | Export can lose acknowledged ordinary work during quiet grace. | upheld | Check unfinished work before freezing a history-only export, including chat and card decisions. |
+| Mechanics | major | A repair may require a different verification level from the child result. | upheld | Bind Done and Check requirements to the governing repair cycle and pushed head. |
 
 ## Prior Work
 
