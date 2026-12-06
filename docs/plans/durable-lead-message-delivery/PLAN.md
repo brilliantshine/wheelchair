@@ -30,6 +30,7 @@ created: 2026-12-06
 | 12 | Continue checking the revised plan. | Collin chose Keep going after the sixth review. | user |
 | 13 | Split Archive recovery and Pi enrollment into follow-ups. | Keep this release focused on the receipt and original-session recovery needed by both parent threads. | idea-change |
 | 14 | Split interrupted account-switch recovery into its own follow-up. | Collin chose to retain strict receipt ownership and defer full recovery of the switch. | idea-change |
+| 15 | Continue reviewing the Send now revision. | Collin chose Keep going after Round 15. | user |
 
 ## Spec
 
@@ -276,6 +277,15 @@ created: 2026-12-06
 | Mechanics | Major | A delayed first Send now can start a new turn after the intended one ended. | upheld | Pin the intended boundary before dispatch and verify it before paste and Enter. |
 | Mechanics | Minor | Deferred switch retry can act after Handoff freezes the source. | upheld | Apply the existing freeze gate to scan and dispatch. |
 | Mechanics | Minor | Stop fixture can miss a newly arriving writer using a replacement lock. | upheld | Test an in-flight and a later writer for explicit stop and discovered loss. |
+
+### Round 16 — 2026-12-06
+
+**Lanes:** Starts pending.
+
+**Changed since Round 15:** Pin the intended turn before the first Send now POST, honor Handoff freeze on deferred switches, and test stop with a late concurrent writer.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
