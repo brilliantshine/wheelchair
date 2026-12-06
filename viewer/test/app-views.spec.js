@@ -979,8 +979,19 @@ test.describe('feature pipeline', () => {
       `/wheelchair/app/thread?id=${planItems[1].thread.id}`,
     ]);
     await expect(planning.locator('.v-card.feature').nth(0)).not.toHaveClass(/\bwaiting\b/);
-    await expect(planning.locator('.v-card.feature').nth(1)).toHaveClass(/\bwaiting\b/);
-    await expect(planning.locator('.v-card.feature').nth(1).locator('.feature-state')).toHaveClass(/\bwarn\b/);
+    const waitingCard = planning.locator('.v-card.feature').nth(1);
+    await expect(waitingCard).toHaveClass(/\bwaiting\b/);
+    await expect(waitingCard.locator('.feature-state')).toHaveClass(/\bwarn\b/);
+    const waitingGeom = await waitingCard.evaluate(card => {
+      const cr = card.getBoundingClientRect();
+      const lr = card.querySelector('a.v-link').getBoundingClientRect();
+      return {
+        leftGap: Math.abs(lr.left - (cr.left + card.clientLeft)),
+        widthGap: Math.abs(lr.width - card.clientWidth),
+      };
+    });
+    expect(waitingGeom.leftGap).toBeLessThanOrEqual(1);
+    expect(waitingGeom.widthGap).toBeLessThanOrEqual(1);
     await expect(planning.locator('.feature-meta').first()).toHaveText('alpha / plan-slug-1');
     await expect(page.locator('section[data-stage="building"] .feature-meta')).toHaveText('beta / build-slug-1');
 
