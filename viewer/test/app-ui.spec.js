@@ -625,6 +625,7 @@ test.describe('thread page layout', () => {
 test.describe('Threads, Projects and Agents at phone width', () => {
   let context;
   test.beforeAll(async () => { context = await setupViews(); });
+  test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
   test.afterAll(async () => { await closeViews(context); });
   test.use({ viewport: { width: 390, height: 844 } });
 
@@ -637,20 +638,71 @@ test.describe('Threads, Projects and Agents at phone width', () => {
     });
   }
 
-  test('Projects: Needs you first, then one column per stage down the page', async ({ page }) => {
+  test('Projects: Needs you first, then all 9 stages stacked in order with compact empty stops', async ({ page }) => {
     await openPage(page, context, '/app/projects');
     await expect(page.locator('#needs .need')).toHaveCount(2);
     const needs = await page.locator('#needs').boundingBox();
     const stages = await page.locator('#groups').boundingBox();
     expect(needs.y).toBeLessThan(stages.y);
-    const idea = await page.locator('section[data-stage="idea"]').boundingBox();
-    const planning = await page.locator('section[data-stage="planning"]').boundingBox();
-    expect(planning.y).toBeGreaterThan(idea.y);
-    expect(Math.abs(planning.x - idea.x)).toBeLessThan(2);
+
+    const groups = page.locator('#groups .v-group');
+    await expect(groups).toHaveCount(9);
+    const expectedOrder = ['idea', 'planning', 'review', 'ready', 'building', 'verifying', 'verified', 'done', 'merged'];
+    expect(await groups.evaluateAll(els => els.map(e => e.dataset.stage))).toEqual(expectedOrder);
+
+    const boxes = await groups.evaluateAll(els => els.map(el => {
+      const r = el.getBoundingClientRect();
+      return { stage: el.dataset.stage, empty: el.classList.contains('empty'), hasList: Boolean(el.querySelector('.v-list')), x: r.x, y: r.y, width: r.width, height: r.height };
+    }));
+    for (let i = 1; i < boxes.length; i++) {
+      expect(boxes[i].y).toBeGreaterThan(boxes[i - 1].y);
+      expect(Math.abs(boxes[i].x - boxes[0].x)).toBeLessThan(2);
+    }
+    const readyStop = boxes.find(b => b.stage === 'ready');
+    expect(readyStop.empty).toBe(true);
+    expect(readyStop.hasList).toBe(false);
+    expect(readyStop.height).toBeLessThan(boxes.find(b => b.stage === 'idea').height);
+    await expect(page.locator('section[data-stage="ready"]')).toBeVisible();
+    await expect(page.locator('#stages-overflow')).toBeHidden();
+
     await expect(page.locator('#all-projects-title')).toBeHidden();
     const actions = await page.locator('.proj-actions').boundingBox();
     const picker = await page.locator('.proj-picker').boundingBox();
     expect(actions.y + actions.height).toBeLessThanOrEqual(picker.y + 1);
+    await noSideScroll(page);
+  });
+
+  test('Projects: crowded phone stage expands cleanly and uses normal page scroll within viewport', async ({ page }) => {
+    const items = Array.from({ length: 8 }, (_, i) => ({
+      id: `phone-b-${i + 1}`,
+      project: '/tmp/proj-alpha',
+      slug: `phone-build-${i + 1}`,
+      status: 'building',
+      label: 'Building',
+    }));
+    await page.route('**/api/sessions', r => r.fulfill({ json: [{ machine: 'hub', hub: true, reachable: true, sessions: [] }] }));
+    await page.route('**/api/threads*', r => r.fulfill({
+      json: { threads: items.map(it => ({ id: it.id, machine: 'hub', project: it.project, slug: it.slug, title: it.slug, archived: false, sessions: [] })) },
+    }));
+    await page.route('**/api/features', r => r.fulfill({
+      json: { idea: [], planning: [], review: [], ready: [], building: items, verifying: [], verified: [], done: [], merged: [], needs: [] },
+    }));
+
+    await openPage(page, context, '/app/projects');
+    const bld = page.locator('section[data-stage="building"]');
+    await expect(bld.locator('.feature')).toHaveCount(4);
+    await bld.locator('.show-all-btn').click();
+    await expect(bld.locator('.feature')).toHaveCount(8);
+
+    await expect(page.locator('#stages-scroll')).toHaveCSS('overflow-x', 'visible');
+    await noSideScroll(page);
+    const pageMetrics = await page.evaluate(() => ({
+      scrollHeight: document.documentElement.scrollHeight,
+      innerHeight: window.innerHeight,
+    }));
+    expect(pageMetrics.scrollHeight).toBeGreaterThan(pageMetrics.innerHeight);
+    await page.evaluate(() => window.scrollTo(0, 200));
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   });
 });
 
