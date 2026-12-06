@@ -305,7 +305,7 @@ created: 2026-12-06
 
 ### Round 18 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 17:** Freeze the intended Send now boundary at click admission, reject Archive with unresolved legacy fallback, and assert the stale dispatch never pastes.
 
