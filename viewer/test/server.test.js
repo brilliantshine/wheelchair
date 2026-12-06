@@ -1129,3 +1129,40 @@ test('cache-root isolation never changes the live default cache', async () => {
   const after = await snapshot(live);
   assert.deepEqual(after, before);
 });
+
+test('server helper bounds failed startup, spawn errors, and HTTP response reads', async () => {
+  const missingCwd = path.join(await makeDir('missing-cwd-'), 'does-not-exist');
+  const spawnStart = Date.now();
+  await assert.rejects(
+    startServer({ cwd: missingCwd, startupTimeoutMs: 2000 }),
+    (error) => error && (error.code === 'ENOENT' || /ENOENT|exited before ready/.test(error.message)),
+  );
+  assert.ok(Date.now() - spawnStart < 1500, 'nonexistent cwd spawn error must settle promptly without hanging');
+
+  const badRoot = await makeDir('bad-viewer-cwd-');
+  await fs.mkdir(path.join(badRoot, 'viewer'), { recursive: true });
+  await fs.writeFile(path.join(badRoot, 'viewer', 'server.js'), 'setInterval(() => {}, 1000);\n');
+  await assert.rejects(
+    startServer({ cwd: badRoot, startupTimeoutMs: 120 }),
+    /server did not print its URL/,
+  );
+
+  await withFixture('canonical.json', async (ctx) => {
+    const http = require('node:http');
+    const stallServer = http.createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.write('{"partial":');
+    });
+    await new Promise((resolve) => stallServer.listen(0, '127.0.0.1', resolve));
+    try {
+      const stalledCtx = { ...ctx, url: `http://127.0.0.1:${stallServer.address().port}/wheelchair` };
+      await assert.rejects(
+        request(stalledCtx, '/graph', { timeoutMs: 80 }),
+        (error) => error.name === 'AbortError' || /timed out/i.test(error.message),
+      );
+    } finally {
+      const { closeHttpServer } = require('../../test-support/http-teardown');
+      await closeHttpServer(stallServer);
+    }
+  });
+});

@@ -9,6 +9,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 require('./isolate-models');
 const { makeTemp, trackChild } = require('../../../test-support/run-dir');
+const { fetchTextWithTimeout } = require('../../../test-support/http-teardown');
 
 const ROOT = path.resolve(__dirname, '../../..');
 const FIXTURES = path.join(ROOT, 'viewer/test/fixtures');
@@ -39,35 +40,113 @@ async function stage(ctx, name, target = name) {
   return destination;
 }
 
-function waitForLine(child) {
+function waitForLine(child, startupTimeoutMs = 5000) {
   return new Promise((resolve, reject) => {
+    let settled = false;
     let output = '';
     let errors = '';
-    const timeout = setTimeout(() => reject(new Error(`server did not print its URL: ${errors}`)), 5000);
-    child.stdout.on('data', (chunk) => {
+    const cleanup = () => {
+      clearTimeout(timeout);
+      child.stdout?.removeListener('data', onStdout);
+      child.stderr?.removeListener('data', onStderr);
+      child.removeListener('error', onError);
+      child.removeListener('close', onClose);
+    };
+    const onStdout = (chunk) => {
       output += chunk;
       const line = output.split(/\r?\n/).find((value) => /^https?:\/\//.test(value));
-      if (line) { clearTimeout(timeout); resolve(line); }
-    });
-    child.stderr.on('data', (chunk) => { errors += chunk; });
+      if (line && !settled) {
+        settled = true;
+        cleanup();
+        // Continue draining child output after readiness without retaining it in memory.
+        child.stdout?.resume();
+        child.stderr?.resume();
+        resolve(line);
+      }
+    };
+    const onStderr = (chunk) => { errors += chunk; };
+    const onError = (error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      error.startupStderr = errors;
+      reject(error);
+    };
     // 'close' waits for stderr to drain, so the clash message is in `errors` when we decide.
-    child.once('close', (code, signal) => {
-      clearTimeout(timeout);
+    const onClose = (code, signal) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
       const error = new Error(`server exited before ready (${code ?? signal}): ${errors}`);
       error.startupStderr = errors;
       reject(error);
-    });
+    };
+    const timeout = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error(`server did not print its URL: ${errors}`));
+    }, startupTimeoutMs);
+    if (typeof timeout.unref === 'function') timeout.unref();
+    child.stdout?.on('data', onStdout);
+    child.stderr?.on('data', onStderr);
+    child.once('error', onError);
+    child.once('close', onClose);
   });
 }
 
-function waitForExit(child) {
+function trackChildExit(child) {
   return new Promise((resolve) => {
-    if (child.exitCode !== null || child.signalCode !== null) resolve();
-    else child.once('exit', resolve);
+    if (!child || child.exitCode !== null || child.signalCode !== null) {
+      resolve();
+      return;
+    }
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      child.removeListener('error', done);
+      child.removeListener('exit', done);
+      child.removeListener('close', done);
+      resolve();
+    };
+    child.once('error', done);
+    child.once('exit', done);
+    child.once('close', done);
   });
 }
 
-async function startServer({ open, cacheRoot, stateDir, port, env, cwd = ROOT, nextPort = freePort, allowReset = false } = {}) {
+async function waitForExitBounded(child, exitPromise, graceMs = 1500) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  let timer;
+  try {
+    await Promise.race([
+      exitPromise,
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, graceMs);
+        if (typeof timer.unref === 'function') timer.unref();
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function stopChild(child, exitPromise, termGraceMs = 1500, killGraceMs = 1500) {
+  if (!child) return;
+  if (child.exitCode === null && child.signalCode === null) {
+    try { child.kill('SIGTERM'); } catch {}
+    await waitForExitBounded(child, exitPromise, termGraceMs);
+  }
+  if (child.exitCode === null && child.signalCode === null) {
+    try { child.kill('SIGKILL'); } catch {}
+    await waitForExitBounded(child, exitPromise, killGraceMs);
+  }
+  child.stdout?.destroy();
+  child.stderr?.destroy();
+}
+
+async function startServer({ open, cacheRoot, stateDir, port, env, cwd = ROOT, nextPort = freePort, allowReset = false, startupTimeoutMs = 5000 } = {}) {
   const root = cacheRoot || await makeDir();
   // One writer per state directory. Explicit reuse is for sequential restart tests only.
   const chosenStateDir = stateDir || await makeDir('server-state-');
@@ -79,7 +158,7 @@ async function startServer({ open, cacheRoot, stateDir, port, env, cwd = ROOT, n
   if (env?.WHEELCHAIR_MODELS === undefined) childEnv.WHEELCHAIR_MODELS = path.join(chosenStateDir, 'models');
   const graphPath = open || path.join(graphDir, 'canonical.json');
   const initialGraph = await fs.readFile(graphPath).catch((error) => { if (error.code === 'ENOENT') return null; throw error; });
-  let chosenPort; let child; let token;
+  let chosenPort; let child; let exitPromise; let token;
   for (let attempt = 0; attempt < 5; attempt++) {
     chosenPort = port === undefined ? await nextPort() : port;
     const args = ['viewer/server.js', '--port', String(chosenPort), '--cache-root', root, '--open', graphPath];
@@ -90,15 +169,20 @@ async function startServer({ open, cacheRoot, stateDir, port, env, cwd = ROOT, n
       env: childEnv,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
+    exitPromise = trackChildExit(child);
     trackChild(child);
     try {
-      await waitForLine(child);
+      await waitForLine(child, startupTimeoutMs);
       token = (await fs.readFile(path.join(root, '.token'), 'utf8')).trim();
       assert.ok(token, 'server writes a token');
       break;
     } catch (error) {
-      child.kill('SIGKILL');
-      await waitForExit(child);
+      try {
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      } catch {}
+      await waitForExitBounded(child, exitPromise, 1500);
+      child.stdout?.destroy();
+      child.stderr?.destroy();
       if (port !== undefined || attempt === 4 || !/Refused to use a port held by a process it cannot identify|EADDRINUSE/.test(error.startupStderr || '')) throw error;
     }
   }
@@ -109,18 +193,18 @@ async function startServer({ open, cacheRoot, stateDir, port, env, cwd = ROOT, n
       const headers = { 'x-graph-token': token, origin: `http://127.0.0.1:${chosenPort}` };
       const body = options.stateDir === undefined ? undefined : JSON.stringify({ stateDir: options.stateDir });
       if (body !== undefined) headers['content-type'] = 'application/json';
-      const response = await fetch(`http://127.0.0.1:${chosenPort}/wheelchair/api/_test/reset`, { method: 'POST', headers, body });
-      const text = await response.text();
+      const { response, text } = await fetchTextWithTimeout(
+        `http://127.0.0.1:${chosenPort}/wheelchair/api/_test/reset`,
+        { method: 'POST', headers, body },
+        options.timeoutMs ?? 15_000,
+      );
       if (!response.ok) throw new Error(`reset failed (${response.status}): ${text}`);
       if (initialGraph === null) await fs.rm(graphPath, { force: true });
       else { await fs.mkdir(path.dirname(graphPath), { recursive: true }); await fs.writeFile(graphPath, initialGraph); }
       return JSON.parse(text).stateDir;
     },
     async stop({ leaveLock = false } = {}) {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
-      const timer = setTimeout(() => child.kill('SIGKILL'), 1500);
-      await waitForExit(child);
-      clearTimeout(timer);
+      await stopChild(child, exitPromise);
       if (!leaveLock) await fs.unlink(path.join(root, '.server')).catch(() => {});
     },
   };
@@ -129,7 +213,7 @@ async function startServer({ open, cacheRoot, stateDir, port, env, cwd = ROOT, n
 async function request(
   ctx,
   route,
-  { method = 'GET', graphPath = ctx.graphPath, body, token = ctx.token, origin = true } = {},
+  { method = 'GET', graphPath = ctx.graphPath, body, token = ctx.token, origin = true, timeoutMs = 15_000, signal } = {},
 ) {
   const url = new URL(`${ctx.url}${route.startsWith('/wheelchair') ? route.slice('/wheelchair'.length) : route}`);
   if (method === 'GET' && token !== undefined) url.searchParams.set('token', token);
@@ -140,10 +224,9 @@ async function request(
     if (token !== undefined) headers['x-graph-token'] = token;
     if (origin) headers.origin = typeof origin === 'string' ? origin : new URL(ctx.url).origin;
   }
-  const response = await fetch(url, {
-    method, headers, body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const text = await response.text();
+  const { response, text } = await fetchTextWithTimeout(url, {
+    method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal,
+  }, timeoutMs);
   let json;
   try { json = text ? JSON.parse(text) : null; } catch { json = text; }
   return { status: response.status, body: json, headers: response.headers };
