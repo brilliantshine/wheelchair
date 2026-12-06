@@ -725,7 +725,7 @@ flowchart TD
 | R14 | tricky — Recheck the selected provider’s effective permission | same isolated checkout and owner as R13 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-20 | live restart, project removal and handoff | done |
 | R15 | tricky — Restore ordinary machine-start and cancellation compatibility | machine/service.js and focused machine tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-23 | Kimi, multi-repo workspace, service and name guard | done |
 | R16 | tricky — Stabilize the existing approval card press browser coverage | viewer/test/app-threads.spec.js | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-22 | focused and repeated card press specs | done |
-| R17 | tricky — Resolve a superseded tab’s exact restart outcome | Agents projection, page, API contract and focused tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-25 | Agents and restart lifecycle, Chromium and Firefox | in_progress |
+| R17 | tricky — Resolve a superseded tab’s exact restart outcome | Agents projection, page, API contract and focused tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-25 | Agents and restart lifecycle, Chromium and Firefox | done |
 | R18 | tricky — Revalidate replacement identity after retirement-marker persistence | machine service and focused service test | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-24 | service/name guard and first full-run machine retry | done |
 
 ## Log
@@ -788,3 +788,6 @@ flowchart TD
 - 2026-12-06 — Verification 5 passed every prescribed, picker and full-run retry command. The isolated browser and machine checks found a superseded tab outcome and an exact retirement mismatch during marker persistence. See REMEDIATION-5.md.
 - 2026-12-06 — Choice: R18, machine/service.js: Use the exact lifecycle identity check again after durable retirement save and preserve the original fence when a different incarnation appears.
 - 2026-12-06 — R18 accepted (band: self): Machine service/name guard passed 168/168 and ordinary Kimi and multi-repo passed 82/82. The original isolated HTTP race now returns identity refusal while the different launch succeeds and the original fence is durable.
+- 2026-12-06 — Choice: R17, Agents projection: Include retained, redacted restart outcomes so a tab can match its own attempt through the existing poll.
+- 2026-12-06 — Choice: R17, Agents error panel: Keep the initiating failure visible. Offer stopped-lead recovery when the projected lead is no longer live.
+- 2026-12-06 — R17 accepted (band: self): All 43 Agents and lifecycle tests and 32 Chromium and Firefox live restart cases passed on rerun. The real two-tab API probe confirmed that the first tab cleared pending on its own history outcome with no extra POST.
