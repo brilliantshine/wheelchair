@@ -241,7 +241,7 @@ button[aria-expanded="false"] > .project-chevron { transform: rotate(-90deg); }
   .v-group.empty { display: flex; padding: 1px 0; }
   .v-group.has-items { flex: none; min-width: 0; max-width: none; padding: 4px 0 8px; gap: 6px; }
   .stage-stop { flex-direction: row; align-items: center; gap: 8px; min-height: 24px; }
-  .stage-node { position: absolute; left: -26px; top: 2px; }
+  .stage-node { position: absolute; left: -26px; top: 2px; background: transparent; }
   .stage-head { padding: 0; white-space: normal; flex-wrap: wrap; }
   .v-group.has-items .stage-head h3 { font-size: 14px; }
   .v-list { gap: 6px; }
