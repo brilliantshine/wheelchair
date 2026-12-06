@@ -82,6 +82,7 @@ Empty.
 | F34 | Use the persisted limit boundary and the Check gate's Done identity. | Legacy holds stay separate from continuation authority, and Check remains actionable for the current Done. | review-round-23 |
 | F35 | Separate switch readiness from interruption evidence, and use the current Done identity for post-verification Skip. | Delayed limit events and old Skip decisions must not change the current work. | review-round-24 |
 | F36 | Ship chat and card follow-through first. Move automatic build and PR handoffs to **Resume build and PR handoffs**, and normal limit continuation to **Recover interrupted usage-limit account switches**. | The first release can address unfinished requests, consent and ordinary restarts while the existing workflows handle builds, PRs and usage limits. | idea-change |
+| F37 | Preserve consent through workflow entry and keep each wait or export hold tied to the event that can release it. | A restarted lead can recover a decision without replaying a workflow that already began. | review-round-25 |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -149,19 +150,27 @@ route. Special and package coordinator threads, archived or handed-off threads, 
 passive notices, browser-local actions and technical retries create no new tracked work.
 A passive context can carry existing work.
 
+The trusted card producer explicitly links a dialogue question to its tracked investigation
+or request. An initial offer to fix, plan or open a follow-up remains a dialogue question even
+when it mentions a PR. Build and PR workflow questions, including push, repair, drop and revert,
+use the existing workflow path. Classify by trusted producer and explicit validated receipt
+link, never by card wording. Unlinked legacy questions keep existing behavior.
+
 Direct requests can authorize the existing build or PR workflow. When in-scope chat or a consent
-decision hands off to it, the lead records the exact receipt and target before starting the
-build, editing an in-place fix, or acting on the PR. The recorded handoff ends automatic
-follow-through for that receipt. It neither
-grants additional authority nor claims that the build, fix or PR is complete. The current lead can
-proceed under the original authorization and existing role rules. A later continuation may never
-enter or replay that workflow on the old receipt. Investigation and the consent decision remain
-recoverable up to the handoff. A lead receiving a tracked input at upgrade gets this instruction
-with the trusted input.
+decision hands off to it, save the intended entry action, its target and an observed baseline
+under the receipt before the first action. Intent alone leaves the consent outstanding.
+Settle entry only when there is durable evidence that the matching workflow took ownership,
+such as the saved plan, an acknowledged launch, or an attributable working-tree edit or commit
+for an in-place fix. On restart, reconcile against the baseline and current authority. A
+confirmed unstarted workflow can enter once under that consent. If entry cannot be determined,
+keep the outcome unresolved and ask before repeating an effect. Once entry is confirmed, the
+existing workflow owns the rest. Apply this contract on trusted input delivery at upgrade.
 
 An explicit decision to open a follow-up thread remains in scope. Save its child ID against the
 decision before creation. Recover an already-saved child and complete its missing initial board
-placement and parent card once. Preserve a later user board move.
+placement and parent card once. Preserve a later user board move. An addition to an existing
+stub uses the same decision identity. Save it with the destination update and recognize
+that saved outcome before appending again, then complete the parent card once.
 
 ### One delivery and restart path
 
@@ -285,6 +294,10 @@ or another recovery budget. A typed consent or needs answer uses an authenticate
 exact accepted input and existing wait card. Save the resolution and linkage atomically. A dismissal
 does not grant edit authority. Declines and pauses settle only their identified work. Keep system
 needs and holds on existing routes.
+When an authorized retraction closes a linked card, save release or replacement of its exact
+wait in the same hub transaction. A retraction is not a user answer. It allows only work
+whose authority survives the retraction, including when a waiting command or sudo request
+was withdrawn without sending any answer.
 
 Use a single early-operation path for dispositions, linked typed resolves, linked cards, and linked
 starts received before input acknowledgement. Durably stage the operation against its known in-flight
@@ -350,8 +363,11 @@ user input.
 Withdrawal stops new follow-through for that receipt while retaining the machine claim and
 late event reconciliation. Before freezing the source, fence the original submit at the
 machine against further dispatch. If the submit reached a live lead, require the exact
-accepted generation's normal end or matching accepted terminal failure, even if acknowledgement
-arrived late. After fencing, confirmed machine stop or absence for the original session can
+accepted generation's normal end, matching accepted terminal failure, or matching accepted
+limit end, even if acknowledgement arrived late. For a limit end, first establish that no
+existing continuation can still dispatch or run, or that it reached a terminal boundary.
+This export check cannot resume the withdrawn work or start a continuation.
+After fencing, confirmed machine stop or absence for the original session can
 clear the export hold too. Preserve interrupted outcomes as history. Neither failure nor
 session retirement can trigger normal turn-end recovery or claim completion. Keep export
 blocked when a possible running turn cannot be ruled out or confirmed ended. An interrupted
@@ -378,13 +394,16 @@ integration coverage for the following cases:
   question typed into a consent card, changed PR state requiring fresh consent, and the boundary
   between tracked dialogue and the existing build or PR workflow. Interrupt creation of an
   authorized follow-up between child save, board placement and parent card, then retry.
+  Test a retry after an existing-stub addition saves, an unstarted workflow after consent,
+  one with durable entry, and workflow questions that do not create dialogue receipts.
 - Delivery and restart: accepted, rejected and uncertain claims, late evidence, shared Send now
   generations, an ignored end, an unknown composer and manual Enter, a restart before first
   launch or delivery, and a settled saved idea remaining history. Include a first launch through
   assistant Restart, a follow-up opened from its stub, and archive racing a saved lead start.
 - Waits and decisions: an exact linked card and typed resolve arriving before acknowledgement,
   competing answers, a linked dismissal with the lead offline, a detached uncertain answer and
-  its saved decision continuation, and a real wait on only one of several requests.
+  its saved decision continuation, and a real wait on only one of several requests. Retract
+  linked command and sudo cards with no answer and verify exact wait release.
 - Child and peer chat: retained dependency outcomes after lead replacement, quiet escalation
   while the lead is offline, held peer answers, replays across the two thread saves, late
   settlement, terminal removal by archive or handoff, and another ask remaining independent.
@@ -394,7 +413,8 @@ integration coverage for the following cases:
   account-limit continuation does not arm or spend the budget of an interrupted tracked receipt.
 - Export: ordinary actionable work in the quiet grace, exhausted chat, a detached submit
   withdrawn before acceptance, a later accepted end or failure, and confirmed original lead
-  death. Preserve original text and uncertain delivery history.
+  death. Cover a withdrawn submit with a matching accepted limit end and a continuation
+  that may still run. Preserve original text and uncertain delivery history.
 
 Run targeted suites:
 
@@ -404,6 +424,7 @@ Run targeted suites:
 - Durable submit and machine lifecycle: `node --test machine/test/service.test.js machine/test/agy-submit-recovery.test.js machine/test/name-guard.test.js machine/test/connectors-contract.test.js`.
 - Existing limit behavior at the release boundary: `node --test viewer/test/app-switch.test.js`.
 - Follow-up thread placement: `node --test viewer/test/project-board.test.js`.
+- Linked command and sudo outcomes: `node --test viewer/test/app-command-card.test.js viewer/test/app-sudo.test.js`.
 - Add any dedicated follow-through test files to the corresponding command and confirm the test picker covers them. Use synthetic inputs and isolated temp state.
 
 ## Accepted Risks
@@ -851,6 +872,15 @@ Intent review reported no findings.
 **Changed since Round 24:** Narrow the first release to chat, consent and ordinary lead restarts.
 Keep read-only PR checks and consent, and hand authorized build or PR actions to the existing
 workflow. Move automatic build and PR handoffs and account-limit continuity to their follow-ups.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| Mechanics | major | A prepared handoff can retire consent before the workflow begins (`protocol/app/lead.md:602–614,818`). | upheld | Keep consent outstanding until durable entry evidence exists. |
+| Mechanics | major | Workflow questions can be mistaken for tracked dialogue (`protocol/app/lead.md:621–624,975–982`). | upheld | Classify by trusted producer and an explicit validated dialogue receipt. |
+| Mechanics | major | An accepted limit end can keep withdrawal export blocked forever (`viewer/app/sessions.js:869–895`). | upheld | Accept the exact limit end once any existing continuation is safe. |
+| Mechanics | major | A retracted linked request can leave its wait open (`viewer/app/cards.js:247–266`). | upheld | Save exact wait release or replacement with the retraction. |
+| Mechanics | minor | A saved target addition can replay after a lost parent save (`viewer/app/cards.js:343–355`). | upheld | Deduplicate existing-stub updates with the saved decision identity. |
+| Mechanics | minor | Targeted checks omit terminal command and sudo fixtures (`CONTRIBUTING.md:79–82`). | upheld | Add both existing suites. |
 
 ## Prior Work
 
