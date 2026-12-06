@@ -132,7 +132,7 @@ created: 2026-12-06
 
 ### Round 5 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 4:** Draft-aware guard and baseline capture, unread polled completions during stop, and accepted active turns retained through replacement.
 
