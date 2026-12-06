@@ -117,7 +117,7 @@ Keep application changes in the viewer. Update its router and API contract where
 | T1 | Compact finished session payloads and preserve brief access | Session persistence, brief API and session tests | Standard · Gemini gemini-4-hydrogen xhigh | wc-115b92458eb3-worker-6 | Spec 1 Node suites, restart and handoff suites | done |
 | T2 | Index pending scheduled work and cache committed snapshots | Thread state and hub scheduling after T1 | Standard · Gemini gemini-4-hydrogen high | wc-115b92458eb3-worker-10 | Spec 2 Node suites | done |
 | T3 | Build conditional chat validation and notice indexing | Chat modules, chat and assistant Node suites | Standard · Gemini gemini-4-hydrogen high | wc-115b92458eb3-worker-7 | Chat and assistant Node suites | done |
-| T6 | Integrate conditional responses and committed notice updates | Hub, chat route and HTTP fixtures after T2 and T3 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-9 | All Spec 3 Node suites | in_progress |
+| T6 | Integrate conditional responses and committed notice updates | Hub, chat route and HTTP fixtures after T2 and T3 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-9 | All Spec 3 Node suites | done |
 | T4 | Skip unchanged thread and popup rendering | Browser poll callers and browser specs | Standard · Gemini gemini-4-hydrogen high | wc-115b92458eb3-worker-4 | Spec 3 browser suites | done |
 | T5 | Reconcile viewer router and guide source references | Viewer router and guide after code stabilizes | Standard | — | Compare guide references with final code and run name guard | pending |
 
@@ -152,3 +152,7 @@ Keep application changes in the viewer. Update its router and API contract where
 - 2026-12-06 — Choice: T2, state.js: bound concurrent read/scan metadata to live operations; preserve skipped commits and notify after committed unlink even if subsidiary cleanup fails.
 - 2026-12-06 — Choice: T2, scheduled work: one write-driven ID index with existing predicate owners, startup interleave protection, absence-scoped pruning and settled-job non-overlap.
 - 2026-12-06 — Choice: T2, test fixtures: isolated two auto-merge branch-deletion assertions from independent background merge polling after the cache made it complete sooner.
+- 2026-12-06 — T6 accepted (band: bigger-scout): Final server candidate a91e5e315 passed 278 independently rerun Spec 3 Node checks. Empty authenticated 304, exact stub/public fields, cross-thread notices, deletion, and zero large-payload assembly/serialization were covered.
+- 2026-12-06 — Choice: T6, server JSON: one privacy replacer for ordinary strings and cached chat bytes; minimal mocks can retain the existing hub.chat fallback.
+- 2026-12-06 — Choice: T6, hub lifecycle: share existing transcript and handoff wrappers; seed the notice index in the compaction stream and invalidate it from authoritative writes and deletion.
+- 2026-12-06 — Choice: T6, test fixtures: sequence direct state writes and hub restarts in two assistant fixtures to maintain single-writer ownership.
