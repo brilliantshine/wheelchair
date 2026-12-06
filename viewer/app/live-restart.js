@@ -397,20 +397,18 @@ async function runRetireStep(hub, id, attemptId) {
       thread_id: id,
       restart_attempt: attemptId,
     });
-  } catch (error) {
-    if (error.status >= 400 && error.status < 500) {
-      await hub.withCoordinatedThread(id, async () => {
-        const thread = await hub.thread(id);
-        const op = thread._live_restart;
-        if (!op || op.attempt_id !== attemptId || op.state !== 'pending') return;
-        closeSessionHolds(thread, replacementName);
-        failUnlaunchedReplacement(thread, op, op.error || error.message);
-        await hub.save(thread);
-      });
-    }
+  } catch {
     return;
   }
-  if (reply?.state === 'retired') {
+  const replyMatches = reply?.state === 'retired' && (
+    !reply.session
+    || (
+      (!reply.session.name || reply.session.name === replacementName)
+      && (!reply.session.thread_id || reply.session.thread_id === id)
+      && (!reply.session.restart_attempt || reply.session.restart_attempt === attemptId)
+    )
+  );
+  if (replyMatches) {
     await hub.withCoordinatedThread(id, async () => {
       const thread = await hub.thread(id);
       const op = thread._live_restart;
@@ -448,7 +446,11 @@ async function tryAdoptWithReceipt(hub, id, attemptId, safeReceipt) {
     const thread = await hub.thread(id);
     const op = thread._live_restart;
     if (!op || op.attempt_id !== attemptId || op.state !== 'pending') {
-      outcome = publicOutcome(op);
+      outcome = latestOutcome(thread);
+      return;
+    }
+    if (op.phase === 'retiring') {
+      needsRetire = true;
       return;
     }
     if (
@@ -616,11 +618,15 @@ async function tryAdoptWithReceipt(hub, id, attemptId, safeReceipt) {
 }
 
 async function reconcileDispatchedLaunch(hub, id, attemptId, initialReceipt = null) {
-  let machineName, replacementName, hasEvidence;
+  let machineName, replacementName, hasEvidence, retiring = false;
   await hub.withCoordinatedThread(id, async () => {
     const thread = await hub.thread(id);
     const op = thread._live_restart;
     if (!op || op.attempt_id !== attemptId || op.state !== 'pending') return;
+    if (op.phase === 'retiring') {
+      retiring = true;
+      return;
+    }
     machineName = thread.machine;
     replacementName = op.replacement_name;
     hasEvidence = Boolean(
@@ -636,7 +642,15 @@ async function reconcileDispatchedLaunch(hub, id, attemptId, initialReceipt = nu
       await hub.save(thread);
     }
   });
-  if (!replacementName) return null;
+  if (retiring) {
+    await runRetireStep(hub, id, attemptId);
+    const current = await hub.threadSnapshot(id).catch(() => null);
+    return latestOutcome(current);
+  }
+  if (!replacementName) {
+    const current = await hub.threadSnapshot(id).catch(() => null);
+    return latestOutcome(current);
+  }
   if (!hasEvidence) {
     await runRetireStep(hub, id, attemptId);
     const current = await hub.threadSnapshot(id).catch(() => null);
@@ -656,9 +670,11 @@ async function reconcileDispatchedLaunch(hub, id, attemptId, initialReceipt = nu
         const thread = await hub.thread(id);
         const op = thread._live_restart;
         if (!op || op.attempt_id !== attemptId || op.state !== 'pending') return;
-        op.phase = 'retiring';
-        op.error = error.message || 'replacement inspection refused';
-        await hub.save(thread);
+        if (op.phase !== 'retiring') {
+          op.phase = 'retiring';
+          op.error = error.message || 'replacement inspection refused';
+          await hub.save(thread);
+        }
       });
       await runRetireStep(hub, id, attemptId);
     }
@@ -669,10 +685,15 @@ async function reconcileDispatchedLaunch(hub, id, attemptId, initialReceipt = nu
   if (inspectReply?.state === 'running') {
     if (inspectReply.session && typeof inspectReply.session === 'object') {
       let matched = false;
+      let becameRetiring = false;
       await hub.withCoordinatedThread(id, async () => {
         const thread = await hub.thread(id);
         const op = thread._live_restart;
         if (!op || op.attempt_id !== attemptId || op.state !== 'pending') return;
+        if (op.phase === 'retiring') {
+          becameRetiring = true;
+          return;
+        }
         matched = matchesExpectedReplacement(id, op, inspectReply.session);
         if (!matched) {
           op.phase = 'retiring';
@@ -680,7 +701,7 @@ async function reconcileDispatchedLaunch(hub, id, attemptId, initialReceipt = nu
           await hub.save(thread);
         }
       });
-      if (!matched) {
+      if (becameRetiring || !matched) {
         await runRetireStep(hub, id, attemptId);
         const current = await hub.threadSnapshot(id).catch(() => null);
         return latestOutcome(current);
@@ -691,25 +712,37 @@ async function reconcileDispatchedLaunch(hub, id, attemptId, initialReceipt = nu
       };
       return tryAdoptWithReceipt(hub, id, attemptId, mergedReceipt);
     }
+    let becameRetiring = false;
     await hub.withCoordinatedThread(id, async () => {
       const thread = await hub.thread(id);
       const op = thread._live_restart;
       if (!op || op.attempt_id !== attemptId || op.state !== 'pending') return;
+      if (op.phase === 'retiring') {
+        becameRetiring = true;
+        return;
+      }
       op.phase = 'reconciling_launch';
       await hub.save(thread);
     });
+    if (becameRetiring) await runRetireStep(hub, id, attemptId);
     const current = await hub.threadSnapshot(id).catch(() => null);
     return latestOutcome(current);
   }
 
   if (['starting', 'unknown'].includes(inspectReply?.state)) {
+    let becameRetiring = false;
     await hub.withCoordinatedThread(id, async () => {
       const thread = await hub.thread(id);
       const op = thread._live_restart;
       if (!op || op.attempt_id !== attemptId || op.state !== 'pending') return;
+      if (op.phase === 'retiring') {
+        becameRetiring = true;
+        return;
+      }
       op.phase = 'reconciling_launch';
       await hub.save(thread);
     });
+    if (becameRetiring) await runRetireStep(hub, id, attemptId);
     const current = await hub.threadSnapshot(id).catch(() => null);
     return latestOutcome(current);
   }
@@ -729,6 +762,27 @@ async function reconcileDispatchedLaunch(hub, id, attemptId, initialReceipt = nu
   }
   const current = await hub.threadSnapshot(id).catch(() => null);
   return latestOutcome(current);
+}
+
+async function canResumeOutgoingDelivery(hub, thread, outgoing) {
+  if (!outgoing || outgoing.live !== true || outgoing.status === 'waiting') return false;
+  if (special(thread) || thread.archived) return false;
+  if (require('./handoff.js').frozen(hub, thread)) return false;
+  const currentLead = latestRootLead(thread);
+  if (!currentLead || currentLead.name !== outgoing.name) return false;
+  if (!thread.assistant) {
+    try {
+      await settingsStore.projectAdmission(hub, thread.machine, thread.project);
+    } catch {
+      return false;
+    }
+  }
+  try {
+    await require('./threads.js').assertPackageMemberStartAllowed(hub, thread);
+  } catch {
+    return false;
+  }
+  return true;
 }
 
 async function advanceAttemptLocked(hub, id, attemptId) {
@@ -752,10 +806,12 @@ async function advanceAttemptLocked(hub, id, attemptId) {
       const permanentError = await checkPermanentEligibility(hub, thread, op);
       if (permanentError) {
         const outgoing = (thread.sessions || []).find((s) => s.name === op.expected_lead);
-        if (outgoing) delete outgoing.restart_hold;
-        const outcome = settleAttempt(thread, op, { state: 'failed', error: permanentError, recovery: !outgoing?.live });
+        const canResume = await canResumeOutgoingDelivery(hub, thread, outgoing);
+        if (canResume) delete outgoing.restart_hold;
+        const hasLiveLead = (thread.sessions || []).some((s) => s.role === 'lead' && s.live);
+        const outcome = settleAttempt(thread, op, { state: 'failed', error: permanentError, recovery: !hasLiveLead });
         await hub.save(thread);
-        stepAction = { done: true, outcome, deliverTo: outgoing?.live ? outgoing.name : null };
+        stepAction = { done: true, outcome, deliverTo: canResume ? outgoing.name : null };
         return;
       }
 
@@ -769,6 +825,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
         }
         try {
           await settingsStore.projectAdmission(hub, thread.machine, thread.project);
+          await checkMachineCompatibility(hub, thread.machine);
         } catch (error) {
           dispatch = { disconnected: true, error: error.message };
           return;
@@ -837,10 +894,12 @@ async function advanceAttemptLocked(hub, id, attemptId) {
         const fresh = await hub.thread(id);
         const freshOp = fresh._live_restart;
         const outgoing = (fresh.sessions || []).find((s) => s.name === freshOp.expected_lead);
-        if (outgoing) delete outgoing.restart_hold;
-        const outcome = settleAttempt(fresh, freshOp, { state: 'failed', error: dispatch.error, recovery: !outgoing?.live });
+        const canResume = await canResumeOutgoingDelivery(hub, fresh, outgoing);
+        if (canResume) delete outgoing.restart_hold;
+        const hasLiveLead = (fresh.sessions || []).some((s) => s.role === 'lead' && s.live);
+        const outcome = settleAttempt(fresh, freshOp, { state: 'failed', error: dispatch.error, recovery: !hasLiveLead });
         await hub.save(fresh);
-        stepAction = { done: true, outcome, deliverTo: outgoing?.live ? outgoing.name : null };
+        stepAction = { done: true, outcome, deliverTo: canResume ? outgoing.name : null };
         return;
       }
       stepAction = { awaitStop: dispatch.promise, expectedLead: op.expected_lead };
@@ -881,10 +940,12 @@ async function advanceAttemptLocked(hub, id, attemptId) {
       if (stopError) {
         if (stopError.status >= 400 && stopError.status < 500) {
           const outgoing = (thread.sessions || []).find((s) => s.name === op.expected_lead);
-          if (outgoing) delete outgoing.restart_hold;
-          const outcome = settleAttempt(thread, op, { state: 'failed', error: stopError.message, recovery: !outgoing?.live });
+          const canResume = await canResumeOutgoingDelivery(hub, thread, outgoing);
+          if (canResume) delete outgoing.restart_hold;
+          const hasLiveLead = (thread.sessions || []).some((s) => s.role === 'lead' && s.live);
+          const outcome = settleAttempt(thread, op, { state: 'failed', error: stopError.message, recovery: !hasLiveLead });
           await hub.save(thread);
-          afterStop = { done: true, outcome, deliverTo: outgoing?.live ? outgoing.name : null };
+          afterStop = { done: true, outcome, deliverTo: canResume ? outgoing.name : null };
           return;
         }
         op.phase = 'stop_pending';
@@ -1243,35 +1304,145 @@ async function advanceAttemptLocked(hub, id, attemptId) {
   // Definitive 4xx launch refusal (machine refused to create session)
   if (launchError?.status >= 400 && launchError?.status < 500) {
     let outcome;
+    let needsRetire = false;
     await hub.withCoordinatedThread(id, async () => {
       const thread = await hub.thread(id);
       const op = thread._live_restart;
       if (!op || op.attempt_id !== attemptId || op.state !== 'pending') {
-        outcome = publicOutcome(op);
+        outcome = latestOutcome(thread);
+        return;
+      }
+      if (op.phase === 'retiring') {
+        needsRetire = true;
         return;
       }
       failUnlaunchedReplacement(thread, op, launchError.message);
       await hub.save(thread);
       outcome = publicOutcome(thread._live_restart);
     });
+    if (needsRetire) {
+      await runRetireStep(hub, id, attemptId);
+      const current = await hub.threadSnapshot(id).catch(() => null);
+      return latestOutcome(current);
+    }
     return outcome;
   }
 
   // Unanswered / lost / 5xx launch response -> reconcile via read-only inspect!
+  let retiringAfterLaunch = false;
   await hub.withCoordinatedThread(id, async () => {
     const thread = await hub.thread(id);
     const op = thread._live_restart;
     if (!op || op.attempt_id !== attemptId || op.state !== 'pending') return;
+    if (op.phase === 'retiring') {
+      retiringAfterLaunch = true;
+      return;
+    }
     op.phase = 'reconciling_launch';
     await hub.save(thread);
   });
+  if (retiringAfterLaunch) {
+    await runRetireStep(hub, id, attemptId);
+    const current = await hub.threadSnapshot(id).catch(() => null);
+    return latestOutcome(current);
+  }
   return reconcileDispatchedLaunch(hub, id, attemptId);
+}
+
+async function reconcileInFlightAttempt(hub, id, attemptId) {
+  let shouldRetire = false;
+  let targetAttemptId = attemptId || null;
+  let outcome = null;
+
+  await hub.withCoordinatedThread(id, async () => {
+    const thread = await hub.thread(id);
+    const op = thread._live_restart;
+    if (!op || (attemptId && op.attempt_id !== attemptId) || op.state !== 'pending') {
+      outcome = latestOutcome(thread);
+      return;
+    }
+    targetAttemptId = op.attempt_id;
+    if (op.phase === 'retiring') {
+      shouldRetire = true;
+      return;
+    }
+    if (!op.launch_dispatched) {
+      outcome = publicOutcome(op);
+      return;
+    }
+    if (await isRemovingProject(hub, thread.machine, thread.project)) {
+      outcome = publicOutcome(op);
+      return;
+    }
+    const canonicalMachineName = await settingsStore.canonicalMachine(hub, thread.machine);
+    const canonicalKey = settingsStore.projectKey(canonicalMachineName, thread.project);
+    let permanentReason = await checkPermanentEligibility(hub, thread, op);
+
+    await settingsStore.withProjectDispatch(hub, thread.machine, thread.project, async () => {
+      if (thread.project && hub?.removingProjects?.has(canonicalKey)) {
+        outcome = publicOutcome(op);
+        return;
+      }
+      const needSettings = (!permanentReason && !thread.assistant && thread.project)
+        || (!permanentReason && op.launch_permissions);
+      const currentSettings = needSettings ? await settingsStore.load(hub) : null;
+      if (!permanentReason && !thread.assistant && thread.project) {
+        if (settingsStore.isDisconnected(currentSettings, canonicalMachineName, thread.project)) {
+          permanentReason = 'This project is disconnected; add its folder again to reconnect it';
+        }
+      }
+      if (!permanentReason && op.launch_permissions) {
+        if (
+          currentSettings.permission_mode !== op.launch_permissions.permission_mode
+          || currentSettings.codex_mode !== op.launch_permissions.codex_mode
+        ) {
+          permanentReason = 'effective permissions changed before adoption';
+        }
+      }
+      if (!permanentReason) {
+        outcome = publicOutcome(op);
+        return;
+      }
+      const candidate = structuredClone(thread);
+      candidate._live_restart.phase = 'retiring';
+      candidate._live_restart.error = permanentReason;
+      let pausedByMarker = false;
+      const saved = await hub.save(candidate, {
+        shouldCommit: () => {
+          if (candidate.project && hub?.removingProjects?.has(canonicalKey)) {
+            pausedByMarker = true;
+            return false;
+          }
+          return true;
+        },
+        shouldPublish: () => {
+          if (candidate.project && hub?.removingProjects?.has(canonicalKey)) {
+            pausedByMarker = true;
+            return false;
+          }
+          return true;
+        },
+      });
+      if (!saved && pausedByMarker) {
+        outcome = publicOutcome(op);
+        return;
+      }
+      shouldRetire = true;
+    });
+  });
+
+  if (shouldRetire && targetAttemptId) {
+    await runRetireStep(hub, id, targetAttemptId);
+    const current = await hub.threadSnapshot(id).catch(() => null);
+    return latestOutcome(current);
+  }
+  return outcome;
 }
 
 function advanceAttempt(hub, id, attemptId) {
   hub._liveRestartInFlight ||= new Map();
   if (hub._liveRestartInFlight.has(id)) {
-    return hub.threadSnapshot(id).then((thread) => latestOutcome(thread));
+    return reconcileInFlightAttempt(hub, id, attemptId);
   }
   const work = advanceAttemptLocked(hub, id, attemptId).finally(() => {
     hub._liveRestartInFlight.delete(id);

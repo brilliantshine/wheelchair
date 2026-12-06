@@ -1187,3 +1187,439 @@ test('early limit-hit hook before adoption records limit/turn evidence without r
   }, { label: 'account updated after switch' });
   assert.equal(after.restart_hold, undefined);
 });
+
+test('R2: exact retirement only settles on retired confirmation; 401 and unknown preserve pending phase, queue, and guards until confirmed', async () => {
+  const { hub, machine } = await makeFixture();
+  const t = await seedLiveThread(hub, { id: 't-r2' });
+  t.sessions[0].queue = [
+    { id: 'u-r2', text: 'keep me', source: 'user', at: '2026-01-01T00:00:01Z' },
+  ];
+  t.queues['wc-t1-lead'] = t.sessions[0].queue;
+  await hub.save(t);
+
+  let enteredStart, resolveStart;
+  const startEntered = withTimeout(new Promise((r) => { enteredStart = r; }), 5000, 'r2 start entered');
+  machine.startHandler = (body) => new Promise((r) => {
+    enteredStart();
+    resolveStart = () => {
+      const entry = {
+        name: body.name,
+        role: body.role,
+        thread_id: body.thread_id,
+        restart_attempt: body.restart_attempt,
+        cli: body.cli,
+        account: body.account?.id || 'default-claude',
+        model: body.model ?? null,
+        status: 'ready',
+        worktree: '/tmp/wt/t-r2',
+      };
+      machine.sessions.set(body.name, structuredClone(entry));
+      r(entry);
+    };
+  });
+
+  let retireAttempt = 0;
+  machine.retireHandler = (name) => {
+    retireAttempt++;
+    if (retireAttempt === 1) {
+      throw Object.assign(new Error('Unauthorized'), { status: 401 });
+    }
+    if (retireAttempt >= 2 && retireAttempt <= 4) {
+      return { state: 'unknown' };
+    }
+    machine.sessions.delete(name);
+    return { state: 'retired' };
+  };
+
+  const restartP = api(hub, 'POST', '/threads/t-r2/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-r2' });
+  await startEntered;
+  await settingsStore.update(hub, (s) => { s.permission_mode = 'bypass'; });
+  resolveStart();
+
+  const res = await withTimeout(restartP, 5000, 'r2 restart');
+  machine.startHandler = null;
+  assert.equal(res.status, 200);
+  assert.equal(res.body.state, 'pending');
+
+  let cur = await hub.thread('t-r2');
+  assert.equal(cur._live_restart.state, 'pending');
+  assert.equal(cur._live_restart.phase, 'retiring');
+  const repName = cur._live_restart.replacement_name;
+  assert.ok(machine.sessions.has(repName), 'fake replacement still exists after 401');
+  assert.ok(liveRestart.heldQueueTarget(cur)?.queue?.some((entry) => entry.id === 'u-r2'));
+
+  const archRes = await api(hub, 'POST', '/threads/t-r2/archive', {});
+  assert.equal(archRes.status, 409);
+  await assert.rejects(handoff.exportThread(hub, 't-r2'), { status: 409 });
+  const retryBlocked = await api(hub, 'POST', '/threads/t-r2/restart', {});
+  assert.equal(retryBlocked.status, 409);
+
+  // Unknown response also preserves pending retiring state and guards
+  await liveRestart.reconcilePending(hub);
+  cur = await hub.thread('t-r2');
+  assert.equal(cur._live_restart.state, 'pending');
+  assert.equal(cur._live_restart.phase, 'retiring');
+  const retryStillBlocked = await api(hub, 'POST', '/threads/t-r2/restart', {});
+  assert.equal(retryStillBlocked.status, 409);
+
+  // Confirmed retired settles and enables stopped retry with preserved queue
+  await liveRestart.reconcilePending(hub);
+  cur = await hub.thread('t-r2');
+  assert.equal(cur._live_restart.state, 'failed');
+  assert.equal(cur._live_restart.recovery, true);
+  assert.equal(machine.sessions.has(repName), false);
+  const repSession = cur.sessions.find((s) => s.name === repName);
+  assert.equal(repSession.live, false);
+  assert.equal(repSession.status, 'failed');
+
+  const stoppedRetry = await api(hub, 'POST', '/threads/t-r2/restart', {});
+  assert.equal(stoppedRetry.status, 201);
+  const afterRetry = await hub.thread('t-r2');
+  const newLead = afterRetry.sessions.find((s) => s.name === stoppedRetry.body.name);
+  assert.ok(newLead.queue.some((entry) => entry.id === 'u-r2'));
+});
+
+test('R3: maintenance retires permanently disconnected launch during unanswered POST before reply, while temporary removal pause resumes same instance', async () => {
+  const { hub, machine } = await makeFixture();
+  await seedLiveThread(hub, { id: 't-r3a' });
+
+  let enteredStart, resolveStart;
+  const startEntered = withTimeout(new Promise((r) => { enteredStart = r; }), 5000, 'r3a start entered');
+  machine.startHandler = (body) => new Promise((r) => {
+    enteredStart();
+    resolveStart = () => r({
+      name: body.name,
+      role: body.role,
+      thread_id: body.thread_id,
+      restart_attempt: body.restart_attempt,
+      cli: body.cli,
+      account: body.account?.id || 'default-claude',
+      model: body.model ?? null,
+      status: 'ready',
+      worktree: '/tmp/wt/t-r3a',
+    });
+  });
+
+  const restartP = api(hub, 'POST', '/threads/t-r3a/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-r3a' });
+  await startEntered;
+
+  // Temporary removal marker is a pause, not retirement
+  const key = settingsStore.projectKey('hub', '/tmp/proj');
+  hub.removingProjects.add(key);
+  await liveRestart.reconcilePending(hub);
+  assert.equal(machine.calls.some((c) => c.route.endsWith('/restart') && c.body.action === 'retire'), false);
+  let mid = await hub.thread('t-r3a');
+  assert.equal(mid._live_restart.state, 'pending');
+  assert.equal(mid._live_restart.phase, 'launching');
+
+  // Permanent disconnect while original launch POST is still unanswered triggers exact retire before POST resolves
+  hub.removingProjects.delete(key);
+  await settingsStore.update(hub, (s) => { s.disconnected_projects = [{ machine: 'hub', path: '/tmp/proj' }]; });
+  await liveRestart.reconcilePending(hub);
+
+  const retireCalls = machine.calls.filter((c) => c.route.endsWith('/restart') && c.body.action === 'retire');
+  assert.equal(retireCalls.length, 1);
+  assert.equal(retireCalls[0].body.thread_id, 't-r3a');
+  assert.equal(retireCalls[0].body.restart_attempt, 'att-r3a');
+
+  // Competing start is refused and no second launch POST is sent
+  const competing = await api(hub, 'POST', '/threads/t-r3a/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-r3a-2' });
+  assert.equal(competing.status, 409);
+
+  // Release deferred original POST; later receipt must NOT adopt or resend launch
+  resolveStart();
+  const res = await withTimeout(restartP, 5000, 'r3a deferred post');
+  assert.equal(res.status, 200);
+  assert.equal(res.body.state, 'failed');
+  assert.equal(machine.calls.filter((c) => c.route === '/v1/sessions' && c.method === 'POST').length, 1);
+  const afterA = await hub.thread('t-r3a');
+  assert.equal(afterA._live_restart.state, 'failed');
+  assert.equal(afterA.sessions.some((s) => s.role === 'lead' && s.live), false);
+
+  // Part B: temporary removal pause without disconnect resumes and adopts the same instance;
+  // also verify racing retiring phase (not yet confirmed retired) is not overridden by deferred POST reply
+  await seedLiveThread(hub, { id: 't-r3b' });
+  await settingsStore.update(hub, (s) => { s.disconnected_projects = []; });
+  let enteredB, resolveB;
+  const bEntered = withTimeout(new Promise((r) => { enteredB = r; }), 5000, 'r3b start entered');
+  machine.startHandler = (body) => new Promise((r) => {
+    enteredB();
+    resolveB = () => r({
+      name: body.name,
+      role: body.role,
+      thread_id: body.thread_id,
+      restart_attempt: body.restart_attempt,
+      cli: body.cli,
+      account: body.account?.id || 'default-claude',
+      model: body.model ?? null,
+      status: 'ready',
+      worktree: '/tmp/wt/t-r3b',
+    });
+  });
+
+  const restartPB = api(hub, 'POST', '/threads/t-r3b/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-r3b' });
+  await bEntered;
+  hub.removingProjects.add(key);
+  await liveRestart.reconcilePending(hub);
+  hub.removingProjects.delete(key);
+  resolveB();
+  const resB = await withTimeout(restartPB, 5000, 'r3b resume');
+  assert.equal(resB.status, 200);
+  assert.equal(resB.body.state, 'succeeded');
+  assert.equal(machine.calls.filter((c) => c.route === '/v1/sessions' && c.method === 'POST' && c.body.thread_id === 't-r3b').length, 1);
+});
+
+test('R3: removal marker published during delayed eligibility read does not retire and resumes same identity', async () => {
+  const { hub, machine } = await makeFixture();
+  await seedLiveThread(hub, { id: 't-r3-race' });
+
+  let enteredStart, resolveStart;
+  const startEntered = withTimeout(new Promise((r) => { enteredStart = r; }), 5000, 'r3-race start entered');
+  machine.startHandler = (body) => new Promise((r) => {
+    enteredStart();
+    resolveStart = () => r({
+      name: body.name,
+      role: body.role,
+      thread_id: body.thread_id,
+      restart_attempt: body.restart_attempt,
+      cli: body.cli,
+      account: body.account?.id || 'default-claude',
+      model: body.model ?? null,
+      status: 'ready',
+      worktree: '/tmp/wt/t-r3-race',
+    });
+  });
+
+  const restartP = api(hub, 'POST', '/threads/t-r3-race/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-r3-race' });
+  await startEntered;
+
+  const beforeReconcile = await hub.thread('t-r3-race');
+  const savedRepName = beforeReconcile._live_restart.replacement_name;
+  assert.ok(savedRepName);
+
+  const threadsStore = require('../app/threads.js');
+  const origAssertPackage = threadsStore.assertPackageMemberStartAllowed;
+  let enteredEligibility, releaseEligibility;
+  const eligibilityEntered = withTimeout(new Promise((r) => { enteredEligibility = r; }), 5000, 'r3-race eligibility entered');
+  threadsStore.assertPackageMemberStartAllowed = async (h, t) => {
+    threadsStore.assertPackageMemberStartAllowed = origAssertPackage;
+    enteredEligibility();
+    await withTimeout(new Promise((r) => { releaseEligibility = r; }), 5000, 'r3-race eligibility release');
+    return origAssertPackage(h, t);
+  };
+
+  let res;
+  try {
+    const reconcileP = liveRestart.reconcilePending(hub);
+    await eligibilityEntered;
+
+    // Publish canonical removal marker in the gap during delayed eligibility read
+    const key = settingsStore.projectKey('hub', '/tmp/proj');
+    await settingsStore.withProjectDispatch(hub, 'hub', '/tmp/proj', () => {
+      hub.removingProjects.add(key);
+    });
+    releaseEligibility();
+    await withTimeout(reconcileP, 5000, 'r3-race reconcile');
+
+    // Must NOT retire; same replacement remains pending
+    assert.equal(machine.calls.some((c) => c.route.endsWith('/restart') && c.body.action === 'retire'), false);
+    const mid = await hub.thread('t-r3-race');
+    assert.equal(mid._live_restart.state, 'pending');
+    assert.equal(mid._live_restart.phase, 'launching');
+    assert.equal(mid._live_restart.replacement_name, savedRepName);
+
+    // Clear the marker and resolve deferred POST -> adopts the exact same replacement identity
+    await settingsStore.withProjectDispatch(hub, 'hub', '/tmp/proj', () => {
+      hub.removingProjects.delete(key);
+    });
+    resolveStart();
+    res = await withTimeout(restartP, 5000, 'r3-race resume');
+  } finally {
+    threadsStore.assertPackageMemberStartAllowed = origAssertPackage;
+  }
+
+  assert.equal(res.status, 200);
+  assert.equal(res.body.state, 'succeeded');
+  assert.equal(res.body.replacement, savedRepName);
+  assert.equal(machine.calls.filter((c) => c.route === '/v1/sessions' && c.method === 'POST' && c.body.thread_id === 't-r3-race').length, 1);
+});
+
+test('R4: re-observes machine capability and commit gate before first stop after removal pause; dispatched stop recovery keeps identity', async () => {
+  const { hub, machine } = await makeFixture();
+  const t = await seedLiveThread(hub, { id: 't-r4' });
+  t.sessions[0].queue = [
+    { id: 'u-r4', text: 'after refusal', source: 'user', at: '2026-01-01T00:00:01Z' },
+  ];
+  t.queues['wc-t1-lead'] = t.sessions[0].queue;
+  await hub.save(t);
+
+  const key = settingsStore.projectKey('hub', '/tmp/proj');
+  let statusCalls = 0;
+  const origCall = hub.client.call;
+  hub.client.call = async (machineName, route, method, body) => {
+    const out = await origCall(machineName, route, method, body);
+    if (route === '/v1/status' && method === 'GET' && ++statusCalls === 1) {
+      hub.removingProjects.add(key);
+    }
+    return out;
+  };
+
+  const res = await api(hub, 'POST', '/threads/t-r4/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-r4' });
+  hub.client.call = origCall;
+  assert.equal(res.status, 200);
+  assert.equal(res.body.state, 'pending');
+  assert.equal(machine.calls.some((c) => c.route.endsWith('/restart') && c.body.action === 'stop'), false);
+
+  // Machine version/capability changes while paused behind removal
+  machine.status.version = 'commit-old';
+  hub.removingProjects.delete(key);
+  await liveRestart.reconcilePending(hub);
+
+  assert.equal(machine.calls.some((c) => c.route.endsWith('/restart') && c.body.action === 'stop'), false);
+  const after = await hub.thread('t-r4');
+  assert.equal(after._live_restart.state, 'failed');
+  assert.match(after._live_restart.error, /out of date/i);
+  const outgoing = after.sessions.find((s) => s.name === 'wc-t1-lead');
+  assert.equal(outgoing.live, true);
+  assert.equal(outgoing.status, 'ready');
+  assert.equal(outgoing.restart_hold, undefined);
+  assert.equal(machine.calls.some((c) => c.route === '/v1/sessions/wc-t1-lead/submit' && c.body.text === 'after refusal'), true);
+
+  // Existing recovery of an already dispatched stop keeps exact identity even if version changed
+  await seedLiveThread(hub, {
+    id: 't-r4-dispatched',
+    _live_restart: {
+      attempt_id: 'att-r4-disp',
+      expected_lead: 'wc-t1-lead',
+      state: 'pending',
+      phase: 'stop_pending',
+      stop_dispatched: true,
+      created_at: new Date().toISOString(),
+    },
+  });
+  machine.status.version = 'commit-1';
+  machine.status.live_restart = 0;
+  await liveRestart.reconcileThread(hub, 't-r4-dispatched');
+  assert.equal(
+    machine.calls.some((c) => c.route === '/v1/sessions/wc-t1-lead/restart' && c.body.action === 'stop' && c.body.thread_id === 't-r4-dispatched'),
+    true,
+  );
+});
+
+test('R5: before-dispatch cancellation holds queue when current lead changed or admission lost, and resumes on ordinary refusal when original is current', async () => {
+  const { hub, machine } = await makeFixture();
+
+  // Case A: current lead has changed -> no submit to obsolete lead, hold kept
+  await seedLiveThread(hub, {
+    id: 't-r5a',
+    sessions: [
+      {
+        name: 'wc-t1-lead',
+        role: 'lead',
+        live: true,
+        ready: true,
+        status: 'ready',
+        turn_ended: true,
+        launch_confirmed: true,
+        restart_hold: true,
+        created_at: '2026-01-01T00:00:01Z',
+        queue: [{ id: 'q-obs', text: 'do not send to obsolete', source: 'user', at: '2026-01-01T00:00:02Z' }],
+      },
+      {
+        name: 'wc-t1-lead-2',
+        role: 'lead',
+        live: true,
+        ready: true,
+        status: 'ready',
+        turn_ended: true,
+        launch_confirmed: true,
+        created_at: '2026-01-01T00:00:03Z',
+        queue: [],
+      },
+    ],
+    _live_restart: {
+      attempt_id: 'att-r5a',
+      expected_lead: 'wc-t1-lead',
+      state: 'pending',
+      phase: 'stop_intent',
+      stop_dispatched: false,
+      created_at: new Date().toISOString(),
+    },
+  });
+
+  await liveRestart.reconcileThread(hub, 't-r5a');
+  const afterA = await hub.thread('t-r5a');
+  assert.equal(afterA._live_restart.state, 'failed');
+  assert.equal(machine.calls.some((c) => c.route === '/v1/sessions/wc-t1-lead/submit'), false);
+  const obsLead = afterA.sessions.find((s) => s.name === 'wc-t1-lead');
+  assert.equal(obsLead.restart_hold, true);
+  assert.equal(obsLead.queue.length, 1);
+
+  // Case B: admission permanently lost (project disconnected) -> no submit, hold kept
+  await seedLiveThread(hub, {
+    id: 't-r5b',
+    sessions: [
+      {
+        name: 'wc-t1-lead',
+        role: 'lead',
+        live: true,
+        ready: true,
+        status: 'ready',
+        turn_ended: true,
+        launch_confirmed: true,
+        restart_hold: true,
+        created_at: '2026-01-01T00:00:01Z',
+        queue: [{ id: 'q-disc', text: 'hold on disconnect', source: 'user', at: '2026-01-01T00:00:02Z' }],
+      },
+    ],
+    _live_restart: {
+      attempt_id: 'att-r5b',
+      expected_lead: 'wc-t1-lead',
+      state: 'pending',
+      phase: 'stop_intent',
+      stop_dispatched: false,
+      created_at: new Date().toISOString(),
+    },
+  });
+  await settingsStore.update(hub, (s) => { s.disconnected_projects = [{ machine: 'hub', path: '/tmp/proj' }]; });
+  await liveRestart.reconcileThread(hub, 't-r5b');
+  const afterB = await hub.thread('t-r5b');
+  assert.equal(afterB._live_restart.state, 'failed');
+  assert.equal(machine.calls.some((c) => c.route.endsWith('/submit') && c.body.text === 'hold on disconnect'), false);
+  assert.equal(afterB.sessions[0].restart_hold, true);
+  assert.equal(afterB.sessions[0].queue.length, 1);
+
+  // Case C: ordinary refusal with original lead still current and eligible -> resumes delivery
+  await settingsStore.update(hub, (s) => { s.disconnected_projects = []; });
+  machine.status.live_restart = 0;
+  await seedLiveThread(hub, {
+    id: 't-r5c',
+    sessions: [
+      {
+        name: 'wc-t1-lead',
+        role: 'lead',
+        live: true,
+        ready: true,
+        status: 'ready',
+        turn_ended: true,
+        launch_confirmed: true,
+        restart_hold: true,
+        created_at: '2026-01-01T00:00:01Z',
+        queue: [{ id: 'q-ok', text: 'resume original lead', source: 'user', at: '2026-01-01T00:00:02Z' }],
+      },
+    ],
+    _live_restart: {
+      attempt_id: 'att-r5c',
+      expected_lead: 'wc-t1-lead',
+      state: 'pending',
+      phase: 'stop_intent',
+      stop_dispatched: false,
+      created_at: new Date().toISOString(),
+    },
+  });
+  await liveRestart.reconcileThread(hub, 't-r5c');
+  const afterC = await hub.thread('t-r5c');
+  assert.equal(afterC._live_restart.state, 'failed');
+  assert.equal(afterC.sessions[0].restart_hold, undefined);
+  assert.equal(machine.calls.some((c) => c.route === '/v1/sessions/wc-t1-lead/submit' && c.body.text === 'resume original lead'), true);
+});
