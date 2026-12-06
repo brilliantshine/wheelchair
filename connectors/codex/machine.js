@@ -307,7 +307,7 @@ function correlateSubmission(records, boundary) {
       if (pendingMatch && !matchedTurnId) { matchedTurnId = p.turn_id; pendingMatch = false; }
     } else if (rec.start >= offset) {
       const rowMs = typeof row?.timestamp === 'string' ? Date.parse(row.timestamp) : NaN;
-      const timeOk = !requireAfterCreated || (Number.isFinite(createdMs) && Number.isFinite(rowMs) && rowMs >= createdMs);
+      const timeOk = !requireAfterCreated || (Number.isFinite(createdMs) && Number.isFinite(rowMs) && rowMs > createdMs);
       if (timeOk) {
         const texts = extractUserTexts(row);
         if (texts.length && !matchedTurnId && matchesInput(texts, boundary.text)) {

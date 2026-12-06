@@ -134,17 +134,20 @@ test('submissionBoundary and correlation handle new turn, delayed hook, steering
   assert.deepEqual(await codex.submissionOutcome(session), { id: 'sub-2', state: 'aborted' });
   assert.equal(steerBoundary.id, 'sub-2');
 
-  // 3. Unbound startup boundary bound on first [wc:role] completion, with timestamp evidence
+  // 3. Unbound startup boundary bound on first [wc:role] completion, with strict timestamp evidence (> created_at)
   const unboundSession = { account_dir: acctDir, model: 'gpt-6.1-sol', pane_generation: 3 };
   const ub = await codex.submissionBoundary(unboundSession, 'early send now', 'sub-3');
   assert.equal(ub.unbound, true);
+  assert.equal(ub.was_unbound, true);
   const preCreatedAt = new Date(Date.parse(ub.created_at) - 5000).toISOString();
+  const sameMsCreatedAt = ub.created_at;
   const postCreatedAt = new Date(Date.parse(ub.created_at) + 1000).toISOString();
   writeRollout(root, 'acct', 'th-unbound', [
     { timestamp: preCreatedAt, type: 'event_msg', payload: { type: 'task_started', turn_id: 'tu1' } },
     { timestamp: preCreatedAt, type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '[wc:role] start' }] } },
-    // Counterexample: identical text before Send Now timestamp must not settle sub-3
+    // Counterexamples: identical text before or at the exact same millisecond as Send Now must not settle sub-3
     { timestamp: preCreatedAt, type: 'event_msg', payload: { type: 'user_message', message: 'early send now' } },
+    { timestamp: sameMsCreatedAt, type: 'event_msg', payload: { type: 'user_message', message: 'early send now' } },
     { timestamp: preCreatedAt, type: 'turn_context', payload: { turn_id: 'tu1', model: 'gpt-6.1-sol', effort: 'medium' } },
     { timestamp: preCreatedAt, type: 'event_msg', payload: { type: 'task_complete', turn_id: 'tu1' } },
   ]);
