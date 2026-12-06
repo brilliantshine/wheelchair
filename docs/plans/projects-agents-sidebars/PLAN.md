@@ -87,6 +87,8 @@ None.
 
 ### Round 3 — 2026-12-05
 
+**Lanes:** Intent (Gemini / gemini-4-neon) and mechanics (GPT / gpt-6.2-sol). Cross-family review.
+
 **Changed since Round 2:** Make package item selection exclusive and keep the tree reachable on narrow screens. Bound displayed terminal height on restore and viewport changes. Make the 900px breakpoint complementary.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
