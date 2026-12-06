@@ -718,7 +718,7 @@ flowchart TD
 | R7 | tricky — Preserve the replacement’s newer failure card | viewer/app/threads.js and restart queue tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-16 | restart queue and handoff | done |
 | R8 | tricky — Retain work without suppressing settled liveness | viewer/app lifecycle and sessions, lifecycle tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-18 | restart queue, hub and lifecycle | in_progress |
 | R9 | tricky — Recheck ownership before first stop after a newer lead ended | same isolated checkout and owner as R8 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-18 | restart queue, hub and lifecycle | in_progress |
-| R10 | tricky — Keep an unanswered exact stop pending after nonconfirmation | same isolated checkout and owner as R8 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-17 | restart queue, hub and lifecycle | pending |
+| R10 | tricky — Keep an unanswered exact stop pending after nonconfirmation | same isolated checkout and owner as R8 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-18 | restart queue, hub and lifecycle | in_progress |
 
 ## Log
 
