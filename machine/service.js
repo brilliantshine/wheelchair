@@ -1997,7 +1997,15 @@ class MachineService {
     let attemptEndSeq = session.turn_end_seq || 0;
     const enter = async () => {
       await captureProtectedBoundary();
-      if (!this.tmux(['send-keys', '-t', name, 'Enter']).ok) throw Object.assign(new Error('tmux submit failed'), { status: 409 });
+      if (!this.tmux(['send-keys', '-t', name, 'Enter']).ok) {
+        if (protectedSubmit && trackingId) {
+          if (session.accepted_submits) delete session.accepted_submits[trackingId];
+          if (session.protected_submits) delete session.protected_submits[trackingId];
+          if (session.protected_submit?.id === trackingId) delete session.protected_submit;
+          await this.persistSessions();
+        }
+        throw Object.assign(new Error('tmux submit failed'), { status: 409 });
+      }
     };
     const pasteAndEnter = async () => {
       assertLive();
@@ -2067,14 +2075,23 @@ class MachineService {
       const outcome = await adapter.submissionOutcome({ ...session, protected_submit: boundary });
       if (outcome && outcome.id === id && (outcome.state === 'done' || outcome.state === 'aborted')) {
         record.state = outcome.state;
-        if (session.accepted_submits?.[id]) session.accepted_submits[id].state = outcome.state;
+        record.accepted = true;
+        if (session.accepted_submits?.[id]) { session.accepted_submits[id].state = outcome.state; session.accepted_submits[id].accepted = true; }
         if (session.protected_submit?.id === id) session.protected_submit.state = outcome.state;
         if (session.protected_submits) delete session.protected_submits[id];
         if (!Object.keys(session.protected_submits || {}).length) session.turn_active = false;
         await this.persistSessions();
         return { submission: { id, state: outcome.state } };
       }
+      if (outcome && outcome.id === id && outcome.consumed === true) {
+        record.accepted = true;
+        record.state = 'running';
+        if (session.accepted_submits?.[id]) { session.accepted_submits[id].accepted = true; session.accepted_submits[id].state = 'running'; }
+        await this.persistSessions();
+        return { submission: { id, state: 'running' } };
+      }
     }
+    if (record.accepted === false) return { submission: { id, state: 'pending' } };
     return { submission: { id, state: record.state || 'running' } };
   }
   raw(name, keys) {
@@ -2562,10 +2579,23 @@ class MachineService {
         }
       }
       if (result.submission && result.submission.id && (result.submission.state === 'done' || result.submission.state === 'aborted')) {
-        if (current.accepted_submits?.[result.submission.id]) current.accepted_submits[result.submission.id].state = result.submission.state;
+        if (current.accepted_submits?.[result.submission.id]) {
+          current.accepted_submits[result.submission.id].state = result.submission.state;
+          current.accepted_submits[result.submission.id].accepted = true;
+        }
         if (current.protected_submit?.id === result.submission.id) current.protected_submit.state = result.submission.state;
         if (current.protected_submits) delete current.protected_submits[result.submission.id];
         event = { ...event, submission: { id: result.submission.id, state: result.submission.state } };
+      }
+      if (current.codex_thread_id && current.source_transcript && current.protected_submits) {
+        for (const [pendingId, boundary] of Object.entries(current.protected_submits)) {
+          if (!boundary || (!boundary.unbound && boundary.thread_id && boundary.transcript_path)) continue;
+          boundary.unbound = false;
+          boundary.thread_id = current.codex_thread_id;
+          boundary.transcript_path = current.source_transcript;
+          if (!Number.isInteger(boundary.offset)) boundary.offset = 0;
+          if (current.protected_submit?.id === pendingId && current.protected_submit.created_at) boundary.created_at = current.protected_submit.created_at;
+        }
       }
       if (current.protected_submits && typeof adapter?.submissionOutcome === 'function') {
         for (const [pendingId, boundary] of Object.entries(current.protected_submits)) {

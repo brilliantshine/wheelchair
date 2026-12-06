@@ -3242,4 +3242,47 @@ test('overlapping managed Send Now IDs reconcile independently and Enter-to-ack 
   const unboundRes = await api(env, 'POST', `/v1/sessions/${session.name}/submit`, { text: 'first turn unbound', submit_id: 'sub-unbound' }, hubHeader);
   assert.equal(unboundRes.status, 200);
   assert.ok(enterTime > boundCreatedAt, `expected Enter (${enterTime}) > created_at (${boundCreatedAt})`);
+
+  // 4. Unaccepted intent returns 'pending' on GET /submit/:id until consumed or acknowledged; tmux Enter rejection retires it
+  session.accepted_submits['sub-pending'] = { id: 'sub-pending', state: 'running', accepted: false, turnEndSeq: null, at: new Date().toISOString() };
+  session.protected_submits['sub-pending'] = { id: 'sub-pending', state: 'running', unbound: true, created_at: 1111 };
+  outcomes.set('sub-pending', { id: 'sub-pending', state: 'running' });
+  assert.deepEqual((await api(env, 'GET', `/v1/sessions/${session.name}/submit/sub-pending`, undefined, hubHeader)).body, { submission: { id: 'sub-pending', state: 'pending' } });
+  outcomes.set('sub-pending', { id: 'sub-pending', state: 'running', consumed: true });
+  assert.deepEqual((await api(env, 'GET', `/v1/sessions/${session.name}/submit/sub-pending`, undefined, hubHeader)).body, { submission: { id: 'sub-pending', state: 'running' } });
+  assert.equal(session.accepted_submits['sub-pending'].accepted, true);
+
+  // Definitive tmux Enter rejection retires the prepared intent (404 on GET /submit/:id)
+  env.instance.tmux = (args, opts) => (args[0] === 'send-keys' && args.includes('Enter')) ? { ok: false, status: 1, stdout: '', stderr: 'pane dead' } : origTmux(args, opts);
+  codexAdapter.submissionBoundary = async (s, text, id) => {
+    s.protected_submit = { id, state: 'running', text, unbound: true, created_at: Date.now() };
+  };
+  const rejectedEnter = await api(env, 'POST', `/v1/sessions/${session.name}/submit`, { text: 'enter fails', submit_id: 'sub-enter-fail' }, hubHeader);
+  assert.equal(rejectedEnter.status, 409);
+  assert.equal((await api(env, 'GET', `/v1/sessions/${session.name}/submit/sub-enter-fail`, undefined, hubHeader)).status, 404);
+  env.instance.tmux = origTmux;
+
+  // 5. Startup-hook-proven conversation binds all pending unbound boundaries, preserving individual times
+  const origOnTurnEnded = codexAdapter.onTurnEnded;
+  t.after(() => { codexAdapter.onTurnEnded = origOnTurnEnded; });
+  delete session.codex_thread_id;
+  delete session.source_transcript;
+  session.protected_submits = {
+    'ub-1': { id: 'ub-1', unbound: true, created_at: 2001 },
+    'ub-2': { id: 'ub-2', unbound: true, created_at: 2002 },
+  };
+  session.protected_submit = { id: 'ub-2', unbound: true, created_at: 2002 };
+  codexAdapter.onTurnEnded = async (s) => {
+    s.codex_thread_id = 'thread-bound';
+    s.source_transcript = '/tmp/rollout-bound.jsonl';
+    return {};
+  };
+  await env.instance.hook(session.name, { type: 'turn-ended' });
+  assert.equal(session.protected_submits['ub-1'].unbound, false);
+  assert.equal(session.protected_submits['ub-1'].thread_id, 'thread-bound');
+  assert.equal(session.protected_submits['ub-1'].transcript_path, '/tmp/rollout-bound.jsonl');
+  assert.equal(session.protected_submits['ub-1'].created_at, 2001);
+  assert.equal(session.protected_submits['ub-2'].unbound, false);
+  assert.equal(session.protected_submits['ub-2'].thread_id, 'thread-bound');
+  assert.equal(session.protected_submits['ub-2'].created_at, 2002);
 });
