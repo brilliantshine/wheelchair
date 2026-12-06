@@ -3425,3 +3425,98 @@ test('failed first retire marker save keeps launch fenced, rejects overlapping/i
     );
   } finally { rejectFirst?.(new Error('cleanup')); await env.close(); }
 });
+
+test('ordinary untagged start retry and cancellation stay compatible while restart-tagged incarnations enforce identity', async () => {
+  const root = await temp();
+  const env = await service(root);
+  try {
+    // Legacy persisted record without role still allows ordinary untagged retry (201),
+    // but rejects a restart-tagged request (409).
+    env.instance.sessions['wc-legacy-worker'] = {
+      name: 'wc-legacy-worker', cli: 'claude', thread_id: 'legacy-t', token: 'tok-leg', status: 'ready',
+    };
+    const legacyRetry = await api(env, 'POST', '/v1/sessions', {
+      name: 'wc-legacy-worker', role: 'worker', cli: 'claude', thread_id: 'legacy-t', token: 'tok-leg',
+    }, hubHeader);
+    assert.equal(legacyRetry.status, 201);
+    assert.equal(legacyRetry.body.name, 'wc-legacy-worker');
+
+    const taggedOnLegacy = await api(env, 'POST', '/v1/sessions', {
+      name: 'wc-legacy-worker', role: 'lead', cli: 'claude', thread_id: 'legacy-t', token: 'tok-leg', restart_attempt: 'att-leg',
+    }, hubHeader);
+    assert.equal(taggedOnLegacy.status, 409);
+
+    // Restart-tagged existing session rejects untagged retry and mismatched restart_attempt (409),
+    // while matching restart_attempt retries idempotently (201).
+    const taggedWorktree = path.join(root, 'work-tagged');
+    await fs.mkdir(taggedWorktree, { recursive: true });
+    const taggedStart = await api(env, 'POST', '/v1/sessions', {
+      name: 'wc-t8-lead-2', role: 'lead', cli: 'claude', thread_id: 't8', token: 'tok-8',
+      worktree: taggedWorktree, restart_attempt: 'att-8',
+    }, hubHeader);
+    assert.equal(taggedStart.status, 201);
+
+    const untaggedOnTagged = await api(env, 'POST', '/v1/sessions', {
+      name: 'wc-t8-lead-2', role: 'lead', cli: 'claude', thread_id: 't8', token: 'tok-8', worktree: taggedWorktree,
+    }, hubHeader);
+    assert.equal(untaggedOnTagged.status, 409);
+
+    const wrongAttemptOnTagged = await api(env, 'POST', '/v1/sessions', {
+      name: 'wc-t8-lead-2', role: 'lead', cli: 'claude', thread_id: 't8', token: 'tok-8',
+      worktree: taggedWorktree, restart_attempt: 'att-other',
+    }, hubHeader);
+    assert.equal(wrongAttemptOnTagged.status, 409);
+
+    const sameTaggedRetry = await api(env, 'POST', '/v1/sessions', {
+      name: 'wc-t8-lead-2', role: 'lead', cli: 'claude', thread_id: 't8', token: 'tok-8',
+      worktree: taggedWorktree, restart_attempt: 'att-8',
+    }, hubHeader);
+    assert.equal(sameTaggedRetry.status, 201);
+
+    // Ordinary untagged in-flight start: tracks startingMeta for restart route validation,
+    // allows untagged retry to join, rejects tagged retry (409), and returns 400 on ordinary cancellation.
+    let releasePrep;
+    const prepWait = new Promise(resolve => { releasePrep = resolve; });
+    const origPrepare = env.instance.prepareLaunch.bind(env.instance);
+    env.instance.prepareLaunch = async (...args) => { await prepWait; return origPrepare(...args); };
+
+    const ordinaryWorktree = path.join(root, 'work-ord');
+    await fs.mkdir(ordinaryWorktree, { recursive: true });
+    const first = api(env, 'POST', '/v1/sessions', {
+      name: 'wc-ord-lead', role: 'lead', cli: 'claude', thread_id: 't-ord', token: 'tok-ord', worktree: ordinaryWorktree,
+    }, hubHeader);
+    const deadline = Date.now() + 2000;
+    while (!env.instance.startingNames.has('wc-ord-lead') && Date.now() < deadline) {
+      await new Promise(r => setTimeout(r, 10));
+    }
+    assert.ok(env.instance.startingNames.has('wc-ord-lead'));
+    assert.equal(env.instance.startingMeta.get('wc-ord-lead')?.thread_id, 't-ord');
+
+    const wrongThreadStop = await api(env, 'POST', '/v1/sessions/wc-ord-lead/restart', {
+      action: 'stop', thread_id: 'wrong-thread',
+    }, hubHeader);
+    assert.equal(wrongThreadStop.status, 409);
+
+    const taggedJoin = await api(env, 'POST', '/v1/sessions', {
+      name: 'wc-ord-lead', role: 'lead', cli: 'claude', thread_id: 't-ord', token: 'tok-ord',
+      worktree: ordinaryWorktree, restart_attempt: 'att-ord',
+    }, hubHeader);
+    assert.equal(taggedJoin.status, 409);
+
+    const untaggedJoin = api(env, 'POST', '/v1/sessions', {
+      name: 'wc-ord-lead', role: 'lead', cli: 'claude', thread_id: 't-ord', token: 'tok-ord', worktree: ordinaryWorktree,
+    }, hubHeader);
+    releasePrep();
+    const [firstRes, joinedRes] = await Promise.all([first, untaggedJoin]);
+    assert.equal(firstRes.status, 201);
+    assert.equal(joinedRes.status, 201);
+
+    // Ordinary untagged cancellation returns 400.
+    env.instance.cancelledStarts.add('wc-cancel-lead');
+    const cancelled = await api(env, 'POST', '/v1/sessions', {
+      name: 'wc-cancel-lead', role: 'lead', cli: 'claude', thread_id: 't-cancel', token: 'tok-cancel', worktree: ordinaryWorktree,
+    }, hubHeader);
+    assert.equal(cancelled.status, 400);
+    assert.equal(cancelled.body.error, 'session start was cancelled');
+  } finally { await env.close(); }
+});

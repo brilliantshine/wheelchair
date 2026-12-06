@@ -1020,7 +1020,8 @@ class MachineService {
     if (this.isRetiredStart(name, input.thread_id, restartAttempt)) throw Object.assign(new Error('replacement start was retired'), { status: 409 });
     if (this.sessions[name]) {
       const existing = this.sessions[name];
-      if (existing.thread_id !== input.thread_id || existing.role !== input.role || (restartAttempt && existing.restart_attempt !== restartAttempt)) {
+      if ((restartAttempt || existing.restart_attempt)
+        && (existing.thread_id !== input.thread_id || existing.role !== input.role || (existing.restart_attempt || null) !== restartAttempt)) {
         throw Object.assign(new Error('session identity mismatch'), { status: 409 });
       }
       return publicSession(existing);
@@ -1028,8 +1029,9 @@ class MachineService {
     // The hub repeats a start it got no answer to, under the same name. Join the one still
     // running rather than create a second worktree and tmux session for it.
     if (this.startingNames.has(name)) {
-      const meta = this.startingMeta.get(name);
-      if (meta && (meta.thread_id !== input.thread_id || meta.role !== input.role || (restartAttempt && meta.restart_attempt !== restartAttempt))) {
+      const meta = this.startingMeta?.get(name) || null;
+      if ((restartAttempt || meta?.restart_attempt)
+        && (!meta || meta.thread_id !== input.thread_id || meta.role !== input.role || (meta.restart_attempt || null) !== restartAttempt)) {
         throw Object.assign(new Error('session identity mismatch'), { status: 409 });
       }
       const started = await this.startingNames.get(name);
@@ -1055,7 +1057,8 @@ class MachineService {
     if (!dir && account.id !== defaultAccount(input.cli)) die('invalid default account');
     if (dir) adapter.seed(dir, account.id);
     await adapter.prepare?.(dir);
-    if (this.cancelledStarts.has(name) || this.isRetiredStart(name, input.thread_id, restartAttempt)) throw Object.assign(new Error('session start was cancelled'), { status: 409 });
+    if (this.isRetiredStart(name, input.thread_id, restartAttempt)) throw Object.assign(new Error('replacement start was retired'), { status: 409 });
+    if (this.cancelledStarts.has(name)) die('session start was cancelled');
     const options = startOptions(input);
     if (!connectors.manifest(input.cli).models.efforts.length) options.effort = null;
     const createdWorktree = input.assistant !== true && input.project_lead !== true && !input.worktree;
@@ -1106,12 +1109,21 @@ class MachineService {
     const tmuxArgs = ['new-session', '-d', '-s', name, '-x', '200', '-y', '50', '-c', worktree, commandText];
     // systemd-run scope prevents service restarts killing tmux; installer sets KillMode=process too.
     // Both asynchronous, like the git above: a slow systemd-run must not hold up the service.
-    const cancelledOrRetired = () => this.cancelledStarts.has(name) || this.isRetiredStart(name, input.thread_id, restartAttempt);
-    if (cancelledOrRetired()) throw Object.assign(new Error('session start was cancelled'), { status: 409 });
+    const checkCancelledOrRetired = (kill = false) => {
+      if (this.isRetiredStart(name, input.thread_id, restartAttempt)) {
+        if (kill) this.tmux(['kill-session', '-t', `=${name}`]);
+        throw Object.assign(new Error('replacement start was retired'), { status: 409 });
+      }
+      if (this.cancelledStarts.has(name)) {
+        if (kill) this.tmux(['kill-session', '-t', `=${name}`]);
+        die('session start was cancelled');
+      }
+    };
+    checkCancelledOrRetired();
     const scoped = process.platform === 'darwin' ? { ok: false } : await commandAsync('systemd-run', ['--user', '--scope', `--description=wheelchair ${name}`, 'tmux', ...tmuxArgs]);
-    if (cancelledOrRetired()) { if (scoped.ok) this.tmux(['kill-session', '-t', `=${name}`]); throw Object.assign(new Error('session start was cancelled'), { status: 409 }); }
+    checkCancelledOrRetired(scoped.ok);
     const result = scoped.ok ? scoped : await commandAsync('tmux', tmuxArgs);
-    if (cancelledOrRetired()) { if (result.ok) this.tmux(['kill-session', '-t', `=${name}`]); throw Object.assign(new Error('session start was cancelled'), { status: 409 }); }
+    checkCancelledOrRetired(result.ok);
     if (!result.ok) die(result.stderr.trim() || 'tmux session failed to start');
     if (input.project_lead === true) session.project_lead_consultation = true;
     this.sessions[name] = session;
