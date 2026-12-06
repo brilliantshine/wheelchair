@@ -66,6 +66,10 @@ function registerGroup(registryDir, pid, metadata = {}) {
   if (!registryDir || !Number.isInteger(pid) || pid <= 0) return null;
   const identity = ownership.captureIdentity(pid, { group: true, launchId: metadata.launchId || null });
   if (!identity) return null;
+  const filePath = path.join(registryDir, 'groups', `group-${identity.pgid}.json`);
+  const registered = readJsonSafe(filePath);
+  // Explicit fixture tracking can follow preload registration of the same child.
+  if (registered?.pid === identity.pid && registered.start === identity.start) return registered;
   const record = {
     ...identity,
     label: metadata.label || null,
@@ -74,7 +78,7 @@ function registerGroup(registryDir, pid, metadata = {}) {
     registeredAt: Date.now(),
     registeredBy: process.pid,
   };
-  writeJsonAtomic(path.join(registryDir, 'groups', `group-${record.pgid}.json`), record);
+  writeJsonAtomic(filePath, record);
   return record;
 }
 

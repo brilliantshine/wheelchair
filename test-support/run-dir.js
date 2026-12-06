@@ -158,7 +158,9 @@ function makeTempSync(prefix = 'tmp-', base) { return fs.mkdtempSync(path.join(r
 function trackChild(child, { group = false } = {}) {
   runDir();
   if (!child.pid) return;
-  const captured = ownership.captureIdentity(child.pid, { group });
+  const regDir = process.env[registry.REGISTRY_ENV];
+  const registered = group && regDir ? registry.registerGroup(regDir, child.pid, { kind: 'run-dir-group' }) : null;
+  const captured = registered || ownership.captureIdentity(child.pid, { group });
   const record = captured || {
     pid: child.pid,
     pgid: child.pid,
@@ -169,10 +171,6 @@ function trackChild(child, { group = false } = {}) {
   };
   children.set(child, record);
   for (const dir of dirs.values()) writeOwner(dir);
-  const regDir = process.env[registry.REGISTRY_ENV];
-  if (group && regDir) {
-    registry.registerGroup(regDir, child.pid, { kind: 'run-dir-group' });
-  }
   child.once('exit', () => {
     if (!group || ownership.isGroupStopped(record.pgid)) {
       children.delete(child);

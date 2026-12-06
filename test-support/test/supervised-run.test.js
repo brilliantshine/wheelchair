@@ -441,6 +441,8 @@ test('detached preload gates payload start until group ownership is recorded', (
       const path = require('node:path');
       const { spawn } = require('node:child_process');
       const regDir = process.env.WHEELCHAIR_SUPERVISED_REGISTRY;
+      const assert = require('node:assert/strict');
+      const { trackChild } = require(${JSON.stringify(require.resolve('../run-dir'))});
       const child = spawn(process.execPath, ['-e', \`
         const fs = require('node:fs');
         const path = require('node:path');
@@ -448,6 +450,11 @@ test('detached preload gates payload start until group ownership is recorded', (
         const exists = fs.existsSync(regFile);
         fs.writeFileSync(${JSON.stringify(markerFile)}, JSON.stringify({ pid: process.pid, registeredBeforeStart: exists }));
       \`], { detached: true, stdio: 'ignore' });
+      const groupFile = path.join(regDir, 'groups', 'group-' + child.pid + '.json');
+      const before = JSON.parse(fs.readFileSync(groupFile, 'utf8'));
+      trackChild(child, { group: true });
+      assert.ok(before.launchId);
+      assert.deepEqual(JSON.parse(fs.readFileSync(groupFile, 'utf8')), before);
       child.on('exit', (code) => process.exit(code || 0));
     `,
   ], { env: cleanEnv(root), encoding: 'utf8' });
