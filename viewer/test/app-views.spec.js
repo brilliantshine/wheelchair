@@ -557,6 +557,539 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await expect(page.getByRole('link', { name: 'Go to the question' })).toHaveAttribute('href','/wheelchair/app/thread?id=a#card-card1');
     });
 
+    test('live restart button appears only for eligible root leads including getting-ready leads', async ({ page }) => {
+      const worker = { name: 'wc-live-worker', role: 'worker', display_title: 'Build it', live: true, state: 'working', children: [] };
+      const internal = { kind: 'internal', key: 'int-1', title: 'Helper', status: 'working' };
+      const liveLead = { name: 'wc-live-lead', role: 'lead', display_title: 'Live work', live: true, state: 'working', children: [worker, internal] };
+      const startingLead = { name: 'wc-starting-lead', role: 'lead', display_title: 'Getting ready', live: true, status: 'starting', state: 'not-started', children: [] };
+      const waitingLead = { name: 'wc-waiting-lead', role: 'lead', display_title: 'Waiting slot', live: true, status: 'waiting', state: 'not-started', children: [] };
+      const assistantLead = { name: 'wc-asst-lead', role: 'lead', display_title: 'Assistant', live: true, state: 'idle', children: [] };
+      const archivedLead = { name: 'wc-arch-lead', role: 'lead', display_title: 'Archived', live: false, state: 'finished', children: [] };
+      const frozenLead = { name: 'wc-frozen-lead', role: 'lead', display_title: 'Frozen', live: true, state: 'idle', children: [] };
+      await page.route('**/api/agents', route => route.fulfill({
+        json: {
+          leads: [
+            { thread_id: 'live-ready', thread_title: 'Live work', lead_name: 'Alpha', project: 'proj', stage: 'building', restart_eligible: true, counts: { total: 3 }, session: liveLead, asides: [] },
+            { thread_id: 'getting-ready', thread_title: 'Getting ready', lead_name: 'Beta', project: 'proj', stage: 'idea', restart_eligible: true, counts: { total: 1 }, session: startingLead, asides: [] },
+            { thread_id: 'waiting-slot', thread_title: 'Waiting slot', lead_name: 'Gamma', project: 'proj', stage: 'idea', restart_eligible: false, counts: { total: 1 }, session: waitingLead, asides: [] },
+            { thread_id: 'assistant-conv', thread_title: 'Assistant', lead_name: 'Assistant', project: '', stage: 'idea', restart_eligible: false, counts: { total: 1 }, session: assistantLead, asides: [] },
+            { thread_id: 'frozen-thread', thread_title: 'Frozen', lead_name: 'Delta', project: 'proj', stage: 'idea', restart_eligible: false, counts: { total: 1 }, session: frozenLead, asides: [] },
+            { thread_id: 'archived-pkg', thread_title: 'Archived', lead_name: 'Epsilon', project: 'proj', archived: true, restart_eligible: false, package_items: [], counts: { total: 1 }, session: archivedLead, asides: [] },
+          ],
+          machines: [],
+        },
+      }));
+
+      await openPage(page, context, '/app/agents?lead=live-ready&agent=wc-live-lead');
+      await expect(page.locator('#agents-side').getByRole('button', { name: 'Restart lead' })).toBeVisible();
+      await openPage(page, context, '/app/agents?lead=live-ready&agent=wc-live-worker');
+      await expect(page.locator('#agents-side')).toContainText('Build it');
+      await expect(page.locator('#agents-side').getByRole('button', { name: 'Restart lead' })).toHaveCount(0);
+      await openPage(page, context, '/app/agents?lead=live-ready&internal=int-1');
+      await expect(page.locator('#agents-side')).toContainText('Helper');
+      await expect(page.locator('#agents-side').getByRole('button', { name: 'Restart lead' })).toHaveCount(0);
+      await openPage(page, context, '/app/agents?lead=getting-ready&agent=wc-starting-lead');
+      await expect(page.locator('#agents-side').getByRole('button', { name: 'Restart lead' })).toBeVisible();
+      await openPage(page, context, '/app/agents?lead=waiting-slot&agent=wc-waiting-lead');
+      await expect(page.locator('#agents-side').getByRole('button', { name: 'Restart lead' })).toHaveCount(0);
+      await openPage(page, context, '/app/agents?lead=assistant-conv&agent=wc-asst-lead');
+      await expect(page.locator('#agents-side').getByRole('button', { name: 'Restart lead' })).toHaveCount(0);
+      await openPage(page, context, '/app/agents?lead=frozen-thread&agent=wc-frozen-lead');
+      await expect(page.locator('#agents-side').getByRole('button', { name: 'Restart lead' })).toHaveCount(0);
+      await openPage(page, context, '/app/agents?lead=archived-pkg&agent=wc-arch-lead');
+      await expect(page.locator('#agents-side').getByRole('button', { name: 'Restart lead' })).toHaveCount(0);
+    });
+
+    test('live restart confirms before posting, cancels cleanly, and prevents repeat submission', async ({ page }) => {
+      let currentLead = { name: 'wc-a-lead', role: 'lead', display_title: 'A thread', live: true, state: 'working', model: 'model-a', children: [] };
+      let restartOutcome = null;
+      await page.route('**/api/agents', route => route.fulfill({
+        json: {
+          leads: [{ thread_id: 'a', thread_title: 'A thread', lead_name: 'Alpha', project: 'project-a', stage: 'building', restart_eligible: true, restart: restartOutcome, counts: { total: 1 }, session: currentLead, asides: [] }],
+          machines: [],
+        },
+      }));
+      const posts = [];
+      let releasePost;
+      const postGate = new Promise(resolve => { releasePost = resolve; });
+      await page.route('**/api/threads/a/restart', async route => {
+        const body = route.request().postDataJSON();
+        posts.push(body);
+        await postGate;
+        currentLead = { name: 'wc-a-lead-2', role: 'lead', display_title: 'A thread', live: true, state: 'idle', model: 'model-b', effort: 'medium', account_name: 'acct-2', children: [] };
+        restartOutcome = { attempt_id: body.attempt_id, expected_lead: body.expected_lead, state: 'succeeded', replacement: 'wc-a-lead-2' };
+        await route.fulfill({ status: 201, json: restartOutcome });
+      });
+
+      await openPage(page, context, '/app/agents?lead=a&agent=wc-a-lead');
+      await page.locator('#agents-side').getByRole('button', { name: 'Restart lead' }).click();
+      const confirm = page.locator('.agents-restart-confirm');
+      await expect(confirm).toBeVisible();
+      await expect(confirm).toContainText('ends the current turn');
+      await confirm.getByRole('button', { name: 'Cancel' }).click();
+      await expect(confirm).toHaveCount(0);
+      expect(posts).toHaveLength(0);
+
+      await page.locator('#agents-side').getByRole('button', { name: 'Restart lead' }).click();
+      await page.locator('.agents-restart-confirm').getByRole('button', { name: 'Confirm restart' }).click();
+      await expect.poll(() => posts.length).toBe(1);
+      expect(posts[0].expected_lead).toBe('wc-a-lead');
+      expect(typeof posts[0].attempt_id).toBe('string');
+      expect(posts[0].attempt_id.length).toBeGreaterThan(0);
+
+      const busyBtn = page.locator('#agents-side').getByRole('button', { name: 'Restarting…' });
+      await expect(busyBtn).toBeDisabled();
+      await expect(page.locator('.agents-restart-status')).toHaveText('Restarting lead…');
+      await busyBtn.click({ force: true });
+      expect(posts).toHaveLength(1);
+
+      releasePost();
+      await expect(page).toHaveURL(/agent=wc-a-lead-2/);
+      await expect(page.locator('#agents-side')).toContainText('model-b · medium');
+      await expect(page.locator('#agents-side')).toContainText('Account: acct-2');
+      await noSideScroll(page);
+    });
+
+    test('live restart selects waiting replacement after pending poll and retries lost POST by same attempt', async ({ page }) => {
+      let currentLead = { name: 'wc-a-lead', role: 'lead', display_title: 'A thread', live: true, state: 'working', children: [] };
+      let restartOutcome = null;
+      let agentPolls = 0;
+      await page.route('**/api/agents', route => {
+        agentPolls++;
+        if (restartOutcome?.state === 'pending' && !restartOutcome.replacement && agentPolls >= 2) {
+          currentLead = { name: 'wc-a-lead-2', role: 'lead', display_title: 'A thread', live: true, state: 'waiting', waiting_on: { label: 'Waiting for account slot' }, children: [] };
+          restartOutcome = { attempt_id: restartOutcome.attempt_id, expected_lead: 'wc-a-lead', state: 'pending', replacement: 'wc-a-lead-2' };
+        } else if (restartOutcome?.state === 'pending' && agentPolls >= 4) {
+          currentLead = { name: 'wc-a-lead-2', role: 'lead', display_title: 'A thread', live: true, state: 'working', children: [] };
+          restartOutcome = { attempt_id: restartOutcome.attempt_id, expected_lead: 'wc-a-lead', state: 'succeeded', replacement: 'wc-a-lead-2' };
+        }
+        return route.fulfill({
+          json: {
+            leads: [{ thread_id: 'a', thread_title: 'A thread', lead_name: 'Alpha', project: 'project-a', stage: 'building', restart_eligible: true, restart: restartOutcome, counts: { total: 1 }, session: currentLead, asides: [] }],
+            machines: [],
+          },
+        });
+      });
+      await page.route('**/api/threads/a/restart', async route => {
+        const body = route.request().postDataJSON();
+        restartOutcome = { attempt_id: body.attempt_id, expected_lead: body.expected_lead, state: 'pending' };
+        await route.fulfill({ status: 202, json: restartOutcome });
+      });
+
+      await openPage(page, context, '/app/agents?lead=a&agent=wc-a-lead');
+      await page.locator('#agents-side').getByRole('button', { name: 'Restart lead' }).click();
+      await page.locator('.agents-restart-confirm').getByRole('button', { name: 'Confirm restart' }).click();
+      await expect(page.locator('.agents-restart-status')).toHaveText('Restarting lead…');
+      await expect(page).toHaveURL(/agent=wc-a-lead-2/, { timeout: 15000 });
+      await expect(page.locator('#agents-side')).toContainText('Waiting for account slot');
+      await expect(page.locator('#agents-side')).toContainText('Working', { timeout: 15000 });
+
+      // Lost POST responses: poll first (ignore mismatched attempt), wait a poll delay before retrying with exact same attempt_id and expected_lead.
+      await page.unroute('**/api/agents');
+      await page.unroute('**/api/threads/a/restart');
+      let lead2 = { name: 'wc-b-lead', role: 'lead', display_title: 'B thread', live: true, state: 'working', children: [] };
+      let bOutcome = { attempt_id: 'other-attempt', expected_lead: 'wc-b-lead', state: 'failed', error: 'Wrong attempt error', recovery: true };
+      const retryPosts = [];
+      const retryTimes = [];
+      let pollsB = 0;
+      await page.route('**/api/agents', route => {
+        pollsB++;
+        return route.fulfill({
+          json: {
+            leads: [{ thread_id: 'b', thread_title: 'B thread', lead_name: 'Beta', project: 'project-b', stage: 'building', restart_eligible: true, restart: bOutcome, counts: { total: 1 }, session: lead2, asides: [] }],
+            machines: [],
+          },
+        });
+      });
+      await page.route('**/api/threads/b/restart', async route => {
+        const body = route.request().postDataJSON();
+        retryPosts.push(body);
+        retryTimes.push(Date.now());
+        if (retryPosts.length <= 2) {
+          await route.abort('failed');
+          return;
+        }
+        lead2 = { name: 'wc-b-lead-2', role: 'lead', display_title: 'B thread', live: true, state: 'idle', children: [] };
+        bOutcome = { attempt_id: body.attempt_id, expected_lead: body.expected_lead, state: 'succeeded', replacement: 'wc-b-lead-2' };
+        await route.fulfill({ status: 201, json: bOutcome });
+      });
+
+      await openPage(page, context, '/app/agents?lead=b&agent=wc-b-lead');
+      const pollsBeforeClick = pollsB;
+      await page.locator('#agents-side').getByRole('button', { name: 'Restart lead' }).click();
+      await page.locator('.agents-restart-confirm').getByRole('button', { name: 'Confirm restart' }).click();
+      await expect.poll(() => retryPosts.length, { timeout: 15000 }).toBe(3);
+      expect(pollsB).toBeGreaterThan(pollsBeforeClick);
+      expect(retryTimes[1] - retryTimes[0]).toBeGreaterThanOrEqual(750);
+      expect(retryTimes[2] - retryTimes[1]).toBeGreaterThanOrEqual(750);
+      expect(retryPosts[1]).toEqual(retryPosts[0]);
+      expect(retryPosts[2]).toEqual(retryPosts[0]);
+      await expect(page.locator('.agents-restart-error')).toHaveCount(0);
+      await expect(page).toHaveURL(/agent=wc-b-lead-2/);
+    });
+
+    test('live restart respects user selection changes while pending', async ({ page }) => {
+      const worker = { name: 'wc-a-worker', role: 'worker', display_title: 'Worker task', live: true, state: 'working', children: [] };
+      let lead = { name: 'wc-a-lead', role: 'lead', display_title: 'A thread', live: true, state: 'working', children: [worker] };
+      await page.route('**/api/agents', route => route.fulfill({
+        json: {
+          leads: [{ thread_id: 'a', thread_title: 'A thread', lead_name: 'Alpha', project: 'project-a', stage: 'building', restart_eligible: true, counts: { total: 2 }, session: lead, asides: [] }],
+          machines: [],
+        },
+      }));
+      let releasePost;
+      const postGate = new Promise(resolve => { releasePost = resolve; });
+      await page.route('**/api/threads/a/restart', async route => {
+        const body = route.request().postDataJSON();
+        await postGate;
+        lead = { name: 'wc-a-lead-2', role: 'lead', display_title: 'A thread', live: true, state: 'idle', children: [worker] };
+        await route.fulfill({ status: 201, json: { attempt_id: body.attempt_id, expected_lead: body.expected_lead, state: 'succeeded', replacement: 'wc-a-lead-2' } });
+      });
+
+      await openPage(page, context, '/app/agents?lead=a&agent=wc-a-lead');
+      await page.locator('#agents-side').getByRole('button', { name: 'Restart lead' }).click();
+      await page.locator('.agents-restart-confirm').getByRole('button', { name: 'Confirm restart' }).click();
+      await expect(page.locator('.agents-restart-status')).toHaveText('Restarting lead…');
+
+      if (label === 'phone') await page.getByRole('button', { name: '‹ Alpha' }).click();
+      await page.locator('[data-session="wc-a-worker"]').click();
+      await expect(page).toHaveURL(/agent=wc-a-worker/);
+      await expect(page.locator('#agents-side')).toContainText('Worker task');
+
+      releasePost();
+      await expect.poll(() => page.locator('[data-session="wc-a-lead-2"]').count()).toBe(1);
+      await expect(page).toHaveURL(/agent=wc-a-worker/);
+      await expect(page.locator('#agents-side')).toContainText('Worker task');
+    });
+
+    test('live restart keeps failure and recovery link visible across refresh and refreshes on stale 409', async ({ page }) => {
+      let lead = { name: 'wc-a-lead', role: 'lead', display_title: 'A thread', live: true, state: 'working', children: [] };
+      let eligible = true;
+      let restartOutcome = null;
+      await page.route('**/api/agents', route => route.fulfill({
+        json: {
+          leads: [{ thread_id: 'a', thread_title: 'A thread', lead_name: 'Alpha', project: 'project-a', stage: 'building', restart_eligible: eligible, restart: restartOutcome, counts: { total: 1 }, session: lead, asides: [] }],
+          machines: [],
+        },
+      }));
+      await page.route('**/api/threads/a/restart', async route => {
+        const body = route.request().postDataJSON();
+        // Old lead disappears from tree after stopping and replacement fails.
+        lead = { name: 'wc-a-lead-stopped', role: 'lead', display_title: 'A thread', live: false, state: 'finished', children: [] };
+        eligible = false;
+        restartOutcome = { attempt_id: body.attempt_id, expected_lead: body.expected_lead, state: 'failed', error: 'Replacement could not start: no accounts', recovery: true };
+        await route.fulfill({ status: 200, json: restartOutcome });
+      });
+
+      await openPage(page, context, '/app/agents?lead=a&agent=wc-a-lead');
+      await page.locator('#agents-side').getByRole('button', { name: 'Restart lead' }).click();
+      await page.locator('.agents-restart-confirm').getByRole('button', { name: 'Confirm restart' }).click();
+      await expect(page.locator('.agents-restart-error')).toHaveText('Replacement could not start: no accounts');
+      const link = page.locator('.agents-restart-recovery');
+      await expect(link).toHaveAttribute('href', '/wheelchair/app/thread?id=a');
+      await page.waitForTimeout(5500);
+      await expect(page.locator('.agents-restart-error')).toHaveText('Replacement could not start: no accounts');
+      await expect(link).toBeVisible();
+
+      // Stale 409 refreshes so the old selection does not encourage restarting the wrong session.
+      await page.unroute('**/api/agents');
+      await page.unroute('**/api/threads/a/restart');
+      let leadB = { name: 'wc-b-lead', role: 'lead', display_title: 'B thread', live: true, state: 'working', children: [] };
+      await page.route('**/api/agents', route => route.fulfill({
+        json: {
+          leads: [{ thread_id: 'b', thread_title: 'B thread', lead_name: 'Beta', project: 'project-b', stage: 'building', restart_eligible: true, counts: { total: 1 }, session: leadB, asides: [] }],
+          machines: [],
+        },
+      }));
+      await page.route('**/api/threads/b/restart', async route => {
+        leadB = { name: 'wc-b-lead-2', role: 'lead', display_title: 'B thread', live: true, state: 'idle', children: [] };
+        await route.fulfill({ status: 409, json: { error: 'lead changed' } });
+      });
+      await openPage(page, context, '/app/agents?lead=b&agent=wc-b-lead');
+      await page.locator('#agents-side').getByRole('button', { name: 'Restart lead' }).click();
+      await page.locator('.agents-restart-confirm').getByRole('button', { name: 'Confirm restart' }).click();
+      await expect(page.locator('.agents-restart-error')).toHaveText('lead changed');
+      await expect(page.locator('#agents-side').getByRole('button', { name: 'Restart lead' })).toHaveCount(0);
+      if (label === 'phone') await page.getByRole('button', { name: '‹ Beta' }).click();
+      await expect(page.locator('[data-session="wc-b-lead-2"]')).toBeVisible();
+    });
+
+    test('live restart preserves failure and recovery link across reload and ignores another tab failure', async ({ page }) => {
+      let lead = { name: 'wc-a-lead', role: 'lead', display_title: 'A thread', live: true, state: 'working', children: [] };
+      let eligible = true;
+      let restartOutcome = null;
+      await page.route('**/api/agents', route => route.fulfill({
+        json: {
+          leads: [{ thread_id: 'a', thread_title: 'A thread', lead_name: 'Alpha', project: 'project-a', stage: 'building', restart_eligible: eligible, restart: restartOutcome, counts: { total: 1 }, session: lead, asides: [] }],
+          machines: [],
+        },
+      }));
+      await page.route('**/api/threads/a/restart', async route => {
+        const body = route.request().postDataJSON();
+        // Old lead disappears from tree after stopping and replacement fails.
+        lead = { name: 'wc-a-lead-stopped', role: 'lead', display_title: 'A thread', live: false, state: 'finished', children: [] };
+        eligible = false;
+        restartOutcome = { attempt_id: body.attempt_id, expected_lead: body.expected_lead, state: 'failed', error: 'Replacement could not start: no accounts', recovery: true };
+        await route.fulfill({ status: 200, json: restartOutcome });
+      });
+
+      await openPage(page, context, '/app/agents?lead=a&agent=wc-a-lead');
+      await page.locator('#agents-side').getByRole('button', { name: 'Restart lead' }).click();
+      await page.locator('.agents-restart-confirm').getByRole('button', { name: 'Confirm restart' }).click();
+      await expect(page.locator('.agents-restart-error')).toHaveText('Replacement could not start: no accounts');
+      await expect(page.locator('.agents-restart-recovery')).toHaveAttribute('href', '/wheelchair/app/thread?id=a');
+
+      await page.reload();
+      await expect(page.locator('.agents-restart-error')).toHaveText('Replacement could not start: no accounts');
+      await expect(page.locator('.agents-restart-recovery')).toHaveAttribute('href', '/wheelchair/app/thread?id=a');
+
+      const otherTab = await page.context().newPage();
+      try {
+        await otherTab.route('**/api/agents', route => route.fulfill({
+          json: {
+            leads: [{ thread_id: 'a', thread_title: 'A thread', lead_name: 'Alpha', project: 'project-a', stage: 'building', restart_eligible: eligible, restart: restartOutcome, counts: { total: 1 }, session: lead, asides: [] }],
+            machines: [],
+          },
+        }));
+        await openPage(otherTab, context, '/app/agents?lead=a&agent=wc-a-lead');
+        await expect(otherTab.locator('.agents-restart-error')).toHaveCount(0);
+        await expect(otherTab.locator('.agents-restart-recovery')).toHaveCount(0);
+      } finally {
+        await otherTab.unrouteAll({ behavior: 'ignoreErrors' });
+        await otherTab.close();
+      }
+    });
+
+    test('live restart reconciles pending outcome after reload, ignores unrelated attempt, and retries lost POST with same identity', async ({ page }) => {
+      let currentLead = { name: 'wc-a-lead', role: 'lead', display_title: 'A thread', live: true, state: 'working', children: [] };
+      let restartOutcome = null;
+      let postCount = 0;
+      let phase = 'before-reload';
+      await page.route('**/api/agents', route => {
+        if (phase === 'after-reload-pending') {
+          currentLead = { name: 'wc-a-lead-2', role: 'lead', display_title: 'A thread', live: true, state: 'waiting', waiting_on: { label: 'Waiting for account slot' }, children: [] };
+          restartOutcome = { attempt_id: restartOutcome.attempt_id, expected_lead: 'wc-a-lead', state: 'pending', replacement: 'wc-a-lead-2' };
+        } else if (phase === 'after-reload-succeeded') {
+          currentLead = { name: 'wc-a-lead-2', role: 'lead', display_title: 'A thread', live: true, state: 'working', children: [] };
+          restartOutcome = { attempt_id: restartOutcome.attempt_id, expected_lead: 'wc-a-lead', state: 'succeeded', replacement: 'wc-a-lead-2' };
+        }
+        return route.fulfill({
+          json: {
+            leads: [{ thread_id: 'a', thread_title: 'A thread', lead_name: 'Alpha', project: 'project-a', stage: 'building', restart_eligible: true, restart: restartOutcome, counts: { total: 1 }, session: currentLead, asides: [] }],
+            machines: [],
+          },
+        });
+      });
+      await page.route('**/api/threads/a/restart', async route => {
+        postCount++;
+        const body = route.request().postDataJSON();
+        restartOutcome = { attempt_id: body.attempt_id, expected_lead: body.expected_lead, state: 'pending' };
+        await route.fulfill({ status: 202, json: restartOutcome });
+      });
+
+      await openPage(page, context, '/app/agents?lead=a&agent=wc-a-lead');
+      await page.locator('#agents-side').getByRole('button', { name: 'Restart lead' }).click();
+      await page.locator('.agents-restart-confirm').getByRole('button', { name: 'Confirm restart' }).click();
+      await expect(page.locator('.agents-restart-status')).toHaveText('Restarting lead…');
+      expect(postCount).toBe(1);
+
+      phase = 'after-reload-pending';
+      await page.reload();
+      await expect(page).toHaveURL(/agent=wc-a-lead-2/);
+      await expect(page.locator('#agents-side')).toContainText('Waiting for account slot');
+      await expect(page.locator('.agents-restart-status')).toHaveText('Restarting lead…');
+      expect(postCount).toBe(1);
+
+      phase = 'after-reload-succeeded';
+      await expect(page.locator('#agents-side')).toContainText('Working', { timeout: 15000 });
+      await expect(page.locator('.agents-restart-status')).toHaveCount(0);
+      await page.reload();
+      await expect(page.locator('#agents-side')).toContainText('Working');
+      await expect(page.locator('.agents-restart-status')).toHaveCount(0);
+
+      // Lost POST across reload with an unrelated attempt in GET /api/agents.
+      await page.unroute('**/api/agents');
+      await page.unroute('**/api/threads/a/restart');
+      let leadB = { name: 'wc-b-lead', role: 'lead', display_title: 'B thread', live: true, state: 'working', children: [] };
+      let outcomeB = { attempt_id: 'other-attempt', expected_lead: 'wc-b-lead', state: 'failed', error: 'Wrong attempt error', recovery: true };
+      const postsB = [];
+      await page.route('**/api/agents', route => route.fulfill({
+        json: {
+          leads: [{ thread_id: 'b', thread_title: 'B thread', lead_name: 'Beta', project: 'project-b', stage: 'building', restart_eligible: true, restart: outcomeB, counts: { total: 1 }, session: leadB, asides: [] }],
+          machines: [],
+        },
+      }));
+      await page.route('**/api/threads/b/restart', async route => {
+        const body = route.request().postDataJSON();
+        postsB.push(body);
+        if (postsB.length === 1) {
+          await route.abort('failed');
+          return;
+        }
+        leadB = { name: 'wc-b-lead-2', role: 'lead', display_title: 'B thread', live: true, state: 'idle', children: [] };
+        outcomeB = { attempt_id: body.attempt_id, expected_lead: body.expected_lead, state: 'succeeded', replacement: 'wc-b-lead-2' };
+        await route.fulfill({ status: 201, json: outcomeB });
+      });
+
+      await openPage(page, context, '/app/agents?lead=b&agent=wc-b-lead');
+      await page.locator('#agents-side').getByRole('button', { name: 'Restart lead' }).click();
+      await page.locator('.agents-restart-confirm').getByRole('button', { name: 'Confirm restart' }).click();
+      await expect.poll(() => postsB.length).toBe(1);
+      await expect(page.locator('.agents-restart-error')).toHaveCount(0);
+
+      await page.reload();
+      await expect(page.locator('.agents-restart-error')).toHaveCount(0);
+      await expect.poll(() => postsB.length, { timeout: 15000 }).toBe(2);
+      expect(postsB[1]).toEqual(postsB[0]);
+      await expect(page).toHaveURL(/agent=wc-b-lead-2/);
+      await expect(page.locator('.agents-restart-error')).toHaveCount(0);
+    });
+
+    test('live restart recovers initiating tab from restart_history when a second tab supersedes latest outcome', async ({ page }) => {
+      let currentLead = {
+        name: 'wc-a-lead',
+        role: 'lead',
+        display_title: 'A thread',
+        live: true,
+        state: 'working',
+        children: [{ name: 'wc-a-worker-1', role: 'worker', display_title: 'Worker 1', live: true, state: 'working', children: [] }],
+      };
+      let restartOutcome = null;
+      let restartHistory = [];
+      let postsA = 0;
+      let phase = 'initial';
+
+      await page.route('**/api/agents', route => {
+        if (phase === 'superseded-success') {
+          currentLead = { name: 'wc-a-lead-3', role: 'lead', display_title: 'A thread', live: true, state: 'working', children: [] };
+        }
+        return route.fulfill({
+          json: {
+            leads: [{
+              thread_id: 'a',
+              thread_title: 'A thread',
+              lead_name: 'Alpha',
+              project: 'project-a',
+              stage: 'building',
+              restart_eligible: true,
+              restart: restartOutcome,
+              restart_history: restartHistory,
+              counts: { total: 1 },
+              session: currentLead,
+              asides: [],
+            }],
+            machines: [],
+          },
+        });
+      });
+
+      await page.route('**/api/threads/a/restart', async route => {
+        postsA++;
+        const body = route.request().postDataJSON();
+        restartOutcome = { attempt_id: body.attempt_id, expected_lead: body.expected_lead, state: 'pending' };
+        await route.fulfill({ status: 200, json: restartOutcome });
+      });
+
+      await openPage(page, context, '/app/agents?lead=a&agent=wc-a-lead');
+      await page.locator('#agents-side').getByRole('button', { name: 'Restart lead' }).click();
+      await page.locator('.agents-restart-confirm').getByRole('button', { name: 'Confirm restart' }).click();
+      await expect(page.locator('.agents-restart-status')).toHaveText('Restarting lead…');
+      expect(postsA).toBe(1);
+
+      // Before first tab's next poll, a second attempt completes and supersedes `restart`.
+      // First attempt's replacement (wc-a-lead-2) has also disappeared behind wc-a-lead-3.
+      const firstAttemptId = restartOutcome.attempt_id;
+      const firstHistory = { attempt_id: firstAttemptId, expected_lead: 'wc-a-lead', state: 'succeeded', replacement: 'wc-a-lead-2' };
+      const secondOutcome = { attempt_id: 'att-second-tab', expected_lead: 'wc-a-lead-2', state: 'succeeded', replacement: 'wc-a-lead-3' };
+      restartHistory = [firstHistory, secondOutcome];
+      restartOutcome = secondOutcome;
+      phase = 'superseded-success';
+
+      // First tab resolves its own attempt from restart_history without extra POSTs and without applying second outcome.
+      await expect(page.locator('.agents-restart-status')).toHaveCount(0, { timeout: 15000 });
+      await expect(page).toHaveURL(/agent=wc-a-lead-2/);
+      expect(page.url()).not.toContain('wc-a-lead-3');
+      expect(postsA).toBe(1);
+
+      // Verify user-selection guard and failed first attempt recovery across reload when superseded by second attempt.
+      await page.unroute('**/api/agents');
+      await page.unroute('**/api/threads/a/restart');
+      let leadB = {
+        name: 'wc-b-lead',
+        role: 'lead',
+        display_title: 'B thread',
+        live: true,
+        state: 'working',
+        children: [{ name: 'wc-b-worker-1', role: 'worker', display_title: 'Worker 1', live: true, state: 'working', children: [] }],
+      };
+      let outcomeB = null;
+      let historyB = [];
+      let postsB = 0;
+
+      await page.route('**/api/agents', route => route.fulfill({
+        json: {
+          leads: [{
+            thread_id: 'b',
+            thread_title: 'B thread',
+            lead_name: 'Beta',
+            project: 'project-b',
+            stage: 'building',
+            restart_eligible: true,
+            restart: outcomeB,
+            restart_history: historyB,
+            counts: { total: 1 },
+            session: leadB,
+            asides: [],
+          }],
+          machines: [],
+        },
+      }));
+      await page.route('**/api/threads/b/restart', async route => {
+        postsB++;
+        const body = route.request().postDataJSON();
+        outcomeB = { attempt_id: body.attempt_id, expected_lead: body.expected_lead, state: 'pending' };
+        await route.fulfill({ status: 200, json: outcomeB });
+      });
+
+      await openPage(page, context, '/app/agents?lead=b&agent=wc-b-lead');
+      await page.locator('#agents-side').getByRole('button', { name: 'Restart lead' }).click();
+      await page.locator('.agents-restart-confirm').getByRole('button', { name: 'Confirm restart' }).click();
+      await expect(page.locator('.agents-restart-status')).toHaveText('Restarting lead…');
+      expect(postsB).toBe(1);
+
+      // User changes selection to worker while pending; then first attempt fails and second attempt succeeds.
+      if (label === 'phone') await page.getByRole('button', { name: '‹ Beta' }).click();
+      await page.locator('[data-session="wc-b-worker-1"]').click();
+      await expect(page).toHaveURL(/agent=wc-b-worker-1/);
+
+      const firstBId = outcomeB.attempt_id;
+      const firstBFailed = { attempt_id: firstBId, expected_lead: 'wc-b-lead', state: 'failed', error: 'First attempt failed', recovery: true };
+      const secondBSucceeded = { attempt_id: 'att-b-2', expected_lead: 'wc-b-lead', state: 'succeeded', replacement: 'wc-b-lead-2' };
+      historyB = [firstBFailed, secondBSucceeded];
+      outcomeB = secondBSucceeded;
+      leadB = {
+        name: 'wc-b-lead-2',
+        role: 'lead',
+        display_title: 'B thread',
+        live: true,
+        state: 'working',
+        children: [{ name: 'wc-b-worker-1', role: 'worker', display_title: 'Worker 1', live: true, state: 'working', children: [] }],
+      };
+
+      // Selection remains on worker-1 (user selection guard intact), and reloading on expectedLead shows first attempt's error.
+      await expect.poll(() => page.evaluate(() => {
+        try { return JSON.parse(sessionStorage.getItem('wheelchair.agents.restartStates') || '{}')?.b?.phase || null; } catch { return null; }
+      }), { timeout: 15000 }).toBe('failed');
+      await expect(page).toHaveURL(/agent=wc-b-worker-1/);
+      expect(postsB).toBe(1);
+
+      await openPage(page, context, '/app/agents?lead=b&agent=wc-b-lead');
+      await page.reload();
+      await expect(page.locator('.agents-restart-error')).toHaveText('First attempt failed');
+      await expect(page.locator('.agents-restart-recovery')).toHaveCount(0);
+      expect(postsB).toBe(1);
+    });
+
     test('sessions URL redirects to Agents', async ({ page }) => {
       await openPage(page, context, '/app/sessions');
       await expect(page).toHaveURL(/\/app\/agents$/);

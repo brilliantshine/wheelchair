@@ -1,0 +1,170 @@
+{
+  "schema": 1,
+  "title": "Restarting a live lead from Agents",
+  "source": "plan-proposal",
+  "source_detail": "docs/plans/restart-live-lead/PLAN.md",
+  "explanation": "Agents asks before interrupting the selected lead. If the old lead stops and its replacement cannot start, the thread page offers another try. The drawing leaves out how a model and account are chosen.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "cancel",
+      "label": "Keep the lead running",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "confirm",
+      "label": "Restart this lead?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 140
+    },
+    {
+      "id": "new",
+      "label": "Show the replacement in Agents",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 560
+    },
+    {
+      "id": "refused",
+      "label": "Show why restart could not proceed",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 420
+    },
+    {
+      "id": "retry",
+      "label": "Open the thread to try again",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 520,
+      "y": 560
+    },
+    {
+      "id": "select",
+      "label": "Select the live lead in Agents",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 0
+    },
+    {
+      "id": "start",
+      "label": "Can a replacement be started?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 390,
+      "y": 420
+    },
+    {
+      "id": "stop",
+      "label": "Can the current lead be stopped?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 280
+    }
+  ],
+  "edges": [
+    {
+      "id": "confirm-cancel",
+      "from": "confirm",
+      "to": "cancel",
+      "label": "Cancel",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "confirm-stop",
+      "from": "confirm",
+      "to": "stop",
+      "label": "Restart",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "select-confirm",
+      "from": "select",
+      "to": "confirm",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "start-new",
+      "from": "start",
+      "to": "new",
+      "label": "Started or waiting",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "start-retry",
+      "from": "start",
+      "to": "retry",
+      "label": "Start failed",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "stop-refused",
+      "from": "stop",
+      "to": "refused",
+      "label": "Stop failed",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "stop-start",
+      "from": "stop",
+      "to": "start",
+      "label": "Stopped",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

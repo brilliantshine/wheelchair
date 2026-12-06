@@ -1,5 +1,7 @@
 # Map: thread header actions
 
+> Live-restart follow-up checked against `6fc1699d72b8e42e85d09eb05460b6cb9bb76ccc` (`origin/main`) in [restart-live-lead/MAP.md](../plans/restart-live-lead/MAP.md); the rest of this map retains its historical checked-against commit below.
+
 Checked against: `69dc43d49aa6ba6d85d09eb05460b6cb9bb76ccc` (origin/main). Files covered: `viewer/pages/thread.html`, `viewer/pages/thread.css`, `viewer/pages/thread.js`, `viewer/pages/app.css`, `viewer/pages/nav.js`, `viewer/test/app-ui.spec.js`, `viewer/test/app-threads.spec.js`, `viewer/test/app-verification-options.spec.js`, `viewer/test/app-verification-options.test.js`, `viewer/test/app-handoff.spec.js`, `viewer/test/app-files.spec.js`, `viewer/test/app-try.spec.js`, `viewer/test/app-assistant.spec.js`, `viewer/test/app-project-lead.spec.js`, `viewer/test/app-multi-repo.spec.js`, `viewer/test/firefox-specs.js`.
 
 ```text
