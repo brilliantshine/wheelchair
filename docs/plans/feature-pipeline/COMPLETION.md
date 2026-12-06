@@ -95,3 +95,16 @@ $ npm --prefix viewer run test:browser -- app-views.spec.js -g 'narrow desktop r
 $ git diff --check
 exit 0
 ```
+
+### Remediation 2
+
+The second verifier passed the previous corrections and all targeted commands. It found that the shared waiting-row alignment shrank the link of short waiting cards. The feature-card rule at `viewer/pages/views.css:90` now stretches the link across the full card interior and keeps the warning border. The regression at `viewer/test/app-views.spec.js:982` checks both the left inset and the link width. It failed in both engines on the pre-fix CSS and passed with the correction.
+
+```text
+$ npm --prefix viewer run test:browser -- app-views.spec.js -g 'sparse desktop rail'
+2 passed (4.9s)
+
+$ node --test machine/test/name-guard.test.js
+# pass 2
+# fail 0
+```
