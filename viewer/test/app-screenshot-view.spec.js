@@ -22,8 +22,8 @@ function solid(w, h) {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(Buffer.concat(Array(h).fill(row)))), chunk('IEND', Buffer.alloc(0))]);
 }
 
-async function seed(width = 1200, height = 300) {
-  const made = await ctx.make({ cli: 'claude' });
+async function seed(width = 1200, height = 300, made) {
+  made ||= await ctx.make({ cli: 'claude' });
   const dir = path.join(ctx.machine.uploadsDir, made.id); await fs.mkdir(dir, { recursive: true });
   const file = path.join(dir, '1-wide.png'); await fs.writeFile(file, solid(width, height));
   const card = await ctx.post(made.id, { kind: 'image', path: file, title: 'Wide screenshot' });
@@ -55,6 +55,23 @@ test('a screenshot loading in place updates the jump-to-latest button', async ({
   await jump.click();
   await expect(jump).toBeHidden();
   await expect.poll(() => page.evaluate(() => document.scrollingElement.scrollHeight - window.innerHeight - window.scrollY)).toBeLessThan(5);
+});
+
+test('a tall screenshot can bury a decision earlier in the thread', async ({ page }) => {
+  const made = await ctx.make({ cli: 'claude' });
+  const decision = await ctx.post(made.id, { kind: 'needs', title: 'Pick a palette', body: 'The palette needs your input.' });
+  const { card: screenshot } = await seed(280, 2400, made);
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const image = page.locator(`#chat #card-${screenshot.id} img`);
+  await expect.poll(() => image.evaluate((node) => node.naturalHeight)).toBe(2400);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  const jump = page.getByRole('button', { name: 'Jump to decision' });
+  await expect(jump).toBeVisible();
+  await jump.click();
+  const card = page.locator(`#chat #card-${decision.id}`);
+  await expect(card).toBeFocused();
+  await expect(card.getByRole('button', { name: 'Keep going' })).toBeInViewport();
+  await expect(jump).toBeHidden();
 });
 
 test('a 1200px image opens fitted and can be shown at 100%' , async ({ page }) => {

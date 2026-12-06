@@ -36,7 +36,13 @@ Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pa
 
 Open **Agents** to inspect the listed leads and their agents and open a session's terminal, a live text view of the agent. The terminal panel offers **Full screen**, **Pop out** and **Close**. A thread header (**Open in terminal**) and a session needs card (**Open terminal**) also open the terminal page; when opened from a thread, the terminal page's back link reads **← Back to thread** and returns to that thread, while opening it from **Agents** keeps **← Agents**.
 
-Source: `viewer/pages/agents.js:190`, `viewer/pages/agents.js:309`, `viewer/pages/agents.js:34`, `viewer/pages/agents.html:22`, `viewer/pages/thread.js:695`, `viewer/pages/thread.js:2323`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`
+Source: `viewer/pages/agents.js:232`, `viewer/pages/agents.js:361`, `viewer/pages/agents.js:39`, `viewer/pages/agents.html:32`, `viewer/pages/thread.js:686`, `viewer/pages/thread.js:2314`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`
+
+### Can I hide the Agents sidebars on desktop?
+
+Yes. On screens 900px and wider when a lead tree is shown, hover over the divider beside the **Leads** list or the **Details** panel to reveal a chevron tab, or reach it with **Tab**, and press it (click, **Enter**, or **Space**) to hide that panel so the tree uses the freed space. Once a panel is hidden, hover at the matching left or right outer edge of the screen (or tab to the edge button) to reveal the chevron tab and show it again. Each panel's state is saved independently in your browser, your current selection stays intact, and narrower screens ignore the saved desktop states and keep the existing Leads, tree and details navigation.
+
+Source: `viewer/pages/agents.html:18-23`, `viewer/pages/agents.html:27-31`, `viewer/pages/agents.js:8-10`, `viewer/pages/nav.js:38-71`, `viewer/pages/app.css:150-169`, `viewer/pages/views.css:445-466`, `viewer/pages/views.css:478`
 
 ### What are Internal agents on the Agents tree?
 
@@ -44,10 +50,10 @@ Open **Agents** and select a lead to see its tree. An **Internal** tile appears 
 
 **Working** means a start was observed. **Finished** means the provider reported a completed, failed or cancelled run. **No status reported** means wheelchair knows about the subagent but cannot determine its current state. Use **Show finished agents** to reveal finished Internal tiles. Each child has its own tile. The sidebar includes unknown entries only in the total.
 
-Source: `connectors/claude/machine.js:107`, `connectors/codex/machine.js:110`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:107`, `viewer/pages/agents.js:56`, `viewer/pages/agents.js:70`, `viewer/pages/agents.js:205`
+Source: `connectors/claude/machine.js:107`, `connectors/codex/machine.js:110`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:107`, `viewer/pages/agents.js:95`, `viewer/pages/agents.js:109`, `viewer/pages/agents.js:248`
 
 ### Where can I see archived packages?
 
 On **Agents**, open **Archived packages** in the sidebar to see archived coordinators and their member leads and items. The section starts closed each visit and appears when there are archived packages with a coordinator lead record. These trees are read-only; double-click a coordinator or member to open its thread.
 
-Source: `viewer/app/agents.js:143`, `viewer/pages/agents.js:6`, `viewer/pages/agents.js:193`, `viewer/pages/agents.js:255`, `viewer/pages/agents.js:309`, `viewer/app/agents.js:73`, `viewer/app/agents.js:76`
+Source: `viewer/app/agents.js:143`, `viewer/pages/agents.js:6`, `viewer/pages/agents.js:235`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:361`, `viewer/app/agents.js:73`, `viewer/app/agents.js:76`

@@ -526,6 +526,15 @@ async function handleSettings(hub, request, response, url, bits, body) {
     if (request.method === 'POST') { const result = await diagramSensitivity.write(hub, body); return send(response, result.status, result.body); }
   }
   if (bits[1] === 'revision' && bits.length === 2 && request.method === 'GET') return send(response, 200, hub.settingsRevisions());
+  if (bits[1] === 'projects' && bits.length === 2 && request.method === 'GET') {
+    const settings_revision = hub.settingsRevisions().settings;
+    const value = await settings.load(hub);
+    const { multi_repo_projects, project_verification, project_repo_law, project_pr_ci_wait,
+      project_ci_seen, default_project_folder, saved_dirs, disconnected_projects } = value;
+    return send(response, 200, { settings_revision, multi_repo_projects, project_verification,
+      project_repo_law, project_pr_ci_wait, project_ci_seen, default_project_folder, saved_dirs,
+      disconnected_projects });
+  }
   if (bits.length === 1 && request.method === 'GET') {
     const settings_revision = hub.settingsRevisions().settings;
     return send(response, 200, { ...await settings.describe(hub), reserved_provider: await reservedLabel(hub, await settings.load(hub)), settings_revision });
