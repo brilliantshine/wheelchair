@@ -1281,8 +1281,12 @@ async function handleSessions(hub, request, response, bits, body) {
     if (!bits[1].startsWith('wc-')) throw appError(404, 'session not found');
     const thread = await hub.threadBySession(bits[1]);
     const target = hub.session(thread, bits[1]);
-    if (typeof target.brief !== 'string' || !target.brief) throw appError(404, 'brief not found');
-    return send(response, 200, { brief: target.brief });
+    let brief = typeof target.brief === 'string' && target.brief ? target.brief : null;
+    if (!brief && typeof target.brief_ref === 'string' && target.brief_ref) {
+      brief = await hub.state.readSessionBrief(thread.id, target.brief_ref);
+    }
+    if (!brief) throw appError(404, 'brief not found');
+    return send(response, 200, { brief });
   }
   if (bits[2] === 'pane' && request.method === 'GET') {
     const query = new URL(request.url, 'http://localhost').searchParams;
