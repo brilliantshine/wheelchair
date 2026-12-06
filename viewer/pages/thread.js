@@ -2502,7 +2502,10 @@
 
   function selectingInChat() {
     const sel = window.getSelection();
-    return Boolean(sel && !sel.isCollapsed && sel.rangeCount && chatEl.contains(sel.anchorNode));
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return false;
+    const anchor = sel.anchorNode;
+    const element = anchor.nodeType === Node.ELEMENT_NODE ? anchor : anchor.parentElement;
+    return chatEl.contains(anchor) && !element?.closest('.card');
   }
   document.addEventListener('selectionchange', () => { if (data && !selectingInChat()) render(); });
 
@@ -2570,8 +2573,8 @@
     const nearBottom = place.near;
     let changed = false;
     const leadNow = leadSession();
-    // Text selected in the chat (for an aside) would vanish with a redraw, so the redraw waits
-    // until the selection is gone; the selectionchange listener above calls render() then.
+    // Preserve chat text selections until they clear. A double click can select a card's
+    // text while submitting it, and that card still needs to show the saved answer.
     const chatSig = JSON.stringify([data.items, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, t.imported, t.kept_files, data.cards, data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
     // An import moving the cutoff (or a hand-off starting) must not wait for the selection:
     // what came before the import has to leave the chat at once.
