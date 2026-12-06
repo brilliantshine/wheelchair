@@ -2,7 +2,10 @@
 slug: lead-silent-stops
 date: 2026-12-05
 implemented-by: "Gemini gemini-4-hydrogen Standard (T1 and T3 high effort, T2 medium)"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: GPT gpt-6.2-sol
+    checks: Gemini implementation lanes
 ---
 
 # Completion Report — Trace delayed turn-end notifications
@@ -69,3 +72,46 @@ Best-effort breadcrumbs can be dropped. A raw-only receipt leaves first contact 
 
 ## Remediation rounds
 
+None.
+
+## Independent verification
+
+Attempt 1 passed on `7d949a817169b015bd08267edaf708bc94e6de37`. The comparison commit and picker base were `d45cc66871ec94b053162e92393ee6fd147ac624`. The picker selected whole suites for the full run.
+
+| Check on the verified commit | Outcome |
+|------------------------------|---------|
+| `node --test machine/test/char-hook.test.js machine/test/service.test.js machine/test/name-guard.test.js` | Exit 0, 160 passed |
+| `node --test viewer/test/app-hub.test.js viewer/test/app-chat.test.js` | Exit 0, 186 passed |
+| `node --test machine/test/hook-timing-lookup.test.js` | Exit 0, 5 passed |
+| `node connectors/export.js --check` | Exit 0 |
+| Isolated Claude and Codex workflow and log descriptor probes | Both exit 0 |
+
+The workflow probe exercised lead and worker turns. Losing the worker's live HTTP reply led to raw replay with the same trace UUID and distinct delivery IDs. Each applied record carried the receipt for its own delivery. The descriptor probe exercised a blocked output while other filesystem operations progressed and an invalid descriptor whose write was dropped. The verbatim Codex lookup printed only the matching timestamp and IDs. Accepted risks recorded during verification: 0.
+
+The initial independent test run invoked the host's logger with synthetic identifiers, then repeated the tests with a logger shim. The full run also used a local logger shim. Verification used Linux fixtures and isolated app servers.
+
+## Full-suite evidence
+
+```text
+commit 7d949a817169b015bd08267edaf708bc94e6de37
+suite viewer-browser exit 1 seconds 792
+suite viewer-node exit 1 seconds 200
+suite machine exit 0 seconds 193
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 50
+suite sudo-helper exit 0 seconds 8
+```
+
+The full-run command exited 1. Six suites exited 0, and all eight failing cases in the two viewer suites reproduced with the same errors in an isolated checkout at `d45cc66871ec94b053162e92393ee6fd147ac624`. The full verification gate accepts those confirmed baseline failures.
+
+| Baseline test | Reproduced result |
+|--------------|-------------------|
+| `viewer/test/app-snapshot.test.js:76` | The captured thread-list snapshot omits `board_lane` and `show_in_threads`. The complete assertion failure matched. |
+| `viewer/test/app-asides.spec.js:51` (Chromium) | 30-second timeout and `page.unrouteAll: Target page, context or browser has been closed`. |
+| `viewer/test/app-hidden-tabs.spec.js:79` (Chromium) | 30-second timeout clicking the aside row. |
+| `viewer/test/app-threads.spec.js:973` (Chromium phone) | Expected `You picked Not quite`, received `Answered`. |
+| `viewer/test/background-rendering.spec.js:285` (Chromium and Firefox, both widths) | Expected 8 project groups, received 9 in all four cases. |
+
+The baseline Node comparison ran `node --test viewer/test/app-snapshot.test.js`. The browser comparison ran `npm --prefix viewer run test:browser -- test/app-asides.spec.js:51 test/app-hidden-tabs.spec.js:79 test/app-threads.spec.js:973 test/background-rendering.spec.js:285` on both commits, with seven identical failures and three passes each time. The full browser suite reported 2,559 passed and 47 skipped alongside those seven failures.
