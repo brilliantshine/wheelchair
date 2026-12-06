@@ -1249,26 +1249,24 @@ test.describe('feature pipeline', () => {
     expect(metrics.sw).toBeGreaterThan(metrics.cw);
 
     await scrollEl.focus();
-    for (let i = 0; i < 100; i++) {
-      const done = await page.evaluate(() => {
+    await expect(scrollEl).toBeFocused();
+    await expect.poll(async () => {
+      const state = await page.evaluate(() => {
         const sc = document.getElementById('stages-scroll');
         const last = document.querySelector('section[data-stage="merged"]');
-        if (!sc || !last) return false;
+        if (!sc || !last) return { focused: false, reached: false };
         const sr = sc.getBoundingClientRect();
         const lr = last.getBoundingClientRect();
-        return sc.scrollLeft > 0 && lr.right <= sr.right + 2 && lr.left >= sr.left - 2;
+        return {
+          focused: document.activeElement === sc,
+          reached: sc.scrollLeft > 0 && lr.right <= sr.right + 2 && lr.left >= sr.left - 2,
+        };
       });
-      if (done) break;
+      if (state.focused && state.reached) return true;
       await page.keyboard.press('ArrowRight');
-    }
-    const reachedMerged = await page.evaluate(() => {
-      const sc = document.getElementById('stages-scroll');
-      const last = document.querySelector('section[data-stage="merged"]');
-      const sr = sc.getBoundingClientRect();
-      const lr = last.getBoundingClientRect();
-      return sc.scrollLeft > 0 && lr.right <= sr.right + 2;
-    });
-    expect(reachedMerged).toBe(true);
+      return false;
+    }, { intervals: [100], timeout: 10000 }).toBe(true);
+    await expect(scrollEl).toBeFocused();
 
     await scrollEl.evaluate(el => { el.scrollLeft = 0; });
     await page.locator('section[data-stage="building"] .show-all-btn').click();
