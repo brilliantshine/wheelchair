@@ -9,8 +9,8 @@ const registry = require('./supervised-registry');
 
 const GATE_MAX_WAIT_MS = 2000;
 const GATE_POLL_MS = 20;
-const GATE_SCRIPT = 'i=0; while [ ! -f "$1" ]; do i=$((i+1)); if [ "$i" -ge 100 ]; then exit 1; fi; sleep 0.02; done; rm -f "$1"; shift; exec "$@"';
-const GATE_SHELL_SCRIPT = 'i=0; while [ ! -f "$1" ]; do i=$((i+1)); if [ "$i" -ge 100 ]; then exit 1; fi; sleep 0.02; done; rm -f "$1"; shift; exec "$1" -c "$2"';
+const GATE_SCRIPT = 'i=0; while [ ! -f "$1" ]; do i=$((i+1)); if [ "$i" -ge 100 ]; then exit 1; fi; /bin/sleep 0.02; done; /bin/rm -f "$1" 2>/dev/null || true; shift; exec "$@"';
+const GATE_SHELL_SCRIPT = 'i=0; while [ ! -f "$1" ]; do i=$((i+1)); if [ "$i" -ge 100 ]; then exit 1; fi; /bin/sleep 0.02; done; /bin/rm -f "$1" 2>/dev/null || true; shift; exec "$1" -c "$2"';
 
 const forkGateFile = process.env.WHEELCHAIR_DETACHED_GATE_FILE;
 if (forkGateFile) {
@@ -49,7 +49,8 @@ if (registryDir && !isWatchdog && !globalThis.__wheelchairDetachedPreloadInstall
 
   function registerAndRelease(child, command, kind, gateFile) {
     if (!child || !Number.isInteger(child.pid) || child.pid <= 0) return child;
-    const record = registry.registerGroup(registryDir, child.pid, { command, kind });
+    const launchId = process.env.WHEELCHAIR_SUPERVISED_LAUNCH_ID || null;
+    const record = registry.registerGroup(registryDir, child.pid, { command, kind, launchId });
     if (record && gateFile) {
       try { fs.writeFileSync(gateFile, '1'); } catch {}
     }
@@ -103,51 +104,6 @@ if (registryDir && !isWatchdog && !globalThis.__wheelchairDetachedPreloadInstall
       ? origFork.call(this, modulePath, args, forkOpts)
       : origFork.call(this, modulePath, forkOpts);
     return registerAndRelease(child, modulePath, 'detached-fork', gateFile);
-  };
-
-  const origExecFile = cp.execFile;
-  cp.execFile = function wrappedExecFile(file, args, options, callback) {
-    let argList = [];
-    let opts;
-    let cb;
-    if (Array.isArray(args)) {
-      argList = args;
-      if (typeof options === 'function') cb = options;
-      else {
-        opts = options && typeof options === 'object' ? options : undefined;
-        if (typeof callback === 'function') cb = callback;
-      }
-    } else if (typeof args === 'function') {
-      cb = args;
-    } else if (args && typeof args === 'object') {
-      opts = args;
-      if (typeof options === 'function') cb = options;
-    }
-    if (!opts || opts.detached !== true) {
-      return origExecFile.apply(this, arguments);
-    }
-    const gateFile = nextGateFile();
-    const gatedArgs = ['-c', GATE_SCRIPT, '_', gateFile, file, ...argList];
-    const callArgs = ['/bin/sh', gatedArgs, opts];
-    if (cb) callArgs.push(cb);
-    const child = origExecFile.apply(this, callArgs);
-    return registerAndRelease(child, file, 'detached-execFile', gateFile);
-  };
-
-  const origExec = cp.exec;
-  cp.exec = function wrappedExec(command, options, callback) {
-    const opts = options && typeof options === 'object' ? options : undefined;
-    const cb = typeof options === 'function' ? options : callback;
-    if (!opts || opts.detached !== true) {
-      return origExec.apply(this, arguments);
-    }
-    const gateFile = nextGateFile();
-    const shellBin = typeof opts.shell === 'string' ? opts.shell : '/bin/sh';
-    const gatedArgs = ['-c', GATE_SHELL_SCRIPT, '_', gateFile, shellBin, String(command)];
-    const callArgs = ['/bin/sh', gatedArgs, { ...opts, shell: false }];
-    if (cb) callArgs.push(cb);
-    const child = origExecFile.apply(this, callArgs);
-    return registerAndRelease(child, command, 'detached-exec', gateFile);
   };
 
   syncBuiltinESMExports();

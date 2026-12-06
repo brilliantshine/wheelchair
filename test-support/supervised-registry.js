@@ -64,7 +64,7 @@ function readMeta(registryDir) {
 
 function registerGroup(registryDir, pid, metadata = {}) {
   if (!registryDir || !Number.isInteger(pid) || pid <= 0) return null;
-  const identity = ownership.captureIdentity(pid, { group: true });
+  const identity = ownership.captureIdentity(pid, { group: true, launchId: metadata.launchId || null });
   if (!identity) return null;
   const record = {
     ...identity,

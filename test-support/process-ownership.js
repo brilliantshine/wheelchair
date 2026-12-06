@@ -129,7 +129,18 @@ function isGroupStopped(pgid) {
   return listProcessGroup(pgid).length === 0;
 }
 
-function captureIdentity(pid, { group = false } = {}) {
+function hasEnvMarker(pid, key, value) {
+  if (!procAvailable || !key || !value) return false;
+  try {
+    const raw = fs.readFileSync(`/proc/${pid}/environ`, 'utf8');
+    const needle = `${key}=${value}`;
+    return raw.split('\0').includes(needle);
+  } catch {
+    return false;
+  }
+}
+
+function captureIdentity(pid, { group = false, launchId = null } = {}) {
   const info = getProcessInfo(pid);
   if (!info || isZombieState(info.state) || info.state === 'X') return null;
   const pgid = group ? pid : info.pgid;
@@ -146,6 +157,7 @@ function captureIdentity(pid, { group = false } = {}) {
     startMs: info.startMs,
     group: Boolean(group),
     members,
+    launchId: launchId || undefined,
     capturedAt: Date.now(),
   };
 }
@@ -175,31 +187,36 @@ function verifyIdentity(record) {
   const pgid = Number.isInteger(record.pgid) && record.pgid > 0 ? record.pgid : record.pid;
   const info = getProcessInfo(record.pid);
   if (info && !isZombieState(info.state) && info.state !== 'X') {
-    return info.start === savedStart;
+    if (info.start !== savedStart) return false;
+    if (record.group && info.pgid !== pgid) return false;
+    if (record.sid != null && record.sid !== '' && String(info.sid) !== String(record.sid)) return false;
+    return true;
   }
   if (!record.group) return false;
   const parsedSaved = parseSavedStart(savedStart);
   if (parsedSaved === null) return false;
-  const hasAnchoredMembers = Array.isArray(record.members) && record.members.length > 0;
-  const hasSessionId = record.sid != null && record.sid !== '';
-  if (!hasSessionId && !hasAnchoredMembers) return false;
+  const hasSavedMembers = Array.isArray(record.members) && record.members.length > 0;
+  const hasLaunchMarker = typeof record.launchId === 'string' && record.launchId.length > 0;
+  if (!hasSavedMembers && !hasLaunchMarker) return false;
   if (!isGroupAlive(pgid)) return false;
   const members = listProcessGroup(pgid);
   if (members.length === 0) return false;
-  if (hasSessionId) {
-    for (const member of members) {
-      if (String(member.sid) !== String(record.sid)) return false;
-    }
-  }
-  if (hasAnchoredMembers) {
-    const anchoredMatch = record.members.some(savedMember =>
-      savedMember &&
-      Number.isInteger(savedMember.pid) &&
-      savedMember.start != null &&
-      members.some(live => live.pid === savedMember.pid && String(live.start) === String(savedMember.start))
-    );
-    if (!anchoredMatch && !hasSessionId) return false;
-  }
+  const hasSessionId = record.sid != null && record.sid !== '';
+  const anchoredMatch = hasSavedMembers && record.members.some(savedMember =>
+    savedMember &&
+    Number.isInteger(savedMember.pid) &&
+    savedMember.start != null &&
+    members.some(live =>
+      live.pid === savedMember.pid &&
+      String(live.start) === String(savedMember.start) &&
+      (!hasSessionId || String(live.sid) === String(record.sid))
+    )
+  );
+  const markerMatch = hasLaunchMarker && members.some(live =>
+    (!hasSessionId || String(live.sid) === String(record.sid)) &&
+    hasEnvMarker(live.pid, 'WHEELCHAIR_SUPERVISED_LAUNCH_ID', record.launchId)
+  );
+  if (!anchoredMatch && !markerMatch) return false;
   if (procAvailable) {
     for (const member of members) {
       const memberStart = parseSavedStart(member.start);

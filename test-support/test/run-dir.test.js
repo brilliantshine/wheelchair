@@ -284,3 +284,31 @@ test('intermediate launcher exit leaves owned grandchild alive until watchdog fo
   }
   assert.equal(ownership.isStopped(gcPid), true, 'watchdog must clean up grandchild after forced cancellation');
 });
+
+test('vanished leader with matching sid but no anchored surviving member is ineligible for signaling', async () => {
+  const root = sandbox();
+  const gcPidFile = path.join(root, 'gc-no-anchor.pid');
+  const leader = spawn(process.execPath, ['-e', `
+    const fs = require('node:fs');
+    const { spawn } = require('node:child_process');
+    const gc = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000);'], { stdio: 'ignore' });
+    fs.writeFileSync(${JSON.stringify(gcPidFile)}, String(gc.pid));
+    console.log('ready');
+    setTimeout(() => process.exit(0), 50);
+  `], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+
+  await waitLine(leader);
+  const leaderIdentity = ownership.captureIdentity(leader.pid, { group: true });
+  const gcPid = Number(fs.readFileSync(gcPidFile, 'utf8').trim());
+  await exited(leader);
+
+  try {
+    // Strip anchored surviving members while keeping matching sid and start
+    const bareGroupRecord = { ...leaderIdentity, members: [] };
+    assert.equal(ownership.verifyIdentity(bareGroupRecord), false, 'bare sid without anchored member must fail verification');
+    assert.equal(ownership.signalVerified(bareGroupRecord, 'SIGKILL'), false, 'ineligible group must not be signaled');
+    assert.equal(ownership.isStopped(gcPid), false, 'unverified descendant must remain untouched');
+  } finally {
+    try { process.kill(-leaderIdentity.pgid, 'SIGKILL'); } catch {}
+  }
+});

@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 const ownership = require('./process-ownership');
 const registry = require('./supervised-registry');
@@ -164,10 +165,12 @@ async function main() {
   let ownerPollTimer = null;
   let shutdownPromise = null;
 
+  const launchId = crypto.randomUUID();
   const childEnv = { ...process.env };
   delete childEnv[registry.WATCHDOG_ROLE_ENV];
   childEnv[registry.REGISTRY_ENV] = registryDir;
   childEnv[registry.TEST_RUN_DIR_ENV] = stateDir;
+  childEnv.WHEELCHAIR_SUPERVISED_LAUNCH_ID = launchId;
   childEnv.NODE_OPTIONS = buildNodeOptions(childEnv.NODE_OPTIONS, preloadPath);
 
   async function cleanupOwnedWork(sendTermFirst = true) {
@@ -357,7 +360,7 @@ async function main() {
   });
 
   if (commandChild.pid) {
-    commandRecord = ownership.captureIdentity(commandChild.pid, { group: true });
+    commandRecord = ownership.captureIdentity(commandChild.pid, { group: true, launchId });
     meta.commandPid = commandChild.pid;
     meta.commandStart = commandRecord ? commandRecord.start : null;
     meta.commandIdentity = commandRecord;

@@ -456,3 +456,32 @@ test('detached preload gates payload start until group ownership is recorded', (
   const info = JSON.parse(fs.readFileSync(markerFile, 'utf8'));
   assert.equal(info.registeredBeforeStart, true, 'group-<pgid>.json must exist before detached payload runs');
 });
+
+test('detached exec gate works under restricted PATH fixture', () => {
+  const root = sandbox();
+  const shimDir = path.join(root, 'shims');
+  fs.mkdirSync(shimDir, { recursive: true });
+  const shim = path.join(shimDir, 'my-shim');
+  const outFile = path.join(root, 'shim-ran.txt');
+  fs.writeFileSync(shim, `#!/bin/sh\necho "ran" > ${JSON.stringify(outFile)}\n`);
+  fs.chmodSync(shim, 0o755);
+
+  const res = spawnSync(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '10000',
+    '--label', 'restricted-path-gate',
+    '--',
+    process.execPath, '-e', `
+      const { spawn } = require('node:child_process');
+      const c = spawn('my-shim', [], {
+        detached: true,
+        stdio: 'ignore',
+        env: { PATH: ${JSON.stringify(shimDir)} },
+      });
+      c.on('exit', code => process.exit(code || 0));
+    `,
+  ], { env: cleanEnv(root), encoding: 'utf8' });
+
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(fs.readFileSync(outFile, 'utf8').trim(), 'ran');
+});

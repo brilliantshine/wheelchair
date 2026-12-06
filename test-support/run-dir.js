@@ -121,10 +121,10 @@ function cleanupNow() {
   for (const fn of callbacks) { try { fn(); } catch {} }
   const tracked = [...children.values()].filter(child => !isRecordStopped(child));
   if (tracked.length > 0) {
-    for (const child of tracked) killRecord(child, 'SIGTERM');
+    for (const child of tracked) ownership.signalVerified(child, 'SIGTERM');
     if (!ownership.waitStoppedSync(tracked, 300)) {
       for (const child of tracked) {
-        if (!isRecordStopped(child)) killRecord(child, 'SIGKILL');
+        if (!isRecordStopped(child)) ownership.signalVerified(child, 'SIGKILL');
       }
       ownership.waitStoppedSync(tracked, 2000);
     }
