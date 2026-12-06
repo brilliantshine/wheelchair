@@ -225,7 +225,7 @@ created: 2026-12-06
 
 ### Round 12 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 11:** Durable answer identity and submit ID for each forwarding hop, question-specific pending state, and approval binding to the agreed build inputs.
 
