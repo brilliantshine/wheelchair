@@ -441,7 +441,7 @@ created: 2026-12-06
 
 ### Round 29 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 28:** Retire an unanswered launch identity before replacing it, run Archive's existing checks before cancellation, and exercise both handoff entry points.
 
