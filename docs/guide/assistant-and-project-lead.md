@@ -108,7 +108,7 @@ When wheelchair confirms that a project lead ended on its own and you have a mes
 
 A project lead that needs sign-in shows **Waiting for sign-in** and posts its request in the project-lead thread. Use the provider, account, and machine named there in **Settings → AI providers → Accounts → Sign in**. The personal assistant records sign-in notices for ordinary threads.
 
-Source: `viewer/app/sessions.js:1209`, `viewer/app/project-lead.js:245-256`, `viewer/app/project-lead.js:259-280`, `viewer/app/threads.js:365-382`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:2473`, `viewer/pages/settings.js:2479`
+Source: `viewer/app/sessions.js:1209`, `viewer/app/project-lead.js:245-256`, `viewer/app/project-lead.js:259-280`, `viewer/app/threads.js:365-382`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:2473`, `viewer/pages/settings.js:2478`
 
 ### Where do I see a failed start, and how do I restart?
 
