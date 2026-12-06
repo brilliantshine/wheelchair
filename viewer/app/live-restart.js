@@ -1573,22 +1573,32 @@ async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id:
 }
 
 async function reconcileThread(hub, id) {
-  const snapshot = await hub.threadSnapshot(id).catch(() => null);
+  const snapshot = await hub.threadSnapshot(id).catch((error) => {
+    if (error?.status === 404) hub.threadWork?.remove(id);
+    return null;
+  });
   if (!isPending(snapshot)) return null;
   return advanceAttempt(hub, id, snapshot._live_restart.attempt_id);
 }
 
 async function reconcilePending(hub) {
-  const threads = await hub.allThreads();
-  for (const thread of threads) {
-    if (!isPending(thread)) continue;
-    await reconcileThread(hub, thread.id).catch(() => {});
+  const candidateIds = hub.threadWork
+    ? await hub.threadWork.candidateIds(hub, 'live_restart')
+    : (await hub.allThreads()).filter((t) => isPending(t)).map((t) => t.id);
+  for (const id of candidateIds) {
+    await reconcileThread(hub, id).catch(() => {});
   }
 }
 
 async function reconcileProject(hub, projectKeyValue) {
-  const threads = await hub.allThreads();
-  for (const thread of threads) {
+  const candidateIds = hub.threadWork
+    ? await hub.threadWork.candidateIds(hub, 'live_restart')
+    : (await hub.allThreads()).filter((t) => isPending(t)).map((t) => t.id);
+  for (const id of candidateIds) {
+    const thread = await hub.threadSnapshot(id).catch((error) => {
+      if (error?.status === 404) hub.threadWork?.remove(id);
+      return null;
+    });
     if (!isPending(thread) || !thread.project) continue;
     const canonical = await settingsStore.canonicalMachine(hub, thread.machine);
     if (settingsStore.projectKey(canonical, thread.project) === projectKeyValue) {

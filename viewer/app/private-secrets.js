@@ -553,9 +553,18 @@ function hasUnresolvedRequest(thread) {
 async function reconcileAll(hub) {
   if (hub.closed) return;
   const now = nowMs(hub);
-  const threads = await hub.allThreads();
+  const candidateIds = hub.threadWork
+    ? await hub.threadWork.candidateIds(hub, 'private_secret')
+    : (await hub.allThreads()).map((t) => t.id);
   const byMachine = new Map();
-  for (const t of threads) {
+  for (const id of candidateIds) {
+    let t;
+    try {
+      t = await hub.threadSnapshot(id);
+    } catch (error) {
+      if (error?.status === 404) hub.threadWork?.remove(id);
+      continue;
+    }
     if (t.archived || !t.private_secret_admissions) continue;
     for (const adm of Object.values(t.private_secret_admissions)) {
       const active = ACTIVE_STATES.has(adm.state);

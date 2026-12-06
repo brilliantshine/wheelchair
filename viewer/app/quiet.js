@@ -30,10 +30,12 @@ function alert(hub, thread, s, reason) {
   s.quiet_stage = 3; delete s.quiet_check_at;
 }
 async function checkQuiet(hub) {
-  const threads = await hub.allThreads();
-  await Promise.all(threads.filter(t => !t.archived).map(async listed => {
-    try { await hub.withThread(listed.id, async () => {
-      const thread = await hub.thread(listed.id); if (thread.archived) return;
+  const candidateIds = hub.threadWork
+    ? await hub.threadWork.candidateIds(hub, 'quiet_check')
+    : (await hub.allThreads()).filter(t => !t.archived).map(t => t.id);
+  await Promise.all(candidateIds.map(async id => {
+    try { await hub.withThread(id, async () => {
+      const thread = await hub.thread(id); if (thread.archived) return;
       const { enqueue, deliver, isCompacting } = require('./sessions.js');
       let changed = false; const targets = new Set();
       for (const s of thread.sessions) {
@@ -54,7 +56,10 @@ async function checkQuiet(hub) {
       }
       if (changed) await hub.save(thread);
       for (const name of targets) await deliver(hub, thread, thread.sessions.find(s => s.name === name));
-    }); } catch { /* retry on the next tick */ }
+    }); } catch (error) {
+      if (error?.status === 404) hub.threadWork?.remove(id);
+      /* retry on the next tick */
+    }
   }));
 }
 module.exports = { watched, waiting, isQuiet, arm, reset, checkQuiet };

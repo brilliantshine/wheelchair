@@ -614,3 +614,31 @@ test('creation saves context from parsed Antigravity transcript through its anch
     assert.equal(asides.brief(aside).seed_context, undefined);
   } finally { chat.chat = originalChat; settings.modelCommand = originalModel; settings.load = originalLoad; }
 });
+
+test('aside timer pump and cancel sweep prune missing threads cleanly', async () => {
+  const dir = await makeTemp('wc-asides-missing-');
+  const hub = new Hub({ stateDir: dir });
+  await hub.state.init();
+  const { ThreadWork } = require('../app/thread-work.js');
+  hub.threadWork = new ThreadWork();
+  hub.threadWork.apply({
+    id: 'ghost',
+    archived: false,
+    asides: [{ status: 'open', pending: [{ kind: 'ask', text: 'hi' }], failed: null, turn: null }],
+    pending_cancels: ['turn-ghost'],
+  });
+  assert.equal(hub.threadWork.has('aside_pump', 'ghost'), true);
+  assert.equal(hub.threadWork.has('aside_cancel', 'ghost'), true);
+
+  await asides.pump(hub, 'ghost', { fromTimer: true });
+  assert.equal(hub.threadWork.has('aside_pump', 'ghost'), false);
+  assert.equal(hub.threadWork.has('aside_cancel', 'ghost'), false);
+
+  hub.threadWork.apply({
+    id: 'ghost-cancel',
+    archived: true,
+    pending_cancels: ['turn-ghost-2'],
+  });
+  await asides.sweepCancels(hub, 'ghost-cancel');
+  assert.equal(hub.threadWork.has('aside_cancel', 'ghost-cancel'), false);
+});
