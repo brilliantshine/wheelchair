@@ -200,6 +200,13 @@ Empty.
 | Mechanics | major | Empty browser Enter can invalidate an eligible turn with no replacement hook. | upheld | Suspend during the operation and preserve the original generation on confirmed no-op. |
 | Mechanics | minor | Both public queue projections can expose the stored retry text and style. | upheld | Keep them private and assert both projections omit them. |
 
+### Round 10 — 2026-12-06
+
+**Changed since Round 9:** Preserve enrollment on confirmed empty Enter, settle a recovered limit before queue dispatch, and keep private retry fields out of both public queue views.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 PR #328 added turn-end timing. The existing Antigravity fallback is an example of the polling seam. Neither implements Codex recovery.
@@ -210,6 +217,8 @@ PR #328 added turn-end timing. The existing Antigravity fallback is an example o
 |---|-----------|--------------------|------|------------|------------|--------|
 
 ## Log
+
+- 2026-12-06. Collin chose Keep going on the second pause. Reset the review budget and check the saved revision.
 
 - 2026-12-06. Paused at the review budget after Keep going. The plan includes the recovered-limit timer and empty-key fixes and awaits a clean review.
 
