@@ -725,6 +725,8 @@ flowchart TD
 | R14 | tricky — Recheck the selected provider’s effective permission | same isolated checkout and owner as R13 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-20 | live restart, project removal and handoff | done |
 | R15 | tricky — Restore ordinary machine-start and cancellation compatibility | machine/service.js and focused machine tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-23 | Kimi, multi-repo workspace, service and name guard | done |
 | R16 | tricky — Stabilize the existing approval card press browser coverage | viewer/test/app-threads.spec.js | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-22 | focused and repeated card press specs | done |
+| R17 | tricky — Resolve a superseded tab’s exact restart outcome | Agents projection, page, API contract and focused tests | — | — | Agents and restart lifecycle, Chromium and Firefox | pending |
+| R18 | tricky — Revalidate replacement identity after retirement-marker persistence | machine service and focused service test | — | — | service/name guard and first full-run machine retry | pending |
 
 ## Log
 
@@ -783,3 +785,4 @@ flowchart TD
 - 2026-12-06 — Choice: R15, machine/service.js: Reserve exact duplicate-start matching for restart-tagged incarnations and check retirement before generic cancellation. Preserve metadata for in-flight ordinary leads so the exact stop path can still validate identity.
 - 2026-12-06 — Choice: R15, Kimi tests: Supply the tracked start metadata map to each affected partial-machine fixture while preserving its existing setup and assertions.
 - 2026-12-06 — R15 accepted (band: self): All 82 Kimi and multi-repo tests and all 167 service and name guard tests passed on rerun. The added regression releases the launch gate during cleanup.
+- 2026-12-06 — Verification 5 passed every prescribed, picker and full-run retry command. The isolated browser and machine checks found a superseded tab outcome and an exact retirement mismatch during marker persistence. See REMEDIATION-5.md.
