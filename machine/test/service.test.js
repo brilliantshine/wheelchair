@@ -2994,3 +2994,166 @@ test('version observations require complete strict semver for each CLI format', 
     for (const value of ['1.05.2', '1.2.3-01', '1.2.3-alpha..1', '1.2.3+', '1.2.3+build.', '1.2.3 trailing', '1.2.3\nextra']) assert.equal(adapter.versionObservation({ stdout: format(value) }), null, format(value));
   }
 });
+
+test('raw and spooled hooks carry origin stamps, prove legacy baseline, and pass model_evidence, quota fields, and pane_generation', async t => {
+  const root = await temp();
+  const codexHome = path.join(root, '.codex');
+  const priorCodex = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = codexHome;
+  t.after(() => { if (priorCodex === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = priorCodex; });
+  const rollout = path.join(codexHome, 'sessions', '2026', '12', '05', 'rollout-1-thread-1.jsonl');
+  await write(rollout, '{"type":"session_meta"}\n');
+
+  const hub = await hubServer();
+  const env = await service(root, { pane: readyCodex, config: { hub_url: hub.url } });
+  const codexAdapter = require('../../connectors/codex/machine');
+  const origOnTurnEnded = codexAdapter.onTurnEnded;
+  t.after(async () => { codexAdapter.onTurnEnded = origOnTurnEnded; await env.close(); await hub.close(); });
+
+  codexAdapter.onTurnEnded = async () => ({
+    model_evidence: { model: 'gpt-reserve', effort: 'low', source_effort: 'xhigh' },
+    reading: { at: '2026-12-05T00:00:00.000Z', five_hour: { used: 100, resets_at: '2026-12-05T05:00:00.000Z' }, week: null, quota_bucket: 'ordinary', ordinary_allowed: false },
+  });
+
+  const started = await start(env, { cli: 'codex', role: 'lead', token: 'alpha', model: 'gpt-5.4' });
+  const session = env.instance.sessions[started.name];
+  session.codex_thread_id = 'thread-1';
+  session.source_transcript = rollout;
+  assert.equal(session.pane_generation, 1);
+
+  // 1. Direct live hook gets current account and generation.
+  const direct = await api(env, 'POST', '/v1/agent/hooks', { type: 'turn-ended', transcript_path: rollout }, { 'x-wheelchair-session-token': 'alpha' });
+  assert.equal(direct.status, 202);
+  const directEv = JSON.parse(hub.calls.filter(c => c.path.endsWith('/events')).pop().body);
+  assert.equal(directEv.pane_generation, 1);
+  assert.deepEqual(directEv.model_evidence, { model: 'gpt-reserve', effort: 'low', source_effort: 'xhigh', account: 'default-gpt', generation: 1 });
+  assert.equal(directEv.reading.quota_bucket, 'ordinary');
+  assert.equal(directEv.reading.ordinary_allowed, false);
+  assert.equal(session.source_effort, 'xhigh');
+
+  // 2. Legacy raw spooled hook at gen 1 (no relaunch) with matching rollout is proven.
+  const legacyGen1 = await env.instance.hook(session.name, { type: 'turn-ended', transcript_path: rollout }, { spooled: true, spooledAt: Date.now() });
+  assert.equal(legacyGen1.event.pane_generation, 1);
+  assert.deepEqual(legacyGen1.event.model_evidence, { model: 'gpt-reserve', effort: 'low', source_effort: 'xhigh', account: 'default-gpt', generation: 1 });
+
+  // 3. Advance pane generation & relaunched_at:
+  session.pane_generation = 2;
+  session.account = 'other-gpt';
+  session.account_dir = path.join(root, '.wheelchair', 'accounts', 'other-gpt');
+  const otherRollout = path.join(session.account_dir, 'sessions', '2026', '12', '05', 'rollout-1-thread-1.jsonl');
+  await write(otherRollout, '{"type":"session_meta"}\n');
+  session.source_transcript = otherRollout;
+  const relaunchedAt = Date.now();
+  session.relaunched_at = new Date(relaunchedAt).toISOString();
+
+  // Stamped raw spooled hook from gen 1 preserves its origin account & generation even after relaunch.
+  const stampedOld = await env.instance.hook(session.name, { type: 'turn-ended', origin: { account: 'default-gpt', generation: 1 } }, { spooled: true, spooledAt: relaunchedAt - 5000 });
+  assert.equal(stampedOld.event.pane_generation, 1);
+  assert.deepEqual(stampedOld.event.model_evidence, { model: 'gpt-reserve', effort: 'low', source_effort: 'xhigh', account: 'default-gpt', generation: 1 });
+
+  // Legacy raw spooled hook before relaunched_at is unproven -> model_evidence omitted.
+  const legacyOld = await env.instance.hook(session.name, { type: 'turn-ended', transcript_path: otherRollout }, { spooled: true, spooledAt: relaunchedAt - 5000 });
+  assert.equal(legacyOld.event.model_evidence, undefined);
+
+  // Legacy raw spooled hook at/after relaunched_at with matching rollout is proven at gen 2.
+  const legacyNew = await env.instance.hook(session.name, { type: 'turn-ended', transcript_path: otherRollout }, { spooled: true, spooledAt: relaunchedAt + 100 });
+  assert.equal(legacyNew.event.pane_generation, 2);
+  assert.deepEqual(legacyNew.event.model_evidence, { model: 'gpt-reserve', effort: 'low', source_effort: 'xhigh', account: 'other-gpt', generation: 2 });
+});
+
+test('protected submission boundary persists across restart and GET /submit/:id observes abort without hook', async t => {
+  const root = await temp();
+  const hub = await hubServer();
+  const env = await service(root, { pane: readyCodex, config: { hub_url: hub.url } });
+  const codexAdapter = require('../../connectors/codex/machine');
+  const origBoundary = codexAdapter.submissionBoundary;
+  const origOutcome = codexAdapter.submissionOutcome;
+  const origOnTurnEnded = codexAdapter.onTurnEnded;
+
+  let boundaryCalls = 0;
+  let outcomeState = 'running';
+  codexAdapter.submissionBoundary = async (session, text, id) => {
+    boundaryCalls++;
+    session.protected_submit = { id, state: 'running', text, model: session.model, generation: session.pane_generation || 1, offset: 42 };
+  };
+  codexAdapter.submissionOutcome = async (session) => {
+    if (!session.protected_submit) return null;
+    return { id: session.protected_submit.id, state: outcomeState };
+  };
+
+  let env2 = null;
+  t.after(async () => {
+    codexAdapter.submissionBoundary = origBoundary;
+    codexAdapter.submissionOutcome = origOutcome;
+    codexAdapter.onTurnEnded = origOnTurnEnded;
+    if (env2) await new Promise(resolve => env2.server.close(resolve));
+    await env.close();
+    await hub.close();
+  });
+
+  const started = await start(env, { cli: 'codex', role: 'lead', token: 'alpha', model: 'gpt-5.4' });
+  const session = env.instance.sessions[started.name];
+  process.env.FAKE_SESSIONS = session.name;
+  t.after(() => { delete process.env.FAKE_SESSIONS; });
+
+  // 1. Submit with submit_id captures boundary and returns running submission.
+  const sub = await api(env, 'POST', `/v1/sessions/${session.name}/submit`, { text: 'do work', submit_id: 'sub-1' }, hubHeader);
+  assert.equal(sub.status, 200);
+  assert.deepEqual(sub.body, { ok: true, submission: { id: 'sub-1', state: 'running' } });
+  assert.equal(boundaryCalls, 1);
+  assert.equal(session.protected_submit.id, 'sub-1');
+  assert.equal(session.protected_submit.offset, 42);
+
+  // Unknown submit ID returns 404.
+  assert.equal((await api(env, 'GET', `/v1/sessions/${session.name}/submit/unknown-id`, undefined, hubHeader)).status, 404);
+  const runningStatus = await api(env, 'GET', `/v1/sessions/${session.name}/submit/sub-1`, undefined, hubHeader);
+  assert.equal(runningStatus.status, 200);
+  assert.deepEqual(runningStatus.body, { submission: { id: 'sub-1', state: 'running' } });
+
+  // Non-terminal onTurnEnded does NOT mark submission terminal.
+  codexAdapter.onTurnEnded = async () => ({ submission: { id: 'sub-1', state: 'running' } });
+  await env.instance.hook(session.name, { type: 'turn-ended' });
+  assert.equal(session.accepted_submits['sub-1'].state, 'running');
+
+  // 2. Restart machine service on the same stateDir.
+  await new Promise(resolve => env.instance.server.close(resolve));
+  const listenPort = await port();
+  env2 = new MachineService({ win: noWsl, stateDir: env.state, host: '127.0.0.1', port: listenPort });
+  await env2.listen();
+  const base2 = `http://127.0.0.1:${listenPort}`;
+  const api2 = async (method, endpoint, body) => {
+    const res = await fetch(`${base2}${endpoint}`, { method, headers: { 'content-type': 'application/json', ...hubHeader }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, body: await res.json() };
+  };
+
+  // Duplicate submit after restart returns duplicate without re-typing.
+  const dup = await api2('POST', `/v1/sessions/${session.name}/submit`, { text: 'do work', submit_id: 'sub-1' });
+  assert.equal(dup.status, 200);
+  assert.deepEqual(dup.body, { ok: true, duplicate: true, submission: { id: 'sub-1', state: 'running' } });
+  assert.equal(boundaryCalls, 1);
+
+  // Observe abort without hook via GET /submit/:id.
+  outcomeState = 'aborted';
+  const aborted = await api2('GET', `/v1/sessions/${session.name}/submit/sub-1`);
+  assert.equal(aborted.status, 200);
+  assert.deepEqual(aborted.body, { submission: { id: 'sub-1', state: 'aborted' } });
+  assert.equal(env2.sessions[session.name].accepted_submits['sub-1'].state, 'aborted');
+});
+
+test('POST /v1/usage preserves quota_bucket and ordinary_allowed fields', async t => {
+  const root = await temp();
+  const env = await service(root, { pane: readyCodex });
+  const codexAdapter = require('../../connectors/codex/machine');
+  const origProbe = codexAdapter.usageProbe;
+  t.after(async () => { codexAdapter.usageProbe = origProbe; await env.close(); });
+  codexAdapter.usageProbe = async () => ({
+    five_hour: { used: 25, resets_at: '2026-12-05T05:00:00.000Z' },
+    week: { used: 10, resets_at: '2026-12-10T00:00:00.000Z' },
+    quota_bucket: 'ordinary',
+    ordinary_allowed: true,
+  });
+  const res = await api(env, 'POST', '/v1/usage', { account: 'default-gpt', cli: 'codex', dir: null }, hubHeader);
+  assert.equal(res.status, 200);
+  assert.equal(res.body.reading.quota_bucket, 'ordinary');
+  assert.equal(res.body.reading.ordinary_allowed, true);
+});

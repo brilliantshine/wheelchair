@@ -237,3 +237,175 @@ test('relaunch timeout wins over first-run prompts while recent relaunches and p
     assert.match((await log(plain.env)).slice(beforeLog.length), /send-keys/); assert.notEqual(plain.session.status, 'stopped');
   } finally { await plain.close(); }
 });
+
+test('protected switch enforces busy guard, resolves model/effort precedence, and exposes GET /switch/:id', async t => {
+  // 1. Busy guard & GET /switch/:id states (404, running, done, failed)
+  const f = await setup('codex', 'lead');
+  try {
+    f.session.model = 'gpt-5.4';
+    f.session.effort = 'high';
+    assert.equal((await api(f.env, 'GET', `/v1/sessions/${f.session.name}/switch/missing-id`, undefined, hubHeader)).status, 404);
+
+    // Busy when turn_active is true
+    f.session.turn_active = true;
+    const busy = await postSwitch(f, { ...f.input, switch_id: 'busy-1', protected: true, from: 'default-gpt', source_generation: 1, effort: null });
+    assert.equal(busy.status, 409);
+    assert.match(busy.body.error, /busy/i);
+    f.session.turn_active = false;
+
+    // Stale source_generation is rejected with 409
+    const stale = await postSwitch(f, { ...f.input, switch_id: 'stale-1', protected: true, from: 'default-gpt', source_generation: 99, effort: null });
+    assert.equal(stale.status, 409);
+
+    // Precedence: configured effort=null -> uses recorded launch override session.effort ('high')
+    const protBody = { switch_id: 'prot-1', account: { id: 'other', dir: '~/.wheelchair/accounts/other' }, project: 'project', project_dir: f.session.worktree, protected: true, from: 'default-gpt', source_generation: 1, effort: null };
+    const accepted = await postSwitch(f, protBody);
+    assert.equal(accepted.status, 202);
+    const runningGet = await api(f.env, 'GET', `/v1/sessions/${f.session.name}/switch/prot-1`, undefined, hubHeader);
+    assert.equal(runningGet.status, 200);
+    assert.equal(runningGet.body.state, 'running');
+
+    await waitFor(() => f.session.active_switch === 'prot-1');
+    const respawn = (await log(f.env)).split('\n').filter(l => l.startsWith('tmux respawn-pane')).pop();
+    assert.ok(respawn.includes('gpt-5.4'));
+    assert.ok(respawn.includes('model_reasoning_effort=high'));
+
+    await f.env.instance.checkReady(f.session);
+    const doneGet = await api(f.env, 'GET', `/v1/sessions/${f.session.name}/switch/prot-1`, undefined, hubHeader);
+    assert.equal(doneGet.status, 200);
+    assert.deepEqual(doneGet.body, {
+      switch_id: 'prot-1',
+      state: 'done',
+      pane_generation: 2,
+      model: 'gpt-5.4',
+      effort: 'high',
+      project_tools: f.session.project_tools ?? null,
+    });
+    const readyEv = events(f).find(e => e.type === 'ready' && e.switch_id === 'prot-1');
+    assert.equal(readyEv.pane_generation, 2);
+    assert.equal(readyEv.model, 'gpt-5.4');
+    assert.equal(readyEv.effort, 'high');
+  } finally { await f.close(); }
+
+  // 2. Source effort fallback when session.effort is null, and explicit no-effort when both are null
+  for (const [sourceEffort, expectedEffort] of [['xhigh', 'xhigh'], [null, null]]) {
+    const g = await setup('codex', 'lead');
+    try {
+      g.session.turn_active = false;
+      g.session.model = 'gpt-5.4';
+      g.session.effort = null;
+      g.session.source_effort = sourceEffort;
+      const beforeLen = (await log(g.env)).length;
+      const res = await postSwitch(g, {
+        switch_id: 'prot-eff',
+        account: { id: 'other', dir: '~/.wheelchair/accounts/other' },
+        project: 'project',
+        project_dir: g.session.worktree,
+        protected: true,
+        from: 'default-gpt',
+        source_generation: 1,
+        effort: null,
+      });
+      assert.equal(res.status, 202);
+      await waitFor(() => g.session.active_switch === 'prot-eff');
+      const respawn = (await log(g.env)).slice(beforeLen).split('\n').find(l => l.startsWith('tmux respawn-pane'));
+      assert.ok(respawn.includes('gpt-5.4'));
+      if (expectedEffort) assert.ok(respawn.includes(`model_reasoning_effort=${expectedEffort}`));
+      else assert.doesNotMatch(respawn, /model_reasoning_effort=/);
+      await g.env.instance.checkReady(g.session);
+      const getRes = await api(g.env, 'GET', `/v1/sessions/${g.session.name}/switch/prot-eff`, undefined, hubHeader);
+      assert.equal(getRes.body.effort, expectedEffort);
+    } finally { await g.close(); }
+  }
+
+  // 3. Ordinary switch with explicit effort: null clears effort and emits switch_id, pane_generation, model, effort
+  const ord = await setup('codex', 'worker');
+  try {
+    ord.session.effort = 'high';
+    const res = await postSwitch(ord, { ...ord.input, switch_id: 'ord-1', effort: null });
+    assert.equal(res.status, 202);
+    await waitFor(() => ord.session.active_switch === 'ord-1');
+    const respawn = (await log(ord.env)).split('\n').filter(l => l.startsWith('tmux respawn-pane')).pop();
+    assert.doesNotMatch(respawn, /model_reasoning_effort=/);
+    await ord.env.instance.checkReady(ord.session);
+    const readyEv = events(ord).find(e => e.type === 'ready' && e.switch_id === 'ord-1');
+    assert.equal(readyEv.pane_generation, 2);
+    assert.equal(readyEv.model, 'chosen-model');
+    assert.equal(readyEv.effort, null);
+  } finally { await ord.close(); }
+});
+
+test('Check Once Built: machine restart just after tmux respawn before session state write recovers single respawn and readiness', async t => {
+  const f = await setup('codex', 'lead');
+  let env2 = null;
+  const pidFile = path.join(f.root, 'pane.pid');
+  await write(pidFile, '1001');
+  // Patch fake tmux to report pane_pid from pidFile and increment it on respawn-pane.
+  const tmuxBin = path.join(f.env.fake.bin, 'tmux');
+  const origTmux = await fs.readFile(tmuxBin, 'utf8');
+  await fs.writeFile(tmuxBin, origTmux
+    .replace('  tmux:capture-pane)', `  tmux:display-message) cat '${pidFile}' ;;\n  tmux:capture-pane)`)
+    .replace('  tmux:load-buffer)', `  tmux:respawn-pane) echo '1002' > '${pidFile}' ;;\n  tmux:load-buffer)`));
+
+  t.after(async () => {
+    if (env2) await new Promise(resolve => env2.server.close(resolve));
+    await f.close();
+  });
+
+  f.session.turn_active = false;
+  f.session.model = 'gpt-5.4';
+  f.session.effort = 'high';
+
+  // Intercept persistSessions on first instance: fail right after respawn-pane when phase === 'respawned'.
+  const origPersist = f.env.instance.persistSessions.bind(f.env.instance);
+  let crashTriggered = false;
+  let notifyCrash;
+  const crashed = new Promise(resolve => { notifyCrash = resolve; });
+  f.env.instance.persistSessions = async () => {
+    const sw = f.session.switches?.['cob-1'];
+    if (sw?.phase === 'respawned' && !crashTriggered) {
+      crashTriggered = true;
+      notifyCrash();
+      return new Promise(() => {});
+    }
+    return origPersist();
+  };
+
+  const res = await postSwitch(f, {
+    switch_id: 'cob-1',
+    account: { id: 'other', dir: '~/.wheelchair/accounts/other' },
+    project: 'project',
+    project_dir: f.session.worktree,
+    protected: true,
+    from: 'default-gpt',
+    source_generation: 1,
+    effort: null,
+  });
+  assert.equal(res.status, 202);
+  await crashed;
+
+  // Verify tmux respawn-pane ran once, and sessions.json on disk still has phase: 'respawning' (not 'respawned').
+  assert.equal((await log(f.env)).split('\n').filter(l => l.startsWith('tmux respawn-pane')).length, 1);
+  const diskBeforeRestart = JSON.parse(await fs.readFile(f.env.instance.sessionsPath, 'utf8'));
+  assert.equal(diskBeforeRestart[f.session.name].switches['cob-1'].phase, 'respawning');
+  assert.equal(diskBeforeRestart[f.session.name].switches['cob-1'].pre_respawn_pane_pid, '1001');
+
+  // Close first instance and start a second MachineService on the same stateDir.
+  await new Promise(resolve => f.env.instance.server.close(resolve));
+  const { MachineService } = require('../service');
+  const listenPort = await port();
+  env2 = new MachineService({ win: noWsl, stateDir: f.env.state, host: '127.0.0.1', port: listenPort });
+  await env2.listen();
+  clearInterval(env2.pollTimer); clearInterval(env2.trustTimer);
+
+  // Startup recovery recognized the new pane without a second respawn-pane and drove it to ready!
+  await waitFor(() => env2.sessions[f.session.name].switches['cob-1'].state === 'done');
+  assert.equal((await log(f.env)).split('\n').filter(l => l.startsWith('tmux respawn-pane')).length, 1);
+  assert.equal(env2.sessions[f.session.name].pane_generation, 2);
+  assert.equal(env2.sessions[f.session.name].status, 'ready');
+  await waitFor(() => events(f).filter(e => e.type === 'ready' && e.switch_id === 'cob-1').length === 1);
+  const readyEv = events(f).find(e => e.type === 'ready' && e.switch_id === 'cob-1');
+  assert.equal(readyEv.pane_generation, 2);
+  assert.equal(readyEv.model, 'gpt-5.4');
+  assert.equal(readyEv.effort, 'high');
+});
