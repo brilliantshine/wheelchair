@@ -63,6 +63,7 @@ flowchart TD
 
 | Risk | Why accepted | Round |
 |---|---|---|
+| At a desktop width with only 130–160 CSS px of height, the docked terminal toolbar can extend below the viewport. | An unusually short window leaves less space than the navigation, tabs and toolbar require in combination. Chromium and Firefox passed shrink and reload at 220px. | verification-2 |
 
 ## Check Once Built
 
@@ -154,3 +155,4 @@ flowchart TD
 - 2026-12-05 — T6 accepted (band: self). The new 220px terminal case failed in both engines with the previous rules. Independently reran the two targeted terminal cases and all 14 Agents sidebar cases after the fix.
 - 2026-12-05 — Choice: T6, dock geometry: keep the 105px Threads tab offset in ordinary windows and give the terminal toolbar priority within the available space in short windows.
 - 2026-12-05 — Choice: T6, dock drag: read the same computed height limit that CSS applies to restored heights.
+- 2026-12-05 — Verification attempt 2 checked `46b17d237`. The 220px dock case and both Spec commands passed. Recorded one rare short-window risk. The full run covered the checked commit. Seven suites exited zero, and all six browser failures matched the comparison commit.
