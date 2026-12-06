@@ -316,7 +316,9 @@ async function recoveryPlacement(hub, accounts, { source, since, leave = 10, now
     const entry = data.ordinary_usage?.[id];
     const reading = readings[id] = ordinaryReading(entry) || general[id];
     if (entry?.decision?.allowed === false || reading?.ordinary_allowed === false) return false;
-    if (id === source && !positiveOrdinary(entry, Date.parse(since), now)) return false;
+    const previousDowngrade = data.recovery_limits?.[id]?.at;
+    const needsProofAfter = laterIso(id === source ? since : null, previousDowngrade);
+    if ((id === source || previousDowngrade) && !positiveOrdinary(entry, Date.parse(needsProofAfter), now)) return false;
     const legacy = data.readings?.[id]?.quota_bucket !== 'ordinary';
     const old = general[id];
     const oldCap = old?.limited_until || ['five_hour', 'week'].some(key => old?.[key]?.used >= 100 - leave);

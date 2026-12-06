@@ -504,6 +504,26 @@ test('protected placement requires fresh ordinary evidence after a cap or permis
   assert.deepEqual(await ids(), [source.id, alternate.id]);
 });
 
+test('an alternate held for its own downgrade needs fresh ordinary recovery evidence', async () => {
+  const { State } = require('../app/state.js');
+  const hub = { state: new State(await makeTemp('alternate-recovery-')) };
+  const alternate = { id: 'alternate', provider: 'gpt' };
+  const at = minutes => new Date(now + minutes * 60_000).toISOString();
+  const room = { used: 8, resets_at: at(60) };
+  const readings = [
+    { account: alternate.id, at: at(-30), quota_bucket: 'ordinary', ordinary_allowed: true, five_hour: room },
+    { account: alternate.id, at: at(-5), quota_bucket: 'ordinary', ordinary_allowed: true, five_hour: room },
+  ];
+  const eligible = async time => (await usage.recoveryPlacement(hub, [alternate], { source: 'other-lead', since: at(-10), now: time })).accounts;
+
+  await usage.record(hub, readings[0]);
+  await usage.recordRecoveryLimit(hub, { account: alternate.id, at: at(-20), limited_until: at(10), quota_bucket: 'ordinary' });
+  assert.deepEqual(await eligible(now), []);
+  assert.deepEqual(await eligible(now + 11 * 60_000), []);
+  await usage.recordProbe(hub, readings[1], { recoveryOnly: true });
+  assert.deepEqual(await eligible(now), [alternate]);
+});
+
 test('idle poll keeps stored usage on failure and throttles retries', async () => {
   const { c, hub } = await pollSetup();
   try { const old = { account: 'default-claude', at: new Date(Date.now() - 600000).toISOString(), week: { used: 80, resets_at: null } }; await usage.record(hub, old); c.machine.usageReply = { status: 502 }; await hub.pollIdle(); await hub.pollIdle(); assert.deepEqual((await usage.readings(hub))['default-claude'], old); assert.equal(usageCalls(c).length, 1); } finally { await close(c); }
