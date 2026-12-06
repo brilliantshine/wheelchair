@@ -26,6 +26,7 @@ created: 2026-12-06
 | 8 | Hold Archive while an enrolled receipt or its finishing event is unresolved. | Archive removes machine evidence and ends hub queue retries. | review-round-1 |
 | 9 | Gate thread Handoff at the same receipt settlement boundary. | Freeze and export cannot transfer the source machine's unresolved effects. | review-round-2 |
 | 10 | Keep private project-lead consultations on the existing deadline-aware path. | These ephemeral turns have a separate contract and are excluded from sent history. | review-round-2 |
+| 11 | Continue checking the revised plan. | Collin chose Keep going after the third review. | user |
 
 ## Spec
 
@@ -116,6 +117,15 @@ created: 2026-12-06
 | Mechanics | Major | Enter settlement also needs an atomic completion hold. | upheld | Save the hold in the same transition that clears any input reservation. |
 | Mechanics | Major | Replacement filters can discard entries with unresolved receipts. | upheld | Preserve unresolved entries and resolve before applying filters. |
 | Mechanics | Minor | Handoff coverage can pass without testing idle Enter. | upheld | Exercise both eligibility and export with an otherwise quiet thread. |
+
+### Round 4 — 2026-12-06
+
+**Lanes:** Starts pending.
+
+**Changed since Round 3:** Allow exact owned draft evidence for prior Codex recovery, account for raw-spooled completions during stop, save Enter completion holds atomically, preserve unresolved entries through replacement filters, and test Handoff with only Enter pending.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
