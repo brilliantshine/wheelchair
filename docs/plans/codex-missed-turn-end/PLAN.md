@@ -227,7 +227,7 @@ PR #328 added turn-end timing. The existing Antigravity fallback is an example o
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | tricky — Codex rollout evidence and machine recovery | `machine/service.js`, `machine/lib/managed-turns.js`, `connectors/codex/`, `connectors/contract.js`, `machine/test/codex-missed-turn-end.test.js` | standard gemini-4-hydrogen | wc-9a0ded45f298-worker | Approved machine command and connector export check | in_progress |
+| T1 | tricky — Codex rollout evidence and machine recovery | `machine/service.js`, `machine/lib/managed-turns.js`, `connectors/codex/`, `connectors/contract.js`, `machine/test/codex-missed-turn-end.test.js` | standard gemini-4-hydrogen | wc-9a0ded45f298-worker | Approved machine command and connector export check | done |
 | T2 | tricky — Hub queue recovery and delivery | `viewer/app/sessions.js`, `viewer/app/routes.js`, `viewer/app/views.js`, other viewer app modules only as needed | standard gemini-4-hydrogen | wc-9a0ded45f298-worker-2 | `node --test viewer/test/app-hub.test.js` | in_progress |
 | T3 | tricky — Real hub/machine regression and upgrade orders | `viewer/test/app-codex-missed-turn-end.test.js` | standard gemini-4-hydrogen | wc-9a0ded45f298-worker-3 | Approved viewer command | in_progress |
 | T4 | Document recovery boundary and remap guide citations | `machine/API.md`, `viewer/app/API.md`, `docs/guide/`, `connectors/README.md` | standard gemini-4-hydrogen | wc-9a0ded45f298-worker-4 | `git diff --check` and guide citation audit | in_progress |
@@ -247,3 +247,8 @@ PR #328 added turn-end timing. The existing Antigravity fallback is an example o
 
 - 2026-12-06. Collin chose to split interrupted delivery. Added the cases from the full proposal at `edd42ec61` to unopened thread `be08d1874a10`. Earlier review resolutions remain as history. This Spec keeps the original acknowledged-turn regression and ordinary FIFO delivery.
 - 2026-12-06. On hearth the last matching bridge, machine receipt and hub application for the affected lead were at 08:03:46 UTC. Four later Codex completions had no matching turn-end trace through 08:47 UTC. Two reports saved at 08:08 and 08:10 were still queued around 08:46. Evidence establishes a stale busy state. It leaves the notification's point of failure open.
+- 2026-12-06 — T1 accepted (band: self): machine and connector diff reviewed through `784d48b1a`. Re-ran approved machine tests (205 passed, 0 failed) and connector export check. Synthetic probes verified that a distinct second turn is superseded and a guarded send waits for scan catch-up.
+- 2026-12-06 — Choice: T1, connector contract. Five optional machine members and a Codex hub capability marker avoid changing generated registry data.
+- 2026-12-06 — Choice: T1, private enrollment. The machine persists one mode-0600 digest key, shared by concurrent callers and reloaded on restart.
+- 2026-12-06 — Choice: T1, machine serialization. Input and hook preparation use ordered per-session locks, with ordinary event relay after preparation.
+- 2026-12-06 — Choice: T1, rollout scan. Each request scans up to 256 KiB with a 4 MiB maximum record. The machine keeps the latest 32 suppressed provider turn IDs.
