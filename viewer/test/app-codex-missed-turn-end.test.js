@@ -377,6 +377,20 @@ async function createHarness(options = {}) {
       machineProxy.setIntercept(intercept);
       return machineProxy;
     },
+    async runWithStoppedHub(fn) {
+      await server.stop();
+      const tmpHub = new Hub({
+        stateDir: hubStateDir,
+        queueRetryInterval: 60000,
+      });
+      await tmpHub.init();
+      try {
+        return await fn(tmpHub);
+      } finally {
+        await tmpHub.close();
+        server = await spawnHub();
+      }
+    },
     async restart({ restartHub = true, restartMachine = true, serverEnv = {}, machineOptions = {} } = {}) {
       if (restartMachine) {
         while (machine.startingNames?.size) await Promise.allSettled([...machine.startingNames.values()]);
@@ -1103,7 +1117,21 @@ test('case 7: inferred usage limit holds queue across restart, pre-sweep retry s
     serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '80' },
   });
   try {
+    const addedAcct = await h.api('/settings/accounts', {
+      method: 'POST',
+      body: { provider: 'gpt', name: 'gpt-2', plan: 'pro' },
+    });
+    assert.equal(addedAcct.status, 201, JSON.stringify(addedAcct.body));
+    const proxy = await h.installProxy(async ({ req, res }) => {
+      if (req.url === '/v1/preflight') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ ok: true }));
+        return true;
+      }
+      return false;
+    });
     const { threadId, leadName, codexThreadId, rollout } = await startBoundCodexThread(h);
+    const initialAccount = h.machine.sessions[leadName].account || 'default-gpt';
     await sendUserMessage(h, threadId, 'Usage limit turn');
     await waitFor(() => Boolean(h.machine.sessions[leadName]?.managed_turn?.generation), { label: 'enrolled' });
     await saveReviewerResult(h, leadName, 'att-c7', 'C7_QUEUED_REPORT');
@@ -1120,7 +1148,8 @@ test('case 7: inferred usage limit holds queue across restart, pre-sweep retry s
       const d = await h.api(`/threads/${threadId}/chat`);
       return Boolean(d.body.thread.sessions[0]?.limited_until);
     }, { label: 'inferred usage limit recorded on hub' });
-    assert.equal(h.machine.sessions[leadName].account || 'default-gpt', 'default-gpt', 'inferred recovery starts no switch');
+    assert.equal(proxy.calls.filter((c) => c.path.includes('/switch')).length, 0, 'inferred recovery starts no switch');
+    assert.equal(h.machine.sessions[leadName].account || 'default-gpt', initialAccount, 'account remains unchanged after inferred recovery');
 
     await h.restart({ restartHub: true, restartMachine: false, serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } });
     assert.equal(pastedPayloads(h, 'C7_QUEUED_REPORT').length, 0, 'inferred limit holds queue across restart');
@@ -1137,16 +1166,23 @@ test('case 7: inferred usage limit holds queue across restart, pre-sweep retry s
     });
     assert.equal(pastedPayloads(h, 'C7_QUEUED_REPORT').length, 0, 'Continue. precedes queued report');
 
-    // Waiting past another retry interval must not duplicate Continue.
-    await new Promise((r) => setTimeout(r, 200));
-    assert.equal(pastedPayloads(h, 'Continue.').length, 1, 'later sweep/retry does not duplicate Continue.');
+    // Actual expiry sweep (releaseLimits) must not duplicate Continue.
+    await h.runWithStoppedHub(async (hub) => {
+      await sessionsModule.releaseLimits(hub);
+    });
+    assert.equal(pastedPayloads(h, 'Continue.').length, 1, 'expiry sweep does not duplicate Continue.');
 
-    // Genuine limit-hit still switches account when selectable account exists
+    // Genuine limit-hit still invokes the ordinary switch route when a selectable account exists
+    const switchCallsBefore = proxy.calls.filter((c) => c.path.includes(`/v1/sessions/${leadName}/switch`)).length;
     await h.machine.hook(leadName, {
       type: 'limit-hit',
       'thread-id': codexThreadId,
       resets_at: futureReset + 120,
     });
+    await waitFor(
+      () => proxy.calls.filter((c) => c.path.includes(`/v1/sessions/${leadName}/switch`)).length > switchCallsBefore,
+      { label: 'genuine limit-hit invokes ordinary switch route' },
+    );
     const detail = await h.api(`/threads/${threadId}/chat`);
     assert.equal(detail.status, 200);
   } finally {
