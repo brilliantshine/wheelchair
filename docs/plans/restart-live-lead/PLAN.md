@@ -499,6 +499,9 @@ created: 2026-12-06
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |---|---|---|---|---|
+| Mechanics | blocking | Ordinary stopped-lead restart cannot reattach a retained branch after partial Archive removes the checkout. | upheld | Existing recovery is insufficient. Resolve with the Archive scope decision. |
+| Mechanics | major | Replayed Archive can execute after package eligibility changes. | upheld | Existing outcome lookup and a new dispatch need different guards. Resolve with the Archive scope decision. |
+| Mechanics | minor | Machine validation omits pending and completed replay of the same Archive operation. | upheld | Add machine coverage if Archive outcome replay stays here. |
 
 ## Prior Work
 
