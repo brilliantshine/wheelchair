@@ -351,6 +351,15 @@ and attribution, receipt delivery on either side of a restart, the existing appr
 lead replacement, separate waits and asks, and required PR handoff cards after readiness. Prior
 rounds did not review the split plan.
 
+### Round 1 — 2026-12-05
+
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
+**Changed since the prior round:** Round 1 covers the whole split Spec.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
