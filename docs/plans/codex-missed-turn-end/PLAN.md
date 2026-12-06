@@ -146,6 +146,8 @@ Empty.
 
 ### Round 6 — 2026-12-06
 
+**Lanes:** gemini / gemini-4-neon (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round 5:** Preserve the matching account-switch ready path and same-ID retries. Order shared persistence and keep genuine hook relay out of machine session locks.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
