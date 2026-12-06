@@ -2595,6 +2595,8 @@
     // Spot-comment buttons follow the composer's eligibility in place (never part of a card's signature).
     const sendOk = canSendNow();
     document.querySelectorAll('#chat .spot-btn').forEach((b) => { b.style.visibility = sendOk ? '' : 'hidden'; });
+    const decision = t.archived || frozen() ? null : data.cards.findLast(isOpenDecision);
+    decisionId = decision?.id;
     syncJump();
     const queuedTotal = Math.max(data.queued, pending.filter((p) => !p.sent).length);
     queuedNote.hidden = queuedTotal === 0;
@@ -2778,15 +2780,46 @@
     finally { uploading = false; renderAttachments(); render(); }
   });
 
-  // A small button back to the latest message, once scrolled up more than about two screens.
-  function syncJump() {
-    const jumpEl = $('jump-bottom');
-    const fromBottom = document.body.scrollHeight - (window.innerHeight + window.scrollY);
-    jumpEl.hidden = fromBottom < window.innerHeight * 2;
+  let decisionId;
+  const decisionJump = $('jump-decision');
+  const latestJump = $('jump-bottom');
+  function isOpenDecision(card) {
+    if (card.answered || card.retracted_at || !sinceImport(card.created_at || card.at)) return false;
+    if (card.kind === 'command') return ['waiting', 'starting'].includes(card.state);
+    if (card.kind === 'sudo') return card.state === 'waiting';
+    return ['offer', 'question', 'approval', 'needs', 'reach', 'permit'].includes(card.kind);
   }
-  $('jump-bottom').addEventListener('click', () => { window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }); });
+  function decisionInChat() {
+    return decisionId && chatEl.querySelector('[data-card="' + CSS.escape(decisionId) + '"]');
+  }
+  function cardInView(card, top, bottom) {
+    if (!card) return false;
+    const rect = card.getBoundingClientRect();
+    return Math.min(rect.bottom, bottom) - Math.max(rect.top, top) >= Math.min(40, rect.height) && rect.height > 0;
+  }
+  function syncJump() {
+    const fromBottom = document.body.scrollHeight - (window.innerHeight + window.scrollY);
+    latestJump.hidden = fromBottom < window.innerHeight * 2;
+    const chatCard = decisionInChat();
+    if (!chatCard) { decisionJump.hidden = true; return; }
+    const bottom = Math.min(window.innerHeight, composerEl.getBoundingClientRect().top);
+    const pinnedCard = pinnedEl.querySelector('#card-' + CSS.escape(decisionId));
+    const list = pinnedCard?.parentElement.getBoundingClientRect();
+    decisionJump.hidden = cardInView(chatCard, noticeViewportTop(), bottom)
+      || Boolean(list && cardInView(pinnedCard, list.top, Math.min(list.bottom, bottom)));
+  }
+  decisionJump.addEventListener('click', () => {
+    const card = decisionInChat();
+    if (!card) return;
+    card.tabIndex = -1;
+    card.focus({ preventScroll: true });
+    card.scrollIntoView({ block: 'start' });
+    syncJump();
+  });
+  latestJump.addEventListener('click', () => { window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }); });
   window.addEventListener('scroll', syncJump, { passive: true });
   window.addEventListener('resize', syncJump);
+  pinnedEl.addEventListener('scroll', syncJump, { capture: true, passive: true });
   // Images and embeds can grow the page after a chat render without firing a scroll event.
   if (window.ResizeObserver) new ResizeObserver(syncJump).observe(document.body);
 

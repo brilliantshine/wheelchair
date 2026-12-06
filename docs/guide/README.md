@@ -38,6 +38,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 - [What kinds of cards will I see?](cards.md#what-kinds-of-cards-will-i-see)
 - [How do I answer a question?](cards.md#how-do-i-answer-a-question)
+- [How do I get back to a decision?](cards.md#how-do-i-get-back-to-a-decision)
 - [What does an approval card do?](cards.md#what-does-an-approval-card-do)
 - [What does Needs you mean?](cards.md#what-does-needs-you-mean)
 - [What are sudo reach and permit cards?](cards.md#what-are-sudo-reach-and-permit-cards)
