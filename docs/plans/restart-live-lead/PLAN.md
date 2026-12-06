@@ -612,7 +612,7 @@ created: 2026-12-06
 
 ### Round 43 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 42:** Move staged activation and advanced answer recovery into a follow-up. Use normal connector startup with existing dispatch permissions, and retain confirmed stop, exact replacement identity, ordinary queued work and answers, and child report routing.
 
