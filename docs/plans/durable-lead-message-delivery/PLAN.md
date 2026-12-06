@@ -280,7 +280,7 @@ created: 2026-12-06
 
 ### Round 16 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 15:** Pin the intended turn before the first Send now POST, honor Handoff freeze on deferred switches, and test stop with a late concurrent writer.
 
