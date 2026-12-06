@@ -142,6 +142,7 @@ function internalAgentSource(session) {
     }
   };
 }
+const { createManagedTurnHelpers } = require('./managed-turn');
 const lastAside = text => text.split('\n').map(x => x.trim()).filter(Boolean).pop();
 module.exports = {
   internalAgentSource,
@@ -252,4 +253,7 @@ module.exports = {
     });
   },
   seed(dir, id) { c.seed(dir, usual(), 'AGENTS.md', 'codex', id); },
+  ...createManagedTurnHelpers({
+    usageFrom: source => module.exports.usageFrom(source),
+  }),
 };
