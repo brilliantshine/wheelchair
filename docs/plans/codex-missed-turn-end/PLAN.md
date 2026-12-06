@@ -233,6 +233,7 @@ PR #328 added turn-end timing. The existing Antigravity fallback is an example o
 | T4 | Document recovery boundary and remap guide citations | `machine/API.md`, `viewer/app/API.md`, `docs/guide/`, `connectors/README.md` | standard gemini-4-hydrogen | wc-9a0ded45f298-worker-4 | `git diff --check` and guide citation audit | done |
 | T5 | Preserve the existing submit-ID regression through legacy fallback | `viewer/test/app-hub.test.js` | sub-lead gpt-6.2-sol | wc-9a0ded45f298-sub-lead | Approved viewer command | done |
 | T6 | Correlate genuine end generation with its provider turn | `connectors/codex/managed-turn.js`, `machine/test/codex-missed-turn-end.test.js` | sub-lead gpt-6.2-sol | wc-9a0ded45f298-sub-lead | Approved machine command and connector export check | done |
+| T7 | Preserve the ordinary provider limit path | `viewer/app/sessions.js` | sub-lead gpt-6.2-sol | wc-9a0ded45f298-sub-lead | `node --test viewer/test/app-switch.test.js` | done |
 
 ## Log
 
@@ -263,3 +264,4 @@ PR #328 added turn-end timing. The existing Antigravity fallback is an example o
 - 2026-12-06 — Choice: T4, citation remap. Mapped three citations intersecting changed hunks by their original claim after remapping unchanged source lines.
 - 2026-12-06 — T6 accepted. A genuine hook for another provider turn with the same text no longer claims the enrolled generation. The synthetic regression failed on the previous correlation and passed after `eb037c710`. The approved machine suite passed all 206 tests and connector export exited 0.
 - 2026-12-06 — Choice: T6, genuine correlation. Reuse the bounded rollout reader to identify the hook's provider turn before attaching a managed generation. A genuine hook still goes through ordinary event preparation when it cannot be correlated.
+- 2026-12-06 — T7 accepted. The genuine-switch suite initially failed because early settlement inserted Continue on an ordinary Gemini delivery. Scoped that settlement and new sequence tracking to managed turns, and required an ID and numeric sequence on prepared recovery replies. The same suite then passed 15 tests.
