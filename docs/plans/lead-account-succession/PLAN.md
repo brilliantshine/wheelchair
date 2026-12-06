@@ -109,6 +109,8 @@ Show the succession links in order with the current lead on the right and earlie
 
 ### Round 2 — 2026-12-05
 
+**Lanes:** Intent gemini / gemini-4-neon. Mechanics gpt / gpt-6.2-sol. Cross-family yes.
+
 **Changed since Round 1:** The trigger checks measured account windows and pending work. Placement uses idle preparation and a deadline. The outgoing machine confirms deliveries and cards before promotion. Inherited child routing survives later restart.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
