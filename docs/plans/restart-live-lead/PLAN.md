@@ -29,6 +29,7 @@ created: 2026-12-06
 | 11 | Keep earlier scope changes and interrupted answer relays in restart recovery. | Collin chose Keep going on the restart safeguards card. | user |
 | 12 | Continue with shared approval ordering and durable answer recovery. | Collin chose Keep going on the restart recovery card. | user |
 | 13 | Split automatic build-approval recovery into a follow-up. | Collin chose Split it off. Keep the Agents restart, queued work and answers to waiting agents here. | user |
+| 14 | Keep queue recovery and safe Take back in scope. | Collin chose Keep going on the queue recovery card. | user |
 
 ## Spec
 
@@ -352,6 +353,15 @@ created: 2026-12-06
 | Mechanics | major | Lost acknowledgement for restart context can mark a finished turn busy and strand the queue. | upheld | Use turn-correlated receipts for restart context and ordinary lead queue entries. |
 | Mechanics | major | A refused submit can leave input in the terminal, making Take back unsafe. | upheld | Restore Take back only for confirmed absence of terminal input. |
 | Mechanics | minor | Startup and permission cards for the outgoing lead can stay open after stop. | upheld | Close that lead's prompts when stop is confirmed and ignore late prompt events. |
+
+### Round 22 — 2026-12-06
+
+**Lanes:** Pending session placement.
+
+**Changed since Round 21:** Apply submit receipt sequencing to ordinary lead entries and restart context, require absence of terminal input before restoring Take back, and close the stopped lead's startup and permission prompts.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
 
 ## Prior Work
 
