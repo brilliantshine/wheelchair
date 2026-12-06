@@ -649,7 +649,7 @@ created: 2026-12-06
 
 ### Round 46 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 45:** Use normal lead startup and account waiting. Reconcile an unanswered launch without replay or automatic second attempts. Move startup-limit detection and special startup retries into a follow-up.
 
