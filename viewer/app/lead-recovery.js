@@ -493,6 +493,8 @@ async function reconcileReady(hub, thread, target, outcome, helpers = {}) {
 
   resolveNeedsCard(thread, target, 'app');
   delete target.switching;
+  delete target.managed_turn_guard;
+  delete target.managed_turn_generation;
   delete target.limited_until;
   delete target.recovery;
   delete target.quiet_check_at;

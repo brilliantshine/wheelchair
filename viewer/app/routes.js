@@ -7,7 +7,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 // Spec "Security" and "Views": browser and machine callback HTTP routes.
 const { appError, normalizeProjectPath } = require('./state.js');
-const { publicSession } = require('./sessions.js');
+const { publicQueues, publicSession } = require('./sessions.js');
 const { discoverSlug, findSlug } = require('./views.js');
 const settings = require('./settings.js');
 const cards = require('./cards.js');
@@ -977,7 +977,7 @@ async function listThreads(hub, lean = true, options = {}) {
       delete thread.private_secret_admissions;
       delete thread.private_secret_admissions_by_delivery;
       delete thread.private_secret_notice_keys;
-      if (!lean) return { ...thread, handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) };
+      if (!lean) return { ...thread, queues: publicQueues(thread.queues || {}), handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) };
       if (thread.package) thread.package = { title: thread.title, stopped_at: thread.package.stopped_at || null, items: packages.itemStates(thread, byId).map(i => ({ ...i, id: i.item_id, thread: i.thread_id })) };
       const { cards, sent, delivered_ids, context, pinned, archive, queues, sudo_index, uploaded_files, ...summary } = thread;
       const { activeProgress, doneBoundary, progressStage: stageOf } = require('./status.js');
@@ -996,7 +996,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
   if (bits.length === 1 && request.method === 'POST') {
     const { _assistant_title, _initial_lane, _skip_auto_group, ...browserInput } = body;
     const thread = await hub.createThread(browserInput);
-    return send(response, 201, { ...thread, sessions: thread.sessions.map(publicSession) });
+    return send(response, 201, { ...thread, queues: publicQueues(thread.queues || {}), sessions: thread.sessions.map(publicSession) });
   }
   if (!bits[1]) throw appError(404, 'route not found');
   const id = bits[1];
@@ -1245,7 +1245,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
     if ((await hub.thread(id)).package_of) throw appError(409, 'the coordinator opens this part');
     const result = await hub.openStub(id, { start_now: body?.start_now });
     const clean = (thread) => {
-      const copy = { ...thread, ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), sessions: thread.sessions.map(publicSession) };
+      const copy = { ...thread, ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), queues: publicQueues(thread.queues || {}), sessions: thread.sessions.map(publicSession) };
       delete copy._assistant_notices;
       delete copy._assistant_notice_episodes;
       delete copy.local_run_id;
@@ -1304,19 +1304,40 @@ async function handleSessions(hub, request, response, bits, body) {
     const result = await hub.withThread(thread.id, async () => {
       const current = await hub.thread(thread.id);
       require('./handoff.js').refuseFrozen(hub, current);
-      const sent = await hub.call(
-        current.machine,
-        `/v1/sessions/${encoded}/keys`,
-        'POST',
-        { keys: String(body.keys || '') },
-      );
-      if (String(body.keys || '') === 'Enter' || String(body.keys || '') === 'C-m') {
+      const keys = String(body.keys || '');
+      const isSubmitKey = keys === 'Enter' || keys === 'C-m';
+      let sent;
+      try {
+        sent = await hub.call(
+          current.machine,
+          `/v1/sessions/${encoded}/keys`,
+          'POST',
+          { keys },
+        );
+      } catch (error) {
+        if (isSubmitKey) {
+          const target = hub.session(current, bits[1]);
+          if (target.managed_turn_generation !== undefined) {
+            delete target.managed_turn_generation;
+            await hub.save(current);
+          }
+        }
+        throw error;
+      }
+      if (isSubmitKey) {
         const target = hub.session(current, bits[1]);
+        if (sent?.noop === true) return sent;
+        let changed = false;
+        if (target.managed_turn_generation !== undefined) {
+          delete target.managed_turn_generation;
+          changed = true;
+        }
         if (!sent?.compacting) {
           target.turn_ended = false;
           target.turn_started_at = new Date().toISOString();
-          await hub.save(current);
+          changed = true;
         }
+        if (changed) await hub.save(current);
       }
       return sent;
     });

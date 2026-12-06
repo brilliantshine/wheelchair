@@ -64,6 +64,7 @@ agents own neither tmux nor the machine secret.
 | `lib/project-programs.js` | Synchronous check that each project stdio server's program exists, for the thread's project-tools lines. |
 | `lib/tmp-cleanup.js` | Isolates session temp directories and safely sweeps dead sessions and stale leftovers. |
 | `lib/limits.js` | Pure exhausted-window reset calculation. |
+| `lib/managed-turns.js` | Managed-turn submission, recovery preparation, guard checks, hook correlation and suppression, and metadata-only diagnostics. |
 | `lib/build-progress.js` | Reads the committed Implementation Tasks table for the build progress card. |
 | `lib/internal-agent-files.js` | Bounded child log discovery and tailing for connector-provided sources, with private cursors and tracking-loss evidence. |
 | `hook.sh` | CLI hook entry point; hands every payload to `lib/hook-in.js`, which follows the tool's manifest `hook` field and turns it into a local event, spooling while the service is down. |

@@ -52,6 +52,7 @@ const { pollSource: pollInternalAgentSource, closeDiscovery } = require('./lib/i
 const { createTmpCleanup, parsePositiveMs } = require('./lib/tmp-cleanup');
 const { buildProgress } = require('./lib/build-progress');
 const { nowIso, sanitizeIsoTimestamp, isTimingConsistent, sanitizeHookTiming, createAsyncTraceLogger } = require('./lib/hook-timing');
+const { isTurnSuppressed, invalidateManagedTurn, hasActiveManagedState, managedSubmit, managedRecover, correlateGenuineHook } = require('./lib/managed-turns');
 const privateSecret = require('./lib/private-secret');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -151,7 +152,7 @@ async function readJson(file, fallback) {
 }
 function publicSession(record) {
   const copy = { ...record };
-  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'accepted_submits', 'protected_submit', 'protected_submits', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms']) delete copy[key];
+  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'managed_turn', 'accepted_submits', 'protected_submit', 'protected_submits', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms']) delete copy[key];
   return copy;
 }
 function paneSnapshot(record, cli, defaultAcct) {
@@ -373,9 +374,12 @@ class MachineService {
     this.submitVerifyPollMs = options.submitVerifyPollMs ?? 100;
     this.submitMaxRetries = options.submitMaxRetries ?? 2;
     this.idleTurnGraceMs = options.idleTurnGraceMs ?? 20_000;
-    this.submitQueues = new Map(); this.submitting = new Set(); this.idleSince = new Map();
+    this.submitQueues = new Map(); this.hookLocks = new Map(); this.submitting = new Set(); this.idleSince = new Map();
     this.pendingPastes = new Map(); this.readyChecks = new Set();
     this.acceptedSubmits = new Map(); this.compactionWatchers = new Map();
+    this.sessionWrites = Promise.resolve();
+    this.managedTurnKey = null;
+    this.managedTurnKeyPromise = null;
     this.toolRuns = new Map();
     this.projectToolsBoot = crypto.randomUUID();
     this.projectToolsState = new Map();
@@ -699,6 +703,50 @@ class MachineService {
     }
     if (changed) await this.persistSessions();
     for (const session of Object.values(this.sessions)) if (connectors.manifest(session.cli)?.stopWhenEnded && session.end_reason && session.status !== 'stopped') await this.stopFatal(session);
+  }
+  async withSessionLock(name, fn) {
+    this.submitQueues ||= new Map();
+    const prev = this.submitQueues.get(name) || Promise.resolve();
+    const next = prev.catch(() => {}).then(fn);
+    this.submitQueues.set(name, next);
+    try { return await next; } finally { if (this.submitQueues.get(name) === next) this.submitQueues.delete(name); }
+  }
+  async withHookLock(name, fn) {
+    this.hookLocks ||= new Map();
+    const prev = this.hookLocks.get(name);
+    let release;
+    const current = new Promise(resolve => { release = resolve; });
+    this.hookLocks.set(name, current);
+    if (prev) await prev;
+    try { return await fn(); } finally {
+      release();
+      if (this.hookLocks.get(name) === current) this.hookLocks.delete(name);
+    }
+  }
+  async getManagedTurnKey() {
+    if (this.managedTurnKey) return this.managedTurnKey;
+    if (this.managedTurnKeyPromise) return this.managedTurnKeyPromise;
+    this.managedTurnKeyPromise = (async () => {
+      if (!this.stateDir) {
+        this.managedTurnKey = crypto.randomBytes(32).toString('hex');
+        return this.managedTurnKey;
+      }
+      const keyPath = path.join(this.stateDir, 'managed-turn.key');
+      try {
+        const existing = (await fsp.readFile(keyPath, 'utf8')).trim();
+        if (existing) { this.managedTurnKey = existing; return existing; }
+      } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      const created = crypto.randomBytes(32).toString('hex');
+      await mkdir(this.stateDir);
+      await atomicWrite(keyPath, `${created}\n`, 0o600);
+      this.managedTurnKey = created;
+      return created;
+    })();
+    try {
+      return await this.managedTurnKeyPromise;
+    } finally {
+      this.managedTurnKeyPromise = null;
+    }
   }
   async persistSessions() {
     // Independent sessions share one file. A delayed older rename must not
@@ -1152,7 +1200,7 @@ class MachineService {
   async switchSession(name, input) {
     this.switchRequests ||= new Map();
     const previous = this.switchRequests.get(name) || Promise.resolve();
-    const request = previous.catch(() => {}).then(() => this.acceptSwitch(name, input));
+    const request = previous.catch(() => {}).then(() => this.withHookLock(name, () => this.acceptSwitch(name, input)));
     this.switchRequests.set(name, request);
     try {
       return await request;
@@ -1227,10 +1275,12 @@ class MachineService {
     const previousStatus = session.status;
     Object.defineProperty(session.switches, input.switch_id, { value: sw, enumerable: true, writable: true, configurable: true });
     session.status = 'switching';
+    invalidateManagedTurn(session, 'switch');
     try {
       await this.persistSessions();
     } catch (error) {
       delete session.switches[input.switch_id];
+      if (snapshot.managed_turn) session.managed_turn = snapshot.managed_turn;
       if (session.status === 'switching' && !session.end_reason) session.status = previousStatus;
       throw error;
     }
@@ -1651,7 +1701,7 @@ class MachineService {
   abortToolRuns(name) { for (const controller of this.toolRuns?.get(name) || []) controller.abort(); }
   clearSubmitState(name) {
     this.stopCompactionWatcher(name);
-    for (const state of [this.submitQueues, this.submitting, this.idleSince, this.pendingPastes, this.readyChecks, this.acceptedSubmits]) state?.delete(name);
+    for (const state of [this.submitQueues, this.hookLocks, this.submitting, this.idleSince, this.pendingPastes, this.readyChecks, this.acceptedSubmits]) state?.delete(name);
   }
   async stopFatal(session) {
     this.clearSubmitState(session.name);
@@ -1973,9 +2023,8 @@ class MachineService {
       if (this.sessions[name] !== session || !live || !live.has(name) || session.status !== 'ready' || session.end_reason || session.turn_active || !connectors.manifest(session.cli)?.capabilities.runtimeCompact)
         throw Object.assign(new Error('session is not ready for compaction'), { status: 409 });
     };
-    check(); this.submitQueues ||= new Map();
-    const prev = this.submitQueues.get(name) || Promise.resolve();
-    const next = prev.catch(() => {}).then(async () => {
+    check();
+    return this.withSessionLock(name, async () => {
       check(); const adapter = adapters[session.cli];
       const deadline = Date.now() + (this.compactIdleWaitMs ?? 5000);
       while (!adapter.compactReady(session, this.pane(name))) {
@@ -1983,6 +2032,7 @@ class MachineService {
         await new Promise(resolve => setTimeout(resolve, Math.min(100, Math.max(0, deadline - Date.now())))); check();
       }
       check(); const baseline = adapter.submitBaseline(session, this.pane(name));
+      invalidateManagedTurn(session, 'compact');
       session.compacting = { started_at: Date.now(), baseline_size: baseline.transcriptSize, cancelling: false, error: null };
       await this.persistSessions();
       const active = () => session.compacting && !session.compacting.cancelling;
@@ -2013,18 +2063,31 @@ class MachineService {
       if (active()) { session.compacting = null; await this.persistSessions(); this.clearCompactionInput(name); }
       throw Object.assign(new Error('session did not accept compaction command'), { status: 503 });
     });
-    this.submitQueues.set(name, next);
-    try { return await next; } finally { if (this.submitQueues.get(name) === next) this.submitQueues.delete(name); }
   }
   async submit(name, text, { allowStarting = false, submitId = null, midTurn = false } = {}) {
     this.managed(name);
-    this.submitQueues ||= new Map();
-    const prev = this.submitQueues.get(name) || Promise.resolve();
-    const next = prev.catch(() => {}).then(() => this.runSubmit(name, text, { allowStarting, submitId, midTurn }));
-    this.submitQueues.set(name, next);
-    try { return await next; } finally { if (this.submitQueues.get(name) === next) this.submitQueues.delete(name); }
+    return this.withSessionLock(name, async () => {
+      const session = this.managed(name);
+      if (session.managed_turn) {
+        await this.withHookLock(name, async () => {
+          if (invalidateManagedTurn(this.managed(name), midTurn ? 'send_now' : 'legacy_submit')) {
+            await this.persistSessions();
+          }
+        });
+      }
+      return this.runSubmit(name, text, { allowStarting, submitId, midTurn });
+    });
   }
-  async runSubmit(name, text, { allowStarting, submitId, midTurn = false }) {
+  async managedSubmit(name, input) {
+    return managedSubmit(this, name, input, {
+      adapters,
+      runSubmitLocked: (sessionName, text, opts) => this.runSubmit(sessionName, text, opts),
+    });
+  }
+  async managedRecover(name, input) {
+    return managedRecover(this, name, input, { adapters, defaultAccount, limitedUntil });
+  }
+  async runSubmit(name, text, { allowStarting, submitId, midTurn = false, includeTurnEndSeq = false, managedGeneration = null }) {
     this.submitting ||= new Set();
     this.idleSince ||= new Map();
     this.pendingPastes ||= new Map();
@@ -2041,7 +2104,8 @@ class MachineService {
     };
     assertLive();
     if (session.compacting) throw Object.assign(new Error('session is compacting'), { status: 409 });
-    const existingPersisted = submitId && session.accepted_submits?.[submitId] ? session.accepted_submits[submitId] : null;
+    const keepSeq = midTurn || includeTurnEndSeq;
+    const existingPersisted = submitId && Object.hasOwn(session.accepted_submits || {}, submitId) ? session.accepted_submits[submitId] : null;
     if (existingPersisted && !existingPersisted.accepted && protectedSubmit && typeof adapter?.submissionOutcome === 'function') {
       const boundary = session.protected_submits?.[submitId] || (session.protected_submit?.id === submitId ? session.protected_submit : null);
       if (boundary) {
@@ -2054,29 +2118,30 @@ class MachineService {
             if (session.protected_submit?.id === submitId) session.protected_submit.state = outcome.state;
           }
           await this.persistSessions();
-          return { ok: true, duplicate: true, ...(midTurn && Number.isInteger(existingPersisted.turnEndSeq) ? { turn_end_seq: existingPersisted.turnEndSeq } : {}), submission: { id: submitId, state: existingPersisted.state } };
+          return { ok: true, duplicate: true, ...(keepSeq && Number.isInteger(existingPersisted.turnEndSeq) ? { turn_end_seq: existingPersisted.turnEndSeq } : {}), ...(existingPersisted.generation ? { generation: existingPersisted.generation } : {}), submission: { id: submitId, state: existingPersisted.state } };
         }
       }
     }
     const persistedSaved = existingPersisted?.accepted ? existingPersisted : null;
     const saved = persistedSaved || (submitId && this.acceptedSubmits.get(name)?.get(submitId));
-    if (saved) return { ok: true, duplicate: true, ...(midTurn && Number.isInteger(saved.turnEndSeq) ? { turn_end_seq: saved.turnEndSeq } : {}), ...(protectedSubmit ? { submission: { id: submitId, state: saved.state || 'running' } } : {}) };
+    if (saved) return { ok: true, duplicate: true, ...(keepSeq && Number.isInteger(saved.turnEndSeq) ? { turn_end_seq: saved.turnEndSeq } : {}), ...(saved.generation ? { generation: saved.generation } : {}), ...(protectedSubmit ? { submission: { id: submitId, state: saved.state || 'running' } } : {}) };
     const recordAccepted = turnEndSeq => {
       if (!trackingId) return;
       if (protectedSubmit) {
-        recordSessionSubmit(session, trackingId, { id: trackingId, state: session.accepted_submits?.[trackingId]?.state || 'running', accepted: true, turnEndSeq: midTurn ? turnEndSeq : null, at: new Date().toISOString() });
+        recordSessionSubmit(session, trackingId, { id: trackingId, state: session.accepted_submits?.[trackingId]?.state || 'running', accepted: true, turnEndSeq: keepSeq ? turnEndSeq : null, ...(managedGeneration ? { generation: managedGeneration } : {}), at: new Date().toISOString() });
       }
       if (!submitId) return;
       if (!this.acceptedSubmits.has(name)) this.acceptedSubmits.set(name, new Map());
-      const ids = this.acceptedSubmits.get(name); ids.set(submitId, { turnEndSeq: midTurn ? turnEndSeq : null });
+      const ids = this.acceptedSubmits.get(name); ids.set(submitId, { turnEndSeq: keepSeq ? turnEndSeq : null, ...(managedGeneration ? { generation: managedGeneration } : {}) });
       if (ids.size > 20) ids.delete(ids.keys().next().value);
     };
     const captureProtectedBoundary = async () => {
       if (!protectedSubmit) return;
-      await adapter.submissionBoundary(session, text, trackingId);
+      const managed = managedGeneration && session.managed_turn?.generation === managedGeneration ? session.managed_turn.scan : null;
+      await adapter.submissionBoundary(session, text, trackingId, managed);
       session.protected_submits ||= {};
       if (session.protected_submit) session.protected_submits[trackingId] = JSON.parse(json(session.protected_submit));
-      recordSessionSubmit(session, trackingId, { id: trackingId, state: 'running', accepted: false, turnEndSeq: midTurn ? attemptEndSeq : null, at: new Date().toISOString() });
+      recordSessionSubmit(session, trackingId, { id: trackingId, state: 'running', accepted: false, turnEndSeq: keepSeq ? attemptEndSeq : null, ...(managedGeneration ? { generation: managedGeneration } : {}), at: new Date().toISOString() });
       await this.persistSessions();
       const createdAt = session.protected_submit?.created_at;
       const createdAtMs = typeof createdAt === 'number'
@@ -2118,7 +2183,7 @@ class MachineService {
         if (adapter?.retryStartupEnter) this.retryPiStartupEnter(session);
         recordAccepted(attemptEndSeq);
         if ((session.turn_end_seq || 0) === attemptEndSeq || protectedSubmit) { if ((session.turn_end_seq || 0) === attemptEndSeq) session.turn_active = true; await this.persistSessions(); }
-        return { ok: true, ...(midTurn ? { turn_end_seq: attemptEndSeq } : {}), ...(protectedSubmit ? { submission: { id: trackingId, state: session.accepted_submits?.[trackingId]?.state || 'running' } } : {}) };
+        return { ok: true, ...(keepSeq ? { turn_end_seq: attemptEndSeq } : {}), ...(protectedSubmit ? { submission: { id: trackingId, state: session.accepted_submits?.[trackingId]?.state || 'running' } } : {}) };
       }
       const baseline = adapter.submitBaseline(session, this.pane(name), { midTurn });
       if (!baseline.hasPendingText) this.pendingPastes.delete(name);
@@ -2145,7 +2210,7 @@ class MachineService {
             if ((session.turn_end_seq || 0) === attemptEndSeq) { session.turn_active = true; session.turn_transcript_offset = baseline.transcriptSize ?? 0; }
             await this.persistSessions();
           }
-          return { ok: true, ...(midTurn ? { turn_end_seq: attemptEndSeq } : {}), ...(protectedSubmit ? { submission: { id: trackingId, state: session.accepted_submits?.[trackingId]?.state || 'running' } } : {}) };
+          return { ok: true, ...(keepSeq ? { turn_end_seq: attemptEndSeq } : {}), ...(protectedSubmit ? { submission: { id: trackingId, state: session.accepted_submits?.[trackingId]?.state || 'running' } } : {}) };
         }
         if (attempt < (this.submitMaxRetries ?? 2)) {
           if (verdict === 'pending-enter') { assertLive(); attemptEndSeq = session.turn_end_seq || 0; try { await enter(); } catch (error) { this.pendingPastes.set(name, text); throw error; } }
@@ -2201,6 +2266,41 @@ class MachineService {
       this.persistSessions().catch(() => {});
     }
     return { ok: true, compacting: Boolean(session.compacting) };
+  }
+  async rawKeys(name, keys) {
+    const session = this.managed(name);
+    const adapter = adapters[session.cli];
+    if ((keys === 'Enter' || keys === 'C-m') && hasActiveManagedState(session) && typeof adapter?.managedTurnClassifyKey === 'function') {
+      return this.withSessionLock(name, () => this.withHookLock(name, async () => {
+        const current = this.managed(name);
+        if (current.end_reason) throw Object.assign(new Error(current.end_reason), { status: 409 });
+        if (current.compacting && !current.compacting.cancelling) throw Object.assign(new Error('session is compacting'), { status: 409 });
+        let pane = null;
+        try { pane = this.pane(name); } catch {}
+        const classification = pane !== null && !current.compacting && current.status === 'ready'
+          ? adapter.managedTurnClassifyKey(current, pane, keys)
+          : 'unknown';
+        let pre = null;
+        if (classification !== 'noop' && !current.compacting && current.status === 'ready' && adapter?.idleTurnState && adapter?.submitBaseline) {
+          try { pre = adapter.submitBaseline(current, pane ?? this.pane(name)); } catch {}
+        }
+        const result = this.tmux(['send-keys', '-t', name, keys]);
+        if (!result.ok) throw Object.assign(new Error('tmux keys failed'), { status: 409 });
+        if (classification === 'noop') {
+          return { ok: true, compacting: Boolean(current.compacting), noop: true };
+        }
+        let changed = invalidateManagedTurn(current, 'browser_enter');
+        if (pre?.hasPendingText) {
+          current.turn_active = true;
+          current.turn_transcript_offset = pre.transcriptSize ?? 0;
+          this.idleSince?.delete(name);
+          changed = true;
+        }
+        if (changed) await this.persistSessions();
+        return { ok: true, compacting: Boolean(current.compacting) };
+      }));
+    }
+    return this.raw(name, keys);
   }
   async stop(name) {
     const session = this.managed(name);
@@ -2474,9 +2574,17 @@ class MachineService {
   }
   async spool(kind, payload) {
     const dir = path.join(this.stateDir, 'spool', kind);
-    await mkdir(dir);
     const deliveryId = payload.delivery_id || crypto.randomUUID();
-    const name = `${String(Date.now()).padStart(15, '0')}-${deliveryId}.json`;
+    let timestamp = Date.now(), order = '';
+    if (kind === 'events') {
+      // The ID is random. Use a separate sort key for locally prepared events in the same millisecond.
+      timestamp = Math.max(timestamp, this.eventSpoolTime ?? 0);
+      this.eventSpoolOrder = timestamp === this.eventSpoolTime ? this.eventSpoolOrder + 1 : 0;
+      this.eventSpoolTime = timestamp;
+      order = `${String(this.eventSpoolOrder).padStart(8, '0')}-`;
+    }
+    const name = `${String(timestamp).padStart(15, '0')}-${order}${deliveryId}.json`;
+    await mkdir(dir);
     const file = path.join(dir, name);
     const stored = { ...payload, delivery_id: deliveryId };
     await atomicWrite(file, `${json(stored)}\n`);
@@ -2564,199 +2672,214 @@ class MachineService {
         });
       } catch { /* diagnostics must never disrupt hook handling */ }
     }
-    const forwardSourcePaneTurn = async (sourcePane) => {
-      const sourceView = {
-        name: current.name,
-        role: current.role,
-        cli: current.cli,
-        thread_id: current.thread_id,
-        account: sourcePane.account,
-        account_dir: sourcePane.account_dir,
-        codex_thread_id: sourcePane.codex_thread_id,
-        source_transcript: sourcePane.source_transcript,
-        usage_offset: sourcePane.usage_offset || 0,
-        pane_baseline: sourcePane.pane_baseline,
-        model: sourcePane.model,
-        command: sourcePane.command,
-        effort: sourcePane.effort,
-        pane_generation: sourcePane.generation,
-      };
-      const result = await adapter.onTurnEnded(sourceView, event);
-      if (result.ignored) return { ignored: true };
-      sourcePane.usage_offset = sourceView.usage_offset || 0;
-      let ev = { ...event };
-      if (result.model_evidence) {
-        ev = {
-          ...ev,
-          model_evidence: {
-            ...result.model_evidence,
-            account: sourcePane.account,
-            generation: sourcePane.generation,
-            ...(isSafeEffort(sourcePane.effort) ? { launch_effort: sourcePane.effort } : {}),
-          },
-        };
+    const outcome = await this.withHookLock(session, async () => {
+      const current = this.managed(session);
+      const adapter = adapters[current.cli];
+      if (['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type) && isTurnSuppressed(current, event)) {
+        return { ignored: true };
       }
-      if (result.reading) {
-        const { reached, ...reading } = result.reading;
-        reading.account = sourcePane.account;
-        if (reached) reading.limited_until = limitedUntil(reading);
-        ev = { ...ev, reading };
-      }
-      const { session: _s, thread_id: _t, delivery_id: _d, hook_timing: _h, origin: _o, ...rest } = ev;
-      const forwarded = { ...rest, session, thread_id: current.thread_id, prepared: true, pane_generation: sourcePane.generation, ...(hookTiming ? { hook_timing: hookTiming } : {}) };
-      await this.persistSessions();
-      if (spooled) return { ok: true, event: forwarded };
-      await this.emitEvent(forwarded);
-      return { ok: true };
-    };
-    if (current.status === 'switching') {
-      if (current.role === 'lead' && typeof adapter?.onTurnEnded === 'function' && event.type === 'turn-ended' && stampedOrigin) {
-        const runningSw = Object.values(current.switches || {}).find(sw => sw?.state === 'running');
-        if (runningSw?.source_pane && stampedOrigin.account === runningSw.source_pane.account && stampedOrigin.generation === runningSw.source_pane.generation) {
-          return forwardSourcePaneTurn(runningSw.source_pane);
-        }
-      }
-      return { ignored: true };
-    }
-    if (current.role === 'lead' && typeof adapter?.onTurnEnded === 'function' && event.type === 'turn-ended' && stampedOrigin && current.previous_pane && stampedOrigin.account === current.previous_pane.account && stampedOrigin.generation === current.previous_pane.generation) {
-      return forwardSourcePaneTurn(current.previous_pane);
-    }
-    if (event.type === 'internal_agent') {
-      const payload = adapter.internalAgentHook?.(event.payload);
-      if (!payload) return { ignored: true };
-      event = { type: 'internal_agent', payload };
-    }
-    if (current.compacting) {
-      if (['turn-ended', 'prompt'].includes(event.type)) return { ignored: true };
-      if (['turn-failed', 'limit-hit'].includes(event.type)) {
-        const live = this.liveTmux();
-        let busy = current.status !== 'stopped' && (!live || live.has(session));
-        if (busy) { try { busy = !adapter.compactReady(current, this.pane(session)); } catch { busy = true; } }
-        if (busy) {
-          current.compacting.cancelling = true; current.compacting.error = event.error || 'compaction failed';
-          await this.persistSessions(); this.clearCompactionInput(session); if (!this.recoveringCompactions) this.watchCompaction(session);
-          return { ignored: true };
-        }
-        this.stopCompactionWatcher(session); current.compacting = null; current.context_tokens = adapter.contextTokens(current);
-        await this.persistSessions();
-        const forwarded = { type: 'compact-ended', session, thread_id: current.thread_id, ok: false, error: event.error || 'compaction failed', context_tokens: current.context_tokens, prepared: true };
+      const publish = async forwarded => {
         if (spooled) return { ok: true, event: forwarded };
-        await this.emitEvent(forwarded); return { ok: true };
-      }
-    }
-    const turnEndSeq = ['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type) ? (current.turn_end_seq = (current.turn_end_seq || 0) + 1) : null;
-    if (adapter.beforeTurnEvent) event = await adapter.beforeTurnEvent(this, current, event);
-    if (event.transcript_path) { current.source_transcript = event.transcript_path; await this.copyTranscript(current, event.transcript_path); }
-    let eventGeneration = null;
-    if (event.type === 'turn-ended') {
-      const result = adapter.onTurnEnded ? await adapter.onTurnEnded(current, event) : {};
-      if (result.ignored) return { ignored: true };
-      if (connectors.manifest(current.cli)?.capabilities.steps) {
-        await this.readSteps(current, { spoolOnly: spooled, flush: true });
-        // The hub closes any still-running steps at the turn boundary.
-        current.steps_state = { open: {}, yielded: null };
-      }
-      if (Number.isInteger(result.context_tokens) && result.context_tokens > 0) { current.context_tokens = result.context_tokens; event = { ...event, context_tokens: result.context_tokens }; }
-      let provenOrigin = false, evidenceAccount = null, evidenceGeneration = null;
-      if (stampedOrigin) {
-        provenOrigin = true; evidenceAccount = stampedOrigin.account; evidenceGeneration = stampedOrigin.generation;
-      } else if (!spooled) {
-        provenOrigin = true; evidenceAccount = current.account || defaultAccount(current.cli); evidenceGeneration = current.pane_generation || 1;
-      } else {
-        const root = adapter.usual ? path.resolve(current.account_dir || adapter.usual()) : (current.account_dir ? path.resolve(current.account_dir) : '');
-        const transcript = event.transcript_path || current.source_transcript;
-        const matchingRollout = !!(root && transcript && !path.relative(root, path.resolve(transcript)).startsWith('..'));
-        const paneStartMs = Number.isFinite(current.pane_started_ms) ? current.pane_started_ms : Date.parse(current.relaunched_at || current.created_at || '');
-        const eventMs = sanitizeIsoTimestamp(event.hook_timing?.bridge_started_at) ? Date.parse(event.hook_timing.bridge_started_at) : (Number.isFinite(spooledAt) ? spooledAt : NaN);
-        const gen = current.pane_generation || 1;
-        if (matchingRollout && ((gen === 1 && !current.relaunched_at) || (Number.isFinite(paneStartMs) && Number.isFinite(eventMs) && eventMs >= paneStartMs))) {
-          provenOrigin = true; evidenceAccount = current.account || defaultAccount(current.cli); evidenceGeneration = gen;
+        if (event.type === 'internal_agent' || this.emitEvent === MachineService.prototype.emitEvent) {
+          await this.spool('events', forwarded);
+          return { ok: true, drainEvents: true, waitDrain: event.type !== 'internal_agent' };
         }
-      }
-      eventGeneration = stampedOrigin ? stampedOrigin.generation : (provenOrigin ? evidenceGeneration : (current.pane_generation || 1));
-      if (result.model_evidence && provenOrigin) {
-        const isCurrentPane = evidenceAccount === (current.account || defaultAccount(current.cli)) && evidenceGeneration === (current.pane_generation || 1);
-        const launchEffort = isCurrentPane
-          ? current.effort
-          : (current.previous_pane && evidenceAccount === current.previous_pane.account && evidenceGeneration === current.previous_pane.generation
-            ? current.previous_pane.effort
-            : null);
-        event = {
-          ...event,
-          model_evidence: {
-            ...result.model_evidence,
-            account: evidenceAccount,
-            generation: evidenceGeneration,
-            ...(isSafeEffort(launchEffort) ? { launch_effort: launchEffort } : {}),
-          },
+        return { ok: true, emit: forwarded };
+      };
+      const forwardSourcePaneTurn = async (sourcePane) => {
+        const sourceView = {
+          name: current.name,
+          role: current.role,
+          cli: current.cli,
+          thread_id: current.thread_id,
+          account: sourcePane.account,
+          account_dir: sourcePane.account_dir,
+          codex_thread_id: sourcePane.codex_thread_id,
+          source_transcript: sourcePane.source_transcript,
+          usage_offset: sourcePane.usage_offset || 0,
+          pane_baseline: sourcePane.pane_baseline,
+          model: sourcePane.model,
+          command: sourcePane.command,
+          effort: sourcePane.effort,
+          pane_generation: sourcePane.generation,
         };
-        if (isSafeEffort(result.model_evidence.source_effort) && isCurrentPane) {
-          current.source_effort = result.model_evidence.source_effort;
+        const result = await adapter.onTurnEnded(sourceView, event);
+        if (result.ignored) return { ignored: true };
+        sourcePane.usage_offset = sourceView.usage_offset || 0;
+        let ev = { ...event };
+        if (result.model_evidence) {
+          ev = {
+            ...ev,
+            model_evidence: {
+              ...result.model_evidence,
+              account: sourcePane.account,
+              generation: sourcePane.generation,
+              ...(isSafeEffort(sourcePane.effort) ? { launch_effort: sourcePane.effort } : {}),
+            },
+          };
         }
-      }
-      if (result.submission && result.submission.id && (result.submission.state === 'done' || result.submission.state === 'aborted')) {
-        if (current.accepted_submits?.[result.submission.id]) {
-          current.accepted_submits[result.submission.id].state = result.submission.state;
-          current.accepted_submits[result.submission.id].accepted = true;
+        if (result.reading) {
+          const { reached, ...reading } = result.reading;
+          reading.account = sourcePane.account;
+          if (reached) reading.limited_until = limitedUntil(reading);
+          ev = { ...ev, reading };
         }
-        if (current.protected_submit?.id === result.submission.id) current.protected_submit.state = result.submission.state;
-        if (current.protected_submits) delete current.protected_submits[result.submission.id];
-        event = { ...event, submission: { id: result.submission.id, state: result.submission.state } };
-      }
-      if (current.codex_thread_id && current.source_transcript && current.protected_submits) {
-        for (const [pendingId, boundary] of Object.entries(current.protected_submits)) {
-          if (!boundary || (!boundary.unbound && boundary.thread_id && boundary.transcript_path)) continue;
-          boundary.unbound = false;
-          boundary.thread_id = current.codex_thread_id;
-          boundary.transcript_path = current.source_transcript;
-          if (!Number.isInteger(boundary.offset)) boundary.offset = 0;
-          if (current.protected_submit?.id === pendingId && current.protected_submit.created_at) boundary.created_at = current.protected_submit.created_at;
-        }
-      }
-      if (current.protected_submits && typeof adapter?.submissionOutcome === 'function') {
-        for (const [pendingId, boundary] of Object.entries(current.protected_submits)) {
-          if (pendingId === result.submission?.id) continue;
-          const outcome = await adapter.submissionOutcome({ ...current, protected_submit: boundary });
-          if (outcome && outcome.id === pendingId && (outcome.state === 'done' || outcome.state === 'aborted')) {
-            if (current.accepted_submits?.[pendingId]) current.accepted_submits[pendingId].state = outcome.state;
-            if (current.protected_submit?.id === pendingId) current.protected_submit.state = outcome.state;
-            delete current.protected_submits[pendingId];
+        const { session: _s, thread_id: _t, delivery_id: _d, hook_timing: _h, origin: _o, ...rest } = ev;
+        const forwarded = { ...rest, session, thread_id: current.thread_id, prepared: true, pane_generation: sourcePane.generation, ...(hookTiming ? { hook_timing: hookTiming } : {}) };
+        await this.persistSessions();
+        return publish(forwarded);
+      };
+      if (current.status === 'switching') {
+        if (current.role === 'lead' && typeof adapter?.onTurnEnded === 'function' && event.type === 'turn-ended' && stampedOrigin) {
+          const runningSw = Object.values(current.switches || {}).find(sw => sw?.state === 'running');
+          if (runningSw?.source_pane && stampedOrigin.account === runningSw.source_pane.account && stampedOrigin.generation === runningSw.source_pane.generation) {
+            return forwardSourcePaneTurn(runningSw.source_pane);
           }
         }
+        return { ignored: true };
       }
-      if (result.reading) {
-        const { reached, ...reading } = result.reading;
-        const isCurrentPane = !stampedOrigin || (stampedOrigin.account === (current.account || defaultAccount(current.cli)) && stampedOrigin.generation === (current.pane_generation || 1));
-        reading.account = stampedOrigin ? stampedOrigin.account : (current.account || defaultAccount(current.cli));
-        if (reached) reading.limited_until = limitedUntil(reading);
-        if (isCurrentPane && (!spooled || provenOrigin)) current.last_reading = reading;
-        event = { ...event, reading };
+      if (current.role === 'lead' && typeof adapter?.onTurnEnded === 'function' && event.type === 'turn-ended' && stampedOrigin && current.previous_pane && stampedOrigin.account === current.previous_pane.account && stampedOrigin.generation === current.previous_pane.generation) {
+        return forwardSourcePaneTurn(current.previous_pane);
       }
+      if (event.type === 'internal_agent') {
+        const payload = adapter.internalAgentHook?.(event.payload);
+        if (!payload) return { ignored: true };
+        event = { type: 'internal_agent', payload };
+      }
+      if (current.compacting) {
+        if (['turn-ended', 'prompt'].includes(event.type)) return { ignored: true };
+        if (['turn-failed', 'limit-hit'].includes(event.type)) {
+          const live = this.liveTmux();
+          let busy = current.status !== 'stopped' && (!live || live.has(session));
+          if (busy) { try { busy = !adapter.compactReady(current, this.pane(session)); } catch { busy = true; } }
+          if (busy) {
+            current.compacting.cancelling = true; current.compacting.error = event.error || 'compaction failed';
+            await this.persistSessions(); this.clearCompactionInput(session); if (!this.recoveringCompactions) this.watchCompaction(session);
+            return { ignored: true };
+          }
+          this.stopCompactionWatcher(session); current.compacting = null; current.context_tokens = adapter.contextTokens(current);
+          await this.persistSessions();
+          const forwarded = { type: 'compact-ended', session, thread_id: current.thread_id, ok: false, error: event.error || 'compaction failed', context_tokens: current.context_tokens, prepared: true };
+          return publish(forwarded);
+        }
+      }
+      const turnEndSeq = ['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type) ? (current.turn_end_seq = (current.turn_end_seq || 0) + 1) : null;
+      if (adapter.beforeTurnEvent) event = await adapter.beforeTurnEvent(this, current, event);
+      if (event.transcript_path) { current.source_transcript = event.transcript_path; await this.copyTranscript(current, event.transcript_path); }
+      let eventGeneration = null;
+      let matchedGeneration = null;
+      if (event.type === 'turn-ended') {
+        const result = adapter.onTurnEnded ? await adapter.onTurnEnded(current, event) : {};
+        if (result.ignored) return { ignored: true };
+        if (hasActiveManagedState(current)) matchedGeneration = await correlateGenuineHook(this, current, event, adapter);
+        if (connectors.manifest(current.cli)?.capabilities.steps) {
+          await this.readSteps(current, { spoolOnly: true, flush: true });
+          // The hub closes any still-running steps at the turn boundary.
+          current.steps_state = { open: {}, yielded: null };
+        }
+        if (Number.isInteger(result.context_tokens) && result.context_tokens > 0) { current.context_tokens = result.context_tokens; event = { ...event, context_tokens: result.context_tokens }; }
+        let provenOrigin = false, evidenceAccount = null, evidenceGeneration = null;
+        if (stampedOrigin) {
+          provenOrigin = true; evidenceAccount = stampedOrigin.account; evidenceGeneration = stampedOrigin.generation;
+        } else if (!spooled) {
+          provenOrigin = true; evidenceAccount = current.account || defaultAccount(current.cli); evidenceGeneration = current.pane_generation || 1;
+        } else {
+          const root = adapter.usual ? path.resolve(current.account_dir || adapter.usual()) : (current.account_dir ? path.resolve(current.account_dir) : '');
+          const transcript = event.transcript_path || current.source_transcript;
+          const matchingRollout = !!(root && transcript && !path.relative(root, path.resolve(transcript)).startsWith('..'));
+          const paneStartMs = Number.isFinite(current.pane_started_ms) ? current.pane_started_ms : Date.parse(current.relaunched_at || current.created_at || '');
+          const eventMs = sanitizeIsoTimestamp(event.hook_timing?.bridge_started_at) ? Date.parse(event.hook_timing.bridge_started_at) : (Number.isFinite(spooledAt) ? spooledAt : NaN);
+          const gen = current.pane_generation || 1;
+          if (matchingRollout && ((gen === 1 && !current.relaunched_at) || (Number.isFinite(paneStartMs) && Number.isFinite(eventMs) && eventMs >= paneStartMs))) {
+            provenOrigin = true; evidenceAccount = current.account || defaultAccount(current.cli); evidenceGeneration = gen;
+          }
+        }
+        eventGeneration = stampedOrigin ? stampedOrigin.generation : (provenOrigin ? evidenceGeneration : (current.pane_generation || 1));
+        if (result.model_evidence && provenOrigin) {
+          const isCurrentPane = evidenceAccount === (current.account || defaultAccount(current.cli)) && evidenceGeneration === (current.pane_generation || 1);
+          const launchEffort = isCurrentPane
+            ? current.effort
+            : (current.previous_pane && evidenceAccount === current.previous_pane.account && evidenceGeneration === current.previous_pane.generation
+              ? current.previous_pane.effort
+              : null);
+          event = {
+            ...event,
+            model_evidence: {
+              ...result.model_evidence,
+              account: evidenceAccount,
+              generation: evidenceGeneration,
+              ...(isSafeEffort(launchEffort) ? { launch_effort: launchEffort } : {}),
+            },
+          };
+          if (isSafeEffort(result.model_evidence.source_effort) && isCurrentPane) {
+            current.source_effort = result.model_evidence.source_effort;
+          }
+        }
+        if (result.submission && result.submission.id && (result.submission.state === 'done' || result.submission.state === 'aborted')) {
+          if (current.accepted_submits?.[result.submission.id]) {
+            current.accepted_submits[result.submission.id].state = result.submission.state;
+            current.accepted_submits[result.submission.id].accepted = true;
+          }
+          if (current.protected_submit?.id === result.submission.id) current.protected_submit.state = result.submission.state;
+          if (current.protected_submits) delete current.protected_submits[result.submission.id];
+          event = { ...event, submission: { id: result.submission.id, state: result.submission.state } };
+        }
+        if (current.codex_thread_id && current.source_transcript && current.protected_submits) {
+          for (const [pendingId, boundary] of Object.entries(current.protected_submits)) {
+            if (!boundary || (!boundary.unbound && boundary.thread_id && boundary.transcript_path)) continue;
+            boundary.unbound = false;
+            boundary.thread_id = current.codex_thread_id;
+            boundary.transcript_path = current.source_transcript;
+            if (!Number.isInteger(boundary.offset)) boundary.offset = 0;
+            if (current.protected_submit?.id === pendingId && current.protected_submit.created_at) boundary.created_at = current.protected_submit.created_at;
+          }
+        }
+        if (current.protected_submits && typeof adapter?.submissionOutcome === 'function') {
+          for (const [pendingId, boundary] of Object.entries(current.protected_submits)) {
+            if (pendingId === result.submission?.id) continue;
+            const outcome = await adapter.submissionOutcome({ ...current, protected_submit: boundary });
+            if (outcome && outcome.id === pendingId && (outcome.state === 'done' || outcome.state === 'aborted')) {
+              if (current.accepted_submits?.[pendingId]) current.accepted_submits[pendingId].state = outcome.state;
+              if (current.protected_submit?.id === pendingId) current.protected_submit.state = outcome.state;
+              delete current.protected_submits[pendingId];
+            }
+          }
+        }
+        if (result.reading) {
+          const { reached, ...reading } = result.reading;
+          const isCurrentPane = !stampedOrigin || (stampedOrigin.account === (current.account || defaultAccount(current.cli)) && stampedOrigin.generation === (current.pane_generation || 1));
+          reading.account = stampedOrigin ? stampedOrigin.account : (current.account || defaultAccount(current.cli));
+          if (reached) reading.limited_until = limitedUntil(reading);
+          if (isCurrentPane && (!spooled || provenOrigin)) current.last_reading = reading;
+          event = { ...event, reading };
+        }
+      }
+      if (['turn-failed', 'limit-hit'].includes(event.type)) invalidateManagedTurn(current, event.type);
+      if (['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type)) {
+        this.idleSince?.delete(session); current.turn_active = false; await this.persistSessions();
+      }
+      if (event.type === 'usage-source') {
+        const reading = connectors.manifest(current.cli).capabilities.usageEvents ? adapter.usageFrom(event.payload) : null;
+        if (!reading) return { ignored: true };
+        reading.account = current.account || defaultAccount(current.cli);
+        current.last_reading = reading; await this.persistSessions();
+        event = { type: 'usage', reading };
+      }
+      if (event.type === 'limit-hit') event = { ...event, limited_until: limitedUntil(current.last_reading) };
+      if (event.type === 'prompt' && event.notification_type !== 'permission_prompt') return { ignored: true };
+      const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, hook_timing: ignoredHookTiming, origin: ignoredOrigin, ...rest } = event;
+      const forwarded = { ...rest, session, thread_id: current.thread_id, prepared: true, ...(hookTiming ? { hook_timing: hookTiming } : {}), ...(turnEndSeq !== null ? { turn_end_seq: turnEndSeq } : {}), ...(eventGeneration !== null ? { pane_generation: eventGeneration } : {}), ...(matchedGeneration ? { generation: matchedGeneration } : {}) };
+      if (event.type === 'prompt') { current.prompt_open = true; await this.persistSessions(); }
+      return publish(forwarded);
+    });
+    if (outcome.drainEvents) {
+      if (outcome.waitDrain) await this.drainSpool('events');
+      else this.drainSpool('events').catch(error => this.log(error));
+    } else if (outcome.emit) {
+      await this.emitEvent(outcome.emit);
     }
-    if (['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type)) {
-      this.idleSince?.delete(session); current.turn_active = false; await this.persistSessions();
-    }
-    if (event.type === 'usage-source') {
-      const reading = connectors.manifest(current.cli).capabilities.usageEvents ? adapter.usageFrom(event.payload) : null;
-      if (!reading) return { ignored: true };
-      reading.account = current.account || defaultAccount(current.cli);
-      current.last_reading = reading; await this.persistSessions();
-      event = { type: 'usage', reading };
-    }
-    if (event.type === 'limit-hit') event = { ...event, limited_until: limitedUntil(current.last_reading) };
-    if (event.type === 'prompt' && event.notification_type !== 'permission_prompt') return { ignored: true };
-    const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, hook_timing: ignoredHookTiming, origin: ignoredOrigin, ...rest } = event;
-    const forwarded = { ...rest, session, thread_id: current.thread_id, prepared: true, ...(hookTiming ? { hook_timing: hookTiming } : {}), ...(turnEndSeq !== null ? { turn_end_seq: turnEndSeq } : {}), ...(eventGeneration !== null ? { pane_generation: eventGeneration } : {}) };
-    if (event.type === 'prompt') { current.prompt_open = true; await this.persistSessions(); }
-    if (spooled) return { ok: true, event: forwarded };
-    if (event.type === 'internal_agent') {
-      // A synchronous provider hook only waits for local durable acceptance.
-      await this.spool('events', forwarded);
-      this.drainSpool('events').catch(error => this.log(error));
-      return { ok: true };
-    }
-    await this.emitEvent(forwarded);
-    return { ok: true };
+    if (outcome.drainEvents || outcome.emit) return { ok: true };
+    return outcome;
   }
   // Spec "Branches and checkouts": a sub-lead removes a worker's worktree once that worker is done and merged.
   async removeWorkerWorktree(caller, workerName, cwd) {
@@ -3599,7 +3722,14 @@ class MachineService {
         if (request.method === 'POST' && pathBits[3] === 'compact' && pathBits.length === 4) return send(response, 200, await this.compact(name));
         if (request.method === 'POST' && pathBits[3] === 'submit' && pathBits.length === 4) { const input = await bodyOf(request); const result = await this.submit(name, String(input.text || ''), { submitId: input.submit_id, midTurn: input.mid_turn === true }); return send(response, 200, result); }
         if (request.method === 'GET' && pathBits[3] === 'submit' && pathBits.length === 5) return send(response, 200, await this.getSubmissionStatus(name, decodeURIComponent(pathBits[4])));
-        if (request.method === 'POST' && pathBits[3] === 'keys') { const input = await bodyOf(request); return send(response, 200, this.raw(name, String(input.keys || ''))); }
+        if (request.method === 'POST' && pathBits[3] === 'keys') { const input = await bodyOf(request); return send(response, 200, await this.rawKeys(name, String(input.keys || ''))); }
+      }
+      if (pathBits[0] === 'v1' && pathBits[1] === 'managed-turns' && pathBits[2] && pathBits.length === 4 && request.method === 'POST') {
+        await this.authorize(request, 'hub');
+        const name = decodeURIComponent(pathBits[2]);
+        const input = await bodyOf(request);
+        if (pathBits[3] === 'submit') return send(response, 200, await this.managedSubmit(name, input));
+        if (pathBits[3] === 'recover') return send(response, 200, await this.managedRecover(name, input));
       }
       if (request.method === 'POST' && url.pathname === '/v1/commands/start') {
         await this.authorize(request, 'hub');

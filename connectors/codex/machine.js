@@ -190,12 +190,16 @@ function internalAgentSource(session) {
     }
   };
 }
+const { createManagedTurnHelpers } = require('./managed-turn');
 const lastAside = text => text.split('\n').map(x => x.trim()).filter(Boolean).pop();
 const validEffort = value => typeof value === 'string' && value.trim() ? value.trim() : null;
 const normalizeText = value => String(value ?? '').replace(/\r\n/g, '\n').trim();
 function extractUserTexts(row) {
   const p = row?.payload;
   if (row?.type === 'event_msg' && p?.type === 'user_message' && typeof p.message === 'string') return [p.message];
+  if (row?.type === 'event_msg' && p?.type === 'item_completed' && p.item?.type === 'UserMessage' && Array.isArray(p.item.content)) {
+    return p.item.content.filter(part => ['text', 'input_text'].includes(part?.type) && typeof part.text === 'string').map(part => part.text);
+  }
   if (row?.type === 'response_item' && p?.type === 'message' && p?.role === 'user') {
     const content = p.content;
     const parts = typeof content === 'string' ? [content] : Array.isArray(content) ? content.map(x => typeof x === 'string' ? x : x?.text || '') : [];
@@ -318,7 +322,7 @@ function correlateSubmission(records, boundary) {
     } else if (rec.start >= offset) {
       const rowMs = typeof row?.timestamp === 'string' ? Date.parse(row.timestamp) : NaN;
       const timeOk = !requireAfterCreated || (Number.isFinite(createdMs) && Number.isFinite(rowMs) && rowMs > createdMs);
-      if (timeOk) {
+      if (timeOk && (p.type !== 'item_completed' || p.turn_id === currentTurnId)) {
         const texts = extractUserTexts(row);
         if (texts.length && !matchedTurnId && matchesInput(texts, boundary.text)) {
           if (currentTurnId) matchedTurnId = currentTurnId;
@@ -374,11 +378,13 @@ module.exports = {
   asideArgv(input, context) { return ['codex', 'exec', ...(input.access === 'full' ? ['--dangerously-bypass-approvals-and-sandbox'] : ['-s', 'read-only']), '--json', '-m', input.model, ...(input.effort ? ['-c', `model_reasoning_effort=${input.effort}`] : []), ...context.servers.flatMap(name => ['-c', `mcp_servers.${/^[A-Za-z0-9_-]+$/.test(name) ? name : JSON.stringify(name)}.enabled=false`]), '--disable', 'apps', input.mode, input.from, '-']; },
   loginCommand() { return ['codex', 'login', '--device-auth']; },
   parseLogin(pane) { const url = pane.match(/https:\/\/auth\.openai\.com\/[^\s]+/)?.[0] || null; const code = pane.match(/\b[A-Z0-9]{4}-[A-Z0-9]{4,}\b/)?.[0] || null; return url && code ? { url, code, wantsCode: false } : null; },
-  async submissionBoundary(session, text, id) {
+  async submissionBoundary(session, text, id, managed) {
     const threadId = session.codex_thread_id || null;
     const file = threadId ? (session.source_transcript || await this.findTranscript(session, session.account_dir)) : null;
     let offset = 0;
-    if (file) {
+    if (file && managed?.file === file && Number.isInteger(managed.boundary_offset)) {
+      offset = managed.boundary_offset;
+    } else if (file) {
       const data = await fs.promises.readFile(file).catch(() => null);
       if (data && data.length) {
         const lastNl = data.lastIndexOf(0x0a);
@@ -540,4 +546,7 @@ module.exports = {
     });
   },
   seed(dir, id) { c.seed(dir, usual(), 'AGENTS.md', 'codex', id); },
+  ...createManagedTurnHelpers({
+    usageFrom: source => module.exports.usageFrom(source),
+  }),
 };

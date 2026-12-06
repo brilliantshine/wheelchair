@@ -248,11 +248,36 @@ function refreshProjectTools(thread) {
   stored.card_names = names;
 }
 
+function publicQueueEntry(entry) {
+  if (!entry || typeof entry !== 'object') return entry;
+  const { _managed_retry, ...publicEntry } = entry;
+  return publicEntry;
+}
+
+function publicQueues(queues) {
+  if (!queues || typeof queues !== 'object') return queues;
+  return Object.fromEntries(
+    Object.entries(queues).map(([name, queue]) => [
+      name,
+      Array.isArray(queue) ? queue.filter(entry => entry.source !== 'consultation').map(publicQueueEntry) : queue,
+    ]),
+  );
+}
+
 function publicSession(session) {
-  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, ...value } = session;
-  if (value.queue) value.queue = value.queue.filter(entry => entry.source !== 'consultation');
+  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, ...value } = session;
+  if (value.queue) value.queue = value.queue.filter(entry => entry.source !== 'consultation').map(publicQueueEntry);
   if (sign_in_request?.active) value.waiting_for_sign_in = true;
   return value;
+}
+
+function isCodexSession(target) {
+  const manifest = (target?.cli && connectors.manifest(target.cli)) || (target?.provider && connectors.byProvider(target.provider));
+  return Boolean(manifest?.cli && connectors.hub(manifest.cli)?.managedTurnRecovery === true);
+}
+
+function isManagedTurnEligibleSession(thread, target) {
+  return Boolean(thread && target && !special(thread) && target.role === 'lead' && isCodexSession(target));
 }
 
 function newSessionName(thread, role) {
@@ -672,10 +697,73 @@ function held(target) {
 
 // `midTurn` skips only the wait for the turn to end; a held or unready session still waits.
 function canDeliver(hub, thread, target, midTurn = false) {
-  return Boolean(!require('./handoff.js').frozen(hub, thread) && target.live && target.ready && (target.turn_ended || midTurn) && !held(target) && target.queue?.length);
+  const head = target.queue?.[0];
+  const hasAmbiguousRetry = Boolean(head?.submit_id && head._managed_retry?.ambiguous && head._managed_retry.session === target.name);
+  return Boolean(
+    !require('./handoff.js').frozen(hub, thread)
+    && target.live
+    && target.ready
+    && (target.turn_ended || midTurn)
+    && !held(target)
+    && (midTurn || !target.managed_turn_guard?.superseded || hasAmbiguousRetry)
+    && target.queue?.length
+  );
+}
+
+async function settleExpiredLimit(hub, thread, target, { deliver: deliverNow = false } = {}) {
+  if (!target.live || target.recovery || !target.limited_until || !(Date.parse(target.limited_until) <= Date.now())) return false;
+  if (require('./handoff.js').frozen(hub, thread)) return false;
+  delete target.limited_until;
+  await enqueue(hub, thread, target.name, 'Continue.', 'app', true, { save: true, deliver: deliverNow });
+  return true;
+}
+
+function isValidGeneration(value) {
+  return typeof value === 'string' && value.length > 0;
+}
+
+function canRecover(hub, thread, target) {
+  return Boolean(
+    isManagedTurnEligibleSession(thread, target)
+    && !require('./handoff.js').frozen(hub, thread)
+    && target.live
+    && target.ready
+    && target.turn_ended === false
+    && isValidGeneration(target.managed_turn_generation)
+    && !held(target)
+    && target.queue?.length
+  );
+}
+
+async function recoverManagedTurn(hub, thread, target) {
+  if (!canRecover(hub, thread, target)) return false;
+  const gen = target.managed_turn_generation;
+  let result;
+  try {
+    result = await hub.call(
+      thread.machine,
+      `/v1/managed-turns/${encodeURIComponent(target.name)}/recover`,
+      'POST',
+      { generation: gen },
+      10_000,
+    );
+  } catch {
+    return false;
+  }
+  const completion = result?.completion;
+  if (!completion || !isValidGeneration(completion.delivery_id) || !Number.isInteger(completion.turn_end_seq)) return false;
+  if (completion.type !== 'turn-ended' || completion.session !== target.name || completion.generation !== gen) return false;
+  if (!target.live || !target.ready || target.turn_ended !== false || target.managed_turn_generation !== gen) return false;
+  await event(hub, { ...completion, thread_id: thread.id }, new Date().toISOString(), { recovered: true, deliver: false, thread });
+  return true;
 }
 
 async function deliver(hub, thread, target, { midTurn = false } = {}) {
+  if (!midTurn && target.managed_turn_guard) {
+    await settleExpiredLimit(hub, thread, target, { deliver: false });
+  } else if (target.managed_turn_guard && await settleExpiredLimit(hub, thread, target, { deliver: false })) {
+    return deliver(hub, thread, target, { midTurn: false });
+  }
   if (!canDeliver(hub, thread, target, midTurn)) return false;
   const protectedLead = leadRecovery.isProtectedLead(target);
   let dropped = false;
@@ -688,9 +776,11 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   }
   if (dropped) { await hub.save(thread); if (!canDeliver(hub, thread, target, midTurn)) return false; }
   const next = target.queue[0];
-  let submitted = next.text;
-  let deliveredStyleVersion;
-  if (next.source !== 'consultation' && target.role === 'lead' && target.live) {
+  const managedEligible = !midTurn && isManagedTurnEligibleSession(thread, target);
+  const retryState = next._managed_retry && next._managed_retry.session === target.name ? next._managed_retry : null;
+  let submitted = retryState ? retryState.text : next.text;
+  let deliveredStyleVersion = retryState ? retryState.style_version : undefined;
+  if (!retryState && next.source !== 'consultation' && target.role === 'lead' && target.live) {
     const settings = await settingsStore.load(hub);
     const version = target.style_version ?? 0;
     if (version < settings.style_version) {
@@ -698,30 +788,106 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
       deliveredStyleVersion = settings.style_version;
     }
   }
-  // Submission is the acknowledgement.  Do not discard a message or mark the session busy
-  // until the machine accepted it; a transient service failure must leave it retryable.
-  const hadSubmitId = Boolean(next.submit_id);
-  next.submit_id ||= crypto.randomUUID();
-  if (protectedLead && next.source !== 'consultation' && !hadSubmitId) {
+  if (midTurn && target.managed_turn_generation !== undefined) {
+    delete target.managed_turn_generation;
     await hub.save(thread);
   }
+  // Submission is the acknowledgement.  Do not discard a message or mark the session busy
+  // until the machine accepted it; a transient service failure must leave it retryable.
+  const hadSubmitId = Boolean(next.submit_id) && (!next._managed_retry || next._managed_retry.session === target.name);
+  if (!hadSubmitId) {
+    delete next._managed_retry;
+    next.submit_id = crypto.randomUUID();
+  }
+  if (protectedLead && next.source !== 'consultation' && !hadSubmitId) await hub.save(thread);
   let submitResult;
+  let alreadyHandled = false;
+  let usedLegacyFallback = false;
   try {
-    const payload = { text: submitted, submit_id: next.submit_id, ...(midTurn ? { mid_turn: true } : {}) };
-    const result = next.source === 'consultation' ? await require('./consultation.js').submit(hub, thread, target, next, payload) : await hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(target.name)}/submit`, 'POST', payload, 10_000);
-    if (result === null) { target.queue.shift(); thread.queues[target.name] = target.queue; await hub.save(thread); return deliver(hub, thread, target, { midTurn }); }
-    submitResult = result;
-    if (midTurn && Number.isInteger(result?.turn_end_seq)) target.min_turn_end_seq = Math.max(target.min_turn_end_seq || 0, result.turn_end_seq);
+    if (next.source === 'consultation') {
+      const payload = { text: submitted, submit_id: next.submit_id, ...(midTurn ? { mid_turn: true } : {}) };
+      const result = await require('./consultation.js').submit(hub, thread, target, next, payload);
+      if (result === null) { target.queue.shift(); thread.queues[target.name] = target.queue; await hub.save(thread); return deliver(hub, thread, target, { midTurn }); }
+      submitResult = result;
+      if (midTurn && Number.isInteger(result?.turn_end_seq)) target.min_turn_end_seq = Math.max(target.min_turn_end_seq || 0, result.turn_end_seq);
+    } else if (managedEligible) {
+      const guard = target.managed_turn_guard
+        ? { generation: target.managed_turn_guard.generation, delivery_id: target.managed_turn_guard.delivery_id }
+        : undefined;
+      const payload = { text: submitted, submit_id: next.submit_id, ...(guard ? { guard } : {}) };
+      let result;
+      try {
+        result = await hub.call(thread.machine, `/v1/managed-turns/${encodeURIComponent(target.name)}/submit`, 'POST', payload, 10_000);
+      } catch (error) {
+        const canFallback = !guard && !retryState?.managed_ambiguous && (
+          (error.status === 404 && error.message === 'not found')
+          || (error.status === 501 && error.message === 'managed turns unsupported')
+        );
+        if (!canFallback) throw error;
+        usedLegacyFallback = true;
+        result = await hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(target.name)}/submit`, 'POST', { text: submitted, submit_id: next.submit_id }, 10_000);
+      }
+      submitResult = result;
+      delete next._managed_retry;
+      delete target.managed_turn_guard;
+      if (!usedLegacyFallback && Number.isInteger(result?.turn_end_seq)) {
+        target.min_turn_end_seq = Math.max(target.min_turn_end_seq || 0, result.turn_end_seq);
+      }
+      if (!usedLegacyFallback && isValidGeneration(result?.generation)) {
+        if (Array.isArray(target.handled_managed_generations) && target.handled_managed_generations.includes(result.generation)) {
+          alreadyHandled = true;
+        } else if (!['done', 'aborted'].includes(result.submission?.state)) {
+          target.managed_turn_generation = result.generation;
+        }
+      } else {
+        delete target.managed_turn_generation;
+      }
+    } else {
+      const payload = { text: submitted, submit_id: next.submit_id, ...(midTurn ? { mid_turn: true } : {}) };
+      const result = await hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(target.name)}/submit`, 'POST', payload, 10_000);
+      submitResult = result;
+      if (midTurn && Number.isInteger(result?.turn_end_seq)) target.min_turn_end_seq = Math.max(target.min_turn_end_seq || 0, result.turn_end_seq);
+    }
   } catch (error) {
+    const initialRefusedConn = !error.status && (error.code === 'ECONNREFUSED' || error.cause?.code === 'ECONNREFUSED');
+    const hadAmbiguous = Boolean(retryState?.ambiguous);
     if (error.status === 409 && error.message?.includes('session is compacting')) {
-      if (!hadSubmitId) delete next.submit_id;
+      if (!hadSubmitId && !hadAmbiguous) { delete next.submit_id; delete next._managed_retry; }
       target.compacting = true;
       target.compacting_since = new Date().toISOString();
+      delete target.managed_turn_generation;
       delete target.delivery_error;
       await hub.save(thread);
       return false;
     }
-    if (next.source !== 'consultation' && !hadSubmitId && ((protectedLead && error.status >= 400 && error.status < 500) || (!error.status && (error.code === 'ECONNREFUSED' || error.cause?.code === 'ECONNREFUSED')))) delete next.submit_id;
+    if (managedEligible) {
+      const guardTempBlocked = error.status === 409 && error.message === 'managed turn guard temporarily blocked';
+      const guardSuperseded = error.status === 409 && error.message === 'managed turn guard superseded';
+      const definiteRefusal = initialRefusedConn
+        || guardTempBlocked
+        || guardSuperseded
+        || error.status === 400
+        || error.status === 404;
+      if (guardSuperseded && target.managed_turn_guard) {
+        target.managed_turn_guard.superseded = true;
+      }
+      if (definiteRefusal) {
+        if (!hadSubmitId && !hadAmbiguous) {
+          delete next.submit_id;
+          delete next._managed_retry;
+        }
+      } else {
+        next._managed_retry = {
+          session: target.name,
+          text: submitted,
+          ...(deliveredStyleVersion !== undefined ? { style_version: deliveredStyleVersion } : {}),
+          ambiguous: true,
+          ...((retryState?.managed_ambiguous || !usedLegacyFallback) ? { managed_ambiguous: true } : {}),
+        };
+      }
+    } else if (next.source !== 'consultation' && !hadSubmitId && (initialRefusedConn || (protectedLead && error.status >= 400 && error.status < 500))) {
+      delete next.submit_id;
+    }
     target.delivery_error = { text: error.message || String(error), at: new Date().toISOString() };
     await hub.save(thread);
     return false;
@@ -735,7 +901,7 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
     target.active_submit_id = receipt.id;
   }
   if (next.peer) require('./peer-log.js').append(thread, { at: new Date().toISOString(), ...next.peer, direction: 'received', text: next.text.slice(`[wc:from ${next.peer.session}] [thread ${next.peer.thread}: ${next.peer.title}] ${next.peer.question ? `[question ${next.peer.question}] ` : ''}`.length) });
-  if (quiet.watched(target)) target.owes_reply = true;
+  if (!alreadyHandled && !terminalReceipt && quiet.watched(target)) target.owes_reply = true;
   if (target.role === 'designer' && target.finished && next.source === 'session' && target.started_by && next.text.startsWith(`[wc:from ${target.started_by}] `)) target.finished = false;
   delete target.awaiting_answer;
   delete target.quiet_check_at;
@@ -747,7 +913,7 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
       endTurn(target, target.turn_ended_at);
       target.turn_ended = true;
     }
-  } else {
+  } else if (!alreadyHandled) {
     target.turn_ended = false;
     target.turn_started_at = new Date().toISOString();
     beginTurn(target, target.turn_started_at);
@@ -769,6 +935,9 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   const trimmed = thread.sent.splice(0, Math.max(0, thread.sent.length - 500));
   await hub.appendSent(thread, trimmed);
   await hub.save(thread);
+  if (alreadyHandled && canDeliver(hub, thread, target, midTurn)) {
+    await deliver(hub, thread, target, { midTurn });
+  }
   return true;
 }
 
@@ -880,8 +1049,10 @@ async function requestCompact(hub, threadId, name, turnEndedAt, machine) {
     const thread = await hub.thread(threadId);
     const target = thread.sessions.find(s => s.name === name);
     if (!target) return;
-    if (accepted) target.last_compacted_turn_at = turnEndedAt;
-    else {
+    if (accepted) {
+      target.last_compacted_turn_at = turnEndedAt;
+      delete target.managed_turn_generation;
+    } else {
       target.compacting = false;
       delete target.compacting_since;
     }
@@ -889,8 +1060,8 @@ async function requestCompact(hub, threadId, name, turnEndedAt, machine) {
     if (!accepted) await deliver(hub, thread, target);
   });
 }
-async function event(hub, payload, receivedAt = new Date().toISOString()) {
-  const thread = await hub.thread(payload.thread_id);
+async function event(hub, payload, receivedAt = new Date().toISOString(), { recovered = false, deliver: shouldDeliver = true, thread: loadedThread = null } = {}) {
+  const thread = loadedThread || await hub.thread(payload.thread_id);
   thread.delivered_ids ||= [];
   if (payload.delivery_id && thread.delivered_ids.includes(payload.delivery_id)) {
     return { ok: true, duplicate: true };
@@ -959,7 +1130,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
       }
     }
   }
-  const downgradeHandled = await leadRecovery.handleDowngradeEvent(hub, thread, target, payload, receivedAt);
+  const downgradeHandled = !recovered && await leadRecovery.handleDowngradeEvent(hub, thread, target, payload, receivedAt);
   const limit = type === 'limit-hit' ? payload.limited_until : payload.reading?.limited_until;
   const limitEnded = type === 'limit-hit' || Boolean(payload.reading?.limited_until);
   if (downgradeHandled || target.recovery) {
@@ -980,13 +1151,14 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
     const prior = readings[target.account] || { account: target.account, machine: thread.machine, five_hour: null, week: null };
     await usage.record(hub, { ...prior, at: new Date(Math.max(Date.now(), Date.parse(prior.at) + 1 || 0)).toISOString(), limited_until: limit }, { receivedAt, limitOnly: true });
     target.limited_until = limit;
-    if (target.live && !target.switching && connectors.byProvider(target.provider)?.capabilities.liveSwitch) {
+    if (!recovered && target.live && !target.switching && connectors.byProvider(target.provider)?.capabilities.liveSwitch) {
       const selection = await chooseSwitch(hub, thread, target);
       if (selection) {
         const id = crypto.randomUUID(), from = target.account, account = selection.account;
         target.switching = { id, to: account.id, at: new Date().toISOString(), from, source_generation: target.pane_generation ?? null };
         delete target.limited_until;
         delete target.quiet_check_at;
+        delete target.managed_turn_generation;
         pendingSwitch = { id, from, account, request: { machine: thread.machine, body: { switch_id: id, account: { id: account.id, dir: account.id === `default-${target.provider}` ? null : `~/.wheelchair/accounts/${account.id}` }, model: target.model ?? null, ...sessionProject(thread) } } };
       }
     }
@@ -1031,6 +1203,8 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
     } else {
       applyProjectTools(thread, payload);
       if (target.switching) {
+        delete target.managed_turn_guard;
+        delete target.managed_turn_generation;
         const ls = {
           id: target.switching.id,
           from: target.switching.from || target.account,
@@ -1083,6 +1257,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
   if (type === 'compact-ended') {
     target.compacting = false;
     delete target.compacting_since;
+    delete target.managed_turn_generation;
     target.context_tokens = Number.isInteger(payload.context_tokens) ? payload.context_tokens : null;
   }
   const permission = type === 'prompt' && payload.notification_type === 'permission_prompt';
@@ -1113,17 +1288,34 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
     thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
   }
   let compact = false;
-  if (!staleTurnEnd && turnEnded && target.live && target.ready && target.turn_ended && !held(target) && !target.finished && connectors.byProvider(target.provider)?.capabilities.runtimeCompact === true) {
+  if (!effectiveStaleTurnEnd && turnEnded && target.live && target.ready && target.turn_ended && !held(target) && !target.finished && connectors.byProvider(target.provider)?.capabilities.runtimeCompact === true) {
     const settings = await settingsStore.load(hub);
     const limit = settings.compaction_limits?.[target.provider] ?? null;
     if (Number.isInteger(limit) && limit > 0 && Number.isInteger(target.context_tokens) && target.context_tokens >= limit && target.last_compacted_turn_at !== target.turn_ended_at) {
       target.compacting = true;
       target.compacting_since = new Date().toISOString();
+      delete target.managed_turn_generation;
       compact = true;
     }
   }
   const appliedLimit = Boolean(limit && Number.isFinite(Date.parse(limit)));
-  const appliedTurnEnd = !staleTurnEnd && (turnEnded || type === 'turn-failed' || appliedLimit);
+  const appliedTurnEnd = !effectiveStaleTurnEnd && (turnEnded || type === 'turn-failed' || appliedLimit);
+  if (appliedTurnEnd) {
+    if ((recovered || target.managed_turn_guard || target.managed_turn_generation || isValidGeneration(payload.generation)) && Number.isInteger(payload.turn_end_seq)) {
+      target.min_turn_end_seq = Math.max(target.min_turn_end_seq || 0, payload.turn_end_seq);
+    }
+    delete target.managed_turn_generation;
+    if (recovered) {
+      if (turnEnded && isValidGeneration(payload.generation) && typeof payload.delivery_id === 'string') {
+        target.managed_turn_guard = { generation: payload.generation, delivery_id: payload.delivery_id };
+      }
+    } else {
+      delete target.managed_turn_guard;
+      if (isValidGeneration(payload.generation)) {
+        target.handled_managed_generations = [...(target.handled_managed_generations || []).filter(g => g !== payload.generation), payload.generation].slice(-20);
+      }
+    }
+  }
   await hub.save(thread);
   if (appliedTurnEnd) {
     emitAppliedTrace(hub, target, type, turnEnded, payload, nowIso());
@@ -1140,7 +1332,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
     if (freshTarget?.recovery) await leadRecovery.tick(hub, freshThread, freshTarget, { applyProjectTools, enqueue, deliver });
   }).catch(() => {}));
   if (!effectiveStaleTurnEnd) deliveryTargets.add(target.name);
-  for (const name of deliveryTargets) await deliver(hub, thread, session(thread, name));
+  if (shouldDeliver) for (const name of deliveryTargets) await deliver(hub, thread, session(thread, name));
   return { ok: true };
 }
 
@@ -1268,6 +1460,8 @@ async function stopManagedSession(hub, thread, target) {
   target.compacting = false;
   delete target.compacting_since;
   leadRecovery.clearOnStop(thread, target);
+  delete target.managed_turn_generation;
+  delete target.managed_turn_guard;
   refreshProjectTools(thread);
   quiet.reset(thread, target, true);
   if (result?.end_reason && wasLive) await notifyEnded(hub, thread, target);
@@ -1381,6 +1575,8 @@ async function pollDead(hub) {
           target.status = 'ended';
           refreshProjectTools(thread);
           leadRecovery.clearOnStop(thread, target);
+          delete target.managed_turn_generation;
+          delete target.managed_turn_guard;
           quiet.reset(thread, target, true);
           changed = true;
           await notifyEnded(hub, thread, target);
@@ -1433,11 +1629,11 @@ async function releaseLimits(hub) {
     const thread = await hub.thread(listed.id);
     if (require('./handoff.js').frozen(hub, thread)) return;
     for (const target of thread.sessions) if (target.live && target.limited_until && Date.parse(target.limited_until) <= Date.now()) {
-      delete target.limited_until;
       if (target.recovery) {
+        delete target.limited_until;
         await leadRecovery.tick(hub, thread, target, { applyProjectTools, enqueue, deliver });
       } else {
-        await enqueue(hub, thread, target.name, 'Continue.', 'app', true);
+        await settleExpiredLimit(hub, thread, target, { deliver: true });
       }
     }
   });
@@ -1463,6 +1659,8 @@ async function retryQueues(hub) {
               await hub.save(thread);
             }
           }
+          if (target.managed_turn_guard) await settleExpiredLimit(hub, thread, target, { deliver: false });
+          if (canRecover(hub, thread, target)) await recoverManagedTurn(hub, thread, target);
           if (canDeliver(hub, thread, target)) await deliver(hub, thread, target);
         }
       });
@@ -1490,6 +1688,8 @@ module.exports = {
   takeBack,
   isTakeBackableUserEntry,
   releaseLimits,
+  settleExpiredLimit,
+  publicQueues,
   publicSession,
   newSessionName,
   resolveModel,

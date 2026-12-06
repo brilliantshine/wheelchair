@@ -156,7 +156,7 @@ async function withPrivateContext(work, opts = {}) {
       return handleBroker(request, response, machineName);
     }
 
-    if (request.method === 'POST' && /^\/v1\/sessions\/[^/]+\/submit$/.test(request.url)) {
+    if (request.method === 'POST' && /^\/v1\/(?:sessions|managed-turns)\/[^/]+\/submit$/.test(request.url)) {
       const body = await readJson(request);
       const name = decodeURIComponent(request.url.split('/')[3]);
       const key = `${name}:${body.submit_id}`;
