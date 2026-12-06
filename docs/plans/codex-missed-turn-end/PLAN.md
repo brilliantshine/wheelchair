@@ -160,6 +160,8 @@ Empty.
 
 ### Round 7 — 2026-12-06
 
+**Lanes:** gemini / gemini-4-neon (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round 6:** Reconcile an already applied genuine end with the matching delayed acknowledgment. Retry temporary guard obstructions without waiting for a turn that never started. Resume a pending switch on restart and preserve Take back after a definite first pre-paste refusal.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
