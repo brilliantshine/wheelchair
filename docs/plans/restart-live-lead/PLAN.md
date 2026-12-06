@@ -37,7 +37,7 @@ created: 2026-12-06
 - Use the managed session stop lifecycle. For a waiting lead, remove it from the wait queue through that lifecycle. For a running lead, require a confirmed stop of the named machine session before starting a replacement. A pending or failed stop surfaces an error and starts nothing. Account for a machine that reports a session stopped while its process is still running. Keep stop behavior for other requests compatible.
 - Reuse normal restart placement, worktree, branch and restart context. Preserve saved files, commits and cards. An active turn is interrupted and may be incomplete.
 - Persist the replacement identity, fresh restart context and queue handoff before the machine can start that replacement. Keep the restart recoverable if the hub stops between confirming the old lead's exit and launching the replacement, or while launch is in progress. Restore or retry the same replacement identity after a lost start response, using the machine's same-name start behavior and existing unanswered-start handling. A fresh identity is allowed only after reconciling the earlier attempt as definitively stopped or never started. A known start failure leaves queued messages available for ordinary stopped-lead retry. Concurrent or retried live requests with the old name cannot restart a replacement, including one that is waiting.
-- Other managed sessions keep running. Preserve their ownership records. For a deliberately replaced lead, route later same-thread messages, result cards, reviewer/verifier reports, child turn failures and child session-ended notices to its current successor, or hold them for the next lead. Record the deliberate restart and the forwarding relationship so they survive hub restarts and an ordinary stopped-lead retry. Keep existing routing for other recipients.
+- Other managed sessions keep running. Preserve their ownership records. Resolve a stopped lead addressed by a same-thread message, result card, reviewer/verifier report, child turn failure or child session-ended notice to the current live lead on that thread. If none is live, keep the notification in the addressed lead's queue for ordinary restart to transfer. Keep existing routing for live recipients and other roles.
 - Include deliberate restart and forwarding information in the replacement's restart context. Update the lead restart instructions in `protocol/app/lead.md` so a replacement preserves a live designer with a current assignment whose reports it will receive. Keep ordinary restart and obsolete-session cleanup behavior.
 - Update the page-facing restart API contract and the Agents guide and guide index. If the machine API contract changes, update its matching API documentation.
 
@@ -72,6 +72,16 @@ created: 2026-12-06
 | Mechanics | major | Existing restart instructions would stop an active designer even after forwarding is added. | upheld | Mark deliberate restart in context and update the lead instructions. |
 | Mechanics | major | Child failure and exit notices can remain on the stopped starter. | upheld | Include lifecycle notices in successor routing. |
 | Mechanics | minor | The targeted suite omitted the managed name guard. | upheld | Add the command selected by the test map. |
+| Intent | minor | Per-replacement tracking is unnecessary for forwarding. | upheld | Use the thread's live lead when a notification is addressed to a stopped lead. |
+
+### Round 2 — 2026-12-06
+
+**Lanes:** Pending session placement.
+
+**Changed since Round 1:** Durable replacement and queue handoff, restart recovery after an unanswered start, successor routing for child activity, retaining an active designer on deliberate restart, and targeted validation.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
 
 ## Prior Work
 
