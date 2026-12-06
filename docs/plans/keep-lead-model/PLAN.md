@@ -164,12 +164,18 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | Codex rollout evidence, quota parsing, and resume precedence | connectors/codex, connectors/README.md, machine/test/codex-lead-recovery.test.js | standard gemini-4-hydrogen | wc-8bab39972da9-worker | service, switch | in_progress |
+| T1 | Codex rollout evidence, quota parsing, and resume precedence | connectors/codex, connectors/README.md, machine/test/codex-lead-recovery.test.js | standard gemini-4-hydrogen | wc-8bab39972da9-worker | service, switch | done |
 | T2 | tricky: Machine submission boundaries and durable protected respawn | machine | standard gemini-4-hydrogen | wc-8bab39972da9-worker-2 | service, switch, switch-http, name-guard, assistant, project-lead | in_progress |
 | T3 | tricky: Hub hold, queue reconciliation and switch replay | viewer/app/sessions.js, viewer/app/lead-recovery.js, viewer/AGENTS.md, viewer/app/API.md, viewer/test/app-switch.test.js | standard gemini-4-hydrogen | wc-8bab39972da9-worker-3 | app-switch, assistant, project-lead | in_progress |
 | T4 | Ordinary quota storage, probe, placement, and user guide | viewer/app/usage.js, viewer/app/usage-poll.js, viewer/app/balancer.js, viewer/test/app-usage.test.js, docs/guide | GPT gpt-6.2-sol | sub-lead | app-usage | done |
 
 ## Log
+
+- 2026-12-06 — T1 accepted (band: bigger-scout). The connector and mapped checks passed 28 tests, and the service and switch suites passed 160. Rechecked exact submitted input, a same-millisecond unbound record, and terminal proof on legacy hooks after review.
+- 2026-12-06 — Choice: T1, input boundary. Retain an unbound marker when the startup hook attaches the rollout, and accept an exact normalized message only with a later timestamp and a matching terminal record.
+- 2026-12-06 — Choice: T1, pane boundary. Accept a rollout byte offset qualified by pane generation, and select the proved turn independently of the usage cursor.
+- 2026-12-06 — Choice: T1, quota parser. Preserve permission on a classified ordinary response with no windows. Reserve windows are excluded.
+
 
 - 2026-12-05 — T4 accepted. The usage suite passed 46 tests. A live recovery probe updates protected eligibility without replacing current usage or forecast history.
 - 2026-12-05 — Choice: T4, quota evidence. Persist ordinary windows, the latest permission observation and the last affirmative or negative decision independently. Explicit denial survives omitted or null permission until an ordinary probe affirms it.
