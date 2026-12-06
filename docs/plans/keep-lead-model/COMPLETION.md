@@ -9,12 +9,12 @@ verified-by: []
 
 | Spec item | Origin | Implemented at | Validated by |
 |---|---|---|---|
-| 1. Detect completed Codex downgrade and bind it to the originating pane | This run | `connectors/codex/machine.js:416`, `machine/service.js:2502`, `viewer/app/lead-recovery.js:250` | Independent rollout cursor, two spooled hooks, legacy hook validation, and delayed source evidence during and after an ordinary switch. |
-| 2. Hold the queue and protect accepted input | This run | `connectors/codex/machine.js:372`, `machine/service.js:1963`, `machine/service.js:2094`, `viewer/app/sessions.js:664`, `viewer/app/sessions.js:908`, `viewer/app/lead-recovery.js:359` | New-turn, steered and unbound input, overlapping submits, matched abort, lost acknowledgements, stale pane events, Send Now and compaction guards. |
+| 1. Detect completed Codex downgrade and bind it to the originating pane | This run | `connectors/codex/machine.js:416`, `machine/service.js:2525`, `viewer/app/lead-recovery.js:250` | Independent rollout cursor, two spooled hooks, legacy hook validation, and delayed source evidence during and after an ordinary switch. |
+| 2. Hold the queue and protect accepted input | This run | `connectors/codex/machine.js:372`, `machine/service.js:1986`, `machine/service.js:2117`, `viewer/app/sessions.js:664`, `viewer/app/sessions.js:914`, `viewer/app/lead-recovery.js:359` | New-turn, steered and unbound input, overlapping submits, matched abort, lost acknowledgements, stale pane events, Send Now and compaction guards. |
 | 3. Use regular account quota | This run | `viewer/app/usage.js:240`, `viewer/app/usage.js:296`, `viewer/app/usage-poll.js:18`, `viewer/app/lead-recovery.js:89` | Reserve and legacy cap exclusion, explicit denial and null, ordinary window expiry and a live account's recovery-only probe. |
-| 4. Resume with the assigned model and original effort | This run | `viewer/app/balancer.js:129`, `machine/service.js:1146`, `machine/service.js:1295`, `viewer/app/lead-recovery.js:124` | Alternate account scheduling, sole-account reset, recheck before dispatch, explicit and recovered effort, first-turn default and isolated Codex resume. |
-| 5. Recover a protected switch across process failure | This run | `machine/service.js:1230`, `machine/service.js:1723`, `viewer/app/lead-recovery.js:427`, `viewer/app/lead-recovery.js:541` | Restart before launch, after tmux respawn and after durable readiness. Terminal failure restores the recorded source and leaves a retry card. |
-| 6. Verify and update the guide | This run | `machine/test/switch-http.test.js:356`, `viewer/test/app-switch.test.js:33`, `docs/guide/agents-and-models.md:17`, `docs/guide/README.md:53` | Targeted tests, integrated machine-and-hub check and isolated Codex 0.172.0 fixture. |
+| 4. Resume with the assigned model and original effort | This run | `viewer/app/balancer.js:129`, `machine/service.js:1148`, `machine/service.js:1318`, `viewer/app/lead-recovery.js:124` | Alternate account scheduling, sole-account reset, recheck before dispatch, explicit and recovered effort, first-turn default and isolated Codex resume. |
+| 5. Recover a protected switch across process failure | This run | `machine/service.js:1253`, `machine/service.js:1746`, `viewer/app/lead-recovery.js:427`, `viewer/app/lead-recovery.js:541` | Restart before launch, after tmux respawn and after durable readiness. Terminal failure restores the recorded source and leaves a retry card. |
+| 6. Verify and update the guide | This run | `machine/test/switch-http.test.js:415`, `viewer/test/app-switch.test.js:33`, `docs/guide/agents-and-models.md:17`, `docs/guide/README.md:53` | Targeted tests, integrated machine-and-hub check and isolated Codex 0.172.0 fixture. |
 
 ## Deviations from plan
 
@@ -134,6 +134,24 @@ The targeted checks after the rollout-history fixes reported the following total
 ```text
 Hub and usage: 77 passed, exit 0
 Machine and name guard: 179 passed, exit 0
+Assistant and project-lead: 162 passed, exit 0
+Connector: 27 passed, exit 0
+Check Once Built: 1 passed, exit 0
+Ordinary balancer and hub compatibility: 213 passed, exit 0
+```
+
+### Attempt 4
+
+Gemini passed `070c2a62b6dd012427288d3a20ecf78c9ab8727f`. GPT confirmed the copied-history fixes and found two races in overlapping switch requests and continuation retry. [REMEDIATION-4.md](REMEDIATION-4.md) records the findings, red fixtures and fixes.
+
+- Switch admission now serializes requests per session through the durable acceptance write. Two authenticated POSTs with the same ID admit one operation, start one replacement pane and emit one matching ready event.
+- A terminal same-ID receipt after a lost continuation acknowledgement no longer starts a new busy turn. Its continuation appears once in sent history, and the next queued message can proceed.
+
+The targeted checks after the replay fixes reported the following totals.
+
+```text
+Hub and usage: 78 passed, exit 0
+Machine and name guard: 180 passed, exit 0
 Assistant and project-lead: 162 passed, exit 0
 Connector: 27 passed, exit 0
 Check Once Built: 1 passed, exit 0

@@ -35,7 +35,7 @@ While a Claude, Codex, or Antigravity lead is busy on a turn, tap **Send now** o
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`, so pressing Enter directly in an Antigravity session's browser terminal while it is busy also joins the running turn, matching Claude and Codex. Antigravity sessions started before this update need a restart to pick up the setting.
 
-Source: `viewer/pages/thread.js:1405`, `viewer/app/sessions.js:669`, `viewer/app/sessions.js:673`, `viewer/app/sessions.js:706`, `viewer/app/sessions.js:709`, `viewer/app/sessions.js:779`, `viewer/app/sessions.js:782`, `viewer/app/sessions.js:802`, `viewer/app/sessions.js:920`, `machine/service.js:2025-2036`, `connectors/agy/machine.js:169`
+Source: `viewer/pages/thread.js:1405`, `viewer/app/sessions.js:669`, `viewer/app/sessions.js:673`, `viewer/app/sessions.js:706`, `viewer/app/sessions.js:709`, `viewer/app/sessions.js:785`, `viewer/app/sessions.js:788`, `viewer/app/sessions.js:808`, `viewer/app/sessions.js:926`, `machine/service.js:2048-2059`, `connectors/agy/machine.js:169`
 
 ### Can I take back a queued message?
 
@@ -43,7 +43,7 @@ Tap **Take back** on a queued message to remove it from the queue and put its te
 
 If the message was already delivered, the app tells you. If delivery already started and may have reached the lead, it shows **may already be sent** instead.
 
-Source: `viewer/pages/thread.js:1406`, `viewer/app/sessions.js:769`, `viewer/app/sessions.js:774`, `viewer/pages/thread.js:1488`, `viewer/pages/thread.js:1491`, `viewer/pages/thread.js:1496`, `viewer/pages/thread.js:1498`, `viewer/pages/thread.js:2716`, `viewer/pages/assistant-popup.js:448`, `viewer/pages/assistant-popup.js:450`, `viewer/pages/thread.js:1521`, `viewer/pages/assistant-popup.js:485`, `viewer/pages/thread.js:1408`, `viewer/pages/assistant-popup.js:262`
+Source: `viewer/pages/thread.js:1406`, `viewer/app/sessions.js:775`, `viewer/app/sessions.js:780`, `viewer/pages/thread.js:1488`, `viewer/pages/thread.js:1491`, `viewer/pages/thread.js:1496`, `viewer/pages/thread.js:1498`, `viewer/pages/thread.js:2716`, `viewer/pages/assistant-popup.js:448`, `viewer/pages/assistant-popup.js:450`, `viewer/pages/thread.js:1521`, `viewer/pages/assistant-popup.js:485`, `viewer/pages/thread.js:1408`, `viewer/pages/assistant-popup.js:262`
 
 ### How do I copy a code block from chat?
 
@@ -123,4 +123,4 @@ When the lead is no longer live and the thread is eligible, **Restart lead** sta
 
 A package coordinator can archive once every linked part owned here is archived or has merged its current work. A reopened part or a linked part still starting blocks archive. A finished confirmed roadmap also needs its current closing summary card.
 
-Source: `viewer/pages/thread.js:1167`, `viewer/pages/thread.js:1017`, `protocol/app/lead.md:1181`, `viewer/pages/thread.js:583`, `viewer/app/threads.js:395`, `viewer/app/threads.js:397`, `protocol/app/lead.md:1319`, `viewer/app/threads.js:421-443`, `viewer/app/threads.js:463`, `viewer/app/threads.js:476`, `viewer/app/threads.js:493`, `viewer/app/threads.js:500`, `viewer/pages/threads.js:228`, `viewer/app/views.js:40`, `machine/service.js:2154`, `machine/service.js:2156`, `machine/service.js:2159`, `machine/service.js:2220`, `machine/service.js:2242`, `machine/service.js:2245`, `machine/service.js:2249`, `machine/service.js:2254`, `machine/service.js:2257`, `machine/service.js:2260`
+Source: `viewer/pages/thread.js:1167`, `viewer/pages/thread.js:1017`, `protocol/app/lead.md:1181`, `viewer/pages/thread.js:583`, `viewer/app/threads.js:395`, `viewer/app/threads.js:397`, `protocol/app/lead.md:1319`, `viewer/app/threads.js:421-443`, `viewer/app/threads.js:463`, `viewer/app/threads.js:476`, `viewer/app/threads.js:493`, `viewer/app/threads.js:500`, `viewer/pages/threads.js:228`, `viewer/app/views.js:40`, `machine/service.js:2177`, `machine/service.js:2179`, `machine/service.js:2182`, `machine/service.js:2243`, `machine/service.js:2265`, `machine/service.js:2268`, `machine/service.js:2272`, `machine/service.js:2277`, `machine/service.js:2280`, `machine/service.js:2283`
