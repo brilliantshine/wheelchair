@@ -704,9 +704,14 @@ Intent review reported no findings.
 
 ### Round 12 — 2026-12-05
 
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
 **Changed since Round 11:** Add exact withdrawal and a dispatch fence before export. Recognize
 landed repair ancestry without carrying stale exact-head evidence. Preserve quiet escalation
 across lead replacement and make tracked first-input state authoritative.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
