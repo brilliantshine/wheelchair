@@ -2,7 +2,16 @@
 slug: restart-live-lead
 date: 2026-12-06
 implemented-by: "Gemini / gemini-4-hydrogen Standard workers, with Standard/high acceptance retries on T1, T2 and T4"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: GPT / gpt-6.2-sol
+    checks: Gemini / gemini-4-hydrogen
+  - round: 2
+    lane: GPT / gpt-6.2-sol
+    checks: Gemini / gemini-4-hydrogen
+  - round: 3
+    lane: GPT / gpt-6.2-sol
+    checks: Gemini / gemini-4-hydrogen
 ---
 
 # Completion Report — Restart a live lead from Agents
@@ -11,21 +20,21 @@ verified-by: []
 
 | Spec item | Origin | Implemented at (file:line) | Validated by |
 |---|---|---|---|
-| Agents action for an eligible live root lead with a launched session and checkout | this run | `viewer/pages/agents.js:423`, `viewer/app/live-restart.js:110` | Agents projection and browser cases 1–2 |
+| Agents action for an eligible live root lead with a launched session and checkout | this run | `viewer/pages/agents.js:423`, `viewer/app/live-restart.js:111` | Agents projection and browser cases 1–2 |
 | Confirmation, cancellation and repeat protection | this run | `viewer/pages/agents.js:455`, `viewer/pages/agents.js:430` | Agents browser confirmation and cancellation |
-| Reselection after restart, account waiting and user selection changes | this run | `viewer/pages/agents.js:508`, `viewer/app/live-restart.js:1086` | Agents browser pending result and selection-change cases, hub account wait |
+| Reselection after restart, account waiting and user selection changes | this run | `viewer/pages/agents.js:508`, `viewer/app/live-restart.js:1115` | Agents browser pending result and selection-change cases, hub account wait |
 | Persistent error, stale refresh and thread recovery link | this run | `viewer/pages/agents.js:556`, `viewer/pages/agents.js:473`, `viewer/pages/thread.js:1152` | Agents browser failure and stale 409, Threads stopped recovery |
-| Bound attempt identifier, polling outcomes and same-attempt retry | this run | `viewer/pages/agents.js:585`, `viewer/app/live-restart.js:1480`, `viewer/app/agents.js:144` | Agents browser lost POST, hub replay tests |
-| Authenticated exact target and existing stopped-only behavior | this run | `viewer/app/routes.js:1264`, `viewer/app/live-restart.js:1501` | Hub target and compatibility tests |
-| Compatibility, managed exact stop and late events fenced by identity | this run | `viewer/app/live-restart.js:174`, `machine/service.js:1961`, `viewer/app/live-restart.js:120` | Machine stop cases, hub refusal and exact stop recovery |
-| Canonical project boundary, permanent eligibility, retirement, Archive and handoff refusal | this run | `viewer/app/hub.js:208`, `viewer/app/routes.js:306`, `viewer/app/live-restart.js:391`, `viewer/app/threads.js:489`, `viewer/app/handoff-ops.js:27` | Hub deterministic contention, remove project, handoff and machine retirement cases |
-| Normal placement, same checkout/branch, restart context and saved work | this run | `viewer/app/sessions.js:374`, `viewer/app/live-restart.js:1226`, `viewer/app/threads.js:303` | Hub startup-policy, checkout and preserved queue tests |
-| Durable exact stop and launch intent and queue holds | this run | `viewer/app/live-restart.js:878`, `viewer/app/live-restart.js:1215`, `viewer/app/sessions.js:705` | Hub saved-stop and launch interruption, early callback and queue tests |
-| Settings-ordered machine invocation with locks released before the launch response | this run | `viewer/app/state.js:181`, `viewer/app/live-restart.js:1313` | Hub dispatch contention and slow preparation |
-| Exact current machine identity and settings-ordered adoption and admission | this run | `viewer/app/live-restart.js:310`, `viewer/app/live-restart.js:533`, `viewer/app/live-restart.js:672` | Hub adoption contention, removal refusal and same replacement |
-| Normal connector readiness and account rules with private launch data withheld | this run | `viewer/app/sessions.js:434`, `viewer/app/live-restart.js:301`, `viewer/app/routes.js:47` | Hub normal start parity and route privacy |
+| Bound attempt identifier, polling outcomes and same-attempt retry | this run | `viewer/pages/agents.js:585`, `viewer/app/live-restart.js:1506`, `viewer/app/agents.js:144` | Agents browser lost POST, hub replay tests |
+| Authenticated exact target and existing stopped-only behavior | this run | `viewer/app/routes.js:1264`, `viewer/app/live-restart.js:1527` | Hub target and compatibility tests |
+| Compatibility, managed exact stop and late events fenced by identity | this run | `viewer/app/live-restart.js:175`, `machine/service.js:1961`, `viewer/app/live-restart.js:121` | Machine stop cases, hub refusal and exact stop recovery |
+| Canonical project boundary, permanent eligibility, retirement, Archive and handoff refusal | this run | `viewer/app/hub.js:208`, `viewer/app/routes.js:306`, `viewer/app/live-restart.js:418`, `viewer/app/threads.js:489`, `viewer/app/handoff-ops.js:27` | Hub deterministic contention, remove project, handoff and machine retirement cases |
+| Normal placement, same checkout/branch, restart context and saved work | this run | `viewer/app/sessions.js:374`, `viewer/app/live-restart.js:1251`, `viewer/app/threads.js:303` | Hub startup-policy, checkout and preserved queue tests |
+| Durable exact stop and launch intent and queue holds | this run | `viewer/app/live-restart.js:907`, `viewer/app/live-restart.js:1240`, `viewer/app/sessions.js:705` | Hub saved-stop and launch interruption, early callback and queue tests |
+| Settings-ordered machine invocation with locks released before the launch response | this run | `viewer/app/state.js:181`, `viewer/app/live-restart.js:1342` | Hub dispatch contention and slow preparation |
+| Exact current machine identity and settings-ordered adoption and admission | this run | `viewer/app/live-restart.js:337`, `viewer/app/live-restart.js:553`, `viewer/app/live-restart.js:684` | Hub adoption contention, removal refusal and same replacement |
+| Normal connector readiness and account rules with private launch data withheld | this run | `viewer/app/sessions.js:434`, `viewer/app/live-restart.js:328`, `viewer/app/routes.js:47` | Hub normal start parity and route privacy |
 | Held messages and uploads, attachment draft, card action refusal and uncertain dispatch | this run | `viewer/app/routes.js:1193`, `viewer/pages/thread.js:2769`, `viewer/app/threads.js:321`, `viewer/app/hub.js:508` | Queue, API, Threads draft and hold tests |
-| Maintenance, reserved liveness, provider exit and stopped-lead retry | this run | `viewer/app/live-restart.js:1545`, `viewer/app/sessions.js:1373`, `viewer/app/hub.js:384` | Hub slow preparation, current stopped machine after receipt and stopped-only retry |
+| Maintenance, reserved liveness, provider exit and stopped-lead retry | this run | `viewer/app/live-restart.js:1571`, `viewer/app/sessions.js:1379`, `viewer/app/hub.js:384` | Hub slow preparation, current stopped machine after receipt and stopped-only retry |
 | Restart context ordering, exact receipt reconciliation, Take back and Send now | this run | `viewer/app/threads.js:369`, `viewer/app/sessions.js:776`, `viewer/app/sessions.js:831`, `viewer/app/sessions.js:857` | Machine forwarded-receipt and viewer restart queue cases |
 | Same-thread child message/report/notification routing and historical ownership | this run | `viewer/app/lead-recipient.js:12`, `viewer/app/cards.js:414`, `viewer/app/sessions.js:642` | Restart routing and later child reports/turn end cases |
 | Designer continuity and reopening only after delivery of eligible feedback | this run | `protocol/app/lead.md:1186`, `viewer/app/cards.js:12`, `viewer/app/sessions.js:767` | Restart routing and queue delivery tests |
@@ -79,3 +88,12 @@ The second independent verification checked `334a4e119ae88eead8f6b15b01765df1c7e
 
 - [R7](reports/R7.md) keeps the replacement’s authenticated startup failure card open when migrating work from ended leads. Queue and handoff restart rerun `tests 28, pass 28, fail 0`.
 - [R8–R10](reports/R8.md) keep retained queues visible to stopped-lead recovery after liveness changes, refuse a previously undispatched stop when a newer lead has superseded the target, and keep an unanswered stop pending through nonconfirming retry refusals. Lifecycle, queue and hub rerun `tests 194, pass 194, fail 0`.
+
+
+### Remediation 3
+
+The third independent verification checked `4568f0baf063b6f054e5734394930220c7564fe2`. All three prescribed suites and earlier remediation probes passed. The picked multi-repo project test failed on the feature and passed at the comparison commit. See [REMEDIATION-3.md](REMEDIATION-3.md) for the picked failure and the three additional lifecycle findings.
+
+- [R11](reports/R11.md) runs existing multi-repo start and restart assertions with a real MachineService initialized against isolated fixture state. Rerun `tests 44, pass 44, fail 0`.
+- [R12](reports/R12.md) scopes lead turn-failure card resolution to the session whose turn ended. A late event from the stopped lead preserves the replacement’s card. Rerun `tests 174, pass 174, fail 0`.
+- [R13](reports/R13.md) keeps an inconclusive launch inspection pending, and [R14](reports/R14.md) rechecks only the selected connector’s effective permission. Lifecycle, removal and handoff rerun `tests 56, pass 56, fail 0`. The isolated HTTP probes also recovered the same eligible lead after a lost launch reply and temporary authentication refusal, and preserved a Codex replacement through a change to the Claude setting.
