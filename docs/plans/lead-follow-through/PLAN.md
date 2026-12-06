@@ -536,10 +536,15 @@ steps using the existing card.
 
 ### Round 3 — 2026-12-05
 
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
 **Changed since Round 2:** Preserve still-current approvals and validate the direct launch. Rebind
 all unfinished receipts. Confirm Send now acceptance per input and retain a peer answer's pending
 settlement. Stage early receipt-linked operations and deliver their final result. Retain exact-head
 step results through restart and apply private publication rules to continuations.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
