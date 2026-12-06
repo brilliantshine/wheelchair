@@ -9,6 +9,7 @@ const http = require('node:http');
 const { spawn, spawnSync } = require('node:child_process');
 const { MachineService } = require('../service.js');
 const { makeTemp, trackChild } = require('../../test-support/run-dir');
+const { closeHttpServer } = require('../../test-support/http-teardown');
 
 const hubHeader = { 'x-wheelchair-machine-secret': 'correct-secret' };
 const readyClaude = 'auto mode on\n❯ Try anything\n';
@@ -54,11 +55,15 @@ async function hubServer(status = 200, { failAfterStore = false, delay = 0, answ
       if (failAfterStore && code === 200 && !answer.duplicate) { code = 500; failAfterStore = false; }
     }
     calls.push({ path: request.url, body, status: code });
-    const reply = () => { response.writeHead(code, { 'content-type': 'application/json' }); response.end(JSON.stringify(answer)); };
-    if (delay && request.url.endsWith('/cards')) setTimeout(reply, delay); else reply();
+    const reply = () => { if (!response.writableEnded && !response.destroyed) { response.writeHead(code, { 'content-type': 'application/json' }); response.end(JSON.stringify(answer)); } };
+    if (delay && request.url.endsWith('/cards')) {
+      const timer = setTimeout(reply, delay);
+      if (typeof timer.unref === 'function') timer.unref();
+      response.once('close', () => clearTimeout(timer));
+    } else reply();
   }); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  return { url: `http://127.0.0.1:${server.address().port}`, calls, delivered, setStatus: value => { current = value; }, close: () => new Promise(resolve => server.close(resolve)) };
+  return { url: `http://127.0.0.1:${server.address().port}`, calls, delivered, setStatus: value => { current = value; }, close: () => closeHttpServer(server) };
 }
 async function service(root, options = {}) {
   const fake = await fakeBin(root, options.pane || readyClaude, options.realGit); const state = path.join(root, 'state'); const secret = path.join(root, 'secret'); const listen = await port();
@@ -73,7 +78,7 @@ async function service(root, options = {}) {
     // A test that fails mid-start ends with that start still running. Wait for it before PATH
     // drops the fake tmux, or it launches a real session in the user's own tmux server.
     while (instance.startingNames.size) await Promise.allSettled([...instance.startingNames.values()]);
-    await new Promise(resolve => instance.server.close(resolve)); Object.assign(process.env, prior); } };
+    await closeHttpServer(instance.server); Object.assign(process.env, prior); } };
 }
 async function api(env, method, endpoint, body, headers = {}) {
   const response = await fetch(`${env.base}${endpoint}`, { method, headers: { 'content-type': 'application/json', ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -474,7 +479,7 @@ test('Check Once Built: machine restart just after tmux respawn before session s
     .replace('  tmux:load-buffer)', `  tmux:respawn-pane) echo '1002' > '${pidFile}' ;;\n  tmux:load-buffer)`));
 
   t.after(async () => {
-    if (env2) await new Promise(resolve => env2.server.close(resolve));
+    if (env2) await closeHttpServer(env2.server);
     await f.close();
   });
 
@@ -517,7 +522,7 @@ test('Check Once Built: machine restart just after tmux respawn before session s
   assert.equal(diskBeforeRestart[f.session.name].switches['cob-1'].pre_respawn_pane_pid, '1001');
 
   // Close first instance and start a second MachineService on the same stateDir.
-  await new Promise(resolve => f.env.instance.server.close(resolve));
+  await closeHttpServer(f.env.instance.server);
   const { MachineService } = require('../service');
   const listenPort = await port();
   env2 = new MachineService({ win: noWsl, stateDir: f.env.state, host: '127.0.0.1', port: listenPort });
@@ -613,7 +618,7 @@ test('protected switch refuses launch on unreadable pre-respawn PID and avoids s
   const g = await setup('codex', 'lead');
   let env2 = null;
   t.after(async () => {
-    if (env2) await new Promise(resolve => env2.server.close(resolve));
+    if (env2) await closeHttpServer(env2.server);
     await g.close();
   });
   g.session.turn_active = false;
@@ -640,7 +645,7 @@ test('protected switch refuses launch on unreadable pre-respawn PID and avoids s
     },
   };
   await g.env.instance.persistSessions();
-  await new Promise(resolve => g.env.instance.server.close(resolve));
+  await closeHttpServer(g.env.instance.server);
   const beforeRestartLog = await log(g.env);
   const { MachineService } = require('../service');
   const listenPort = await port();
@@ -886,7 +891,7 @@ test('restart from durable acceptance before launch and again after durable read
   const reopened = [];
   t.after(async () => {
     for (const service of reopened) {
-      if (service.server?.listening) await new Promise(resolve => service.server.close(resolve));
+      if (service.server?.listening) await closeHttpServer(service.server);
     }
     await f.close();
   });
@@ -905,7 +910,7 @@ test('restart from durable acceptance before launch and again after durable read
   assert.equal((await log(f.env)).split('tmux respawn-pane').length - 1, 0);
   const onDisk = JSON.parse(await fs.readFile(original.sessionsPath, 'utf8'));
   assert.equal(onDisk[f.session.name].switches.durable.phase, 'accepted');
-  await new Promise(resolve => original.server.close(resolve));
+  await closeHttpServer(original.server);
   const firstRestart = await reopen();
   const session = firstRestart.sessions[f.session.name];
   await waitFor(() => session.active_switch === 'durable');
@@ -915,7 +920,7 @@ test('restart from durable acceptance before launch and again after durable read
   });
   await firstRestart.checkReady(session);
   assert.equal(firstRestart.getSwitchStatus(session.name, 'durable').state, 'done');
-  await new Promise(resolve => firstRestart.server.close(resolve));
+  await closeHttpServer(firstRestart.server);
   const secondRestart = await reopen();
   const done = secondRestart.getSwitchStatus(session.name, 'durable');
   assert.equal(done.state, 'done');

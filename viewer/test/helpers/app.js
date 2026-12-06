@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { makeDir, startServer } = require('./server.js');
 const { startMachine } = require('./app-machine.js');
+const { fetchTextWithTimeout } = require('../../../test-support/http-teardown.js');
 
 async function setup(options = {}) {
   const state = await makeDir('app-state-');
@@ -12,34 +13,42 @@ async function setup(options = {}) {
   const modelsCache = path.join(state, 'models-cache.json');
   await fs.writeFile(modelsCache, JSON.stringify({ models: [] }));
   const machine = await startMachine();
-  const machines = {
-    hub: {
-      name: 'hub',
-      address: '127.0.0.1',
-      port: machine.port,
-      secret: machine.secret,
-    },
-  };
-  await fs.writeFile(path.join(state, 'machines.json'), JSON.stringify(machines));
-  const server = await startServer({ stateDir: state, allowReset: Boolean(options.allowReset), env: { ...options.env, WHEELCHAIR_AGY: '', WHEELCHAIR_MODELS: models, WHEELCHAIR_MODELS_CACHE: modelsCache } });
-  const baseState = state;
-  let run = 0;
-  const ctx = { machine, server, state, baseState, models, modelsCache };
-  ctx.reset = async () => {
-    const nextStateDir = path.join(baseState, `run-${++run}`);
-    await fs.mkdir(nextStateDir);
-    await fs.writeFile(path.join(nextStateDir, 'machines.json'), JSON.stringify(machines));
-    await fs.writeFile(modelsCache, JSON.stringify({ models: [] }));
-    await fs.rm(models, { force: true });
-    ctx.state = await server.reset({ stateDir: nextStateDir });
-    machine.reset();
-  };
-  return ctx;
+  try {
+    const machines = {
+      hub: {
+        name: 'hub',
+        address: '127.0.0.1',
+        port: machine.port,
+        secret: machine.secret,
+      },
+    };
+    await fs.writeFile(path.join(state, 'machines.json'), JSON.stringify(machines));
+    const server = await startServer({ stateDir: state, allowReset: Boolean(options.allowReset), env: { ...options.env, WHEELCHAIR_AGY: '', WHEELCHAIR_MODELS: models, WHEELCHAIR_MODELS_CACHE: modelsCache } });
+    const baseState = state;
+    let run = 0;
+    const ctx = { machine, server, state, baseState, models, modelsCache };
+    ctx.reset = async () => {
+      const nextStateDir = path.join(baseState, `run-${++run}`);
+      await fs.mkdir(nextStateDir);
+      await fs.writeFile(path.join(nextStateDir, 'machines.json'), JSON.stringify(machines));
+      await fs.writeFile(modelsCache, JSON.stringify({ models: [] }));
+      await fs.rm(models, { force: true });
+      ctx.state = await server.reset({ stateDir: nextStateDir });
+      machine.reset();
+    };
+    return ctx;
+  } catch (error) {
+    await machine.stop().catch(() => {});
+    throw error;
+  }
 }
 
 async function close(context) {
-  await context.server.stop();
-  await context.machine.stop();
+  try {
+    await context.server.stop();
+  } finally {
+    await context.machine.stop();
+  }
 }
 
 async function api(context, route, options = {}) {
@@ -53,12 +62,12 @@ async function api(context, route, options = {}) {
   if (options.body !== undefined) headers['content-type'] = 'application/json';
   const url = new URL(`${context.server.url}/api${route}`);
   if (method === 'GET') url.searchParams.set('token', context.server.token);
-  const response = await fetch(url, {
+  const { response, text } = await fetchTextWithTimeout(url, {
     method,
     headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
-  });
-  const text = await response.text();
+    signal: options.signal,
+  }, options.timeoutMs ?? 15_000);
   return { status: response.status, body: text ? JSON.parse(text) : null };
 }
 
