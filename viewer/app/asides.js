@@ -226,7 +226,15 @@ function pump(hub, id, { fromTimer = false } = {}) {
   entry.promise = (async () => {
     do {
       entry.again = false;
-      while (await pass(hub, id)) { /* drain newly runnable messages */ }
+      try {
+        while (await pass(hub, id)) { /* drain newly runnable messages */ }
+      } catch (error) {
+        if (error?.status === 404) {
+          hub.threadWork?.remove(id);
+          if (fromTimer) break;
+        }
+        throw error;
+      }
     } while (entry.again);
   })().finally(() => { if (pumps.get(id) === entry) pumps.delete(id); });
   pumps.set(id, entry);
@@ -240,10 +248,19 @@ async function sweepCancels(hub, id) {
   if (cancelSweeps.has(id)) return;
   cancelSweeps.add(id);
   try {
-    const { machine, pending } = await hub.withThread(id, async () => {
-      const thread = await hub.thread(id);
-      return { machine: thread.machine, pending: [...(thread.pending_cancels || [])] };
-    });
+    let machine, pending;
+    try {
+      ({ machine, pending } = await hub.withThread(id, async () => {
+        const thread = await hub.thread(id);
+        return { machine: thread.machine, pending: [...(thread.pending_cancels || [])] };
+      }));
+    } catch (error) {
+      if (error?.status === 404) {
+        hub.threadWork?.remove(id);
+        return;
+      }
+      throw error;
+    }
     if (!pending.length) return;
     const confirmed = [];
     for (const turnId of pending) {

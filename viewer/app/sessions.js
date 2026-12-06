@@ -1779,11 +1779,14 @@ async function releaseLimits(hub) {
 // Retry only queues that could have accepted a message now. Each thread gets its existing
 // lock, and one bad machine must not stop the timer from reaching another thread.
 async function retryQueues(hub) {
-  const threads = await hub.allThreads();
-  await Promise.all(threads.filter((thread) => !thread.archived).map(async (listedThread) => {
+  const candidateIds = hub.threadWork
+    ? await hub.threadWork.candidateIds(hub, 'queue_retry')
+    : (await hub.allThreads()).filter((thread) => !thread.archived).map((thread) => thread.id);
+  await Promise.all(candidateIds.map(async (id) => {
     try {
-      await hub.withThread(listedThread.id, async () => {
-        const thread = await hub.thread(listedThread.id);
+      await hub.withThread(id, async () => {
+        const thread = await hub.thread(id);
+        if (thread.archived) return;
         for (const target of thread.sessions) {
           if (target.restart_hold) continue;
           if (target.live && target.recovery) {
@@ -1802,7 +1805,8 @@ async function retryQueues(hub) {
           if (canDeliver(hub, thread, target)) await deliver(hub, thread, target);
         }
       });
-    } catch {
+    } catch (error) {
+      if (error?.status === 404) hub.threadWork?.remove(id);
       // The next interval retries this queue; timer failures never escape the hub.
     }
   }));

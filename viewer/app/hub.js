@@ -5,6 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { DEFAULT_STATE, State, appError } = require('./state.js');
+const { ThreadWork } = require('./thread-work.js');
 const { validate } = require('./card.js');
 const { special } = require('./assistant.js');
 const { MachineClient } = require('./machine-client.js');
@@ -19,7 +20,7 @@ const { handle } = require('./routes.js');
 const { createAsyncTraceLogger } = require('../../machine/lib/hook-timing.js');
 
 class Hub {
-  constructor({ stateDir = DEFAULT_STATE, root, codeVersion, registerPlan = null, registerGraph = null, graphCacheRoot = null, saveGraph = null, queueRetryInterval, quietGraceMs, quietEscalateMs, usagePollInterval, updateCheckInterval, now = Date.now, traceLogger = null } = {}) {
+  constructor({ stateDir = DEFAULT_STATE, root, codeVersion, registerPlan = null, registerGraph = null, graphCacheRoot = null, saveGraph = null, queueRetryInterval, quietGraceMs, quietEscalateMs, usagePollInterval, updateCheckInterval, now = Date.now, traceLogger = null, maxCacheEntries, maxCacheBytes } = {}) {
     this.settingsBootId = crypto.randomBytes(6).toString('hex');
     this.settingsRevs = { settings: 0, diagram: 0, shared_keys: 0, updates: 0 };
     this.usagePollInterval = usagePollInterval;
@@ -43,7 +44,8 @@ class Hub {
     this.registerGraph = registerGraph;
     this.graphCacheRoot = graphCacheRoot;
     this.saveGraph = saveGraph;
-    this.state = new State(stateDir, now);
+    this.state = new State(stateDir, now, { ...(maxCacheEntries !== undefined ? { maxCacheEntries } : {}), ...(maxCacheBytes !== undefined ? { maxCacheBytes } : {}) });
+    this.threadWork = new ThreadWork();
     this.client = new MachineClient(this.state);
     this.consultations = new Map();
     this.reconcileScheduled = new Set();
@@ -51,8 +53,12 @@ class Hub {
     this.reconcilePromises = new Set();
     this.state.afterSettingsWrite = value => require('./consultation.js').settingsChanged(this, value);
     this.state.afterThreadWrite = thread => {
+      this.threadWork.apply(thread);
       require('./consultation.js').threadChanged(this, thread);
       require('./packages.js').afterThreadWrite(this, thread);
+    };
+    this.state.afterThreadDelete = id => {
+      this.threadWork.remove(id);
     };
     this.stateDir = this.state.dir;
     this.threadsDir = this.state.threadsDir;
@@ -90,7 +96,17 @@ class Hub {
 
   async init() {
     await this.state.init();
-    await this.state.sweepSessionBriefs({ shouldStop: () => this.closed });
+    this.threadWork.beginSeed();
+    try {
+      await this.state.sweepSessionBriefs({
+        onThread: (thread) => {
+          if (!this.threadWork.touchedDuringSeed.has(thread.id)) this.threadWork._applyRaw(thread);
+        },
+        shouldStop: () => this.closed,
+      });
+    } finally {
+      this.threadWork.finishSeed([]);
+    }
     if (this.closed) return;
     await require('./background.js').sweep(this);
     await handoff.sweepFiles(this);
@@ -129,7 +145,13 @@ class Hub {
       const promise = Promise.resolve().then(work).catch(() => {}).finally(() => { if (this[field] === promise) this[field] = null; });
       this[field] = promise;
     };
-    this.asideTimer = setInterval(() => { if (this.closed) return; launch('asidePromise', () => this.allThreads().then((threads) => Promise.all([...threads.filter(require('./asides.js').needsPump).map((t) => require('./asides.js').pump(this, t.id, { fromTimer: true })), ...threads.filter((t) => t.pending_cancels?.length).map((t) => require('./asides.js').sweepCancels(this, t.id))]))); }, 2000);
+    this.asideTimer = setInterval(() => {
+      if (this.closed) return;
+      launch('asidePromise', () => Promise.all([
+        ...this.threadWork.ids('aside_pump').map((id) => require('./asides.js').pump(this, id, { fromTimer: true })),
+        ...this.threadWork.ids('aside_cancel').map((id) => require('./asides.js').sweepCancels(this, id)),
+      ]));
+    }, 2000);
     this.pollTimer = setInterval(() => { if (this.closed) return; launch('pollPromise', () => this.pollDead()); }, 10_000);
     this.queueRetryTimer = setInterval(() => { if (this.closed) return; launch('queueRetryPromise', () => this.retryQueues().then(() => require('./quiet.js').checkQuiet(this))); }, this.queueRetryInterval);
     this.waitTimer = setInterval(() => { if (this.closed) return; launch('waitPromise', () => Promise.all([this.pollWaiting(), this.expireCommands(), this.pollMerged(), require('./packages.js').reconcileAll(this), sessions.retryWaiting(this), sessions.releaseLimits(this), autoUpdate.flushPending(this)])); }, 60_000);
@@ -139,7 +161,7 @@ class Hub {
     this.usageTimer = setInterval(() => { if (this.closed) return; launch('usagePollPromise', () => this.pollIdle()); }, this.usagePollInterval ?? 60_000);
     this.usageStartTimer = setTimeout(() => { if (this.closed) return; launch('usagePollPromise', () => this.pollIdle()); }, 30_000);
     for (const timer of [this.asideTimer, this.pollTimer, this.queueRetryTimer, this.waitTimer, this.privateSecretTimer, this.transcriptTimer, this.usageTimer, this.usageStartTimer, this.updateTimer]) timer.unref();
-    await this.allThreads().then((threads) => Promise.all(threads.filter((t) => t.pending_cancels?.length).map((t) => require('./asides.js').sweepCancels(this, t.id)))).catch(() => {});
+    await Promise.all(this.threadWork.ids('aside_cancel').map((id) => require('./asides.js').sweepCancels(this, id))).catch(() => {});
     if (this.closed) return;
     launch('mergePollPromise', () => this.pollMerged());
     launch('privateSecretPromise', () => require('./private-secrets.js').reconcileAll(this));

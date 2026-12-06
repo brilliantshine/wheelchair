@@ -614,3 +614,163 @@ test('creation saves context from parsed Antigravity transcript through its anch
     assert.equal(asides.brief(aside).seed_context, undefined);
   } finally { chat.chat = originalChat; settings.modelCommand = originalModel; settings.load = originalLoad; }
 });
+
+test('aside timer pump and cancel sweep prune missing threads cleanly', async () => {
+  const dir = await makeTemp('wc-asides-missing-');
+  const hub = new Hub({ stateDir: dir });
+  await hub.state.init();
+  const { ThreadWork } = require('../app/thread-work.js');
+  hub.threadWork = new ThreadWork();
+  hub.threadWork.apply({
+    id: 'ghost',
+    archived: false,
+    asides: [{ status: 'open', pending: [{ kind: 'ask', text: 'hi' }], failed: null, turn: null }],
+    pending_cancels: ['turn-ghost'],
+  });
+  assert.equal(hub.threadWork.has('aside_pump', 'ghost'), true);
+  assert.equal(hub.threadWork.has('aside_cancel', 'ghost'), true);
+
+  await asides.pump(hub, 'ghost', { fromTimer: true });
+  assert.equal(hub.threadWork.has('aside_pump', 'ghost'), false);
+  assert.equal(hub.threadWork.has('aside_cancel', 'ghost'), false);
+
+  hub.threadWork.apply({
+    id: 'ghost-cancel',
+    archived: true,
+    pending_cancels: ['turn-ghost-2'],
+  });
+  await asides.sweepCancels(hub, 'ghost-cancel');
+  assert.equal(hub.threadWork.has('aside_cancel', 'ghost-cancel'), false);
+});
+
+test('idle aside timer performs zero directory listings, stats, or reads across many stored threads', async () => {
+  const dir = await makeTemp('wc-asides-idle-');
+  const hub = new Hub({ stateDir: dir });
+  await hub.state.init();
+  for (let i = 0; i < 20; i += 1) {
+    await fs.writeFile(
+      hub.threadPath(`idle-${i}`),
+      JSON.stringify({ id: `idle-${i}`, archived: i % 2 === 0, machine: 'hub', sessions: [], asides: [], cards: [], pinned: {}, queues: {}, sent: [] }),
+    );
+  }
+  await hub.init();
+  let readdirs = 0, stats = 0, reads = 0;
+  const origReaddir = fs.readdir, origStat = fs.stat, origRead = fs.readFile;
+  fs.readdir = async (...args) => { if (String(args[0]).startsWith(hub.threadsDir)) readdirs += 1; return origReaddir(...args); };
+  fs.stat = async (...args) => { if (String(args[0]).startsWith(hub.threadsDir)) stats += 1; return origStat(...args); };
+  fs.readFile = async (...args) => { if (String(args[0]).startsWith(hub.threadsDir)) reads += 1; return origRead(...args); };
+  try {
+    // Run aside timer work directly and via timer interval.
+    const origSetInterval = global.setInterval;
+    await Promise.all([
+      ...hub.threadWork.ids('aside_pump').map((id) => asides.pump(hub, id, { fromTimer: true })),
+      ...hub.threadWork.ids('aside_cancel').map((id) => asides.sweepCancels(hub, id)),
+    ]);
+    assert.equal(readdirs, 0);
+    assert.equal(stats, 0);
+    assert.equal(reads, 0);
+    void origSetInterval;
+  } finally {
+    fs.readdir = origReaddir;
+    fs.stat = origStat;
+    fs.readFile = origRead;
+    await hub.close();
+  }
+});
+
+test('aside timer retries failures, restarts with pending asides and archived/handed-off cancels, and preserves startup writes', async () => {
+  const dir = await makeTemp('wc-asides-restart-');
+  const seedHub = new Hub({ stateDir: dir });
+  await seedHub.state.init();
+  await seedHub.save({
+    id: 'archived-cancel',
+    archived: true,
+    handed_off: { at: '2026-01-01T00:00:00Z' },
+    machine: 'hub',
+    sessions: [],
+    asides: [],
+    pending_cancels: ['cancel-1'],
+    cards: [],
+    pinned: {},
+    queues: {},
+    sent: [],
+  });
+  await seedHub.save({
+    id: 'pending-aside',
+    archived: false,
+    machine: 'hub',
+    worktree: '/tmp/repo',
+    sessions: [],
+    asides: [{ id: 'a1', anchor: { quote: 'q' }, action: 'ask', provider: 'gpt', account: 'default-gpt', fork_parent: 'p', cli_id: null, slot: 'standard', status: 'open', pending: [{ kind: 'start', text: 'why' }], turn: null, history: [], failed: null }],
+    cards: [],
+    pinned: {},
+    queues: {},
+    sent: [],
+  });
+  await seedHub.save({
+    id: 'startup-race',
+    archived: false,
+    machine: 'hub',
+    sessions: [],
+    asides: [],
+    pending_cancels: [],
+    cards: [],
+    pinned: {},
+    queues: {},
+    sent: [],
+  });
+
+  const hub = new Hub({ stateDir: dir });
+  const deletes = [];
+  let failTurn = true;
+  const origModel = settings.modelCommand;
+  settings.modelCommand = async () => ({ stdout: 'model' });
+  hub.call = async (_machine, route, method) => {
+    if (method === 'DELETE') {
+      deletes.push(route);
+      return {};
+    }
+    if (failTurn) {
+      const err = new Error('unreachable');
+      err.status = 503;
+      throw err;
+    }
+    if (method === 'GET') {
+      const err = new Error('missing');
+      err.status = 404;
+      throw err;
+    }
+    return {};
+  };
+
+  // Inject a concurrent write during startup seeding to verify it is not regressed.
+  const origSweep = hub.state.sweepSessionBriefs.bind(hub.state);
+  hub.state.sweepSessionBriefs = async (opts) => {
+    const res = await origSweep(opts);
+    const t = await hub.thread('startup-race');
+    t.pending_cancels = ['cancel-during-startup'];
+    await hub.save(t);
+    return res;
+  };
+
+  try {
+    await hub.init();
+    assert.ok(deletes.includes('/v1/aside-turns/cancel-1'));
+    assert.ok(deletes.includes('/v1/aside-turns/cancel-during-startup'));
+    assert.equal(hub.threadWork.has('aside_pump', 'pending-aside'), true);
+
+    // Failed pump leaves candidate indexed for retry.
+    await asides.pump(hub, 'pending-aside', { fromTimer: true });
+    assert.equal(hub.threadWork.has('aside_pump', 'pending-aside'), true);
+
+    // Once machine recovers, pump succeeds.
+    failTurn = false;
+    await asides.pump(hub, 'pending-aside', { fromTimer: true });
+    const after = await hub.thread('pending-aside');
+    assert.equal(after.asides[0].turn.state, 'running');
+    assert.equal(hub.threadWork.has('aside_pump', 'pending-aside'), true);
+  } finally {
+    settings.modelCommand = origModel;
+    await hub.close();
+  }
+});
