@@ -491,7 +491,7 @@ Empty. W1 settled in D6.
 
 ### Round 25 — 2026-12-05
 
-**Lanes:** to be recorded from the start receipts.
+**Lanes:** intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
 
 **Changed since Round 24:** Cut the diagnostic to the three user-approved timestamps. Remove per-attempt relay accounting and request or lock breakdown. Retain metadata-only correlation, privacy, and nonblocking logging.
 
