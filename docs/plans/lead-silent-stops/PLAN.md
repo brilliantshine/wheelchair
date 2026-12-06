@@ -488,6 +488,7 @@ Empty. W1 settled in D6.
 | Mechanics | major | Live and offline copies can share a trace while using separate relay attempts. | upheld | Join attempts by trace and prepared delivery ID. |
 | Mechanics | minor | Missing attempts can inflate computed wait. | upheld | Require firstness or adjacency evidence, with unknown intervals across restart when necessary. |
 | Mechanics | minor | Body buffering can appear as lock wait. | upheld | Time the actual lock request separately and assert it in the fixture. |
+| Intent | | No findings. | | |
 
 ## Prior Work
 
@@ -522,3 +523,4 @@ Empty. W1 settled in D6.
 - 2026-12-05 Strongest case is this thread's Codex lead. Its turn started at 23:09:24.640 UTC, Codex recorded a successful `task_complete` with a final reply at 23:09:46.326, and the hub recorded end at 23:11:28.207. The hub delivered the next question-card press at 23:11:28.382. Delay from provider completion to hub end was 101.881 seconds. A separate Codex sub-lead recorded a completion at 22:51:36.476, with its hub end and next queued result at 22:52:23.494 and 22:52:23.612 UTC. The result had been recorded before this interval. Both cases occurred while the machine and hub services remained running.
 - 2026-12-05 The records confirm late hub completion, but do not record when the bridge invoked or delivered either specific hook. The turn could have been delayed at the provider, bridge, or service. No live sampled Claude or Codex session was simultaneously active and had a verified finished latest turn. The historical scan was limited to retained turn history and matched timestamp windows; its counts are not an incidence estimate. Review remains paused pending the next decision.
 - 2026-12-05 Collin chose Trace the delay. Replaced the recovery Spec with passive timing. Review restarts on the diagnostic scope.
+- 2026-12-05 The diagnostic plan reached its review budget. The Round 24 changes are saved. Implementation remains pending.
