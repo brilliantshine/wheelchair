@@ -254,7 +254,7 @@ async function upload(hub, request, response, url, id) {
     require('./handoff.js').refuseFrozen(hub, current);
     if (!current.assistant) await settings.projectAdmission(hub, current.machine, current.project);
     const lead = current.sessions.find((session) => session.role === 'lead' && session.live);
-    if (current.archived || (!lead && !require('./threads.js').isUnopenedStub(hub, current) && !require('./live-restart.js').isPending(current))) throw appError(409, 'no live lead or thread is archived');
+    if (current.archived || (!lead && !require('./threads.js').isUnopenedStub(hub, current) && !(await require('./live-restart.js').canAcceptHeldInput(hub, current)))) throw appError(409, 'no live lead or thread is archived');
     hub.uploadsInFlight.set(id, (hub.uploadsInFlight.get(id) || 0) + 1);
     return current;
   });
@@ -1185,9 +1185,13 @@ async function handleThreads(hub, request, response, url, bits, body) {
     const result = await hub.withThread(id, async () => {
       const thread = await hub.thread(id);
       require('./handoff.js').refuseFrozen(hub, thread);
+      if (thread.archived) throw appError(409, 'thread is archived');
+      if (!thread.assistant) await settings.projectAdmission(hub, thread.machine, thread.project);
       if (thread.project_lead) await require('./project-lead.js').guard(hub, thread);
       let lead = [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live);
-      if (!lead && !thread.project_lead) lead = require('./live-restart.js').heldQueueTarget(thread);
+      if (!lead && !thread.project_lead && await require('./live-restart.js').canAcceptHeldInput(hub, thread)) {
+        lead = require('./live-restart.js').heldQueueTarget(thread);
+      }
       if (!lead && !thread.project_lead) throw appError(409, 'no live lead');
       if (!lead) return require('./project-lead.js').message(hub, thread, String(body.text || ''));
       if (thread.project_lead && lead.silent_wake) {

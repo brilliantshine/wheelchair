@@ -293,6 +293,13 @@ async function openStub(hub, id, input = {}) {
   return thread;
 }
 
+function isFirstImport(thread) {
+  return Boolean(
+    thread.imported
+    && !thread.sessions.some((session) => session.role === 'lead' && Object.hasOwn(session, 'first_message') && Date.parse(session.created_at) > Date.parse(thread.imported.at))
+  );
+}
+
 function buildRestartContext(thread, by, queued = []) {
   const state = special(thread) ? {
     thread: thread.id,
@@ -317,15 +324,51 @@ function buildRestartContext(thread, by, queued = []) {
   const peerMessages = (thread.peer_log || []).filter(item => ['sent', 'received'].includes(item.direction) && (!thread.imported || Date.parse(item.at) > Date.parse(thread.imported.at))).slice(-20);
   if (!special(thread) && peerMessages.length) state.cross_thread_messages = peerMessages;
   if (thread.imported) state.import = { stage: thread.imported.stage, exported_at: thread.imported.exported_at, pr_url: thread.imported.pr_url, history: (thread.imported.history || []).slice(-50) };
-  const firstImport = thread.imported && !thread.sessions.some((session) => session.role === 'lead' && Object.hasOwn(session, 'first_message') && Date.parse(session.created_at) > Date.parse(thread.imported.at));
+  const firstImport = isFirstImport(thread);
   const packageContext = firstImport && thread.package_of && thread.package_of_info ? `\nPart of package ${thread.package_of_info.title}; your part: ${thread.package_of_info.item_title} — ${thread.package_of_info.scope}` : '';
   return `[wc:context ${firstImport ? 'import' : 'restart'}] Thread state:\n${JSON.stringify(state)}${packageContext}`;
 }
 
+function queueTimestamp(entry) {
+  const parsed = Date.parse(entry?.at);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function mergeQueuesByHead(queues) {
+  const active = queues.map((queue) => (Array.isArray(queue) ? queue : [])).filter((queue) => queue.length > 0);
+  const cursors = new Array(active.length).fill(0);
+  const merged = [];
+  while (true) {
+    let bestQueue = -1;
+    let bestTime = Infinity;
+    for (let i = 0; i < active.length; i++) {
+      const idx = cursors[i];
+      if (idx >= active[i].length) continue;
+      const time = queueTimestamp(active[i][idx]);
+      if (bestQueue === -1 || time < bestTime) {
+        bestQueue = i;
+        bestTime = time;
+      }
+    }
+    if (bestQueue === -1) break;
+    merged.push(active[bestQueue][cursors[bestQueue]++]);
+  }
+  return merged;
+}
+
+function filterLeadQueueItems(thread, raw) {
+  return (Array.isArray(raw) ? raw : []).filter((message) => message.restart_context !== true && message.source !== 'context'
+    && (!special(thread) || (message.source !== 'card' && message.auto_group !== true)));
+}
+
+function endedLeadQueueItems(thread, session) {
+  const raw = (session.queue?.length ? session.queue : thread.queues?.[session.name]) || [];
+  return filterLeadQueueItems(thread, raw);
+}
+
 function migrateEndedLeadQueues(hub, thread, targetLead, by = null) {
   const endedLeads = thread.sessions.filter((session) => session.role === 'lead' && !session.live && session.name !== targetLead.name);
-  const queued = endedLeads.flatMap((session) => (session.queue?.length ? session.queue : thread.queues?.[session.name]) || [])
-    .filter((message) => message.source !== 'context' && (!special(thread) || (message.source !== 'card' && message.auto_group !== true)));
+  const endedQueues = endedLeads.map((session) => endedLeadQueueItems(thread, session));
   thread.queues ||= {};
   for (const session of endedLeads) {
     session.queue = [];
@@ -336,9 +379,9 @@ function migrateEndedLeadQueues(hub, thread, targetLead, by = null) {
   }
   targetLead.queue ||= [];
   const existingWithoutContext = targetLead.queue.filter((entry) => entry.restart_context !== true && entry.source !== 'context');
-  const allQueued = [...existingWithoutContext, ...queued];
+  const allQueued = mergeQueuesByHead([...endedQueues, existingWithoutContext]);
   const context = buildRestartContext(thread, by, allQueued);
-  const contextEntry = { id: crypto.randomUUID(), text: context, source: 'context', restart_context: true, at: new Date().toISOString() };
+  const contextEntry = { id: crypto.randomUUID(), text: context, source: 'context', ...(isFirstImport(thread) ? {} : { restart_context: true }), at: new Date().toISOString() };
   targetLead.queue = [contextEntry, ...allQueued];
   thread.queues[targetLead.name] = targetLead.queue;
   return { context, queued: allQueued };
@@ -361,26 +404,37 @@ async function restartLead(hub, id, by, options = {}) {
       if (inspected.worktree_exists === false) { thread.worktree = null; await hub.save(thread); }
     } catch {}
   }
-  const endedLeadsPreview = thread.sessions.filter((session) => session.role === 'lead' && !session.live);
-  const queuedPreview = endedLeadsPreview.flatMap((session) => (session.queue?.length ? session.queue : thread.queues?.[session.name]) || [])
-    .filter((message) => message.source !== 'context' && (!special(thread) || (message.source !== 'card' && message.auto_group !== true)));
-  const context = buildRestartContext(thread, by, queuedPreview);
   if (!special(thread) && thread.stub && !thread.sessions.length) await require('./boards.js').setThreadLane(hub, thread, (thread.package_of || by === 'assistant') ? 'up_next' : 'active');
   if (thread.imported) {
     const running = await hub.client.handoff(thread.machine, { action: 'running', thread_id: thread.id });
     const prefix = `wc-${thread.id}-lead`;
-    const names = (running.names || []).filter((name) => (name === prefix || /^-\d+$/.test(name.slice(prefix.length))) && name.startsWith(prefix) && !thread.sessions.some((session) => session.name === name && session.live));
+    const isExactLeadName = (name) => name.startsWith(prefix) && (name === prefix || /^-\d+$/.test(name.slice(prefix.length)));
+    const names = (running.names || []).filter((name) => isExactLeadName(name) && !thread.sessions.some((session) => session.name === name && session.live));
     if (names.length) {
       const killed = await hub.client.handoff(thread.machine, { action: 'kill', thread_id: thread.id, names });
       if ((killed.names || []).some((name) => names.includes(name))) throw appError(409, 'The previous agent is still stopping; try again in a minute');
     }
     const ended = thread.sessions.filter((session) => session.role === 'lead' && !session.live);
-    const queued = ended.flatMap((session) => session.queue || thread.queues?.[session.name] || []);
-    for (const name of names) if (!ended.some((session) => session.name === name)) queued.push(...(thread.queues?.[name] || []));
+    const sessionNames = new Set(thread.sessions.map((session) => session.name));
+    const extraQueueNames = [...new Set([...names, ...Object.keys(thread.queues || {})])]
+      .filter((name) => isExactLeadName(name) && !sessionNames.has(name));
+    const queued = mergeQueuesByHead([
+      ...ended.map((session) => endedLeadQueueItems(thread, session)),
+      ...extraQueueNames.map((name) => filterLeadQueueItems(thread, thread.queues?.[name])),
+    ]);
+    const importContext = buildRestartContext(thread, by, queued);
+    const firstImport = isFirstImport(thread);
     thread.queues ||= {};
     for (const session of ended) { session.queue = []; delete thread.queues[session.name]; }
-    for (const name of names) delete thread.queues[name];
-    const pending = { name: newSessionName(thread, 'lead'), role: 'lead', token: crypto.randomBytes(32).toString('hex'), started_by: null, attempt_id: null, status: 'pending', live: false, ready: false, created_at: new Date().toISOString(), queue: [{ text: context, source: 'context', at: new Date().toISOString() }, ...queued.filter((message) => message.source !== 'context')] };
+    for (const name of extraQueueNames) delete thread.queues[name];
+    const contextEntry = {
+      id: crypto.randomUUID(),
+      text: importContext,
+      source: 'context',
+      ...(firstImport ? {} : { restart_context: true }),
+      at: new Date().toISOString(),
+    };
+    const pending = { name: newSessionName(thread, 'lead'), role: 'lead', token: crypto.randomBytes(32).toString('hex'), started_by: null, attempt_id: null, status: 'pending', live: false, ready: false, created_at: new Date().toISOString(), queue: [contextEntry, ...queued] };
     thread.sessions.push(pending);
     thread.queues[pending.name] = pending.queue;
     for (const card of thread.cards) if (card.kind === 'needs' && ['Sessions ended', "The lead's turn failed"].includes(card.title) && !card.answered) card.answered = true;
@@ -389,6 +443,9 @@ async function restartLead(hub, id, by, options = {}) {
     if (lead.status !== 'waiting') await deliver(hub, thread, lead);
     return lead;
   }
+  const endedLeadsPreview = thread.sessions.filter((session) => session.role === 'lead' && !session.live);
+  const queuedPreview = mergeQueuesByHead(endedLeadsPreview.map((session) => endedLeadQueueItems(thread, session)));
+  const context = buildRestartContext(thread, by, queuedPreview);
   // The thread keeps its worktree across leads; asking for a new one would fail on the
   // existing wc/<thread-id> branch.
   const lead = await startSession(hub, thread, {
@@ -398,8 +455,7 @@ async function restartLead(hub, id, by, options = {}) {
   const endedLeads = thread.sessions.filter((session) => session.role === 'lead' && !session.live);
   // Move, not copy: each ended lead's waiting messages go to the new lead once, and an older
   // restart's context note is dropped because the fresh one below replaces it.
-  const queued = endedLeads.flatMap((session) => session.queue || [])
-    .filter((message) => message.source !== 'context' && (!special(thread) || (message.source !== 'card' && message.auto_group !== true)));
+  const queued = mergeQueuesByHead(endedLeads.map((session) => endedLeadQueueItems(thread, session)));
   for (const session of endedLeads) {
     session.queue = [];
     delete thread.queues[session.name];
