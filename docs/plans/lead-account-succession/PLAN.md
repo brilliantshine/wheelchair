@@ -85,6 +85,8 @@ Show the succession links in order with the current lead on the right and earlie
 
 ### Round 1 — 2026-12-05
 
+**Lanes:** Intent gemini / gemini-4-neon. Mechanics gpt / gpt-6.2-sol. Cross-family yes.
+
 **Changed since previous round:** First round. Whole Spec in scope.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
