@@ -73,6 +73,13 @@ None.
 | Mechanics | Minor | The package fixture is in a spec excluded from Firefox. | upheld | Spec 3 requires Firefox coverage for the added regression. |
 | Mechanics | Minor | Targeted validation omitted the existing Threads list collapse test. | upheld | Spec 3 adds `app-threads.spec.js`. |
 
+### Round 2 — 2026-12-05
+
+**Changed since Round 1:** Preserve package item selection across polling, keep both tabs reachable over a tall docked terminal, and extend coverage for touch, motion, package fixtures and existing Threads.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
