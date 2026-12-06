@@ -601,7 +601,7 @@ created: 2026-12-06
 
 ### Round 42 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 41:** Settle definitive activation failure, fence late activation during retirement, and deduplicate recovered notices against queued card answers.
 
