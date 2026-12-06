@@ -24,6 +24,7 @@ created: 2026-12-06
 | 6 | Keep the existing recovery rules for interrupted reviews and checks. | Those assignments can depend on a partial report the outgoing lead had already read. A fresh lead needs a complete set of results before approving a plan or posting a check. | review-round-2 |
 | 7 | Continue with automatic restart recovery in scope. | Collin chose Keep going on the restart recovery card. | user |
 | 8 | Enable live restart once the current lead has launched a session. | A lead waiting for its first account slot has no running turn or checkout to replace. The replacement itself may wait for an account after the old session stops. | defaulted |
+| 9 | Keep current build-approval recovery in scope. | Collin chose Keep going on the build-approval recovery card. | user |
 
 ## Spec
 
@@ -154,6 +155,15 @@ created: 2026-12-06
 | Mechanics | major | Replaying build acceptance can duplicate a sub-lead with an unanswered launch. | upheld | Reconcile or adopt the original launch before permitting another. |
 | Mechanics | minor | After the old lead exits, a pending restart has no defined intake path. | upheld | Keep accepting thread messages into the held queue and explain unavailable actions. |
 | Mechanics | minor | A lost POST response leaves the browser without the attempt identifier to poll. | upheld | Generate and bind the identifier before POST and reuse it for polling or retry. |
+
+### Round 7 — 2026-12-06
+
+**Lanes:** Pending session placement.
+
+**Changed since Round 6:** Most recent approval as the boundary, reconciliation of an unanswered sub-lead start, message intake during restart, and browser-generated attempt identifiers.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
 
 ## Prior Work
 
