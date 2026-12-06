@@ -232,7 +232,7 @@ PR #328 added turn-end timing. The existing Antigravity fallback is an example o
 | T3 | tricky — Real hub/machine regression and upgrade orders | `viewer/test/app-codex-missed-turn-end.test.js` | standard gemini-4-hydrogen | wc-9a0ded45f298-worker-3 | Approved viewer command | in_progress |
 | T4 | Document recovery boundary and remap guide citations | `machine/API.md`, `viewer/app/API.md`, `docs/guide/`, `connectors/README.md` | standard gemini-4-hydrogen | wc-9a0ded45f298-worker-4 | `git diff --check` and guide citation audit | done |
 | T5 | Preserve the existing submit-ID regression through legacy fallback | `viewer/test/app-hub.test.js` | sub-lead gpt-6.2-sol | wc-9a0ded45f298-sub-lead | Approved viewer command | done |
-| T6 | Correlate genuine end generation with its provider turn | `connectors/codex/managed-turn.js`, `machine/test/codex-missed-turn-end.test.js` | sub-lead gpt-6.2-sol | wc-9a0ded45f298-sub-lead | Approved machine command and connector export check | in_progress |
+| T6 | Correlate genuine end generation with its provider turn | `connectors/codex/managed-turn.js`, `machine/test/codex-missed-turn-end.test.js` | sub-lead gpt-6.2-sol | wc-9a0ded45f298-sub-lead | Approved machine command and connector export check | done |
 
 ## Log
 
@@ -261,3 +261,5 @@ PR #328 added turn-end timing. The existing Antigravity fallback is an example o
 - 2026-12-06 — T4 accepted (band: scout): reviewed `8606865e5` against the implemented machine and hub contract. Reran diff check and the audit of 1,078 guide citations. The remap updated 43 shifted references.
 - 2026-12-06 — Choice: T4, routing and guide. Added the managed-turn helper to the machine router and a dedicated Threads FAQ with the legacy exit-and-restart procedure.
 - 2026-12-06 — Choice: T4, citation remap. Mapped three citations intersecting changed hunks by their original claim after remapping unchanged source lines.
+- 2026-12-06 — T6 accepted. A genuine hook for another provider turn with the same text no longer claims the enrolled generation. The synthetic regression failed on the previous correlation and passed after `eb037c710`. The approved machine suite passed all 206 tests and connector export exited 0.
+- 2026-12-06 — Choice: T6, genuine correlation. Reuse the bounded rollout reader to identify the hook's provider turn before attaching a managed generation. A genuine hook still goes through ordinary event preparation when it cannot be correlated.
