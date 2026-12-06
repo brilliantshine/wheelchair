@@ -143,3 +143,9 @@ suite codex exit 0 seconds 23
 suite install exit 0 seconds 64
 suite sudo-helper exit 0 seconds 9
 ```
+
+## Verification after merging main
+
+Independent verification passed on `050ac0b7f79ea3d41be694327c11b8f0ccaddf6d`. The new checks cover the private-entry notice fixture on both submit routes and preserve the behavior of the newer Codex account-switch work. A deterministic spool test puts three activity updates and a turn end in the same millisecond with reverse-sorting delivery IDs and confirms all three updates arrive first.
+
+The full run for this commit passed the viewer Node, machine, test-support, sensitivity, Codex, installer, sudo-helper, and secret-helper suites. Browser verification recorded 2,690 passes, 47 skips, and one Chromium failure in `viewer/test/app-views.spec.js:798`. A detached checkout of the comparison commit `99d5da50478838da174e5f9df38d0f820c2b234f` reproduced the same failure four times in 40 runs. Both versions timed out after five seconds waiting for the project named `retry` and returned the same stale sidebar text. This project-discovery test is unchanged by the recovery work.
