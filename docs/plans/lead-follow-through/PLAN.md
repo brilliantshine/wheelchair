@@ -63,6 +63,7 @@ Empty.
 | F15 | Keep each wait through its matching decision or delivery and use the existing terminal outcomes. | A closed card, stopped lead, or interrupted paste can still leave a step due. | review-round-7 |
 | F16 | Retain durable decisions through uncertain delivery, clear only verified application-owned paste residue, and reconcile pending starts before archive. | Uncertainty should not repeat a decision, send an unknown draft, or leave a child working on an archived thread. | review-round-8 |
 | F17 | Apply those rules to all saved starts, all unfinished work on export, and the verification cycle for the current PR head. | Archive, export and repair should not bypass the same evidence used in ordinary follow-through. | review-round-9 |
+| F18 | Continue reviewing the simplified plan with the agreed scope. | Collin chose Keep going after the review pause. | user |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -619,6 +620,12 @@ Intent review reported no findings.
 | Mechanics | major | Export can lose acknowledged ordinary work during quiet grace. | upheld | Check unfinished work before freezing a history-only export, including chat and card decisions. |
 | Mechanics | major | A repair may require a different verification level from the child result. | upheld | Bind Done and Check requirements to the governing repair cycle and pushed head. |
 
+### Round 10 — 2026-12-05
+
+**Changed since Round 9:** Let the saved decision continuation satisfy the original wait. Reconcile
+the accepted turn boundary after composer clearance. Fence all saved starts during archive,
+preserve ordinary outstanding work on export, and use the verification cycle for the repaired head.
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
@@ -636,3 +643,4 @@ Intent review reported no findings.
   the normal hook-to-hub path. The new follow-through runtime is unbuilt.
 - 2026-12-05 Collin chose to keep the full scope after the third review. Review budget reset.
 - 2026-12-05 Collin chose to simplify the design while keeping the full scope. Review budget reset.
+- 2026-12-05 Collin chose to continue reviewing the simplified plan. Review budget reset.
