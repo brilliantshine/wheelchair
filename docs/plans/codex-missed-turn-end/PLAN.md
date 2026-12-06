@@ -158,6 +158,13 @@ Empty.
 | Mechanics | major | Restart can lose the scheduled account switch while retaining its hold. | upheld | Persist the switch request and original limit and reconcile independently of the hold. |
 | Mechanics | minor | A first definite pre-paste guard refusal can disable Take back. | upheld | Clear only a new submit ID that has never had an ambiguous attempt. |
 
+### Round 7 — 2026-12-06
+
+**Changed since Round 6:** Reconcile an already applied genuine end with the matching delayed acknowledgment. Retry temporary guard obstructions without waiting for a turn that never started. Resume a pending switch on restart and preserve Take back after a definite first pre-paste refusal.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 PR #328 added turn-end timing. The existing Antigravity fallback is an example of the polling seam. Neither implements Codex recovery.
@@ -168,6 +175,8 @@ PR #328 added turn-end timing. The existing Antigravity fallback is an example o
 |---|-----------|--------------------|------|------------|------------|--------|
 
 ## Log
+
+- 2026-12-06. Collin chose Keep going. Reset the review budget and review the saved revision.
 
 - 2026-12-06. Paused after the review budget following the split. All findings from the last review are incorporated. The plan is still awaiting a clean review.
 
