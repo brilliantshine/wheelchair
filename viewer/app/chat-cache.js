@@ -1,0 +1,477 @@
+'use strict';
+
+const { createHash } = require('node:crypto');
+const {
+  assembleChatFromDeps,
+  gatherDependencies,
+  parentPrKey,
+  sessionChatItems,
+} = require('./chat.js');
+
+const PRIVATE_CHAT_KEYS = new Set([
+  '_assistant_notices',
+  '_assistant_notice_episodes',
+  '_live_restart',
+  '_live_restart_history',
+  '_ended_restart_identities',
+]);
+
+function serializeChatResponse(body) {
+  const packages = require('./packages.js');
+  const { privateFields: privateCompletionFields } = require('./completion-merges.js');
+  return Buffer.from(JSON.stringify(body, (key, value) => {
+    if (privateCompletionFields.has(key) || packages.privateFields.has(key) || PRIVATE_CHAT_KEYS.has(key) || value?.source === 'consultation') return undefined;
+    return Array.isArray(value) ? value.filter((entry) => entry?.source !== 'consultation') : value;
+  }), 'utf8');
+}
+
+function computeEtag(bodyBytes) {
+  return `"${createHash('sha256').update(bodyBytes).digest('hex')}"`;
+}
+
+function stripWeakPrefix(tag) {
+  return tag.startsWith('W/') ? tag.slice(2) : tag;
+}
+
+function etagMatches(headerValue, etag) {
+  if (typeof headerValue !== 'string' || !headerValue.trim() || typeof etag !== 'string' || !etag) return false;
+  const trimmed = headerValue.trim();
+  if (trimmed === '*') return true;
+  const tags = [];
+  let current = '';
+  let inQuotes = false;
+  let escaped = false;
+  for (const ch of trimmed) {
+    if (escaped) { current += ch; escaped = false; continue; }
+    if (ch === '\\' && inQuotes) { current += ch; escaped = true; continue; }
+    if (ch === '"') { inQuotes = !inQuotes; current += ch; continue; }
+    if (ch === ',' && !inQuotes) {
+      if (current.trim()) tags.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  if (inQuotes || escaped) return false;
+  if (current.trim()) tags.push(current.trim());
+  const target = stripWeakPrefix(etag);
+  return tags.some((tag) => stripWeakPrefix(tag) === target);
+}
+
+function settingsSliceKey(settings, thread) {
+  const settingsStore = require('./settings.js');
+  return JSON.stringify([
+    settings?.tool_steps,
+    settingsStore.projectVerificationFor(settings, thread.project),
+    settingsStore.effectiveVerification(thread, settings),
+  ]);
+}
+
+function computeProofBytes(entry) {
+  const deps = entry?.deps;
+  if (!deps) return 0;
+  let bytes = 128 + Buffer.byteLength(entry.etag || '', 'utf8');
+  for (const field of [
+    deps.parentPrKey,
+    deps.settingsSlice,
+    deps.boardJson,
+    deps.planStatus,
+    deps.documentsJson,
+    deps.handoffStatusJson,
+  ]) {
+    if (typeof field === 'string') bytes += Buffer.byteLength(field, 'utf8');
+  }
+  if (Array.isArray(deps.sessionParsedRefs)) {
+    bytes += deps.sessionParsedRefs.length * 32;
+  }
+  return bytes;
+}
+
+/** Bounded LRU cache for serialized public chat responses and weak-referenced dependency proofs. */
+class ChatResponseCache {
+  constructor({ maxBytes = 32 * 1024 * 1024, maxEntries = 256 } = {}) {
+    this.maxBytes = maxBytes;
+    this.maxEntries = maxEntries;
+    this.entries = new Map();
+    this.inFlight = new Map();
+    this.totalBytes = 0;
+    this.totalBodyBytes = 0;
+    this.totalProofBytes = 0;
+    this.clearGen = 0;
+  }
+
+  get(id) {
+    const entry = this.entries.get(id);
+    if (!entry) return undefined;
+    this.entries.delete(id);
+    this.entries.set(id, entry);
+    return entry;
+  }
+
+  beginRead(id) {
+    let state = this.inFlight.get(id);
+    if (!state) {
+      state = { epoch: 0, count: 0 };
+      this.inFlight.set(id, state);
+    }
+    state.count += 1;
+    return { id, clearGen: this.clearGen, epoch: state.epoch, state };
+  }
+
+  endRead(token) {
+    if (!token || !token.state) return;
+    token.state.count -= 1;
+    if (token.state.count <= 0 && this.inFlight.get(token.id) === token.state) {
+      this.inFlight.delete(token.id);
+    }
+  }
+
+  isTokenCurrent(id, token) {
+    if (!token || token.clearGen !== this.clearGen) return false;
+    const state = this.inFlight.get(id);
+    return Boolean(state && state === token.state && token.epoch === state.epoch);
+  }
+
+  _removeEntry(id) {
+    const existing = this.entries.get(id);
+    if (!existing) return false;
+    this.entries.delete(id);
+    this.totalBytes -= existing.totalBytes;
+    this.totalBodyBytes -= existing.bodyBytes.length;
+    this.totalProofBytes -= existing.proofBytes;
+    return true;
+  }
+
+  invalidate(id) {
+    this._removeEntry(id);
+    const active = this.inFlight.get(id);
+    if (active) active.epoch += 1;
+  }
+
+  delete(id) {
+    this.invalidate(id);
+  }
+
+  clear() {
+    this.entries.clear();
+    this.inFlight.clear();
+    this.totalBytes = 0;
+    this.totalBodyBytes = 0;
+    this.totalProofBytes = 0;
+    this.clearGen += 1;
+  }
+
+  setIfUnchanged(id, startToken, entry) {
+    if (!this.isTokenCurrent(id, startToken)) return false;
+    const bodyLen = entry.bodyBytes.length;
+    const proofBytes = computeProofBytes(entry);
+    const totalBytes = bodyLen + proofBytes;
+    if (this.maxEntries <= 0 || this.maxBytes <= 0 || totalBytes > this.maxBytes) {
+      this._removeEntry(id);
+      return false;
+    }
+    this._removeEntry(id);
+    while (this.entries.size >= this.maxEntries || this.totalBytes + totalBytes > this.maxBytes) {
+      const oldestKey = this.entries.keys().next().value;
+      if (oldestKey === undefined) break;
+      this._removeEntry(oldestKey);
+    }
+    const stored = { ...entry, proofBytes, totalBytes };
+    this.entries.set(id, stored);
+    this.totalBytes += totalBytes;
+    this.totalBodyBytes += bodyLen;
+    this.totalProofBytes += proofBytes;
+    return true;
+  }
+
+  stats() {
+    return {
+      entries: this.entries.size,
+      inFlight: this.inFlight.size,
+      bytes: this.totalBytes,
+      bodyBytes: this.totalBodyBytes,
+      proofBytes: this.totalProofBytes,
+      maxEntries: this.maxEntries,
+      maxBytes: this.maxBytes,
+    };
+  }
+}
+
+function createChatCache(options) {
+  return new ChatResponseCache(options);
+}
+
+function captureDynamicSample(hub, id, thread, { restartCanQueue = false, now } = {}) {
+  const sampleNow = now !== undefined ? now : (typeof hub.now === 'function' ? hub.now() : Date.now());
+  const runningHandoffOp = Boolean(hub.runningHandoffOps?.has(id));
+  const uploadsInFlight = hub.uploadsInFlight?.get(id) || 0;
+  const rawStatus = hub.handoffStatus?.get(id) ?? null;
+  const handoffStatus = rawStatus && typeof rawStatus === 'object' ? structuredClone(rawStatus) : rawStatus;
+  const handoffStatusJson = JSON.stringify(handoffStatus);
+  const frozen = Boolean(thread.handed_off || (thread.handoff_op && !runningHandoffOp));
+  const sampleHub = Object.assign(Object.create(hub), {
+    now: () => sampleNow,
+    runningHandoffOps: new Set(runningHandoffOp ? [id] : []),
+    uploadsInFlight: new Map(uploadsInFlight ? [[id, uploadsInFlight]] : []),
+    handoffStatus: new Map(handoffStatus !== null ? [[id, handoffStatus]] : []),
+  });
+  return {
+    now: sampleNow,
+    frozen,
+    runningHandoffOp,
+    uploadsInFlight,
+    handoffStatus,
+    handoffStatusJson,
+    restartCanQueue,
+    hub: sampleHub,
+  };
+}
+
+function isDynamicProofCurrent(hub, id, thread, deps, noticeIndex) {
+  const now = typeof hub.now === 'function' ? hub.now() : Date.now();
+  if (deps.expiresAt !== null && deps.expiresAt !== undefined && now >= deps.expiresAt) return false;
+  if (thread.assistant && (!noticeIndex?.isReady() || noticeIndex.version !== deps.noticeVersion)) return false;
+  if (Boolean(hub.runningHandoffOps?.has(id)) !== deps.runningHandoffOp) return false;
+  if ((hub.uploadsInFlight?.get(id) || 0) !== deps.uploadsInFlight) return false;
+  if (JSON.stringify(hub.handoffStatus?.get(id) ?? null) !== deps.handoffStatusJson) return false;
+  const leadSessions = (thread.sessions || []).filter((item) => item.role === 'lead');
+  if (leadSessions.length !== deps.sessionParsedRefs.length) return false;
+  for (let i = 0; i < leadSessions.length; i++) {
+    const key = `${thread.machine}/${leadSessions[i].name}`;
+    const storeEntry = hub.transcripts?.get(key);
+    const ref = deps.sessionParsedRefs[i];
+    const expected = ref instanceof WeakRef ? ref.deref() : ref;
+    if (!expected || !storeEntry || storeEntry.parsed !== expected) return false;
+  }
+  return true;
+}
+
+async function validateCachedEntry(hub, id, entry, { noticeIndex }) {
+  const now = typeof hub.now === 'function' ? hub.now() : Date.now();
+  if (entry.expiresAt !== null && now >= entry.expiresAt) {
+    return { valid: false, prefetched: undefined };
+  }
+  const thread = hub.readSnapshot ? await hub.readSnapshot(id, { locked: false }) : await hub.threadSnapshot(id);
+  const expectedThread = entry.deps.threadRef instanceof WeakRef ? entry.deps.threadRef.deref() : entry.deps.threadRef;
+  if (!Object.isFrozen(thread) || !expectedThread || thread !== expectedThread) {
+    return { valid: false, prefetched: { forThread: thread } };
+  }
+  const views = require('./views.js');
+  if (entry.deps.needsSlugCheck) {
+    const slug = await views.discoverSlug(thread, hub);
+    if (slug) return { valid: false, prefetched: { forThread: thread } };
+  }
+  if (thread.assistant) {
+    if (!noticeIndex?.isReady() || noticeIndex.version !== entry.deps.noticeVersion) {
+      return { valid: false, prefetched: { forThread: thread, slugChecked: true } };
+    }
+  }
+  const parent = thread.parent
+    ? await (hub.readSnapshot ? hub.readSnapshot(thread.parent, { locked: false }) : hub.threadSnapshot(thread.parent)).catch(() => null)
+    : null;
+  if (parentPrKey(parent) !== entry.deps.parentPrKey) {
+    return { valid: false, prefetched: { forThread: thread, slugChecked: true, parent } };
+  }
+  const settingsStore = require('./settings.js');
+  const settings = await settingsStore.load(hub);
+  const liveRestart = require('./live-restart.js');
+  const restartCanQueue = liveRestart.isPending(thread) ? await liveRestart.canAcceptHeldInput(hub, thread) : false;
+  if (settingsSliceKey(settings, thread) !== entry.deps.settingsSlice || restartCanQueue !== entry.deps.restartCanQueue) {
+    return { valid: false, prefetched: { forThread: thread, slugChecked: true, parent, settings } };
+  }
+  const board = !entry.deps.isSpecial
+    ? (!thread.project || typeof hub.machines !== 'function' ? { groups: [], group: null, group_explicit: false } : await require('./boards.js').getThreadGroup(hub, thread))
+    : undefined;
+  const boardJson = board === undefined ? undefined : JSON.stringify(board);
+  if (boardJson !== entry.deps.boardJson) {
+    return { valid: false, prefetched: { forThread: thread, slugChecked: true, parent, settings, board } };
+  }
+  const planStatus = await views.currentStatus(hub, thread);
+  const documents = await require('./documents.js').list(thread, hub);
+  const documentsJson = JSON.stringify(documents);
+  if (planStatus !== entry.deps.planStatus || documentsJson !== entry.deps.documentsJson) {
+    return { valid: false, prefetched: { forThread: thread, slugChecked: true, parent, settings, board, planStatus, documents } };
+  }
+  const runningHandoffOp = Boolean(hub.runningHandoffOps?.has(id));
+  const uploadsInFlight = hub.uploadsInFlight?.get(id) || 0;
+  const handoffStatusJson = JSON.stringify(hub.handoffStatus?.get(id) ?? null);
+  if (
+    runningHandoffOp !== entry.deps.runningHandoffOp
+    || uploadsInFlight !== entry.deps.uploadsInFlight
+    || handoffStatusJson !== entry.deps.handoffStatusJson
+  ) {
+    return { valid: false, prefetched: { forThread: thread, slugChecked: true, parent, settings, board, planStatus, documents } };
+  }
+  const leadSessions = (thread.sessions || []).filter((item) => item.role === 'lead');
+  if (leadSessions.length !== entry.deps.sessionParsedRefs.length) {
+    return { valid: false, prefetched: { forThread: thread, slugChecked: true, parent, settings, board, planStatus, documents } };
+  }
+  const sessionParsed = await Promise.all(leadSessions.map((session) => sessionChatItems(hub, thread, session)));
+  for (let i = 0; i < leadSessions.length; i++) {
+    const key = `${thread.machine}/${leadSessions[i].name}`;
+    const storeEntry = hub.transcripts?.get(key);
+    const ref = entry.deps.sessionParsedRefs[i];
+    const expectedParsed = ref instanceof WeakRef ? ref.deref() : ref;
+    if (!expectedParsed || !storeEntry || storeEntry.parsed !== sessionParsed[i] || sessionParsed[i] !== expectedParsed) {
+      return { valid: false, prefetched: { forThread: thread, slugChecked: true, parent, settings, board, planStatus, documents, sessionParsed } };
+    }
+  }
+  if (!isDynamicProofCurrent(hub, id, thread, { ...entry.deps, expiresAt: entry.expiresAt }, noticeIndex)) {
+    return { valid: false, prefetched: { forThread: thread, slugChecked: true, parent, settings, board, planStatus, documents, sessionParsed } };
+  }
+  return { valid: true, thread };
+}
+
+/**
+ * Compute a conditional chat response (`304` or `200` with strong ETag and exact JSON bytes).
+ * Falls back to a non-304 `200` response whenever cache or notice index is unavailable/unseeded.
+ */
+async function conditionalChat(hub, id, {
+  ifNoneMatch,
+  cache,
+  noticeIndex = hub.assistantNotices,
+  decorate,
+  onDueWork,
+  includeResult = false,
+} = {}) {
+  const remotePlan = require('./remote-plan.js');
+  let startToken = cache ? cache.beginRead(id) : null;
+  let dueWorkRan = false;
+  let prefetched;
+  try {
+    const cached = cache ? cache.get(id) : undefined;
+    if (cached) {
+      const check = await validateCachedEntry(hub, id, cached, { noticeIndex });
+      if (check.valid) {
+        remotePlan.refresh(hub, check.thread);
+        if (onDueWork) await onDueWork(check.thread, hub);
+        dueWorkRan = true;
+        const stillValidAfterDueWork = cache.isTokenCurrent(id, startToken)
+          && cache.entries.get(id) === cached
+          && isDynamicProofCurrent(hub, id, check.thread, { ...cached.deps, expiresAt: cached.expiresAt }, noticeIndex);
+        if (stillValidAfterDueWork) {
+          if (etagMatches(ifNoneMatch, cached.etag)) {
+            return { status: 304, etag: cached.etag, cacheHit: true };
+          }
+          return {
+            status: 200,
+            etag: cached.etag,
+            bodyBytes: cached.bodyBytes,
+            cacheHit: true,
+            ...(includeResult ? { result: JSON.parse(cached.bodyBytes.toString('utf8')) } : {}),
+          };
+        }
+        cache.endRead(startToken);
+        startToken = cache.beginRead(id);
+      } else if (cache.isTokenCurrent(id, startToken)) {
+        prefetched = check.prefetched;
+      } else {
+        cache.endRead(startToken);
+        startToken = cache.beginRead(id);
+      }
+    }
+
+    const deps = await gatherDependencies(hub, id, { noticeIndex, prefetched });
+    prefetched = undefined;
+
+    const liveRestart = require('./live-restart.js');
+    let restartCanQueue = false;
+    let sampleConsistent = true;
+    if (liveRestart.isPending(deps.thread)) {
+      const preRunning = Boolean(hub.runningHandoffOps?.has(id));
+      restartCanQueue = await liveRestart.canAcceptHeldInput(hub, deps.thread);
+      const postRunning = Boolean(hub.runningHandoffOps?.has(id));
+      if (preRunning !== postRunning) {
+        restartCanQueue = await liveRestart.canAcceptHeldInput(hub, deps.thread);
+        if (Boolean(hub.runningHandoffOps?.has(id)) !== postRunning) sampleConsistent = false;
+      }
+    }
+
+    const sample = captureDynamicSample(hub, id, deps.thread, { restartCanQueue });
+    const { result, thread, expiresAt } = assembleChatFromDeps(hub, deps, sample);
+    if (decorate) await decorate(result, thread, sample, hub);
+    const bodyBytes = serializeChatResponse(result);
+    const etag = computeEtag(bodyBytes);
+
+    if (!dueWorkRan) {
+      remotePlan.refresh(hub, thread);
+      if (onDueWork) await onDueWork(thread, hub);
+    }
+
+    const { primaryRepo } = require('./multi-repo.js');
+    const proofDeps = {
+      threadRef: Object.isFrozen(deps.thread) ? new WeakRef(deps.thread) : null,
+      needsSlugCheck: Boolean(!deps.isSpecial && !deps.thread.target_pr && !deps.thread.slug && primaryRepo(deps.thread).worktree),
+      isAssistant: Boolean(deps.thread.assistant),
+      noticeVersion: deps.noticeVersion,
+      parentPrKey: parentPrKey(deps.parent),
+      settingsSlice: settingsSliceKey(deps.settings, deps.thread),
+      restartCanQueue: sample.restartCanQueue,
+      isSpecial: deps.isSpecial,
+      boardJson: deps.board === undefined ? undefined : JSON.stringify(deps.board),
+      planStatus: deps.planStatus,
+      documentsJson: JSON.stringify(deps.documents),
+      runningHandoffOp: sample.runningHandoffOp,
+      uploadsInFlight: sample.uploadsInFlight,
+      handoffStatusJson: sample.handoffStatusJson,
+      sessionParsedRefs: deps.sessionParsed.map((parsed) => (parsed && typeof parsed === 'object' ? new WeakRef(parsed) : parsed)),
+    };
+
+    const canFallback304 = Boolean(cache) && (!thread.assistant || Boolean(noticeIndex?.isReady()));
+    let published = false;
+    let freshAfterDueWork = false;
+    if (cache && sampleConsistent && Object.isFrozen(deps.thread) && deps.slugPersisted && (!thread.assistant || deps.noticesFromIndex)) {
+      const latestThread = await (hub.readSnapshot ? hub.readSnapshot(id, { locked: false }) : hub.threadSnapshot(id)).catch(() => null);
+      if (latestThread === deps.thread && cache.isTokenCurrent(id, startToken)) {
+        if (isDynamicProofCurrent(hub, id, deps.thread, { ...proofDeps, expiresAt }, noticeIndex)) {
+          published = cache.setIfUnchanged(id, startToken, {
+            etag,
+            bodyBytes,
+            expiresAt,
+            deps: proofDeps,
+          });
+          freshAfterDueWork = true;
+        } else {
+          // Local transcript fallback (no hub.transcripts entry) cannot be cached across requests,
+          // but can still satisfy If-None-Match on the freshly rebuilt response if nothing changed after assembly.
+          const nowAfter = typeof hub.now === 'function' ? hub.now() : Date.now();
+          const notExpired = expiresAt === null || nowAfter < expiresAt;
+          const noticeCurrent = !thread.assistant || (noticeIndex?.isReady() && noticeIndex.version === deps.noticeVersion);
+          const metaCurrent = Boolean(hub.runningHandoffOps?.has(id)) === sample.runningHandoffOp
+            && (hub.uploadsInFlight?.get(id) || 0) === sample.uploadsInFlight
+            && JSON.stringify(hub.handoffStatus?.get(id) ?? null) === sample.handoffStatusJson;
+          const transcriptsConsistent = deps.leadSessions.every((session, i) => {
+            const storeEntry = hub.transcripts?.get(`${deps.thread.machine}/${session.name}`);
+            return !storeEntry || storeEntry.parsed === deps.sessionParsed[i];
+          });
+          if (notExpired && noticeCurrent && metaCurrent && transcriptsConsistent) {
+            freshAfterDueWork = true;
+          }
+        }
+      }
+    }
+
+    if (canFallback304 && (published || freshAfterDueWork) && etagMatches(ifNoneMatch, etag)) {
+      return { status: 304, etag, cacheHit: false };
+    }
+    return {
+      status: 200,
+      etag,
+      bodyBytes,
+      cacheHit: false,
+      ...(includeResult ? { result } : {}),
+    };
+  } finally {
+    if (cache && startToken) cache.endRead(startToken);
+  }
+}
+
+module.exports = {
+  ChatResponseCache,
+  captureDynamicSample,
+  computeEtag,
+  conditionalChat,
+  createChatCache,
+  etagMatches,
+  serializeChatResponse,
+};
