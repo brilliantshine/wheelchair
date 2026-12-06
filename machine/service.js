@@ -1189,7 +1189,9 @@ class MachineService {
       if (sw.phase === 'respawning') {
         const pidRes = this.tmux(['display-message', '-p', '-t', `=${session.name}:`, '#{pane_pid}']);
         const nowPid = pidRes.ok ? pidRes.stdout.trim() : '';
-        if (sw.pre_respawn_pane_pid && nowPid && nowPid !== sw.pre_respawn_pane_pid) {
+        const validPrePid = typeof sw.pre_respawn_pane_pid === 'string' && /^[1-9]\d*$/.test(sw.pre_respawn_pane_pid);
+        const validNowPid = /^[1-9]\d*$/.test(nowPid);
+        if (validPrePid && validNowPid && nowPid !== sw.pre_respawn_pane_pid) {
           session.status = 'starting';
           session.relaunched_at = sw.relaunched_at || new Date().toISOString();
           session.active_switch = id;
@@ -1204,6 +1206,10 @@ class MachineService {
         }
         if (live && !live.has(session.name)) {
           await failBeforeRespawn('session is not running');
+          continue;
+        }
+        if (!validPrePid || !validNowPid) {
+          await failBeforeRespawn('tmux pane pid unavailable during switch recovery');
           continue;
         }
       }
@@ -1264,7 +1270,9 @@ class MachineService {
       if (sw.protected) {
         if (this.submitting?.has(name) || this.submitQueues?.has(name) || session.turn_active || session.compacting || session.prompt_open) throw new Error('session is busy');
         const pidRes = this.tmux(['display-message', '-p', '-t', `=${name}:`, '#{pane_pid}']);
-        sw.pre_respawn_pane_pid = pidRes.ok ? pidRes.stdout.trim() : '';
+        const prePid = pidRes.ok ? pidRes.stdout.trim() : '';
+        if (!/^[1-9]\d*$/.test(prePid)) throw new Error('tmux pane pid unavailable');
+        sw.pre_respawn_pane_pid = prePid;
         sw.phase = 'respawning';
         sw.relaunched_at = new Date().toISOString();
         await this.persistSessions();
