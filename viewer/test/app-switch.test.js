@@ -602,7 +602,7 @@ test('lost submit response persists submit_id and reconciles accepted message be
   const swCall = c.calls.find((x) => x.path.endsWith('/switch'));
   assert.equal(swCall.body.effort, null);
 
-  await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'ready', switch_id: swCall.body.switch_id, pane_generation: 2, model: 'gpt-6.1-sol', effort: 'medium' });
+  await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'ready', switch_id: swCall.body.switch_id, pane_generation: 2, model: 'gpt-6.1-sol', effort: null });
 
   thread = await c.hub.thread(c.thread.id);
   assert.equal(thread.sent.filter((s) => s.submit_id === lostId).length, 1);
@@ -812,5 +812,99 @@ test('destination reassessment compares against recovered original effort when c
   assert.equal(target.recovery, undefined);
   assert.equal(target.source_effort, 'high');
   assert.equal(target.last_switch?.confirmed, true);
+  assert.equal(target.last_switch?.effort, 'high');
+});
+
+test('ordinary switch rollback uses classified ordinary reset instead of later unclassified general cap', async (t) => {
+  const c = await gptProtectedFixture(t, { effort: null });
+  const thirtyMinIso = new Date(Date.now() + 30 * 60_000).toISOString();
+  const sevenHoursIso = new Date(Date.now() + 7 * 3600_000).toISOString();
+  const origCall = c.hub.call;
+  c.hub.call = async (machine, reqPath, method, body) => {
+    if (reqPath.endsWith('/switch')) {
+      const err = new Error('switch rejected');
+      err.status = 409;
+      throw err;
+    }
+    return origCall(machine, reqPath, method, body);
+  };
+
+  await c.hub.withThread(c.thread.id, async () => {
+    await sessions.event(c.hub, {
+      thread_id: c.thread.id,
+      session: 'agent',
+      type: 'turn-ended',
+      pane_generation: 1,
+      reading: { account: 'default-gpt', at: new Date().toISOString(), limited_until: sevenHoursIso },
+    });
+    assert.ok((await current(c)).switching, 'ordinary switch should be in flight');
+
+    await sessions.event(c.hub, {
+      thread_id: c.thread.id,
+      session: 'agent',
+      type: 'turn-ended',
+      pane_generation: 1,
+      reading: { account: 'default-gpt', at: new Date(Date.now() + 1000).toISOString(), quota_bucket: 'ordinary', five_hour: { used: 100, resets_at: thirtyMinIso } },
+      model_evidence: { model: 'gpt-6-luna', account: 'default-gpt', generation: 1, source_effort: 'high' },
+    });
+    assert.ok((await current(c)).switching?.downgrade_evidence, 'downgrade_evidence should be attached');
+  });
+
+  await waitFor(async () => !(await current(c)).switching);
+  const target = await current(c);
+  assert.equal(target.account, 'default-gpt');
+  assert.ok(target.recovery, 'protected recovery hold should be established');
+  assert.equal(target.recovery.retry_at, thirtyMinIso);
+  assert.equal(target.limited_until, thirtyMinIso);
+
+  // Older record lacking downgrade_evidence.retry_at also resolves from classified ordinary quota.
+  const thread2 = await c.hub.thread(c.thread.id);
+  const t2 = thread2.sessions[0];
+  delete t2.recovery;
+  delete t2.limited_until;
+  t2.switching = {
+    id: 'legacy-sw',
+    from: 'default-gpt',
+    to: 'second',
+    source_generation: 1,
+    at: new Date().toISOString(),
+    downgrade_evidence: { model: 'gpt-6-luna', account: 'default-gpt', generation: 1, effort: 'high', at: new Date().toISOString(), reading: null },
+  };
+  await c.hub.save(thread2);
+  await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'switch-failed', switch_id: 'legacy-sw', error: 'rejected' });
+  const legacyTarget = await current(c);
+  assert.equal(legacyTarget.recovery?.retry_at, thirtyMinIso);
+  assert.equal(legacyTarget.limited_until, thirtyMinIso);
+});
+
+test('durable ready outcome effort overrides null hub request in continuation and saved source_effort', async (t) => {
+  const c = await gptProtectedFixture(t, { effort: null });
+  await sessions.event(c.hub, {
+    thread_id: c.thread.id,
+    session: 'agent',
+    type: 'turn-ended',
+    pane_generation: 1,
+    model_evidence: { model: 'gpt-6-luna', account: 'default-gpt', generation: 1 },
+  });
+
+  await waitFor(async () => c.calls.some((x) => x.path.endsWith('/switch')));
+  const swCall = c.calls.find((x) => x.path.endsWith('/switch'));
+  assert.equal(swCall.body.effort, null);
+
+  await sessions.event(c.hub, {
+    thread_id: c.thread.id,
+    session: 'agent',
+    type: 'ready',
+    switch_id: swCall.body.switch_id,
+    pane_generation: 2,
+    model: 'gpt-6.1-sol',
+    effort: 'high',
+  });
+
+  assert.equal(c.submits.length, 1);
+  assert.match(c.submits[0].text, /\bhigh\b/);
+  assert.doesNotMatch(c.submits[0].text, /default effort/i);
+  const target = await current(c);
+  assert.equal(target.source_effort, 'high');
   assert.equal(target.last_switch?.effort, 'high');
 });

@@ -83,6 +83,13 @@ async function resolveOrdinaryLimit(hub, accountId, reading) {
     const fromPersisted = ordinaryResetFromReading(persisted);
     if (fromPersisted) return { limitedUntil: fromPersisted, quotaBucket: 'ordinary' };
   }
+  if (typeof usage.readings === 'function' && accountId) {
+    const general = (await usage.readings(hub))?.[accountId];
+    if (general?.quota_bucket === 'ordinary') {
+      const fromGeneral = ordinaryResetFromReading(general);
+      if (fromGeneral) return { limitedUntil: fromGeneral, quotaBucket: 'ordinary' };
+    }
+  }
   return { limitedUntil: fallbackWaitIso(), quotaBucket: null };
 }
 
@@ -118,7 +125,7 @@ function continuationText({ from, to, model, effort, reassess }) {
   if (!effort) {
     return `${base}; Codex chose the default effort because a source effort was unavailable. Carry on from where you stopped.`;
   }
-  return `${base}. Carry on from where you stopped.`;
+  return `${base} with ${effort} effort. Carry on from where you stopped.`;
 }
 
 function resolveNeedsCard(thread, target, by = 'app') {
@@ -243,12 +250,13 @@ async function handleDowngradeEvent(hub, thread, target, payload, receivedAt) {
       if (evidence.source_effort) target.source_effort = evidence.source_effort;
       const effort = resolveRecoveryEffort(target, evidence);
       const from = target.switching.from || target.account;
-      await recordSourceLimit(hub, thread, from, receivedAt, payload.reading);
+      const retryAt = await recordSourceLimit(hub, thread, from, receivedAt, payload.reading);
       target.switching.downgrade_evidence = {
         ...evidence,
         at: receivedAt,
         effort,
         reading: payload.reading || null,
+        retry_at: retryAt,
       };
       return true;
     }
@@ -453,6 +461,14 @@ async function reconcileReady(hub, thread, target, outcome, helpers = {}) {
   }
   target.account = to;
 
+  const restoredModel = outcome.model ?? model;
+  const restoredEffort = outcome.effort !== undefined ? outcome.effort : effort;
+  if (restoredEffort) {
+    target.source_effort = restoredEffort;
+  } else if (outcome.effort === null) {
+    delete target.source_effort;
+  }
+
   target.last_switch = {
     id: switchId,
     from,
@@ -462,8 +478,8 @@ async function reconcileReady(hub, thread, target, outcome, helpers = {}) {
     at: target.switching?.at || attempt?.dispatched_at || new Date().toISOString(),
     completed_at: new Date().toISOString(),
     confirmed: true,
-    model: outcome.model ?? model,
-    effort: outcome.effort !== undefined ? outcome.effort : effort,
+    model: restoredModel,
+    effort: restoredEffort,
   };
 
   resolveNeedsCard(thread, target, 'app');
@@ -480,7 +496,7 @@ async function reconcileReady(hub, thread, target, outcome, helpers = {}) {
   }
 
   if (helpers.enqueue) {
-    const text = continuationText({ from, to, model, effort, reassess });
+    const text = continuationText({ from, to, model: restoredModel, effort: restoredEffort, reassess });
     await helpers.enqueue(hub, thread, target.name, text, 'app', true, { save: false, deliver: false });
   }
   return true;
@@ -733,6 +749,7 @@ module.exports = {
   isDowngradedModel,
   isProtectedLead,
   isConfirmedAssignment,
+  resolveOrdinaryLimit,
   continuationText,
   clearOnStop,
   confirmDestinationFromEvidence,
