@@ -15,7 +15,8 @@ created: 2026-12-05
 - **Recommendation:** Keep the context and message delivery needed for the account handoff here. Leave saving and automatically resuming unfinished work across lead recovery and usage-limit switches to Automatic lead follow-through.
 
 ### Overlap with 8bab39972da9: Which account and model can take over?
-- **Context:** Stop leads from auto-switching to gpt-luna addresses model choice when a lead runs low on usage. The new successor also needs placement on an eligible account and model.
+- **Context:** Stop leads from auto-switching to gpt-luna is investigating a reported downgrade in the existing in-place switch. The other lead reports that the downgrade source remains unknown and there is no new shared eligibility rule yet. The succession path also needs to choose an account without silently downgrading the lead.
+- **Recommendation:** Preserve the outgoing lead's model and reasoning effort for a same-provider account handoff. Keep diagnosis of the existing in-place switch with the other thread.
 
 ### Q2. When should Wheelchair switch accounts?
 - **Context:** Current live switching reacts to a usage limit. A proactive handoff can use the existing usage reserve or offer the switch for Collin to approve.
