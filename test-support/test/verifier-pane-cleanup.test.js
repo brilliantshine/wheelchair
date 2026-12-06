@@ -34,6 +34,7 @@ async function until(fn, timeoutMs, message) {
 async function api(base, method, endpoint, body, headers = {}) {
   const response = await fetch(`${base}${endpoint}`, {
     method,
+    signal: AbortSignal.timeout(10000),
     headers: { 'content-type': 'application/json', ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
