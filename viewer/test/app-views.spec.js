@@ -1550,6 +1550,7 @@ test.describe('Agents sidebar collapse', () => {
     await page.setViewportSize({ width: 899, height: 800 });
     await openPage(page, context, '/app/agents?lead=lead-a');
     await expect(page.locator('.agents-tree')).toBeVisible();
+    await expect(page.locator('[data-session="lead-a-worker"]')).toBeVisible();
     await expect(page.locator('.agents-toolbar')).toBeHidden();
     const pollsAtNarrowLoad = agentPolls;
     await page.setViewportSize({ width: 900, height: 800 });
@@ -1630,18 +1631,20 @@ test.describe('Agents sidebar collapse', () => {
     const sideTab = page.locator('#agents-side-collapse');
     const closeBtn = page.locator('#agents-close');
     const fullBtn = page.locator('#agents-full');
+    const popBtn = page.locator('#agents-pop');
+    const main = page.locator('.agents-main');
 
-    // Left edge aligns with tree when Leads open (270px) and goes to 0 when Leads closed.
-    expect((await term.boundingBox()).x).toBe(270);
+    // Left edge aligns with .agents-main when Leads open and goes to 0 when Leads closed.
+    expect((await term.boundingBox()).x).toBe((await main.boundingBox()).x);
     await clickEdgeTab(listEdge, listTab);
     await expect(term).toBeVisible();
-    expect((await term.boundingBox()).x).toBe(0);
+    expect((await term.boundingBox()).x).toBe((await main.boundingBox()).x);
     await clickEdgeTab(sideEdge, sideTab);
     await expect(term).toBeVisible();
-    expect((await term.boundingBox()).x).toBe(0);
+    expect((await term.boundingBox()).x).toBe((await main.boundingBox()).x);
     await clickEdgeTab(listEdge, listTab);
     await expect(term).toBeVisible();
-    expect((await term.boundingBox()).x).toBe(270);
+    expect((await term.boundingBox()).x).toBe((await main.boundingBox()).x);
     await clickEdgeTab(sideEdge, sideTab);
     await expect(page.locator('#agents-side')).toBeVisible();
 
@@ -1658,6 +1661,8 @@ test.describe('Agents sidebar collapse', () => {
 
     await assertReachable(page, listTab, 'list tab after tall drag', listEdge);
     await assertReachable(page, sideTab, 'side tab after tall drag', sideEdge);
+    await assertReachable(page, fullBtn, 'terminal full screen after tall drag');
+    await assertReachable(page, popBtn, 'terminal pop out after tall drag');
     await assertReachable(page, closeBtn, 'terminal close after tall drag');
     expect((await term.boundingBox()).y).toBeGreaterThan((await listTab.boundingBox()).y + (await listTab.boundingBox()).height);
 
@@ -1665,6 +1670,8 @@ test.describe('Agents sidebar collapse', () => {
     await page.setViewportSize({ width: 1280, height: 480 });
     await assertReachable(page, listTab, 'list tab in short viewport', listEdge);
     await assertReachable(page, sideTab, 'side tab in short viewport', sideEdge);
+    await assertReachable(page, fullBtn, 'terminal full screen in short viewport');
+    await assertReachable(page, popBtn, 'terminal pop out in short viewport');
     await assertReachable(page, closeBtn, 'terminal close in short viewport');
     expect((await term.boundingBox()).y).toBeGreaterThan((await listTab.boundingBox()).y + (await listTab.boundingBox()).height);
     expect(await page.evaluate(() => Number(localStorage.getItem('agents-terminal-height')))).toBe(savedTall);
@@ -1675,6 +1682,8 @@ test.describe('Agents sidebar collapse', () => {
     await page.getByRole('button', { name: 'Open terminal' }).click();
     await assertReachable(page, listTab, 'list tab after short reload', listEdge);
     await assertReachable(page, sideTab, 'side tab after short reload', sideEdge);
+    await assertReachable(page, fullBtn, 'terminal full screen after short reload');
+    await assertReachable(page, popBtn, 'terminal pop out after short reload');
     await assertReachable(page, closeBtn, 'terminal close after short reload');
     expect((await term.boundingBox()).y).toBeGreaterThan((await listTab.boundingBox()).y + (await listTab.boundingBox()).height);
 
@@ -1721,6 +1730,15 @@ test.describe('Agents sidebar collapse', () => {
     await expect(page.locator('#agents-side')).toContainText('Package item 1 updated');
     await expect(page.locator('#agents-side')).toContainText('Verified');
 
+    // Narrow this same view, wait for a response, and confirm package selection and tree remain reachable.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForResponse(res => res.url().includes('/api/agents') && res.status() === 200);
+    await expect(page.locator('.agents-main')).toBeVisible();
+    await expect(page.locator('#agents-side')).toBeVisible();
+    await expect(page.locator('#agents-side')).toContainText('Package item 1 updated');
+    await expect(page.locator('#agents-side')).toContainText('Verified');
+    await page.setViewportSize({ width: 1280, height: 800 });
+
     // Start fresh at /app/agents without initial lead query, select package item on default lead, then narrow and poll.
     await openPage(page, context, '/app/agents');
     await page.locator('[data-package-item="item-1"]').click();
@@ -1745,8 +1763,9 @@ test.describe('Agents sidebar collapse', () => {
 
   test('wide touch-only reveal, hit-testing, touch activation, and reduced motion', async ({ browser }) => {
     const touchCtx = await browser.newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true });
+    let page;
     try {
-      const page = await touchCtx.newPage();
+      page = await touchCtx.newPage();
       await page.route('**/api/agents', route => route.fulfill({ json: makeAgentsPayload({ includePkgItem: null }) }));
       await openPage(page, context, '/app/agents?lead=lead-a');
 
@@ -1771,6 +1790,7 @@ test.describe('Agents sidebar collapse', () => {
       await sideTab.tap();
       await expect(page.locator('#agents-side')).toBeHidden();
     } finally {
+      if (page) await page.unrouteAll({ behavior: 'ignoreErrors' });
       await touchCtx.close();
     }
   });
