@@ -1,6 +1,6 @@
 ---
 slug: projects-agents-sidebars
-status: planning
+status: ready-for-review
 created: 2026-12-05
 ---
 
@@ -14,9 +14,7 @@ None.
 
 ## Watch List
 
-| # | Noticed | What needs looking into | Raised to user? | Outcome |
-|---|---|---|---|---|
-| 1 | The Agents page refreshes its tree and details regularly. | Confirm where to keep toggle focus, selection and state across refreshes, and how the tree and terminal respond to width changes. | No | Mapping |
+None.
 
 ## Decision Log
 
@@ -28,7 +26,26 @@ None.
 
 ## Spec
 
-The Projects and Machines sidebar and the Agents lead list and details panel each get an independent desktop toggle. Match the existing Threads edge tab, with its 900 CSS pixel breakpoint, keyboard access, and touch access on wide screens. Save each panel's setting per browser. Collapsing a panel frees its space for the main content and preserves what is selected. Keep the current narrow screen navigation.
+### 1. Add the Threads edge tabs
+
+- At 900 CSS pixels and wider, give the Projects and Machines sidebar and the Agents lead list and details panel an independent hide/show button. Use the Threads chevron tab from `viewer/pages/thread.html` and `viewer/pages/thread.css` as the visual reference. Reveal the tab on divider hover and keyboard focus. Match Threads for touch on a wide screen, including no-hover devices, and reduced motion. When a pane is hidden, move its tab to the outer edge of the same side. Match each open tab to the actual divider position, including if the page has a scrollbar.
+- Keep each button outside the pane it controls, available to Tab and activatable with Enter or Space. Provide a visible focus indicator, a current Show/Hide accessible label and tooltip naming the pane, and accurate `aria-expanded` and `aria-controls`. The hidden pane leaves the layout and focus order.
+- All three panes start open on a fresh browser. Save each setting independently in browser local storage with keys separate from Threads. Restore it after reload and navigation. If storage is unavailable, toggling still works for the current visit. Narrow layouts ignore the preferences without replacing them.
+- Share the generic tab styling and reveal behavior where it fits. Keep Threads' existing layout, switches, saved preferences and resize behavior. Sidebar resizing is outside this change.
+
+### 2. Apply collapse to Projects and Agents
+
+- On Projects, the whole Projects and Machines sidebar closes and the main view expands into its space. Preserve the selected project or All projects, the selected Work, Board or Settings tab, and the URL. Let the existing stage overflow handling react to the changed width. Below 900px, preserve both the stacked sidebar at intermediate widths and the phone project selector at the narrowest widths.
+- On Agents, either or both panes can close and the tree gets the freed space. Keep the lead, agent or Internal selection and selected details through a toggle. Selecting an agent with the details pane closed updates the selection and details that appear when reopened. Do not re-render the page just to toggle a pane. Keep toggle buttons and preferences outside the DOM replaced during polling so a refresh of an existing tree retains toggle focus and current visibility.
+- If there is no lead tree yet, show the existing lead list and empty state as applicable, including the Archived packages section. Hide both toggles until a tree is available, then reapply the saved settings. This keeps the only way to select an archived package visible without changing the saved lead-list setting.
+- Let tree sizing and question paths respond to the new width. Keep the terminal open when toggling panes. On desktop, the docked terminal starts at the tree's left edge when the lead list is open and at the viewport's left edge when it is closed. Retain full screen and phone terminal behavior. Below 900px, keep the existing Leads, tree and details navigation.
+
+### 3. Update the user guide and verify
+
+- Document where the tabs are and how to restore hidden panes in `docs/guide/projects-and-tools.md` and `docs/guide/agents-and-models.md`. Update `docs/guide/README.md` and source references affected by any line shifts.
+- Extend the existing Projects and Agents Playwright coverage. Exercise pointer hover at a divider and at an outer edge, keyboard activation and focus, both panes closed on Agents, state independence and reload, preserved selections, refresh with a focused Agent toggle, the no-tree/archived-only case, terminal alignment, and narrow navigation with saved desktop preferences. Check at 900px and on each side of the relevant existing responsive transitions. Use both Chromium and Firefox through the existing spec coverage. Keep the existing Threads collapse tests passing.
+- Run `node --test machine/test/name-guard.test.js`.
+- Run `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-ui.spec.js viewer/test/app-views.spec.js viewer/test/app-agents-decks.spec.js viewer/test/app-packages.spec.js viewer/test/app-assistant-popup.spec.js`.
 
 ## Accepted Risks
 
@@ -41,6 +58,13 @@ The Projects and Machines sidebar and the Agents lead list and details panel eac
 |---|---|---|
 
 ## Review Rounds
+
+### Round 1 — 2026-12-05
+
+**Changed since Round 0:** n/a (first round — whole Spec in scope)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
