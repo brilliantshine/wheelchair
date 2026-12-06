@@ -4,7 +4,7 @@ Checked commit `9c0f67dcbcb40d88e292fc892e007e7f4ff8b797`.
 
 ## Verifier gaps
 
-GAP: Keyboard-scroll validation — The required browser suite failed at `expect(reachedMerged).toBe(true)` in Chromium and Firefox on both full invocations. The case passed all ten targeted retries, and an independent keyboard probe reached the empty Merged stop in both browsers. The failing assertion is absent from the comparison commit. [Test source](/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-f02f12e21c05-verifier/viewer/test/app-views.spec.js:1271) · [Full-suite rerun](/tmp/wc-1000/52bb56005122/wc-scratch-H4QSal/work-repeat.log)  
+GAP: Keyboard-scroll validation — The required browser suite failed at `expect(reachedMerged).toBe(true)` in Chromium and Firefox on both full invocations. The case passed all ten targeted retries, and an independent keyboard probe reached the empty Merged stop in both browsers. The failing assertion is absent from the comparison commit. [Test source](/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-f02f12e21c05-verifier/viewer/test/app-views.spec.js:1271) · [Full-suite rerun](/tmp/wc-1000/52bb56005122/wc-scratch-H4QSal/work-repeat.log)
 
 GAP: Phone mockups — All three built phone states show visible breaks above and below the stage dots. The reference rail runs up to each dot. The built phone layout places an opaque 20 px wrapper over the rail at each stop. [Side-by-side evidence](/tmp/wc-1000/52bb56005122/wc-scratch-H4QSal/pair-features-phone-sparse.png) · [Rail CSS](/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-f02f12e21c05-verifier/viewer/pages/views.css:244)
 
