@@ -150,3 +150,126 @@ its session and worktree until the stop is confirmed.
 Status returns `{version, state, head, active_thread_id, active_commit, target_available, nothing_new, newest, refused, unrecoverable, earlier_branch, files, files_count, index_lock, last, kept}`. `head` is `{branch, sha} | null`: `branch` is the short branch name or `null` when detached; `head` is `null` for lightweight error, busy or stale-version snapshots or an unreadable HEAD. `nothing_new` indicates the target is already contained in HEAD; `unrecoverable` is a boolean. Status reads metadata only; it never scans the working tree. States are `mismatch`, `busy`, `error`, `unexpected`, `half`, `interrupted`, `stale`, `moved`, `trying-this`, `trying-other`, and `none`. File lists are capped at 50 with a total count. Each kept entry carries its ref, label, thread ID, date, `missing`, and `old_identity`, and may include `branch`, `files`, and `files_count`. `last` may include `backed_up`.
 
 Try, back and recover return `{accepted: true, status}` with a lightweight busy status snapshot once their folder lock is held and finish in the background; status exposes the result in `last`. Dismiss and forget return `{ok: true, status}` on success. A scan-free refusal returns `{accepted: false, reason, status}`. Back, dismiss, recover and forget check the supplied version under the folder lock; forget deletes only a recorded kept pin.
+
+## Hook timing diagnostics
+
+Codex `agent-turn-complete` and Claude `Stop` / `StopFailure` hooks (for lead and child sessions, including workflow input) carry passive three-timestamp diagnostics under a dedicated `hook_timing` metadata object. Native provider identifiers stay inside `hook_timing`, separate from top-level lifecycle fields such as `turn_id` and `delivery_id`.
+
+### Three-timestamp model and breadcrumbs
+
+Every timing log line has the prefix `hook_timing <stage> <JSON>` where `<stage>` is `bridge`, `receipt`, or `applied` and timestamps are ISO-8601 UTC strings:
+
+1. **Bridge start (`stage: "bridge"`)**: `bridge_started_at` is captured at entry to `machine/lib/hook-in.js` before reading the payload. After translation in `machine/lib/hook-post.js`, a `trace_id` UUID is generated and carried with `bridge_started_at` through the live `POST /v1/agent/hooks` request or the raw offline spool. On Linux only, the standalone bridge also emits a best-effort, detached, nonblocking `logger -t wheelchair-hook` breadcrumb to the host journal; a missing or blocked `logger` never blocks or delays live delivery or spooling.
+2. **Machine receipt (`stage: "receipt"`)**: `machine_received_at` is captured on the machine service either with `receipt_source: "direct"` (on `POST /v1/agent/hooks` after successful agent authentication and before buffering or decoding the request body) or `receipt_source: "raw-spool"` (when the machine first picks up a managed raw spool entry, including during startup replay), and emitted before hook processing. A `direct` receipt line may have no `delivery_id` (the prepared spool `delivery_id` is assigned later when emitting the event), whereas a `raw-spool` receipt carries the raw spool entry's `delivery_id`.
+3. **Hub application (`stage: "applied"`)**: `applied_at` is captured on the hub after the event passes acceptance checks and thread state is saved, before attempting a queued submit (see [the viewer API doc](../viewer/app/API.md#hook-timing-diagnostics)).
+
+### Schema and reading local logs
+
+`hook_timing` carries an explicit allowlisted subset of: `trace_id` (UUID), `bridge_started_at`, `machine_received_at`, `receipt_source` (`"direct"` or `"raw-spool"`), `provider`, `provider_event`, `provider_thread_id`, `provider_turn_id`, and `provider_session_id`. Log records (`hook_timing <stage> <JSON>`) also include `stage`, `session`, optional `delivery_id` (UUID), and (for `applied`) `applied_at`. Invalid optional IDs are omitted (`provider_thread_id`, `provider_turn_id`, and `provider_session_id` follow `^[a-zA-Z0-9._:-]{1,128}$` in `machine/lib/hook-timing.js`), and no transcript text or payload content is ever logged.
+
+Machine and hub records are emitted through bounded, deferred asynchronous logging to the existing local service logs with their existing retention, with no synchronous `stderr` writes on the delivery path and no effect on responses or queue release if logging lags or fails.
+
+- **Linux**:
+  - Bridge breadcrumbs: `journalctl -t wheelchair-hook -g 'hook_timing bridge'`
+  - Machine receipt breadcrumbs: `journalctl --user -u wheelchair-machine.service -g 'hook_timing receipt'`
+  - Hub applied breadcrumbs: `journalctl --user -u wheelchair-viewer.service -g 'hook_timing applied'`
+- **macOS**: The independent `logger` bridge breadcrumb is Linux-only; read machine and hub records from `~/Library/Logs/wheelchair/machine.log` and `~/Library/Logs/wheelchair/viewer.log` (matching `hook_timing receipt` and `hook_timing applied`).
+
+### Correlating and interpreting traces
+
+- **Early bridge and receipt correlation**: Join `hook_timing bridge` and `hook_timing receipt` records by `trace_id`. Bridge breadcrumbs have no `delivery_id`, and a `direct` receipt record may have no `delivery_id`.
+- **Receipt-to-applied correlation**: A live post and a raw offline fallback for the same hook invocation share `trace_id` but can receive different `delivery_id`s and be accepted independently under existing hub rules. To measure `machine_received_at` to `applied_at`, use the receipt carried by the `applied` record for its exact prepared `delivery_id`, or a `receipt` record with a matching exact `delivery_id`; never join across different `delivery_id`s.
+- **Direct-first-contact vs. raw-first-observed vs. unknown**: The earliest `machine_received_at` observed for a `trace_id` is the first observed contact. A `receipt_source: "direct"` record (either in machine logs or carried on an `applied` hub record) establishes direct first contact for that bridge post. If only a `raw-spool` receipt survives (raw-first-observed), an earlier unrecorded live receipt may have occurred; treat first contact and the `bridge_started_at`-to-first-contact interval as unknown.
+- **Carried-field fallback**: Missing local `logger` or machine breadcrumbs do not prevent delivery. A matching `applied` hub record carries `bridge_started_at`, `machine_received_at`, and `receipt_source` for its exact prepared `delivery_id`, so `machine_received_at`-to-`applied_at` (and `bridge_started_at`-to-first-contact when `receipt_source` is `"direct"`) can still be derived from the `applied` record alone.
+- **What machine-to-hub time includes**: The interval from `machine_received_at` to `applied_at` includes existing hook work on the machine path—transcript copies (`copyTranscript`), usage reads, step flushing, and the live Codex step flush's spool drain—in addition to hub relay and thread-save time.
+- **Clocks and retention**: Compare wall-clock timestamps directly when bridge, machine, and hub run on the same host. Treat cross-host intervals as approximate unless host clocks are synchronized. Log retention follows the host's existing system/service log configuration, so older breadcrumbs may age out or be dropped under load.
+
+### Read-only Codex rollout lookup
+
+To join a Codex `hook_timing` `provider_thread_id` (a Codex thread UUID matching `session_meta.payload.id`) and `provider_turn_id` (a selected turn UUID or decimal string matching `event_msg` with `payload.type === "task_complete"` and `payload.turn_id`) to the exact row `timestamp` in an existing read-only rollout JSONL file (never by nearest-time fallback; see Codex's [legacy_notify.rs](https://github.com/openai/codex/blob/main/codex-rs/hooks/src/legacy_notify.rs) and [rollout_reconstruction.rs](https://github.com/openai/codex/blob/main/codex-rs/core/src/session/rollout_reconstruction.rs)), first set the shell variables:
+
+```bash
+rollout='/path/to/rollout.jsonl'
+provider_thread_id='019a0000-0000-7000-8000-000000000001'
+provider_turn_id='019a0000-0000-7000-8000-000000000002' # UUID or decimal string, e.g. '1'
+```
+
+Then run the streaming lookup command:
+
+```bash
+node - "$rollout" "$provider_thread_id" "$provider_turn_id" <<'NODE'
+const fs = require("node:fs");
+const readline = require("node:readline");
+
+const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const turnRe = /^(?:[0-9]{1,128}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
+function validIsoUtc(ts) {
+  if (typeof ts !== "string") return false;
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?Z$/.exec(ts);
+  if (!m) return false;
+  const y = +m[1], mo = +m[2], d = +m[3], h = +m[4], mi = +m[5], s = +m[6];
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || s > 59) return false;
+  const dt = new Date(Date.UTC(y, mo - 1, d, h, mi, s));
+  return dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === mo - 1 &&
+    dt.getUTCDate() === d &&
+    dt.getUTCHours() === h &&
+    dt.getUTCMinutes() === mi &&
+    dt.getUTCSeconds() === s;
+}
+
+(async () => {
+  if (process.argv.length !== 5) process.exit(1);
+  const [file, threadId, turnId] = process.argv.slice(2);
+  if (!file || !uuidRe.test(threadId) || !turnRe.test(turnId)) process.exit(1);
+  let st;
+  try { st = fs.statSync(file); } catch { process.exit(1); }
+  if (!st.isFile()) process.exit(1);
+
+  const wantThread = threadId.toLowerCase();
+  const wantTurn = turnId.toLowerCase();
+  let metaId = null;
+  let match = null;
+
+  const stream = fs.createReadStream(file, { encoding: "utf8" });
+  stream.on("error", () => process.exit(1));
+  const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
+  rl.on("error", () => process.exit(1));
+
+  try {
+    for await (const line of rl) {
+      if (!line.trim()) continue;
+      let row;
+      try { row = JSON.parse(line); } catch { process.exit(1); }
+      if (!row || typeof row !== "object" || Array.isArray(row)) process.exit(1);
+      if (row.type === "session_meta") {
+        const id = row.payload && !Array.isArray(row.payload) && typeof row.payload === "object" ? row.payload.id : null;
+        if (typeof id !== "string" || !uuidRe.test(id) || id.toLowerCase() !== wantThread) process.exit(1);
+        metaId ||= id;
+      } else if (
+        row.type === "event_msg" &&
+        row.payload &&
+        typeof row.payload === "object" &&
+        !Array.isArray(row.payload) &&
+        row.payload.type === "task_complete"
+      ) {
+        const tid = row.payload.turn_id;
+        if (typeof tid !== "string" || !turnRe.test(tid)) continue;
+        if (tid.toLowerCase() === wantTurn) {
+          if (match !== null || !validIsoUtc(row.timestamp)) process.exit(1);
+          match = { turn_id: tid, timestamp: row.timestamp };
+        }
+      }
+    }
+  } catch {
+    process.exit(1);
+  }
+
+  if (!metaId || !match) process.exit(1);
+  process.stdout.write(JSON.stringify({ thread_id: metaId, turn_id: match.turn_id, timestamp: match.timestamp }) + "\n");
+})().catch(() => process.exit(1));
+NODE
+```
+
+The lookup validates the requested and matched IDs (Codex thread UUID and turn UUID or decimal string), streams the JSONL file with bounded candidate state, conservatively rejects invalid JSON lines, invalid or conflicting `session_meta`, ambiguous duplicate `task_complete` matches, missing files or non-matches, and calendar-invalid timestamps (including dates `Date.parse` would otherwise normalize such as February 30), exits `1` silently with empty output on failure, and prints only `{ thread_id, turn_id, timestamp }` on `stdout` without exposing transcript content or file paths.
