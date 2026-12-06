@@ -118,7 +118,7 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|---|---|---|---|---|---|
 
-| T1 | Build shared Threads-style edge tabs and the Projects sidebar (tricky) | app.css, thread.css, thread.js, nav.js or a dedicated shared helper and its script tags, projects.html, projects.js, views.css Projects rules, app-ui.spec.js | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker | Targeted app-ui and app-threads browser specs | in_progress |
+| T1 | Build shared Threads-style edge tabs and the Projects sidebar (tricky) | app.css, thread.css, thread.js, nav.js or a dedicated shared helper and its script tags, projects.html, projects.js, views.css Projects rules, app-ui.spec.js | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker | Targeted app-ui and app-threads browser specs | done |
 | T2 | Preserve package item selection and narrow tree navigation (tricky) | agents.js package selection and polling | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-2 | Existing app-packages and app-views browser specs | in_progress |
 | T3 | Build Agents tabs, layout and terminal interactions (tricky) | agents.html, agents.js, views.css, app-views.spec.js, app-packages.spec.js, firefox-specs.js | Standard | — | Targeted Agents and packages browser specs | pending |
 | T4 | Update guide and remap affected source references (tricky) | docs/guide/ | Standard | — | Source anchor and diff audit | pending |
@@ -126,3 +126,9 @@ flowchart TD
 ## Log
 
 - 2026-12-05 — Split the build into Projects and shared controls, Agents package state, Agents layout and regression coverage, and guide updates. T1 and T2 own disjoint files and can run together. T3 follows both.
+- 2026-12-05 — T1 accepted (band: self). Reviewed the complete scoped diff and reran app-ui and app-threads in the worker worktree: 286 passed across Chromium and Firefox. Projects and shared styling are now implemented.
+- 2026-12-05 — Choice: T1, shared tab helper: shared the touch reveal in nav.js and styling in app.css, keeping Threads-specific position and resize selectors in thread.css.
+- 2026-12-05 — Choice: T1, Projects storage: use `wheelchair.projects.sideCollapsed`.
+- 2026-12-05 — Choice: T1, Projects positioning: the divider at 240px lies inside a 12px hover strip with the tab 4px into the main view.
+- 2026-12-05 — Choice: T1, media queries: use `not all and (min-width: 900px)` as the exact complement of the desktop test.
+- 2026-12-05 — Choice: T1, generic styling: use left, right and collapsed classes for the Projects and Agents markup.
