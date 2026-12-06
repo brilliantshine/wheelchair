@@ -182,6 +182,45 @@ test('usageFrom, onTurnEnded, and parseUsage classify ordinary, reserve, and buc
   });
   assert.equal(probeNull.quota_bucket, 'ordinary');
   assert.equal(probeNull.ordinary_allowed, null);
+
+  // Confirmed ordinary bucket with no windows preserves explicit ordinaryUsageAllowed (false or null) without taking reserve/bucketless windows
+  const probeEmptyOrdinaryDenied = codex.parseUsage({
+    result: {
+      ordinaryUsageAllowed: false,
+      rateLimits: { limitId: 'base_model_inference', limitName: 'gpt-reserve', primary: { windowDurationMins: 300, usedPercent: 10, resetsAt: 1800000000 } },
+      rateLimitsByLimitId: {
+        base_model_inference: { limitId: 'base_model_inference', limitName: 'gpt-reserve', primary: { windowDurationMins: 300, usedPercent: 10, resetsAt: 1800000000 } },
+        codex: { limitId: 'codex', primary: null, secondary: null, planType: 'plus' },
+      },
+    },
+  });
+  assert.deepEqual(probeEmptyOrdinaryDenied, {
+    five_hour: null,
+    week: null,
+    plan_type: 'plus',
+    quota_bucket: 'ordinary',
+    ordinary_allowed: false,
+  });
+
+  const probeEmptyOrdinaryNull = codex.parseUsage({
+    result: {
+      ordinaryUsageAllowed: null,
+      rateLimits: { limitId: 'codex', primary: null, secondary: null },
+    },
+  });
+  assert.deepEqual(probeEmptyOrdinaryNull, {
+    five_hour: null,
+    week: null,
+    quota_bucket: 'ordinary',
+    ordinary_allowed: null,
+  });
+
+  // Reserve-only without ordinaryUsageAllowed throws rather than contributing reserve availability/reset
+  assert.throws(() => codex.parseUsage({
+    result: {
+      rateLimits: { limitId: 'base_model_inference', limitName: 'gpt-reserve', primary: { windowDurationMins: 300, usedPercent: 10, resetsAt: 1800000000 } },
+    },
+  }), /no usage windows/);
 });
 
 test('command passes explicit model and effort on resume', () => {

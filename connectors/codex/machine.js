@@ -15,7 +15,7 @@ function classifyBucket(limitId, limitName) {
   if (id === 'base_model_inference' || id === 'gpt-reserve' || name === 'gpt-reserve' || /reserve/i.test(id) || /reserve/i.test(name)) return 'reserve';
   return 'unknown';
 }
-function parseProbeSnapshot(limits, forcedBucket = null) {
+function parseProbeSnapshot(limits, forcedBucket = null, allowEmpty = false) {
   if (!limits || typeof limits !== 'object') return null;
   let five_hour = null, week = null;
   for (const w of [limits.primary, limits.secondary]) {
@@ -25,36 +25,42 @@ function parseProbeSnapshot(limits, forcedBucket = null) {
     if (w.windowDurationMins === 300) five_hour = value;
     if (w.windowDurationMins === 10080) week = value;
   }
-  if (!five_hour && !week) return null;
+  if (!five_hour && !week && !allowEmpty) return null;
   const quota_bucket = forcedBucket || classifyBucket(limits.limitId, limits.limitName);
   return { five_hour, week, ...(limits.planType ? { plan_type: limits.planType } : {}), ...(limits.rateLimitReachedType != null ? { reached: true } : {}), quota_bucket };
 }
 function parseUsage(response) {
   const res = response?.result;
   if (response?.error || !res || (!res.rateLimits && !res.rateLimitsByLimitId)) throw new Error('invalid Codex usage response');
+  const hasAllowed = Object.hasOwn(res, 'ordinaryUsageAllowed') && (typeof res.ordinaryUsageAllowed === 'boolean' || res.ordinaryUsageAllowed === null);
   const byId = res.rateLimitsByLimitId && typeof res.rateLimitsByLimitId === 'object' ? res.rateLimitsByLimitId : null;
-  let ordinary = null, unknown = null, reserve = null;
-  if (byId && Object.hasOwn(byId, 'codex')) ordinary = parseProbeSnapshot(byId.codex, 'ordinary');
-  const single = parseProbeSnapshot(res.rateLimits);
-  if (single) {
-    if (!ordinary && single.quota_bucket === 'ordinary') ordinary = single;
-    else if (single.quota_bucket === 'unknown') unknown = single;
-    else if (single.quota_bucket === 'reserve') reserve = single;
-  }
-  if (!ordinary && byId) {
-    for (const [key, snap] of Object.entries(byId)) {
-      const parsed = parseProbeSnapshot(snap, key === 'codex' ? 'ordinary' : null);
-      if (!parsed) continue;
-      if (parsed.quota_bucket === 'ordinary') { ordinary = parsed; break; }
-      if (!unknown && parsed.quota_bucket === 'unknown') unknown = parsed;
-      if (!reserve && parsed.quota_bucket === 'reserve') reserve = parsed;
+  let ordinarySnap = null;
+  if (byId && Object.hasOwn(byId, 'codex') && byId.codex && typeof byId.codex === 'object') ordinarySnap = byId.codex;
+  else if (res.rateLimits && classifyBucket(res.rateLimits.limitId, res.rateLimits.limitName) === 'ordinary') ordinarySnap = res.rateLimits;
+  else if (byId) {
+    for (const snap of Object.values(byId)) {
+      if (snap && classifyBucket(snap.limitId, snap.limitName) === 'ordinary') { ordinarySnap = snap; break; }
     }
   }
-  const selected = ordinary || unknown || reserve;
-  if (!selected) throw new Error('no usage windows');
-  if (Object.hasOwn(res, 'ordinaryUsageAllowed') && (typeof res.ordinaryUsageAllowed === 'boolean' || res.ordinaryUsageAllowed === null)) {
-    selected.ordinary_allowed = res.ordinaryUsageAllowed;
+  let selected = null;
+  if (ordinarySnap) {
+    selected = parseProbeSnapshot(ordinarySnap, 'ordinary', hasAllowed);
+  } else {
+    const single = parseProbeSnapshot(res.rateLimits);
+    if (single && single.quota_bucket === 'unknown') selected = single;
+    if (!selected && byId) {
+      for (const snap of Object.values(byId)) {
+        const parsed = parseProbeSnapshot(snap);
+        if (parsed && parsed.quota_bucket === 'unknown') { selected = parsed; break; }
+      }
+    }
+    if (!selected && hasAllowed) {
+      const fallbackBucket = res.rateLimits ? classifyBucket(res.rateLimits.limitId, res.rateLimits.limitName) : 'unknown';
+      selected = { five_hour: null, week: null, quota_bucket: fallbackBucket === 'ordinary' ? 'ordinary' : fallbackBucket };
+    }
   }
+  if (!selected) throw new Error('no usage windows');
+  if (hasAllowed) selected.ordinary_allowed = res.ordinaryUsageAllowed;
   return selected;
 }
 // TOML basic string. JSON.stringify is not enough: TOML forbids raw U+007F and other control
