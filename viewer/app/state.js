@@ -32,10 +32,6 @@ async function atomicWriteFile(file, value, mode = 0o600, shouldPublish, { captu
   try {
     await fs.writeFile(temporary, value, { mode });
     await fs.chmod(temporary, mode);
-    if (shouldPublish && !shouldPublish()) {
-      await fs.unlink(temporary).catch(() => {});
-      return { published: false, identity: null };
-    }
     let preStat = null;
     if (captureStat) {
       try {
@@ -45,6 +41,11 @@ async function atomicWriteFile(file, value, mode = 0o600, shouldPublish, { captu
         if (handle) { await handle.close().catch(() => {}); handle = null; }
         preStat = await fs.stat(temporary, { bigint: true }).catch(() => null);
       }
+    }
+    if (shouldPublish && !shouldPublish()) {
+      if (handle) { await handle.close().catch(() => {}); handle = null; }
+      await fs.unlink(temporary).catch(() => {});
+      return { published: false, identity: null };
     }
     await fs.rename(temporary, file);
     if (!captureStat) return { published: true, identity: null };
@@ -401,11 +402,14 @@ class State {
       this._invalidateFile(file);
       this._deleteCacheEntry(file);
       await fs.unlink(file).catch((error) => { if (error.code !== 'ENOENT') throw error; });
-      await fs.unlink(this.sentPath(id)).catch((error) => { if (error.code !== 'ENOENT') throw error; });
-      await sessionBriefs.removeThread(this.dir, id);
-      this._invalidateFile(file);
-      this._deleteCacheEntry(file);
-      this.afterThreadDelete?.(id);
+      try {
+        await fs.unlink(this.sentPath(id)).catch((error) => { if (error.code !== 'ENOENT') throw error; });
+        await sessionBriefs.removeThread(this.dir, id);
+      } finally {
+        this._invalidateFile(file);
+        this._deleteCacheEntry(file);
+        this.afterThreadDelete?.(id);
+      }
     });
   }
 

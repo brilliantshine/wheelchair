@@ -1384,3 +1384,68 @@ test('write and delete of archive larger than cache leaves bounded cache and zer
   assert.equal(state.writes.size, 0);
   assert.equal(state.fileVersions, undefined);
 });
+
+test('shouldPublish runs after temp handle setup immediately before rename, and deleteThread emits afterThreadDelete if later cleanup fails', async () => {
+  const dir = await makeTemp('snapshot-cas-delete-');
+  const state = new State(dir);
+  await state.init();
+  await state.save({ id: 'cas-t', title: 'Initial', updated_at: '2020-01-01', sessions: [], cards: [], queues: {}, pinned: {} });
+
+  let allowPublish = true;
+  let tempOpened = false;
+  let closedCount = 0;
+  let renameCalls = 0;
+  const origOpen = fs.open;
+  const origRename = fs.rename;
+  fs.open = async (target, ...rest) => {
+    const handle = await origOpen(target, ...rest);
+    if (String(target).includes('.cas-t.json.')) {
+      tempOpened = true;
+      allowPublish = false; // Flips during the awaited open/stat before rename.
+      const origClose = handle.close.bind(handle);
+      handle.close = async () => {
+        closedCount += 1;
+        return origClose();
+      };
+    }
+    return handle;
+  };
+  fs.rename = async (from, to) => {
+    if (String(to) === state.threadPath('cas-t')) renameCalls += 1;
+    return origRename(from, to);
+  };
+  try {
+    const res = await state.save(
+      { id: 'cas-t', title: 'Superseded', updated_at: '2020-01-02', sessions: [], cards: [], queues: {}, pinned: {} },
+      { shouldPublish: () => allowPublish },
+    );
+    assert.equal(res, null);
+    assert.equal(tempOpened, true);
+    assert.equal(closedCount, 1);
+    assert.equal(renameCalls, 0);
+    assert.equal((await state.threadSnapshot('cas-t')).title, 'Initial');
+  } finally {
+    fs.open = origOpen;
+    fs.rename = origRename;
+  }
+
+  // deleteThread emits afterThreadDelete and clears cache even if sent/brief cleanup fails after thread unlink.
+  const deleted = [];
+  state.afterThreadDelete = (id) => deleted.push(id);
+  const origUnlink = fs.unlink;
+  fs.unlink = async (target) => {
+    if (String(target) === state.sentPath('cas-t')) {
+      const err = new Error('injected sent cleanup failure');
+      err.code = 'EIO';
+      throw err;
+    }
+    return origUnlink(target);
+  };
+  try {
+    await assert.rejects(() => state.deleteThread('cas-t'), /injected sent cleanup failure/);
+  } finally {
+    fs.unlink = origUnlink;
+  }
+  assert.deepEqual(deleted, ['cas-t']);
+  assert.equal(state.threadCache.has(state.threadPath('cas-t')), false);
+});
