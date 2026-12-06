@@ -288,7 +288,7 @@ for (const width of [1280, 390]) {
     await page.route('**/api/new-thread*', route => route.fulfill({ json: {
       machine: 'hub', machines: ['hub'], default_folder: '/tmp', saved: [], found: [{ name: 'quiet', path: '/tmp/quiet' }], previous: [],
     } }));
-    const open = async () => { await page.goto(`${ctx.server.url}/app/projects`); await active(page); await expect(page.locator('.v-group')).toHaveCount(8); };
+    const open = async () => { await page.goto(`${ctx.server.url}/app/projects`); await active(page); await expect(page.locator('.v-group')).toHaveCount(9); };
     await open();
     await expect(page.locator('#needs')).toBeHidden();
     await ctx.post(thread.id, { kind: 'question', fits: 'Planning', question: 'Which layout?', leaning: 'a', why: 'Less noise.',
@@ -307,21 +307,36 @@ for (const width of [1280, 390]) {
       inside(await box(features.locator('.section-head')), await box(features));
       inside(await box(features.locator('.stages-scroll')), await box(features));
       expect((await box(features)).top).toBeGreaterThan((await box(needs)).bottom);
-      const emptyHead = page.locator('.v-group.empty .stage-head').first();
+      const emptyStop = page.locator('.v-group.empty').first();
+      const emptyHead = emptyStop.locator('.stage-head');
+      await expect(emptyStop).toBeVisible();
+      await expect(emptyStop.locator('.v-list')).toHaveCount(0);
+      await expect(emptyHead).toBeVisible();
+      await expect(emptyHead).toHaveCSS('opacity', '1');
+      await expect(emptyHead).toHaveCSS('background-color', CLEAR);
+      expect(await emptyHead.evaluate(el => {
+        for (let node = el; node && node !== document.body; node = node.parentElement) if (Number(getComputedStyle(node).opacity) !== 1) return false;
+        return /^rgb\(/.test(getComputedStyle(el.closest('.v-features')).backgroundColor);
+      })).toBe(true);
       if (width === 1280) {
-        await expect(emptyHead).toBeVisible();
-        await expect(emptyHead).toHaveCSS('opacity', '1');
-        await expect(emptyHead).toHaveCSS('background-color', CLEAR);
-        expect(await emptyHead.evaluate(el => {
-          for (let node = el; node && node !== document.body; node = node.parentElement) if (Number(getComputedStyle(node).opacity) !== 1) return false;
-          return /^rgb\(/.test(getComputedStyle(el.closest('.v-features')).backgroundColor);
-        })).toBe(true);
+        const emptyBox = await box(emptyStop);
+        const popBox = await box(page.locator('.v-group.has-items').first());
+        expect(emptyBox.width).toBeLessThan(popBox.width);
       } else {
-        await expect(page.locator('.v-group.empty').first()).toBeHidden();
+        const ys = await page.locator('.v-group').evaluateAll(els => els.map(e => e.getBoundingClientRect().y));
+        for (let i = 1; i < ys.length; i++) expect(ys[i]).toBeGreaterThan(ys[i - 1]);
       }
       await noOverflow(page);
     }
     if (width === 1280) {
+      await page.setViewportSize({ width: 1024, height: 768 });
+      const overflowBar = page.locator('#stages-overflow');
+      if (await overflowBar.isVisible()) {
+        inside(await box(overflowBar), await box(page.locator('.v-features')));
+      }
+      inside(await box(page.locator('.v-features .stages-scroll')), await box(page.locator('.v-features')));
+      await noOverflow(page);
+      await page.setViewportSize({ width, height: 900 });
       await page.locator('.side-row', { hasText: 'quiet' }).click();
     } else {
       const value = await page.locator('#project-picker option').evaluateAll(opts => opts.find(o => o.textContent.includes('quiet'))?.value);
