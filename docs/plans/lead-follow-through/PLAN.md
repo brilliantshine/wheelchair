@@ -778,6 +778,13 @@ Intent review reported no findings.
 | Mechanics | blocking | Connectors without submit checks cannot establish delivery for a linked operation before turn end (`machine/service.js:1740–1746,2182`). | upheld | Verify exact receipt proof from the authenticated receiving lead. |
 | Mechanics | major | A correction can arrive during startup after restart context was generated (`viewer/app/threads.js:381–386`, `viewer/app/sessions.js:683–700`). | upheld | Keep the context informational and give user input priority at recovery dispatch. |
 
+### Round 30 — 2026-12-06
+
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
+**Changed since Round 29:** Allow an authenticated receipt acknowledgement during the original turn
+and make restart context informational so queued corrections take priority before dispatch.
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
