@@ -33,6 +33,7 @@ created: 2026-12-06
 | 15 | Split broader terminal submit recovery into a follow-up. | Collin chose Split it off. Keep the restart stop and queue handoff here. | user |
 | 16 | Keep archive coordination and forwarded-event recovery in scope. | Collin chose Keep going on the restart cleanup card. | user |
 | 17 | Keep exact launch retry and the Archive and handoff boundaries in scope. | Collin chose Keep going on the restart retry card. | user |
+| 18 | Keep durable Archive recovery for an account-waiting replacement. | Collin chose Keep going on the Archive recovery card. | user |
 
 ## Spec
 
@@ -489,6 +490,15 @@ created: 2026-12-06
 | Mechanics | major | Saving Archive intent before POST can leave an unknown outcome when no request was sent. | upheld | Reconcile and retry a durable exact Archive operation, including a machine pending-stop result. |
 | Mechanics | major | A partial Archive can remove the lead checkout before reporting failure. | upheld | Verify the checkout before restoring the waiter and preserve its queue if recovery needs cleanup. |
 | Mechanics | major | Rare path: machine update can land between final version check and launch POST. | accepted-risk | Record the narrow machine rollout race. |
+
+### Round 33 — 2026-12-06
+
+**Lanes:** Pending session placement.
+
+**Changed since Round 32:** Resume the same Archive after hub interruption or a machine pending stop, verify the checkout after partial Archive, and record the narrow machine version race.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
 
 ## Prior Work
 
