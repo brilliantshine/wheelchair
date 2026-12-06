@@ -229,7 +229,7 @@ created: 2026-12-06
 
 ### Round 12 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 11:** Enforce pane identity on first dispatch and respawn, pin the legacy fallback protocol, and check Archive before upload cancellation.
 
