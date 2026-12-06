@@ -3226,4 +3226,20 @@ test('overlapping managed Send Now IDs reconcile independently and Enter-to-ack 
   assert.equal(retryUnapplied.body.duplicate, undefined);
   assert.equal(boundaryCount, beforeConsumedCount + 1);
   assert.equal(session.accepted_submits['sub-unapplied'].accepted, true);
+
+  // 3. Unbound boundary created_at advances past millisecond tie before Enter
+  let enterTime = 0;
+  let boundCreatedAt = 0;
+  const origTmux = env.instance.tmux.bind(env.instance);
+  env.instance.tmux = (args, opts) => {
+    if (args[0] === 'send-keys' && args.includes('Enter')) enterTime = Date.now();
+    return origTmux(args, opts);
+  };
+  codexAdapter.submissionBoundary = async (s, text, id) => {
+    boundCreatedAt = Date.now() + 3;
+    s.protected_submit = { id, state: 'running', text, unbound: true, created_at: boundCreatedAt };
+  };
+  const unboundRes = await api(env, 'POST', `/v1/sessions/${session.name}/submit`, { text: 'first turn unbound', submit_id: 'sub-unbound' }, hubHeader);
+  assert.equal(unboundRes.status, 200);
+  assert.ok(enterTime > boundCreatedAt, `expected Enter (${enterTime}) > created_at (${boundCreatedAt})`);
 });

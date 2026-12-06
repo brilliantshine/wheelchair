@@ -1961,6 +1961,10 @@ class MachineService {
       if (session.protected_submit) session.protected_submits[trackingId] = JSON.parse(json(session.protected_submit));
       recordSessionSubmit(session, trackingId, { id: trackingId, state: 'running', accepted: false, turnEndSeq: midTurn ? attemptEndSeq : null, at: new Date().toISOString() });
       await this.persistSessions();
+      const createdAt = session.protected_submit?.created_at;
+      if (Number.isInteger(createdAt)) {
+        while (Date.now() <= createdAt) await new Promise(resolve => setTimeout(resolve, 1));
+      }
     };
     let attemptEndSeq = session.turn_end_seq || 0;
     const enter = async () => {
