@@ -146,6 +146,28 @@ label { display: block; font-size: 12px; color: var(--dim); margin-bottom: 4px; 
   body.col-resizing { cursor: col-resize; user-select: none; }
 }
 
+/* Desktop divider tabs for collapsible sidebars (shared by Threads, Projects and Agents). */
+.col-edge { display: none; }
+@media (min-width: 900px) {
+  .col-edge { display: block; position: fixed; top: var(--nav-h); bottom: 0; z-index: 10; width: 8px; }
+  .col-edge .col-toggle { position: absolute; top: 105px; display: inline-flex; align-items: center; justify-content: center;
+    width: 17px; height: 34px; min-height: 34px; padding: 0; border-radius: 8px; background: var(--panel-2);
+    border: 1px solid var(--line); color: var(--dim); cursor: pointer; opacity: 0; pointer-events: none;
+    transition: opacity .15s ease, background .12s ease, color .12s ease; }
+  .col-edge-left .col-toggle { left: 4px; }
+  .col-edge-right .col-toggle { right: 4px; }
+  .col-edge-left.is-collapsed { left: 0; width: 20px; }
+  .col-edge-right.is-collapsed { right: 0; width: 20px; }
+  .col-edge-left.is-collapsed .col-toggle { left: 0; border-radius: 0 8px 8px 0; border-left: 0; }
+  .col-edge-right.is-collapsed .col-toggle { right: 0; border-radius: 8px 0 0 8px; border-right: 0; }
+  .col-edge .col-toggle:hover, .col-edge .col-toggle:focus-visible { background: var(--panel); color: var(--ink); border-color: var(--accent-line); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-vis) 14%, transparent); }
+  .col-edge .col-toggle:focus-visible { outline: 2px solid var(--accent-vis); outline-offset: 2px; }
+  .col-toggle[aria-expanded="false"] svg { transform: rotate(180deg); }
+  .col-edge:hover .col-toggle, .col-edge .col-toggle:focus-visible, .col-edge.touch-reveal .col-toggle { opacity: 1; pointer-events: auto; }
+}
+@media (prefers-reduced-motion: reduce) { .col-edge .col-toggle { transition: none; } }
+@media (min-width: 900px) and (hover: none) { .col-edge .col-toggle { opacity: 0.7; pointer-events: auto; } }
+
 .col-list .list-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .col-list #new-toggle { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 32px;
   border-radius: 8px; background: var(--accent); border: 1px solid var(--accent);

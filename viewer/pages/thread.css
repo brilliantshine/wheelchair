@@ -533,7 +533,6 @@ iframe.mockup-frame { display: block; position: absolute; top: 0; left: 0; borde
 .card-lesson .lesson-link { color: var(--accent-text); }
 
 /* Desktop divider tabs and fully collapsed sidebars. */
-.col-edge { display: none; }
 @media (min-width: 900px) {
   .shell.on-thread.list-collapsed .col-list { display: none; }
   .shell.on-thread.list-collapsed { grid-template-columns: minmax(0, 1fr) var(--side-track); }
@@ -541,28 +540,17 @@ iframe.mockup-frame { display: block; position: absolute; top: 0; left: 0; borde
   body:not(.aside-open) .shell.on-thread.side-collapsed { grid-template-columns: var(--list-track) minmax(0, 1fr); }
   body:not(.aside-open) .shell.on-thread.list-collapsed.side-collapsed { grid-template-columns: minmax(0, 1fr); }
   body.assistant-thread .col-edge-side, body.aside-open .col-edge-side { display: none; }
-  .col-edge { display: block; position: fixed; top: var(--nav-h); bottom: 0; z-index: 10; }
   .col-edge-list { left: var(--list-track); width: 8px; }
   .col-edge-side { right: var(--side-track); width: 8px; }
   .shell.on-thread.list-collapsed .col-edge-list { left: 0; width: 20px; }
   body:not(.aside-open) .shell.on-thread.side-collapsed .col-edge-side { right: 0; width: 20px; }
-  .col-edge .col-toggle { position: absolute; top: 105px; display: inline-flex; align-items: center; justify-content: center;
-    width: 17px; height: 34px; min-height: 34px; padding: 0; border-radius: 8px; background: var(--panel-2);
-    border: 1px solid var(--line); color: var(--dim); cursor: pointer; opacity: 0; pointer-events: none;
-    transition: opacity .15s ease, background .12s ease, color .12s ease; }
   .col-edge-list .col-toggle { left: 4px; }
   .col-edge-side .col-toggle { right: 4px; }
   .shell.on-thread.list-collapsed .col-edge-list .col-toggle { left: 0; border-radius: 0 8px 8px 0; border-left: 0; }
   body:not(.aside-open) .shell.on-thread.side-collapsed .col-edge-side .col-toggle { right: 0; border-radius: 8px 0 0 8px; border-right: 0; }
-  .col-edge .col-toggle:hover, .col-edge .col-toggle:focus-visible { background: var(--panel); color: var(--ink); border-color: var(--accent-line); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-vis) 14%, transparent); }
-  .col-edge .col-toggle:focus-visible { outline: 2px solid var(--accent-vis); outline-offset: 2px; }
-  .col-toggle[aria-expanded="false"] svg { transform: rotate(180deg); }
-  .col-edge:hover .col-toggle, .col-edge .col-toggle:focus-visible, .col-edge.touch-reveal .col-toggle,
   .shell.on-thread:has(.col-list-resize:hover) .col-edge-list .col-toggle,
   .shell.on-thread:has(.col-side-resize:hover) .col-edge-side .col-toggle { opacity: 1; pointer-events: auto; }
 }
-@media (prefers-reduced-motion: reduce) { .col-edge .col-toggle { transition: none; } }
-@media (min-width: 900px) and (hover: none) { .col-edge .col-toggle { opacity: 0.7; pointer-events: auto; } }
 
 /* Comment on a spot: a transparent layer over the mockup, a pin, and a small box under it. */
 .mockup-links { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }

@@ -34,6 +34,56 @@
       row.append(link); return row;
     }
   };
+  // Shared desktop edge-tab touch reveal and collapse state controller for Threads, Projects and Agents.
+  window.WCEdgeTabs = (() => {
+    const clearReveal = () => document.querySelectorAll('.col-edge').forEach((edge) => edge.classList.remove('touch-reveal'));
+    document.addEventListener('pointerdown', (e) => {
+      const edge = e.target.closest('.col-edge');
+      if (!edge) clearReveal();
+      else if (e.pointerType === 'touch' && !e.target.closest('.col-toggle')) {
+        clearReveal();
+        edge.classList.add('touch-reveal');
+      }
+    });
+    function bind({ button, target, collapsedClass, storageKey, label, onChange }) {
+      const btn = typeof button === 'string' ? document.getElementById(button) : button;
+      if (!btn) return null;
+      const edge = btn.closest('.col-edge');
+      const resolveTarget = () => (typeof target === 'function' ? target() : target);
+      let collapsed = false;
+      try { collapsed = localStorage.getItem(storageKey) === '1'; } catch (e) { /* current-visit fallback */ }
+      const apply = (shut) => {
+        collapsed = Boolean(shut);
+        const host = resolveTarget();
+        if (host && collapsedClass) host.classList.toggle(collapsedClass, collapsed);
+        if (edge) edge.classList.toggle('is-collapsed', collapsed);
+        btn.setAttribute('aria-expanded', String(!collapsed));
+        btn.title = (collapsed ? 'Show ' : 'Hide ') + label;
+        btn.setAttribute('aria-label', btn.title);
+        if (onChange) onChange(collapsed);
+      };
+      apply(collapsed);
+      btn.addEventListener('click', () => {
+        apply(!collapsed);
+        try { localStorage.setItem(storageKey, collapsed ? '1' : '0'); } catch (e) { /* this visit only */ }
+        clearReveal();
+        window.dispatchEvent(new Event('resize'));
+      });
+      return {
+        isCollapsed: () => collapsed,
+        setCollapsed(shut, opts) {
+          const persist = !opts || opts.persist !== false;
+          apply(shut);
+          if (persist) {
+            try { localStorage.setItem(storageKey, collapsed ? '1' : '0'); } catch (e) { /* this visit only */ }
+          }
+          if (opts && opts.resize) window.dispatchEvent(new Event('resize'));
+        },
+        reapply: () => apply(collapsed),
+      };
+    }
+    return { clearReveal, bind };
+  })();
   // The header every app page shares: logo, hub line, the Projects / Threads / Agents control
   // with the live agent count and the Needs you count.
   const host = document.getElementById('app-nav');
