@@ -12,6 +12,9 @@ verified-by:
   - round: 3
     lane: GPT / gpt-6.2-sol
     checks: Gemini / gemini-4-hydrogen
+  - round: 4
+    lane: GPT / gpt-6.2-sol
+    checks: Gemini / gemini-4-hydrogen
 ---
 
 # Completion Report — Restart a live lead from Agents
@@ -26,7 +29,7 @@ verified-by:
 | Persistent error, stale refresh and thread recovery link | this run | `viewer/pages/agents.js:556`, `viewer/pages/agents.js:473`, `viewer/pages/thread.js:1152` | Agents browser failure and stale 409, Threads stopped recovery |
 | Bound attempt identifier, polling outcomes and same-attempt retry | this run | `viewer/pages/agents.js:585`, `viewer/app/live-restart.js:1506`, `viewer/app/agents.js:144` | Agents browser lost POST, hub replay tests |
 | Authenticated exact target and existing stopped-only behavior | this run | `viewer/app/routes.js:1264`, `viewer/app/live-restart.js:1527` | Hub target and compatibility tests |
-| Compatibility, managed exact stop and late events fenced by identity | this run | `viewer/app/live-restart.js:175`, `machine/service.js:1961`, `viewer/app/live-restart.js:121` | Machine stop cases, hub refusal and exact stop recovery |
+| Compatibility, managed exact stop and late events fenced by identity | this run | `viewer/app/live-restart.js:175`, `machine/service.js:1973`, `viewer/app/live-restart.js:121` | Machine stop cases, hub refusal and exact stop recovery |
 | Canonical project boundary, permanent eligibility, retirement, Archive and handoff refusal | this run | `viewer/app/hub.js:208`, `viewer/app/routes.js:306`, `viewer/app/live-restart.js:418`, `viewer/app/threads.js:489`, `viewer/app/handoff-ops.js:27` | Hub deterministic contention, remove project, handoff and machine retirement cases |
 | Normal placement, same checkout/branch, restart context and saved work | this run | `viewer/app/sessions.js:374`, `viewer/app/live-restart.js:1251`, `viewer/app/threads.js:303` | Hub startup-policy, checkout and preserved queue tests |
 | Durable exact stop and launch intent and queue holds | this run | `viewer/app/live-restart.js:907`, `viewer/app/live-restart.js:1240`, `viewer/app/sessions.js:705` | Hub saved-stop and launch interruption, early callback and queue tests |
@@ -97,3 +100,10 @@ The third independent verification checked `4568f0baf063b6f054e5734394930220c756
 - [R11](reports/R11.md) runs existing multi-repo start and restart assertions with a real MachineService initialized against isolated fixture state. Rerun `tests 44, pass 44, fail 0`.
 - [R12](reports/R12.md) scopes lead turn-failure card resolution to the session whose turn ended. A late event from the stopped lead preserves the replacement’s card. Rerun `tests 174, pass 174, fail 0`.
 - [R13](reports/R13.md) keeps an inconclusive launch inspection pending, and [R14](reports/R14.md) rechecks only the selected connector’s effective permission. Lifecycle, removal and handoff rerun `tests 56, pass 56, fail 0`. The isolated HTTP probes also recovered the same eligible lead after a lost launch reply and temporary authentication refusal, and preserved a Codex replacement through a change to the Claude setting.
+
+### Remediation 4
+
+Independent verification passed on `98262986aa76c19414f9bf11bdbbc13ef34070df`. The required full run exposed ordinary machine-start compatibility regressions and a Firefox card press fixture race. [REMEDIATION-4.md](REMEDIATION-4.md) records the full output, the precise checks, and the package-polling assertion reproduced on the comparison commit.
+
+- [R15](reports/R15.md) restores untagged retry and cancellation handling while keeping restart-tagged identity and retirement checks. The 82 Kimi and multi-repo tests and 167 machine service and name guard tests passed on rerun.
+- [R16](reports/R16.md) waits for previous card presses and their chat refreshes before clicking the next card, and checks the saved question answer in the UI. The four Chromium and Firefox combinations and 12 repeated Firefox desktop runs passed with the original route and payload checks.
