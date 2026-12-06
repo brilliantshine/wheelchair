@@ -1,6 +1,6 @@
 ---
 slug: projects-agents-sidebars
-status: draft
+status: confirmed
 mode: thorough
 created: 2026-12-05
 ---
