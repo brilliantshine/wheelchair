@@ -57,24 +57,25 @@ function fallbackWaitIso() {
 async function resolveOrdinaryLimit(hub, accountId, reading) {
   if (reading?.quota_bucket === 'ordinary') {
     const direct = futureIso(reading.limited_until);
-    if (direct) return direct;
+    if (direct) return { limitedUntil: direct, quotaBucket: 'ordinary' };
   }
   if (typeof usage.recoveryReading === 'function' && accountId) {
     const persisted = await usage.recoveryReading(hub, accountId);
     const fromPersisted = futureIso(persisted?.limited_until);
-    if (fromPersisted) return fromPersisted;
+    if (fromPersisted) return { limitedUntil: fromPersisted, quotaBucket: 'ordinary' };
   }
-  return fallbackWaitIso();
+  return { limitedUntil: fallbackWaitIso(), quotaBucket: null };
 }
 
 async function recordSourceLimit(hub, thread, accountId, at, reading) {
-  const limitedUntil = await resolveOrdinaryLimit(hub, accountId, reading);
+  const { limitedUntil, quotaBucket } = await resolveOrdinaryLimit(hub, accountId, reading);
   if (typeof usage.recordRecoveryLimit === 'function' && accountId) {
     await usage.recordRecoveryLimit(hub, {
       account: accountId,
       machine: thread.machine,
       at: at || new Date().toISOString(),
       limited_until: limitedUntil,
+      ...(quotaBucket === 'ordinary' ? { quota_bucket: 'ordinary' } : {}),
     });
   }
   return limitedUntil;
@@ -460,7 +461,7 @@ async function reconcileFailure(hub, thread, target, errorText) {
 
   const retryAt = rec.reassess_destination
     ? fallbackWaitIso()
-    : await resolveOrdinaryLimit(hub, restoreAccount, null);
+    : (await resolveOrdinaryLimit(hub, restoreAccount, null)).limitedUntil;
   rec.retry_at = retryAt;
   target.limited_until = retryAt;
 
@@ -481,6 +482,7 @@ async function tick(hub, thread, target, helpers = {}) {
 
   const rec = target.recovery;
   const probeInterval = hub.queueRetryInterval || 5000;
+  let recheckDestination = null;
 
   if (rec.attempt) {
     const attempt = rec.attempt;
@@ -538,6 +540,7 @@ async function tick(hub, thread, target, helpers = {}) {
       }
       if (statusRes?.state === 'unknown') {
         // Never accepted by machine: retire unaccepted attempt and recheck eligibility below.
+        recheckDestination = attempt.to || null;
         target.account = attempt.from;
         delete target.switching;
         rec.attempt = null;
@@ -557,18 +560,28 @@ async function tick(hub, thread, target, helpers = {}) {
       if (changed) await hub.save(thread);
       return false;
     }
-    const selection = typeof balancer.chooseRecovery === 'function'
-      ? await balancer.chooseRecovery(hub, thread, target, {
+    let selection = null;
+    if (typeof balancer.chooseRecovery === 'function') {
+      const targetDest = rec.reassess_destination ? target.account : recheckDestination;
+      if (targetDest) {
+        selection = await balancer.chooseRecovery(hub, thread, target, {
           source: rec.reassess_destination ? null : rec.source,
           since: rec.since,
-          ...(rec.reassess_destination ? { destination: target.account } : {}),
-        })
-      : null;
+          destination: targetDest,
+        });
+      }
+      if (!selection && !rec.reassess_destination) {
+        selection = await balancer.chooseRecovery(hub, thread, target, {
+          source: rec.source,
+          since: rec.since,
+        });
+      }
+    }
 
     if (!selection) {
       const nextRetry = rec.reassess_destination
         ? fallbackWaitIso()
-        : await resolveOrdinaryLimit(hub, rec.source, null);
+        : (await resolveOrdinaryLimit(hub, rec.source, null)).limitedUntil;
       rec.retry_at = nextRetry;
       target.limited_until = nextRetry;
       await hub.save(thread);
