@@ -273,4 +273,11 @@ test('command passes explicit model and effort on resume', () => {
   assert.ok(mIdx >= 0 && argv[mIdx + 1] === 'gpt-6.1-sol');
   assert.ok(argv.includes('model_reasoning_effort=high'));
   assert.deepEqual(argv.slice(-2), ['resume', 'th-r']);
+  const custom = codex.command(
+    { role: 'lead', model: 'gpt-6.1-sol' },
+    { name: 'wc-t-lead', codex_thread_id: 'th-r', effort: 'true' },
+    '/tmp/work',
+    { tools: false, resume: true },
+  ).argv;
+  assert.ok(custom.includes('model_reasoning_effort="true"'));
 });
