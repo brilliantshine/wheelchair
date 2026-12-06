@@ -120,7 +120,7 @@ Keep application changes in the viewer. Update its router and API contract where
 | T6 | Integrate conditional responses and committed notice updates | Hub, chat route and HTTP fixtures after T2 and T3 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-9 | All Spec 3 Node suites | done |
 | T4 | Skip unchanged thread and popup rendering | Browser poll callers and browser specs | Standard · Gemini gemini-4-hydrogen high | wc-115b92458eb3-worker-4 | Spec 3 browser suites | done |
 | T5 | Reconcile viewer router and guide source references | Viewer router and guide after code stabilizes | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-11 | Compare guide references with final code and run name guard | done |
-| R1 | Fix browser chat fixtures that assume upstream JSON | Viewer browser test fixtures | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-12 | Approved browser specs and changed fixtures | in_progress |
+| R1 | Fix browser chat fixtures that assume upstream JSON | Viewer browser test fixtures | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-12 | Approved browser specs and changed fixtures | done |
 | R2 | Reuse validated empty transcript identity | Viewer chat transcript/cache and server tests | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-13 | Spec 3 Node suites | done |
 | R3 | Cite queue text and remap remaining guide anchors | Guide Source lines after R2 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-14 | Source check and name guard | done |
 
@@ -164,3 +164,5 @@ Keep application changes in the viewer. Update its router and API contract where
 - 2026-12-06 — R2 accepted (band: bigger-scout): e98cac091 passed all 282 independently rerun Spec 3 Node checks. Valid no-gen and file-backed empty receipts reuse their parsed identity, preserving conditional transcript checks, late writes and fresh local fallback.
 - 2026-12-06 — Choice: R2, transcript cache: preserve an existing populated entry on a no-gen empty receipt, and verify current store identity after any awaited local fallback.
 - 2026-12-06 — R3 accepted (band: scout): 7c771c486 now cites the real queue count and waiting copy at viewer/pages/thread.js:3105–3107 and remaps the affected chat.js references. Name guard passed both independent checks.
+- 2026-12-06 — R1 accepted (band: scout): 1cec893b0 and its preceding landed fixture commit passed 96 approved and 308 affected-spec cases, plus 292 supplemental Threads and theme cases, on independent reruns. Intentional conditional test fixtures were preserved.
+- 2026-12-06 — Choice: R1, browser fixture helper: fetch upstream JSON without If-None-Match when transforming a test body, then strip the upstream ETag and content-length from the replacement.
