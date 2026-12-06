@@ -78,7 +78,7 @@ npm --prefix viewer run test:browser -- browser.spec.js
 
 ### Round 1 — 2026-12-06
 
-**Lanes:** pending.
+**Lanes:** intent gemini / gemini-4-neon, mechanics gpt / gpt-6.2-sol, cross-family yes.
 
 **Changed since previous round:** First round, whole Spec.
 
