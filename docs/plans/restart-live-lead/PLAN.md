@@ -125,7 +125,7 @@ created: 2026-12-06
 
 ### Round 5 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 4:** Keep recovery through account waiting and the stop phase, make live restart eligible for launched leads with an existing checkout, redact private launch state, and avoid duplicate feedback forwarding.
 
