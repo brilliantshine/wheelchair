@@ -88,6 +88,7 @@ Empty.
 | F40 | Switch to Two-part and review confirmed chat and consent decisions in the first release. | Collin wants everyday silent stops and ordinary restarts handled first, with service interruption and uncertain delivery hardening saved for later. | user |
 | F41 | Require positive delivery evidence, honor queued corrections on restart, and preserve consent and visibility across ordinary input paths. | Normal delivery and concurrency must not lose user decisions or expose private output. | review-round-28 |
 | F42 | Let the receiving lead acknowledge a trusted input during its turn and keep restart context informational. | Consent cards can appear during normal operation and queued user input takes priority even when it arrives during startup. | review-round-29 |
+| F43 | Use the same receipt proof across connectors, settle typed consent against the open card, and treat a settled saved idea as history. | Ordinary Send now, card presses and restarts must preserve the user's latest decision. | review-round-30 |
 
 F40 sets the current first-release boundary. Earlier decisions record the full design for the
 follow-ups where their scope was moved.
@@ -132,9 +133,11 @@ This release does not retry an uncertain paste.
 
 Deliver the consent policy, record ID and a fresh receipt proof through a trusted hidden trailer.
 The hub saves the proof bound to the exact input, submit attempt and current lead before delivery.
-For connectors without positive mid-turn evidence, the authenticated receiving lead returns that
-proof with its first linked disposition or card. Verify and consume it when activating the record
-and applying that operation together. Keep the proof out of public responses and restart context.
+Whenever the exact submission lacks positive evidence, the authenticated receiving lead can
+return that proof with its first linked disposition or card, including on a connector that
+has a submit check. A new transcript row without matching text or a busy pane is insufficient.
+Verify the proof when activating the record and applying that operation together. Keep it
+out of public responses and restart context.
 A user-authored marker, stale lead or proof for another submit cannot activate the record.
 Track normal chat and explicit consent cards linked to the exact chat request by the producer.
 Save a pressed choice or card-box answer with the card ID and notification identity together.
@@ -142,10 +145,15 @@ After confirmed delivery, classify the saved card-box text as consent only when 
 accepts the specified action. A question receives an answer and a fresh card if needed.
 The card-box route already closes the card. A response typed in regular chat instead resolves
 the open card using its ID and the confirmed chat receipt. Accept one outcome per card.
+Authorization from that regular-chat answer begins only when the hub accepts the linked
+resolve. If a button or other answer closed the card first, use the saved outcome and do not
+reinterpret the refused chat answer as a fresh go-ahead.
 Workflow decisions such as Start building, push or drop, and post-verification
 Skip remain with their existing handlers. Passive input and notices create no record.
 A saved idea or stub follows the existing start path. If its first message is confirmed and
-eligible, track it once using its saved identity.
+eligible, track it once using its saved identity. Use that record as the authority on restart.
+The saved summary is history once tracked, including when the first message has settled.
+The legacy first-message rule applies only where no tracked first-message record exists.
 
 Use an authenticated lead disposition for the exact record. A correctly proved operation
 can apply during the original turn. When no positive evidence is available, return a retryable
@@ -229,6 +237,8 @@ and private output on both normal limit continuation paths.
 Cover a connector that cannot confirm submission before turn end, its authenticated
 same-input card or disposition with the receipt proof, and a correction queued after the
 replacement's context was generated but before recovery dispatch.
+Test an Antigravity submit check with unmatched evidence, a regular-chat go-ahead racing
+a Leave it press, and a settled saved idea in ordinary restart context.
 
 - Chat, consent, restart, and queue: `node --test viewer/test/app-quiet.test.js viewer/test/app-hub.test.js viewer/test/app-handoff-restart.test.js`.
 - Public transcript and role contract: `node --test viewer/test/app-chat.test.js viewer/test/protocol-rules.test.js`. Check the lead prompt rendered by the machine.
@@ -784,6 +794,14 @@ Intent review reported no findings.
 
 **Changed since Round 29:** Allow an authenticated receipt acknowledgement during the original turn
 and make restart context informational so queued corrections take priority before dispatch.
+
+Intent review reported no findings.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| Mechanics | major | A connector can accept a submit without evidence of its exact text (`connectors/agy/machine.js:189–215`). | upheld | Allow the receiving lead's proof whenever exact connector evidence is missing. |
+| Mechanics | major | A regular-chat answer can lose a race with Leave it (`viewer/app/threads.js:791–794,820–837`, `viewer/app/cards.js:238–244`). | upheld | Require an accepted linked resolve before acting on typed consent. |
+| Mechanics | major | Restart can repeat a settled saved idea from its summary (`viewer/app/threads.js:316–324`, `protocol/app/lead.md:1112–1119`). | upheld | Make tracked first-message state authoritative and keep the summary as history. |
 
 ## Prior Work
 
