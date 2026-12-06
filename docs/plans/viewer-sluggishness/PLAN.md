@@ -65,7 +65,7 @@ Keep this in the viewer. Update the applicable viewer router and API contract wh
 
 ### Round 1
 
-**Lanes** Intent and mechanics. Providers to be recorded from session starts.
+**Lanes** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family review.
 
 **Changed since the previous round** First review covers the whole Spec.
 
