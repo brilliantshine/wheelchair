@@ -1192,3 +1192,157 @@ test('conditionalChat binds decoration to proof sample and rechecks fast hits af
     settingsStore.projectAdmission = origAdmission;
   }
 });
+
+test('overlapping machine transcript reads do not move hub.transcripts backward for same gen', async () => {
+  const { sessionChatItems } = require('../app/chat.js');
+  const raw100 = lines([{ type: 'user', origin: { kind: 'human' }, message: { content: 'first-100' } }]);
+  const raw200 = lines([
+    { type: 'user', origin: { kind: 'human' }, message: { content: 'first-100' } },
+    { type: 'user', origin: { kind: 'human' }, message: { content: 'second-200' } },
+  ]);
+  let releaseSlow;
+  const slowGate = new Promise((resolve) => { releaseSlow = resolve; });
+  let slowStarted;
+  const slowReady = new Promise((resolve) => { slowStarted = resolve; });
+  let callNum = 0;
+  const hub = {
+    transcripts: new Map(),
+    now: () => 1000,
+    call: async () => {
+      callNum += 1;
+      if (callNum === 1) {
+        slowStarted();
+        await slowGate;
+        return { gen: 'g1', end: 100, data: raw100 };
+      }
+      return { gen: 'g1', end: 200, data: raw200 };
+    },
+  };
+  const thread = { id: 't-overlap', machine: 'm' };
+  const session = { name: 'wc-t-overlap-lead', cli: 'claude', live: true };
+
+  const slowRead = sessionChatItems(hub, thread, session);
+  await slowReady;
+  const fastItems = await sessionChatItems(hub, thread, session);
+  assert.deepEqual(fastItems.map((i) => i.text), ['first-100', 'second-200']);
+  assert.equal(hub.transcripts.get('m/wc-t-overlap-lead').end, 200);
+
+  releaseSlow();
+  const slowItems = await slowRead;
+  assert.equal(hub.transcripts.get('m/wc-t-overlap-lead').end, 200);
+  assert.deepEqual(slowItems.map((i) => i.text), ['first-100', 'second-200']);
+});
+
+test('conditionalChat does not return unproved 304 after machine failure when a local transcript exists', async () => {
+  const { ChatResponseCache, conditionalChat } = require('../app/chat-cache.js');
+  const fs = require('node:fs/promises');
+  const dir = await makeTemp('chat-local-fallback-304-');
+  const localTranscript = path.join(dir, 'local.jsonl');
+  await fs.writeFile(localTranscript, lines([{ type: 'user', origin: { kind: 'human' }, message: { content: 'turn-1' } }]));
+
+  let machineDown = false;
+  const raw1 = lines([{ type: 'user', origin: { kind: 'human' }, message: { content: 'turn-1' } }]);
+  const thread = deepFreeze({
+    id: 't-local-fail',
+    machine: 'm',
+    sessions: [{ name: 'wc-t-local-fail-lead', role: 'lead', cli: 'claude', live: true, transcript_path: localTranscript }],
+    cards: [],
+    pinned: {},
+    queues: {},
+  });
+  const hub = {
+    transcripts: new Map(),
+    now: () => 1000,
+    threadSnapshot: async () => thread,
+    state: { settings: async () => null },
+    call: async (_m, route) => {
+      if (machineDown) throw new Error('machine down');
+      return route.includes('?known=g1:') ? { unchanged: true, gen: 'g1', end: 1 } : { gen: 'g1', end: 1, data: raw1 };
+    },
+  };
+  const cache = new ChatResponseCache();
+  const r1 = await conditionalChat(hub, 't-local-fail', { cache });
+  assert.equal(r1.status, 200);
+
+  // Machine fails AND local transcript has a new turn: must NOT return 304
+  machineDown = true;
+  await fs.writeFile(localTranscript, lines([
+    { type: 'user', origin: { kind: 'human' }, message: { content: 'turn-1' } },
+    { type: 'user', origin: { kind: 'human' }, message: { content: 'turn-2-local' } },
+  ]));
+  const r2 = await conditionalChat(hub, 't-local-fail', { ifNoneMatch: r1.etag, cache });
+  assert.equal(r2.status, 200);
+  assert.deepEqual(JSON.parse(r2.bodyBytes.toString('utf8')).items.map((i) => i.text), ['turn-1', 'turn-2-local']);
+});
+
+test('decorateChatResult and GET /threads/:id/chat route preserve exact wire headers, empty 304, and private field stripping', async () => {
+  const { PassThrough } = require('node:stream');
+  const { handle: handleRoute } = require('../app/routes.js');
+  const { ChatResponseCache, conditionalChat, decorateChatResult, serializeChatResponse } = require('../app/chat-cache.js');
+  const thread = deepFreeze({
+    id: 't-route',
+    machine: 'm',
+    stub: true,
+    context: 'Stub summary\n\n[attached: /tmp/a.txt]',
+    handoff_op: { kind: 'advance', last_error: 'err', claim_landed: false },
+    _live_restart: { status: 'waiting', attempt: 'a1' },
+    _live_restart_history: [{ attempt: 'a0' }],
+    _ended_restart_identities: ['id1'],
+    _assistant_notices: [{ id: 'n1', text: 'secret', at: '2026-01-01T00:00:00Z' }],
+    _assistant_notice_episodes: { k: 1 },
+    sessions: [],
+    cards: [],
+    pinned: {},
+    queues: {},
+  });
+  const cache = new ChatResponseCache();
+  const hub = {
+    transcripts: new Map(),
+    runningHandoffOps: new Set(),
+    uploadsInFlight: new Map(),
+    handoffStatus: new Map(),
+    now: () => 1000,
+    threadSnapshot: async () => thread,
+    state: { settings: async () => null },
+    exportReason: () => 'not ready',
+    conditionalChat: (id, opts) => conditionalChat(hub, id, { ...opts, cache, decorate: decorateChatResult }),
+  };
+
+  const invoke = async (headers = {}) => {
+    const req = Object.assign(new PassThrough(), { method: 'GET', headers });
+    req.end();
+    let status = 0;
+    let resHeaders = {};
+    const chunks = [];
+    const res = {
+      writeHead(code, hdrs) { status = code; resHeaders = hdrs; },
+      end(chunk) { if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)); },
+    };
+    await handleRoute(hub, req, res, new URL('http://127.0.0.1/wheelchair/api/threads/t-route/chat'));
+    return { status, headers: resHeaders, body: Buffer.concat(chunks) };
+  };
+
+  const first = await invoke();
+  assert.equal(first.status, 200);
+  assert.equal(first.headers['cache-control'], 'no-store');
+  assert.equal(first.headers['content-type'], 'application/json; charset=utf-8');
+  assert.ok(first.headers.etag);
+  const parsed = JSON.parse(first.body.toString('utf8'));
+  assert.equal(parsed.thread.stub_text, 'Stub summary');
+  assert.deepEqual(parsed.thread.stub_attachments, ['/tmp/a.txt']);
+  assert.deepEqual(parsed.thread.handoff_op, { kind: 'advance', last_error: 'err', can_cancel: true });
+  assert.equal(parsed.thread.restart_pending, false);
+  assert.equal(parsed.thread.restart_can_queue, false);
+  assert.equal(parsed.thread._live_restart, undefined);
+  assert.equal(parsed.thread._live_restart_history, undefined);
+  assert.equal(parsed.thread._ended_restart_identities, undefined);
+  assert.equal(parsed.thread._assistant_notices, undefined);
+  assert.equal(parsed.thread._assistant_notice_episodes, undefined);
+
+  const second = await invoke({ 'if-none-match': first.headers.etag });
+  assert.equal(second.status, 304);
+  assert.equal(second.headers['cache-control'], 'no-store');
+  assert.equal(second.headers.etag, first.headers.etag);
+  assert.equal(second.body.length, 0);
+  assert.equal(serializeChatResponse(undefined), undefined);
+});

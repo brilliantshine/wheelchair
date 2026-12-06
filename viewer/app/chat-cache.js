@@ -19,10 +19,34 @@ const PRIVATE_CHAT_KEYS = new Set([
 function serializeChatResponse(body) {
   const packages = require('./packages.js');
   const { privateFields: privateCompletionFields } = require('./completion-merges.js');
-  return Buffer.from(JSON.stringify(body, (key, value) => {
+  const json = JSON.stringify(body, (key, value) => {
     if (privateCompletionFields.has(key) || packages.privateFields.has(key) || PRIVATE_CHAT_KEYS.has(key) || value?.source === 'consultation') return undefined;
     return Array.isArray(value) ? value.filter((entry) => entry?.source !== 'consultation') : value;
-  }), 'utf8');
+  });
+  return json === undefined ? undefined : Buffer.from(json, 'utf8');
+}
+
+function decorateChatResult(result, thread, sample) {
+  if (result.thread.stub) {
+    const parts = require('./threads.js').stubParts(result.thread);
+    result.thread.stub_text = parts.text;
+    result.thread.stub_attachments = parts.attachments;
+  }
+  const handoff = require('./handoff.js');
+  const reason = handoff.exportReason(sample.hub, thread, sample.handoffStatus);
+  result.thread.export = { ok: !reason, reason };
+  result.thread.handoff_op = thread.handoff_op
+    ? { kind: thread.handoff_op.kind, last_error: thread.handoff_op.last_error, can_cancel: !thread.handoff_op.claim_landed }
+    : null;
+  const liveRestart = require('./live-restart.js');
+  const currentLead = [...(thread.sessions || [])].reverse().find((s) => s.role === 'lead' && s.live) || liveRestart.heldQueueTarget(thread);
+  result.thread.restart_pending = liveRestart.isPending(thread);
+  result.thread.restart_can_queue = sample.restartCanQueue;
+  result.thread.restart_send_now_blocked = liveRestart.isSendNowBlocked(thread, currentLead);
+  result.thread.restart = liveRestart.latestOutcome(thread);
+  delete result.thread._live_restart;
+  delete result.thread._live_restart_history;
+  delete result.thread._ended_restart_identities;
 }
 
 function computeEtag(bodyBytes) {
@@ -333,6 +357,7 @@ async function conditionalChat(hub, id, {
   decorate,
   onDueWork,
   includeResult = false,
+  includeThread = false,
 } = {}) {
   const remotePlan = require('./remote-plan.js');
   let startToken = cache ? cache.beginRead(id) : null;
@@ -351,7 +376,7 @@ async function conditionalChat(hub, id, {
           && isDynamicProofCurrent(hub, id, check.thread, { ...cached.deps, expiresAt: cached.expiresAt }, noticeIndex);
         if (stillValidAfterDueWork) {
           if (etagMatches(ifNoneMatch, cached.etag)) {
-            return { status: 304, etag: cached.etag, cacheHit: true };
+            return { status: 304, etag: cached.etag, cacheHit: true, ...(includeThread ? { thread: check.thread } : {}) };
           }
           return {
             status: 200,
@@ -359,6 +384,7 @@ async function conditionalChat(hub, id, {
             bodyBytes: cached.bodyBytes,
             cacheHit: true,
             ...(includeResult ? { result: JSON.parse(cached.bodyBytes.toString('utf8')) } : {}),
+            ...(includeThread ? { thread: check.thread } : {}),
           };
         }
         cache.endRead(startToken);
@@ -452,7 +478,7 @@ async function conditionalChat(hub, id, {
     }
 
     if (canFallback304 && (published || freshAfterDueWork) && etagMatches(ifNoneMatch, etag)) {
-      return { status: 304, etag, cacheHit: false };
+      return { status: 304, etag, cacheHit: false, ...(includeThread ? { thread } : {}) };
     }
     return {
       status: 200,
@@ -460,6 +486,7 @@ async function conditionalChat(hub, id, {
       bodyBytes,
       cacheHit: false,
       ...(includeResult ? { result } : {}),
+      ...(includeThread ? { thread } : {}),
     };
   } finally {
     if (cache && startToken) cache.endRead(startToken);
@@ -472,6 +499,7 @@ module.exports = {
   computeEtag,
   conditionalChat,
   createChatCache,
+  decorateChatResult,
   etagMatches,
   serializeChatResponse,
 };

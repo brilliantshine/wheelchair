@@ -66,6 +66,11 @@ async function sessionChatItems(hub, thread, session) {
     if (result?.data) {
       const hash = createHash('sha256').update(result.data).digest('hex');
       const current = store.get(key);
+      if (current && current.parsedKey === parsedKey && current.gen === result.gen && typeof current.end === 'number' && typeof result.end === 'number' && result.end < current.end) {
+        current.lastRead = now();
+        if (ended) endedCheckedAt.set(current, now());
+        return current.parsed;
+      }
       const parsed = current?.hash === hash && current.parsedKey === parsedKey
         ? current.parsed : module.exports.transcriptItems(session.cli, result.data, thread, session.name);
       const stored = { gen: result.gen, end: result.end, hash, parsedKey, parsed, lastRead: now(), thread: thread.id };
@@ -73,7 +78,19 @@ async function sessionChatItems(hub, thread, session) {
       if (ended) endedCheckedAt.set(stored, now());
       return parsed;
     }
-  } catch { /* the service may be down or the session unknown to it */ }
+  } catch {
+    /* the service may be down or the session unknown to it */
+    const text = session.transcript_path ? await fs.readFile(session.transcript_path, 'utf8').catch(() => '') : '';
+    if (text) {
+      const hash = createHash('sha256').update(text).digest('hex');
+      const current = store.get(key);
+      if (current?.hash === hash && current.parsedKey === parsedKey) {
+        current.lastRead = now();
+        return current.parsed;
+      }
+      return module.exports.transcriptItems(session.cli, text, thread, session.name);
+    }
+  }
   const entry = store.get(key);
   if (entry) { entry.lastRead = now(); return entry.parsed; }
   const text = session.transcript_path ? await fs.readFile(session.transcript_path, 'utf8').catch(() => '') : '';
