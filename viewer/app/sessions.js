@@ -885,17 +885,18 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
   const turnEnded = ['turn-ended', 'turn_ended', 'turn ended'].includes(type);
   const staleTurnEndRaw = ['turn-ended', 'turn_ended', 'turn ended', 'turn-failed', 'limit-hit'].includes(type) && Number.isInteger(payload.turn_end_seq) && Number.isInteger(target.min_turn_end_seq) && payload.turn_end_seq <= target.min_turn_end_seq;
   if ((type === 'ready' || type === 'switch-failed') && ((target.switching && payload.switch_id !== target.switching.id) || (!target.switching && type === 'switch-failed'))) return { ok: true };
+  if (type === 'ready' && !target.switching && payload.pane_generation != null && target.pane_generation != null && payload.pane_generation < target.pane_generation) return { ok: true };
   let pendingSwitch;
   if (['turn-ended', 'turn-failed', 'limit-hit'].includes(type) && payload.turn_id != null) {
     if (target.last_turn_id != null && payload.turn_id <= target.last_turn_id) return { ok: true, duplicate: true };
     target.last_turn_id = payload.turn_id;
   }
-  const stalePaneEvent = payload.pane_generation != null && target.pane_generation != null && payload.pane_generation !== target.pane_generation;
   if (type === 'ready' && payload.pane_generation !== undefined) {
     target.pane_generation = payload.pane_generation;
   } else if (['turn-ended', 'turn_ended', 'turn ended', 'turn-failed', 'limit-hit'].includes(type) && target.pane_generation === undefined && payload.pane_generation !== undefined) {
     target.pane_generation = payload.pane_generation;
   }
+  const stalePaneEvent = type !== 'ready' && payload.pane_generation != null && target.pane_generation != null && payload.pane_generation !== target.pane_generation;
   let delayedOlderTurn = false;
   let matchedActiveSubmission = false;
   if (target.active_submit_id) {
@@ -907,7 +908,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
     }
   }
   const staleTurnEnd = matchedActiveSubmission ? false : staleTurnEndRaw;
-  const effectiveStaleTurnEnd = staleTurnEnd || delayedOlderTurn;
+  const effectiveStaleTurnEnd = staleTurnEnd || delayedOlderTurn || (leadRecovery.isProtectedLead(target) && stalePaneEvent);
   const mismatchedReadingAccount = Boolean(payload.reading?.account && target.account && payload.reading.account !== target.account);
   const unstampedPostSwitch = Boolean(leadRecovery.isProtectedLead(target) && (target.last_switch || target.switching) && payload.reading && (!payload.reading.account || payload.pane_generation == null));
   const staleOrMismatchedLimit = stalePaneEvent || mismatchedReadingAccount || unstampedPostSwitch;
@@ -977,12 +978,12 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
       endTurn(target, new Date().toISOString());
       target.turn_ended = true;
       target.turn_ended_at = new Date().toISOString();
-    }
-    if (target.started_by) {
-      const starter = await enqueue(hub, thread, target.started_by, `[wc:from app] your session ${target.name}'s turn failed: ${payload.error}`, 'app', false, { save: false, deliver: false });
-      deliveryTargets.add(starter.name);
-    } else if (target.role === 'lead') {
-      addCard(thread, { kind: 'needs', title: "The lead's turn failed", reason: 'lead_turn_failure', body: `${payload.error}. The lead is still running: reply in the thread to have it try again.` }, { system: true, session: target.name });
+      if (target.started_by) {
+        const starter = await enqueue(hub, thread, target.started_by, `[wc:from app] your session ${target.name}'s turn failed: ${payload.error}`, 'app', false, { save: false, deliver: false });
+        deliveryTargets.add(starter.name);
+      } else if (target.role === 'lead') {
+        addCard(thread, { kind: 'needs', title: "The lead's turn failed", reason: 'lead_turn_failure', body: `${payload.error}. The lead is still running: reply in the thread to have it try again.` }, { system: true, session: target.name });
+      }
     }
   }
   if (type === 'switch-failed') {
@@ -1052,13 +1053,13 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
       endTurn(target, new Date().toISOString());
       target.turn_ended = true;
       target.turn_ended_at = new Date().toISOString();
+      target.context_tokens = Number.isInteger(payload.context_tokens) ? payload.context_tokens : null;
+      for (const key of ['cli_session_id', 'codex_thread_id', 'agy_conversation_id']) if (payload[key]) target[key] = payload[key];
+      if (target.role === 'lead') for (const card of thread.cards) if (card.kind === 'needs' && card.title === "The lead's turn failed" && !card.answered) card.answered = true;
+      const reportTarget = payload.interrupted || limitEnded || Date.parse(target.limited_until) > Date.now() ? null : await deliverReport(hub, thread, target, payload);
+      if (reportTarget) deliveryTargets.add(reportTarget.name);
+      if (!payload.interrupted) quiet.arm(hub, target);
     }
-    target.context_tokens = Number.isInteger(payload.context_tokens) ? payload.context_tokens : null;
-    for (const key of ['cli_session_id', 'codex_thread_id', 'agy_conversation_id']) if (payload[key]) target[key] = payload[key];
-    if (target.role === 'lead') for (const card of thread.cards) if (card.kind === 'needs' && card.title === "The lead's turn failed" && !card.answered) card.answered = true;
-    const reportTarget = payload.interrupted || limitEnded || Date.parse(target.limited_until) > Date.now() ? null : await deliverReport(hub, thread, target, payload);
-    if (reportTarget) deliveryTargets.add(reportTarget.name);
-    if (!effectiveStaleTurnEnd && !payload.interrupted) quiet.arm(hub, target);
   }
   if (type === 'compact-ended') {
     target.compacting = false;
