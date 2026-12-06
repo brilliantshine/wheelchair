@@ -373,7 +373,7 @@ created: 2026-12-06
 
 ### Round 23 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 22:** Preserve turn ownership for guarded terminal outcomes, bind permission replies to the displayed prompt, stop edits to receipt-owned drafts, and cover Tab and durable guidance.
 
