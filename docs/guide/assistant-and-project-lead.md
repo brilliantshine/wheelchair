@@ -100,7 +100,7 @@ Source: `protocol/app/project-lead.md:52`, `protocol/app/lead.md:27`, `viewer/pa
 
 It waits in the project lead’s saved queue, so it is still there after you reload the page, and it shows once as **queued**, in the thread and in the pop-up. The thread says how many are waiting and whether the lead must start first. Once the lead starts, it can receive the queued messages. **Take back** is available for messages you typed while they are still waiting.
 
-Source: `viewer/pages/thread.js:1379`, `viewer/pages/thread.js:1394`, `viewer/pages/thread.js:2592`, `viewer/pages/thread.js:1389`, `viewer/pages/assistant-popup.js:249-261`, `viewer/pages/assistant-popup.js:501`, `viewer/app/sessions.js:825-826`
+Source: `viewer/pages/thread.js:1379`, `viewer/pages/thread.js:1394`, `viewer/pages/thread.js:2592`, `viewer/pages/thread.js:1389`, `viewer/pages/assistant-popup.js:249-261`, `viewer/pages/assistant-popup.js:501`, `viewer/app/sessions.js:827-828`
 
 ### What happens if a project lead stops unexpectedly?
 
@@ -108,7 +108,7 @@ When wheelchair confirms that a project lead ended on its own and you have a mes
 
 A project lead that needs sign-in shows **Waiting for sign-in** and posts its request in the project-lead thread. Use the provider, account, and machine named there in **Settings → AI providers → Accounts → Sign in**. The personal assistant records sign-in notices for ordinary threads.
 
-Source: `viewer/app/sessions.js:1345`, `viewer/app/project-lead.js:245-256`, `viewer/app/project-lead.js:259-280`, `viewer/app/threads.js:457-473`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:2465`, `viewer/pages/settings.js:2478`
+Source: `viewer/app/sessions.js:1369`, `viewer/app/project-lead.js:245-256`, `viewer/app/project-lead.js:259-280`, `viewer/app/threads.js:457-473`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:2465`, `viewer/pages/settings.js:2478`
 
 ### Where do I see a failed start, and how do I restart?
 
