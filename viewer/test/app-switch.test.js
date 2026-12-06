@@ -4,8 +4,10 @@ const assert = require('node:assert/strict');
 const { Hub } = require('../app/hub.js');
 const settings = require('../app/settings.js');
 const usage = require('../app/usage.js');
-const { chooseSwitch } = require('../app/balancer.js');
+const balancer = require('../app/balancer.js');
+const { chooseSwitch } = balancer;
 const sessions = require('../app/sessions.js');
+const leadRecovery = require('../app/lead-recovery.js');
 const quiet = require('../app/quiet.js');
 const { makeDir } = require('./helpers/server.js');
 const carry = '[wc:context switch] Your account hit its usage limit, so this conversation was moved to another account. Carry on from where you stopped.';
@@ -187,4 +189,480 @@ test('forecast holds the immediate worker switch; the original session expiry st
   assert.deepEqual(c.submits, ['Continue.']);
   assert.equal(c.calls.some(x => x.path.endsWith('/switch')), false);
   assert.equal((await usage.placementReadings(c.hub))['default-claude'].limited_until, probeLimit);
+});
+
+async function gptProtectedFixture(t, { extra = true, model = 'gpt-6.1-sol', effort = 'high', extraAccounts = [] } = {}) {
+  const hub = new Hub({ stateDir: await makeDir('switch-prot-') });
+  hub.queueRetryInterval = 20;
+  await hub.state.init();
+  const calls = [], submits = [];
+  const switchStates = new Map();
+  const submitStates = new Map();
+  const recoveryLimits = [];
+  const recoveryReadings = new Map();
+  let chooseRecoveryImpl = async (_hub, _thread, target, opts) => {
+    if (opts?.destination) {
+      const r = recoveryReadings.get(opts.destination);
+      if (r && r.ordinary_allowed === false) return null;
+      return { account: { id: opts.destination } };
+    }
+    const candidates = ['default-gpt', ...(extra ? ['second'] : []), ...extraAccounts];
+    for (const id of candidates) {
+      if (id === opts?.source) continue;
+      const r = recoveryReadings.get(id);
+      if (r?.limited_until && Date.parse(r.limited_until) > Date.now()) continue;
+      if (r && (r.ordinary_allowed === false || r.ordinary_allowed === null)) continue;
+      return { account: { id } };
+    }
+    if (opts?.source) {
+      const r = recoveryReadings.get(opts.source);
+      if (r && r.ordinary_allowed === true && Date.parse(r.at) > Date.parse(opts.since || 0) && !(r.limited_until && Date.parse(r.limited_until) > Date.now())) {
+        return { account: { id: opts.source } };
+      }
+    }
+    return null;
+  };
+
+  const origRecordRecoveryLimit = usage.recordRecoveryLimit;
+  const origRecoveryReading = usage.recoveryReading;
+  const origChooseRecovery = balancer.chooseRecovery;
+  usage.recordRecoveryLimit = async (_hub, rec) => {
+    recoveryLimits.push(rec);
+    const prev = recoveryReadings.get(rec.account) || {};
+    recoveryReadings.set(rec.account, { ...prev, ...rec });
+  };
+  usage.recoveryReading = async (_hub, account) => recoveryReadings.get(account) || null;
+  balancer.chooseRecovery = (...args) => chooseRecoveryImpl(...args);
+  t.after(() => {
+    usage.recordRecoveryLimit = origRecordRecoveryLimit;
+    usage.recoveryReading = origRecoveryReading;
+    balancer.chooseRecovery = origChooseRecovery;
+  });
+
+  hub.machines = async () => ({ hub: { name: 'hub' } });
+  hub.call = async (_machine, reqPath, method, body) => {
+    calls.push({ path: reqPath, method, body });
+    if (reqPath === '/v1/status') {
+      return {
+        codex: { installed: true },
+        accounts: [
+          { id: 'default-gpt', cli: 'codex', logged_in: true },
+          ...(extra ? [{ id: 'second', cli: 'codex', logged_in: true }] : []),
+          ...extraAccounts.map((id) => ({ id, cli: 'codex', logged_in: true })),
+        ],
+      };
+    }
+    if (reqPath.endsWith('/submit')) {
+      submits.push(body);
+      submitStates.set(body.submit_id, { id: body.submit_id, state: 'running' });
+      return { submission: { id: body.submit_id, state: 'running' } };
+    }
+    if (reqPath.includes('/submit/')) {
+      const id = decodeURIComponent(reqPath.split('/submit/')[1]);
+      const sub = submitStates.get(id);
+      if (!sub) { const err = new Error('not found'); err.status = 404; throw err; }
+      return { submission: sub };
+    }
+    if (reqPath.includes('/switch/')) {
+      const id = decodeURIComponent(reqPath.split('/switch/')[1]);
+      const st = switchStates.get(id);
+      if (!st) { const err = new Error('not found'); err.status = 404; throw err; }
+      return st;
+    }
+    if (reqPath.endsWith('/switch')) {
+      switchStates.set(body.switch_id, { state: 'running' });
+      return { accepted: true };
+    }
+    return { ok: true };
+  };
+
+  await settings.update(hub, (s) => {
+    if (extra) s.accounts.push({ id: 'second', provider: 'gpt', name: 'Second', plan: 'unknown', weight: 1, paused: false });
+    for (const id of extraAccounts) s.accounts.push({ id, provider: 'gpt', name: id, plan: 'unknown', weight: 1, paused: false });
+    s.held_back.worker = false;
+    s.assistant = 'on';
+    s.project_leads = 'on';
+  });
+
+  const target = {
+    name: 'agent',
+    role: 'lead',
+    provider: 'gpt',
+    cli: 'codex',
+    account: 'default-gpt',
+    model,
+    effort,
+    pane_generation: 1,
+    live: true,
+    ready: true,
+    turn_ended: false,
+    queue: [],
+  };
+  const thread = { id: 'prot-thread', project: '/tmp/project', machine: 'hub', sessions: [target], cards: [], queues: {}, sent: [] };
+  await hub.save(thread);
+  return {
+    hub,
+    calls,
+    submits,
+    thread,
+    target,
+    switchStates,
+    submitStates,
+    recoveryLimits,
+    recoveryReadings,
+    setChooseRecovery: (fn) => { chooseRecoveryImpl = fn; },
+  };
+}
+
+test('protected recovery switches to second account, blocks sendNow/compaction while held, and deduplicates ready', async (t) => {
+  const c = await gptProtectedFixture(t, { effort: 'xhigh' });
+  await sessions.enqueue(c.hub, c.thread, 'agent', 'queued before', 'user', false, { deliver: false });
+
+  await sessions.event(c.hub, {
+    thread_id: c.thread.id,
+    session: 'agent',
+    type: 'turn-ended',
+    pane_generation: 1,
+    model_evidence: { model: 'gpt-6-luna', effort: 'medium', source_effort: 'high', account: 'default-gpt', generation: 1 },
+  });
+
+  await waitFor(async () => c.calls.some((x) => x.path.endsWith('/switch')));
+  const swCall = c.calls.find((x) => x.path.endsWith('/switch'));
+  assert.equal(swCall.body.protected, true);
+  assert.equal(swCall.body.from, 'default-gpt');
+  assert.equal(swCall.body.source_generation, 1);
+  assert.equal(swCall.body.model, 'gpt-6.1-sol');
+  assert.equal(swCall.body.effort, 'xhigh');
+  assert.equal(swCall.body.account.id, 'second');
+
+  // While held, sendNow is refused with 409 and compaction is suppressed.
+  let thread = await c.hub.thread(c.thread.id);
+  const queuedAt = thread.sessions[0].queue[0].at;
+  await assert.rejects(() => sessions.sendNow(c.hub, thread, queuedAt), (err) => err.status === 409);
+  await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'turn-ended', context_tokens: 999999 });
+  assert.equal(c.calls.some((x) => x.path.endsWith('/compact')), false);
+
+  const swId = swCall.body.switch_id;
+  c.switchStates.set(swId, { state: 'done', pane_generation: 2, model: 'gpt-6.1-sol', effort: 'xhigh' });
+
+  // Deliver ready event twice + run retryQueues lookup; only one continuation is queued/sent.
+  await c.hub.event({ thread_id: c.thread.id, session: 'agent', type: 'ready', switch_id: swId, pane_generation: 2, model: 'gpt-6.1-sol', effort: 'xhigh' });
+  await c.hub.event({ thread_id: c.thread.id, session: 'agent', type: 'ready', switch_id: swId, pane_generation: 2, model: 'gpt-6.1-sol', effort: 'xhigh' });
+  await sessions.retryQueues(c.hub);
+
+  thread = await c.hub.thread(c.thread.id);
+  assert.equal(thread.sessions[0].account, 'second');
+  assert.equal(thread.sessions[0].pane_generation, 2);
+  assert.equal(thread.sessions[0].recovery, undefined);
+  assert.equal(c.submits.length, 1);
+  assert.match(c.submits[0].text, /^\[wc:context switch\].*moved to another account.*gpt-6\.1-sol/);
+
+  await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'turn-ended', submission: { id: c.submits[0].submit_id, state: 'done' } });
+  assert.equal(c.submits.length, 2);
+  assert.equal(c.submits[1].text, 'queued before');
+});
+
+test('ordinary reset timer ignores reserve bucket and retries on ordinary reset', async (t) => {
+  const c = await gptProtectedFixture(t, { extra: false });
+  const reserveFuture = new Date(Date.now() + 7200_000).toISOString();
+  const ordinaryPast = new Date(Date.now() - 1000).toISOString();
+
+  await sessions.event(c.hub, {
+    thread_id: c.thread.id,
+    session: 'agent',
+    type: 'turn-ended',
+    pane_generation: 1,
+    reading: { account: 'default-gpt', at: new Date().toISOString(), quota_bucket: 'reserve', limited_until: reserveFuture },
+    model_evidence: { model: 'gpt-reserve', account: 'default-gpt', generation: 1 },
+  });
+
+  await waitFor(async () => Boolean((await current(c)).recovery?.retry_at));
+  let s = await current(c);
+  assert.notEqual(s.limited_until, reserveFuture);
+  assert.equal(c.calls.some((x) => x.path.endsWith('/switch')), false);
+
+  // Even if limited_until expires while ordinary_allowed is false or null, no Continue. or switch is dispatched.
+  s.limited_until = ordinaryPast;
+  s.recovery.retry_at = ordinaryPast;
+  const thread = await c.hub.thread(c.thread.id);
+  thread.sessions[0] = s;
+  await c.hub.save(thread);
+  c.recoveryReadings.set('default-gpt', { account: 'default-gpt', at: new Date().toISOString(), ordinary_allowed: false });
+  await sessions.releaseLimits(c.hub);
+  assert.deepEqual(c.submits, []);
+  assert.equal(c.calls.some((x) => x.path.endsWith('/switch')), false);
+
+  // When a live sole-account probe reports ordinary_allowed: true newer than since, same-account relaunch runs.
+  c.recoveryReadings.set('default-gpt', { account: 'default-gpt', at: new Date(Date.now() + 5000).toISOString(), ordinary_allowed: true });
+  s = await current(c);
+  s.limited_until = ordinaryPast;
+  s.recovery.retry_at = ordinaryPast;
+  const t2 = await c.hub.thread(c.thread.id);
+  t2.sessions[0] = s;
+  await c.hub.save(t2);
+  await sessions.releaseLimits(c.hub);
+
+  const swCall = c.calls.find((x) => x.path.endsWith('/switch'));
+  assert.ok(swCall);
+  assert.equal(swCall.body.account.id, 'default-gpt');
+  await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'ready', switch_id: swCall.body.switch_id, pane_generation: 2, model: 'gpt-6.1-sol', effort: 'high' });
+  assert.match(c.submits[0].text, /relaunched on the same account/);
+});
+
+test('delayed downgrade completion holds queue without interrupting newer accepted Send Now turn or busy 409', async (t) => {
+  const c = await gptProtectedFixture(t);
+  await sessions.enqueue(c.hub, c.thread, 'agent', 'newer user msg', 'user', false, { deliver: false });
+  let thread = await c.hub.thread(c.thread.id);
+  await sessions.sendNow(c.hub, thread, thread.sessions[0].queue[0].at);
+  assert.equal(c.submits.length, 1);
+  const newerSubmitId = c.submits[0].submit_id;
+
+  // Delayed Turn 1 completion arrives with Luna evidence.
+  await sessions.event(c.hub, {
+    thread_id: c.thread.id,
+    session: 'agent',
+    type: 'turn-ended',
+    pane_generation: 1,
+    submission: { id: 'older-turn-1', state: 'done' },
+    model_evidence: { model: 'gpt-6-luna', account: 'default-gpt', generation: 1 },
+  });
+
+  await new Promise((r) => setTimeout(r, 40));
+  let s = await current(c);
+  assert.ok(s.recovery);
+  assert.equal(s.turn_ended, false);
+  assert.equal(c.calls.some((x) => x.path.endsWith('/switch')), false);
+
+  // Newer submission finishes (aborted), then busy 409 leaves hold pending until next retry.
+  let returnBusy = true;
+  const origCall = c.hub.call;
+  c.hub.call = async (machine, reqPath, method, body) => {
+    if (reqPath.endsWith('/switch') && returnBusy) {
+      returnBusy = false;
+      const err = new Error('session is busy');
+      err.status = 409;
+      throw err;
+    }
+    return origCall(machine, reqPath, method, body);
+  };
+  c.submitStates.set(newerSubmitId, { id: newerSubmitId, state: 'aborted' });
+  await sessions.event(c.hub, {
+    thread_id: c.thread.id,
+    session: 'agent',
+    type: 'turn-ended',
+    pane_generation: 1,
+    submission: { id: newerSubmitId, state: 'aborted' },
+  });
+  await new Promise((r) => setTimeout(r, 40));
+  assert.ok((await current(c)).recovery);
+  await sessions.retryQueues(c.hub);
+  await waitFor(async () => c.calls.some((x) => x.path.endsWith('/switch')));
+});
+
+test('restart after ambiguous switch response queries GET /switch/:id without starting a new switch', async (t) => {
+  const c = await gptProtectedFixture(t);
+  let failPostSwitch = true;
+  const origCall = c.hub.call;
+  c.hub.call = async (machine, reqPath, method, body) => {
+    if (reqPath.endsWith('/switch') && failPostSwitch) {
+      failPostSwitch = false;
+      c.calls.push({ path: reqPath, method, body });
+      throw new Error('socket hang up');
+    }
+    return origCall(machine, reqPath, method, body);
+  };
+
+  await sessions.event(c.hub, {
+    thread_id: c.thread.id,
+    session: 'agent',
+    type: 'turn-ended',
+    pane_generation: 1,
+    model_evidence: { model: 'gpt-6-luna', account: 'default-gpt', generation: 1 },
+  });
+
+  await waitFor(async () => (await current(c)).recovery?.attempt?.state === 'ambiguous');
+  const firstId = (await current(c)).recovery.attempt.id;
+
+  // Simulate machine having actually completed the switch.
+  c.switchStates.set(firstId, { state: 'done', pane_generation: 2, model: 'gpt-6.1-sol', effort: 'high' });
+  await new Promise((r) => setTimeout(r, 30));
+  await sessions.retryQueues(c.hub);
+
+  const postSwitches = c.calls.filter((x) => x.path.endsWith('/switch'));
+  const getSwitches = c.calls.filter((x) => x.path.endsWith(`/switch/${firstId}`));
+  assert.equal(postSwitches.length, 1);
+  assert.equal(getSwitches.length, 1);
+  assert.equal((await current(c)).account, 'second');
+  assert.equal((await current(c)).recovery, undefined);
+});
+
+test('late evidence after completed switch with unconfirmed effort reassesses destination without capping it', async (t) => {
+  const c = await gptProtectedFixture(t, { effort: 'high' });
+  const future = new Date(Date.now() + 3600_000).toISOString();
+
+  // Ordinary limit-hit triggers ordinary switch default-gpt -> second.
+  await sessions.event(c.hub, {
+    thread_id: c.thread.id,
+    session: 'agent',
+    type: 'turn-ended',
+    pane_generation: 1,
+    reading: { account: 'default-gpt', at: new Date().toISOString(), quota_bucket: 'ordinary', limited_until: future },
+  });
+  await waitFor(async () => (await current(c)).account === 'second');
+  const ordinaryId = (await current(c)).switching.id;
+
+  // Ready arrives with unconfirmed effort (effort omitted).
+  await sessions.event(c.hub, {
+    thread_id: c.thread.id,
+    session: 'agent',
+    type: 'ready',
+    switch_id: ordinaryId,
+    pane_generation: 2,
+    model: 'gpt-6.1-sol',
+  });
+  assert.equal(c.submits.length, 1);
+  await sessions.event(c.hub, {
+    thread_id: c.thread.id,
+    session: 'agent',
+    type: 'turn-ended',
+    pane_generation: 2,
+    submission: { id: c.submits[0].submit_id, state: 'done' },
+  });
+
+  // Late model_evidence arrives from generation 1 (source pane).
+  await sessions.event(c.hub, {
+    thread_id: c.thread.id,
+    session: 'agent',
+    type: 'turn-ended',
+    pane_generation: 1,
+    model_evidence: { model: 'gpt-6-luna', account: 'default-gpt', generation: 1 },
+  });
+
+  // Healthy destination ('second') must NOT be recorded in recoveryLimits.
+  assert.equal(c.recoveryLimits.some((r) => r.account === 'second'), false);
+  await waitFor(async () => c.calls.filter((x) => x.path.endsWith('/switch')).length === 2);
+  const reassessCall = c.calls.filter((x) => x.path.endsWith('/switch'))[1];
+  assert.equal(reassessCall.body.protected, true);
+  assert.equal(reassessCall.body.account.id, 'second');
+});
+
+test('lost submit response persists submit_id and reconciles accepted message before releasing recovery', async (t) => {
+  const c = await gptProtectedFixture(t, { effort: null });
+  let failSubmitOnce = true;
+  const origCall = c.hub.call;
+  c.hub.call = async (machine, reqPath, method, body) => {
+    if (reqPath.endsWith('/submit') && failSubmitOnce) {
+      failSubmitOnce = false;
+      c.submitStates.set(body.submit_id, { id: body.submit_id, state: 'done' });
+      throw new Error('lost response');
+    }
+    return origCall(machine, reqPath, method, body);
+  };
+
+  let thread = await c.hub.thread(c.thread.id);
+  thread.sessions[0].turn_ended = true;
+  await c.hub.save(thread);
+  await sessions.enqueue(c.hub, thread, 'agent', 'first lost msg');
+  thread = await c.hub.thread(c.thread.id);
+  const lostId = thread.sessions[0].queue[0].submit_id;
+  assert.ok(lostId);
+
+  await sessions.enqueue(c.hub, thread, 'agent', 'second unsent msg', 'user', false, { deliver: false });
+
+  // Downgrade with blank effort -> effort: null + default-effort disclosure in continuation.
+  await sessions.event(c.hub, {
+    thread_id: c.thread.id,
+    session: 'agent',
+    type: 'turn-ended',
+    pane_generation: 1,
+    model_evidence: { model: 'gpt-6-luna', account: 'default-gpt', generation: 1 },
+  });
+
+  await waitFor(async () => c.calls.some((x) => x.path.endsWith('/switch')));
+  const swCall = c.calls.find((x) => x.path.endsWith('/switch'));
+  assert.equal(swCall.body.effort, null);
+
+  await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'ready', switch_id: swCall.body.switch_id, pane_generation: 2, model: 'gpt-6.1-sol', effort: 'medium' });
+
+  thread = await c.hub.thread(c.thread.id);
+  assert.equal(thread.sent.filter((s) => s.submit_id === lostId).length, 1);
+  assert.match(c.submits[0].text, /Codex chose the default effort/);
+  await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'turn-ended', submission: { id: c.submits[0].submit_id, state: 'done' } });
+  assert.equal(c.submits[1].text, 'second unsent msg');
+});
+
+test('failure after earlier switch restores request source, updates one needs card, and resolves on recovery', async (t) => {
+  const c = await gptProtectedFixture(t, { extraAccounts: ['third'] });
+  let thread = await c.hub.thread(c.thread.id);
+  thread.sessions[0].account = 'second';
+  thread.sessions[0].pane_generation = 2;
+  thread.sessions[0].switches = [{ from: 'default-gpt', to: 'second', at: new Date().toISOString() }];
+  await c.hub.save(thread);
+
+  c.recoveryReadings.set('default-gpt', { account: 'default-gpt', at: new Date().toISOString(), ordinary_allowed: false });
+
+  await sessions.event(c.hub, {
+    thread_id: c.thread.id,
+    session: 'agent',
+    type: 'turn-ended',
+    pane_generation: 2,
+    model_evidence: { model: 'gpt-6-luna', account: 'second', generation: 2 },
+  });
+
+  await waitFor(async () => c.calls.some((x) => x.path.endsWith('/switch')));
+  const swCall = c.calls.find((x) => x.path.endsWith('/switch'));
+  assert.equal(swCall.body.from, 'second');
+  assert.equal(swCall.body.account.id, 'third');
+
+  await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'switch-failed', switch_id: swCall.body.switch_id, error: 'tmux error' });
+
+  thread = await c.hub.thread(c.thread.id);
+  assert.equal(thread.sessions[0].account, 'second');
+  const needsCards = thread.cards.filter((card) => card.kind === 'needs' && card.reason === 'lead_recovery_failed');
+  assert.equal(needsCards.length, 1);
+  assert.equal(needsCards[0].answered, false);
+
+  // Retry succeeds and resolves the card.
+  thread.sessions[0].limited_until = new Date(Date.now() - 1000).toISOString();
+  thread.sessions[0].recovery.retry_at = thread.sessions[0].limited_until;
+  await c.hub.save(thread);
+  await sessions.releaseLimits(c.hub);
+
+  const sw2 = c.calls.filter((x) => x.path.endsWith('/switch'))[1];
+  await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'ready', switch_id: sw2.body.switch_id, pane_generation: 3, model: 'gpt-6.1-sol', effort: 'high' });
+  thread = await c.hub.thread(c.thread.id);
+  assert.equal(thread.cards.find((card) => card.id === needsCards[0].id).answered, true);
+});
+
+test('protected recovery preserves assistant and project lead scope', async (t) => {
+  for (const kind of ['assistant', 'project_lead']) {
+    const c = await gptProtectedFixture(t);
+    const thread = await c.hub.thread(c.thread.id);
+    if (kind === 'assistant') {
+      thread.assistant = true;
+      thread.project = null;
+    } else {
+      thread.project_lead = true;
+    }
+    await c.hub.save(thread);
+
+    await sessions.event(c.hub, {
+      thread_id: c.thread.id,
+      session: 'agent',
+      type: 'turn-ended',
+      pane_generation: 1,
+      model_evidence: { model: 'gpt-6-luna', account: 'default-gpt', generation: 1 },
+    });
+
+    await waitFor(async () => c.calls.some((x) => x.path.endsWith('/switch')));
+    const swCall = c.calls.find((x) => x.path.endsWith('/switch'));
+    assert.equal(swCall.body.protected, true);
+    if (kind === 'assistant') {
+      assert.equal(swCall.body.assistant, true);
+      assert.equal(Object.hasOwn(swCall.body, 'project'), false);
+    } else {
+      assert.equal(swCall.body.project_lead, true);
+      assert.equal(swCall.body.project, 'project');
+    }
+  }
 });
