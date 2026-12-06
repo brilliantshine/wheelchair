@@ -1,6 +1,6 @@
 ---
 slug: startup-recovery
-status: verifying
+status: done
 created: 2026-12-05
 ---
 
