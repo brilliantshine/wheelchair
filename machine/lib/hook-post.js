@@ -37,13 +37,16 @@ async function main() {
   const config = await fs.readFile(path.join(state, 'machine.json'), 'utf8').then(JSON.parse).catch(() => ({}));
   for (const item of Array.isArray(event) ? event : [event]) {
   let payloadItem = item;
+  let hookTiming = null;
   try {
-    const hookTiming = buildBridgeHookTiming(raw, manifest, kind, item?.type, bridgeStartedAt);
-    if (hookTiming) {
-      emitLinuxBridgeBreadcrumb({ session, hook_timing: hookTiming });
-      payloadItem = { ...item, hook_timing: hookTiming };
-    }
+    hookTiming = buildBridgeHookTiming(raw, manifest, kind, item?.type, bridgeStartedAt);
   } catch { /* diagnostics must never block hook delivery */ }
+  if (hookTiming) {
+    payloadItem = { ...item, hook_timing: hookTiming };
+    try {
+      emitLinuxBridgeBreadcrumb({ session, hook_timing: hookTiming });
+    } catch { /* diagnostics must never block hook delivery */ }
+  }
   const body = JSON.stringify(payloadItem);
   const posted = await new Promise(resolve => {
     const request = http.request({ host: config.host, port: config.port, method: 'POST', path: '/v1/agent/hooks', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), 'x-wheelchair-session-token': token } }, response => { response.resume(); response.on('end', () => resolve(response.statusCode >= 200 && response.statusCode < 300)); });

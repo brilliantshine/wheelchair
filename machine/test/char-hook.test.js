@@ -336,7 +336,6 @@ test('standalone Linux bridge completes live delivery and raw spooling while log
   const hookEnv = {
     ...env,
     PATH: `${binDir}:${env.PATH}`,
-    WHEELCHAIR_LOGGER_TIMEOUT_MS: '5000',
   };
 
   // 1. Live delivery while logger is held open
@@ -407,10 +406,10 @@ test('standalone Linux bridge completes live delivery and raw spooling while log
   fs.writeFileSync(loggerPath, [
     '#!/usr/bin/env bash',
     `echo $$ > ${JSON.stringify(pidFile)}`,
-    'sleep 30',
+    'exec sleep 30',
   ].join('\n'), { mode: 0o755 });
   const boundedRes = spawnSync(hook, ['claude', 'wc-bounded-logger'], {
-    env: { ...hookEnv, WHEELCHAIR_LOGGER_TIMEOUT_MS: '200' },
+    env: hookEnv,
     input: JSON.stringify({ hook_event_name: 'Stop', session_id: 's-bounded' }),
     timeout: 3000,
     encoding: 'utf8',
@@ -420,7 +419,7 @@ test('standalone Linux bridge completes live delivery and raw spooling while log
   while (!fs.existsSync(pidFile) && Date.now() < pidDeadline) await new Promise(r => setTimeout(r, 20));
   assert.ok(fs.existsSync(pidFile), 'bounded logger stub started');
   const loggerPid = Number(fs.readFileSync(pidFile, 'utf8').trim());
-  const killDeadline = Date.now() + 2500;
+  const killDeadline = Date.now() + 8000;
   let alive = true;
   while (Date.now() < killDeadline) {
     try { process.kill(loggerPid, 0); } catch { alive = false; break; }

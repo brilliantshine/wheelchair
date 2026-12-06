@@ -235,8 +235,6 @@ function emitLinuxBridgeBreadcrumb(fields) {
   if (process.platform !== 'linux') return false;
   const line = formatTimingLogLine('bridge', fields);
   if (!line) return false;
-  const rawTimeout = Number(process.env.WHEELCHAIR_LOGGER_TIMEOUT_MS ?? DEFAULT_LOGGER_TIMEOUT_MS);
-  const timeoutMs = Number.isFinite(rawTimeout) && rawTimeout >= 50 ? Math.min(rawTimeout, 30_000) : DEFAULT_LOGGER_TIMEOUT_MS;
 
   const watchdogScript = [
     "const { spawn } = require('node:child_process');",
@@ -248,7 +246,7 @@ function emitLinuxBridgeBreadcrumb(fields) {
   ].join(' ');
 
   try {
-    const child = spawn(process.execPath, ['-e', watchdogScript, 'wheelchair-hook', line, String(timeoutMs)], {
+    const child = spawn(process.execPath, ['-e', watchdogScript, 'wheelchair-hook', line, String(DEFAULT_LOGGER_TIMEOUT_MS)], {
       detached: true,
       stdio: 'ignore',
     });
