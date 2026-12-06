@@ -2995,6 +2995,61 @@ test('version observations require complete strict semver for each CLI format', 
   }
 });
 
+test('codex hook-post subprocess preserves origin and hook_timing on direct POST and raw spool', async t => {
+  const root = await temp();
+  const state = path.join(root, 'state');
+  const received = [];
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', c => { body += c; });
+    req.on('end', () => {
+      received.push({ url: req.url, headers: req.headers, body: JSON.parse(body) });
+      res.writeHead(202);
+      res.end();
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const listenPort = server.address().port;
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  await write(path.join(state, 'machine.json'), JSON.stringify({ host: '127.0.0.1', port: listenPort }));
+
+  const threadId = '11111111-2222-4333-8444-555555555555';
+  const turnId = '42';
+  const hookPayload = JSON.stringify({ type: 'agent-turn-complete', 'thread-id': threadId, 'turn-id': turnId });
+  const runBridge = () => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [path.join(__dirname, '../lib/hook-post.js'), state, 'tok', 'codex', 'wc-test-lead'], {
+      stdio: ['pipe', 'ignore', 'inherit'],
+      env: { ...process.env, WHEELCHAIR_ACCOUNT: 'acct-a', WHEELCHAIR_PANE_GENERATION: '1' },
+    });
+    trackChild(child);
+    child.on('exit', resolve);
+    child.on('error', reject);
+    child.stdin.end(hookPayload);
+  });
+
+  // 1. Direct POST includes both origin and hook_timing
+  assert.equal(await runBridge(), 0);
+  assert.equal(received.length, 1);
+  assert.deepEqual(received[0].body.origin, { account: 'acct-a', generation: 1 });
+  assert.equal(received[0].body.hook_timing?.provider, 'codex');
+  assert.equal(received[0].body.hook_timing?.provider_event, 'agent-turn-complete');
+  assert.equal(received[0].body.hook_timing?.provider_thread_id, threadId);
+  assert.equal(received[0].body.hook_timing?.provider_turn_id, turnId);
+
+  // 2. Raw spool when service is unreachable includes both origin and hook_timing
+  await new Promise(resolve => server.close(resolve));
+  assert.equal(await runBridge(), 0);
+  const files = await fs.readdir(path.join(state, 'spool', 'events'));
+  assert.equal(files.length, 1);
+  const spooled = JSON.parse(await fs.readFile(path.join(state, 'spool', 'events', files[0]), 'utf8'));
+  assert.equal(spooled.session, 'wc-test-lead');
+  assert.deepEqual(spooled.origin, { account: 'acct-a', generation: 1 });
+  assert.equal(spooled.hook_timing?.provider, 'codex');
+  assert.equal(spooled.hook_timing?.provider_event, 'agent-turn-complete');
+  assert.equal(spooled.hook_timing?.provider_thread_id, threadId);
+  assert.equal(spooled.hook_timing?.provider_turn_id, turnId);
+});
+
 test('raw and spooled hooks carry origin stamps, prove legacy baseline, and pass model_evidence, quota fields, and pane_generation', async t => {
   const root = await temp();
   const codexHome = path.join(root, '.codex');
@@ -3227,21 +3282,21 @@ test('overlapping managed Send Now IDs reconcile independently and Enter-to-ack 
   assert.equal(boundaryCount, beforeConsumedCount + 1);
   assert.equal(session.accepted_submits['sub-unapplied'].accepted, true);
 
-  // 3. Unbound boundary created_at advances past millisecond tie before Enter
+  // 3. Unbound boundary created_at (ISO string) advances past millisecond tie before Enter
   let enterTime = 0;
-  let boundCreatedAt = 0;
+  let boundCreatedAt = '';
   const origTmux = env.instance.tmux.bind(env.instance);
   env.instance.tmux = (args, opts) => {
     if (args[0] === 'send-keys' && args.includes('Enter')) enterTime = Date.now();
     return origTmux(args, opts);
   };
   codexAdapter.submissionBoundary = async (s, text, id) => {
-    boundCreatedAt = Date.now() + 3;
+    boundCreatedAt = new Date(Date.now() + 200).toISOString();
     s.protected_submit = { id, state: 'running', text, unbound: true, created_at: boundCreatedAt };
   };
   const unboundRes = await api(env, 'POST', `/v1/sessions/${session.name}/submit`, { text: 'first turn unbound', submit_id: 'sub-unbound' }, hubHeader);
   assert.equal(unboundRes.status, 200);
-  assert.ok(enterTime > boundCreatedAt, `expected Enter (${enterTime}) > created_at (${boundCreatedAt})`);
+  assert.ok(enterTime > Date.parse(boundCreatedAt), `expected Enter (${enterTime}) > created_at (${boundCreatedAt})`);
 
   // 4. Unaccepted intent returns 'pending' on GET /submit/:id until consumed or acknowledged; tmux Enter rejection retires it
   session.accepted_submits['sub-pending'] = { id: 'sub-pending', state: 'running', accepted: false, turnEndSeq: null, at: new Date().toISOString() };

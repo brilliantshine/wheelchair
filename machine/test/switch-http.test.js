@@ -148,6 +148,7 @@ test('real launch preparation copies and resumes both providers without new work
       const added = (await log(f.env)).slice(beforeLog.length); const respawn = added.split('\n').find(line => line.startsWith('tmux respawn-pane'));
       assert.match(respawn, new RegExp(`respawn-pane -k -t =${f.session.name}:`)); assert.doesNotMatch(added, /new-session|worktree add/);
       assert.ok(respawn.includes(`${cli === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME'}=${path.join(f.root, '.wheelchair/accounts/other')}`));
+      if (cli === 'codex') assert.ok(respawn.includes('WHEELCHAIR_PANE_GENERATION=2'));
       assert.ok(respawn.includes('chosen-model')); assert.ok(respawn.includes('high'));
       if (cli === 'claude') { assert.match(respawn, /'--resume' '[^']+'/); assert.doesNotMatch(respawn, /--session-id/); assert.match(respawn, /--permission-mode.*auto/); assert.equal(JSON.parse(await fs.readFile(path.join(f.env.state, 'settings', `${f.session.name}.json`), 'utf8')).enableAllProjectMcpServers, true); }
       else { if (role === 'reviewer') assert.match(respawn, /'-s' 'read-only' '-a' 'never'/); else { assert.match(respawn, /--dangerously-bypass-approvals-and-sandbox/); assert.ok(respawn.includes('fixture')); } assert.match(respawn, /'resume' 'thread-one'\s*$/); }
@@ -156,6 +157,7 @@ test('real launch preparation copies and resumes both providers without new work
       const second = { ...f.input, switch_id: 'back', account: { id: cli === 'claude' ? 'default-claude' : 'default-gpt', dir: null } };
       const backLog = await log(f.env); assert.equal((await postSwitch(f, second)).status, 202); await waitFor(() => f.session.active_switch === 'back' || f.session.switches.back.state === 'failed'); assert.equal(f.session.active_switch, 'back');
       const back = (await log(f.env)).slice(backLog.length).split('\n').find(line => line.startsWith('tmux respawn-pane')); assert.doesNotMatch(back, /CLAUDE_CONFIG_DIR=|CODEX_HOME=/);
+      if (cli === 'codex') assert.ok(back.includes('WHEELCHAIR_PANE_GENERATION=3'));
     } finally { await f.close(); }
   }
 });
@@ -689,6 +691,28 @@ test('ordinary switch retains previous_pane snapshot, forwards stamped source ho
   // Unstamped spooled old turn before pane_started_ms cannot be attributed to replacement
   const unstampedOld = await f.env.instance.hook(f.session.name, { type: 'turn-ended', transcript_path: f.session.source_transcript }, { spooled: true, spooledAt: f.session.pane_started_ms - 1000 });
   assert.equal(unstampedOld.event.model_evidence, undefined);
+
+  // Replacement pane respawn command carries generation 2 and real new-pane hook-post subprocess carries generation 2
+  const respawnLine = (await log(f.env)).split('\n').filter(l => l.startsWith('tmux respawn-pane')).pop();
+  assert.ok(respawnLine.includes('WHEELCHAIR_ACCOUNT=other'));
+  assert.ok(respawnLine.includes('WHEELCHAIR_PANE_GENERATION=2'));
+  const accountMatch = respawnLine.match(/WHEELCHAIR_ACCOUNT=([^\s']+)/);
+  const genMatch = respawnLine.match(/WHEELCHAIR_PANE_GENERATION=(\d+)/);
+  assert.ok(accountMatch && genMatch);
+  const beforeNewHookEvents = events(f).length;
+  const child = spawn(process.execPath, [path.join(__dirname, '../lib/hook-post.js'), f.env.state, f.session.token, 'codex', f.session.name], {
+    stdio: ['pipe', 'ignore', 'inherit'],
+    env: { ...process.env, WHEELCHAIR_ACCOUNT: accountMatch[1], WHEELCHAIR_PANE_GENERATION: genMatch[1] },
+  });
+  trackChild(child);
+  child.stdin.end(JSON.stringify({ type: 'agent-turn-complete', 'thread-id': 'thread-one', 'turn-id': 'turn-new' }));
+  assert.equal(await new Promise((resolve, reject) => { child.on('exit', resolve); child.on('error', reject); }), 0);
+  await waitFor(() => events(f).length > beforeNewHookEvents);
+  const newPaneEv = events(f).slice(beforeNewHookEvents).find(e => e.type === 'turn-ended');
+  assert.ok(newPaneEv);
+  assert.equal(newPaneEv.pane_generation, 2);
+  assert.equal(newPaneEv.model_evidence.account, 'other');
+  assert.equal(newPaneEv.model_evidence.generation, 2);
 });
 
 test('protected switch rejects esc to interrupt at acceptance and rechecks idle pane before respawn', async t => {
