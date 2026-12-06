@@ -10,17 +10,9 @@ created: 2026-12-05
 
 ## Open Questions
 
-### Overlap with 8bab39972da9: Which account and model can take over?
-- **Context:** Stop leads from auto-switching to gpt-luna is investigating a reported downgrade in the existing in-place switch. The other lead reports that the downgrade source remains unknown and there is no new shared eligibility rule yet. The succession path also needs to choose an account without silently downgrading the lead.
-- **Recommendation:** Preserve the outgoing lead's model and reasoning effort for a same-provider account handoff. Keep diagnosis of the existing in-place switch with the other thread.
-
 ### Q2. When should Wheelchair switch accounts?
 - **Context:** Current live switching reacts to a usage limit. A proactive handoff can use the existing usage reserve or offer the switch for Collin to approve.
 - **Recommendation:** Use the existing reserve and switch automatically between turns when another eligible account is available.
-
-### Q3. Which accounts can take over?
-- **Context:** Thread leads currently stay on their original provider.
-- **Recommendation:** Start with another account on the same provider, preserving the thread's provider and model choices.
 
 ### Agree the mockups
 - **Context:** Review the finished and current lead nodes on the Agents tab at desktop and phone sizes.
@@ -40,12 +32,17 @@ created: 2026-12-05
 |---|----------|-----------|--------|
 | 1 | Plan thoroughly. | Cover the handoff and its recovery cases together. | user |
 | 2 | Overlap with bb4dfa1a4674: Leave automatic resumption of unfinished actions to Automatic lead follow-through, which is planning saved requests, decisions, and PR work across lead recovery. (overlap card c3e95885-6572-4289-80e1-3eec543ea42c) | Keep the lead account handoff focused on supplying thread context and delivering messages. | user |
+| 3 | Overlap with 8bab39972da9: Try to preserve the outgoing lead's model and reasoning effort on another eligible account. If necessary, select a successor using the lead model settings and provider ladder. The other thread investigates the reported downgrade in the existing in-place switch. (overlap card a82c893b-285e-46fa-8e81-1dbf4ad098d3) | Preserve the current setup where possible and use Collin's lead preferences when it cannot carry over. | user |
 
 ## Spec
 
 ### Thread context and recovery
 
 Give the successor the same thread and worktree, conversation history, current step, open cards, and queued messages it needs to take over. Preserve delivery of live child reports and messages through the handoff. Automatic lead follow-through owns saving and automatically resuming unfinished actions such as opening a PR. Reuse its continuation path once available.
+
+### Successor account and model
+
+Prefer a different eligible account that can run the outgoing lead's provider, model, and reasoning effort. If no such account is available, use the lead's current model settings and provider ladder to choose an eligible successor account, including on a different provider. Always exclude the outgoing account from successor placement. A handoff can proceed only when there is an eligible alternative.
 
 ### Mockups
 
