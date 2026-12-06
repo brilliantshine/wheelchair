@@ -22,13 +22,12 @@ if (forkGateFile) {
     const rawSecs = Number(process.env.WHEELCHAIR_SUPERVISED_ANCHOR_SECS);
     const anchorSecs = Number.isInteger(rawSecs) && rawSecs >= 30 ? rawSecs : 300;
     try {
-      anchorChild = cp.spawn('/bin/sleep', [String(anchorSecs)], {
+      anchorChild = cp.spawn('/bin/sh', ['-c', ownership.ANCHOR_PROC_SCRIPT, '_', forkAnchorFile, String(anchorSecs)], {
         detached: false,
         stdio: 'ignore',
       });
       if (anchorChild && Number.isInteger(anchorChild.pid) && anchorChild.pid > 0) {
         anchorChild.unref();
-        fs.writeFileSync(forkAnchorFile, `${anchorChild.pid}\n`);
       }
     } catch {}
   }

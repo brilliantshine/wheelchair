@@ -350,3 +350,44 @@ test('snapshotGroupMembers preserves verified group identity after leader dies o
     try { process.kill(gcPid, 'SIGKILL'); } catch {}
   }
 });
+
+test('waitStoppedSync allowAnchorOnly treats anchor-only group as ready while preserving full wait otherwise', () => {
+  const root = sandbox();
+  const env = { ...process.env, TMPDIR: root };
+  delete env.WHEELCHAIR_SUPERVISED_REGISTRY;
+  const ownershipPath = require.resolve('../process-ownership');
+  const res = spawnSync(process.execPath, ['-e', `
+    const assert = require('node:assert/strict');
+    const { spawn } = require('node:child_process');
+    const ownership = require(${JSON.stringify(ownershipPath)});
+    const anchor = spawn('/bin/sh', ['-c', 'trap "" TERM; exec /bin/sleep 6'], {
+      detached: true,
+      stdio: 'ignore',
+    });
+    const anchorIdentity = ownership.captureAnchorIdentity(anchor.pid, anchor.pid);
+    assert.ok(anchorIdentity, 'anchor identity captured');
+    const record = {
+      pid: anchor.pid,
+      pgid: anchor.pid,
+      sid: anchorIdentity.sid,
+      start: anchorIdentity.start,
+      startMs: anchorIdentity.startMs,
+      group: true,
+      anchor: anchorIdentity,
+      members: [{ pid: anchorIdentity.pid, start: anchorIdentity.start, startMs: anchorIdentity.startMs, sid: anchorIdentity.sid }],
+    };
+    try {
+      assert.equal(ownership.isOnlyAnchorAlive(record), true);
+      const t0 = Date.now();
+      assert.equal(ownership.waitStoppedSync([record], 500, { allowAnchorOnly: true }), true);
+      assert.ok(Date.now() - t0 < 200, 'allowAnchorOnly must return immediately for anchor-only group');
+      assert.equal(ownership.waitStoppedSync([record], 60), false, 'without allowAnchorOnly, live anchor is not stopped');
+      assert.equal(ownership.signalVerified(record, 'SIGKILL'), true);
+      assert.equal(ownership.waitStoppedSync([record], 1000), true, 'SIGKILL stops anchor');
+    } finally {
+      try { process.kill(-anchor.pid, 'SIGKILL'); } catch {}
+    }
+  `], { env, encoding: 'utf8' });
+  assert.equal(res.status, 0, res.stderr);
+  assert.deepEqual(remaining(root), []);
+});

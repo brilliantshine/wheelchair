@@ -18,6 +18,11 @@ function isRecordStopped(child) {
   return child.group ? ownership.isGroupStopped(child.pgid || child.pid) : ownership.isStopped(child.pid);
 }
 
+function isRecordGracefullyStopped(child) {
+  if (isRecordStopped(child)) return true;
+  return Boolean(child && child.group && ownership.isOnlyAnchorAlive(child));
+}
+
 function makeWritable(root) {
   const stack = [root];
   while (stack.length) {
@@ -115,11 +120,17 @@ function cleanupNow() {
   for (const fn of callbacks) { try { fn(); } catch {} }
   const tracked = [...children.values()].filter(child => !isRecordStopped(child));
   if (tracked.length > 0) {
-    for (const child of tracked) ownership.signalVerified(child, 'SIGTERM');
-    if (!ownership.waitStoppedSync(tracked, 300)) {
-      for (const child of tracked) {
-        if (!isRecordStopped(child)) ownership.signalVerified(child, 'SIGKILL');
+    if (tracked.some(child => !isRecordGracefullyStopped(child))) {
+      for (const child of tracked) ownership.signalVerified(child, 'SIGTERM');
+      ownership.waitStoppedSync(tracked, 300, { allowAnchorOnly: true });
+    }
+    let killed = false;
+    for (const child of tracked) {
+      if (!isRecordStopped(child) && ownership.signalVerified(child, 'SIGKILL')) {
+        killed = true;
       }
+    }
+    if (killed || tracked.some(child => !isRecordStopped(child))) {
       ownership.waitStoppedSync(tracked, 2000);
     }
   }

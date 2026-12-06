@@ -942,3 +942,169 @@ test('preload path with spaces in NODE_OPTIONS loads without MODULE_NOT_FOUND', 
   assert.doesNotMatch(res.stderr, /MODULE_NOT_FOUND/);
   assert.match(res.stdout, /^space-ok$/m);
 });
+
+for (const mode of [
+  { name: 'linux env-filtered late child', hideProc: false, filteredEnv: true },
+  { name: 'forced ps inherited-env late child', hideProc: true, filteredEnv: false },
+]) {
+  test(`TERM handler spawning ordinary late child and exiting is contained (${mode.name})`, async () => {
+    const root = sandbox();
+    const env = cleanEnv(root);
+    if (mode.hideProc) {
+      const preload = writeHideProcPreload(root);
+      env.NODE_OPTIONS = `--require ${preload}`;
+    }
+    const readyFile = path.join(root, 'ready');
+    const pidFile = path.join(root, 'late-child.pid');
+    const spawnOpts = mode.filteredEnv ? '{ env: {}, stdio: "ignore" }' : '{ stdio: "ignore" }';
+
+    const sup = spawn(process.execPath, [
+      supervisedRunPath,
+      '--timeout-ms', '15000',
+      '--grace-ms', '300',
+      '--label', mode.name.replace(/\s+/g, '-'),
+      '--',
+      process.execPath, '-e', `
+        const fs = require('node:fs');
+        const { spawn } = require('node:child_process');
+        process.on('SIGTERM', () => {
+          const c = spawn('/bin/sleep', ['6'], ${spawnOpts});
+          fs.writeFileSync(${JSON.stringify(pidFile)}, String(c.pid));
+          process.exit(0);
+        });
+        fs.writeFileSync(${JSON.stringify(readyFile)}, '1');
+        setTimeout(() => {}, 10000);
+      `,
+    ], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+
+    let stderr = '';
+    sup.stderr.on('data', chunk => { stderr += chunk; });
+
+    let latePid = 0;
+    try {
+      await waitFile(readyFile, 5000);
+      sup.kill('SIGTERM');
+      const { code } = await waitExited(sup, 5000);
+      latePid = fs.existsSync(pidFile) ? Number(fs.readFileSync(pidFile, 'utf8').trim()) : 0;
+      assert.equal(code, 143, stderr);
+      assert.doesNotMatch(stderr, /cleanup failed to stop all owned processes/);
+      assert.ok(latePid > 0, 'late child pid must be recorded');
+      assert.equal(await waitStopped(latePid, 3000), true, 'late child spawned in TERM handler must be stopped');
+    } finally {
+      if (latePid > 0) try { process.kill(latePid, 'SIGKILL'); } catch {}
+    }
+  });
+}
+
+test('gated detached spawn and fork retain TERM-ignoring anchor when TERM handler spawns late child', async () => {
+  const root = sandbox();
+  const readyFile = path.join(root, 'ready');
+  const spawnPidFile = path.join(root, 'spawn-late.pid');
+  const forkPidFile = path.join(root, 'fork-late.pid');
+  const forkScript = path.join(root, 'fork-late.js');
+  const readySpawn = path.join(root, 'ready-spawn');
+  const readyFork = path.join(root, 'ready-fork');
+
+  fs.writeFileSync(forkScript, `
+    const fs = require('node:fs');
+    const { spawn } = require('node:child_process');
+    process.on('SIGTERM', () => {
+      const c = spawn('/bin/sleep', ['6'], { env: {}, stdio: 'ignore' });
+      fs.writeFileSync(${JSON.stringify(forkPidFile)}, String(c.pid));
+      process.exit(0);
+    });
+    fs.writeFileSync(${JSON.stringify(readyFork)}, '1');
+    setTimeout(() => {}, 10000);
+  `);
+
+  const sup = spawn(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '15000',
+    '--grace-ms', '300',
+    '--label', 'detached-late-child',
+    '--',
+    process.execPath, '-e', `
+      const fs = require('node:fs');
+      const { spawn, fork } = require('node:child_process');
+      const d1 = spawn(process.execPath, ['-e', \`
+        const fs = require('node:fs');
+        const { spawn } = require('node:child_process');
+        process.on('SIGTERM', () => {
+          const c = spawn('/bin/sleep', ['6'], { env: {}, stdio: 'ignore' });
+          fs.writeFileSync(${JSON.stringify(spawnPidFile)}, String(c.pid));
+          process.exit(0);
+        });
+        fs.writeFileSync(${JSON.stringify(readySpawn)}, '1');
+        setTimeout(() => {}, 10000);
+      \`], { detached: true, stdio: 'ignore' });
+      const d2 = fork(${JSON.stringify(forkScript)}, [], { detached: true, stdio: 'ignore' });
+      d1.unref();
+      d2.unref();
+      const poll = setInterval(() => {
+        if (fs.existsSync(${JSON.stringify(readySpawn)}) && fs.existsSync(${JSON.stringify(readyFork)})) {
+          clearInterval(poll);
+          fs.writeFileSync(${JSON.stringify(readyFile)}, '1');
+        }
+      }, 20);
+      setTimeout(() => {}, 10000);
+    `,
+  ], { env: cleanEnv(root), stdio: ['ignore', 'pipe', 'pipe'] });
+
+  let stderr = '';
+  sup.stderr.on('data', chunk => { stderr += chunk; });
+
+  let spawnLatePid = 0;
+  let forkLatePid = 0;
+  try {
+    await waitFile(readyFile, 5000);
+    sup.kill('SIGTERM');
+    const { code } = await waitExited(sup, 5000);
+    spawnLatePid = fs.existsSync(spawnPidFile) ? Number(fs.readFileSync(spawnPidFile, 'utf8').trim()) : 0;
+    forkLatePid = fs.existsSync(forkPidFile) ? Number(fs.readFileSync(forkPidFile, 'utf8').trim()) : 0;
+    assert.equal(code, 143, stderr);
+    assert.doesNotMatch(stderr, /cleanup failed to stop all owned processes/);
+    assert.ok(spawnLatePid > 0, 'detached spawn late child pid must be recorded');
+    assert.ok(forkLatePid > 0, 'detached fork late child pid must be recorded');
+    assert.equal(await waitStopped(spawnLatePid, 3000), true, 'detached spawn late child must be stopped');
+    assert.equal(await waitStopped(forkLatePid, 3000), true, 'detached fork late child must be stopped');
+  } finally {
+    if (spawnLatePid > 0) try { process.kill(spawnLatePid, 'SIGKILL'); } catch {}
+    if (forkLatePid > 0) try { process.kill(forkLatePid, 'SIGKILL'); } catch {}
+  }
+});
+
+test('clean exit and prompt TERM exit do not incur default 2-second grace delay', async () => {
+  const root = sandbox();
+
+  const t0 = Date.now();
+  const cleanRes = spawnSync(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '15000',
+    '--label', 'fast-clean-exit',
+    '--',
+    process.execPath, '-e', 'process.exit(0);',
+  ], { env: cleanEnv(root), encoding: 'utf8' });
+  const cleanElapsed = Date.now() - t0;
+  assert.equal(cleanRes.status, 0, cleanRes.stderr);
+  assert.ok(cleanElapsed < 1500, `clean exit took ${cleanElapsed}ms (expected < 1500ms without 2s grace delay)`);
+
+  const readyFile = path.join(root, 'term-ready');
+  const sup = spawn(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '15000',
+    '--label', 'fast-term-exit',
+    '--',
+    process.execPath, '-e', `
+      require('node:fs').writeFileSync(${JSON.stringify(readyFile)}, '1');
+      setTimeout(() => {}, 10000);
+    `,
+  ], { env: cleanEnv(root), stdio: ['ignore', 'pipe', 'pipe'] });
+
+  await waitFile(readyFile, 5000);
+  const t1 = Date.now();
+  sup.kill('SIGTERM');
+  const { code } = await waitExited(sup, 5000);
+  const termElapsed = Date.now() - t1;
+  assert.equal(code, 143);
+  assert.ok(termElapsed < 1500, `prompt TERM exit took ${termElapsed}ms (expected < 1500ms without 2s grace delay)`);
+});
