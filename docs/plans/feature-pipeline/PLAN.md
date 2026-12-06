@@ -116,8 +116,13 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 
-| T1 | tricky — Build the responsive Features pipeline | viewer/pages/projects.html, projects.js, views.css, background.css | Standard · gemini-4-hydrogen | wc-f02f12e21c05-worker | Syntax, status/hub, name-guard, diff check | in_progress |
+| T1 | tricky — Build the responsive Features pipeline | viewer/pages/projects.html, projects.js, views.css, background.css | Standard · gemini-4-hydrogen | wc-f02f12e21c05-worker | Syntax, status/hub, name-guard, diff check | done |
 | T2 | tricky — Cover pipeline behavior on Chromium and Firefox | viewer/test/app-views.spec.js, app-ui.spec.js, background-rendering.spec.js | Standard | — | Three browser specs and browser.spec.js | pending |
 | T3 | Update Projects Work guide and check source links | docs/guide/ | Standard | — | Compare guide references with feature and merge-base source, diff check | pending |
 
 ## Log
+- 2026-12-05 — Choice: T1, overflow controls: Use two directional buttons with a step of 65% of the region width or 220 px, whichever is larger.
+- 2026-12-05 — Choice: T1, layout markup: Share the same stage elements for desktop and phone.
+- 2026-12-05 — Choice: T1, rail styling: Associate filled dots with populated stages and use the existing warning tokens for a stage with waiting entries. Add directional edge fades alongside the buttons.
+- 2026-12-05 — Choice: T1, focus targets: Match rebuilt controls by stage and position and thread links by stage and thread ID.
+- 2026-12-05 — T1 accepted (band: self): Reviewed the 302-line diff and report, checked all seven mockup states, and reran syntax, status/hub (158 passed), name guard (2 passed) and diff checks. The isolated browser probe passed expanded-list overflow focus and empty-poll focus in Chromium and Firefox.
