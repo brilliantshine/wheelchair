@@ -116,7 +116,7 @@ Keep application changes in the viewer. Update its router and API contract where
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Compact finished session payloads and preserve brief access | Session persistence, brief API and session tests | Standard · Gemini gemini-4-hydrogen xhigh | wc-115b92458eb3-worker-6 | Spec 1 Node suites, restart and handoff suites | done |
 | T2 | Index pending scheduled work and cache committed snapshots | Thread state and hub scheduling after T1 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-8 | Spec 2 Node suites | in_progress |
-| T3 | Build conditional chat validation and notice indexing | Chat modules, chat and assistant Node suites | Standard · Gemini gemini-4-hydrogen high | wc-115b92458eb3-worker-7 | Chat and assistant Node suites | in_progress |
+| T3 | Build conditional chat validation and notice indexing | Chat modules, chat and assistant Node suites | Standard · Gemini gemini-4-hydrogen high | wc-115b92458eb3-worker-7 | Chat and assistant Node suites | done |
 | T6 | Integrate conditional responses and committed notice updates | Hub, chat route and HTTP fixtures after T2 and T3 | Standard | — | All Spec 3 Node suites | pending |
 | T4 | Skip unchanged thread and popup rendering | Browser poll callers and browser specs | Standard · Gemini gemini-4-hydrogen high | wc-115b92458eb3-worker-4 | Spec 3 browser suites | in_progress |
 | T5 | Reconcile viewer router and guide source references | Viewer router and guide after code stabilizes | Standard | — | Compare guide references with final code and run name guard | pending |
@@ -137,3 +137,7 @@ Keep application changes in the viewer. Update its router and API contract where
 - 2026-12-06 — Choice: T1, durability: sync the brief and its private directory chain before publishing or reusing the reference, retaining inline on isolated failures.
 - 2026-12-06 — Choice: T1, session recovery: match pending lead restart by attempt and replacement identity, retain pending starts for live or recoverable sessions, and copy sanitized machine start results.
 - 2026-12-06 — Choice: T1, deletion and coverage: wire the create rollback through State.deleteThread and place focused live restart and startup cases with the compaction tests.
+- 2026-12-06 — T3 accepted (band: self): Final engine candidate ec8ea51b3 passed all 82 independently rerun chat and assistant Node tests, including bounded proof storage, weak matching, timed and concurrent invalidation, and streaming notice seeding. HTTP wiring remains T6.
+- 2026-12-06 — Choice: T3, chat-cache.js: dedicated LRU response cache with a 32 MiB body/proof budget and 256 entries, weak proof identities and active-only invalidation tokens.
+- 2026-12-06 — Choice: T3, assistant-notices.js: streaming notice seed preserves concurrently touched IDs and publishes its version after completion.
+- 2026-12-06 — Choice: T3, handoff projection: one sampled set of dynamic inputs is used for decoration and proof, with due work retained.
