@@ -673,19 +673,6 @@ function canDeliver(hub, thread, target, midTurn = false) {
 async function deliver(hub, thread, target, { midTurn = false } = {}) {
   if (!canDeliver(hub, thread, target, midTurn)) return false;
   const protectedLead = leadRecovery.isProtectedLead(target);
-  if (protectedLead && target.queue.some((entry) => entry.submit_id)) {
-    const subReconcile = await leadRecovery.reconcileQueuedSubmits(hub, thread, target);
-    if (subReconcile.unresolved) {
-      target.pending_submit_reconcile = true;
-      await hub.save(thread);
-      return false;
-    }
-    delete target.pending_submit_reconcile;
-    if (subReconcile.changed) {
-      await hub.save(thread);
-      if (!canDeliver(hub, thread, target, midTurn)) return false;
-    }
-  }
   let dropped = false;
   while (target.queue.length) {
     const head = target.queue[0];
@@ -826,16 +813,18 @@ async function rollbackOrdinarySwitch(hub, thread, target, fallbackFrom, receive
   const swDowngrade = target.switching?.downgrade_evidence;
   target.account = from;
   delete target.switching;
-  await restoreSwitchLimit(hub, target, from);
   if (swDowngrade && leadRecovery.isProtectedLead(target)) {
+    const retryAt = swDowngrade.retry_at || (await leadRecovery.resolveOrdinaryLimit(hub, from, swDowngrade.reading)).limitedUntil;
     await leadRecovery.beginHold(hub, thread, target, {
       source: from,
       since: swDowngrade.at || receivedAt || new Date().toISOString(),
       generation: swDowngrade.generation ?? target.pane_generation ?? null,
       effort: swDowngrade.effort ?? target.source_effort ?? target.effort ?? null,
-      retryAt: target.limited_until || null,
+      retryAt,
       reassessDestination: false,
     });
+  } else {
+    await restoreSwitchLimit(hub, target, from);
   }
 }
 async function requestSwitch(hub, threadId, name, switchId, from, account, request) {
@@ -932,7 +921,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
   const mismatchedReadingAccount = Boolean(payload.reading?.account && target.account && payload.reading.account !== target.account);
   const unstampedPostSwitch = Boolean(leadRecovery.isProtectedLead(target) && (target.last_switch || target.switching) && payload.reading && (!payload.reading.account || payload.pane_generation == null));
   const staleOrMismatchedLimit = stalePaneEvent || mismatchedReadingAccount || unstampedPostSwitch;
-  if (payload.reading && !staleOrMismatchedLimit) {
+  if (payload.reading) {
     await usage.record(hub, { ...payload.reading, machine: thread.machine }, { receivedAt });
   }
   if (payload.model_evidence && leadRecovery.isProtectedLead(target) && !leadRecovery.isDowngradedModel(target, payload.model_evidence.model)) {
@@ -999,6 +988,8 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
       endTurn(target, new Date().toISOString());
       target.turn_ended = true;
       target.turn_ended_at = new Date().toISOString();
+    }
+    if (!stalePaneEvent) {
       if (target.started_by) {
         const starter = await enqueue(hub, thread, target.started_by, `[wc:from app] your session ${target.name}'s turn failed: ${payload.error}`, 'app', false, { save: false, deliver: false });
         deliveryTargets.add(starter.name);
@@ -1059,13 +1050,15 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
       endTurn(target, new Date().toISOString());
       target.turn_ended = true;
       target.turn_ended_at = new Date().toISOString();
+    }
+    if (!stalePaneEvent) {
       target.context_tokens = Number.isInteger(payload.context_tokens) ? payload.context_tokens : null;
       for (const key of ['cli_session_id', 'codex_thread_id', 'agy_conversation_id']) if (payload[key]) target[key] = payload[key];
       if (target.role === 'lead') for (const card of thread.cards) if (card.kind === 'needs' && card.title === "The lead's turn failed" && !card.answered) card.answered = true;
       const reportTarget = payload.interrupted || limitEnded || Date.parse(target.limited_until) > Date.now() ? null : await deliverReport(hub, thread, target, payload);
       if (reportTarget) deliveryTargets.add(reportTarget.name);
-      if (!payload.interrupted) quiet.arm(hub, target);
     }
+    if (!effectiveStaleTurnEnd && !payload.interrupted) quiet.arm(hub, target);
   }
   if (type === 'compact-ended') {
     target.compacting = false;
