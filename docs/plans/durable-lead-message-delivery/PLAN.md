@@ -384,7 +384,7 @@ created: 2026-12-06
 
 ### Round 24 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 23:** Bind permission confirmations to the displayed selection and recheck the focused composer after queue paste.
 
