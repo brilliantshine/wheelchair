@@ -331,7 +331,7 @@ created: 2026-12-06
 
 ### Round 20 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 19:** Settle the Archive hold on definite partial results, gate all terminal keys, preserve deferred Send now priority through automatic Continue, and keep Codex recovery across proven same-turn input.
 
