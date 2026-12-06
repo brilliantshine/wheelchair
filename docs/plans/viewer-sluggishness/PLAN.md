@@ -122,7 +122,7 @@ Keep application changes in the viewer. Update its router and API contract where
 | T5 | Reconcile viewer router and guide source references | Viewer router and guide after code stabilizes | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-11 | Compare guide references with final code and run name guard | done |
 | R1 | Fix browser chat fixtures that assume upstream JSON | Viewer browser test fixtures | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-12 | Approved browser specs and changed fixtures | in_progress |
 | R2 | Reuse validated empty transcript identity | Viewer chat transcript/cache and server tests | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-13 | Spec 3 Node suites | done |
-| R3 | Cite queue text and remap remaining guide anchors | Guide Source lines after R2 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-14 | Source check and name guard | in_progress |
+| R3 | Cite queue text and remap remaining guide anchors | Guide Source lines after R2 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-14 | Source check and name guard | done |
 
 ## Log
 
@@ -163,3 +163,4 @@ Keep application changes in the viewer. Update its router and API contract where
 - 2026-12-06 — Verification 1 reported three must-fix gaps on f8c715aa2. See REMEDIATION-1.md. Compaction, archive scheduling and non-empty transcript fast-path probes matched the Spec.
 - 2026-12-06 — R2 accepted (band: bigger-scout): e98cac091 passed all 282 independently rerun Spec 3 Node checks. Valid no-gen and file-backed empty receipts reuse their parsed identity, preserving conditional transcript checks, late writes and fresh local fallback.
 - 2026-12-06 — Choice: R2, transcript cache: preserve an existing populated entry on a no-gen empty receipt, and verify current store identity after any awaited local fallback.
+- 2026-12-06 — R3 accepted (band: scout): 7c771c486 now cites the real queue count and waiting copy at viewer/pages/thread.js:3105–3107 and remaps the affected chat.js references. Name guard passed both independent checks.
