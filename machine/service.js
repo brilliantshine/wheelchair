@@ -48,6 +48,7 @@ const { SudoRequests } = require('./lib/sudo');
 const { CommandRequests } = require('./lib/commands');
 const { ScreenManager, screenTools } = require('./lib/screen');
 const { WinBridge } = require('./lib/win');
+const { pollSource: pollInternalAgentSource, closeDiscovery } = require('./lib/internal-agent-files');
 const { createTmpCleanup, parsePositiveMs } = require('./lib/tmp-cleanup');
 const { buildProgress } = require('./lib/build-progress');
 
@@ -148,7 +149,7 @@ async function readJson(file, fallback) {
 }
 function publicSession(record) {
   const copy = { ...record };
-  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since']) delete copy[key];
+  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files']) delete copy[key];
   return copy;
 }
 function command(program, args, options = {}) {
@@ -350,6 +351,7 @@ class MachineService {
     this.projectToolsWrites = new Map();
     this.platform = process.platform;
     this.stepReads = new Map();
+    this.internalAgentWatchers = new Map();
     this.codexStepChunkSize = options.codexStepChunkSize || 8 * 1024 * 1024;
     this.startingWorktrees = new Set();
     this.startingNames = new Map(); // name -> the start in progress, so a repeated start joins it
@@ -542,7 +544,13 @@ class MachineService {
     await this.recoverCompactions();
     this.pollTimer = setInterval(() => this.pollReadiness().catch(error => this.log(error)), 2000);
     this.pollTimer.unref();
-    this.stepsTimer = setInterval(() => this.pollSteps().catch(error => this.log(error)), 2000);
+    this.stepsTimer = setInterval(() => {
+      const live = this.liveTmux();
+      if (live) {
+        this.pollSteps(live).catch(error => this.log(error));
+        this.pollInternalAgents(live).catch(error => this.log(error));
+      }
+    }, 2000);
     this.stepsTimer.unref();
     this.kimiTimer = setInterval(() => this.pollTurns().catch(error => this.log(error)), 1000);
     this.kimiTimer.unref();
@@ -1383,10 +1391,42 @@ class MachineService {
     for (const session of Object.values(this.sessions)) if (connectors.manifest(session.cli)?.stopWhenEnded && session.end_reason && session.status !== 'stopped') await this.stopFatal(session);
     for (const manifest of connectors.list()) if (adapters[manifest.cli].turnPoller) await adapters[manifest.cli].turnPoller.call(this, manifest.cli);
   }
-  async pollSteps() {
-    const live = this.liveTmux();
+  async pollSteps(live = this.liveTmux()) {
     if (!live) return;
     await Promise.all(Object.values(this.sessions).filter(s => connectors.manifest(s.cli)?.capabilities.steps && s.status !== 'switching' && adapters[s.cli].stepsReady(s) && live.has(s.name)).map(s => this.readSteps(s)));
+  }
+  async pollInternalAgents(live = this.liveTmux()) {
+    if (!live || this.internalAgentPolling) return;
+    this.internalAgentPolling = true;
+    try {
+      for (const [name, watcher] of this.internalAgentWatchers) {
+        if (live.has(name)) continue;
+        this.internalAgentWatchers.delete(name);
+        await closeDiscovery(watcher);
+      }
+      let changed = false;
+      let spooled = false;
+      for (const session of Object.values(this.sessions)) {
+        const sourceFor = adapters[session.cli]?.internalAgentSource;
+        if (!sourceFor || !session.token || session.status === 'switching' || !live.has(session.name)) continue;
+        const source = sourceFor(session);
+        if (!source && !session.internal_agent_files) continue;
+        const watcher = this.internalAgentWatchers.get(session.name) || {};
+        this.internalAgentWatchers.set(session.name, watcher);
+        const previous = session.internal_agent_files;
+        try {
+          const next = await pollInternalAgentSource(source, previous, watcher, async payload => {
+            await this.spool('events', { type: 'internal_agent', payload, session: session.name, thread_id: session.thread_id, prepared: true });
+            spooled = true;
+          });
+          if (next !== previous) { session.internal_agent_files = next; changed = true; }
+        } catch (error) { this.log(error); }
+      }
+      if (changed) await this.persistSessions();
+      if (spooled) await this.drainSpool('events');
+    } finally {
+      this.internalAgentPolling = false;
+    }
   }
   async readSteps(session, { spoolOnly = false, flush = false } = {}) {
     const previous = this.stepReads.get(session.name) || Promise.resolve();
@@ -2080,6 +2120,11 @@ class MachineService {
     const current = this.managed(session);
     if (current.status === 'switching') return { ignored: true };
     const adapter = adapters[current.cli];
+    if (event.type === 'internal_agent') {
+      const payload = adapter.internalAgentHook?.(event.payload);
+      if (!payload) return { ignored: true };
+      event = { type: 'internal_agent', payload };
+    }
     if (current.compacting) {
       if (['turn-ended', 'prompt'].includes(event.type)) return { ignored: true };
       if (['turn-failed', 'limit-hit'].includes(event.type)) {
@@ -2134,6 +2179,12 @@ class MachineService {
     const forwarded = { ...rest, session, thread_id: current.thread_id, prepared: true, ...(turnEndSeq !== null ? { turn_end_seq: turnEndSeq } : {}) };
     if (event.type === 'prompt') { current.prompt_open = true; await this.persistSessions(); }
     if (spooled) return { ok: true, event: forwarded };
+    if (event.type === 'internal_agent') {
+      // A synchronous provider hook only waits for local durable acceptance.
+      await this.spool('events', forwarded);
+      this.drainSpool('events').catch(error => this.log(error));
+      return { ok: true };
+    }
     await this.emitEvent(forwarded);
     return { ok: true };
   }
@@ -3140,6 +3191,10 @@ class MachineService {
     this.sudoTimer.unref();
     this.commandTimer = setInterval(() => this.commands.tick().catch(error => this.log(error)), Number(process.env.WHEELCHAIR_COMMAND_POLL_MS || process.env.WHEELCHAIR_SUDO_POLL_MS || 2000));
     this.commandTimer.unref();
+    this.server.once('close', () => {
+      for (const watcher of this.internalAgentWatchers.values()) closeDiscovery(watcher).catch(error => this.log(error));
+      this.internalAgentWatchers.clear();
+    });
     this.server.once('close', () => { clearInterval(this.tmpCleanupTimer); clearInterval(this.spoolTimer); clearInterval(this.pollTimer); clearInterval(this.stepsTimer); clearInterval(this.kimiTimer); clearInterval(this.trustTimer); clearInterval(this.sudoTimer); clearInterval(this.commandTimer); clearInterval(this.screenTimer); clearInterval(this.winTimer); clearInterval(this.win.healthTimer); clearInterval(this.agyToolsTimer); clearInterval(this.copyHashesTimer); this.screens.stopTimers(); for (const name of this.compactionWatchers.keys()) this.stopCompactionWatcher(name); });
     process.stdout.write(`machine service listening on ${this.config.host}:${this.config.port}\n`);
     await this.drainSpool('events'); await this.drainSpool('cards');

@@ -5,6 +5,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const { markRecovered } = require('./internal-agents.js');
 
 const DEFAULT_STATE = path.join(os.homedir(), '.local', 'state', 'wheelchair');
 // Filesystem timestamp ticks can be coarse (up to 1 s) and clocks can skew.
@@ -54,6 +55,13 @@ function normalizeProjectPath(project) {
   return project.length > 1 ? project.replace(/\/+$/, '') || '/' : project;
 }
 
+function retainEndedChildren(thread) {
+  if (!Array.isArray(thread.sessions)) return;
+  for (const session of thread.sessions) {
+    if (session?.live === false && session.internal_agents?.length) markRecovered(session, session.ended_at);
+  }
+}
+
 function normalizeThread(record) {
   if (!record || typeof record !== 'object') return record;
   if (typeof record.project === 'string' && record.project) record.project = normalizeProjectPath(record.project);
@@ -73,6 +81,7 @@ function normalizeThread(record) {
   if (record.pinned && typeof record.pinned === 'object') convert(Object.values(record.pinned), 'resolved_by');
   convert(record.imported?.history, 'who');
   convert(record.handoff_op?.carried?.history, 'who');
+  retainEndedChildren(record);
   return record;
 }
 
@@ -162,6 +171,7 @@ class State {
         // A caller can save a thread it read before reconciliation updated its private record.
         if (previous?._package_reconcile) thread._package_reconcile = previous._package_reconcile;
         require('./packages.js').prepareThreadWrite(previous, thread);
+        retainEndedChildren(thread);
         require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
         thread.updated_at = new Date().toISOString();
         if (await atomicWrite(file, json(thread), 0o600, shouldPublish) === false) return false;
@@ -186,6 +196,7 @@ class State {
         if (beforeCommit && (await beforeCommit(thread, previous)) === false) return;
         const settings = await this.settings(null);
         require('./packages.js').prepareThreadWrite(previous, thread);
+        retainEndedChildren(thread);
         require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
         thread.updated_at = new Date().toISOString();
         await atomicWrite(file, json(thread));

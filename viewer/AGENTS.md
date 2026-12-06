@@ -54,6 +54,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/chat.js`, `threads.js`, `views.js` | Transcript assembly, thread lifecycle, and view data. |
 | `app/routes.js`, `hub.js`, `API.md` | App HTTP dispatch, including Project tools forwarding, module composition, and the page-facing JSON contract. |
 | `app/names.js`, `agents.js` | Lead name allocation and the public agent tree and machine reachability view. |
+| `app/internal-agents.js` | Private provider child lifecycle and retention, with the opaque Internal tile projection used by the Agents tree. |
 | `app/providers.js` | Hub provider names, CLI mappings and labels, built from the connector manifests in `connectors/` (the user-facing names are Claude, GPT, Antigravity, Kimi Code and OpenRouter; provider ids and CLIs are in `connectors/README.md`). |
 | `app/harnesses.js` | Harness status, placement eligibility and first-run checklist. |
 | `app/balancer.js` | Provider and account placement, constraints and waiting decisions. |
