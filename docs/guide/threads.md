@@ -43,7 +43,7 @@ Tap **Take back** on a queued message to remove it from the queue and put its te
 
 If the message was already delivered, the app tells you. If delivery already started and may have reached the lead, it shows **may already be sent** instead and **Take back** is unavailable.
 
-While a live lead restart is in progress (including when no live lead is running yet), you can still write messages and upload attachments into the held queue; card actions remain unavailable while no live lead is running. If sending a message fails after attachments have uploaded, your thread draft keeps both the text and the uploaded attachment chips across a reload or retry.
+While a live lead restart is in progress (including when no live lead is running yet), you can still write messages and upload attachments into the held queue. Card actions that require a live lead stay unavailable until one is running. If sending a message fails after attachments have uploaded, your thread draft keeps both the text and the uploaded attachment chips across a reload or retry.
 
 Source: `viewer/pages/thread.js:1397`, `viewer/app/sessions.js:753`, `viewer/app/sessions.js:758`, `viewer/pages/thread.js:1479`, `viewer/pages/thread.js:1482`, `viewer/pages/thread.js:1487`, `viewer/pages/thread.js:1489`, `viewer/pages/thread.js:2707`, `viewer/pages/assistant-popup.js:448`, `viewer/pages/assistant-popup.js:450`, `viewer/pages/thread.js:1512`, `viewer/pages/assistant-popup.js:485`, `viewer/pages/thread.js:1399`, `viewer/pages/assistant-popup.js:262`, `viewer/app/API.md:19`, `viewer/app/API.md:28`, `viewer/app/API.md:208`
 
