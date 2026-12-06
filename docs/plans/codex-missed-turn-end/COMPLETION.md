@@ -15,6 +15,12 @@ verified-by:
   - round: 2
     lane: gemini-4-neon
     checks: gpt-6.2-sol and gemini-4-hydrogen
+  - round: 3
+    lane: gpt-6.2-sol
+    checks: gpt-6.2-sol and gemini-4-hydrogen
+  - round: 3
+    lane: gemini-4-neon
+    checks: gpt-6.2-sol and gemini-4-hydrogen
 ---
 
 # Completion report for missed Codex turn recovery
@@ -118,4 +124,22 @@ node --test machine/test/steps-turn-end.test.js machine/test/codex-missed-turn-e
 # pass 26
 # fail 0
 exit 0
+```
+
+## Full verification
+
+Both independent verifiers passed `50a56866679d8bd872cc18efc4f5070dc36598a7`. They reran the 208 machine tests, 170 viewer tests, 15 ordinary-switch tests and the corrected step relay test with zero failures. Connector export and guide citation checks passed. The retry picker selected `machine/test/steps-turn-end.test.js` from the prior full-run commit `938d3ba889795bf768ca1157932febd012a8e3a5`. No rare paths were accepted.
+
+The full runner completed on that same verified commit. The viewer Node suite passed 1,685 tests. The machine suite passed 1,244 tests, with two skips and zero failures.
+
+```text
+commit 50a56866679d8bd872cc18efc4f5070dc36598a7
+suite viewer-browser exit 0 seconds 921
+suite viewer-node exit 0 seconds 272
+suite machine exit 0 seconds 213
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 6
+suite codex exit 0 seconds 23
+suite install exit 0 seconds 64
+suite sudo-helper exit 0 seconds 9
 ```
