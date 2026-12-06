@@ -52,6 +52,7 @@ const { pollSource: pollInternalAgentSource, closeDiscovery } = require('./lib/i
 const { createTmpCleanup, parsePositiveMs } = require('./lib/tmp-cleanup');
 const { buildProgress } = require('./lib/build-progress');
 const { nowIso, sanitizeIsoTimestamp, isTimingConsistent, sanitizeHookTiming, createAsyncTraceLogger } = require('./lib/hook-timing');
+const { isTurnSuppressed, invalidateManagedTurn, hasActiveManagedState, managedSubmit, managedRecover, correlateGenuineHook } = require('./lib/managed-turns');
 
 const ROOT = path.resolve(__dirname, '..');
 const updateGit = require('./update-runner');
@@ -150,7 +151,7 @@ async function readJson(file, fallback) {
 }
 function publicSession(record) {
   const copy = { ...record };
-  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files']) delete copy[key];
+  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'managed_turn']) delete copy[key];
   return copy;
 }
 function command(program, args, options = {}, details = false) {
@@ -346,9 +347,11 @@ class MachineService {
     this.submitVerifyPollMs = options.submitVerifyPollMs ?? 100;
     this.submitMaxRetries = options.submitMaxRetries ?? 2;
     this.idleTurnGraceMs = options.idleTurnGraceMs ?? 20_000;
-    this.submitQueues = new Map(); this.submitting = new Set(); this.idleSince = new Map();
+    this.submitQueues = new Map(); this.hookLocks = new Map(); this.submitting = new Set(); this.idleSince = new Map();
     this.pendingPastes = new Map(); this.readyChecks = new Set();
     this.acceptedSubmits = new Map(); this.compactionWatchers = new Map();
+    this.sessionWrites = Promise.resolve();
+    this.managedTurnKey = null;
     this.toolRuns = new Map();
     this.projectToolsBoot = crypto.randomUUID();
     this.projectToolsState = new Map();
@@ -671,7 +674,49 @@ class MachineService {
     if (changed) await this.persistSessions();
     for (const session of Object.values(this.sessions)) if (connectors.manifest(session.cli)?.stopWhenEnded && session.end_reason && session.status !== 'stopped') await this.stopFatal(session);
   }
-  async persistSessions() { await atomicWrite(this.sessionsPath, `${JSON.stringify(this.sessions, (key, value) => key === 'transcript_unsaved' ? undefined : value)}\n`); }
+  async withSessionLock(name, fn) {
+    this.submitQueues ||= new Map();
+    const prev = this.submitQueues.get(name) || Promise.resolve();
+    const next = prev.catch(() => {}).then(fn);
+    this.submitQueues.set(name, next);
+    try { return await next; } finally { if (this.submitQueues.get(name) === next) this.submitQueues.delete(name); }
+  }
+  async withHookLock(name, fn) {
+    this.hookLocks ||= new Map();
+    const prev = this.hookLocks.get(name);
+    let release;
+    const current = new Promise(resolve => { release = resolve; });
+    this.hookLocks.set(name, current);
+    if (prev) await prev;
+    try { return await fn(); } finally {
+      release();
+      if (this.hookLocks.get(name) === current) this.hookLocks.delete(name);
+    }
+  }
+  async getManagedTurnKey() {
+    if (this.managedTurnKey) return this.managedTurnKey;
+    if (!this.stateDir) {
+      this.managedTurnKey = crypto.randomBytes(32).toString('hex');
+      return this.managedTurnKey;
+    }
+    const keyPath = path.join(this.stateDir, 'managed-turn.key');
+    try {
+      const existing = (await fsp.readFile(keyPath, 'utf8')).trim();
+      if (existing) { this.managedTurnKey = existing; return existing; }
+    } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    const created = crypto.randomBytes(32).toString('hex');
+    await mkdir(this.stateDir);
+    await atomicWrite(keyPath, `${created}\n`, 0o600);
+    this.managedTurnKey = created;
+    return created;
+  }
+  async persistSessions() {
+    const data = `${JSON.stringify(this.sessions, (key, value) => key === 'transcript_unsaved' ? undefined : value)}\n`;
+    const previous = this.sessionWrites || Promise.resolve();
+    const next = previous.catch(() => {}).then(() => atomicWrite(this.sessionsPath, data));
+    this.sessionWrites = next.catch(() => {});
+    return next;
+  }
   log(error) { process.stderr.write(`machine: ${error.message || error}\n`); }
   async secret() {
     if (!this.config.secret_file) return '';
@@ -1084,6 +1129,7 @@ class MachineService {
     const snapshot = JSON.parse(json(session));
     Object.defineProperty(session.switches, input.switch_id, { value: { state: 'running' }, enumerable: true, writable: true, configurable: true });
     session.status = 'switching';
+    invalidateManagedTurn(session, 'switch');
     await this.persistSessions();
     setImmediate(() => this.runSwitch(session, snapshot, input, dir).catch(error => this.log(error)));
     return { accepted: true, switch_id: input.switch_id, state: 'running' };
@@ -1366,7 +1412,7 @@ class MachineService {
   abortToolRuns(name) { for (const controller of this.toolRuns?.get(name) || []) controller.abort(); }
   clearSubmitState(name) {
     this.stopCompactionWatcher(name);
-    for (const state of [this.submitQueues, this.submitting, this.idleSince, this.pendingPastes, this.readyChecks, this.acceptedSubmits]) state?.delete(name);
+    for (const state of [this.submitQueues, this.hookLocks, this.submitting, this.idleSince, this.pendingPastes, this.readyChecks, this.acceptedSubmits]) state?.delete(name);
   }
   async stopFatal(session) {
     this.clearSubmitState(session.name);
@@ -1646,9 +1692,8 @@ class MachineService {
       if (this.sessions[name] !== session || !live || !live.has(name) || session.status !== 'ready' || session.end_reason || session.turn_active || !connectors.manifest(session.cli)?.capabilities.runtimeCompact)
         throw Object.assign(new Error('session is not ready for compaction'), { status: 409 });
     };
-    check(); this.submitQueues ||= new Map();
-    const prev = this.submitQueues.get(name) || Promise.resolve();
-    const next = prev.catch(() => {}).then(async () => {
+    check();
+    return this.withSessionLock(name, async () => {
       check(); const adapter = adapters[session.cli];
       const deadline = Date.now() + (this.compactIdleWaitMs ?? 5000);
       while (!adapter.compactReady(session, this.pane(name))) {
@@ -1656,6 +1701,7 @@ class MachineService {
         await new Promise(resolve => setTimeout(resolve, Math.min(100, Math.max(0, deadline - Date.now())))); check();
       }
       check(); const baseline = adapter.submitBaseline(session, this.pane(name));
+      invalidateManagedTurn(session, 'compact');
       session.compacting = { started_at: Date.now(), baseline_size: baseline.transcriptSize, cancelling: false, error: null };
       await this.persistSessions();
       const active = () => session.compacting && !session.compacting.cancelling;
@@ -1686,18 +1732,31 @@ class MachineService {
       if (active()) { session.compacting = null; await this.persistSessions(); this.clearCompactionInput(name); }
       throw Object.assign(new Error('session did not accept compaction command'), { status: 503 });
     });
-    this.submitQueues.set(name, next);
-    try { return await next; } finally { if (this.submitQueues.get(name) === next) this.submitQueues.delete(name); }
   }
   async submit(name, text, { allowStarting = false, submitId = null, midTurn = false } = {}) {
     this.managed(name);
-    this.submitQueues ||= new Map();
-    const prev = this.submitQueues.get(name) || Promise.resolve();
-    const next = prev.catch(() => {}).then(() => this.runSubmit(name, text, { allowStarting, submitId, midTurn }));
-    this.submitQueues.set(name, next);
-    try { return await next; } finally { if (this.submitQueues.get(name) === next) this.submitQueues.delete(name); }
+    return this.withSessionLock(name, async () => {
+      const session = this.managed(name);
+      if (session.managed_turn) {
+        await this.withHookLock(name, async () => {
+          if (invalidateManagedTurn(this.managed(name), midTurn ? 'send_now' : 'legacy_submit')) {
+            await this.persistSessions();
+          }
+        });
+      }
+      return this.runSubmit(name, text, { allowStarting, submitId, midTurn });
+    });
   }
-  async runSubmit(name, text, { allowStarting, submitId, midTurn = false }) {
+  async managedSubmit(name, input) {
+    return managedSubmit(this, name, input, {
+      adapters,
+      runSubmitLocked: (sessionName, text, opts) => this.runSubmit(sessionName, text, opts),
+    });
+  }
+  async managedRecover(name, input) {
+    return managedRecover(this, name, input, { adapters, defaultAccount, limitedUntil });
+  }
+  async runSubmit(name, text, { allowStarting, submitId, midTurn = false, managedGeneration = null }) {
     this.submitting ||= new Set();
     this.idleSince ||= new Map();
     this.pendingPastes ||= new Map();
@@ -1712,11 +1771,11 @@ class MachineService {
     assertLive();
     if (session.compacting) throw Object.assign(new Error('session is compacting'), { status: 409 });
     const saved = submitId && this.acceptedSubmits.get(name)?.get(submitId);
-    if (saved) return { ok: true, duplicate: true, ...(midTurn && Number.isInteger(saved.turnEndSeq) ? { turn_end_seq: saved.turnEndSeq } : {}) };
+    if (saved) return { ok: true, duplicate: true, ...(midTurn && Number.isInteger(saved.turnEndSeq) ? { turn_end_seq: saved.turnEndSeq } : {}), ...(saved.generation ? { generation: saved.generation } : {}) };
     const recordAccepted = turnEndSeq => {
       if (!submitId) return;
       if (!this.acceptedSubmits.has(name)) this.acceptedSubmits.set(name, new Map());
-      const ids = this.acceptedSubmits.get(name); ids.set(submitId, { turnEndSeq: midTurn ? turnEndSeq : null });
+      const ids = this.acceptedSubmits.get(name); ids.set(submitId, { turnEndSeq: midTurn ? turnEndSeq : null, ...(managedGeneration ? { generation: managedGeneration } : {}) });
       if (ids.size > 20) ids.delete(ids.keys().next().value);
     };
     let attemptEndSeq = session.turn_end_seq || 0;
@@ -1794,6 +1853,41 @@ class MachineService {
       this.persistSessions().catch(() => {});
     }
     return { ok: true, compacting: Boolean(session.compacting) };
+  }
+  async rawKeys(name, keys) {
+    const session = this.managed(name);
+    const adapter = adapters[session.cli];
+    if ((keys === 'Enter' || keys === 'C-m') && hasActiveManagedState(session) && typeof adapter?.managedTurnClassifyKey === 'function') {
+      return this.withSessionLock(name, () => this.withHookLock(name, async () => {
+        const current = this.managed(name);
+        if (current.end_reason) throw Object.assign(new Error(current.end_reason), { status: 409 });
+        if (current.compacting && !current.compacting.cancelling) throw Object.assign(new Error('session is compacting'), { status: 409 });
+        let pane = null;
+        try { pane = this.pane(name); } catch {}
+        const classification = pane !== null && !current.compacting && current.status === 'ready'
+          ? adapter.managedTurnClassifyKey(current, pane, keys)
+          : 'unknown';
+        let pre = null;
+        if (classification !== 'noop' && !current.compacting && current.status === 'ready' && adapter?.idleTurnState && adapter?.submitBaseline) {
+          try { pre = adapter.submitBaseline(current, pane ?? this.pane(name)); } catch {}
+        }
+        const result = this.tmux(['send-keys', '-t', name, keys]);
+        if (!result.ok) throw Object.assign(new Error('tmux keys failed'), { status: 409 });
+        if (classification === 'noop') {
+          return { ok: true, compacting: Boolean(current.compacting), noop: true };
+        }
+        let changed = invalidateManagedTurn(current, 'browser_enter');
+        if (pre?.hasPendingText) {
+          current.turn_active = true;
+          current.turn_transcript_offset = pre.transcriptSize ?? 0;
+          this.idleSince?.delete(name);
+          changed = true;
+        }
+        if (changed) await this.persistSessions();
+        return { ok: true, compacting: Boolean(current.compacting) };
+      }));
+    }
+    return this.raw(name, keys);
   }
   async stop(name) {
     const session = this.managed(name);
@@ -2153,74 +2247,90 @@ class MachineService {
         });
       } catch { /* diagnostics must never disrupt hook handling */ }
     }
-    if (current.status === 'switching') return { ignored: true };
-    if (event.type === 'internal_agent') {
-      const payload = adapter.internalAgentHook?.(event.payload);
-      if (!payload) return { ignored: true };
-      event = { type: 'internal_agent', payload };
-    }
-    if (current.compacting) {
-      if (['turn-ended', 'prompt'].includes(event.type)) return { ignored: true };
-      if (['turn-failed', 'limit-hit'].includes(event.type)) {
-        const live = this.liveTmux();
-        let busy = current.status !== 'stopped' && (!live || live.has(session));
-        if (busy) { try { busy = !adapter.compactReady(current, this.pane(session)); } catch { busy = true; } }
-        if (busy) {
-          current.compacting.cancelling = true; current.compacting.error = event.error || 'compaction failed';
-          await this.persistSessions(); this.clearCompactionInput(session); if (!this.recoveringCompactions) this.watchCompaction(session);
-          return { ignored: true };
+    const outcome = await this.withHookLock(session, async () => {
+      const current = this.managed(session);
+      const adapter = adapters[current.cli];
+      if (current.status === 'switching') return { result: { ignored: true } };
+      if (['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type) && isTurnSuppressed(current, event)) {
+        return { result: { ignored: true } };
+      }
+      if (event.type === 'internal_agent') {
+        const payload = adapter.internalAgentHook?.(event.payload);
+        if (!payload) return { result: { ignored: true } };
+        event = { type: 'internal_agent', payload };
+      }
+      if (current.compacting) {
+        if (['turn-ended', 'prompt'].includes(event.type)) return { result: { ignored: true } };
+        if (['turn-failed', 'limit-hit'].includes(event.type)) {
+          const live = this.liveTmux();
+          let busy = current.status !== 'stopped' && (!live || live.has(session));
+          if (busy) { try { busy = !adapter.compactReady(current, this.pane(session)); } catch { busy = true; } }
+          if (busy) {
+            current.compacting.cancelling = true; current.compacting.error = event.error || 'compaction failed';
+            await this.persistSessions(); this.clearCompactionInput(session); if (!this.recoveringCompactions) this.watchCompaction(session);
+            return { result: { ignored: true } };
+          }
+          this.stopCompactionWatcher(session); current.compacting = null; current.context_tokens = adapter.contextTokens(current);
+          await this.persistSessions();
+          const forwarded = { type: 'compact-ended', session, thread_id: current.thread_id, ok: false, error: event.error || 'compaction failed', context_tokens: current.context_tokens, prepared: true };
+          if (spooled) return { result: { ok: true, event: forwarded } };
+          return { emit: forwarded, waitDrain: true, result: { ok: true } };
         }
-        this.stopCompactionWatcher(session); current.compacting = null; current.context_tokens = adapter.contextTokens(current);
+      }
+      const turnEndSeq = ['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type) ? (current.turn_end_seq = (current.turn_end_seq || 0) + 1) : null;
+      if (adapter.beforeTurnEvent) event = await adapter.beforeTurnEvent(this, current, event);
+      if (event.transcript_path) { current.source_transcript = event.transcript_path; await this.copyTranscript(current, event.transcript_path); }
+      let matchedGeneration = null;
+      if (event.type === 'turn-ended') {
+        const result = adapter.onTurnEnded ? await adapter.onTurnEnded(current, event) : {};
+        if (result.ignored) return { result: { ignored: true } };
+        matchedGeneration = hasActiveManagedState(current) ? await correlateGenuineHook(this, current, event, adapter) : null;
+        if (connectors.manifest(current.cli)?.capabilities.steps) {
+          await this.readSteps(current, { spoolOnly: true, flush: true });
+          // The hub closes any still-running steps at the turn boundary.
+          current.steps_state = { open: {}, yielded: null };
+        }
+        if (Number.isInteger(result.context_tokens) && result.context_tokens > 0) { current.context_tokens = result.context_tokens; event = { ...event, context_tokens: result.context_tokens }; }
+        if (result.reading) {
+          const { reached, ...reading } = result.reading;
+          reading.account = current.account || defaultAccount(current.cli);
+          if (reached) reading.limited_until = limitedUntil(reading);
+          current.last_reading = reading;
+          event = { ...event, reading };
+        }
+      }
+      if (['turn-failed', 'limit-hit'].includes(event.type)) invalidateManagedTurn(current, event.type);
+      if (['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type)) {
+        this.idleSince?.delete(session); current.turn_active = false; await this.persistSessions();
+      } else if (matchedGeneration) {
         await this.persistSessions();
-        const forwarded = { type: 'compact-ended', session, thread_id: current.thread_id, ok: false, error: event.error || 'compaction failed', context_tokens: current.context_tokens, prepared: true };
-        if (spooled) return { ok: true, event: forwarded };
-        await this.emitEvent(forwarded); return { ok: true };
       }
-    }
-    const turnEndSeq = ['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type) ? (current.turn_end_seq = (current.turn_end_seq || 0) + 1) : null;
-    if (adapter.beforeTurnEvent) event = await adapter.beforeTurnEvent(this, current, event);
-    if (event.transcript_path) { current.source_transcript = event.transcript_path; await this.copyTranscript(current, event.transcript_path); }
-    if (event.type === 'turn-ended') {
-      const result = adapter.onTurnEnded ? await adapter.onTurnEnded(current, event) : {};
-      if (result.ignored) return { ignored: true };
-      if (connectors.manifest(current.cli)?.capabilities.steps) {
-        await this.readSteps(current, { spoolOnly: spooled, flush: true });
-        // The hub closes any still-running steps at the turn boundary.
-        current.steps_state = { open: {}, yielded: null };
-      }
-      if (Number.isInteger(result.context_tokens) && result.context_tokens > 0) { current.context_tokens = result.context_tokens; event = { ...event, context_tokens: result.context_tokens }; }
-      if (result.reading) {
-        const { reached, ...reading } = result.reading;
+      if (event.type === 'usage-source') {
+        const reading = connectors.manifest(current.cli).capabilities.usageEvents ? adapter.usageFrom(event.payload) : null;
+        if (!reading) return { result: { ignored: true } };
         reading.account = current.account || defaultAccount(current.cli);
-        if (reached) reading.limited_until = limitedUntil(reading);
-        current.last_reading = reading;
-        event = { ...event, reading };
+        current.last_reading = reading; await this.persistSessions();
+        event = { type: 'usage', reading };
       }
+      if (event.type === 'limit-hit') event = { ...event, limited_until: limitedUntil(current.last_reading) };
+      if (event.type === 'prompt' && event.notification_type !== 'permission_prompt') return { result: { ignored: true } };
+      const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, hook_timing: ignoredHookTiming, ...rest } = event;
+      const forwarded = { ...rest, session, thread_id: current.thread_id, prepared: true, ...(hookTiming ? { hook_timing: hookTiming } : {}), ...(turnEndSeq !== null ? { turn_end_seq: turnEndSeq } : {}), ...(matchedGeneration ? { generation: matchedGeneration } : {}) };
+      if (event.type === 'prompt') { current.prompt_open = true; await this.persistSessions(); }
+      if (spooled) return { result: { ok: true, event: forwarded } };
+      if (event.type === 'internal_agent' || this.emitEvent === MachineService.prototype.emitEvent) {
+        await this.spool('events', forwarded);
+        return { drainEvents: true, waitDrain: event.type !== 'internal_agent', result: { ok: true } };
+      }
+      return { emit: forwarded, result: { ok: true } };
+    });
+    if (outcome.drainEvents) {
+      if (outcome.waitDrain) await this.drainSpool('events');
+      else this.drainSpool('events').catch(error => this.log(error));
+    } else if (outcome.emit) {
+      await this.emitEvent(outcome.emit);
     }
-    if (['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type)) {
-      this.idleSince?.delete(session); current.turn_active = false; await this.persistSessions();
-    }
-    if (event.type === 'usage-source') {
-      const reading = connectors.manifest(current.cli).capabilities.usageEvents ? adapter.usageFrom(event.payload) : null;
-      if (!reading) return { ignored: true };
-      reading.account = current.account || defaultAccount(current.cli);
-      current.last_reading = reading; await this.persistSessions();
-      event = { type: 'usage', reading };
-    }
-    if (event.type === 'limit-hit') event = { ...event, limited_until: limitedUntil(current.last_reading) };
-    if (event.type === 'prompt' && event.notification_type !== 'permission_prompt') return { ignored: true };
-    const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, hook_timing: ignoredHookTiming, ...rest } = event;
-    const forwarded = { ...rest, session, thread_id: current.thread_id, prepared: true, ...(hookTiming ? { hook_timing: hookTiming } : {}), ...(turnEndSeq !== null ? { turn_end_seq: turnEndSeq } : {}) };
-    if (event.type === 'prompt') { current.prompt_open = true; await this.persistSessions(); }
-    if (spooled) return { ok: true, event: forwarded };
-    if (event.type === 'internal_agent') {
-      // A synchronous provider hook only waits for local durable acceptance.
-      await this.spool('events', forwarded);
-      this.drainSpool('events').catch(error => this.log(error));
-      return { ok: true };
-    }
-    await this.emitEvent(forwarded);
-    return { ok: true };
+    return outcome.result;
   }
   // Spec "Branches and checkouts": a sub-lead removes a worker's worktree once that worker is done and merged.
   async removeWorkerWorktree(caller, workerName, cwd) {
@@ -3061,7 +3171,14 @@ class MachineService {
         if (request.method === 'POST' && pathBits[3] === 'switch' && pathBits.length === 4) return send(response, 202, await this.switchSession(name, await bodyOf(request)));
         if (request.method === 'POST' && pathBits[3] === 'compact' && pathBits.length === 4) return send(response, 200, await this.compact(name));
         if (request.method === 'POST' && pathBits[3] === 'submit') { const input = await bodyOf(request); const result = await this.submit(name, String(input.text || ''), { submitId: input.submit_id, midTurn: input.mid_turn === true }); return send(response, 200, result); }
-        if (request.method === 'POST' && pathBits[3] === 'keys') { const input = await bodyOf(request); return send(response, 200, this.raw(name, String(input.keys || ''))); }
+        if (request.method === 'POST' && pathBits[3] === 'keys') { const input = await bodyOf(request); return send(response, 200, await this.rawKeys(name, String(input.keys || ''))); }
+      }
+      if (pathBits[0] === 'v1' && pathBits[1] === 'managed-turns' && pathBits[2] && pathBits.length === 4 && request.method === 'POST') {
+        await this.authorize(request, 'hub');
+        const name = decodeURIComponent(pathBits[2]);
+        const input = await bodyOf(request);
+        if (pathBits[3] === 'submit') return send(response, 200, await this.managedSubmit(name, input));
+        if (pathBits[3] === 'recover') return send(response, 200, await this.managedRecover(name, input));
       }
       if (request.method === 'POST' && url.pathname === '/v1/commands/start') {
         await this.authorize(request, 'hub');
