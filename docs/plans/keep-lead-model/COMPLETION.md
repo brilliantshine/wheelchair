@@ -2,7 +2,49 @@
 slug: keep-lead-model
 date: 2026-12-06
 implemented-by: "Gemini gemini-4-hydrogen workers and GPT gpt-6.2-sol sub-lead"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: "gpt gpt-6.2-sol"
+    checks: "GPT sub-lead and Gemini worker implementation (FAIL)"
+  - round: 1
+    lane: "gemini gemini-4-neon"
+    checks: "GPT sub-lead and Gemini worker implementation (FAIL)"
+  - round: 2
+    lane: "gpt gpt-6.2-sol"
+    checks: "GPT sub-lead and Gemini worker implementation (FAIL)"
+  - round: 2
+    lane: "gemini gemini-4-neon"
+    checks: "GPT sub-lead and Gemini worker implementation (FAIL)"
+  - round: 3
+    lane: "gpt gpt-6.2-sol"
+    checks: "GPT sub-lead and Gemini worker implementation (FAIL)"
+  - round: 3
+    lane: "gemini gemini-4-neon"
+    checks: "GPT sub-lead and Gemini worker implementation (PASS)"
+  - round: 4
+    lane: "gpt gpt-6.2-sol"
+    checks: "GPT sub-lead and Gemini worker implementation (FAIL)"
+  - round: 4
+    lane: "gemini gemini-4-neon"
+    checks: "GPT sub-lead and Gemini worker implementation (PASS)"
+  - round: 5
+    lane: "gpt gpt-6.2-sol"
+    checks: "GPT sub-lead and Gemini worker implementation (FAIL)"
+  - round: 5
+    lane: "gemini gemini-4-neon"
+    checks: "GPT sub-lead and Gemini worker implementation (FAIL)"
+  - round: 6
+    lane: "gpt gpt-6.2-sol"
+    checks: "GPT sub-lead and Gemini worker implementation (FAIL)"
+  - round: 6
+    lane: "gemini gemini-4-neon"
+    checks: "GPT sub-lead and Gemini worker implementation (PASS)"
+  - round: 8
+    lane: "gpt gpt-6.2-sol"
+    checks: "GPT sub-lead and Gemini worker implementation (PASS)"
+  - round: 8
+    lane: "gemini gemini-4-neon"
+    checks: "GPT sub-lead and Gemini worker implementation (PASS)"
 ---
 
 # Completion Report — Keep GPT leads on their assigned model
@@ -80,7 +122,7 @@ exit 0
 
 ## Known gaps and residual risks
 
-Codex can run a Luna turn before its completion hook supplies evidence. This is the accepted risk in the plan.
+Codex can run a Luna turn before its completion hook supplies evidence. A process stop between persisting an unaccepted submit intent and pressing Enter can leave recovery paused with the message still queued. Both paths are recorded in the plan.
 
 ## Remediation rounds
 
@@ -183,3 +225,45 @@ Tmp-cleanup compatibility: 17 passed, exit 0
 Gemini passed `d8a44829dedd9b8a3fad2c20377c530d1822a7c6`. GPT reproduced a protected lookup reporting readiness before its state write. [REMEDIATION-6.md](REMEDIATION-6.md) records the fixture and resolution. Same-ID GET and POST report running until persistence succeeds. A failed readiness write leaves the switch active for retry.
 
 I withdrew `2a8985f4b7317fac3d4bcf046d89ff025c6a50c6` when the ordinary switch rollback fixture exposed a readiness gate that assumed the service constructor had run. Protected readiness now creates the gate on first use. The ordinary switch path works before that gate exists.
+
+
+### Attempt 8
+
+GPT `gpt-6.2-sol` and Gemini `gemini-4-neon` independently passed `bb7ed502ff62f9ed69451ad52ad77b385ff73fb3`. Both passed the three Spec test commands, Check Once Built, the protected readiness regression, and the picked compatibility files. The isolated CLI check returned the original conversation ID with the explicit model and effort and with the model-only override.
+
+```text
+Hub switch and ordinary usage: 80 passed
+Machine service, switch and name guard: 182 passed
+Assistant and project lead: 162 passed
+Codex protected turn evidence: 6 passed
+Check Once Built: 1 passed
+Protected readiness publication and retry: 1 passed
+Ordinary balancer and hub compatibility: 213 passed
+Temp-directory compatibility: 17 passed
+Picker viewer: 58 passed
+Picker machine: 801 passed, 1 skipped on this host because Openbox is installed
+```
+
+Check Once Built proved one respawn and one continuation after restarting the machine between tmux acceptance and the session state write. Duplicate readiness and the next queued message were checked in the same fixture.
+
+## Full repository verification
+
+The first full run hit a Chromium timeout in the graph-rendering sweep and a machine guard failure when the shared Gemini hooks file changed during the run. The graph test passed in isolation in both browsers. The next run passed the graph sweep and all non-browser suites. It hit an existing package-polling assertion and a phone gesture test whose target detached during scrolling. The final run used a temporary home outside `/tmp` for the machine guard and sandbox fixtures, with three Node workers and four browser workers.
+
+```text
+commit bb7ed502ff62f9ed69451ad52ad77b385ff73fb3
+suite viewer-browser exit 0 seconds 1185
+suite viewer-node exit 0 seconds 302
+suite machine exit 0 seconds 295
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 19
+suite install exit 0 seconds 46
+suite sudo-helper exit 0 seconds 9
+```
+
+The retry's Chromium case `ordinary thread polling does not fetch package summaries` failed at `viewer/test/app-packages.spec.js:61` with `Expected: 1` and `Received: 2`. The same assertion and values reproduced six times at comparison commit `2c7f972bc6543cdb5d6951e871f2490e1b1e45c9` across 12 repetitions of that same case. The checked commit reproduced it five times across 12 repetitions.
+
+```sh
+npm --prefix viewer run test:browser -- test/app-packages.spec.js --project chromium -g 'ordinary thread polling' --repeat-each=12 --workers=3
+```
