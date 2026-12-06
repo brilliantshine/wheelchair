@@ -1,6 +1,6 @@
 ---
 slug: keep-lead-model
-status: planning
+status: ready-for-review
 created: 2026-12-05
 ---
 
@@ -47,6 +47,15 @@ created: 2026-12-05
 |---|---------------|-------|
 
 ## Review Rounds
+
+### Round 1 — 2026-12-05
+
+**Lanes:** awaiting placement.
+
+**Changed since the last round:** First review covers the complete recovery Spec.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
