@@ -485,3 +485,81 @@ test('detached exec gate works under restricted PATH fixture', () => {
   assert.equal(res.status, 0, res.stderr);
   assert.equal(fs.readFileSync(outFile, 'utf8').trim(), 'ran');
 });
+
+test('cancelling during setup stops setup group before finalize and lock release', async () => {
+  const root = sandbox();
+  const setupScript = path.join(root, 'setup-stall.sh');
+  const finalizeScript = path.join(root, 'finalize-check.sh');
+  const setupPidFile = path.join(root, 'setup-child.pid');
+  const setupReadyFile = path.join(root, 'setup-ready');
+  const finalizeResultFile = path.join(root, 'finalize-saw-stopped.txt');
+
+  fs.writeFileSync(setupScript, `#!/usr/bin/env bash
+sleep 30 &
+echo $! > ${JSON.stringify(setupPidFile)}
+echo "ready" > ${JSON.stringify(setupReadyFile)}
+wait
+`);
+  fs.writeFileSync(finalizeScript, `#!/usr/bin/env bash
+pid=$(cat ${JSON.stringify(setupPidFile)})
+if kill -0 "$pid" 2>/dev/null; then
+  echo "still-alive" > ${JSON.stringify(finalizeResultFile)}
+else
+  echo "stopped" > ${JSON.stringify(finalizeResultFile)}
+fi
+`);
+
+  const sup = spawn(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '20000',
+    '--grace-ms', '200',
+    '--label', 'cancel-during-setup',
+    '--setup', setupScript,
+    '--finalize', finalizeScript,
+    '--',
+    process.execPath, '-e', 'process.exit(0);',
+  ], { env: cleanEnv(root), stdio: ['ignore', 'pipe', 'pipe'] });
+
+  await waitFile(setupReadyFile);
+  const setupChildPid = Number(fs.readFileSync(setupPidFile, 'utf8').trim());
+  assert.equal(ownership.isStopped(setupChildPid), false);
+
+  sup.kill('SIGTERM');
+  const { code } = await waitExited(sup, 5000);
+  assert.notEqual(code, 0);
+  assert.equal(ownership.isStopped(setupChildPid), true, 'setup child must be stopped');
+  assert.equal(fs.readFileSync(finalizeResultFile, 'utf8').trim(), 'stopped', 'setup group must be stopped before finalize runs');
+});
+
+test('normal exit preserves trailing stdout and stderr', () => {
+  const root = sandbox();
+  const res = spawnSync(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '10000',
+    '--label', 'stdio-drain',
+    '--',
+    process.execPath, '-e', 'for (let i = 0; i < 200; i++) { process.stdout.write("out-" + i + "\\n"); process.stderr.write("err-" + i + "\\n"); }',
+  ], { env: cleanEnv(root), encoding: 'utf8' });
+
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(res.stdout.includes('out-199\n'), 'trailing stdout must not be truncated');
+  assert.ok(res.stderr.includes('err-199\n'), 'trailing stderr must not be truncated');
+});
+
+test('timeout during startup via bash run.sh wrapper reports startup stall', () => {
+  const root = sandbox();
+  const wrapper = path.join(root, 'run.sh');
+  fs.writeFileSync(wrapper, '#!/usr/bin/env bash\nsleep 10\n');
+
+  const res = spawnSync(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '500',
+    '--grace-ms', '150',
+    '--label', 'bash-wrapper-startup',
+    '--',
+    'bash', wrapper,
+  ], { env: cleanEnv(root), encoding: 'utf8' });
+
+  assert.equal(res.status, 124);
+  assert.match(res.stderr, /startup stalled before any test file became active/);
+});

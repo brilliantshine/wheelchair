@@ -181,11 +181,22 @@ function main() {
     process.exit(1);
   });
 
-  watchdog.once('exit', (code, signal) => {
+  watchdog.once('close', (code, signal) => {
     const exitCode = doneExitCode !== null
       ? doneExitCode
       : (code !== null ? code : signalExitCode(signal));
-    process.exit(exitCode);
+    let pending = 2;
+    const done = () => {
+      if (--pending === 0) process.exit(exitCode);
+    };
+    const flush = stream => {
+      try {
+        if (!stream.destroyed && stream.writable) return stream.write('', done);
+      } catch {}
+      done();
+    };
+    flush(process.stdout);
+    flush(process.stderr);
   });
 }
 

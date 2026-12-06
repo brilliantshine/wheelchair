@@ -27,11 +27,18 @@ function signalExitCode(signal) {
   return map[signal] || 1;
 }
 
-function isNodeTestCommand(command, args) {
+function isNodeTestCommand(command, args, hadActive) {
+  if (hadActive) return true;
   const base = path.basename(String(command || ''));
   if (base === 'node' || base === 'node.exe') {
     if (args.some(a => a === '--test' || a.startsWith('--test='))) return true;
     if (args.some(a => /\.(test|spec)\.[cm]?js$/i.test(a))) return true;
+  }
+  if (base === 'npm' || base === 'npm.cmd') {
+    if (args.some(a => a === 'test' || a === 't')) return true;
+  }
+  if (base === 'bash' || base === 'sh') {
+    if (args.some(a => /(?:^|\/)run\.sh$|--test|\.(test|spec)\.[cm]?js/i.test(String(a)))) return true;
   }
   return false;
 }
@@ -50,7 +57,7 @@ function buildNodeOptions(existing, preloadPath) {
   return `${String(existing).trim()} ${flag}`;
 }
 
-async function runBoundedScript(scriptPath, env, cwd, childStdio, timeoutMs) {
+async function runBoundedScript(scriptPath, env, cwd, childStdio, timeoutMs, launchId, onRecord) {
   return new Promise(resolve => {
     let settled = false;
     let timedOut = false;
@@ -61,7 +68,8 @@ async function runBoundedScript(scriptPath, env, cwd, childStdio, timeoutMs) {
       detached: true,
       stdio: childStdio,
     });
-    const record = child.pid ? ownership.captureIdentity(child.pid, { group: true }) : null;
+    const record = child.pid ? ownership.captureIdentity(child.pid, { group: true, launchId }) : null;
+    if (onRecord) onRecord(record);
     child.stdout.on('data', chunk => safeWrite(process.stdout, chunk));
     child.stderr.on('data', chunk => safeWrite(process.stderr, chunk));
 
@@ -70,6 +78,7 @@ async function runBoundedScript(scriptPath, env, cwd, childStdio, timeoutMs) {
       settled = true;
       clearTimeout(deadlineTimer);
       clearTimeout(killTimer);
+      if (onRecord) onRecord(null);
       resolve(result);
     };
 
@@ -160,6 +169,7 @@ async function main() {
   let commandFinished = false;
   let commandChild = null;
   let commandRecord = null;
+  let activeScriptRecord = null;
   let finalExitCode = null;
   let deadlineTimer = null;
   let ownerPollTimer = null;
@@ -175,6 +185,7 @@ async function main() {
 
   async function cleanupOwnedWork(sendTermFirst = true) {
     const targets = [];
+    if (activeScriptRecord) targets.push(activeScriptRecord);
     if (commandRecord) targets.push(commandRecord);
 
     const nestedWatchdogs = registry.listNestedWatchdogs(registryDir);
@@ -239,6 +250,7 @@ async function main() {
 
   function formatTimeoutDiagnostic() {
     const activeFiles = registry.listActiveFiles(registryDir);
+    const hadActive = registry.hadAnyActiveFile(registryDir);
     const base = `supervised-run: ${label} timed out after ${timeoutMs}ms (status 124)`;
     if (activeFiles.length === 1) {
       return `${base}; active test file: ${activeFiles[0].file}\n`;
@@ -246,10 +258,33 @@ async function main() {
     if (activeFiles.length > 1) {
       return `${base}; active test file candidates: ${activeFiles.map(f => f.file).join(', ')}\n`;
     }
-    if (isNodeTestCommand(command, args)) {
+    if (isNodeTestCommand(command, args, hadActive)) {
       return `${base}; startup stalled before any test file became active\n`;
     }
     return `${base}\n`;
+  }
+
+  function drainStream(stream, timeoutMs = 500) {
+    if (!stream || stream.destroyed || stream.readableEnded) return Promise.resolve();
+    return new Promise(resolve => {
+      const timer = setTimeout(resolve, timeoutMs);
+      const done = () => { clearTimeout(timer); resolve(); };
+      stream.once('end', done);
+      stream.once('close', done);
+    });
+  }
+
+  function flushOut(stream, timeoutMs = 500) {
+    if (!stream || stream.destroyed || !stream.writable) return Promise.resolve();
+    return new Promise(resolve => {
+      const timer = setTimeout(resolve, timeoutMs);
+      try {
+        stream.write('', () => { clearTimeout(timer); resolve(); });
+      } catch {
+        clearTimeout(timer);
+        resolve();
+      }
+    });
   }
 
   async function finalizeAndExit(reason, exitCode) {
@@ -273,8 +308,12 @@ async function main() {
         if (finalExitCode === 0) finalExitCode = 1;
       }
 
+      if (commandChild) {
+        await Promise.all([drainStream(commandChild.stdout), drainStream(commandChild.stderr)]);
+      }
+
       if (finalizePath) {
-        const fin = await runBoundedScript(finalizePath, childEnv, commandCwd, childStdio, DEFAULT_SCRIPT_TIMEOUT_MS);
+        const fin = await runBoundedScript(finalizePath, childEnv, commandCwd, childStdio, DEFAULT_SCRIPT_TIMEOUT_MS, launchId);
         if (fin.error) {
           safeWrite(process.stderr, `supervised-run: finalize script error: ${fin.error.message}\n`);
           if (finalExitCode === 0) finalExitCode = 1;
@@ -288,6 +327,7 @@ async function main() {
       }
       registry.removeRegistry(registryDir);
 
+      await Promise.all([flushOut(process.stdout), flushOut(process.stderr)]);
       sendIpc({ type: 'done', exitCode: finalExitCode });
       if (lockFd !== null) {
         try { fs.closeSync(4); } catch {}
@@ -336,7 +376,10 @@ async function main() {
   }, OWNER_POLL_MS);
 
   if (setupPath) {
-    const setupRes = await runBoundedScript(setupPath, childEnv, commandCwd, childStdio, DEFAULT_SCRIPT_TIMEOUT_MS);
+    const setupRes = await runBoundedScript(setupPath, childEnv, commandCwd, childStdio, DEFAULT_SCRIPT_TIMEOUT_MS, launchId, rec => {
+      activeScriptRecord = rec;
+    });
+    activeScriptRecord = null;
     if (setupRes.error || setupRes.timedOut || setupRes.code !== 0) {
       if (setupRes.error) {
         safeWrite(process.stderr, `supervised-run: setup script error: ${setupRes.error.message}\n`);
