@@ -558,3 +558,4 @@ flowchart LR
 - 2026-12-05 Collin chose Trace the delay. Replaced the recovery Spec with passive timing. Review restarts on the diagnostic scope.
 - 2026-12-05 The diagnostic plan reached its review budget. The Round 24 changes are saved. Implementation remains pending.
 - 2026-12-05 Collin chose Start with three timestamps. Review budget reset for the smaller diagnostic.
+- 2026-12-05 Ready check passed. The hub and machine are reachable and booted from commit `816d4642a2`. The thread uses Codex and its preflight passed. Claude is installed; the planned hook fixtures use synthetic input.
