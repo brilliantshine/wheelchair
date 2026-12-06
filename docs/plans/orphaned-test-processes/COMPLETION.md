@@ -1,0 +1,107 @@
+---
+slug: orphaned-test-processes
+date: 2026-12-06
+implemented-by: "Standard gemini-4-hydrogen workers, integrated by gpt-6.2-sol"
+verified-by: []
+---
+
+# Stop orphaned test processes
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at | Validated by |
+|---|---|---|---|
+| S1. Shared supervisor, normal entry points and explicit viewer selection | this run | `test-support/supervised-run.js:91`, `machine/test/run.sh:1`, `viewer/package.json:6`, `test-support/viewer-node-run.js:49`, `test-support/pick-tests.js` | Runner and picker tests, real npm default/filter/single-file runs, and kill-only-npm checks for both scripts |
+| S1. Deadline, status and active test diagnostics | this run | `test-support/supervised-watchdog.js:268`, `test-support/browser-active-reporter.js`, `test-support/detached-preload.js:36` | Buffered stalled-file and active-candidate checks, browser reporter markers, status 124 and clean reporting |
+| S1. Caller loss, nested ownership and full-run lock | this run | `test-support/supervised-watchdog.js:229`, `test-support/detached-preload.js:53`, `test-support/full-run.sh`, `test-support/machine-hooks-finalize.sh` | Signal, caller SIGKILL, overlap, nested watchdog, lock-FD, queued-holder and hooks finalization regressions. The lock test waits for the browser share to release before checking the blocked waiter. |
+| S1. Browser cancellation and portable CI | this run | `test-support/check-browser-cleanup.js`, `.github/workflows/macos.yml` | Browser probe runs Chromium and Firefox together for ordinary interruption and for paused browser groups after Playwright launcher SIGKILL. The macOS portable suite runs ownership tests. |
+| S1. Routine verifier Stop | this run | `test-support/test/verifier-pane-cleanup.test.js:43` | A disposable tmux socket and machine state exercise the existing Stop route. The test observes the deleted checkout and live TERM-resistant child together, then sees the child exit while the unrelated fixture survives. |
+| S2. Stop and worktree mock gates | this run | `machine/test/service.test.js:14`, `:1851`, `:2006`, `:4138` | Controlled rejected, early-settled and missing callbacks produce operation diagnostics. |
+| S2. HTTP/hub teardown and viewer server helper | this run | `test-support/http-teardown.js:25`, `:61`, `viewer/test/helpers/server.js:98`, `:149`, `viewer/test/app-new-stub.test.js:356`, `viewer/test/server.test.js:1133` | Held active requests close promptly, failed spawn and readiness settle, and stalled response body reads abort. Reported files were checked alone and in groups. |
+| S2. Detached tool fixtures, stale recovery and forced cancellation | this run | `test-support/run-dir.js:50`, `:158`, `test-support/process-ownership.js:183`, `test-support/test/run-dir.test.js:139`, `:239`, `viewer/test/wc-tool.test.js`, `machine/test/tool-machine-run.test.js`, `machine/test/commands.test.js:36` | Reaped-leader stale recovery leaves the unrelated group alive even with a stale entry naming its group. A cancelled test cannot strand the registered grandchild. The two tool files and command cases run through the public entry points. |
+
+## Reproductions and historical evidence
+
+The isolated probe ran the original `setImmediate` wait after a synthetic rejection left the callback unset. It performed 213,650 poll turns and used 323 ms of CPU in 299 ms of wall time before the fixture released it. This reproduces the spin mechanism. The historical service test's 9-hour CPU use has no retained trace tying it to either wait.
+
+A loopback HTTP server with a held active response kept the original `server.close()` callback pending at 300 ms. The fixture close helper disposed of the connection in under 1 ms in that probe. The regressions also verify active request disposal in machine and viewer fixture paths. The historical HTTP and concurrent viewer hangs did not recur during ordinary bounded runs. Keep-alive, earlier unclosed hubs and caller loss remain candidate explanations for those historical stalls.
+
+The observed hearth tool-server and tool-script trees match the source launch paths in the table below. An isolated forced-cancellation regression reproduced the condition of a reaped launcher and surviving detached grandchild, including when the test process cannot run teardown. The runner reclaimed the fixture-owned group and preserved an unrelated process. The original processes were outside the verification scope.
+
+| Reported file | Isolated baseline | Confirmed defect or evidence |
+|---|---|---|
+| `machine/test/service.test.js` | 162 passed in 54.5 s | Unbounded spin and active connection teardown reproduced in controlled fixtures. Historical spin attribution remains open. |
+| `machine/test/switch-http.test.js` | 14 passed in 6.1 s | Raw close and delayed fixture responses lacked socket disposal and timer cleanup. The historical stall did not recur. |
+| `viewer/test/app-hub.test.js` | 160 passed in 90.6 s | Initialized hubs lacked closure in fixture teardown. The historical concurrent stall did not recur. |
+| `viewer/test/app-new-stub.test.js` | 18 passed in 16.0 s | Missing hub close and held proxy requests. Active-response disposal reproduced. |
+| `viewer/test/app-command-card.test.js` | 42 passed in 18.4 s | Fixture disposed connections before stopping new accepts. The historical stall did not recur. |
+| `viewer/test/app-harnesses.test.js` | 21 passed in 9.9 s | Fixture used raw close. The historical stall did not recur. |
+| `viewer/test/app-project-tools-card.test.js` | 20 passed in 15.8 s | Fixture used raw close. The historical stall did not recur. |
+
+See [T3's per-file audit](reports/T3.md) and [T4's launch-path audit](reports/T4.md).
+
+## Detached launch coverage
+
+| Launch paths | Ownership in verification |
+|---|---|
+| Viewer `wc.js tool check` and stdio helper in `machine/lib/mcp-stdio.js` | Test fixture tracks the CLI. Preload records the detached server and reaper before they run. |
+| Machine tool HTTP and `machine/lib/tool-run.js` | Preload records the tool script and reaper. The tool's own cancellation continues to manage its live handles. |
+| Command cards in `machine/lib/commands.js` and direct command fixtures | Preload records groups from the parent Node process even when the child environment is filtered. The command runner keeps its normal persisted group and cancellation state. |
+| Aside turns, project/Git paths, harness installation, tool launch, hook timing, and other audited Node spawn paths | Detached launches in the supervised run use the shared preload. The source call sites and existing owners are listed in T4. |
+| Playwright browser launchers | Registered Chromium and Firefox groups are inspected through the run registry. Both ordinary interruption and launcher SIGKILL were checked. |
+| Verifier pane and screen/systemd paths | The pane fixture uses a private tmux socket and fake systemd commands. Screen scope behavior remains independently owned by its isolated fixture state. |
+
+## Deviations from plan
+
+The initial browser deadline was 20 minutes. Recent passing full browser runs took 1,024 and 1,493 seconds, and standalone uses two workers while full runs can use six. Both paths use the same 60-minute deadline to cover the measured full runs and the projected standalone runtime. The viewer Node and machine suite deadlines stay at 15 minutes, and smaller suites stay at 10 minutes. A standalone all-spec timing at two workers was estimated from full-run evidence.
+
+The ready commit was `c5a38d087`. The branch integrated current `origin/main` at `43ff7dd6a` before verification. The merge required no manual conflict resolution. All change-specific session behavior is in regression fixtures.
+
+## Routers
+
+The root and viewer routers and CONTRIBUTING now name the supervised verification commands and link the runner paths. The test picker retains its suite and file selection with supervised Node invocations.
+
+## Validation evidence
+
+| Command | Result | Wall time |
+|---|---|---|
+| `node test-support/supervised-run.js --timeout-ms 600000 --label runner-tests -- node --test test-support/test/{supervised-run,full-run,pick-tests,node-concurrency,verifier-pane-cleanup}.test.js` | Exit 0, 64 passed | 74 s |
+| `node test-support/supervised-run.js --timeout-ms 600000 --label run-dir -- node --test test-support/test/run-dir.test.js` | Exit 0, 12 passed | 1 s |
+| `bash machine/test/run.sh machine/test/{service,switch-http,tool-machine-run}.test.js` | Exit 0, 202 passed | 67 s |
+| `bash machine/test/run.sh machine/test/commands.test.js` | Exit 0, 41 passed | 9 s |
+| `bash machine/test/run.sh machine/test/tool-machine-run.test.js` | Exit 0, 14 passed | 8 s |
+| `npm --prefix viewer test -- test/{app-hub,app-new-stub,app-command-card,app-harnesses,app-project-tools-card,wc-tool,server}.test.js` | Exit 0, 328 passed | 91 s |
+| `npm --prefix viewer test -- test/wc-tool.test.js` | Exit 0, 15 passed | 8 s |
+| `npm --prefix viewer run test:browser -- browser.spec.js` | Exit 0, 122 passed | 61 s |
+| `node test-support/check-browser-cleanup.js` | Exit 0, ordinary and launcher-SIGKILL cleanup passed | 8 s |
+| `bash machine/test/run.sh machine/test/service.test.js` | Exit 0, 174 passed | 65 s |
+| `bash machine/test/run.sh machine/test/switch-http.test.js` | Exit 0, 14 passed | 6 s |
+| `npm --prefix viewer test -- test/app-hub.test.js` | Exit 0, 160 passed | 86 s |
+| `npm --prefix viewer test -- test/app-command-card.test.js` | Exit 0, 42 passed | 16 s |
+| `npm --prefix viewer test -- test/app-new-stub.test.js` | Exit 0, 19 passed | 12 s |
+| `npm --prefix viewer test -- test/app-harnesses.test.js` | Exit 0, 21 passed | 11 s |
+| `npm --prefix viewer test -- test/app-project-tools-card.test.js` | Exit 0, 20 passed | 17 s |
+| `npm --prefix viewer test -- test/server.test.js` | Exit 0, 51 passed | 19 s |
+
+The standalone command-card check had one transient fixture error in the first run under parallel load. The same command then passed 42/42 twice and the grouped run passed 328/328. The rechecks used the same test code.
+
+The isolated browser probe reported both variants returning 143 with both owned groups gone. In the forced variant it confirmed both launchers were dead while the two paused browser groups remained alive during shutdown admission. The separate verifier-pane check passed by itself and as part of the 64 runner tests.
+
+Confirmatory tests used loopback listeners, isolated state and private tmux sockets. The final checks put rejecting systemd command shims and a no-op logger on PATH, while fixtures with more specific shims retained them.
+
+```text
+check-browser-cleanup: normal ok (chromium pgid=1035938, firefox pgid=1036015, groups=2, exit=143)
+check-browser-cleanup: launcher-sigkill ok (chromium pgid=1038476, firefox pgid=1038495, launchers=1037734,1037742, groups=2, exit=143)
+{"probe":"old setImmediate wait after rejected operation","observed":"fixture operation rejected before assigning release","elapsedMs":299,"cpuMs":323,"turns":213650}
+{"probe":"held response during baseline close","baselineStillWaitingAfterMs":300,"fixedCloseMs":0}
+```
+
+## Known gaps / residual risks
+
+- Local verification used Linux on hearth. macOS coverage is wired into CI. The local evidence does not establish the macOS result.
+- The historical socket and concurrent viewer stalls remain unconfirmed as causes of the old processes. The controlled probes reproduced the underlying spin, active HTTP teardown and detached descendant mechanisms.
+- The plan accepts simultaneous SIGKILL of the watchdog and everything that owns its cleanup. Run deadlines and isolated ownership still cover the tested caller-only cancellation paths.
+
+## Remediation rounds
+
+None.
