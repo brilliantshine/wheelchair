@@ -88,6 +88,7 @@ Empty.
 | Intent | minor | A newer matched turn should recover without relying on the old boundary. | upheld | Recover a newer enrolled turn on its own evidence. A merely newer completed transcript record cannot establish input ownership. |
 
 ### Round 2 — 2026-12-06
+**Lanes:** gemini / gemini-4-neon (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 1:** Explicit mixed-version opt-in and event routing. Separate a no-op or same-turn input from confirmed supersession, fence real and inferred ends, and persist the usage reading with completion. Resolve durable input receipts independently of delivery holds, including interrupted delivery across lead replacement.
 
