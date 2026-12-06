@@ -8,6 +8,16 @@ The lead talks with you and guides the work. A sub-lead divides an approved plan
 
 Source: `protocol/app/lead.md:3`, `protocol/app/sub-lead.md:4`, `protocol/app/worker.md:5`, `protocol/app/reviewer.md:5`, `protocol/app/verifier.md:5`, `protocol/app/mapper.md:5`, `protocol/app/designer.md:5`, `protocol/app/researcher.md:5`, `protocol/app/researcher.md:7`, `protocol/app/lead.md:269`, `protocol/app/lead.md:270`, `protocol/app/lead.md:271`, `protocol/app/lead.md:272`, `viewer/pages/settings.js:1032`, `viewer/pages/settings.js:1033`
 
+### How do I restart a live lead?
+
+On **Agents**, select an eligible live work-thread lead and press **Restart lead** near **Open terminal**. Eligible leads are live root leads with a launched session and a recorded checkout. Leads waiting for an account slot, assistant and project lead conversations, archived or handed-off threads, and other agent roles do not show **Restart lead**.
+
+**Confirm restart** ends the current turn and starts a fresh lead in the same thread. It keeps the conversation, queued messages, and saved work. **Cancel** leaves the lead running. While the restart is in progress, repeat submission is disabled and **Agents** shows **Restarting lead…**.
+
+On success, **Agents** refreshes and selects the replacement lead (or shows it waiting for an account slot), keeping any selection change you made while waiting. On refusal or failure, the error stays visible in the tab that started the restart, even after reloading it. If the old lead has already stopped and no replacement started, **Open thread to restart** opens the thread page for the existing stopped-lead recovery.
+
+Source: `viewer/pages/agents.js:423`, `viewer/pages/agents.js:458`, `viewer/pages/agents.js:471`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:40`, `viewer/app/API.md:200`, `protocol/app/lead.md:1190`, `protocol/app/cards.md:204`, `protocol/app/cards.md:212`
+
 ### Which AI providers can I use?
 
 The app lists Claude, GPT, Antigravity, Kimi Code and OpenRouter. Antigravity provides access to Gemini. An account is a login for a provider; use **Settings → AI providers** to manage providers and accounts, including **Leave it out** to disable a provider.
@@ -20,13 +30,13 @@ The app chooses an available account with room, or waits for a reset when no sui
 
 At a usage limit, Codex can run a GPT lead's turn on Luna. When Wheelchair detects the downgrade, it pauses queued messages and lets any newer input Codex already accepted finish. It resumes the same conversation on the assigned model using another eligible GPT account or waits for ordinary usage to become available on the current account. It restores the original reasoning effort when known. If the first turn fell back to Luna and Wheelchair has no record of the original effort, the continuation says Codex is using its default. The queued messages go through after recovery.
 
-Source: `viewer/app/balancer.js:111-128`, `viewer/app/sessions.js:1627-1637`, `connectors/codex/machine.js:427-467`, `viewer/app/lead-recovery.js:124-135`, `viewer/app/lead-recovery.js:250-320`, `viewer/app/lead-recovery.js:546-727`
+Source: `viewer/app/balancer.js:111-128`, `viewer/app/sessions.js:1757-1767`, `connectors/codex/machine.js:427-467`, `viewer/app/lead-recovery.js:124-135`, `viewer/app/lead-recovery.js:250-320`, `viewer/app/lead-recovery.js:546-727`
 
 ### How do observed usage, the weekly forecast and actual limits differ?
 
 **Observed usage** is the freshest weekly reading per account. The provider bar combines those readings by account weight. **The weekly forecast** estimates whether the provider will run out before its first refill if the observed pace continues. A short burst counts toward usage. A forecast warning requires evidence of sustained use. **Provider limits** can end a turn and hold an account until its reset. Wheelchair also checks **Leave for you (%)** when choosing an account for a start or switch. Both checks apply independently of the forecast.
 
-Source: `viewer/pages/settings.js:2404`, `viewer/pages/settings.js:2410`, `viewer/pages/settings.js:2694`, `viewer/pages/settings.js:2731`, `viewer/app/usage.js:64-73`, `viewer/app/usage.js:149-182`, `viewer/app/usage.js:208-220`, `viewer/app/usage.js:46-49`, `viewer/app/sessions.js:1148-1156`
+Source: `viewer/pages/settings.js:2404`, `viewer/pages/settings.js:2410`, `viewer/pages/settings.js:2694`, `viewer/pages/settings.js:2731`, `viewer/app/usage.js:64-73`, `viewer/app/usage.js:149-182`, `viewer/app/usage.js:208-220`, `viewer/app/usage.js:46-49`, `viewer/app/sessions.js:1244-1252`
 
 ### How are models chosen?
 
@@ -38,13 +48,13 @@ Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pa
 
 Open **Agents** to inspect the listed leads and their agents and open a session's terminal, a live text view of the agent. The terminal panel offers **Full screen**, **Pop out** and **Close**. A thread header (**Open in terminal**) and a session needs card (**Open terminal**) also open the terminal page; when opened from a thread, the terminal page's back link reads **← Back to thread** and returns to that thread, while opening it from **Agents** keeps **← Agents**.
 
-Source: `viewer/pages/agents.js:232`, `viewer/pages/agents.js:361`, `viewer/pages/agents.js:39`, `viewer/pages/agents.html:32`, `viewer/pages/thread.js:686`, `viewer/pages/thread.js:2314`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`
+Source: `viewer/pages/agents.js:288`, `viewer/pages/agents.js:361`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:32`, `viewer/pages/thread.js:687`, `viewer/pages/thread.js:2315`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`
 
 ### Can I hide the Agents sidebars on desktop?
 
 Yes. On screens 900px and wider when a lead tree is shown, hover over the divider beside the **Leads** list or the **Details** panel to reveal a chevron tab, or reach it with **Tab**, and press it (click, **Enter**, or **Space**) to hide that panel so the tree uses the freed space. Once a panel is hidden, hover at the matching left or right outer edge of the screen (or tab to the edge button) to reveal the chevron tab and show it again. Each panel's state is saved independently in your browser, your current selection stays intact, and narrower screens ignore the saved desktop states and keep the existing Leads, tree and details navigation.
 
-Source: `viewer/pages/agents.html:18-23`, `viewer/pages/agents.html:27-31`, `viewer/pages/agents.js:8-10`, `viewer/pages/nav.js:38-71`, `viewer/pages/app.css:150-169`, `viewer/pages/views.css:445-466`, `viewer/pages/views.css:478`
+Source: `viewer/pages/agents.html:18-23`, `viewer/pages/agents.html:27-31`, `viewer/pages/agents.js:59-61`, `viewer/pages/nav.js:38-71`, `viewer/pages/app.css:150-169`, `viewer/pages/views.css:453-474`, `viewer/pages/views.css:486`
 
 ### What are Internal agents on the Agents tree?
 
@@ -52,10 +62,10 @@ Open **Agents** and select a lead to see its tree. An **Internal** tile appears 
 
 **Working** means a start was observed. **Finished** means the provider reported a completed, failed or cancelled run. **No status reported** means wheelchair knows about the subagent but cannot determine its current state. Use **Show finished agents** to reveal finished Internal tiles. Each child has its own tile. The sidebar includes unknown entries only in the total.
 
-Source: `connectors/claude/machine.js:107`, `connectors/codex/machine.js:153`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:107`, `viewer/pages/agents.js:95`, `viewer/pages/agents.js:109`, `viewer/pages/agents.js:248`
+Source: `connectors/claude/machine.js:107`, `connectors/codex/machine.js:153`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:108`, `viewer/pages/agents.js:146`, `viewer/pages/agents.js:160`, `viewer/pages/agents.js:304`
 
 ### Where can I see archived packages?
 
 On **Agents**, open **Archived packages** in the sidebar to see archived coordinators and their member leads and items. The section starts closed each visit and appears when there are archived packages with a coordinator lead record. These trees are read-only; double-click a coordinator or member to open its thread.
 
-Source: `viewer/app/agents.js:143`, `viewer/pages/agents.js:6`, `viewer/pages/agents.js:235`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:361`, `viewer/app/agents.js:73`, `viewer/app/agents.js:76`
+Source: `viewer/app/agents.js:143`, `viewer/pages/agents.js:6`, `viewer/pages/agents.js:291`, `viewer/pages/agents.js:352`, `viewer/pages/agents.js:361`, `viewer/app/agents.js:74`, `viewer/app/agents.js:77`

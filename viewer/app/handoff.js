@@ -131,6 +131,7 @@ function refuseFrozen(hub, thread) {
   if (thread.handed_off) throw require('./state.js').appError(409, 'handed off');
 }
 function quietReason(hub, thread) {
+  if (require('./live-restart.js').isPending(thread)) return 'A lead restart is in progress';
   if ((thread.cards || []).some(c => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at)) return 'post-verification is still running';
   const sessions = thread.sessions || [];
   if (sessions.some((s) => s.role !== 'lead' && s.live) || (thread.asides || []).some((aside) => aside.status === 'open' || aside.turn)) return 'Agents are still working';

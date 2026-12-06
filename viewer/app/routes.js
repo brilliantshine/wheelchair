@@ -44,7 +44,7 @@ function send(response, status, body) {
     'cache-control': 'no-store',
   });
   response.end(JSON.stringify(body, (key, value) => {
-    if (privateCompletionFields.has(key) || packages.privateFields.has(key) || key === '_assistant_notices' || key === '_assistant_notice_episodes' || value?.source === 'consultation') return undefined;
+    if (privateCompletionFields.has(key) || packages.privateFields.has(key) || ['_assistant_notices', '_assistant_notice_episodes', '_live_restart', '_live_restart_history', '_ended_restart_identities'].includes(key) || value?.source === 'consultation') return undefined;
     return Array.isArray(value) ? value.filter(entry => entry?.source !== 'consultation') : value;
   }));
 }
@@ -254,8 +254,9 @@ async function upload(hub, request, response, url, id) {
   const thread = await hub.withThread(id, async () => {
     const current = await hub.thread(id);
     require('./handoff.js').refuseFrozen(hub, current);
+    if (!current.assistant) await settings.projectAdmission(hub, current.machine, current.project);
     const lead = current.sessions.find((session) => session.role === 'lead' && session.live);
-    if (current.archived || (!lead && !require('./threads.js').isUnopenedStub(hub, current))) throw appError(409, 'no live lead or thread is archived');
+    if (current.archived || (!lead && !require('./threads.js').isUnopenedStub(hub, current) && !(await require('./live-restart.js').canAcceptHeldInput(hub, current)))) throw appError(409, 'no live lead or thread is archived');
     hub.uploadsInFlight.set(id, (hub.uploadsInFlight.get(id) || 0) + 1);
     return current;
   });
@@ -303,7 +304,9 @@ async function removeProject(hub, body) {
   const key = settings.projectKey(machine, path);
   await hub.withProject(key, async () => {
     if (hub.removingProjects.has(key)) throw appError(409, 'This project is already being removed');
-    hub.removingProjects.add(key);
+    await settings.withProjectDispatch(hub, machine, path, () => {
+      hub.removingProjects.add(key);
+    });
     require('./consultation.js').projectRemoving(hub, key);
   });
   try {
@@ -335,7 +338,12 @@ async function removeProject(hub, body) {
       if (!settings.isDisconnected(value, machine, path)) value.disconnected_projects.push({ machine, path });
     });
     return { status: 200, body: { ok: true, machine, path, archived } };
-  } finally { hub.removingProjects.delete(key); }
+  } finally {
+    await settings.withProjectDispatch(hub, machine, path, () => {
+      hub.removingProjects.delete(key);
+    });
+    setImmediate(() => require('./live-restart.js').reconcileProject(hub, key).catch(() => {}));
+  }
 }
 
 async function pickerMachineName(hub, machine) {
@@ -973,6 +981,9 @@ async function listThreads(hub, lean = true, options = {}) {
       for (const field of privateCompletionFields) delete thread[field];
       for (const field of packages.privateFields) delete thread[field];
       delete thread._assistant_notice_episodes;
+      delete thread._live_restart;
+      delete thread._live_restart_history;
+      delete thread._ended_restart_identities;
       delete thread.local_run_id;
       delete thread.private_secret_admissions;
       delete thread.private_secret_admissions_by_delivery;
@@ -1187,8 +1198,13 @@ async function handleThreads(hub, request, response, url, bits, body) {
     const result = await hub.withThread(id, async () => {
       const thread = await hub.thread(id);
       require('./handoff.js').refuseFrozen(hub, thread);
+      if (thread.archived) throw appError(409, 'thread is archived');
+      if (!thread.assistant) await settings.projectAdmission(hub, thread.machine, thread.project);
       if (thread.project_lead) await require('./project-lead.js').guard(hub, thread);
       let lead = [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live);
+      if (!lead && !thread.project_lead && await require('./live-restart.js').canAcceptHeldInput(hub, thread)) {
+        lead = require('./live-restart.js').heldQueueTarget(thread);
+      }
       if (!lead && !thread.project_lead) throw appError(409, 'no live lead');
       if (!lead) return require('./project-lead.js').message(hub, thread, String(body.text || ''));
       if (thread.project_lead && lead.silent_wake) {
@@ -1248,6 +1264,9 @@ async function handleThreads(hub, request, response, url, bits, body) {
       const copy = { ...thread, ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), queues: publicQueues(thread.queues || {}), sessions: thread.sessions.map(publicSession) };
       delete copy._assistant_notices;
       delete copy._assistant_notice_episodes;
+      delete copy._live_restart;
+      delete copy._live_restart_history;
+      delete copy._ended_restart_identities;
       delete copy.local_run_id;
       delete copy.private_secret_admissions;
       delete copy.private_secret_admissions_by_delivery;
@@ -1262,6 +1281,9 @@ async function handleThreads(hub, request, response, url, bits, body) {
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'retry-handoff') return send(response, 200, await hub.runHandoffOperation(id));
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'cancel-handoff') return send(response, 200, await hub.cancelHandoff(id));
   if (request.method === 'POST' && bits[2] === 'restart') {
+    if (body && (Object.hasOwn(body, 'expected_lead') || Object.hasOwn(body, 'attempt_id'))) {
+      return send(response, 200, await hub.liveRestartLead(id, body));
+    }
     return send(response, 201, publicSession(await hub.restartLead(id)));
   }
   if (request.method === 'POST' && bits[2] === 'archive') {

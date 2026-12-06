@@ -160,15 +160,15 @@ class State {
     return normalizeThread(thread);
   }
 
-  async save(thread, { shouldCommit, shouldPublish, beforeCommit } = {}) {
+  async save(thread, { shouldCommit, shouldPublish, beforeCommit, afterDurable } = {}) {
     const file = this.threadPath(thread.id);
     return this.queued(file, async () => {
       const previous = await readJson(file, null);
       if (previous) normalizeThread(previous);
       const committed = await this.withSettingsLock(async () => {
         const settings = await this.settings(null);
-        if (shouldCommit && !(await shouldCommit(settings))) return false;
-        if (beforeCommit) await beforeCommit(thread, previous);
+        if (shouldCommit && !(await shouldCommit(settings, previous))) return false;
+        if (beforeCommit && (await beforeCommit(thread, previous, settings)) === false) return false;
         // A caller can save a thread it read before reconciliation updated its private record.
         if (previous?._package_reconcile) thread._package_reconcile = previous._package_reconcile;
         require('./packages.js').prepareThreadWrite(previous, thread);
@@ -180,6 +180,7 @@ class State {
         if (await atomicWrite(file, json(thread), 0o600, shouldPublish) === false) return false;
         this.threadCache.delete(file);
         this.afterThreadWrite?.(thread);
+        if (afterDurable) afterDurable(thread, settings);
         return true;
       });
       if (!committed) return null;

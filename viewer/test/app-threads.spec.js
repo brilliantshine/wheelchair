@@ -450,6 +450,35 @@ for (const [label, size] of SIZES) {
       await expect(page.locator('#msg')).toHaveValue('');
     });
 
+    test('uploaded attachment reference survives failed message send and reload', async ({ page }) => {
+      const made = await ctx.make({ cli: 'claude' });
+      await open(page, made.id);
+      await page.locator('#msg').fill('with attachment');
+      await page.locator('#attachment-input').setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('hello file') });
+      await expect(page.locator('#attachments .attachment-chip')).toContainText('note.txt');
+
+      let uploads = 0;
+      await page.route(`**/threads/${made.id}/uploads*`, route => { uploads++; return route.continue(); });
+      await page.route(`**/threads/${made.id}/messages`, route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'send failed' }) }), { times: 1 });
+
+      await page.locator('#send').click();
+      await expect(page.locator('#error')).toContainText('send failed');
+      expect(uploads).toBe(1);
+
+      await page.reload();
+      await expect(page.locator('#msg')).toHaveValue('with attachment');
+      await expect(page.locator('#attachments .attachment-chip')).toContainText('note.txt');
+
+      const msgReq = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/threads/${made.id}/messages`));
+      await page.locator('#send').click();
+      const body = (await msgReq).postDataJSON();
+      expect(body.text).toContain('with attachment');
+      expect(body.text).toMatch(/\[attached: .*note\.txt\]/);
+      expect(uploads).toBe(1);
+      await expect(page.locator('#msg')).toHaveValue('');
+      await expect(page.locator('#attachments .attachment-chip')).toHaveCount(0);
+    });
+
     test('send now hands a queued message to a busy lead', async ({ page }) => {
       const made = await ctx.make({ cli: 'claude' });
       const at = new Date().toISOString();
@@ -721,37 +750,48 @@ for (const [label, size] of SIZES) {
       await expect(page.locator('#pinned .card-approval')).toContainText('Codex is signed out');
       await noSideScroll(page);
 
-      const pressTo = (cardId) => page.waitForRequest((r) =>
-        r.method() === 'POST' && r.url().endsWith(`/threads/${id}/cards/${cardId}/press`));
+      const pressTo = (cardId) => {
+        const pathSuffix = `/threads/${id}/cards/${cardId}/press`;
+        return {
+          req: page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(pathSuffix)),
+          res: page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(pathSuffix)),
+        };
+      };
+      const settlePress = async (press) => {
+        const res = await press.res;
+        expect(res.ok()).toBe(true);
+        await page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith(`/threads/${id}/chat`));
+        return press.req;
+      };
 
-      let req = pressTo(q.id);
+      let press = pressTo(q.id);
       await qc.locator('.opt', { hasText: 'Light' }).click();
-      expect((await req).postDataJSON()).toEqual({ action: 'picked', value: 'Light' });
+      expect((await settlePress(press)).postDataJSON()).toEqual({ action: 'picked', value: 'Light' });
       await expect(qc.locator('.opt').first()).toBeDisabled();
-      await expect(qc.locator('.answered-tag')).toBeVisible();
+      await expect(qc.locator('.answered-tag')).toHaveText(/You picked Light/);
 
-      req = pressTo(ap.id);
+      press = pressTo(ap.id);
       await page.locator('#pinned').getByRole('button', { name: 'Talk about this' }).click();
-      expect((await req).postDataJSON()).toEqual({ action: 'talk', value: 'Moves lose work' });
+      expect((await settlePress(press)).postDataJSON()).toEqual({ action: 'talk', value: 'Moves lose work' });
 
       // The link stays hidden until the line is hovered.
       const leftRow = page.locator('.card-done .bullet', { hasText: 'Resize terminal' });
       await expect(leftRow.getByRole('button', { name: 'Start a thread about it' })).toHaveCSS('opacity', '0');
       await leftRow.hover();
-      req = pressTo(dn.id);
+      press = pressTo(dn.id);
       await leftRow.getByRole('button', { name: 'Start a thread about it' }).click();
-      expect((await req).postDataJSON()).toEqual({ action: 'start-thread', value: 'Resize terminal' });
+      expect((await settlePress(press)).postDataJSON()).toEqual({ action: 'start-thread', value: 'Resize terminal' });
 
       // Every can_do entry offers it too, with the same press form.
       const doRow = page.locator('.card-done .bullet', { hasText: 'Use it' });
       await doRow.hover();
-      req = pressTo(dn.id);
+      press = pressTo(dn.id);
       await doRow.getByRole('button', { name: 'Start a thread about it' }).click();
-      expect((await req).postDataJSON()).toEqual({ action: 'start-thread', value: 'Use it' });
+      expect((await settlePress(press)).postDataJSON()).toEqual({ action: 'start-thread', value: 'Use it' });
 
-      req = pressTo(ideaCard.id);
+      press = pressTo(ideaCard.id);
       await page.locator('#pinned .card-idea').getByRole('button', { name: 'Remove' }).click();
-      expect((await req).postDataJSON()).toEqual({ action: 'removed', value: 'dark mode' });
+      expect((await settlePress(press)).postDataJSON()).toEqual({ action: 'removed', value: 'dark mode' });
     });
 
     test('approval: Start building enabled when Ready and presses; offer press', async ({ page }) => {
@@ -1580,5 +1620,55 @@ test.describe('board lane visibility in threads', () => {
     await expect(assistantRow).toBeVisible();
     await expect(assistantRow.locator('.dotmark')).toHaveClass(/blue/);
     await expect(assistantRow.locator('.badge.warn')).toHaveText('2 needs you');
+  });
+
+  test('thread queue hold suppresses stopped control, holds composer/Send now, and restores stopped control when settled', async ({ page }) => {
+    const t = await make('Restart hold');
+    const leadSession = { name: 'lead-hold', role: 'lead', live: false, ready: true, queue: [{ text: 'Queued before restart', at: new Date().toISOString(), source: 'user' }] };
+    await ctx.patch(t.id, x => {
+      x.sessions = [leadSession];
+    });
+    let restartPending = true;
+    let restartCanQueue = true;
+    let sendNowBlocked = true;
+    await page.route(`**/api/threads/${t.id}/chat*`, async route => {
+      const response = await route.fetch();
+      const body = await response.json();
+      body.thread.restart_pending = restartPending;
+      body.thread.restart_can_queue = restartCanQueue;
+      body.thread.restart_send_now_blocked = sendNowBlocked;
+      if (restartPending) body.queued = 1;
+      await route.fulfill({ status: response.status(), headers: response.headers(), json: body });
+    });
+
+    await page.goto(`${ctx.server.url}/app/thread?id=${t.id}`);
+    await expect(page.locator('#dead')).toBeHidden();
+    await expect(page.locator('#queued-note')).toHaveText('1 queued: waiting for the restarted lead');
+    await expect(page.locator('#msg')).toBeEnabled();
+    await expect(page.locator('#msg')).toHaveAttribute('placeholder', 'Message will queue until the new lead is ready');
+    await expect(page.locator('.bubble.human.pending .send-now')).toHaveCount(0);
+
+    // Even if a replacement lead is live, restart_send_now_blocked keeps Send now hidden until fresh context receipt.
+    await ctx.patch(t.id, x => {
+      x.sessions[0].live = true;
+    });
+    restartPending = false;
+    restartCanQueue = false;
+    sendNowBlocked = true;
+    await page.reload();
+    await expect(page.locator('.bubble.human.pending .send-now')).toHaveCount(0);
+
+    sendNowBlocked = false;
+    await page.reload();
+    await expect(page.locator('.bubble.human.pending .send-now')).toHaveCount(1);
+
+    // Failed settlement with no live lead restores the stopped recovery panel (#dead).
+    await ctx.patch(t.id, x => {
+      x.sessions[0].live = false;
+    });
+    await page.reload();
+    await expect(page.locator('#dead')).toBeVisible();
+    await expect(page.locator('#msg')).toBeDisabled();
+    await expect(page.locator('#msg')).toHaveAttribute('placeholder', 'No live lead');
   });
 });

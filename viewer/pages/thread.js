@@ -473,11 +473,12 @@
   function liveLead() { return leads().some((s) => s.live); }
   // The composer's own test for whether a message can go: the Send button and the spot-comment buttons share it.
   // A project lead with no live lead takes one too: sending it starts the lead.
-  const leadReachable = () => liveLead() || !!thread().project_lead;
+  const heldQueueOpen = () => Boolean(thread().restart_can_queue);
+  const leadReachable = () => liveLead() || !!thread().project_lead || heldQueueOpen();
   function canSendNow() { return leadReachable() && !thread().archived && !frozen(); }
   function cantSendWhy() {
     const t = thread();
-    return t.archived ? 'the thread is archived' : frozen() ? 'the thread is being handed off' : !leadReachable() ? "the lead isn't running" : '';
+    return t.archived ? 'the thread is archived' : frozen() ? 'the thread is being handed off' : t.restart_pending && !liveLead() ? 'the lead is restarting' : !leadReachable() ? "the lead isn't running" : '';
   }
   // Mid-turn: a delivered message the lead has not finished answering.
   function leadWorking() { return leads().some((s) => s.live && s.ready && s.turn_ended === false); }
@@ -1317,7 +1318,7 @@
     // reload and wins over this tab's own older one; a failure never published stays local.
     const shownError = (t.lead_start_error && t.lead_start_error.message) || startError || '';
     // A project lead that was never started has not stopped; one that failed to start has.
-    const dead = !t.archived && !frozen() && (leads().length > 0 || t.imported || t.assistant || shownError) && !liveLead();
+    const dead = !t.archived && !frozen() && !t.restart_pending && (leads().length > 0 || t.imported || t.assistant || shownError) && !liveLead();
     deadEl.hidden = !dead;
     if (!dead) return;
     deadEl.textContent = '';
@@ -1623,7 +1624,7 @@
       return false;
     });
     const shown = [...delivered.map((p) => ({ text: p.text, queued: null, sent: p.sent })), ...waiting.map((q) => ({ text: q.text, queued: q }))];
-    const canSendNow = lead && lead.live && lead.ready && !lead.permission_open && !lead.needs_open
+    const canSendNow = !thread().restart_pending && !thread().restart_send_now_blocked && lead && lead.live && lead.ready && !lead.permission_open && !lead.needs_open
       && !(lead.limited_until && Date.parse(lead.limited_until) > Date.now()) && !thread().archived;
     for (const p of shown) {
       const shownText = pendingText(p.text);
@@ -2993,14 +2994,14 @@
       sync('stub', [t.stub, t.sessions.length, t.archived, frozen(), Boolean(t.package_of), t.depends_on_parent, t.ready, Boolean(t.saving_files), t.title, t.context, t.parent_pr_url, Boolean(stubRecovery)], renderStub);
     }
     sync('wait', [waitingLine(), accountNames], renderWait);
-    sync('dead', [t.sessions.map((s) => [s.name, s.live]), t.archived, t.handed_off, t.handoff_op, t.imported, startError, t.lead_start_error && t.lead_start_error.message], renderDead);
+    sync('dead', [t.sessions.map((s) => [s.name, s.live]), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), t.imported, startError, t.lead_start_error && t.lead_start_error.message], renderDead);
     sync('pinned', [data.pinned, data.cards.map((c) => [c.answered, c.answered_value, c.answered_by, c.retracted_at]), ideaOpen, deferredOpen, progressOpen, pinsFolded, cardErrors, t.handed_off, t.handoff_op, t.imported], renderPinned);
     const nearBottom = place.near;
     let changed = false;
     const leadNow = leadSession();
     // Preserve chat text selections until they clear. A double click can select a card's
     // text while submitting it, and that card still needs to show the saved answer.
-    const chatSig = JSON.stringify([data.items, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, t.imported, t.kept_files, data.cards, data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
+    const chatSig = JSON.stringify([data.items, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), Boolean(t.restart_send_now_blocked), t.imported, t.kept_files, data.cards, data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
     // An import moving the cutoff (or a hand-off starting) must not wait for the selection:
     // what came before the import has to leave the chat at once.
     const cutoff = JSON.stringify([t.imported && t.imported.at, Boolean(t.handed_off)]);
@@ -3025,13 +3026,13 @@
     syncJump();
     const queuedTotal = Math.max(data.queued, pending.filter((p) => !p.sent).length);
     queuedNote.hidden = queuedTotal === 0;
-    queuedNote.textContent = queuedTotal + (t.project_lead && !liveLead() ? ' queued: waiting for the lead to start' : ' queued: waiting for the lead to finish its turn');
+    queuedNote.textContent = queuedTotal + (t.restart_pending ? ' queued: waiting for the restarted lead' : t.project_lead && !liveLead() ? ' queued: waiting for the lead to start' : ' queued: waiting for the lead to finish its turn');
     const canSend = canSendNow();
     const credBlocked = syncComposerGuard();
     msgEl.disabled = !canSend || uploading; sendBtn.disabled = !canSend || uploading || credBlocked; $('attach').disabled = !canSend || uploading;
     const messageLabel = t.assistant ? 'Message the assistant' : t.project_lead ? 'Message the project lead' : 'Message the lead';
     document.querySelector('label[for=msg]').textContent = messageLabel;
-    msgEl.placeholder = (canSend && credBlocked) ? 'Draft paused before sending…' : (canSend ? messageLabel : (t.archived ? 'Archived' : 'No live lead'));
+    msgEl.placeholder = (canSend && credBlocked) ? 'Draft paused before sending…' : canSend ? (t.restart_pending ? 'Message will queue until the new lead is ready' : messageLabel) : (t.archived ? 'Archived' : t.restart_pending ? 'Restarting lead…' : 'No live lead');
   }
 
   // The newest chat item this page has shown, for the pop-up's unread dot. Only moves forward.
@@ -3193,14 +3194,22 @@
     uploading = true; renderAttachments(); render();
     try {
       const paths = [];
-      for (const file of sending) {
+      for (let i = 0; i < sending.length; i++) {
+        const file = sending[i];
         if (file.uploaded) { paths.push(file.path); continue; }
         let res;
         try {
           res = await fetch(T + '/uploads?name=' + encodeURIComponent(file.name), { method: 'POST', headers: { 'content-type': file.type || 'application/octet-stream' }, body: file });
           const out = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
-          paths.push(out.path);
+          const uploadedPath = out.path;
+          const uploadedFile = (typeof out.file === 'string' && out.file) ? out.file : String(uploadedPath || '').split('/').pop();
+          const ref = { uploaded: true, path: uploadedPath, file: uploadedFile, name: file.name || uploadedFile.replace(/^[0-9]+-/, '') };
+          const atIdx = attachments.indexOf(file);
+          if (atIdx >= 0) attachments[atIdx] = ref;
+          sending[i] = ref;
+          saveDraftFiles();
+          paths.push(uploadedPath);
         } catch (e) { throw new Error('Upload failed: ' + e.message); }
       }
       const message = [text, paths.map((path) => '[attached: ' + path + ']').join('\n')].filter(Boolean).join('\n\n');

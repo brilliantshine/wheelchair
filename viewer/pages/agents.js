@@ -4,6 +4,57 @@
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   const button = (text, fn, cls = '') => { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; };
   let data = { leads: [], machines: [] }, threads = [], term = null, termName = null, archivedOpen = false, showFinished = false, pathObserver = null, redrawPaths = null, pop = null, infoOpen = false, redrawPop = null, popKeep = null, placePopNow = null, deckNow = [], lastLead = null, popTop = null, selectedPackageItem = null;
+  const restartStates = new Map();
+  const RESTART_STORAGE_KEY = 'wheelchair.agents.restartStates';
+  function saveRestartStates() {
+    const out = {};
+    for (const [threadId, s] of restartStates.entries()) {
+      if ((s.phase !== 'pending' && s.phase !== 'failed') || !s.attemptId || !s.expectedLead) continue;
+      out[threadId] = {
+        phase: s.phase,
+        expectedLead: s.expectedLead,
+        selectedReplacement: s.selectedReplacement || null,
+        attemptId: s.attemptId,
+        error: s.error || '',
+        recovery: Boolean(s.recovery),
+      };
+    }
+    try {
+      if (Object.keys(out).length) sessionStorage.setItem(RESTART_STORAGE_KEY, JSON.stringify(out));
+      else sessionStorage.removeItem(RESTART_STORAGE_KEY);
+    } catch (_) {}
+  }
+  function loadRestartStates() {
+    let raw = null;
+    try { raw = JSON.parse(sessionStorage.getItem(RESTART_STORAGE_KEY) || 'null'); } catch (_) { raw = null; }
+    if (!raw || typeof raw !== 'object') return;
+    for (const [threadId, s] of Object.entries(raw)) {
+      if (!s || typeof s !== 'object') continue;
+      if (s.phase !== 'pending' && s.phase !== 'failed') continue;
+      if (typeof s.attemptId !== 'string' || !s.attemptId || typeof s.expectedLead !== 'string' || !s.expectedLead) continue;
+      restartStates.set(threadId, {
+        phase: s.phase,
+        expectedLead: s.expectedLead,
+        selectedReplacement: typeof s.selectedReplacement === 'string' && s.selectedReplacement ? s.selectedReplacement : null,
+        attemptId: s.attemptId,
+        error: typeof s.error === 'string' ? s.error : '',
+        recovery: Boolean(s.recovery),
+        inFlight: false,
+        needsRetry: s.phase === 'pending',
+        retryTimer: null,
+      });
+    }
+  }
+  loadRestartStates();
+  const newAttemptId = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `att-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+  const isSameSelection = (threadId, expectedLead, replacement = null) => {
+    const u = new URL(location.href);
+    const agent = u.searchParams.get('agent');
+    return u.searchParams.get('lead') === threadId
+      && (agent === expectedLead || (replacement && agent === replacement))
+      && !u.searchParams.get('internal')
+      && !selectedPackageItem;
+  };
   window.addEventListener('resize', () => redrawPaths?.());
   const agentsView = document.querySelector('.agents-view');
   window.WCEdgeTabs.bind({ button: 'agents-list-collapse', target: agentsView, collapsedClass: 'list-collapsed', storageKey: 'wheelchair.agents.listCollapsed', label: 'the leads list' });
@@ -227,8 +278,13 @@
     if (selectedPackageItem && (!lead || lead.thread_id !== selectedPackageItem.leadId || !Array.isArray(lead.package_items) || selected || selectedInternal)) selectedPackageItem = null;
     const selectedPackage = lead && selectedPackageItem ? lead.package_items.find(item => packageItemKey(item) === selectedPackageItem.itemId) || null : null;
     if (selectedPackageItem && !selectedPackage) selectedPackageItem = null;
+    const ghostRestart = !selected && !selectedInternal && !selectedPackage && lead && (() => {
+      const rs = restartStates.get(lead.thread_id);
+      const agentParam = u.searchParams.get('agent');
+      return rs && (rs.phase === 'pending' || rs.phase === 'failed') && agentParam && (rs.expectedLead === agentParam || rs.selectedReplacement === agentParam) ? rs : null;
+    })();
     if (term && (lead?.archived || !selected || selected.name !== termName)) { if (!lead?.archived && selected?.live) { term.retarget(options(selected)); termName = selected.name; $('agents-terminal-title').textContent = selected.display_title || selected.role; } else closeTerm(); }
-    root.className = `agents-layout${requested || selected || selectedInternal || selectedPackage ? ' has-lead' : ''}${selected || selectedInternal ? ' has-agent' : ''}${selectedPackage ? ' package-item-selected' : ''}`;
+    root.className = `agents-layout${requested || selected || selectedInternal || selectedPackage ? ' has-lead' : ''}${selected || selectedInternal || ghostRestart ? ' has-agent' : ''}${selectedPackage ? ' package-item-selected' : ''}`;
     const sidebar = el('aside','agents-sidebar'); sidebar.id = 'agents-list'; sidebar.append(el('h1','','Agents'));
     function entry(l) { const b = button('', () => go(l.thread_id), `agents-entry${lead === l ? ' selected' : ''}`); const top = el('div','agents-entry-top'); const isPackage = Array.isArray(l.package_items); top.append(el('strong','',isPackage ? 'Coordinator' : l.lead_name || 'Lead'), el('span','agents-tag',isPackage ? 'Package' : l.project || '')); b.append(top, el('div','agents-entry-title',l.thread_title || ''), el('div','agents-muted',isPackage ? `Package · ${l.package_items.length} ${l.package_items.length === 1 ? 'member' : 'members'}` : [l.stage && (({idea:'Idea',planning:'Planning',review:'Review',ready:'Ready to build',building:'Building',verifying:'Verifying',verified:'Verified',done:'Done',merged:'Merged'})[String(l.stage).toLowerCase()] || l.stage), leadAgentCount(l.counts, l.session)].filter(Boolean).join(' · '))); if (l.session?.state === 'needs-you') b.append(el('div','agents-needs','Needs you')); return b; }
     live.forEach(l => sidebar.append(entry(l)));
@@ -358,12 +414,201 @@
       const pkgKey = packageItemKey(selectedPackage);
       renderPackageDetails(side, selectedPackage);
       if (kept.packageItem === pkgKey) side.scrollTop = kept.side;
-    } else if (selected) { side.append(button(`‹ ${lead.lead_name || 'Lead'}`, () => go(lead.thread_id), 'agents-back'),el('div','agents-role',selected.role || 'agent'),el('h2','',selected.display_title || selected.role || 'Agent'),el('p','agents-muted',[selected.model,selected.effort].filter(Boolean).join(' · ')),...(selected.account_name ? [el('p','agents-muted',`Account: ${selected.account_name}${selected.moved_from ? ` · moved from ${selected.moved_from}` : ''}`)] : []),el('p','agents-muted',lead.machine || ''),el('p','agents-muted',duration(selected)),el('p','agents-side-status',status(selected))); if (selected.result_summary) side.append(el('h3','agents-report-head','Report'),el('p','agents-report',selected.result_summary)); if (selected.live && !lead.archived) side.append(button('Open terminal', () => openTerm(selected), 'primary')); if (selected.has_brief) side.append(button('Read its brief', async () => { try { const res = await fetch(`/wheelchair/api/sessions/${encodeURIComponent(selected.name)}/brief`); if (!res.ok) throw new Error(`HTTP ${res.status}`); $('brief-text').textContent = (await res.json()).brief; } catch (e) { $('brief-text').textContent = `Could not load brief: ${e.message}`; } $('brief-dialog').showModal(); })); side.append(activityPanel(selected, lead, nodes(lead.session))); } else side.append(el('p','agents-muted','Select an agent to see details.')); root.append(side);
+    } else if (selected) {
+      side.append(button(`‹ ${lead.lead_name || 'Lead'}`, () => go(lead.thread_id), 'agents-back'),el('div','agents-role',selected.role || 'agent'),el('h2','',selected.display_title || selected.role || 'Agent'),el('p','agents-muted',[selected.model,selected.effort].filter(Boolean).join(' · ')),...(selected.account_name ? [el('p','agents-muted',`Account: ${selected.account_name}${selected.moved_from ? ` · moved from ${selected.moved_from}` : ''}`)] : []),el('p','agents-muted',lead.machine || ''),el('p','agents-muted',duration(selected)),el('p','agents-side-status',status(selected)));
+      if (selected.result_summary) side.append(el('h3','agents-report-head','Report'),el('p','agents-report',selected.result_summary));
+      if (selected.live && !lead.archived) side.append(button('Open terminal', () => openTerm(selected), 'primary'));
+      const rs = restartStates.get(lead.thread_id);
+      const pendingRestart = (rs && rs.phase === 'pending') || lead.restart?.state === 'pending';
+      if (selected === lead.session && selected.live && !lead.archived && lead.restart_eligible === true) {
+        const restartBtn = button(pendingRestart ? 'Restarting…' : 'Restart lead', () => {
+          if (pendingRestart) return;
+          restartStates.set(lead.thread_id, { phase: 'confirming', expectedLead: selected.name, attemptId: null, error: '', recovery: false, inFlight: false, needsRetry: false });
+          saveRestartStates();
+          render();
+        }, 'danger');
+        restartBtn.disabled = pendingRestart;
+        side.append(restartBtn);
+      }
+      if (selected.has_brief) side.append(button('Read its brief', async () => { try { const res = await fetch(`/wheelchair/api/sessions/${encodeURIComponent(selected.name)}/brief`); if (!res.ok) throw new Error(`HTTP ${res.status}`); $('brief-text').textContent = (await res.json()).brief; } catch (e) { $('brief-text').textContent = `Could not load brief: ${e.message}`; } $('brief-dialog').showModal(); }));
+      if (selected === lead.session) renderRestartPanel(side, lead, selected, rs);
+      side.append(activityPanel(selected, lead, nodes(lead.session)));
+    } else if (ghostRestart) {
+      side.append(button(`‹ ${lead.lead_name || 'Lead'}`, () => go(lead.thread_id), 'agents-back'), el('div', 'agents-role', 'lead'), el('h2', '', lead.thread_title || lead.lead_name || 'Lead'));
+      renderRestartPanel(side, lead, null, ghostRestart);
+      side.dataset.agent = ghostRestart.expectedLead;
+      if (kept.agent === ghostRestart.expectedLead) side.scrollTop = kept.side;
+    } else side.append(el('p','agents-muted','Select an agent to see details.')); root.append(side);
     if (selected) { side.dataset.agent = selected.name; if (kept.agent === selected.name) side.scrollTop = kept.side; }
     const sameSelection = selectedInternal ? selectedInternal.key === kept.internal : selectedPackage ? packageItemKey(selectedPackage) === kept.packageItem : selected ? selected.name === kept.agent : !kept.internal && !kept.packageItem && !kept.agent;
     if (lead.thread_id === lastLead && sameSelection) scrollTo(scrollX, kept.page);
     lastLead = lead.thread_id; placePopNow?.(popTop); popTop = null;
   }
-  async function refresh() { try { const [a,t] = await Promise.all([fetch('/wheelchair/api/agents'),fetch('/wheelchair/api/threads?view=list')]); if (!a.ok) throw new Error(`agents ${a.status}`); data = await a.json(); threads = t.ok ? (await t.json()).threads || [] : []; if (active.size) pending = true; else render(); $('error').hidden = true; } catch (e) { $('error').textContent = `Could not load agents: ${e.message}`; $('error').hidden = false; } }
+  function renderRestartPanel(side, lead, selected, rs) {
+    const active = rs && (!selected || rs.expectedLead === selected.name || rs.selectedReplacement === selected.name);
+    if (active && rs.phase === 'confirming' && selected) {
+      const box = el('div', 'agents-restart-confirm');
+      box.setAttribute('role', 'region');
+      box.setAttribute('aria-label', 'Confirm lead restart');
+      const actions = el('div', 'agents-restart-actions');
+      actions.append(
+        button('Confirm restart', () => startRestart(lead, selected), 'danger'),
+        button('Cancel', () => { restartStates.delete(lead.thread_id); saveRestartStates(); render(); })
+      );
+      box.append(el('p', '', 'Restarting ends the current turn and starts a new lead. The thread, conversation, and saved work are kept.'), actions);
+      side.append(box);
+      return;
+    }
+    if ((active && rs.phase === 'pending') || (!rs && lead.restart?.state === 'pending')) {
+      const note = el('p', 'agents-restart-status', 'Restarting lead…');
+      note.setAttribute('role', 'status');
+      side.append(note);
+      return;
+    }
+    if (active && rs.phase === 'failed' && rs.error) {
+      const box = el('div', 'agents-restart-feedback');
+      box.setAttribute('role', 'alert');
+      box.append(el('p', 'agents-restart-error', rs.error));
+      if (rs.recovery && !lead.session?.live) {
+        const link = el('a', 'agents-restart-recovery', 'Open thread to restart');
+        link.href = `/wheelchair/app/thread?id=${encodeURIComponent(lead.thread_id)}`;
+        box.append(link);
+      }
+      side.append(box);
+    }
+  }
+  function clearRetryTimer(state) {
+    if (state?.retryTimer) {
+      clearTimeout(state.retryTimer);
+      state.retryTimer = null;
+    }
+  }
+  function scheduleRetryAttempt(threadId, state) {
+    if (restartStates.get(threadId) !== state || state.phase !== 'pending' || !state.needsRetry || state.inFlight || state.retryTimer) return;
+    state.retryTimer = setTimeout(() => {
+      state.retryTimer = null;
+      if (restartStates.get(threadId) !== state || state.phase !== 'pending' || !state.needsRetry || state.inFlight) return;
+      state.needsRetry = false;
+      void submitRestartAttempt(threadId, state);
+    }, 1000);
+  }
+  async function applyRestartOutcome(threadId, state, out, { skipRefresh = false } = {}) {
+    if (restartStates.get(threadId) !== state) return false;
+    if (!out || (out.attempt_id && out.attempt_id !== state.attemptId)) return false;
+    if (out.state === 'pending') {
+      state.phase = 'pending';
+      state.needsRetry = false;
+      clearRetryTimer(state);
+      if (out.replacement && isSameSelection(threadId, state.expectedLead, state.selectedReplacement)) {
+        const u = new URL(location.href);
+        if (u.searchParams.get('agent') !== out.replacement) {
+          u.searchParams.set('agent', out.replacement);
+          history.replaceState(null, '', u);
+        }
+        state.selectedReplacement = out.replacement;
+      }
+      saveRestartStates();
+      if (!skipRefresh) await refresh();
+      return true;
+    }
+    if (out.state === 'succeeded') {
+      clearRetryTimer(state);
+      if (out.replacement && isSameSelection(threadId, state.expectedLead, state.selectedReplacement)) {
+        const u = new URL(location.href);
+        u.searchParams.set('agent', out.replacement);
+        history.replaceState(null, '', u);
+      }
+      restartStates.delete(threadId);
+      saveRestartStates();
+      if (!skipRefresh) await refresh();
+      return true;
+    }
+    if (out.state === 'failed') {
+      clearRetryTimer(state);
+      state.phase = 'failed';
+      state.error = out.error || 'Could not restart the lead.';
+      state.recovery = Boolean(out.recovery);
+      state.needsRetry = false;
+      saveRestartStates();
+      if (!skipRefresh) await refresh();
+      return true;
+    }
+    return false;
+  }
+  async function reconcilePendingAttempt(threadId, state) {
+    state.needsRetry = true;
+    await refresh();
+    scheduleRetryAttempt(threadId, state);
+  }
+  async function submitRestartAttempt(threadId, state) {
+    if (restartStates.get(threadId) !== state || state.inFlight) return;
+    clearRetryTimer(state);
+    state.inFlight = true;
+    try {
+      const res = await fetch(`/wheelchair/api/threads/${encodeURIComponent(threadId)}/restart`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ expected_lead: state.expectedLead, attempt_id: state.attemptId }),
+      });
+      const out = await res.json().catch(() => ({}));
+      if (restartStates.get(threadId) !== state) return;
+      state.inFlight = false;
+      if (res.status >= 400 && res.status < 500) {
+        clearRetryTimer(state);
+        state.phase = 'failed';
+        state.error = out.detail || out.error || `Could not restart the lead (HTTP ${res.status}).`;
+        state.recovery = Boolean(out.recovery);
+        state.needsRetry = false;
+        saveRestartStates();
+        await refresh();
+        return;
+      }
+      if (!res.ok) {
+        await reconcilePendingAttempt(threadId, state);
+        return;
+      }
+      await applyRestartOutcome(threadId, state, out);
+    } catch (_) {
+      if (restartStates.get(threadId) !== state) return;
+      state.inFlight = false;
+      await reconcilePendingAttempt(threadId, state);
+    }
+  }
+  function startRestart(lead, selected) {
+    const existing = restartStates.get(lead.thread_id);
+    if (existing?.phase === 'pending' || lead.restart?.state === 'pending') return;
+    clearRetryTimer(existing);
+    const state = {
+      phase: 'pending',
+      expectedLead: selected.name,
+      selectedReplacement: null,
+      attemptId: newAttemptId(),
+      error: '',
+      recovery: false,
+      inFlight: false,
+      needsRetry: false,
+      retryTimer: null,
+    };
+    restartStates.set(lead.thread_id, state);
+    saveRestartStates();
+    render();
+    void submitRestartAttempt(lead.thread_id, state);
+  }
+  async function reconcileRestartStatesFromData() {
+    for (const [threadId, state] of [...restartStates.entries()]) {
+      if (state.phase !== 'pending') continue;
+      const lead = (data.leads || []).find(l => l.thread_id === threadId);
+      if (!lead) continue;
+      const match = lead.restart?.attempt_id === state.attemptId
+        ? lead.restart
+        : (Array.isArray(lead.restart_history) ? lead.restart_history.find(item => item && item.attempt_id === state.attemptId) : null);
+      if (match) {
+        await applyRestartOutcome(threadId, state, match, { skipRefresh: true });
+      } else if (state.needsRetry && !state.inFlight && !state.retryTimer) {
+        scheduleRetryAttempt(threadId, state);
+      }
+    }
+  }
+  async function refresh() { try { const [a,t] = await Promise.all([fetch('/wheelchair/api/agents'),fetch('/wheelchair/api/threads?view=list')]); if (!a.ok) throw new Error(`agents ${a.status}`); data = await a.json(); threads = t.ok ? (await t.json()).threads || [] : []; await reconcileRestartStatesFromData(); if (active.size) pending = true; else render(); $('error').hidden = true; } catch (e) { $('error').textContent = `Could not load agents: ${e.message}`; $('error').hidden = false; } }
   refresh(); window.wcPoller(refresh,5000); setInterval(() => { for (const n of document.querySelectorAll('.activity-now')) n.textContent = `now · ${timer(seconds(n.dataset.since))}`; },1000);
 })();
