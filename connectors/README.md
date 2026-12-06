@@ -84,7 +84,9 @@ These are called only when present; they need no flag in the manifest.
 | `sessionNameEnv` | boolean | Set `WHEELCHAIR_SESSION_NAME` in the launch environment, for hooks that take the session from it. |
 | `promptText` | `promptText(pane)` returns boolean | Watch a ready pane for a permission prompt the tool has no hook for; the service then posts a `prompt` event. |
 | `retryStartupEnter` | boolean | Retry an Enter press while a session is starting (Pi). |
-| `onTurnEnded` | `async onTurnEnded(session, event)` returns `{ ignored?, reading?, … }` | Tool-specific work when a `turn-ended` event arrives; `ignored: true` drops the event (Codex binds its thread id here). |
+| `onTurnEnded` | `async onTurnEnded(session, event)` returns `{ ignored?, reading?, model_evidence?, submission?, … }` | Tool-specific work when a `turn-ended` event arrives; `ignored: true` drops the event (Codex binds its thread id, extracts `model_evidence`, and correlates `protected_submit` here). |
+| `submissionBoundary` | `async submissionBoundary(session, text, id)` returns boundary object | Captures and stores `session.protected_submit` (rollout identity, pane generation, and last complete record offset, or an unbound boundary before first-turn binding) immediately before managed submission. |
+| `submissionOutcome` | `async submissionOutcome(session)` returns `{ id, state } \| null` | Checks `session.protected_submit` against the tool's rollout to report `'running'`, `'done'`, or `'aborted'` when a terminal record is observed. |
 | `beforeTurnEvent` | `async beforeTurnEvent(service, session, event)` returns the event | Runs before a turn event is handled; may copy the transcript or rewrite the event (Pi). |
 | `internalAgentHook` | `internalAgentHook(payload)` returns a sanitized payload or null | Validates provider-native child lifecycle evidence received through the agent hook bridge. |
 | `internalAgentSource` | `internalAgentSource(session)` returns a source descriptor or null | Reads child evidence under an existing parent binding. The descriptor gives the directory `root`, account `scope`, binding `key`, maximum `depth`, and optionally a bound main file `anchor` with device and inode. `candidate(parts)` selects file paths, and optional `descend(parts)` prunes directories. `identify(firstRow, parts)` returns minimal identity or null. `evidence(row, child)` returns minimal lifecycle evidence or null. The shared reader bounds directory and file work, checks containment, persists a private cursor and spools authenticated events. |
@@ -202,6 +204,7 @@ the type is checked only when present. Unless a default is stated below, an omit
 |---|---|---|
 | `cli` | string, the CLI and folder name | required |
 | `provider` | string, the stored provider id | required |
+| `leadRecoveryFallbackPattern` | anchored model pattern for the connector's usage-limit fallback. Its presence enables protected lead recovery. | optional |
 | `label` | string, short name used on pages | required |
 | `displayName` | string, full name used in prose | required |
 | `shortName` | string, machine-message name when it differs from `displayName` | defaulted: `displayName` |

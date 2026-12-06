@@ -3,6 +3,7 @@ module.exports = {
   "login": { "isolatedNamedCredentials": true },
   "cli": "codex",
   "provider": "gpt",
+  "leadRecoveryFallbackPattern": "^(?:gpt-reserve|(?:.*[^a-z])?luna(?:[^a-z].*)?)$",
   "label": "GPT",
   "displayName": "Codex",
   "typesRoleMessage": true,

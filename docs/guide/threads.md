@@ -6,7 +6,7 @@ A thread is a place to describe work and follow it through to a pull request, a 
 
 A thread has its own worktree, a separate checkout of the project, and branch, a separate line of changes. Choose a project and machine and describe your request. A project with several repositories has a checkout for each; see [multi-repo projects](multi-repo.md). When the project has board groups, choose a **Group** on the New thread screen: **Auto (let lead pick)** is the default, or choose a group or **Ungrouped**.
 
-Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:820`, `viewer/pages/new.html:19`, `viewer/pages/new.html:21`, `viewer/pages/new.html:44`, `protocol/app/repo-law.md:3`
+Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:861`, `viewer/pages/new.html:19`, `viewer/pages/new.html:21`, `viewer/pages/new.html:44`, `protocol/app/repo-law.md:3`
 
 
 ## How do I try a thread in my own copy?
@@ -35,7 +35,7 @@ While a Claude, Codex, or Antigravity lead is busy on a turn, tap **Send now** o
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`, so pressing Enter directly in an Antigravity session's browser terminal while it is busy also joins the running turn, matching Claude and Codex. Antigravity sessions started before this update need a restart to pick up the setting.
 
-Source: `viewer/pages/thread.js:1396`, `viewer/app/sessions.js:668`, `viewer/app/sessions.js:672`, `viewer/app/sessions.js:700`, `viewer/app/sessions.js:702`, `viewer/app/sessions.js:763`, `viewer/app/sessions.js:766`, `viewer/app/sessions.js:786`, `viewer/app/sessions.js:857`, `machine/service.js:1724`, `connectors/agy/machine.js:169`
+Source: `viewer/pages/thread.js:1396`, `viewer/app/sessions.js:669`, `viewer/app/sessions.js:673`, `viewer/app/sessions.js:706`, `viewer/app/sessions.js:709`, `viewer/app/sessions.js:785`, `viewer/app/sessions.js:788`, `viewer/app/sessions.js:808`, `viewer/app/sessions.js:926`, `machine/service.js:2075-2086`, `connectors/agy/machine.js:169`
 
 ### Can I take back a queued message?
 
@@ -43,7 +43,7 @@ Tap **Take back** on a queued message to remove it from the queue and put its te
 
 If the message was already delivered, the app tells you. If delivery already started and may have reached the lead, it shows **may already be sent** instead.
 
-Source: `viewer/pages/thread.js:1397`, `viewer/app/sessions.js:753`, `viewer/app/sessions.js:758`, `viewer/pages/thread.js:1479`, `viewer/pages/thread.js:1482`, `viewer/pages/thread.js:1487`, `viewer/pages/thread.js:1489`, `viewer/pages/thread.js:2707`, `viewer/pages/assistant-popup.js:448`, `viewer/pages/assistant-popup.js:450`, `viewer/pages/thread.js:1512`, `viewer/pages/assistant-popup.js:485`, `viewer/pages/thread.js:1399`, `viewer/pages/assistant-popup.js:262`
+Source: `viewer/pages/thread.js:1397`, `viewer/app/sessions.js:775`, `viewer/app/sessions.js:780`, `viewer/pages/thread.js:1479`, `viewer/pages/thread.js:1482`, `viewer/pages/thread.js:1487`, `viewer/pages/thread.js:1489`, `viewer/pages/thread.js:2707`, `viewer/pages/assistant-popup.js:448`, `viewer/pages/assistant-popup.js:450`, `viewer/pages/thread.js:1512`, `viewer/pages/assistant-popup.js:485`, `viewer/pages/thread.js:1399`, `viewer/pages/assistant-popup.js:262`
 
 ### How do I copy a code block from chat?
 
@@ -123,4 +123,4 @@ When the lead is no longer live and the thread is eligible, **Restart lead** sta
 
 A package coordinator can archive once every linked part owned here is archived or has merged its current work. A reopened part or a linked part still starting blocks archive. A finished confirmed roadmap also needs its current closing summary card.
 
-Source: `viewer/pages/thread.js:1158`, `viewer/pages/thread.js:1008`, `protocol/app/lead.md:1181`, `viewer/pages/thread.js:574`, `viewer/app/threads.js:395`, `viewer/app/threads.js:397`, `protocol/app/lead.md:1319`, `viewer/app/threads.js:421-443`, `viewer/app/threads.js:463`, `viewer/app/threads.js:476`, `viewer/app/threads.js:493`, `viewer/app/threads.js:500`, `viewer/pages/threads.js:228`, `viewer/app/views.js:40`, `machine/service.js:1812`, `machine/service.js:1814`, `machine/service.js:1817`, `machine/service.js:1878`, `machine/service.js:1900`, `machine/service.js:1903`, `machine/service.js:1907`, `machine/service.js:1912`, `machine/service.js:1915`, `machine/service.js:1918`
+Source: `viewer/pages/thread.js:1158`, `viewer/pages/thread.js:1008`, `protocol/app/lead.md:1181`, `viewer/pages/thread.js:574`, `viewer/app/threads.js:395`, `viewer/app/threads.js:397`, `protocol/app/lead.md:1319`, `viewer/app/threads.js:421-443`, `viewer/app/threads.js:463`, `viewer/app/threads.js:476`, `viewer/app/threads.js:493`, `viewer/app/threads.js:500`, `viewer/pages/threads.js:228`, `viewer/app/views.js:40`, `machine/service.js:2204`, `machine/service.js:2206`, `machine/service.js:2209`, `machine/service.js:2270`, `machine/service.js:2292`, `machine/service.js:2295`, `machine/service.js:2299`, `machine/service.js:2304`, `machine/service.js:2307`, `machine/service.js:2310`
