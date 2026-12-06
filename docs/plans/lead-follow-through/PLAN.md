@@ -870,6 +870,14 @@ Intent review reported no findings.
 | Mechanics | major | A closed-PR disposition can outlive a reply that was never sent (`protocol/app/lead.md:779–784`). | upheld | Retain the intended public text and recover the owed reply. |
 | Mechanics | minor | A landed multi-repo push can still prompt for an already authorized missing PR (`protocol/app/lead.md:818`). | upheld | Look up the pushed member's PR and open only the missing authorized one. |
 
+### Round 17 — 2026-12-05
+
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
+**Changed since Round 16:** Recover an interrupted machine switch from its pane identity,
+give the lead the saved verification cycle before Done, resume an owed closed-PR reply,
+and open an authorized member PR when its push already landed.
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
