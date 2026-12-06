@@ -65,6 +65,7 @@ flowchart TD
 | Risk | Why accepted | Round |
 |------|--------------|-------|
 | Codex can run a Luna turn before Wheelchair receives the turn-complete evidence. | Collin chose recovery on supported Codex releases so the fix can ship now. | user |
+| Recovery may remain paused if the machine process stops between persisting a submission intent and pressing Enter. | The failure requires a stop within the short submission window. The unaccepted entry stays queued. | verification-1 |
 
 ## Check Once Built
 
