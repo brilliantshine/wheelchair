@@ -120,7 +120,7 @@ created: 2026-12-06
 
 ### Round 4 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 3:** Allow exact owned draft evidence for prior Codex recovery, account for raw-spooled completions during stop, save Enter completion holds atomically, preserve unresolved entries through replacement filters, and test Handoff with only Enter pending.
 
