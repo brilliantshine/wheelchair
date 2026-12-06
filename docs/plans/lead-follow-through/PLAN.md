@@ -899,6 +899,14 @@ Intent review reported no findings.
 | Mechanics | minor | Saving a child before its parent card can duplicate a required follow-up (`viewer/app/cards.js:412–424`). | upheld | Save a stable child ID and reuse it when recovering the parent card. |
 | Mechanics | minor | The targeted checks omit the existing switch suites (`CONTRIBUTING.md:79`). | upheld | Add the viewer and machine switch fixtures to targeted validation. |
 
+### Round 18 — 2026-12-05
+
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
+**Changed since Round 17:** Apply matching switch readiness independently of acknowledgement order,
+keep same-ID retries pending while the machine still owns the switch, reuse saved follow-up
+threads, and run the existing switch fixtures.
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
