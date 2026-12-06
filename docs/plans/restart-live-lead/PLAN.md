@@ -35,6 +35,7 @@ created: 2026-12-06
 | 17 | Keep exact launch retry and the Archive and handoff boundaries in scope. | Collin chose Keep going on the restart retry card. | user |
 | 18 | Keep durable Archive recovery for an account-waiting replacement. | Collin chose Keep going on the Archive recovery card. | user |
 | 19 | Split Archive during restart and partial-Archive recovery into a follow-up. | Collin chose Split it off. Keep a clear Archive wait during pending restart in this thread. | user |
+| 20 | Keep restart coordination with project removal and handoff. | Collin chose Keep going on the restart coordination card. | user |
 
 ## Spec
 
@@ -536,6 +537,15 @@ created: 2026-12-06
 |---|---|---|---|---|
 | Mechanics | blocking | Project-then-thread restart locking conflicts with stub and package work that already holds a thread lock. | upheld | Use a dedicated dispatch lock as the innermost lock for both restart and removal marker publication. |
 | Mechanics | major | Handoff can proceed during cancellation before a delayed launch is fenced. | upheld | Guard both handoff paths until exact launch retirement and stop cleanup are confirmed. |
+
+### Round 37 — 2026-12-06
+
+**Lanes:** Pending session placement.
+
+**Changed since Round 36:** Use a dedicated inner dispatch lock without changing the lock order of stub creation, package and handoff. Hold handoff until exact-session cleanup completes.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
 
 ## Prior Work
 
