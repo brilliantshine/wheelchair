@@ -234,7 +234,7 @@ PR #328 added turn-end timing. The existing Antigravity fallback is an example o
 | T5 | Preserve the existing submit-ID regression through legacy fallback | `viewer/test/app-hub.test.js` | sub-lead gpt-6.2-sol | wc-9a0ded45f298-sub-lead | Approved viewer command | done |
 | T6 | Correlate genuine end generation with its provider turn | `connectors/codex/managed-turn.js`, `machine/test/codex-missed-turn-end.test.js` | sub-lead gpt-6.2-sol | wc-9a0ded45f298-sub-lead | Approved machine command and connector export check | done |
 | T7 | Preserve the ordinary provider limit path | `viewer/app/sessions.js` | sub-lead gpt-6.2-sol | wc-9a0ded45f298-sub-lead | `node --test viewer/test/app-switch.test.js` | done |
-| T8 | tricky — Bound actual rollout reads per request | `connectors/codex/managed-turn.js`, `machine/test/codex-missed-turn-end.test.js` | standard | — | Approved machine command and connector export check | pending |
+| T8 | tricky — Bound actual rollout reads per request | `connectors/codex/managed-turn.js`, `machine/test/codex-missed-turn-end.test.js`, Threads guide citations | standard gemini-4-hydrogen | wc-9a0ded45f298-worker-5 | Approved machine command and connector export check | in_progress |
 
 ## Log
 
