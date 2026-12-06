@@ -3,7 +3,7 @@
   "title": "How a test run cleans up its processes",
   "source": "plan-proposal",
   "source_detail": "Runner lifecycle in docs/plans/orphaned-test-processes/PLAN.md",
-  "explanation": "Every exit goes through cleanup, even if the caller dies or the test runner exits before its children. The picture covers suite runs. Verifier panes have their own cleanup when they end.",
+  "explanation": "Every exit goes through cleanup, even if the caller dies or the test runner exits before its children. The picture leaves out how individual tests close their servers and sockets.",
   "groups": [],
   "nodes": [
     {
