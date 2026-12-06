@@ -3,7 +3,7 @@
   "title": "When does a lead pick up where it left off?",
   "source": "plan-proposal",
   "source_detail": "docs/plans/lead-follow-through/PLAN.md",
-  "explanation": "Look for the difference between a real wait and a next step the lead already has permission to take. The picture follows one piece of work and leaves out how Wheelchair detects turn ends.",
+  "explanation": "Follow the record for one piece of work when a turn ends. It tells the lead whether to finish, wait, or pick up the next authorized step. The picture leaves out how Wheelchair detects a turn end.",
   "groups": [],
   "nodes": [
     {
@@ -25,7 +25,7 @@
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 260,
+      "x": 130,
       "y": 0
     },
     {
@@ -41,7 +41,7 @@
     },
     {
       "id": "remaining-work",
-      "label": "What still needs the lead?",
+      "label": "What does the saved record say is still due?",
       "kind": "decision",
       "exclusive": true,
       "ref": null,
@@ -60,6 +60,17 @@
       "graph": null,
       "x": 260,
       "y": 280
+    },
+    {
+      "id": "saved-work",
+      "label": "Keep one record for each unfinished request or workflow step",
+      "kind": "store",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 390,
+      "y": 0
     },
     {
       "id": "wait",
@@ -118,6 +129,16 @@
       "id": "resume-next-step",
       "from": "resume",
       "to": "next-step",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "saved-work-remaining-work",
+      "from": "saved-work",
+      "to": "remaining-work",
       "label": null,
       "kind": "sequence",
       "value": null,
