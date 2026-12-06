@@ -32,8 +32,14 @@ created: 2026-12-05
 | 11 | Check low usage when the lead has another turn to run. | Quiet threads can keep their current lead until a new turn is needed. | review-round-1 |
 | 12 | Persist the handoff decision and reconcile activation or release after restart. | A committed hub cutover can outlive the machine request that applies it. | review-round-2 |
 | 13 | Persist submit identity, terminal machine aborts, and pending fallback dispatch. Revalidate admission before promotion and recover through Restart if a promoted pane exits. | Finish or undo the recorded handoff even when either service restarts mid-request. | review-round-3 |
+| 14 | Split durable lead message delivery into [Recover lead message delivery after a restart](#prerequisite). | Delivering queued messages safely is independently testable and supplies a receipt the account handoff uses. | user |
 
 ## Spec
+
+### Prerequisite
+
+The separate thread “Recover lead message delivery after a restart” (stub card aee79fd1-c3de-493e-9c23-e569f89d2333) owns durable submit IDs, receipt persistence, and reconciliation after either service restarts. Its contract distinguishes accepted and finished, accepted and running, confirmed unsent, and unresolved delivery before the account handoff moves work. Build that contract first and verify it is present before implementing the automatic account switch.
+
 
 ### When to switch
 
@@ -42,7 +48,7 @@ Use **Settings → Usage and balancing → Leave for you (%)**. A current accoun
 ### Handoff lifecycle
 
 - Prepare a new lead session on the same thread and machine, with the existing branch, worktree, and member repositories. This applies to ordinary project-thread leads. Assistant and project-lead conversation sessions follow their existing placement paths.
-- Use the thread's coordination boundary to reserve one successor attempt. Start only at confirmed idle with no ambiguous submission to the outgoing lead. Persist the submit ID with the queued entry before dispatch. The machine keeps acceptance and turn identity recoverable across its own restart. If the queue head has an unacknowledged submit ID, resolve it against the predecessor before considering succession. A machine receipt for an accepted submit identifies the associated turn, so an acknowledgment received after its end consumes the queue entry while preserving the idle state. If the turn is still active, wait for its end. An unknown submission stays bound to the predecessor. Do not clear its ID or move it to the candidate on a timeout.
+- Use the thread's coordination boundary to reserve one successor attempt. Start only at confirmed idle with no ambiguous submission to the outgoing lead. Use the delivery status from **Recover lead message delivery after a restart** before attempting succession. A message accepted and finished by the predecessor is settled. Wait for an accepted and running turn to end. A message confirmed unsent may stay queued for the successor. Keep an unresolved submission bound to the predecessor. A timeout cannot make it eligible to move.
 - The machine prepares the candidate in an explicit idle mode. Suppress the automatic initial role or brief turn at launch for supported connector entry points. Pane readiness in idle mode confirms the candidate can accept its first prompt. The first model turn combines the role startup instructions and the handoff context and is sent after promotion. Reject work delivery, terminal input and lead-authorized writes to an unpromoted candidate.
 - Persist the attempt ID and a bounded startup deadline before dispatch. Use one 60-second end-to-end preparation budget, within which a machine stuck event can fail the attempt earlier. Dispatch launch and fence requests outside the hub thread lock so machine callbacks can take it independently. A stuck, failed, or expired candidate cannot promote. Reject late messages for retired attempt IDs. Keep retry eligibility on ordinary usage or account updates.
 - Before promoting, use a machine-confirmed fence on the outgoing lead. Confirm the outgoing turn and submissions are settled, pause new outgoing work, and confirm the hub has ingested cards the machine accepted through that boundary. Keep a queued card eligible for normal delivery until acknowledged. If the fence cannot be confirmed within the attempt, abort and resume the predecessor. Arrange the handshake so card relay can acquire the hub thread lock while the fence is being confirmed.
@@ -140,6 +146,13 @@ Show the succession links in order with the current lead on the right and earlie
 | Mechanics | Major | A saved fallback switch can miss dispatch on hub restart. | Upheld | Reconcile the fallback intent from the abort record (sessions.js:875–882 and 983–996). |
 | Mechanics | Major | Archive can win the lock before a promotion callback. | Upheld | Revalidate admission under the thread lock (hub.js:390 and threads.js:489–500). |
 | Mechanics | Major | A promoted pane can exit before activation. | Upheld | A confirmed exit falls back to ordinary Restart with its queue and context (sessions.js:1197–1238 and threads.js:357–386). |
+
+### Round 4 — 2026-12-05
+
+**Changed since Round 3:** A separate prerequisite owns durable lead message delivery. This plan uses its published disposition before moving queued work. The plan also specifies terminal aborts on the machine, revalidation after asynchronous preparation, recovery after candidate exit, and a durable hard-limit fallback dispatch.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
