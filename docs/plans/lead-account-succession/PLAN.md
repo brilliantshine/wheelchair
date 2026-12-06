@@ -28,24 +28,29 @@ created: 2026-12-05
 | 7 | Preserve live children and deliver their work to the current lead through the succession link. | The account can change while mapping, design, review, build, or verification is underway. | defaulted |
 | 8 | Give the successor a handoff message with the current workflow step and a readable path to the conversation history. | The recent-message window used for restart can omit earlier decisions and visible assistant replies. | defaulted |
 | 9 | Use the agreed desktop and phone v2 mockups. | Preserve the approved layout and show Superseded on previous lead nodes. | user |
+| 10 | Use an idle machine preparation mode and a confirmed outgoing turn and card fence before promotion. | The ordinary launch and card paths can begin a turn or deliver cards independently of readiness. | review-round-1 |
 
 ## Spec
 
 ### When to switch
 
-Use the existing usage reserve to detect that a lead's account is getting low. Switch automatically at a turn boundary when an eligible alternative is available. Keep the current lead in place until a replacement is ready to take over.
+Use **Settings → Usage and balancing → Leave for you (%)**. A current account with a measured, unexpired five-hour or weekly window triggers succession at or above `100 − leave` percent used. Ignore absent and expired windows. A spend-based account without these windows has no proactive trigger. Use the existing usage feeds and effective reset handling. The provider-wide **Keep for leads** forecast continues to apply through its existing placement rules. Switch automatically at a turn boundary when an eligible alternative is available.
 
 ### Handoff lifecycle
 
 - Prepare a new lead session on the same thread and machine, with the existing branch, worktree, and member repositories. This applies to ordinary project-thread leads. Assistant and project-lead conversation sessions follow their existing placement paths.
-- Use the thread's coordination boundary to reserve one successor attempt. A pending successor can establish readiness but cannot consume user or child turns, claim to be the current lead, or work in the thread until promoted. Respect thread admission and the existing machine/session authorization boundary.
-- On readiness, atomically change the active lead, persist the predecessor link and finished state, and put the handoff context before any work queued for the successor. When a different provider takes over, subsequent starts use the active provider. Stop the superseded session and guard against late events or writes from it changing the active lead.
+- Use the thread's coordination boundary to reserve one successor attempt. Start only at confirmed idle with no ambiguous submission to the outgoing lead. If a queue entry carries a submit ID from an unacknowledged attempt, reconcile it through the predecessor's normal submission path and wait for any resulting turn to end. Never transfer an unacknowledged submission to another session.
+- The machine prepares the candidate in an explicit idle mode. Suppress the automatic initial role or brief turn at launch for supported connector entry points. Pane readiness in idle mode confirms the candidate can accept its first prompt. The first model turn combines the role startup instructions and the handoff context and is sent after promotion. Reject work delivery, terminal input and lead-authorized writes to an unpromoted candidate.
+- Persist an attempt ID and readiness deadline using the machine's existing 30-second startup readiness window after launch acceptance. A stuck, failed, or expired candidate cannot promote. Release any delivery hold to the predecessor, then stop or reconcile the candidate through the machine service. On hub or machine restart, recover the attempt against the same deadline and discard late readiness for a failed attempt. Keep retry eligibility on ordinary usage or account updates.
+- Before promoting, use a machine-confirmed fence on the outgoing lead. Confirm the outgoing turn and submissions are settled, pause new outgoing work, and confirm the hub has ingested cards the machine accepted through that boundary. Keep a queued card eligible for normal delivery until acknowledged. If the fence cannot be confirmed within the attempt, abort and resume the predecessor. Arrange the handshake so card relay can acquire the hub thread lock while the fence is being confirmed.
+- Once the idle candidate is ready and the fence is confirmed, atomically change the active lead, persist the predecessor link and finished state, and put the handoff context before any work queued for the successor. When a different provider takes over, subsequent starts use the active provider. Stop the superseded session and prevent post-fence writes from it. Accept idempotent relay retries of cards already ingested.
 - If placement or startup fails, keep the old lead and its queue. Clean up failed candidates, release any handoff hold, and retry through normal scheduling when conditions change. Duplicate usage notifications, ready events and hub restarts must not create duplicate promotions or two leads processing work. An actual usage limit and an already pending handoff must resolve through one transition. Preserve regular limit handling where no succession is in progress.
 
 ### Thread context and recovery
 
 - Send the successor an explicit handoff context with the current workflow step, the existing plan slug and files where present, open cards and their answers, live children and their assignments, and the recent exchange. Give it access to an ordered readable thread history including user messages, visible lead replies, and card decisions outside the recent window. Use the existing transcript and card access boundaries. Long history can be read on demand.
-- Preserve queued user input, card answers, and child messages and reports. Deliver each event once across the cutover in queue order. A running child keeps its session and original starter for attribution. Route pending and later child messages, results, failures, and quiet checks to the current lead through the succession link, including after a second handoff. An orderly handoff keeps still-relevant reviews, design sessions, and build work running.
+- Preserve queued user input, card answers, and child messages and reports. Deliver each pending event once across the cutover in queue order. A running child keeps its session and original starter for attribution. Route through the current lead for children inherited through succession, including after a later ordinary restart of the successor. Apply the routing to pending and later child messages, results, failures, and quiet checks. Do not create a visual succession link for the ordinary restart.
+- Give the current lead the matching authority to follow up on inherited children. An authorized revision request reopens a finished designer in the same way a request from the original starter does. An orderly handoff keeps relevant reviews, design sessions, and build work running.
 - Automatic lead follow-through owns saving and automatically resuming unfinished actions such as opening a PR. Use its continuation behavior when available.
 
 ### Successor account and model
@@ -68,7 +73,7 @@ Show the succession links in order with the current lead on the right and earlie
 - Run `node --test viewer/test/app-switch.test.js viewer/test/app-balancer.test.js viewer/test/app-usage.test.js viewer/test/app-session-meta.test.js` for eligible placement, usage signals, turn boundaries, and recovery from a failed candidate. Add targeted succession coverage for automatic start, same-model preference and ladder fallback, no candidate, duplicate notifications and readiness, a failed launch, and a second handoff.
 - Run `node --test viewer/test/app-agents.test.js viewer/test/app-chat.test.js viewer/test/app-lead-messages.test.js viewer/test/app-handoff-restart.test.js` for graph projection, preserved history, live children, and compatibility with ordinary restart. Cover messages and reports arriving before, during, and after promotion.
 - Run `npm --prefix viewer run test:browser -- test/app-views.spec.js` for Agents at desktop and phone sizes. Cover the connector, Superseded state, repeated handoffs, access to earlier agents, and existing tree interactions.
-- If the machine session launch or stop path changes, run `node --test machine/test/service.test.js machine/test/switch-http.test.js` using the machine fixtures.
+- Run `node --test machine/test/service.test.js machine/test/switch-http.test.js machine/test/name-guard.test.js` using the machine fixtures. Check idle readiness and first prompt order, stale candidate readiness after timeout and restart, lost submission acknowledgment, and a pending outgoing card relay at the cutover.
 - Update the matching user-guide entries and index. Keep role instructions and API documentation aligned with the handoff context and Agents data contract.
 
 ## Accepted Risks
@@ -91,6 +96,14 @@ Show the succession links in order with the current lead on the right and earlie
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Mechanics | Major | Usage reserve is ambiguous. | Upheld | Named Leave for you (usage.js:46 and settings.js:2759) and specified effective windows. |
+| Mechanics | Blocking | Standard readiness submits a role turn before emitting ready. | Upheld | Machine idle preparation and a first post-promotion role/context turn (service.js:1495–1504 and codex/machine.js:234). |
+| Mechanics | Major | A stuck candidate can hold the lead queue. | Upheld | Bounded readiness and recovery deadline, with stale events fenced (service.js:1509–1520). |
+| Mechanics | Major | Moving an unacknowledged queue head can repeat a user action. | Upheld | Require known delivery before starting and fence predecessor submissions (sessions.js:694–717 and service.js:1704–1720). |
+| Mechanics | Major | Late relay can lose an accepted outgoing card. | Upheld | Require a card relay fence before promotion (service.js:2089–2115 and 3156–3167). |
+| Mechanics | Major | A later ordinary restart can strand inherited child reports. | Upheld | Route inherited work to the current lead through restart without a new visual edge (threads.js:357–386 and sessions.js:606–620). |
+| Mechanics | Major | Revision requests from a successor can leave designer state stale. | Upheld | Use current lead authority for follow-up (cards.js:395–408 and sessions.js:719–720). |
+| Mechanics | Minor | Missing name-guard check. | Upheld | Added targeted command for the app and machine change (test-support/test-map.json:140–161). |
 
 ## Prior Work
 
