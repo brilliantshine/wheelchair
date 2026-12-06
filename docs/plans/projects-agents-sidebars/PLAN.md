@@ -120,7 +120,7 @@ flowchart TD
 | T1 | Build shared Threads-style edge tabs and the Projects sidebar (tricky) | app.css, thread.css, thread.js, nav.js or a dedicated shared helper and its script tags, projects.html, projects.js, views.css Projects rules, app-ui.spec.js | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker | Targeted app-ui and app-threads browser specs | done |
 | T2 | Preserve package item selection and narrow tree navigation (tricky) | agents.js package selection and polling | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-2 | Existing app-packages and app-views browser specs | done |
 | T3 | Build Agents tabs, layout and terminal interactions (tricky) | agents.html, agents.js, views.css, shared nav.js cleanup, app-views.spec.js, app-packages.spec.js, firefox-specs.js | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-3 | Targeted Agents and packages browser specs | done |
-| T4 | Update guide and remap affected source references (tricky) | docs/guide/ | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-4 | Source anchor and diff audit | in_progress |
+| T4 | Update guide and remap affected source references (tricky) | docs/guide/ | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-4 | Source anchor and diff audit | done |
 | T5 | Finish focused Agents browser assertions (tricky) | app-views.spec.js | Light / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-5 | Agents sidebar cases in both browsers | in_progress |
 
 ## Log
@@ -144,3 +144,5 @@ flowchart TD
 - 2026-12-05 — Choice: T3, Agents breakpoint: restore desktop zoom or remove inline zoom styles on a media-query change and keep the existing scheduled initial path redraw.
 - 2026-12-05 — Choice: T3, shared tab helper: remove unused callbacks and methods once Projects and Agents bind the helper.
 - 2026-12-05 — Choice: T3, browser regression placement: add package and Agents cases to the already listed app-views spec, keeping the Firefox list unchanged.
+- 2026-12-05 — T4 accepted (band: self). Reviewed the source-reference remappings from the comparison commit and checked 1,068 citations for valid ranges and both new index anchors for matching headings.
+- 2026-12-05 — Choice: T4, guide organization: add dedicated desktop sidebar questions beneath the existing Projects and Agents answers and link each from the guide index.
