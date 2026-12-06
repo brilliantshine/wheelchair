@@ -225,6 +225,8 @@ Show the succession links in order with the current lead on the right and earlie
 
 ### Round 9 — 2026-12-05
 
+**Lanes:** Intent gemini / gemini-4-neon. Mechanics gpt / gpt-6.2-sol. Cross-family yes.
+
 **Changed since Round 8:** Use one initialization gate for all replacement starts. Persist recovery before stopping. Route permission holds and limits through initialization recovery. Snapshot edge labels and exercise initialization outcomes in tests.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
