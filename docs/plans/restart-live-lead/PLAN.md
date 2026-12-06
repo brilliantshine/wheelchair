@@ -264,7 +264,7 @@ created: 2026-12-06
 
 ### Round 15 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 14:** Reconcile late answers and relay failures, keep earlier chat scope decisions ahead of recovered build acceptance, and correlate tagged submit receipts with terminal events.
 
