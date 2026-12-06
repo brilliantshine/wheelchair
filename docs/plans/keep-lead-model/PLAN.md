@@ -166,10 +166,15 @@ flowchart TD
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | Codex rollout evidence, quota parsing, and resume precedence | connectors/codex, connectors/README.md, machine/test/codex-lead-recovery.test.js | standard gemini-4-hydrogen | wc-8bab39972da9-worker | service, switch | done |
 | T2 | tricky: Machine submission boundaries and durable protected respawn | machine | standard gemini-4-hydrogen | wc-8bab39972da9-worker-2 | service, switch, switch-http, name-guard, assistant, project-lead | in_progress |
-| T3 | tricky: Hub hold, queue reconciliation and switch replay | viewer/app/sessions.js, viewer/app/lead-recovery.js, viewer/AGENTS.md, viewer/app/API.md, viewer/test/app-switch.test.js | standard gemini-4-hydrogen | wc-8bab39972da9-worker-3 | app-switch, assistant, project-lead | in_progress |
+| T3 | tricky: Hub hold, queue reconciliation and switch replay | viewer/app/sessions.js, viewer/app/lead-recovery.js, viewer/AGENTS.md, viewer/app/API.md, viewer/test/app-switch.test.js | standard gemini-4-hydrogen | wc-8bab39972da9-worker-3 | app-switch, assistant, project-lead | done |
 | T4 | Ordinary quota storage, probe, placement, and user guide | viewer/app/usage.js, viewer/app/usage-poll.js, viewer/app/balancer.js, viewer/test/app-usage.test.js, docs/guide | GPT gpt-6.2-sol | sub-lead | app-usage | done |
 
 ## Log
+
+- 2026-12-06 — T3 accepted (band: self). Switch, assistant and project-lead tests passed 161 checks. The switch and usage suites passed 70 after adding a regression fixture for a stale completion and ready callback on a replacement pane.
+- 2026-12-06 — Choice: T3, recovery retry. Look up each persisted switch before replay, retain an eligible unaccepted request ID, and update account history on readiness. Use a one-hour fallback wait with early retry on fresh affirmative ordinary evidence.
+- 2026-12-06 — Choice: T3, submit reconciliation. Store the original submit ID and require a machine acknowledgement or consumption proof before removing its pending queue entry. Classify older pane events independently of the replacement pane’s turn state.
+
 
 - 2026-12-06 — T1 accepted (band: bigger-scout). The connector and mapped checks passed 28 tests, and the service and switch suites passed 160. Rechecked exact submitted input, a same-millisecond unbound record, and terminal proof on legacy hooks after review.
 - 2026-12-06 — Choice: T1, input boundary. Retain an unbound marker when the startup hook attaches the rollout, and accept an exact normalized message only with a later timestamp and a matching terminal record.
