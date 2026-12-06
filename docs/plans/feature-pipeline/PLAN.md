@@ -1,6 +1,6 @@
 ---
 slug: feature-pipeline
-status: planning
+status: ready-for-review
 created: 2026-12-05
 ---
 
@@ -11,26 +11,52 @@ created: 2026-12-05
 
 ## Open Questions
 
-### Agree the mockups
-
-Compare desktop and phone mockups for sparse and crowded stages. Decide how empty stages appear and how to reach the full list in a crowded stage.
+None.
 
 ## Watch List
 
-| # | Noticed | What needs looking into | Raised to user? | Outcome |
-|---|---------|-------------------------|-----------------|---------|
-| W1 | The current stage lists rebuild when their data changes. | Check how the agreed layout keeps a list open and preserves focus when the Work tab refreshes. | | |
-| W2 | Projects with background images apply separate sizing and panel rules. | Check the agreed layout with a saved background and both light and dark themes. | | |
+Empty. The Spec covers refresh, focus, and saved background behavior.
 
 ## Decision Log
 
 | # | Decision | Rationale | Source |
 |---|----------|-----------|--------|
 | D1 | Use Thorough planning. | The sparse and crowded versions both help decide the layout. | user |
+| D2 | Use Show all with a horizontal desktop rail and a vertical phone rail. The seven reference screens in Mockups are agreed. | Busy stages have a short preview and the full list opens with one action. | user |
+| D3 | Start each project's stages collapsed and remember expansions for that project during the page visit. Keep the existing empty message for projects with no feature threads. | A crowded stage in one project should not open a different project's list. A project with no work needs only the empty message. | defaulted |
 
 ## Spec
 
-The scope is the Features section in Projects → Work. Preserve the existing stage order, status rules, project filtering and thread destinations. The desktop pipeline reads left to right without wrapping. Evaluate a top-to-bottom phone layout in the mockups.
+### Layout
+
+- Scope the redesign to Features in Projects → Work, including All projects. Use the existing nine stage names, order, counts, visible-thread rules, item order, project filtering, thread destinations, titles, status and waiting cues, and relative project/slug metadata. Keep the status API, status resolution, Needs you, group repositories, and Board behavior as they are.
+- At 900 CSS pixels and above, make the pipeline a single horizontal rail with a labeled stop and full count for every stage. A zero-count stop has no list or reserved card width. Place compact thread cards under each populated stop. Keep long titles and metadata readable by wrapping within cards. When the rail exceeds the panel width, give the Features region its own horizontal scroll with a visible overflow cue while more stages remain at its end. The page itself must fit the viewport. Ensure the scroll region can be operated with the keyboard, including when trailing offscreen stages have no thread links.
+- Below 900 CSS pixels, stack all labeled stops in order on a vertical rail, with compact empty stops and cards that fit within the Work panel. Use page scrolling for expanded lists at all viewport sizes.
+- When the current scope has zero feature threads, show the existing empty message after data loads. Use app theme tokens for the rail, dots, cards, text, and controls. Keep text legible with saved background images and preserve the compact empty stops and overflow rules with backgrounds enabled. Use the reference screens for layout and visual hierarchy. Their illustrative subtitles and control annotations are mockup notes, so remove the obsolete column explanation and keep the working UI copy concise.
+
+### Crowded stages
+
+- Show the existing first three items in Done and Merged and the first four in other stages. A stage at or below its limit displays its full list without a toggle. A stage above its limit has a button below the preview labeled **Show all N**, with N equal to the stage's full count. Activating it displays all items in that stage's existing order. Provide **Show fewer** at the top and bottom of an expanded list so it can be closed from either end. Collapse restores the preview without changing any other stage. Expose the expanded state to assistive technology and distinguish the controls by stage in their accessible names.
+- Keep expansion state per selected project or All projects, and per stage, for the current page visit. A poll that changes data uses the latest counts and rows and keeps the user's expansion choice for a stage. When the stage drops to or below the preview limit, all rows fit and the toggle disappears. The saved choice applies again if the stage grows past the limit.
+- On expand, keep focus at the top of the expanded list on its **Show fewer** button. On collapse, return focus to that stage's **Show all N** button and keep it in view. If a poll rebuilds the list while it contains focus, keep the focused link or toggle when it is still present in the same stage. If that control disappears, move focus to the stage heading where available or the Features heading when the pipeline is empty. Avoid moving focus on updates when the user is elsewhere.
+
+### Mockups
+
+| Path under this plan | Screen and state | Size |
+|---|---|---|
+| `artifacts/mockup-desktop-sparse.html` | Desktop with three threads | 1440 × 900 |
+| `artifacts/mockup-desktop-crowded.html` | Desktop with crowded stages | 1440 × 900 |
+| `artifacts/mockup-desktop-crowded-open.html` | Desktop with Building expanded | 1440 × 900 |
+| `artifacts/mockup-desktop-overflow.html` | Narrow desktop with horizontal overflow | 1024 × 768 |
+| `artifacts/mockup-phone-sparse.html` | Phone with three threads | 390 × 844 |
+| `artifacts/mockup-phone-crowded.html` | Phone with crowded stages | 390 × 844 |
+| `artifacts/mockup-phone-crowded-open.html` | Phone with Building expanded | 390 × 844 |
+
+### Guide and validation
+
+- Update the relevant Projects guidance in `docs/guide/threads.md` and its index entry in `docs/guide/README.md` for the new navigation and controls. Check affected source references.
+- Run `npm --prefix viewer run test:browser -- app-views.spec.js app-ui.spec.js background-rendering.spec.js`. Update the existing assertions for the new layout and add coverage for the current stage order, compact empty stops, sparse and fully empty projects, crowded active and completed stages, opening and closing via keyboard, thread links, scope switching, live refresh while a list is open, narrow desktop scrolling without page overflow, phone stacking, and layout with a saved background. Keep this coverage on Chromium and Firefox.
+- Run `node --test viewer/test/app-status.test.js viewer/test/app-hub.test.js` to confirm status resolution and feature data still have their existing behavior.
 
 ## Accepted Risks
 
@@ -43,6 +69,13 @@ The scope is the Features section in Projects → Work. Preserve the existing st
 |---|---------------|-------|
 
 ## Review Rounds
+
+### Round 1 — 2026-12-05
+
+**Changed since Round 0:** n/a (first round, whole Spec in scope).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
