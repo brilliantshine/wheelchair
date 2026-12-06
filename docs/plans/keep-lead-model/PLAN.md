@@ -10,6 +10,10 @@ created: 2026-12-05
 
 ## Open Questions
 
+### Overlap with 0c86c36989b9 (Switch lead accounts before usage runs out)
+
+Both threads touch which model a lead uses when changing accounts. The other thread starts a successor before the limit. This plan covers the fallback when a lead hits the limit, including with no eligible account. Recommend keeping the current plan.
+
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
