@@ -212,7 +212,7 @@ created: 2026-12-06
 
 ### Round 11 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 10:** Durable tagged replies, complete stored chat answers, and restart-context priority over automatic prepends.
 
