@@ -123,6 +123,8 @@ flowchart TD
 | T3 | Build Agents tabs, layout and terminal interactions (tricky) | agents.html, agents.js, views.css, shared nav.js cleanup, app-views.spec.js, app-packages.spec.js, firefox-specs.js | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-3 | Targeted Agents and packages browser specs | in_progress |
 | T4 | Update guide and remap affected source references (tricky) | docs/guide/ | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-4 | Source anchor and diff audit | in_progress |
 
+| T5 | Finish focused Agents browser assertions (tricky) | app-views.spec.js | Light | — | Agents sidebar cases in both browsers | pending |
+
 ## Log
 
 - 2026-12-05 — Split the build into Projects and shared controls, Agents package state, Agents layout and regression coverage, and guide updates. T1 and T2 own disjoint files and can run together. T3 follows both.
