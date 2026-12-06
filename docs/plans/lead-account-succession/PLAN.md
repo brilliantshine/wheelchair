@@ -207,6 +207,8 @@ Show the succession links in order with the current lead on the right and earlie
 
 ### Round 8 — 2026-12-05
 
+**Lanes:** Intent gemini / gemini-4-neon. Mechanics gpt / gpt-6.2-sol. Cross-family yes.
+
 **Changed since Round 7:** Keep Not Ready approvals with their author. Route new messages and card answers to the active lead during preparation. Require successful first-turn initialization and fence stale recovery actions. Preserve account identities per edge.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
