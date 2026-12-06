@@ -622,9 +622,14 @@ Intent review reported no findings.
 
 ### Round 10 — 2026-12-05
 
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
 **Changed since Round 9:** Let the saved decision continuation satisfy the original wait. Reconcile
 the accepted turn boundary after composer clearance. Fence all saved starts during archive,
 preserve ordinary outstanding work on export, and use the verification cycle for the repaired head.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
