@@ -29,12 +29,13 @@ created: 2026-12-05
 | 8 | Give the successor a handoff message with the current workflow step and a readable path to the conversation history. | The recent-message window used for restart can omit earlier decisions and visible assistant replies. | defaulted |
 | 9 | Use the agreed desktop and phone v2 mockups. | Preserve the approved layout and show Superseded on previous lead nodes. | user |
 | 10 | Use an idle machine preparation mode and a confirmed outgoing turn and card fence before promotion. | The ordinary launch and card paths can begin a turn or deliver cards independently of readiness. | review-round-1 |
+| 11 | Check low usage when the lead has another turn to run. | Quiet threads can keep their current lead until a new turn is needed. | review-round-1 |
 
 ## Spec
 
 ### When to switch
 
-Use **Settings → Usage and balancing → Leave for you (%)**. A current account with a measured, unexpired five-hour or weekly window triggers succession at or above `100 − leave` percent used. Ignore absent and expired windows. A spend-based account without these windows has no proactive trigger. Use the existing usage feeds and effective reset handling. The provider-wide **Keep for leads** forecast continues to apply through its existing placement rules. Switch automatically at a turn boundary when an eligible alternative is available.
+Use **Settings → Usage and balancing → Leave for you (%)**. A current account with a measured, unexpired five-hour or weekly window triggers succession at or above `100 − leave` percent used. Ignore absent and expired windows. A spend-based account without these windows has no proactive trigger. Use the existing usage feeds and effective reset handling. The provider-wide **Keep for leads** forecast continues to apply through its existing placement rules. At the next safe turn boundary, attempt succession before delivering queued work to the lead. Require a nonempty, deliverable queue after normal filtering. A usage reading alone must not start a successor on a quiet thread, a thread waiting on Collin, or a finished thread with no new work. Recheck placement and usage before delivery, including when a new message arrives on an idle thread. If no successor is eligible, use the existing delivery or limit behavior.
 
 ### Handoff lifecycle
 
@@ -70,7 +71,7 @@ Show the succession links in order with the current lead on the right and earlie
 
 ### Validation
 
-- Run `node --test viewer/test/app-switch.test.js viewer/test/app-balancer.test.js viewer/test/app-usage.test.js viewer/test/app-session-meta.test.js` for eligible placement, usage signals, turn boundaries, and recovery from a failed candidate. Add targeted succession coverage for automatic start, same-model preference and ladder fallback, no candidate, duplicate notifications and readiness, a failed launch, and a second handoff.
+- Run `node --test viewer/test/app-switch.test.js viewer/test/app-balancer.test.js viewer/test/app-usage.test.js viewer/test/app-session-meta.test.js` for eligible placement, usage signals, turn boundaries, and recovery from a failed candidate. Add targeted succession coverage for waiting with an empty queue and switching before the next queued turn, same-model preference and ladder fallback, no candidate, duplicate notifications and readiness, a failed launch, and a second handoff.
 - Run `node --test viewer/test/app-agents.test.js viewer/test/app-chat.test.js viewer/test/app-lead-messages.test.js viewer/test/app-handoff-restart.test.js` for graph projection, preserved history, live children, and compatibility with ordinary restart. Cover messages and reports arriving before, during, and after promotion.
 - Run `npm --prefix viewer run test:browser -- test/app-views.spec.js` for Agents at desktop and phone sizes. Cover the connector, Superseded state, repeated handoffs, access to earlier agents, and existing tree interactions.
 - Run `node --test machine/test/service.test.js machine/test/switch-http.test.js machine/test/name-guard.test.js` using the machine fixtures. Check idle readiness and first prompt order, stale candidate readiness after timeout and restart, lost submission acknowledgment, and a pending outgoing card relay at the cutover.
@@ -104,6 +105,14 @@ Show the succession links in order with the current lead on the right and earlie
 | Mechanics | Major | A later ordinary restart can strand inherited child reports. | Upheld | Route inherited work to the current lead through restart without a new visual edge (threads.js:357–386 and sessions.js:606–620). |
 | Mechanics | Major | Revision requests from a successor can leave designer state stale. | Upheld | Use current lead authority for follow-up (cards.js:395–408 and sessions.js:719–720). |
 | Mechanics | Minor | Missing name-guard check. | Upheld | Added targeted command for the app and machine change (test-support/test-map.json:140–161). |
+| Intent | Major | Low usage alone can move quiet threads unnecessarily. | Upheld | Check for deliverable work at the normal turn delivery boundary (sessions.js:669–678). |
+
+### Round 2 — 2026-12-05
+
+**Changed since Round 1:** The trigger checks measured account windows and pending work. Placement uses idle preparation and a deadline. The outgoing machine confirms deliveries and cards before promotion. Inherited child routing survives later restart.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 

@@ -19,7 +19,7 @@
     },
     {
       "id": "between",
-      "label": "Wait until the lead is between turns",
+      "label": "Wait for work to queue between turns",
       "kind": "step",
       "exclusive": false,
       "ref": null,
