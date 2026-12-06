@@ -100,8 +100,21 @@ async function recordSourceLimit(hub, thread, accountId, at, reading) {
   return limitedUntil;
 }
 
-function resolveRecoveryEffort(target, evidence) {
+function lastConfirmedSwitchEffort(target, evidence) {
+  const ls = target.last_switch;
+  if (!ls?.confirmed || !ls.effort || !evidence?.account || evidence.generation == null) return null;
+  if (ls.to && ls.to !== evidence.account) return null;
+  if (ls.dest_generation != null && ls.dest_generation !== evidence.generation) return null;
+  return ls.effort;
+}
+
+function resolveRecoveryEffort(target, evidence, { allowLastSwitch = false } = {}) {
   if (target.effort) return target.effort;
+  if (evidence?.launch_effort) return evidence.launch_effort;
+  if (allowLastSwitch) {
+    const confirmedEffort = lastConfirmedSwitchEffort(target, evidence);
+    if (confirmedEffort) return confirmedEffort;
+  }
   if (evidence?.source_effort) return evidence.source_effort;
   if (target.source_effort) return target.source_effort;
   if (target.recovery?.effort) return target.recovery.effort;
@@ -240,8 +253,10 @@ async function handleDowngradeEvent(hub, thread, target, payload, receivedAt) {
 
   if (target.switching) {
     if (evidenceMatchesSwitching(target, evidence)) {
-      if (evidence.source_effort) target.source_effort = evidence.source_effort;
-      const effort = resolveRecoveryEffort(target, evidence);
+      const effort = resolveRecoveryEffort(target, evidence, {
+        allowLastSwitch: target.last_switch?.dest_generation != null && target.last_switch.dest_generation === evidence.generation,
+      });
+      if (effort) target.source_effort = effort;
       const from = target.switching.from || target.account;
       const retryAt = await recordSourceLimit(hub, thread, from, receivedAt, payload.reading);
       target.switching.downgrade_evidence = {
@@ -258,8 +273,7 @@ async function handleDowngradeEvent(hub, thread, target, payload, receivedAt) {
 
   if (evidenceMatchesLastSwitch(target, evidence)) {
     const ls = target.last_switch;
-    if (evidence.source_effort) target.source_effort = evidence.source_effort;
-    const effort = resolveRecoveryEffort(target, evidence);
+    const effort = resolveRecoveryEffort(target, evidence, { allowLastSwitch: false });
     await recordSourceLimit(hub, thread, ls.from, receivedAt, payload.reading);
     const stillConfirmed = Boolean(
       ls.confirmed
@@ -289,8 +303,7 @@ async function handleDowngradeEvent(hub, thread, target, payload, receivedAt) {
   if (target.pane_generation == null && evidence.generation != null) {
     target.pane_generation = evidence.generation;
   }
-  if (evidence.source_effort) target.source_effort = evidence.source_effort;
-  const effort = resolveRecoveryEffort(target, evidence);
+  const effort = resolveRecoveryEffort(target, evidence, { allowLastSwitch: true });
   const source = evidence.account;
   const limit = await recordSourceLimit(hub, thread, source, receivedAt, payload.reading);
   await beginHold(hub, thread, target, {
