@@ -84,6 +84,7 @@ Empty.
 | F36 | Ship chat and card follow-through first. Move automatic build and PR handoffs to **Resume build and PR handoffs**, and normal limit continuation to **Recover interrupted usage-limit account switches**. | The first release can address unfinished requests, consent and ordinary restarts while the existing workflows handle builds, PRs and usage limits. | idea-change |
 | F37 | Preserve consent through workflow entry and keep each wait or export hold tied to the event that can release it. | A restarted lead can recover a decision without replaying a workflow that already began. | review-round-25 |
 | F38 | Record the intended destination before sending work across a workflow or service boundary. | Existing continuations can still run, and an interrupted handoff cannot repeat or release the wrong work. | review-round-26 |
+| F39 | Require proof that the existing workflow can resume before transferring consent, and reconcile pending boundary actions by identity. | Partial edits, limit continuations and cancellation decisions need to survive a lost response or restart. | review-round-27 |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -160,9 +161,12 @@ link, never by card wording. Unlinked legacy questions keep existing behavior.
 Direct requests can authorize the existing build or PR workflow. When in-scope chat or a consent
 decision hands off to it, save the intended entry action, its target and an observed baseline
 under the receipt before the first action. Intent alone leaves the consent outstanding.
-Settle entry only when there is durable evidence that the matching workflow took ownership,
-such as the saved plan, an acknowledged launch, or an attributable working-tree edit or commit
-for an in-place fix. An accepted first decision card or permit request linked to the entry
+Settle entry only when durable evidence gives the existing restart path a recoverable owner,
+such as the saved plan, an acknowledged launch, or an existing PR for the exact small-fix branch
+and commits. An edit or commit before that PR is evidence of partial work. Keep the consent
+outstanding, inspect and preserve the partial work, and never repeat its edit as first entry.
+If the existing workflow cannot take ownership of the partial state, show it and ask for
+the specific next action using the existing question card. An accepted first decision card or permit request linked to the entry
 also establishes ownership when the existing workflow recovers that card itself, such as
 the planning mode question. A pending or refused card does not count. On restart, reconcile
 against the baseline and current authority. A
@@ -253,6 +257,11 @@ only for a new append.
    chat recovery budget. The existing workflow still decides when to switch or refill.
    This release leaves interrupted switch reconciliation and receipt recovery after the
    continuation to the account-limit follow-up.
+   Legacy continuations can already be queued, sent, or present in the transcript at upgrade.
+   Identify them using trusted app queue, sent and transcript attribution evidence. Apply the
+   authorization check before dispatch and the visibility rule on first render, including
+   cold reads. When the interrupted input's visibility is uncertain, keep ambiguous output
+   and tool steps private. Do not assign them to a newer receipt.
 
 After a normal accepted end, the retry timer checks outstanding work under the thread lock after
 the existing 30-second quiet grace. Prefer queued user input and valid child results. Respect all
@@ -306,12 +315,13 @@ When an authorized retraction closes a linked card, save release or replacement 
 wait in the same hub transaction. A retraction is not a user answer. It allows only work
 whose authority survives the retraction, including when a waiting command or sudo request
 was withdrawn without sending any answer.
-For a linked sudo retraction, save the exact request and retraction intent before asking the
-machine to cancel it. Serialize a competing hub Decline against that intent. A lost response
-or restart reconciles the same request and eventual terminal outcome. A confirmed cancellation
-applies the saved retraction and releases its wait once. If the request ran or otherwise ended,
-record the actual outcome under the existing route. Keep an unresolved intent waiting for that
-evidence rather than treating it as a user answer.
+For linked sudo requests, save the first cancellation intent under the thread lock before
+calling the machine, for either user Decline or lead retraction. Record its action and exact
+request ID. A competing cancel cannot take that slot, even after a lost response. The retry
+timer reconciles the same request and retries cancellation if it is still waiting, including
+after restart before the first dispatch. A confirmed cancellation applies that intent once:
+report the user's decision for Decline, or release the exact wait for retraction. If the
+request ran or otherwise ended, record its actual outcome under the existing route.
 
 Use a single early-operation path for dispositions, linked typed resolves, linked cards, and linked
 starts received before input acknowledgement. Durably stage the operation against its known in-flight
@@ -390,6 +400,11 @@ export checks must still account for a matching pending switch or refill timer t
 produce a continuation, even before it has a queue entry. An outstanding continuation or
 unresolved submit still has to become safe to export. Withdrawal never arms recovery or
 authorizes replay.
+Save the switch producer's hub instance and dispatch intent before the existing machine
+call. When the owning hub is gone and no dispatch intent exists, the matching producer
+cannot still run. It no longer holds export. If dispatch could have happened, require
+the existing terminal outcome or confirmed stop or absence before clearing the hold.
+Do not retry or replay an orphaned switch merely to export.
 
 Once ordinary chat has exhausted recovery and has no queue entry or active dependency, a missing
 completion receipt alone does not block export. Keep its original text as diagnostic history.
@@ -413,7 +428,8 @@ integration coverage for the following cases:
   Test a retry after an existing-stub addition saves, an unstarted workflow after consent,
   one with durable entry, and workflow questions that do not create dialogue receipts.
   Open the destination after append but before source completion. Cover entry through an
-  accepted mode question or permit request.
+  accepted mode question or permit request, and a small fix stopped after its edit or commit
+  and before it has a PR.
 - Delivery and restart: accepted, rejected and uncertain claims, late evidence, shared Send now
   generations, an ignored end, an unknown composer and manual Enter, a restart before first
   launch or delivery, and a settled saved idea remaining history. Include a first launch through
@@ -422,7 +438,8 @@ integration coverage for the following cases:
   competing answers, a linked dismissal with the lead offline, a detached uncertain answer and
   its saved decision continuation, and a real wait on only one of several requests. Retract
   linked command and sudo cards with no answer and verify exact wait release. Lose the
-  machine's sudo cancellation response and reconcile the terminal event.
+  machine's sudo cancellation response and reconcile the terminal event. Test both cancel
+  producers, including restart after saving the intent but before sending cancellation.
 - Child and peer chat: retained dependency outcomes after lead replacement, quiet escalation
   while the lead is offline, held peer answers, replays across the two thread saves, late
   settlement, terminal removal by archive or handoff, and another ask remaining independent.
@@ -431,13 +448,14 @@ integration coverage for the following cases:
   bytes, and full browser and export projections omitting private records. Check that existing
   switch and refill continuations still carry on an interrupted request without a user prompt
   or a second follow-through attempt. Test a mixed continuation with a withdrawn input and
-  private work.
+  private work. Include a legacy continuation queued or submitted before upgrade.
 - Export: ordinary actionable work in the quiet grace, exhausted chat, a detached submit
   withdrawn before acceptance, a later accepted end or failure, and confirmed original lead
   death. Cover a withdrawn submit with a matching accepted limit end and a continuation
   that may still run, and export before a pending switch or refill queues its continuation.
-  Exercise withdrawal of a detached entry through the thread page. Preserve original text
-  and uncertain delivery history.
+  Test a saved switch whose original hub exited before recording dispatch intent. Exercise
+  withdrawal of a detached entry through the thread page. Preserve original text and uncertain
+  delivery history.
 
 Run targeted suites:
 
@@ -446,8 +464,8 @@ Run targeted suites:
 - Export and restart: `node --test viewer/test/app-handoff.test.js viewer/test/app-handoff-restart.test.js`.
 - Durable submit and machine lifecycle: `node --test machine/test/service.test.js machine/test/agy-submit-recovery.test.js machine/test/name-guard.test.js machine/test/connectors-contract.test.js`.
 - Existing limit behavior at the release boundary: `node --test viewer/test/app-switch.test.js`.
-- Follow-up thread placement: `node --test viewer/test/project-board.test.js`.
-- Linked command and sudo outcomes: `node --test viewer/test/app-command-card.test.js viewer/test/app-sudo.test.js`.
+- Follow-up thread placement and additions: `node --test viewer/test/project-board.test.js viewer/test/app-edit-stub.test.js`.
+- Linked command and sudo outcomes: `node --test viewer/test/app-command-card.test.js viewer/test/app-sudo.test.js machine/test/sudo.test.js`.
 - Pending-message controls and detached withdrawal: `npm --prefix viewer run test:browser -- app-send-now.spec.js app-take-back.spec.js`.
 - Add any dedicated follow-through test files to the corresponding command and confirm the test picker covers them. Use synthetic inputs and isolated temp state.
 
@@ -933,6 +951,17 @@ Intent review reported no findings.
 **Changed since Round 26:** Bind existing limit continuations to interrupted work and count their
 pending producers for export. Use accepted workflow cards as entry evidence. Record the intent
 before sudo cancellation or an existing-stub addition, and test detached withdrawal in the browser.
+
+Intent review reported no findings.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| Mechanics | major | A pending switch can lose its hub dispatch callback and hold export indefinitely (`viewer/app/sessions.js:985–994`). | upheld | Require a live producer or possible dispatch before holding export for that switch. |
+| Mechanics | major | A continuation queued before upgrade can bypass visibility binding (`connectors/hub-common.js:103–106,139–143`). | upheld | Check legacy delivery and first render using trusted evidence and the same privacy rule. |
+| Mechanics | major | User Decline can win before a retraction takes ownership in the hub (`viewer/app/threads.js:571–589`). | upheld | Save the first cancellation intent for both producers and reconcile that exact action. |
+| Mechanics | major | A saved sudo intent can be left without a cancellation dispatch (`machine/lib/sudo.js:77–109`). | upheld | Retry cancellation for the saved request while it is still waiting. |
+| Mechanics | major | A partial small fix can retire consent before any existing restart path can recover it (`protocol/app/lead.md:203–223,918–936`). | upheld | Preserve the partial work and consent until a recoverable owner exists. |
+| Mechanics | minor | Targeted commands omit machine sudo recovery and stub editing (`CONTRIBUTING.md:79–82`). | upheld | Add the existing suites. |
 
 ## Prior Work
 
