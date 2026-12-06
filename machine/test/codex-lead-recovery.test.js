@@ -3,8 +3,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const codex = require('../machine');
-const { makeTempSync } = require('../../../test-support/run-dir');
+const codex = require('../../connectors/codex/machine');
+const { makeTempSync } = require('../../test-support/run-dir');
 
 function writeRollout(root, accountId, threadId, rows) {
   const file = path.join(root, accountId, 'sessions', '2026', '12', '05', `rollout-2026-12-05T00-00-00-${threadId}.jsonl`);
