@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: GPT / gpt-6.2-sol
     checks: Gemini / gemini-4-hydrogen
+  - round: 2
+    lane: GPT / gpt-6.2-sol
+    checks: Gemini / gemini-4-hydrogen
 ---
 
 # Completion Report — Collapsible sidebars on Projects and Agents
@@ -80,7 +83,7 @@ node --test machine/test/name-guard.test.js
 
 ## Known gaps / residual risks
 
-None identified during task acceptance. Fractional behavior was audited as described above.
+One rare case remains. At a desktop width with only 130–160 CSS px of height, the dock toolbar can extend below the viewport. Chromium and Firefox passed at 220px after both shrink and reload. The plan records the accepted risk. Fractional behavior was audited as described above.
 
 ## Remediation rounds
 
@@ -95,4 +98,60 @@ T6 worker acceptance
 terminal alignment, tall dock bounds: 2 passed (8.8s)
 Agents sidebar collapse: 14 passed (39.0s)
 Final short-window drag check: 2 passed (8.3s)
+```
+
+### Attempt 2
+
+GPT checked `46b17d237ae887b1400735c886fdd3df3e4ea714` with comparison commit `12aa1f274923d48f056c0355d2d228b7b1456302` and picker base `c1b867c6d4b3464fdbaf9ee0754b86ac1001e3f8`. Both Spec commands passed. Playwright reported 599 passed and 34 skipped in 5.5 minutes. Name guard passed with 2 tests. In both engines the 1280×220 dock controls were reachable after viewport shrink and restore, the typing switch worked, and growing the window restored the saved 588px dock height. The guide audit found both new index links and 1,068 valid citation ranges.
+
+The verifier reported dock controls below the viewport in the 130–160px height probes. That case was accepted as rare because a desktop window of that height cannot fit the regular navigation, tabs and terminal toolbar. It was the only gap in attempt 2.
+
+### Full-run evidence
+
+```text
+commit 46b17d237ae887b1400735c886fdd3df3e4ea714
+suite viewer-browser exit 1 seconds 853
+suite viewer-node exit 0 seconds 225
+suite machine exit 0 seconds 198
+suite test-support exit 0 seconds 38
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 19
+suite install exit 0 seconds 53
+suite sudo-helper exit 0 seconds 10
+```
+
+The browser suite exited 1 for three provider waiting-text cases in each browser. The same app-accounts spec at comparison commit `12aa1f274923d48f056c0355d2d228b7b1456302` failed in both engines with the same expected patterns and weekday-prefixed times. Only the actual clock minutes varied. The full-run rule recognizes the checked commit as covered when all failures also reproduce on the comparison commit.
+
+```text
+[chromium] › test/app-accounts.spec.js:747:3 › lead waiting line › a waiting lead shows when the provider refills
+
+  Error: expect(locator).toHaveText(expected) failed
+  Expected pattern: /^Waiting for GPT to refill, about \d/
+  Received string:  "Waiting for GPT to refill, about Sun <local clock>"
+[chromium] › test/app-accounts.spec.js:755:3 › lead waiting line › a waiting lead pinned to a provider names it when the lead has none
+
+  Error: expect(locator).toHaveText(expected) failed
+  Expected pattern: /^Waiting for GPT to refill, about \d/
+  Received string:  "Waiting for GPT to refill, about Sun <local clock>"
+[chromium] › test/app-accounts.spec.js:762:3 › lead waiting line › a waiting lead with no provider anywhere says it is waiting for room
+
+  Error: expect(locator).toHaveText(expected) failed
+  Expected pattern: /^Waiting for room, about \d/
+  Received string:  "Waiting for room, about Sun <local clock>"
+[firefox] › test/app-accounts.spec.js:747:3 › lead waiting line › a waiting lead shows when the provider refills
+
+  Error: expect(locator).toHaveText(expected) failed
+  Expected pattern: /^Waiting for GPT to refill, about \d/
+  Received string:  "Waiting for GPT to refill, about Sun <local clock>"
+[firefox] › test/app-accounts.spec.js:755:3 › lead waiting line › a waiting lead pinned to a provider names it when the lead has none
+
+  Error: expect(locator).toHaveText(expected) failed
+  Expected pattern: /^Waiting for GPT to refill, about \d/
+  Received string:  "Waiting for GPT to refill, about Sun <local clock>"
+[firefox] › test/app-accounts.spec.js:762:3 › lead waiting line › a waiting lead with no provider anywhere says it is waiting for room
+
+  Error: expect(locator).toHaveText(expected) failed
+  Expected pattern: /^Waiting for room, about \d/
+  Received string:  "Waiting for room, about Sun <local clock>"
+6 identical failing test cases after omitting the minutes on the local clock
 ```
