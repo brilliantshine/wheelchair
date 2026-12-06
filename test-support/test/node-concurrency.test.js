@@ -7,6 +7,7 @@ const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 const { chooseConcurrency } = require('../node-concurrency');
 const { hasExplicitFiles, hasConcurrencyFlag, defaultTestFiles } = require('../viewer-node-run');
+const BrowserActiveReporter = require('../browser-active-reporter');
 const { makeTempSync } = require('../run-dir');
 const pkg = require('../../viewer/package.json');
 
@@ -15,6 +16,7 @@ const coreFiles = [
   'node-concurrency.js',
   'viewer-node-run.js',
   'viewer-browser-run.js',
+  'browser-active-reporter.js',
   'supervised-run.js',
   'supervised-registry.js',
   'supervised-watchdog.js',
@@ -106,6 +108,7 @@ test('npm viewer test runs default files, filter-only fallback, and explicit fil
   const env = { ...process.env, WHEELCHAIR_NODE_CONCURRENCY: '2' };
   delete env.WHEELCHAIR_SUPERVISED_REGISTRY;
   delete env.WHEELCHAIR_FULL_RUN;
+  delete env.NODE_TEST_CONTEXT;
 
   // 1. No args: default test/*.test.js runs both files via real npm.
   const all = spawnSync('npm', ['--prefix', path.join(dir, 'viewer'), 'test'], { env, encoding: 'utf8' });
@@ -149,6 +152,7 @@ test('killing only npm cleans up viewer Node test payload', async t => {
   const env = { ...process.env };
   delete env.WHEELCHAIR_SUPERVISED_REGISTRY;
   delete env.WHEELCHAIR_FULL_RUN;
+  delete env.NODE_TEST_CONTEXT;
 
   const npmChild = spawn('npm', ['--prefix', path.join(dir, 'viewer'), 'test', '--', 'test/hang.test.js'], {
     env,
@@ -197,6 +201,7 @@ setInterval(() => {}, 1000);
   const env = { ...process.env };
   delete env.WHEELCHAIR_SUPERVISED_REGISTRY;
   delete env.WHEELCHAIR_FULL_RUN;
+  delete env.NODE_TEST_CONTEXT;
 
   const npmChild = spawn('npm', ['--prefix', path.join(dir, 'viewer'), 'run', 'test:browser', '--', '--grep=smoke'], {
     env,
@@ -216,9 +221,38 @@ setInterval(() => {}, 1000);
   const payloadPid = Number(fs.readFileSync(pidFile, 'utf8').trim());
   const payloadIdentity = ownership.captureIdentity(payloadPid, { group: false });
   assert.ok(payloadIdentity && ownership.verifyIdentity(payloadIdentity), 'browser payload should be alive');
-  assert.deepEqual(JSON.parse(fs.readFileSync(argsFile, 'utf8')), ['test', '--reporter=list', '--grep=smoke']);
+  const expectedReporter = `--reporter=list,${path.join(dir, 'test-support/browser-active-reporter.js')}`;
+  assert.deepEqual(JSON.parse(fs.readFileSync(argsFile, 'utf8')), ['test', expectedReporter, '--grep=smoke']);
 
   process.kill(npmChild.pid, 'SIGKILL');
   await new Promise(resolve => npmChild.on('close', resolve));
   assert.ok(await waitFor(() => !ownership.verifyIdentity(payloadIdentity) && ownership.isStopped(payloadPid), 10000), 'browser payload should be cleaned up after npm SIGKILL');
+});
+
+test('browser-active-reporter records and clears project and spec in registry', t => {
+  const dir = makeViewerFixture(t);
+  const registry = loadRegistry(dir);
+  assert.ok(registry, 'supervised-registry must be present');
+  const regDir = registry.createRegistry(dir);
+  const prev = process.env.WHEELCHAIR_SUPERVISED_REGISTRY;
+  process.env.WHEELCHAIR_SUPERVISED_REGISTRY = regDir;
+  t.after(() => {
+    if (prev === undefined) delete process.env.WHEELCHAIR_SUPERVISED_REGISTRY;
+    else process.env.WHEELCHAIR_SUPERVISED_REGISTRY = prev;
+  });
+
+  const reporter = new BrowserActiveReporter();
+  reporter.registry = registry;
+  const fakeTest = {
+    title: 'renders graph',
+    location: { file: path.join(repoRoot, 'viewer/test/browser.spec.js') },
+    parent: { project: () => ({ name: 'chromium' }) },
+  };
+  const fakeResult = { workerIndex: 1 };
+  reporter.onTestBegin(fakeTest, fakeResult);
+  const active = registry.listActiveFiles(regDir);
+  assert.equal(active.length, 1);
+  assert.equal(active[0].file, '[chromium] viewer/test/browser.spec.js');
+  reporter.onTestEnd(fakeTest, fakeResult);
+  assert.equal(registry.listActiveFiles(regDir).length, 0);
 });

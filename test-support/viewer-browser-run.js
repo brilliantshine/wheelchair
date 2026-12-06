@@ -8,7 +8,8 @@ function run() {
   const viewerDir = path.resolve(__dirname, '../viewer');
   const localBin = path.join(viewerDir, 'node_modules', '.bin', 'playwright');
   const playwrightBin = fs.existsSync(localBin) ? localBin : 'playwright';
-  const playwrightArgs = ['test', '--reporter=list', ...process.argv.slice(2)];
+  const reporterPath = path.join(__dirname, 'browser-active-reporter.js');
+  const playwrightArgs = ['test', `--reporter=list,${reporterPath}`, ...process.argv.slice(2)];
 
   const supervised = Boolean(process.env.WHEELCHAIR_SUPERVISED_REGISTRY);
   const cmd = supervised ? playwrightBin : process.execPath;
