@@ -101,18 +101,46 @@ async function viewPut(ctx, graph, hash, graphPath, options) { return put(ctx, '
 
 function waitForServerUrl(child) {
   return new Promise((resolve, reject) => {
+    let settled = false;
     let output = ''; let errors = '';
-    const timeout = setTimeout(() => reject(new Error(`hooked server did not print its URL: ${errors}`)), 3000);
-    child.stdout.on('data', (chunk) => {
+    const cleanup = () => {
+      clearTimeout(timeout);
+      child.stdout?.removeListener('data', onStdout);
+      child.stderr?.removeListener('data', onStderr);
+      child.removeListener('error', onError);
+      child.removeListener('close', onClose);
+    };
+    const onStdout = (chunk) => {
       output += chunk;
       const line = output.split(/\r?\n/).find((value) => value.startsWith('http://127.0.0.1:'));
-      if (line) { clearTimeout(timeout); resolve(line); }
-    });
-    child.stderr.on('data', (chunk) => { errors += chunk; });
-    child.once('exit', (code, signal) => {
-      clearTimeout(timeout);
-      reject(new Error(`hooked server exited before ready (${code ?? signal}): ${errors}`));
-    });
+      if (line && !settled) { settled = true; cleanup(); resolve(line); }
+    };
+    const onStderr = (chunk) => { errors += chunk; };
+    const onError = (error) => {
+      if (settled) return;
+      settled = true; cleanup();
+      error.startupStderr = errors;
+      reject(error);
+    };
+    const onClose = (code, signal) => {
+      if (settled) return;
+      settled = true; cleanup();
+      const error = new Error(`hooked server exited before ready (${code ?? signal}): ${errors}`);
+      error.startupStderr = errors;
+      reject(error);
+    };
+    const timeout = setTimeout(() => {
+      if (settled) return;
+      settled = true; cleanup();
+      const error = new Error(`hooked server did not print its URL: ${errors}`);
+      error.startupStderr = errors;
+      reject(error);
+    }, 3000);
+    if (typeof timeout.unref === 'function') timeout.unref();
+    child.stdout?.on('data', onStdout);
+    child.stderr?.on('data', onStderr);
+    child.once('error', onError);
+    child.once('close', onClose);
   });
 }
 
@@ -176,14 +204,28 @@ if (mode === 'before-rename') {
   return hookPath;
 }
 
-function spawnHookedServer({ root, graphPath, port, hookPath, marker, mode }) {
-  return trackedSpawn(process.execPath, [
-    '--require', hookPath, 'viewer/server.js', '--port', String(port), '--cache-root', root, '--open', graphPath,
-  ], {
-    cwd: ROOT,
-    env: { ...process.env, GRAPH_TEST_MARKER: marker, GRAPH_TEST_HOOK: mode },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+async function startHookedServer({ root, graphPath, hookPath, marker, mode }) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const port = await freePort();
+    const child = trackedSpawn(process.execPath, [
+      '--require', hookPath, 'viewer/server.js', '--port', String(port), '--cache-root', root, '--open', graphPath,
+    ], {
+      cwd: ROOT,
+      env: { ...process.env, GRAPH_TEST_MARKER: marker, GRAPH_TEST_HOOK: mode },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    try {
+      await waitForServerUrl(child);
+      return { child, port };
+    } catch (error) {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      await waitForExit(child);
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      await fs.unlink(path.join(root, '.server')).catch(() => {});
+      if (attempt === 4 || !/Refused to use a port held by a process it cannot identify|EADDRINUSE/.test(error.startupStderr || '')) throw error;
+    }
+  }
 }
 
 test('legacy verdict fields load and disappear after an agent removes an entry', async () => {
@@ -1005,10 +1047,9 @@ test('a kill before rename leaves the committed graph as either whole version, n
   for (const delay of [0, 3, 9]) {
     const root = await makeDir(); const graphDir = path.join(root, 'graphs'); await fs.mkdir(graphDir, { recursive: true });
     const graphPath = await stage({ graphDir }, 'canonical.json'); const marker = path.join(root, 'before-rename');
-    const hookPath = await writeFaultHook(root); const port = await freePort();
-    const child = spawnHookedServer({ root, graphPath, port, hookPath, marker, mode: 'before-rename' });
+    const hookPath = await writeFaultHook(root);
+    const { child, port } = await startHookedServer({ root, graphPath, hookPath, marker, mode: 'before-rename' });
     try {
-      await waitForServerUrl(child);
       const ctx = { root, graphDir, graphPath, port, child, url: `http://127.0.0.1:${port}/wheelchair`,
         token: (await fs.readFile(path.join(root, '.token'), 'utf8')).trim() };
       const state = await getGraph(ctx); const graph = copy(state.graph); entry(graph, 'gather').note = 'atomic candidate';
