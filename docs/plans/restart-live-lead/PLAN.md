@@ -713,7 +713,7 @@ flowchart TD
 | R2 | tricky — Confirm exact retirement before settling | viewer/app/live-restart.js and lifecycle tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-13 | live restart, removal and handoff | in_progress |
 | R3 | tricky — Reconcile cancellation during unacknowledged launch | same isolated checkout and owner as R2 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-13 | live restart, removal and handoff | in_progress |
 | R4 | tricky — Check compatibility before first resumed stop dispatch | same isolated checkout and owner as R2 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-13 | live restart, removal and handoff | in_progress |
-| R5 | tricky — Retain the old queue after ownership changes | same isolated checkout and owner as R2 | Standard (Gemini) | | live restart, removal and handoff | pending |
+| R5 | tricky — Retain the old queue after ownership changes | same isolated checkout and owner as R2 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-13 | live restart, removal and handoff | in_progress |
 | R6 | tricky — Restore this tab's Agents restart result after reload | viewer/pages/agents.js and browser tests | Standard (Gemini) | | live restart browser cases | pending |
 
 ## Log
