@@ -93,7 +93,7 @@ created: 2026-12-06
 
 ### Round 3 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 2:** Confirm the recovered machine session is still running, transfer late notifications, keep existing review and check recovery, preserve current designer assignments across all restart paths, and document notice routing.
 
