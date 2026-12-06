@@ -175,6 +175,8 @@ Empty.
 
 ### Round 8 — 2026-12-06
 
+**Lanes:** gemini / gemini-4-neon (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round 7:** Match the actual provider user input to the acknowledged app input, recover or fail machine-side switches after restart, and settle the destination account once even when ready reaches the hub before acknowledgment.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
