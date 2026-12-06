@@ -117,4 +117,85 @@ function derive(before, after, enabled, now) {
   after._assistant_notices = entries;
   after._assistant_notice_episodes = episode;
 }
-module.exports = { derive };
+
+const VALID_THREAD_ID = /^[a-z0-9][a-z0-9-]*$/;
+
+function normalizeNoticeEntries(threadId, raw) {
+  if (!Array.isArray(raw) || !raw.length) return [];
+  return raw.map((entry) => ({ ...entry, thread: threadId }));
+}
+
+function noticeEntriesEqual(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (JSON.stringify(a[i]) !== JSON.stringify(b[i])) return false;
+  }
+  return true;
+}
+
+/** Write-driven index of persisted assistant notices across source threads. */
+class NoticeIndex {
+  constructor() {
+    this.seeded = false;
+    this.version = 0;
+    this.byThread = new Map();
+    this._sorted = null;
+  }
+
+  isReady() {
+    return this.seeded;
+  }
+
+  seed(threads) {
+    this.byThread.clear();
+    for (const thread of threads || []) {
+      if (!thread || !VALID_THREAD_ID.test(thread.id)) continue;
+      const entries = normalizeNoticeEntries(thread.id, thread._assistant_notices);
+      if (entries.length) this.byThread.set(thread.id, entries);
+    }
+    this.seeded = true;
+    this.version += 1;
+    this._sorted = null;
+  }
+
+  onThreadWrite(thread) {
+    if (!thread || !VALID_THREAD_ID.test(thread.id)) return false;
+    const next = normalizeNoticeEntries(thread.id, thread._assistant_notices);
+    const prev = this.byThread.get(thread.id) || [];
+    if (noticeEntriesEqual(prev, next)) return false;
+    if (next.length) this.byThread.set(thread.id, next);
+    else this.byThread.delete(thread.id);
+    this.version += 1;
+    this._sorted = null;
+    return true;
+  }
+
+  onThreadDelete(id) {
+    if (!this.byThread.delete(id)) return false;
+    this.version += 1;
+    this._sorted = null;
+    return true;
+  }
+
+  invalidate() {
+    this.seeded = false;
+    this.byThread.clear();
+    this._sorted = null;
+    this.version += 1;
+  }
+
+  list() {
+    if (this._sorted) return this._sorted;
+    const all = [];
+    for (const entries of this.byThread.values()) all.push(...entries);
+    all.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')) || String(a.id || '').localeCompare(String(b.id || '')));
+    this._sorted = Object.freeze(all);
+    return this._sorted;
+  }
+}
+
+function createNoticeIndex() {
+  return new NoticeIndex();
+}
+
+module.exports = { NoticeIndex, createNoticeIndex, derive };

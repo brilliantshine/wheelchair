@@ -137,45 +137,114 @@ function withPeerItems(items, thread) {
 
 async function chat(hub, id) { return (await chatWithSnapshot(hub, id)).result; }
 
-async function chatWithSnapshot(hub, id) {
-  let thread = await hub.readSnapshot(id, { locked: false });
+function parentPrKey(parent) {
+  if (!parent) return null;
+  const prUrl = require('./handoff.js').donePr(parent, { includeReplaced: true });
+  const prs = require('./multi-repo.js').isMultiRepoThread(parent) ? require('./cards.js').currentDone(parent)?.prs : undefined;
+  return JSON.stringify([prUrl, prs]);
+}
+
+async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices, prefetched = {} } = {}) {
+  const now = typeof hub.now === 'function' ? hub.now() : Date.now();
+  let thread = prefetched.thread || (hub.readSnapshot ? await hub.readSnapshot(id, { locked: false }) : await hub.threadSnapshot(id));
   const views = require('./views.js');
-  const slug = await views.discoverSlug(thread, hub);
-  if (slug) {
-    const persisted = await views.recordSlug(hub, structuredClone(thread), slug);
-    if (persisted) thread = await hub.readSnapshot(id, { locked: false });
-    else thread = { ...thread, slug };
+  let slugPersisted = true;
+  if (!prefetched.slugChecked) {
+    const slug = await views.discoverSlug(thread, hub);
+    if (slug) {
+      const persisted = await views.recordSlug(hub, structuredClone(thread), slug);
+      if (persisted) thread = hub.readSnapshot ? await hub.readSnapshot(id, { locked: false }) : await hub.threadSnapshot(id);
+      else { thread = { ...thread, slug }; slugPersisted = false; }
+    }
   }
-  const perSession = await Promise.all(thread.sessions.filter((item) => item.role === 'lead').map((session) => sessionChatItems(hub, thread, session)));
-  const items = perSession.flat();
-  // Settings "Tool steps: Hide" drops the lead's tool calls (commands, file reads) entirely.
+  const leadSessions = (thread.sessions || []).filter((item) => item.role === 'lead');
+  const sessionParsed = prefetched.sessionParsed || await Promise.all(leadSessions.map((session) => sessionChatItems(hub, thread, session)));
   const settingsStore = require('./settings.js');
-  const settings = await settingsStore.load(hub);
+  const settings = prefetched.settings || await settingsStore.load(hub);
+  let notices = null;
+  let noticeVersion = null;
+  let noticesFromIndex = false;
+  if (thread.assistant) {
+    if (noticeIndex?.isReady()) {
+      notices = noticeIndex.list();
+      noticeVersion = noticeIndex.version;
+      noticesFromIndex = true;
+    } else {
+      const collected = [];
+      for (const source of await hub.allThreads()) {
+        if (!/^[a-z0-9][a-z0-9-]*$/.test(source.id)) continue;
+        collected.push(...(source._assistant_notices || []).map(entry => ({ ...entry, thread: source.id })));
+      }
+      collected.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')) || String(a.id || '').localeCompare(String(b.id || '')));
+      notices = collected;
+    }
+  }
+  const parent = prefetched.parent !== undefined
+    ? prefetched.parent
+    : (thread.parent ? await (hub.readSnapshot ? hub.readSnapshot(thread.parent, { locked: false }) : hub.threadSnapshot(thread.parent)).catch(() => null) : null);
+  const isSpecial = require('./assistant.js').special(thread);
+  const planStatus = prefetched.planStatus !== undefined ? prefetched.planStatus : await views.currentStatus(hub, thread);
+  const board = prefetched.board !== undefined
+    ? prefetched.board
+    : (!isSpecial ? (!thread.project || typeof hub.machines !== 'function' ? { groups: [], group: null, group_explicit: false } : await require('./boards.js').getThreadGroup(hub, thread)) : undefined);
+  const documents = prefetched.documents !== undefined ? prefetched.documents : await require('./documents.js').list(thread, hub);
+  const frozen = require('./handoff.js').frozen(hub, thread);
+  return {
+    now,
+    thread,
+    slugPersisted,
+    leadSessions,
+    sessionParsed,
+    settings,
+    notices,
+    noticeVersion,
+    noticesFromIndex,
+    parent,
+    isSpecial,
+    planStatus,
+    board,
+    documents,
+    frozen,
+  };
+}
+
+function assembleChatFromDeps(hub, deps) {
+  const { thread, sessionParsed, settings, notices, parent, isSpecial, planStatus, board, documents, frozen, now } = deps;
+  const settingsStore = require('./settings.js');
+  const items = sessionParsed.flat();
+  // Settings "Tool steps: Hide" drops the lead's tool calls (commands, file reads) entirely.
   const { tool_steps: toolSteps } = settings;
   const shown = withPeerItems(toolSteps === 'hide' ? items.filter((item) => item.type !== 'tool') : items, thread);
-  if (thread.assistant) {
-    for (const source of await hub.allThreads()) {
-      if (!/^[a-z0-9][a-z0-9-]*$/.test(source.id)) continue;
-      shown.push(...(source._assistant_notices || []).map(entry => ({ ...entry, thread: source.id })));
-    }
+  if (thread.assistant && notices) {
+    shown.push(...notices);
     shown.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')) || String(a.id || '').localeCompare(String(b.id || '')));
   }
   // The pull request each thread produced, from its latest done card, so the page can link it
   // and a stub can link the one it waits on.
   const prOf = (item) => item ? require('./handoff.js').donePr(item, { includeReplaced: true }) : null;
-  const parent = thread.parent ? await hub.readSnapshot(thread.parent, { locked: false }).catch(() => null) : null;
-  const cards = thread.cards.map((card) =>
-    !card.replaced && card.kind === 'command' && card.state === 'starting' ? { ...card, starting_fresh: typeof card.starting_at === 'number' && (hub.now ? hub.now() : Date.now()) - card.starting_at < 10_000 } :
-    !card.replaced && card.kind === 'needs' && card.system && require('./card.js').blockingNeeds(thread, card.id) ? { ...card, blocking: true } : card);
-  const planStatus = await views.currentStatus(hub, thread);
+  let expiresAt = null;
+  const cards = thread.cards.map((card) => {
+    if (!card.replaced && card.kind === 'command' && card.state === 'starting') {
+      const fresh = typeof card.starting_at === 'number' && now - card.starting_at < 10_000;
+      if (fresh) {
+        const deadline = card.starting_at + 10_000;
+        expiresAt = expiresAt === null ? deadline : Math.min(expiresAt, deadline);
+      }
+      return { ...card, starting_fresh: fresh };
+    }
+    if (!card.replaced && card.kind === 'needs' && card.system && require('./card.js').blockingNeeds(thread, card.id)) {
+      return { ...card, blocking: true };
+    }
+    return card;
+  });
   const publicThread = {
     ...thread,
-    ...(!require('./assistant.js').special(thread) ? { board: !thread.project || typeof hub.machines !== 'function' ? { groups: [], group: null, group_explicit: false } : await require('./boards.js').getThreadGroup(hub, thread) } : {}),
+    ...(!isSpecial ? { board } : {}),
     status: require('./status.js').resolveThreadStatus(thread, planStatus),
     verification: thread.verification || null,
     project_verification: settingsStore.projectVerificationFor(settings, thread.project),
     effective_verification: settingsStore.effectiveVerification(thread, settings),
-    verification_locked: Boolean(require('./assistant.js').special(thread) || thread.archived || require('./handoff.js').frozen(hub, thread) || planStatus === 'verifying' || (thread.sessions || []).some(s => s.live && s.role === 'verifier')),
+    verification_locked: Boolean(isSpecial || thread.archived || frozen || planStatus === 'verifying' || (thread.sessions || []).some(s => s.live && s.role === 'verifier')),
     sessions: thread.sessions.map(publicSession),
     cards,
     pr_url: prOf(thread),
@@ -193,12 +262,12 @@ async function chatWithSnapshot(hub, id) {
   delete publicThread.private_secret_notice_keys;
   for (const field of privateCompletionFields) delete publicThread[field];
   for (const field of require('./packages.js').privateFields) delete publicThread[field];
-  if (require('./assistant.js').special(thread)) delete publicThread.board;
+  if (isSpecial) delete publicThread.board;
   const result = {
     thread: { ...publicThread, asides: (thread.asides || []).map(require('./asides.js').brief) },
     asides: (thread.asides || []).map(require('./asides.js').brief),
     taken_back: thread.taken_back || [],
-    documents: await require('./documents.js').list(thread, hub),
+    documents,
     items: shown,
     cards: cards.filter((card) => !card.replaced),
     pinned: shownPins(thread),
@@ -207,7 +276,13 @@ async function chatWithSnapshot(hub, id) {
     // are not the user's and never say the lead is busy.
     queued: Object.entries(thread.queues || {}).flatMap(([name, queue]) => { const session = (thread.sessions || []).find((item) => item.name === name); if (!session) return queue.filter((entry) => entry.source !== 'app' && entry.source !== 'consultation'); return session.role === 'lead' ? queue.filter((entry) => entry.source !== 'app' && entry.source !== 'consultation' && !require('./peer-log.js').heldEntry(session, entry)) : []; }).length,
   };
+  return { result, thread, expiresAt };
+}
+
+async function chatWithSnapshot(hub, id) {
+  const deps = await gatherDependencies(hub, id);
+  const { result, thread } = assembleChatFromDeps(hub, deps);
   return { result, thread };
 }
 
-module.exports = { cardBubble, chat, chatWithSnapshot, lastAssistantText, sessionChatItems, sessionTranscript, stripStyleTrailer, textOf, transcriptItems, unwrap };
+module.exports = { assembleChatFromDeps, cardBubble, chat, chatWithSnapshot, gatherDependencies, lastAssistantText, parentPrKey, sessionChatItems, sessionTranscript, stripStyleTrailer, textOf, transcriptItems, unwrap };

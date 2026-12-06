@@ -1192,3 +1192,73 @@ test('package finish notices cover new finish, stopped, re-finish, disabled inte
   assert.deepEqual(restored._assistant_notices, []);
   await hub2.close();
 });
+
+test('assistant notice index avoids archive scans on 304 and invalidates on cross-thread writes/deletions with unseeded fallback', async () => {
+  const { createNoticeIndex } = require('../app/assistant-notices.js');
+  const { ChatResponseCache, conditionalChat } = require('../app/chat-cache.js');
+  const deepFreeze = (value) => {
+    if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+      for (const child of Object.values(value)) deepFreeze(child);
+      Object.freeze(value);
+    }
+    return value;
+  };
+  const assistantThread = deepFreeze({ id: 'assistant-main', assistant: true, machine: 'hub', sessions: [], cards: [], pinned: {}, queues: {} });
+  const sourceA = deepFreeze({
+    id: 'source-a',
+    machine: 'hub',
+    _assistant_notices: [{ type: 'notice', id: 'n1', at: '2026-01-01T00:00:01.000Z', text: 'Lead posted Done', title: 'Alpha' }],
+  });
+  let allThreadsCalls = 0;
+  const hub = {
+    now: () => 1_000,
+    transcripts: new Map(),
+    threadSnapshot: async () => assistantThread,
+    allThreads: async () => { allThreadsCalls++; return [assistantThread, sourceA]; },
+    state: { settings: async () => null },
+  };
+  const cache = new ChatResponseCache();
+  const noticeIndex = createNoticeIndex();
+
+  // Unseeded fallback: scans allThreads and never returns 304
+  const unseeded1 = await conditionalChat(hub, 'assistant-main', { cache, noticeIndex });
+  assert.equal(unseeded1.status, 200);
+  assert.equal(allThreadsCalls, 1);
+  assert.deepEqual(JSON.parse(unseeded1.bodyBytes.toString('utf8')).items.map((n) => n.id), ['n1']);
+  const unseeded2 = await conditionalChat(hub, 'assistant-main', { ifNoneMatch: unseeded1.etag, cache, noticeIndex });
+  assert.equal(unseeded2.status, 200, 'unseeded notice index must use conservative no-304 fallback');
+  assert.equal(allThreadsCalls, 2);
+
+  // Seeded index: zero allThreads calls on miss or 304 hit
+  noticeIndex.seed([assistantThread, sourceA]);
+  allThreadsCalls = 0;
+  const seeded1 = await conditionalChat(hub, 'assistant-main', { cache, noticeIndex });
+  assert.equal(seeded1.status, 200);
+  assert.equal(allThreadsCalls, 0);
+  assert.deepEqual(JSON.parse(seeded1.bodyBytes.toString('utf8')).items.map((n) => n.id), ['n1']);
+  const seededHit = await conditionalChat(hub, 'assistant-main', { ifNoneMatch: seeded1.etag, cache, noticeIndex });
+  assert.equal(seededHit.status, 304);
+  assert.equal(allThreadsCalls, 0);
+
+  // Unrelated write with identical notices does not invalidate assistant 304
+  assert.equal(noticeIndex.onThreadWrite({ ...sourceA, title: 'Renamed without notice change' }), false);
+  assert.equal((await conditionalChat(hub, 'assistant-main', { ifNoneMatch: seeded1.etag, cache, noticeIndex })).status, 304);
+
+  // Cross-thread write adding a notice invalidates assistant 304
+  const sourceB = {
+    id: 'source-b',
+    _assistant_notices: [{ type: 'notice', id: 'n2', at: '2026-01-01T00:00:02.000Z', text: 'Pull request merged', title: 'Beta' }],
+  };
+  assert.equal(noticeIndex.onThreadWrite(sourceB), true);
+  const afterAdd = await conditionalChat(hub, 'assistant-main', { ifNoneMatch: seeded1.etag, cache, noticeIndex });
+  assert.equal(afterAdd.status, 200);
+  assert.deepEqual(JSON.parse(afterAdd.bodyBytes.toString('utf8')).items.map((n) => n.id), ['n1', 'n2']);
+  assert.equal((await conditionalChat(hub, 'assistant-main', { ifNoneMatch: afterAdd.etag, cache, noticeIndex })).status, 304);
+
+  // Thread deletion removes its notices and invalidates assistant 304
+  assert.equal(noticeIndex.onThreadDelete('source-a'), true);
+  const afterDelete = await conditionalChat(hub, 'assistant-main', { ifNoneMatch: afterAdd.etag, cache, noticeIndex });
+  assert.equal(afterDelete.status, 200);
+  assert.deepEqual(JSON.parse(afterDelete.bodyBytes.toString('utf8')).items.map((n) => n.id), ['n2']);
+  assert.equal(allThreadsCalls, 0);
+});
