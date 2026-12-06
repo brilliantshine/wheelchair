@@ -112,6 +112,8 @@ Empty.
 
 ### Round 4 — 2026-12-06
 
+**Lanes:** gemini / gemini-4-neon (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round 3:** Use the normal queue after live recovery of an acknowledged Codex turn. Drop the new cross-service receipt and key-operation policies, replacement barrier and draft handling. Retain input-generation eligibility, durable completion preparation and suppression of late genuine duplicates for recovered turns.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
