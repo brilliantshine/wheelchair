@@ -114,7 +114,7 @@ Keep application changes in the viewer. Update its router and API contract where
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Compact finished session payloads and preserve brief access | Session persistence, brief API and session tests | Standard | — | Spec 1 Node suites | pending |
+| T1 | Compact finished session payloads and preserve brief access | Session persistence, brief API and session tests | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker | Spec 1 Node suites | in_progress |
 | T2 | Index pending scheduled work and cache committed snapshots | Thread state and hub scheduling after T1 | Standard | — | Spec 2 Node suites | pending |
 | T3 | Serve conditional chat responses with dependency checks | Chat server and notice invalidation after T2 | Standard | — | Spec 3 Node suites | pending |
 | T4 | Skip unchanged thread and popup rendering | Browser poll callers and browser specs | Standard | — | Spec 3 browser suites | pending |
