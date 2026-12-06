@@ -755,11 +755,16 @@ test('case 1: bound regular lead recovers missed rollout end, empty Enter preser
     });
     assert.equal(pastedPayloads(h, 'REVIEW_REPORT_TWO').length, 0, 'stale replay and suppressed genuine notification cannot release second report');
 
+    appendRollout(rollout, [
+      taskStartedRow('turn-report-1'),
+      userMessageRow('turn-report-1', lastPastedText(h, 'REVIEW_REPORT_ONE')),
+      taskCompleteRow('turn-report-1'),
+    ]);
     await h.machine.hook(leadName, {
       type: 'turn-ended',
       'thread-id': codexThreadId,
       'turn-id': 'turn-report-1',
-      'input-messages': ['REVIEW_REPORT_ONE'],
+      'input-messages': [lastPastedText(h, 'REVIEW_REPORT_ONE')],
       'last-assistant-message': 'Ack report 1',
     });
     await waitFor(() => pastedPayloads(h, 'REVIEW_REPORT_TWO').length === 1, { label: 'second report submitted once after first report turn ends' });
@@ -1071,33 +1076,55 @@ test('case 6: delayed first guarded acknowledgment after genuine ended event set
 
     let ackDroppedOnce = false;
     let firstReportGen = null;
+    let releaseRetryAck = () => {};
+    const retryAckGate = new Promise((resolve) => { releaseRetryAck = resolve; });
+    const retryAckTimeout = setTimeout(() => releaseRetryAck(), 5000);
     await h.installProxy(async ({ req, res, body, forward }) => {
-      if (req.url.includes(`/v1/managed-turns/${leadName}/submit`) && body?.text?.includes('C6_REPORT_FIRST') && !ackDroppedOnce) {
-        ackDroppedOnce = true;
-        const result = await forward();
-        try { firstReportGen = JSON.parse(result.body.toString('utf8')).generation; } catch {}
-        res.writeHead(502, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: 'delayed/dropped ack' }));
-        return true;
+      if (req.url.includes(`/v1/managed-turns/${leadName}/submit`) && body?.text?.includes('C6_REPORT_FIRST')) {
+        if (!ackDroppedOnce) {
+          ackDroppedOnce = true;
+          const result = await forward();
+          try { firstReportGen = JSON.parse(result.body.toString('utf8')).generation; } catch {}
+          res.writeHead(502, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ error: 'delayed/dropped ack' }));
+          return true;
+        }
+        await retryAckGate;
       }
       return false;
     });
 
-    appendRollout(rollout, [
-      taskStartedRow('turn-c6-1'),
-      userMessageRow('turn-c6-1', lastPastedText(h, 'Turn C6')),
-      taskCompleteRow('turn-c6-1'),
-    ]);
+    try {
+      appendRollout(rollout, [
+        taskStartedRow('turn-c6-1'),
+        userMessageRow('turn-c6-1', lastPastedText(h, 'Turn C6')),
+        taskCompleteRow('turn-c6-1'),
+      ]);
 
-    await waitFor(() => ackDroppedOnce && firstReportGen, { label: 'first report pasted and initial ack dropped' });
-    // Genuine ended event arrives BEFORE the retried submit ack returns
-    await h.machine.hook(leadName, {
-      type: 'turn-ended',
-      'thread-id': codexThreadId,
-      'turn-id': 'turn-c6-rep1',
-      'input-messages': [lastPastedText(h, 'C6_REPORT_FIRST')],
-      'last-assistant-message': 'Done C6 first',
-    });
+      await waitFor(() => ackDroppedOnce && firstReportGen, { label: 'first report pasted and initial ack dropped' });
+      // Genuine ended event arrives BEFORE the retried submit ack returns; rollout has full matched turn
+      const firstReportPaste = lastPastedText(h, 'C6_REPORT_FIRST');
+      appendRollout(rollout, [
+        taskStartedRow('turn-c6-rep1'),
+        userMessageRow('turn-c6-rep1', firstReportPaste),
+        taskCompleteRow('turn-c6-rep1'),
+      ]);
+      await h.machine.hook(leadName, {
+        type: 'turn-ended',
+        'thread-id': codexThreadId,
+        'turn-id': 'turn-c6-rep1',
+        'input-messages': [firstReportPaste],
+        'last-assistant-message': 'Done C6 first',
+      });
+      assert.equal(h.machine.sessions[leadName]?.managed_turn?.genuine_ended, true, 'genuine hook matched rollout turn and generation');
+      await waitFor(async () => {
+        const d = await h.api(`/threads/${threadId}/chat`);
+        return d.body.thread.sessions[0]?.turn_ended === true;
+      }, { label: 'matching generation handled on hub before delayed ack settles' });
+    } finally {
+      clearTimeout(retryAckTimeout);
+      releaseRetryAck();
+    }
 
     await waitFor(() => pastedPayloads(h, 'C6_REPORT_SECOND').length === 1, { label: 'retried ack settles history without restoring busy state and second report follows' });
     const detail = await h.api(`/threads/${threadId}/chat`);
