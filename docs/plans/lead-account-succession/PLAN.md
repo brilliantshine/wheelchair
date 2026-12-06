@@ -11,7 +11,7 @@ created: 2026-12-05
 ## Open Questions
 
 ### Agree the mockups
-- **Context:** Review the finished and current lead nodes on the Agents tab at desktop and phone sizes.
+- **Context:** Collin agreed to the desktop and phone layouts and asked for previous leads to read “Superseded.” Check the revised files before closing this item.
 
 ## Watch List
 
@@ -30,6 +30,7 @@ created: 2026-12-05
 | 2 | Overlap with bb4dfa1a4674: Leave automatic resumption of unfinished actions to Automatic lead follow-through, which is planning saved requests, decisions, and PR work across lead recovery. (overlap card c3e95885-6572-4289-80e1-3eec543ea42c) | Keep the lead account handoff focused on supplying thread context and delivering messages. | user |
 | 3 | Overlap with 8bab39972da9: Try to preserve the outgoing lead's model and reasoning effort on another eligible account. If necessary, select a successor using the lead model settings and provider ladder. The other thread investigates the reported downgrade in the existing in-place switch. (overlap card a82c893b-285e-46fa-8e81-1dbf4ad098d3) | Preserve the current setup where possible and use Collin's lead preferences when it cannot carry over. | user |
 | 4 | Switch automatically when usage reaches the existing reserve and an eligible alternative account is available. Make the handoff between turns. | Keep work moving while Collin is away. | user |
+| 5 | Use “Superseded” for the status of a lead that handed off to a successor. | Distinguish an account handoff from other agents finishing their work. | user |
 
 ## Spec
 
