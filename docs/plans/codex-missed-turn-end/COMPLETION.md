@@ -9,6 +9,12 @@ verified-by:
   - round: 1
     lane: gemini-4-neon
     checks: gpt-6.2-sol and gemini-4-hydrogen
+  - round: 2
+    lane: gpt-6.2-sol
+    checks: gpt-6.2-sol and gemini-4-hydrogen
+  - round: 2
+    lane: gemini-4-neon
+    checks: gpt-6.2-sol and gemini-4-hydrogen
 ---
 
 # Completion report for missed Codex turn recovery
@@ -101,3 +107,15 @@ exit 0
 ```
 
 The dense-row and restart-mid-record regressions failed on the old reader and passed after remediation. The connector export and diff checks passed.
+
+Both independent verifiers passed `938d3ba889795bf768ca1157932febd012a8e3a5` after the read-budget fix. Each ran 208 machine tests, 170 viewer tests and 15 switch tests with zero failures. The GPT verifier independently measured recovery reads through a restart mid-record and found no request above 262,144 bytes.
+
+[REMEDIATION-2.md](REMEDIATION-2.md) records the subsequent full-run failure in the existing step flush test. Its comparison-base run passed. The test now verifies local step and final-event spooling, reset of step state, and a relay only after the hook lock is released.
+
+```text
+node --test machine/test/steps-turn-end.test.js machine/test/codex-missed-turn-end.test.js
+# tests 26
+# pass 26
+# fail 0
+exit 0
+```
