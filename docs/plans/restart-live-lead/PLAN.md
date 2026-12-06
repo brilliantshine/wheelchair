@@ -720,7 +720,7 @@ flowchart TD
 | R9 | tricky — Recheck ownership before first stop after a newer lead ended | same isolated checkout and owner as R8 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-18 | restart queue, hub and lifecycle | done |
 | R10 | tricky — Keep an unanswered exact stop pending after nonconfirmation | same isolated checkout and owner as R8 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-18 | restart queue, hub and lifecycle | done |
 | R11 | tricky — Restore the multi-repo project-lead startup fixture | viewer/test/multi-repo-projects.test.js | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-19 | multi-repo project tests | in_progress |
-| R12 | tricky — Preserve replacement failure cards through late outgoing callbacks | viewer/app/sessions.js and restart queue tests | — | — | restart queue and hub | pending |
+| R12 | tricky — Preserve replacement failure cards through late outgoing callbacks | viewer/app/sessions.js and restart queue tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-21 | restart queue and hub | in_progress |
 | R13 | tricky — Keep a nonconfirming launch inspection pending | viewer/app/live-restart.js and lifecycle tests | — | — | live restart, project removal and handoff | pending |
 | R14 | tricky — Recheck the selected provider’s effective permission | same isolated checkout and owner as R13 | — | — | live restart, project removal and handoff | pending |
 
