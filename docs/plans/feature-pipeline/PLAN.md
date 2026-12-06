@@ -120,6 +120,8 @@ flowchart TD
 | T2 | tricky — Cover pipeline behavior on Chromium and Firefox | viewer/test/app-views.spec.js, app-ui.spec.js, background-rendering.spec.js | Standard · gemini-4-hydrogen | wc-f02f12e21c05-worker-2 | Three browser specs and browser.spec.js | done |
 | T3 | Update Projects Work guide and check source links | docs/guide/ | Standard · gemini-4-hydrogen | wc-f02f12e21c05-worker-3 | Compare guide references with feature and merge-base source, diff check | done |
 | T4 | tricky — Preserve overflow focus at the phone breakpoint | viewer/pages/views.css | Light · gemini-4-hydrogen | wc-f02f12e21c05-worker-4 | Chromium/Firefox resize and collapse probe, diff check | done |
+| T5 | tricky — Make the keyboard scroll assertion wait for native movement | viewer/test/app-views.spec.js | Standard | — | Repeated Chromium and Firefox narrow desktop checks | pending |
+| T6 | tricky — Continue the phone rail through stage dots | viewer/pages/views.css | Light | — | Isolated phone mockup comparisons, diff check | pending |
 
 ## Log
 - 2026-12-05 — Choice: T1, overflow controls: Use two directional buttons with a step of 65% of the region width or 220 px, whichever is larger.
@@ -136,3 +138,4 @@ flowchart TD
 - 2026-12-05 — Choice: T2, keyboard scrolling test: Bound repeated ArrowRight input and stop when the trailing Merged stop enters the viewport.
 - 2026-12-05 — Choice: T2, coverage layout: Keep desktop and poll scenarios together in app-views, phone scenarios in app-ui, and saved appearance scenarios in background-rendering.
 - 2026-12-05 — T2 accepted (band: self): Reviewed the 554-line diff and test mapping. The exact worker command passed 202 cases with 28 existing viewport skips. Independent reruns covered the matrix in two invocations after the first runner was interrupted, and four repeated narrow desktop cases passed. Artifact checks passed all 122 cases.
+- 2026-12-05 — Verification attempt 1 found two normal-use gaps. Both full targeted browser runs reproduced a timing-sensitive keyboard assertion, and the phone screenshots showed the background masking the rail near each dot.
