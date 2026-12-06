@@ -318,7 +318,7 @@ created: 2026-12-06
 
 ### Round 19 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 18:** Split out automatic approval acceptance recovery, durable scope-input acknowledgement, sub-lead launch replay, and approval-specific handoff and package changes. Preserve the live lead restart, ordinary approval flow, queues, and waiting-agent answers.
 
