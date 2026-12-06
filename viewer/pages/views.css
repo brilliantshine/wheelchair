@@ -87,7 +87,7 @@
 .v-group.has-waiting .stage-count { border-color: var(--warn-line); color: var(--warn); background: var(--warn-bg); }
 
 .v-card { display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
-.v-card.feature.waiting { border-color: var(--warn-line); }
+.v-card.feature.waiting { align-items: stretch; border-color: var(--warn-line); }
 .v-card.feature:hover { border-color: var(--line-2); }
 .v-card.feature.waiting:hover { border-color: var(--warn); }
 .v-card.feature a { display: flex; flex-direction: column; gap: 6px; padding: 11px 12px; color: var(--ink); }
