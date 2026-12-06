@@ -660,7 +660,7 @@ created: 2026-12-06
 
 ### Round 47 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 46:** Keep the same replacement during temporary project removal and release the thread lock while awaiting the launch response.
 
