@@ -135,7 +135,7 @@ async function chooseRecovery(hub, thread, target, { source, since, destination 
   const candidates = providerAccounts(settings, threads, target.provider)
     .filter(account => !destination || account.id === destination);
   const now = Date.now();
-  const { accounts, readings } = await usage.recoveryPlacement(hub, candidates, { source, since, now });
+  const { accounts, readings } = await usage.recoveryPlacement(hub, candidates, { source, since, leave: settings.leave, now });
   let alternates = accounts.filter(account => account.id !== source);
   const own = accounts.filter(account => account.id === source);
   for (;;) {
@@ -153,7 +153,7 @@ async function chooseRecovery(hub, thread, target, { source, since, destination 
     const current = await settingsStore.load(hub);
     const still = current.accounts.find(candidate => candidate.id === account.id && candidate.provider === 'gpt');
     if (!still) return null;
-    const checked = await usage.recoveryPlacement(hub, [still], { source, since });
+    const checked = await usage.recoveryPlacement(hub, [still], { source, since, leave: current.leave });
     return usage.rank(checked.accounts, checked.readings, machines, current, machine).some(candidate => candidate.next)
       ? { account }
       : null;

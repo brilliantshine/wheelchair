@@ -294,7 +294,7 @@ function positiveOrdinary(entry, since, now) {
     return isValidWeek(window) && window.used < 100 && (!window.resets_at || Date.parse(window.resets_at) > now);
   });
 }
-async function recoveryPlacement(hub, accounts, { source, since, now = Date.now() }) {
+async function recoveryPlacement(hub, accounts, { source, since, leave = 10, now = Date.now() }) {
   const data = await store(hub);
   const general = buildPlacementReadings(data);
   const readings = {};
@@ -305,7 +305,7 @@ async function recoveryPlacement(hub, accounts, { source, since, now = Date.now(
     if (id === source && !positiveOrdinary(entry, Date.parse(since), now)) return false;
     const legacy = data.readings?.[id]?.quota_bucket !== 'ordinary';
     const old = general[id];
-    const oldCap = old?.limited_until || ['five_hour', 'week'].some(key => old?.[key]?.used >= 100);
+    const oldCap = old?.limited_until || ['five_hour', 'week'].some(key => old?.[key]?.used >= 100 - leave);
     const legacyAt = laterIso(old?.at, laterIso(data.probe_limits?.[id]?.at, data.recovery_limits?.[id]?.at));
     if (id !== source && legacy && oldCap && !positiveOrdinary(entry, Date.parse(legacyAt), now)) return false;
     return true;
@@ -345,7 +345,7 @@ async function placementReadings(hub) {
   const data = await store(hub);
   return buildPlacementReadings(data);
 }
-async function recordProbe(hub, reading, { publishCurrent = false, snapshotAtLaunch } = {}) {
+async function recordProbe(hub, reading, { publishCurrent = false, snapshotAtLaunch, recoveryOnly = false } = {}) {
   if (!reading?.account || reading.quota_bucket === 'reserve') return false;
   const id = reading.account;
   const probeMs = Date.parse(reading.at);
@@ -353,6 +353,7 @@ async function recordProbe(hub, reading, { publishCurrent = false, snapshotAtLau
   let publishedSnapshot = false;
   const recorded = await change(hub, (data) => {
     let any = recordOrdinary(data, reading);
+    if (recoveryOnly) return any;
     migrateLegacyCurrentWeekly(data, id);
     const old = data.readings[id];
     if (publishCurrent && sameSnapshot(old, snapshotAtLaunch) && (!old || probeMs > Date.parse(old.at))) {

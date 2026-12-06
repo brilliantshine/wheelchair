@@ -439,20 +439,25 @@ test('ordinary Codex recovery sees a live probe without replacing current usage'
   const id = 'default-gpt';
   try {
     await settings.update(hub, s => { s.accounts.find(a => a.id === id).paused = false; });
-    await hub.save({ id: 'live-gpt', sessions: [{ live: true, account: id }] });
+    await hub.save({ id: 'live-gpt', sessions: [{ live: true, account: id, provider: 'gpt', recovery: { source: id } }] });
     const current = {
       account: id, at: new Date(Date.now() - 600_000).toISOString(), quota_bucket: 'ordinary',
       five_hour: { used: 100, resets_at: new Date(Date.now() - 1000).toISOString() }, ordinary_allowed: false,
+      week: { used: 27, resets_at: null },
     };
     await usage.record(hub, current);
     c.machine.usageReply = input => ({ reading: input.account === id ? {
       account: id, quota_bucket: 'ordinary', ordinary_allowed: true, five_hour: { used: 4, resets_at: null },
+      week: { used: 30, resets_at: null },
     } : { account: input.account, week: { used: 20, resets_at: null } } });
     await hub.pollIdle();
     assert.equal(usageCalls(c).filter(call => call.body.account === id).length, 1);
     assert.deepEqual((await usage.readings(hub))[id], current);
+    assert.equal((await usage.placementReadings(hub))[id].week.used, 27);
+    assert.equal((await usage.probeState(hub)).latestWeeklyProbeAt[id], undefined);
     assert.equal((await usage.recoveryReading(hub, id)).ordinary_allowed, true);
     assert.equal((await usage.recoveryReading(hub, id)).five_hour.used, 4);
+    assert.equal((await usage.recoveryReading(hub, id)).week.used, 30);
     await hub.pollIdle();
     assert.equal(usageCalls(c).filter(call => call.body.account === id).length, 1);
   } finally { await close(c); }
