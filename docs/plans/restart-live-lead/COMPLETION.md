@@ -156,3 +156,20 @@ suite install exit 0 seconds 58
 suite sudo-helper exit 0 seconds 9
 suite secret-helper exit 0 seconds 38
 ```
+
+## Account waiting walkthrough and final rerun
+
+The first in-app walkthrough exposed that Agents stayed on the old lead while a new lead had already been reserved and was waiting for an account. The repair publishes that replacement's identity and shows its waiting status. An isolated mobile walkthrough confirmed that the replacement was selected, survived reload, and started under the same attempt when account capacity returned. A subsequent full run exposed an out-of-order assertion in the project-removal contention fixture. The revised test waits for the required machine submit after observing durable adoption. Independent verification passed, and the full rerun passed on the following commit, including 2,729 browser cases with 47 conditional skips.
+
+```text
+commit 719ac88c2fdf4314d4a4d6992e2fd30e4f26d4af
+suite viewer-browser exit 0 seconds 1024
+suite viewer-node exit 0 seconds 270
+suite machine exit 0 seconds 207
+suite test-support exit 0 seconds 57
+suite sensitivity exit 0 seconds 5
+suite codex exit 0 seconds 22
+suite install exit 0 seconds 58
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 37
+```
