@@ -10,6 +10,10 @@ created: 2026-12-06
 
 ## Open Questions
 
+### Split automatic build approval recovery?
+
+Ship the Agents restart, thread continuity and waiting-agent answers here. Either keep automatic recovery of incomplete build approvals and its ordered scope ledger here, or move them to a follow-up that builds on live restart.
+
 ## Watch List
 
 ## Decision Log
@@ -313,6 +317,10 @@ created: 2026-12-06
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |---|---|---|---|---|
+| Mechanics | major | A legacy lead has no record of whether it applied delivered scope instructions. | upheld | Pending split decision. If kept here, reconcile committed evidence and ask about genuinely ambiguous scope before fresh approval. |
+| Mechanics | major | A partial legacy acceptance and an unbound press need a safe way to use fresh consent. | upheld | Pending split decision. If kept here, define how fresh approval resumes incomplete steps without rewriting history. |
+| Mechanics | major | A scope input read through recovery can still be taken back before queue submit. | upheld | Pending split decision. If kept here, atomically claim the input or check cancellation before applying it. |
+| Mechanics | minor | The new handoff refusal is missing from the handoff guide. | upheld | Pending split decision. If kept here, update the handoff guide and index. |
 
 ## Prior Work
 
