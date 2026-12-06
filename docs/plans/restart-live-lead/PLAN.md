@@ -21,6 +21,7 @@ created: 2026-12-06
 | 3 | Use the existing Agents details panel and a confirmation. Skip a mockup. | The visible change is a single action with a confirmation and error feedback in the existing panel. | defaulted |
 | 4 | Cover leads for work threads, including eligible package leads. | Assistant and project lead conversations have their own lifecycle and queue rules. | defaulted |
 | 5 | Use ordinary restart placement for the replacement. | Restart should respect the thread's provider and current account availability. | defaulted |
+| 6 | Keep the existing recovery rules for interrupted reviews and checks. | Those assignments can depend on a partial report the outgoing lead had already read. A fresh lead needs a complete set of results before approving a plan or posting a check. | review-round-2 |
 
 ## Spec
 
@@ -36,10 +37,10 @@ created: 2026-12-06
 - Extend the authenticated thread restart operation with an explicit, validated expected lead session name for live restart. Existing requests without a target keep their stopped-only behavior. Check the target under the existing coordinated thread lock. Missing, stale or ineligible targets cannot stop a lead. Preserve existing project, package, handoff and admission checks and refuse archived threads on the live path.
 - Use the managed session stop lifecycle. For a waiting lead, remove it from the wait queue through that lifecycle. For a running lead, require a confirmed stop of the named machine session before starting a replacement. A pending or failed stop surfaces an error and starts nothing. Account for a machine that reports a session stopped while its process is still running. Keep stop behavior for other requests compatible.
 - Reuse normal restart placement, worktree, branch and restart context. Preserve saved files, commits and cards. An active turn is interrupted and may be incomplete.
-- Persist the replacement identity, fresh restart context and queue handoff before the machine can start that replacement. Keep the restart recoverable if the hub stops between confirming the old lead's exit and launching the replacement, or while launch is in progress. Restore or retry the same replacement identity after a lost start response, using the machine's same-name start behavior and existing unanswered-start handling. A fresh identity is allowed only after reconciling the earlier attempt as definitively stopped or never started. A known start failure leaves queued messages available for ordinary stopped-lead retry. Concurrent or retried live requests with the old name cannot restart a replacement, including one that is waiting.
-- Other managed sessions keep running. Preserve their ownership records. Resolve a stopped lead addressed by a same-thread message, result card, reviewer/verifier report, child turn failure or child session-ended notice to the current live lead on that thread. If none is live, keep the notification in the addressed lead's queue for ordinary restart to transfer. Keep existing routing for live recipients and other roles.
-- Include deliberate restart and forwarding information in the replacement's restart context. Update the lead restart instructions in `protocol/app/lead.md` so a replacement preserves a live designer with a current assignment whose reports it will receive. Keep ordinary restart and obsolete-session cleanup behavior.
-- Update the page-facing restart API contract and the Agents guide and guide index. If the machine API contract changes, update its matching API documentation.
+- Persist the restart intent before stopping the lead. Persist the replacement identity, fresh restart context and queue handoff before launching on the machine. After a lost launch response or hub restart, recover by reconciling the same identity under the thread lock. A stored start receipt alone is insufficient: confirm from the machine's current running state before reporting recovery success. When the running state is unknown, keep the attempt unresolved. Allocate a fresh name only after confirming the earlier attempt definitively stopped or never started. Sweep messages queued to ended leads since the initial handoff before delivering the recovered replacement's queue. A known start failure leaves the deliberate restart intent and queued messages available for ordinary stopped-lead retry. Concurrent or retried live requests with the old name cannot restart a replacement, including one that is waiting.
+- The restart operation stops only the targeted lead. Preserve other managed sessions' ownership records. Resolve a stopped lead addressed by a same-thread message, result card, reviewer/verifier report, child turn failure or child session-ended notice to the current live lead on that thread. If none is live, keep the notification in the addressed lead's queue for the next restart to transfer. Keep existing routing for live recipients and other roles.
+- Carry the deliberate-restart marker into the replacement's restart context, including when ordinary stopped-lead retry completes the same interruption. Update `protocol/app/lead.md` so this replacement preserves an existing live designer for the still-open mockup assignment. Feedback from the current lead can resume that designer's revision work without rewriting its historical starter. The replacement follows normal restart rules for review rounds, post-verification and obsolete assignments, where the outgoing lead may have consumed part of the result set.
+- Update the page-facing restart API contract, the shared message and result routing rules in `protocol/app/cards.md`, and the Agents guide and guide index. If the machine API contract changes, update its matching API documentation.
 
 ### Validation
 
@@ -82,6 +83,12 @@ created: 2026-12-06
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |---|---|---|---|---|
+| Mechanics | major | New notifications can remain on the ended lead when a pending replacement is recovered. | upheld | Move late arrivals before delivering the recovered queue. |
+| Mechanics | major | A stored machine start receipt can refer to a process that has exited. | upheld | Require current machine running evidence when recovering a pending launch. |
+| Mechanics | major | Ordinary retry can drop deliberate restart context after a replacement failure. | upheld | Store the intent before stopping and carry it into the context on retry. |
+| Mechanics | major | Other agents keeping their processes does not override the lead's review and check recovery rules. | downgraded | Clarify that the operation stops only the lead; the replacement follows existing review and check gates. No outstanding user decision or saved work depends on retaining a partial result set. |
+| Mechanics | minor | The replacement's design feedback can leave the designer marked finished. | upheld | Allow the current lead to reactivate that assignment without changing ownership. |
+| Mechanics | minor | Shared card rules still describe delivery to the original lead. | upheld | Update shared message and result rules. |
 
 ## Prior Work
 
