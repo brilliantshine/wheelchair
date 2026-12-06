@@ -90,6 +90,8 @@ class Hub {
 
   async init() {
     await this.state.init();
+    await this.state.sweepSessionBriefs({ shouldStop: () => this.closed });
+    if (this.closed) return;
     await require('./background.js').sweep(this);
     await handoff.sweepFiles(this);
     for (const listed of await this.allThreads()) {

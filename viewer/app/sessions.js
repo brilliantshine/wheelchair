@@ -269,7 +269,7 @@ function publicQueues(queues) {
 }
 
 function publicSession(session) {
-  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, ...value } = session;
+  const { token, brief, brief_ref, brief_title, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, ...value } = session;
   if (value.queue) value.queue = value.queue.filter(entry => entry.source !== 'consultation').map(publicQueueEntry);
   if (sign_in_request?.active) value.waiting_for_sign_in = true;
   return value;
@@ -318,12 +318,15 @@ function checkEffort(settings, role, cli, effort) {
 // marked failed while it runs and then started a second time by a retried request.
 const START_TIMEOUT_MS = 60_000;
 async function startOnMachine(hub, machine, body) {
+  let started;
   try {
-    return await hub.call(machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS);
+    started = await hub.call(machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS);
   } catch (error) {
     if (error.status) throw error;
-    return hub.call(machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS);
+    started = await hub.call(machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS);
   }
+  if (started && typeof started === 'object') delete started.pending_initial;
+  return started;
 }
 
 // Asked twice and still no answer, the machine may yet bring the session up. Keep what was
@@ -363,7 +366,8 @@ async function resumeUnanswered(hub, thread, session) {
   delete session.unanswered_start;
   delete session.error;
   const identity = { name: session.name, attempt_id: session.attempt_id, started_by: session.started_by, queue: session.queue || [] };
-  Object.assign(session, started, identity, {
+  const { pending_initial: _pendingInitial, ...startedSession } = started || {};
+  Object.assign(session, startedSession, identity, {
     token: pending.body.token,
     launch_confirmed: true,
     ready: started.status === 'ready',
@@ -599,7 +603,8 @@ async function startSession(hub, thread, input) {
   }
   applyProjectTools(thread, started);
   const identity = { name: session.name, attempt_id: session.attempt_id, started_by: session.started_by, queue: session.queue };
-  Object.assign(session, started, {
+  const { pending_initial: _pendingInitial, ...startedSession } = started || {};
+  Object.assign(session, startedSession, {
     ...identity,
     model: resolved.model, effort: sessionEffort,
     token,
