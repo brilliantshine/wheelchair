@@ -177,3 +177,35 @@ Antigravity Gemini 4 Neon independently verified the candidate at `e4eb0e8582d6a
 The verifier passed all 207 machine tests, 131 selection and switching tests, 336 lifecycle tests, and 18 focused connector and diagnosis tests. The guide check resolved 161 local links and 1,032 source references. Settings, Threads, and assistant pop-up feature checks passed in Chromium and Firefox. The Settings and Threads run reported 469 passed and two skipped, with the known Chromium phone S4 failure matching the comparison commit.
 
 The full run on this candidate found one new failure in the machine status characterization fixture. It expected the legacy response without the recognized Kimi version readiness field. See REMEDIATION-7.md.
+
+### Attempt 8
+
+Antigravity Gemini 4 Neon independently verified `a451193452eed8ba769881b8938cb967150c70f3`. T19 updates only the characterization fixture. It now expects `tool_observation: 'ready'` for recognized Kimi and Pi versions, checks the unchanged legacy fields, and checks that other unrecognized samples omit the observation.
+
+The retry passed all 12 characterization tests, 18 focused connector and diagnosis tests, 207 machine tests, 131 selection and switching tests, and 336 lifecycle tests. Both sign-in feature browser tests passed in Chromium and Firefox. The Settings and Threads run reported 469 passed and two skipped, with the same Chromium phone S4 failure reproduced on the comparison commit.
+
+### Full run
+
+```text
+commit a451193452eed8ba769881b8938cb967150c70f3
+suite viewer-browser exit 1 seconds 807
+suite viewer-node exit 1 seconds 209
+suite machine exit 0 seconds 200
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 19
+suite install exit 0 seconds 53
+suite sudo-helper exit 0 seconds 10
+```
+
+The run meets the full verification gate. Every nonzero suite exit came from a test that failed with the same error at comparison commit `fa073ec815d6dca839bf80b7d9cdac625a4e2d44`.
+
+| Comparison failure | Matching result |
+| --- | --- |
+| Viewer Node snapshot, “list matches the captured response without rereading unchanged files” | The deep equality assertion reports the additional `board_lane` and `show_in_threads` fields. |
+| Chromium aside archival | The test times out and `page.unrouteAll` reports that the page, context or browser closed. |
+| Chromium hidden-tab aside polling | The click on the Aside 1 control times out as the Threads sidebar intercepts pointer events. |
+| Chromium phone S4 | The card displays “Answered” where the test expects “You picked Not quite”. |
+| Features panel count at 1,280px and 390px in Chromium and Firefox | All four cases expect eight groups and find nine. |
+
+The machine suite passed 1,193 tests with two skipped. The browser suite passed 2,565 tests with 47 skipped and the seven comparison failures above.
