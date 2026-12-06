@@ -824,3 +824,54 @@ test('protected switch rejects esc to interrupt at acceptance and rechecks idle 
   assert.equal(f.session.pane_generation, 1);
   assert.match((await api(f.env, 'GET', `/v1/sessions/${f.session.name}/switch/esc-pre-respawn`, undefined, hubHeader)).body.error, /busy/i);
 });
+
+test('restart from durable acceptance before launch and again after durable readiness', { timeout: 30_000 }, async t => {
+  const f = await setup('codex', 'lead');
+  f.session.turn_active = false;
+  const tmuxBin = path.join(f.env.fake.bin, 'tmux');
+  await fs.writeFile(tmuxBin, (await fs.readFile(tmuxBin, 'utf8'))
+    .replace('  tmux:capture-pane)', '  tmux:display-message) echo 1001 ;;\n  tmux:capture-pane)'));
+  const original = f.env.instance;
+  const launched = [];
+  original.runSwitch = async (...args) => { launched.push(args[2].switch_id); };
+  const reopened = [];
+  t.after(async () => {
+    for (const service of reopened) {
+      if (service.server?.listening) await new Promise(resolve => service.server.close(resolve));
+    }
+    await f.close();
+  });
+  async function reopen() {
+    const listen = await port();
+    const fresh = new MachineService({ win: noWsl, stateDir: f.env.state, host: '127.0.0.1', port: listen });
+    reopened.push(fresh);
+    await fresh.listen();
+    clearInterval(fresh.pollTimer); clearInterval(fresh.trustTimer);
+    return fresh;
+  }
+  const body = { ...f.input, effort: 'high', switch_id: 'durable', protected: true, from: 'default-gpt', source_generation: 1 };
+  const initial = await postSwitch(f, body);
+  assert.equal(initial.status, 202);
+  await waitFor(() => launched.length === 1);
+  assert.equal((await log(f.env)).split('tmux respawn-pane').length - 1, 0);
+  const onDisk = JSON.parse(await fs.readFile(original.sessionsPath, 'utf8'));
+  assert.equal(onDisk[f.session.name].switches.durable.phase, 'accepted');
+  await new Promise(resolve => original.server.close(resolve));
+  const firstRestart = await reopen();
+  const session = firstRestart.sessions[f.session.name];
+  await waitFor(() => session.active_switch === 'durable');
+  await waitFor(async () => {
+    const stored = JSON.parse(await fs.readFile(firstRestart.sessionsPath, 'utf8'));
+    return stored[f.session.name].switches.durable.phase === 'respawned';
+  });
+  await firstRestart.checkReady(session);
+  assert.equal(firstRestart.getSwitchStatus(session.name, 'durable').state, 'done');
+  await new Promise(resolve => firstRestart.server.close(resolve));
+  const secondRestart = await reopen();
+  const done = secondRestart.getSwitchStatus(session.name, 'durable');
+  assert.equal(done.state, 'done');
+  assert.equal(done.effort, 'high');
+  assert.equal(done.pane_generation, 2);
+  assert.equal((await log(f.env)).split('tmux respawn-pane').length - 1, 1);
+  assert.equal(events(f).filter(e => e.type === 'ready' && e.switch_id === 'durable').length, 1);
+});

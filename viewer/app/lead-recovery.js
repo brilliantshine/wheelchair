@@ -696,6 +696,21 @@ async function tick(hub, thread, target, helpers = {}) {
 
   const attempt = rec.attempt;
   if (attempt && attempt.state === 'pending_dispatch') {
+    // Settings and usage can change while the request becomes durable.
+    const selected = await balancer.chooseRecovery(hub, thread, target, {
+      source: rec.reassess_destination ? null : rec.source,
+      since: rec.since,
+      destination: attempt.to,
+    });
+    if (selected?.account.id !== attempt.to) {
+      rec.attempt = null;
+      rec.retry_at = new Date(Date.now() + probeInterval).toISOString();
+      target.limited_until = rec.retry_at;
+      delete target.switching;
+      await hub.save(thread);
+      return false;
+    }
+
     const body = {
       switch_id: attempt.id,
       account: {

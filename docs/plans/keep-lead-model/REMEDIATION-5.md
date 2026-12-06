@@ -29,3 +29,8 @@ Both verifiers closed the preceding replay defects. Their duplicate launch compa
 | R16 | Preserve launch environment callers without a CLI or account identity | machine/service.js | GPT sub-lead integration | Tmp-cleanup and machine suites |
 | R17 | Repeat destination eligibility immediately after request persistence | viewer/app/lead-recovery.js, viewer/test/app-switch.test.js | GPT sub-lead integration | Hub and usage, ordinary compatibility |
 | R18 | Commit successful before-launch and after-readiness machine restart fixtures and the fresh-hub unaccepted retry fixture | machine/test/switch-http.test.js, viewer/test/app-switch.test.js | GPT sub-lead integration | Machine HTTP and hub switch |
+## Acceptance
+
+- R16 preserves the launch environment for compatibility callers without enough information to stamp an account. The two existing tmp-cleanup cases reproduced the failure and passed after the fix.
+- R17 rechecks the persisted destination just before POST. An ineligible destination retires the unaccepted request and leaves the queue held for the existing retry interval. The regression pauses the account inside the save and sees no switch POST.
+- R18 uses the verifier's scratch cases as committed regressions. A restart from durable acceptance launches once. A second restart after durable readiness retains the same done outcome and emits no extra readiness. A fresh hub looks up the unaccepted ID and skips a newly paused destination.

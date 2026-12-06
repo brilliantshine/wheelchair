@@ -30,6 +30,77 @@ async function fixture(provider = 'claude', extra = true) {
 }
 async function current(c) { return (await c.hub.thread(c.thread.id)).sessions[0]; }
 async function waitFor(fn) { for (let i = 0; i < 300; i++) { if (await fn()) return; await new Promise(r => setTimeout(r, 20)); } throw new Error('timed out'); }
+async function protectedDestinationFixture() {
+  const c = await fixture('gpt');
+  c.thread.sessions[0].pane_generation = 1;
+  c.hub.queueRetryInterval = 1;
+  await c.hub.save(c.thread);
+  const downgrade = () => c.hub.event({
+    thread_id: c.thread.id, session: 'agent', type: 'turn-ended', pane_generation: 1,
+    model_evidence: { model: 'gpt-6-luna', account: 'default-gpt', generation: 1 },
+  });
+  const pauseDestination = () => settings.update(c.hub, value => {
+    value.accounts.find(account => account.id === 'second').paused = true;
+  });
+  return { ...c, downgrade, pauseDestination };
+}
+
+test('an account paused during protected request persistence is skipped before dispatch', async () => {
+  const c = await protectedDestinationFixture();
+  const save = c.hub.save.bind(c.hub);
+  let pausedBeforeDispatch = false;
+  c.hub.save = async thread => {
+    await save(thread);
+    if (!pausedBeforeDispatch && thread.sessions[0].recovery?.attempt?.state === 'pending_dispatch') {
+      await c.pauseDestination();
+      pausedBeforeDispatch = true;
+    }
+  };
+  await c.downgrade();
+  await waitFor(() => pausedBeforeDispatch);
+  await c.hub.withThread(c.thread.id, async () => {});
+  assert.deepEqual(c.calls.filter(call => call.path.endsWith('/switch')), []);
+  assert.ok((await current(c)).recovery);
+  assert.equal((await current(c)).account, 'default-gpt');
+});
+
+test('fresh hub looks up the unaccepted recovery ID and skips its newly paused account', async () => {
+  const c = await protectedDestinationFixture();
+  const baseCall = c.hub.call;
+  c.hub.call = async (...args) => {
+    const result = await baseCall(...args);
+    if (args[2] === 'POST' && args[1].endsWith('/switch')) throw new Error('lost reply before acceptance');
+    return result;
+  };
+  await c.downgrade();
+  let attempt;
+  await waitFor(async () => {
+    attempt = (await current(c)).recovery?.attempt;
+    return attempt?.state === 'ambiguous';
+  });
+  await c.pauseDestination();
+  const restarted = new Hub({ stateDir: c.hub.state.dir, queueRetryInterval: 1 });
+  await restarted.state.init();
+  restarted.machines = c.hub.machines;
+  const lookedUp = [];
+  restarted.call = async (machine, endpoint, method, body) => {
+    if (method === 'GET' && endpoint.includes('/switch/')) {
+      lookedUp.push(endpoint.split('/').at(-1));
+      throw Object.assign(new Error('unknown switch'), { status: 404 });
+    }
+    return baseCall(machine, endpoint, method, body);
+  };
+  await waitFor(async () => {
+    await sessions.retryQueues(restarted);
+    return lookedUp.length > 0;
+  });
+  assert.deepEqual(lookedUp, [attempt.id]);
+  assert.equal(c.calls.filter(call => call.path.endsWith('/switch')).length, 1);
+  const [lead] = (await restarted.thread(c.thread.id)).sessions;
+  assert.equal(lead.account, 'default-gpt');
+  assert.equal(lead.recovery.attempt, null);
+});
+
 test('previous-pane completion and duplicate readiness leave the replacement turn and queue intact', async () => {
   const c = await fixture('gpt');
   const thread = await c.hub.thread(c.thread.id);
