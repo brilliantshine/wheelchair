@@ -705,7 +705,7 @@ flowchart TD
 | T2 | tricky — Coordinate restart acceptance, exact stop, replacement and recovery | viewer/app lifecycle, routes and projections, restart tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-7 | hub, Agents, handoff, project removal and restart tests | in_progress |
 | T3 | tricky — Add Agents restart and show thread queue hold | viewer/pages and app views/threads browser tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-3 | app-views and app-threads browser specs | in_progress |
 | T4 | tricky — Preserve queue entries, restart context and child routing | viewer/app queue, card and lifecycle integration after T2, dedicated queue tests | Standard (hub selects) | | lead messages, session meta, restart queue and hub tests | pending |
-| T5 | Document restart APIs and guide behavior | viewer/app/API.md and docs/guide/ | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-8 | protocol checks and source references | in_progress |
+| T5 | Document restart APIs and guide behavior | viewer/app/API.md and docs/guide/ | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-8 | protocol checks and source references | done |
 | T6 | tricky — Route same-thread cards and record designer feedback eligibility | viewer/app/cards.js, lead recipient helper and routing tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-4 | restart routing and lead messages | done |
 | T7 | Update role rules for results and designer continuity | protocol/app/cards.md and protocol/app/lead.md | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-5 | protocol rules | done |
 
@@ -721,3 +721,5 @@ flowchart TD
 - 2026-12-06 — Choice: T1, machine/service.js: Track retired identities in `retired-restarts.json` and share an in-flight retirement save. Keep immediate launch fencing and require disk confirmation before reporting `retired`.
 - 2026-12-06 — Choice: T1, machine/service.js: Add the model and restart attempt to the machine session record for exact identity checks at the hub.
 - 2026-12-06 — T1 accepted (band: self): Machine service and name guard checks passed 166/166 in my rerun. The two additional fake-service tests cover overlapping retirement writes and retry after the first write fails.
+- 2026-12-06 — Choice: T5, docs/guide: Give the Agents control its own guide entry and explain restart holds under the existing Threads actions.
+- 2026-12-06 — T5 accepted (band: scout): Protocol rules passed 59/59 and diff check passed. Final integration will remap existing source lines and keep the handoff note focused on export and import advance.
