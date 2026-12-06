@@ -45,6 +45,23 @@ async function sessionTranscript(hub, thread, session, { strict = false, timeout
 
 const endedCheckedAt = new WeakMap();
 const ENDED_REVALIDATE_MS = 30_000;
+const EMPTY_HASH = createHash('sha256').update('').digest('hex');
+
+async function readLocalFallback(session, store, key, expectedEntry, thread, parsedKey, now) {
+  if (!session.transcript_path) return null;
+  const text = await fs.readFile(session.transcript_path, 'utf8').catch(() => '');
+  const latest = store.get(key);
+  if (latest !== expectedEntry) {
+    if (latest && latest.parsedKey === parsedKey) {
+      latest.lastRead = now();
+      return { items: latest.parsed };
+    }
+    return { items: module.exports.transcriptItems(session.cli, text, thread, session.name) };
+  }
+  if (!text) return null;
+  if (expectedEntry?.hash === EMPTY_HASH) store.delete(key);
+  return { items: module.exports.transcriptItems(session.cli, text, thread, session.name) };
+}
 
 async function sessionChatItems(hub, thread, session) {
   const key = `${thread.machine}/${session.name}`;
@@ -55,22 +72,48 @@ async function sessionChatItems(hub, thread, session) {
   const ended = session.live === false && Boolean(session.ended_at);
   try {
     const entry = store.get(key);
-    if (ended && entry && entry.parsedKey === parsedKey && endedCheckedAt.has(entry) && now() - endedCheckedAt.get(entry) < ENDED_REVALIDATE_MS) { entry.lastRead = now(); return entry.parsed; }
+    if (ended && entry && entry.parsedKey === parsedKey && endedCheckedAt.has(entry) && now() - endedCheckedAt.get(entry) < ENDED_REVALIDATE_MS) {
+      if (entry.hash === EMPTY_HASH) {
+        const fallback = await readLocalFallback(session, store, key, entry, thread, parsedKey, now);
+        if (fallback) return fallback.items;
+      }
+      entry.lastRead = now();
+      return entry.parsed;
+    }
     const known = entry?.gen && entry.parsedKey === parsedKey ? `?known=${encodeURIComponent(`${entry.gen}:${entry.end}`)}` : '';
     let result = await hub.call(thread.machine, route + known, 'GET');
     if (result?.unchanged) {
       const current = store.get(key);
-      if (current && current.gen === result.gen && current.end === result.end) { current.lastRead = now(); if (ended) endedCheckedAt.set(current, now()); return current.parsed; }
+      if (current && current.gen === result.gen && current.end === result.end) {
+        if (current.hash === EMPTY_HASH) {
+          const fallback = await readLocalFallback(session, store, key, current, thread, parsedKey, now);
+          if (fallback) return fallback.items;
+        }
+        current.lastRead = now();
+        if (ended) endedCheckedAt.set(current, now());
+        return current.parsed;
+      }
       result = await hub.call(thread.machine, route, 'GET');
     }
-    if (result?.data) {
-      const hash = createHash('sha256').update(result.data).digest('hex');
+    if (typeof result?.data === 'string') {
       const current = store.get(key);
       if (current && current.parsedKey === parsedKey && current.gen === result.gen && typeof current.end === 'number' && typeof result.end === 'number' && result.end < current.end) {
         current.lastRead = now();
         if (ended) endedCheckedAt.set(current, now());
         return current.parsed;
       }
+      if (result.data === '') {
+        // Preserve an existing populated entry against a no-gen empty receipt,
+        // and keep consulting local transcript_path before caching an empty result.
+        if (current && current.hash !== EMPTY_HASH && !result.gen) {
+          current.lastRead = now();
+          if (ended) endedCheckedAt.set(current, now());
+          return current.parsed;
+        }
+        const fallback = await readLocalFallback(session, store, key, current, thread, parsedKey, now);
+        if (fallback) return fallback.items;
+      }
+      const hash = createHash('sha256').update(result.data).digest('hex');
       const parsed = current?.hash === hash && current.parsedKey === parsedKey
         ? current.parsed : module.exports.transcriptItems(session.cli, result.data, thread, session.name);
       const stored = { gen: result.gen, end: result.end, hash, parsedKey, parsed, lastRead: now(), thread: thread.id };
