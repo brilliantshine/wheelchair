@@ -72,7 +72,7 @@ created: 2026-12-05
 
 ### Round 2 — 2026-12-05
 
-**Lanes:** awaiting placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since the last round:** Protected request replay and rollback, safe handling of a newer accepted turn, ordinary quota evidence, scope for all GPT leads, and targeted verification. Check the complete Spec for coherence.
 
