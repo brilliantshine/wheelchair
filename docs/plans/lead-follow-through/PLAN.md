@@ -77,6 +77,7 @@ Empty.
 | F29 | Move interrupted usage-limit account-switch recovery to **Recover interrupted usage-limit account switches**. | Chat, cards, builds, PRs and ordinary lead restarts can proceed using the existing account-switch lifecycle. | idea-change |
 | F30 | Scope a normal limit continuation to the exact interrupted work and apply the closed-PR checkpoint to every tracked handoff. | New input, withdrawal and restart must preserve the original authority and visibility. | review-round-19 |
 | F31 | Preserve legacy limits at upgrade and finish a closed PR handoff through its last cleanup step. | Existing conversations can resume, and a stopped lead leaves a clear next step. | review-round-20 |
+| F32 | Apply legacy privacy at first render and distinguish PR closure before Done from work still owed after Done. | Upgrade and restart preserve private output, accepted completion, and the cards it still needs. | review-round-21 |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -215,7 +216,11 @@ browser-local actions and technical retries as new inputs. A passive context can
    A limit or switch already pending at upgrade may have no saved work association. Keep its
    existing normal continuation using trusted evidence from the interrupted turn where available.
    Preserve the same privacy default when that evidence is missing. Do not attach the legacy
-   continuation to newer work or manufacture a receipt for it.
+   continuation to newer work or manufacture a receipt for it. Apply this rule to the legacy
+   continuation itself when it was queued or submitted before upgrade, even when the old pending
+   marker was already cleared. Use trusted app queue, sent and transcript attribution evidence
+   before dispatch or first render. Keep output that may belong to an identified legacy
+   continuation private when its original visibility cannot be confirmed.
    Use the existing switch lifecycle as the producer of the normal readiness continuation.
    The follow-up owns interrupted switch dispatch, machine respawn reconciliation and replay
    of switch outcomes. Check saved work and withdrawal before enqueueing and before dispatch.
@@ -268,10 +273,17 @@ register the intended public text and observed closed-PR evidence using the auth
 Bind the digest to that text and exact handoff. If registration is pending or refused, reconcile
 its outcome before publishing. A replacement that first confirms a terminal closure for outstanding
 tracked work registers it and reports it under this same rule. This takes precedence over the
-single-repo closed and multi-repo all-closed restart shortcuts. On restart after registration,
+single-repo and multi-repo restart shortcuts before a matching Done. In multi-repo work, any
+confirmed closed member ends the outstanding readiness wait under the existing live rule,
+including when siblings are still open or merged. The terminal reply names the closed member
+or members. After a matching Done, finish the exact Check and any required Two-part stub
+from that Done's evidence, even if a PR closed. A later after-Done fix still uses its own
+closure rules. On restart after registration,
 send the registered text in a trusted continuation only if its attributed reply is missing.
 Complete the applicable cleanup from the existing closure rules, including stopping or fencing
 the bound verifier and retracting the related post-verification and progress cards when required.
+Save closure and revocation of new starts and retries for its bound verifier cycle together.
+Use the common saved-start fence for dispatch already in flight.
 Retain each unfinished step until the exact reply and all required cleanup evidence are recorded.
 A later reopening does not revive the terminal handoff.
 
@@ -583,12 +595,15 @@ recorded before restart and replied to after reopening.
 Test a legacy pending limit and a legacy pending switch saved before upgrade, a replacement
 that first confirms PR closure, interruption after the closure reply with verifier cleanup
 still due, and a tracked result delivered to a lead with pre-upgrade instructions.
+Test first render after upgrade of a legacy continuation already queued or submitted, a
+mixed open and closed member set first found after restart, accepted closure while the
+verifier is waiting to start, and PR closure after Done with Check or the Two-part stub owed.
 
 Run the affected fixtures in the existing isolated viewer and machine harnesses:
 
 - Queue, trusted input, start and restart, replies and waits: `node --test viewer/test/app-quiet.test.js viewer/test/app-hub.test.js`.
 - Public chat, tool steps, all connector renderers and prompt contract: `node --test viewer/test/app-chat.test.js viewer/test/protocol-rules.test.js`. Also check the rendered lead prompt from the machine prompt builder.
-- PR readiness, Done, check, post-verification, export and restart: `node --test viewer/test/app-done-gate.test.js viewer/test/app-post-verify.test.js viewer/test/app-handoff.test.js viewer/test/app-handoff-restart.test.js`.
+- PR readiness, Done, check, post-verification, export and restart: `node --test viewer/test/app-done-gate.test.js viewer/test/app-check-card.test.js viewer/test/app-post-verify.test.js viewer/test/app-handoff.test.js viewer/test/app-handoff-restart.test.js`.
 - Durable submit, turn-end ordering, connector and machine checks: `node --test machine/test/service.test.js machine/test/agy-submit-recovery.test.js machine/test/name-guard.test.js machine/test/connectors-contract.test.js`.
 - Compatibility with the existing account-switch lifecycle: `node --test viewer/test/app-switch.test.js`.
 - Required follow-up placement and restart: `node --test viewer/test/project-board.test.js`.
@@ -973,6 +988,16 @@ Intent review reported no findings.
 **Changed since Round 20:** Keep normal continuations for limits saved before upgrade. Complete
 newly confirmed closure and its cleanup on restart. Deliver the tracked handoff instructions
 with the result, and cover existing handoff restart fixtures.
+
+Intent review reported no findings.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| Mechanics | major | A legacy continuation can outlive the marker that identifies its limit (`viewer/app/sessions.js:920,985,1277`). | upheld | Apply the legacy visibility rule to queued and submitted continuations before dispatch or first render. |
+| Mechanics | major | Restart can ask again for a mix of closed and open PRs (`protocol/app/lead.md:814,818`). | upheld | Use the live closed-member rule for an outstanding pre-Done handoff. |
+| Mechanics | major | A cycle can start a verifier after closure is accepted (`viewer/app/sessions.js:369,1248`). | upheld | Save closure and exact-cycle launch revocation together, then fence any in-flight attempt. |
+| Mechanics | major | Closure after matching Done can erase Check or stub work (`viewer/app/cards.js:289`). | upheld | Keep required cards bound to the accepted Done independently of later closure. |
+| Mechanics | minor | Targeted checks omit the existing Check-card suite (`viewer/test/app-check-card.test.js:32,39`). | upheld | Add the exact-head and broken-Check fixtures. |
 
 ## Prior Work
 
