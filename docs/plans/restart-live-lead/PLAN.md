@@ -184,7 +184,7 @@ created: 2026-12-06
 
 ### Round 9 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 8:** One approval acceptance path, durable sub-lead launch and wake-up on recovery, and uploaded draft persistence.
 
