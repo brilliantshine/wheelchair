@@ -1,6 +1,6 @@
 ---
 slug: keep-lead-model
-status: ready-for-review
+status: approved
 created: 2026-12-05
 ---
 
@@ -49,6 +49,16 @@ created: 2026-12-05
    - `node --test viewer/test/app-switch.test.js viewer/test/app-usage.test.js`
    - `node --test machine/test/service.test.js machine/test/switch.test.js machine/test/switch-http.test.js machine/test/name-guard.test.js`
    - `node --test viewer/test/assistant.test.js viewer/test/project-lead.test.js machine/test/assistant.test.js machine/test/project-lead.test.js`
+
+```mermaid
+flowchart TD
+    A[Detect Luna in the finished turn] --> B[Hold new messages for the lead]
+    B --> C{Can another GPT account take over?}
+    C -- Yes --> D[Move to the other GPT account]
+    C -- No --> E[Wait for usage to reset]
+    D --> F[Resume on the assigned model and release messages]
+    E --> F
+```
 
 ## Accepted Risks
 
@@ -164,3 +174,5 @@ Codex CLI 0.174.0 can [replace the model and effort in the same process](https:/
 The [upstream opt-out request](https://github.com/openai/codex/issues/41277) remains relevant if Codex adds this control.
 
 Collin chose to continue reviewing the revised detect-and-recover plan.
+
+Ready check passed. The machine and hub services started from canonical commit `2c7f972bc`, the app reached the machine, and the GPT lead is ready. Codex CLI 0.172.0 is signed in and preflight reported a fresh token.
