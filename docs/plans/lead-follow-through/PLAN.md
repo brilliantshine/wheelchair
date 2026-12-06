@@ -47,6 +47,7 @@ Empty.
 | D34 | Settle a child's ask through a matching answer's acknowledged delivery. | Queuing an answer, or answering another ask from the same child, does not unblock this ask. | review-round-6 |
 | D35 | Track a user's open action for both saved ideas and lead-created follow-ups, and resume the same first input through restart. | A newly opened thread should act on its scope once. A completed request remains history. | review-round-6 |
 | D36 | Track trusted peer asks only on the receiving lead. | An explicit peer question can require action without blocking the sender's own work. | review-round-6 |
+| F2 | Preserve a build's unfinished PR handoff in thread state from acceptance of its result through the final required outcome. | A new lead must be able to continue after the build result has already left the old lead's queue. | review-round-1 |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -186,9 +187,22 @@ provider-placement retry must revalidate the same current approval, cancellation
 guards before starting an account-waiting sub-lead. A canceled or superseded approval retires an
 account-waiting attempt without starting it. Keep rows with unresolved launch acceptance out of the
 dead-session sweep before reconciliation. Recheck approval, cancellation, handoff, archive, and current
-session status before retrying. A confirmed start goes back to the normal death rules; a durable refusal
-releases the hold. For a successful sub-lead **build result**, require the matching `done` card after PR
-readiness, plus the corresponding dependent follow-up stub when Two-part has nonempty Deferred rows and
+session status before retrying. A confirmed start goes back to the normal death rules, and a durable
+refusal releases the hold.
+
+When the hub accepts a successful sub-lead **build result**, persist enough thread-level state to resume
+the handoff in the same save that records the result and queues its delivery. Key it by the plan, build
+result event and child session, and retain the reported commit or member commits and verification level.
+Before acknowledged delivery this is a pending input, using the existing result queue identity. On
+delivery it becomes the same handoff obligation with its original receipt. On lead replacement, move
+an undelivered result once, or include an already delivered and unfinished handoff in trusted restart
+context with the original receipt, spent recovery budget, and linked waits. Rebind the delivered
+handoff on acknowledgement of that context. Old-lead queued reminders retire without discarding the
+handoff. Completed results appear only as history. On restart, read the current branch, PR state and
+saved cards before taking the next step, using existing evidence for partially completed handoffs.
+
+Require the matching `done` card after PR readiness, plus the corresponding dependent follow-up stub
+when Two-part has nonempty Deferred rows and
 the required `check` card for the current done head in Full mode. This includes the all-`not-tried` card
 required when the local checkout cannot be made to match and no steps cycle ran. A recorded Skip waives
 that card only for the matching head or multi-repo heads; Quick and Skip verification have no steps
@@ -326,6 +340,11 @@ by moved lines.
 
 ### Targeted validation
 
+Test lead replacement both before result delivery and after delivery but before Done, Check, a
+required Two-part stub, or a missed-merge handoff. Confirm the replacement recovers the same
+handoff, preserves its waits and remaining budget, and does not repeat completed steps or replay
+a settled result.
+
 Run the affected fixtures in the existing isolated viewer and machine harnesses:
 
 - Queue, trusted input, start and restart, replies and waits: `node --test viewer/test/app-quiet.test.js viewer/test/app-hub.test.js`.
@@ -359,6 +378,7 @@ rounds did not review the split plan.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | blocking | Lead replacement can lose a delivered build result's unfinished PR handoff. | upheld | Persist the handoff by build result in thread state and rebind the same outstanding work after a restart. Test interrupted handoffs before and after result delivery. |
 
 ## Prior Work
 
