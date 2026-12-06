@@ -700,8 +700,8 @@ flowchart TD
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
-|---|---|---|---|---|---|
-| T1 | tricky — Confirm exact machine stop, launch and restart-context receipt | machine/ | Standard (hub selects) | | service and name guard | pending |
+|---|---|---|---|---|---|---|
+| T1 | tricky — Confirm exact machine stop, launch and restart-context receipt | machine/ | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker | service and name guard | in_progress |
 | T2 | tricky — Coordinate restart acceptance, exact stop, replacement and recovery | viewer/app lifecycle, routes and projections, restart tests | Standard (hub selects) | | hub, Agents, handoff, project removal and restart tests | pending |
 | T3 | tricky — Add Agents restart and show thread queue hold | viewer/pages and app views/threads browser tests | Standard (hub selects) | | app-views and app-threads browser specs | pending |
 | T4 | tricky — Preserve queue entries, restart context and child routing | viewer/app queue, card and lifecycle integration after T2, dedicated queue tests | Standard (hub selects) | | lead messages, session meta, restart queue and hub tests | pending |
