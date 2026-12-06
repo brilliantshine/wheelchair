@@ -50,7 +50,7 @@ created: 2026-12-05
 
 ### Round 1 — 2026-12-05
 
-**Lanes:** awaiting placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since the last round:** First review covers the complete recovery Spec.
 
