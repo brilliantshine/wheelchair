@@ -67,6 +67,7 @@ Empty.
 | F19 | Let an inconclusive, exhausted ordinary chat remain diagnostic history for export. | A missing receipt should not permanently block export when no actionable step or wait is recorded. | review-round-10 |
 | F20 | Persist verification evidence before pushing and keep decisions and dependency delivery bound across restart. | A successful push, pending submit, or late child result must stay actionable under the correct workflow. | review-round-10 |
 | F21 | Treat saved input, dependency outcomes and remote ancestry as authoritative through restart and export. | Keep a completed idea historical and distinguish pending delivery from active turns. | review-round-11 |
+| F22 | Use confirmed lifecycle and completion evidence even when a normal turn end or a public verification label is absent. | A stopped session or settled PR should not keep recovery work open. | review-round-12 |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -177,7 +178,9 @@ browser-local actions and technical retries as new inputs. A passive context can
    Unknown delivery stays in the original outbox. Update the restart role so tracked first-input
    state is authoritative. Omitting an actionable replay for completed work also means that any
    saved idea or follow-up summary appears only as history. Keep the existing saved-idea restart
-   behavior only for legacy threads with no tracked first-input state.
+   behavior only for legacy threads where a lead previously started and no tracked first-input
+   state exists. A first launch from either Open or Restart, including an authorized assistant
+   action, uses the same tracked first-input start path.
    For each retained linked dependency, persist the new current lead as the recipient of future
    results, asks, failure, death and quiet escalation, regardless of the child's role. Move
    queued matching notices once using original event identities. Keep original starter and
@@ -351,6 +354,10 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   the new pushed head. A Check, post-verification Skip or proof that requires an exact head cannot
   carry to the descendant. If the branch diverged or cannot be verified, use the existing
   reconcile-or-ask path without falling back to the current verification setting.
+  Bind the governing verification level to the exact accepted Done head or all member heads
+  and retain it after settlement. Use this binding for Done-without-Check restart before any
+  fallback to current settings. Keep it distinct from the public Done verification claim,
+  which retains the existing exact-head evidence requirements and may be omitted.
 - **Post-verification.** A running card suspends only while its exact-head bound verifier or saved
   launch is pending. Start the missing verifier on the existing card, reuse a valid active one,
   and retain its exact result through Finished, Done, and Check, including broken steps. Transfer
@@ -373,9 +380,11 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   workflow decision or an app or agent message.
   Withdrawal stops new follow-through for that receipt while retaining the machine claim and
   late event reconciliation. Before freezing the source, fence the original submit at the
-  machine against further dispatch. If the submit reached the lead, wait for its normal accepted
-  turn end even if acknowledgement arrived late. Keep export blocked when a possible running turn
-  cannot be ruled out or confirmed ended. Never infer withdrawal from an export attempt
+  machine against further dispatch. If the submit reached a live lead, wait for its normal
+  accepted turn end even if acknowledgement arrived late. After fencing, confirmed machine
+  stop or absence for that original session can clear the export hold without a normal end.
+  Preserve the interrupted turn as history and do not treat it as completed work. Keep export
+  blocked when a possible running turn cannot be ruled out or confirmed ended. Never infer withdrawal from an export attempt
   or replay the input.
   After ordinary chat has no recovery, queue entry, or active dependency left, its missing
   completion receipt alone does not block export. Treat it as diagnostic history and carry its
@@ -469,6 +478,9 @@ reporting only after lead replacement or being replaced under its existing resta
 Cover the detached-input withdrawal action, export while a withdrawn submit is still in flight,
 a remotely advanced head containing a recorded repair, quiet escalation for a retained non-verifier
 while the lead is offline, and restart after a tracked saved idea already settled.
+Test withdrawal followed by confirmed lead death before a normal end, the stored Quick level
+after a descendant Done omits the public verification claim, and first launch of a saved idea
+through the authorized assistant Restart action.
 
 Run the affected fixtures in the existing isolated viewer and machine harnesses:
 
@@ -714,6 +726,9 @@ Intent review reported no findings.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Mechanics | major | Withdrawal can strand export after the accepted lead dies without a normal turn end. | upheld | Confirm machine stop or absence after fencing while retaining the interrupted outcome as history. |
+| Mechanics | major | A settled Quick repair can get a Full Check after restart when Done omits the public Quick claim. | upheld | Retain the governing level on the exact Done binding and use it after settlement. |
+| Mechanics | major | An unopened saved idea can start through Restart without ever tracking first delivery. | upheld | Share the tracked first-launch path across Open and Restart and narrow the legacy fallback. |
 
 ## Prior Work
 
