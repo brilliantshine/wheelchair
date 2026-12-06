@@ -36,6 +36,7 @@ created: 2026-12-05
 | 15 | Keep a hard limit that arrives during succession with that attempt and its retry path. | A parallel in-place switch would introduce a second recovery path for the same limit. | review-round-4 |
 | 16 | Wait for the current lead to handle a build approval before handing off the account. | Keep the existing approval process and let succession run after the approved build starts or the approval is withdrawn. | user |
 | 17 | Keep replacement startup and recovery in this account-switch feature. | Keep one separate prerequisite for durable message delivery. | user |
+| 18 | Wait for Recover lead message delivery after a restart before continuing review. | Check handoff against the implemented delivery and recovery behavior. | user |
 
 ## Spec
 
@@ -289,3 +290,5 @@ Show the succession links in order with the current lead on the right and earlie
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 ## Log
+
+- 2026-12-06 Collin paused review until Recover lead message delivery after a restart (thread `be08d1874a10`) lands. Resume review against the implemented delivery contract. The plan remains ready for review and no build approval has been posted.
