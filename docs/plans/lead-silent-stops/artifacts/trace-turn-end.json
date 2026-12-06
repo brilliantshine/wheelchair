@@ -1,0 +1,21 @@
+{
+  "form": "timeline",
+  "explanation": "Follow the same trace ID through the three timestamps to see which stretch was slow. This picture leaves out the individual network retries and what happened inside the hub.",
+  "events": [
+    {
+      "when": "1",
+      "label": "The hook runs",
+      "detail": "The bridge records when it started and the provider turn ID when available."
+    },
+    {
+      "when": "2",
+      "label": "The machine receives and prepares the event",
+      "detail": "Record when the machine sees the hook, including from the offline spool."
+    },
+    {
+      "when": "3",
+      "label": "Wheelchair applies the turn end",
+      "detail": "Record when the hub saves the turn end, before sending the next queued message."
+    }
+  ]
+}

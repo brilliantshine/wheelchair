@@ -1,0 +1,9 @@
+{
+  "form": "timeline",
+  "explanation": "This timeline matches a Codex turn in this thread to Wheelchair's record. The gap shows when Wheelchair still treated the finished turn as active. The records do not show where the notification was delayed.",
+  "events": [
+    {"when":"23:09:46 UTC","label":"Codex records the turn as complete","detail":"The session record includes a final reply."},
+    {"when":"23:11:28 UTC","label":"Wheelchair marks the turn ended","detail":"About 102 seconds after Codex recorded completion."},
+    {"when":"Less than a second later","label":"Wheelchair delivers the next card press"}
+  ]
+}

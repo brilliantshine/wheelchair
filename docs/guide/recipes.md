@@ -18,7 +18,7 @@ Source: `protocol/app/lead.md:224`, `protocol/app/cards-lead.md:16`, `protocol/a
 
 Start a separate thread for each piece of work, in the same project. Each thread gets its own worktree, a separate working copy, and branch, a separate line of changes. See [threads](threads.md#what-is-a-thread).
 
-Source: `viewer/pages/new.html:21`, `machine/service.js:818`
+Source: `viewer/pages/new.html:21`, `machine/service.js:820`
 
 ### How do I change several repositories together?
 

@@ -1,0 +1,97 @@
+{
+  "schema": 1,
+  "title": "When Wheelchair would continue automatically",
+  "source": "plan-proposal",
+  "source_detail": "Lead silent stops plan, revised automatic follow-through decision",
+  "explanation": "Follow [the continuation path](#continue) when a lead ends a turn with a clear step it can still take. The picture starts after Wheelchair knows the turn ended and leaves out recovery from a missed turn-end signal.",
+  "groups": [
+    {
+      "id": "continue",
+      "label": null,
+      "note": null,
+      "visible": false,
+      "nodes": [
+        "pending",
+        "resume"
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "end",
+      "label": "The lead ends its turn",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 0
+    },
+    {
+      "id": "pending",
+      "label": "Is there an authorized step the lead can take now?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 140
+    },
+    {
+      "id": "resume",
+      "label": "Have the lead continue automatically",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "settle",
+      "label": "Let the thread finish or wait",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 280
+    }
+  ],
+  "edges": [
+    {
+      "id": "end-pending",
+      "from": "end",
+      "to": "pending",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "pending-resume",
+      "from": "pending",
+      "to": "resume",
+      "label": "yes",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "pending-settle",
+      "from": "pending",
+      "to": "settle",
+      "label": "done, paused, or blocked",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

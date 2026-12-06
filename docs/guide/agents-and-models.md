@@ -18,13 +18,13 @@ Source: `connectors/claude/manifest.js:6`, `connectors/codex/manifest.js:6`, `co
 
 The app chooses an available account with room, or waits for a reset when no suitable account has room. Claude supports live switching: the app can move a running session to another available Claude account, unless that role is held back by the **Keep for leads (%)** reserve. If no switch happens, the original account stays in place and automatically receives `Continue.` when its limit expires.
 
-Source: `viewer/app/balancer.js:111-112`, `viewer/app/balancer.js:118`, `viewer/app/balancer.js:167`, `viewer/app/balancer.js:198`, `viewer/app/balancer.js:214`, `viewer/app/sessions.js:847-848`, `viewer/app/sessions.js:867`, `viewer/app/sessions.js:1235-1237`, `connectors/registry.json:21`
+Source: `viewer/app/balancer.js:111-112`, `viewer/app/balancer.js:118`, `viewer/app/balancer.js:167`, `viewer/app/balancer.js:198`, `viewer/app/balancer.js:214`, `viewer/app/sessions.js:875-876`, `viewer/app/sessions.js:895`, `viewer/app/sessions.js:1268-1270`, `connectors/registry.json:21`
 
 ### How do observed usage, the weekly forecast and actual limits differ?
 
 **Observed usage** is the freshest weekly reading per account. The provider bar combines those readings by account weight. **The weekly forecast** estimates whether the provider will run out before its first refill if the observed pace continues. A short burst counts toward usage. A forecast warning requires evidence of sustained use. **Provider limits** can end a turn and hold an account until its reset. Wheelchair also checks **Leave for you (%)** when choosing an account for a start or switch. Both checks apply independently of the forecast.
 
-Source: `viewer/pages/settings.js:2404`, `viewer/pages/settings.js:2410`, `viewer/pages/settings.js:2694`, `viewer/pages/settings.js:2731`, `viewer/app/usage.js:64-73`, `viewer/app/usage.js:147-180`, `viewer/app/usage.js:206-218`, `viewer/app/usage.js:46-49`, `viewer/app/sessions.js:841-848`
+Source: `viewer/pages/settings.js:2404`, `viewer/pages/settings.js:2410`, `viewer/pages/settings.js:2694`, `viewer/pages/settings.js:2731`, `viewer/app/usage.js:64-73`, `viewer/app/usage.js:147-180`, `viewer/app/usage.js:206-218`, `viewer/app/usage.js:46-49`, `viewer/app/sessions.js:869-876`
 
 ### How are models chosen?
 

@@ -16,14 +16,16 @@ const views = require('./views.js');
 const handoff = require('./handoff.js');
 const autoUpdate = require('./auto-update.js');
 const { handle } = require('./routes.js');
+const { createAsyncTraceLogger } = require('../../machine/lib/hook-timing.js');
 
 class Hub {
-  constructor({ stateDir = DEFAULT_STATE, root, codeVersion, registerPlan = null, registerGraph = null, graphCacheRoot = null, saveGraph = null, queueRetryInterval, quietGraceMs, quietEscalateMs, usagePollInterval, updateCheckInterval, now = Date.now } = {}) {
+  constructor({ stateDir = DEFAULT_STATE, root, codeVersion, registerPlan = null, registerGraph = null, graphCacheRoot = null, saveGraph = null, queueRetryInterval, quietGraceMs, quietEscalateMs, usagePollInterval, updateCheckInterval, now = Date.now, traceLogger = null } = {}) {
     this.settingsBootId = crypto.randomBytes(6).toString('hex');
     this.settingsRevs = { settings: 0, diagram: 0, shared_keys: 0, updates: 0 };
     this.usagePollInterval = usagePollInterval;
     this.updateCheckInterval = updateCheckInterval ?? Number(process.env.WHEELCHAIR_UPDATE_CHECK_MS ?? 3_600_000);
     this.now = now;
+    this.traceLogger = traceLogger || createAsyncTraceLogger();
     this.transcripts = new Map();
     this.transcriptPending = new Map();
     this.root = root || path.resolve(__dirname, '..', '..');

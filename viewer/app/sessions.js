@@ -18,8 +18,36 @@ const usage = require('./usage.js');
 const balancer = require('./balancer.js');
 const { chooseSwitch, slotFor, reviewFamilies } = balancer;
 const { PROVIDERS, cliOf, providerOf } = require('./providers.js');
+const { nowIso, sanitizeHookTiming, createAsyncTraceLogger, resolveHookProvider, isTimingConsistent } = require('../../machine/lib/hook-timing.js');
 
 const execFileAsync = promisify(execFile);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+let defaultTraceLogger = null;
+function traceLoggerFor(hub) {
+  return hub?.traceLogger || (defaultTraceLogger ||= createAsyncTraceLogger());
+}
+function isConsistentTiming(target, type, turnEnded, timing) {
+  if (!timing || !timing.trace_id || !timing.bridge_started_at || !timing.machine_received_at || !timing.receipt_source) return false;
+  const targetCli = resolveHookProvider(target.provider);
+  if (!targetCli || timing.provider !== targetCli) return false;
+  const translatedType = turnEnded ? 'turn-ended' : type;
+  return isTimingConsistent(targetCli, timing.provider_event, translatedType);
+}
+function emitAppliedTrace(hub, target, type, turnEnded, payload, appliedAt) {
+  if (typeof payload.delivery_id !== 'string' || !UUID_RE.test(payload.delivery_id)) return false;
+  const timing = sanitizeHookTiming(payload.hook_timing);
+  if (!isConsistentTiming(target, type, turnEnded, timing)) return false;
+  try {
+    return traceLoggerFor(hub).log('applied', {
+      session: target.name,
+      delivery_id: payload.delivery_id,
+      applied_at: appliedAt,
+      hook_timing: timing,
+    });
+  } catch {
+    return false;
+  }
+}
 const COMPACT_HOLD_TIMEOUT_MS = 300_000;
 const KINDS = ['files', 'shell', 'helpers', 'web', 'starter', 'thinking'];
 function counts(s) { s.step_counts ||= {}; for (const k of KINDS) s.step_counts[k] ||= 0; }
@@ -952,7 +980,12 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
       compact = true;
     }
   }
+  const appliedLimit = Boolean(limit && Number.isFinite(Date.parse(limit)));
+  const appliedTurnEnd = !staleTurnEnd && (turnEnded || type === 'turn-failed' || appliedLimit);
   await hub.save(thread);
+  if (appliedTurnEnd) {
+    emitAppliedTrace(hub, target, type, turnEnded, payload, nowIso());
+  }
   if (compact) {
     const turnEndedAt = target.turn_ended_at;
     setImmediate(() => requestCompact(hub, thread.id, target.name, turnEndedAt, thread.machine).catch(() => {}));

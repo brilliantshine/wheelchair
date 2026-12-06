@@ -1751,6 +1751,9 @@ test('the real viewer keeps its boot commit when its clone moves before the firs
   // running server and hub sources while retaining its own independent Git HEAD.
   await fs.copyFile(path.join(ROOT, 'viewer', 'server.js'), path.join(clone, 'viewer', 'server.js'));
   await fs.copyFile(path.join(ROOT, 'viewer', 'app', 'hub.js'), path.join(clone, 'viewer', 'app', 'hub.js'));
+  await fs.copyFile(path.join(ROOT, 'viewer', 'app', 'sessions.js'), path.join(clone, 'viewer', 'app', 'sessions.js'));
+  await fs.mkdir(path.join(clone, 'machine', 'lib'), { recursive: true });
+  await fs.copyFile(path.join(ROOT, 'machine', 'lib', 'hook-timing.js'), path.join(clone, 'machine', 'lib', 'hook-timing.js'));
   const machine = await startMachine();
   const state = await makeTemp('wheelchair-viewer-state-');
   await fs.writeFile(path.join(state, 'machines.json'), JSON.stringify({
@@ -2846,6 +2849,360 @@ test('replayed machine needs retain one annotated card and quiet escalation is a
     stored = await hub.thread(made.id);
     assert.equal(stored.cards.find(c => c.title === 'An agent stopped without reporting').reason, 'quiet_agent');
     assert.deepEqual(stored._assistant_notices.map(n => n.text), ['Ordinary need', 'Permission needed', 'Session stuck at startup', 'Agent needs attention']);
+  });
+});
+
+function parseAppliedLines(stderrText) {
+  return String(stderrText || '')
+    .split(/\r?\n/)
+    .filter(line => line.startsWith('hook_timing applied '))
+    .map(line => JSON.parse(line.slice('hook_timing applied '.length)));
+}
+
+async function waitForAppliedLines(readStderr, count, timeoutMs = 2000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const parsed = parseAppliedLines(readStderr());
+    if (parsed.length >= count) return parsed;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  return parseAppliedLines(readStderr());
+}
+
+test('applied trace emits metadata-only record on stderr after durable save and releases queued submit', async () => {
+  await withContext(async context => {
+    let stderr = '';
+    context.server.child.stderr.on('data', chunk => { stderr += chunk; });
+    const made = await thread(context, { cli: 'codex' });
+    const lead = made.sessions[0];
+    await event(context, made.id, lead.name, 'ready');
+    const queued = await api(context, `/threads/${made.id}/messages`, { method: 'POST', body: { text: 'Next workflow input' } });
+    assert.equal(queued.status, 202);
+    assert.equal(queued.body.queued, true);
+
+    const deliveryId = '11111111-1111-4111-8111-111111111111';
+    const traceId = '22222222-2222-4222-8222-222222222222';
+    const bridgeStartedAt = '2026-12-05T18:00:00.000Z';
+    const machineReceivedAt = '2026-12-05T18:00:00.050Z';
+    const res = await event(context, made.id, lead.name, 'turn-ended', {
+      delivery_id: deliveryId,
+      reading: { account: lead.account, at: new Date().toISOString(), five_hour: 10, week: 20 },
+      hook_timing: {
+        trace_id: traceId,
+        bridge_started_at: bridgeStartedAt,
+        machine_received_at: machineReceivedAt,
+        receipt_source: 'direct',
+        provider: 'codex',
+        provider_event: 'agent-turn-complete',
+        provider_thread_id: '00000000-0000-4000-8000-000000000101',
+        provider_turn_id: '00000000-0000-4000-8000-000000000102',
+        secret_prompt: 'must-not-leak',
+        synthetic_extra_field: 'must-be-excluded',
+      },
+    });
+    assert.equal(res.status, 202);
+    assert.equal(res.body.ok, true);
+
+    assert.ok(context.machine.sessions.get(lead.name).submits.includes('Next workflow input'));
+
+    const records = await waitForAppliedLines(() => stderr, 1);
+    assert.equal(records.length, 1);
+    const rec = records[0];
+    assert.equal(rec.stage, 'applied');
+    assert.equal(rec.session, lead.name);
+    assert.equal(rec.delivery_id, deliveryId);
+    assert.ok(Number.isFinite(Date.parse(rec.applied_at)));
+    assert.equal(rec.trace_id, traceId);
+    assert.equal(rec.bridge_started_at, bridgeStartedAt);
+    assert.equal(rec.machine_received_at, machineReceivedAt);
+    assert.equal(rec.receipt_source, 'direct');
+    assert.equal(rec.provider, 'codex');
+    assert.equal(rec.provider_event, 'agent-turn-complete');
+    assert.equal(rec.provider_thread_id, '00000000-0000-4000-8000-000000000101');
+    assert.equal(rec.provider_turn_id, '00000000-0000-4000-8000-000000000102');
+    assert.equal(Object.hasOwn(rec, 'secret_prompt'), false);
+    assert.equal(Object.hasOwn(rec, 'synthetic_extra_field'), false);
+  });
+});
+
+test('applied trace persists turn end and delivery before next submit even when diagnostic sink stalls or fails', async () => {
+  const { createAsyncTraceLogger } = require('../../machine/lib/hook-timing.js');
+  for (const mode of ['stall', 'fail', 'sync-throw']) {
+    await withContext(async context => {
+      const made = await thread(context, { cli: 'codex' });
+      let stalled = true;
+      const pendingWrites = [];
+      const dropped = [];
+      const traceLogger = mode === 'sync-throw'
+        ? { log() { throw new Error('sync logger failure'); }, flush: async () => {}, stats: () => ({ queued: 0, inFlight: 0, written: 0, dropped: 1 }) }
+        : createAsyncTraceLogger({
+            maxQueue: 1,
+            onDrop: reason => dropped.push(reason),
+            write: mode === 'stall'
+              ? () => new Promise(resolve => { if (!stalled) resolve(); else pendingWrites.push(resolve); })
+              : async () => { throw new Error('sink failed'); },
+          });
+      const hub = new Hub({ stateDir: context.state, traceLogger });
+      const stored = await hub.thread(made.id);
+      const lead = stored.sessions[0];
+      lead.ready = true;
+      lead.turn_ended = false;
+      lead.queue = [{ text: 'Queued after end.', source: 'user', at: 'q1' }];
+      stored.queues[lead.name] = lead.queue;
+      await hub.save(stored);
+
+      const deliveryId = '33333333-3333-4333-8333-333333333333';
+      let persistedAtSubmit = null;
+      let queuedStatsAtSubmit = null;
+      const calls = [];
+      hub.call = async (...args) => {
+        calls.push(args);
+        if (args[1].endsWith('/submit')) {
+          persistedAtSubmit = JSON.parse(await fs.readFile(hub.threadPath(made.id), 'utf8'));
+          queuedStatsAtSubmit = traceLogger.stats();
+        }
+        return { ok: true };
+      };
+
+      const result = await hub.event({
+        thread_id: made.id,
+        session: lead.name,
+        type: 'turn-ended',
+        delivery_id: deliveryId,
+        hook_timing: {
+          trace_id: '44444444-4444-4444-8444-444444444444',
+          bridge_started_at: '2026-12-05T18:01:00.000Z',
+          machine_received_at: '2026-12-05T18:01:00.050Z',
+          receipt_source: 'raw-spool',
+          provider: 'codex',
+          provider_event: 'agent-turn-complete',
+        },
+      });
+      assert.deepEqual(result, { ok: true });
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0][3].text, 'Queued after end.');
+      assert.ok(persistedAtSubmit, 'submit must see persisted thread');
+      assert.equal(persistedAtSubmit.sessions[0].turn_ended, true);
+      assert.ok(persistedAtSubmit.delivered_ids.includes(deliveryId));
+      assert.ok(queuedStatsAtSubmit.queued + queuedStatsAtSubmit.inFlight + queuedStatsAtSubmit.written + queuedStatsAtSubmit.dropped >= 1);
+
+      if (mode === 'stall') {
+        // Fill and overflow the bounded queue while stalled; hub.event must still succeed immediately.
+        const second = await hub.event({
+          thread_id: made.id,
+          session: lead.name,
+          type: 'turn-ended',
+          delivery_id: '55555555-5555-4555-8555-555555555555',
+          hook_timing: {
+            trace_id: '66666666-6666-4666-8666-666666666666',
+            bridge_started_at: '2026-12-05T18:01:01.000Z',
+            machine_received_at: '2026-12-05T18:01:01.050Z',
+            receipt_source: 'direct',
+            provider: 'codex',
+            provider_event: 'agent-turn-complete',
+          },
+        });
+        assert.deepEqual(second, { ok: true });
+        stalled = false;
+        while (pendingWrites.length) pendingWrites.shift()();
+      }
+      await traceLogger.flush();
+      if (mode === 'fail') assert.ok(dropped.includes('write-error'));
+    });
+  }
+});
+
+test('applied trace covers Claude turn-failed and valid limit-hit, and skips invalid limit-hit and unrecognized types', async () => {
+  await withContext(async context => {
+    let stderr = '';
+    context.server.child.stderr.on('data', chunk => { stderr += chunk; });
+    const made = await thread(context, { cli: 'claude' });
+    const lead = made.sessions[0];
+    await event(context, made.id, lead.name, 'ready');
+
+    const failId = '77777777-7777-4777-8777-777777777777';
+    const failRes = await event(context, made.id, lead.name, 'turn-failed', {
+      delivery_id: failId,
+      error: 'API error',
+      hook_timing: {
+        trace_id: '88888888-8888-4888-8888-888888888888',
+        bridge_started_at: '2026-12-05T18:02:00.000Z',
+        machine_received_at: '2026-12-05T18:02:00.050Z',
+        receipt_source: 'direct',
+        provider: 'claude',
+        provider_event: 'StopFailure',
+        provider_session_id: '00000000-0000-4000-8000-000000000201',
+      },
+    });
+    assert.equal(failRes.status, 202);
+
+    const limitId = '99999999-9999-4999-8999-999999999999';
+    const limitRes = await event(context, made.id, lead.name, 'limit-hit', {
+      delivery_id: limitId,
+      limited_until: new Date(Date.now() + 3600_000).toISOString(),
+      hook_timing: {
+        trace_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        bridge_started_at: '2026-12-05T18:02:05.000Z',
+        machine_received_at: '2026-12-05T18:02:05.050Z',
+        receipt_source: 'raw-spool',
+        provider: 'claude',
+        provider_event: 'StopFailure',
+        provider_session_id: '00000000-0000-4000-8000-000000000201',
+      },
+    });
+    assert.equal(limitRes.status, 202);
+
+    // Invalid limit-hit (no usable limited_until) and unrecognized type must not trace.
+    await event(context, made.id, lead.name, 'limit-hit', {
+      delivery_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+      limited_until: 'not-a-date',
+      hook_timing: {
+        trace_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+        bridge_started_at: '2026-12-05T18:02:10.000Z',
+        machine_received_at: '2026-12-05T18:02:10.050Z',
+        receipt_source: 'direct',
+        provider: 'claude',
+        provider_event: 'StopFailure',
+      },
+    });
+    await event(context, made.id, lead.name, 'unrecognized-event', {
+      delivery_id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+      hook_timing: {
+        trace_id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+        bridge_started_at: '2026-12-05T18:02:15.000Z',
+        machine_received_at: '2026-12-05T18:02:15.050Z',
+        receipt_source: 'direct',
+        provider: 'claude',
+        provider_event: 'Stop',
+      },
+    });
+
+    const records = await waitForAppliedLines(() => stderr, 2);
+    assert.deepEqual(records.map(r => r.delivery_id), [failId, limitId]);
+    assert.deepEqual(records.map(r => r.provider_event), ['StopFailure', 'StopFailure']);
+  });
+});
+
+test('stale end, failure, and limit events do not emit applied trace even when they record side effects', async () => {
+  const { createAsyncTraceLogger } = require('../../machine/lib/hook-timing.js');
+  await withContext(async context => {
+    const lines = [];
+    const traceLogger = createAsyncTraceLogger({ write: async line => { lines.push(line); } });
+    const { hub, made, lead } = await midTurnFixture(context);
+    hub.traceLogger = traceLogger;
+    await hub.sendNow(made.id, 'first');
+
+    const baseTiming = {
+      trace_id: '12121212-1212-4121-8121-121212121212',
+      bridge_started_at: '2026-12-05T18:03:00.000Z',
+      machine_received_at: '2026-12-05T18:03:00.050Z',
+      receipt_source: 'direct',
+    };
+    const reading = { account: lead.account, at: new Date().toISOString(), five_hour: 42, week: 55 };
+    await hub.event({
+      thread_id: made.id,
+      session: lead.name,
+      type: 'turn-ended',
+      turn_end_seq: 7,
+      delivery_id: '13131313-1313-4131-8131-131313131313',
+      context_tokens: 456,
+      reading,
+      hook_timing: { ...baseTiming, provider: 'codex', provider_event: 'agent-turn-complete' },
+    });
+    await hub.event({
+      thread_id: made.id,
+      session: lead.name,
+      type: 'turn-failed',
+      turn_end_seq: 6,
+      delivery_id: '14141414-1414-4141-8141-141414141414',
+      error: 'stale oops',
+      hook_timing: { ...baseTiming, provider: 'codex', provider_event: 'agent-turn-complete' },
+    });
+    await hub.event({
+      thread_id: made.id,
+      session: lead.name,
+      type: 'limit-hit',
+      turn_end_seq: 7,
+      delivery_id: '15151515-1515-4151-8151-151515151515',
+      limited_until: new Date(Date.now() + 3600_000).toISOString(),
+      reading,
+      hook_timing: { ...baseTiming, provider: 'codex', provider_event: 'agent-turn-complete' },
+    });
+
+    await traceLogger.flush();
+    assert.equal(lines.length, 0);
+    const stored = await hub.thread(made.id);
+    assert.equal(stored.sessions[0].turn_ended, false);
+    assert.equal(stored.sessions[0].context_tokens, 456);
+    assert.ok(stored.cards.some(c => c.title === "The lead's turn failed"));
+  });
+});
+
+test('duplicate delivery_id and turn_id do not trace, and native provider IDs do not alter lifecycle or deduplication', async () => {
+  const { createAsyncTraceLogger } = require('../../machine/lib/hook-timing.js');
+  await withContext(async context => {
+    const lines = [];
+    const traceLogger = createAsyncTraceLogger({ write: async line => { lines.push(line); } });
+    const made = await thread(context, { cli: 'codex' });
+    const hub = new Hub({ stateDir: context.state, traceLogger });
+    const lead = (await hub.thread(made.id)).sessions[0];
+
+    const d1 = '16161616-1616-4161-8161-161616161616';
+    const d2 = '17171717-1717-4171-8171-171717171717';
+    const d3 = '18181818-1818-4181-8181-181818181818';
+    const timing = {
+      trace_id: '19191919-1919-4191-8191-191919191919',
+      bridge_started_at: '2026-12-05T18:04:00.000Z',
+      machine_received_at: '2026-12-05T18:04:00.050Z',
+      receipt_source: 'direct',
+      provider: 'codex',
+      provider_event: 'agent-turn-complete',
+      provider_thread_id: '00000000-0000-4000-8000-000000000301',
+      provider_turn_id: '00000000-0000-4000-8000-000000000302',
+    };
+
+    assert.deepEqual(await hub.event({ thread_id: made.id, session: lead.name, type: 'turn-ended', delivery_id: d1, turn_id: 5, hook_timing: timing }), { ok: true });
+    assert.deepEqual(await hub.event({ thread_id: made.id, session: lead.name, type: 'turn-ended', delivery_id: d1, turn_id: 6, hook_timing: timing }), { ok: true, duplicate: true });
+    assert.deepEqual(await hub.event({ thread_id: made.id, session: lead.name, type: 'turn-ended', delivery_id: d2, turn_id: 5, hook_timing: timing }), { ok: true, duplicate: true });
+    // Same native provider_turn_id with new delivery_id and higher turn_id is accepted and traced.
+    assert.deepEqual(await hub.event({ thread_id: made.id, session: lead.name, type: 'turn-ended', delivery_id: d3, turn_id: 6, hook_timing: timing }), { ok: true });
+
+    await traceLogger.flush();
+    const parsed = lines.map(line => JSON.parse(line.slice('hook_timing applied '.length)));
+    assert.deepEqual(parsed.map(r => r.delivery_id), [d1, d3]);
+    assert.equal(parsed[0].provider_turn_id, '00000000-0000-4000-8000-000000000302');
+  });
+});
+
+test('applied trace enforces target provider consistency and required UUID/timestamp guards', async () => {
+  const { createAsyncTraceLogger } = require('../../machine/lib/hook-timing.js');
+  await withContext(async context => {
+    const lines = [];
+    const traceLogger = createAsyncTraceLogger({ write: async line => { lines.push(line); } });
+    const made = await thread(context, { cli: 'codex' });
+    const hub = new Hub({ stateDir: context.state, traceLogger });
+    const lead = (await hub.thread(made.id)).sessions[0];
+
+    const validTiming = {
+      trace_id: '20202020-2020-4202-8202-202020202020',
+      bridge_started_at: '2026-12-05T18:05:00.000Z',
+      machine_received_at: '2026-12-05T18:05:00.050Z',
+      receipt_source: 'direct',
+      provider: 'codex',
+      provider_event: 'agent-turn-complete',
+    };
+
+    // Provider mismatch ('claude' on viewer 'gpt' target)
+    await hub.event({ thread_id: made.id, session: lead.name, type: 'turn-ended', delivery_id: '21212121-2121-4212-8212-212121212121', hook_timing: { ...validTiming, provider: 'claude', provider_event: 'Stop' } });
+    // Non-UUID delivery_id
+    await hub.event({ thread_id: made.id, session: lead.name, type: 'turn-ended', delivery_id: 'not-a-uuid', hook_timing: validTiming });
+    // Missing machine_received_at
+    await hub.event({ thread_id: made.id, session: lead.name, type: 'turn-ended', delivery_id: '22222222-2222-4222-8222-222222222221', hook_timing: { ...validTiming, machine_received_at: undefined } });
+    // Missing trace_id
+    await hub.event({ thread_id: made.id, session: lead.name, type: 'turn-ended', delivery_id: '23232323-2323-4232-8232-232323232323', hook_timing: { ...validTiming, trace_id: undefined } });
+
+    await traceLogger.flush();
+    assert.equal(lines.length, 0);
   });
 });
 

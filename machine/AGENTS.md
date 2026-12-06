@@ -66,6 +66,7 @@ agents own neither tmux nor the machine secret.
 | `lib/internal-agent-files.js` | Bounded child log discovery and tailing for connector-provided sources, with private cursors and tracking-loss evidence. |
 | `hook.sh` | CLI hook entry point; hands every payload to `lib/hook-in.js`, which follows the tool's manifest `hook` field and turns it into a local event, spooling while the service is down. |
 | `lib/hook-post.js` | Dependency-free HTTP/spool helper used by `lib/hook-in.js`. |
+| `lib/hook-timing.js` | Shared `hook_timing` allowlist/sanitizer, Linux detached `logger` breadcrumb emitter, and bounded deferred async trace logger used by `machine` and `viewer`. |
 | `API.md` | The hub-to-machine and agent-to-machine route contract. |
 | `lib/mcp-http.js`, `lib/http-tool-proxy.js` | HTTP MCP transport and keyed folder-tool proxy. |
 | `test/` | Isolated fakes and service tests; never uses real tmux or state. `test/folder-tools-codex-sandbox.test.js` runs against real Codex when installed, using isolated `run-dir.js` directories outside `/tmp`; otherwise it skips. `fixtures/agy/` holds live captures from `agy` 1.5.9. `fixtures/win/wslpath-standin.js` puts a pass-through `wslpath` on PATH when the real one is missing (plain Linux). |

@@ -36,10 +36,10 @@ Source: `machine/lib/win-sync.js:84`, `machine/lib/win-apps.js:340`, `protocol/a
 
 Yes, through WSL2 (untested; macOS Docker Desktop is not covered here). Turn on **Docker Desktop → Settings → Resources → WSL Integration** for your WSL2 distribution so `docker` and `docker compose` work natively inside WSL2, and keep repositories under your Linux home folder (`~/...`). Because each thread gets its own separate working copy (a git worktree), two threads running at once can collide on hardcoded ports or container names unless your Compose setup isolates them. You do not need the Windows bridge just for Docker Desktop. See [Docker Desktop on Windows](../../README.md#docker-desktop-on-windows).
 
-Source: `README.md:125`, `README.md:127`, `README.md:128`, `README.md:129`, `README.md:131`, `machine/service.js:818`
+Source: `README.md:125`, `README.md:127`, `README.md:128`, `README.md:129`, `README.md:131`, `machine/service.js:820`
 
 ### How does wheelchair clean up temporary files?
 
 Each session gets its own temporary folder. Wheelchair checks for ended sessions at startup and periodically, then removes their folders after a grace period; files in live sessions are kept except for stale Claude temporary output. It also sweeps stale (24 hours by default) `/tmp/claude-<uid>`, `wc-*`, `*-verifier*`, and `playwright*` leftovers. `WHEELCHAIR_TMP_ROOT`, `WHEELCHAIR_TMP_SWEEP_MS`, and `WHEELCHAIR_TMP_STALE_MS` configure the root and timing; `WHEELCHAIR_BROWSER_WORKERS_DIR` sets the shared browser worker coordination directory.
 
-Source: `machine/service.js:319`, `machine/service.js:332`, `machine/service.js:533`, `machine/service.js:1019`, `machine/service.js:1319`, `machine/lib/tmp-cleanup.js:25`, `machine/lib/tmp-cleanup.js:31`, `machine/lib/tmp-cleanup.js:363`, `machine/lib/tmp-cleanup.js:372`, `machine/lib/tmp-cleanup.js:427`, `machine/lib/tmp-cleanup.js:446`, `test-support/browser-workers.js:49`
+Source: `machine/service.js:320`, `machine/service.js:333`, `machine/service.js:535`, `machine/service.js:1021`, `machine/service.js:1321`, `machine/lib/tmp-cleanup.js:25`, `machine/lib/tmp-cleanup.js:31`, `machine/lib/tmp-cleanup.js:363`, `machine/lib/tmp-cleanup.js:372`, `machine/lib/tmp-cleanup.js:427`, `machine/lib/tmp-cleanup.js:446`, `test-support/browser-workers.js:49`

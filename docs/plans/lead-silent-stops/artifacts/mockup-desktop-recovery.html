@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280, initial-scale=1">
+<title>Wheelchair — Stalled lead recovery card (Desktop 1280×900)</title>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1c1f25; --panel-2: #23262d; --panel-3: #181a1e; --band: #161a20;
+    --line: #2a2f38; --line-2: #3a3f48;
+    --ink: #e6e8ec; --ink-2: #c5cad3; --dim: #8b929e;
+    --accent: #5b9dd9; --accent-ink: #0e1114; --accent-soft: #1a2230; --accent-line: #3a5778;
+    --accent-text: #7fb4e6; --accent-hi: #a9cdf0; --accent-chip: #1f2b3a; --accent-vis: #5b9dd9;
+    --good: #4ea87b; --good-ink: #0c1410;
+    --warn: #d9a441; --warn-bg: #241f15; --warn-line: #5c4a24; --warn-tint: #1a1813;
+    --human: #23303f; --code-bg: #23262d; --idle: #6b7280;
+    --sans: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+    --nav-h: 64px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1280px; height: 900px; overflow: hidden; background: var(--bg); color: var(--ink); font: 14px/1.45 var(--sans); }
+  a { color: var(--accent-text); text-decoration: none; }
+  button, .btn {
+    font: inherit; font-size: 13px; min-height: 36px; padding: 7px 14px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--line); background: transparent; color: var(--ink-2);
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  button.small { min-height: 30px; padding: 5px 11px; font-size: 12px; border-radius: 6px; }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); white-space: nowrap; }
+  .badge.warn { color: var(--warn); border-color: var(--warn-line); background: var(--warn-bg); }
+  .dotmark { width: 7px; height: 7px; border-radius: 50%; background: var(--idle); flex: none; display: inline-block; }
+  .dotmark.amber { background: var(--warn); }
+  .dotmark.green { background: var(--good); }
+  .dotmark.blue { background: var(--accent-vis); }
+
+  #app-nav {
+    height: var(--nav-h); display: flex; align-items: center; gap: 16px;
+    padding: 10px 24px; background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; color: var(--ink); }
+  .logo { width: 26px; height: 26px; border-radius: 7px; background: var(--accent); color: var(--accent-ink); display: flex; align-items: center; justify-content: center; }
+  .brand-name { font-weight: 700; font-size: 16px; letter-spacing: -.01em; }
+  .hubline { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); font-size: 12px; color: var(--dim); }
+  .hubline .mono { color: var(--ink-2); }
+  .hubline .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
+  .seg { display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--bg); border: 1px solid var(--line); }
+  .seg a { padding: 6px 14px; border-radius: 6px; color: var(--ink-2); font-size: 13px; display: inline-flex; align-items: center; gap: 6px; min-height: 30px; }
+  .seg a[aria-current="page"] { background: var(--line); color: var(--ink); font-weight: 600; }
+  .seg .count { color: var(--dim); }
+  .spacer { flex: 1; }
+  .needs-count { color: var(--warn); font-weight: 600; font-size: 13px; padding: 6px 12px; border-radius: 999px; background: var(--warn-bg); border: 1px solid var(--warn-line); }
+
+  .shell { display: grid; grid-template-columns: 270px minmax(0, 1fr) 280px; height: calc(900px - var(--nav-h)); }
+  .col-list { border-right: 1px solid var(--line); padding: 16px 12px; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+  .new-btn { display: flex; align-items: center; justify-content: center; min-height: 32px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-weight: 600; font-size: 13px; }
+  .search-box { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--dim); font-size: 13px; }
+  .thread-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  .thread-item { padding: 9px 10px; border-radius: 8px; border: 1px solid transparent; display: flex; flex-direction: column; gap: 3px; }
+  .thread-item.active { background: var(--panel); border-color: var(--line-2); }
+  .thread-item-top { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: var(--ink); }
+  .thread-item-sub { font-size: 11px; color: var(--dim); padding-left: 14px; }
+  .thread-item-sub.warn { color: var(--warn); }
+
+  .col-side { border-left: 1px solid var(--line); padding: 20px; background: var(--panel-3); display: flex; flex-direction: column; gap: 18px; }
+  .col-side h3 { font-size: 13px; font-weight: 600; margin: 0 0 8px; }
+  .file-row { font-family: var(--mono); font-size: 12px; color: var(--accent-text); padding: 3px 0; }
+  .file-row.dim { color: var(--dim); }
+
+  .col-main { display: flex; flex-direction: column; height: 100%; min-width: 0; }
+  .thread-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 12px 24px; background: var(--bg); border-bottom: 1px solid var(--line);
+  }
+  .title-block { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .thread-title-line { display: flex; align-items: center; gap: 8px; }
+  .thread-head h1 { margin: 0; font-size: 16px; font-weight: 600; }
+  .thread-head .meta { font-family: var(--mono); font-size: 11px; color: var(--dim); }
+  .head-actions { display: flex; align-items: center; gap: 8px; }
+
+  .chat-wrap { flex: 1; padding: 22px 24px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
+  #chat, #cards { width: 100%; max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+  #cards { margin-top: 16px; }
+  .bubble { max-width: 82%; font-size: 14px; line-height: 1.55; }
+  .bubble.human { align-self: flex-end; padding: 11px 14px; border-radius: 12px 12px 4px 12px; background: var(--human); }
+  .lead-by { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); }
+  .lead-avatar {
+    width: 22px; height: 22px; border-radius: 50%; background: var(--accent-chip); border: 1px solid var(--accent-line);
+    color: var(--accent-text); font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center;
+  }
+  .bubble.assistant { align-self: flex-start; max-width: 90%; color: var(--ink); margin-top: -8px; }
+  .bubble.assistant p { margin: 0; }
+  .bubble.assistant code { font-family: var(--mono); font-size: 12px; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+
+  /* Needs card */
+  .card { background: var(--panel); border: 1.5px solid var(--line); border-radius: 12px; padding: 16px; }
+  .card-needs { background: var(--warn-tint); border-color: var(--warn-line); }
+  .eyebrow { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 6px; }
+  .eyebrow.warn { color: var(--warn); }
+  .card h3 { font-size: 15px; font-weight: 600; line-height: 1.4; margin: 0; }
+  .card .md { margin-top: 8px; font-size: 13px; color: var(--ink-2); line-height: 1.55; }
+  .card .md p { margin: 0; }
+  .card ul { margin: 8px 0 0; padding-left: 20px; font-size: 13px; color: var(--ink); }
+  .card .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+
+  /* Composer (back to unmarked default) */
+  #composer { padding: 14px 24px 18px; background: var(--bg); border-top: 1px solid var(--line); }
+  .composer-box {
+    width: 100%; max-width: 680px; margin: 0 auto; padding: 12px; border-radius: 12px;
+    border: 1px solid var(--line-2); background: var(--panel);
+  }
+  .send-row {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    grid-template-areas: 'ta ta ta' 'hint attach btn';
+    gap: 10px 8px;
+    align-items: center;
+  }
+  .draft-placeholder { grid-area: ta; min-height: 44px; font-size: 14px; color: var(--dim); }
+  .follow-controls { grid-area: hint; display: flex; align-items: center; gap: 10px; }
+  .follow-pill {
+    min-height: 30px; padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 500;
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 1px solid var(--line); background: transparent; color: var(--dim);
+  }
+  .follow-hint { font-size: 12px; color: var(--dim); }
+  #attach { grid-area: attach; width: 36px; height: 36px; min-height: 36px; padding: 0; }
+  #send { grid-area: btn; width: 36px; height: 36px; min-height: 36px; padding: 0; opacity: .5; }
+</style>
+</head>
+<body>
+  <header id="app-nav">
+    <a class="brand" href="#">
+      <span class="logo" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="27" cy="41" r="17"></circle>
+          <path d="M27 24A17 17 0 0 1 44 41"></path>
+          <path d="M10 6l4 1.5 5 22.5h26l3 17"></path>
+          <circle cx="27" cy="41" r="4" fill="currentColor" stroke="none"></circle>
+          <circle cx="51" cy="56" r="4.6" fill="currentColor" stroke="none"></circle>
+        </svg>
+      </span>
+      <span class="brand-name">wheelchair</span>
+    </a>
+    <div class="hubline"><span class="dot"></span><span class="mono">linux-box</span><span>connected</span></div>
+    <nav class="seg" aria-label="Views">
+      <a href="#">Projects</a>
+      <a href="#" aria-current="page">Threads</a>
+      <a href="#">Agents <span class="count">2</span></a>
+      <a href="#">Settings</a>
+    </nav>
+    <div class="spacer"></div>
+    <div class="needs-count">1 needs you</div>
+  </header>
+
+  <div class="shell">
+    <nav class="col-list" aria-label="Threads">
+      <div class="new-btn">+ New thread</div>
+      <div class="search-box">Search projects, threads, status…</div>
+      <ul class="thread-list">
+        <li class="thread-item active">
+          <div class="thread-item-top"><span class="dotmark amber"></span><span>Fix flaky login tests</span></div>
+          <div class="thread-item-sub warn">webapp · needs you</div>
+        </li>
+        <li class="thread-item">
+          <div class="thread-item-top"><span class="dotmark green"></span><span>Add webhook retry backoff</span></div>
+          <div class="thread-item-sub">api · done</div>
+        </li>
+        <li class="thread-item">
+          <div class="thread-item-top"><span class="dotmark blue"></span><span>Upgrade node dependencies</span></div>
+          <div class="thread-item-sub">webapp · working</div>
+        </li>
+      </ul>
+    </nav>
+
+    <main class="col-main">
+      <section class="thread-head">
+        <div class="title-block">
+          <div class="thread-title-line">
+            <h1>Fix flaky login tests</h1>
+            <span class="badge warn">Needs you</span>
+          </div>
+          <div class="meta">webapp · main · wc-8f12</div>
+        </div>
+        <div class="head-actions">
+          <button type="button" class="small">Verify: Auto</button>
+          <button type="button" class="small">Archive</button>
+        </div>
+      </section>
+
+      <div class="chat-wrap">
+        <section id="chat">
+          <div class="bubble human">Check why the login tests are flaky on Linux and fix the root cause.</div>
+          <div class="lead-by"><span class="lead-avatar">C</span><span>Claude lead</span></div>
+          <div class="bubble assistant">
+            <p>I found the race in <code>src/auth/cookies.js</code> where <code>flushJar()</code> returns before the write completes on Linux.</p>
+          </div>
+        </section>
+
+        <section id="cards">
+          <article class="card card-needs amber">
+            <div class="eyebrow warn">Needs you</div>
+            <h3>Lead stopped with work waiting</h3>
+            <div class="md">
+              <p>The lead ended its turn while your marked request was still unfinished, and did not continue after one automatic reminder.</p>
+            </div>
+            <ul>
+              <li>Waiting on: "Check why the login tests are flaky on Linux and fix the root cause."</li>
+            </ul>
+            <div class="actions">
+              <button type="button" class="primary">Keep going</button>
+              <button type="button">Dismiss</button>
+            </div>
+          </article>
+        </section>
+      </div>
+
+      <form id="composer">
+        <div class="composer-box">
+          <div class="send-row">
+            <div class="draft-placeholder">Message the lead</div>
+            <div class="follow-controls">
+              <button type="button" class="follow-pill" aria-pressed="false" title="Ask Wheelchair to check that the lead follows through on this message">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9"></circle>
+                  <path d="m8.5 12.5 2.5 2.5 4.5-5"></path>
+                </svg>
+                <span>Follow through</span>
+              </button>
+              <span class="follow-hint">Optional · this message only</span>
+            </div>
+            <button type="button" id="attach" aria-label="Attach files" title="Attach files">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 11.5 12.5 20a6 6 0 0 1-8.5-8.5L13 2.5a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.8-2.8l8-8"/></svg>
+            </button>
+            <button type="submit" class="primary" id="send" disabled aria-label="Send">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
+            </button>
+          </div>
+        </div>
+      </form>
+    </main>
+
+    <aside class="col-side">
+      <div>
+        <h3>Plan files</h3>
+        <div class="file-row dim">No plan yet</div>
+      </div>
+      <div>
+        <h3>Changed files</h3>
+        <div class="file-row">test/auth/session.test.js</div>
+        <div class="file-row">src/auth/cookies.js</div>
+      </div>
+    </aside>
+  </div>
+</body>
+</html>

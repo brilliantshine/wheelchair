@@ -51,6 +51,7 @@ const { WinBridge } = require('./lib/win');
 const { pollSource: pollInternalAgentSource, closeDiscovery } = require('./lib/internal-agent-files');
 const { createTmpCleanup, parsePositiveMs } = require('./lib/tmp-cleanup');
 const { buildProgress } = require('./lib/build-progress');
+const { nowIso, sanitizeIsoTimestamp, isTimingConsistent, sanitizeHookTiming, createAsyncTraceLogger } = require('./lib/hook-timing');
 
 const ROOT = path.resolve(__dirname, '..');
 const updateGit = require('./update-runner');
@@ -383,6 +384,7 @@ class MachineService {
     this.commands = new CommandRequests(this, atomicWrite, readJson, requestJson);
     this.screens = new ScreenManager(this);
     this.win = new WinBridge(this, options.win || {});
+    this.traceLogger = options.traceLogger || createAsyncTraceLogger();
   }
 
   getUnityPrep() {
@@ -1593,12 +1595,14 @@ class MachineService {
   async prepareOfflineHooks() {
     const dir = path.join(this.stateDir, 'spool', 'events');
     for (const file of (await fsp.readdir(dir)).filter(f => f.endsWith('.json')).sort()) {
+      const receivedAt = nowIso();
       const payload = await readJson(path.join(dir, file), null);
       if (!payload || payload.prepared === true) continue;
+      const deliveryId = payload.delivery_id || this.deliveryId(file);
       try {
-        const result = await this.hook(payload.session, payload, { spooled: true });
+        const result = await this.hook(payload.session, payload, { spooled: true, receivedAt, receiptSource: 'raw-spool', deliveryId });
         if (result.ignored) await this.rejectSpool('events', file, 'event ignored by the live hook handler');
-        else await atomicWrite(path.join(dir, file), `${json({ ...result.event, delivery_id: payload.delivery_id || this.deliveryId(file) })}\n`);
+        else await atomicWrite(path.join(dir, file), `${json({ ...result.event, delivery_id: deliveryId })}\n`);
       } catch (error) { await this.rejectSpool('events', file, error.message || String(error)); }
     }
   }
@@ -2094,11 +2098,12 @@ class MachineService {
     const dir = path.join(this.stateDir, 'spool', kind);
     const files = (await fsp.readdir(dir).catch(() => [])).filter(f => f.endsWith('.json')).sort();
     for (const file of files) {
+      const receivedAt = nowIso();
       let payload = await readJson(path.join(dir, file), null); if (!payload) continue;
       payload.delivery_id ||= this.deliveryId(file);
       if (kind === 'events' && payload.prepared !== true) {
         try {
-          const prepared = await this.hook(payload.session, payload, { spooled: true });
+          const prepared = await this.hook(payload.session, payload, { spooled: true, receivedAt, receiptSource: 'raw-spool', deliveryId: payload.delivery_id });
           if (prepared.ignored) { await this.rejectSpool(kind, file, 'event ignored by the live hook handler'); continue; }
           payload = { ...prepared.event, delivery_id: payload.delivery_id };
         } catch (error) { await this.rejectSpool(kind, file, error.message || String(error)); continue; }
@@ -2119,10 +2124,36 @@ class MachineService {
       } catch { break; }
     }
   }
-  async hook(session, event, { spooled = false } = {}) {
+  async hook(session, event, { spooled = false, receivedAt = null, receiptSource = null, deliveryId = null } = {}) {
     const current = this.managed(session);
-    if (current.status === 'switching') return { ignored: true };
     const adapter = adapters[current.cli];
+    let hookTiming = null;
+    try {
+      const canonicalReceivedAt = sanitizeIsoTimestamp(receivedAt);
+      const validSource = spooled ? (receiptSource === 'raw-spool' ? 'raw-spool' : null) : (receiptSource === 'direct' ? 'direct' : null);
+      if (!adapter?.turnPoller && canonicalReceivedAt && validSource && event?.hook_timing && typeof event.hook_timing === 'object' && !Array.isArray(event.hook_timing)) {
+        const candidate = sanitizeHookTiming(event.hook_timing, {
+          provider: current.cli,
+          machine_received_at: canonicalReceivedAt,
+          receipt_source: validSource,
+        });
+        if (candidate && isTimingConsistent(current.cli, candidate.provider_event, event.type)) {
+          hookTiming = candidate;
+        }
+      }
+    } catch {
+      hookTiming = null;
+    }
+    if (hookTiming) {
+      try {
+        this.traceLogger.log('receipt', {
+          session,
+          ...(deliveryId ? { delivery_id: deliveryId } : {}),
+          hook_timing: hookTiming,
+        });
+      } catch { /* diagnostics must never disrupt hook handling */ }
+    }
+    if (current.status === 'switching') return { ignored: true };
     if (event.type === 'internal_agent') {
       const payload = adapter.internalAgentHook?.(event.payload);
       if (!payload) return { ignored: true };
@@ -2178,8 +2209,8 @@ class MachineService {
     }
     if (event.type === 'limit-hit') event = { ...event, limited_until: limitedUntil(current.last_reading) };
     if (event.type === 'prompt' && event.notification_type !== 'permission_prompt') return { ignored: true };
-    const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, ...rest } = event;
-    const forwarded = { ...rest, session, thread_id: current.thread_id, prepared: true, ...(turnEndSeq !== null ? { turn_end_seq: turnEndSeq } : {}) };
+    const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, hook_timing: ignoredHookTiming, ...rest } = event;
+    const forwarded = { ...rest, session, thread_id: current.thread_id, prepared: true, ...(hookTiming ? { hook_timing: hookTiming } : {}), ...(turnEndSeq !== null ? { turn_end_seq: turnEndSeq } : {}) };
     if (event.type === 'prompt') { current.prompt_open = true; await this.persistSessions(); }
     if (spooled) return { ok: true, event: forwarded };
     if (event.type === 'internal_agent') {
@@ -3136,7 +3167,12 @@ class MachineService {
           return send(response, 202, { ok: true, spooled: true, id: queued.payload.delivery_id });
         }
       }
-      if (request.method === 'POST' && url.pathname === '/v1/agent/hooks') { const agent = await this.authorize(request, 'agent'); const input = await bodyOf(request); return send(response, 202, adapters[agent.cli]?.turnPoller ? { ignored: true } : await this.hook(agent.name, input)); }
+      if (request.method === 'POST' && url.pathname === '/v1/agent/hooks') {
+        const agent = await this.authorize(request, 'agent');
+        const receivedAt = nowIso();
+        const input = await bodyOf(request);
+        return send(response, 202, adapters[agent.cli]?.turnPoller ? { ignored: true } : await this.hook(agent.name, input, { receivedAt, receiptSource: 'direct' }));
+      }
       if (request.method === 'POST' && url.pathname === '/v1/agent/win') { const agent = await this.authorize(request, 'agent'); if (agent.repos) return send(response, 422, { error: 'Windows bridge is not supported on multi-repo threads yet' }); return send(response, 200, await this.win.handle(agent, await bodyOf(request))); }
       if (request.method === 'POST' && url.pathname === '/v1/agent/screen') { const agent = await this.authorize(request, 'agent'); return send(response, 200, await this.screens.handle(agent, await bodyOf(request))); }
       if (request.method === 'POST' && url.pathname === '/v1/agent/tools') { const agent = await this.authorize(request, 'agent'); await bodyOf(request); return send(response, 200, { worktree: (agent.primary_worktree || agent.worktree), shared_copy: agent.shared_tools?.copy || null, keyed_unavailable: adapters[agent.cli].keyedToolsReason?.(agent) || null, keyed_run: machineKeyedTools(agent) ? 'machine' : 'local' }); }
