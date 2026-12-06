@@ -750,37 +750,48 @@ for (const [label, size] of SIZES) {
       await expect(page.locator('#pinned .card-approval')).toContainText('Codex is signed out');
       await noSideScroll(page);
 
-      const pressTo = (cardId) => page.waitForRequest((r) =>
-        r.method() === 'POST' && r.url().endsWith(`/threads/${id}/cards/${cardId}/press`));
+      const pressTo = (cardId) => {
+        const pathSuffix = `/threads/${id}/cards/${cardId}/press`;
+        return {
+          req: page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(pathSuffix)),
+          res: page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(pathSuffix)),
+        };
+      };
+      const settlePress = async (press) => {
+        const res = await press.res;
+        expect(res.ok()).toBe(true);
+        await page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith(`/threads/${id}/chat`));
+        return press.req;
+      };
 
-      let req = pressTo(q.id);
+      let press = pressTo(q.id);
       await qc.locator('.opt', { hasText: 'Light' }).click();
-      expect((await req).postDataJSON()).toEqual({ action: 'picked', value: 'Light' });
+      expect((await settlePress(press)).postDataJSON()).toEqual({ action: 'picked', value: 'Light' });
       await expect(qc.locator('.opt').first()).toBeDisabled();
-      await expect(qc.locator('.answered-tag')).toBeVisible();
+      await expect(qc.locator('.answered-tag')).toHaveText(/You picked Light/);
 
-      req = pressTo(ap.id);
+      press = pressTo(ap.id);
       await page.locator('#pinned').getByRole('button', { name: 'Talk about this' }).click();
-      expect((await req).postDataJSON()).toEqual({ action: 'talk', value: 'Moves lose work' });
+      expect((await settlePress(press)).postDataJSON()).toEqual({ action: 'talk', value: 'Moves lose work' });
 
       // The link stays hidden until the line is hovered.
       const leftRow = page.locator('.card-done .bullet', { hasText: 'Resize terminal' });
       await expect(leftRow.getByRole('button', { name: 'Start a thread about it' })).toHaveCSS('opacity', '0');
       await leftRow.hover();
-      req = pressTo(dn.id);
+      press = pressTo(dn.id);
       await leftRow.getByRole('button', { name: 'Start a thread about it' }).click();
-      expect((await req).postDataJSON()).toEqual({ action: 'start-thread', value: 'Resize terminal' });
+      expect((await settlePress(press)).postDataJSON()).toEqual({ action: 'start-thread', value: 'Resize terminal' });
 
       // Every can_do entry offers it too, with the same press form.
       const doRow = page.locator('.card-done .bullet', { hasText: 'Use it' });
       await doRow.hover();
-      req = pressTo(dn.id);
+      press = pressTo(dn.id);
       await doRow.getByRole('button', { name: 'Start a thread about it' }).click();
-      expect((await req).postDataJSON()).toEqual({ action: 'start-thread', value: 'Use it' });
+      expect((await settlePress(press)).postDataJSON()).toEqual({ action: 'start-thread', value: 'Use it' });
 
-      req = pressTo(ideaCard.id);
+      press = pressTo(ideaCard.id);
       await page.locator('#pinned .card-idea').getByRole('button', { name: 'Remove' }).click();
-      expect((await req).postDataJSON()).toEqual({ action: 'removed', value: 'dark mode' });
+      expect((await settlePress(press)).postDataJSON()).toEqual({ action: 'removed', value: 'dark mode' });
     });
 
     test('approval: Start building enabled when Ready and presses; offer press', async ({ page }) => {
