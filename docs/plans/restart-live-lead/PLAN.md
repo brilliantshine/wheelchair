@@ -703,7 +703,7 @@ flowchart TD
 |---|---|---|---|---|---|---|
 | T1 | tricky — Confirm exact machine stop, launch and restart-context receipt | machine/ | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-6 | service and name guard | done |
 | T2 | tricky — Coordinate restart acceptance, exact stop, replacement and recovery | viewer/app lifecycle, routes and projections, restart tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-7 | hub, Agents, handoff, project removal and restart tests | done |
-| T3 | tricky — Add Agents restart and show thread queue hold | viewer/pages and app views/threads browser tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-3 | app-views and app-threads browser specs | in_progress |
+| T3 | tricky — Add Agents restart and show thread queue hold | viewer/pages and app views/threads browser tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-3 | app-views and app-threads browser specs | done |
 | T4 | tricky — Preserve queue entries, restart context and child routing | viewer/app queue, card and lifecycle integration after T2, dedicated queue tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-9 | lead messages, session meta, restart queue and hub tests | in_progress |
 | T5 | Document restart APIs and guide behavior | viewer/app/API.md and docs/guide/ | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-8 | protocol checks and source references | done |
 | T6 | tricky — Route same-thread cards and record designer feedback eligibility | viewer/app/cards.js, lead recipient helper and routing tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-4 | restart routing and lead messages | done |
@@ -729,3 +729,6 @@ flowchart TD
 - 2026-12-06 — Choice: T2, viewer/app/sessions.js: Share placement and start-body preparation, persist launch confirmation, and hold a reserved session through adoption.
 - 2026-12-06 — Choice: T2, viewer/app/routes.js: Accepted live requests use HTTP 200 and the outcome object. Stopped-only restart retains HTTP 201.
 - 2026-12-06 — T2 accepted (band: self): Re-ran all seven named viewer suites, 294/294 tests passed. Reviewed the durable launch/adoption checks, live placement proof, permission ordering, and page projection against the Spec. T4 owns remaining queue, held input and same-thread lifecycle integration.
+- 2026-12-06 — Choice: T3, Agents details panel: Use inline confirmation and error feedback, and keep a single delayed same-ID retry after polling on a lost response. Track the selected pending replacement so later results honor selection changes.
+- 2026-12-06 — Choice: T3, thread composer: Show the queue hold in the existing composer placeholder and queue count.
+- 2026-12-06 — T3 accepted (band: self): Re-ran both browser specs in both engines. 398 passed and 28 existing conditional cases skipped. Confirmed the worker commits and an independently green browser rerun.
