@@ -401,7 +401,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
         text: `[wc:from ${session.name}] ${card.asks === true ? `[question ${card.id}] ` : ''}${card.text}`,
         source: 'session',
         at: new Date().toISOString(),
-        ...(isEligibleDesignerFeedback(thread, session, target) ? { [DESIGNER_FEEDBACK_MARKER]: true } : {}),
+        ...(target.role === 'designer' ? { [DESIGNER_FEEDBACK_MARKER]: isEligibleDesignerFeedback(thread, session, target) } : {}),
       };
       target.queue.push(message);
       if (target.started_by === session.name && target.quiet_card) require('./quiet.js').reset(thread, target);

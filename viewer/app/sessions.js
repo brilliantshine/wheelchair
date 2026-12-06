@@ -4,6 +4,7 @@
 const crypto = require('node:crypto');
 const connectors = require('../../connectors');
 const { addCard } = require('./cards.js');
+const { DESIGNER_FEEDBACK_MARKER, resolveLeadRecipient } = require('./lead-recipient.js');
 const quiet = require('./quiet.js');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
@@ -251,7 +252,7 @@ function refreshProjectTools(thread) {
 }
 
 function publicSession(session) {
-  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, restart_hold, restart_attempt, launch_confirmed, awaiting_turn_end_seq, applied_turn_end_seq, applied_restart_submit_id, ...value } = session;
+  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, restart_hold, restart_attempt, launch_confirmed, awaiting_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, ...value } = session;
   if (value.queue) value.queue = value.queue.filter(entry => entry.source !== 'consultation');
   if (sign_in_request?.active) value.waiting_for_sign_in = true;
   return value;
@@ -637,6 +638,8 @@ async function deliverReport(hub, thread, target, payload) {
     if (starter && ['lead', 'sub-lead'].includes(starter.role) && !starter.live) {
       recipient = [...thread.sessions].reverse().find(session => session.role === starter.role && session.live)?.name || recipient;
     }
+  } else {
+    recipient = resolveLeadRecipient(thread, recipient);
   }
   return enqueue(
     hub,
@@ -682,6 +685,13 @@ async function enqueue(hub, thread, name, text, source = 'app', first = false, {
   if (save) await hub.save(thread);
   if (deliverNow) await deliver(hub, thread, target);
   return target;
+}
+
+function needsRestartEndEvidence(target) {
+  return Boolean(
+    Number.isInteger(target.awaiting_turn_end_seq)
+    || (target.queue || []).some((entry) => entry.restart_context === true && Boolean(entry.submit_id))
+  );
 }
 
 function isCompacting(target) {
@@ -753,12 +763,25 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   target.queue.shift();
   if (next.peer) require('./peer-log.js').append(thread, { at: new Date().toISOString(), ...next.peer, direction: 'received', text: next.text.slice(`[wc:from ${next.peer.session}] [thread ${next.peer.thread}: ${next.peer.title}] ${next.peer.question ? `[question ${next.peer.question}] ` : ''}`.length) });
   if (quiet.watched(target)) target.owes_reply = true;
-  if (target.role === 'designer' && target.finished && next.source === 'session' && target.started_by && next.text.startsWith(`[wc:from ${target.started_by}] `)) target.finished = false;
+  if (target.role === 'designer' && target.finished && next.source === 'session') {
+    const reopen = Object.hasOwn(next, DESIGNER_FEEDBACK_MARKER)
+      ? next[DESIGNER_FEEDBACK_MARKER] === true
+      : Boolean(target.started_by && next.text.startsWith(`[wc:from ${target.started_by}] `));
+    if (reopen) target.finished = false;
+  }
   delete target.awaiting_answer;
   delete target.quiet_check_at;
   if (next.quiet === 'starter') { const about = thread.sessions.find(s => s.name === next.about); if (about) about.quiet_starter_at = new Date().toISOString(); }
   if (deliveredStyleVersion !== undefined) target.style_version = deliveredStyleVersion;
-  const hasEndBoundary = Number.isInteger(submitResult?.turn_end_seq);
+  const hasStartBaseline = Number.isInteger(submitResult?.turn_start_seq);
+  if (next.restart_context && hasStartBaseline) {
+    target.min_turn_end_seq = Math.max(Number.isInteger(target.min_turn_end_seq) ? target.min_turn_end_seq : -Infinity, submitResult.turn_start_seq);
+  }
+  const hasEndBoundary = Number.isInteger(submitResult?.turn_end_seq) && (!hasStartBaseline || submitResult.turn_end_seq > submitResult.turn_start_seq);
+  const endMatched = hasEndBoundary && (
+    (Number.isInteger(target.min_turn_end_seq) && submitResult.turn_end_seq <= target.min_turn_end_seq)
+    || (Array.isArray(target.applied_turn_end_seqs) && target.applied_turn_end_seqs.includes(submitResult.turn_end_seq))
+  );
   const alreadyEndedRestart = Boolean(
     next.restart_context
     && (
@@ -769,9 +792,14 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   );
   if (next.restart_context) {
     target.applied_restart_submit_id = next.submit_id;
-    if (alreadyEndedRestart && hasEndBoundary && (target.applied_turn_end_seq || 0) < submitResult.turn_end_seq) {
-      target.awaiting_turn_end_seq = submitResult.turn_end_seq;
+    if (alreadyEndedRestart && hasEndBoundary) {
+      if (endMatched) {
+        target.min_turn_end_seq = Math.max(Number.isInteger(target.min_turn_end_seq) ? target.min_turn_end_seq : -Infinity, submitResult.turn_end_seq);
+      } else {
+        target.awaiting_turn_end_seq = submitResult.turn_end_seq;
+      }
     }
+    if (!needsRestartEndEvidence(target)) delete target.applied_turn_end_seqs;
   }
   if (!alreadyEndedRestart) {
     target.turn_ended = false;
@@ -910,7 +938,8 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
   const deliveryTargets = new Set();
   const type = payload.type;
   const turnEnded = ['turn-ended', 'turn_ended', 'turn ended'].includes(type);
-  const staleTurnEnd = ['turn-ended', 'turn_ended', 'turn ended', 'turn-failed', 'limit-hit'].includes(type) && Number.isInteger(payload.turn_end_seq) && Number.isInteger(target.min_turn_end_seq) && payload.turn_end_seq <= target.min_turn_end_seq;
+  const alreadyAppliedSeq = needsRestartEndEvidence(target) && Number.isInteger(payload.turn_end_seq) && Array.isArray(target.applied_turn_end_seqs) && target.applied_turn_end_seqs.includes(payload.turn_end_seq);
+  const staleTurnEnd = ['turn-ended', 'turn_ended', 'turn ended', 'turn-failed', 'limit-hit'].includes(type) && Number.isInteger(payload.turn_end_seq) && ((Number.isInteger(target.min_turn_end_seq) && payload.turn_end_seq <= target.min_turn_end_seq) || alreadyAppliedSeq);
   if ((type === 'ready' || type === 'switch-failed') && ((target.switching && payload.switch_id !== target.switching.id) || (!target.switching && type === 'switch-failed'))) return { ok: true };
   let pendingSwitch;
   if (['turn-ended', 'turn-failed', 'limit-hit'].includes(type) && payload.turn_id != null) {
@@ -958,7 +987,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
       target.turn_ended_at = new Date().toISOString();
     }
     if (target.started_by) {
-      const starter = await enqueue(hub, thread, target.started_by, `[wc:from app] your session ${target.name}'s turn failed: ${payload.error}`, 'app', false, { save: false, deliver: false });
+      const starter = await enqueue(hub, thread, resolveLeadRecipient(thread, target.started_by), `[wc:from app] your session ${target.name}'s turn failed: ${payload.error}`, 'app', false, { save: false, deliver: false });
       deliveryTargets.add(starter.name);
     } else if (target.role === 'lead' && !endedRestartIdentity) {
       addCard(thread, { kind: 'needs', title: "The lead's turn failed", reason: 'lead_turn_failure', body: `${payload.error}. The lead is still running: reply in the thread to have it try again.` }, { system: true, session: target.name });
@@ -1038,12 +1067,17 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
   }
   const appliedLimit = Boolean(limit && Number.isFinite(Date.parse(limit)));
   const appliedTurnEnd = !staleTurnEnd && (turnEnded || type === 'turn-failed' || appliedLimit);
+  if (Number.isInteger(target.awaiting_turn_end_seq) && appliedTurnEnd && payload.turn_end_seq === target.awaiting_turn_end_seq) {
+    delete target.awaiting_turn_end_seq;
+    target.min_turn_end_seq = Math.max(Number.isInteger(target.min_turn_end_seq) ? target.min_turn_end_seq : -Infinity, payload.turn_end_seq);
+  }
   if (appliedTurnEnd && Number.isInteger(payload.turn_end_seq)) {
     target.applied_turn_end_seq = Math.max(target.applied_turn_end_seq || 0, payload.turn_end_seq);
+    if (needsRestartEndEvidence(target)) {
+      target.applied_turn_end_seqs = [...new Set([...(target.applied_turn_end_seqs || []), payload.turn_end_seq])].slice(-50);
+    }
   }
-  if (Number.isInteger(target.awaiting_turn_end_seq) && (target.applied_turn_end_seq || 0) >= target.awaiting_turn_end_seq) {
-    delete target.awaiting_turn_end_seq;
-  }
+  if (!needsRestartEndEvidence(target)) delete target.applied_turn_end_seqs;
   await hub.save(thread);
   if (appliedTurnEnd) {
     emitAppliedTrace(hub, target, type, turnEnded, payload, nowIso());
@@ -1203,7 +1237,7 @@ function liveNames(listed) {
 async function notifyEnded(hub, thread, target) {
   if (target.started_by) {
     const text = `[wc:from app] your session ${target.name} ended${target.end_reason ? `: ${target.end_reason}` : ''}`;
-    await enqueue(hub, thread, target.started_by, text, 'app');
+    await enqueue(hub, thread, resolveLeadRecipient(thread, target.started_by), text, 'app');
     if (target.end_reason) {
       addCard(thread, { kind: 'needs', title: 'Session ended', reason: 'sessions_ended', body: `${target.name} ended: ${target.end_reason}. Its starter has been told.` }, { system: true });
     }

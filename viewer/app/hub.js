@@ -503,7 +503,10 @@ class Hub {
       result.thread.export = { ok: !reason, reason };
       result.thread.handoff_op = thread.handoff_op ? { kind: thread.handoff_op.kind, last_error: thread.handoff_op.last_error, can_cancel: !thread.handoff_op.claim_landed } : null;
       const liveRestart = require('./live-restart.js');
+      const currentLead = [...(thread.sessions || [])].reverse().find((s) => s.role === 'lead' && s.live) || liveRestart.heldQueueTarget(thread);
       result.thread.restart_pending = liveRestart.isPending(thread);
+      result.thread.restart_can_queue = await liveRestart.canAcceptHeldInput(this, thread);
+      result.thread.restart_send_now_blocked = liveRestart.isSendNowBlocked(thread, currentLead);
       result.thread.restart = liveRestart.latestOutcome(thread);
       delete result.thread._live_restart;
       delete result.thread._live_restart_history;

@@ -241,13 +241,13 @@ test('target, attempt_id validation, stale replay, and compatibility before dist
   assert.equal(outOfDate.status, 409);
   assert.equal(machine.calls.some((c) => c.route.endsWith('/restart')), false);
 
-  // Replay binding preserved even after >25 failed attempts while same outgoing lead stayed live
+  // Replay binding preserved even after >220 failed attempts while same outgoing lead stayed live
   machine.status.version = 'v1';
   machine.stopHandler = () => { const e = new Error('stop refused'); e.status = 409; throw e; };
   const firstFail = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'fail.bind_0' });
   assert.equal(firstFail.status, 200);
   assert.equal(firstFail.body.state, 'failed');
-  for (let i = 1; i <= 25; i++) {
+  for (let i = 1; i <= 225; i++) {
     const f = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: 'wc-t1-lead', attempt_id: `fail-more-${i}` });
     assert.equal(f.body.state, 'failed');
   }
@@ -335,6 +335,20 @@ test('eligibility distinguishes launched still-starting lead from ordinary still
   assert.equal(refusedPrep.status, 409);
   assert.match(refusedPrep.body.error, /not launched/i);
   assert.equal(machine.calls.some((c) => c.route.endsWith('/restart')), false);
+
+  // Unmanaged or mismatched session in raw /v1/sessions list cannot grant launch eligibility
+  machine.sessions.set('wc-t-prep-lead', {
+    name: 'wc-t-prep-lead',
+    role: 'lead',
+    thread_id: 'other-thread',
+    status: 'starting',
+  });
+  machine.sessionsHandler = () => [{ name: 'wc-t-prep-lead', managed: false, running: true }];
+  const refusedUnmanaged = await api(hub, 'POST', '/threads/t-prep/restart', { expected_lead: 'wc-t-prep-lead', attempt_id: 'att-prep-2' });
+  assert.equal(refusedUnmanaged.status, 409);
+  assert.match(refusedUnmanaged.body.error, /not launched/i);
+  machine.sessionsHandler = null;
+  machine.sessions.delete('wc-t-prep-lead');
 
   // Launched lead still getting ready (launch_confirmed: true, status: 'starting', ready: false): IS eligible!
   await seedLiveThread(hub, {

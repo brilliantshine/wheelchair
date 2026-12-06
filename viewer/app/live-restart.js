@@ -10,7 +10,6 @@ const settingsStore = require('./settings.js');
 
 const START_TIMEOUT_MS = 60_000;
 const HISTORY_MAX = 20;
-const LIVE_HISTORY_CAP = HISTORY_MAX + 200;
 const ENDED_IDENTITIES_MAX = 50;
 const ATTEMPT_ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
 
@@ -67,20 +66,25 @@ function heldQueueTarget(thread) {
   return (thread.sessions || []).find((s) => s.name === op.expected_lead) || null;
 }
 
-function canAcceptHeldInput(thread) {
-  return Boolean(
-    isPending(thread)
-    && !thread.archived
-    && !thread.handed_off
-    && !thread.handoff_op
-    && heldQueueTarget(thread),
-  );
+async function canAcceptHeldInput(hub, thread) {
+  if (!isPending(thread) || thread.archived || special(thread)) return false;
+  if (require('./handoff.js').frozen(hub, thread)) return false;
+  if (!heldQueueTarget(thread)) return false;
+  if (!thread.assistant && hub) {
+    try {
+      await settingsStore.projectAdmission(hub, thread.machine, thread.project);
+    } catch {
+      return false;
+    }
+  }
+  return true;
 }
 
 function isSendNowBlocked(thread, lead) {
   return Boolean(
     isPending(thread)
     || lead?.restart_hold
+    || Number.isInteger(lead?.awaiting_turn_end_seq)
     || (lead?.queue || []).some((entry) => entry.restart_context === true),
   );
 }
@@ -154,7 +158,7 @@ function settleAttempt(thread, op, { state, error, replacement, recovery }) {
   const prior = (thread._live_restart_history || []).filter((item) => item.attempt_id !== outcome.attempt_id);
   const retainedForLive = prior.filter((item) => liveLeads.has(item.expected_lead));
   const older = prior.filter((item) => !liveLeads.has(item.expected_lead)).slice(-HISTORY_MAX);
-  thread._live_restart_history = [...older, ...retainedForLive, outcome].slice(-LIVE_HISTORY_CAP);
+  thread._live_restart_history = [...older, ...retainedForLive, outcome];
   thread._live_restart = outcome;
   return outcome;
 }
@@ -179,9 +183,10 @@ async function findMachineLiveLead(hub, machineName, threadId, leadName, status)
   const match = (list) => (Array.isArray(list) ? list : []).find((entry) => (
     entry
     && entry.name === leadName
-    && (entry.running === true || (entry.running === undefined && entry.managed === true && entry.status !== 'stopped'))
-    && (!entry.thread_id || entry.thread_id === threadId)
-    && (!entry.role || entry.role === 'lead')
+    && entry.managed === true
+    && (entry.running === true || (entry.running === undefined && entry.status !== 'stopped'))
+    && entry.thread_id === threadId
+    && entry.role === 'lead'
   )) || null;
   const fromStatus = match(status?.sessions);
   if (fromStatus) return fromStatus;
