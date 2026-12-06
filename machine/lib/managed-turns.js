@@ -68,6 +68,8 @@ function buildCompletionEvent(session, prepared) {
     delivery_id: prepared.delivery_id,
     turn_end_seq: prepared.turn_end_seq,
     ...(prepared.provider_turn_id ? { provider_turn_id: prepared.provider_turn_id } : {}),
+    ...(prepared.pane_generation !== undefined ? { pane_generation: prepared.pane_generation } : {}),
+    ...(prepared.submission ? { submission: prepared.submission } : {}),
     ...(prepared.reading ? { reading: prepared.reading } : {}),
   };
 }
@@ -113,7 +115,10 @@ async function managedSubmit(service, name, input, { adapters, runSubmitLocked }
       if (session.compacting) throw Object.assign(new Error('session is compacting'), { status: 409 });
 
       service.acceptedSubmits ||= new Map();
-      const saved = service.acceptedSubmits.get(name)?.get(input.submit_id);
+      const persisted = Object.hasOwn(session.accepted_submits || {}, input.submit_id)
+        ? session.accepted_submits[input.submit_id] : null;
+      if (persisted && !persisted.accepted) await service.getSubmissionStatus(name, input.submit_id);
+      const saved = persisted?.accepted ? persisted : service.acceptedSubmits.get(name)?.get(input.submit_id);
       if (saved) {
         return {
           duplicate: {
@@ -121,6 +126,7 @@ async function managedSubmit(service, name, input, { adapters, runSubmitLocked }
             duplicate: true,
             ...(Number.isInteger(saved.turnEndSeq) ? { turn_end_seq: saved.turnEndSeq } : {}),
             ...(saved.generation ? { generation: saved.generation } : {}),
+            ...(persisted?.accepted ? { submission: { id: input.submit_id, state: persisted.state } } : {}),
           },
         };
       }
@@ -161,7 +167,8 @@ async function managedSubmit(service, name, input, { adapters, runSubmitLocked }
       }
 
       const generation = crypto.randomUUID();
-      const suppressed = session.managed_turn?.suppressed_turn_ids ? [...session.managed_turn.suppressed_turn_ids] : [];
+      const priorTurn = session.managed_turn;
+      const suppressed = priorTurn?.suppressed_turn_ids ? [...priorTurn.suppressed_turn_ids] : [];
       session.managed_turn = {
         generation,
         submit_id: input.submit_id,
@@ -195,7 +202,7 @@ async function managedSubmit(service, name, input, { adapters, runSubmitLocked }
         prepared: null,
         suppressed_turn_ids: suppressed,
       };
-      return { generation };
+      return { generation, priorTurn };
     });
 
     if (prep.duplicate) return prep.duplicate;
@@ -229,11 +236,12 @@ async function managedSubmit(service, name, input, { adapters, runSubmitLocked }
     await service.withHookLock(name, async () => {
       const session = service.sessions[name];
       if (session?.managed_turn?.generation === generation) {
-        session.managed_turn.in_flight = false;
+        if (result.duplicate) session.managed_turn = prep.priorTurn;
+        else session.managed_turn.in_flight = false;
         await service.persistSessions();
       }
     });
-    return { ...result, generation };
+    return result.duplicate ? result : { ...result, generation };
   });
 }
 
@@ -302,11 +310,22 @@ async function managedRecover(service, name, input, { adapters, defaultAccount, 
     if (Number.isInteger(result.usage_offset) && result.usage_offset > (session.usage_offset || 0)) {
       session.usage_offset = result.usage_offset;
     }
+    let submission;
+    const receipt = Object.hasOwn(session.accepted_submits || {}, mt.submit_id) ? session.accepted_submits[mt.submit_id] : null;
+    if (receipt) {
+      receipt.state = 'done';
+      receipt.accepted = true;
+      if (session.protected_submit?.id === mt.submit_id) session.protected_submit.state = 'done';
+      if (session.protected_submits) delete session.protected_submits[mt.submit_id];
+      submission = { id: mt.submit_id, state: 'done' };
+    }
     mt.prepared = {
       generation: input.generation,
       delivery_id: deliveryId,
       turn_end_seq: turnEndSeq,
       provider_turn_id: result.turn_id,
+      ...(Number.isInteger(session.pane_generation) ? { pane_generation: session.pane_generation } : {}),
+      ...(submission ? { submission } : {}),
       ...(reading ? { reading } : {}),
     };
     mt.prepared_durable = true;

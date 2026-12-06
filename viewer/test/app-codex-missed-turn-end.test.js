@@ -723,7 +723,9 @@ test('case 1: bound regular lead recovers missed rollout end, empty Enter preser
       taskCompleteRow('turn-app-1'),
     ]);
 
+    const firstSubmitId = h.machine.sessions[leadName].managed_turn.submit_id;
     await waitFor(() => pastedPayloads(h, 'REVIEW_REPORT_ONE').length === 1, { label: 'first report submitted once' });
+    assert.deepEqual((await h.machine.getSubmissionStatus(leadName, firstSubmitId)).submission, { id: firstSubmitId, state: 'done' });
     assert.ok(preparedCompletion?.delivery_id, 'captured actual prepared completion/delivery ID before report 1 changed generation');
     assert.equal(pastedPayloads(h, 'REVIEW_REPORT_TWO').length, 0, 'second report held while first report turn active');
 
@@ -826,6 +828,11 @@ test('case 2: stale generation, missing enrollment, newer terminal turn hold que
     await waitFor(() => pastedPayloads(h, 'CASE2_QUEUED_REPORT').length === 1, { label: 'legacy genuine end advances queue' });
 
     // Old hub ordinary submit used with new machine does not enroll managed_turn
+    appendRollout(rollout, [
+      taskStartedRow('turn-c2-rep'),
+      userMessageRow('turn-c2-rep', lastPastedText(h, 'CASE2_QUEUED_REPORT')),
+      taskCompleteRow('turn-c2-rep'),
+    ]);
     await h.machine.hook(leadName, {
       type: 'turn-ended',
       'thread-id': codexThreadId,
@@ -858,6 +865,11 @@ test('case 2: stale generation, missing enrollment, newer terminal turn hold que
       }
       return false;
     });
+    appendRollout(rollout, [
+      taskStartedRow('turn-old-hub-1'),
+      userMessageRow('turn-old-hub-1', lastPastedText(h, 'Old hub ordinary submit')),
+      taskCompleteRow('turn-old-hub-1'),
+    ]);
     await h.machine.hook(leadName, {
       type: 'turn-ended',
       'thread-id': codexThreadId,
@@ -887,6 +899,11 @@ test('case 2: stale generation, missing enrollment, newer terminal turn hold que
 
     mode = 'ambiguous';
     const legacyCallsBefore = proxy.calls.filter((c) => c.path.includes('/v1/sessions/') && c.path.endsWith('/submit')).length;
+    appendRollout(rollout, [
+      taskStartedRow('turn-legacy-queued'),
+      userMessageRow('turn-legacy-queued', lastPastedText(h, 'Queued during an unenrolled turn')),
+      taskCompleteRow('turn-legacy-queued'),
+    ]);
     await h.machine.hook(leadName, {
       type: 'turn-ended',
       'thread-id': codexThreadId,
@@ -977,6 +994,11 @@ test('case 3: recovery progresses while hub thread lock is held and finishes wit
     await waitFor(() => pastedPayloads(h, 'C3_QUEUED_REPORT').length === 1, { label: 'queued report delivered after arbitration' });
 
     // Ordinary genuine delivery still works
+    appendRollout(rollout, [
+      taskStartedRow('turn-c3-rep'),
+      userMessageRow('turn-c3-rep', lastPastedText(h, 'C3_QUEUED_REPORT')),
+      taskCompleteRow('turn-c3-rep'),
+    ]);
     await h.machine.hook(leadName, {
       type: 'turn-ended',
       'thread-id': codexThreadId,
@@ -1303,6 +1325,11 @@ test('case 8: temporary unsent draft blocks guarded paste, clearing retries, def
       }
       return false;
     });
+    appendRollout(rollout, [
+      taskStartedRow('turn-c8-retry'),
+      userMessageRow('turn-c8-retry', lastPastedText(h, 'C8_RETRY_AFTER_CLEAR')),
+      taskCompleteRow('turn-c8-retry'),
+    ]);
     await h.machine.hook(leadName, {
       type: 'turn-ended',
       'thread-id': codexThreadId,

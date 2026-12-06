@@ -10,6 +10,10 @@ const INTERVAL = 9 * 60_000;
 function live(threads, id) {
   return threads.some((thread) => thread.sessions?.some((session) => session.live && session.account === id));
 }
+function recovering(threads, provider, id) {
+  return threads.some(thread => thread.sessions?.some(session => session.live && session.provider === provider &&
+    (session.recovery?.source === id || session.switching?.downgrade_evidence?.account === id)));
+}
 
 async function pollIdle(hub) {
   const [initial, state] = await Promise.all([settings.load(hub), usage.probeState(hub)]);
@@ -50,7 +54,8 @@ async function pollIdle(hub) {
         const still = after.accounts.find((a) => a.id === account.id);
         if (!still || still.paused) break;
         const publishCurrent = publishAtLaunch && (probeWhileLive || !live(afterThreads, account.id));
-        if (await usage.recordProbe(hub, { ...reading, at: started, machine }, { publishCurrent, snapshotAtLaunch })) recorded = true;
+        const recoveryOnly = !publishCurrent && recovering(afterThreads, account.provider, account.id);
+        if (await usage.recordProbe(hub, { ...reading, at: started, machine }, { publishCurrent, snapshotAtLaunch, recoveryOnly })) recorded = true;
         break;
       } catch { /* A failed probe leaves the previous reading in place. */ }
     }
