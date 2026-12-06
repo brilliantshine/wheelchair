@@ -532,7 +532,7 @@ flowchart LR
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | Trace bridge and machine receipt, tricky | Machine hook bridge, service, shared timing helper, machine fixtures and router, connector timing manifests and contract | Standard (Gemini, gemini-4-hydrogen, high) | wc-f154b9755e94-worker-5 | `node --test machine/test/char-hook.test.js machine/test/service.test.js machine/test/name-guard.test.js` | in_progress |
+| T1 | Trace bridge and machine receipt, tricky | Machine hook bridge, service, shared timing helper, machine fixtures and router, connector timing manifests and contract | Standard (Gemini, gemini-4-hydrogen, high) | wc-f154b9755e94-worker-5 | `node --test machine/test/char-hook.test.js machine/test/service.test.js machine/test/name-guard.test.js` | done |
 | T2 | Trace saved hub application, tricky | Hub session event handling and viewer fixtures | Standard (Gemini, gemini-4-hydrogen) | wc-f154b9755e94-worker-3 | `node --test viewer/test/app-hub.test.js viewer/test/app-chat.test.js` | in_progress |
 | T3 | Document trace lookup and interpretation | Machine and viewer APIs and read-only lookup fixture | Standard (Gemini, gemini-4-hydrogen, high) | wc-f154b9755e94-worker-4 | Synthetic Codex rollout exact-match lookup and privacy check | done |
 
@@ -573,3 +573,8 @@ Build accepted: approval a4658097-b99c-48bc-987e-a478c6203c26
 - 2026-12-05 — Choice: T3, lookup: repeated matching headers are allowed, JSON primitives and malformed records fail silently, and completion rows with invalid unrelated turn IDs are skipped.
 - 2026-12-05 — Choice: T3, fixture: runs the literal Markdown shell blocks with /bin/sh and synthetic rollout paths containing spaces.
 - 2026-12-05 — T3 accepted (band: bigger-scout): final branch head `8b33567d73d5d5a9a43455ca21889a6944c13034`, five lookup fixtures passed independently, and diff whitespace check passed.
+- 2026-12-05 — Choice: T1, wire format: canonical ISO UTC milliseconds, environment handoff from the bridge entry process, and manifest tables for exact native-label and event-type eligibility.
+- 2026-12-05 — Choice: T1, privacy validation: strict canonical calendar timestamps, UUID native thread/session IDs, and UUID or 1–32 decimal digit native turn IDs. Unknown providers and missing required metadata are omitted.
+- 2026-12-05 — Choice: T1, emission: asynchronous fd 2 writer bounded to 64 pending lines and one in-flight write, with a zero-byte write treated as failure. Linux uses an unreferenced watchdog with a fixed five-second deadline.
+- 2026-12-05 — Choice: T1, ingress: receipt source must agree with direct or raw-spool entry, and only managed compatible hooks with actual ingress timing carry it forward.
+- 2026-12-05 — T1 accepted (band: self): final branch head `accff0fd258f0fc8d4001ece2277c570330c21da`. Independently passed 167 machine/connector tests and registry check, then reran all seven bridge tests after the fixed watchdog and attachment ordering changes.
