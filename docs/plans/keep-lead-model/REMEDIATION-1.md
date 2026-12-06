@@ -54,3 +54,5 @@ The findings about hook origin are the same defect. The timestamp finding is fix
 - R1–R3 were assigned to `wc-8bab39972da9-worker-5`, Gemini gemini-4-hydrogen.
 - R4–R5 were assigned to `wc-8bab39972da9-worker-4`, Gemini gemini-4-hydrogen.
 - R6 was reproduced with a targeted regression. The old code admitted the alternate with pre-cap evidence. The hub and usage suites then passed 71 checks with the fix. Account eligibility now requires evidence after the newer of the current source hold and any prior recovery cap.
+- R1–R3 accepted (band: scout). The machine worker retained numeric fixture compatibility while parsing ISO boundary times, and used a dedicated subprocess fixture to prove timing and origin survive both direct and spooled delivery. The machine acceptance suite passed 174 tests and the integrated restart check passed.
+- R4–R5 accepted (band: scout). The hub worker used the same source restoration helper for request rejection and event failure. Destination evidence can update the saved effort after confirmation. The recovery hold's original effort takes precedence over newly observed destination defaults. The hub acceptance suite passed 164 tests.
