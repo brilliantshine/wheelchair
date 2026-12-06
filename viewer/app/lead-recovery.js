@@ -83,13 +83,6 @@ async function resolveOrdinaryLimit(hub, accountId, reading) {
     const fromPersisted = ordinaryResetFromReading(persisted);
     if (fromPersisted) return { limitedUntil: fromPersisted, quotaBucket: 'ordinary' };
   }
-  if (typeof usage.readings === 'function' && accountId) {
-    const general = (await usage.readings(hub))?.[accountId];
-    if (general?.quota_bucket === 'ordinary') {
-      const fromGeneral = ordinaryResetFromReading(general);
-      if (fromGeneral) return { limitedUntil: fromGeneral, quotaBucket: 'ordinary' };
-    }
-  }
   return { limitedUntil: fallbackWaitIso(), quotaBucket: null };
 }
 

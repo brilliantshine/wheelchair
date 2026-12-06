@@ -700,6 +700,13 @@ test('ordinary switch POST rejection with attached downgrade_evidence establishe
     return origCall(machine, reqPath, method, body);
   };
 
+  c.recoveryReadings.set('default-gpt', {
+    account: 'default-gpt',
+    at: new Date().toISOString(),
+    quota_bucket: 'ordinary',
+    limited_until: futureIso,
+  });
+
   await sessions.enqueue(c.hub, c.thread, 'agent', 'queued input', 'user', false, { deliver: false });
   const thread = await c.hub.thread(c.thread.id);
   thread.sessions[0].active_submit_id = 'sub-in-flight';
@@ -875,6 +882,48 @@ test('ordinary switch rollback uses classified ordinary reset instead of later u
   const legacyTarget = await current(c);
   assert.equal(legacyTarget.recovery?.retry_at, thirtyMinIso);
   assert.equal(legacyTarget.limited_until, thirtyMinIso);
+});
+
+test('legacy active cap followed by classified ordinary no-window reading uses one-hour fallback', async (t) => {
+  const c = await gptProtectedFixture(t, { effort: null });
+  const sevenHoursIso = new Date(Date.now() + 7 * 3600_000).toISOString();
+  const origCall = c.hub.call;
+  c.hub.call = async (machine, reqPath, method, body) => {
+    if (reqPath.endsWith('/switch')) {
+      const err = new Error('switch rejected');
+      err.status = 409;
+      throw err;
+    }
+    return origCall(machine, reqPath, method, body);
+  };
+
+  await c.hub.withThread(c.thread.id, async () => {
+    await sessions.event(c.hub, {
+      thread_id: c.thread.id,
+      session: 'agent',
+      type: 'turn-ended',
+      pane_generation: 1,
+      reading: { account: 'default-gpt', at: new Date().toISOString(), limited_until: sevenHoursIso },
+    });
+    assert.ok((await current(c)).switching, 'ordinary switch should be in flight');
+
+    await sessions.event(c.hub, {
+      thread_id: c.thread.id,
+      session: 'agent',
+      type: 'turn-ended',
+      pane_generation: 1,
+      reading: { account: 'default-gpt', at: new Date(Date.now() + 1000).toISOString(), quota_bucket: 'ordinary' },
+      model_evidence: { model: 'gpt-6-luna', account: 'default-gpt', generation: 1, source_effort: 'high' },
+    });
+  });
+
+  await waitFor(async () => !(await current(c)).switching);
+  const target = await current(c);
+  assert.ok(target.recovery, 'protected recovery hold should be established');
+  const retryMs = Date.parse(target.recovery.retry_at);
+  assert.ok(retryMs > Date.now() + 50 * 60_000 && retryMs < Date.now() + 70 * 60_000, `expected ~1h fallback, got ${target.recovery.retry_at}`);
+  assert.equal(target.limited_until, target.recovery.retry_at);
+  assert.equal((await usage.readings(c.hub))['default-gpt']?.limited_until, sevenHoursIso);
 });
 
 test('durable ready outcome effort overrides null hub request in continuation and saved source_effort', async (t) => {
