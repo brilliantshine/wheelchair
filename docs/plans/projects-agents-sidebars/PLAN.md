@@ -1,6 +1,6 @@
 ---
 slug: projects-agents-sidebars
-status: verifying
+status: done
 created: 2026-12-05
 ---
 
