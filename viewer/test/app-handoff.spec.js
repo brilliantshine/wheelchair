@@ -1,6 +1,6 @@
 'use strict';
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 
 test.use({ viewport: { width: 390, height: 844 } });
 let ctx;
@@ -12,8 +12,8 @@ test.afterAll(async () => { await ctx?.close(); });
 async function thread(page, changes = {}) {
   const made = await ctx.make({ cli: 'claude' });
   await page.route('**/api/threads/*/chat', async (route) => {
-    const response = await route.fetch(); const data = await response.json();
-    Object.assign(data.thread, changes); await route.fulfill({ response, json: data });
+    const { response, json: data } = await fetchUnconditionalChat(route);
+    Object.assign(data.thread, changes); await fulfillChatJson(route, response, data);
   });
   return made.id;
 }
@@ -44,7 +44,7 @@ test('export reason, confirmation and filename', async ({ page }) => {
   expect(desktopLayout.belowPinned).toBe(true);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.unroute('**/api/threads/*/chat');
-  await page.route('**/api/threads/*/chat', async (route) => { const response = await route.fetch(); const data = await response.json(); data.thread.export = { ok: true }; await route.fulfill({ response, json: data }); });
+  await page.route('**/api/threads/*/chat', async (route) => { const { response, json: data } = await fetchUnconditionalChat(route); data.thread.export = { ok: true }; await fulfillChatJson(route, response, data); });
   await page.route('**/api/threads/*/export', (route) => route.fulfill({ contentType: 'application/json', headers: { 'content-disposition': 'attachment; filename="work.json"' }, body: '{}' }));
   await page.reload(); await page.locator('#head-menu-toggle').click(); await page.getByRole('button', { name: 'Export', exact: true }).click();
   await expect(page.locator('#head')).toContainText('Export and hand off?');
@@ -67,7 +67,7 @@ test('banner states, undo, download and retry', async ({ page }) => {
     state = next; await page.reload(); await expect(page.locator('#handoff')).toContainText(text); await expect(page.getByRole('button', { name: 'Undo hand-off' })).toHaveCount(undo ? 1 : 0);
   }
   await page.unroute('**/api/threads/*/chat');
-  await page.route('**/api/threads/*/chat', async (route) => { const response = await route.fetch(); const data = await response.json(); Object.assign(data.thread, { handoff_op: { kind: 'undo', last_error: 'Try later.', can_cancel: true } }); await route.fulfill({ response, json: data }); });
+  await page.route('**/api/threads/*/chat', async (route) => { const { response, json: data } = await fetchUnconditionalChat(route); Object.assign(data.thread, { handoff_op: { kind: 'undo', last_error: 'Try later.', can_cancel: true } }); await fulfillChatJson(route, response, data); });
   await page.route('**/api/threads/*/retry-handoff', (route) => route.fulfill({ status: 409, json: { error: 'Retry failed.' } }));
   await page.route('**/api/threads/*/cancel-handoff', (route) => route.fulfill({ status: 409, json: { error: 'Cancel failed.' } }));
   await page.reload(); await expect(page.locator('#handoff-retry')).toContainText("The undo didn't finish."); await expect(page.locator('#handoff-retry')).toContainText('Try later.');
@@ -154,11 +154,11 @@ test('unfinished undo shows retry without undo', async ({ page }) => {
 test('import cutoff keeps missing or invalid times and uses card creation time', async ({ page }) => {
   const id = await ctx.make({ cli: 'claude' }).then((made) => made.id);
   await page.route('**/api/threads/*/chat', async (route) => {
-    const response = await route.fetch(); const data = await response.json();
+    const { response, json: data } = await fetchUnconditionalChat(route);
     data.thread.imported = { at: '2026-01-01T00:00:00Z', history: [] };
     data.items = [{ type: 'human', at: '2025-01-01', text: 'old item' }, { type: 'human', text: 'untimed item' }, { type: 'human', at: 'invalid', text: 'invalid item' }];
     data.cards = [{ id: 'old', kind: 'offer', created_at: '2025-01-01', at: '2027-01-01', summary: 'old card' }, { id: 'new', kind: 'offer', created_at: '2027-01-01', at: '2025-01-01', summary: 'new card' }, { id: 'untimed', kind: 'offer', summary: 'untimed card' }]; data.pinned = [];
-    await route.fulfill({ response, json: data });
+    await fulfillChatJson(route, response, data);
   });
   await page.goto(`${ctx.server.url}/app/thread?id=${id}`);
   await expect(page.locator('#chat')).toContainText('untimed item'); await expect(page.locator('#chat')).toContainText('invalid item');
@@ -182,11 +182,11 @@ test('export refusal shows the sentence and closes confirmation', async ({ page 
 test('failed handoff inspection keeps the banner and frozen controls', async ({ page }) => {
   const made = await ctx.make({ cli: 'claude' });
   await page.route('**/api/threads/*/chat', async (route) => {
-    const response = await route.fetch(); const data = await response.json();
+    const { response, json: data } = await fetchUnconditionalChat(route);
     data.thread.handed_off = { at: '2026-01-01T00:00:00Z', head: 'a', stage: 'idea' };
     data.thread.sessions.forEach((s) => { if (s.role === 'lead') s.live = false; });
     data.cards = [{ id: 'offer', kind: 'offer', at: '2026-01-01', summary: 'Frozen offer' }]; data.pinned = [];
-    await route.fulfill({ response, json: data });
+    await fulfillChatJson(route, response, data);
   });
   await page.route('**/api/threads/*/handoff', (route) => route.fulfill({ status: 503, json: { error: 'Offline.' } }));
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -208,11 +208,11 @@ test('an import moving the cutoff redraws the chat even while text is selected',
   const id = await ctx.make({ cli: 'claude' }).then((made) => made.id);
   let imported = false;
   await page.route('**/api/threads/*/chat', async (route) => {
-    const response = await route.fetch(); const data = await response.json();
+    const { response, json: data } = await fetchUnconditionalChat(route);
     if (imported) data.thread.imported = { at: '2026-01-01T00:00:00Z', history: [] };
     data.items = [{ type: 'human', at: '2025-01-01T00:00:00Z', text: 'old item' }, { type: 'human', at: '2027-01-01T00:00:00Z', text: 'new item' }];
     data.cards = []; data.pinned = [];
-    await route.fulfill({ response, json: data });
+    await fulfillChatJson(route, response, data);
   });
   await page.goto(`${ctx.server.url}/app/thread?id=${id}`);
   await expect(page.locator('#chat')).toContainText('old item');
@@ -231,13 +231,13 @@ test('a message sent before an import does not come back as queued after it', as
   let imported = false;
   await page.route('**/api/threads/*/messages', (route) => route.fulfill({ status: 200, json: { ok: true } }));
   await page.route('**/api/threads/*/chat', async (route) => {
-    const response = await route.fetch(); const data = await response.json();
+    const { response, json: data } = await fetchUnconditionalChat(route);
     if (imported) {
       data.thread.imported = { at: '2026-01-01T00:00:00Z', history: [] };
       data.items = [{ type: 'human', at: '2025-01-01T00:00:00Z', text: 'sent before import' }];
     }
     data.cards = []; data.pinned = [];
-    await route.fulfill({ response, json: data });
+    await fulfillChatJson(route, response, data);
   });
   await page.goto(`${ctx.server.url}/app/thread?id=${id}`);
   await page.locator('#msg').fill('sent before import');
@@ -253,11 +253,11 @@ test('an import drops pending bubbles even without a transcript, and old text do
   let stage = 0;
   await page.route('**/api/threads/*/messages', (route) => route.fulfill({ status: 200, json: { ok: true } }));
   await page.route('**/api/threads/*/chat', async (route) => {
-    const response = await route.fetch(); const data = await response.json();
+    const { response, json: data } = await fetchUnconditionalChat(route);
     if (stage >= 1) data.thread.imported = { at: '2026-01-01T00:00:00Z', history: [] };
     data.items = stage >= 1 ? [{ type: 'human', at: '2025-01-01T00:00:00Z', text: 'same words' }] : [];
     data.cards = []; data.pinned = [];
-    await route.fulfill({ response, json: data });
+    await fulfillChatJson(route, response, data);
   });
   await page.goto(`${ctx.server.url}/app/thread?id=${id}`);
   await page.locator('#msg').fill('before the import'); await page.locator('#send').click();

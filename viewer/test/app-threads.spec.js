@@ -6,7 +6,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { makeTemp } = require('../../test-support/run-dir');
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 
 const SIZES = [
   ['phone', { width: 390, height: 844 }],
@@ -1272,14 +1272,13 @@ test.describe('sign-in waiting line', () => {
 
     let waitingForSignIn = true;
     await page.route(`**/api/threads/${made.id}/chat*`, async (route) => {
-      const response = await route.fetch();
-      const body = await response.json();
+      const { response, json: body } = await fetchUnconditionalChat(route);
       if (body.thread && Array.isArray(body.thread.sessions)) {
         for (const s of body.thread.sessions) {
           if (s.role === 'lead' && s.status === 'waiting') s.waiting_for_sign_in = waitingForSignIn;
         }
       }
-      await route.fulfill({ response, json: body });
+      await fulfillChatJson(route, response, body);
     });
 
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -1632,13 +1631,12 @@ test.describe('board lane visibility in threads', () => {
     let restartCanQueue = true;
     let sendNowBlocked = true;
     await page.route(`**/api/threads/${t.id}/chat*`, async route => {
-      const response = await route.fetch();
-      const body = await response.json();
+      const { response, json: body } = await fetchUnconditionalChat(route);
       body.thread.restart_pending = restartPending;
       body.thread.restart_can_queue = restartCanQueue;
       body.thread.restart_send_now_blocked = sendNowBlocked;
       if (restartPending) body.queued = 1;
-      await route.fulfill({ status: response.status(), headers: response.headers(), json: body });
+      await fulfillChatJson(route, response, body);
     });
 
     await page.goto(`${ctx.server.url}/app/thread?id=${t.id}`);
