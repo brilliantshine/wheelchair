@@ -10,9 +10,9 @@ Source: `machine/service.js:2467`, `machine/lib/projects.js:414`, `machine/lib/p
 
 ### What can I see on the Projects page?
 
-You can see a project's **Work**, **Board**, and **Settings** tabs. **Work** shows the **Features** pipeline across nine stages in order (**Idea**, **Planning**, **Review**, **Ready to build**, **Building**, **Verifying**, **Verified**, **Done**, **Merged**), each with a labeled stop and full count. On desktop (900px and wider), the stages sit on one horizontal row with compact empty stops; when the row overflows the panel, the Features region scrolls horizontally and shows **←** and **More stages →** buttons near the heading. On a phone (below 900px), the stages stack on a vertical rail.
+You can see a project's **Work**, **Board**, and **Settings** tabs. **Work** shows the **Features** pipeline across nine stages in order (**Idea**, **Planning**, **Review**, **Ready to build**, **Building**, **Verifying**, **Verified**, **Done**, **Merged**), each with a labeled stop and full count. On desktop (900px and wider), the stages sit on one horizontal row with compact empty stops. When the row overflows the panel, the Features region scrolls horizontally and shows **←** and **More stages →** buttons near the heading. On a phone (below 900px), the stages stack on a vertical rail.
 
-Stages with more threads than fit in the preview — 3 in **Done** and **Merged**, and 4 in the other stages — show a preview and a **Show all N** button. Selecting **Show all N** expands the full list for that stage with **Show fewer** buttons at the top and bottom, and your expansion choices stay remembered per project (and for **All projects**) during the page visit.
+Stages with more threads than fit in the preview — 3 in **Done** and **Merged**, and 4 in the other stages — show a preview and a **Show all N** button. Selecting **Show all N** expands the full list for that stage with **Show fewer** buttons at the top and bottom. The page remembers each project’s expansion choices, including **All projects**, until you leave.
 
 **Settings** holds Tools and Verification default, the default checking level for new threads, which you can override per thread. It also holds **PR checks wait**, with **Auto**, **Wait 5 min**, and **No wait** choices, and **Repo law file**.
 
