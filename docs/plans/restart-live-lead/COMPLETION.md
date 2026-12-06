@@ -1,0 +1,65 @@
+---
+slug: restart-live-lead
+date: 2026-12-06
+implemented-by: "Gemini / gemini-4-hydrogen Standard workers, with Standard/high acceptance retries on T1, T2 and T4"
+verified-by: []
+---
+
+# Completion Report — Restart a live lead from Agents
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at (file:line) | Validated by |
+|---|---|---|---|
+| Agents action for an eligible live root lead with a launched session and checkout | this run | `viewer/pages/agents.js:381`, `viewer/app/live-restart.js:109` | Agents projection and browser cases 1–2 |
+| Confirmation, cancellation and repeat protection | this run | `viewer/pages/agents.js:412`, `viewer/pages/agents.js:387` | Agents browser confirmation and cancellation |
+| Reselection after restart, account waiting and user selection changes | this run | `viewer/pages/agents.js:465`, `viewer/app/live-restart.js:1008` | Agents browser pending result and selection-change cases, hub account wait |
+| Persistent error, stale refresh and thread recovery link | this run | `viewer/pages/agents.js:510`, `viewer/pages/agents.js:430`, `viewer/pages/thread.js:1152` | Agents browser failure and stale 409, Threads stopped recovery |
+| Bound attempt identifier, polling outcomes and same-attempt retry | this run | `viewer/pages/agents.js:538`, `viewer/app/live-restart.js:1292`, `viewer/app/agents.js:144` | Agents browser lost POST, hub replay tests |
+| Authenticated exact target and existing stopped-only behavior | this run | `viewer/app/routes.js:1264`, `viewer/app/live-restart.js:1313` | Hub target and compatibility tests |
+| Compatibility, managed exact stop and late events fenced by identity | this run | `viewer/app/live-restart.js:173`, `machine/service.js:1961`, `viewer/app/live-restart.js:119` | Machine stop cases, hub refusal and exact stop recovery |
+| Canonical project boundary, permanent eligibility, retirement, Archive and handoff refusal | this run | `viewer/app/hub.js:208`, `viewer/app/routes.js:306`, `viewer/app/live-restart.js:382`, `viewer/app/threads.js:481`, `viewer/app/handoff-ops.js:27` | Hub deterministic contention, remove project, handoff and machine retirement cases |
+| Normal placement, same checkout/branch, restart context and saved work | this run | `viewer/app/sessions.js:374`, `viewer/app/live-restart.js:1148`, `viewer/app/threads.js:303` | Hub startup-policy, checkout and preserved queue tests |
+| Durable exact stop and launch intent and queue holds | this run | `viewer/app/live-restart.js:801`, `viewer/app/live-restart.js:1137`, `viewer/app/sessions.js:705` | Hub saved-stop and launch interruption, early callback and queue tests |
+| Settings-ordered machine invocation with locks released before the launch response | this run | `viewer/app/state.js:181`, `viewer/app/live-restart.js:1235` | Hub dispatch contention and slow preparation |
+| Exact current machine identity and settings-ordered adoption and admission | this run | `viewer/app/live-restart.js:301`, `viewer/app/live-restart.js:522`, `viewer/app/live-restart.js:649` | Hub adoption contention, removal refusal and same replacement |
+| Normal connector readiness and account rules with private launch data withheld | this run | `viewer/app/sessions.js:434`, `viewer/app/live-restart.js:292`, `viewer/app/routes.js:47` | Hub normal start parity and route privacy |
+| Held messages and uploads, attachment draft, card action refusal and uncertain dispatch | this run | `viewer/app/routes.js:1193`, `viewer/pages/thread.js:2769`, `viewer/app/threads.js:321`, `viewer/app/hub.js:508` | Queue, API, Threads draft and hold tests |
+| Maintenance, reserved liveness, provider exit and stopped-lead retry | this run | `viewer/app/live-restart.js:1357`, `viewer/app/sessions.js:1349`, `viewer/app/hub.js:384` | Hub slow preparation, current stopped machine after receipt and stopped-only retry |
+| Restart context ordering, exact receipt reconciliation, Take back and Send now | this run | `viewer/app/threads.js:369`, `viewer/app/sessions.js:776`, `viewer/app/sessions.js:829`, `viewer/app/sessions.js:855` | Machine forwarded-receipt and viewer restart queue cases |
+| Same-thread child message/report/notification routing and historical ownership | this run | `viewer/app/lead-recipient.js:12`, `viewer/app/cards.js:414`, `viewer/app/sessions.js:642` | Restart routing and later child reports/turn end cases |
+| Designer continuity and reopening only after delivery of eligible feedback | this run | `protocol/app/lead.md:1186`, `viewer/app/cards.js:12`, `viewer/app/sessions.js:767` | Restart routing and queue delivery tests |
+| Existing approval workflow and queued presses retained | this run | `viewer/app/threads.js:360`, `viewer/app/threads.js:759` | Hub existing approval and ordinary card answer tests |
+| Page and machine API contracts, role rules, Agents/Threads/handoff guides and index | this run | `viewer/app/API.md:40`, `machine/API.md:21`, `docs/guide/README.md:58` | Protocol rule suite and source anchor checks |
+
+## Deviations from plan
+
+None. Task choices and acceptance findings are in the plan log. The confirmation is inline in the existing Agents details panel.
+
+## Routers
+
+Updated `viewer/AGENTS.md` to route readers to the live restart module and the shared same-thread recipient and designer-feedback helper.
+
+## Validation evidence
+
+The sub-lead reran these isolated task validations before accepting their changes. The task reports preserve the commands and case mappings.
+
+| Task | Report | Acceptance output |
+|---|---|---|
+| Machine stop and retirement | [T1](reports/T1.md) | `tests 166, pass 166, fail 0` |
+| Hub lifecycle, placement, and project/handoff checks | [T2](reports/T2.md) | `tests 294, pass 294, fail 0` |
+| Agents and Threads browser behavior | [T3](reports/T3.md) | `398 passed, 28 skipped` in Chromium and Firefox. The skips are existing viewport and mode conditions. |
+| Queue, context, and stopped-lead recovery | [T4](reports/T4.md) | `tests 209, pass 209, fail 0`. Handoff import, handoff restart, and protocol rerun `tests 113, pass 113, fail 0`. |
+| API and guide documentation | [T5](reports/T5.md) | `tests 59, pass 59, fail 0`. Diff check passed. |
+| Card routing and designer feedback | [T6](reports/T6.md) | `tests 19, pass 19, fail 0` |
+| Role protocol | [T7](reports/T7.md) | `tests 59, pass 59, fail 0`. Diff check passed. |
+| First context acknowledgement and account switch hold | [T8](reports/T8.md) | `tests 24, pass 24, fail 0`. Switch regression suite reported `tests 15, pass 15, fail 0`. |
+
+After merging the page and hub changes, the integrated restart, held-queue and attachment browser subset reported `26 passed (48.4s)`. Source anchors were remapped against the integrated code and the edited references were checked in source.
+
+## Known gaps / residual risks
+
+The three risks listed in [Accepted Risks](PLAN.md#accepted-risks) remain the approved residual risks.
+
+## Remediation rounds
+
