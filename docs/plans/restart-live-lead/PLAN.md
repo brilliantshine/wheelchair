@@ -356,7 +356,7 @@ created: 2026-12-06
 
 ### Round 22 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 21:** Apply submit receipt sequencing to ordinary lead entries and restart context, require absence of terminal input before restoring Take back, and close the stopped lead's startup and permission prompts.
 
