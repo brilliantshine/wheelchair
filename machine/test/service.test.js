@@ -66,7 +66,7 @@ async function service(root, options = {}) {
   await write(path.join(state, 'machine.json'), JSON.stringify({ secret_file: secret, host: '127.0.0.1', port: listen, ...(options.config || {}) }));
   const prior = { PATH: process.env.PATH, FAKE_LOG: process.env.FAKE_LOG, FAKE_PANE: process.env.FAKE_PANE };
   process.env.PATH = `${fake.bin}:${prior.PATH}`; process.env.FAKE_LOG = fake.log; process.env.FAKE_PANE = fake.pane;
-  let instance = new MachineService({ win: noWsl, stateDir: state, host: '127.0.0.1', port: listen });
+  let instance = new MachineService({ win: noWsl, stateDir: state, host: '127.0.0.1', port: listen, ...(options.serviceOptions || {}) });
   try { await instance.listen(); } catch (error) { Object.assign(process.env, prior); throw error; }
   return { instance, state, fake, base: `http://127.0.0.1:${listen}`, async close() {
     // A test that fails mid-start ends with that start still running. Wait for it before PATH
@@ -2297,4 +2297,469 @@ test('verifier prompt renders scratch, comparison clone and isolated server guid
     assert.match(prompt, /--cache-root/);
     assert.match(prompt, /--state-dir/);
   } finally { await env.close(); }
+});
+
+test('direct hook receipt is captured after authentication and before body buffering with authoritative allowlist', async () => {
+  const { createAsyncTraceLogger } = require('../lib/hook-timing');
+  const lines = [];
+  const traceLogger = createAsyncTraceLogger({ write: async line => { lines.push(line); } });
+  const root = await temp();
+  const hub = await hubServer();
+  const env = await service(root, { config: { hub_url: hub.url }, serviceOptions: { traceLogger } });
+  try {
+    await start(env, { role: 'lead', cli: 'claude', token: 'alpha' });
+
+    // Unauthenticated request must emit no receipt.
+    const unauth = await api(env, 'POST', '/v1/agent/hooks', { type: 'turn-ended', hook_timing: { trace_id: '11111111-2222-4333-8444-555555555555' } }, { 'x-wheelchair-session-token': 'wrong' });
+    assert.equal(unauth.status, 401);
+    await traceLogger.flush();
+    assert.equal(lines.length, 0);
+
+    // Send authenticated headers first, delay body by 250ms.
+    const url = new URL(`${env.base}/v1/agent/hooks`);
+    let beforeBodyMs;
+    const response = await new Promise((resolve, reject) => {
+      const req = http.request({
+        hostname: url.hostname,
+        port: url.port,
+        path: url.pathname,
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-wheelchair-session-token': 'alpha',
+        },
+      }, res => {
+        let body = '';
+        res.on('data', chunk => { body += chunk; });
+        res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(body) }));
+      });
+      req.on('error', reject);
+      req.flushHeaders();
+      setTimeout(() => {
+        beforeBodyMs = Date.now();
+        req.end(JSON.stringify({
+          type: 'turn-ended',
+          hook_timing: {
+            trace_id: '11111111-2222-4333-8444-555555555555',
+            bridge_started_at: '2026-12-06T01:00:00.000Z',
+            machine_received_at: '1999-01-01T00:00:00.000Z',
+            receipt_source: 'raw-spool',
+            provider: 'spoofed',
+            provider_event: 'Stop',
+            provider_session_id: '11111111-2222-4333-8444-555555555501',
+            prompt: 'secret-prompt',
+          },
+        }));
+      }, 250);
+    });
+    assert.equal(response.status, 202);
+    assert.equal(response.body.ok, true);
+    await traceLogger.flush();
+
+    assert.equal(lines.length, 1);
+    assert.ok(lines[0].startsWith('hook_timing receipt '));
+    const logged = JSON.parse(lines[0].slice('hook_timing receipt '.length));
+    assert.equal(logged.stage, 'receipt');
+    assert.equal(logged.session, 'wc-t-lead');
+    assert.equal(logged.trace_id, '11111111-2222-4333-8444-555555555555');
+    assert.equal(logged.provider, 'claude');
+    assert.equal(logged.receipt_source, 'direct');
+    assert.equal(logged.provider_session_id, '11111111-2222-4333-8444-555555555501');
+    assert.equal(logged.prompt, undefined);
+    assert.ok(Date.parse(logged.machine_received_at) < beforeBodyMs, 'machine_received_at must be captured before body arrived');
+
+    const forwarded = hub.calls.map(c => JSON.parse(c.body)).find(e => e.type === 'turn-ended');
+    assert.ok(forwarded?.hook_timing);
+    assert.equal(forwarded.hook_timing.receipt_source, 'direct');
+    assert.equal(forwarded.hook_timing.provider, 'claude');
+    assert.equal(forwarded.hook_timing.machine_received_at, logged.machine_received_at);
+    assert.equal(forwarded.hook_timing.prompt, undefined);
+  } finally {
+    await env.close();
+    await hub.close();
+  }
+});
+
+test('switching session still emits receipt for validated incoming eligible hook', async () => {
+  const { createAsyncTraceLogger } = require('../lib/hook-timing');
+  const lines = [];
+  const traceLogger = createAsyncTraceLogger({ write: async line => { lines.push(line); } });
+  const root = await temp();
+  const svc = new MachineService({ win: noWsl, stateDir: root, traceLogger });
+  svc.sessions['wc-switch-lead'] = { name: 'wc-switch-lead', cli: 'claude', thread_id: 't', status: 'switching' };
+  const result = await svc.hook('wc-switch-lead', {
+    type: 'turn-ended',
+    hook_timing: {
+      trace_id: '99999999-aaaa-4bbb-8ccc-dddddddddddd',
+      bridge_started_at: '2026-12-06T02:00:00.000Z',
+      provider_event: 'Stop',
+    },
+  }, { receivedAt: '2026-12-06T02:00:01.000Z', receiptSource: 'direct' });
+  assert.deepEqual(result, { ignored: true });
+  await traceLogger.flush();
+  assert.equal(lines.length, 1);
+  const parsed = JSON.parse(lines[0].slice('hook_timing receipt '.length));
+  assert.equal(parsed.session, 'wc-switch-lead');
+  assert.equal(parsed.trace_id, '99999999-aaaa-4bbb-8ccc-dddddddddddd');
+  assert.equal(parsed.receipt_source, 'direct');
+});
+
+test('raw offline receipt shares trace_id with lost live post under different delivery_ids', async () => {
+  const { createAsyncTraceLogger } = require('../lib/hook-timing');
+  const lines = [];
+  const traceLogger = createAsyncTraceLogger({ write: async line => { lines.push(line); } });
+  const root = await temp();
+  const hub = await hubServer();
+  const svc = new MachineService({ win: noWsl, stateDir: root, traceLogger });
+  svc.config.hub_url = hub.url;
+  svc.secret = async () => 'secret';
+  const session = { name: 'wc-x-lead', cli: 'claude', thread_id: 't' };
+  svc.sessions[session.name] = session;
+
+  const traceId = '22222222-3333-4444-8555-666666666666';
+  const bridgeStartedAt = '2026-12-06T01:30:00.000Z';
+  try {
+    // 1. Live delivery succeeds on machine (e.g. response lost to bridge) -> delivery_id #1, receipt_source: 'direct'.
+    await svc.hook(session.name, {
+      type: 'turn-ended',
+      hook_timing: {
+        trace_id: traceId,
+        bridge_started_at: bridgeStartedAt,
+        provider: 'claude',
+        provider_event: 'Stop',
+        provider_session_id: '11111111-2222-4333-8444-555555555502',
+      },
+    }, { receivedAt: '2026-12-06T01:30:01.000Z', receiptSource: 'direct' });
+
+    // 2. Bridge falls back to raw spool with its own filename UUID and the same trace_id.
+    const rawDeliveryId = '33333333-4444-4555-8666-777777777777';
+    const rawFile = path.join(root, 'spool', 'events', `000000000000001-${rawDeliveryId}.json`);
+    await write(rawFile, JSON.stringify({
+      type: 'turn-ended',
+      session: session.name,
+      hook_timing: {
+        trace_id: traceId,
+        bridge_started_at: bridgeStartedAt,
+        provider: 'claude',
+        provider_event: 'Stop',
+        provider_session_id: '11111111-2222-4333-8444-555555555502',
+      },
+    }) + '\n');
+
+    await svc.drainSpool('events');
+    await traceLogger.flush();
+
+    const hubEvents = hub.calls.map(c => JSON.parse(c.body));
+    assert.equal(hubEvents.length, 2);
+    assert.equal(hubEvents[0].hook_timing.trace_id, traceId);
+    assert.equal(hubEvents[1].hook_timing.trace_id, traceId);
+    assert.notEqual(hubEvents[0].delivery_id, hubEvents[1].delivery_id);
+    assert.equal(hubEvents[1].delivery_id, rawDeliveryId);
+    assert.equal(hubEvents[0].hook_timing.receipt_source, 'direct');
+    assert.equal(hubEvents[1].hook_timing.receipt_source, 'raw-spool');
+
+    assert.equal(lines.length, 2);
+    const r0 = JSON.parse(lines[0].slice('hook_timing receipt '.length));
+    const r1 = JSON.parse(lines[1].slice('hook_timing receipt '.length));
+    assert.equal(r0.receipt_source, 'direct');
+    assert.equal(r0.delivery_id, undefined);
+    assert.equal(r1.receipt_source, 'raw-spool');
+    assert.equal(r1.delivery_id, rawDeliveryId);
+  } finally {
+    await hub.close();
+  }
+});
+
+test('machine startup raw replay records raw-spool receipt once and skips already-prepared entries', async () => {
+  const { createAsyncTraceLogger } = require('../lib/hook-timing');
+  const lines = [];
+  const traceLogger = createAsyncTraceLogger({ write: async line => { lines.push(line); } });
+  const root = await temp();
+  const state = path.join(root, 'state');
+  const rawId = '44444444-5555-4666-8777-888888888888';
+  const prepId = '55555555-6666-4777-8888-999999999999';
+  const traceRaw = '66666666-7777-4888-8999-000000000000';
+  const tracePrep = '77777777-8888-4999-8000-111111111111';
+
+  await write(path.join(state, 'sessions.json'), JSON.stringify({
+    'wc-startup-lead': { name: 'wc-startup-lead', cli: 'claude', thread_id: 't-start', status: 'ready' },
+  }));
+  // Raw unprepared spool entry
+  await write(path.join(state, 'spool', 'events', `000000000000001-${rawId}.json`), JSON.stringify({
+    type: 'turn-failed',
+    error: 'boom',
+    session: 'wc-startup-lead',
+    hook_timing: {
+      trace_id: traceRaw,
+      bridge_started_at: '2026-12-06T01:40:00.000Z',
+      provider: 'claude',
+      provider_event: 'StopFailure',
+      provider_session_id: '11111111-2222-4333-8444-555555555503',
+    },
+  }) + '\n');
+  // Already-prepared spool entry
+  await write(path.join(state, 'spool', 'events', `000000000000002-${prepId}.json`), JSON.stringify({
+    type: 'turn-ended',
+    session: 'wc-startup-lead',
+    thread_id: 't-start',
+    delivery_id: prepId,
+    prepared: true,
+    hook_timing: {
+      trace_id: tracePrep,
+      bridge_started_at: '2026-12-06T01:39:00.000Z',
+      machine_received_at: '2026-12-06T01:39:01.000Z',
+      receipt_source: 'direct',
+      provider: 'claude',
+      provider_event: 'Stop',
+    },
+  }) + '\n');
+
+  const svc = new MachineService({ win: noWsl, stateDir: state, traceLogger });
+  await svc.init();
+  await traceLogger.flush();
+
+  // Only the raw entry gets a receipt; prepared entry gets no new receipt.
+  assert.equal(lines.length, 1);
+  const rec = JSON.parse(lines[0].slice('hook_timing receipt '.length));
+  assert.equal(rec.trace_id, traceRaw);
+  assert.equal(rec.delivery_id, rawId);
+  assert.equal(rec.receipt_source, 'raw-spool');
+
+  const preparedRaw = JSON.parse(await fs.readFile(path.join(state, 'spool', 'events', `000000000000001-${rawId}.json`), 'utf8'));
+  assert.equal(preparedRaw.prepared, true);
+  assert.equal(preparedRaw.delivery_id, rawId);
+  assert.equal(preparedRaw.hook_timing.trace_id, traceRaw);
+  assert.equal(preparedRaw.hook_timing.receipt_source, 'raw-spool');
+  assert.ok(preparedRaw.hook_timing.machine_received_at);
+
+  const untouchedPrep = JSON.parse(await fs.readFile(path.join(state, 'spool', 'events', `000000000000002-${prepId}.json`), 'utf8'));
+  assert.equal(untouchedPrep.hook_timing.receipt_source, 'direct');
+  assert.equal(untouchedPrep.hook_timing.machine_received_at, '2026-12-06T01:39:01.000Z');
+});
+
+test('async trace logger bounds queue under stalled sink, drops on error, and never blocks hook delivery', async () => {
+  const { createAsyncTraceLogger } = require('../lib/hook-timing');
+  const drops = [];
+  let releaseWrite;
+  let concurrent = 0;
+  let maxConcurrent = 0;
+  const stalledLogger = createAsyncTraceLogger({
+    maxQueue: 2,
+    onDrop: reason => drops.push(reason),
+    write: () => new Promise(resolve => {
+      concurrent += 1;
+      maxConcurrent = Math.max(maxConcurrent, concurrent);
+      releaseWrite = () => { concurrent -= 1; resolve(); };
+    }),
+  });
+
+  const sample = i => ({
+    session: 'wc-sink-test',
+    hook_timing: {
+      trace_id: `00000000-0000-4000-8000-00000000000${i}`,
+      bridge_started_at: '2026-12-06T02:00:00.000Z',
+      machine_received_at: '2026-12-06T02:00:01.000Z',
+      receipt_source: 'direct',
+      provider: 'claude',
+      provider_event: 'Stop',
+    },
+  });
+
+  // 1. Bounded queue + single in-flight write under stalled sink
+  assert.equal(stalledLogger.log('receipt', sample(1)), true);
+  await new Promise(resolve => setImmediate(resolve)); // starts write 1 (now in-flight)
+  assert.equal(stalledLogger.stats().inFlight, true);
+  assert.equal(stalledLogger.log('receipt', sample(2)), true);
+  assert.equal(stalledLogger.log('receipt', sample(3)), true);
+  assert.equal(stalledLogger.log('receipt', sample(4)), false); // queue full (maxQueue=2) -> dropped
+  assert.deepEqual(drops, ['queue-full']);
+  assert.equal(maxConcurrent, 1);
+
+  // Release stalled writes one by one
+  for (let i = 0; i < 3; i++) {
+    if (releaseWrite) { const fn = releaseWrite; releaseWrite = null; fn(); }
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  await stalledLogger.flush();
+  assert.equal(stalledLogger.stats().written, 3);
+  assert.equal(stalledLogger.stats().dropped, 1);
+
+  // 2. Failing sink does not throw or block /v1/agent/hooks delivery
+  const failDrops = [];
+  const failingLogger = createAsyncTraceLogger({
+    onDrop: reason => failDrops.push(reason),
+    write: async () => { throw new Error('sink down'); },
+  });
+  const root = await temp();
+  const hub = await hubServer();
+  const env = await service(root, { config: { hub_url: hub.url }, serviceOptions: { traceLogger: failingLogger } });
+  try {
+    await start(env, { role: 'lead', cli: 'claude', token: 'alpha' });
+    const res = await api(env, 'POST', '/v1/agent/hooks', {
+      type: 'turn-ended',
+      hook_timing: {
+        trace_id: '88888888-9999-4000-8111-222222222222',
+        bridge_started_at: '2026-12-06T02:00:00.000Z',
+        provider_event: 'Stop',
+      },
+    }, { 'x-wheelchair-session-token': 'alpha' });
+    assert.equal(res.status, 202);
+    assert.equal(res.body.ok, true);
+    await failingLogger.flush();
+    assert.deepEqual(failDrops, ['write-error']);
+    assert.ok(hub.calls.some(c => JSON.parse(c.body).type === 'turn-ended'));
+  } finally {
+    await env.close();
+    await hub.close();
+  }
+});
+
+test('legacy, partial, mismatched, invalid-calendar, internal, and compact-ended hooks emit no fabricated timing', async () => {
+  const { createAsyncTraceLogger } = require('../lib/hook-timing');
+  const lines = [];
+  const traceLogger = createAsyncTraceLogger({ write: async line => { lines.push(line); } });
+  const root = await temp();
+  const hub = await hubServer();
+  const env = await service(root, { config: { hub_url: hub.url }, serviceOptions: { traceLogger } });
+  try {
+    await start(env, { role: 'lead', cli: 'claude', token: 'alpha' });
+    const session = env.instance.sessions['wc-t-lead'];
+
+    // 1. Old hook with no hook_timing (live POST) is processed and forwarded without timing.
+    const legacyTranscript = path.join(root, 'legacy.jsonl');
+    await write(legacyTranscript, '{"type":"assistant","message":{"content":[{"type":"text","text":"done"}]}}\n');
+    const legacyLive = await api(env, 'POST', '/v1/agent/hooks', { type: 'turn-ended', transcript_path: legacyTranscript }, { 'x-wheelchair-session-token': 'alpha' });
+    assert.equal(legacyLive.status, 202);
+    assert.equal(legacyLive.body.ok, true);
+
+    // 2. Old hook with no hook_timing (raw spool) is processed and forwarded without timing.
+    const legacyRawId = '12121212-3434-4567-89ab-cccccccccccc';
+    await write(path.join(env.state, 'spool', 'events', `000000000000001-${legacyRawId}.json`), JSON.stringify({
+      type: 'turn-ended',
+      session: session.name,
+    }) + '\n');
+    await env.instance.drainSpool('events');
+
+    // 3. Partial metadata (missing trace_id, missing bridge_started_at, or missing provider_event)
+    for (const partial of [
+      { bridge_started_at: '2026-12-06T02:00:00.000Z', provider: 'claude', provider_event: 'Stop' },
+      { trace_id: '11111111-2222-4333-8444-555555555511', provider: 'claude', provider_event: 'Stop' },
+      { trace_id: '11111111-2222-4333-8444-555555555512', bridge_started_at: '2026-12-06T02:00:00.000Z', provider: 'claude' },
+    ]) {
+      const res = await api(env, 'POST', '/v1/agent/hooks', { type: 'turn-ended', hook_timing: partial }, { 'x-wheelchair-session-token': 'alpha' });
+      assert.equal(res.status, 202);
+      assert.equal(res.body.ok, true);
+    }
+
+    // 4. Mismatched native event-to-translated-type or wrong connector event
+    for (const [type, timing] of [
+      ['turn-failed', { trace_id: '11111111-2222-4333-8444-555555555513', bridge_started_at: '2026-12-06T02:00:00.000Z', provider: 'claude', provider_event: 'Stop' }],
+      ['turn-ended', { trace_id: '11111111-2222-4333-8444-555555555514', bridge_started_at: '2026-12-06T02:00:00.000Z', provider: 'claude', provider_event: 'StopFailure' }],
+      ['turn-ended', { trace_id: '11111111-2222-4333-8444-555555555515', bridge_started_at: '2026-12-06T02:00:00.000Z', provider: 'codex', provider_event: 'agent-turn-complete' }],
+    ]) {
+      const res = await api(env, 'POST', '/v1/agent/hooks', { type, hook_timing: timing }, { 'x-wheelchair-session-token': 'alpha' });
+      assert.equal(res.status, 202);
+      assert.equal(res.body.ok, true);
+    }
+
+    // 5. Invalid calendar timestamp in bridge_started_at is excluded rather than normalized.
+    const badCalendar = await api(env, 'POST', '/v1/agent/hooks', {
+      type: 'turn-ended',
+      hook_timing: {
+        trace_id: '11111111-2222-4333-8444-555555555516',
+        bridge_started_at: '2026-02-30T00:00:00.000Z',
+        provider: 'claude',
+        provider_event: 'Stop',
+      },
+    }, { 'x-wheelchair-session-token': 'alpha' });
+    assert.equal(badCalendar.status, 202);
+    assert.equal(badCalendar.body.ok, true);
+
+    // 6. Internal hook() call without ingress receipt context must never synthesize a direct receipt.
+    await env.instance.hook(session.name, {
+      type: 'turn-ended',
+      hook_timing: {
+        trace_id: '11111111-2222-4333-8444-555555555517',
+        bridge_started_at: '2026-12-06T02:00:00.000Z',
+        provider: 'claude',
+        provider_event: 'Stop',
+      },
+    });
+
+    await traceLogger.flush();
+    assert.equal(lines.length, 0, 'none of the legacy/partial/mismatched/invalid/internal calls may emit receipts');
+    const forwarded = hub.calls
+      .filter(c => c.path === '/api/machine/events')
+      .map(c => JSON.parse(c.body))
+      .filter(e => e.type === 'turn-ended' || e.type === 'turn-failed');
+    assert.equal(forwarded.length, 10);
+    for (const item of forwarded) {
+      assert.equal(Object.hasOwn(item, 'hook_timing'), false, `unexpected hook_timing on ${item.type}`);
+    }
+
+    // 7. Legitimate turn-failed during ready compaction logs receipt before returning compact-ended without hook_timing.
+    const claudeAdapter = require('../../connectors/claude/machine');
+    const hadCompactReady = Object.hasOwn(claudeAdapter, 'compactReady');
+    const origCompactReady = claudeAdapter.compactReady;
+    const hadContextTokens = Object.hasOwn(claudeAdapter, 'contextTokens');
+    const origContextTokens = claudeAdapter.contextTokens;
+    claudeAdapter.compactReady = () => true;
+    claudeAdapter.contextTokens = () => 123;
+    try {
+      session.compacting = { started_at: '2026-12-06T02:00:00.000Z' };
+      const compactTrace = '11111111-2222-4333-8444-555555555518';
+      const compactRes = await api(env, 'POST', '/v1/agent/hooks', {
+        type: 'turn-failed',
+        error: 'compaction aborted',
+        hook_timing: {
+          trace_id: compactTrace,
+          bridge_started_at: '2026-12-06T02:00:00.000Z',
+          provider: 'claude',
+          provider_event: 'StopFailure',
+        },
+      }, { 'x-wheelchair-session-token': 'alpha' });
+      assert.equal(compactRes.status, 202);
+      assert.equal(compactRes.body.ok, true);
+      await traceLogger.flush();
+      assert.equal(lines.length, 1);
+      const receipt = JSON.parse(lines[0].slice('hook_timing receipt '.length));
+      assert.equal(receipt.trace_id, compactTrace);
+      assert.equal(receipt.provider_event, 'StopFailure');
+      const compactEvent = hub.calls.map(c => JSON.parse(c.body)).find(e => e.type === 'compact-ended');
+      assert.ok(compactEvent);
+      assert.equal(Object.hasOwn(compactEvent, 'hook_timing'), false);
+    } finally {
+      if (hadCompactReady) claudeAdapter.compactReady = origCompactReady; else delete claudeAdapter.compactReady;
+      if (hadContextTokens) claudeAdapter.contextTokens = origContextTokens; else delete claudeAdapter.contextTokens;
+    }
+  } finally {
+    await env.close();
+    await hub.close();
+  }
+
+  // 8. Synchronous traceLogger.log() throw must never break hook processing or forwarding.
+  const throwingRoot = await temp();
+  const throwingHub = await hubServer();
+  const throwingEnv = await service(throwingRoot, {
+    config: { hub_url: throwingHub.url },
+    serviceOptions: { traceLogger: { log() { throw new Error('logger failure'); } } },
+  });
+  try {
+    await start(throwingEnv, { role: 'lead', cli: 'claude', token: 'alpha' });
+    const res = await api(throwingEnv, 'POST', '/v1/agent/hooks', {
+      type: 'turn-ended',
+      hook_timing: {
+        trace_id: '11111111-2222-4333-8444-555555555519',
+        bridge_started_at: '2026-12-06T02:00:00.000Z',
+        provider: 'claude',
+        provider_event: 'Stop',
+      },
+    }, { 'x-wheelchair-session-token': 'alpha' });
+    assert.equal(res.status, 202);
+    assert.equal(res.body.ok, true);
+    assert.ok(throwingHub.calls.some(c => JSON.parse(c.body).type === 'turn-ended'));
+  } finally {
+    await throwingEnv.close();
+    await throwingHub.close();
+  }
 });

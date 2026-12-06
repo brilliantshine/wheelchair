@@ -183,7 +183,19 @@
       "stopWhenEnded": false,
       "asideParentField": "cli_session_id",
       "hook": {
-        "payload": "stdin"
+        "payload": "stdin",
+        "timing": {
+          "eventField": "hook_event_name",
+          "events": {
+            "Stop": [
+              "turn-ended"
+            ],
+            "StopFailure": [
+              "limit-hit",
+              "turn-failed"
+            ]
+          }
+        }
       },
       "recoverRank": null,
       "recoverFallback": true
@@ -348,7 +360,15 @@
       "stopWhenEnded": false,
       "asideParentField": "codex_thread_id",
       "hook": {
-        "payload": "last-arg"
+        "payload": "last-arg",
+        "timing": {
+          "eventField": "type",
+          "events": {
+            "agent-turn-complete": [
+              "turn-ended"
+            ]
+          }
+        }
       },
       "recoverRank": 3,
       "recoverFallback": false
