@@ -585,6 +585,8 @@ Intent review reported no findings.
 **Changed since Round 8:** Preserve saved decisions when notification delivery is uncertain.
 Fence in-flight launches before archive and define a composer hold that releases after safe clearance.
 
+Intent review reported no findings.
+
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
 
