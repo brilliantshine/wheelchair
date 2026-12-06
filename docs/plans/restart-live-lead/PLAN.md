@@ -252,7 +252,7 @@ created: 2026-12-06
 
 ### Round 14 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 13:** Explicit invalidation for recorded approval, a direct recovery route to the originating agent, and ordering between submit receipts and terminal turn events.
 
