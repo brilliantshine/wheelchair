@@ -532,7 +532,7 @@ flowchart LR
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | Trace bridge and machine receipt, tricky | Machine hook bridge, service, shared timing helper, machine router and machine fixtures | Standard (Gemini, gemini-4-hydrogen) | wc-f154b9755e94-worker | `node --test machine/test/char-hook.test.js machine/test/service.test.js machine/test/name-guard.test.js` | in_progress |
+| T1 | Trace bridge and machine receipt, tricky | Machine hook bridge, service, shared timing helper, machine fixtures and router, connector timing manifests and contract | Standard (Gemini, gemini-4-hydrogen) | wc-f154b9755e94-worker | `node --test machine/test/char-hook.test.js machine/test/service.test.js machine/test/name-guard.test.js` | in_progress |
 | T2 | Trace saved hub application, tricky | Hub session event handling and viewer fixtures | Standard (Gemini, gemini-4-hydrogen) | wc-f154b9755e94-worker-3 | `node --test viewer/test/app-hub.test.js viewer/test/app-chat.test.js` | in_progress |
 | T3 | Document trace lookup and interpretation | Machine and viewer APIs and read-only lookup fixture | Standard (Gemini, gemini-4-hydrogen, high) | wc-f154b9755e94-worker-4 | Synthetic Codex rollout exact-match lookup and privacy check | in_progress |
 
@@ -567,3 +567,4 @@ Build accepted: approval a4658097-b99c-48bc-987e-a478c6203c26
 
 - 2026-12-05 — Accepted build approval `a4658097-b99c-48bc-987e-a478c6203c26` for the current three-timestamp Spec.
 - 2026-12-05 — T3 first attempt returned a passing fixture, but bigger-scout review found the literal documented shell command was invalid and the fixture exercised extracted JavaScript. It also found permissive provider IDs, calendar timestamp parsing, a malformed-row ambiguity and ambiguous advice on early breadcrumbs with no delivery ID. Rebriefed for the same ownership at Standard, one effort step up.
+- 2026-12-05 — T1 ownership includes connector manifest data and its contract so hook eligibility follows explicit connector metadata under the name-dispatch rule. T2 consumes the same eligibility contract at the hub.
