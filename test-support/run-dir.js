@@ -3,46 +3,27 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const ownership = require('./process-ownership');
+const registry = require('./supervised-registry');
 
 const legacy = ['wheelchair-machine-test-', 'wc-accounts-', 'wc-statusline-', 'wc-seed-', 'aside-test-', 'aside-recover-', 'aside-groups-', 'aside-http-', 'aside-tombstone-', 'wc-doc-', 'wc-archived-', 'wc-gh-', 'wc-git-', 'wheelchair-viewer-version-', 'wheelchair-viewer-state-', 'wc-graph-', 'usage-test-', 'hub-version-', 'wc-asides-', 'app-slug-'];
-const procAvailable = fs.existsSync('/proc/self/stat');
-const sleeper = new Int32Array(new SharedArrayBuffer(4));
 const dirs = new Map();
 let installed = false;
 let cleaned = false;
 const children = new Map();
 const callbacks = [];
 
-function stat(pid) {
+function killRecord(child, signal = 'SIGKILL') {
   try {
-    const value = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
-    const fields = value.slice(value.lastIndexOf(')') + 1).trim().split(/\s+/);
-    return { state: fields[0], start: fields[19] || null };
-  } catch { return null; }
+    process.kill(child.group ? -(child.pgid || child.pid) : child.pid, signal);
+  } catch {}
 }
-function alive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
+
+function isRecordStopped(child) {
+  if (!child || !Number.isInteger(child.pid)) return true;
+  return child.group ? ownership.isGroupStopped(child.pgid || child.pid) : ownership.isStopped(child.pid);
 }
-function stopped(pid) {
-  if (procAvailable) {
-    const info = stat(pid);
-    if (info) return info.state === 'Z';
-    return !alive(pid);
-  }
-  return !alive(pid);
-}
-function waitStopped(pids) {
-  const deadline = Date.now() + 2000;
-  while (pids.some(pid => !stopped(pid))) {
-    if (Date.now() >= deadline) return false;
-    Atomics.wait(sleeper, 0, 0, 10);
-  }
-  return true;
-}
-function kill(child) {
-  try { process.kill(child.group ? -child.pid : child.pid, 'SIGKILL'); } catch {}
-}
+
 function makeWritable(root) {
   const stack = [root];
   while (stack.length) {
@@ -62,6 +43,7 @@ function makeWritable(root) {
     }
   }
 }
+
 function remove(target) {
   try {
     fs.rmSync(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
@@ -70,6 +52,7 @@ function remove(target) {
     try { fs.rmSync(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); } catch {}
   }
 }
+
 function sweepRun(target) {
   let owner;
   try {
@@ -77,27 +60,29 @@ function sweepRun(target) {
   } catch (error) {
     if (error && error.code === 'ENOENT') {
       const match = path.basename(target).match(/^wheelchair-test-run-(\d+)-/);
-      if (match && !alive(Number(match[1]))) remove(target);
+      if (match && ownership.isStopped(Number(match[1]))) remove(target);
       else if (fs.statSync(target).mtimeMs < Date.now() - 3600000) remove(target);
     }
     return;
   }
   if (!owner || !Number.isInteger(owner.pid) || owner.pid <= 0) return;
-  const current = stat(owner.pid)?.start ?? null;
-  if (alive(owner.pid) && (owner.start == null || current == null || owner.start === current)) return;
+  if (!ownership.isStopped(owner.pid)) {
+    const current = ownership.getProcessInfo(owner.pid)?.start ?? null;
+    if (owner.start == null || current == null || String(owner.start) === current) return;
+  }
   if (owner.children !== undefined && !Array.isArray(owner.children)) return;
   const waiting = [];
   for (const child of owner.children || []) {
     if (!child || !Number.isInteger(child.pid) || child.pid <= 0) return;
-    if (!alive(child.pid)) continue;
-    const start = stat(child.pid)?.start ?? null;
-    if (child.start == null || start == null) return;
-    if (child.start !== start) continue;
-    kill(child);
-    waiting.push(child.pid);
+    if (isRecordStopped(child)) continue;
+    if (!ownership.verifyIdentity(child)) continue;
+    if (ownership.signalVerified(child, 'SIGKILL')) {
+      waiting.push(child);
+    }
   }
-  if (waitStopped(waiting)) remove(target);
+  if (ownership.waitStoppedSync(waiting, 2000)) remove(target);
 }
+
 function sweep(root) {
   try {
     for (const name of fs.readdirSync(root)) {
@@ -118,19 +103,37 @@ function sweep(root) {
     }
   } catch {}
 }
+
 function writeOwner(dir) {
   const tmp = path.join(dir, 'owner.json.tmp');
-  fs.writeFileSync(tmp, JSON.stringify({ pid: process.pid, start: stat(process.pid)?.start ?? null, children: [...children.values()] }));
+  const selfInfo = ownership.getProcessInfo(process.pid);
+  fs.writeFileSync(tmp, JSON.stringify({
+    pid: process.pid,
+    start: selfInfo ? selfInfo.start : null,
+    children: [...children.values()],
+  }));
   fs.renameSync(tmp, path.join(dir, 'owner.json'));
 }
+
 function cleanupNow() {
   if (!dirs.size || cleaned) return;
   cleaned = true;
   for (const fn of callbacks) { try { fn(); } catch {} }
-  const tracked = [...children.values()];
-  for (const child of tracked) kill(child);
-  if (waitStopped(tracked.map(child => child.pid))) for (const dir of dirs.values()) remove(dir);
+  const tracked = [...children.values()].filter(child => !isRecordStopped(child));
+  if (tracked.length > 0) {
+    for (const child of tracked) ownership.signalVerified(child, 'SIGTERM');
+    if (!ownership.waitStoppedSync(tracked, 300)) {
+      for (const child of tracked) {
+        if (!isRecordStopped(child)) ownership.signalVerified(child, 'SIGKILL');
+      }
+      ownership.waitStoppedSync(tracked, 2000);
+    }
+  }
+  if (tracked.every(child => isRecordStopped(child))) {
+    for (const dir of dirs.values()) remove(dir);
+  }
 }
+
 function runDir(base = os.tmpdir()) {
   base = path.resolve(base);
   if (dirs.has(base)) return dirs.get(base);
@@ -154,15 +157,41 @@ function runDir(base = os.tmpdir()) {
   }
   return dir;
 }
+
 function makeTemp(prefix = 'tmp-', base) { return fs.promises.mkdtemp(path.join(runDir(base), prefix)); }
 function makeTempSync(prefix = 'tmp-', base) { return fs.mkdtempSync(path.join(runDir(base), prefix)); }
+
 function trackChild(child, { group = false } = {}) {
   runDir();
   if (!child.pid) return;
-  const record = { pid: child.pid, start: stat(child.pid)?.start ?? null, group };
+  const captured = ownership.captureIdentity(child.pid, { group });
+  const record = captured || {
+    pid: child.pid,
+    pgid: child.pid,
+    start: null,
+    startMs: null,
+    group: Boolean(group),
+    capturedAt: Date.now(),
+  };
   children.set(child, record);
   for (const dir of dirs.values()) writeOwner(dir);
-  child.once('exit', () => { children.delete(child); for (const dir of dirs.values()) try { writeOwner(dir); } catch {} });
+  const regDir = process.env[registry.REGISTRY_ENV];
+  if (group && regDir) {
+    registry.registerGroup(regDir, child.pid, { kind: 'run-dir-group' });
+  }
+  child.once('exit', () => {
+    if (!group || ownership.isGroupStopped(record.pgid)) {
+      children.delete(child);
+      for (const dir of dirs.values()) try { writeOwner(dir); } catch {}
+    } else {
+      const members = ownership.listProcessGroup(record.pgid)
+        .map(m => ({ pid: m.pid, start: m.start, startMs: m.startMs, sid: m.sid }));
+      if (members.length > 0) record.members = members;
+      for (const dir of dirs.values()) try { writeOwner(dir); } catch {}
+      if (regDir) registry.refreshGroupMembers(regDir, record.pgid);
+    }
+  });
 }
+
 function onCleanup(fn) { callbacks.push(fn); }
 module.exports = { runDir, makeTemp, makeTempSync, trackChild, onCleanup, cleanupNow };
