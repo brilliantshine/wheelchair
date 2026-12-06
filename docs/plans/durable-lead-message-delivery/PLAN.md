@@ -27,6 +27,7 @@ created: 2026-12-06
 | 9 | Gate thread Handoff at the same receipt settlement boundary. | Freeze and export cannot transfer the source machine's unresolved effects. | review-round-2 |
 | 10 | Keep private project-lead consultations on the existing deadline-aware path. | These ephemeral turns have a separate contract and are excluded from sent history. | review-round-2 |
 | 11 | Continue checking the revised plan. | Collin chose Keep going after the third review. | user |
+| 12 | Continue checking the revised plan. | Collin chose Keep going after the sixth review. | user |
 
 ## Spec
 
@@ -158,6 +159,15 @@ created: 2026-12-06
 | Mechanics | Major | Pending Kimi completion evidence can block physical stop. | upheld | Return physical stop independently and retain the delivery barrier. |
 | Mechanics | Major | A fast offline Pi turn can be missed by the startup timer. | upheld | Correlate pinned user input and completion against the original log boundary. |
 | Mechanics | Major | Archive or Handoff can discard evidence after acceptance but before turn settlement. | upheld | Include retained accepted turns in the gate. |
+
+### Round 7 — 2026-12-06
+
+**Lanes:** Starts pending.
+
+**Changed since Round 6:** Atomic preparation for all completion sources, physical stop independent of completion reconciliation, Pi offline correlation, and cleanup gating for retained turns.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
