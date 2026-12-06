@@ -23,6 +23,7 @@ None.
 | 1 | Match the desktop Threads hide and show controls on Projects and Agents. | Confirmed in the idea. | user |
 | 2 | Use Thorough mode. | Covers verification of access to hidden panels and existing layouts. | user |
 | 3 | Use the existing Threads edge tab as the visual reference and skip new mockups. | The feature repeats an existing control on the same kinds of pane edges. | defaulted |
+| 4 | Keep a selected package item's details available when the pane reopens after a poll. | A normal refresh can occur while the pane is hidden. | review-round-1 |
 
 ## Spec
 
@@ -36,16 +37,16 @@ None.
 ### 2. Apply collapse to Projects and Agents
 
 - On Projects, the whole Projects and Machines sidebar closes and the main view expands into its space. Preserve the selected project or All projects, the selected Work, Board or Settings tab, and the URL. Let the existing stage overflow handling react to the changed width. Below 900px, preserve both the stacked sidebar at intermediate widths and the phone project selector at the narrowest widths.
-- On Agents, either or both panes can close and the tree gets the freed space. Keep the lead, agent or Internal selection and selected details through a toggle. Selecting an agent with the details pane closed updates the selection and details that appear when reopened. Do not re-render the page just to toggle a pane. Keep toggle buttons and preferences outside the DOM replaced during polling so a refresh of an existing tree retains toggle focus and current visibility.
+- On Agents, either or both panes can close and the tree gets the freed space. Keep the lead, agent, Internal or package item selection and selected details through a toggle. With the details pane closed, clicking a node updates the details that appear when reopened. Preserve a selected package item across polling of the same lead, using the current item data when it still exists. Clear it when the lead changes, the item disappears or the user selects a different node. Do not re-render the page just to toggle a pane. Keep toggle buttons and preferences outside the DOM replaced during polling so a refresh of an existing tree retains toggle focus and current visibility.
 - If there is no lead tree yet, show the existing lead list and empty state as applicable, including the Archived packages section. Hide both toggles until a tree is available, then reapply the saved settings. This keeps the only way to select an archived package visible without changing the saved lead-list setting.
-- Let tree sizing and question paths respond to the new width. Keep the terminal open when toggling panes. On desktop, the docked terminal starts at the tree's left edge when the lead list is open and at the viewport's left edge when it is closed. Retain full screen and phone terminal behavior. Below 900px, keep the existing Leads, tree and details navigation.
+- Let tree sizing and question paths respond to the new width. Keep the terminal open when toggling panes. On desktop, the docked terminal starts at the tree's left edge when the lead list is open and at the viewport's left edge when it is closed. Keep the Agents tabs reachable above a docked terminal when it is resized tall, with no overlap with terminal controls. In full screen, hide the tabs and restore them on exit. Retain phone terminal behavior. Below 900px, keep the existing Leads, tree and details navigation.
 
 ### 3. Update the user guide and verify
 
 - Document where the tabs are and how to restore hidden panes in `docs/guide/projects-and-tools.md` and `docs/guide/agents-and-models.md`. Update `docs/guide/README.md` and source references affected by any line shifts.
-- Extend the existing Projects and Agents Playwright coverage. Exercise pointer hover at a divider and at an outer edge, keyboard activation and focus, both panes closed on Agents, state independence and reload, preserved selections, refresh with a focused Agent toggle, the no-tree/archived-only case, terminal alignment, and narrow navigation with saved desktop preferences. Check at 900px and on each side of the relevant existing responsive transitions. Use both Chromium and Firefox through the existing spec coverage. Keep the existing Threads collapse tests passing.
+- Extend the existing Projects and Agents Playwright coverage. Exercise pointer hover at a divider and at an outer edge, keyboard activation and focus, both panes closed on Agents, state independence and reload, preserved selections, refresh with a focused Agent toggle, the no-tree/archived-only case, terminal alignment, narrow navigation with saved desktop preferences, a wide touch-only viewport, and reduced motion. Include a package-item selection made with the pane closed, then poll and reopen to confirm its current details. Verify both tabs remain reachable with the docked terminal resized tall. Check at 900px and on each side of the relevant existing responsive transitions. Use both Chromium and Firefox for the new regressions through the existing spec list. Put the package regression in an already listed spec or add its spec to the Firefox list. Keep the existing Threads collapse tests passing.
 - Run `node --test machine/test/name-guard.test.js`.
-- Run `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-ui.spec.js viewer/test/app-views.spec.js viewer/test/app-agents-decks.spec.js viewer/test/app-packages.spec.js viewer/test/app-assistant-popup.spec.js`.
+- Run `npx --prefix viewer playwright test --config viewer/playwright.config.js viewer/test/app-ui.spec.js viewer/test/app-threads.spec.js viewer/test/app-views.spec.js viewer/test/app-agents-decks.spec.js viewer/test/app-packages.spec.js viewer/test/app-assistant-popup.spec.js`.
 
 ## Accepted Risks
 
@@ -66,6 +67,11 @@ None.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Mechanics | Major | A poll discards a DOM-only package item selection while details are hidden. | upheld | Spec 2 keeps package item selection across polls of the same lead. |
+| Mechanics | Minor | A tall docked terminal can cover an edge tab. | upheld | Spec 2 keeps the controls above a tall docked terminal and hides them in full screen. |
+| Mechanics | Minor | The listed coverage omitted wide touch and reduced motion. | upheld | Spec 3 exercises both. |
+| Mechanics | Minor | The package fixture is in a spec excluded from Firefox. | upheld | Spec 3 requires Firefox coverage for the added regression. |
+| Mechanics | Minor | Targeted validation omitted the existing Threads list collapse test. | upheld | Spec 3 adds `app-threads.spec.js`. |
 
 ## Prior Work
 
