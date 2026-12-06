@@ -220,7 +220,12 @@ browser-local actions and technical retries as new inputs. A passive context can
    Matching readiness commits the saved destination account and switch history together with
    the exact continuation decision, even if request acknowledgement has yet to arrive.
    Acknowledgement and readiness replay converge on the same switch ID and cannot repeat
-   history or enqueue a second continuation. On switch readiness and on limit expiry, check
+   history or enqueue a second continuation. Once settled, replayed switch events return
+   before changing session state, clearing holds or delivering input. A confirmed refusal
+   before machine reservation is terminal for that switch ID. Restore the original account's
+   limit path and reconcile its continuation under the saved work and withdrawal rules.
+   Keep lost responses pending until same-ID reconciliation proves the outcome.
+   On switch readiness and on limit expiry, check
    the saved work and withdrawal before enqueueing a continuation, using a stable queue identity.
    Retire a continuation solely for withdrawn work. Preserve unrelated eligible work.
 
@@ -390,7 +395,8 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   independent stub with missed member commits and any required open-sibling notice, settles the
   handoff in place of Done and Check.
   Reserve a stable child ID on the handoff before saving a required follow-up stub. A retry
-  reconciles any child already saved under that identity and completes the parent card once.
+  reconciles any child already saved under that identity, completes its initial board placement
+  when no item exists, and completes the parent card once. Keep any later user placement.
   Pushing, changing phase, opening a PR or posting Done alone cannot clear steps still due. For a
   terminal blocker such as a confirmed closed PR, require the existing terminal workflow condition
   and exact public explanation. A card wait does not count as terminal.
@@ -570,12 +576,16 @@ owed when the PR reopens, and a landed member push whose authorized PR is still 
 Test matching switch readiness arriving before acknowledgement, a same-ID retry while the
 original owner is preparing the switch, and an interrupted parent save after creating its
 required follow-up thread.
+Update switch fixtures to wait for request acknowledgement or the saved attempt before sending
+readiness. Assert that acknowledgement alone still shows the original account and that history
+changes on readiness. Test replay after a later permission hold, definite refusal before machine
+reservation, and a follow-up saved before board placement with and without a later user move.
 
 Run the affected fixtures in the existing isolated viewer and machine harnesses:
 
 - Queue, trusted input, start and restart, replies and waits: `node --test viewer/test/app-quiet.test.js viewer/test/app-hub.test.js`.
 - Public chat, tool steps, all connector renderers and prompt contract: `node --test viewer/test/app-chat.test.js viewer/test/protocol-rules.test.js`. Also check the rendered lead prompt from the machine prompt builder.
-- PR readiness, Done, check and post-verification: `node --test viewer/test/app-done-gate.test.js`.
+- PR readiness, Done, check, post-verification and export: `node --test viewer/test/app-done-gate.test.js viewer/test/app-post-verify.test.js viewer/test/app-handoff.test.js`.
 - Durable submit, turn-end ordering, connector and machine checks: `node --test machine/test/service.test.js machine/test/agy-submit-recovery.test.js machine/test/name-guard.test.js machine/test/connectors-contract.test.js`.
 - Account-switch ordering, reconciliation and replay: `node --test viewer/test/app-switch.test.js machine/test/switch.test.js machine/test/switch-http.test.js`.
 - Add any dedicated follow-through test files to the corresponding targeted command and confirm the test picker covers them. Keep synthetic inputs and isolated temp state.
@@ -906,6 +916,16 @@ Intent review reported no findings.
 **Changed since Round 17:** Apply matching switch readiness independently of acknowledgement order,
 keep same-ID retries pending while the machine still owns the switch, reuse saved follow-up
 threads, and run the existing switch fixtures.
+
+Intent review reported no findings.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| Mechanics | major | Replayed switch readiness can clear a later permission hold (`viewer/app/sessions.js:858,958–966`). | upheld | Ignore settled switch events before applying generic readiness or resuming delivery. |
+| Mechanics | major | A machine refusal before reservation leaves no completion event to replay (`viewer/app/sessions.js:794–810`). | upheld | Retire a confirmed refusal and restore the original limit path. Keep uncertain responses pending. |
+| Mechanics | minor | Recovering a saved child can omit initial board placement (`viewer/app/threads.js:163–169`). | upheld | Finish missing initial placement and preserve a later user move. |
+| Mechanics | minor | Existing fixtures wait for the account change before sending readiness (`viewer/test/app-switch.test.js:31–44`). | upheld | Update trigger ordering and assert acknowledgement alone keeps the old account. |
+| Mechanics | minor | The targeted checks omit export and post-verification fixtures (`CONTRIBUTING.md:79–82`). | upheld | Add the existing handoff and post-verification suites. |
 
 ## Prior Work
 
