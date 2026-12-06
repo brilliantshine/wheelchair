@@ -202,6 +202,8 @@ Empty.
 
 ### Round 10 — 2026-12-06
 
+**Lanes:** gemini / gemini-4-neon (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round 9:** Preserve enrollment on confirmed empty Enter, settle a recovered limit before queue dispatch, and keep private retry fields out of both public queue views.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
