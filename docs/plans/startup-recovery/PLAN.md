@@ -237,7 +237,7 @@ The parent's waiting and failed-start notices are the integration surface. Its v
 | T16 | Require complete recognized Kimi credential configuration | Kimi connector and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-25 | Kimi and connector tests | done |
 | T17 | Preserve literal account names in the assistant pop-up | Assistant pop-up browser renderer and tests | Standard / gpt-6.1-terra | wc-9979df47138b-worker-24 | Assistant pop-up browser checks | done |
 | T18 | Apply confirmed slot absence only for Kimi sign-in guidance (tricky) | Kimi connector, machine fixtures and viewer sign-in regression fixtures | Standard / gpt-6.1-terra | wc-9979df47138b-worker-27 | Kimi, connector contract and viewer diagnosis Node suites | done |
-| T19 | Refresh the version-status characterization fixture | machine/test/char-service-branches.test.js | Light / gpt-6-luna | — | Machine characterization test and diff check | pending |
+| T19 | Refresh the version-status characterization fixture | machine/test/char-service-branches.test.js | Light / gpt-6-luna | wc-9979df47138b-worker-28 | Machine characterization test and diff check | in_progress |
 
 ## Log
 
