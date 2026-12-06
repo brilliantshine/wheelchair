@@ -11,7 +11,7 @@ const http = require('node:http');
 const path = require('node:path');
 const test = require('node:test');
 
-const { makeTemp } = require('../../test-support/run-dir');
+const { makeTemp, makeTempSync } = require('../../test-support/run-dir');
 const { MachineService } = require('../../machine/service');
 const { Hub } = require('../app/hub.js');
 const sessionsModule = require('../app/sessions.js');
@@ -116,44 +116,15 @@ function rateLimitRow({ used = 100, resetsAt, reached = true, planType = 'pro' }
   };
 }
 
-async function createHarness(options = {}) {
-  const root = await makeTemp('app-codex-missed-turn-end-');
-  const hubStateDir = path.join(root, 'hub-state');
-  const machineStateDir = path.join(root, 'machine-state');
-  const accountDir = path.join(root, 'codex-account');
-  const originDir = path.join(root, 'origin.git');
-  const worktree = path.join(root, 'project');
-  await fsp.mkdir(hubStateDir, { recursive: true });
-  await fsp.mkdir(machineStateDir, { recursive: true });
-  await fsp.mkdir(accountDir, { recursive: true });
-  await fsp.mkdir(originDir, { recursive: true });
-  await fsp.mkdir(worktree, { recursive: true });
-  execFileSync('git', ['init', '--bare', '-b', 'main', originDir]);
-  execFileSync('git', ['-C', worktree, 'init', '-b', 'main']);
-  execFileSync('git', ['-C', worktree, 'config', 'user.email', 'test@example.com']);
-  execFileSync('git', ['-C', worktree, 'config', 'user.name', 'Test User']);
-  execFileSync('git', ['-C', worktree, 'commit', '--allow-empty', '-m', 'init']);
-  execFileSync('git', ['-C', worktree, 'remote', 'add', 'origin', originDir]);
-  execFileSync('git', ['-C', worktree, 'push', '-u', 'origin', 'main']);
-
-  const secret = options.secret || 'codex-missed-turn-secret';
-  const secretFile = path.join(root, 'machine.secret');
-  await fsp.writeFile(secretFile, secret, { mode: 0o600 });
-
-  const models = path.join(hubStateDir, 'models');
-  const modelsCache = path.join(hubStateDir, 'models-cache.json');
-  await fsp.writeFile(modelsCache, JSON.stringify({ models: [] }));
-
-  const hubPort = await freePort();
-  const hubUrl = `http://127.0.0.1:${hubPort}/wheelchair`;
-
-  const binDir = path.join(root, 'fake-bin');
-  const fakeLog = path.join(root, 'fake-commands.log');
-  const fakePane = path.join(root, 'fake-pane');
-  const fakeSessionsFile = path.join(root, 'fake-sessions');
-  await fsp.mkdir(binDir, { recursive: true });
-  await fsp.writeFile(fakePane, IDLE_PANE);
-  await fsp.writeFile(fakeSessionsFile, '');
+function installProcessShims() {
+  const shimRoot = makeTempSync('app-codex-missed-turn-end-shims-');
+  const binDir = path.join(shimRoot, 'bin');
+  const fakeLog = path.join(shimRoot, 'commands.log');
+  const fakePane = path.join(shimRoot, 'pane');
+  const fakeSessionsFile = path.join(shimRoot, 'sessions');
+  fs.mkdirSync(binDir, { recursive: true });
+  fs.writeFileSync(fakePane, IDLE_PANE);
+  fs.writeFileSync(fakeSessionsFile, '');
   const fakeScript = `#!/usr/bin/env bash
 set -eu
 cmd="$(basename "$0")"
@@ -211,19 +182,49 @@ case "$cmd:\${1:-}" in
 esac
 `;
   for (const name of ['tmux', 'systemd-run', 'systemctl', 'codex', 'claude', 'gh', 'agy', 'tailscale']) {
-    await fsp.writeFile(path.join(binDir, name), fakeScript, { mode: 0o755 });
+    fs.writeFileSync(path.join(binDir, name), fakeScript, { mode: 0o755 });
   }
-  const priorEnv = {
-    PATH: process.env.PATH,
-    FAKE_LOG: process.env.FAKE_LOG,
-    FAKE_PANE: process.env.FAKE_PANE,
-    FAKE_SESSIONS_FILE: process.env.FAKE_SESSIONS_FILE,
-  };
-  process.env.PATH = `${binDir}:${priorEnv.PATH}`;
+  process.env.PATH = `${binDir}:${process.env.PATH || ''}`;
   process.env.FAKE_LOG = fakeLog;
   process.env.FAKE_PANE = fakePane;
   process.env.FAKE_SESSIONS_FILE = fakeSessionsFile;
+  return { shimRoot, binDir, fakeLog, fakePane, fakeSessionsFile };
+}
 
+const PROCESS_SHIMS = installProcessShims();
+
+async function createHarness(options = {}) {
+  const root = await makeTemp('app-codex-missed-turn-end-');
+  const hubStateDir = path.join(root, 'hub-state');
+  const machineStateDir = path.join(root, 'machine-state');
+  const accountDir = path.join(root, 'codex-account');
+  const originDir = path.join(root, 'origin.git');
+  const worktree = path.join(root, 'project');
+  await fsp.mkdir(hubStateDir, { recursive: true });
+  await fsp.mkdir(machineStateDir, { recursive: true });
+  await fsp.mkdir(accountDir, { recursive: true });
+  await fsp.mkdir(originDir, { recursive: true });
+  await fsp.mkdir(worktree, { recursive: true });
+  execFileSync('git', ['init', '--bare', '-b', 'main', originDir]);
+  execFileSync('git', ['-C', worktree, 'init', '-b', 'main']);
+  execFileSync('git', ['-C', worktree, 'config', 'user.email', 'test@example.com']);
+  execFileSync('git', ['-C', worktree, 'config', 'user.name', 'Test User']);
+  execFileSync('git', ['-C', worktree, 'commit', '--allow-empty', '-m', 'init']);
+  execFileSync('git', ['-C', worktree, 'remote', 'add', 'origin', originDir]);
+  execFileSync('git', ['-C', worktree, 'push', '-u', 'origin', 'main']);
+
+  const secret = options.secret || 'codex-missed-turn-secret';
+  const secretFile = path.join(root, 'machine.secret');
+  await fsp.writeFile(secretFile, secret, { mode: 0o600 });
+
+  const models = path.join(hubStateDir, 'models');
+  const modelsCache = path.join(hubStateDir, 'models-cache.json');
+  await fsp.writeFile(modelsCache, JSON.stringify({ models: [] }));
+
+  const hubPort = await freePort();
+  const hubUrl = `http://127.0.0.1:${hubPort}/wheelchair`;
+
+  const fakeSessionsFile = PROCESS_SHIMS.fakeSessionsFile;
   const panes = new Map();
   const tmuxCalls = [];
   let tmuxHandler = null;
@@ -349,10 +350,9 @@ esac
     server = await spawnHub();
   } catch (error) {
     if (machineProxy) try { await machineProxy.close(); } catch {}
-    if (machine?.server) await new Promise((resolve) => machine.server.close(resolve));
-    for (const [k, v] of Object.entries(priorEnv)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
+    if (machine?.server) {
+      machine.server.closeAllConnections?.();
+      await new Promise((resolve) => machine.server.close(resolve));
     }
     throw error;
   }
@@ -415,19 +415,12 @@ esac
       return { status: response.status, body: text ? JSON.parse(text) : null };
     },
     async close() {
-      try {
-        while (machine.startingNames?.size) await Promise.allSettled([...machine.startingNames.values()]);
-        await server.stop();
-        await machineProxy.close();
-        if (machine.server) {
-          machine.server.closeAllConnections?.();
-          await new Promise((resolve) => machine.server.close(resolve));
-        }
-      } finally {
-        for (const [k, v] of Object.entries(priorEnv)) {
-          if (v === undefined) delete process.env[k];
-          else process.env[k] = v;
-        }
+      while (machine.startingNames?.size) await Promise.allSettled([...machine.startingNames.values()]);
+      await server.stop();
+      await machineProxy.close();
+      if (machine.server) {
+        machine.server.closeAllConnections?.();
+        await new Promise((resolve) => machine.server.close(resolve));
       }
     },
   };
