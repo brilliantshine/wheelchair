@@ -635,7 +635,7 @@ created: 2026-12-06
 
 ### Round 45 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 44:** Use stopped-lead retry after pre-adoption account exhaustion rather than deferring a switch, and reopen a retained designer on successor feedback.
 
