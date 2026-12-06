@@ -1,6 +1,6 @@
 ---
 slug: feature-pipeline
-status: ready-for-review
+status: approved
 created: 2026-12-05
 ---
 
@@ -38,7 +38,16 @@ Empty. The Spec covers refresh, focus, and saved background behavior.
 
 - Show the existing first three items in Done and Merged and the first four in other stages. A stage at or below its limit displays its full list without a toggle. A stage above its limit has a button below the preview labeled **Show all N**, with N equal to the stage's full count. Activating it displays all items in that stage's existing order. Provide **Show fewer** at the top and bottom of an expanded list so it can be closed from either end. Collapse restores the preview without changing any other stage. Expose the expanded state to assistive technology and distinguish the controls by stage in their accessible names.
 - Keep expansion state per selected project or All projects, and per stage, for the current page visit. A poll that changes data uses the latest counts and rows and keeps the user's expansion choice for a stage. When the stage drops to or below the preview limit, all rows fit and the toggle disappears. The saved choice applies again if the stage grows past the limit.
-- On expand, keep focus at the top of the expanded list on its **Show fewer** button. On collapse, return focus to that stage's **Show all N** button and keep it in view. If a poll rebuilds the list while it contains focus, keep the focused link or toggle when it is still present in the same stage. If that control disappears, move focus to the stage heading where available or the Features heading when the pipeline is empty. If the rail itself has focus and disappears, focus the Features heading. Avoid moving focus on updates when the user is elsewhere.
+- On expand, keep focus at the top of the expanded list on its **Show fewer** button. On collapse, return focus to that stage's **Show all N** button and keep it in view. If a poll rebuilds the list while it contains focus, keep the focused link or toggle when it is still present in the same stage. If that control disappears, move focus to the stage heading where available or the Features heading when the pipeline is empty. If an overflow control with focus disappears or becomes disabled while the rail is still visible, focus the remaining overflow control when available, or the scroll region. If the rail or a focused overflow control disappears with an empty pipeline, focus the Features heading. Avoid moving focus on updates when the user is elsewhere.
+
+```mermaid
+flowchart TD
+  stage{Does every thread fit in the preview?}
+  stage -- Yes --> fits[Show every thread]
+  stage -- No --> preview[Show a short preview and Show all]
+  preview -- Show all --> full[Show every thread and Show fewer]
+  full -- Show fewer --> preview
+```
 
 ### Mockups
 
@@ -55,7 +64,8 @@ Empty. The Spec covers refresh, focus, and saved background behavior.
 ### Guide and validation
 
 - Update the Projects Work guidance in `docs/guide/projects-and-tools.md` and its index entry in `docs/guide/README.md` for the new layout and controls. Check affected source references, including in `docs/guide/threads.md`.
-- Run `npm --prefix viewer run test:browser -- app-views.spec.js app-ui.spec.js background-rendering.spec.js`. Update the existing assertions for the new layout and add coverage for the current stage order, compact empty stops, sparse and fully empty projects, crowded active and completed stages, opening and closing via keyboard, thread links, scope switching, live refresh while a list is open, narrow desktop scrolling without page overflow, keyboard scrolling to trailing empty stops and use of the overflow cue while a long list is expanded, phone stacking, and layout with a saved background. Keep this coverage on Chromium and Firefox.
+- Run `npm --prefix viewer run test:browser -- app-views.spec.js app-ui.spec.js background-rendering.spec.js`. Update the existing assertions for the new layout and add coverage for the current stage order, compact empty stops, sparse and fully empty projects, crowded active and completed stages, opening and closing via keyboard, thread links, scope switching, live refresh while a list is open, narrow desktop scrolling without page overflow, keyboard scrolling to trailing empty stops and use of the overflow cue while a long list is expanded, phone stacking, and layout with a saved background. Delay the initial thread-index response for a selected populated project and assert the empty message stays hidden. While the rail itself is focused, poll a response removing the last thread and assert that focus moves to the Features heading. Verify that moving to the end of the rail with an overflow control keeps focus within Features. Keep this coverage on Chromium and Firefox.
+- Run `npm --prefix viewer run test:browser -- browser.spec.js` for the plan artifacts.
 - Run `node --test viewer/test/app-status.test.js viewer/test/app-hub.test.js` to confirm status resolution and feature data still have their existing behavior. Run `node --test machine/test/name-guard.test.js` for changes under `viewer/pages/`.
 
 ## Accepted Risks
@@ -92,6 +102,9 @@ Empty. The Spec covers refresh, focus, and saved background behavior.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Mechanics | minor | The artifact-specific browser check is missing. | upheld | Add the picker command. |
+| Mechanics | minor | Keyboard focus can be lost when reaching the end of the rail. | upheld | Restore focus when an overflow control disappears or is disabled. |
+| Mechanics | minor | The tests could skip delayed index loading and focus recovery when an empty pipeline replaces the rail. | upheld | Add explicit browser scenarios. |
 
 ## Prior Work
 

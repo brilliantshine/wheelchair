@@ -25,8 +25,8 @@
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 65,
-      "y": 0
+      "x": 264,
+      "y": 301
     },
     {
       "id": "fits",
@@ -58,8 +58,8 @@
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 325,
-      "y": 0
+      "x": 130,
+      "y": -60
     }
   ],
   "edges": [
