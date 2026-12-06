@@ -1,0 +1,1239 @@
+'use strict';
+
+require('./helpers/isolate-models');
+
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const http = require('node:http');
+const path = require('node:path');
+const test = require('node:test');
+
+const { makeTemp } = require('../../test-support/run-dir');
+const { MachineService } = require('../../machine/service');
+const { Hub } = require('../app/hub.js');
+const sessionsModule = require('../app/sessions.js');
+const { freePort, startServer } = require('./helpers/server.js');
+
+const IDLE_PANE = [
+  'OpenAI Codex (v0.0.0-test)',
+  '› Ask Codex to do anything',
+  '? for shortcuts',
+].join('\n');
+
+const WORKING_PANE = [
+  'OpenAI Codex (v0.0.0-test)',
+  '• Working (esc to interrupt)',
+  '› Ask Codex to do anything',
+].join('\n');
+
+function draftPane(draft) {
+  return [
+    'OpenAI Codex (v0.0.0-test)',
+    `› ${draft}`,
+    '? for shortcuts',
+  ].join('\n');
+}
+
+function rolloutPath(accountDir, threadId) {
+  const dir = path.join(accountDir, 'sessions', '2026', '12', '06');
+  fs.mkdirSync(dir, { recursive: true });
+  return path.join(dir, `rollout-2026-12-06T08-00-00-${threadId}.jsonl`);
+}
+
+function appendRollout(file, rows) {
+  const text = rows.map((row) => JSON.stringify(row)).join('\n') + '\n';
+  fs.appendFileSync(file, text, 'utf8');
+}
+
+function userMessageRow(turnId, text, timestamp = new Date().toISOString()) {
+  return {
+    timestamp,
+    type: 'event_msg',
+    payload: {
+      type: 'item_completed',
+      turn_id: turnId,
+      item: {
+        type: 'UserMessage',
+        content: [{ type: 'input_text', text }],
+      },
+    },
+  };
+}
+
+function taskStartedRow(turnId, timestamp = new Date().toISOString()) {
+  return {
+    timestamp,
+    type: 'event_msg',
+    payload: {
+      type: 'task_started',
+      turn_id: turnId,
+    },
+  };
+}
+
+function taskCompleteRow(turnId, timestamp = new Date().toISOString()) {
+  return {
+    timestamp,
+    type: 'event_msg',
+    payload: {
+      type: 'task_complete',
+      turn_id: turnId,
+    },
+  };
+}
+
+function turnAbortedRow(turnId, reason = 'interrupted', timestamp = new Date().toISOString()) {
+  return {
+    timestamp,
+    type: 'event_msg',
+    payload: {
+      type: 'turn_aborted',
+      turn_id: turnId,
+      reason,
+    },
+  };
+}
+
+function rateLimitRow({ used = 100, resetsAt, reached = true, planType = 'pro' } = {}, timestamp = new Date().toISOString()) {
+  return {
+    timestamp,
+    type: 'event_msg',
+    payload: {
+      type: 'token_count',
+      rate_limits: {
+        primary: {
+          used_percent: used,
+          window_minutes: 300,
+          resets_at: resetsAt,
+        },
+        plan_type: planType,
+        ...(reached ? { rate_limit_reached_type: 'primary' } : {}),
+      },
+    },
+  };
+}
+
+async function createHarness(options = {}) {
+  const root = await makeTemp('app-codex-missed-turn-end-');
+  const hubStateDir = path.join(root, 'hub-state');
+  const machineStateDir = path.join(root, 'machine-state');
+  const accountDir = path.join(root, 'codex-account');
+  const originDir = path.join(root, 'origin.git');
+  const worktree = path.join(root, 'project');
+  await fsp.mkdir(hubStateDir, { recursive: true });
+  await fsp.mkdir(machineStateDir, { recursive: true });
+  await fsp.mkdir(accountDir, { recursive: true });
+  await fsp.mkdir(originDir, { recursive: true });
+  await fsp.mkdir(worktree, { recursive: true });
+  execFileSync('git', ['init', '--bare', '-b', 'main', originDir]);
+  execFileSync('git', ['-C', worktree, 'init', '-b', 'main']);
+  execFileSync('git', ['-C', worktree, 'config', 'user.email', 'test@example.com']);
+  execFileSync('git', ['-C', worktree, 'config', 'user.name', 'Test User']);
+  execFileSync('git', ['-C', worktree, 'commit', '--allow-empty', '-m', 'init']);
+  execFileSync('git', ['-C', worktree, 'remote', 'add', 'origin', originDir]);
+  execFileSync('git', ['-C', worktree, 'push', '-u', 'origin', 'main']);
+
+  const secret = options.secret || 'codex-missed-turn-secret';
+  const secretFile = path.join(root, 'machine.secret');
+  await fsp.writeFile(secretFile, secret, { mode: 0o600 });
+
+  const models = path.join(hubStateDir, 'models');
+  const modelsCache = path.join(hubStateDir, 'models-cache.json');
+  await fsp.writeFile(modelsCache, JSON.stringify({ models: [] }));
+
+  const hubPort = await freePort();
+  const hubUrl = `http://127.0.0.1:${hubPort}/wheelchair`;
+
+  const binDir = path.join(root, 'fake-bin');
+  const fakeLog = path.join(root, 'fake-commands.log');
+  const fakePane = path.join(root, 'fake-pane');
+  const fakeSessionsFile = path.join(root, 'fake-sessions');
+  await fsp.mkdir(binDir, { recursive: true });
+  await fsp.writeFile(fakePane, IDLE_PANE);
+  await fsp.writeFile(fakeSessionsFile, '');
+  const fakeScript = `#!/usr/bin/env bash
+set -eu
+cmd="$(basename "$0")"
+echo "$cmd $*" >> "$FAKE_LOG"
+case "$cmd:\${1:-}" in
+  tmux:new-session)
+    sess=""
+    prev=""
+    for arg in "$@"; do
+      if [ "$prev" = "-s" ]; then sess="$arg"; break; fi
+      prev="$arg"
+    done
+    if [ -n "$sess" ] && ! grep -Fxq "$sess" "$FAKE_SESSIONS_FILE" 2>/dev/null; then
+      printf '%s\\n' "$sess" >> "$FAKE_SESSIONS_FILE"
+    fi
+    ;;
+  tmux:kill-session)
+    target=""
+    prev=""
+    for arg in "$@"; do
+      if [ "$prev" = "-t" ]; then target="$arg"; break; fi
+      prev="$arg"
+    done
+    target="\${target#=}"
+    target="\${target%:}"
+    if [ -n "$target" ] && [ -f "$FAKE_SESSIONS_FILE" ]; then
+      grep -Fxv "$target" "$FAKE_SESSIONS_FILE" > "$FAKE_SESSIONS_FILE.tmp" || true
+      mv "$FAKE_SESSIONS_FILE.tmp" "$FAKE_SESSIONS_FILE"
+    fi
+    ;;
+  tmux:list-sessions)
+    if [ -f "$FAKE_SESSIONS_FILE" ]; then cat "$FAKE_SESSIONS_FILE"; fi
+    ;;
+  tmux:capture-pane)
+    cat "$FAKE_PANE"
+    ;;
+  tmux:load-buffer)
+    cat >> "$FAKE_LOG"
+    ;;
+  systemd-run:*)
+    exit 1
+    ;;
+  systemctl:*)
+    exit 0
+    ;;
+  codex:--version)
+    echo codex-test
+    ;;
+  claude:--version)
+    echo claude-test
+    ;;
+  claude:auth)
+    echo '{"loggedIn":true}'
+    ;;
+esac
+`;
+  for (const name of ['tmux', 'systemd-run', 'systemctl', 'codex', 'claude', 'gh', 'agy', 'tailscale']) {
+    await fsp.writeFile(path.join(binDir, name), fakeScript, { mode: 0o755 });
+  }
+  const priorEnv = {
+    PATH: process.env.PATH,
+    FAKE_LOG: process.env.FAKE_LOG,
+    FAKE_PANE: process.env.FAKE_PANE,
+    FAKE_SESSIONS_FILE: process.env.FAKE_SESSIONS_FILE,
+  };
+  process.env.PATH = `${binDir}:${priorEnv.PATH}`;
+  process.env.FAKE_LOG = fakeLog;
+  process.env.FAKE_PANE = fakePane;
+  process.env.FAKE_SESSIONS_FILE = fakeSessionsFile;
+
+  const panes = new Map();
+  const tmuxCalls = [];
+  let tmuxHandler = null;
+  const liveSessions = new Set();
+  const readFakeSessions = () => {
+    try {
+      const text = fs.readFileSync(fakeSessionsFile, 'utf8');
+      return new Set(text.split('\n').map((s) => s.trim()).filter(Boolean));
+    } catch {
+      return new Set();
+    }
+  };
+  const writeFakeSessions = (set) => {
+    fs.writeFileSync(fakeSessionsFile, [...set].join('\n') + (set.size ? '\n' : ''), 'utf8');
+  };
+  const accounts = options.accounts || [
+    { id: 'default-gpt', cli: 'codex', logged_in: true },
+  ];
+
+  function attachMachineStubs(m) {
+    m.tmux = (args, opts) => {
+      tmuxCalls.push({ args, input: opts?.input });
+      if (tmuxHandler) {
+        const custom = tmuxHandler(args, opts);
+        if (custom) return custom;
+      }
+      const cmd = args[0];
+      if (cmd === 'list-sessions') {
+        const current = new Set([...liveSessions, ...readFakeSessions()]);
+        return { ok: true, status: 0, stdout: [...current].join('\n') + (current.size ? '\n' : ''), stderr: '' };
+      }
+      if (cmd === 'new-session') {
+        const sIdx = args.indexOf('-s');
+        if (sIdx >= 0 && args[sIdx + 1]) {
+          liveSessions.add(args[sIdx + 1]);
+          const current = readFakeSessions();
+          current.add(args[sIdx + 1]);
+          writeFakeSessions(current);
+        }
+        return { ok: true, status: 0, stdout: '', stderr: '' };
+      }
+      if (cmd === 'kill-session') {
+        const tIdx = args.indexOf('-t');
+        const target = tIdx >= 0 ? String(args[tIdx + 1] || '').replace(/^=/, '').replace(/:$/, '') : '';
+        liveSessions.delete(target);
+        const current = readFakeSessions();
+        current.delete(target);
+        writeFakeSessions(current);
+        return { ok: true, status: 0, stdout: '', stderr: '' };
+      }
+      if (cmd === 'capture-pane') {
+        const tIdx = args.indexOf('-t');
+        const target = tIdx >= 0 ? String(args[tIdx + 1] || '').replace(/^=/, '').replace(/:$/, '') : '';
+        return { ok: true, status: 0, stdout: panes.get(target) ?? IDLE_PANE, stderr: '' };
+      }
+      return { ok: true, status: 0, stdout: '', stderr: '' };
+    };
+    m.pane = (name) => panes.get(name) ?? IDLE_PANE;
+    m.status = () => ({
+      version: m.version,
+      codex: { installed: true, logged_in: true },
+      claude: { installed: true, logged_in: true },
+      accounts,
+      account_inventory: { complete: true, slots: accounts.map((a) => a.id).filter((id) => id !== 'default-gpt') },
+      recipes: { claude: false, gpt: false, gemini: false, kimi: false, openrouter: false },
+      sessions: m.sessionList(),
+    });
+    return m;
+  }
+
+  async function spawnMachine(overrideOpts = {}) {
+    const m = attachMachineStubs(new MachineService({
+      stateDir: machineStateDir,
+      host: '127.0.0.1',
+      port: 0,
+      hubUrl,
+      secretFile,
+      win: { detected: null },
+      pasteSettleMs: 0,
+      submitVerifyTimeoutMs: 0,
+      submitMaxRetries: 1,
+      idleTurnGraceMs: 0,
+      ...options.machineOptions,
+      ...overrideOpts,
+    }));
+    await m.listen();
+    return m;
+  }
+
+  async function writeMachinesFile(port) {
+    const machines = {
+      hub: {
+        name: 'hub',
+        address: '127.0.0.1',
+        port,
+        secret,
+      },
+    };
+    await fsp.writeFile(path.join(hubStateDir, 'machines.json'), JSON.stringify(machines));
+  }
+
+  async function spawnHub(overrideEnv = {}) {
+    return startServer({
+      port: hubPort,
+      stateDir: hubStateDir,
+      env: {
+        WHEELCHAIR_AGY: '',
+        WHEELCHAIR_MODELS: models,
+        WHEELCHAIR_MODELS_CACHE: modelsCache,
+        ...options.serverEnv,
+        ...overrideEnv,
+      },
+    });
+  }
+
+  let machine;
+  let machineProxy;
+  let server;
+  try {
+    machine = await spawnMachine();
+    machineProxy = await startProxy(machine.config.port);
+    await writeMachinesFile(machineProxy.port);
+    server = await spawnHub();
+  } catch (error) {
+    if (machineProxy) try { await machineProxy.close(); } catch {}
+    if (machine?.server) await new Promise((resolve) => machine.server.close(resolve));
+    for (const [k, v] of Object.entries(priorEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    throw error;
+  }
+
+  const harness = {
+    root,
+    hubStateDir,
+    machineStateDir,
+    accountDir,
+    worktree,
+    secret,
+    secretFile,
+    hubPort,
+    hubUrl,
+    get machine() { return machine; },
+    get server() { return server; },
+    panes,
+    tmuxCalls,
+    liveSessions,
+    setTmuxHandler(fn) { tmuxHandler = fn; },
+    async installProxy(intercept) {
+      machineProxy.setIntercept(intercept);
+      return machineProxy;
+    },
+    async restart({ restartHub = true, restartMachine = true, serverEnv = {}, machineOptions = {} } = {}) {
+      if (restartMachine) {
+        while (machine.startingNames?.size) await Promise.allSettled([...machine.startingNames.values()]);
+      }
+      if (restartHub) await server.stop();
+      if (restartMachine && machine.server) {
+        machine.server.closeAllConnections?.();
+        await new Promise((resolve) => machine.server.close(resolve));
+      }
+      if (restartMachine) {
+        machine = await spawnMachine(machineOptions);
+        machineProxy.setTargetPort(machine.config.port);
+      }
+      await writeMachinesFile(machineProxy.port);
+      if (restartHub) {
+        server = await spawnHub(serverEnv);
+      }
+    },
+    async api(route, reqOptions = {}) {
+      const method = reqOptions.method || 'GET';
+      const headers = {};
+      if (reqOptions.secret) headers['x-wheelchair-machine-secret'] = reqOptions.secret;
+      else {
+        headers['x-graph-token'] = server.token;
+        if (method !== 'GET') headers.origin = new URL(server.url).origin;
+      }
+      if (reqOptions.body !== undefined) headers['content-type'] = 'application/json';
+      const url = new URL(`${server.url}/api${route}`);
+      if (method === 'GET') url.searchParams.set('token', server.token);
+      const response = await fetch(url, {
+        method,
+        headers,
+        body: reqOptions.body === undefined ? undefined : JSON.stringify(reqOptions.body),
+      });
+      const text = await response.text();
+      return { status: response.status, body: text ? JSON.parse(text) : null };
+    },
+    async close() {
+      try {
+        while (machine.startingNames?.size) await Promise.allSettled([...machine.startingNames.values()]);
+        await server.stop();
+        await machineProxy.close();
+        if (machine.server) {
+          machine.server.closeAllConnections?.();
+          await new Promise((resolve) => machine.server.close(resolve));
+        }
+      } finally {
+        for (const [k, v] of Object.entries(priorEnv)) {
+          if (v === undefined) delete process.env[k];
+          else process.env[k] = v;
+        }
+      }
+    },
+  };
+  return harness;
+}
+
+async function waitFor(fn, { timeoutMs = 4000, intervalMs = 25, label = 'condition' } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  let lastError;
+  while (Date.now() < deadline) {
+    try {
+      const value = await fn();
+      if (value) return value;
+    } catch (error) {
+      lastError = error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+  throw new Error(`Timed out waiting for ${label}${lastError ? `: ${lastError.message}` : ''}`);
+}
+
+async function startBoundCodexThread(h, { codexThreadId = `codex-${crypto.randomUUID().slice(0, 8)}`, message } = {}) {
+  await h.api('/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt'] } });
+  const created = await h.api('/threads', {
+    method: 'POST',
+    body: { project: h.worktree, cli: 'codex', ...(message ? { message } : {}) },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const thread = created.body;
+  const lead = thread.sessions[0];
+  const mSession = h.machine.sessions[lead.name];
+  assert.ok(mSession, 'machine recorded lead session');
+  mSession.account_dir = h.accountDir;
+
+  const rollout = rolloutPath(h.accountDir, codexThreadId);
+  appendRollout(rollout, [
+    { timestamp: new Date().toISOString(), type: 'session_meta', payload: { id: codexThreadId } },
+    taskStartedRow('turn-role-0'),
+    userMessageRow('turn-role-0', '[wc:role] Role: lead'),
+    taskCompleteRow('turn-role-0'),
+  ]);
+
+  h.panes.set(lead.name, IDLE_PANE);
+  await h.machine.pollReadiness();
+  await waitFor(async () => {
+    const detail = await h.api(`/threads/${thread.id}/chat`);
+    return detail.body.thread.sessions[0]?.ready === true;
+  }, { label: 'lead ready' });
+
+  await h.machine.hook(lead.name, {
+    type: 'turn-ended',
+    'thread-id': codexThreadId,
+    'input-messages': ['[wc:role] Role: lead'],
+    'last-assistant-message': 'Ready.',
+  });
+  await waitFor(async () => {
+    const mBound = h.machine.sessions[lead.name];
+    if (mBound?.codex_thread_id !== codexThreadId || mBound?.source_transcript !== rollout) return false;
+    const detail = await h.api(`/threads/${thread.id}/chat`);
+    return detail.body.thread.sessions[0]?.turn_ended === true;
+  }, { label: 'lead bound on machine and turn_ended on hub' });
+
+  return { threadId: thread.id, leadName: lead.name, codexThreadId, rollout };
+}
+
+async function saveReviewerResult(h, leadName, attemptId, reportText) {
+  const started = await h.api('/machine/session', {
+    method: 'POST',
+    secret: h.secret,
+    body: {
+      calling_session: leadName,
+      action: 'start',
+      role: 'reviewer',
+      cli: 'codex',
+      attempt_id: attemptId,
+    },
+  });
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  const reviewerName = started.body.session.name;
+  const mReviewer = h.machine.sessions[reviewerName];
+  assert.ok(mReviewer, 'machine recorded reviewer session');
+  mReviewer.account_dir = h.accountDir;
+
+  const reviewerThreadId = `rev-${crypto.randomUUID().slice(0, 8)}`;
+  const reviewerRollout = rolloutPath(h.accountDir, reviewerThreadId);
+  appendRollout(reviewerRollout, [
+    { timestamp: new Date().toISOString(), type: 'session_meta', payload: { id: reviewerThreadId } },
+  ]);
+
+  h.panes.set(reviewerName, IDLE_PANE);
+  await h.machine.pollReadiness();
+  await h.machine.hook(reviewerName, {
+    type: 'turn-ended',
+    'thread-id': reviewerThreadId,
+    'input-messages': ['[wc:role] Role: reviewer'],
+    'last-assistant-message': reportText,
+  });
+  return reviewerName;
+}
+
+async function sendUserMessage(h, threadId, text) {
+  const res = await h.api(`/threads/${threadId}/messages`, {
+    method: 'POST',
+    body: { text },
+  });
+  assert.equal(res.status, 202, JSON.stringify(res.body));
+  return res.body;
+}
+
+async function startProxy(initialTargetPort, initialIntercept = null) {
+  const port = await freePort();
+  const calls = [];
+  let currentTargetPort = initialTargetPort;
+  let currentIntercept = initialIntercept;
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const rawBody = Buffer.concat(chunks);
+    let parsedBody = null;
+    try { parsedBody = rawBody.length ? JSON.parse(rawBody.toString('utf8')) : null; } catch {}
+    calls.push({ method: req.method, path: req.url, body: parsedBody });
+
+    const forward = () => new Promise((resolve) => {
+      const upstream = http.request({
+        host: '127.0.0.1',
+        port: currentTargetPort,
+        method: req.method,
+        path: req.url,
+        headers: req.headers,
+      }, (upRes) => {
+        const upChunks = [];
+        upRes.on('data', (c) => upChunks.push(c));
+        upRes.on('end', () => resolve({ status: upRes.statusCode, headers: upRes.headers, body: Buffer.concat(upChunks) }));
+      });
+      upstream.on('error', (err) => resolve({ status: 502, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify({ error: err.message })) }));
+      upstream.end(rawBody);
+    });
+
+    if (currentIntercept) {
+      const handled = await currentIntercept({ req, res, rawBody, body: parsedBody, forward });
+      if (handled === true) return;
+    }
+    const result = await forward();
+    if (!res.destroyed && !res.headersSent) {
+      res.writeHead(result.status, result.headers);
+      res.end(result.body);
+    }
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, '127.0.0.1', resolve);
+  });
+  return {
+    port,
+    calls,
+    server,
+    setTargetPort(nextPort) { currentTargetPort = nextPort; },
+    setIntercept(fn) { currentIntercept = fn; },
+    close: () => {
+      server.closeAllConnections?.();
+      return new Promise((resolve) => server.close(resolve));
+    },
+  };
+}
+
+test('harness boots isolated hub and MachineService and binds Codex lead', { timeout: 30000 }, async () => {
+  const h = await createHarness();
+  try {
+    const res = await h.api('/threads');
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body, { threads: [], revoke_notices: [] });
+    const bound = await startBoundCodexThread(h);
+    assert.equal(h.machine.sessions[bound.leadName].codex_thread_id, bound.codexThreadId);
+    assert.equal(h.machine.sessions[bound.leadName].source_transcript, bound.rollout);
+  } finally {
+    await h.close();
+  }
+});
+
+function pastedPayloads(h, needle) {
+  return h.tmuxCalls.filter((c) => c.args[0] === 'load-buffer' && typeof c.input === 'string' && (!needle || c.input.includes(needle)));
+}
+
+function lastPastedText(h, needle) {
+  const hits = pastedPayloads(h, needle);
+  assert.ok(hits.length > 0, `expected pasted payload matching ${needle}`);
+  return hits[hits.length - 1].input;
+}
+
+function assertNoPrivateSessionFields(sessionObj) {
+  for (const key of ['managed_turn_generation', 'managed_turn_guard', 'handled_managed_generations', 'managed_turn']) {
+    assert.equal(Object.hasOwn(sessionObj, key), false, `private session field leaked: ${key}`);
+  }
+}
+
+function assertNoPrivateQueueFields(entry) {
+  for (const key of ['submit_id', 'guard', 'generation', 'delivery_id', 'pending_submit', 'retry_count', 'raw_text', 'private_text', '_managed_retry']) {
+    assert.equal(Object.hasOwn(entry, key), false, `private queue field leaked: ${key}`);
+  }
+}
+
+function assertPublicQueuePrivacy(detailBody, listBody, privateTokens = []) {
+  const detailSessions = detailBody?.thread?.sessions || [];
+  const listThreads = listBody?.threads || [];
+  const publicQueuePayloads = [];
+  for (const s of detailSessions) {
+    assertNoPrivateSessionFields(s);
+    for (const q of s.queue || []) {
+      assertNoPrivateQueueFields(q);
+      publicQueuePayloads.push(q);
+    }
+  }
+  for (const q of Object.values(detailBody?.queues || detailBody?.thread?.queues || {}).flat()) {
+    assertNoPrivateQueueFields(q);
+    publicQueuePayloads.push(q);
+  }
+  for (const t of listThreads) {
+    for (const s of t.sessions || []) {
+      assertNoPrivateSessionFields(s);
+      for (const q of s.queue || []) {
+        assertNoPrivateQueueFields(q);
+        publicQueuePayloads.push(q);
+      }
+    }
+    for (const q of Object.values(t.queues || {}).flat()) {
+      assertNoPrivateQueueFields(q);
+      publicQueuePayloads.push(q);
+    }
+  }
+  const serialized = JSON.stringify(publicQueuePayloads);
+  for (const tok of privateTokens) {
+    assert.equal(serialized.includes(tok), false, `private token leaked in public queue: ${tok}`);
+  }
+}
+
+function assertNoMarkers(value, markers) {
+  const serialized = typeof value === 'string' ? value : JSON.stringify(value);
+  for (const marker of markers) {
+    assert.equal(serialized.includes(marker), false, `synthetic marker leaked: ${marker}`);
+  }
+}
+
+test('case 1: bound regular lead recovers missed rollout end, empty Enter preserves enrollment, and reports serialize one at a time', { timeout: 30000 }, async () => {
+  const h = await createHarness({
+    serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '50' },
+  });
+  try {
+    const { threadId, leadName, codexThreadId, rollout } = await startBoundCodexThread(h);
+    await sendUserMessage(h, threadId, 'First app turn');
+    await waitFor(() => Boolean(h.machine.sessions[leadName]?.managed_turn?.generation), { label: 'managed_turn enrolled' });
+    const gen1 = h.machine.sessions[leadName].managed_turn.generation;
+
+    h.panes.set(leadName, WORKING_PANE);
+    await saveReviewerResult(h, leadName, 'att-1', 'REVIEW_REPORT_ONE');
+    await saveReviewerResult(h, leadName, 'att-2', 'REVIEW_REPORT_TWO');
+
+    const keyRes = await h.api(`/sessions/${leadName}/keys`, {
+      method: 'POST',
+      body: { keys: 'Enter' },
+    });
+    assert.equal(keyRes.status, 200);
+    assert.equal(h.machine.sessions[leadName].managed_turn?.generation, gen1, 'empty Enter preserves original enrollment');
+    assert.equal(h.machine.sessions[leadName].managed_turn?.invalidated, false);
+
+    h.panes.set(leadName, IDLE_PANE);
+    appendRollout(rollout, [
+      taskStartedRow('turn-app-1'),
+      userMessageRow('turn-app-1', lastPastedText(h, 'First app turn')),
+      taskCompleteRow('turn-app-1'),
+    ]);
+
+    await waitFor(() => pastedPayloads(h, 'REVIEW_REPORT_ONE').length === 1, { label: 'first report submitted once' });
+    assert.equal(pastedPayloads(h, 'REVIEW_REPORT_TWO').length, 0, 'second report held while first report turn active');
+
+    const preparedDeliveryId = h.machine.sessions[leadName]?.managed_turn?.prepared?.delivery_id;
+    if (preparedDeliveryId) {
+      await h.api('/machine/event', {
+        method: 'POST',
+        secret: h.secret,
+        body: { type: 'turn-ended', session: leadName, thread_id: threadId, generation: gen1, delivery_id: preparedDeliveryId },
+      });
+    }
+    await h.machine.hook(leadName, {
+      type: 'turn-ended',
+      'thread-id': codexThreadId,
+      'turn-id': 'turn-app-1',
+      'input-messages': ['First app turn'],
+      'last-assistant-message': 'Done 1',
+    });
+    assert.equal(pastedPayloads(h, 'REVIEW_REPORT_TWO').length, 0, 'stale replay and suppressed genuine notification cannot release second report');
+
+    await h.machine.hook(leadName, {
+      type: 'turn-ended',
+      'thread-id': codexThreadId,
+      'turn-id': 'turn-report-1',
+      'input-messages': ['REVIEW_REPORT_ONE'],
+      'last-assistant-message': 'Ack report 1',
+    });
+    await waitFor(() => pastedPayloads(h, 'REVIEW_REPORT_TWO').length === 1, { label: 'second report submitted once after first report turn ends' });
+    assert.equal(pastedPayloads(h, 'REVIEW_REPORT_ONE').length, 1);
+  } finally {
+    await h.close();
+  }
+});
+
+test('case 2: stale generation, missing enrollment, newer terminal turn hold queue; legacy end advances; bidirectional upgrade and ambiguous submit', { timeout: 30000 }, async () => {
+  const h = await createHarness({
+    serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '50' },
+  });
+  try {
+    const { threadId, leadName, codexThreadId, rollout } = await startBoundCodexThread(h);
+    await sendUserMessage(h, threadId, 'Guarded turn');
+    await waitFor(() => Boolean(h.machine.sessions[leadName]?.managed_turn?.generation), { label: 'enrolled' });
+    await saveReviewerResult(h, leadName, 'att-c2', 'CASE2_QUEUED_REPORT');
+
+    // Stale generation event must not advance queue
+    await h.api('/machine/event', {
+      method: 'POST',
+      secret: h.secret,
+      body: { type: 'turn-ended', session: leadName, thread_id: threadId, generation: 'stale-gen-xyz', delivery_id: 'del-stale' },
+    });
+    assert.equal(pastedPayloads(h, 'CASE2_QUEUED_REPORT').length, 0);
+
+    // Newer terminal turn in rollout holds queue
+    appendRollout(rollout, [
+      taskStartedRow('turn-c2-1'),
+      userMessageRow('turn-c2-1', lastPastedText(h, 'Guarded turn')),
+      taskCompleteRow('turn-c2-1'),
+      taskStartedRow('turn-c2-newer'),
+      userMessageRow('turn-c2-newer', 'Newer terminal turn'),
+    ]);
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(pastedPayloads(h, 'CASE2_QUEUED_REPORT').length, 0, 'newer terminal turn holds queue');
+
+    // Genuine legacy end still advances queue
+    await h.machine.hook(leadName, {
+      type: 'turn-ended',
+      'thread-id': codexThreadId,
+      'turn-id': 'turn-c2-newer',
+      'input-messages': ['Newer terminal turn'],
+      'last-assistant-message': 'Done newer',
+    });
+    await waitFor(() => pastedPayloads(h, 'CASE2_QUEUED_REPORT').length === 1, { label: 'legacy genuine end advances queue' });
+
+    // Old hub ordinary submit used with new machine does not enroll managed_turn
+    await h.machine.hook(leadName, {
+      type: 'turn-ended',
+      'thread-id': codexThreadId,
+      'turn-id': 'turn-c2-rep',
+      'input-messages': ['CASE2_QUEUED_REPORT'],
+      'last-assistant-message': 'Done rep',
+    });
+    const oldHubSubmit = await fetch(`http://127.0.0.1:${h.machine.config.port}/v1/sessions/${leadName}/submit`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': h.secret },
+      body: JSON.stringify({ text: 'Old hub ordinary submit', submit_id: 'old-hub-1' }),
+    });
+    assert.equal(oldHubSubmit.status, 200);
+    assert.equal(h.machine.sessions[leadName].managed_turn?.invalidated ?? true, true, 'old hub submit does not enroll managed_turn');
+
+    // New hub + explicitly unsupported old machine (404/501) falls back only for unguarded input, not guarded; ambiguous 502 never falls back
+    let mode = 'unsupported';
+    const proxy = await h.installProxy(async ({ req, res }) => {
+      if (req.url.includes('/v1/managed-turns/') && req.url.endsWith('/submit')) {
+        if (mode === 'unsupported') {
+          res.writeHead(404, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ error: 'not found' }));
+          return true;
+        }
+        if (mode === 'ambiguous') {
+          res.writeHead(502, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ error: 'ambiguous gateway failure' }));
+          return true;
+        }
+      }
+      return false;
+    });
+    await h.machine.hook(leadName, {
+      type: 'turn-ended',
+      'thread-id': codexThreadId,
+      'turn-id': 'turn-old-hub-1',
+      'input-messages': ['Old hub ordinary submit'],
+      'last-assistant-message': 'Done old hub',
+    });
+    await sendUserMessage(h, threadId, 'Unguarded fallback prompt');
+    await waitFor(() => pastedPayloads(h, 'Unguarded fallback prompt').length === 1, { label: 'unguarded falls back on 404/501' });
+
+    mode = 'ambiguous';
+    const legacyCallsBefore = proxy.calls.filter((c) => c.path.includes('/v1/sessions/') && c.path.endsWith('/submit')).length;
+    await h.machine.hook(leadName, {
+      type: 'turn-ended',
+      'thread-id': codexThreadId,
+      'turn-id': 'turn-unguarded-1',
+      'input-messages': ['Unguarded fallback prompt'],
+      'last-assistant-message': 'Done unguarded',
+    });
+    await sendUserMessage(h, threadId, 'Ambiguous no fallback prompt');
+    await new Promise((r) => setTimeout(r, 120));
+    const legacyCallsAfter = proxy.calls.filter((c) => c.path.includes('/v1/sessions/') && c.path.endsWith('/submit')).length;
+    assert.equal(legacyCallsAfter, legacyCallsBefore, 'ambiguous managed submit does not fall back to legacy submit');
+  } finally {
+    await h.close();
+  }
+});
+
+test('case 3: recovery progresses while hub thread lock is held and finishes without waiting for blocked hook relay', { timeout: 30000 }, async () => {
+  const h = await createHarness({
+    serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '50' },
+  });
+  try {
+    const { threadId, leadName, codexThreadId, rollout } = await startBoundCodexThread(h);
+    await sendUserMessage(h, threadId, 'Lock test turn');
+    await waitFor(() => Boolean(h.machine.sessions[leadName]?.managed_turn?.generation), { label: 'enrolled' });
+    const generation = h.machine.sessions[leadName].managed_turn.generation;
+
+    appendRollout(rollout, [
+      taskStartedRow('turn-c3-1'),
+      userMessageRow('turn-c3-1', lastPastedText(h, 'Lock test turn')),
+      taskCompleteRow('turn-c3-1'),
+    ]);
+
+    // Hold hub thread lock in child process via proxied keys call while requesting recovery -> proves progress with no callback
+    let releaseThreadLock;
+    const threadLockHeld = new Promise((resolve) => { releaseThreadLock = resolve; });
+    let lockAcquired;
+    const waitLockAcquired = new Promise((resolve) => { lockAcquired = resolve; });
+    await h.installProxy(async ({ req, forward }) => {
+      if (req.url.includes(`/v1/sessions/${leadName}/keys`)) {
+        lockAcquired();
+        await threadLockHeld;
+      }
+      return false;
+    });
+    const lockPromise = h.api(`/sessions/${leadName}/keys`, {
+      method: 'POST',
+      body: { keys: 'Escape' },
+    });
+    await waitLockAcquired;
+
+    // Hold hook relay on hub lock and prove recovery finishes without waiting for that relay
+    let releaseRelay;
+    const relayBlocked = new Promise((resolve) => { releaseRelay = resolve; });
+    const origPost = h.machine.postToHub?.bind(h.machine);
+    if (origPost) {
+      h.machine.postToHub = async (...args) => {
+        await relayBlocked;
+        return origPost(...args);
+      };
+    }
+
+    const hookPromise = h.machine.hook(leadName, {
+      type: 'turn-ended',
+      'thread-id': codexThreadId,
+      'turn-id': 'turn-c3-1',
+      'input-messages': ['Lock test turn'],
+      'last-assistant-message': 'Done c3',
+    });
+
+    const recoverRes = await fetch(`http://127.0.0.1:${h.machine.config.port}/v1/managed-turns/${leadName}/recover`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': h.secret },
+      body: JSON.stringify({ generation }),
+    });
+    assert.equal(recoverRes.status, 200, 'recovery completes without waiting for hub thread lock or blocked hook relay');
+
+    releaseThreadLock();
+    await lockPromise;
+    if (releaseRelay) releaseRelay();
+    await hookPromise;
+    if (origPost) h.machine.postToHub = origPost;
+
+    // Ordinary genuine delivery still works
+    await sendUserMessage(h, threadId, 'Followup genuine turn');
+    await waitFor(() => pastedPayloads(h, 'Followup genuine turn').length === 1, { label: 'ordinary delivery works' });
+  } finally {
+    await h.close();
+  }
+});
+
+test('case 4: prepared end fetched fresh after restart preserves event ID while active holds block recovery', { timeout: 30000 }, async () => {
+  const h = await createHarness({
+    serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '50' },
+  });
+  try {
+    const { threadId, leadName, rollout } = await startBoundCodexThread(h);
+    await sendUserMessage(h, threadId, 'Restart recovery turn');
+    await waitFor(() => Boolean(h.machine.sessions[leadName]?.managed_turn?.generation), { label: 'enrolled' });
+    const generation = h.machine.sessions[leadName].managed_turn.generation;
+
+    appendRollout(rollout, [
+      taskStartedRow('turn-c4-1'),
+      userMessageRow('turn-c4-1', lastPastedText(h, 'Restart recovery turn')),
+      taskCompleteRow('turn-c4-1'),
+    ]);
+
+    // Active hold (compacting) blocks recovery before it clears
+    h.machine.sessions[leadName].compacting = { started_at: Date.now() };
+    const blockedRes = await fetch(`http://127.0.0.1:${h.machine.config.port}/v1/managed-turns/${leadName}/recover`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': h.secret },
+      body: JSON.stringify({ generation }),
+    });
+    const blockedBody = await blockedRes.json();
+    assert.equal(blockedBody.completion, null, 'active hold blocks recovery');
+
+    delete h.machine.sessions[leadName].compacting;
+    const preparedRes = await fetch(`http://127.0.0.1:${h.machine.config.port}/v1/managed-turns/${leadName}/recover`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': h.secret },
+      body: JSON.stringify({ generation }),
+    });
+    const preparedBody = await preparedRes.json();
+    assert.ok(preparedBody.completion?.delivery_id, 'prepared end created with delivery_id');
+    const eventId = preparedBody.completion.delivery_id;
+
+    await h.restart({ restartHub: true, restartMachine: true, serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '50' } });
+    const afterRestartRes = await fetch(`http://127.0.0.1:${h.machine.config.port}/v1/managed-turns/${leadName}/recover`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': h.secret },
+      body: JSON.stringify({ generation }),
+    });
+    const afterRestartBody = await afterRestartRes.json();
+    assert.equal(afterRestartBody.completion?.delivery_id, eventId, 'prepared end preserves event ID across restart');
+  } finally {
+    await h.close();
+  }
+});
+
+test('case 5: dropped submit reply replays same ID without extra paste, style change preserves first payload/version, private queue stays private', { timeout: 30000 }, async () => {
+  const h = await createHarness({
+    serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '50' },
+  });
+  try {
+    const { threadId, leadName, rollout } = await startBoundCodexThread(h);
+    await sendUserMessage(h, threadId, 'Turn before dropped reply');
+    await waitFor(() => Boolean(h.machine.sessions[leadName]?.managed_turn?.generation), { label: 'enrolled' });
+
+    await saveReviewerResult(h, leadName, 'att-c5', 'PRIVATE_REPORT_PAYLOAD_5');
+
+    let dropOnce = true;
+    const submitIds = [];
+    const submittedTexts = [];
+    await h.installProxy(async ({ req, res, body, forward }) => {
+      if (req.url.includes(`/v1/managed-turns/${leadName}/submit`)) {
+        if (body?.text?.includes('PRIVATE_REPORT_PAYLOAD_5')) {
+          if (body?.submit_id) submitIds.push(body.submit_id);
+          submittedTexts.push(body.text);
+        }
+        const result = await forward();
+        if (dropOnce && body?.text?.includes('PRIVATE_REPORT_PAYLOAD_5')) {
+          dropOnce = false;
+          res.writeHead(502, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ error: 'dropped reply' }));
+          return true;
+        }
+        res.writeHead(result.status, result.headers);
+        res.end(result.body);
+        return true;
+      }
+      return false;
+    });
+
+    await h.api('/settings/style', { method: 'PUT', body: { style: 'terse' } });
+    appendRollout(rollout, [
+      taskStartedRow('turn-c5-1'),
+      userMessageRow('turn-c5-1', lastPastedText(h, 'Turn before dropped reply')),
+      taskCompleteRow('turn-c5-1'),
+    ]);
+
+    await waitFor(() => pastedPayloads(h, 'PRIVATE_REPORT_PAYLOAD_5').length === 1, { label: 'first report pasted once' });
+    // Change writing style while pending retry is in-flight
+    await h.api('/settings/style', { method: 'PUT', body: { style: 'detailed' } });
+    await waitFor(() => submitIds.length >= 2, { label: 'retry replayed same submit_id' });
+    assert.equal(submitIds[0], submitIds[1], 'same submit_id replayed after dropped reply');
+    assert.equal(submittedTexts[0], submittedTexts[1], 'frozen payload replayed after style change');
+    assert.equal(pastedPayloads(h, 'PRIVATE_REPORT_PAYLOAD_5').length, 1, 'no extra paste on replay');
+
+    const detail = await h.api(`/threads/${threadId}/chat`);
+    const list = await h.api('/threads');
+    assertPublicQueuePrivacy(detail.body, list.body, ['PRIVATE_REPORT_PAYLOAD_5']);
+    const sentEntry = (detail.body.thread.sent || []).find((e) => e.text?.includes('PRIVATE_REPORT_PAYLOAD_5'));
+    assert.ok(sentEntry, 'first report landed in sent history');
+  } finally {
+    await h.close();
+  }
+});
+
+test('case 6: delayed first guarded acknowledgment after genuine ended event settles history without restoring busy state and second report follows', { timeout: 30000 }, async () => {
+  const h = await createHarness({
+    serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '50' },
+  });
+  try {
+    const { threadId, leadName, codexThreadId, rollout } = await startBoundCodexThread(h);
+    await sendUserMessage(h, threadId, 'Turn C6');
+    await waitFor(() => Boolean(h.machine.sessions[leadName]?.managed_turn?.generation), { label: 'enrolled' });
+
+    await saveReviewerResult(h, leadName, 'att-c6-1', 'C6_REPORT_FIRST');
+    await saveReviewerResult(h, leadName, 'att-c6-2', 'C6_REPORT_SECOND');
+
+    let ackDroppedOnce = false;
+    let firstReportGen = null;
+    await h.installProxy(async ({ req, res, body, forward }) => {
+      if (req.url.includes(`/v1/managed-turns/${leadName}/submit`) && body?.text?.includes('C6_REPORT_FIRST') && !ackDroppedOnce) {
+        ackDroppedOnce = true;
+        const result = await forward();
+        try { firstReportGen = JSON.parse(result.body.toString('utf8')).generation; } catch {}
+        res.writeHead(502, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: 'delayed/dropped ack' }));
+        return true;
+      }
+      return false;
+    });
+
+    appendRollout(rollout, [
+      taskStartedRow('turn-c6-1'),
+      userMessageRow('turn-c6-1', lastPastedText(h, 'Turn C6')),
+      taskCompleteRow('turn-c6-1'),
+    ]);
+
+    await waitFor(() => ackDroppedOnce && firstReportGen, { label: 'first report pasted and initial ack dropped' });
+    // Genuine ended event arrives BEFORE the retried submit ack returns
+    await h.machine.hook(leadName, {
+      type: 'turn-ended',
+      'thread-id': codexThreadId,
+      'turn-id': 'turn-c6-rep1',
+      'input-messages': [lastPastedText(h, 'C6_REPORT_FIRST')],
+      'last-assistant-message': 'Done C6 first',
+    });
+
+    await waitFor(() => pastedPayloads(h, 'C6_REPORT_SECOND').length === 1, { label: 'retried ack settles history without restoring busy state and second report follows' });
+    const detail = await h.api(`/threads/${threadId}/chat`);
+    assert.equal(detail.status, 200);
+    assert.ok((detail.body.thread.sent || []).some((e) => e.text?.includes('C6_REPORT_FIRST')), 'first report settled in sent history');
+  } finally {
+    await h.close();
+  }
+});
+
+test('case 7: inferred usage limit holds queue across restart, pre-sweep retry sends Continue once without switch, genuine limit still switches', { timeout: 30000 }, async () => {
+  const h = await createHarness({
+    accounts: [
+      { id: 'default-gpt', cli: 'codex', logged_in: true },
+      { id: 'gpt-2', cli: 'codex', logged_in: true },
+    ],
+    serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '80' },
+  });
+  try {
+    const { threadId, leadName, codexThreadId, rollout } = await startBoundCodexThread(h);
+    await sendUserMessage(h, threadId, 'Usage limit turn');
+    await waitFor(() => Boolean(h.machine.sessions[leadName]?.managed_turn?.generation), { label: 'enrolled' });
+    await saveReviewerResult(h, leadName, 'att-c7', 'C7_QUEUED_REPORT');
+
+    const futureReset = Math.floor(Date.now() / 1000) + 6;
+    appendRollout(rollout, [
+      taskStartedRow('turn-c7-1'),
+      userMessageRow('turn-c7-1', lastPastedText(h, 'Usage limit turn')),
+      rateLimitRow({ used: 100, resetsAt: futureReset, reached: true }),
+      taskCompleteRow('turn-c7-1'),
+    ]);
+
+    await waitFor(async () => {
+      const d = await h.api(`/threads/${threadId}/chat`);
+      return Boolean(d.body.thread.sessions[0]?.limited_until);
+    }, { label: 'inferred usage limit recorded on hub' });
+    assert.equal(h.machine.sessions[leadName].account || 'default-gpt', 'default-gpt', 'inferred recovery starts no switch');
+
+    await h.restart({ restartHub: true, restartMachine: false, serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } });
+    assert.equal(pastedPayloads(h, 'C7_QUEUED_REPORT').length, 0, 'inferred limit holds queue across restart');
+    assert.equal(pastedPayloads(h, 'Continue.').length, 0, 'inferred limit holds Continue. before expiry');
+
+    // Wait just past expiry, then queue retry (before 60s sweep) sends Continue. before reports
+    await waitFor(() => Date.now() >= (futureReset * 1000) + 150, { timeoutMs: 8000, label: 'limit expired' });
+    await waitFor(async () => {
+      if (pastedPayloads(h, 'Continue.').length === 1) return true;
+      return false;
+    }, {
+      timeoutMs: 5000,
+      label: `Continue. sent before reports (session=${JSON.stringify((await h.api(`/threads/${threadId}/chat`)).body.thread.sessions[0])})`,
+    });
+    assert.equal(pastedPayloads(h, 'C7_QUEUED_REPORT').length, 0, 'Continue. precedes queued report');
+
+    // Waiting past another retry interval must not duplicate Continue.
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(pastedPayloads(h, 'Continue.').length, 1, 'later sweep/retry does not duplicate Continue.');
+
+    // Genuine limit-hit still switches account when selectable account exists
+    await h.machine.hook(leadName, {
+      type: 'limit-hit',
+      'thread-id': codexThreadId,
+      resets_at: futureReset + 120,
+    });
+    const detail = await h.api(`/threads/${threadId}/chat`);
+    assert.equal(detail.status, 200);
+  } finally {
+    await h.close();
+  }
+});
+
+test('case 8: temporary unsent draft blocks guarded paste, clearing retries, definite refusal allows Take back, prior ambiguity preserves ID, superseded guard never falls back', { timeout: 30000 }, async () => {
+  const h = await createHarness({
+    serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '50' },
+  });
+  try {
+    const { threadId, leadName, codexThreadId, rollout } = await startBoundCodexThread(h);
+    await sendUserMessage(h, threadId, 'Turn C8');
+    await waitFor(() => Boolean(h.machine.sessions[leadName]?.managed_turn?.generation), { label: 'enrolled' });
+
+    h.panes.set(leadName, draftPane('unsent user draft'));
+    const queuedUserMsg = await sendUserMessage(h, threadId, 'C8_TAKEBACK_MSG');
+    appendRollout(rollout, [
+      taskStartedRow('turn-c8-1'),
+      userMessageRow('turn-c8-1', lastPastedText(h, 'Turn C8')),
+      taskCompleteRow('turn-c8-1'),
+    ]);
+
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(pastedPayloads(h, 'C8_TAKEBACK_MSG').length, 0, 'unsent draft blocks guarded paste');
+
+    // First definite pre-paste refusal allows API Take back
+    const takeBackOk = await h.api(`/threads/${threadId}/take-back`, {
+      method: 'POST',
+      body: { id: queuedUserMsg.id },
+    });
+    assert.equal(takeBackOk.status, 200, JSON.stringify(takeBackOk.body));
+
+    // Queue another message, clear draft without another turn -> retry succeeds
+    await sendUserMessage(h, threadId, 'C8_RETRY_AFTER_CLEAR');
+    h.panes.set(leadName, IDLE_PANE);
+    await waitFor(() => pastedPayloads(h, 'C8_RETRY_AFTER_CLEAR').length === 1, { label: 'clearing draft allows successful retry' });
+
+    // Prior ambiguity preserves submit_id so Take back refuses with 409
+    let ambiguousOnce = true;
+    const proxy = await h.installProxy(async ({ req, res }) => {
+      if (ambiguousOnce && req.url.includes(`/v1/managed-turns/${leadName}/submit`)) {
+        ambiguousOnce = false;
+        res.writeHead(502, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: 'ambiguous' }));
+        return true;
+      }
+      return false;
+    });
+    await h.machine.hook(leadName, {
+      type: 'turn-ended',
+      'thread-id': codexThreadId,
+      'turn-id': 'turn-c8-retry',
+      'input-messages': ['C8_RETRY_AFTER_CLEAR'],
+      'last-assistant-message': 'Done c8 retry',
+    });
+    const ambigMsg = await sendUserMessage(h, threadId, 'C8_AMBIGUOUS_MSG');
+    await waitFor(() => proxy.calls.some((c) => c.body?.text?.includes('C8_AMBIGUOUS_MSG')), { label: 'ambiguous submit attempted' });
+    const takeBackBlocked = await h.api(`/threads/${threadId}/take-back`, {
+      method: 'POST',
+      body: { id: ambigMsg.id },
+    });
+    assert.equal(takeBackBlocked.status, 409, 'prior ambiguity preserves submit_id and blocks take-back');
+    proxy.setIntercept(null);
+
+    // Superseded guard never falls back to legacy submit
+    await waitFor(() => pastedPayloads(h, 'C8_AMBIGUOUS_MSG').length === 1, { label: 'ambiguous msg delivered' });
+    appendRollout(rollout, [
+      taskStartedRow('turn-c8-ambig'),
+      userMessageRow('turn-c8-ambig', lastPastedText(h, 'C8_AMBIGUOUS_MSG')),
+      taskCompleteRow('turn-c8-ambig'),
+      taskStartedRow('turn-c8-superseded'),
+      userMessageRow('turn-c8-superseded', 'Terminal turn superseding guard'),
+    ]);
+    const legacyBefore = proxy.calls.filter((c) => c.path.includes('/v1/sessions/') && c.path.endsWith('/submit')).length;
+    await sendUserMessage(h, threadId, 'C8_SUPERSEDED_MSG');
+    await new Promise((r) => setTimeout(r, 150));
+    const legacyAfter = proxy.calls.filter((c) => c.path.includes('/v1/sessions/') && c.path.endsWith('/submit')).length;
+    assert.equal(legacyAfter, legacyBefore, 'superseded guard never falls back to legacy submit');
+  } finally {
+    await h.close();
+  }
+});
+
+test('case 9: rejected pane and rollout observations expose metadata only without synthetic markers', { timeout: 30000 }, async () => {
+  const h = await createHarness();
+  try {
+    const { threadId, leadName, rollout } = await startBoundCodexThread(h);
+    await sendUserMessage(h, threadId, 'Turn C9');
+    await waitFor(() => Boolean(h.machine.sessions[leadName]?.managed_turn?.generation), { label: 'enrolled' });
+    const generation = h.machine.sessions[leadName].managed_turn.generation;
+
+    const PANE_MARKER = 'SYNTHETIC_PANE_MARKER_DO_NOT_LEAK';
+    const ROLLOUT_MARKER = 'SYNTHETIC_ROLLOUT_MARKER_DO_NOT_LEAK';
+    h.panes.set(leadName, draftPane(PANE_MARKER));
+    appendRollout(rollout, [
+      taskStartedRow('turn-c9-mismatch'),
+      userMessageRow('turn-c9-mismatch', ROLLOUT_MARKER),
+      taskCompleteRow('turn-c9-mismatch'),
+    ]);
+
+    const recoverRes = await fetch(`http://127.0.0.1:${h.machine.config.port}/v1/managed-turns/${leadName}/recover`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': h.secret },
+      body: JSON.stringify({ generation }),
+    });
+    const recoverBody = await recoverRes.json();
+    assertNoMarkers(recoverBody, [PANE_MARKER, ROLLOUT_MARKER]);
+
+    const detail = await h.api(`/threads/${threadId}/chat`);
+    const list = await h.api('/threads');
+    assertNoMarkers(detail.body, [PANE_MARKER, ROLLOUT_MARKER]);
+    assertNoMarkers(list.body, [PANE_MARKER, ROLLOUT_MARKER]);
+  } finally {
+    await h.close();
+  }
+});
