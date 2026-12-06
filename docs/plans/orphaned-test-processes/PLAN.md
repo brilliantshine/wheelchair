@@ -182,3 +182,4 @@ node test-support/check-browser-cleanup.js
 ## Log
 
 - Mapper recorded actual process trees and candidate causes. Its bounded runs did not reproduce the historical hang.
+- Build readiness: the app and machine answered, the lead is ready, and Codex preflight passed. Full verification is selected.
