@@ -1,24 +1,27 @@
-# R1-portable: Portable group identity anchor and pre-TERM member snapshot
+# R1-portable: Portable group identity anchor, pre-TERM member snapshot, and Round-1 runner fixes
 
 ## Changes by file
 
-- `test-support/process-ownership.js`:
+- `test-support/process-ownership.js` (committed in `622b25705`):
   - Added `captureAnchorIdentity`, `snapshotGroupMembers`, `isOnlyAnchorAlive`, `stopAnchor`, `buildAnchoredSpawn`, `releaseGate`, `completeAnchoredGroupSync`, and `completeAnchoredGroupAsync`.
   - Updated `captureIdentity` to accept an optional verified `anchor` object and include it in `members` and `record.anchor`.
-  - On the `ps` backend (`!procAvailable`), `buildAnchoredSpawn` wraps detached launches in `/bin/sh` with `ANCHOR_GATE_SCRIPT`, which starts a bounded `/bin/sleep` anchor in the same process group with stdio redirected away from pipes, writes its PID to `anchorFile`, and waits for `gateFile` before `exec "$@"`.
-  - Normal Linux `/proc` paths (`procAvailable === true`) are preserved unchanged.
-- `test-support/supervised-registry.js`:
+- `test-support/supervised-registry.js` (committed in `622b25705`):
   - Updated `registerGroup` to accept a pre-captured `metadata.identity` or `metadata.anchor`.
 - `test-support/detached-preload.js`:
-  - On `!ownership.procAvailable`, `wrappedSpawn` uses `ownership.buildAnchoredSpawn` and `completeAnchoredGroupSync` before releasing the gate, and `wrappedFork` passes `WHEELCHAIR_DETACHED_ANCHOR_FILE` so the forked child starts a bounded `/bin/sleep` anchor (unref'd) in the same group before waiting on `WHEELCHAIR_DETACHED_GATE_FILE`.
+  - Uses release-gated `/bin/sleep` group anchoring for detached `spawn` and `fork` on both `/proc` and `ps` backends so reaped-launcher descendants that filter their environment remain anchored via retained verified ownership rather than marker-only matching.
+  - Skips spawning an anchor for nested `supervised-watchdog` launches (`opts.env[WATCHDOG_ROLE_ENV] === '1'`) so the anchor never holds a `lockFd` open past watchdog exit.
   - On `child.once('exit')`, calls `ownership.stopAnchor(record)` when `ownership.isOnlyAnchorAlive(record)` is true so clean child exits stop the anchor promptly and unregister the group.
 - `test-support/supervised-watchdog.js`:
-  - On `!ownership.procAvailable`, `runBoundedScript` and `main` (`commandChild`) launch via `ownership.buildAnchoredSpawn` and `ownership.completeAnchoredGroupAsync` before releasing the payload gate, passing `WHEELCHAIR_SUPERVISED_ANCHOR_SECS` in `childEnv`.
-  - In `cleanupOwnedWork`, calls `ownership.snapshotGroupMembers(t)` on every verified group target before sending `SIGTERM`, preserving identity across `SIGTERM` -> `SIGKILL` even if `SIGTERM` kills both the group leader and the anchor before TERM-resistant descendants.
+  - Uses release-gated `/bin/sleep` group anchoring for `runBoundedScript` and `main` (`commandChild`) on both `/proc` and `ps` backends.
+  - Quotes `preloadPath` in `buildNodeOptions` (`--require "..."` with `"` and `\` escaped) so paths containing spaces do not fail with `MODULE_NOT_FOUND`.
+  - In `finalizeAndExit`, if an interrupt/cancellation signal (`SIGTERM`, `SIGINT`, `SIGHUP`, `cancelled`, `owner-lost`, `caller-disconnected`) arrives while an already-started successful cleanup (`finalExitCode === 0`) is in progress, retains the non-zero interrupt status while finishing cleanup.
+  - In `cleanupOwnedWork`, calls `ownership.snapshotGroupMembers(t)` on every verified group target before sending `SIGTERM`.
 - `test-support/test/supervised-run.test.js`:
-  - Added `writeHideProcPreload` and three forced-`ps` regression tests: lingering `/bin/sleep 6` descendant after immediate leader exit, `SIGTERM` killing group leader before a TERM-resistant descendant, and detached `spawn`/`fork` prompt anchor cleanup on clean exit.
+  - Added forced-`ps` regression tests (lingering `/bin/sleep 6` descendant after immediate leader exit, `SIGTERM` killing group leader before a TERM-resistant descendant, and detached `spawn`/`fork` prompt anchor cleanup on clean exit).
+  - Added regression tests for: reaped detached leader with env-filtered descendant (`env: {}`), `SIGTERM` during already-started natural-exit cleanup returning `143`, and preload path with spaces in `NODE_OPTIONS`.
 - `test-support/test/run-dir.test.js`:
-  - Added regression test for `ownership.snapshotGroupMembers` preserving verified group identity after the group leader dies on `SIGTERM`.
+  - Updated line 202 stale descendant assertion from `ownership.isAlive(grandchildPid), false` to `ownership.isStopped(grandchildPid), true` so confirmed zombies pass portably.
+  - Added regression test for `ownership.snapshotGroupMembers`.
 
 ## Validation
 
@@ -30,36 +33,31 @@ node --test test-support/test/supervised-run.test.js test-support/test/run-dir.t
 Output:
 ```text
 exit 0
-  duration_ms: 734.734308
-  type: 'test'
-  ...
-# Subtest: forced ps backend: success with lingering /bin/sleep 6 descendant exits 0 and cleans up descendant
-ok 36 - forced ps backend: success with lingering /bin/sleep 6 descendant exits 0 and cleans up descendant
   ---
-  duration_ms: 362.509747
+  duration_ms: 269.579278
   type: 'test'
   ...
-# Subtest: forced ps backend: TERM killing group leader before TERM-resistant descendant still cleans up descendant
-ok 37 - forced ps backend: TERM killing group leader before TERM-resistant descendant still cleans up descendant
+# Subtest: SIGTERM during already-started natural-exit cleanup retains 143 exit status
+ok 40 - SIGTERM during already-started natural-exit cleanup retains 143 exit status
   ---
-  duration_ms: 654.130939
+  duration_ms: 606.360674
   type: 'test'
   ...
-# Subtest: forced ps backend: detached spawn and fork stop anchor promptly on clean exit
-ok 38 - forced ps backend: detached spawn and fork stop anchor promptly on clean exit
+# Subtest: preload path with spaces in NODE_OPTIONS loads without MODULE_NOT_FOUND
+ok 41 - preload path with spaces in NODE_OPTIONS loads without MODULE_NOT_FOUND
   ---
-  duration_ms: 679.525684
+  duration_ms: 151.717848
   type: 'test'
   ...
-1..38
-# tests 38
+1..41
+# tests 41
 # suites 0
-# pass 38
+# pass 41
 # fail 0
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 11014.972861
+# duration_ms 13709.81664
 ```
 
 ### 2. Supervised supervisor and run-dir tests
@@ -70,36 +68,31 @@ node test-support/supervised-run.js --timeout-ms 600000 --label test-support -- 
 Output:
 ```text
 exit 0
-  duration_ms: 736.753199
-  type: 'test'
-  ...
-# Subtest: forced ps backend: success with lingering /bin/sleep 6 descendant exits 0 and cleans up descendant
-ok 36 - forced ps backend: success with lingering /bin/sleep 6 descendant exits 0 and cleans up descendant
   ---
-  duration_ms: 380.567617
+  duration_ms: 246.693422
   type: 'test'
   ...
-# Subtest: forced ps backend: TERM killing group leader before TERM-resistant descendant still cleans up descendant
-ok 37 - forced ps backend: TERM killing group leader before TERM-resistant descendant still cleans up descendant
+# Subtest: SIGTERM during already-started natural-exit cleanup retains 143 exit status
+ok 40 - SIGTERM during already-started natural-exit cleanup retains 143 exit status
   ---
-  duration_ms: 701.1486
+  duration_ms: 618.026329
   type: 'test'
   ...
-# Subtest: forced ps backend: detached spawn and fork stop anchor promptly on clean exit
-ok 38 - forced ps backend: detached spawn and fork stop anchor promptly on clean exit
+# Subtest: preload path with spaces in NODE_OPTIONS loads without MODULE_NOT_FOUND
+ok 41 - preload path with spaces in NODE_OPTIONS loads without MODULE_NOT_FOUND
   ---
-  duration_ms: 734.820494
+  duration_ms: 179.934414
   type: 'test'
   ...
-1..38
-# tests 38
+1..41
+# tests 41
 # suites 0
-# pass 38
+# pass 41
 # fail 0
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 11588.0567
+# duration_ms 13726.934766
 ```
 
 ### 3. Targeted forced-ps reproduction
@@ -110,17 +103,16 @@ NODE_OPTIONS="--require $SCRATCH/hide-proc.js" TMPDIR="$SCRATCH" node test-suppo
 Output:
 ```text
 exit 0
-sleep 1272783 stopped
+sleep 1337366 stopped
 ```
 
 ## Limitations / macOS note
 
-- This remediation was implemented and verified on Linux using a fixture `NODE_OPTIONS` preload hiding only `fs.existsSync('/proc/self/stat')` to exercise the production `ps` fallback path; it was not executed directly on a Darwin/macOS host (`.github/workflows/macos.yml` covers live Darwin execution).
+- Verified on Linux using a fixture `NODE_OPTIONS` preload hiding only `fs.existsSync('/proc/self/stat')` to exercise the production `ps` fallback path; not executed directly on a Darwin/macOS host (`.github/workflows/macos.yml` covers live Darwin execution).
 - On the `ps` backend, `lstart` has 1-second resolution (`Date.parse(lstart)`), and the anchor uses `/bin/sleep` with integer seconds bounded to `[30, 3600]`.
 
 ## Choices
 
-- Placed the shared portable gated-anchor helpers inside `test-support/process-ownership.js` rather than adding a new file so existing fixture file-copy lists in `test-support/test/full-run.test.js` and `test-support/test/node-concurrency.test.js` remain valid without out-of-boundary edits.
-- Bounded the `/bin/sleep` anchor duration to `Math.min(3600, Math.max(30, Math.ceil((timeoutMs + graceMs + killWaitMs) / 1000) + 30))` seconds (default `300` in `test-support/detached-preload.js`) and redirected its stdio to `/dev/null` so it never holds stdout/stderr pipes open.
-- Used `printf '%s\n' "$anchor_pid" > "$anchor_file"` with a trailing-newline check in `readAnchorPid` (`test-support/process-ownership.js`) instead of external `mv`, keeping the gate free of extra binary dependencies under restricted `PATH`.
-- Stopped detached anchors in `test-support/detached-preload.js` via `stopAnchor` only when `isOnlyAnchorAlive(record)` is true so lingering grandchildren in detached groups remain anchored until watchdog cleanup.
+- Enabled the release-gated `/bin/sleep` anchor on both `/proc` and `ps` backends (excluding nested `WATCHDOG_ROLE_ENV=1` watchdog spawns in `test-support/detached-preload.js` so `lockFd` is never held by an anchor) so env-filtered descendants on Linux and `ps`-backend descendants on Darwin share the same retained verified ownership path.
+- Quoted `preloadPath` in `buildNodeOptions` (`test-support/supervised-watchdog.js`) with double quotes and backslash-escaping for `"` and `\` rather than modifying `supervised-run.js`.
+- Retained non-zero interrupt status in `finalizeAndExit` (`test-support/supervised-watchdog.js`) only when `finalExitCode === 0` and `INTERRUPT_REASONS.has(reason)`, preserving any earlier non-zero command/timeout exit code.

@@ -109,26 +109,20 @@ if (registryDir && !isWatchdog && !globalThis.__wheelchairDetachedPreloadInstall
     }
     const gateFile = nextGateFile();
     const argList = hasArgs ? args : [];
-    let child;
-    let anchorFile = null;
-    if (!ownership.procAvailable) {
-      anchorFile = `${gateFile}.anchor`;
-      const wrapped = ownership.buildAnchoredSpawn(command, argList, {
-        gateFile,
-        anchorFile,
-        anchorSecs: getAnchorSecs(),
-        shell: opts.shell,
-      });
-      child = origSpawn.call(this, wrapped.command, wrapped.args, opts.shell ? { ...opts, shell: false } : opts);
-    } else if (opts.shell) {
-      const shellBin = typeof opts.shell === 'string' ? opts.shell : '/bin/sh';
-      const shellCmd = argList.length ? `${command} ${argList.join(' ')}` : String(command);
-      const gatedArgs = ['-c', GATE_SHELL_SCRIPT, '_', gateFile, shellBin, shellCmd];
-      child = origSpawn.call(this, '/bin/sh', gatedArgs, { ...opts, shell: false });
-    } else {
+    const isChildWatchdog = Boolean(opts.env && opts.env[registry.WATCHDOG_ROLE_ENV] === '1');
+    if (isChildWatchdog) {
       const gatedArgs = ['-c', GATE_SCRIPT, '_', gateFile, command, ...argList];
-      child = origSpawn.call(this, '/bin/sh', gatedArgs, opts);
+      const child = origSpawn.call(this, '/bin/sh', gatedArgs, opts);
+      return registerAndRelease(child, command, 'detached-spawn', gateFile, null);
     }
+    const anchorFile = `${gateFile}.anchor`;
+    const wrapped = ownership.buildAnchoredSpawn(command, argList, {
+      gateFile,
+      anchorFile,
+      anchorSecs: getAnchorSecs(),
+      shell: opts.shell,
+    });
+    const child = origSpawn.call(this, wrapped.command, wrapped.args, opts.shell ? { ...opts, shell: false } : opts);
     return registerAndRelease(child, command, 'detached-spawn', gateFile, anchorFile);
   };
 
@@ -140,15 +134,13 @@ if (registryDir && !isWatchdog && !globalThis.__wheelchairDetachedPreloadInstall
       return origFork.apply(this, arguments);
     }
     const gateFile = nextGateFile();
-    const anchorFile = ownership.procAvailable ? null : `${gateFile}.anchor`;
+    const anchorFile = `${gateFile}.anchor`;
     const forkEnv = {
       ...(opts.env || process.env),
       WHEELCHAIR_DETACHED_GATE_FILE: gateFile,
+      WHEELCHAIR_DETACHED_ANCHOR_FILE: anchorFile,
+      WHEELCHAIR_SUPERVISED_ANCHOR_SECS: String(getAnchorSecs()),
     };
-    if (anchorFile) {
-      forkEnv.WHEELCHAIR_DETACHED_ANCHOR_FILE = anchorFile;
-      forkEnv.WHEELCHAIR_SUPERVISED_ANCHOR_SECS = String(getAnchorSecs());
-    }
     const forkOpts = { ...opts, env: forkEnv };
     const child = hasArgs
       ? origFork.call(this, modulePath, args, forkOpts)

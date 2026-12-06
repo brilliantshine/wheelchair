@@ -51,7 +51,8 @@ function buildChildStdio(lockFd) {
 }
 
 function buildNodeOptions(existing, preloadPath) {
-  const flag = `--require ${preloadPath}`;
+  const escaped = String(preloadPath).replace(/(["\\])/g, '\\$1');
+  const flag = `--require "${escaped}"`;
   if (!existing || !String(existing).trim()) return flag;
   if (String(existing).includes(preloadPath)) return String(existing);
   return `${String(existing).trim()} ${flag}`;
@@ -60,7 +61,7 @@ function buildNodeOptions(existing, preloadPath) {
 async function runBoundedScript(scriptPath, env, cwd, childStdio, timeoutMs, launchId, registryDir, onRecord) {
   let gateSeq = 0;
   const anchorSecs = Math.min(3600, Math.max(30, Math.ceil(timeoutMs / 1000) + 30));
-  const useAnchor = !ownership.procAvailable && Boolean(registryDir);
+  const useAnchor = Boolean(registryDir);
   const gatesDir = useAnchor ? path.join(registryDir, 'gates') : null;
   const gateFile = useAnchor ? path.join(gatesDir, `script-gate-${process.pid}-${++gateSeq}-${Date.now()}`) : null;
   const anchorFile = useAnchor ? `${gateFile}.anchor` : null;
@@ -344,8 +345,15 @@ async function main() {
     });
   }
 
+  const INTERRUPT_REASONS = new Set(['SIGTERM', 'SIGINT', 'SIGHUP', 'cancelled', 'owner-lost', 'caller-disconnected']);
+
   async function finalizeAndExit(reason, exitCode) {
-    if (shutdownPromise) return shutdownPromise;
+    if (shutdownPromise) {
+      if (INTERRUPT_REASONS.has(reason) && finalExitCode === 0 && typeof exitCode === 'number' && exitCode !== 0) {
+        finalExitCode = exitCode;
+      }
+      return shutdownPromise;
+    }
     shutdownPromise = (async () => {
       shuttingDown = true;
       clearTimeout(deadlineTimer);
@@ -456,12 +464,9 @@ async function main() {
     finalizeAndExit('timeout', 124);
   }, timeoutMs);
 
-  const useCommandAnchor = !ownership.procAvailable;
-  const cmdGateFile = useCommandAnchor ? path.join(registryDir, 'gates', `cmd-gate-${process.pid}-${Date.now()}`) : null;
-  const cmdAnchorFile = useCommandAnchor ? `${cmdGateFile}.anchor` : null;
-  const cmdSpawnSpec = useCommandAnchor
-    ? ownership.buildAnchoredSpawn(command, args, { gateFile: cmdGateFile, anchorFile: cmdAnchorFile, anchorSecs })
-    : { command, args };
+  const cmdGateFile = path.join(registryDir, 'gates', `cmd-gate-${process.pid}-${Date.now()}`);
+  const cmdAnchorFile = `${cmdGateFile}.anchor`;
+  const cmdSpawnSpec = ownership.buildAnchoredSpawn(command, args, { gateFile: cmdGateFile, anchorFile: cmdAnchorFile, anchorSecs });
 
   commandChild = spawn(cmdSpawnSpec.command, cmdSpawnSpec.args, {
     cwd: commandCwd,
@@ -504,7 +509,7 @@ async function main() {
     finalizeAndExit('command-exit', status);
   });
 
-  if (useCommandAnchor && commandChild.pid) {
+  if (commandChild.pid) {
     const anchored = await ownership.completeAnchoredGroupAsync(commandChild.pid, cmdAnchorFile, cmdGateFile, {
       launchId,
       isCancelled: () => shuttingDown || commandFinished,

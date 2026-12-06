@@ -199,7 +199,7 @@ test('stale sweep recovers detached group with reaped leader and preserves unrel
     const result = script('h.runDir();', root);
     assert.equal(result.status, 0, result.stderr);
 
-    assert.equal(ownership.isAlive(grandchildPid), false, 'owned descendant must be killed');
+    assert.equal(ownership.isStopped(grandchildPid), true, 'owned descendant must be killed');
     assert.equal(ownership.isGroupStopped(leaderIdentity.pgid), true, 'owned group must be stopped');
     assert.equal(fs.existsSync(staleDir), false, 'stale dir must be removed');
     assert.equal(ownership.isStopped(unrelated.pid), false, 'unrelated process must survive');
