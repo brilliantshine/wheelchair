@@ -78,6 +78,7 @@ Empty.
 | F30 | Scope a normal limit continuation to the exact interrupted work and apply the closed-PR checkpoint to every tracked handoff. | New input, withdrawal and restart must preserve the original authority and visibility. | review-round-19 |
 | F31 | Preserve legacy limits at upgrade and finish a closed PR handoff through its last cleanup step. | Existing conversations can resume, and a stopped lead leaves a clear next step. | review-round-20 |
 | F32 | Apply legacy privacy at first render and distinguish PR closure before Done from work still owed after Done. | Upgrade and restart preserve private output, accepted completion, and the cards it still needs. | review-round-21 |
+| F33 | Bind the latest Done, fix instructions and account-limit handling to their exact work. | New work can proceed without reviving an older Check, missing the closure checkpoint or interrupting a newer turn. | review-round-22 |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -227,6 +228,10 @@ browser-local actions and technical retries as new inputs. A passive context can
    Use a stable queue identity. The trusted prompt names only the authorized work still due and
    expressly excludes withdrawn work. Retire a continuation solely for withdrawn work and
    preserve unrelated eligible work. Keep the same restriction when reconciling a late submit.
+   A stale limit boundary can update usage readings and retain the account's ordinary delivery
+   hold. It cannot end, switch, or bind a continuation to a newer active turn. Age out a hold
+   based only on such a reading without producing a continuation. Only an accepted, matching
+   limit boundary can authorize a switch or continuation for that work.
 
 On restart, tracked decisions use their saved state rather than the recent-message replay
 heuristic. This includes Fix it now, even when its only terminal evidence is the recorded public
@@ -398,6 +403,9 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   including the closure checkpoint and cleanup rules. A lead already running at upgrade
   needs those instructions on receipt, independently of its starting role text or user-input
   trailer. Apply the existing private-result publication rules to the contract.
+  Include the same closure checkpoint and cleanup instructions in the trusted inputs that
+  authorize tracked lead-run fixes, including Fix it now and after-Done fixes that have no
+  sub-lead result.
   Replace the lead protocol's pre-Done fallback to current settings for tracked work.
   Keep the existing fallbacks for legacy work without a recorded cycle. The handoff
   remains due until the governing cycle's required
@@ -445,6 +453,12 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   restart before any fallback to current settings. Keep it distinct from the public Done
   verification claim, which retains the existing exact-head evidence requirements and may be
   omitted. Apply the restart rule across these tracked completion paths.
+  An owed Check stays due while its Done remains current. A queued or active after-Done fix
+  does not supersede it. Save supersession of the older Check in the same transaction that
+  accepts a newer Done at a different exact head or member-head set. Retain any old evidence
+  as history, fence the older verifier cycle, and use the new cycle's requirements. A same-head
+  retry keeps the existing Check obligation. Keep any still-owed Two-part stub linked to its
+  original follow-up identity.
 - **Post-verification.** A running card suspends only while its exact-head bound verifier or saved
   launch is pending. Start the missing verifier on the existing card, reuse a valid active one,
   and retain its exact result through Finished, Done, and Check, including broken steps. Transfer
@@ -598,6 +612,9 @@ still due, and a tracked result delivered to a lead with pre-upgrade instruction
 Test first render after upgrade of a legacy continuation already queued or submitted, a
 mixed open and closed member set first found after restart, accepted closure while the
 verifier is waiting to start, and PR closure after Done with Check or the Two-part stub owed.
+Test restart between Done and Check with a queued fix that later posts a new Done, a tracked
+fix authorized in a pre-upgrade lead session, and a stale future-limit event after Send now
+with an eligible switch account and the newer turn still active.
 
 Run the affected fixtures in the existing isolated viewer and machine harnesses:
 
@@ -1006,6 +1023,14 @@ Intent review reported no findings.
 **Changed since Round 21:** Apply upgrade privacy to continuations already queued or submitted.
 Use the live closed-member rule before Done, revoke the affected verifier launch on closure,
 and preserve the cards an accepted Done still requires.
+
+Intent review reported no findings.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| Mechanics | major | A newer Done can strand the prior Check obligation (`viewer/app/cards.js:289–293`). | upheld | Retain the obligation while current and settle it as superseded atomically with a different-head Done. |
+| Mechanics | major | A tracked lead-run fix can omit closure instructions at upgrade (`protocol/app/lead.md:602–607`, `CONTRIBUTING.md:69`). | upheld | Attach the closure and cleanup contract to the trusted input authorizing the fix. |
+| Mechanics | major | A stale limit can request a switch that replaces a newer active pane (`viewer/app/sessions.js:856–887`, `machine/service.js:1120–1125`). | upheld | Preserve the usage reading and hold without switching or arming a continuation from the stale boundary. |
 
 ## Prior Work
 
