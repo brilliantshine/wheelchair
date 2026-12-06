@@ -1042,8 +1042,8 @@ class MachineService {
       if (created?.branch && input.role === 'worker') this.startingBranches.delete(created.branch);
     }
   }
-  launchEnv(session, adapter, codexHome, sessionTmpDir) {
-    const env = [['PATH', process.env.PATH || ''], ['WHEELCHAIR_LANE', '1'], ...(adapter.sessionNameEnv ? [['WHEELCHAIR_SESSION_NAME', session.name]] : []), ...(session.primary_worktree ? [['WHEELCHAIR_PRIMARY_WORKTREE', session.primary_worktree]] : []), ...(session.repos ? [['WHEELCHAIR_REPOS', Object.keys(session.repos).join(',')]] : []), ['WHEELCHAIR_STATE_DIR', this.stateDir], ['WHEELCHAIR_MACHINE_ORIGIN', `http://${this.config.host}:${this.config.port}`], ...(adapter.onTurnEnded ? [['WHEELCHAIR_ACCOUNT', session.account || defaultAccount(session.cli)], ['WHEELCHAIR_PANE_GENERATION', String(session.pane_generation || 1)]] : []), ...Object.entries(codexHome ? { ...adapter.loginEnv(session.account_dir), CODEX_HOME: codexHome } : adapter.loginEnv(session.account_dir))];
+  launchEnv(session, adapter, codexHome, sessionTmpDir, generation) {
+    const env = [['PATH', process.env.PATH || ''], ['WHEELCHAIR_LANE', '1'], ...(adapter.sessionNameEnv ? [['WHEELCHAIR_SESSION_NAME', session.name]] : []), ...(session.primary_worktree ? [['WHEELCHAIR_PRIMARY_WORKTREE', session.primary_worktree]] : []), ...(session.repos ? [['WHEELCHAIR_REPOS', Object.keys(session.repos).join(',')]] : []), ['WHEELCHAIR_STATE_DIR', this.stateDir], ['WHEELCHAIR_MACHINE_ORIGIN', `http://${this.config.host}:${this.config.port}`], ...(adapter.onTurnEnded ? [['WHEELCHAIR_ACCOUNT', session.account || defaultAccount(session.cli)], ['WHEELCHAIR_PANE_GENERATION', String(generation || session.pane_generation || 1)]] : []), ...Object.entries(codexHome ? { ...adapter.loginEnv(session.account_dir), CODEX_HOME: codexHome } : adapter.loginEnv(session.account_dir))];
     if (sessionTmpDir) {
       env.push(['TMPDIR', sessionTmpDir], ...Object.entries(adapter.tmpEnv?.(sessionTmpDir) || {}));
     }
@@ -1302,7 +1302,8 @@ class MachineService {
       session.model = resolvedModel; session.effort = resolvedEffort;
       session.ready = false; session.source_transcript = destination;
       session.transcript_source = { ...(session.transcript_source || {}), path: destination, ino: stat.ino };
-      session.pane_baseline = { generation: sw.target_generation || ((snapshot.pane_generation || 1) + 1), offset: stat.size };
+      const targetGeneration = sw.target_generation || ((snapshot.pane_generation || 1) + 1);
+      session.pane_baseline = { generation: targetGeneration, offset: stat.size };
       delete session.last_reading;
       for (const suffix of ['', '.context']) await fsp.unlink(path.join(this.stateDir, 'statusline', name + suffix)).catch(error => { if (error.code !== 'ENOENT') throw error; });
       if (sw.protected) sw.phase = 'prepared';
@@ -1314,7 +1315,7 @@ class MachineService {
         const rebuilt = await this.createMultiWorktree(rebuildInput, name);
         session.repos = rebuilt.repos; session.primary_worktree = rebuilt.primary_worktree;
       }
-      const launchInput = { ...session, model: resolvedModel, effort: resolvedEffort, project: input.project, project_dir: session.assistant && input.assistant === true ? path.join(this.stateDir, 'assistant') : input.project_dir };
+      const launchInput = { ...session, pane_generation: targetGeneration, model: resolvedModel, effort: resolvedEffort, project: input.project, project_dir: session.assistant && input.assistant === true ? path.join(this.stateDir, 'assistant') : input.project_dir };
       const prepared = await this.prepareLaunch(launchInput, session, adapter, session.worktree, promptPath, rolePrompt, true);
       if (sw.protected) {
         await this.assertProtectedIdle(session, adapter);
@@ -1329,7 +1330,7 @@ class MachineService {
       const result = await commandAsync('tmux', ['respawn-pane', '-k', '-t', `=${name}:`, prepared.commandText]);
       if (!result.ok) throw new Error(result.stderr.trim() || 'tmux respawn failed');
       respawned = true;
-      session.pane_generation = sw.target_generation || ((snapshot.pane_generation || 1) + 1);
+      session.pane_generation = targetGeneration;
       session.pane_started_ms = Date.now();
       if (session.role === 'lead' && typeof adapter?.onTurnEnded === 'function') {
         session.previous_pane = sw.source_pane || paneSnapshot(snapshot, session.cli, defaultAccount(session.cli));
@@ -1548,7 +1549,7 @@ class MachineService {
       } catch (error) { console.error("the key store on this machine can't be read"); }
     }
     const sessionTmpDir = this.tmpCleanup.ensureSessionDir(session.name);
-    const env = this.launchEnv(session, adapter, codexHome, sessionTmpDir);
+    const env = this.launchEnv(session, adapter, codexHome, sessionTmpDir, input.pane_generation);
     if (tools) {
       const started = Date.now();
       await this.win?.beforeLaunch(session, { windowsTools, wrappedTools });
@@ -1999,8 +2000,11 @@ class MachineService {
       recordSessionSubmit(session, trackingId, { id: trackingId, state: 'running', accepted: false, turnEndSeq: midTurn ? attemptEndSeq : null, at: new Date().toISOString() });
       await this.persistSessions();
       const createdAt = session.protected_submit?.created_at;
-      if (Number.isInteger(createdAt)) {
-        while (Date.now() <= createdAt) await new Promise(resolve => setTimeout(resolve, 1));
+      const createdAtMs = typeof createdAt === 'number'
+        ? (Number.isFinite(createdAt) ? createdAt : NaN)
+        : (typeof createdAt === 'string' ? Date.parse(createdAt) : NaN);
+      if (Number.isFinite(createdAtMs)) {
+        while (Date.now() <= createdAtMs) await new Promise(resolve => setTimeout(resolve, 1));
       }
     };
     let attemptEndSeq = session.turn_end_seq || 0;

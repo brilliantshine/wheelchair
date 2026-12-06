@@ -46,7 +46,7 @@ async function main() {
     hookTiming = buildBridgeHookTiming(raw, manifest, kind, item?.type, bridgeStartedAt);
   } catch { /* diagnostics must never block hook delivery */ }
   if (hookTiming) {
-    payloadItem = { ...item, hook_timing: hookTiming };
+    payloadItem = { ...payloadItem, hook_timing: hookTiming };
     try {
       emitLinuxBridgeBreadcrumb({ session, hook_timing: hookTiming });
     } catch { /* diagnostics must never block hook delivery */ }
