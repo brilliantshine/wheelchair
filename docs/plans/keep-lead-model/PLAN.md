@@ -10,12 +10,16 @@ created: 2026-12-05
 
 ## Open Questions
 
+### Q1. Does the fix have to prevent the first Luna turn?
+
+Codex 0.172.0 has no supported opt-out for its automatic TUI fallback. A Wheelchair guard can detect the changed rollout model and switch or pause the session, but the first Luna turn may have already run. Full prevention needs a Codex change that lets Wheelchair disable fallback. Recommend preserving the original requirement.
+
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| W1 | Codex 0.172.0 can [change the model and effort automatically inside the TUI](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/tui/src/app/backend_banner_fallback.rs#L46-L112). | Find a supported way to prevent that change for a GPT lead and check how limits are reported with it in effect. The versioned config schema did not surface an obvious toggle. | Yes | Open |
-| W2 | Normal switchover passes the saved model, while the machine supplies the effort from its session record. | Verify explicit resume overrides against a rollout that records a different model. Check what model and effort are available after session recovery. | No | Open |
+| W1 | Codex 0.172.0 can [change the model and effort automatically inside the TUI](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/tui/src/app/backend_banner_fallback.rs#L46-L112). | Check whether the installed release offers a per-session opt-out. | Yes | Found no supported opt-out in the installed release's feature list or the versioned schema. Promoted to Q1. |
+| W2 | The hub sends the model, and the machine uses its own saved effort. A session recovered from tmux can lack effort. | Verify the pinned model and effort on resume with a scratch rollout recording a different model. | Yes | Pass the hub's saved effort explicitly if recovery is in scope. Resume precedence still needs a wire test. |
 
 ## Decision Log
 
