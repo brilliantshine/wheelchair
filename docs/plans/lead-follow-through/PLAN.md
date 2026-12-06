@@ -664,9 +664,14 @@ preserve ordinary outstanding work on export, and use the verification cycle for
 
 ### Round 11 — 2026-12-05
 
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
 **Changed since Round 10:** Keep inconclusive exhausted chat exportable while protecting active
 work and unresolved dispatches. Persist exact verification and push evidence before dispatch.
 Transfer future notices and exact waits for every retained linked dependency.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
