@@ -51,6 +51,8 @@ Empty.
 | F3 | Reconcile linked input, answer, and start claims under their original identities before transferring work. | A restart or lost reply must preserve the user's decision without dispatching it twice. | review-round-1 |
 | F4 | Require exact links for waits and distinguish a pending verifier from a verifier step the lead still owes. | A wait should only suppress work the lead cannot currently advance. | review-round-1 |
 | F5 | Keep the current open approval usable after lead replacement when the approved plan is still current. | Keep the existing Start building button working through a restart while refusing stale or duplicate presses. | review-round-2 |
+| F6 | Preserve all unfinished acknowledged work and exact-head verifier findings through lead replacement. | A restart should preserve an outstanding correction and any broken check already found. | review-round-2 |
+| F7 | Resolve submit and dependent operations using proof for the individual input. | A shared turn ending or an operation still pending cannot establish delivery or consent. | review-round-2 |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -112,6 +114,14 @@ special, package coordinator, archived, and handed-off threads, role-only startu
 and technical retry messages. Scope the task to the received instruction and existing approvals. Ordinary
 chat has no new control or visible marker.
 
+Persist every unfinished acknowledged obligation in thread state with its original receipt,
+authorization, evidence, waits and remaining budget. On lead replacement, rebind the still-authorized
+obligations on acknowledgement of the trusted restart input, including ordinary chat, card actions,
+and child or peer asks. Restart context carries instructions only for pending work. If reconciliation
+confirms an old lead's input after the replacement's context has been sent, deliver a trusted
+continuation with the same identity once it is known to be unfinished. Do not replay the original input
+or grant new authority. A resolved obligation remains history.
+
 ### Receipts and evidence of a reply
 
 Give an opaque receipt ID to each input requiring the lead to respond or act: ordinary user chat, an
@@ -141,6 +151,12 @@ reconciles a pending transfer even when the machine already received the card ac
 holding one thread lock while acquiring the other. Recheck the existing peer route before delivery.
 An outbound linked answer to a child or peer uses the durable submit path even when its recipient
 would not otherwise open a lead receipt. A replayed acceptance settles only the linked ask.
+For a peer answer, save pending settlement atomically with the destination's acknowledged queue
+removal. Reconcile it into the thread that owes the answer, matching the original question and
+answer delivery IDs. Clear the pending settlement only after that thread durably closes the ask.
+Replaying a settlement is idempotent and cannot close another ask or submit another answer.
+A saved matching answer suspends reminder delivery for that ask while its delivery or settlement
+is pending. A definitive failure releases that specific wait.
 
 Purely browser-local presses, passive notices and retries of delivery itself do not create obligations. The ID
 is derived from the queued message ID. Add it and short completion instructions to the text submitted to
@@ -173,14 +189,22 @@ inspect rendered starting instructions for the updated contract. Cross-thread, w
 stale, and superseded receipts cannot settle current work. Repeat submissions of the same valid
 disposition are idempotent.
 
-If a disposition or typed resolve arrives before acknowledged delivery, the hub can durably stage it
+If a disposition, typed resolve, or explicitly receipt-linked card or session start arrives before
+acknowledged delivery, the hub can durably stage it
 against a known in-flight submit for that receipt. Validate the authenticated session, delivery
 identity and thread, and any target card, then store it under its original operation ID. A staged
 operation reports pending acceptance, with the card and obligation still unchanged. Apply it once
 only after verifying the original submit's acceptance, rechecking the normal role, receipt, card and
 authorization rules. Refuse unknown, canceled, mismatched and superseded operations. A definitively
 unaccepted input retires its staged operations without applying them. Use the existing machine card
-route and ensure retry of a lost response reports the saved pending or final result.
+and session routes and ensure retry of a lost response reports the saved pending or final result.
+While staged, do not publish the proposed card, change an existing card or launch a session.
+Document the pending response in the lead role: pending confers no authority and cannot advance
+a dependent step. Save the final applied or refused outcome and a trusted continuation in one
+thread write, carrying the original operation identity and exact result to the current lead or its
+replacement. This continuation wakes the linked work without opening another unrelated obligation.
+If a card answer or cancellation wins first, refuse the stale operation and let the lead act only
+on the recorded outcome.
 
 ### Build approval, PR readiness, and handoff
 
@@ -202,8 +226,13 @@ If an approval-linked child exists or is being reconciled, atomically transfer i
 question, failure, quiet-escalation and death destination to the current lead. Keep the original saved
 launch identity and original starter for launch replay and audit. A separate current recipient determines
 delivery after replacement. Move any queued matching notices once, keyed by original event IDs. The lead
-uses a stable attempt ID tied to the accepted approval card for the first sub-lead start. Persist the
-approval link and complete replayable machine request with the initial session row before dispatch,
+uses a stable attempt ID tied to the accepted approval card for the first sub-lead start.
+The first direct launch validates the same still-current accepted approval, plan revision and
+cancellation guards under the thread lock before any machine dispatch. Reject unlinked or stale
+first launches for tracked approvals. Keep the existing recovery authorization for a dead sub-lead:
+match its original approved build, verify the old child ended and the build is still current, and
+use a separate replacement attempt under that build instead of consuming the approval again.
+Persist the approval link and complete replayable machine request with the initial session row before dispatch,
 preserving the session name, token, worktree, and attempt. Clear the pending request only after storing
 the confirmed machine response or a definitive refusal. A live starting row with a pending request is
 neither a successful start nor a normal duplicate response; the timer and same-attempt command must route
@@ -257,6 +286,13 @@ Committing a phase change, pushing, or creating the PR individually leaves the l
 resumed, inspect the current branch, PR, checks, and cards and take only the next missing step. Include
 the structured receipt ID in its trusted input metadata so a terminal-only disposition can name it.
 Neither structured case uses the hidden receipt to claim successful completion.
+
+Keep the bound verifier, exact head or member commits, and its result and step evidence through
+card resolution, Done, and Check. Update the role's restart rules for a tracked handoff. Reuse
+a live bound verifier, and use the matching recorded outcome after it returns, including after
+a finished card was saved. Start a replacement only when the normal retry rules require one.
+Preserve recorded broken steps and their Fix it now action. Use the existing fallback for legacy
+cycles with no recoverable evidence and the existing stale-head and exact-head Skip handling.
 
 ### Waits and card answers
 
@@ -315,6 +351,11 @@ tracked inputs and recoveries. Write the claim for that session and submit ID be
 Persist definitive acceptance with the active-turn state before acknowledging. An accepted claim
 identifies its active generation. If its turn already ended, record the receipt against that completed
 generation and use its saved end state. Never mark the lead busy again or wait for another end event.
+Verify acceptance for the individual submit before applying that end state. Use a saved acceptance
+or positive evidence of the exact dispatched input attributable to its submit identity, such as a
+matching connector submission record. An end shared with an earlier input, including Send now
+while the earlier input runs, proves neither input delivery nor acceptance of the newer submit.
+If no positive evidence exists, preserve uncertainty.
 Save the association so either arrival order, acknowledgement first or completion first, produces the
 same result. A retry of a successful accepted claim returns that outcome without pasting. Separate the
 durable reservation from a durable dispatch-intent marker written before any tmux operation. A
@@ -355,8 +396,13 @@ assistant replies produced for the user, using the existing context-turn renderi
 (`connectors/hub-common.js:103–106`). Do not reuse a hidden system-message prefix that drops the entire
 turn. Quiet reconciliation of an already answered chat produces no public reply. For a private
 child-result turn, publish only the exact outcome reply the lead explicitly registers for that linked
-obligation, such as a terminal blocker. Never expose the private input, other replies, or tool steps from
-that turn. Invalidate cached chat parsing when its relevant publication metadata changes. Add chat tests
+obligation, such as a terminal blocker. Apply the same restriction to linked recovery and restart
+continuations of private work. Never expose the private input, other replies, or tool steps from
+those turns. Preserve regular replies on independently attributable ordinary user continuations.
+Exclude hidden continuation input, trusted trailers, receipt data and private tool arguments from
+public queue, sent, transcript, and export payloads. Use trusted metadata, with the original text
+preserved, to avoid dropping user-authored content that merely resembles a marker. Invalidate cached
+chat parsing when its relevant publication metadata changes. Add chat tests
 for an actual recovery reply and a blocker appearing without the internal prompt.
 
 ### Recovery limit
@@ -411,6 +457,14 @@ early disposition and typed resolve after a lost submit response, and an ignored
 submit. Exercise peer transfer failure between sender and recipient saves, delivery of linked child
 and peer answers after a lost acknowledgement, exact wait links on shared generations, a linked
 dismissal with the lead offline, and post-verification stops before verifier launch and after result.
+
+Test a prior turn end during an uncertain Send now submit, the crash between peer answer queue
+removal and ask settlement, and a replacement after acknowledgement of each ordinary tracked
+input class. Deliver a late reconciliation to an already-started replacement. Test the tracked
+post-verification restart after Finished and before Check with a saved broken step. Exercise a
+direct first launch after cancellation and an authorized dead-child replacement. Cover staged
+dependency cards and starts, a competing card answer before a staged resolve applies, and private
+recovery and restart publication through both chat and export.
 
 Run the affected fixtures in the existing isolated viewer and machine harnesses:
 
@@ -471,6 +525,21 @@ steps using the existing card.
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
 | Intent | blocking | Rejecting an eligible approval because its issuer was replaced can strand the existing button. | upheld | Preserve the valid current pin and approved plan revision, recheck Ready, and send the single accepted continuation to the current lead. |
+| Mechanics | major | A shared turn end can be mistaken for delivery of the uncertain Send now input. | upheld | Confirm the individual submit before using its generation's end state. |
+| Mechanics | major | Restart after peer answer acknowledgement can leave the original ask open. | upheld | Save a pending exact-ask settlement with the destination queue removal and retry it independently of answer submission. |
+| Mechanics | major | Replacement can lose acknowledged ordinary requests, decisions, and asks. | upheld | Store and rebind all unfinished receipts, including those whose acceptance is reconciled after replacement context. |
+| Mechanics | major | Existing restart instructions can discard an exact-head verifier result. | upheld | Update the role for tracked handoffs, retain results through Check, and keep the broken-check action. |
+| Mechanics | major | A direct first launch can bypass current-approval validation. | upheld | Validate before direct dispatch and distinguish a replacement of an ended sub-lead. |
+| Mechanics | major | Acting on a pending typed resolve can bypass the winning card decision. | upheld | Pending grants no authority. Save and deliver the final operation outcome before dependent work. |
+| Mechanics | major | Exact dependency links can arrive while the originating receipt is still pending. | upheld | Stage linked cards and launches in the same path and apply once after receipt acceptance. |
+| Mechanics | major | Private recovery can expose intermediate output or internal prompt text. | upheld | Apply exact publication rules across continuations and filter public queue, sent and export data. |
+
+### Round 3 — 2026-12-05
+
+**Changed since Round 2:** Preserve still-current approvals and validate the direct launch. Rebind
+all unfinished receipts. Confirm Send now acceptance per input and retain a peer answer's pending
+settlement. Stage early receipt-linked operations and deliver their final result. Retain exact-head
+step results through restart and apply private publication rules to continuations.
 
 ## Prior Work
 
