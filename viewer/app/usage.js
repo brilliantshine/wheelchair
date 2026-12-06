@@ -87,12 +87,14 @@ function buildPlacementReadings(data) {
     ...Object.keys(data.current_weekly || {}),
     ...Object.keys(data.weekly_probes || {}),
     ...Object.keys(data.probe_limits || {}),
+    ...Object.keys(data.recovery_limits || {}),
   ]);
   for (const id of ids) {
     const base = data.readings?.[id];
     const chosenWeek = chooseWeekly(data, id);
     const probeHold = data.probe_limits?.[id];
-    const limit = laterIso(base?.limited_until, probeHold && typeof probeHold === 'object' ? probeHold.limited_until : null);
+    const regularLimit = laterIso(base?.limited_until, probeHold && typeof probeHold === 'object' ? probeHold.limited_until : null);
+    const limit = laterIso(regularLimit, data.recovery_limits?.[id]?.limited_until);
     if (!base && !chosenWeek && !limit) continue;
     const entry = base ? { ...base } : { account: id };
     if (chosenWeek) entry.week = chosenWeek;
@@ -233,11 +235,90 @@ function migrateLegacyCurrentWeekly(data, id) {
     data.current_weekly[id] = { at: old.at, week: normalizeWeek(old.week) };
   }
 }
+// Recovery uses independently classified evidence, including probes that cannot replace
+// a live account's displayed reading and history. Null usage permission is informative.
+function recordOrdinary(data, reading) {
+  const at = Date.parse(reading.at);
+  if (reading.quota_bucket !== 'ordinary' || !Number.isFinite(at)) return false;
+  const ordinary = (data.ordinary_usage ||= {});
+  const previous = ordinary[reading.account];
+  const latest = Date.parse(previous?.reading?.at);
+  const decision = previous?.decision;
+  const updatesReading = !(latest >= at);
+  const updatesDecision = typeof reading.ordinary_allowed === 'boolean' && !(Date.parse(decision?.at) >= at);
+  const windows = { ...previous?.windows };
+  let updatesWindows = false;
+  for (const key of ['five_hour', 'week']) {
+    if (isValidWeek(reading[key]) && !(Date.parse(windows[key]?.at) >= at)) {
+      windows[key] = { at: reading.at, value: normalizeWeek(reading[key]) };
+      updatesWindows = true;
+    }
+  }
+  if (!updatesReading && !updatesDecision && !updatesWindows) return false;
+  ordinary[reading.account] = {
+    reading: updatesReading ? reading : previous.reading,
+    decision: updatesDecision ? { at: reading.at, allowed: reading.ordinary_allowed } : decision,
+    windows,
+  };
+  return true;
+}
+function ordinaryReading(entry) {
+  if (!entry) return null;
+  const reading = { ...entry.reading };
+  reading.five_hour = entry.windows?.five_hour?.value ?? null;
+  reading.week = entry.windows?.week?.value ?? null;
+  if (entry.decision?.allowed === false) reading.ordinary_allowed = false;
+  return reading;
+}
+async function recoveryReading(hub, account) {
+  return ordinaryReading((await store(hub)).ordinary_usage?.[account]);
+}
+async function recordRecoveryLimit(hub, reading) {
+  const { account, at, limited_until, quota_bucket } = reading;
+  if (!account || !Number.isFinite(Date.parse(at)) || !Number.isFinite(Date.parse(limited_until))) return;
+  await change(hub, (data) => {
+    const limits = (data.recovery_limits ||= {});
+    if (!(Date.parse(limits[account]?.at) > Date.parse(at))) {
+      limits[account] = { at, limited_until, quota_bucket: quota_bucket === 'ordinary' ? 'ordinary' : 'unknown' };
+    }
+  });
+}
+function positiveOrdinary(entry, since, now) {
+  const reading = entry?.reading;
+  if (!reading || !(Date.parse(reading.at) > since) || entry.decision?.allowed === false) return false;
+  if (Object.hasOwn(reading, 'ordinary_allowed')) return reading.ordinary_allowed === true;
+  const keys = ['five_hour', 'week'];
+  if (keys.some(key => entry.windows?.[key]?.value.used >= 100 && !reading[key])) return false;
+  return keys.some(key => {
+    const window = reading[key];
+    return isValidWeek(window) && window.used < 100 && (!window.resets_at || Date.parse(window.resets_at) > now);
+  });
+}
+async function recoveryPlacement(hub, accounts, { source, since, now = Date.now() }) {
+  const data = await store(hub);
+  const general = buildPlacementReadings(data);
+  const readings = {};
+  const eligible = accounts.filter(({ id }) => {
+    const entry = data.ordinary_usage?.[id];
+    const reading = readings[id] = ordinaryReading(entry) || general[id];
+    if (reading?.ordinary_allowed === false) return false;
+    if (id === source && !positiveOrdinary(entry, Date.parse(since), now)) return false;
+    const legacy = data.readings?.[id]?.quota_bucket !== 'ordinary';
+    const old = general[id];
+    const oldCap = old?.limited_until || ['five_hour', 'week'].some(key => old?.[key]?.used >= 100);
+    const legacyAt = laterIso(old?.at, laterIso(data.probe_limits?.[id]?.at, data.recovery_limits?.[id]?.at));
+    if (id !== source && legacy && oldCap && !positiveOrdinary(entry, Date.parse(legacyAt), now)) return false;
+    return true;
+  });
+  return { accounts: eligible, readings };
+}
 async function record(hub, reading, options = {}) {
+  if (reading.quota_bucket === 'reserve') return;
   const receivedAt = options?.receivedAt && Number.isFinite(Date.parse(options.receivedAt)) ? options.receivedAt : new Date().toISOString();
   const limitOnly = Boolean(options?.limitOnly);
   const newest = await change(hub, (data) => {
     const id = reading.account;
+    if (!limitOnly) recordOrdinary(data, reading);
     migrateLegacyCurrentWeekly(data, id);
     const old = data.readings[id];
     if (!old || Date.parse(reading.at) > Date.parse(old.at)) {
@@ -265,13 +346,13 @@ async function placementReadings(hub) {
   return buildPlacementReadings(data);
 }
 async function recordProbe(hub, reading, { publishCurrent = false, snapshotAtLaunch } = {}) {
-  if (!reading?.account) return false;
+  if (!reading?.account || reading.quota_bucket === 'reserve') return false;
   const id = reading.account;
   const probeMs = Date.parse(reading.at);
   if (!Number.isFinite(probeMs)) return false;
   let publishedSnapshot = false;
   const recorded = await change(hub, (data) => {
-    let any = false;
+    let any = recordOrdinary(data, reading);
     migrateLegacyCurrentWeekly(data, id);
     const old = data.readings[id];
     if (publishCurrent && sameSnapshot(old, snapshotAtLaunch) && (!old || probeMs > Date.parse(old.at))) {
@@ -342,9 +423,9 @@ async function adoptReportedPlan(hub, reading) {
 async function readings(hub) { return (await store(hub)).readings || {}; }
 async function lastChosen(hub) { return (await store(hub)).last_chosen || {}; }
 async function recordChosen(hub, provider, id) { return change(hub, (data) => { (data.last_chosen ||= {})[provider] = id; }); }
-async function machineAccounts(hub) {
+async function machineAccounts(hub, { fresh = false } = {}) {
   const previous = cache.get(hub);
-  if (previous && Date.now() - previous.at < 15000) return previous.promise;
+  if (!fresh && previous && Date.now() - previous.at < 15000) return previous.promise;
   const promise = (async () => {
     const machines = await hub.machines();
     const entries = await Promise.all(Object.keys(machines).map(async (name) => {
@@ -465,4 +546,4 @@ function weekKey(now) {
 async function alert(hub, now = Date.now()) { const { providers, seen } = await summary(hub, false, now); return { dot: Object.entries(providers).some(([p, f]) => (f.amber || f.below_notify) && seen[p] !== weekKey(now)) }; }
 async function seen(hub, now = Date.now()) { const { providers } = await summary(hub, false, now); await change(hub, (data) => { for (const [p, f] of Object.entries(providers)) if (f.amber || f.below_notify) data.seen[p] = weekKey(now); }); return { ok: true }; }
 function clearCache(hub) { cache.delete(hub); }
-module.exports = { clearCache, effective, hasRoom, forecast, belowMargin, record, recordProbe, probeState, placementReadings, readings, lastChosen, recordChosen, machineAccounts, spend, rank, summary, alert, seen };
+module.exports = { clearCache, effective, hasRoom, forecast, belowMargin, record, recordProbe, recordRecoveryLimit, recoveryReading, recoveryPlacement, probeState, placementReadings, readings, lastChosen, recordChosen, machineAccounts, spend, rank, summary, alert, seen };

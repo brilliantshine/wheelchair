@@ -126,6 +126,39 @@ async function chooseSwitch(hub, thread, target) {
   }
   return null;
 }
+async function chooseRecovery(hub, thread, target, { source, since, destination } = {}) {
+  if (target.provider !== 'gpt' || target.role !== 'lead') return null;
+  const [settings, machines, last, threads, machine] = await Promise.all([
+    settingsStore.load(hub), usage.machineAccounts(hub, { fresh: Boolean(destination) }),
+    usage.lastChosen(hub), hub.allThreads(), machineNameOf(hub, thread),
+  ]);
+  const candidates = providerAccounts(settings, threads, target.provider)
+    .filter(account => !destination || account.id === destination);
+  const now = Date.now();
+  const { accounts, readings } = await usage.recoveryPlacement(hub, candidates, { source, since, now });
+  let alternates = accounts.filter(account => account.id !== source);
+  const own = accounts.filter(account => account.id === source);
+  for (;;) {
+    const next = eligible => usage.rank(eligible, readings, machines, settings, machine, now, last).find(account => account.next);
+    const account = next(alternates) || next(own);
+    if (!account) return null;
+    const dir = account.id === 'default-gpt' ? null : `~/.wheelchair/accounts/${account.id}`;
+    try {
+      await hub.call(thread.machine, '/v1/preflight', 'POST', { dir });
+    } catch {
+      if (account.id === source) return null;
+      alternates = alternates.filter(candidate => candidate.id !== account.id);
+      continue;
+    }
+    const current = await settingsStore.load(hub);
+    const still = current.accounts.find(candidate => candidate.id === account.id && candidate.provider === 'gpt');
+    if (!still) return null;
+    const checked = await usage.recoveryPlacement(hub, [still], { source, since });
+    return usage.rank(checked.accounts, checked.readings, machines, current, machine).some(candidate => candidate.next)
+      ? { account }
+      : null;
+  }
+}
 async function choose(hub, thread, role, tier, constraints = {}) {
   let { provider, not_provider: excluded } = constraints;
   if ((provider || excluded) && (!['worker', 'reviewer', 'verifier'].includes(role) || (provider && excluded) || (provider && !Object.hasOwn(PROVIDERS, provider)) || (excluded && !Object.hasOwn(PROVIDERS, excluded)))) throw appError(400, 'invalid provider constraint');
@@ -213,4 +246,4 @@ async function choose(hub, thread, role, tier, constraints = {}) {
   const waitingProvider = strictReview || (isPinnedThreadLead(role, thread) ? thread.provider : role === 'worker' && provider && !margin[provider] ? provider : role === 'lead' ? order[0] || null : null);
   return { wait: { provider: waitingProvider, until: resets[0] || new Date(now + 60000).toISOString(), reason: `no ${relevant.length === 1 ? relevant[0] + ' account' : 'account'} has room` }, ...(signIn ? { signIn } : {}) };
 }
-module.exports = { preferenceRole, isPinnedThreadLead, expandOrder, chooseSwitch, choose, slotFor, reservedProvider, reviewFamilies, signInEligibility };
+module.exports = { preferenceRole, isPinnedThreadLead, expandOrder, chooseSwitch, chooseRecovery, choose, slotFor, reservedProvider, reviewFamilies, signInEligibility };
