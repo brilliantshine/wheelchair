@@ -314,7 +314,8 @@ test('launch loads primary tools and reports secondary and Windows tools', async
     const prepare = MachineService.prototype.prepareLaunch;
     await prepare.call(f.machine, input, session, adapter, session.worktree, path.join(f.root, 'prompt'), '', false);
     const config = JSON.parse(fs.readFileSync(path.join(f.root, 'state', 'settings', 'wc-test-lead.mcp.json'), 'utf8')).mcpServers;
-    assert.deepEqual(Object.keys(config), ['local']);
+    assert.deepEqual(Object.keys(config).sort(), f.machine.platform === 'linux' ? ['local', 'wheelchair-private-tools'] : ['local']);
+    if (f.machine.platform === 'linux') assert.match(config['wheelchair-private-tools'].args[5], /private-tool-bridge\.js$/);
     assert.equal(config.local.args[4], path.join(primary, 'bin/server'));
     assert.ok(session.project_tools.folder.some(x => x.text.includes('b: secondary repo')));
     assert.ok(session.project_tools.folder.some(x => x.text.includes('Windows tools are not supported')));

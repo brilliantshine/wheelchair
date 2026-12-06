@@ -10,11 +10,11 @@ Every stage reads rules from `protocol/` and writes state to `docs/plans/<slug>/
 |---|---|---|
 | Canonical rules | `protocol/` | an agent executing a stage |
 | Per-feature state | `docs/plans/<slug>/` | every stage |
-| Executable | `sensitivity/`, `install/`, `test-support/`, `connectors/`, `viewer/`, `machine/`, `sudo-helper/`, `install.sh` | commands, not guidance |
+| Executable | `sensitivity/`, `install/`, `test-support/`, `connectors/`, `viewer/`, `machine/`, `sudo-helper/`, `secret-helper/`, `install.sh` | commands, not guidance |
 
 The diagram-sensitivity dial is the deliberate exception: `sensitivity/set.sh` is the only writer of the region rendered from `protocol/sensitivity.md` into each present harness's global instruction file, loaded every turn in every project. That repo-owned region is overwritten on every run; other context-window rules belong in `protocol/`.
 
-The root sudo helper is the other reach outside the clone and the only part that runs as root. The user installs it as a system service with `sudo-helper/install.sh` from a root-owned copy agents cannot edit; `./install.sh` never installs or updates it.
+The administrator installs system services from protected copies agents cannot edit. The sudo helper runs as root. The private credential service runs as a dedicated user and uses administrator-managed certificates and sockets. `./install.sh` leaves both services to their own installers.
 
 **`status:` in `PLAN.md` is the state machine, not a label.** Stages refuse to run out of order; editing it to pass a gate skips the gate.
 
@@ -32,6 +32,7 @@ The root sudo helper is the other reach outside the clone and the only part that
 | `docs/` | — | plans, maps, proposals and known issues; state, not rules or contracts; `docs/guide/`: user guide, what wheelchair can do and how to approach things |
 | `machine/` | [AGENTS.md](machine/AGENTS.md) | session service, hooks, API and tests; runs as the `wheelchair-machine` user service |
 | `sudo-helper/` | [AGENTS.md](sudo-helper/AGENTS.md) | root sudo helper, run page, installer and tests |
+| `secret-helper/` | [AGENTS.md](secret-helper/AGENTS.md) | Linux private credential service, owner page, administrator setup and tests |
 | `viewer/` | [AGENTS.md](viewer/AGENTS.md) | viewer, server, hub app, pages, vendor and tests; runs as the `wheelchair-viewer` user service |
 
 ## Files at the root
@@ -40,7 +41,7 @@ The root sudo helper is the other reach outside the clone and the only part that
 |---|---|
 | `README.md` | workflow and usage for new readers |
 | `CONTRIBUTING.md` | conventions, sources of truth and validation |
-| `install.sh` | idempotent installer; updates harness and service state outside the tree, never the sudo helper |
+| `install.sh` | idempotent installer; updates harness and user services outside the tree |
 | `.gitignore` | generated dependencies, graphs, test output and scratch files |
 
 ## Navigation
@@ -59,6 +60,8 @@ bash install/test/run.sh              # presence-aware installer assertions, exi
 bash machine/test/run.sh              # the machine service, with fake tmux, CLIs and hub
 python3 -m unittest discover -s sudo-helper/test   # the root sudo helper, with shim runuser and sudo
 bash sudo-helper/test/install-test.sh              # the helper's installer, against a temp root
+python3 -m unittest discover -s secret-helper/test  # isolated private broker and HTTPS fixtures
+bash secret-helper/test/install-test.sh            # administrator setup fixture, against a temp root
 node --test test-support/test/*.test.js     # the shared test run folder
 bash test-support/smoke/run.sh        # hearth only
 bash test-support/smoke/live.sh       # hearth only, costs model turns

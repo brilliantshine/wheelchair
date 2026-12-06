@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Private secret entry — Mobile v3 (390×844)</title>
+<style>
+:root {
+  --bg: #14161a; --panel: #1c1f25; --panel-2: #23262d; --panel-3: #181a1e;
+  --line: #2a2f38; --line-2: #3a3f48;
+  --ink: #e6e8ec; --ink-2: #c5cad3; --dim: #8b929e;
+  --accent: #5b9dd9; --accent-hi: #a9cdf0; --accent-ink: #0e1114;
+  --accent-soft: #1a2230; --accent-line: #3a5778; --accent-text: #7fb4e6;
+  --good-soft: #1d2a23; --good-line: #3f7a5c; --good-text: #8fd0ad;
+  --bad-text: #e09a96;
+  --sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --panel-2: #edf0f4; --panel-3: #f2f4f7;
+    --line: #d8dee6; --line-2: #bfc8d4;
+    --ink: #161b22; --ink-2: #3d4754; --dim: #576371;
+    --accent: #2c6fb3; --accent-ink: #ffffff;
+    --accent-soft: #eaf2fb; --accent-line: #9bc0e6; --accent-text: #225a94;
+    --good-soft: #e3f2ea; --good-line: #8bc7a7; --good-text: #1f6642;
+    --bad-text: #a13430;
+  }
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; width: 390px; height: 844px; overflow: hidden;
+  background: var(--bg); color: var(--ink);
+  font: 14px/1.42 var(--sans);
+}
+main {
+  width: 390px; height: 844px;
+  padding: 14px 14px 16px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+
+.trust-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 7px 10px; border-radius: 8px;
+  background: var(--panel); border: 1px solid var(--line);
+}
+.trust-origin {
+  display: flex; align-items: center; gap: 6px;
+  font-family: var(--mono); font-size: 11.5px; color: var(--ink); font-weight: 600;
+}
+.trust-origin svg { flex: none; color: var(--good-text); }
+.signin-pill {
+  padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+  background: var(--good-soft); border: 1px solid var(--good-line); color: var(--good-text);
+  white-space: nowrap;
+}
+
+.page-head { display: flex; align-items: center; gap: 9px; }
+.lock-badge {
+  width: 28px; height: 28px; border-radius: 7px;
+  background: var(--accent-soft); border: 1px solid var(--accent-line); color: var(--accent-text);
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+}
+h1 { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.2; }
+.context { margin: 1px 0 0; font-size: 12px; color: var(--dim); }
+
+.panel-card {
+  padding: 11px 12px; border-radius: 10px;
+  background: var(--panel); border: 1px solid var(--line);
+}
+.field-label {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 12px; font-weight: 600; color: var(--ink); margin-bottom: 5px;
+}
+.dim-tag { font-size: 11px; font-weight: 400; color: var(--dim); }
+.code-input-row {
+  display: flex; align-items: center; gap: 6px;
+  padding: 4px 6px 4px 10px; min-height: 38px;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+}
+.code-val {
+  flex: 1; font-family: var(--mono); font-size: 13.5px; font-weight: 600; letter-spacing: .06em; color: var(--ink);
+}
+.input-tool {
+  min-height: 30px; padding: 0 9px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink-2);
+  font: inherit; font-size: 11.5px; font-weight: 500;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+
+.dest-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 7px 10px;
+  margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--line);
+}
+.dest-row { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.dest-row.span-2 { grid-column: 1 / -1; }
+.dest-label { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); }
+.dest-val { font-family: var(--mono); font-size: 12px; color: var(--ink); overflow-wrap: anywhere; }
+
+.lifecycle-note {
+  margin-top: 8px; padding: 7px 9px; border-radius: 7px;
+  background: var(--panel-3); border: 1px solid var(--line);
+  font-size: 11.5px; color: var(--ink-2); line-height: 1.38;
+}
+
+.input-wrap {
+  display: flex; align-items: center; gap: 6px;
+  padding: 4px 6px 4px 10px;
+  background: var(--bg); border: 1.5px solid var(--accent-line); border-radius: 8px;
+  min-height: 42px;
+}
+.masked-dots {
+  flex: 1; min-width: 0;
+  font-family: var(--mono); font-size: 14px; letter-spacing: .12em; color: var(--ink);
+}
+.form-actions {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+  margin-top: 10px;
+}
+.btn {
+  min-height: 42px; padding: 8px 12px; border-radius: 8px;
+  font: inherit; font-size: 14px; font-weight: 600;
+  border: 1px solid var(--line); background: transparent; color: var(--ink-2);
+  display: inline-flex; align-items: center; justify-content: center; text-decoration: none;
+}
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.small-danger {
+  min-height: 30px; padding: 3px 9px; font-size: 11.5px;
+  color: var(--bad-text); border-color: var(--line);
+}
+
+.owner-strip {
+  margin-top: auto; padding: 9px 11px; border-radius: 9px;
+  background: var(--panel-3); border: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.owner-strip-text { font-size: 11.5px; color: var(--ink-2); line-height: 1.35; }
+.owner-strip-text strong { color: var(--ink); font-size: 12px; display: block; }
+</style>
+</head>
+<body>
+<main>
+  <div class="trust-bar" aria-label="Private entry identity and sign-in">
+    <span class="trust-origin">
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+        <rect x="3" y="7" width="10" height="7" rx="1.5"/>
+        <path d="M5 7V5a3 3 0 0 1 6 0v2"/>
+      </svg>
+      workstation · trusted bookmark
+    </span>
+    <span class="signin-pill">Owner signed in</span>
+  </div>
+
+  <div class="page-head">
+    <div class="lock-badge" aria-hidden="true">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7">
+        <rect x="3" y="7" width="10" height="7" rx="1.5"/>
+        <path d="M5 7V5a3 3 0 0 1 6 0v2"/>
+      </svg>
+    </div>
+    <div>
+      <h1>Private secret entry</h1>
+      <p class="context">Sync billing invoices · Atlas</p>
+    </div>
+  </div>
+
+  <!-- Step 1: Request code + verified destination -->
+  <section class="panel-card" aria-label="Request code and approved destination">
+    <div class="field-label">
+      <span>Request code</span>
+      <span class="dim-tag">Pending expires in 54m (1h limit)</span>
+    </div>
+    <div class="code-input-row">
+      <span class="code-val">7K4M-9P2X</span>
+      <button class="input-tool" type="button">Change</button>
+    </div>
+
+    <div class="dest-grid">
+      <div class="dest-row">
+        <span class="dest-label">Tool</span>
+        <span class="dest-val">invoice-sync</span>
+      </div>
+      <div class="dest-row">
+        <span class="dest-label">Machine</span>
+        <span class="dest-val">workstation</span>
+      </div>
+      <div class="dest-row">
+        <span class="dest-label">Approved host</span>
+        <span class="dest-val">api.stripe.com</span>
+      </div>
+      <div class="dest-row">
+        <span class="dest-label">Key name</span>
+        <span class="dest-val">STRIPE_API_KEY</span>
+      </div>
+      <div class="dest-row span-2">
+        <span class="dest-label">Allowed operation</span>
+        <span class="dest-val">GET /v1/invoices (read-only lookup)</span>
+      </div>
+    </div>
+
+    <div class="lifecycle-note">
+      Supplied key stays available for up to <strong>8 hours</strong>, and clears on <strong>service restart or removal</strong>. Status only returns to the thread.
+    </div>
+  </section>
+
+  <!-- Step 2: Separate masked key entry (shown after sign-in & approval) -->
+  <form class="panel-card" aria-label="Masked secret entry">
+    <div class="field-label">
+      <label for="secret-input" style="margin:0;">Secret value</label>
+      <span class="dim-tag">Pasted text · masked</span>
+    </div>
+    <div class="input-wrap" id="secret-input">
+      <span class="masked-dots" aria-label="Masked secret value">••••••••••••••••</span>
+      <button class="input-tool" type="button">Show</button>
+      <button class="input-tool" type="button">Clear</button>
+    </div>
+
+    <div class="form-actions">
+      <button class="btn" type="button">Cancel</button>
+      <button class="btn primary" type="submit">Submit</button>
+    </div>
+  </form>
+
+  <!-- Concise owner removal control for active keys -->
+  <section class="owner-strip" aria-label="Active key removal">
+    <div class="owner-strip-text">
+      <strong>Active key: invoice-sync</strong>
+      api.stripe.com · clears in 7h 40m or on restart
+    </div>
+    <button class="btn small-danger" type="button">Remove</button>
+  </section>
+</main>
+</body>
+</html>

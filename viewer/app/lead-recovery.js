@@ -335,6 +335,7 @@ function markSubmittedSent(thread, target, entry, at = new Date().toISOString())
       text: entry.text,
       source: entry.source,
       ...(entry.submit_id ? { submit_id: entry.submit_id } : {}),
+      ...(entry.private_secret_notice ? { private_secret_notice: true } : {}),
       at,
     });
   }
@@ -377,10 +378,12 @@ async function reconcileQueuedSubmits(hub, thread, target) {
       break;
     }
     if (sub.state === 'unknown') {
-      // Machine never accepted it; clear submit_id if it wasn't accepted and keep queued.
-      delete entry.submit_id;
+      // The machine did not report acceptance. Private notices keep their persisted ID for replay.
+      if (!entry.private_secret_notice) {
+        delete entry.submit_id;
+        changed = true;
+      }
       remaining.push(entry);
-      changed = true;
       continue;
     }
     if (sub.state === 'running' || sub.state === 'done' || sub.state === 'aborted') {

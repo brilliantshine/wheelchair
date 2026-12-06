@@ -195,3 +195,39 @@ test('researcher receives project overrides with read-only Codex', () => {
   assert.deepEqual(result.argv.slice(0, 5), ['codex', '-s', 'read-only', '-a', 'never']);
   assert.ok(result.argv.includes('mcp_servers.project_local.command="node"'));
 });
+
+test('machine-owned private-tools bridge uses separate bounded headroom without exempting unmarked declarations', () => {
+  const { privateToolsEntry, PRIVATE_TOOLS_MARKER, PRIVATE_TOOLS_RESERVED } = require('../lib/private-secret');
+  const nearLimit = { names: ['existing'], servers: { existing: { command: 'node', args: ["'".repeat(16200)] } } };
+  const overLimit = { names: ['existing'], servers: { existing: { command: 'node', args: ["'".repeat(16500)] } } };
+  const bridge = privateToolsEntry({ socketPath: '/run/wheelchair-secret/machine.sock' });
+
+  const retained = command(input, session, worktree, { tools: true, mcp: nearLimit, extraServers: [bridge] });
+  assert.ok(retained.argv.includes('mcp_servers.project_existing.command="node"'));
+  assert.ok(retained.argv.includes('mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=260'));
+  assert.deepEqual(retained.loaded.map(x => x.name), ['existing', PRIVATE_TOOLS_RESERVED]);
+  assert.deepEqual(retained.warnings, []);
+
+  const unmarked = { name: PRIVATE_TOOLS_RESERVED, folder: 'bridge', entry: { type: 'stdio', command: bridge.entry.command, args: [...bridge.entry.args], env: {} } };
+  const rejectedUnmarked = command(input, session, worktree, { tools: true, mcp: nearLimit, extraServers: [unmarked] });
+  assert.ok(rejectedUnmarked.argv.includes('mcp_servers.project_existing.command="node"'));
+  assert.ok(!rejectedUnmarked.argv.some(arg => arg.includes('mcp_servers.project_wheelchair-private-tools.')));
+  assert.deepEqual(rejectedUnmarked.warnings, [{ names: [PRIVATE_TOOLS_RESERVED], text: `tool ${PRIVATE_TOOLS_RESERVED}: left out on Codex: over Codex's launch size limit` }]);
+
+  const secondBridge = privateToolsEntry({ socketPath: '/run/wheelchair-secret/machine.sock' });
+  const onlyOneExempt = command(input, session, worktree, { tools: true, mcp: nearLimit, extraServers: [bridge, secondBridge] });
+  assert.deepEqual(onlyOneExempt.loaded.map(x => x.name), ['existing', PRIVATE_TOOLS_RESERVED]);
+  assert.deepEqual(onlyOneExempt.warnings, [{ names: [PRIVATE_TOOLS_RESERVED], text: `tool ${PRIVATE_TOOLS_RESERVED}: left out on Codex: over Codex's launch size limit` }]);
+
+  const oversizedBridge = { name: PRIVATE_TOOLS_RESERVED, folder: 'bridge', entry: { type: 'stdio', command: 'node', args: ["'".repeat(3000)], env: {} } };
+  Object.defineProperty(oversizedBridge, PRIVATE_TOOLS_MARKER, { value: true });
+  const bounded = command(input, session, worktree, { tools: true, mcp: nearLimit, extraServers: [oversizedBridge] });
+  assert.ok(!bounded.argv.some(arg => arg.includes('mcp_servers.project_wheelchair-private-tools.')));
+  assert.deepEqual(bounded.warnings, [{ names: [PRIVATE_TOOLS_RESERVED], text: `tool ${PRIVATE_TOOLS_RESERVED}: left out on Codex: over Codex's launch size limit` }]);
+
+  const droppedProject = command(input, session, worktree, { tools: true, mcp: overLimit, extraServers: [bridge] });
+  assert.ok(!droppedProject.argv.some(arg => arg.includes('mcp_servers.project_existing.')));
+  assert.ok(droppedProject.argv.includes('mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=260'));
+  assert.deepEqual(droppedProject.loaded.map(x => x.name), [PRIVATE_TOOLS_RESERVED]);
+  assert.deepEqual(droppedProject.warnings, [{ names: ['existing'], text: 'existing: skipped on Codex: .mcp.json is too large to pass on the command line' }]);
+});

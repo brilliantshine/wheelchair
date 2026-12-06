@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>After-status &amp; pasted-key warning — Thread v2 (390×844)</title>
+<style>
+:root {
+  --bg: #14161a; --panel: #1c1f25; --panel-2: #23262d; --panel-3: #181a1e;
+  --line: #2a2f38; --line-2: #3a3f48;
+  --ink: #e6e8ec; --ink-2: #c5cad3; --dim: #8b929e;
+  --accent: #5b9dd9; --accent-ink: #0e1114; --accent-soft: #1a2230; --accent-line: #3a5778;
+  --accent-text: #7fb4e6; --accent-chip: #1f2b3a;
+  --good: #4ea87b; --good-bg: #172019; --good-line: #3f7a5c;
+  --good-soft: #1d2a23; --good-text: #8fd0ad;
+  --warn: #d9a441; --warn-bg: #241f15; --warn-line: #5c4a24; --warn-tint: #1a1813;
+  --human: #23303f; --code-bg: #23262d;
+  --sans: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --panel-2: #edf0f4; --panel-3: #f2f4f7;
+    --line: #d8dee6; --line-2: #bfc8d4;
+    --ink: #161b22; --ink-2: #3d4754; --dim: #576371;
+    --accent: #2c6fb3; --accent-ink: #ffffff; --accent-soft: #eaf2fb; --accent-line: #9bc0e6;
+    --accent-text: #225a94; --accent-chip: #e4eef9;
+    --good: #2d8659; --good-bg: #eef7f2; --good-line: #8bc7a7;
+    --good-soft: #e3f2ea; --good-text: #1f6642;
+    --warn: #a66f0c; --warn-bg: #fdf6e7; --warn-line: #e4c686; --warn-tint: #faf5ea;
+    --human: #dde9f6; --code-bg: #edf0f4;
+  }
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; width: 390px; height: 844px; overflow: hidden;
+  background: var(--bg); color: var(--ink);
+  font: 14px/1.45 var(--sans);
+}
+.phone { display: flex; flex-direction: column; width: 390px; height: 844px; }
+
+.thread-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px; background: var(--bg); border-bottom: 1px solid var(--line);
+  flex: none;
+}
+.back {
+  width: 28px; height: 36px; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 20px; color: var(--ink-2); text-decoration: none; flex: none;
+}
+.title-block { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.thread-title-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.thread-title-line h1 {
+  margin: 0; font-size: 15px; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.lead-chip {
+  font-size: 11px; padding: 1px 7px; border-radius: 999px;
+  background: var(--accent-chip); border: 1px solid var(--accent-line); color: var(--accent-text);
+  white-space: nowrap;
+}
+.meta {
+  font-family: var(--mono); font-size: 11px; color: var(--dim);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.btn {
+  font: inherit; font-size: 12px; min-height: 36px; padding: 5px 10px; border-radius: 8px;
+  border: 1px solid var(--line); background: transparent; color: var(--ink-2);
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none;
+}
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn.menu-btn { min-width: 38px; padding: 0; font-size: 18px; color: var(--ink); }
+
+.chat-wrap {
+  flex: 1; min-height: 0; overflow: hidden;
+  padding: 12px; display: flex; flex-direction: column; gap: 11px;
+}
+
+.card {
+  background: var(--panel); border: 1.5px solid var(--line);
+  border-radius: 12px; padding: 11px 13px;
+}
+.card-after { border-color: var(--good-line); }
+.eyebrow {
+  font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--dim);
+}
+.eyebrow.good { color: var(--good-text); }
+.eyebrow.warn { color: var(--warn); }
+.after-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.badge {
+  font-size: 11px; padding: 2px 8px; border-radius: 999px;
+  border: 1px solid var(--line); color: var(--dim); white-space: nowrap;
+}
+.badge.good { color: var(--good-text); border-color: var(--good-line); background: var(--good-soft); }
+.after-title { margin-top: 4px; font-size: 14px; font-weight: 600; }
+.after-sub { margin-top: 3px; font-size: 12.5px; color: var(--ink-2); line-height: 1.4; }
+.after-sub code { font-family: var(--mono); font-size: 11.5px; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+
+.bubble-human {
+  align-self: flex-end; max-width: 88%; padding: 9px 12px;
+  border-radius: 12px 12px 4px 12px; background: var(--human);
+  font-size: 13px; line-height: 1.45;
+}
+.lead-by { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); }
+.lead-avatar {
+  width: 22px; height: 22px; border-radius: 50%;
+  background: var(--accent-chip); border: 1px solid var(--accent-line); color: var(--accent-text);
+  font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center;
+}
+.warning-card {
+  background: var(--warn-tint); border: 1.5px solid var(--warn-line);
+  border-radius: 12px; padding: 11px 13px; margin-top: -3px;
+}
+.warning-card h3 { margin: 3px 0 5px; font-size: 14px; font-weight: 600; }
+.warning-card p { margin: 0 0 7px; font-size: 12.5px; color: var(--ink-2); line-height: 1.42; }
+.dest-pill {
+  padding: 6px 9px; border-radius: 8px;
+  background: var(--panel); border: 1px solid var(--line);
+  font-family: var(--mono); font-size: 11.5px; color: var(--ink);
+}
+.warning-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
+
+.composer {
+  flex: none; padding: 8px 12px 12px;
+  background: var(--bg); border-top: 1px solid var(--line);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.draft-warn {
+  padding: 8px 11px; border-radius: 10px;
+  background: var(--warn-bg); border: 1px solid var(--warn-line);
+  display: flex; flex-direction: column; gap: 5px;
+}
+.draft-warn-head {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 12.5px; font-weight: 600; color: var(--warn);
+}
+.draft-warn-body { font-size: 12px; color: var(--ink-2); line-height: 1.38; }
+.draft-warn-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn.warn-action {
+  min-height: 30px; padding: 3px 10px; font-size: 12px;
+  background: var(--panel); border-color: var(--warn-line); color: var(--ink);
+}
+.send-row {
+  display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: end;
+}
+.ta-fake {
+  min-height: 44px; padding: 10px 12px; border-radius: 10px;
+  border: 1.5px solid var(--warn-line); background: var(--panel); color: var(--ink-2);
+  font-size: 13px; display: flex; align-items: center;
+}
+.icon-btn {
+  width: 44px; height: 44px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink-2);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.send-btn {
+  width: 44px; height: 44px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--panel-2); color: var(--dim);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+</style>
+</head>
+<body>
+<div class="phone">
+  <div class="thread-head">
+    <a class="back" href="#" aria-label="Back">‹</a>
+    <div class="title-block">
+      <div class="thread-title-line">
+        <h1>Sync billing invoices</h1>
+        <span class="lead-chip">Lead: Atlas</span>
+      </div>
+      <div class="meta">billing-sync · main</div>
+    </div>
+    <div style="display:flex;gap:6px;">
+      <span class="btn">Files</span>
+      <span class="btn menu-btn" aria-label="Menu">⋯</span>
+    </div>
+  </div>
+
+  <main class="chat-wrap">
+    <!-- After-status card: status only -->
+    <section class="card card-after" aria-label="Completed secret entry">
+      <div class="after-row">
+        <span class="eyebrow good">Private secret request</span>
+        <span class="badge good">Supplied · status only</span>
+      </div>
+      <div class="after-title">STRIPE_API_KEY</div>
+      <div class="after-sub"><code>invoice-sync</code> · <code>api.stripe.com</code> · <code>workstation</code>. Status returned to thread; value never entered chat.</div>
+    </section>
+
+    <!-- Post-exposure scenario: existing chat message was NOT scrubbed -->
+    <div class="bubble-human">
+      Here is the webhook key for invoice-sync (example key omitted from mockup)
+    </div>
+
+    <div class="lead-by">
+      <span class="lead-avatar">A</span>
+      <span>Atlas</span>
+    </div>
+
+    <!-- Replacement card offered ONLY for a supported, owner-approved destination -->
+    <section class="warning-card" aria-label="Post-exposure warning and replacement">
+      <div class="eyebrow warn">Secret detected in chat</div>
+      <h3>Rotate that key and replace privately</h3>
+      <p>Your message looks like a secret key. I omitted it from my reply, though chat history still holds what was sent — rotate it if you can.</p>
+      <div class="dest-pill">Supported: invoice-sync · api.stripe.com · workstation</div>
+      <div class="warning-actions">
+        <a class="btn primary" href="#">Open private entry</a>
+        <button class="btn" type="button">Dismiss</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Pre-send composer warning -->
+  <footer class="composer">
+    <div class="draft-warn" role="alert">
+      <div class="draft-warn-head">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M8 2L1.5 13.5h13L8 2z"/><path d="M8 6.5v3.5M8 11.8v.2"/>
+        </svg>
+        <span>Looks like an API key — not saved as draft</span>
+      </div>
+      <div class="draft-warn-body">Sending a secret in chat exposes it to the thread and agent. Clear the box and use private entry for an approved tool.</div>
+      <div class="draft-warn-actions">
+        <button class="btn warn-action" type="button">Clear box</button>
+        <button class="btn warn-action" type="button">Use private entry</button>
+      </div>
+    </div>
+
+    <div class="send-row">
+      <div class="ta-fake">Draft paused before sending…</div>
+      <div class="icon-btn" aria-label="Attach">
+        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+          <path d="M11.5 4.5L6 10a2 2 0 0 1-2.8-2.8l6-6a3.2 3.2 0 0 1 4.5 4.5l-6.2 6.2a4.5 4.5 0 0 1-6.4-6.4L7 0"/>
+        </svg>
+      </div>
+      <div class="send-btn" aria-label="Send disabled">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M8 13V3M3 7l5-4 5 4"/>
+        </svg>
+      </div>
+    </div>
+  </footer>
+</div>
+</body>
+</html>

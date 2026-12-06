@@ -325,7 +325,7 @@ async function main(argv) {
 if (require.main === module) {
   main(process.argv.slice(2)).catch((error) => {
     if (['assistant', 'project-lead', 'package'].includes(process.argv[2])) process.stdout.write(`${JSON.stringify({ ok: false, ...((process.argv[2] === 'assistant' && process.argv[3] === 'consult') || (process.argv[2] === 'project-lead' && process.argv[3] === 'consult-reply') ? { consultation_result: true } : {}), error: ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND'].includes(error.code) ? 'hub unavailable' : error.message })}\n`);
-    else { process.stderr.write(`wc: ${error.message}\n`); process.exitCode = 1; }
+    else { process.stderr.write(`wc: ${error.message}\n`); process.exitCode = Number.isInteger(error.exitCode) && error.exitCode > 0 ? error.exitCode : 1; }
   });
 }
 

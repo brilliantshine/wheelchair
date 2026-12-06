@@ -97,7 +97,7 @@ else
 fi
 export WHEELCHAIR_NODE_CONCURRENCY="$node_concurrency"
 
-names=(viewer-browser viewer-node machine test-support sensitivity codex install sudo-helper)
+names=(viewer-browser viewer-node machine test-support sensitivity codex install sudo-helper secret-helper)
 results=()
 times=()
 all_pass=0
@@ -125,10 +125,11 @@ run_suite() {
   if [[ $result -ne 0 ]]; then all_pass=1; fi
 }
 
-sudo_suite() {
-  python3 -m unittest discover -s sudo-helper/test
+helper_suite() {
+  local directory=$1
+  python3 -m unittest discover -s "$directory/test"
   local python_result=$?
-  bash sudo-helper/test/install-test.sh
+  bash "$directory/test/install-test.sh"
   local install_result=$?
   if [[ $python_result -ne 0 ]]; then return "$python_result"; fi
   return "$install_result"
@@ -140,7 +141,8 @@ run_suite 3 test-support node --test --test-concurrency="$node_concurrency" test
 run_suite 4 sensitivity bash sensitivity/test/run.sh
 run_suite 5 codex bash codex/test/run.sh
 run_suite 6 install bash install/test/run.sh
-run_suite 7 sudo-helper sudo_suite
+run_suite 7 sudo-helper helper_suite sudo-helper
+run_suite 8 secret-helper helper_suite secret-helper
 wait "$browser_pid"
 browser_pid=
 read -r browser_result browser_seconds < "$log_dir/.browser-result.$$" 2>/dev/null

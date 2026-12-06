@@ -187,6 +187,10 @@ async function chatWithSnapshot(hub, id) {
   publicThread.sent = (thread.sent || []).filter(entry => entry.source !== 'consultation');
   delete publicThread._assistant_notices;
   delete publicThread._assistant_notice_episodes;
+  delete publicThread.local_run_id;
+  delete publicThread.private_secret_admissions;
+  delete publicThread.private_secret_admissions_by_delivery;
+  delete publicThread.private_secret_notice_keys;
   for (const field of privateCompletionFields) delete publicThread[field];
   for (const field of require('./packages.js').privateFields) delete publicThread[field];
   if (require('./assistant.js').special(thread)) delete publicThread.board;
