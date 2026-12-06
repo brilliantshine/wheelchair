@@ -252,7 +252,7 @@ function refreshProjectTools(thread) {
 }
 
 function publicSession(session) {
-  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, restart_hold, restart_attempt, launch_confirmed, awaiting_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, ...value } = session;
+  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, restart_hold, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, ...value } = session;
   if (value.queue) value.queue = value.queue.filter(entry => entry.source !== 'consultation');
   if (sign_in_request?.active) value.waiting_for_sign_in = true;
   return value;
@@ -792,12 +792,17 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   );
   if (next.restart_context) {
     target.applied_restart_submit_id = next.submit_id;
-    if (alreadyEndedRestart && hasEndBoundary) {
-      if (endMatched) {
-        target.min_turn_end_seq = Math.max(Number.isInteger(target.min_turn_end_seq) ? target.min_turn_end_seq : -Infinity, submitResult.turn_end_seq);
-      } else {
-        target.awaiting_turn_end_seq = submitResult.turn_end_seq;
+    if (alreadyEndedRestart) {
+      delete target.awaiting_restart_context_start_seq;
+      if (hasEndBoundary) {
+        if (endMatched) {
+          target.min_turn_end_seq = Math.max(Number.isInteger(target.min_turn_end_seq) ? target.min_turn_end_seq : -Infinity, submitResult.turn_end_seq);
+        } else {
+          target.awaiting_turn_end_seq = submitResult.turn_end_seq;
+        }
       }
+    } else if (hasStartBaseline) {
+      target.awaiting_restart_context_start_seq = submitResult.turn_start_seq;
     }
     if (!needsRestartEndEvidence(target)) delete target.applied_turn_end_seqs;
   }
@@ -951,13 +956,13 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
   }
   const limit = type === 'limit-hit' ? payload.limited_until : payload.reading?.limited_until;
   const limitEnded = type === 'limit-hit' || Boolean(payload.reading?.limited_until);
-  if (limit && Date.parse(limit) > Date.now()) {
-    if (!staleTurnEnd) endTurn(target, new Date().toISOString());
+  if (!staleTurnEnd && limit && Date.parse(limit) > Date.now()) {
+    endTurn(target, new Date().toISOString());
     const readings = await usage.readings(hub);
     const prior = readings[target.account] || { account: target.account, machine: thread.machine, five_hour: null, week: null };
     await usage.record(hub, { ...prior, at: new Date(Math.max(Date.now(), Date.parse(prior.at) + 1 || 0)).toISOString(), limited_until: limit }, { receivedAt, limitOnly: true });
     target.limited_until = limit;
-    if (target.live && !target.switching && connectors.byProvider(target.provider)?.capabilities.liveSwitch) {
+    if (target.live && !target.restart_hold && !target.switching && connectors.byProvider(target.provider)?.capabilities.liveSwitch) {
       const selection = await chooseSwitch(hub, thread, target);
       if (selection) {
         const id = crypto.randomUUID(), from = target.account, account = selection.account;
@@ -967,25 +972,19 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
         pendingSwitch = { id, from, account, request: { machine: thread.machine, body: { switch_id: id, account: { id: account.id, dir: account.id === `default-${target.provider}` ? null : `~/.wheelchair/accounts/${account.id}` }, model: target.model ?? null, ...sessionProject(thread) } } };
       }
     }
-    if (!staleTurnEnd) {
-      target.turn_ended = true;
-      target.turn_ended_at = new Date().toISOString();
-    }
-  } else if (limitEnded && limit && Date.parse(limit) <= Date.now()) {
+    target.turn_ended = true;
+    target.turn_ended_at = new Date().toISOString();
+  } else if (!staleTurnEnd && limitEnded && limit && Date.parse(limit) <= Date.now()) {
     delete target.limited_until;
-    if (!staleTurnEnd) {
-      endTurn(target, new Date().toISOString());
-      target.turn_ended = true;
-      target.turn_ended_at = new Date().toISOString();
-      if (target.live) await enqueue(hub, thread, target.name, 'Continue.', 'app', true, { save: false, deliver: false });
-    }
+    endTurn(target, new Date().toISOString());
+    target.turn_ended = true;
+    target.turn_ended_at = new Date().toISOString();
+    if (target.live) await enqueue(hub, thread, target.name, 'Continue.', 'app', true, { save: false, deliver: false });
   }
-  if (type === 'turn-failed') {
-    if (!staleTurnEnd) {
-      endTurn(target, new Date().toISOString());
-      target.turn_ended = true;
-      target.turn_ended_at = new Date().toISOString();
-    }
+  if (type === 'turn-failed' && !staleTurnEnd) {
+    endTurn(target, new Date().toISOString());
+    target.turn_ended = true;
+    target.turn_ended_at = new Date().toISOString();
     if (target.started_by) {
       const starter = await enqueue(hub, thread, resolveLeadRecipient(thread, target.started_by), `[wc:from app] your session ${target.name}'s turn failed: ${payload.error}`, 'app', false, { save: false, deliver: false });
       deliveryTargets.add(starter.name);
@@ -1010,18 +1009,16 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
     target.status = 'ready';
     markIdleIfFresh(target);
   }
-  if (turnEnded) {
-    if (!staleTurnEnd) {
-      endTurn(target, new Date().toISOString());
-      target.turn_ended = true;
-      target.turn_ended_at = new Date().toISOString();
-    }
+  if (turnEnded && !staleTurnEnd) {
+    endTurn(target, new Date().toISOString());
+    target.turn_ended = true;
+    target.turn_ended_at = new Date().toISOString();
     target.context_tokens = Number.isInteger(payload.context_tokens) ? payload.context_tokens : null;
     for (const key of ['cli_session_id', 'codex_thread_id', 'agy_conversation_id']) if (payload[key]) target[key] = payload[key];
     if (target.role === 'lead') for (const card of thread.cards) if (card.kind === 'needs' && card.title === "The lead's turn failed" && !card.answered) card.answered = true;
     const reportTarget = payload.interrupted || limitEnded || Date.parse(target.limited_until) > Date.now() ? null : await deliverReport(hub, thread, target, payload);
     if (reportTarget) deliveryTargets.add(reportTarget.name);
-    if (!staleTurnEnd && !payload.interrupted) quiet.arm(hub, target);
+    if (!payload.interrupted) quiet.arm(hub, target);
   }
   if (type === 'compact-ended') {
     target.compacting = false;
@@ -1042,7 +1039,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
   }
   // Claude says when it asks for permission but not when the prompt goes; a turn that ends
   // means the prompt was answered, so it clears the hold and the card too.
-  if (['ready', 'prompt-cleared', 'permission-cleared'].includes(type) || (turnEnded && target.permission_open)) {
+  if (['ready', 'prompt-cleared', 'permission-cleared'].includes(type) || (!staleTurnEnd && turnEnded && target.permission_open)) {
     target.permission_open = false;
     if (target.needs_open) {
       target.needs_open = false;
@@ -1069,6 +1066,15 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
   const appliedTurnEnd = !staleTurnEnd && (turnEnded || type === 'turn-failed' || appliedLimit);
   if (Number.isInteger(target.awaiting_turn_end_seq) && appliedTurnEnd && payload.turn_end_seq === target.awaiting_turn_end_seq) {
     delete target.awaiting_turn_end_seq;
+    target.min_turn_end_seq = Math.max(Number.isInteger(target.min_turn_end_seq) ? target.min_turn_end_seq : -Infinity, payload.turn_end_seq);
+  }
+  if (
+    Number.isInteger(target.awaiting_restart_context_start_seq)
+    && appliedTurnEnd
+    && Number.isInteger(payload.turn_end_seq)
+    && payload.turn_end_seq > target.awaiting_restart_context_start_seq
+  ) {
+    delete target.awaiting_restart_context_start_seq;
     target.min_turn_end_seq = Math.max(Number.isInteger(target.min_turn_end_seq) ? target.min_turn_end_seq : -Infinity, payload.turn_end_seq);
   }
   if (appliedTurnEnd && Number.isInteger(payload.turn_end_seq)) {

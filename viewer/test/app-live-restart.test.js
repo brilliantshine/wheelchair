@@ -1104,3 +1104,86 @@ test('permanent eligibility loss retires dispatched replacement and concurrent s
   assert.equal(after._live_restart.state, 'failed');
   assert.equal(after._live_restart.recovery, true);
 });
+
+test('early limit-hit hook before adoption records limit/turn evidence without requesting switch, while post-adoption limit-hit can switch', async () => {
+  const { hub, machine } = await makeFixture({
+    accounts: [
+      { id: 'default-claude', cli: 'claude', logged_in: true },
+      { id: 'alt-claude', cli: 'claude', logged_in: true },
+    ],
+  });
+  await settingsStore.update(hub, (s) => {
+    s.accounts.push({ id: 'alt-claude', provider: 'claude', name: 'Alt Claude', plan: 'unknown', weight: 1, paused: false });
+  });
+  await seedLiveThread(hub, { id: 't-early-limit' });
+
+  let startEnteredResolve;
+  const startEntered = withTimeout(new Promise((r) => { startEnteredResolve = r; }), 5000, 'start entered');
+  let resolveStart;
+  machine.startHandler = (body) => new Promise((r) => {
+    startEnteredResolve();
+    resolveStart = () => r({
+      name: body.name,
+      role: 'lead',
+      thread_id: 't-early-limit',
+      restart_attempt: body.restart_attempt,
+      cli: body.cli,
+      account: body.account.id,
+      model: body.model,
+      status: 'ready',
+      worktree: '/tmp/wt/t-early-limit',
+    });
+  });
+
+  const restartP = api(hub, 'POST', '/threads/t-early-limit/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-early-limit' });
+  await startEntered;
+
+  const replacementName = 'wc-t-early-limit-lead';
+  const earlyLimit = new Date(Date.now() + 3600_000).toISOString();
+  await hub.event({
+    thread_id: 't-early-limit',
+    session: replacementName,
+    type: 'limit-hit',
+    limited_until: earlyLimit,
+    turn_end_seq: 1,
+    delivery_id: 'd-early-limit-1',
+  });
+
+  // Give any accidental setImmediate(requestSwitch) a chance to run if it were scheduled.
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(machine.calls.some((c) => c.route.endsWith('/switch')), false);
+  let mid = await hub.thread('t-early-limit');
+  let replacement = mid.sessions.find((s) => s.name === replacementName);
+  assert.equal(replacement.restart_hold, true);
+  assert.equal(replacement.switching, undefined);
+  assert.equal(replacement.limited_until, earlyLimit);
+  assert.equal(replacement.turn_ended, true);
+
+  resolveStart();
+  const res = await withTimeout(restartP, 5000, 'early limit restart');
+  assert.equal(res.status, 200);
+  assert.equal(res.body.state, 'succeeded');
+  assert.equal(machine.calls.some((c) => c.route.endsWith('/switch')), false);
+
+  const postLimit = new Date(Date.now() + 7200_000).toISOString();
+  await hub.event({
+    thread_id: 't-early-limit',
+    session: replacementName,
+    type: 'limit-hit',
+    limited_until: postLimit,
+    turn_end_seq: 2,
+    delivery_id: 'd-post-limit-2',
+  });
+
+  const switchCall = await until(
+    () => machine.calls.find((c) => c.route === `/v1/sessions/${replacementName}/switch`),
+    { label: 'post-adoption switch dispatch' },
+  );
+  assert.equal(switchCall.body.account.id, 'alt-claude');
+  const after = await until(async () => {
+    const t = await hub.thread('t-early-limit');
+    const s = t.sessions.find((item) => item.name === replacementName);
+    return s?.account === 'alt-claude' ? s : null;
+  }, { label: 'account updated after switch' });
+  assert.equal(after.restart_hold, undefined);
+});

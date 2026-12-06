@@ -1020,3 +1020,109 @@ test('(3d) restart_context end floor persists across recent-buffer rollover in b
     assert.equal(stored.sessions[1].min_turn_end_seq, 7);
   }
 });
+
+test('(3e) restart_context receipt with only turn_start_seq updates durable floor on forwarded end without holding mid-turn sends, and blocks stale replay including limit-hit', async () => {
+  const { hub, machine } = await makeFixture();
+  machine.status.claude = { installed: true, logged_in: true };
+  machine.status.accounts = [
+    { id: 'default-claude', cli: 'claude', logged_in: true },
+    { id: 'alt-claude', cli: 'claude', logged_in: true },
+  ];
+  await settings.update(hub, (s) => {
+    s.accounts.push({ id: 'alt-claude', provider: 'claude', name: 'Alt Claude', plan: 'unknown', weight: 1, paused: false });
+  });
+
+  const now = new Date().toISOString();
+  await hub.state.save({
+    id: 't-start-only',
+    title: 'Start Only',
+    machine: 'hub',
+    project: '/tmp/proj',
+    cli: 'claude',
+    sessions: [{
+      name: 'lead-1',
+      role: 'lead',
+      provider: 'claude',
+      account: 'default-claude',
+      live: true,
+      ready: true,
+      turn_ended: true,
+      queue: [
+        { id: 'ctx-1', text: '[wc:context restart] state', source: 'context', restart_context: true, at: now },
+        { id: 'mid-1', text: 'mid-turn steer', source: 'user', at: now },
+      ],
+    }],
+    cards: [],
+    pinned: {},
+    queues: {},
+    delivered_ids: [],
+  });
+
+  machine.submitHandler = (_route, body) => (body.restart_context ? { ok: true, turn_start_seq: 4 } : { ok: true });
+
+  // 1. First receipt carries only turn_start_seq while first context turn is active
+  let t = await hub.thread('t-start-only');
+  assert.equal(await sessions.deliver(hub, t, t.sessions[0]), true);
+  let saved = await hub.thread('t-start-only');
+  assert.equal(saved.sessions[0].turn_ended, false);
+  assert.equal(saved.sessions[0].awaiting_turn_end_seq, undefined);
+  assert.equal(saved.sessions[0].min_turn_end_seq, 4);
+  assert.equal(saved.sessions[0].awaiting_restart_context_start_seq, 4);
+
+  // Private tracking is not exposed publicly and mid-turn sends are not held
+  const chatMid = await api(hub, 'GET', '/threads/t-start-only/chat');
+  assert.equal(chatMid.body.thread.restart_send_now_blocked, false);
+  assert.equal(Object.hasOwn(chatMid.body.thread.sessions[0], 'awaiting_restart_context_start_seq'), false);
+  assert.equal(await sessions.deliver(hub, saved, saved.sessions[0], { midTurn: true }), true);
+  saved = await hub.thread('t-start-only');
+  assert.equal(saved.sessions[0].queue.length, 0);
+
+  // 2. First legitimate forwarded terminal event strictly after start baseline updates durable floor & clears tracking
+  await hub.event({
+    thread_id: 't-start-only',
+    session: 'lead-1',
+    type: 'turn-ended',
+    turn_end_seq: 5,
+    delivery_id: 'd-ctx-end-5',
+  });
+  saved = await hub.thread('t-start-only');
+  assert.equal(saved.sessions[0].turn_ended, true);
+  assert.equal(saved.sessions[0].min_turn_end_seq, 5);
+  assert.equal(saved.sessions[0].awaiting_restart_context_start_seq, undefined);
+
+  // 3. Newer turn begins (with an unanswered failure card to verify work/card state stays intact on stale replay)
+  saved.cards.push({ id: 'card-fail-1', kind: 'needs', title: "The lead's turn failed", answered: false });
+  await hub.state.save(saved);
+  await sessions.enqueue(hub, await hub.thread('t-start-only'), 'lead-1', 'newer turn work', 'user', false, { save: true, deliver: true });
+  saved = await hub.thread('t-start-only');
+  assert.equal(saved.sessions[0].turn_ended, false);
+
+  // 4. Replay of earlier end with a new delivery ID must not change turn or work/card state
+  await hub.event({
+    thread_id: 't-start-only',
+    session: 'lead-1',
+    type: 'turn-ended',
+    turn_end_seq: 5,
+    delivery_id: 'd-replay-end-5',
+  });
+  saved = await hub.thread('t-start-only');
+  assert.equal(saved.sessions[0].turn_ended, false);
+  assert.equal(saved.cards.find((c) => c.id === 'card-fail-1').answered, false);
+
+  // 5. Stale limit-bearing replay with a new delivery ID must not change turn, limit, or switch state
+  const futureLimit = new Date(Date.now() + 3600_000).toISOString();
+  await hub.event({
+    thread_id: 't-start-only',
+    session: 'lead-1',
+    type: 'limit-hit',
+    limited_until: futureLimit,
+    turn_end_seq: 5,
+    delivery_id: 'd-replay-limit-5',
+  });
+  await new Promise((r) => setTimeout(r, 40));
+  saved = await hub.thread('t-start-only');
+  assert.equal(saved.sessions[0].turn_ended, false);
+  assert.equal(saved.sessions[0].limited_until, undefined);
+  assert.equal(saved.sessions[0].switching, undefined);
+  assert.equal(machine.calls.some((c) => c.route.endsWith('/switch')), false);
+});
