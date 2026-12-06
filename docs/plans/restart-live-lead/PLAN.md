@@ -240,7 +240,7 @@ created: 2026-12-06
 
 ### Round 13 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 12:** Honor recorded Deferred removals before a later approval, recover an unfinished relay after an intermediate agent fails, document approval validity, and record the machine submit-receipt risk.
 
