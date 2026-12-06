@@ -255,7 +255,7 @@ created: 2026-12-06
 
 ### Round 14 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 13:** Retry ordinary automatic switch eligibility after a definite receipt refusal and discover confirmed loss of the original pane even without a saved stop record.
 
