@@ -60,7 +60,7 @@ function buildNodeOptions(existing, preloadPath) {
 
 async function runBoundedScript(scriptPath, env, cwd, childStdio, timeoutMs, launchId, registryDir, onRecord) {
   let gateSeq = 0;
-  const anchorSecs = Math.min(3600, Math.max(30, Math.ceil(timeoutMs / 1000) + 30));
+  const anchorSecs = Math.max(30, Math.ceil(timeoutMs / 1000) + 30);
   const useAnchor = Boolean(registryDir);
   const gatesDir = useAnchor ? path.join(registryDir, 'gates') : null;
   const gateFile = useAnchor ? path.join(gatesDir, `script-gate-${process.pid}-${++gateSeq}-${Date.now()}`) : null;
@@ -118,11 +118,12 @@ async function runBoundedScript(scriptPath, env, cwd, childStdio, timeoutMs, lau
     });
 
     if (useAnchor && child.pid) {
-      ownership.completeAnchoredGroupAsync(child.pid, anchorFile, gateFile, { launchId, isCancelled: () => settled })
+      ownership.acquireAnchoredGroupAsync(child.pid, anchorFile, { launchId, isCancelled: () => settled })
         .then(anchored => {
           if (!settled && anchored) {
             record = anchored;
             if (onRecord) onRecord(record);
+            ownership.releaseGate(gateFile);
           }
         })
         .catch(() => {});
@@ -204,7 +205,7 @@ async function main() {
   let shutdownPromise = null;
 
   const launchId = crypto.randomUUID();
-  const anchorSecs = Math.min(3600, Math.max(30, Math.ceil((timeoutMs + graceMs + killWaitMs) / 1000) + 30));
+  const anchorSecs = Math.max(30, Math.ceil((timeoutMs + graceMs + killWaitMs) / 1000) + 30);
   const childEnv = { ...process.env };
   delete childEnv[registry.WATCHDOG_ROLE_ENV];
   childEnv[registry.REGISTRY_ENV] = registryDir;
@@ -510,7 +511,7 @@ async function main() {
   });
 
   if (commandChild.pid) {
-    const anchored = await ownership.completeAnchoredGroupAsync(commandChild.pid, cmdAnchorFile, cmdGateFile, {
+    const anchored = await ownership.acquireAnchoredGroupAsync(commandChild.pid, cmdAnchorFile, {
       launchId,
       isCancelled: () => shuttingDown || commandFinished,
     });
@@ -518,6 +519,7 @@ async function main() {
       commandRecord = anchored;
       meta.commandIdentity = commandRecord;
       registry.writeMeta(registryDir, meta);
+      ownership.releaseGate(cmdGateFile);
     }
   }
 }

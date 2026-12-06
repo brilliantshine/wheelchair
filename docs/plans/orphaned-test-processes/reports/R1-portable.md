@@ -2,17 +2,18 @@
 
 ## Changes by file
 
-- `test-support/process-ownership.js` (committed in `622b25705`):
-  - Added `captureAnchorIdentity`, `snapshotGroupMembers`, `isOnlyAnchorAlive`, `stopAnchor`, `buildAnchoredSpawn`, `releaseGate`, `completeAnchoredGroupSync`, and `completeAnchoredGroupAsync`.
+- `test-support/process-ownership.js`:
+  - Added `captureAnchorIdentity`, `snapshotGroupMembers`, `isOnlyAnchorAlive`, `stopAnchor`, `buildAnchoredSpawn`, `releaseGate`, `acquireAnchoredGroupSync`, and `acquireAnchoredGroupAsync`.
+  - Split identity acquisition from gate release: `acquireAnchoredGroup{Sync,Async}` returns a verified `record` with a live `anchor` only when `captureAnchorIdentity` and `verifyIdentity(record)` succeed, leaving gate release to the caller after publishing the registry record.
   - Updated `captureIdentity` to accept an optional verified `anchor` object and include it in `members` and `record.anchor`.
 - `test-support/supervised-registry.js` (committed in `622b25705`):
   - Updated `registerGroup` to accept a pre-captured `metadata.identity` or `metadata.anchor`.
 - `test-support/detached-preload.js`:
-  - Uses release-gated `/bin/sleep` group anchoring for detached `spawn` and `fork` on both `/proc` and `ps` backends so reaped-launcher descendants that filter their environment remain anchored via retained verified ownership rather than marker-only matching.
+  - Uses release-gated `/bin/sleep` group anchoring (`acquireAnchoredGroupSync` -> `registry.registerGroup` -> `releaseGate`) for detached `spawn` and `fork` on both `/proc` and `ps` backends so reaped-launcher descendants that filter their environment remain anchored via retained verified ownership rather than marker-only matching, and only releases the gate after publishing a verified anchored record.
   - Skips spawning an anchor for nested `supervised-watchdog` launches (`opts.env[WATCHDOG_ROLE_ENV] === '1'`) so the anchor never holds a `lockFd` open past watchdog exit.
   - On `child.once('exit')`, calls `ownership.stopAnchor(record)` when `ownership.isOnlyAnchorAlive(record)` is true so clean child exits stop the anchor promptly and unregister the group.
 - `test-support/supervised-watchdog.js`:
-  - Uses release-gated `/bin/sleep` group anchoring for `runBoundedScript` and `main` (`commandChild`) on both `/proc` and `ps` backends.
+  - Uses release-gated `/bin/sleep` group anchoring (`acquireAnchoredGroupAsync` -> `registry.writeMeta` -> `releaseGate`) for `runBoundedScript` and `main` (`commandChild`) on both `/proc` and `ps` backends, publishing the verified anchored identity before releasing the payload gate and keeping the anchor bounded above `timeoutMs + graceMs + killWaitMs`.
   - Quotes `preloadPath` in `buildNodeOptions` (`--require "..."` with `"` and `\` escaped) so paths containing spaces do not fail with `MODULE_NOT_FOUND`.
   - In `finalizeAndExit`, if an interrupt/cancellation signal (`SIGTERM`, `SIGINT`, `SIGHUP`, `cancelled`, `owner-lost`, `caller-disconnected`) arrives while an already-started successful cleanup (`finalExitCode === 0`) is in progress, retains the non-zero interrupt status while finishing cleanup.
   - In `cleanupOwnedWork`, calls `ownership.snapshotGroupMembers(t)` on every verified group target before sending `SIGTERM`.

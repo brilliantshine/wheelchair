@@ -384,18 +384,19 @@ function cleanupGateFile(filePath) {
   try { fs.unlinkSync(filePath); } catch {}
 }
 
-function finalizeAnchoredGroup(leaderPid, anchorPid, gateFile, anchorFile, launchId) {
-  const leaderInfo = getProcessInfo(leaderPid);
-  const anchor = anchorPid
-    ? captureAnchorIdentity(anchorPid, leaderPid, leaderInfo ? leaderInfo.sid : null)
-    : null;
-  const record = captureIdentity(leaderPid, { group: true, launchId, anchor });
-  releaseGate(gateFile);
+function buildAnchoredIdentity(leaderPid, anchorPid, anchorFile, launchId) {
   cleanupGateFile(anchorFile);
+  if (!anchorPid) return null;
+  const leaderInfo = getProcessInfo(leaderPid);
+  if (!leaderInfo || isZombieState(leaderInfo.state) || leaderInfo.state === 'X') return null;
+  const anchor = captureAnchorIdentity(anchorPid, leaderPid, leaderInfo.sid);
+  if (!anchor) return null;
+  const record = captureIdentity(leaderPid, { group: true, launchId, anchor });
+  if (!record || !record.anchor || !verifyIdentity(record)) return null;
   return record;
 }
 
-function completeAnchoredGroupSync(leaderPid, anchorFile, gateFile, { launchId = null, timeoutMs = 2000 } = {}) {
+function acquireAnchoredGroupSync(leaderPid, anchorFile, { launchId = null, timeoutMs = 2000 } = {}) {
   const deadline = Date.now() + timeoutMs;
   let anchorPid = null;
   while (Date.now() < deadline) {
@@ -404,10 +405,10 @@ function completeAnchoredGroupSync(leaderPid, anchorFile, gateFile, { launchId =
     if (isStopped(leaderPid)) break;
     sleepSync(10);
   }
-  return finalizeAnchoredGroup(leaderPid, anchorPid, gateFile, anchorFile, launchId);
+  return buildAnchoredIdentity(leaderPid, anchorPid, anchorFile, launchId);
 }
 
-async function completeAnchoredGroupAsync(leaderPid, anchorFile, gateFile, { launchId = null, timeoutMs = 2000, isCancelled = null } = {}) {
+async function acquireAnchoredGroupAsync(leaderPid, anchorFile, { launchId = null, timeoutMs = 2000, isCancelled = null } = {}) {
   const deadline = Date.now() + timeoutMs;
   let anchorPid = null;
   while (Date.now() < deadline) {
@@ -417,7 +418,7 @@ async function completeAnchoredGroupAsync(leaderPid, anchorFile, gateFile, { lau
     if (isStopped(leaderPid)) break;
     await new Promise(resolve => setTimeout(resolve, 10));
   }
-  return finalizeAnchoredGroup(leaderPid, anchorPid, gateFile, anchorFile, launchId);
+  return buildAnchoredIdentity(leaderPid, anchorPid, anchorFile, launchId);
 }
 
 module.exports = {
@@ -441,6 +442,6 @@ module.exports = {
   waitStoppedAsync,
   buildAnchoredSpawn,
   releaseGate,
-  completeAnchoredGroupSync,
-  completeAnchoredGroupAsync,
+  acquireAnchoredGroupSync,
+  acquireAnchoredGroupAsync,
 };

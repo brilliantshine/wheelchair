@@ -20,7 +20,7 @@ if (forkGateFile) {
   let anchorChild = null;
   if (forkAnchorFile) {
     const rawSecs = Number(process.env.WHEELCHAIR_SUPERVISED_ANCHOR_SECS);
-    const anchorSecs = Number.isInteger(rawSecs) && rawSecs >= 30 && rawSecs <= 3600 ? rawSecs : 300;
+    const anchorSecs = Number.isInteger(rawSecs) && rawSecs >= 30 ? rawSecs : 300;
     try {
       anchorChild = cp.spawn('/bin/sleep', [String(anchorSecs)], {
         detached: false,
@@ -71,7 +71,7 @@ if (registryDir && !isWatchdog && !globalThis.__wheelchairDetachedPreloadInstall
 
   function getAnchorSecs() {
     const raw = Number(process.env.WHEELCHAIR_SUPERVISED_ANCHOR_SECS);
-    return Number.isInteger(raw) && raw >= 30 && raw <= 3600 ? raw : 300;
+    return Number.isInteger(raw) && raw >= 30 ? raw : 300;
   }
 
   function registerAndRelease(child, command, kind, gateFile, anchorFile = null) {
@@ -79,8 +79,11 @@ if (registryDir && !isWatchdog && !globalThis.__wheelchairDetachedPreloadInstall
     const launchId = process.env.WHEELCHAIR_SUPERVISED_LAUNCH_ID || null;
     let record;
     if (anchorFile) {
-      const identity = ownership.completeAnchoredGroupSync(child.pid, anchorFile, gateFile, { launchId });
-      record = registry.registerGroup(registryDir, child.pid, { command, kind, launchId, identity });
+      const identity = ownership.acquireAnchoredGroupSync(child.pid, anchorFile, { launchId });
+      if (identity) {
+        record = registry.registerGroup(registryDir, child.pid, { command, kind, launchId, identity });
+        if (record && gateFile) ownership.releaseGate(gateFile);
+      }
     } else {
       record = registry.registerGroup(registryDir, child.pid, { command, kind, launchId });
       if (record && gateFile) ownership.releaseGate(gateFile);
