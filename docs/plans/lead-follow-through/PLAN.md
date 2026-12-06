@@ -57,6 +57,7 @@ Empty.
 | F9 | Carry valid waits, results, and receipt links through account changes and replacement. Require exact output attribution when a turn combines private and ordinary work. | A change of session or account must preserve outstanding work and the privacy of internal messages. | review-round-3 |
 | F10 | Keep the agreed scope, including peer-lead questions. Continue reviewing the revised plan. | Collin chose to keep the behavior together after discussing a separate plan for peer questions. | user |
 | F11 | Apply the same continuation rules at each existing restart, limit, and peer delivery boundary. | The user's work and privacy need the same treatment whichever existing path resumes or ends a turn. | review-round-4 |
+| F12 | Persist delivery and visibility outcomes independently of active queues and unfinished work. | A queue exit, completed receipt, or restart must not change what was delivered or what can appear in chat. | review-round-5 |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -158,7 +159,10 @@ thread write. Deliver under the recipient lock using the sender thread and origi
 stable transfer key. Save recipient deduplication with its queue write, including a held queue for an
 offline peer. Retire the sender's pending transfer only after recipient persistence. The retry timer
 reconciles a pending transfer even when the machine already received the card acknowledgement. Avoid
-holding one thread lock while acquiring the other. Recheck the existing peer route before delivery.
+holding one thread lock while acquiring the other. Under the recipient lock, look up the transfer
+key before checking route eligibility. Return the saved outcome for an existing transfer, including
+later held removal or acknowledgement, even if the route no longer accepts new entries. Recheck the
+route only for a new delivery.
 An outbound linked answer to a child or peer uses the durable submit path even when its recipient
 would not otherwise open a lead receipt. A replayed acceptance settles only the linked ask.
 For a peer answer, save pending settlement atomically with the destination's acknowledged queue
@@ -167,6 +171,13 @@ answer delivery IDs. Clear the pending settlement only after that thread durably
 Replaying a settlement is idempotent and cannot close another ask or submit another answer.
 A saved matching answer suspends reminder delivery for that ask while its delivery or settlement
 is pending. A definitive failure releases that specific wait.
+If a linked answer leaves the active queue with uncertain delivery, save an exact uncertainty
+settlement alongside its outbox entry and route it to the lead owed that ask. It releases the
+delivery wait but requires reconciliation with the preserved original answer before further action.
+Do not close the ask as delivered or automatically submit another answer. If evidence confirms
+acceptance, settle the exact ask. If evidence definitively rules out delivery, allow the lead to
+send an answer through the normal route. Otherwise let the lead report the uncertainty or retain a
+real dependency without repeating the answer.
 If a peer route is definitively refused before recipient persistence, save a failure settlement with
 the pending transfer's terminal outcome. If archive or handoff removes a held linked answer after
 recipient persistence, save the failure settlement with that removal before completing the transition.
@@ -319,6 +330,10 @@ resumed, inspect the current branch, PR, checks, and cards and take only the nex
 the structured receipt ID in its trusted input metadata so a terminal-only disposition can name it.
 Neither structured case uses the hidden receipt to claim successful completion.
 
+Update multi-repo PR readiness recovery in the lead role. A current accepted Done covering all
+local tips satisfies readiness, while a tracked handoff still checks its required exact-head
+Check and Two-part stub. Post just the missing cards from the saved result and exact heads.
+
 Keep the bound verifier, exact head or member commits, and its result and step evidence through
 card resolution, Done, and Check. Update the role's restart rules for a tracked handoff. Reuse
 a live bound verifier, and use the matching recorded outcome after it returns, including after
@@ -328,6 +343,11 @@ delivery to the replacement lead and move already queued matching notices once. 
 starter and launch identity. For that verifier, the quiet detector selects the current recipient
 and links its escalation to the exact handoff. On delivery wake that work, including when the
 replacement already ended on the wait.
+If no replacement is live when the verifier reaches starter escalation, save the exact pending
+escalation in thread state even if the existing system Needs card is already shown. Deliver it
+once after replacement binds the handoff if the verifier still owes a result. A later matching
+result or terminal event supersedes the saved escalation. Keep the existing user-visible quiet
+card lifecycle.
 Preserve recorded broken steps and their Fix it now action. Use the existing fallback for legacy
 cycles with no recoverable evidence and the existing stale-head and exact-head Skip handling.
 
@@ -440,10 +460,12 @@ to manufacture completion events.
 Give recovery prompts a trusted internal transcript marker that hides the input but preserves any
 assistant replies produced for the user, using the existing context-turn rendering as a precedent
 (`connectors/hub-common.js:103–106`). Do not reuse a hidden system-message prefix that drops the entire
-turn. Quiet reconciliation of an already answered chat produces no public reply. For a private
-child-result turn, publish only the exact outcome reply the lead explicitly registers for that linked
-obligation, such as a terminal blocker. Apply the same restriction to linked recovery and restart
-continuations of private work. Never expose the private input, other replies, or tool steps from
+turn. Quiet reconciliation of an already answered chat produces no public reply. Classify
+tracked inputs that the existing renderer hides as private, including child results and asks,
+peer asks, and internal starter, failure, or death notices. For private work, publish only the
+exact outcome reply the lead explicitly registers for that linked obligation, such as a terminal
+blocker. Apply the same restriction to linked recovery, restart, account-switch and limit-clear
+continuations. Never expose the private input, other replies, or tool steps from
 those turns. Preserve regular replies on independently attributable ordinary user continuations.
 In mixed restart context or a generation shared by private recovery and ordinary Send now, use
 positive per-output attribution to publish ordinary replies or steps. Generation or submit
@@ -460,6 +482,13 @@ public queue, sent, transcript, and export payloads. Use trusted metadata, with 
 preserved, to avoid dropping user-authored content that merely resembles a marker. Invalidate cached
 chat parsing when its relevant publication metadata changes. Add chat tests
 for an actual recovery reply and a blocker appearing without the internal prompt.
+
+Save the visibility class and exact input/continuation binding with the stable submit before
+dispatch. While acknowledgement is unresolved, rendering still uses that saved class and fails
+closed on ambiguous private output. Store each authorized output association separately from the
+live obligation and keep it with the transcript's visibility metadata through settlement, cache
+invalidation, and restart for as long as that transcript can be rendered. A fresh parse can
+recover the same public outcome without rendering any additional private output.
 
 Keep all new internal thread and session records out of browser and exported responses, including
 replayable start requests, tokens, private input, and pending operations or receipt bindings. Update
@@ -534,6 +563,10 @@ dropping a held answer, and a full browser response containing internal launch a
 Cover a replacement sub-lead after allowed verification additions, a reused quiet verifier, private
 output on both limit continuation routes, a definitive peer refusal before recipient queueing, and
 an ordinary receipt regaining an attributable answer opportunity after a mixed turn.
+Test replay after recipient persistence and archive, an ambiguous linked answer moved to outbox,
+a quiet verifier escalated while the lead is offline, private non-result continuations, and
+publication before acknowledged submit and after settlement with a cold chat cache. Test
+multi-repo recovery after Done with its exact Check or required Two-part stub still missing.
 
 Run the affected fixtures in the existing isolated viewer and machine harnesses:
 
@@ -656,6 +689,19 @@ Intent review reported no findings.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Mechanics | major | Route refusal on replay can misreport an already saved peer transfer as unsent. | upheld | Look up the existing recipient outcome before checking route eligibility for a new transfer. |
+| Mechanics | major | An uncertain linked answer can suspend its ask indefinitely after queue removal. | upheld | Save and deliver the uncertainty outcome, release the wait, and require evidence before treating it as delivered or safe to send again. |
+| Mechanics | major | A quiet verifier can escalate while no replacement lead is live. | upheld | Save the exact starter notice for the replacement even when the system Needs card is present. |
+| Mechanics | major | Hidden asks and failure notices lack a publication class for limit continuation. | upheld | Classify all tracked inputs hidden by existing rendering and carry their privacy across continuations. |
+| Mechanics | major | Visibility can be lost before acknowledgement or after settlement. | upheld | Persist bindings before dispatch and retain authorized publication with transcript metadata. |
+| Mechanics | major | Multi-repo Done can bypass required post-Done Check or stub. | upheld | Let Done satisfy readiness and check the required cards before ending the tracked handoff. |
+
+### Round 6 — 2026-12-05
+
+**Changed since Round 5:** Resolve peer replays from saved outcomes and surface uncertain answers.
+Save verifier quiet escalation while the lead is offline. Persist visibility before dispatch and
+through settlement for all private input classes. Finish exact-head post-Done cards during
+multi-repo restart.
 
 ## Prior Work
 
