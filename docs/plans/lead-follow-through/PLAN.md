@@ -10,7 +10,14 @@ created: 2026-12-05
 
 ## Open Questions
 
-None.
+### Q2. Simplify the plan before another review, or review it as written?
+
+- **Context:** Several findings came from different restart and delivery paths having to preserve the
+  same unfinished work. The agreed behavior, including peer questions, stays in scope.
+- **Options:** Rewrite the overlapping rules around a single record for each unfinished request or
+  workflow step, or review the current draft with its latest fixes.
+- **Recommendation:** Simplify first. Give the build a single place to establish what was received,
+  what is waiting, and what can continue. Keep public reply rules tied to the transcript.
 
 ## Watch List
 
