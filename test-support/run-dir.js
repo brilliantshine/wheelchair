@@ -183,6 +183,12 @@ function trackChild(child, { group = false } = {}) {
     if (!group || ownership.isGroupStopped(record.pgid)) {
       children.delete(child);
       for (const dir of dirs.values()) try { writeOwner(dir); } catch {}
+    } else {
+      const members = ownership.listProcessGroup(record.pgid)
+        .map(m => ({ pid: m.pid, start: m.start, startMs: m.startMs, sid: m.sid }));
+      if (members.length > 0) record.members = members;
+      for (const dir of dirs.values()) try { writeOwner(dir); } catch {}
+      if (regDir) registry.refreshGroupMembers(regDir, record.pgid);
     }
   });
 }

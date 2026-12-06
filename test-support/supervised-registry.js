@@ -48,7 +48,7 @@ function createRegistry(baseDir = process.env.TMPDIR || os.tmpdir()) {
   const root = path.resolve(baseDir);
   ensureDir(root);
   const registryDir = fs.mkdtempSync(path.join(root, `wheelchair-supervised-${process.pid}-`));
-  for (const sub of ['state', 'groups', 'watchdogs', 'active-files', 'markers']) {
+  for (const sub of ['state', 'groups', 'watchdogs', 'active-files', 'markers', 'gates']) {
     ensureDir(path.join(registryDir, sub));
   }
   return registryDir;
@@ -83,6 +83,18 @@ function unregisterGroup(registryDir, pgid) {
   try {
     fs.unlinkSync(path.join(registryDir, 'groups', `group-${pgid}.json`));
   } catch {}
+}
+
+function refreshGroupMembers(registryDir, pgid) {
+  if (!registryDir || !Number.isInteger(pgid) || pgid <= 0) return;
+  const filePath = path.join(registryDir, 'groups', `group-${pgid}.json`);
+  const existing = readJsonSafe(filePath);
+  if (!existing) return;
+  const members = ownership.listProcessGroup(pgid)
+    .map(m => ({ pid: m.pid, start: m.start, startMs: m.startMs, sid: m.sid }));
+  if (members.length === 0) return;
+  existing.members = members;
+  writeJsonAtomic(filePath, existing);
 }
 
 function listRegisteredGroups(registryDir) {
@@ -173,6 +185,7 @@ module.exports = {
   readMeta,
   registerGroup,
   unregisterGroup,
+  refreshGroupMembers,
   listRegisteredGroups,
   registerNestedWatchdog,
   unregisterNestedWatchdog,

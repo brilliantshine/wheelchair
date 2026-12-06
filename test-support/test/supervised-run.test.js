@@ -14,6 +14,12 @@ function sandbox() {
   return helper.makeTempSync('sup-');
 }
 
+function cleanEnv(root) {
+  const env = { ...process.env, TMPDIR: root };
+  delete env.NODE_TEST_CONTEXT;
+  return env;
+}
+
 function waitFile(filePath, timeoutMs = 5000) {
   return new Promise((resolve, reject) => {
     const deadline = Date.now() + timeoutMs;
@@ -111,7 +117,7 @@ test('timeout with two fixture node test files reports only the stalling buffere
     '--label', 'two-file-timeout',
     '--',
     process.execPath, '--test', '--test-concurrency=2', passFile, stallFile,
-  ], { env: { ...process.env, TMPDIR: root }, encoding: 'utf8' });
+  ], { env: cleanEnv(root), encoding: 'utf8' });
 
   assert.equal(res.status, 124);
   assert.match(res.stderr, /two-file-timeout timed out after 1200ms \(status 124\)/);
@@ -134,7 +140,7 @@ test('timeout with multiple active node test files reports candidates plural', (
     '--label', 'plural-timeout',
     '--',
     process.execPath, '--test', '--test-concurrency=2', stallA, stallB,
-  ], { env: { ...process.env, TMPDIR: root }, encoding: 'utf8' });
+  ], { env: cleanEnv(root), encoding: 'utf8' });
 
   assert.equal(res.status, 124);
   assert.match(res.stderr, /active test file candidates:/);
@@ -419,4 +425,34 @@ test('watchdog cleans up owned child even after caller checkout directory is del
   sup.kill('SIGKILL');
   await waitExited(sup, 5000);
   assert.equal(await waitStopped(gcPid, 5000), true, 'watchdog must clean up even after checkout deletion');
+});
+
+test('detached preload gates payload start until group ownership is recorded', () => {
+  const root = sandbox();
+  const markerFile = path.join(root, 'payload-ran.json');
+
+  const res = spawnSync(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '10000',
+    '--label', 'exec-gate',
+    '--',
+    process.execPath, '-e', `
+      const fs = require('node:fs');
+      const path = require('node:path');
+      const { spawn } = require('node:child_process');
+      const regDir = process.env.WHEELCHAIR_SUPERVISED_REGISTRY;
+      const child = spawn(process.execPath, ['-e', \`
+        const fs = require('node:fs');
+        const path = require('node:path');
+        const regFile = path.join(\${JSON.stringify(regDir)}, 'groups', 'group-' + process.pid + '.json');
+        const exists = fs.existsSync(regFile);
+        fs.writeFileSync(${JSON.stringify(markerFile)}, JSON.stringify({ pid: process.pid, registeredBeforeStart: exists }));
+      \`], { detached: true, stdio: 'ignore' });
+      child.on('exit', (code) => process.exit(code || 0));
+    `,
+  ], { env: cleanEnv(root), encoding: 'utf8' });
+
+  assert.equal(res.status, 0, res.stderr);
+  const info = JSON.parse(fs.readFileSync(markerFile, 'utf8'));
+  assert.equal(info.registeredBeforeStart, true, 'group-<pgid>.json must exist before detached payload runs');
 });

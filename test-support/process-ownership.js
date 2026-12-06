@@ -40,25 +40,27 @@ function parseProcStat(pid) {
     const state = fields[0];
     const ppid = Number(fields[1]);
     const pgid = Number(fields[2]);
+    const sid = Number(fields[3]);
     const start = fields[19] || null;
     if (!start || !/^\d+$/.test(start)) return null;
-    return { pid, ppid, pgid, state, start, startMs: null };
+    return { pid, ppid, pgid, sid, state, start, startMs: null };
   } catch {
     return null;
   }
 }
 
 function parsePsLine(line) {
-  const match = line.match(/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.+?)\s*$/);
+  const match = line.match(/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(.+?)\s*$/);
   if (!match) return null;
   const pid = Number(match[1]);
   const ppid = Number(match[2]);
   const pgid = Number(match[3]);
-  const state = match[4];
-  const lstart = match[5].trim();
+  const sid = match[4];
+  const state = match[5];
+  const lstart = match[6].trim();
   const ms = Date.parse(lstart);
   if (!Number.isFinite(ms)) return null;
-  return { pid, ppid, pgid, state, start: String(ms), startMs: ms };
+  return { pid, ppid, pgid, sid, state, start: String(ms), startMs: ms };
 }
 
 function runPs(args) {
@@ -77,7 +79,7 @@ function runPs(args) {
 function getProcessInfo(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return null;
   if (procAvailable) return parseProcStat(pid);
-  const out = runPs(['-p', String(pid), '-o', 'pid=,ppid=,pgid=,state=,lstart=']);
+  const out = runPs(['-p', String(pid), '-o', 'pid=,ppid=,pgid=,sess=,state=,lstart=']);
   for (const line of out.split(/\r?\n/)) {
     const parsed = parsePsLine(line);
     if (parsed && parsed.pid === pid) return parsed;
@@ -104,7 +106,7 @@ function listProcessGroup(pgid) {
     }
     return members;
   }
-  const out = runPs(['-ax', '-o', 'pid=,ppid=,pgid=,state=,lstart=']);
+  const out = runPs(['-ax', '-o', 'pid=,ppid=,pgid=,sess=,state=,lstart=']);
   for (const line of out.split(/\r?\n/)) {
     const parsed = parsePsLine(line);
     if (parsed && parsed.pgid === pgid && !isZombieState(parsed.state)) {
@@ -130,12 +132,20 @@ function isGroupStopped(pgid) {
 function captureIdentity(pid, { group = false } = {}) {
   const info = getProcessInfo(pid);
   if (!info || isZombieState(info.state) || info.state === 'X') return null;
+  const pgid = group ? pid : info.pgid;
+  const members = group
+    ? listProcessGroup(pgid)
+      .filter(m => m.pid !== pid)
+      .map(m => ({ pid: m.pid, start: m.start, startMs: m.startMs, sid: m.sid }))
+    : undefined;
   return {
     pid,
-    pgid: group ? pid : info.pgid,
+    pgid,
+    sid: info.sid,
     start: info.start,
     startMs: info.startMs,
     group: Boolean(group),
+    members,
     capturedAt: Date.now(),
   };
 }
@@ -170,9 +180,26 @@ function verifyIdentity(record) {
   if (!record.group) return false;
   const parsedSaved = parseSavedStart(savedStart);
   if (parsedSaved === null) return false;
+  const hasAnchoredMembers = Array.isArray(record.members) && record.members.length > 0;
+  const hasSessionId = record.sid != null && record.sid !== '';
+  if (!hasSessionId && !hasAnchoredMembers) return false;
   if (!isGroupAlive(pgid)) return false;
   const members = listProcessGroup(pgid);
   if (members.length === 0) return false;
+  if (hasSessionId) {
+    for (const member of members) {
+      if (String(member.sid) !== String(record.sid)) return false;
+    }
+  }
+  if (hasAnchoredMembers) {
+    const anchoredMatch = record.members.some(savedMember =>
+      savedMember &&
+      Number.isInteger(savedMember.pid) &&
+      savedMember.start != null &&
+      members.some(live => live.pid === savedMember.pid && String(live.start) === String(savedMember.start))
+    );
+    if (!anchoredMatch && !hasSessionId) return false;
+  }
   if (procAvailable) {
     for (const member of members) {
       const memberStart = parseSavedStart(member.start);
