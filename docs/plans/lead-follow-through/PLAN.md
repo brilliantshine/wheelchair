@@ -883,6 +883,14 @@ workflow. Move automatic build and PR handoffs and account-limit continuity to t
 | Mechanics | minor | A saved target addition can replay after a lost parent save (`viewer/app/cards.js:343–355`). | upheld | Deduplicate existing-stub updates with the saved decision identity. |
 | Mechanics | minor | Targeted checks omit terminal command and sudo fixtures (`CONTRIBUTING.md:79–82`). | upheld | Add both existing suites. |
 
+### Round 26 — 2026-12-05
+
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
+**Changed since Round 25:** Keep existing limit continuations available, preserve consent
+until workflow entry is confirmed, and make linked retraction, export and stub updates
+recoverable without repeating a decision.
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
