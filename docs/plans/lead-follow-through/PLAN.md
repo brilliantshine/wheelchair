@@ -80,6 +80,7 @@ Empty.
 | F32 | Apply legacy privacy at first render and distinguish PR closure before Done from work still owed after Done. | Upgrade and restart preserve private output, accepted completion, and the cards it still needs. | review-round-21 |
 | F33 | Bind the latest Done, fix instructions and account-limit handling to their exact work. | New work can proceed without reviving an older Check, missing the closure checkpoint or interrupting a newer turn. | review-round-22 |
 | F34 | Use the persisted limit boundary and the Check gate's Done identity. | Legacy holds stay separate from continuation authority, and Check remains actionable for the current Done. | review-round-23 |
+| F35 | Separate switch readiness from interruption evidence, and use the current Done identity for post-verification Skip. | Delayed limit events and old Skip decisions must not change the current work. | review-round-24 |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -216,8 +217,10 @@ browser-local actions and technical retries as new inputs. A passive context can
    input class when available. Keep output and tool steps private when the original class
    or association is uncertain.
    For a limit saved before upgrade, `limited_until` supplies only a delivery hold. Resume the
-   existing normal continuation if trusted evidence confirms an accepted, matching interruption
-   or matching readiness for an already-issued switch. If the boundary is stale or cannot be
+   existing normal continuation only if trusted evidence confirms an accepted, matching
+   interruption. Apply matching readiness for an already-issued switch through the existing
+   lifecycle. That confirms readiness alone and does not establish what work was interrupted.
+   If the boundary is stale or cannot be
    confirmed, let the hold expire without enqueueing a continuation. Use the same evidence
    before dispatching a legacy continuation already queued. If dispatch may already have
    happened, reconcile its saved identity and apply the legacy privacy rule on first render,
@@ -230,10 +233,12 @@ browser-local actions and technical retries as new inputs. A passive context can
    Use a stable queue identity. The trusted prompt names only the authorized work still due and
    expressly excludes withdrawn work. Retire a continuation solely for withdrawn work and
    preserve unrelated eligible work. Keep the same restriction when reconciling a late submit.
-   A stale limit boundary can update usage readings and retain the account's ordinary delivery
-   hold. It cannot end, switch, or bind a continuation to a newer active turn. Age out a hold
-   based only on such a reading without producing a continuation. Only an accepted, matching
-   limit boundary can authorize a switch or continuation for that work.
+   Keep usage readings separate from session hold state. Key a session hold to the account and
+   accepted limit episode. Only the current matching episode can release its hold or authorize
+   its continuation. A stale event can update usage readings and preserve a delivery-only hold
+   for the same account if no current episode owns the hold. It cannot overwrite or clear an
+   accepted hold, end the active turn, or start a switch. When a delivery-only hold expires,
+   release it without producing a continuation.
 
 On restart, tracked decisions use their saved state rather than the recent-message replay
 heuristic. This includes Fix it now, even when its only terminal evidence is the recorded public
@@ -469,6 +474,12 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   Resume a missing result resolution, prescribed
   retry, exact-head Skip or check without discarding known findings. Keep the existing fallback
   for legacy cycles with no evidence.
+  Bind the tracked post-verification cycle to the intended Check head before presenting Skip.
+  For multi-repo work, retain the checkout commits for every member and bind the ordered PR
+  targets that produce the composite Check head. The lead role and hub Done gate both require
+  this same Check identity and the matching cycle before reusing or stamping Skip. A changed
+  URL, order, or head requires its own Check or explicit Skip. A legacy multi-repo Skip
+  without a saved or reconstructable exact target cannot waive Check for a tracked Done.
 - **Restart and export.** Update the role so a matching multi-repo Done can satisfy readiness while
   required post-Done steps remain due. Rebind unfinished handoffs and linked waits, and inspect
   branch, PRs and cards before acting. Export uses the same work records to refuse freezing the
@@ -621,6 +632,9 @@ with an eligible switch account and the newer turn still active.
 Test a pre-upgrade lead restarting after a tracked fix push and before Done, legacy holds
 with confirmed, stale, and unavailable boundary evidence, and a multi-repo Done whose
 changed PR URL or ordering changes the Check head while member commits stay the same.
+Test matching legacy switch readiness after a stale limit, delayed expired and future limits
+while a newer account hold is active, and a multi-repo Skip invalidated by a changed PR
+URL or order with identical member commits.
 
 Run the affected fixtures in the existing isolated viewer and machine harnesses:
 
@@ -1061,6 +1075,14 @@ Intent review reported no findings.
 **Changed since Round 23:** Carry the pre-push checkpoint instructions on tracked lead-run fixes,
 require confirmed interruption evidence for legacy limit continuations, and use the Check gate's
 head identity for supersession.
+
+Intent review reported no findings.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| Mechanics | major | Legacy readiness can follow a switch initiated by a stale limit (`viewer/app/sessions.js:857–884,918–926`). | upheld | Apply readiness and require separate accepted interruption evidence for continuation. |
+| Mechanics | major | A stale event can overwrite or clear a newer hold (`viewer/app/sessions.js:864–896`). | upheld | Tie hold mutation to the current account and accepted limit episode. |
+| Mechanics | major | A multi-repo Skip can survive a changed Check identity (`protocol/app/lead.md:670–683`, `viewer/app/cards.js:178–185`). | upheld | Require the exact intended composite target in the role and the Done gate. |
 
 ## Prior Work
 
