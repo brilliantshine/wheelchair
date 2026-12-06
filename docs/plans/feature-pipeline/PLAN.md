@@ -122,7 +122,7 @@ flowchart TD
 | T4 | tricky — Preserve overflow focus at the phone breakpoint | viewer/pages/views.css | Light · gemini-4-hydrogen | wc-f02f12e21c05-worker-4 | Chromium/Firefox resize and collapse probe, diff check | done |
 | T5 | tricky — Make the keyboard scroll assertion wait for native movement | viewer/test/app-views.spec.js | Standard · gemini-4-hydrogen | wc-f02f12e21c05-worker-5 | Repeated Chromium and Firefox narrow desktop checks | done |
 | T6 | tricky — Continue the phone rail through stage dots | viewer/pages/views.css | Light · gemini-4-hydrogen | wc-f02f12e21c05-worker-6 | Isolated phone mockup comparisons, diff check | done |
-| T7 | tricky — Restore the full waiting-card link area | viewer/pages/views.css, viewer/test/app-views.spec.js | Standard · gemini-4-hydrogen | wc-f02f12e21c05-worker-7 | Sparse desktop browser regression on both engines, name guard, diff check | in_progress |
+| T7 | tricky — Restore the full waiting-card link area | viewer/pages/views.css, viewer/test/app-views.spec.js | Standard · gemini-4-hydrogen | wc-f02f12e21c05-worker-7 | Sparse desktop browser regression on both engines, name guard, diff check | done |
 
 ## Log
 - 2026-12-05 — Choice: T1, overflow controls: Use two directional buttons with a step of 65% of the region width or 220 px, whichever is larger.
@@ -144,3 +144,5 @@ flowchart TD
 - 2026-12-05 — Choice: T5, keyboard assertion: Pace native input at 100 ms with a 10 s deadline and require rail focus as the trailing empty stop enters view.
 - 2026-12-05 — T5 accepted (band: self): Reviewed the browser assertion diff. Three repeated narrow desktop runs per browser passed on the worker branch in both validation runs.
 - 2026-12-05 — Verification attempt 2 passed both previous corrections and every targeted command. It found one new normal-use gap in the waiting card link area and text alignment.
+- 2026-12-05 — Choice: T7, waiting card coverage: Check both the left inset and the full inner link width with a one-pixel tolerance.
+- 2026-12-05 — T7 accepted (band: self): The new regression failed on the pre-fix CSS in Chromium and Firefox. Both browser cases passed with the fix in the independent rerun. Name guard passed both cases. Trimmed whitespace from pasted report output.
