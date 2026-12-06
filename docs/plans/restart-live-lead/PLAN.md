@@ -708,7 +708,7 @@ flowchart TD
 | T5 | Document restart APIs and guide behavior | viewer/app/API.md and docs/guide/ | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-8 | protocol checks and source references | done |
 | T6 | tricky — Route same-thread cards and record designer feedback eligibility | viewer/app/cards.js, lead recipient helper and routing tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-4 | restart routing and lead messages | done |
 | T7 | Update role rules for results and designer continuity | protocol/app/cards.md and protocol/app/lead.md | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-5 | protocol rules | done |
-| T8 | tricky — Guard restart-specific terminal events and account switching | viewer/app/sessions.js and restart queue/lifecycle tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-11 | restart queue and lifecycle tests | in_progress |
+| T8 | tricky — Guard restart-specific terminal events and account switching | viewer/app/sessions.js and restart queue/lifecycle tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-11 | restart queue and lifecycle tests | done |
 
 ## Log
 
@@ -739,3 +739,5 @@ flowchart TD
 - 2026-12-06 — Choice: T4, viewer/app/sessions.js: Keep matching end evidence while a restart-context receipt is unresolved and set the durable stale floor once its end has been matched.
 - 2026-12-06 — Choice: T4, viewer/app/cards.js: Record explicit eligibility on designer messages, with historical starter matching only for entries saved before the marker.
 - 2026-12-06 — T4 accepted (band: self): The exact queue and lifecycle rerun passed 209/209. Handoff import, restart and protocol rerun passed 113/113. T8 handles the normal first receipt and pre-adoption switch cases before verification.
+- 2026-12-06 — Choice: T8, viewer/app/sessions.js: Save the active restart-context start sequence privately until the first forwarded end and prevent stale replays from changing limit, work or permission state.
+- 2026-12-06 — T8 accepted (band: self): Re-ran the exact queue and live lifecycle check, 24/24 passed, and diff check passed. Existing switch suite passed 15/15 in the worker report. Integrated restart/attachment browser subset passed 26/26 while this lane ran.
