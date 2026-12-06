@@ -469,7 +469,7 @@
       const box = el('div', 'agents-restart-feedback');
       box.setAttribute('role', 'alert');
       box.append(el('p', 'agents-restart-error', rs.error));
-      if (rs.recovery) {
+      if (rs.recovery && !lead.session?.live) {
         const link = el('a', 'agents-restart-recovery', 'Open thread to restart');
         link.href = `/wheelchair/app/thread?id=${encodeURIComponent(lead.thread_id)}`;
         box.append(link);

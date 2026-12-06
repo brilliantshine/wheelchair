@@ -1086,7 +1086,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await openPage(page, context, '/app/agents?lead=b&agent=wc-b-lead');
       await page.reload();
       await expect(page.locator('.agents-restart-error')).toHaveText('First attempt failed');
-      await expect(page.locator('.agents-restart-recovery')).toHaveAttribute('href', '/wheelchair/app/thread?id=b');
+      await expect(page.locator('.agents-restart-recovery')).toHaveCount(0);
       expect(postsB).toBe(1);
     });
 
