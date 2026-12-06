@@ -716,9 +716,9 @@ flowchart TD
 | R5 | tricky — Retain the old queue after ownership changes | same isolated checkout and owner as R2 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-15 | live restart, removal and handoff | done |
 | R6 | tricky — Restore this tab's Agents restart result after reload | viewer/pages/agents.js and browser tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-14 | live restart browser cases | done |
 | R7 | tricky — Preserve the replacement’s newer failure card | viewer/app/threads.js and restart queue tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-16 | restart queue and handoff | done |
-| R8 | tricky — Retain work without suppressing settled liveness | viewer/app lifecycle and sessions, lifecycle tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-18 | restart queue, hub and lifecycle | in_progress |
-| R9 | tricky — Recheck ownership before first stop after a newer lead ended | same isolated checkout and owner as R8 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-18 | restart queue, hub and lifecycle | in_progress |
-| R10 | tricky — Keep an unanswered exact stop pending after nonconfirmation | same isolated checkout and owner as R8 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-18 | restart queue, hub and lifecycle | in_progress |
+| R8 | tricky — Retain work without suppressing settled liveness | viewer/app lifecycle and sessions, lifecycle tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-18 | restart queue, hub and lifecycle | done |
+| R9 | tricky — Recheck ownership before first stop after a newer lead ended | same isolated checkout and owner as R8 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-18 | restart queue, hub and lifecycle | done |
+| R10 | tricky — Keep an unanswered exact stop pending after nonconfirmation | same isolated checkout and owner as R8 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-18 | restart queue, hub and lifecycle | done |
 
 ## Log
 
@@ -759,3 +759,7 @@ flowchart TD
 - 2026-12-06 — Verification 2 passed all prescribed suites and confirmed the first fixes. Four focused probes identified newer failure-card treatment, settled queue liveness, ownership of the first stop, and authentication during an unanswered stop. See REMEDIATION-2.md.
 - 2026-12-06 — R7 accepted (band: self): Close only ended leads’ session-specific failure cards and legacy sessionless ended notices. The replacement’s authenticated startup failure card stays open. Restart queue and handoff rerun passed 28/28.
 - 2026-12-06 — R10 acceptance found the retry still treated a bare HTTP 409 as conclusive. A machine identity refusal cannot resolve the earlier unanswered stop. Retry of the shared lane keeps the R8 and R9 fixes and tests both refusal statuses.
+- 2026-12-06 — Choice: R8, viewer/app/sessions.js: Use a private retained-queue flag separate from an active restart hold, so settled leads are still polled for liveness.
+- 2026-12-06 — Choice: R9, viewer/app/live-restart.js: For leads with the same creation timestamp, treat the later-appended identity as newer.
+- 2026-12-06 — Choice: R10, viewer/app/live-restart.js: Require an exact machine confirmation after an unanswered stop. Only an explicit initial refusal settles without confirmation.
+- 2026-12-06 — R8–R10 accepted (band: self): Lifecycle, restart queue and hub rerun passed 194/194. Both auth and identity refusals on a retry preserve the pending attempt, and a superseded settled lead remains visible to liveness polling.
