@@ -317,8 +317,11 @@ async function querySubmission(hub, thread, target, submitId) {
 }
 
 async function reconcileQueuedSubmits(hub, thread, target) {
-  if (!isProtectedLead(target) || !Array.isArray(target.queue) || !target.queue.length) return false;
+  if (!isProtectedLead(target) || !Array.isArray(target.queue) || !target.queue.length) {
+    return { changed: false, unresolved: false };
+  }
   let changed = false;
+  let unresolved = false;
   const remaining = [];
   for (let i = 0; i < target.queue.length; i++) {
     const entry = target.queue[i];
@@ -328,7 +331,8 @@ async function reconcileQueuedSubmits(hub, thread, target) {
     }
     const sub = await querySubmission(hub, thread, target, entry.submit_id);
     if (!sub) {
-      // Transport error: keep entry in queue with its submit_id intact for later reconciliation.
+      // Transport error: keep entry in queue with its submit_id intact and block launch/release.
+      unresolved = true;
       remaining.push(...target.queue.slice(i));
       break;
     }
@@ -339,31 +343,36 @@ async function reconcileQueuedSubmits(hub, thread, target) {
       changed = true;
       continue;
     }
-    // Machine accepted it ('running' | 'done' | 'aborted').
-    markSubmittedSent(thread, target, entry);
-    changed = true;
-    if (sub.state === 'running') {
-      target.active_submit_id = entry.submit_id;
-      target.turn_ended = false;
-    } else if (sub.state === 'done' || sub.state === 'aborted') {
-      if (target.active_submit_id === entry.submit_id) delete target.active_submit_id;
-      target.turn_ended = true;
-      target.turn_ended_at ||= new Date().toISOString();
+    if (sub.state === 'running' || sub.state === 'done' || sub.state === 'aborted') {
+      markSubmittedSent(thread, target, entry);
+      changed = true;
+      if (sub.state === 'running') {
+        target.active_submit_id = entry.submit_id;
+        target.turn_ended = false;
+      } else {
+        if (target.active_submit_id === entry.submit_id) delete target.active_submit_id;
+        target.turn_ended = true;
+        target.turn_ended_at ||= new Date().toISOString();
+      }
+      continue;
     }
+    unresolved = true;
+    remaining.push(...target.queue.slice(i));
+    break;
   }
   if (changed) {
     target.queue = remaining;
     thread.queues ||= {};
     thread.queues[target.name] = remaining;
   }
-  return changed;
+  return { changed, unresolved };
 }
 
 async function refreshActiveSubmit(hub, thread, target) {
   if (!target.active_submit_id) return false;
   const sub = await querySubmission(hub, thread, target, target.active_submit_id);
   if (!sub) return false;
-  if (sub.state === 'done' || sub.state === 'aborted' || sub.state === 'unknown') {
+  if (sub.state === 'done' || sub.state === 'aborted') {
     delete target.active_submit_id;
     target.turn_ended = true;
     target.turn_ended_at ||= new Date().toISOString();
@@ -437,7 +446,12 @@ async function reconcileReady(hub, thread, target, outcome, helpers = {}) {
   delete target.recovery;
   delete target.quiet_check_at;
 
-  await reconcileQueuedSubmits(hub, thread, target);
+  const subReconcile = await reconcileQueuedSubmits(hub, thread, target);
+  if (subReconcile.unresolved) {
+    target.pending_submit_reconcile = true;
+  } else {
+    delete target.pending_submit_reconcile;
+  }
 
   if (helpers.enqueue) {
     const text = continuationText({ from, to, model, effort, reassess });
@@ -467,13 +481,27 @@ async function reconcileFailure(hub, thread, target, errorText) {
   return true;
 }
 
+async function hasPositiveOrdinaryProbe(hub, rec) {
+  if (!rec?.source || rec.reassess_destination || typeof usage.recoveryReading !== 'function') return false;
+  const reading = await usage.recoveryReading(hub, rec.source);
+  if (!reading || reading.ordinary_allowed !== true) return false;
+  if (rec.since && !(Date.parse(reading.at) > Date.parse(rec.since))) return false;
+  if (reading.limited_until && Date.parse(reading.limited_until) > Date.now()) return false;
+  return true;
+}
+
 async function tick(hub, thread, target, helpers = {}) {
   if (!target?.live || !target.recovery || thread.archived) return false;
   if (require('./handoff.js').frozen(hub, thread)) return false;
   if (thread.project_lead && !await projectLead.isOn(hub)) return false;
 
   let changed = false;
-  if (await reconcileQueuedSubmits(hub, thread, target)) changed = true;
+  const subReconcile = await reconcileQueuedSubmits(hub, thread, target);
+  if (subReconcile.changed) changed = true;
+  if (subReconcile.unresolved) {
+    if (changed) await hub.save(thread);
+    return false;
+  }
   if (await refreshActiveSubmit(hub, thread, target)) changed = true;
 
   const rec = target.recovery;
@@ -482,7 +510,7 @@ async function tick(hub, thread, target, helpers = {}) {
 
   if (rec.attempt) {
     const attempt = rec.attempt;
-    if (attempt.state === 'ambiguous' || attempt.state === 'accepted') {
+    if (attempt.state === 'pending_dispatch' || attempt.state === 'ambiguous' || attempt.state === 'accepted') {
       if (attempt.last_probe_at && Date.now() - Date.parse(attempt.last_probe_at) < probeInterval) {
         if (changed) await hub.save(thread);
         return false;
@@ -518,18 +546,6 @@ async function tick(hub, thread, target, helpers = {}) {
       }
       if (statusRes?.state === 'running') {
         attempt.state = 'accepted';
-        if (attempt.to && attempt.to !== target.account) {
-          target.account = attempt.to;
-          if (!(target.switches || []).some((s) => s.switch_id === attempt.id)) {
-            (target.switches ||= []).push({
-              switch_id: attempt.id,
-              from: attempt.from,
-              to: attempt.to,
-              at: target.switching?.at || attempt.dispatched_at || new Date().toISOString(),
-            });
-            await usage.recordChosen(hub, target.provider, attempt.to);
-          }
-        }
         target.switching ||= { id: attempt.id, to: attempt.to, at: attempt.dispatched_at || new Date().toISOString(), protected: true, from: attempt.from, source_generation: attempt.source_generation };
         await hub.save(thread);
         return true;
@@ -552,7 +568,7 @@ async function tick(hub, thread, target, helpers = {}) {
   }
 
   if (!rec.attempt) {
-    if (rec.retry_at && Date.now() < Date.parse(rec.retry_at)) {
+    if (rec.retry_at && Date.now() < Date.parse(rec.retry_at) && !await hasPositiveOrdinaryProbe(hub, rec)) {
       if (changed) await hub.save(thread);
       return false;
     }
@@ -645,18 +661,6 @@ async function tick(hub, thread, target, helpers = {}) {
       attempt.state = 'accepted';
       attempt.dispatched_at ||= new Date().toISOString();
       attempt.last_probe_at = attempt.dispatched_at;
-      if (attempt.to !== target.account) {
-        target.account = attempt.to;
-        if (!(target.switches || []).some((s) => s.switch_id === attempt.id)) {
-          (target.switches ||= []).push({
-            switch_id: attempt.id,
-            from: attempt.from,
-            to: attempt.to,
-            at: target.switching?.at || attempt.dispatched_at,
-          });
-          await usage.recordChosen(hub, target.provider, attempt.to);
-        }
-      }
       await hub.save(thread);
       return true;
     } catch (error) {

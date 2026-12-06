@@ -249,7 +249,7 @@ function refreshProjectTools(thread) {
 }
 
 function publicSession(session) {
-  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, ...value } = session;
+  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, ...value } = session;
   if (value.queue) value.queue = value.queue.filter(entry => entry.source !== 'consultation');
   if (sign_in_request?.active) value.waiting_for_sign_in = true;
   return value;
@@ -662,7 +662,7 @@ function isCompacting(target) {
   return false;
 }
 function held(target) {
-  return Boolean(isCompacting(target) || target.switching || target.recovery || target.permission_open || target.needs_open || (target.limited_until && Date.parse(target.limited_until) > Date.now()));
+  return Boolean(isCompacting(target) || target.switching || target.recovery || target.pending_submit_reconcile || target.permission_open || target.needs_open || (target.limited_until && Date.parse(target.limited_until) > Date.now()));
 }
 
 // `midTurn` skips only the wait for the turn to end; a held or unready session still waits.
@@ -674,7 +674,14 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   if (!canDeliver(hub, thread, target, midTurn)) return false;
   const protectedLead = leadRecovery.isProtectedLead(target);
   if (protectedLead && target.queue.some((entry) => entry.submit_id)) {
-    if (await leadRecovery.reconcileQueuedSubmits(hub, thread, target)) {
+    const subReconcile = await leadRecovery.reconcileQueuedSubmits(hub, thread, target);
+    if (subReconcile.unresolved) {
+      target.pending_submit_reconcile = true;
+      await hub.save(thread);
+      return false;
+    }
+    delete target.pending_submit_reconcile;
+    if (subReconcile.changed) {
       await hub.save(thread);
       if (!canDeliver(hub, thread, target, midTurn)) return false;
     }
@@ -1380,6 +1387,16 @@ async function retryWaiting(hub) {
       : hub.withThread(item.thread, retry);
     await start.catch(() => {});
   }
+  for (const t of threads.filter((item) => !item.archived && item.sessions.some((s) => s.live && s.recovery))) {
+    await hub.withThread(t.id, async () => {
+      const thread = await hub.thread(t.id);
+      for (const target of thread.sessions) {
+        if (target.live && target.recovery) {
+          await leadRecovery.tick(hub, thread, target, { applyProjectTools, enqueue, deliver });
+        }
+      }
+    }).catch(() => {});
+  }
 }
 async function releaseLimits(hub) {
   for (const listed of await hub.allThreads()) await hub.withThread(listed.id, async () => {
@@ -1407,6 +1424,14 @@ async function retryQueues(hub) {
         for (const target of thread.sessions) {
           if (target.live && target.recovery) {
             await leadRecovery.tick(hub, thread, target, { applyProjectTools, enqueue, deliver });
+          } else if (target.live && target.pending_submit_reconcile) {
+            const subReconcile = await leadRecovery.reconcileQueuedSubmits(hub, thread, target);
+            if (!subReconcile.unresolved) {
+              delete target.pending_submit_reconcile;
+              await hub.save(thread);
+            } else if (subReconcile.changed) {
+              await hub.save(thread);
+            }
           }
           if (canDeliver(hub, thread, target)) await deliver(hub, thread, target);
         }
