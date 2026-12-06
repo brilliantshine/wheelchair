@@ -5,6 +5,7 @@ const { appError } = require('./state.js');
 const { special } = require('./assistant.js');
 const { outOfDate } = require('./ready.js');
 const { PROVIDERS } = require('./providers.js');
+const connectors = require('../../connectors');
 const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
 const settingsStore = require('./settings.js');
 
@@ -298,6 +299,32 @@ async function sweepAndReserveReplacement(hub, thread, op) {
   return replacement;
 }
 
+function hasLaunchEvidenceRecord(op) {
+  return Boolean(
+    op?.launch_permissions
+    && typeof op.launch_permissions.permission_mode === 'string'
+    && typeof op.launch_permissions.codex_mode === 'string'
+    && op.placement?.cli
+    && op.placement?.account,
+  );
+}
+
+function effectivePermissionSetting(thread, placement, settings) {
+  const manifest = connectors.byProvider(placement?.provider) || connectors.manifest(placement?.cli);
+  const modeKey = manifest?.settings?.permissionMode || null;
+  if (!modeKey) return null;
+  if (modeKey === 'codex_mode') {
+    return { key: modeKey, value: thread?.project_lead ? 'sandboxed' : settings.codex_mode };
+  }
+  return { key: modeKey, value: settings[modeKey] };
+}
+
+function effectivePermissionsMatch(thread, op, currentSettings) {
+  const effective = effectivePermissionSetting(thread, op?.placement, currentSettings);
+  if (!effective) return true;
+  return effective.value === op.launch_permissions[effective.key];
+}
+
 function pickSafeReceipt(started) {
   if (!started || typeof started !== 'object') return {};
   const out = {};
@@ -462,13 +489,7 @@ async function tryAdoptWithReceipt(hub, id, attemptId, safeReceipt) {
       needsRetire = true;
       return;
     }
-    if (
-      !op.launch_permissions
-      || typeof op.launch_permissions.permission_mode !== 'string'
-      || typeof op.launch_permissions.codex_mode !== 'string'
-      || !op.placement?.cli
-      || !op.placement?.account
-    ) {
+    if (!hasLaunchEvidenceRecord(op)) {
       op.phase = 'retiring';
       op.error = 'missing launch permission evidence';
       await hub.save(thread);
@@ -529,10 +550,7 @@ async function tryAdoptWithReceipt(hub, id, attemptId, safeReceipt) {
             refusalReason = 'This project is disconnected; add its folder again to reconnect it';
             return false;
           }
-          if (
-            currentSettings.permission_mode !== op.launch_permissions.permission_mode
-            || currentSettings.codex_mode !== op.launch_permissions.codex_mode
-          ) {
+          if (!effectivePermissionsMatch(candidate, op, currentSettings)) {
             refusalReason = 'effective permissions changed before adoption';
             return false;
           }
@@ -638,13 +656,7 @@ async function reconcileDispatchedLaunch(hub, id, attemptId, initialReceipt = nu
     }
     machineName = thread.machine;
     replacementName = op.replacement_name;
-    hasEvidence = Boolean(
-      op.launch_permissions
-      && typeof op.launch_permissions.permission_mode === 'string'
-      && typeof op.launch_permissions.codex_mode === 'string'
-      && op.placement?.cli
-      && op.placement?.account,
-    );
+    hasEvidence = hasLaunchEvidenceRecord(op);
     if (!hasEvidence) {
       op.phase = 'retiring';
       op.error = 'missing launch permission evidence';
@@ -674,7 +686,7 @@ async function reconcileDispatchedLaunch(hub, id, attemptId, initialReceipt = nu
       restart_attempt: attemptId,
     });
   } catch (error) {
-    if (error.status >= 400 && error.status < 500) {
+    if (error.status === 409) {
       await hub.withCoordinatedThread(id, async () => {
         const thread = await hub.thread(id);
         const op = thread._live_restart;
@@ -686,7 +698,24 @@ async function reconcileDispatchedLaunch(hub, id, attemptId, initialReceipt = nu
         }
       });
       await runRetireStep(hub, id, attemptId);
+      const current = await hub.threadSnapshot(id).catch(() => null);
+      return latestOutcome(current);
     }
+    let becameRetiring = false;
+    await hub.withCoordinatedThread(id, async () => {
+      const thread = await hub.thread(id);
+      const op = thread._live_restart;
+      if (!op || op.attempt_id !== attemptId || op.state !== 'pending') return;
+      if (op.phase === 'retiring') {
+        becameRetiring = true;
+        return;
+      }
+      if (op.phase !== 'reconciling_launch') {
+        op.phase = 'reconciling_launch';
+        await hub.save(thread);
+      }
+    });
+    if (becameRetiring) await runRetireStep(hub, id, attemptId);
     const current = await hub.threadSnapshot(id).catch(() => null);
     return latestOutcome(current);
   }
@@ -1207,10 +1236,6 @@ async function advanceAttemptLocked(hub, id, attemptId) {
                 verification: settingsStore.effectiveVerification(next, finalSettings),
               },
             );
-            nextOp.launch_permissions = {
-              permission_mode: finalSettings.permission_mode,
-              codex_mode: finalSettings.codex_mode,
-            };
             nextOp.phase = 'launching';
             nextOp.launch_dispatched = true;
             nextOp.replacement = nextRep.name;
@@ -1242,6 +1267,10 @@ async function advanceAttemptLocked(hub, id, attemptId) {
                 brief: '',
               },
             );
+            nextOp.launch_permissions = {
+              permission_mode: startBody.permission_mode,
+              codex_mode: startBody.codex_mode,
+            };
             sendLaunch = await hub.prepareCall(next.machine, '/v1/sessions', 'POST', startBody, START_TIMEOUT_MS);
           },
           shouldPublish: () => {
@@ -1409,10 +1438,7 @@ async function reconcileInFlightAttempt(hub, id, attemptId) {
         }
       }
       if (!permanentReason && op.launch_permissions) {
-        if (
-          currentSettings.permission_mode !== op.launch_permissions.permission_mode
-          || currentSettings.codex_mode !== op.launch_permissions.codex_mode
-        ) {
+        if (!effectivePermissionsMatch(thread, op, currentSettings)) {
           permanentReason = 'effective permissions changed before adoption';
         }
       }
