@@ -10,6 +10,10 @@ created: 2026-12-06
 
 ## Open Questions
 
+### Split Archive while restart is pending?
+
+Keep Archive safe while a restart owns the checkout. Decide whether to ship a clear wait while restart is pending or implement durable Archive coordination and recovery of partially archived local checkouts in the same pull request.
+
 ## Watch List
 
 ## Decision Log
