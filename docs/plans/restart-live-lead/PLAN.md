@@ -624,7 +624,7 @@ created: 2026-12-06
 
 ### Round 44 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 43:** Defer pre-adoption account respawn, retain a live designer's ordinary queue for an open assignment, and explicitly test permission-lock contention.
 
