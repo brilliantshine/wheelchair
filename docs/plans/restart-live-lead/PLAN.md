@@ -10,6 +10,10 @@ created: 2026-12-06
 
 ## Open Questions
 
+### Split terminal message recovery?
+
+Keep restart ownership, confirmed stop, queued work and waiting-agent answers on this thread. Decide whether to move shared terminal submit recovery and ordering across Send now, pasted input, startup and manually started turns into a follow-up.
+
 ## Watch List
 
 ## Decision Log
@@ -373,6 +377,9 @@ created: 2026-12-06
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |---|---|---|---|---|
+| Mechanics | major | An unconfirmed stop clears pending paste and receipt state while the old terminal can still run. | upheld | Preserve the stopped target's dispatch safety until its terminal is confirmed gone. |
+| Mechanics | major | Startup role submissions do not carry the identity needed by pending paste ownership. | upheld | If terminal recovery stays here, give the initial role submit and its retry a stable identity. |
+| Mechanics | major | A delayed queue receipt can overwrite a newer manually started turn. | upheld | If terminal recovery stays here, account for browser terminal Enter in newer-turn ownership. |
 
 ## Prior Work
 
