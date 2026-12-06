@@ -118,4 +118,11 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|---|---|---|---|---|---|
 
+| T1 | Build shared Threads-style edge tabs and the Projects sidebar (tricky) | app.css, thread.css, thread.js, nav.js or a dedicated shared helper and its script tags, projects.html, projects.js, views.css Projects rules, app-ui.spec.js | Standard | — | Targeted app-ui and app-threads browser specs | pending |
+| T2 | Preserve package item selection and narrow tree navigation (tricky) | agents.js package selection and polling | Standard | — | Existing app-packages and app-views browser specs | pending |
+| T3 | Build Agents tabs, layout and terminal interactions (tricky) | agents.html, agents.js, views.css, app-views.spec.js, app-packages.spec.js, firefox-specs.js | Standard | — | Targeted Agents and packages browser specs | pending |
+| T4 | Update guide and remap affected source references (tricky) | docs/guide/ | Standard | — | Source anchor and diff audit | pending |
+
 ## Log
+
+- 2026-12-05 — Split the build into Projects and shared controls, Agents package state, Agents layout and regression coverage, and guide updates. T1 and T2 own disjoint files and can run together. T3 follows both.
