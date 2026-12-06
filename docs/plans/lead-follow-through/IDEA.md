@@ -26,6 +26,8 @@ A lead can stop after an interim reply or partway through a build handoff. Today
 
 The parent thread owns detecting missed turn-end signals. This work starts from the turn-end signal Wheelchair already exposes. Follow-through is always available in ordinary lead threads, with no composer toggle, model selection change, or card asking Collin to restart an idle lead.
 
+Recovery of an interrupted usage-limit account switch goes in the **Recover interrupted usage-limit account switches** follow-up. This plan uses the existing switch lifecycle and preserves unfinished work when the usual continuation arrives.
+
 ## Constraints
 
 Automatic follow-through stays within the scope Collin already authorized. A problem report alone authorizes a read-only investigation. A fix, planning, or a new follow-up requires explicit consent for that action. Recovery must preserve ordinary conversation, respect active work and waits, and avoid replaying instructions or actions.

@@ -74,6 +74,7 @@ Empty.
 | F26 | Record switch intent, member push outcomes and the actual verification and terminal results at their source. | A restart or settings change should preserve the outcome the lead already observed or committed to report. | review-round-15 |
 | F27 | Resume saved switch and PR work from the evidence of the step already reached. | Machine and lead restarts need the same evidence as uninterrupted work. | review-round-16 |
 | F28 | Commit a switch when its matching readiness arrives and reconcile a saved follow-up by identity. | Lost responses must preserve the chosen account and the original follow-up thread. | review-round-17 |
+| F29 | Move interrupted usage-limit account-switch recovery to **Recover interrupted usage-limit account switches**. | Chat, cards, builds, PRs and ordinary lead restarts can proceed using the existing account-switch lifecycle. | idea-change |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -206,27 +207,10 @@ browser-local actions and technical retries as new inputs. A passive context can
    closes no obligation and arms no recovery. Once the original input is confirmed, either delivery
    order associates the continuation and its accepted end with the same work. Keep the privacy
    restriction even if acceptance remains uncertain.
-   Save the full switch intent alongside the limit and work bindings before scheduling switch
-   dispatch. Reconcile it after restart under the original switch ID, including while no
-   continuation submit exists. On the machine, save the original session state and persist
-   respawn intent before dispatch. Keep one machine owner from preparation through respawn.
-   A same-ID retry while the owner can still dispatch returns pending. Reconcile an orphaned
-   attempt only after excluding any outstanding respawn from the old owner or its command.
-   Before respawn intent, or when the original pane is confirmed unchanged, restore the
-   original state and report failure. After respawn intent, use the switch identity on
-   the launched pane to recover readiness without another respawn. If neither pane can
-   be identified, use the existing failed-resume stop path and report failure once stop
-   or absence is confirmed. Persist and replay the matching readiness or failure.
-   Matching readiness commits the saved destination account and switch history together with
-   the exact continuation decision, even if request acknowledgement has yet to arrive.
-   Acknowledgement and readiness replay converge on the same switch ID and cannot repeat
-   history or enqueue a second continuation. Once settled, replayed switch events return
-   before changing session state, clearing holds or delivering input. A confirmed refusal
-   before machine reservation is terminal for that switch ID. Restore the original account's
-   limit path and reconcile its continuation under the saved work and withdrawal rules.
-   Keep lost responses pending until same-ID reconciliation proves the outcome.
-   On switch readiness and on limit expiry, check
-   the saved work and withdrawal before enqueueing a continuation, using a stable queue identity.
+   Use the existing switch lifecycle as the producer of the normal readiness continuation.
+   The follow-up owns interrupted switch dispatch, machine respawn reconciliation and replay
+   of switch outcomes. On a normal readiness or limit-expiry continuation, check saved work
+   and withdrawal before enqueueing, using a stable queue identity.
    Retire a continuation solely for withdrawn work. Preserve unrelated eligible work.
 
 On restart, tracked decisions use their saved state rather than the recent-message replay
@@ -458,9 +442,9 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   clear the export hold too. Preserve interrupted outcomes as history. Neither failure nor
   session retirement can trigger normal turn-end recovery or claim completion. Keep export
   blocked when a possible running turn cannot be ruled out or confirmed ended. If the exact
-  accepted generation ended at a limit, reconcile its existing switch or limit-clear continuation
-  under the saved switch identity and submit links. This includes a pending switch before the
-  continuation is queued. Cancel undispatched continuation work belonging only to the withdrawn
+  accepted generation ended at a limit, honor the existing pending switch hold and reconcile
+  any switch or limit-clear continuation under its exact submit links. While the switch
+  remains pending, report the existing wait as the export reason. Cancel undispatched continuation work belonging only to the withdrawn
   input. For a continuation that may have dispatched, fence or wait for its matching terminal
   boundary or confirmed stop or absence. Clear the export hold when the original limit boundary
   was accepted and no linked continuation can still dispatch or run. A mixed continuation must
@@ -567,19 +551,13 @@ claim is absent and whose later restart uses the saved cycle instead of the new 
 Test Skip racing an unresolved verifier launch, export after withdrawal through account switch
 or limit clear, after-Done fix restart after push and before its new Done, and a settled closed-PR
 Fix it now whose PR later reopens.
-Test restart while a saved switch has no continuation submit, partial multi-repo push and resume,
-registration before the closed-PR terminal reply, and verification settings changing after a
+Test partial multi-repo push and resume, registration before the closed-PR terminal reply,
+and verification settings changing after a
 sub-lead starts verification but before its result reaches the hub.
-Test machine restart before respawn intent and after respawn but before readiness persistence,
-lead restart before Done after a Full result and a change to Skip, a closed-PR reply still
+Test lead restart before Done after a Full result and a change to Skip, a closed-PR reply still
 owed when the PR reopens, and a landed member push whose authorized PR is still missing.
-Test matching switch readiness arriving before acknowledgement, a same-ID retry while the
-original owner is preparing the switch, and an interrupted parent save after creating its
-required follow-up thread.
-Update switch fixtures to wait for request acknowledgement or the saved attempt before sending
-readiness. Assert that acknowledgement alone still shows the original account and that history
-changes on readiness. Test replay after a later permission hold, definite refusal before machine
-reservation, and a follow-up saved before board placement with and without a later user move.
+Test an interrupted parent save after creating its required follow-up thread, and a follow-up
+saved before board placement with and without a later user move.
 
 Run the affected fixtures in the existing isolated viewer and machine harnesses:
 
@@ -587,7 +565,7 @@ Run the affected fixtures in the existing isolated viewer and machine harnesses:
 - Public chat, tool steps, all connector renderers and prompt contract: `node --test viewer/test/app-chat.test.js viewer/test/protocol-rules.test.js`. Also check the rendered lead prompt from the machine prompt builder.
 - PR readiness, Done, check, post-verification and export: `node --test viewer/test/app-done-gate.test.js viewer/test/app-post-verify.test.js viewer/test/app-handoff.test.js`.
 - Durable submit, turn-end ordering, connector and machine checks: `node --test machine/test/service.test.js machine/test/agy-submit-recovery.test.js machine/test/name-guard.test.js machine/test/connectors-contract.test.js`.
-- Account-switch ordering, reconciliation and replay: `node --test viewer/test/app-switch.test.js machine/test/switch.test.js machine/test/switch-http.test.js`.
+- Compatibility with the existing account-switch lifecycle: `node --test viewer/test/app-switch.test.js`.
 - Add any dedicated follow-through test files to the corresponding targeted command and confirm the test picker covers them. Keep synthetic inputs and isolated temp state.
 
 ## Accepted Risks
@@ -927,6 +905,12 @@ Intent review reported no findings.
 | Mechanics | minor | Existing fixtures wait for the account change before sending readiness (`viewer/test/app-switch.test.js:31–44`). | upheld | Update trigger ordering and assert acknowledgement alone keeps the old account. |
 | Mechanics | minor | The targeted checks omit export and post-verification fixtures (`CONTRIBUTING.md:79–82`). | upheld | Add the existing handoff and post-verification suites. |
 
+### Round 19 — 2026-12-05
+
+**Changed since Round 18:** Split interrupted account-switch recovery into its own follow-up.
+Keep privacy and work bindings on ordinary limit continuations, the existing pending switch
+hold, and the follow-up thread's saved identity and board placement.
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
@@ -947,3 +931,4 @@ Intent review reported no findings.
 - 2026-12-05 Collin chose to continue reviewing the simplified plan. Review budget reset.
 - 2026-12-05 Collin chose to continue after the next review pause. Review budget reset.
 - 2026-12-05 Collin chose to continue after the saved switch, push, and verification changes. Review budget reset.
+- 2026-12-05 Collin chose to split interrupted usage-limit account switches into a follow-up. Review budget reset.
