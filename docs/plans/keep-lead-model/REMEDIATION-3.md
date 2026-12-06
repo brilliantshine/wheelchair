@@ -20,3 +20,7 @@ Gemini passed. GPT confirmed that the previous compatibility gaps were resolved 
 |---|---|---|---|---|
 | R12 | Keep the replacement pane quota scan after its rollout boundary | connectors/codex/machine.js, machine/test/codex-lead-recovery.test.js | Gemini | Connector and service |
 | R13 | Keep documented launch effort ahead of historical rollout effort | machine/service.js, viewer/app/lead-recovery.js, viewer/test/app-switch.test.js | Gemini | Hub and usage, machine switch HTTP |
+## Dispatch
+
+- R12 was assigned to `wc-8bab39972da9-worker-8`, Gemini gemini-4-hydrogen.
+- R13 was assigned to `wc-8bab39972da9-worker-7`, Gemini gemini-4-hydrogen.
