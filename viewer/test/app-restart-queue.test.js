@@ -1448,3 +1448,79 @@ test('(3h) late turn-ended from stopped original preserves replacement failure c
   assert.equal(saved.cards.find((c) => c.id === repFailCard.id).answered, true);
   assert.equal(saved.cards.find((c) => c.id === 'card-legacy-fail').answered, true);
 });
+
+test('(3i) historical live lead cannot clear legacy sessionless failure card when a newer live lead exists', async () => {
+  const { hub } = await makeFixture();
+  const now = new Date().toISOString();
+  await hub.state.save({
+    id: 't-r12-hist-live',
+    title: 'Historical live lead fallback',
+    machine: 'hub',
+    project: '/tmp/proj',
+    cli: 'claude',
+    provider: 'claude',
+    worktree: '/tmp/wt/t-r12-hist-live',
+    branch: 'wc/t-r12-hist-live',
+    sessions: [
+      {
+        name: 'wc-t-r12-hist-live-lead',
+        role: 'lead',
+        provider: 'claude',
+        account: 'default-claude',
+        status: 'ready',
+        live: true,
+        ready: true,
+        turn_ended: false,
+        created_at: now,
+        queue: [],
+      },
+      {
+        name: 'wc-t-r12-hist-live-lead-2',
+        role: 'lead',
+        provider: 'claude',
+        account: 'default-claude',
+        status: 'ready',
+        live: true,
+        ready: true,
+        turn_ended: false,
+        created_at: now,
+        queue: [],
+      },
+    ],
+    cards: [
+      {
+        id: 'card-legacy-hist',
+        kind: 'needs',
+        title: "The lead's turn failed",
+        reason: 'lead_turn_failure',
+        session: null,
+        answered: false,
+        system: true,
+        at: now,
+        created_at: now,
+      },
+    ],
+    pinned: {},
+    queues: {},
+    sent: [],
+    delivered_ids: [],
+  });
+
+  await hub.event({
+    thread_id: 't-r12-hist-live',
+    session: 'wc-t-r12-hist-live-lead',
+    type: 'turn-ended',
+    delivery_id: 'd-r12-hist-old-end',
+  });
+  let saved = await hub.thread('t-r12-hist-live');
+  assert.equal(saved.cards.find((c) => c.id === 'card-legacy-hist').answered, false);
+
+  await hub.event({
+    thread_id: 't-r12-hist-live',
+    session: 'wc-t-r12-hist-live-lead-2',
+    type: 'turn-ended',
+    delivery_id: 'd-r12-hist-new-end',
+  });
+  saved = await hub.thread('t-r12-hist-live');
+  assert.equal(saved.cards.find((c) => c.id === 'card-legacy-hist').answered, true);
+});
