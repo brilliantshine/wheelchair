@@ -23,12 +23,13 @@ created: 2026-12-06
 | 5 | Use ordinary restart placement for the replacement. | Restart should respect the thread's provider and current account availability. | defaulted |
 | 6 | Keep the existing recovery rules for interrupted reviews and checks. | Those assignments can depend on a partial report the outgoing lead had already read. A fresh lead needs a complete set of results before approving a plan or posting a check. | review-round-2 |
 | 7 | Continue with automatic restart recovery in scope. | Collin chose Keep going on the restart recovery card. | user |
+| 8 | Enable live restart once the current lead has launched a session. | A lead waiting for its first account slot has no running turn or checkout to replace. The replacement itself may wait for an account after the old session stops. | defaulted |
 
 ## Spec
 
 ### Agents control
 
-- In the selected work-thread lead's details, add **Restart lead** near **Open terminal**. Use hub-provided eligibility for a live or waiting root lead. Exclude assistant and project lead conversations, archived or frozen threads, and other nodes. Keep the existing stopped-lead recovery on the thread page.
+- In the selected work-thread lead's details, add **Restart lead** near **Open terminal**. Use hub-provided eligibility for a live root lead with a launched session and a recorded checkout. Include a launched lead that is still getting ready. Exclude leads that have yet to get an account slot, assistant and project lead conversations, archived or frozen threads, and other nodes. Keep the existing stopped-lead recovery on the thread page.
 - Confirm before sending the request. Explain that restart ends the current turn and retains the thread and its saved work. Cancel leaves the lead running. Disable repeat submission while the request is pending.
 - On success, refresh and select the returned lead so its status, model and account are visible when available. Respect a user's selection change while the request is pending. Use the existing waiting state when no slot is available.
 - On refusal or failure, keep the error visible through refresh. If the old lead has stopped and there is no replacement, offer a link to its thread for the existing stopped-lead restart. Refresh on a stale request so the old selection does not encourage another restart of the wrong session.
@@ -36,18 +37,18 @@ created: 2026-12-06
 ### Restart and recovery
 
 - Extend the authenticated thread restart operation with an explicit, validated expected lead session name for live restart. Existing requests without a target keep their stopped-only behavior. Check the target under the existing coordinated thread lock. Missing, stale or ineligible targets cannot stop a lead. Preserve existing project, package, handoff and admission checks and refuse archived threads on the live path.
-- Use the managed session stop lifecycle. For a waiting lead, remove it from the wait queue through that lifecycle. For a running lead, require a confirmed stop of the named machine session before starting a replacement. A pending or failed stop surfaces an error and starts nothing. Account for a machine that reports a session stopped while its process is still running. Keep stop behavior for other requests compatible.
+- Use the managed session stop lifecycle and require a confirmed stop of the exact named machine session before launching a replacement. If the machine says stop is pending or the stop response is lost, keep the attempt pending and show that restart is in progress. Reconcile against current machine state and retry the stop only for the original name while that same request remains pending and eligible. An explicit stop refusal that ends the attempt surfaces an error and leaves the lead available for another user-initiated try. Recheck thread eligibility before each resumed mutation. Keep stop behavior for other requests compatible.
 - Reuse normal restart placement, worktree, branch and restart context. Preserve saved files, commits and cards. An active turn is interrupted and may be incomplete.
-- Save one pending restart attempt before stopping the lead so maintenance can finish an interrupted request. Add the replacement identity, restart context and queue handoff to saved state before launch.
+- Save one pending restart attempt before stopping the lead so maintenance can finish an interrupted request. Add the replacement identity, restart context and queue handoff to saved state before launch. Keep the recovery record through account waiting and its transition to machine launch, until the machine launch is confirmed or definitively fails. Keep attempt internals and launch credentials private using the existing session redaction boundary or equivalent explicit thread redaction. Browser APIs may expose only the necessary public eligibility and progress fields.
 - Reconcile persisted restart attempts from the hub's recurring session maintenance, including after startup, under the same coordinated thread lock. The existing stopped-lead retry uses the same reconciliation when there is an unresolved replacement. Reuse the persisted identity for idempotent launch retry. Use the machine's exact-name launch and running state to distinguish a launch still in progress, a confirmed running replacement, a definitively stopped or never-started attempt, and an unknown state. A start receipt or absence from a listing alone is insufficient. Unknown and in-progress attempts stay pending. Allocate a fresh name only after confirming the earlier attempt definitively stopped or never started. During reconciliation the UI can show that restart is still in progress.
 - Sweep late messages before delivering the recovered replacement queue. On recovery and ordinary stopped-lead retry, retain one fresh restart context first and merge messages from ended leads in enqueue order, preserving the order already recorded for each queue. A definitive launch failure settles the pending attempt and leaves queued messages available for ordinary stopped-lead retry. Concurrent or retried live requests with the old name cannot restart a replacement, including one that is waiting.
 - The restart operation stops only the targeted lead. Preserve other managed sessions' ownership records. Resolve a stopped lead addressed by a same-thread message, result card, reviewer/verifier report, child turn failure or child session-ended notice to the current live lead on that thread. If none is live, keep the notification in the addressed lead's queue for the next restart to transfer. Keep existing routing for live recipients and other roles.
-- Update `protocol/app/lead.md` so a replacement lead preserves an existing live designer for the still-open mockup assignment on any restart. Use the newest mockups and the existing restart-context feedback recovery to pass along user feedback not yet reflected in a mockup. Feedback from the current lead can resume that designer's revision work without rewriting its historical starter. The replacement follows normal restart rules for review rounds, post-verification and obsolete assignments, where the outgoing lead may have consumed part of the result set.
+- Update `protocol/app/lead.md` so a replacement lead preserves an existing live designer for the still-open mockup assignment on any restart. Use the newest mockups and restart-context feedback recovery to pass along user feedback the designer has yet to receive. Check its queued and delivered feedback before forwarding. Feedback from the current lead can resume that designer's revision work without rewriting its historical starter. The replacement follows normal restart rules for review rounds, post-verification and obsolete assignments, where the outgoing lead may have consumed part of the result set.
 - Update the page-facing restart API contract, the shared message and result routing rules in `protocol/app/cards.md`, and the Agents guide and guide index. If the machine API contract changes, update its matching API documentation.
 
 ### Validation
 
-- `node --test viewer/test/app-agents.test.js viewer/test/app-hub.test.js viewer/test/app-handoff-restart.test.js viewer/test/app-lead-messages.test.js viewer/test/app-session-meta.test.js viewer/test/protocol-rules.test.js`. Cover successful restart, saved worktree and queue reuse, waiting lead, stale or duplicate target, pending or failed stop, protected threads, start failure and retry, hub interruption and lost start acknowledgement, and continued child messages, reports and lifecycle notices.
+- `node --test viewer/test/app-agents.test.js viewer/test/app-hub.test.js viewer/test/app-handoff-restart.test.js viewer/test/app-lead-messages.test.js viewer/test/app-session-meta.test.js viewer/test/protocol-rules.test.js`. Cover successful restart, saved worktree and queue reuse, waiting replacement and its eventual launch with a lost response, stale or duplicate target, ineligibility before a lead has launched, interrupted stop versus explicit refusal, protected threads, definitive start failure and retry, hub interruption, and continued child messages, reports and lifecycle notices. Verify chat, full and lean thread lists, Agents, and restart responses expose no private restart or launch data.
 - `node --test machine/test/service.test.js machine/test/name-guard.test.js`. If the stop boundary changes, cover exact target and confirmation when tmux still lists the old lead. Use fake tmux.
 - `npm --prefix viewer run test:browser -- app-views.spec.js app-threads.spec.js`. Cover Agents confirmation and cancellation, replacement selection, persistent failure and recovery, and the existing stopped-lead control.
 
@@ -113,6 +114,20 @@ created: 2026-12-06
 **Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 3:** One pending restart attempt with automatic reconciliation, exact machine launch and running evidence, ordered queue merging during recovery, and replay of pending designer feedback.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
+| Mechanics | major | A waiting replacement can drop restart recovery before its machine launch. | upheld | Retain the same attempt through account waiting and eventual launch. |
+| Mechanics | major | Restarting a first-time waiting lead can leave a checkout the hub never learned about. | upheld | Offer live restart only for a launched lead with a recorded checkout. |
+| Mechanics | major | The stop outcome is ambiguous after a lost response. | upheld | Reconcile the original target and distinguish pending stop from an explicit refusal. |
+| Mechanics | major | Private launch details could escape through public thread payloads. | upheld | Redact operation internals and verify each affected browser payload. |
+| Mechanics | minor | A designer can receive duplicate feedback already being applied. | upheld | Check queued and delivered feedback before forwarding it. |
+
+### Round 5 — 2026-12-06
+
+**Lanes:** Pending session placement.
+
+**Changed since Round 4:** Keep recovery through account waiting and the stop phase, make live restart eligible for launched leads with an existing checkout, redact private launch state, and avoid duplicate feedback forwarding.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |---|---|---|---|---|
