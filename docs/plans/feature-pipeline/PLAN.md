@@ -120,7 +120,7 @@ flowchart TD
 | T2 | tricky — Cover pipeline behavior on Chromium and Firefox | viewer/test/app-views.spec.js, app-ui.spec.js, background-rendering.spec.js | Standard · gemini-4-hydrogen | wc-f02f12e21c05-worker-2 | Three browser specs and browser.spec.js | done |
 | T3 | Update Projects Work guide and check source links | docs/guide/ | Standard · gemini-4-hydrogen | wc-f02f12e21c05-worker-3 | Compare guide references with feature and merge-base source, diff check | done |
 | T4 | tricky — Preserve overflow focus at the phone breakpoint | viewer/pages/views.css | Light · gemini-4-hydrogen | wc-f02f12e21c05-worker-4 | Chromium/Firefox resize and collapse probe, diff check | done |
-| T5 | tricky — Make the keyboard scroll assertion wait for native movement | viewer/test/app-views.spec.js | Standard | — | Repeated Chromium and Firefox narrow desktop checks | pending |
+| T5 | tricky — Make the keyboard scroll assertion wait for native movement | viewer/test/app-views.spec.js | Standard · gemini-4-hydrogen | wc-f02f12e21c05-worker-5 | Repeated Chromium and Firefox narrow desktop checks | in_progress |
 | T6 | tricky — Continue the phone rail through stage dots | viewer/pages/views.css | Light | — | Isolated phone mockup comparisons, diff check | pending |
 
 ## Log
