@@ -544,9 +544,14 @@ Intent review reported no findings.
 
 ### Round 8 — 2026-12-05
 
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
 **Changed since Round 7:** Spell out the saved-record transitions for linked answers and decisions,
 same-attempt launch retry, pending paste, and valid approvals after restart. Clarify terminal
 handoff evidence and delivery of settlements from archived or frozen threads.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
