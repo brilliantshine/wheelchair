@@ -343,7 +343,7 @@ created: 2026-12-06
 
 ### Round 21 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 20:** Settle retained Codex evidence before a potentially newer Enter, accept matched abort as receipt evidence, and cover the explicit pending Archive reply.
 
