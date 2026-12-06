@@ -164,7 +164,7 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | Codex rollout evidence, quota parsing, and resume precedence | connectors/codex, connectors/README.md | standard | — | service, switch | pending |
+| T1 | Codex rollout evidence, quota parsing, and resume precedence | connectors/codex, connectors/README.md | standard gemini-4-hydrogen | wc-8bab39972da9-worker | service, switch | in_progress |
 | T2 | tricky: Machine submission boundaries and durable protected respawn | machine | standard | — | service, switch, switch-http, name-guard, assistant, project-lead | pending |
 | T3 | tricky: Hub hold, queue reconciliation and switch replay | viewer/app/sessions.js, viewer/app/lead-recovery.js, viewer/AGENTS.md, viewer/app/API.md, viewer/test/app-switch.test.js | standard | — | app-switch, assistant, project-lead | pending |
 | T4 | Ordinary quota storage, probe, placement, and user guide | viewer/app/usage.js, viewer/app/usage-poll.js, viewer/app/balancer.js, viewer/test/app-usage.test.js, docs/guide | GPT gpt-6.2-sol | sub-lead | app-usage | in_progress |
