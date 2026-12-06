@@ -2,70 +2,22 @@
 
 // Compact per-work-kind thread ID index for frequent scheduled hub ticks.
 // Maintained from persisted writes/deletions and seeded once from persisted state.
+// Delegates eligibility policy to each subsystem's canonical predicate.
 
-const PRIVATE_ACTIVE_STATES = new Set(['pre_dispatch', 'registering', 'waiting', 'cancelling']);
-const PRIVATE_MAX_RECHECKS = 20;
-const QUIET_ROLES = new Set(['worker', 'mapper', 'designer', 'sub-lead', 'reviewer', 'verifier', 'researcher']);
-const QUIET_REPORT_ROLES = new Set(['reviewer', 'verifier', 'researcher']);
+const asides = require('./asides.js');
+const privateSecrets = require('./private-secrets.js');
+const quiet = require('./quiet.js');
+const liveRestart = require('./live-restart.js');
+const sessions = require('./sessions.js');
 
-function needsAsidePump(thread) {
-  return Boolean(
-    thread
-    && !thread.archived
-    && (thread.asides || []).some(
-      (aside) => Boolean(aside.turn) || (aside.status === 'open' && Boolean(aside.pending?.length) && aside.failed == null),
-    ),
-  );
-}
-
-function needsAsideCancel(thread) {
-  return Boolean(thread?.pending_cancels?.length);
-}
-
-function needsPrivateSecret(thread) {
-  if (!thread || thread.archived || !thread.private_secret_admissions) return false;
-  return Object.values(thread.private_secret_admissions).some((adm) => {
-    if (!adm || typeof adm !== 'object') return false;
-    if (PRIVATE_ACTIVE_STATES.has(adm.state)) return true;
-    return adm.state === 'unconfirmed'
-      && Boolean(adm.dispatch?.instance)
-      && !adm.restarted_confirmed
-      && (adm.recheck_count || 0) < PRIVATE_MAX_RECHECKS;
-  });
-}
-
-function needsQueueRetry(thread) {
-  if (!thread || thread.archived || !Array.isArray(thread.sessions)) return false;
-  return thread.sessions.some((target) => {
-    if (!target || target.restart_hold) return false;
-    if (target.live && (target.recovery || target.pending_submit_reconcile)) return true;
-    if (target.managed_turn_guard) return true;
-    return Boolean(target.live && target.queue?.length);
-  });
-}
-
-function quietWatched(session) {
-  return Boolean(
-    session.live
-    && session.started_by
-    && QUIET_ROLES.has(session.role)
-    && !(QUIET_REPORT_ROLES.has(session.role) && session.finished),
-  );
-}
-
-function needsQuietCheck(thread) {
-  if (!thread || thread.archived || !Array.isArray(thread.sessions)) return false;
-  return thread.sessions.some((session) => {
-    if (!session || session.switching) return false;
-    if (session.quiet_check_at) return true;
-    return (session.quiet_stage || 0) === 2
-      && (Boolean(session.quiet_starter_at) || (quietWatched(session) && Boolean(session.owes_reply)));
-  });
-}
-
-function needsLiveRestart(thread) {
-  return Boolean(thread?._live_restart && thread._live_restart.state === 'pending');
-}
+const needsAsidePump = asides.needsPump;
+const needsAsideCancel = asides.needsCancel;
+const needsPrivateSecret = privateSecrets.needsReconcile;
+const needsQueueRetry = sessions.needsQueueRetry;
+const needsQuietCheck = quiet.needsCheck;
+const needsLiveRestart = liveRestart.isPending;
+const needsPostVerifyCancel = sessions.needsPostVerifyCancel;
+const isNonArchived = (thread) => Boolean(thread && !thread.archived);
 
 const WORK_PREDICATES = {
   aside_pump: needsAsidePump,
@@ -74,6 +26,8 @@ const WORK_PREDICATES = {
   queue_retry: needsQueueRetry,
   quiet_check: needsQuietCheck,
   live_restart: needsLiveRestart,
+  post_verify_cancel: needsPostVerifyCancel,
+  non_archived: isNonArchived,
 };
 
 class ThreadWork {
@@ -83,6 +37,7 @@ class ThreadWork {
     this.seeding = false;
     this.touchedDuringSeed = new Set();
     this._seedPromise = null;
+    this._probes = new Map();
   }
 
   _applyRaw(thread) {
@@ -97,6 +52,10 @@ class ThreadWork {
   apply(thread) {
     if (!thread || typeof thread.id !== 'string' || !thread.id) return;
     if (this.seeding) this.touchedDuringSeed.add(thread.id);
+    const probes = this._probes.get(thread.id);
+    if (probes) {
+      for (const probe of probes) probe.touched = true;
+    }
     this._applyRaw(thread);
   }
 
@@ -104,6 +63,31 @@ class ThreadWork {
     if (typeof id !== 'string' || !id) return;
     if (this.seeding) this.touchedDuringSeed.add(id);
     for (const set of this.buckets.values()) set.delete(id);
+  }
+
+  beginProbe(id) {
+    if (typeof id !== 'string' || !id) return null;
+    const token = { touched: false };
+    let probes = this._probes.get(id);
+    if (!probes) {
+      probes = new Set();
+      this._probes.set(id, probes);
+    }
+    probes.add(token);
+    return token;
+  }
+
+  removeIfUntouched(id, token) {
+    if (token?.touched) return false;
+    this.remove(id);
+    return true;
+  }
+
+  endProbe(id, token) {
+    const probes = this._probes.get(id);
+    if (!probes) return;
+    probes.delete(token);
+    if (probes.size === 0) this._probes.delete(id);
   }
 
   beginSeed() {
@@ -175,4 +159,6 @@ module.exports = {
   needsQueueRetry,
   needsQuietCheck,
   needsLiveRestart,
+  needsPostVerifyCancel,
+  isNonArchived,
 };

@@ -108,9 +108,24 @@ async function graph(hub, thread, aside, reply) {
     return { reply: text, graph: graphPath, graph_error: null };
   } catch (error) { return { reply: text, graph: null, graph_error: `Couldn't draw that: ${error.message}` }; }
 }
+async function readThreadLocked(hub, id) {
+  const probe = hub.threadWork?.beginProbe?.(id);
+  try {
+    return await hub.thread(id);
+  } catch (error) {
+    if (error?.status === 404) {
+      if (probe) hub.threadWork.removeIfUntouched(id, probe);
+      else hub.threadWork?.remove(id);
+      error._threadMissing = true;
+    }
+    throw error;
+  } finally {
+    if (probe) hub.threadWork?.endProbe?.(id, probe);
+  }
+}
 async function claim(hub, id) {
   return hub.withThread(id, async () => {
-    const thread = await hub.thread(id), items = [];
+    const thread = await readThreadLocked(hub, id), items = [];
     if (thread.archived) return items;
     for (const aside of thread.asides || []) {
       if (!aside.turn && aside.status === 'open' && aside.pending.length && !aside.failed) {
@@ -146,7 +161,7 @@ async function call(hub, id, item) {
     if (error.status !== 404) return null;
     if (item.state === 'running') return { state: 'failed', error: 'the machine lost this turn' };
     const held = await hub.withThread(id, async () => {
-      const thread = await hub.thread(id);
+      const thread = await readThreadLocked(hub, id);
       const aside = (thread.asides || []).find((a) => a.id === item.asideId);
       return !thread.archived && aside?.turn?.id === item.turnId && aside.turn.state === 'dispatching';
     });
@@ -191,7 +206,7 @@ async function pass(hub, id) {
   const items = await claim(hub, id);
   for (const item of items) item.result = await call(hub, id, item);
   const { acks, cancels, again } = await hub.withThread(id, async () => {
-    const thread = await hub.thread(id), acks = [], cancels = [];
+    const thread = await readThreadLocked(hub, id), acks = [], cancels = [];
     let changed = false;
     for (const item of items) {
       const aside = (thread.asides || []).find((a) => a.id === item.asideId);
@@ -229,10 +244,7 @@ function pump(hub, id, { fromTimer = false } = {}) {
       try {
         while (await pass(hub, id)) { /* drain newly runnable messages */ }
       } catch (error) {
-        if (error?.status === 404) {
-          hub.threadWork?.remove(id);
-          if (fromTimer) break;
-        }
+        if (error?._threadMissing && fromTimer) break;
         throw error;
       }
     } while (entry.again);
@@ -240,7 +252,8 @@ function pump(hub, id, { fromTimer = false } = {}) {
   pumps.set(id, entry);
   return entry.promise;
 }
-function needsPump(thread) { return !thread.archived && (thread.asides || []).some((aside) => aside.turn || (aside.status === 'open' && aside.pending?.length && aside.failed == null)); }
+function needsPump(thread) { return Boolean(thread && !thread.archived && (thread.asides || []).some((aside) => aside.turn || (aside.status === 'open' && aside.pending?.length && aside.failed == null))); }
+function needsCancel(thread) { return Boolean(thread?.pending_cancels?.length); }
 const cancelStates = new WeakMap();
 async function sweepCancels(hub, id) {
   if (!cancelStates.has(hub)) cancelStates.set(hub, new Set());
@@ -251,14 +264,11 @@ async function sweepCancels(hub, id) {
     let machine, pending;
     try {
       ({ machine, pending } = await hub.withThread(id, async () => {
-        const thread = await hub.thread(id);
+        const thread = await readThreadLocked(hub, id);
         return { machine: thread.machine, pending: [...(thread.pending_cancels || [])] };
       }));
     } catch (error) {
-      if (error?.status === 404) {
-        hub.threadWork?.remove(id);
-        return;
-      }
+      if (error?._threadMissing) return;
       throw error;
     }
     if (!pending.length) return;
@@ -269,11 +279,15 @@ async function sweepCancels(hub, id) {
       confirmed.push(turnId);
     }
     if (!confirmed.length) return;
-    await hub.withThread(id, async () => {
-      const thread = await hub.thread(id);
-      thread.pending_cancels = (thread.pending_cancels || []).filter((turnId) => !confirmed.includes(turnId));
-      await hub.save(thread);
-    });
+    try {
+      await hub.withThread(id, async () => {
+        const thread = await readThreadLocked(hub, id);
+        thread.pending_cancels = (thread.pending_cancels || []).filter((turnId) => !confirmed.includes(turnId));
+        await hub.save(thread);
+      });
+    } catch (error) {
+      if (!error?._threadMissing) throw error;
+    }
   } finally { cancelSweeps.delete(id); }
 }
-module.exports = { buildSeedContext, publicAside, brief, change, close, create, find, model, needsPump, pump, sweepCancels };
+module.exports = { buildSeedContext, publicAside, brief, change, close, create, find, model, needsCancel, needsPump, pump, sweepCancels };

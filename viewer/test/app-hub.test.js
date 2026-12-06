@@ -3862,7 +3862,7 @@ test('usage event receipt time is captured before waiting for the thread lock', 
   } finally { sessions.event = originalEvent; sessions.retryWaiting = originalRetry; }
 });
 
-test('steady-state private-secret and queue-retry ticks do zero full-record archive reads above cache capacity', async () => {
+test('steady-state private-secret, queue-retry, quiet, live-restart, and pollDead ticks do zero archive reads above cache capacity', async () => {
   const dir = await makeTemp('hub-steady-archive-');
   const hub = new Hub({ stateDir: dir, maxCacheEntries: 5 });
   await hub.state.init();
@@ -3872,7 +3872,7 @@ test('steady-state private-secret and queue-retry ticks do zero full-record arch
     title: 'Active Hot',
     archived: false,
     machine: 'hub',
-    sessions: [],
+    sessions: [{ name: 'wc-active-lead', role: 'lead', live: true, status: 'ready', queue: [] }],
     cards: [],
     pinned: {},
     queues: {},
@@ -3896,17 +3896,35 @@ test('steady-state private-secret and queue-retry ticks do zero full-record arch
     );
   }
 
+  let listedCalls = 0;
+  hub.call = async (machine, route, method) => {
+    if (machine === 'hub' && route === '/v1/sessions' && method === 'GET') {
+      listedCalls += 1;
+      return [{ name: 'wc-active-lead', running: true, cli_session_id: 'remote-cli-1' }];
+    }
+    return {};
+  };
+
   await hub.init();
-  await hub.threadSnapshot('active-hot');
+  // One warm pollDead populates remote metadata on active-hot so steady-state pollDead is a pure read check.
+  await hub.pollDead();
+  assert.equal((await hub.threadSnapshot('active-hot')).sessions[0].cli_session_id, 'remote-cli-1');
 
   let readdirs = 0;
+  let archiveStats = 0;
   let archiveReads = 0;
   let activeReads = 0;
   const origReaddir = fs.readdir;
+  const origStat = fs.stat;
   const origRead = fs.readFile;
   fs.readdir = async (...args) => {
     if (String(args[0]).startsWith(hub.threadsDir)) readdirs += 1;
     return origReaddir(...args);
+  };
+  fs.stat = async (...args) => {
+    const target = String(args[0]);
+    if (target.startsWith(hub.threadsDir) && !target.endsWith('/active-hot.json')) archiveStats += 1;
+    return origStat(...args);
   };
   fs.readFile = async (...args) => {
     const target = String(args[0]);
@@ -3918,19 +3936,253 @@ test('steady-state private-secret and queue-retry ticks do zero full-record arch
   };
 
   try {
+    const beforeListed = listedCalls;
     await require('../app/private-secrets.js').reconcileAll(hub);
     await hub.retryQueues();
     await require('../app/quiet.js').checkQuiet(hub);
     await require('../app/live-restart.js').reconcilePending(hub);
-
-    assert.equal(readdirs, 0);
-    assert.equal(archiveReads, 0);
-    assert.ok(hub.state.threadCache.size <= 5);
-    assert.equal((await hub.threadSnapshot('active-hot')).title, 'Active Hot');
+    // The four work-indexed sweeps touch neither the archive nor the idle active thread.
     assert.equal(activeReads, 0);
+
+    await hub.pollDead();
+
+    assert.equal(listedCalls, beforeListed + 1);
+    assert.equal(readdirs, 0);
+    assert.equal(archiveStats, 0);
+    assert.equal(archiveReads, 0);
+    // pollDead locks and reads only non-archived threads (1 active thread, 0 archived threads).
+    assert.equal(activeReads, 1);
+    assert.ok(hub.state.threadCache.size <= 5);
+    const readsBeforeHotSnap = activeReads;
+    assert.equal((await hub.threadSnapshot('active-hot')).title, 'Active Hot');
+    assert.equal(activeReads, readsBeforeHotSnap);
+  } finally {
+    fs.readdir = origReaddir;
+    fs.stat = origStat;
+    fs.readFile = origRead;
+    await hub.close();
+  }
+});
+
+test('pollDead processes archived explicit post_verify cancellations without scanning idle archive', async () => {
+  const dir = await makeTemp('hub-polldead-pv-cancel-');
+  const hub = new Hub({ stateDir: dir, maxCacheEntries: 4 });
+  await hub.state.init();
+
+  for (let i = 0; i < 10; i += 1) {
+    await fs.writeFile(
+      hub.threadPath(`idle-arch-${i}`),
+      JSON.stringify({
+        id: `idle-arch-${i}`,
+        archived: true,
+        machine: 'hub',
+        sessions: [{ name: `s-${i}`, role: 'lead', live: false, status: 'ended' }],
+        cards: [],
+        pinned: {},
+        queues: {},
+        sent: [],
+      }),
+    );
+  }
+  await hub.save({
+    id: 'arch-cancel',
+    archived: true,
+    machine: 'hub',
+    sessions: [
+      { name: 'pv-1', role: 'verifier', live: true, status: 'ready', post_verify_card: 'card-1', post_verify_cancel_pending: true, unanswered_start: { body: {} }, queue: [] },
+    ],
+    cards: [],
+    pinned: {},
+    queues: {},
+    sent: [],
+  });
+
+  const deletes = [];
+  hub.call = async (_machine, route, method) => {
+    if (method === 'DELETE') {
+      deletes.push(route);
+      return { ok: true };
+    }
+    return [];
+  };
+
+  await hub.init();
+
+  let readdirs = 0;
+  let idleArchiveReads = 0;
+  const origReaddir = fs.readdir;
+  const origRead = fs.readFile;
+  fs.readdir = async (...args) => {
+    if (String(args[0]).startsWith(hub.threadsDir)) readdirs += 1;
+    return origReaddir(...args);
+  };
+  fs.readFile = async (...args) => {
+    const target = String(args[0]);
+    if (target.startsWith(hub.threadsDir) && target.includes('idle-arch-')) idleArchiveReads += 1;
+    return origRead(...args);
+  };
+
+  try {
+    await hub.pollDead();
+    assert.equal(readdirs, 0);
+    assert.equal(idleArchiveReads, 0);
+    assert.deepEqual(deletes, ['/v1/sessions/pv-1']);
+    const after = await hub.thread('arch-cancel');
+    assert.equal(after.sessions[0].live, false);
+    assert.equal(after.sessions[0].post_verify_cancel_pending, undefined);
+    assert.equal(hub.threadWork.has('post_verify_cancel', 'arch-cancel'), false);
   } finally {
     fs.readdir = origReaddir;
     fs.readFile = origRead;
+    await hub.close();
+  }
+});
+
+test('scheduled queue, quiet, private-secret, and poll timers enforce non-overlap with failing and slow siblings and scope 404 pruning', async () => {
+  const dir = await makeTemp('hub-scheduled-nonoverlap-');
+  const intervals = new Map();
+  const origSetInterval = global.setInterval;
+  global.setInterval = (fn, ms) => {
+    const handle = origSetInterval(fn, ms);
+    if (!intervals.has(ms)) intervals.set(ms, []);
+    intervals.get(ms).push(fn);
+    return handle;
+  };
+  const hub = new Hub({ stateDir: dir, queueRetryInterval: 5123 });
+  hub.privateSecretInterval = 3123;
+  let slowQueueEntered, releaseSlowQueue;
+  let slowSecretEntered, releaseSlowSecret;
+  let slowPollEntered, releaseSlowPoll;
+  try {
+    await hub.state.init();
+    await hub.save({
+      id: 'fail-cand',
+      archived: false,
+      machine: 'missing-machine',
+      sessions: [
+        { name: 'w-fail', role: 'worker', live: true, ready: true, turn_ended: true, started_by: 'lead', owes_reply: true, quiet_check_at: '2020-01-01T00:00:00Z', queue: [{ text: 'hi' }] },
+      ],
+      private_secret_admissions: {
+        a1: { admission_id: 'a1', state: 'waiting', machine: 'missing-machine', dispatch: { instance: 'i1', broker_deadline: 9999999999999 } },
+      },
+      cards: [],
+      pinned: {},
+      queues: {},
+      sent: [],
+    });
+    await hub.save({
+      id: 'slow-cand',
+      archived: false,
+      machine: 'hub',
+      sessions: [
+        { name: 'w-slow', role: 'worker', live: true, ready: true, turn_ended: true, started_by: 'lead', owes_reply: true, quiet_check_at: '2020-01-01T00:00:00Z', queue: [{ text: 'slow' }] },
+      ],
+      private_secret_admissions: {
+        a2: { admission_id: 'a2', state: 'waiting', machine: 'hub', dispatch: { instance: 'i2', broker_deadline: 9999999999999 } },
+      },
+      cards: [],
+      pinned: {},
+      queues: {},
+      sent: [],
+    });
+
+    const slowQueueStarted = new Promise((r) => { slowQueueEntered = r; });
+    const slowQueueGate = new Promise((r) => { releaseSlowQueue = r; });
+    const slowSecretStarted = new Promise((r) => { slowSecretEntered = r; });
+    const slowSecretGate = new Promise((r) => { releaseSlowSecret = r; });
+    const slowPollStarted = new Promise((r) => { slowPollEntered = r; });
+    const slowPollGate = new Promise((r) => { releaseSlowPoll = r; });
+
+    let holdSlow = false;
+    let queueSubmits = 0;
+    let secretCalls = 0;
+    let pollCalls = 0;
+    hub.client.privateSecret = async (machine) => {
+      if (machine === 'missing-machine') {
+        const err = new Error('unknown machine');
+        err.status = 404;
+        throw err;
+      }
+      secretCalls += 1;
+      if (holdSlow) {
+        slowSecretEntered();
+        await slowSecretGate;
+      }
+      return { ok: true, instance: 'i2', state: 'pending', code: '1234' };
+    };
+    hub.call = async (machine, route, method) => {
+      if (machine === 'missing-machine') {
+        const err = new Error('unknown machine');
+        err.status = 404;
+        throw err;
+      }
+      if (route.includes('/submit')) {
+        queueSubmits += 1;
+        if (holdSlow) {
+          slowQueueEntered();
+          await slowQueueGate;
+        }
+        return {};
+      }
+      if (route === '/v1/sessions' && method === 'GET') {
+        pollCalls += 1;
+        if (holdSlow) {
+          slowPollEntered();
+          await slowPollGate;
+        }
+        return [{ name: 'w-slow', running: true }];
+      }
+      return {};
+    };
+
+    await hub.init();
+    await hub.privateSecretPromise;
+    holdSlow = true;
+    queueSubmits = 0;
+    secretCalls = 0;
+    pollCalls = 0;
+
+    // Non-thread 404 from missing-machine must not prune fail-cand from threadWork.
+    const queueTick = intervals.get(5123)[0];
+    const secretTick = intervals.get(3123)[0];
+    const pollTick = intervals.get(10_000)[0];
+
+    queueTick();
+    await slowQueueStarted;
+    assert.ok(hub.queueRetryPromise);
+    queueTick();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(queueSubmits, 1);
+    releaseSlowQueue();
+    await hub.queueRetryPromise;
+
+    secretTick();
+    await slowSecretStarted;
+    assert.ok(hub.privateSecretPromise);
+    secretTick();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(secretCalls, 1);
+    releaseSlowSecret();
+    await hub.privateSecretPromise;
+
+    pollTick();
+    await slowPollStarted;
+    assert.ok(hub.pollPromise);
+    pollTick();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(pollCalls, 1);
+    releaseSlowPoll();
+    await hub.pollPromise;
+
+    await hub.close();
+
+    assert.equal(hub.threadWork.has('queue_retry', 'fail-cand'), true);
+    assert.equal(hub.threadWork.has('private_secret', 'fail-cand'), true);
+  } finally {
+    releaseSlowQueue?.();
+    releaseSlowSecret?.();
+    releaseSlowPoll?.();
+    global.setInterval = origSetInterval;
     await hub.close();
   }
 });

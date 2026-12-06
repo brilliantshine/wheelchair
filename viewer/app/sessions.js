@@ -1644,18 +1644,74 @@ async function cancelPostVerifySessions(hub, threadId, cardId) {
   });
 }
 
+function needsQueueRetry(thread) {
+  if (!thread || thread.archived || !Array.isArray(thread.sessions)) return false;
+  return thread.sessions.some((target) => {
+    if (!target || target.restart_hold) return false;
+    if (target.live && (target.recovery || target.pending_submit_reconcile)) return true;
+    if (target.managed_turn_guard) return true;
+    return Boolean(target.live && target.queue?.length);
+  });
+}
+
+function needsPostVerifyCancel(thread) {
+  return Boolean(thread && Array.isArray(thread.sessions) && thread.sessions.some((s) => s.post_verify_cancel_pending));
+}
+
+async function readThreadForWork(hub, id) {
+  const probe = hub.threadWork?.beginProbe?.(id);
+  try {
+    return await hub.thread(id);
+  } catch (error) {
+    if (error?.status === 404) {
+      if (probe) hub.threadWork.removeIfUntouched(id, probe);
+      else hub.threadWork?.remove(id);
+      return null;
+    }
+    throw error;
+  } finally {
+    if (probe) hub.threadWork?.endProbe?.(id, probe);
+  }
+}
+
+async function readSnapshotForWork(hub, id) {
+  const probe = hub.threadWork?.beginProbe?.(id);
+  try {
+    return hub.threadSnapshot ? await hub.threadSnapshot(id) : await hub.thread(id);
+  } catch (error) {
+    if (error?.status === 404) {
+      if (probe) hub.threadWork.removeIfUntouched(id, probe);
+      else hub.threadWork?.remove(id);
+      return null;
+    }
+    throw error;
+  } finally {
+    if (probe) hub.threadWork?.endProbe?.(id, probe);
+  }
+}
+
 async function pollDead(hub) {
   // A thread whose automatic recovery is starting a lead holds its lock for the whole (possibly
   // slow) start. The sweep leaves it for the next one rather than queue behind it and hold up
   // every later thread.
   const recovering = (id) => hub._recoveries?.has(id);
-  for (const thread of await hub.allThreads()) {
-    if (recovering(thread.id)) continue;
-    for (const cardId of new Set(thread.sessions.filter(s => s.post_verify_cancel_pending).map(s => s.post_verify_card))) await cancelPostVerifySessions(hub, thread.id, cardId).catch(() => {});
+  const useIndex = hub.threadWork && hub.initialized !== false;
+  const cancelIds = useIndex
+    ? await hub.threadWork.candidateIds(hub, 'post_verify_cancel')
+    : (await hub.allThreads()).map((t) => t.id);
+  for (const id of cancelIds) {
+    if (recovering(id)) continue;
+    const thread = await readSnapshotForWork(hub, id).catch(() => null);
+    if (!thread) continue;
+    for (const cardId of new Set((thread.sessions || []).filter(s => s.post_verify_cancel_pending).map(s => s.post_verify_card))) await cancelPostVerifySessions(hub, thread.id, cardId).catch(() => {});
   }
+  const activeIds = useIndex
+    ? await hub.threadWork.candidateIds(hub, 'non_archived')
+    : (await hub.allThreads()).filter((t) => !t.archived).map((t) => t.id);
   const byMachine = new Map();
-  for (const thread of await hub.allThreads()) {
-    if (thread.archived) continue;
+  for (const id of activeIds) {
+    const thread = await readSnapshotForWork(hub, id).catch(() => null);
+    if (!thread || thread.archived) continue;
     if (!byMachine.has(thread.machine)) byMachine.set(thread.machine, []);
     byMachine.get(thread.machine).push(thread);
   }
@@ -1673,7 +1729,8 @@ async function pollDead(hub) {
     for (const listedThread of threads) {
       if (recovering(listedThread.id)) continue;
       await hub.withThread(listedThread.id, async () => {
-        const thread = await hub.thread(listedThread.id);
+        const thread = await readThreadForWork(hub, listedThread.id);
+        if (!thread || thread.archived) return;
         let changed = false;
         for (const target of thread.sessions) {
           const remote = listed.find((item) => item.name === target.name);
@@ -1779,14 +1836,14 @@ async function releaseLimits(hub) {
 // Retry only queues that could have accepted a message now. Each thread gets its existing
 // lock, and one bad machine must not stop the timer from reaching another thread.
 async function retryQueues(hub) {
-  const candidateIds = hub.threadWork
+  const candidateIds = hub.threadWork && hub.initialized !== false
     ? await hub.threadWork.candidateIds(hub, 'queue_retry')
     : (await hub.allThreads()).filter((thread) => !thread.archived).map((thread) => thread.id);
   await Promise.all(candidateIds.map(async (id) => {
     try {
       await hub.withThread(id, async () => {
-        const thread = await hub.thread(id);
-        if (thread.archived) return;
+        const thread = await readThreadForWork(hub, id);
+        if (!thread || thread.archived) return;
         for (const target of thread.sessions) {
           if (target.restart_hold) continue;
           if (target.live && target.recovery) {
@@ -1805,8 +1862,7 @@ async function retryQueues(hub) {
           if (canDeliver(hub, thread, target)) await deliver(hub, thread, target);
         }
       });
-    } catch (error) {
-      if (error?.status === 404) hub.threadWork?.remove(id);
+    } catch {
       // The next interval retries this queue; timer failures never escape the hub.
     }
   }));
@@ -1821,6 +1877,8 @@ module.exports = {
   enqueue,
   event,
   cancelPostVerifySessions,
+  needsPostVerifyCancel,
+  needsQueueRetry,
   pollDead,
   retryQueues,
   retryWaiting,

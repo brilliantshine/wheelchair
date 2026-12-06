@@ -1135,3 +1135,252 @@ test('bounded thread cache preserves hot entries across broad scans of archived 
     fs.readFile = origRead;
   }
 });
+
+test('in-flight caller mutation before rename completes does not alter committed or cached snapshot', async () => {
+  const dir = await makeTemp('snapshot-inflight-mut-');
+  const state = new State(dir);
+  await state.init();
+  const file = state.threadPath('alpha');
+  const emitted = [];
+  const durable = [];
+  state.afterThreadWrite = (snap) => emitted.push(snap);
+
+  const mutable = {
+    id: 'alpha',
+    title: 'Original Title',
+    updated_at: '2020-01-01',
+    sessions: [],
+    cards: [],
+    queues: {},
+    pinned: {},
+  };
+
+  const origRename = fs.rename;
+  fs.rename = async (from, to) => {
+    if (String(to) === file) {
+      mutable.title = 'Mutated In Flight';
+      mutable.sessions.push({ name: 'rogue', role: 'worker' });
+    }
+    return origRename(from, to);
+  };
+
+  try {
+    await state.save(mutable, { afterDurable: (snap) => durable.push(snap) });
+  } finally {
+    fs.rename = origRename;
+  }
+
+  assert.equal(emitted.length, 1);
+  assert.equal(durable.length, 1);
+  assert.equal(emitted[0].title, 'Original Title');
+  assert.equal(emitted[0].sessions.length, 0);
+  assert.equal(durable[0].title, 'Original Title');
+  assert.equal((await state.threadSnapshot('alpha')).title, 'Original Title');
+  assert.equal((await state.threadSnapshot('alpha')).sessions.length, 0);
+  assert.equal((await state.thread('alpha')).title, 'Original Title');
+});
+
+test('post-rename external replacement bypasses fast path and post-rename stat failure keeps write and observers intact', async () => {
+  const dir = await makeTemp('snapshot-post-rename-');
+  const state = new State(dir);
+  await state.init();
+  const file = state.threadPath('alpha');
+  const writes = [];
+  const durables = [];
+  state.afterThreadWrite = (snap) => writes.push(snap.title);
+
+  // Scenario 1: external replacement immediately after rename completes.
+  const origRename = fs.rename;
+  let replaceOnce = true;
+  fs.rename = async (from, to) => {
+    await origRename(from, to);
+    if (replaceOnce && String(to) === file && !String(from).endsWith('.ext.tmp')) {
+      replaceOnce = false;
+      const extTmp = `${file}.ext.tmp`;
+      await fs.writeFile(extTmp, JSON.stringify({
+        id: 'alpha',
+        title: 'External Replacement',
+        updated_at: '2020-01-02',
+        sessions: [],
+        cards: [],
+        queues: {},
+        pinned: {},
+      }));
+      await origRename(extTmp, file);
+    }
+  };
+  try {
+    await state.save(
+      { id: 'alpha', title: 'Hub Write', updated_at: '2020-01-01', sessions: [], cards: [], queues: {}, pinned: {} },
+      { afterDurable: (snap) => durables.push(snap.title) },
+    );
+  } finally {
+    fs.rename = origRename;
+  }
+  assert.deepEqual(writes, ['Hub Write']);
+  assert.deepEqual(durables, ['Hub Write']);
+  assert.equal((await state.threadSnapshot('alpha')).title, 'External Replacement');
+
+  // Scenario 2: post-rename stat failure after authoritative rename never suppresses observers or fails write.
+  writes.length = 0;
+  durables.length = 0;
+  const origStat = fs.stat;
+  let failPostRenameStat = false;
+  fs.rename = async (from, to) => {
+    const res = await origRename(from, to);
+    if (String(to) === file) failPostRenameStat = true;
+    return res;
+  };
+  fs.stat = async (target, opts) => {
+    if (failPostRenameStat && String(target) === file) {
+      const err = new Error('injected post-rename stat failure');
+      err.code = 'EIO';
+      throw err;
+    }
+    return origStat(target, opts);
+  };
+  try {
+    const saved = await state.save(
+      { id: 'alpha', title: 'Hub Authoritative', updated_at: '2020-01-03', sessions: [], cards: [], queues: {}, pinned: {} },
+      { afterDurable: (snap) => durables.push(snap.title) },
+    );
+    assert.equal(saved.title, 'Hub Authoritative');
+    await state.updateThread('alpha', (t) => { t.title = 'Hub Updated Authoritative'; });
+  } finally {
+    failPostRenameStat = false;
+    fs.rename = origRename;
+    fs.stat = origStat;
+  }
+  assert.deepEqual(writes, ['Hub Authoritative', 'Hub Updated Authoritative']);
+  assert.deepEqual(durables, ['Hub Authoritative']);
+  assert.equal((await state.threadSnapshot('alpha')).title, 'Hub Updated Authoritative');
+});
+
+test('delayed old stat and ENOENT races do not evict newer entries, emit false deletes, or resurrect deleted threads', async () => {
+  const dir = await makeTemp('snapshot-stat-race-');
+  const state = new State(dir);
+  await state.init();
+  const deletedEvents = [];
+  state.afterThreadDelete = (id) => deletedEvents.push(id);
+
+  // Race 1: slow ENOENT stat on newly created thread must not emit afterThreadDelete or clear cache.
+  const brandNewFile = state.threadPath('brand-new');
+  const origStat = fs.stat;
+  let statStarted, releaseStat;
+  const statStartedPromise = new Promise((r) => { statStarted = r; });
+  const statGate = new Promise((r) => { releaseStat = r; });
+  let interceptBrandNew = true;
+  fs.stat = async (target, opts) => {
+    if (interceptBrandNew && String(target) === brandNewFile) {
+      interceptBrandNew = false;
+      statStarted();
+      await statGate;
+      const err = new Error('ENOENT');
+      err.code = 'ENOENT';
+      throw err;
+    }
+    return origStat(target, opts);
+  };
+  try {
+    const pendingRead = state.threadSnapshot('brand-new');
+    await statStartedPromise;
+    await state.save({ id: 'brand-new', title: 'Created During Stat', updated_at: '2020-01-01', sessions: [], cards: [], queues: {}, pinned: {} });
+    releaseStat();
+    const snap = await pendingRead;
+    assert.equal(snap.title, 'Created During Stat');
+    assert.deepEqual(deletedEvents, []);
+    assert.equal((await state.threadSnapshot('brand-new')).title, 'Created During Stat');
+  } finally {
+    fs.stat = origStat;
+  }
+
+  // Race 2: slow old stat resolving after a newer save must not delete the newer cache entry.
+  const alphaFile = state.threadPath('alpha');
+  await fs.writeFile(alphaFile, JSON.stringify({ id: 'alpha', title: 'Old Disk', updated_at: '2020-01-01', sessions: [], cards: [], queues: {}, pinned: {} }));
+  const oldStat = await origStat(alphaFile, { bigint: true });
+  let alphaStarted, releaseAlpha;
+  const alphaStartedPromise = new Promise((r) => { alphaStarted = r; });
+  const alphaGate = new Promise((r) => { releaseAlpha = r; });
+  let interceptAlpha = true;
+  fs.stat = async (target, opts) => {
+    if (interceptAlpha && String(target) === alphaFile) {
+      interceptAlpha = false;
+      alphaStarted();
+      await alphaGate;
+      return oldStat;
+    }
+    return origStat(target, opts);
+  };
+  try {
+    const slowOldStatRead = state.threadSnapshot('alpha');
+    await alphaStartedPromise;
+    await state.save({ id: 'alpha', title: 'Newer Save', updated_at: '2020-01-02', sessions: [], cards: [], queues: {}, pinned: {} });
+    releaseAlpha();
+    const res = await slowOldStatRead;
+    assert.equal(res.title, 'Newer Save');
+    assert.equal(state.threadCache.get(alphaFile)?.record?.title, 'Newer Save');
+  } finally {
+    fs.stat = origStat;
+  }
+
+  // Race 3: slow readFile resolving after deleteThread must not resurrect deleted thread.
+  const doomedFile = state.threadPath('doomed');
+  await state.save({ id: 'doomed', title: 'Soon Deleted', updated_at: '2020-01-01', sessions: [], cards: [], queues: {}, pinned: {} });
+  state._deleteCacheEntry(doomedFile);
+  const origRead = fs.readFile;
+  let readStarted, releaseRead;
+  const readStartedPromise = new Promise((r) => { readStarted = r; });
+  const readGate = new Promise((r) => { releaseRead = r; });
+  let interceptDoomed = true;
+  fs.readFile = async (...args) => {
+    const res = await origRead(...args);
+    if (interceptDoomed && String(args[0]) === doomedFile) {
+      interceptDoomed = false;
+      readStarted();
+      await readGate;
+    }
+    return res;
+  };
+  try {
+    const staleRead = state.threadSnapshot('doomed');
+    await readStartedPromise;
+    await state.deleteThread('doomed');
+    releaseRead();
+    await assert.rejects(staleRead, { status: 404 });
+    assert.equal(state.threadCache.has(doomedFile), false);
+  } finally {
+    fs.readFile = origRead;
+  }
+});
+
+test('write and delete of archive larger than cache leaves bounded cache and zero retained read metadata', async () => {
+  const dir = await makeTemp('snapshot-archive-meta-');
+  const state = new State(dir, Date.now, { maxCacheEntries: 4, maxCacheBytes: 64 * 1024 });
+  await state.init();
+
+  for (let i = 0; i < 20; i += 1) {
+    await state.save({
+      id: `arch-meta-${i}`,
+      title: `Archived ${i}`,
+      archived: true,
+      updated_at: '2020-01-01',
+      sessions: [],
+      cards: [],
+      queues: {},
+      pinned: {},
+    });
+    assert.ok(state.threadCache.size <= 4);
+    assert.ok(state.cacheBytes <= 64 * 1024);
+  }
+
+  for (let i = 0; i < 20; i += 1) {
+    await state.deleteThread(`arch-meta-${i}`);
+  }
+
+  assert.equal(state.threadCache.size, 0);
+  assert.equal(state.cacheBytes, 0);
+  assert.equal(state.activeReads.size, 0);
+  assert.equal(state.activeScans.size, 0);
+  assert.equal(state.writes.size, 0);
+  assert.equal(state.fileVersions, undefined);
+});

@@ -60,11 +60,39 @@ test('ThreadWork indexes each scheduled work kind and respects archived boundari
   assert.equal(work.has('queue_retry', 'queue-and-quiet'), true);
   assert.equal(work.has('quiet_check', 'queue-and-quiet'), true);
   assert.equal(work.has('live_restart', 'queue-and-quiet'), true);
+  assert.equal(work.has('non_archived', 'queue-and-quiet'), true);
+  assert.equal(work.has('non_archived', 'archived-cancel'), false);
+
+  work.apply({
+    id: 'archived-pv-cancel',
+    archived: true,
+    sessions: [{ name: 'v1', role: 'verifier', post_verify_cancel_pending: true, post_verify_card: 'c1' }],
+  });
+  assert.equal(work.has('post_verify_cancel', 'archived-pv-cancel'), true);
+  assert.equal(work.has('non_archived', 'archived-pv-cancel'), false);
 
   work.remove('queue-and-quiet');
   assert.equal(work.has('queue_retry', 'queue-and-quiet'), false);
   assert.equal(work.has('quiet_check', 'queue-and-quiet'), false);
   assert.equal(work.has('live_restart', 'queue-and-quiet'), false);
+  assert.equal(work.has('non_archived', 'queue-and-quiet'), false);
+});
+
+test('ThreadWork probe guards 404 pruning against concurrent writes without retaining idle metadata', () => {
+  const work = new ThreadWork();
+  const probe = work.beginProbe('race-id');
+  assert.equal(work._probes.size, 1);
+  work.apply({ id: 'race-id', archived: false, pending_cancels: ['c1'] });
+  assert.equal(work.removeIfUntouched('race-id', probe), false);
+  assert.equal(work.has('aside_cancel', 'race-id'), true);
+  work.endProbe('race-id', probe);
+  assert.equal(work._probes.size, 0);
+
+  const untouchedProbe = work.beginProbe('race-id');
+  assert.equal(work.removeIfUntouched('race-id', untouchedProbe), true);
+  assert.equal(work.has('aside_cancel', 'race-id'), false);
+  work.endProbe('race-id', untouchedProbe);
+  assert.equal(work._probes.size, 0);
 });
 
 test('ThreadWork startup seeding does not regress writes or deletions committed during seed', async () => {

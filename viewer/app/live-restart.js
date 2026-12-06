@@ -1573,17 +1573,29 @@ async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id:
   return advanceAttempt(hub, id, action.attemptId);
 }
 
-async function reconcileThread(hub, id) {
-  const snapshot = await hub.threadSnapshot(id).catch((error) => {
-    if (error?.status === 404) hub.threadWork?.remove(id);
+async function readSnapshotForWork(hub, id) {
+  const probe = hub.threadWork?.beginProbe?.(id);
+  try {
+    return await hub.threadSnapshot(id);
+  } catch (error) {
+    if (error?.status === 404) {
+      if (probe) hub.threadWork.removeIfUntouched(id, probe);
+      else hub.threadWork?.remove(id);
+    }
     return null;
-  });
+  } finally {
+    if (probe) hub.threadWork?.endProbe?.(id, probe);
+  }
+}
+
+async function reconcileThread(hub, id) {
+  const snapshot = await readSnapshotForWork(hub, id);
   if (!isPending(snapshot)) return null;
   return advanceAttempt(hub, id, snapshot._live_restart.attempt_id);
 }
 
 async function reconcilePending(hub) {
-  const candidateIds = hub.threadWork
+  const candidateIds = hub.threadWork && hub.initialized !== false
     ? await hub.threadWork.candidateIds(hub, 'live_restart')
     : (await hub.allThreads()).filter((t) => isPending(t)).map((t) => t.id);
   for (const id of candidateIds) {
@@ -1592,14 +1604,11 @@ async function reconcilePending(hub) {
 }
 
 async function reconcileProject(hub, projectKeyValue) {
-  const candidateIds = hub.threadWork
+  const candidateIds = hub.threadWork && hub.initialized !== false
     ? await hub.threadWork.candidateIds(hub, 'live_restart')
     : (await hub.allThreads()).filter((t) => isPending(t)).map((t) => t.id);
   for (const id of candidateIds) {
-    const thread = await hub.threadSnapshot(id).catch((error) => {
-      if (error?.status === 404) hub.threadWork?.remove(id);
-      return null;
-    });
+    const thread = await readSnapshotForWork(hub, id);
     if (!isPending(thread) || !thread.project) continue;
     const canonical = await settingsStore.canonicalMachine(hub, thread.machine);
     if (settingsStore.projectKey(canonical, thread.project) === projectKeyValue) {

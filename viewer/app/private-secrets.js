@@ -293,11 +293,23 @@ async function deliverIfNeeded(hub, threadId, deliverTo) {
   }).catch(() => {});
 }
 
-function needsUnconfirmedRecheck(adm, now) {
+function isReconcileCandidate(adm) {
+  if (!adm || typeof adm !== 'object') return false;
+  if (ACTIVE_STATES.has(adm.state)) return true;
   return adm.state === 'unconfirmed'
     && Boolean(adm.dispatch?.instance)
     && !adm.restarted_confirmed
-    && (adm.recheck_count || 0) < MAX_RECHECKS
+    && (adm.recheck_count || 0) < MAX_RECHECKS;
+}
+
+function needsReconcile(thread) {
+  if (!thread || thread.archived || !thread.private_secret_admissions) return false;
+  return Object.values(thread.private_secret_admissions).some(isReconcileCandidate);
+}
+
+function needsUnconfirmedRecheck(adm, now) {
+  return adm.state === 'unconfirmed'
+    && isReconcileCandidate(adm)
     && now < adm.dispatch.broker_deadline + RECEIPT_RETENTION_MS;
 }
 
@@ -553,17 +565,23 @@ function hasUnresolvedRequest(thread) {
 async function reconcileAll(hub) {
   if (hub.closed) return;
   const now = nowMs(hub);
-  const candidateIds = hub.threadWork
+  const candidateIds = hub.threadWork && hub.initialized !== false
     ? await hub.threadWork.candidateIds(hub, 'private_secret')
     : (await hub.allThreads()).map((t) => t.id);
   const byMachine = new Map();
   for (const id of candidateIds) {
+    const probe = hub.threadWork?.beginProbe?.(id);
     let t;
     try {
       t = await hub.threadSnapshot(id);
     } catch (error) {
-      if (error?.status === 404) hub.threadWork?.remove(id);
+      if (error?.status === 404) {
+        if (probe) hub.threadWork.removeIfUntouched(id, probe);
+        else hub.threadWork?.remove(id);
+      }
       continue;
+    } finally {
+      if (probe) hub.threadWork?.endProbe?.(id, probe);
     }
     if (t.archived || !t.private_secret_admissions) continue;
     for (const adm of Object.values(t.private_secret_admissions)) {
@@ -599,5 +617,6 @@ module.exports = {
   reconcileAll,
   applyBrokerOutcomeLocked,
   hasUnresolvedRequest,
+  needsReconcile,
   sanitizedCardData,
 };

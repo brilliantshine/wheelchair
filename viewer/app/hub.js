@@ -75,6 +75,7 @@ class Hub {
     this.handoffStatusAt = new Map();
     this.handoffInspect = new Map();
     this.nameQueue = Promise.resolve();
+    this.initialized = false;
     this.closed = false;
     this.remotePlanPromises = new Set();
     const configuredRetry = Number(queueRetryInterval ?? process.env.WHEELCHAIR_QUEUE_RETRY_MS ?? 5_000);
@@ -107,6 +108,7 @@ class Hub {
     } finally {
       this.threadWork.finishSeed([]);
     }
+    this.initialized = true;
     if (this.closed) return;
     await require('./background.js').sweep(this);
     await handoff.sweepFiles(this);
@@ -147,21 +149,21 @@ class Hub {
     };
     this.asideTimer = setInterval(() => {
       if (this.closed) return;
-      launch('asidePromise', () => Promise.all([
+      launch('asidePromise', () => Promise.allSettled([
         ...this.threadWork.ids('aside_pump').map((id) => require('./asides.js').pump(this, id, { fromTimer: true })),
         ...this.threadWork.ids('aside_cancel').map((id) => require('./asides.js').sweepCancels(this, id)),
       ]));
     }, 2000);
     this.pollTimer = setInterval(() => { if (this.closed) return; launch('pollPromise', () => this.pollDead()); }, 10_000);
     this.queueRetryTimer = setInterval(() => { if (this.closed) return; launch('queueRetryPromise', () => this.retryQueues().then(() => require('./quiet.js').checkQuiet(this))); }, this.queueRetryInterval);
-    this.waitTimer = setInterval(() => { if (this.closed) return; launch('waitPromise', () => Promise.all([this.pollWaiting(), this.expireCommands(), this.pollMerged(), require('./packages.js').reconcileAll(this), sessions.retryWaiting(this), sessions.releaseLimits(this), autoUpdate.flushPending(this)])); }, 60_000);
+    this.waitTimer = setInterval(() => { if (this.closed) return; launch('waitPromise', () => Promise.allSettled([this.pollWaiting(), this.expireCommands(), this.pollMerged(), require('./packages.js').reconcileAll(this), sessions.retryWaiting(this), sessions.releaseLimits(this), autoUpdate.flushPending(this)])); }, 60_000);
     this.privateSecretTimer = setInterval(() => { if (this.closed) return; launch('privateSecretPromise', () => require('./private-secrets.js').reconcileAll(this)); }, this.privateSecretInterval ?? 3000);
     this.updateTimer = setInterval(() => { if (this.closed) return; launch('updatePromise', () => autoUpdate.periodicTick(this)); }, this.updateCheckInterval);
     this.transcriptTimer = setInterval(() => { if (this.closed) return; launch('transcriptPromise', () => this.pruneTranscripts()); }, 60_000);
     this.usageTimer = setInterval(() => { if (this.closed) return; launch('usagePollPromise', () => this.pollIdle()); }, this.usagePollInterval ?? 60_000);
     this.usageStartTimer = setTimeout(() => { if (this.closed) return; launch('usagePollPromise', () => this.pollIdle()); }, 30_000);
     for (const timer of [this.asideTimer, this.pollTimer, this.queueRetryTimer, this.waitTimer, this.privateSecretTimer, this.transcriptTimer, this.usageTimer, this.usageStartTimer, this.updateTimer]) timer.unref();
-    await Promise.all(this.threadWork.ids('aside_cancel').map((id) => require('./asides.js').sweepCancels(this, id))).catch(() => {});
+    await Promise.allSettled(this.threadWork.ids('aside_cancel').map((id) => require('./asides.js').sweepCancels(this, id)));
     if (this.closed) return;
     launch('mergePollPromise', () => this.pollMerged());
     launch('privateSecretPromise', () => require('./private-secrets.js').reconcileAll(this));
