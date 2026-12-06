@@ -3861,3 +3861,107 @@ test('usage event receipt time is captured before waiting for the thread lock', 
     assert.equal(received, new Date(now).toISOString());
   } finally { sessions.event = originalEvent; sessions.retryWaiting = originalRetry; }
 });
+
+test('steady-state private-secret and queue-retry ticks do zero full-record archive reads above cache capacity', async () => {
+  const dir = await makeTemp('hub-steady-archive-');
+  const hub = new Hub({ stateDir: dir, maxCacheEntries: 5 });
+  await hub.state.init();
+
+  await hub.save({
+    id: 'active-hot',
+    title: 'Active Hot',
+    archived: false,
+    machine: 'hub',
+    sessions: [],
+    cards: [],
+    pinned: {},
+    queues: {},
+    sent: [],
+  });
+  for (let i = 0; i < 12; i += 1) {
+    await fs.writeFile(
+      hub.threadPath(`archived-${i}`),
+      JSON.stringify({
+        id: `archived-${i}`,
+        title: `Archived ${i}`,
+        archived: true,
+        machine: 'hub',
+        sessions: [{ name: `s-${i}`, role: 'lead', live: false, status: 'ended', queue: [{ text: 'old' }] }],
+        private_secret_admissions: { a1: { admission_id: 'a1', state: 'waiting' } },
+        cards: [],
+        pinned: {},
+        queues: {},
+        sent: [],
+      }),
+    );
+  }
+
+  await hub.init();
+  await hub.threadSnapshot('active-hot');
+
+  let readdirs = 0;
+  let archiveReads = 0;
+  let activeReads = 0;
+  const origReaddir = fs.readdir;
+  const origRead = fs.readFile;
+  fs.readdir = async (...args) => {
+    if (String(args[0]).startsWith(hub.threadsDir)) readdirs += 1;
+    return origReaddir(...args);
+  };
+  fs.readFile = async (...args) => {
+    const target = String(args[0]);
+    if (target.startsWith(hub.threadsDir)) {
+      if (target.endsWith('/active-hot.json')) activeReads += 1;
+      else archiveReads += 1;
+    }
+    return origRead(...args);
+  };
+
+  try {
+    await require('../app/private-secrets.js').reconcileAll(hub);
+    await hub.retryQueues();
+    await require('../app/quiet.js').checkQuiet(hub);
+    await require('../app/live-restart.js').reconcilePending(hub);
+
+    assert.equal(readdirs, 0);
+    assert.equal(archiveReads, 0);
+    assert.ok(hub.state.threadCache.size <= 5);
+    assert.equal((await hub.threadSnapshot('active-hot')).title, 'Active Hot');
+    assert.equal(activeReads, 0);
+  } finally {
+    fs.readdir = origReaddir;
+    fs.readFile = origRead;
+    await hub.close();
+  }
+});
+
+test('state deleteThread fires afterThreadDelete and removes thread from threadWork', async () => {
+  const dir = await makeTemp('hub-delete-signal-');
+  const hub = new Hub({ stateDir: dir });
+  await hub.state.init();
+  await hub.save({
+    id: 'doomed',
+    archived: false,
+    machine: 'hub',
+    sessions: [],
+    asides: [],
+    pending_cancels: ['turn-1'],
+    cards: [],
+    pinned: {},
+    queues: {},
+    sent: [],
+  });
+  assert.equal(hub.threadWork.has('aside_cancel', 'doomed'), true);
+
+  const deleted = [];
+  const prevDelete = hub.state.afterThreadDelete;
+  hub.state.afterThreadDelete = (id) => {
+    deleted.push(id);
+    prevDelete?.(id);
+  };
+
+  await hub.state.deleteThread('doomed');
+  assert.deepEqual(deleted, ['doomed']);
+  assert.equal(hub.threadWork.has('aside_cancel', 'doomed'), false);
+  await hub.close();
+});

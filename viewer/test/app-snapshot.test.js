@@ -971,3 +971,167 @@ test('Hub startup sweep preserves non-live matching restart replacements, unansw
     await hub.close();
   }
 });
+
+test('recent hub write publishes immutable detached snapshot without reread and detects same-mtime/size external edits', async () => {
+  const dir = await makeTemp('snapshot-committed-');
+  const state = new State(dir);
+  await state.init();
+  const file = state.threadPath('alpha');
+  const writes = [];
+  state.afterThreadWrite = (snapshot) => { writes.push(snapshot); };
+
+  const mutable = { id: 'alpha', title: 'First', updated_at: '2020-01-01', sessions: [], cards: [], queues: {}, pinned: {} };
+  await state.save(mutable);
+
+  // Caller mutating its own object after save() must not affect the cached or emitted snapshot.
+  mutable.title = 'Caller Mutated';
+  mutable.sessions.push({ name: 'rogue', role: 'worker' });
+
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].title, 'First');
+  assert.equal(writes[0].sessions.length, 0);
+  assert.throws(() => { writes[0].title = 'Nope'; }, TypeError);
+
+  const read = fs.readFile;
+  const parse = JSON.parse;
+  let reads = 0;
+  let parses = 0;
+  fs.readFile = async (...args) => { if (String(args[0]) === file) reads += 1; return read(...args); };
+  JSON.parse = (...args) => { parses += 1; return parse(...args); };
+  try {
+    const snap1 = await state.threadSnapshot('alpha');
+    assert.equal(snap1, writes[0]);
+    assert.equal(snap1.title, 'First');
+    assert.equal(reads, 0);
+    assert.equal(parses, 0);
+
+    // updateThread also publishes an immediate immutable snapshot with zero reread.
+    await state.updateThread('alpha', (t) => { t.title = 'Updated'; });
+    reads = 0;
+    parses = 0;
+    const snap2 = await state.threadSnapshot('alpha');
+    assert.equal(snap2.title, 'Updated');
+    assert.equal(reads, 0);
+    assert.equal(parses, 0);
+  } finally {
+    fs.readFile = read;
+    JSON.parse = parse;
+  }
+
+  // External edit preserving mtime and size on a hub-written file is still detected via ctimeNs.
+  await fs.utimes(file, 1700000000, 1700000000);
+  const old = await fs.stat(file);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const raw = await read(file, 'utf8');
+  await fs.writeFile(file, raw.replace('Updated', 'Externl'));
+  await fs.utimes(file, old.atime, old.mtime);
+  const after = await fs.stat(file);
+  assert.equal(after.mtimeMs, old.mtimeMs);
+  assert.equal(after.size, old.size);
+  assert.equal(after.ino, old.ino);
+  assert.equal((await state.threadSnapshot('alpha')).title, 'Externl');
+});
+
+test('failed or skipped writes do not replace committed snapshot or fire post-persistence hooks', async () => {
+  const dir = await makeTemp('snapshot-fail-');
+  const state = new State(dir);
+  await state.init();
+  await state.save({ id: 'alpha', title: 'Committed', updated_at: '2020-01-01', sessions: [], cards: [], queues: {}, pinned: {} });
+  const baseline = await state.threadSnapshot('alpha');
+
+  let hooks = 0;
+  let durables = 0;
+  state.afterThreadWrite = () => { hooks += 1; };
+
+  assert.equal(await state.save({ id: 'alpha', title: 'Skipped CAS', sessions: [], cards: [], queues: {}, pinned: {} }, {
+    shouldCommit: () => false,
+    afterDurable: () => { durables += 1; },
+  }), null);
+  assert.equal(await state.save({ id: 'alpha', title: 'Skipped Publish', sessions: [], cards: [], queues: {}, pinned: {} }, {
+    shouldPublish: () => false,
+    afterDurable: () => { durables += 1; },
+  }), null);
+
+  const rename = fs.rename;
+  fs.rename = async () => { throw new Error('disk full'); };
+  try {
+    await assert.rejects(() => state.save({ id: 'alpha', title: 'Rename Failed', sessions: [], cards: [], queues: {}, pinned: {} }, {
+      afterDurable: () => { durables += 1; },
+    }), /disk full/);
+  } finally {
+    fs.rename = rename;
+  }
+
+  assert.equal(hooks, 0);
+  assert.equal(durables, 0);
+  assert.equal(await state.threadSnapshot('alpha'), baseline);
+  assert.equal((await state.threadSnapshot('alpha')).title, 'Committed');
+});
+
+test('stale concurrent snapshot read does not overwrite newer committed snapshot', async () => {
+  const dir = await makeTemp('snapshot-race-');
+  const state = new State(dir);
+  await state.init();
+  const file = state.threadPath('alpha');
+  await fs.writeFile(file, JSON.stringify({ id: 'alpha', title: 'Stale', updated_at: '2020-01-01', sessions: [], cards: [], queues: {}, pinned: {} }));
+
+  let readStarted;
+  const startedPromise = new Promise((resolve) => { readStarted = resolve; });
+  let releaseRead;
+  const readGate = new Promise((resolve) => { releaseRead = resolve; });
+  const origRead = fs.readFile;
+  let intercepted = false;
+  fs.readFile = async (...args) => {
+    const res = await origRead(...args);
+    if (!intercepted && String(args[0]) === file) {
+      intercepted = true;
+      readStarted();
+      await readGate;
+    }
+    return res;
+  };
+
+  try {
+    const staleRead = state.threadSnapshot('alpha');
+    await startedPromise;
+    await state.save({ id: 'alpha', title: 'Newer Committed', updated_at: '2020-01-02', sessions: [], cards: [], queues: {}, pinned: {} });
+    releaseRead();
+    await staleRead;
+    const latest = await state.threadSnapshot('alpha');
+    assert.equal(latest.title, 'Newer Committed');
+  } finally {
+    fs.readFile = origRead;
+  }
+});
+
+test('bounded thread cache preserves hot entries across broad scans of archived threads', async () => {
+  const dir = await makeTemp('snapshot-bounded-');
+  const state = new State(dir, Date.now, { maxCacheEntries: 4 });
+  await state.init();
+  await state.save({ id: 'hot-active', title: 'Hot Active', archived: false, updated_at: '2020-01-02', sessions: [], cards: [], queues: {}, pinned: {} });
+  for (let i = 0; i < 10; i += 1) {
+    await fs.writeFile(
+      state.threadPath(`arch-${i}`),
+      JSON.stringify({ id: `arch-${i}`, title: `Arch ${i}`, archived: true, updated_at: '2020-01-01', sessions: [], cards: [], queues: {}, pinned: {} }),
+    );
+  }
+  await new Promise((resolve) => setTimeout(resolve, SETTLE_MS + 200));
+
+  const listed = await state.allThreads();
+  assert.equal(listed.length, 11);
+  assert.ok(state.threadCache.size <= 4, `expected bounded cache <= 4, got ${state.threadCache.size}`);
+
+  const origRead = fs.readFile;
+  let hotReads = 0;
+  fs.readFile = async (...args) => {
+    if (String(args[0]) === state.threadPath('hot-active')) hotReads += 1;
+    return origRead(...args);
+  };
+  try {
+    const hot = await state.threadSnapshot('hot-active');
+    assert.equal(hot.title, 'Hot Active');
+    assert.equal(hotReads, 0);
+  } finally {
+    fs.readFile = origRead;
+  }
+});
