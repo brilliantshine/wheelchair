@@ -1698,6 +1698,11 @@ test.describe('Agents sidebar collapse', () => {
     // Shrink already-open tall dock to 1280x220, then reload at 1280x220, then grow back to 800px.
     await page.setViewportSize({ width: 1280, height: 220 });
     await assertTabsAndDock(220, 'in 220 viewport');
+    const shortGrip = await resizeBar.boundingBox();
+    await page.mouse.move(shortGrip.x + shortGrip.width / 2, shortGrip.y + shortGrip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(shortGrip.x + shortGrip.width / 2, shortGrip.y - 20, { steps: 3 });
+    await page.mouse.up();
     expect(await page.evaluate(() => Number(localStorage.getItem('agents-terminal-height')))).toBe(savedTall);
 
     await page.reload();
