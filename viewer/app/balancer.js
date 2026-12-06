@@ -127,7 +127,7 @@ async function chooseSwitch(hub, thread, target) {
   return null;
 }
 async function chooseRecovery(hub, thread, target, { source, since, destination } = {}) {
-  if (target.provider !== 'gpt' || target.role !== 'lead') return null;
+  if (!connectors.byProvider(target.provider)?.leadRecoveryFallbackPattern || target.role !== 'lead') return null;
   const [settings, machines, last, threads, machine] = await Promise.all([
     settingsStore.load(hub), usage.machineAccounts(hub, { fresh: Boolean(destination) }),
     usage.lastChosen(hub), hub.allThreads(), machineNameOf(hub, thread),
@@ -142,7 +142,7 @@ async function chooseRecovery(hub, thread, target, { source, since, destination 
     const next = eligible => usage.rank(eligible, readings, machines, settings, machine, now, last).find(account => account.next);
     const account = next(alternates) || next(own);
     if (!account) return null;
-    const dir = account.id === 'default-gpt' ? null : `~/.wheelchair/accounts/${account.id}`;
+    const dir = account.id === `default-${target.provider}` ? null : `~/.wheelchair/accounts/${account.id}`;
     try {
       await hub.call(thread.machine, '/v1/preflight', 'POST', { dir });
     } catch {
@@ -151,7 +151,7 @@ async function chooseRecovery(hub, thread, target, { source, since, destination 
       continue;
     }
     const current = await settingsStore.load(hub);
-    const still = current.accounts.find(candidate => candidate.id === account.id && candidate.provider === 'gpt');
+    const still = current.accounts.find(candidate => candidate.id === account.id && candidate.provider === target.provider);
     if (!still) return null;
     const checked = await usage.recoveryPlacement(hub, [still], { source, since, leave: current.leave });
     return usage.rank(checked.accounts, checked.readings, machines, current, machine).some(candidate => candidate.next)

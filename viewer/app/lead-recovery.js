@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const connectors = require('../../connectors');
 const { addCard } = require('./cards.js');
 const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
 const projectLead = require('./project-lead.js');
@@ -11,19 +12,18 @@ const FALLBACK_WAIT_MS = 3_600_000;
 const NEEDS_TITLE = 'Model recovery paused';
 const NEEDS_REASON = 'lead_recovery_failed';
 
-function isDowngradedModel(model) {
-  const m = String(model || '').trim().toLowerCase();
-  if (!m) return false;
-  return m === 'gpt-reserve' || /(?:^|[^a-z])luna(?:$|[^a-z])/i.test(m);
+function isDowngradedModel(target, model) {
+  const pattern = connectors.byProvider(target?.provider)?.leadRecoveryFallbackPattern;
+  return !!pattern && typeof model === 'string' && new RegExp(pattern, 'i').test(model.trim());
 }
 
 function isProtectedLead(target) {
   return Boolean(
     target
     && target.role === 'lead'
-    && target.provider === 'gpt'
+    && connectors.byProvider(target.provider)?.leadRecoveryFallbackPattern
     && target.model
-    && !isDowngradedModel(target.model),
+    && !isDowngradedModel(target, target.model),
   );
 }
 
@@ -235,7 +235,7 @@ async function beginHold(hub, thread, target, {
 
 async function handleDowngradeEvent(hub, thread, target, payload, receivedAt) {
   const evidence = payload.model_evidence;
-  if (!isProtectedLead(target) || !evidence || !isDowngradedModel(evidence.model)) return false;
+  if (!isProtectedLead(target) || !evidence || !isDowngradedModel(target, evidence.model)) return false;
 
   if (target.switching) {
     if (evidenceMatchesSwitching(target, evidence)) {

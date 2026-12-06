@@ -915,7 +915,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString()) {
   if (payload.reading && !staleOrMismatchedLimit) {
     await usage.record(hub, { ...payload.reading, machine: thread.machine }, { receivedAt });
   }
-  if (payload.model_evidence && !leadRecovery.isDowngradedModel(payload.model_evidence.model) && leadRecovery.isProtectedLead(target)) {
+  if (payload.model_evidence && leadRecovery.isProtectedLead(target) && !leadRecovery.isDowngradedModel(target, payload.model_evidence.model)) {
     const ev = payload.model_evidence;
     if (ev.account && ev.generation != null && ev.account === target.account && (target.pane_generation == null || ev.generation === target.pane_generation)) {
       if (target.pane_generation == null) target.pane_generation = ev.generation;

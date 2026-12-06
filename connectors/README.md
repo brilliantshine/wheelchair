@@ -204,6 +204,7 @@ the type is checked only when present. Unless a default is stated below, an omit
 |---|---|---|
 | `cli` | string, the CLI and folder name | required |
 | `provider` | string, the stored provider id | required |
+| `leadRecoveryFallbackPattern` | anchored model pattern for the connector's usage-limit fallback. Its presence enables protected lead recovery. | optional |
 | `label` | string, short name used on pages | required |
 | `displayName` | string, full name used in prose | required |
 | `shortName` | string, machine-message name when it differs from `displayName` | defaulted: `displayName` |
