@@ -18,6 +18,9 @@ verified-by:
   - round: 5
     lane: GPT / gpt-6.2-sol
     checks: Gemini / gemini-4-hydrogen
+  - round: 6
+    lane: GPT / gpt-6.2-sol
+    checks: Gemini / gemini-4-hydrogen
 ---
 
 # Completion Report — Restart a live lead from Agents
@@ -117,3 +120,22 @@ The fifth independent verification checked `d2b77d46a4a244217c4f48a568a06dac99c0
 
 - [R17](reports/R17.md) reconciles a tab’s exact outcome from the redacted Agents history when a later attempt has superseded the latest outcome. The 43 viewer tests, 32 Chromium and Firefox live restart cases and isolated two-tab reproduction passed.
 - [R18](reports/R18.md) rechecks exact machine identity after the durable retirement write, preserving a different launch and retaining the original fence. The 168 service/name guard tests and 82 ordinary compatibility tests passed. The isolated HTTP race confirmed the old retirement returned an identity refusal and the different replacement launched successfully.
+
+
+## Final verification
+
+Independent verification 6 passed on `9b743adb392c7ae840fa4d020cc9104ae330d657`. The verifier ran the approved viewer, machine and browser commands, the picked tests and the full-run failure reruns. The full run on that same commit reported:
+
+```text
+commit 9b743adb392c7ae840fa4d020cc9104ae330d657
+suite viewer-browser exit 1 seconds 1090
+suite viewer-node exit 0 seconds 249
+suite machine exit 0 seconds 210
+suite test-support exit 0 seconds 39
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 20
+suite install exit 0 seconds 59
+suite sudo-helper exit 0 seconds 9
+```
+
+The full browser run had one Firefox failure in “keyboard visibility save restores focus only when focus is lost”. On the second Space press, `viewer/test/app-project-board.spec.js:396:77` expected the Backlog checkbox to become disabled and continued to see it enabled. In an isolated checkout at comparison commit `6fc1699d72b8e42e4828710f40ace998b33c0b93`, the same case failed at the same assertion with the same error twice in 64 repetitions. The comparison command was `nice -n 8 npm --prefix viewer run test:browser -- app-project-board.spec.js --project=firefox --grep 'keyboard visibility save restores focus only when focus is lost' --repeat-each=64 --workers=8`. The previous package-polling failure and the previous approval-card press failure both passed in the final full run.

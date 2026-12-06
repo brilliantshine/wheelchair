@@ -66,4 +66,4 @@ Source: `connectors/claude/machine.js:107`, `connectors/codex/machine.js:105`, `
 
 On **Agents**, open **Archived packages** in the sidebar to see archived coordinators and their member leads and items. The section starts closed each visit and appears when there are archived packages with a coordinator lead record. These trees are read-only; double-click a coordinator or member to open its thread.
 
-Source: `viewer/app/agents.js:146`, `viewer/pages/agents.js:6`, `viewer/pages/agents.js:291`, `viewer/pages/agents.js:352`, `viewer/pages/agents.js:420`, `viewer/app/agents.js:74`, `viewer/app/agents.js:77`
+Source: `viewer/app/agents.js:147`, `viewer/pages/agents.js:6`, `viewer/pages/agents.js:291`, `viewer/pages/agents.js:352`, `viewer/pages/agents.js:420`, `viewer/app/agents.js:74`, `viewer/app/agents.js:77`
