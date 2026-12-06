@@ -11,25 +11,25 @@ verified-by: []
 
 | Spec item | Origin | Implemented at (file:line) | Validated by |
 |---|---|---|---|
-| Agents action for an eligible live root lead with a launched session and checkout | this run | `viewer/pages/agents.js:423`, `viewer/app/live-restart.js:109` | Agents projection and browser cases 1–2 |
+| Agents action for an eligible live root lead with a launched session and checkout | this run | `viewer/pages/agents.js:423`, `viewer/app/live-restart.js:110` | Agents projection and browser cases 1–2 |
 | Confirmation, cancellation and repeat protection | this run | `viewer/pages/agents.js:455`, `viewer/pages/agents.js:430` | Agents browser confirmation and cancellation |
-| Reselection after restart, account waiting and user selection changes | this run | `viewer/pages/agents.js:508`, `viewer/app/live-restart.js:1069` | Agents browser pending result and selection-change cases, hub account wait |
+| Reselection after restart, account waiting and user selection changes | this run | `viewer/pages/agents.js:508`, `viewer/app/live-restart.js:1086` | Agents browser pending result and selection-change cases, hub account wait |
 | Persistent error, stale refresh and thread recovery link | this run | `viewer/pages/agents.js:556`, `viewer/pages/agents.js:473`, `viewer/pages/thread.js:1152` | Agents browser failure and stale 409, Threads stopped recovery |
-| Bound attempt identifier, polling outcomes and same-attempt retry | this run | `viewer/pages/agents.js:585`, `viewer/app/live-restart.js:1463`, `viewer/app/agents.js:144` | Agents browser lost POST, hub replay tests |
-| Authenticated exact target and existing stopped-only behavior | this run | `viewer/app/routes.js:1264`, `viewer/app/live-restart.js:1484` | Hub target and compatibility tests |
-| Compatibility, managed exact stop and late events fenced by identity | this run | `viewer/app/live-restart.js:173`, `machine/service.js:1961`, `viewer/app/live-restart.js:119` | Machine stop cases, hub refusal and exact stop recovery |
-| Canonical project boundary, permanent eligibility, retirement, Archive and handoff refusal | this run | `viewer/app/hub.js:208`, `viewer/app/routes.js:306`, `viewer/app/live-restart.js:382`, `viewer/app/threads.js:481`, `viewer/app/handoff-ops.js:27` | Hub deterministic contention, remove project, handoff and machine retirement cases |
-| Normal placement, same checkout/branch, restart context and saved work | this run | `viewer/app/sessions.js:374`, `viewer/app/live-restart.js:1209`, `viewer/app/threads.js:303` | Hub startup-policy, checkout and preserved queue tests |
-| Durable exact stop and launch intent and queue holds | this run | `viewer/app/live-restart.js:858`, `viewer/app/live-restart.js:1198`, `viewer/app/sessions.js:705` | Hub saved-stop and launch interruption, early callback and queue tests |
-| Settings-ordered machine invocation with locks released before the launch response | this run | `viewer/app/state.js:181`, `viewer/app/live-restart.js:1296` | Hub dispatch contention and slow preparation |
-| Exact current machine identity and settings-ordered adoption and admission | this run | `viewer/app/live-restart.js:301`, `viewer/app/live-restart.js:524`, `viewer/app/live-restart.js:663` | Hub adoption contention, removal refusal and same replacement |
-| Normal connector readiness and account rules with private launch data withheld | this run | `viewer/app/sessions.js:434`, `viewer/app/live-restart.js:292`, `viewer/app/routes.js:47` | Hub normal start parity and route privacy |
+| Bound attempt identifier, polling outcomes and same-attempt retry | this run | `viewer/pages/agents.js:585`, `viewer/app/live-restart.js:1480`, `viewer/app/agents.js:144` | Agents browser lost POST, hub replay tests |
+| Authenticated exact target and existing stopped-only behavior | this run | `viewer/app/routes.js:1264`, `viewer/app/live-restart.js:1501` | Hub target and compatibility tests |
+| Compatibility, managed exact stop and late events fenced by identity | this run | `viewer/app/live-restart.js:174`, `machine/service.js:1961`, `viewer/app/live-restart.js:120` | Machine stop cases, hub refusal and exact stop recovery |
+| Canonical project boundary, permanent eligibility, retirement, Archive and handoff refusal | this run | `viewer/app/hub.js:208`, `viewer/app/routes.js:306`, `viewer/app/live-restart.js:391`, `viewer/app/threads.js:489`, `viewer/app/handoff-ops.js:27` | Hub deterministic contention, remove project, handoff and machine retirement cases |
+| Normal placement, same checkout/branch, restart context and saved work | this run | `viewer/app/sessions.js:374`, `viewer/app/live-restart.js:1226`, `viewer/app/threads.js:303` | Hub startup-policy, checkout and preserved queue tests |
+| Durable exact stop and launch intent and queue holds | this run | `viewer/app/live-restart.js:878`, `viewer/app/live-restart.js:1215`, `viewer/app/sessions.js:705` | Hub saved-stop and launch interruption, early callback and queue tests |
+| Settings-ordered machine invocation with locks released before the launch response | this run | `viewer/app/state.js:181`, `viewer/app/live-restart.js:1313` | Hub dispatch contention and slow preparation |
+| Exact current machine identity and settings-ordered adoption and admission | this run | `viewer/app/live-restart.js:310`, `viewer/app/live-restart.js:533`, `viewer/app/live-restart.js:672` | Hub adoption contention, removal refusal and same replacement |
+| Normal connector readiness and account rules with private launch data withheld | this run | `viewer/app/sessions.js:434`, `viewer/app/live-restart.js:301`, `viewer/app/routes.js:47` | Hub normal start parity and route privacy |
 | Held messages and uploads, attachment draft, card action refusal and uncertain dispatch | this run | `viewer/app/routes.js:1193`, `viewer/pages/thread.js:2769`, `viewer/app/threads.js:321`, `viewer/app/hub.js:508` | Queue, API, Threads draft and hold tests |
-| Maintenance, reserved liveness, provider exit and stopped-lead retry | this run | `viewer/app/live-restart.js:1528`, `viewer/app/sessions.js:1373`, `viewer/app/hub.js:384` | Hub slow preparation, current stopped machine after receipt and stopped-only retry |
+| Maintenance, reserved liveness, provider exit and stopped-lead retry | this run | `viewer/app/live-restart.js:1545`, `viewer/app/sessions.js:1373`, `viewer/app/hub.js:384` | Hub slow preparation, current stopped machine after receipt and stopped-only retry |
 | Restart context ordering, exact receipt reconciliation, Take back and Send now | this run | `viewer/app/threads.js:369`, `viewer/app/sessions.js:776`, `viewer/app/sessions.js:831`, `viewer/app/sessions.js:857` | Machine forwarded-receipt and viewer restart queue cases |
 | Same-thread child message/report/notification routing and historical ownership | this run | `viewer/app/lead-recipient.js:12`, `viewer/app/cards.js:414`, `viewer/app/sessions.js:642` | Restart routing and later child reports/turn end cases |
 | Designer continuity and reopening only after delivery of eligible feedback | this run | `protocol/app/lead.md:1186`, `viewer/app/cards.js:12`, `viewer/app/sessions.js:767` | Restart routing and queue delivery tests |
-| Existing approval workflow and queued presses retained | this run | `viewer/app/threads.js:360`, `viewer/app/threads.js:759` | Hub existing approval and ordinary card answer tests |
+| Existing approval workflow and queued presses retained | this run | `viewer/app/threads.js:360`, `viewer/app/threads.js:767` | Hub existing approval and ordinary card answer tests |
 | Page and machine API contracts, role rules, Agents/Threads/handoff guides and index | this run | `viewer/app/API.md:40`, `machine/API.md:21`, `docs/guide/README.md:58` | Protocol rule suite and source anchor checks |
 
 ## Deviations from plan
@@ -73,3 +73,9 @@ The first independent verification checked `9a6616cd6e2954d399c2ae40e4c1bbedcfd8
 
 The exact validation reruns used each lane’s isolated checkout and all diff checks passed.
 
+### Remediation 2
+
+The second independent verification checked `334a4e119ae88eead8f6b15b01765df1c7e093c8`. The prescribed viewer tests passed 359/359, machine tests passed 166/166, and browser tests passed 406 cases across Chromium and Firefox with 28 conditional skips. Additional isolated API probes identified the four edge cases in [REMEDIATION-2.md](REMEDIATION-2.md).
+
+- [R7](reports/R7.md) keeps the replacement’s authenticated startup failure card open when migrating work from ended leads. Queue and handoff restart rerun `tests 28, pass 28, fail 0`.
+- [R8–R10](reports/R8.md) keep retained queues visible to stopped-lead recovery after liveness changes, refuse a previously undispatched stop when a newer lead has superseded the target, and keep an unanswered stop pending through nonconfirming retry refusals. Lifecycle, queue and hub rerun `tests 194, pass 194, fail 0`.
