@@ -324,8 +324,8 @@ pending paste, preserve the exact original input in the existing delivery error 
 later messages proceed. Surface uncertain delivery through the existing queued-message status so the user
 can recover the original text without claiming it was sent or replaying it automatically. A reminder may
 instead expire under its used budget. Do not infer from a missing transcript alone that it is safe to
-paste again. Retain claims until hub acknowledgement or session end and ensure lost transport responses
-cannot reset the budget. When a lead ends with an in-flight submit, keep the original session's
+paste again. Lost transport responses cannot reset the budget. When a lead ends with an in-flight
+submit, keep the original session's
 unreconciled claim until the hub durably acknowledges it, even after session retirement. Reconcile
 under that session and submit ID before any queue transfer. Move only an input whose non-dispatch
 is known. Acceptance attaches the input to the old session's delivery and transfers outstanding
@@ -453,6 +453,14 @@ rounds did not review the split plan.
 | Mechanics | major | A wait can attach to unrelated work on a shared turn. | upheld | Require exact trusted links for a card or delegated session to suspend a receipt. |
 | Mechanics | major | A linked Needs dismissal can close the card without saving its continuation. | upheld | Save the dismissal and its continuation together, including when no lead is live. |
 | Mechanics | major | The running post-verification card can hide a verifier step still owed. | upheld | Wait only on an actual bound verifier or pending launch and resume a missing start or result resolution. |
+
+### Round 2 — 2026-12-05
+
+**Changed since Round 1:** Persist and restore unfinished PR handoffs. Reconcile submit claims before
+lead replacement, including early card operations and accepted turn ends. Make build approval
+single-use and retire canceled unanswered starts. Save pending peer transfers, use durable linked
+answer delivery, and bind waits and dismissals to the exact work. Resume missing post-verification
+steps using the existing card.
 
 ## Prior Work
 
