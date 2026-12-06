@@ -146,7 +146,7 @@ async function stopChild(child, exitPromise, termGraceMs = 1500, killGraceMs = 1
   child.stderr?.destroy();
 }
 
-async function startServer({ open, cacheRoot, stateDir, port, env, cwd = ROOT, nextPort = freePort, allowReset = false, startupTimeoutMs = 5000 } = {}) {
+async function startServer({ open, cacheRoot, stateDir, port, env, cwd = ROOT, nextPort = freePort, allowReset = false, startupTimeoutMs = 5000, nodeArgs = [] } = {}) {
   const root = cacheRoot || await makeDir();
   // One writer per state directory. Explicit reuse is for sequential restart tests only.
   const chosenStateDir = stateDir || await makeDir('server-state-');
@@ -161,7 +161,7 @@ async function startServer({ open, cacheRoot, stateDir, port, env, cwd = ROOT, n
   let chosenPort; let child; let exitPromise; let token;
   for (let attempt = 0; attempt < 5; attempt++) {
     chosenPort = port === undefined ? await nextPort() : port;
-    const args = ['viewer/server.js', '--port', String(chosenPort), '--cache-root', root, '--open', graphPath];
+    const args = [...nodeArgs, 'viewer/server.js', '--port', String(chosenPort), '--cache-root', root, '--open', graphPath];
     args.push('--state-dir', chosenStateDir);
     if (allowReset) args.push('--allow-test-reset');
     child = spawn(process.execPath, args, {
