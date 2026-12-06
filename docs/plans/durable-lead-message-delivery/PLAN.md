@@ -192,7 +192,7 @@ created: 2026-12-06
 
 ### Round 9 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 8:** Preserve Archive admission and intent across restart, require whole-run settle evidence for Pi, and check the composer before first paste.
 
