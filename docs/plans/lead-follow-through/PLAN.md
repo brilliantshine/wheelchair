@@ -761,8 +761,13 @@ Intent review reported no findings.
 
 ### Round 14 — 2026-12-05
 
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
 **Changed since Round 13:** Reconcile saved starts from Open, Restart and the retry timer. Use
 matching terminal failures to release export safely. Keep verification bindings for tracked fixes.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
