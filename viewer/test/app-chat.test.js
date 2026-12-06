@@ -1535,3 +1535,91 @@ test('file-backed empty transcripts send ?known=gen:0, malformed/failed response
   assert.equal(fb2.status, 200);
   assert.deepEqual(JSON.parse(fb2.bodyBytes.toString('utf8')).items.map((i) => i.text), ['local-updated']);
 });
+
+test('held local fallback read on empty remote receipt does not clobber newer concurrent hub.transcripts entry', async () => {
+  const { sessionChatItems } = require('../app/chat.js');
+  const fsPromises = require('node:fs/promises');
+  const dir = await makeTemp('chat-held-local-');
+  const localTranscript = path.join(dir, 'held.jsonl');
+  await fsPromises.writeFile(localTranscript, lines([{ type: 'user', origin: { kind: 'human' }, message: { content: 'stale-local' } }]));
+
+  const rawPopulated = lines([{ type: 'user', origin: { kind: 'human' }, message: { content: 'newer-machine' } }]);
+  const rawChangedCtx = lines([{ type: 'user', origin: { kind: 'human' }, message: { content: '[wc:context stub]' } }]);
+
+  const origReadFile = fsPromises.readFile;
+  let holdRead = false;
+  let readStarted;
+  let releaseRead;
+  fsPromises.readFile = async (filePath, ...rest) => {
+    if (holdRead && filePath === localTranscript) {
+      readStarted();
+      await releaseRead;
+    }
+    return origReadFile.call(fsPromises, filePath, ...rest);
+  };
+
+  try {
+    // 1. Same-context race: empty remote receipt awaits local read while a newer populated machine write lands
+    let callNum = 0;
+    const hub = {
+      now: () => 1000,
+      transcripts: new Map(),
+      call: async () => {
+        callNum++;
+        return callNum === 1 ? { offset: 0, data: '' } : { gen: 'g1', end: 200, data: rawPopulated };
+      },
+    };
+    const thread = { id: 't-held', machine: 'm', parent: 'p1', parent_title: 'First' };
+    const session = { name: 'wc-t-held-lead', cli: 'claude', live: true, transcript_path: localTranscript };
+
+    // Seed an initial EMPTY_HASH entry so the delete(key) path would also have fired without the guard
+    await sessionChatItems(hub, thread, { ...session, transcript_path: undefined });
+    assert.equal(hub.transcripts.size, 1);
+
+    let resolveGate;
+    releaseRead = new Promise((r) => { resolveGate = r; });
+    const startedPromise = new Promise((r) => { readStarted = r; });
+    holdRead = true;
+    callNum = 0;
+
+    const slowEmpty = sessionChatItems(hub, thread, session);
+    await startedPromise;
+    holdRead = false;
+
+    const fastPopulated = await sessionChatItems(hub, thread, session);
+    assert.deepEqual(fastPopulated.map((i) => i.text), ['newer-machine']);
+    const newerEntry = hub.transcripts.get('m/wc-t-held-lead');
+    assert.equal(newerEntry.end, 200);
+
+    resolveGate();
+    const slowResult = await slowEmpty;
+    assert.strictEqual(slowResult, fastPopulated, 'must preserve newer same-context parsed value');
+    assert.strictEqual(hub.transcripts.get('m/wc-t-held-lead'), newerEntry, 'must not delete or overwrite newer entry');
+
+    // 2. Changed-context race: empty local read resolves after another context wrote hub.transcripts
+    await fsPromises.writeFile(localTranscript, '');
+    const hubCtx = {
+      now: () => 2000,
+      transcripts: new Map(),
+      call: async () => (ctxCall++ === 0 ? { offset: 0, data: '' } : { gen: 'g2', end: 50, data: rawChangedCtx }),
+    };
+    let ctxCall = 0;
+    releaseRead = new Promise((r) => { resolveGate = r; });
+    const ctxStarted = new Promise((r) => { readStarted = r; });
+    holdRead = true;
+
+    const slowCtx = sessionChatItems(hubCtx, { ...thread, parent_title: 'Old' }, session);
+    await ctxStarted;
+    holdRead = false;
+
+    const fastCtx = await sessionChatItems(hubCtx, { ...thread, parent_title: 'New' }, session);
+    assert.equal(fastCtx[0].text, 'Started from New');
+    const ctxEntry = hubCtx.transcripts.get('m/wc-t-held-lead');
+
+    resolveGate();
+    await slowCtx;
+    assert.strictEqual(hubCtx.transcripts.get('m/wc-t-held-lead'), ctxEntry, 'must not store stale evidence over changed context');
+  } finally {
+    fsPromises.readFile = origReadFile;
+  }
+});

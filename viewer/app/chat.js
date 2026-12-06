@@ -81,6 +81,14 @@ async function sessionChatItems(hub, thread, session) {
         }
         if (session.transcript_path) {
           const text = await fs.readFile(session.transcript_path, 'utf8').catch(() => '');
+          const latest = store.get(key);
+          if (latest !== current) {
+            if (latest && latest.parsedKey === parsedKey) {
+              latest.lastRead = now();
+              return latest.parsed;
+            }
+            return module.exports.transcriptItems(session.cli, text || result.data, thread, session.name);
+          }
           if (text) {
             if (current?.hash === EMPTY_HASH) store.delete(key);
             return module.exports.transcriptItems(session.cli, text, thread, session.name);
