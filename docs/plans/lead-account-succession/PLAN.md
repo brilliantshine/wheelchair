@@ -179,6 +179,8 @@ Show the succession links in order with the current lead on the right and earlie
 
 ### Round 6 — 2026-12-05
 
+**Lanes:** Intent gemini / gemini-4-neon. Mechanics gpt / gpt-6.2-sol. Cross-family yes.
+
 **Changed since Round 5:** Retry a recorded hard limit independently of the queue hold. Recover first-prompt acceptance using durable receipts. Preserve valid approvals and keep an ordinary restart in the same position in Agents.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
