@@ -48,3 +48,9 @@ Checked commit `13f3f85e61832643fd94f18f41eee3954fa69b84`.
 | R6 | Require fresh ordinary evidence for an alternate with its own downgrade cap | viewer/app/usage.js, viewer/test/app-usage.test.js | GPT sub-lead | App usage and app switch |
 
 The findings about hook origin are the same defect. The timestamp finding is fixed because first-turn input protection is an explicit requirement and targeted fixture. A crash precisely between recording an intent and pressing Enter leaves the unaccepted message queued and may leave recovery paused. This rare path is recorded in Accepted Risks.
+
+## Dispatch and acceptance
+
+- R1–R3 were assigned to `wc-8bab39972da9-worker-5`, Gemini gemini-4-hydrogen.
+- R4–R5 were assigned to `wc-8bab39972da9-worker-4`, Gemini gemini-4-hydrogen.
+- R6 was reproduced with a targeted regression. The old code admitted the alternate with pre-cap evidence. The hub and usage suites then passed 71 checks with the fix. Account eligibility now requires evidence after the newer of the current source hold and any prior recovery cap.
