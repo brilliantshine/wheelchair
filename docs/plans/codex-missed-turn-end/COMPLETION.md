@@ -2,7 +2,13 @@
 slug: codex-missed-turn-end
 date: 2026-12-06
 implemented-by: "standard gemini-4-hydrogen workers, gpt-6.2-sol sub-lead"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: gpt-6.2-sol
+    checks: gpt-6.2-sol and gemini-4-hydrogen
+  - round: 1
+    lane: gemini-4-neon
+    checks: gpt-6.2-sol and gemini-4-hydrogen
 ---
 
 # Completion report for missed Codex turn recovery
@@ -11,14 +17,14 @@ verified-by: []
 
 | Spec item | Origin | Implemented at | Validation |
 |-----------|--------|----------------|------------|
-| Ordinary acknowledged Codex lead turns with bound rollouts | This run | `viewer/app/sessions.js:278`, `viewer/app/sessions.js:719`, `viewer/app/sessions.js:825`, `connectors/codex/managed-turn.js:217` | Machine cases 1, 4, 8 and 13. Hub integration cases 1 and 2. |
-| Dedicated authenticated input with keyed text, byte boundary and generation | This run | `machine/service.js:3186`, `machine/lib/managed-turns.js:86`, `connectors/codex/managed-turn.js:217`, `viewer/app/sessions.js:805` | Machine cases 4, 20 and 22. Hub integration case 2 and the legacy submit-ID regression. |
+| Ordinary acknowledged Codex lead turns with bound rollouts | This run | `viewer/app/sessions.js:278`, `viewer/app/sessions.js:719`, `viewer/app/sessions.js:825`, `connectors/codex/managed-turn.js:256` | Machine cases 1, 4, 8 and 13. Hub integration cases 1 and 2. |
+| Dedicated authenticated input with keyed text, byte boundary and generation | This run | `machine/service.js:3186`, `machine/lib/managed-turns.js:86`, `connectors/codex/managed-turn.js:256`, `viewer/app/sessions.js:805` | Machine cases 4, 20 and 22. Hub integration case 2 and the legacy submit-ID regression. |
 | Empty browser Enter and superseding input | This run | `viewer/app/routes.js:1309`, `machine/service.js:1867`, `connectors/codex/managed-turn.js:229`, `viewer/app/sessions.js:784` | Machine cases 6, 8 and 19. Hub integration case 1. |
-| Bounded positive rollout and pane evidence | This run | `connectors/codex/managed-turn.js:96`, `connectors/codex/managed-turn.js:159`, `connectors/codex/managed-turn.js:237`, `machine/lib/managed-turns.js:278` | Machine cases 1–3, 5, 7 and 15–17. Hub integration cases 1 and 2. |
+| Bounded positive rollout and pane evidence | This run | `connectors/codex/managed-turn.js:97`, `connectors/codex/managed-turn.js:160`, `connectors/codex/managed-turn.js:276`, `machine/lib/managed-turns.js:278` | Machine cases 1–3, 5, 7, 15–17 and 23–24. Hub integration cases 1 and 2. |
 | Metadata-only diagnostics | This run | `machine/lib/managed-turns.js:47` | Machine case 14 and hub integration case 9. |
 | Versioned pull with local preparation | This run | `machine/service.js:3186`, `machine/lib/managed-turns.js:240`, `viewer/app/sessions.js:732` | Machine cases 9 and 13. Hub integration cases 2 and 3. |
 | Hook arbitration, writer order, stable completion and late-hook suppression | This run | `machine/service.js:685`, `machine/service.js:722`, `machine/service.js:2231`, `machine/lib/managed-turns.js:299` | Machine cases 9–11, 18 and 22 and the same-text provider-turn regression. Hub integration cases 1, 3 and 4. |
-| Replay and fresh dispatch verify the same evidence again | This run | `machine/lib/managed-turns.js:124`, `machine/lib/managed-turns.js:240`, `connectors/codex/managed-turn.js:256` | Machine cases 11–12, 15–16 and 21. Hub integration cases 2, 4 and 8. |
+| Replay and fresh dispatch verify the same evidence again | This run | `machine/lib/managed-turns.js:124`, `machine/lib/managed-turns.js:240`, `connectors/codex/managed-turn.js:295` | Machine cases 11–12, 15–16 and 21. Hub integration cases 2, 4 and 8. |
 | Hub durable end, guard and existing usage holds | This run | `viewer/app/sessions.js:732`, `viewer/app/sessions.js:1048`, `viewer/app/sessions.js:1172`, `viewer/app/sessions.js:707` | Hub integration cases 1, 4 and 7. |
 | Exact guarded retry, private payload, earlier genuine end and Take back | This run | `machine/lib/managed-turns.js:115`, `machine/lib/managed-turns.js:325`, `viewer/app/sessions.js:773`, `viewer/app/sessions.js:826`, `viewer/app/sessions.js:853`, `viewer/app/chat.js:186`, `viewer/app/routes.js:974` | Machine cases 9, 12 and 22. Hub integration cases 5, 6 and 8. |
 | Machine, hub, connector and Threads documentation | This run | `machine/API.md:24`, `viewer/app/API.md:224`, `connectors/README.md:186`, `docs/guide/threads.md:128`, `docs/guide/README.md:20` | Guide citation audit and diff check. |
@@ -78,4 +84,20 @@ The trigger for the original missing Codex notification remains unknown. Recover
 
 ## Remediation rounds
 
-None.
+Both lanes verified the primary incident and passed the approved machine and viewer commands at `4171019f0aa88727a5621e5046471c6ab5762abf`. The GPT verifier counted 132,545,008 bytes read in a single 262,144-byte scan. [REMEDIATION-1.md](REMEDIATION-1.md) records the finding.
+
+The corrected scanner reads one window per request. Unfinished pieces stay in a private memory buffer and the persisted complete-row offset lets a restarted process rebuild that buffer. The independent before-and-after probe used the same synthetic rollout in both runs.
+
+```text
+Before: request 1 read 172387085 bytes (budget 262144)
+After:  request 1 read 262144 bytes, pending
+After:  request 2 read 198189 bytes, complete
+
+Approved machine command after the fix
+# tests 208
+# pass 208
+# fail 0
+exit 0
+```
+
+The dense-row and restart-mid-record regressions failed on the old reader and passed after remediation. The connector export and diff checks passed.
