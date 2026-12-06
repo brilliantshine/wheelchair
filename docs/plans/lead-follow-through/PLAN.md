@@ -999,6 +999,14 @@ Intent review reported no findings.
 | Mechanics | major | Closure after matching Done can erase Check or stub work (`viewer/app/cards.js:289`). | upheld | Keep required cards bound to the accepted Done independently of later closure. |
 | Mechanics | minor | Targeted checks omit the existing Check-card suite (`viewer/test/app-check-card.test.js:32,39`). | upheld | Add the exact-head and broken-Check fixtures. |
 
+### Round 22 — 2026-12-05
+
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
+**Changed since Round 21:** Apply upgrade privacy to continuations already queued or submitted.
+Use the live closed-member rule before Done, revoke the affected verifier launch on closure,
+and preserve the cards an accepted Done still requires.
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
@@ -1020,3 +1028,4 @@ Intent review reported no findings.
 - 2026-12-05 Collin chose to continue after the next review pause. Review budget reset.
 - 2026-12-05 Collin chose to continue after the saved switch, push, and verification changes. Review budget reset.
 - 2026-12-05 Collin chose to split interrupted usage-limit account switches into a follow-up. Review budget reset.
+- 2026-12-05 Collin chose to continue after the latest continuation privacy and closed-PR changes. Review budget reset.
