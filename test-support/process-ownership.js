@@ -5,7 +5,8 @@ const { execFileSync } = require('node:child_process');
 
 const procAvailable = fs.existsSync('/proc/self/stat');
 const sleeper = new Int32Array(new SharedArrayBuffer(4));
-const ANCHOR_GATE_SCRIPT = 'anchor_file="$1"; gate_file="$2"; anchor_secs="$3"; shift 3; /bin/sleep "$anchor_secs" </dev/null >/dev/null 2>&1 & anchor_pid=$!; printf \'%s\\n\' "$anchor_pid" > "$anchor_file"; i=0; while [ ! -f "$gate_file" ]; do i=$((i+1)); if [ "$i" -ge 250 ]; then kill -9 "$anchor_pid" 2>/dev/null || true; exit 1; fi; /bin/sleep 0.02; done; /bin/rm -f "$gate_file" 2>/dev/null || true; exec "$@"';
+const ANCHOR_PROC_SCRIPT = 'trap "" TERM; printf "%s\\n" "$$" > "$1"; exec /bin/sleep "$2"';
+const ANCHOR_GATE_SCRIPT = `anchor_file="$1"; gate_file="$2"; anchor_secs="$3"; shift 3; /bin/sh -c '${ANCHOR_PROC_SCRIPT}' _ "$anchor_file" "$anchor_secs" </dev/null >/dev/null 2>&1 & anchor_pid=$!; i=0; while [ ! -f "$gate_file" ]; do i=$((i+1)); if [ "$i" -ge 250 ]; then kill -9 "$anchor_pid" 2>/dev/null || true; exit 1; fi; /bin/sleep 0.02; done; /bin/rm -f "$gate_file" 2>/dev/null || true; exec "$@"`;
 
 function isZombieState(state) {
   return typeof state === 'string' && state.startsWith('Z');
@@ -283,18 +284,25 @@ function isTargetStopped(target) {
   return isStopped(target.pid);
 }
 
-function waitStoppedSync(targets, timeoutMs = 2000) {
+function isTargetGracefullyStopped(target) {
+  if (isTargetStopped(target)) return true;
+  return Boolean(target && typeof target === 'object' && target.group && isOnlyAnchorAlive(target));
+}
+
+function waitStoppedSync(targets, timeoutMs = 2000, { allowAnchorOnly = false } = {}) {
+  const check = allowAnchorOnly ? isTargetGracefullyStopped : isTargetStopped;
   const deadline = Date.now() + timeoutMs;
-  while (targets.some(target => !isTargetStopped(target))) {
+  while (targets.some(target => !check(target))) {
     if (Date.now() >= deadline) return false;
     sleepSync(15);
   }
   return true;
 }
 
-async function waitStoppedAsync(targets, timeoutMs = 2000) {
+async function waitStoppedAsync(targets, timeoutMs = 2000, { allowAnchorOnly = false } = {}) {
+  const check = allowAnchorOnly ? isTargetGracefullyStopped : isTargetStopped;
   const deadline = Date.now() + timeoutMs;
-  while (targets.some(target => !isTargetStopped(target))) {
+  while (targets.some(target => !check(target))) {
     if (Date.now() >= deadline) return false;
     await new Promise(resolve => setTimeout(resolve, 20));
   }
@@ -335,7 +343,10 @@ function isOnlyAnchorAlive(record) {
   const pgid = Number.isInteger(record.pgid) && record.pgid > 0 ? record.pgid : record.pid;
   if (!isGroupAlive(pgid)) return false;
   const members = listProcessGroup(pgid);
-  return members.length > 0 && members.every(m => m.pid === record.anchor.pid);
+  return members.length > 0 && members.every(m =>
+    m.pid === record.anchor.pid &&
+    (record.anchor.start == null || String(m.start) === String(record.anchor.start))
+  );
 }
 
 function stopAnchor(record) {
@@ -422,6 +433,7 @@ async function acquireAnchoredGroupAsync(leaderPid, anchorFile, { launchId = nul
 }
 
 module.exports = {
+  ANCHOR_PROC_SCRIPT,
   procAvailable,
   isZombieState,
   isAlive,

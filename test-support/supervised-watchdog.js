@@ -219,6 +219,11 @@ async function main() {
     return t.group ? ownership.isGroupStopped(t.pgid || t.pid) : ownership.isStopped(t.pid);
   }
 
+  function isTargetGracefullyStopped(t) {
+    if (isTargetStopped(t)) return true;
+    return Boolean(t && t.group && ownership.isOnlyAnchorAlive(t));
+  }
+
   function collectOwnershipTree(rootRegDir, visited = new Set(), out = new Map()) {
     if (!rootRegDir) return out;
     const resolved = path.resolve(rootRegDir);
@@ -266,14 +271,16 @@ async function main() {
     collectOwnershipTree(registryDir, new Set(), preTermMap);
 
     const preTermTargets = [...preTermMap.values()];
-    const anyLive = preTermTargets.some(t => !isTargetStopped(t));
+    const anyGracefullyLive = preTermTargets.some(t => !isTargetGracefullyStopped(t));
 
-    if (anyLive && sendTermFirst) {
+    if (anyGracefullyLive && sendTermFirst) {
       for (const t of preTermTargets) {
         if (t.group) ownership.snapshotGroupMembers(t);
-        ownership.signalVerified(t, 'SIGTERM');
+        if (!isTargetGracefullyStopped(t)) {
+          ownership.signalVerified(t, 'SIGTERM');
+        }
       }
-      await ownership.waitStoppedAsync(preTermTargets, graceMs);
+      await ownership.waitStoppedAsync(preTermTargets, graceMs, { allowAnchorOnly: true });
     }
 
     // Reconcile after grace with pre-TERM snapshot so records are not lost if an inner watchdog died
@@ -281,13 +288,18 @@ async function main() {
     collectOwnershipTree(registryDir, new Set(), mergedMap);
     const mergedTargets = [...mergedMap.values()];
 
+    let killedAny = false;
     for (const t of mergedTargets) {
       if (!isTargetStopped(t)) {
-        ownership.signalVerified(t, 'SIGKILL');
+        if (ownership.signalVerified(t, 'SIGKILL')) {
+          killedAny = true;
+        }
       }
     }
 
-    await ownership.waitStoppedAsync(mergedTargets, killWaitMs);
+    if (killedAny || mergedTargets.some(t => !isTargetStopped(t))) {
+      await ownership.waitStoppedAsync(mergedTargets, killWaitMs);
+    }
     return mergedTargets.every(t => isTargetStopped(t));
   }
 
