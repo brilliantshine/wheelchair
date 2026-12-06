@@ -228,7 +228,14 @@ button[aria-expanded="false"] > .project-chevron { transform: rotate(-90deg); }
 .tv-keys button { flex: 1 1 56px; min-height: 44px; }
 @media (pointer: coarse), (max-width: 600px) { .tv-typing .tv-keys { display: flex; } }
 
-@media (max-width: 899px) {
+@media (min-width: 900px) {
+  .home.side-collapsed .home-side { display: none; }
+  .home-edge { left: 236px; width: 12px; }
+  .home-edge .col-toggle { left: 8px; }
+  .home-edge.is-collapsed { left: 0; width: 20px; }
+  .home-edge.is-collapsed .col-toggle { left: 0; }
+}
+@media not all and (min-width: 900px) {
   .view { padding: 16px; }
   .home { flex-direction: column; min-height: 0; }
   .home-side { order: 2; flex: none; border-right: 0; border-top: 1px solid var(--line); padding: 16px; }
