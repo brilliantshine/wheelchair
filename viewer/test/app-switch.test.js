@@ -30,6 +30,26 @@ async function fixture(provider = 'claude', extra = true) {
 }
 async function current(c) { return (await c.hub.thread(c.thread.id)).sessions[0]; }
 async function waitFor(fn) { for (let i = 0; i < 300; i++) { if (await fn()) return; await new Promise(r => setTimeout(r, 20)); } throw new Error('timed out'); }
+test('previous-pane completion and duplicate readiness leave the replacement turn and queue intact', async () => {
+  const c = await fixture('gpt');
+  const thread = await c.hub.thread(c.thread.id);
+  const target = thread.sessions[0];
+  Object.assign(target, { account: 'second', pane_generation: 3, turn_ended: false });
+  target.last_switch = {
+    id: 'new-switch', from: 'default-gpt', to: 'second', source_generation: 2,
+    dest_generation: 3, confirmed: true, model: target.model, effort: 'high',
+  };
+  target.completed_switch_ids = ['old-switch', 'new-switch'];
+  target.queue.push({ text: 'wait for the new turn', source: 'user', at: new Date().toISOString() });
+  await c.hub.save(thread);
+
+  await c.hub.event({ thread_id: thread.id, session: target.name, type: 'turn-ended', pane_generation: 2 });
+  assert.equal((await current(c)).turn_ended, false);
+  assert.deepEqual(c.submits, []);
+  await c.hub.event({ thread_id: thread.id, session: target.name, type: 'ready', switch_id: 'old-switch', pane_generation: 2 });
+  assert.equal((await current(c)).pane_generation, 3);
+  assert.equal((await current(c)).queue[0].text, 'wait for the new turn');
+});
 for (const provider of ['claude', 'gpt']) test(`${provider} switches and carries on before held messages`, async () => {
   const c = await fixture(provider); const limit = future();
   await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: provider === 'gpt' ? 'turn-ended' : 'limit-hit', ...(provider === 'gpt' ? { reading: { account: 'default-gpt', at: new Date().toISOString(), limited_until: limit }, 'last-assistant-message': 'partial' } : { limited_until: limit }) });
