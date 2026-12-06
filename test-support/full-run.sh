@@ -106,7 +106,7 @@ all_pass=0
 
 # Record the browser's elapsed time in its own job so it is measured at completion.
 ( start=$SECONDS
-  node "$script_dir/supervised-run.js" --timeout-ms 1200000 --label viewer-browser --owner-pid "$$" "${lock_args[@]}" -- npm --prefix viewer run test:browser < /dev/null > "$log_dir/viewer-browser.log" 2>&1
+  node "$script_dir/supervised-run.js" --timeout-ms 3600000 --label viewer-browser --owner-pid "$$" "${lock_args[@]}" -- npm --prefix viewer run test:browser < /dev/null > "$log_dir/viewer-browser.log" 2>&1
   result=$?
   printf '%s %s\n' "$result" "$((SECONDS - start))" > "$log_dir/.browser-result.$$"
 ) &

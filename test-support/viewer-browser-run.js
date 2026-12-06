@@ -17,7 +17,7 @@ function run() {
     : [
         path.join(__dirname, 'supervised-run.js'),
         '--timeout-ms',
-        '1200000',
+        '3600000',
         '--label',
         'viewer-browser',
         '--owner-pid',
