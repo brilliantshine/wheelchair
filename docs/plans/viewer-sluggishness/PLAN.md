@@ -119,7 +119,7 @@ Keep application changes in the viewer. Update its router and API contract where
 | T3 | Build conditional chat validation and notice indexing | Chat modules, chat and assistant Node suites | Standard · Gemini gemini-4-hydrogen high | wc-115b92458eb3-worker-7 | Chat and assistant Node suites | done |
 | T6 | Integrate conditional responses and committed notice updates | Hub, chat route and HTTP fixtures after T2 and T3 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-9 | All Spec 3 Node suites | done |
 | T4 | Skip unchanged thread and popup rendering | Browser poll callers and browser specs | Standard · Gemini gemini-4-hydrogen high | wc-115b92458eb3-worker-4 | Spec 3 browser suites | done |
-| T5 | Reconcile viewer router and guide source references | Viewer router and guide after code stabilizes | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-11 | Compare guide references with final code and run name guard | in_progress |
+| T5 | Reconcile viewer router and guide source references | Viewer router and guide after code stabilizes | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-11 | Compare guide references with final code and run name guard | done |
 
 ## Log
 
@@ -156,3 +156,4 @@ Keep application changes in the viewer. Update its router and API contract where
 - 2026-12-06 — Choice: T6, server JSON: one privacy replacer for ordinary strings and cached chat bytes; minimal mocks can retain the existing hub.chat fallback.
 - 2026-12-06 — Choice: T6, hub lifecycle: share existing transcript and handoff wrappers; seed the notice index in the compaction stream and invalidate it from authoritative writes and deletion.
 - 2026-12-06 — Choice: T6, test fixtures: sequence direct state writes and hub restarts in two assistant fixtures to maintain single-writer ownership.
+- 2026-12-06 — T5 accepted (band: scout): Final documentation candidate 4aa4c5e7c passed the two independently rerun name-guard checks. Script remapped 157 anchors and five replaced spans were checked directly across the affected guides.
