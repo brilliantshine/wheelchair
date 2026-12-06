@@ -6,7 +6,7 @@ A thread is a place to describe work and follow it through to a pull request, a 
 
 A thread has its own worktree, a separate checkout of the project, and branch, a separate line of changes. Choose a project and machine and describe your request. A project with several repositories has a checkout for each; see [multi-repo projects](multi-repo.md). When the project has board groups, choose a **Group** on the New thread screen: **Auto (let lead pick)** is the default, or choose a group or **Ungrouped**.
 
-Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:862`, `viewer/pages/new.html:19`, `viewer/pages/new.html:21`, `viewer/pages/new.html:44`, `protocol/app/repo-law.md:3`
+Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:861`, `viewer/pages/new.html:19`, `viewer/pages/new.html:21`, `viewer/pages/new.html:44`, `protocol/app/repo-law.md:3`
 
 
 ## How do I try a thread in my own copy?
