@@ -110,7 +110,7 @@ created: 2026-12-06
 
 ### Round 4 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 3:** One pending restart attempt with automatic reconciliation, exact machine launch and running evidence, ordered queue merging during recovery, and replay of pending designer feedback.
 
