@@ -351,7 +351,7 @@ test('protected switch enforces busy guard, resolves model/effort precedence, an
   } finally { await ord.close(); }
 });
 
-test('Check Once Built: machine restart just after tmux respawn before session state write recovers single respawn and readiness', async t => {
+test('Check Once Built: machine restart just after tmux respawn before session state write recovers one respawn and one continuation', { timeout: 30_000 }, async t => {
   const f = await setup('codex', 'lead');
   let env2 = null;
   const pidFile = path.join(f.root, 'pane.pid');
@@ -424,6 +424,50 @@ test('Check Once Built: machine restart just after tmux respawn before session s
   assert.equal(readyEv.pane_generation, 2);
   assert.equal(readyEv.model, 'gpt-5.4');
   assert.equal(readyEv.effort, 'high');
+  // Check the actual restarted machine's durable outcome through the hub's queue retry,
+  // then deliver the duplicate event that would have been spooled during the outage.
+  const { Hub } = require('../../viewer/app/hub.js');
+  const viewerSessions = require('../../viewer/app/sessions.js');
+  const hub = new Hub({ stateDir: path.join(f.root, 'hub-state') });
+  await hub.state.init();
+  const submitCalls = [];
+  const queryCalls = [];
+  const recoveryId = 'cob-1';
+  const sessionName = f.session.name;
+  const machine = { base: `http://127.0.0.1:${listenPort}` };
+  hub.call = async (_machine, endpoint, method, body) => {
+    if (endpoint.includes('/switch/')) queryCalls.push({ endpoint, method });
+    if (endpoint.endsWith('/submit') && method === 'POST') submitCalls.push(body);
+    const result = await api(machine, method, endpoint, body, hubHeader);
+    if (result.status >= 400) throw Object.assign(new Error(result.body.error), { status: result.status });
+    return result.body;
+  };
+  const at = new Date().toISOString();
+  const target = {
+    name: sessionName, role: 'lead', provider: 'gpt', cli: 'codex', account: 'default-gpt',
+    model: 'gpt-5.4', effort: 'high', live: true, ready: true, turn_ended: true, pane_generation: 1,
+    queue: [{ id: 'queued-one', text: 'Still waiting', source: 'user', at }],
+    switching: { id: recoveryId, from: 'default-gpt', to: 'other', protected: true, at, source_generation: 1 },
+    recovery: {
+      source: 'default-gpt', since: at, source_generation: 1, model: 'gpt-5.4', effort: 'high',
+      attempt: { id: recoveryId, state: 'ambiguous', from: 'default-gpt', to: 'other', model: 'gpt-5.4', effort: 'high', source_generation: 1 },
+    },
+  };
+  const thread = { id: f.session.thread_id, machine: 'hub', project: f.session.worktree, sessions: [target], cards: [], sent: [], queues: {} };
+  await hub.save(thread);
+  await viewerSessions.retryQueues(hub);
+  await hub.event(readyEv);
+  await hub.event(readyEv);
+  const completedThread = await hub.thread(thread.id);
+  assert.deepEqual(queryCalls, [{ endpoint: `/v1/sessions/${sessionName}/switch/${recoveryId}`, method: 'GET' }]);
+  assert.equal(submitCalls.length, 1);
+  assert.match(submitCalls[0].text, /gpt-5\.4/);
+  assert.equal(completedThread.sessions[0].account, 'other');
+  assert.equal(completedThread.sessions[0].recovery, undefined);
+  assert.deepEqual(completedThread.sessions[0].queue.map(entry => entry.id), ['queued-one']);
+  assert.equal(completedThread.sent.length, 1);
+  assert.equal((await log(f.env)).split('\n').filter(l => l.startsWith('tmux respawn-pane')).length, 1);
+
 });
 
 test('protected switch refuses launch on unreadable pre-respawn PID and avoids speculative respawn on restart', async t => {
