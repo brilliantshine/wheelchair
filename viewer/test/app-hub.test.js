@@ -1751,6 +1751,9 @@ test('the real viewer keeps its boot commit when its clone moves before the firs
   // running server and hub sources while retaining its own independent Git HEAD.
   await fs.copyFile(path.join(ROOT, 'viewer', 'server.js'), path.join(clone, 'viewer', 'server.js'));
   await fs.copyFile(path.join(ROOT, 'viewer', 'app', 'hub.js'), path.join(clone, 'viewer', 'app', 'hub.js'));
+  await fs.copyFile(path.join(ROOT, 'viewer', 'app', 'sessions.js'), path.join(clone, 'viewer', 'app', 'sessions.js'));
+  await fs.mkdir(path.join(clone, 'machine', 'lib'), { recursive: true });
+  await fs.copyFile(path.join(ROOT, 'machine', 'lib', 'hook-timing.js'), path.join(clone, 'machine', 'lib', 'hook-timing.js'));
   const machine = await startMachine();
   const state = await makeTemp('wheelchair-viewer-state-');
   await fs.writeFile(path.join(state, 'machines.json'), JSON.stringify({

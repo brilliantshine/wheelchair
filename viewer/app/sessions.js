@@ -17,36 +17,27 @@ const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
 const usage = require('./usage.js');
 const { choose, chooseSwitch, slotFor, reviewFamilies } = require('./balancer.js');
 const { PROVIDERS, cliOf, providerOf } = require('./providers.js');
-let nowIso = null;
-let sanitizeHookTiming = null;
-let createAsyncTraceLogger = null;
-let resolveHookProvider = null;
-let isTimingConsistent = null;
-try { ({ nowIso, sanitizeHookTiming, createAsyncTraceLogger, resolveHookProvider, isTimingConsistent } = require('../../machine/lib/hook-timing.js')); } catch (err) { if (err.code !== 'MODULE_NOT_FOUND') throw err; }
+const { nowIso, sanitizeHookTiming, createAsyncTraceLogger, resolveHookProvider, isTimingConsistent } = require('../../machine/lib/hook-timing.js');
 
 const execFileAsync = promisify(execFile);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 let defaultTraceLogger = null;
 function traceLoggerFor(hub) {
-  return hub?.traceLogger || (defaultTraceLogger ||= createAsyncTraceLogger ? createAsyncTraceLogger() : null);
+  return hub?.traceLogger || (defaultTraceLogger ||= createAsyncTraceLogger());
 }
 function isConsistentTiming(target, type, turnEnded, timing) {
   if (!timing || !timing.trace_id || !timing.bridge_started_at || !timing.machine_received_at || !timing.receipt_source) return false;
-  if (typeof resolveHookProvider !== 'function' || typeof isTimingConsistent !== 'function') return false;
   const targetCli = resolveHookProvider(target.provider);
   if (!targetCli || timing.provider !== targetCli) return false;
   const translatedType = turnEnded ? 'turn-ended' : type;
   return isTimingConsistent(targetCli, timing.provider_event, translatedType);
 }
 function emitAppliedTrace(hub, target, type, turnEnded, payload, appliedAt) {
-  if (!sanitizeHookTiming) return false;
-  const logger = traceLoggerFor(hub);
-  if (!logger) return false;
   if (typeof payload.delivery_id !== 'string' || !UUID_RE.test(payload.delivery_id)) return false;
   const timing = sanitizeHookTiming(payload.hook_timing);
   if (!isConsistentTiming(target, type, turnEnded, timing)) return false;
   try {
-    return logger.log('applied', {
+    return traceLoggerFor(hub).log('applied', {
       session: target.name,
       delivery_id: payload.delivery_id,
       applied_at: appliedAt,
@@ -970,7 +961,7 @@ async function event(hub, payload) {
   const appliedTurnEnd = !staleTurnEnd && (turnEnded || type === 'turn-failed' || appliedLimit);
   await hub.save(thread);
   if (appliedTurnEnd) {
-    emitAppliedTrace(hub, target, type, turnEnded, payload, nowIso ? nowIso() : new Date().toISOString());
+    emitAppliedTrace(hub, target, type, turnEnded, payload, nowIso());
   }
   if (compact) {
     const turnEndedAt = target.turn_ended_at;

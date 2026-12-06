@@ -16,8 +16,7 @@ const views = require('./views.js');
 const handoff = require('./handoff.js');
 const autoUpdate = require('./auto-update.js');
 const { handle } = require('./routes.js');
-let createAsyncTraceLogger = null;
-try { ({ createAsyncTraceLogger } = require('../../machine/lib/hook-timing.js')); } catch (err) { if (err.code !== 'MODULE_NOT_FOUND') throw err; }
+const { createAsyncTraceLogger } = require('../../machine/lib/hook-timing.js');
 
 class Hub {
   constructor({ stateDir = DEFAULT_STATE, root, codeVersion, registerPlan = null, registerGraph = null, graphCacheRoot = null, saveGraph = null, queueRetryInterval, quietGraceMs, quietEscalateMs, usagePollInterval, updateCheckInterval, now = Date.now, traceLogger = null } = {}) {
@@ -26,7 +25,7 @@ class Hub {
     this.usagePollInterval = usagePollInterval;
     this.updateCheckInterval = updateCheckInterval ?? Number(process.env.WHEELCHAIR_UPDATE_CHECK_MS ?? 3_600_000);
     this.now = now;
-    this.traceLogger = traceLogger || (createAsyncTraceLogger ? createAsyncTraceLogger() : null);
+    this.traceLogger = traceLogger || createAsyncTraceLogger();
     this.transcripts = new Map();
     this.transcriptPending = new Map();
     this.root = root || path.resolve(__dirname, '..', '..');
