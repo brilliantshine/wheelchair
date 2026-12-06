@@ -117,7 +117,7 @@ flowchart TD
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 | T1 | tricky — Build the responsive Features pipeline | viewer/pages/projects.html, projects.js, views.css, background.css | Standard · gemini-4-hydrogen | wc-f02f12e21c05-worker | Syntax, status/hub, name-guard, diff check | done |
-| T2 | tricky — Cover pipeline behavior on Chromium and Firefox | viewer/test/app-views.spec.js, app-ui.spec.js, background-rendering.spec.js | Standard | — | Three browser specs and browser.spec.js | pending |
+| T2 | tricky — Cover pipeline behavior on Chromium and Firefox | viewer/test/app-views.spec.js, app-ui.spec.js, background-rendering.spec.js | Standard · gemini-4-hydrogen | wc-f02f12e21c05-worker-2 | Three browser specs and browser.spec.js | in_progress |
 | T3 | Update Projects Work guide and check source links | docs/guide/ | Standard | — | Compare guide references with feature and merge-base source, diff check | pending |
 
 ## Log
