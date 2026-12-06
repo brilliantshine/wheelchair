@@ -132,6 +132,8 @@ Empty.
 
 ### Round 5 — 2026-12-06
 
+**Lanes:** gemini / gemini-4-neon (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
 **Changed since Round 4:** Pull a locally prepared end instead of sending a callback, recheck it on every request and before the first post-recovery send, preserve ordinary Submit when the baseline is unavailable, and make the documentation and diagnostic boundaries explicit.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
