@@ -123,7 +123,7 @@ flowchart TD
 | T3 | Build Agents tabs, layout and terminal interactions (tricky) | agents.html, agents.js, views.css, shared nav.js cleanup, app-views.spec.js, app-packages.spec.js, firefox-specs.js | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-3 | Targeted Agents and packages browser specs | done |
 | T4 | Update guide and remap affected source references (tricky) | docs/guide/ | Standard / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-4 | Source anchor and diff audit | in_progress |
 
-| T5 | Finish focused Agents browser assertions (tricky) | app-views.spec.js | Light | — | Agents sidebar cases in both browsers | pending |
+| T5 | Finish focused Agents browser assertions (tricky) | app-views.spec.js | Light / Gemini / gemini-4-hydrogen | wc-0fed5ee123a9-worker-5 | Agents sidebar cases in both browsers | in_progress |
 
 ## Log
 
