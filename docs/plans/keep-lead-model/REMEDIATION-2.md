@@ -47,3 +47,6 @@ One hub lane owns the five corrections because they share the session-event and 
 | R9 | Restore ordinary usage ingestion | viewer/app/sessions.js | Same hub worker | Balancer picker |
 | R10 | Retain original submit IDs on ordinary retries | viewer/app/sessions.js, viewer/app/lead-recovery.js | Same hub worker | Hub picker |
 | R11 | Preserve same-pane metadata, reports and errors on stale events | viewer/app/sessions.js | Same hub worker | Hub picker |
+## Dispatch
+
+R7–R11 were assigned to `wc-8bab39972da9-worker-6`, Gemini gemini-4-hydrogen.
