@@ -235,7 +235,7 @@ PR #328 added turn-end timing. The existing Antigravity fallback is an example o
 | T6 | Correlate genuine end generation with its provider turn | `connectors/codex/managed-turn.js`, `machine/test/codex-missed-turn-end.test.js` | sub-lead gpt-6.2-sol | wc-9a0ded45f298-sub-lead | Approved machine command and connector export check | done |
 | T7 | Preserve the ordinary provider limit path | `viewer/app/sessions.js` | sub-lead gpt-6.2-sol | wc-9a0ded45f298-sub-lead | `node --test viewer/test/app-switch.test.js` | done |
 | T8 | tricky — Bound actual rollout reads per request | `connectors/codex/managed-turn.js`, `machine/test/codex-missed-turn-end.test.js`, Threads guide citations | standard gemini-4-hydrogen | wc-9a0ded45f298-worker-5 | Approved machine command and connector export check | done |
-| T9 | tricky — Verify local hook step flush and post-lock relay | `machine/test/steps-turn-end.test.js` | light gemini-4-hydrogen | wc-9a0ded45f298-worker-6 | Focused step flush and Codex machine tests | in_progress |
+| T9 | tricky — Verify local hook step flush and post-lock relay | `machine/test/steps-turn-end.test.js` | light gemini-4-hydrogen | wc-9a0ded45f298-worker-6 | Focused step flush and Codex machine tests | done |
 
 ## Log
 
@@ -273,3 +273,4 @@ PR #328 added turn-end timing. The existing Antigravity fallback is an example o
 - 2026-12-06 — T8 accepted (band: self): reviewed `04309802a` and independently passed all 208 approved machine tests and connector export. The old reader took 172,387,085 bytes in an independent dense synthetic scan. The same repaired probe read 262,144 bytes, then 198,189 bytes and completed.
 - 2026-12-06 — Choice: T8, partial records. Keep partial chunks in a private weakly keyed buffer, copy short tails so they do not retain a whole read window, and resume from the complete-row offset after a restart.
 - 2026-12-06 — The full run on `938d3ba88` passed seven suites. The isolated machine step flush test was the only failure. See REMEDIATION-2.md for the exact summary and baseline comparison.
+- 2026-12-06 — T9 accepted (band: self): reviewed `80393c80e` and independently ran the corrected step flush test and recovery tests together. All 26 passed. The original step flush test passed on the comparison base.
