@@ -844,6 +844,14 @@ Intent review reported no findings.
 | Mechanics | major | A stale event can overwrite or clear a newer hold (`viewer/app/sessions.js:864–896`). | upheld | Tie hold mutation to the current account and accepted limit episode. |
 | Mechanics | major | A multi-repo Skip can survive a changed Check identity (`protocol/app/lead.md:670–683`, `viewer/app/cards.js:178–185`). | upheld | Require the exact intended composite target in the role and the Done gate. |
 
+### Round 25 — 2026-12-05
+
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
+**Changed since Round 24:** Narrow the first release to chat, consent and ordinary lead restarts.
+Keep read-only PR checks and consent, and hand authorized build or PR actions to the existing
+workflow. Move automatic build and PR handoffs and account-limit continuity to their follow-ups.
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
