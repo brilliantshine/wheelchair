@@ -75,6 +75,8 @@ None.
 
 ### Round 2 — 2026-12-05
 
+**Lanes:** Intent (Gemini / gemini-4-neon) and mechanics (GPT / gpt-6.2-sol). Cross-family review.
+
 **Changed since Round 1:** Preserve package item selection across polling, keep both tabs reachable over a tall docked terminal, and extend coverage for touch, motion, package fixtures and existing Threads.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
