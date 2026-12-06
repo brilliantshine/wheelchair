@@ -404,7 +404,7 @@ created: 2026-12-06
 
 ### Round 26 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 25:** Hold outgoing and replacement delivery through stop and launch reconciliation or cancellation, wait for the matching first-context terminal event, and apply scoped receipt recovery to tagged answers.
 
