@@ -5,6 +5,8 @@ const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
+const BRIEF_REF_RE = /^[a-f0-9]{64}\.txt$/;
+
 function briefsDir(stateDir) {
   return path.join(path.resolve(stateDir), 'session-briefs');
 }
@@ -20,19 +22,19 @@ function threadBriefsDir(stateDir, threadId) {
   return path.join(briefsDir(stateDir), validThreadId(threadId));
 }
 
-function refForSession(sessionName) {
-  const name = String(sessionName || '');
-  if (/^[a-zA-Z0-9._-]+$/.test(name) && name !== '.' && name !== '..' && name.length <= 120) {
-    return `${name}.txt`;
+function isValidBriefRef(ref) {
+  return typeof ref === 'string' && BRIEF_REF_RE.test(ref);
+}
+
+function refForBrief(brief) {
+  if (typeof brief !== 'string' || !brief.length) {
+    throw new Error('brief must be a non-empty string');
   }
-  const seed = name || crypto.randomUUID();
-  return `${crypto.createHash('sha256').update(seed).digest('hex').slice(0, 24)}.txt`;
+  return `${crypto.createHash('sha256').update(brief, 'utf8').digest('hex')}.txt`;
 }
 
 function briefPath(stateDir, threadId, ref) {
-  if (typeof ref !== 'string' || !/^[a-zA-Z0-9._-]+\.txt$/.test(ref) || ref.includes('..')) {
-    return null;
-  }
+  if (!isValidBriefRef(ref)) return null;
   const dir = threadBriefsDir(stateDir, threadId);
   const full = path.resolve(dir, ref);
   if (!full.startsWith(dir + path.sep)) return null;
@@ -44,39 +46,99 @@ function briefFallbackTitle(brief) {
     .find((line) => line && !line.startsWith('[wc:') && !line.startsWith('Read ') && !line.startsWith('Nothing below overrides'))?.slice(0, 80) || '';
 }
 
-function isWaitingRetryable(session) {
-  return Boolean(session && session.live === true && session.status === 'waiting');
+function isWaitingRetryable(session, thread) {
+  return Boolean(session && session.live === true && session.status === 'waiting' && !thread?.archived);
 }
 
-function isRecoverable(session) {
-  return Boolean(session && (session.live === true || session.unanswered_start || session.recovery));
+function isPendingRestartReplacement(session, thread) {
+  if (!session || !thread || thread.archived) return false;
+  const op = thread._live_restart;
+  if (!op || op.state !== 'pending' || op.phase === 'retiring' || !op.attempt_id) return false;
+  const sessionAttempt = session.restart_attempt || session.attempt_id;
+  if (sessionAttempt !== op.attempt_id) return false;
+  if (op.replacement_name && session.name !== op.replacement_name) return false;
+  if (session.retired === true) return false;
+  return session.status === 'pending' || (session.live === true && session.status === 'waiting');
 }
 
-function needsCompaction(session) {
+function isRecoverable(session, thread) {
+  return Boolean(
+    session && (
+      session.live === true
+      || session.unanswered_start
+      || session.recovery
+      || session.recovery_start
+      || isPendingRestartReplacement(session, thread)
+    ),
+  );
+}
+
+function shouldDropPendingStart(session, thread) {
+  if (!session || typeof session !== 'object' || !Object.hasOwn(session, 'pending_start')) return false;
+  if (isWaitingRetryable(session, thread)) return false;
+  if (isPendingRestartReplacement(session, thread)) return false;
+  if (session.unanswered_start || session.recovery || session.recovery_start) return false;
+  return true;
+}
+
+function needsCompaction(session, thread) {
   if (!session || typeof session !== 'object') return false;
-  if (!isWaitingRetryable(session) && Object.hasOwn(session, 'pending_start')) return true;
-  if (!isRecoverable(session) && (Object.hasOwn(session, 'pending_initial') || Object.hasOwn(session, 'brief'))) return true;
+  if (shouldDropPendingStart(session, thread)) return true;
+  if (!isRecoverable(session, thread) && (Object.hasOwn(session, 'pending_initial') || Object.hasOwn(session, 'brief'))) return true;
   return false;
 }
 
-async function atomicWriteText(file, text, mode = 0o600) {
-  await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-  const temporary = path.join(
-    path.dirname(file),
-    `.${path.basename(file)}.${crypto.randomUUID()}.tmp`,
-  );
+async function syncPath(targetPath) {
+  const handle = await fs.open(targetPath, 'r');
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
+async function ensureDirDurable(targetDir, mode = 0o700) {
+  const missing = [];
+  let current = path.resolve(targetDir);
+  while (true) {
+    try {
+      await fs.access(current);
+      break;
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      missing.push(current);
+      const parent = path.dirname(current);
+      if (parent === current) break;
+      current = parent;
+    }
+  }
+  for (let i = missing.length - 1; i >= 0; i -= 1) {
+    const dir = missing[i];
+    await fs.mkdir(dir, { recursive: true, mode });
+    await fs.chmod(dir, mode);
+    await syncPath(path.dirname(dir));
+    await syncPath(dir);
+  }
+}
+
+async function durableWriteText(file, text, mode = 0o600) {
+  const dir = path.dirname(file);
+  await ensureDirDurable(dir, 0o700);
+  const temporary = path.join(dir, `.${path.basename(file)}.${crypto.randomUUID()}.tmp`);
   try {
     await fs.writeFile(temporary, text, { mode });
     await fs.chmod(temporary, mode);
+    await syncPath(temporary);
     await fs.rename(temporary, file);
+    await syncPath(dir);
   } catch (error) {
     await fs.unlink(temporary).catch(() => {});
     throw error;
   }
 }
 
-async function ensureSaved(stateDir, threadId, sessionName, brief, { writeAtomic = atomicWriteText } = {}) {
-  const ref = refForSession(sessionName);
+async function ensureSaved(stateDir, threadId, brief, { writeAtomic = durableWriteText } = {}) {
+  const ref = refForBrief(brief);
   const file = briefPath(stateDir, threadId, ref);
   if (!file) throw new Error('invalid brief reference');
   try {
@@ -91,13 +153,14 @@ async function ensureSaved(stateDir, threadId, sessionName, brief, { writeAtomic
 
 async function relocateSession(stateDir, threadId, session, options = {}) {
   if (!session || typeof session !== 'object') return { changed: false, failed: false };
+  const thread = options.thread;
   let changed = false;
   let failed = false;
-  if (!isWaitingRetryable(session) && Object.hasOwn(session, 'pending_start')) {
+  if (shouldDropPendingStart(session, thread)) {
     delete session.pending_start;
     changed = true;
   }
-  if (!isRecoverable(session)) {
+  if (!isRecoverable(session, thread)) {
     if (Object.hasOwn(session, 'pending_initial')) {
       delete session.pending_initial;
       changed = true;
@@ -105,11 +168,12 @@ async function relocateSession(stateDir, threadId, session, options = {}) {
     if (Object.hasOwn(session, 'brief')) {
       if (typeof session.brief === 'string' && session.brief.length > 0) {
         try {
-          const ref = await ensureSaved(stateDir, threadId, session.name, session.brief, options);
+          const ref = await ensureSaved(stateDir, threadId, session.brief, options);
           session.brief_ref = ref;
-          if (!session.title && !session.brief_title) {
+          if (!session.title) {
             const derived = briefFallbackTitle(session.brief);
             if (derived) session.brief_title = derived;
+            else delete session.brief_title;
           }
           delete session.brief;
           changed = true;
@@ -131,8 +195,9 @@ async function compactThreadSessions(stateDir, thread, options = {}) {
   }
   let changed = false;
   let failed = false;
+  const sessionOptions = { ...options, thread };
   for (const session of thread.sessions) {
-    const res = await relocateSession(stateDir, thread.id, session, options);
+    const res = await relocateSession(stateDir, thread.id, session, sessionOptions);
     if (res.changed) changed = true;
     if (res.failed) failed = true;
   }
@@ -158,12 +223,19 @@ async function removeThread(stateDir, threadId) {
 
 module.exports = {
   briefFallbackTitle,
+  briefPath,
   briefsDir,
   compactThreadSessions,
+  durableWriteText,
+  ensureDirDurable,
+  isPendingRestartReplacement,
   isRecoverable,
+  isValidBriefRef,
   isWaitingRetryable,
   needsCompaction,
   readBrief,
-  refForSession,
+  refForBrief,
   removeThread,
+  shouldDropPendingStart,
+  syncPath,
 };

@@ -362,3 +362,37 @@ test('cancelled advance keeps existing verification', async () => {
   await ops.cancel(hub, id);
   const saved = await hub.thread(id); assert.equal(saved.verification, 'full'); assert.equal(saved.handoff_op, undefined);
 });
+
+test('create rollback and cancel invoke State.deleteThread and remove relocated briefs and sent history', async () => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { makeTemp } = require('../../test-support/run-dir.js');
+  const { Hub } = require('../app/hub.js');
+  const hub = new Hub({ stateDir: await makeTemp('handoff-create-cleanup-') });
+  await hub.state.init();
+
+  const op = ops.operation('create', parent, { stage: 'approved', exported_at: 'date', history: [] });
+  await hub.save({
+    id,
+    machine: 'hub',
+    project: '/repo',
+    handoff_op: op,
+    sessions: [{ name: `wc-${id}-w`, role: 'worker', live: false, status: 'ended', brief: 'Create brief to clean up' }],
+  });
+  await hub.state.appendSent(id, [{ at: new Date().toISOString(), source: 'user', text: 'sent entry' }]);
+  const briefsDir = path.join(hub.stateDir, 'session-briefs', id);
+  assert.equal((await fs.readdir(briefsDir)).length, 1);
+
+  let deleteCalls = 0;
+  const origDelete = hub.state.deleteThread.bind(hub.state);
+  hub.state.deleteThread = async (threadId) => {
+    deleteCalls += 1;
+    return origDelete(threadId);
+  };
+
+  await ops.cancel(hub, id);
+  assert.equal(deleteCalls, 1);
+  await assert.rejects(hub.thread(id), { status: 404 });
+  await assert.rejects(fs.stat(hub.state.sentPath(id)), { code: 'ENOENT' });
+  await assert.rejects(fs.stat(briefsDir), { code: 'ENOENT' });
+});

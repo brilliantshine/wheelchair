@@ -5,7 +5,7 @@ const { currentStatus } = require('./views.js');
 const { collectNeeds, resolveThreadStatus } = require('./status.js');
 const { publicSession } = require('./sessions.js');
 const internalAgents = require('./internal-agents.js');
-const { briefFallbackTitle } = require('./session-briefs.js');
+const { briefFallbackTitle, isValidBriefRef } = require('./session-briefs.js');
 const liveRestart = require('./live-restart.js');
 
 function displayTitle(session, thread) {
@@ -86,7 +86,7 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
       }
     }
     const needs = collectNeeds({ ...thread, cards });
-    const nodes = new Map(visible.map((s) => [s.name, { ...publicSession(s), ...accountLabels(s, accounts), context: s.context || null, activity: activity(s), children: [], has_brief: (typeof s.brief === 'string' && !!s.brief) || (typeof s.brief_ref === 'string' && !!s.brief_ref) }]));
+    const nodes = new Map(visible.map((s) => [s.name, { ...publicSession(s), ...accountLabels(s, accounts), context: s.context || null, activity: activity(s), children: [], has_brief: (typeof s.brief === 'string' && !!s.brief) || isValidBriefRef(s.brief_ref) }]));
     const root = nodes.get(lead.name);
     const question_paths = cards.filter(c => c.kind === 'question' && c.passes_on && !c.answered && !c.retracted_at).map(c => questionChain(c, cards).map(h => h.session));
     for (const s of visible) {

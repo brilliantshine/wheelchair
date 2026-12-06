@@ -23,19 +23,22 @@ function json(value) {
 }
 
 async function atomicWrite(file, value, mode = 0o600, shouldPublish) {
-  await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+  const dir = path.dirname(file);
+  await sessionBriefs.ensureDirDurable(dir, 0o700);
   const temporary = path.join(
-    path.dirname(file),
+    dir,
     `.${path.basename(file)}.${crypto.randomUUID()}.tmp`,
   );
   try {
     await fs.writeFile(temporary, value, { mode });
     await fs.chmod(temporary, mode);
+    await sessionBriefs.syncPath(temporary);
     if (shouldPublish && !shouldPublish()) {
       await fs.unlink(temporary).catch(() => {});
       return false;
     }
     await fs.rename(temporary, file);
+    await sessionBriefs.syncPath(dir);
   } catch (error) {
     await fs.unlink(temporary).catch(() => {});
     throw error;
@@ -241,7 +244,7 @@ class State {
     return this.queued(file, async () => {
       const record = await readJson(file, null);
       if (!record) return { compacted: false, failed: false, thread: null };
-      if (!Array.isArray(record.sessions) || !record.sessions.some(sessionBriefs.needsCompaction)) {
+      if (!Array.isArray(record.sessions) || !record.sessions.some((s) => sessionBriefs.needsCompaction(s, record))) {
         return { compacted: false, failed: false, thread: record };
       }
       const { changed, failed } = await sessionBriefs.compactThreadSessions(this.dir, record, { writeAtomic: atomicWrite });

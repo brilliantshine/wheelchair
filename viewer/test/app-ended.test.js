@@ -194,3 +194,153 @@ test('session lifecycle scrubs pending_initial, keeps live/waiting/unanswered pa
     await assert.rejects(fs.stat(briefsFolder), { code: 'ENOENT' });
   } finally { await close(c); }
 });
+
+test('live restart omits machine pending_initial on replacement adoption and retains recovery_start inputs', async () => {
+  const { makeTemp } = require('../../test-support/run-dir.js');
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const liveRestart = require('../app/live-restart.js');
+  const dir = await makeTemp('ended-live-restart-');
+  const hub = new Hub({ stateDir: dir, codeVersion: 'v1' });
+  await hub.state.init();
+  await fs.writeFile(path.join(dir, 'settings.json'), JSON.stringify({
+    permission_mode: 'auto',
+    codex_mode: 'sandboxed',
+    accounts: [{ id: 'default-claude', provider: 'claude', name: 'Claude' }],
+    disconnected_projects: [],
+  }));
+  await fs.writeFile(path.join(dir, 'machines.json'), JSON.stringify({
+    hub: { name: 'hub', address: '127.0.0.1', port: 7374, secret: 's' },
+  }));
+
+  const now = new Date().toISOString();
+  await hub.save({
+    id: 'lr-thread',
+    title: 'Live Restart Thread',
+    machine: 'hub',
+    project: '/tmp/lr-proj',
+    worktree: '/tmp/wt/lr',
+    branch: 'wc/lr-thread',
+    default_branch: 'main',
+    cli: 'claude',
+    provider: 'claude',
+    created_at: now,
+    user_at: now,
+    cards: [],
+    pinned: {},
+    sent: [],
+    queues: {},
+    sessions: [
+      {
+        name: 'wc-lr-thread-lead',
+        role: 'lead',
+        cli: 'claude',
+        provider: 'claude',
+        account: 'default-claude',
+        live: true,
+        ready: true,
+        status: 'ready',
+        launch_confirmed: true,
+        turn_ended: true,
+        created_at: now,
+        brief: 'Original lead prompt',
+        pending_initial: 'Duplicate lead prompt',
+        queue: [],
+      },
+    ],
+  });
+  await hub.save({
+    id: 'lr-recovery-thread',
+    title: 'Recovery Wait Thread',
+    machine: 'hub',
+    project: '/tmp/lr-proj',
+    project_lead: true,
+    created_at: now,
+    cards: [],
+    pinned: {},
+    sent: [],
+    queues: {},
+    sessions: [
+      {
+        name: 'wc-lr-recovery-wait',
+        role: 'lead',
+        live: true,
+        status: 'waiting',
+        recovery_start: true,
+        brief: 'Recovery wait brief',
+        pending_start: { role: 'lead', brief: 'Recovery wait brief' },
+        created_at: now,
+        queue: [],
+      },
+    ],
+  });
+
+  const machineSessions = new Map();
+  hub.prepareCall = async (machine, route, method, body) => async () => hub.call(machine, route, method, body);
+  hub.call = async (_machine, route, method, body) => {
+    if (route === '/v1/status' && method === 'GET') {
+      return {
+        live_restart: 1,
+        version: 'v1',
+        claude: { installed: true, logged_in: true },
+        accounts: [{ id: 'default-claude', cli: 'claude', logged_in: true }],
+        sessions: [...machineSessions.values()],
+      };
+    }
+    if (route === '/v1/sessions' && method === 'GET') {
+      return [...machineSessions.values()];
+    }
+    if (route.endsWith('/restart') && body?.action === 'stop') {
+      return { state: 'stopped' };
+    }
+    if (route === '/v1/sessions' && method === 'POST') {
+      const created = {
+        name: body.name,
+        thread_id: body.thread_id,
+        role: body.role,
+        restart_attempt: body.restart_attempt,
+        cli: body.cli,
+        account: body.account.id,
+        model: body.model,
+        status: 'ready',
+        worktree: '/tmp/wt/lr',
+        pending_initial: 'Machine-generated launch prompt that must not be saved on hub',
+      };
+      machineSessions.set(body.name, created);
+      return structuredClone(created);
+    }
+    if (route.endsWith('/restart') && body?.action === 'inspect') {
+      const name = decodeURIComponent(route.split('/')[3]);
+      const entry = machineSessions.get(name);
+      return { state: 'running', session: structuredClone(entry) };
+    }
+    if (route.includes('/submit') && method === 'POST') {
+      return { ok: true };
+    }
+    return {};
+  };
+
+  const outcome = await liveRestart.startOrReplay(hub, 'lr-thread', {
+    expected_lead: 'wc-lr-thread-lead',
+    attempt_id: 'att-lr-1',
+  });
+  assert.equal(outcome.state, 'succeeded');
+
+  const after = await hub.thread('lr-thread');
+  const rep = after.sessions.find((s) => s.name === outcome.replacement);
+  assert.ok(rep);
+  assert.equal(Object.hasOwn(rep, 'pending_initial'), false);
+
+  const oldLead = after.sessions.find((s) => s.name === 'wc-lr-thread-lead');
+  assert.equal(oldLead.live, false);
+  assert.equal(Object.hasOwn(oldLead, 'pending_initial'), false);
+  assert.equal(Object.hasOwn(oldLead, 'brief'), false);
+  assert.ok(oldLead.brief_ref);
+  assert.equal(await hub.state.readSessionBrief('lr-thread', oldLead.brief_ref), 'Original lead prompt');
+
+  const recThread = await hub.thread('lr-recovery-thread');
+  const rec = recThread.sessions.find((s) => s.name === 'wc-lr-recovery-wait');
+  assert.equal(rec.recovery_start, true);
+  assert.equal(rec.brief, 'Recovery wait brief');
+  assert.ok(rec.pending_start);
+});

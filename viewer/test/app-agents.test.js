@@ -216,10 +216,12 @@ test('agents expose verified and merged stages and null for unopened package ite
 });
 
 test('compacted sessions preserve has_brief, fallback display_title and hide private brief fields', () => {
+  const { refForBrief } = require('../app/session-briefs.js');
   const sessions = [
     lead({ token: 'secret' }),
-    worker('relocated', { live: false, ended_at: '2026-01-01', brief_ref: 'relocated.txt', brief_title: 'Derived from brief' }),
-    worker('explicit', { live: false, ended_at: '2026-01-01', title: 'Explicit title', brief_ref: 'explicit.txt', brief_title: 'Ignored' }),
+    worker('relocated', { live: false, ended_at: '2026-01-01', brief_ref: refForBrief('Derived from brief'), brief_title: 'Derived from brief' }),
+    worker('explicit', { live: false, ended_at: '2026-01-01', title: 'Explicit title', brief_ref: refForBrief('Explicit brief'), brief_title: 'Ignored' }),
+    worker('invalidref', { live: false, ended_at: '2026-01-01', brief_ref: '../escape.txt' }),
     worker('nobrief', { live: false, ended_at: '2026-01-01' }),
   ];
   const t = tree(sessions);
@@ -227,6 +229,7 @@ test('compacted sessions preserve has_brief, fallback display_title and hide pri
   assert.equal(node(t.session, 'relocated').display_title, 'Derived from brief');
   assert.equal(node(t.session, 'explicit').has_brief, true);
   assert.equal(node(t.session, 'explicit').display_title, 'Explicit title');
+  assert.equal(node(t.session, 'invalidref').has_brief, false);
   assert.equal(node(t.session, 'nobrief').has_brief, false);
   assert.equal(node(t.session, 'nobrief').display_title, 'worker');
   const walk = (v) => {
