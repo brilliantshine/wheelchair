@@ -101,7 +101,6 @@ created: 2026-12-06
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |---|---|---|---|---|
-
 | Mechanics | major | Listings can confuse an in-flight launch with an absent process. | upheld | Require exact machine evidence that distinguishes both states and keep unknown attempts pending. |
 | Mechanics | major | Hub restart can leave a live-looking attempt without a recovery trigger. | upheld | Reconcile from recurring maintenance and the ordinary retry path under the coordinated lock. |
 | Mechanics | major | A retained designer could miss feedback already consumed by the outgoing lead. | upheld | Apply existing unapplied-feedback recovery to the retained designer. |
