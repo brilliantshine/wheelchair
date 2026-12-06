@@ -17,13 +17,16 @@ const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
 const usage = require('./usage.js');
 const { choose, chooseSwitch, slotFor, reviewFamilies } = require('./balancer.js');
 const { PROVIDERS, cliOf, providerOf } = require('./providers.js');
-const { nowIso, sanitizeHookTiming, createAsyncTraceLogger } = require('../../machine/lib/hook-timing.js');
+let nowIso = null;
+let sanitizeHookTiming = null;
+let createAsyncTraceLogger = null;
+try { ({ nowIso, sanitizeHookTiming, createAsyncTraceLogger } = require('../../machine/lib/hook-timing.js')); } catch (err) { if (err.code !== 'MODULE_NOT_FOUND') throw err; }
 
 const execFileAsync = promisify(execFile);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 let defaultTraceLogger = null;
 function traceLoggerFor(hub) {
-  return hub?.traceLogger || (defaultTraceLogger ||= createAsyncTraceLogger());
+  return hub?.traceLogger || (defaultTraceLogger ||= createAsyncTraceLogger ? createAsyncTraceLogger() : null);
 }
 function isConsistentTiming(target, type, turnEnded, timing) {
   if (!timing || !timing.trace_id || !timing.bridge_started_at || !timing.machine_received_at) return false;
@@ -39,10 +42,13 @@ function isConsistentTiming(target, type, turnEnded, timing) {
   return false;
 }
 function emitAppliedTrace(hub, target, type, turnEnded, payload, appliedAt) {
+  if (!sanitizeHookTiming) return false;
+  const logger = traceLoggerFor(hub);
+  if (!logger) return false;
   if (typeof payload.delivery_id !== 'string' || !UUID_RE.test(payload.delivery_id)) return false;
   const timing = sanitizeHookTiming(payload.hook_timing);
   if (!isConsistentTiming(target, type, turnEnded, timing)) return false;
-  return traceLoggerFor(hub).log('applied', {
+  return logger.log('applied', {
     session: target.name,
     delivery_id: payload.delivery_id,
     applied_at: appliedAt,
@@ -963,7 +969,7 @@ async function event(hub, payload) {
   const appliedTurnEnd = !staleTurnEnd && (turnEnded || type === 'turn-failed' || appliedLimit);
   await hub.save(thread);
   if (appliedTurnEnd) {
-    emitAppliedTrace(hub, target, type, turnEnded, payload, nowIso());
+    emitAppliedTrace(hub, target, type, turnEnded, payload, nowIso ? nowIso() : new Date().toISOString());
   }
   if (compact) {
     const turnEndedAt = target.turn_ended_at;

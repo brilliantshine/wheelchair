@@ -2881,8 +2881,8 @@ test('applied trace emits metadata-only record on stderr after durable save and 
         receipt_source: 'direct',
         provider: 'codex',
         provider_event: 'agent-turn-complete',
-        provider_thread_id: 'codex-thread-1',
-        provider_turn_id: 'codex-turn-1',
+        provider_thread_id: '00000000-0000-4000-8000-000000000101',
+        provider_turn_id: '00000000-0000-4000-8000-000000000102',
         secret_prompt: 'must-not-leak',
         synthetic_extra_field: 'must-be-excluded',
       },
@@ -2905,8 +2905,8 @@ test('applied trace emits metadata-only record on stderr after durable save and 
     assert.equal(rec.receipt_source, 'direct');
     assert.equal(rec.provider, 'codex');
     assert.equal(rec.provider_event, 'agent-turn-complete');
-    assert.equal(rec.provider_thread_id, 'codex-thread-1');
-    assert.equal(rec.provider_turn_id, 'codex-turn-1');
+    assert.equal(rec.provider_thread_id, '00000000-0000-4000-8000-000000000101');
+    assert.equal(rec.provider_turn_id, '00000000-0000-4000-8000-000000000102');
     assert.equal(Object.hasOwn(rec, 'secret_prompt'), false);
     assert.equal(Object.hasOwn(rec, 'synthetic_extra_field'), false);
   });
@@ -3014,7 +3014,7 @@ test('applied trace covers Claude turn-failed and valid limit-hit, and skips inv
         receipt_source: 'direct',
         provider: 'claude',
         provider_event: 'StopFailure',
-        provider_session_id: 'claude-sess-1',
+        provider_session_id: '00000000-0000-4000-8000-000000000201',
       },
     });
     assert.equal(failRes.status, 202);
@@ -3030,7 +3030,7 @@ test('applied trace covers Claude turn-failed and valid limit-hit, and skips inv
         receipt_source: 'raw-spool',
         provider: 'claude',
         provider_event: 'StopFailure',
-        provider_session_id: 'claude-sess-1',
+        provider_session_id: '00000000-0000-4000-8000-000000000201',
       },
     });
     assert.equal(limitRes.status, 202);
@@ -3140,8 +3140,8 @@ test('duplicate delivery_id and turn_id do not trace, and native provider IDs do
       receipt_source: 'direct',
       provider: 'codex',
       provider_event: 'agent-turn-complete',
-      provider_thread_id: 'native-thread-1',
-      provider_turn_id: 'native-turn-same',
+      provider_thread_id: '00000000-0000-4000-8000-000000000301',
+      provider_turn_id: '00000000-0000-4000-8000-000000000302',
     };
 
     assert.deepEqual(await hub.event({ thread_id: made.id, session: lead.name, type: 'turn-ended', delivery_id: d1, turn_id: 5, hook_timing: timing }), { ok: true });
@@ -3153,7 +3153,7 @@ test('duplicate delivery_id and turn_id do not trace, and native provider IDs do
     await traceLogger.flush();
     const parsed = lines.map(line => JSON.parse(line.slice('hook_timing applied '.length)));
     assert.deepEqual(parsed.map(r => r.delivery_id), [d1, d3]);
-    assert.equal(parsed[0].provider_turn_id, 'native-turn-same');
+    assert.equal(parsed[0].provider_turn_id, '00000000-0000-4000-8000-000000000302');
   });
 });
 
