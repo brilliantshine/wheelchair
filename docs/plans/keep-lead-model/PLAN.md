@@ -10,10 +10,6 @@ created: 2026-12-05
 
 ## Open Questions
 
-### Overlap with 0c86c36989b9 (Switch lead accounts before usage runs out)
-
-Both threads touch which model a lead uses when changing accounts. The other thread starts a successor before the limit. This plan covers the fallback when a lead hits the limit, including with no eligible account. Recommend keeping the current plan.
-
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
@@ -27,11 +23,12 @@ Both threads touch which model a lead uses when changing accounts. The other thr
 |---|----------|-----------|--------|
 | 1 | Use Thorough planning. | Trace the cutoff and verify both switching and waiting. | user |
 | 2 | Preserve the lead's assigned GPT model and reasoning setting through usage limits. | Collin confirmed the behavior in IDEA.md. | user |
+| 3 | Overlap with 0c86c36989b9: Keep model protection at the usage limit in this plan. The other thread plans to start a successor before the limit and also needs to preserve the model at that handoff. (overlap card 5b0b0c6a-09f3-4f60-8380-8fe962c1e853) | A lead can still reach the limit when there is no successor account available. | user |
 
 ## Spec
 
 - On a GPT lead's usage limit, preserve the lead's assigned model and reasoning setting through the existing same-provider account switch. If there is no eligible account, wait for reset and continue the same conversation with that assignment.
-- Identify and cover the Codex path that can switch models within the same session before the hub sees a limit.
+- Cover the Codex path that can switch models within the same session when the limit hits. Keep the existing switchover as the handoff at the limit, with early successor placement owned by the other thread.
 
 ## Accepted Risks
 
