@@ -509,9 +509,14 @@ Intent review reported no findings.
 
 ### Round 7 — 2026-12-05
 
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
 **Changed since Round 6:** Rewrite the Spec around one thread-owned record per piece of work and
 one delivery, restart and early-operation path. Consolidate publication rules and keep the agreed
 scope and regression cases. Review the rewrite as a whole.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
