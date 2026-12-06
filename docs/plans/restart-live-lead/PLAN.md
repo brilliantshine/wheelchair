@@ -343,7 +343,7 @@ created: 2026-12-06
 
 ### Round 21 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 20:** Retire ineligible waiting replacements, persist dispatch evidence for ordinary messages before sending, and support retained relays that cannot tag replies.
 
