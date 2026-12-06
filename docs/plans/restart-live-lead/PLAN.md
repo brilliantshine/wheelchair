@@ -702,6 +702,12 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|---|---|---|---|---|
 
+| T1 | tricky — Confirm exact machine stop, launch and restart-context receipt | machine/ | Standard (hub selects) | | service and name guard | pending |
+| T2 | tricky — Coordinate restart acceptance, exact stop, replacement and recovery | viewer/app lifecycle, routes and projections, restart tests | Standard (hub selects) | | hub, Agents, handoff, project removal and restart tests | pending |
+| T3 | tricky — Add Agents restart and show thread queue hold | viewer/pages and app views/threads browser tests | Standard (hub selects) | | app-views and app-threads browser specs | pending |
+| T4 | tricky — Preserve queue entries, restart context and child routing | viewer/app queue, card and lifecycle integration after T2, dedicated queue tests | Standard (hub selects) | | lead messages, session meta, restart queue and hub tests | pending |
+| T5 | Document restart, stopped lead routing and designer continuity | viewer/app/API.md, protocol/app/cards.md, protocol/app/lead.md, docs/guide/ | Standard (hub selects) | | protocol checks and source references | pending |
+
 ## Log
 
 - Ready check. The viewer and machine services started from the canonical checkout at `2c7f972bc`. The session list answered, Codex login was active, and Codex preflight passed.
