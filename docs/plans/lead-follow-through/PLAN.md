@@ -50,6 +50,7 @@ Empty.
 | F2 | Preserve a build's unfinished PR handoff in thread state from acceptance of its result through the final required outcome. | A new lead must be able to continue after the build result has already left the old lead's queue. | review-round-1 |
 | F3 | Reconcile linked input, answer, and start claims under their original identities before transferring work. | A restart or lost reply must preserve the user's decision without dispatching it twice. | review-round-1 |
 | F4 | Require exact links for waits and distinguish a pending verifier from a verifier step the lead still owes. | A wait should only suppress work the lead cannot currently advance. | review-round-1 |
+| F5 | Keep the current open approval usable after lead replacement when the approved plan is still current. | Keep the existing Start building button working through a restart while refusing stale or duplicate presses. | review-round-2 |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -186,13 +187,15 @@ route and ensure retry of a lost response reports the saved pending or final res
 Settle the two structured obligations using concrete workflow evidence. An accepted **Start building** is
 acted on when the matching build's sub-lead start succeeds and is recorded for that build, or the user
 ends that work. Save an accepted Start building decision in thread state atomically with its card press
-and plan identity. Under the thread lock, accept the press only once, from the current pinned,
-unanswered, unretracted approval issued by the current live lead. Recheck this and Ready before saving
-the acceptance and its continuation. A repeated press cannot enqueue another continuation, and a
-former lead's still-unaccepted card cannot grant authority after replacement. An authorized replacement
-lead receives any still-current unacted decision in trusted
-restart context, independent of who issued the card or whether its message was already delivered. This is
-the explicit exception to ignoring a former lead's unaccepted approval presses. When the replacement
+and plan identity. Under the thread lock, accept the press once on the current pinned, unanswered,
+unretracted approval for the still-current approved plan. Verify the approval's plan revision
+and recheck Ready before saving the acceptance and its continuation for the active lead. An
+unchanged, still-valid pinned approval survives lead replacement, regardless of its original issuer.
+A plan change that requires re-review invalidates the old approval and follows the normal fresh
+approval flow. A repeated or stale press cannot enqueue another continuation. Update the restart
+instructions in `protocol/app/lead.md` so only the app-validated continuation can authorize work
+from a prior issuer. An authorized replacement lead receives any still-current unacted decision in
+trusted restart context, including when its message was already delivered. When the replacement
 receives its restart context, rebind and arm the existing approval obligation on its acknowledged turn
 and carry over its remaining recovery budget. This does not open a fresh obligation for restart context.
 If an approval-linked child exists or is being reconciled, atomically transfer its actionable report,
@@ -402,7 +405,8 @@ a settled result.
 
 Cover claim reconciliation before replacement with accepted, never dispatched, and uncertain
 inputs. Test cancellation of an unanswered launch both when a child exists and when none started,
-including delayed original start delivery. Test duplicate and stale-issuer Start building presses,
+including delayed original start delivery. Test a current pinned approval after replacement and
+reject duplicate, retracted, replaced, and stale-plan Start building presses. Test
 early disposition and typed resolve after a lost submit response, and an ignored event around
 submit. Exercise peer transfer failure between sender and recipient saves, delivery of linked child
 and peer answers after a lost acknowledgement, exact wait links on shared generations, a linked
@@ -466,6 +470,7 @@ steps using the existing card.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | blocking | Rejecting an eligible approval because its issuer was replaced can strand the existing button. | upheld | Preserve the valid current pin and approved plan revision, recheck Ready, and send the single accepted continuation to the current lead. |
 
 ## Prior Work
 
