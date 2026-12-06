@@ -1,6 +1,6 @@
 ---
 slug: codex-missed-turn-end
-status: planning
+status: ready-for-review
 created: 2026-12-06
 ---
 
