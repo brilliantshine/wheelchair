@@ -179,6 +179,11 @@ node test-support/check-browser-cleanup.js
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 
+| T1 | Build supervisor and durable fixture ownership (tricky) | Supervisor core, run-dir, their tests | Standard, pending placement | — | Supervisor and run-dir raw and supervised tests | pending |
+| T2 | Supervise suite entry points and preserve full-run lock (tricky) | Suite wrappers, picker, runner tests, macOS CI, verification docs | Standard, pending placement | — | Full-run, picker, concurrency, standalone machine and viewer | pending |
+| T3 | Bound fixture synchronization and HTTP teardown (tricky) | Service and HTTP fixture tests, viewer server helper | Standard, pending placement | — | Reported machine and viewer files singly and in groups | pending |
+| T4 | Verify pane and browser cancellation and detached fixture paths (tricky) | Pane and browser regressions, tool fixtures and audit | Standard, pending placement | — | Pane, browser cleanup, tool and command regressions | pending |
+
 ## Log
 
 - Mapper recorded actual process trees and candidate causes. Its bounded runs did not reproduce the historical hang.
