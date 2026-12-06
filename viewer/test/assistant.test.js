@@ -749,6 +749,7 @@ test('assistant chat projects archived source notices and public records hide st
     const { canonical, record } = require('../app/completion-merges.js');
     const pr_url = 'https://github.com/o/r/pull/42', head = 'a'.repeat(40);
     let now = Date.parse('2026-01-01T00:00:00Z');
+    await c.server.stop();
     const state = new State(c.state, () => now++);
     await state.updateThread(source.id, t => { t.cards.push({ id: 'notice-done', kind: 'done', pr_url, head }); });
     const merged = await state.thread(source.id);
@@ -758,6 +759,7 @@ test('assistant chat projects archived source notices and public records hide st
     assert.equal(stored._assistant_notices.length, 2);
     assert.ok(stored._completion_evidence['done:notice-done'].merged);
     await state.updateThread(source.id, t => { t.archived = true; });
+    c.server = await require('./helpers/server.js').startServer({ stateDir: c.state, env: { WHEELCHAIR_MODELS: c.models, WHEELCHAIR_MODELS_CACHE: c.modelsCache } });
     const chat = (await api(c, `/threads/${assistant}/chat`)).body;
     const notices = chat.items.filter(i => i.type === 'notice' && i.thread === source.id);
     assert.deepEqual(notices.map(n => n.text), ['Lead posted Done', 'Pull request merged']);
@@ -831,13 +833,15 @@ test('assistant chat retains notices across hub restart while busy or stopped', 
     const assistant = (await api(c, '/assistant')).body.thread;
     const { State } = require('../app/state.js');
     const state = new State(c.state);
+    await c.server.stop();
     await state.updateThread(assistant, t => { t.sessions[0].live = true; t.sessions[0].turn_ended = false; });
     await state.updateThread(source.id, t => { t.cards.push({ id: 'busy', kind: 'done' }); });
+    c.server = await require('./helpers/server.js').startServer({ stateDir: c.state, env: { WHEELCHAIR_MODELS: c.models, WHEELCHAIR_MODELS_CACHE: c.modelsCache } });
     let chat = (await api(c, `/threads/${assistant}/chat`)).body;
     assert.equal(chat.items.filter(i => i.type === 'notice').length, 1);
+    await c.server.stop();
     await state.updateThread(assistant, t => { t.sessions[0].live = false; t.sessions[0].status = 'stopped'; });
     await state.updateThread(source.id, t => { t.cards.push({ id: 'stopped', kind: 'done' }); });
-    await c.server.stop();
     c.server = await require('./helpers/server.js').startServer({ stateDir: c.state, env: { WHEELCHAIR_MODELS: c.models, WHEELCHAIR_MODELS_CACHE: c.modelsCache } });
     chat = (await api(c, `/threads/${assistant}/chat`)).body;
     assert.equal(chat.items.filter(i => i.type === 'notice').length, 2);

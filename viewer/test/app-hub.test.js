@@ -4217,3 +4217,301 @@ test('state deleteThread fires afterThreadDelete and removes thread from threadW
   assert.equal(hub.threadWork.has('aside_cancel', 'doomed'), false);
   await hub.close();
 });
+
+test('live HTTP GET /threads/:id/chat supports ETag 304, auth/404 guards, stub fields, and cross-thread dependencies', async () => {
+  const binDir = await makeTemp('hub-fake-gh-');
+  await fs.writeFile(
+    path.join(binDir, 'gh'),
+    `#!/bin/sh
+case "$3" in
+  */42) B=$(cat "${binDir}/b42"); O="${'a'.repeat(40)}" ;;
+  */43) B=$(cat "${binDir}/b43"); O="${'b'.repeat(40)}" ;;
+  *) B="main"; O="${'0'.repeat(40)}" ;;
+esac
+echo "{\\"number\\":42,\\"title\\":\\"PR\\",\\"state\\":\\"OPEN\\",\\"mergeStateStatus\\":\\"CLEAN\\",\\"statusCheckRollup\\":[],\\"author\\":{\\"login\\":\\"u\\"},\\"headRefName\\":\\"$B\\",\\"headRefOid\\":\\"$O\\",\\"baseRefName\\":\\"main\\",\\"isCrossRepository\\":false,\\"isDraft\\":false}"
+`,
+    { mode: 0o755 },
+  );
+  await withContext(async (context) => {
+    const fetchChat = async (id, { token = context.server.token, ifNoneMatch } = {}) => {
+      const url = new URL(`${context.server.url}/api/threads/${id}/chat`);
+      if (token) url.searchParams.set('token', token);
+      const headers = {};
+      if (ifNoneMatch !== undefined) headers['if-none-match'] = ifNoneMatch;
+      const res = await fetch(url, { headers });
+      const buf = Buffer.from(await res.arrayBuffer());
+      return {
+        status: res.status,
+        headers: res.headers,
+        body: buf,
+        json: buf.length ? JSON.parse(buf.toString('utf8')) : null,
+      };
+    };
+
+    const parent = await thread(context, { title: 'Parent' });
+    await fs.writeFile(path.join(binDir, 'b42'), `wc/${parent.id}`);
+    const parentLead = parent.sessions[0].name;
+    const stubCardRes = await card(context, parent.id, parentLead, {
+      kind: 'stub',
+      title: 'Stub Child',
+      summary: 'Follow-up work',
+      depends_on_parent: false,
+    });
+    assert.equal(stubCardRes.status, 202);
+    const listRes = await api(context, '/threads');
+    const childId = listRes.body.threads.find((t) => t.parent === parent.id)?.id;
+    assert.ok(childId);
+
+    // 1. Ordinary one-shot GET returns 200 with ETag, no-store, stub fields, and no private keys
+    const r1 = await fetchChat(childId);
+    assert.equal(r1.status, 200);
+    assert.equal(r1.headers.get('cache-control'), 'no-store');
+    assert.match(r1.headers.get('content-type') || '', /^application\/json/);
+    const etag1 = r1.headers.get('etag');
+    assert.ok(etag1);
+    assert.equal(r1.json.thread.stub_text, 'Follow-up work');
+    assert.deepEqual(r1.json.thread.stub_attachments, []);
+    assert.equal(r1.json.thread._live_restart, undefined);
+    assert.equal(r1.json.thread._assistant_notices, undefined);
+    assert.equal(r1.json.thread.parent_pr_url, null);
+
+    // 2. Repeated poll with matching If-None-Match returns empty 304
+    const r2 = await fetchChat(childId, { ifNoneMatch: etag1 });
+    assert.equal(r2.status, 304);
+    assert.equal(r2.headers.get('cache-control'), 'no-store');
+    assert.equal(r2.headers.get('etag'), etag1);
+    assert.equal(r2.body.length, 0);
+
+    // 3. Bad auth and missing thread never return 304 even with matching/wildcard If-None-Match
+    const badAuth = await fetchChat(childId, { token: 'wrong-token', ifNoneMatch: '*' });
+    assert.ok(badAuth.status === 401 || badAuth.status === 403);
+    const missing = await fetchChat('no-such-thread', { ifNoneMatch: '*' });
+    assert.equal(missing.status, 404);
+
+    // 4. Cross-thread dependency (parent done card PR) invalidates child without writing child
+    const doneRes = await card(context, parent.id, parentLead, {
+      kind: 'done',
+      title: 'Parent finished.',
+      can_do: ['Merge'],
+      left_as_is: ['None'],
+      pr_url: 'https://github.com/o/r/pull/42',
+      head: 'a'.repeat(40),
+    });
+    assert.equal(doneRes.status, 202, JSON.stringify(doneRes.body));
+    const r3 = await fetchChat(childId, { ifNoneMatch: etag1 });
+    assert.equal(r3.status, 200);
+    assert.equal(r3.json.thread.parent_pr_url, 'https://github.com/o/r/pull/42');
+    const r4 = await fetchChat(childId, { ifNoneMatch: r3.headers.get('etag') });
+    assert.equal(r4.status, 304);
+    assert.equal(r4.body.length, 0);
+
+    // 5. Cross-thread assistant notice write and deletion without writing assistant thread
+    await api(context, '/settings/preferences', { method: 'PUT', body: { assistant: 'on' } });
+    const assistantRes = await api(context, '/assistant');
+    assert.equal(assistantRes.status, 200);
+    const assistantId = assistantRes.body.thread;
+    const a1 = await fetchChat(assistantId);
+    assert.equal(a1.status, 200);
+    const aEtag1 = a1.headers.get('etag');
+    const a2 = await fetchChat(assistantId, { ifNoneMatch: aEtag1 });
+    assert.equal(a2.status, 304);
+
+    const src = await thread(context, { title: 'Notice Source' });
+    await fs.writeFile(path.join(binDir, 'b43'), `wc/${src.id}`);
+    const srcDone = await card(context, src.id, src.sessions[0].name, {
+      kind: 'done',
+      title: 'Source done.',
+      can_do: ['Merge'],
+      left_as_is: ['None'],
+      pr_url: 'https://github.com/o/r/pull/43',
+      head: 'b'.repeat(40),
+    });
+    assert.equal(srcDone.status, 202);
+    const a3 = await fetchChat(assistantId, { ifNoneMatch: aEtag1 });
+    assert.equal(a3.status, 200);
+    assert.ok(a3.json.items.some((item) => item.type === 'notice' && item.thread === src.id));
+    const aEtag2 = a3.headers.get('etag');
+    const a4 = await fetchChat(assistantId, { ifNoneMatch: aEtag2 });
+    assert.equal(a4.status, 304);
+    assert.equal(a4.body.length, 0);
+  }, { env: { PATH: `${binDir}:${process.env.PATH}` } });
+});
+
+test('Hub conditionalChat skips assembly/serialization on repeated large 304s, preserves handoff/transcript locks, and cleans up on close', async () => {
+  const { PassThrough } = require('node:stream');
+  const chatModule = require('../app/chat.js');
+  const chatCacheModule = require('../app/chat-cache.js');
+  const { handle: handleRoute } = require('../app/routes.js');
+  const dir = await makeTemp('hub-cond-chat-');
+  const worktree = path.join(dir, 'repo');
+  await fs.mkdir(path.join(worktree, 'docs', 'plans', 'large-slug'), { recursive: true });
+  await fs.writeFile(path.join(worktree, 'docs', 'plans', 'large-slug', 'PLAN.md'), '---\nstatus: planning\n---\n');
+  const hub = new Hub({ stateDir: dir });
+
+  const largeLines = Array.from({ length: 200 }, (_, i) => JSON.stringify({
+    type: 'user',
+    origin: { kind: 'human' },
+    timestamp: `2026-01-01T00:00:${String(i % 60).padStart(2, '0')}Z`,
+    message: { content: `msg-${i}-${'x'.repeat(200)}` },
+  })).join('\n');
+
+  await hub.save({
+    id: 'large-t',
+    archived: false,
+    machine: 'm',
+    project: worktree,
+    worktree,
+    slug: 'large-slug',
+    sessions: [{ name: 'wc-large-t-lead', role: 'lead', cli: 'claude', live: false, ended_at: '2026-01-01T00:00:00Z' }],
+    asides: [],
+    cards: [],
+    pinned: {},
+    queues: {},
+    sent: [],
+  });
+  await hub.save({
+    id: 'assistant-t',
+    assistant: true,
+    archived: false,
+    machine: 'm',
+    sessions: [],
+    asides: [],
+    cards: [],
+    pinned: {},
+    queues: {},
+    sent: [],
+  });
+  for (let i = 0; i < 10; i++) {
+    await hub.save({
+      id: `arch-${i}`,
+      archived: true,
+      machine: 'm',
+      sessions: [],
+      asides: [],
+      cards: [],
+      pinned: {},
+      queues: {},
+      sent: [],
+    });
+  }
+
+  await hub.init();
+  assert.equal(hub.assistantNotices.isReady(), true);
+
+  hub.call = async (_m, route) => (
+    route.includes('?known=g1:') ? { unchanged: true, gen: 'g1', end: 200 } : { gen: 'g1', end: 200, data: largeLines }
+  );
+
+  let assembleCount = 0;
+  let serializeCount = 0;
+  let chatThreadLockCount = 0;
+  let transcriptReadLockCount = 0;
+  const origAssemble = chatModule.assembleChatFromDeps;
+  const origSerialize = chatCacheModule.serializeChatResponse;
+  const origWithChatThread = hub.withChatThread.bind(hub);
+  const origWithTranscriptRead = hub.withTranscriptRead.bind(hub);
+  hub.withChatThread = (id, op) => { chatThreadLockCount += 1; return origWithChatThread(id, op); };
+  hub.withTranscriptRead = (id, op) => { transcriptReadLockCount += 1; return origWithTranscriptRead(id, op); };
+
+  const invoke = async (id, ifNoneMatch) => {
+    const req = Object.assign(new PassThrough(), {
+      method: 'GET',
+      headers: ifNoneMatch ? { 'if-none-match': ifNoneMatch } : {},
+    });
+    req.end();
+    let status = 0;
+    let headers = {};
+    const chunks = [];
+    const res = {
+      writeHead(code, hdrs) { status = code; headers = hdrs; },
+      end(chunk) { if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)); },
+    };
+    await handleRoute(hub, req, res, new URL(`http://127.0.0.1/wheelchair/api/threads/${id}/chat`));
+    return { status, headers, body: Buffer.concat(chunks) };
+  };
+
+  try {
+    // Spy on hub.chatCache / conditionalChat via hub.conditionalChat
+    const origCond = hub.conditionalChat.bind(hub);
+    hub.conditionalChat = async (id, opts) => {
+      const res = await origCond(id, opts);
+      if (!res.cacheHit && res.status === 200) assembleCount += 1;
+      if (res.status === 200 && !res.cacheHit) serializeCount += 1;
+      return res;
+    };
+
+    const first = await invoke('large-t');
+    assert.equal(first.status, 200);
+    assert.equal(assembleCount, 1);
+    assert.equal(serializeCount, 1);
+    assert.equal(transcriptReadLockCount, 1);
+    assert.equal(chatThreadLockCount, 0);
+
+    for (let i = 0; i < 5; i++) {
+      const hit = await invoke('large-t', first.headers.etag);
+      assert.equal(hit.status, 304);
+      assert.equal(hit.body.length, 0);
+    }
+    assert.equal(assembleCount, 1);
+    assert.equal(serializeCount, 1);
+
+    // Preserves withChatThread when runningHandoffOps has id
+    hub.handoffStatus.set('large-t', { branch: 'wc/large-t', repository: 'github.com/o/r', dirty: true });
+    const withHandoffStatus = await invoke('large-t', first.headers.etag);
+    assert.equal(withHandoffStatus.status, 200);
+    hub.runningHandoffOps.add('large-t');
+    await invoke('large-t', withHandoffStatus.headers.etag);
+    assert.equal(chatThreadLockCount, 2);
+    hub.runningHandoffOps.delete('large-t');
+
+    // Assistant 304 poll does zero readdir calls on the archive
+    await require('../app/settings.js').update(hub, (s) => { s.assistant = 'on'; });
+    const aFirst = await invoke('assistant-t');
+    assert.equal(aFirst.status, 200);
+    const origReaddir = fs.readdir;
+    let readdirs = 0;
+    fs.readdir = async (...args) => { readdirs += 1; return origReaddir(...args); };
+    try {
+      const aHit = await invoke('assistant-t', aFirst.headers.etag);
+      assert.equal(aHit.status, 304);
+      assert.equal(readdirs, 0);
+    } finally {
+      fs.readdir = origReaddir;
+    }
+
+    // Cross-thread notice write + deleteThread invalidates assistant chat without writing assistant-t
+    await hub.save({
+      id: 'notice-src',
+      archived: false,
+      machine: 'm',
+      project: '/tmp/p',
+      sessions: [{ name: 'wc-notice-src-lead', role: 'lead', cli: 'claude', live: true }],
+      asides: [],
+      cards: [],
+      pinned: {},
+      queues: {},
+      sent: [],
+    });
+    await hub.updateThread('notice-src', (t) => { t.cards.push({ id: 'done-src-1', kind: 'done' }); });
+    const aWrite = await invoke('assistant-t', aFirst.headers.etag);
+    assert.equal(aWrite.status, 200);
+    assert.ok(JSON.parse(aWrite.body.toString('utf8')).items.some((i) => i.type === 'notice' && i.thread === 'notice-src'));
+    await hub.state.deleteThread('notice-src');
+    const aDelete = await invoke('assistant-t', aWrite.headers.etag);
+    assert.equal(aDelete.status, 200);
+    assert.equal(JSON.parse(aDelete.body.toString('utf8')).items.some((i) => i.type === 'notice' && i.thread === 'notice-src'), false);
+
+    // Preserve one-shot hub.chat() contract
+    const direct = await hub.chat('large-t');
+    assert.equal(direct.items.length, 200);
+    assert.equal(direct.thread.stub_text, undefined);
+
+    await hub.close();
+    assert.equal(hub.chatCache.stats().entries, 0);
+    assert.equal(hub.assistantNotices.isReady(), false);
+  } finally {
+    chatModule.assembleChatFromDeps = origAssemble;
+    chatCacheModule.serializeChatResponse = origSerialize;
+    if (!hub.closed) await hub.close();
+  }
+});
