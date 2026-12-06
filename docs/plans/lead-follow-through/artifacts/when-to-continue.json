@@ -1,0 +1,128 @@
+{
+  "schema": 1,
+  "title": "When does a lead pick up where it left off?",
+  "source": "plan-proposal",
+  "source_detail": "docs/plans/lead-follow-through/PLAN.md",
+  "explanation": "Look for the difference between a real wait and a next step the lead already has permission to take. The picture follows one piece of work and leaves out how Wheelchair detects turn ends.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "done",
+      "label": "The turn is complete",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "finished-turn",
+      "label": "Wheelchair sees the lead's turn end",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 0
+    },
+    {
+      "id": "next-step",
+      "label": "Check what already happened and take the next authorized step",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 420
+    },
+    {
+      "id": "remaining-work",
+      "label": "What still needs the lead?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 140
+    },
+    {
+      "id": "resume",
+      "label": "Give the lead one chance to pick up",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 280
+    },
+    {
+      "id": "wait",
+      "label": "Wait for the linked answer or result",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 520,
+      "y": 280
+    }
+  ],
+  "edges": [
+    {
+      "id": "finished-turn-remaining-work",
+      "from": "finished-turn",
+      "to": "remaining-work",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "remaining-work-done",
+      "from": "remaining-work",
+      "to": "done",
+      "label": "the work is settled",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "remaining-work-resume",
+      "from": "remaining-work",
+      "to": "resume",
+      "label": "an authorized step is still due",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "remaining-work-wait",
+      "from": "remaining-work",
+      "to": "wait",
+      "label": "a decision or dependency is pending",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "resume-next-step",
+      "from": "resume",
+      "to": "next-step",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}
