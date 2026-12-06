@@ -1091,6 +1091,41 @@ class MachineService {
     await this.checkReady(session);
     return session;
   }
+  async assertProtectedIdle(session, adapter) {
+    const name = session.name;
+    if (session.compacting || session.prompt_open || session.turn_active || this.submitting?.has(name) || this.submitQueues?.has(name)) {
+      throw Object.assign(new Error('session is busy'), { status: 409 });
+    }
+    if (session.protected_submits && typeof adapter?.submissionOutcome === 'function') {
+      for (const [pendingId, boundary] of Object.entries(session.protected_submits)) {
+        const outcome = await adapter.submissionOutcome({ ...session, protected_submit: boundary });
+        if (outcome && outcome.id === pendingId && (outcome.state === 'done' || outcome.state === 'aborted')) {
+          if (session.protected_submit?.id === pendingId) session.protected_submit.state = outcome.state;
+          if (session.accepted_submits?.[pendingId]) session.accepted_submits[pendingId].state = outcome.state;
+          delete session.protected_submits[pendingId];
+        }
+      }
+      if (!Object.keys(session.protected_submits).length) {
+        session.turn_active = false;
+        await this.persistSessions();
+      }
+    } else if (session.protected_submit?.state === 'running' && typeof adapter?.submissionOutcome === 'function') {
+      const outcome = await adapter.submissionOutcome(session);
+      if (outcome && outcome.id === session.protected_submit.id && (outcome.state === 'done' || outcome.state === 'aborted')) {
+        session.protected_submit.state = outcome.state;
+        if (session.accepted_submits?.[outcome.id]) session.accepted_submits[outcome.id].state = outcome.state;
+        session.turn_active = false;
+        await this.persistSessions();
+      }
+    }
+    if (Object.keys(session.protected_submits || {}).length > 0 || session.protected_submit?.state === 'running' || Object.values(session.accepted_submits || {}).some(item => item.state === 'running')) {
+      throw Object.assign(new Error('session is busy'), { status: 409 });
+    }
+    let pane;
+    try { pane = this.pane(name); } catch { throw Object.assign(new Error('session is not running'), { status: 409 }); }
+    if (adapter?.idleTurnState && adapter.idleTurnState(session, pane)?.state === 'busy') throw Object.assign(new Error('session is busy'), { status: 409 });
+    if (!this.readyText(session, pane) || /\besc to interrupt\b/i.test(pane)) throw Object.assign(new Error('session is busy'), { status: 409 });
+  }
   async switchSession(name, input) {
     const session = this.managed(name), adapter = adapters[session.cli];
     if (!connectors.manifest(session.cli)?.capabilities.liveSwitch) die('unsupported cli');
@@ -1115,36 +1150,8 @@ class MachineService {
       const currentAccount = session.account || defaultAccount(session.cli);
       const currentGeneration = session.pane_generation || 1;
       if (input.from !== currentAccount || input.source_generation !== currentGeneration) throw Object.assign(new Error('stale switch source'), { status: 409 });
-      if (session.status !== 'ready' || session.compacting || session.prompt_open || session.turn_active || this.submitting?.has(name) || this.submitQueues?.has(name)) throw Object.assign(new Error('session is busy'), { status: 409 });
-      if (session.protected_submits && typeof adapter?.submissionOutcome === 'function') {
-        for (const [pendingId, boundary] of Object.entries(session.protected_submits)) {
-          const outcome = await adapter.submissionOutcome({ ...session, protected_submit: boundary });
-          if (outcome && outcome.id === pendingId && (outcome.state === 'done' || outcome.state === 'aborted')) {
-            if (session.protected_submit?.id === pendingId) session.protected_submit.state = outcome.state;
-            if (session.accepted_submits?.[pendingId]) session.accepted_submits[pendingId].state = outcome.state;
-            delete session.protected_submits[pendingId];
-          }
-        }
-        if (!Object.keys(session.protected_submits).length) {
-          session.turn_active = false;
-          await this.persistSessions();
-        }
-      } else if (session.protected_submit?.state === 'running' && typeof adapter?.submissionOutcome === 'function') {
-        const outcome = await adapter.submissionOutcome(session);
-        if (outcome && outcome.id === session.protected_submit.id && (outcome.state === 'done' || outcome.state === 'aborted')) {
-          session.protected_submit.state = outcome.state;
-          if (session.accepted_submits?.[outcome.id]) session.accepted_submits[outcome.id].state = outcome.state;
-          session.turn_active = false;
-          await this.persistSessions();
-        }
-      }
-      if (Object.keys(session.protected_submits || {}).length > 0 || session.protected_submit?.state === 'running' || Object.values(session.accepted_submits || {}).some(item => item.state === 'running')) {
-        throw Object.assign(new Error('session is busy'), { status: 409 });
-      }
-      let pane;
-      try { pane = this.pane(name); } catch { throw Object.assign(new Error('session is not running'), { status: 409 }); }
-      if (adapter?.idleTurnState && adapter.idleTurnState(session, pane)?.state === 'busy') throw Object.assign(new Error('session is busy'), { status: 409 });
-      if (!this.readyText(session, pane)) throw Object.assign(new Error('session is busy'), { status: 409 });
+      if (session.status !== 'ready') throw Object.assign(new Error('session is busy'), { status: 409 });
+      await this.assertProtectedIdle(session, adapter);
     }
     const resolvedModel = isProtected ? (input.model ?? session.model ?? null) : input.model;
     const resolvedEffort = !connectors.manifest(session.cli).models.efforts.length
@@ -1301,7 +1308,7 @@ class MachineService {
       const launchInput = { ...session, model: resolvedModel, effort: resolvedEffort, project: input.project, project_dir: session.assistant && input.assistant === true ? path.join(this.stateDir, 'assistant') : input.project_dir };
       const prepared = await this.prepareLaunch(launchInput, session, adapter, session.worktree, promptPath, rolePrompt, true);
       if (sw.protected) {
-        if (this.submitting?.has(name) || this.submitQueues?.has(name) || session.turn_active || session.compacting || session.prompt_open) throw new Error('session is busy');
+        await this.assertProtectedIdle(session, adapter);
         const pidRes = this.tmux(['display-message', '-p', '-t', `=${name}:`, '#{pane_pid}']);
         const prePid = pidRes.ok ? pidRes.stdout.trim() : '';
         if (!/^[1-9]\d*$/.test(prePid)) throw new Error('tmux pane pid unavailable');

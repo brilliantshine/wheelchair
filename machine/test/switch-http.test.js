@@ -632,3 +632,54 @@ test('ordinary switch retains previous_pane snapshot, forwards stamped source ho
   const unstampedOld = await f.env.instance.hook(f.session.name, { type: 'turn-ended', transcript_path: f.session.source_transcript }, { spooled: true, spooledAt: f.session.pane_baseline - 1000 });
   assert.equal(unstampedOld.event.model_evidence, undefined);
 });
+
+test('protected switch rejects esc to interrupt at acceptance and rechecks idle pane before respawn', async t => {
+  const f = await setup('codex', 'lead');
+  let releaseCopy;
+  const copyBarrier = new Promise(resolve => { releaseCopy = resolve; });
+  const origCopy = f.env.instance.copyTranscript.bind(f.env.instance);
+  t.after(async () => { releaseCopy?.(); await f.close(); });
+
+  const tmuxBin = path.join(f.env.fake.bin, 'tmux');
+  await fs.writeFile(tmuxBin, (await fs.readFile(tmuxBin, 'utf8')).replace('  tmux:capture-pane)', '  tmux:display-message) echo 1001 ;;\n  tmux:capture-pane)'));
+  f.session.turn_active = false;
+  f.session.model = 'gpt-5.4';
+
+  // 1. Composer visible alongside "esc to interrupt" is rejected at acceptance
+  await write(f.env.fake.pane, `${readyCodex}• Working (3s • esc to interrupt)\n`);
+  const busyAtPost = await postSwitch(f, {
+    switch_id: 'esc-post',
+    account: { id: 'other', dir: '~/.wheelchair/accounts/other' },
+    project: 'project',
+    project_dir: f.session.worktree,
+    protected: true,
+    from: 'default-gpt',
+    source_generation: 1,
+    effort: null,
+  });
+  assert.equal(busyAtPost.status, 409);
+  assert.match(busyAtPost.body.error, /busy/i);
+
+  // 2. Idle at acceptance, then becomes busy ("esc to interrupt") before tmux respawn -> fails before respawn-pane
+  await write(f.env.fake.pane, readyCodex);
+  f.env.instance.copyTranscript = async (...args) => { await copyBarrier; return origCopy(...args); };
+  const beforeLog = await log(f.env);
+  const accepted = await postSwitch(f, {
+    switch_id: 'esc-pre-respawn',
+    account: { id: 'other', dir: '~/.wheelchair/accounts/other' },
+    project: 'project',
+    project_dir: f.session.worktree,
+    protected: true,
+    from: 'default-gpt',
+    source_generation: 1,
+    effort: null,
+  });
+  assert.equal(accepted.status, 202);
+  await write(f.env.fake.pane, `${readyCodex}• Steering (1s • esc to interrupt)\n`);
+  releaseCopy();
+  await waitFor(() => f.session.switches['esc-pre-respawn']?.state === 'failed');
+  assert.doesNotMatch((await log(f.env)).slice(beforeLog.length), /respawn-pane/);
+  assert.equal(f.session.status, 'ready');
+  assert.equal(f.session.pane_generation, 1);
+  assert.match((await api(f.env, 'GET', `/v1/sessions/${f.session.name}/switch/esc-pre-respawn`, undefined, hubHeader)).body.error, /busy/i);
+});
