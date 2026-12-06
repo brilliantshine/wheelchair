@@ -148,7 +148,7 @@ created: 2026-12-06
 
 ### Round 6 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 5:** Preserve guards on repeat draft retry, use durable provider row identity for Kimi stop and polling, recheck successor limits, and enroll Pi startup Enter under its receipt.
 
