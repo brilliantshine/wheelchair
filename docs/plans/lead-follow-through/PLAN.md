@@ -604,10 +604,15 @@ Intent review reported no findings.
 
 ### Round 4 — 2026-12-05
 
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
 **Changed since Round 3:** Match approval to reviewed content while preserving routine acceptance
 bookkeeping. Save restart context before launch and transfer verifier notices to the current lead.
 Carry pending work through account switches, settle dropped peer answers, and use exact attribution
 and public projections to protect private content.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
