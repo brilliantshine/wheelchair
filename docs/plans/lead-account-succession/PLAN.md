@@ -1,6 +1,6 @@
 ---
 slug: lead-account-succession
-status: planning
+status: ready-for-review
 created: 2026-12-05
 ---
 
@@ -10,14 +10,10 @@ created: 2026-12-05
 
 ## Open Questions
 
-### Agree the mockups
-- **Context:** Collin agreed to the desktop and phone layouts and asked for previous leads to read “Superseded.” Check the revised files before closing this item.
-
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| 4 | Agents shows only the newest lead | How to keep successive leads legible on phone and desktop | No | |
 
 ## Decision Log
 
@@ -31,13 +27,13 @@ created: 2026-12-05
 | 6 | Prepare a successor at a turn boundary, then transfer authority and mark the old lead Superseded only after the new session is ready. | A missing account or failed launch should leave the existing lead and its queue available. | defaulted |
 | 7 | Preserve live children and deliver their work to the current lead through the succession link. | The account can change while mapping, design, review, build, or verification is underway. | defaulted |
 | 8 | Give the successor a handoff message with the current workflow step and a readable path to the conversation history. | The recent-message window used for restart can omit earlier decisions and visible assistant replies. | defaulted |
+| 9 | Use the agreed desktop and phone v2 mockups. | Preserve the approved layout and show Superseded on previous lead nodes. | user |
 
 ## Spec
 
 ### When to switch
 
 Use the existing usage reserve to detect that a lead's account is getting low. Switch automatically at a turn boundary when an eligible alternative is available. Keep the current lead in place until a replacement is ready to take over.
-
 
 ### Handoff lifecycle
 
@@ -62,7 +58,10 @@ Show the succession links in order with the current lead on the right and earlie
 
 ### Mockups
 
-Pending the wording revision.
+| Path | Screen and state | Size |
+|------|------------------|------|
+| `artifacts/mockup-agents-desktop-v2.html` | Agents after two account switches | 1280 × 800 |
+| `artifacts/mockup-agents-phone-v2.html` | Agents with the most recent handoff visible | 390 × 844 |
 
 ### Validation
 
@@ -83,6 +82,13 @@ Pending the wording revision.
 |---|---------------|-------|
 
 ## Review Rounds
+
+### Round 1 — 2026-12-05
+
+**Changed since previous round:** First round. Whole Spec in scope.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 

@@ -8,7 +8,7 @@
   "nodes": [
     {
       "id": "agents",
-      "label": "Agents connects the finished lead to its successor",
+      "label": "Agents connects the superseded lead to its successor",
       "kind": "step",
       "exclusive": false,
       "ref": null,
