@@ -149,6 +149,8 @@ Show the succession links in order with the current lead on the right and earlie
 
 ### Round 4 — 2026-12-05
 
+**Lanes:** Intent gemini / gemini-4-neon. Mechanics gpt / gpt-6.2-sol. Cross-family yes.
+
 **Changed since Round 3:** A separate prerequisite owns durable lead message delivery. This plan uses its published disposition before moving queued work. The plan also specifies terminal aborts on the machine, revalidation after asynchronous preparation, recovery after candidate exit, and a durable hard-limit fallback dispatch.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
