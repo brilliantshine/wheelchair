@@ -26,6 +26,7 @@ created: 2026-12-06
 | 8 | Enable live restart once the current lead has launched a session. | A lead waiting for its first account slot has no running turn or checkout to replace. The replacement itself may wait for an account after the old session stops. | defaulted |
 | 9 | Keep current build-approval recovery in scope. | Collin chose Keep going on the build-approval recovery card. | user |
 | 10 | Keep resumable build acceptance and pending answers in scope. | Collin chose Keep going on the restart recovery review card. | user |
+| 11 | Keep earlier scope changes and interrupted answer relays in restart recovery. | Collin chose Keep going on the restart safeguards card. | user |
 
 ## Spec
 
@@ -236,6 +237,15 @@ created: 2026-12-06
 | Mechanics | major | An intermediate agent can fail after receiving an answer and before forwarding it. | upheld | Recover the stored answer and unfinished hop without repeating the delivered hop. |
 | Mechanics | minor | Rare path: machine-service restart can lose an in-memory submit receipt after acceptance. | accepted-risk | Record the narrow duplicate-delivery window in Accepted Risks. |
 | Mechanics | minor | The approval guide omits the new fresh-press boundary. | upheld | Update the approval guide and guide index. |
+
+### Round 13 — 2026-12-06
+
+**Lanes:** Pending session placement.
+
+**Changed since Round 12:** Honor recorded Deferred removals before a later approval, recover an unfinished relay after an intermediate agent fails, document approval validity, and record the machine submit-receipt risk.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
 
 ## Prior Work
 
