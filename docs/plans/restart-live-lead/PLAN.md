@@ -587,7 +587,7 @@ created: 2026-12-06
 
 ### Round 41 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 40:** Keep activation durable through confirmation, apply current settings and version checks at activation, and merge answer notices across queue handoff.
 
