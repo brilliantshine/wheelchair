@@ -3046,10 +3046,15 @@ test('raw and spooled hooks carry origin stamps, prove legacy baseline, and pass
   const relaunchedAt = Date.now();
   session.relaunched_at = new Date(relaunchedAt).toISOString();
 
-  // Stamped raw spooled hook from gen 1 preserves its origin account & generation even after relaunch.
+  // Stamped raw spooled hook from gen 1 preserves its origin account & generation even after relaunch,
+  // and its reading is tagged with the emitting account without overwriting the destination's last_reading.
+  session.last_reading = { account: 'other-gpt', five_hour: { used: 10, resets_at: '2026-12-05T05:00:00.000Z' } };
   const stampedOld = await env.instance.hook(session.name, { type: 'turn-ended', origin: { account: 'default-gpt', generation: 1 } }, { spooled: true, spooledAt: relaunchedAt - 5000 });
   assert.equal(stampedOld.event.pane_generation, 1);
   assert.deepEqual(stampedOld.event.model_evidence, { model: 'gpt-reserve', effort: 'low', source_effort: 'xhigh', account: 'default-gpt', generation: 1 });
+  assert.equal(stampedOld.event.reading.account, 'default-gpt');
+  assert.equal(session.last_reading.account, 'other-gpt');
+  assert.equal(session.last_reading.five_hour.used, 10);
 
   // Legacy raw spooled hook before relaunched_at is unproven -> model_evidence omitted.
   const legacyOld = await env.instance.hook(session.name, { type: 'turn-ended', transcript_path: otherRollout }, { spooled: true, spooledAt: relaunchedAt - 5000 });
@@ -3156,4 +3161,69 @@ test('POST /v1/usage preserves quota_bucket and ordinary_allowed fields', async 
   assert.equal(res.status, 200);
   assert.equal(res.body.reading.quota_bucket, 'ordinary');
   assert.equal(res.body.reading.ordinary_allowed, true);
+});
+
+test('overlapping managed Send Now IDs reconcile independently and Enter-to-ack retry checks consumption', async t => {
+  const root = await temp();
+  const hub = await hubServer();
+  const env = await service(root, { pane: readyCodex, config: { hub_url: hub.url } });
+  const codexAdapter = require('../../connectors/codex/machine');
+  const origBoundary = codexAdapter.submissionBoundary;
+  const origOutcome = codexAdapter.submissionOutcome;
+  const outcomes = new Map();
+  let boundaryCount = 0;
+
+  codexAdapter.submissionBoundary = async (session, text, id) => {
+    boundaryCount++;
+    session.protected_submit = { id, state: 'running', text, model: session.model, generation: session.pane_generation || 1, offset: boundaryCount * 10 };
+  };
+  codexAdapter.submissionOutcome = async (session) => {
+    const id = session.protected_submit?.id;
+    return id ? (outcomes.get(id) || { id, state: 'running' }) : null;
+  };
+  t.after(async () => {
+    codexAdapter.submissionBoundary = origBoundary;
+    codexAdapter.submissionOutcome = origOutcome;
+    delete process.env.FAKE_SESSIONS;
+    await env.close();
+    await hub.close();
+  });
+
+  const started = await start(env, { cli: 'codex', role: 'lead', token: 'alpha', model: 'gpt-5.4' });
+  const session = env.instance.sessions[started.name];
+  process.env.FAKE_SESSIONS = session.name;
+
+  // 1. Overlapping Send Now IDs: sub-1 followed by sub-2 before sub-1 finishes
+  assert.equal((await api(env, 'POST', `/v1/sessions/${session.name}/submit`, { text: 'first', submit_id: 'sub-1' }, hubHeader)).status, 200);
+  assert.equal((await api(env, 'POST', `/v1/sessions/${session.name}/submit`, { text: 'second', submit_id: 'sub-2', mid_turn: true }, hubHeader)).status, 200);
+  assert.equal(session.protected_submit.id, 'sub-2');
+  assert.ok(session.protected_submits['sub-1']);
+  assert.ok(session.protected_submits['sub-2']);
+
+  // sub-1 completes/aborts even though protected_submit now points to sub-2
+  outcomes.set('sub-1', { id: 'sub-1', state: 'done' });
+  const get1 = await api(env, 'GET', `/v1/sessions/${session.name}/submit/sub-1`, undefined, hubHeader);
+  assert.deepEqual(get1.body, { submission: { id: 'sub-1', state: 'done' } });
+  assert.equal(session.accepted_submits['sub-1'].state, 'done');
+  assert.equal(session.protected_submits['sub-1'], undefined);
+  assert.deepEqual((await api(env, 'GET', `/v1/sessions/${session.name}/submit/sub-2`, undefined, hubHeader)).body, { submission: { id: 'sub-2', state: 'running' } });
+
+  // 2. Enter-to-ack gap retry: consumed intent is NOT retyped; merely prepared unapplied intent IS submitted
+  session.accepted_submits['sub-consumed'] = { id: 'sub-consumed', state: 'running', accepted: false, turnEndSeq: null, at: new Date().toISOString() };
+  session.protected_submits['sub-consumed'] = { id: 'sub-consumed', state: 'running', offset: 99 };
+  outcomes.set('sub-consumed', { id: 'sub-consumed', state: 'done' });
+  const beforeConsumedCount = boundaryCount;
+  const retryConsumed = await api(env, 'POST', `/v1/sessions/${session.name}/submit`, { text: 'already consumed', submit_id: 'sub-consumed' }, hubHeader);
+  assert.equal(retryConsumed.status, 200);
+  assert.deepEqual(retryConsumed.body, { ok: true, duplicate: true, submission: { id: 'sub-consumed', state: 'done' } });
+  assert.equal(boundaryCount, beforeConsumedCount);
+
+  session.accepted_submits['sub-unapplied'] = { id: 'sub-unapplied', state: 'running', accepted: false, turnEndSeq: null, at: new Date().toISOString() };
+  session.protected_submits['sub-unapplied'] = { id: 'sub-unapplied', state: 'running', offset: 100 };
+  outcomes.set('sub-unapplied', { id: 'sub-unapplied', state: 'running' });
+  const retryUnapplied = await api(env, 'POST', `/v1/sessions/${session.name}/submit`, { text: 'not yet sent', submit_id: 'sub-unapplied' }, hubHeader);
+  assert.equal(retryUnapplied.status, 200);
+  assert.equal(retryUnapplied.body.duplicate, undefined);
+  assert.equal(boundaryCount, beforeConsumedCount + 1);
+  assert.equal(session.accepted_submits['sub-unapplied'].accepted, true);
 });

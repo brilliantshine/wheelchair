@@ -150,7 +150,7 @@ async function readJson(file, fallback) {
 }
 function publicSession(record) {
   const copy = { ...record };
-  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'accepted_submits', 'protected_submit', 'source_effort']) delete copy[key];
+  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'accepted_submits', 'protected_submit', 'protected_submits', 'source_effort']) delete copy[key];
   return copy;
 }
 function isProtectedSubmit(session, adapter) {
@@ -1101,7 +1101,20 @@ class MachineService {
       const currentGeneration = session.pane_generation || 1;
       if (input.from !== currentAccount || input.source_generation !== currentGeneration) throw Object.assign(new Error('stale switch source'), { status: 409 });
       if (session.status !== 'ready' || session.compacting || session.prompt_open || session.turn_active || this.submitting?.has(name) || this.submitQueues?.has(name)) throw Object.assign(new Error('session is busy'), { status: 409 });
-      if (session.protected_submit?.state === 'running' && typeof adapter?.submissionOutcome === 'function') {
+      if (session.protected_submits && typeof adapter?.submissionOutcome === 'function') {
+        for (const [pendingId, boundary] of Object.entries(session.protected_submits)) {
+          const outcome = await adapter.submissionOutcome({ ...session, protected_submit: boundary });
+          if (outcome && outcome.id === pendingId && (outcome.state === 'done' || outcome.state === 'aborted')) {
+            if (session.protected_submit?.id === pendingId) session.protected_submit.state = outcome.state;
+            if (session.accepted_submits?.[pendingId]) session.accepted_submits[pendingId].state = outcome.state;
+            delete session.protected_submits[pendingId];
+          }
+        }
+        if (!Object.keys(session.protected_submits).length) {
+          session.turn_active = false;
+          await this.persistSessions();
+        }
+      } else if (session.protected_submit?.state === 'running' && typeof adapter?.submissionOutcome === 'function') {
         const outcome = await adapter.submissionOutcome(session);
         if (outcome && outcome.id === session.protected_submit.id && (outcome.state === 'done' || outcome.state === 'aborted')) {
           session.protected_submit.state = outcome.state;
@@ -1110,7 +1123,7 @@ class MachineService {
           await this.persistSessions();
         }
       }
-      if (session.protected_submit?.state === 'running' || Object.values(session.accepted_submits || {}).some(item => item.state === 'running')) {
+      if (Object.keys(session.protected_submits || {}).length > 0 || session.protected_submit?.state === 'running' || Object.values(session.accepted_submits || {}).some(item => item.state === 'running')) {
         throw Object.assign(new Error('session is busy'), { status: 409 });
       }
       let pane;
@@ -1199,6 +1212,7 @@ class MachineService {
           session.model = sw.model ?? session.model ?? null;
           session.effort = sw.effort !== undefined ? sw.effort : (session.effort ?? null);
           delete session.protected_submit;
+          delete session.protected_submits;
           sw.phase = 'respawned';
           await this.persistSessions();
           await this.checkReady(session);
@@ -1281,6 +1295,7 @@ class MachineService {
       if (!result.ok) throw new Error(result.stderr.trim() || 'tmux respawn failed');
       session.pane_generation = sw.target_generation || ((snapshot.pane_generation || 1) + 1);
       delete session.protected_submit;
+      delete session.protected_submits;
       session.status = 'starting'; session.relaunched_at = sw.relaunched_at || new Date().toISOString(); session.active_switch = id;
       if (sw.protected) sw.phase = 'respawned';
       await this.persistSessions();
@@ -1901,7 +1916,24 @@ class MachineService {
     };
     assertLive();
     if (session.compacting) throw Object.assign(new Error('session is compacting'), { status: 409 });
-    const persistedSaved = submitId && session.accepted_submits?.[submitId]?.accepted ? session.accepted_submits[submitId] : null;
+    const existingPersisted = submitId && session.accepted_submits?.[submitId] ? session.accepted_submits[submitId] : null;
+    if (existingPersisted && !existingPersisted.accepted && protectedSubmit && typeof adapter?.submissionOutcome === 'function') {
+      const boundary = session.protected_submits?.[submitId] || (session.protected_submit?.id === submitId ? session.protected_submit : null);
+      if (boundary) {
+        const outcome = await adapter.submissionOutcome({ ...session, protected_submit: boundary });
+        if (outcome && outcome.id === submitId && (outcome.state === 'done' || outcome.state === 'aborted' || outcome.consumed === true)) {
+          existingPersisted.accepted = true;
+          existingPersisted.state = outcome.state || 'running';
+          if (outcome.state === 'done' || outcome.state === 'aborted') {
+            if (session.protected_submits) delete session.protected_submits[submitId];
+            if (session.protected_submit?.id === submitId) session.protected_submit.state = outcome.state;
+          }
+          await this.persistSessions();
+          return { ok: true, duplicate: true, ...(midTurn && Number.isInteger(existingPersisted.turnEndSeq) ? { turn_end_seq: existingPersisted.turnEndSeq } : {}), submission: { id: submitId, state: existingPersisted.state } };
+        }
+      }
+    }
+    const persistedSaved = existingPersisted?.accepted ? existingPersisted : null;
     const saved = persistedSaved || (submitId && this.acceptedSubmits.get(name)?.get(submitId));
     if (saved) return { ok: true, duplicate: true, ...(midTurn && Number.isInteger(saved.turnEndSeq) ? { turn_end_seq: saved.turnEndSeq } : {}), ...(protectedSubmit ? { submission: { id: submitId, state: saved.state || 'running' } } : {}) };
     const recordAccepted = turnEndSeq => {
@@ -1917,6 +1949,8 @@ class MachineService {
     const captureProtectedBoundary = async () => {
       if (!protectedSubmit) return;
       await adapter.submissionBoundary(session, text, trackingId);
+      session.protected_submits ||= {};
+      if (session.protected_submit) session.protected_submits[trackingId] = JSON.parse(json(session.protected_submit));
       recordSessionSubmit(session, trackingId, { id: trackingId, state: 'running', accepted: false, turnEndSeq: midTurn ? attemptEndSeq : null, at: new Date().toISOString() });
       await this.persistSessions();
     };
@@ -1988,13 +2022,15 @@ class MachineService {
     const record = Object.hasOwn(session.accepted_submits || {}, id) ? session.accepted_submits[id] : (session.protected_submit?.id === id ? session.protected_submit : null);
     if (!record) throw Object.assign(new Error('unknown submission'), { status: 404 });
     if (record.state === 'done' || record.state === 'aborted') return { submission: { id, state: record.state } };
-    if (typeof adapter?.submissionOutcome === 'function' && session.protected_submit?.id === id) {
-      const outcome = await adapter.submissionOutcome(session);
+    const boundary = session.protected_submits?.[id] || (session.protected_submit?.id === id ? session.protected_submit : null);
+    if (typeof adapter?.submissionOutcome === 'function' && boundary) {
+      const outcome = await adapter.submissionOutcome({ ...session, protected_submit: boundary });
       if (outcome && outcome.id === id && (outcome.state === 'done' || outcome.state === 'aborted')) {
         record.state = outcome.state;
         if (session.accepted_submits?.[id]) session.accepted_submits[id].state = outcome.state;
         if (session.protected_submit?.id === id) session.protected_submit.state = outcome.state;
-        session.turn_active = false;
+        if (session.protected_submits) delete session.protected_submits[id];
+        if (!Object.keys(session.protected_submits || {}).length) session.turn_active = false;
         await this.persistSessions();
         return { submission: { id, state: outcome.state } };
       }
@@ -2442,13 +2478,26 @@ class MachineService {
       if (result.submission && result.submission.id && (result.submission.state === 'done' || result.submission.state === 'aborted')) {
         if (current.accepted_submits?.[result.submission.id]) current.accepted_submits[result.submission.id].state = result.submission.state;
         if (current.protected_submit?.id === result.submission.id) current.protected_submit.state = result.submission.state;
+        if (current.protected_submits) delete current.protected_submits[result.submission.id];
         event = { ...event, submission: { id: result.submission.id, state: result.submission.state } };
+      }
+      if (current.protected_submits && typeof adapter?.submissionOutcome === 'function') {
+        for (const [pendingId, boundary] of Object.entries(current.protected_submits)) {
+          if (pendingId === result.submission?.id) continue;
+          const outcome = await adapter.submissionOutcome({ ...current, protected_submit: boundary });
+          if (outcome && outcome.id === pendingId && (outcome.state === 'done' || outcome.state === 'aborted')) {
+            if (current.accepted_submits?.[pendingId]) current.accepted_submits[pendingId].state = outcome.state;
+            if (current.protected_submit?.id === pendingId) current.protected_submit.state = outcome.state;
+            delete current.protected_submits[pendingId];
+          }
+        }
       }
       if (result.reading) {
         const { reached, ...reading } = result.reading;
-        reading.account = current.account || defaultAccount(current.cli);
+        const isCurrentPane = !stampedOrigin || (stampedOrigin.account === (current.account || defaultAccount(current.cli)) && stampedOrigin.generation === (current.pane_generation || 1));
+        reading.account = stampedOrigin ? stampedOrigin.account : (current.account || defaultAccount(current.cli));
         if (reached) reading.limited_until = limitedUntil(reading);
-        current.last_reading = reading;
+        if (isCurrentPane && (!spooled || provenOrigin)) current.last_reading = reading;
         event = { ...event, reading };
       }
     }
