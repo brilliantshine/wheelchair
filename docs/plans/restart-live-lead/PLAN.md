@@ -380,7 +380,7 @@ created: 2026-12-06
 
 ### Round 24 — 2026-12-06
 
-**Lanes:** Pending session placement.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family yes.
 
 **Changed since Round 23:** Split shared terminal message recovery out of the Agents restart. Keep stop confirmation, retained submit evidence, restart context order, queue handoff and waiting-agent answers.
 
