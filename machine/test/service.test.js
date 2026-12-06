@@ -3520,3 +3520,131 @@ test('ordinary untagged start retry and cancellation stay compatible while resta
     assert.equal(cancelled.body.error, 'session start was cancelled');
   } finally { releasePrep?.(); await env.close(); }
 });
+
+test('stale retire waking after gated save refuses different in-flight or started incarnation and keeps original durable fence', async () => {
+  const root = await temp();
+  const env = await service(root);
+  let releaseSave1;
+  let releaseSave2;
+  let releasePrep;
+  try {
+    const worktree = path.join(root, 'work-t9-lead-2');
+    await fs.mkdir(worktree, { recursive: true });
+
+    let saveCalls = 0;
+    let markSave1Started;
+    const save1Started = new Promise(resolve => { markSave1Started = resolve; });
+    const save1Gate = new Promise(resolve => { releaseSave1 = resolve; });
+    let markSave2Started;
+    const save2Started = new Promise(resolve => { markSave2Started = resolve; });
+    const save2Gate = new Promise(resolve => { releaseSave2 = resolve; });
+    const origPersist = env.instance.persistRetiredRestarts.bind(env.instance);
+    env.instance.persistRetiredRestarts = async () => {
+      saveCalls++;
+      if (saveCalls === 1) {
+        markSave1Started();
+        await save1Gate;
+      } else if (saveCalls === 2) {
+        markSave2Started();
+        await save2Gate;
+      }
+      return origPersist();
+    };
+
+    const prepWait = new Promise(resolve => { releasePrep = resolve; });
+    const origPrepare = env.instance.prepareLaunch.bind(env.instance);
+    env.instance.prepareLaunch = async (...args) => { await prepWait; return origPrepare(...args); };
+
+    // Case 1: old attempt starts retiring while absent; during gated save, a different attempt enters start.
+    const retireOld = api(env, 'POST', '/v1/sessions/wc-t9-lead-2/restart', {
+      action: 'retire', thread_id: 't9', restart_attempt: 'att-old',
+    }, hubHeader);
+    await save1Started;
+
+    const startNew = api(env, 'POST', '/v1/sessions', {
+      name: 'wc-t9-lead-2', role: 'lead', cli: 'claude', thread_id: 't9', token: 'tok-new',
+      worktree, restart_attempt: 'att-new',
+    }, hubHeader);
+    const deadline = Date.now() + 2000;
+    while (!env.instance.startingNames.has('wc-t9-lead-2') && Date.now() < deadline) {
+      await new Promise(r => setTimeout(r, 10));
+    }
+    assert.ok(env.instance.startingNames.has('wc-t9-lead-2'));
+
+    releaseSave1();
+    const retireOldRes = await retireOld;
+    assert.equal(retireOldRes.status, 409);
+    assert.match(retireOldRes.body.error, /restart_attempt mismatch/);
+    assert.equal(env.instance.cancelledStarts.has('wc-t9-lead-2'), false);
+
+    releasePrep();
+    const startNewRes = await startNew;
+    assert.equal(startNewRes.status, 201);
+    assert.equal(startNewRes.body.restart_attempt, 'att-new');
+    assert.equal(env.instance.sessions['wc-t9-lead-2']?.restart_attempt, 'att-new');
+
+    // Original fence is durably preserved, both in memory and after reload.
+    const lateOldStart = await api(env, 'POST', '/v1/sessions', {
+      name: 'wc-t9-lead-2', role: 'lead', cli: 'claude', thread_id: 't9', token: 'tok-old',
+      worktree, restart_attempt: 'att-old',
+    }, hubHeader);
+    assert.equal(lateOldStart.status, 409);
+    assert.match(lateOldStart.body.error, /retired/);
+
+    const reloaded = new MachineService({ win: noWsl, stateDir: env.state, host: '127.0.0.1', port: await port() });
+    reloaded.liveTmux = () => new Set();
+    await reloaded.init();
+    await assert.rejects(
+      reloaded.start({ role: 'lead', cli: 'claude', thread_id: 't9', token: 'tok-old-2', name: 'wc-t9-lead-2', worktree, restart_attempt: 'att-old' }),
+      err => err.status === 409 && /retired/.test(err.message)
+    );
+
+    // Case 2: during gated save, a nonmatching lead finishes starting (session exists) and an unmanaged tmux appears.
+    const retireOther = api(env, 'POST', '/v1/sessions/wc-t10-lead-2/restart', {
+      action: 'retire', thread_id: 't10', restart_attempt: 'att-10-old',
+    }, hubHeader);
+    await save2Started;
+
+    const otherLeadStart = await api(env, 'POST', '/v1/sessions', {
+      name: 'wc-t10-lead-2', role: 'lead', cli: 'claude', thread_id: 't10-other', token: 'tok-other',
+      worktree,
+    }, hubHeader);
+    assert.equal(otherLeadStart.status, 201);
+
+    releaseSave2();
+    const retireOtherRes = await retireOther;
+    assert.equal(retireOtherRes.status, 409);
+    assert.match(retireOtherRes.body.error, /session identity mismatch/);
+    assert.equal(env.instance.sessions['wc-t10-lead-2']?.thread_id, 't10-other');
+    assert.equal(env.instance.sessions['wc-t10-lead-2']?.status, 'ready');
+    assert.equal(env.instance.isDurablyRetired('wc-t10-lead-2', 't10', 'att-10-old'), true);
+
+    // Case 3: unmanaged tmux session appears during gated save while no session/starting exists.
+    let releaseSave3;
+    const save3Gate = new Promise(resolve => { releaseSave3 = resolve; });
+    let markSave3Started;
+    const save3Started = new Promise(resolve => { markSave3Started = resolve; });
+    env.instance.persistRetiredRestarts = async () => {
+      markSave3Started();
+      await save3Gate;
+      return origPersist();
+    };
+    let liveSet = new Set();
+    env.instance.liveTmux = () => liveSet;
+    const retireUnmanaged = api(env, 'POST', '/v1/sessions/wc-t11-lead-2/restart', {
+      action: 'retire', thread_id: 't11', restart_attempt: 'att-11-old',
+    }, hubHeader);
+    await save3Started;
+    liveSet = new Set(['wc-t11-lead-2']);
+    releaseSave3();
+    const retireUnmanagedRes = await retireUnmanaged;
+    assert.equal(retireUnmanagedRes.status, 409);
+    assert.match(retireUnmanagedRes.body.error, /not a managed lead/);
+    assert.equal(env.instance.isDurablyRetired('wc-t11-lead-2', 't11', 'att-11-old'), true);
+  } finally {
+    releaseSave1?.();
+    releaseSave2?.();
+    releasePrep?.();
+    await env.close();
+  }
+});
