@@ -723,6 +723,8 @@ flowchart TD
 | R12 | tricky — Preserve replacement failure cards through late outgoing callbacks | viewer/app/sessions.js and restart queue tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-21 | restart queue and hub | done |
 | R13 | tricky — Keep a nonconfirming launch inspection pending | viewer/app/live-restart.js and lifecycle tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-20 | live restart, project removal and handoff | done |
 | R14 | tricky — Recheck the selected provider’s effective permission | same isolated checkout and owner as R13 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-20 | live restart, project removal and handoff | done |
+| R15 | tricky — Restore ordinary machine-start and cancellation compatibility | machine/service.js and focused machine tests | — | — | Kimi, multi-repo workspace, service and name guard | pending |
+| R16 | tricky — Stabilize the existing approval card press browser coverage | viewer/test/app-threads.spec.js | — | — | focused and repeated card press specs | pending |
 
 ## Log
 
@@ -775,3 +777,4 @@ flowchart TD
 - 2026-12-06 — R13–R14 accepted (band: self): Lifecycle, removal and handoff rerun passed 56/56. Independent HTTP reproductions recovered the same exact replacement after lost launch reply and inspect authentication failure, and adopted a Codex replacement after the unrelated Claude setting changed.
 - 2026-12-06 — Choice: R12, viewer/app/sessions.js: Use the callback session for session-bound failure cards, and the existing current-live-lead helper for sessionless legacy cards.
 - 2026-12-06 — R12 accepted (band: self): Restart queue and hub rerun passed 174/174. The independent HTTP probe confirmed the late end from the stopped original kept the replacement’s pre-adoption failure card open.
+- 2026-12-06 — Verification 4 passed the prescribed commands, picker commands and real API probes. The required full run then identified ordinary machine-start and fixture regressions. The package-polling assertion reproduced exactly at the comparison commit. The Firefox card press timeout did not reproduce in the six focused baseline runs and also goes to remediation. See REMEDIATION-4.md.
