@@ -137,7 +137,7 @@ created: 2026-12-05
 
 ### Round 6 — 2026-12-05
 
-**Lanes:** waiting (intent), gemini / gemini-4-neon (mechanics). Cross-family: pending placement.
+**Lanes:** gemini / gemini-4-neon (intent and mechanics, separate sessions). Cross-family: no.
 
 **Changed since the last round:** Original effort can be unknown on turn one, Send Now steering and durable acknowledgements, live account probe results for recovery, and delayed evidence across completed switches. Check the complete Spec for coherence.
 
