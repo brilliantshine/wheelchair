@@ -1,0 +1,159 @@
+{
+  "schema": 1,
+  "title": "What happens when a lead’s account runs low",
+  "source": "plan-proposal",
+  "source_detail": "Lead account succession plan, automatic switch and model fallback decisions",
+  "explanation": "The new lead takes over only after it is ready. This picture leaves out how account placement ranks the alternatives and how the new lead receives the history.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "agents",
+      "label": "Agents connects the finished lead to its successor",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 269,
+      "y": 700
+    },
+    {
+      "id": "between",
+      "label": "Wait until the lead is between turns",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 140
+    },
+    {
+      "id": "choose",
+      "label": "Find a different eligible account",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 280
+    },
+    {
+      "id": "continue",
+      "label": "Keep the current lead",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 9,
+      "y": 560
+    },
+    {
+      "id": "ready",
+      "label": "Can the new lead start?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 420
+    },
+    {
+      "id": "reserve",
+      "label": "Account reaches the usage reserve",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 0
+    },
+    {
+      "id": "takeover",
+      "label": "New lead takes over the same thread",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 269,
+      "y": 560
+    }
+  ],
+  "edges": [
+    {
+      "id": "between-choose",
+      "from": "between",
+      "to": "choose",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "choose-continue",
+      "from": "choose",
+      "to": "continue",
+      "label": "No account available",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "choose-ready",
+      "from": "choose",
+      "to": "ready",
+      "label": "Found an account",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "ready-continue",
+      "from": "ready",
+      "to": "continue",
+      "label": "Startup fails",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "ready-takeover",
+      "from": "ready",
+      "to": "takeover",
+      "label": "Ready",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "reserve-between",
+      "from": "reserve",
+      "to": "between",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "takeover-agents",
+      "from": "takeover",
+      "to": "agents",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}
