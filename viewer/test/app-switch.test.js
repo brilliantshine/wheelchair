@@ -957,3 +957,84 @@ test('durable ready outcome effort overrides null hub request in continuation an
   assert.equal(target.source_effort, 'high');
   assert.equal(target.last_switch?.effort, 'high');
 });
+
+test('subsequent downgrade after machine-confirmed high launch keeps high effort over copied low context', async (t) => {
+  for (const includeLaunchEffort of [true, false]) {
+    const c = await gptProtectedFixture(t, { effort: null });
+    c.setChooseRecovery((_hub, _thread, target) => ({
+      account: { id: target.account === 'default-gpt' ? 'second' : 'default-gpt' },
+    }));
+
+    await sessions.event(c.hub, {
+      thread_id: c.thread.id,
+      session: 'agent',
+      type: 'turn-ended',
+      pane_generation: 1,
+      model_evidence: { model: 'gpt-6-luna', account: 'default-gpt', generation: 1 },
+    });
+
+    await waitFor(async () => c.calls.some((x) => x.path.endsWith('/switch')));
+    const firstSwitch = c.calls.find((x) => x.path.endsWith('/switch'));
+    assert.equal(firstSwitch.body.effort, null);
+
+    await sessions.event(c.hub, {
+      thread_id: c.thread.id,
+      session: 'agent',
+      type: 'ready',
+      switch_id: firstSwitch.body.switch_id,
+      pane_generation: 2,
+      model: 'gpt-6.1-sol',
+      effort: 'high',
+    });
+
+    let target = await current(c);
+    assert.equal(target.source_effort, 'high');
+    assert.equal(target.last_switch?.confirmed, true);
+    assert.equal(target.last_switch?.dest_generation, 2);
+    assert.equal(target.last_switch?.effort, 'high');
+
+    // Old evidence from completed prior pane must not overwrite confirmed destination effort.
+    await sessions.event(c.hub, {
+      thread_id: c.thread.id,
+      session: 'agent',
+      type: 'turn-ended',
+      pane_generation: 1,
+      model_evidence: {
+        model: 'gpt-6-luna',
+        account: 'default-gpt',
+        generation: 1,
+        launch_effort: 'high',
+        source_effort: 'low',
+      },
+    });
+    target = await current(c);
+    assert.equal(target.source_effort, 'high');
+    assert.equal(target.recovery, undefined);
+
+    // Subsequent downgrade on generation 2 with copied old low context.
+    if (target.active_submit_id) {
+      c.submitStates.set(target.active_submit_id, { id: target.active_submit_id, state: 'done' });
+    }
+    await sessions.event(c.hub, {
+      thread_id: c.thread.id,
+      session: 'agent',
+      type: 'turn-ended',
+      pane_generation: 2,
+      ...(target.active_submit_id ? { submission: { id: target.active_submit_id, state: 'done' } } : {}),
+      model_evidence: {
+        model: 'gpt-6-luna',
+        account: 'second',
+        generation: 2,
+        source_effort: 'low',
+        ...(includeLaunchEffort ? { launch_effort: 'high' } : {}),
+      },
+    });
+
+    await waitFor(async () => c.calls.filter((x) => x.path.endsWith('/switch')).length >= 2);
+    target = await current(c);
+    assert.equal(target.source_effort, 'high', `includeLaunchEffort=${includeLaunchEffort}`);
+    assert.equal(target.recovery?.effort, 'high', `includeLaunchEffort=${includeLaunchEffort}`);
+    const secondSwitch = c.calls.filter((x) => x.path.endsWith('/switch'))[1];
+    assert.equal(secondSwitch.body.effort, 'high', `includeLaunchEffort=${includeLaunchEffort}`);
+  }
+});

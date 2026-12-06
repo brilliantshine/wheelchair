@@ -2521,7 +2521,15 @@ class MachineService {
       sourcePane.usage_offset = sourceView.usage_offset || 0;
       let ev = { ...event };
       if (result.model_evidence) {
-        ev = { ...ev, model_evidence: { ...result.model_evidence, account: sourcePane.account, generation: sourcePane.generation } };
+        ev = {
+          ...ev,
+          model_evidence: {
+            ...result.model_evidence,
+            account: sourcePane.account,
+            generation: sourcePane.generation,
+            ...(isSafeEffort(sourcePane.effort) ? { launch_effort: sourcePane.effort } : {}),
+          },
+        };
       }
       if (result.reading) {
         const { reached, ...reading } = result.reading;
@@ -2602,8 +2610,22 @@ class MachineService {
       }
       eventGeneration = stampedOrigin ? stampedOrigin.generation : (provenOrigin ? evidenceGeneration : (current.pane_generation || 1));
       if (result.model_evidence && provenOrigin) {
-        event = { ...event, model_evidence: { ...result.model_evidence, account: evidenceAccount, generation: evidenceGeneration } };
-        if (isSafeEffort(result.model_evidence.source_effort) && evidenceAccount === (current.account || defaultAccount(current.cli)) && evidenceGeneration === (current.pane_generation || 1)) {
+        const isCurrentPane = evidenceAccount === (current.account || defaultAccount(current.cli)) && evidenceGeneration === (current.pane_generation || 1);
+        const launchEffort = isCurrentPane
+          ? current.effort
+          : (current.previous_pane && evidenceAccount === current.previous_pane.account && evidenceGeneration === current.previous_pane.generation
+            ? current.previous_pane.effort
+            : null);
+        event = {
+          ...event,
+          model_evidence: {
+            ...result.model_evidence,
+            account: evidenceAccount,
+            generation: evidenceGeneration,
+            ...(isSafeEffort(launchEffort) ? { launch_effort: launchEffort } : {}),
+          },
+        };
+        if (isSafeEffort(result.model_evidence.source_effort) && isCurrentPane) {
           current.source_effort = result.model_evidence.source_effort;
         }
       }
