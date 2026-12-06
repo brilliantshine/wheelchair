@@ -5,6 +5,7 @@ const { execFileSync } = require('node:child_process');
 
 const procAvailable = fs.existsSync('/proc/self/stat');
 const sleeper = new Int32Array(new SharedArrayBuffer(4));
+const ANCHOR_GATE_SCRIPT = 'anchor_file="$1"; gate_file="$2"; anchor_secs="$3"; shift 3; /bin/sleep "$anchor_secs" </dev/null >/dev/null 2>&1 & anchor_pid=$!; printf \'%s\\n\' "$anchor_pid" > "$anchor_file"; i=0; while [ ! -f "$gate_file" ]; do i=$((i+1)); if [ "$i" -ge 250 ]; then kill -9 "$anchor_pid" 2>/dev/null || true; exit 1; fi; /bin/sleep 0.02; done; /bin/rm -f "$gate_file" 2>/dev/null || true; exec "$@"';
 
 function isZombieState(state) {
   return typeof state === 'string' && state.startsWith('Z');
@@ -140,15 +141,43 @@ function hasEnvMarker(pid, key, value) {
   }
 }
 
-function captureIdentity(pid, { group = false, launchId = null } = {}) {
+function captureAnchorIdentity(anchorPid, expectedPgid, expectedSid = null) {
+  if (!Number.isInteger(anchorPid) || anchorPid <= 0) return null;
+  const info = getProcessInfo(anchorPid);
+  if (!info || isZombieState(info.state) || info.state === 'X') return null;
+  if (Number.isInteger(expectedPgid) && expectedPgid > 0 && info.pgid !== expectedPgid) return null;
+  if (expectedSid != null && expectedSid !== '' && String(info.sid) !== String(expectedSid)) return null;
+  return {
+    pid: info.pid,
+    pgid: info.pgid,
+    sid: info.sid,
+    start: info.start,
+    startMs: info.startMs,
+    isAnchor: true,
+  };
+}
+
+function captureIdentity(pid, { group = false, launchId = null, anchor = null } = {}) {
   const info = getProcessInfo(pid);
   if (!info || isZombieState(info.state) || info.state === 'X') return null;
   const pgid = group ? pid : info.pgid;
-  const members = group
-    ? listProcessGroup(pgid)
+  let members;
+  if (group) {
+    members = listProcessGroup(pgid)
       .filter(m => m.pid !== pid)
-      .map(m => ({ pid: m.pid, start: m.start, startMs: m.startMs, sid: m.sid }))
-    : undefined;
+      .map(m => ({ pid: m.pid, start: m.start, startMs: m.startMs, sid: m.sid }));
+    if (anchor && Number.isInteger(anchor.pid) && anchor.start != null) {
+      const hasAnchor = members.some(m => m.pid === anchor.pid && String(m.start) === String(anchor.start));
+      if (!hasAnchor) {
+        members.push({
+          pid: anchor.pid,
+          start: anchor.start,
+          startMs: anchor.startMs,
+          sid: anchor.sid,
+        });
+      }
+    }
+  }
   return {
     pid,
     pgid,
@@ -157,6 +186,7 @@ function captureIdentity(pid, { group = false, launchId = null } = {}) {
     startMs: info.startMs,
     group: Boolean(group),
     members,
+    anchor: group && anchor ? anchor : undefined,
     launchId: launchId || undefined,
     capturedAt: Date.now(),
   };
@@ -271,6 +301,126 @@ async function waitStoppedAsync(targets, timeoutMs = 2000) {
   return true;
 }
 
+function snapshotGroupMembers(record) {
+  if (!record || !record.group || !verifyIdentity(record)) return record;
+  const pgid = Number.isInteger(record.pgid) && record.pgid > 0 ? record.pgid : record.pid;
+  const parsedSaved = parseSavedStart(String(record.start));
+  if (parsedSaved === null) return record;
+  const hasSessionId = record.sid != null && record.sid !== '';
+  const live = listProcessGroup(pgid).filter(m => {
+    if (m.pid === record.pid) return false;
+    if (hasSessionId && String(m.sid) !== String(record.sid)) return false;
+    if (procAvailable) {
+      const memberStart = parseSavedStart(m.start);
+      return memberStart !== null && memberStart >= parsedSaved;
+    }
+    return m.startMs != null && m.startMs >= parsedSaved;
+  });
+  const existing = Array.isArray(record.members) ? record.members : [];
+  const seen = new Set(existing.map(m => `${m.pid}:${m.start}`));
+  const merged = [...existing];
+  for (const m of live) {
+    const key = `${m.pid}:${m.start}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      merged.push({ pid: m.pid, start: m.start, startMs: m.startMs, sid: m.sid });
+    }
+  }
+  record.members = merged;
+  return record;
+}
+
+function isOnlyAnchorAlive(record) {
+  if (!record || !record.group || !record.anchor || !Number.isInteger(record.anchor.pid)) return false;
+  const pgid = Number.isInteger(record.pgid) && record.pgid > 0 ? record.pgid : record.pid;
+  if (!isGroupAlive(pgid)) return false;
+  const members = listProcessGroup(pgid);
+  return members.length > 0 && members.every(m => m.pid === record.anchor.pid);
+}
+
+function stopAnchor(record) {
+  if (!record || !record.anchor || !Number.isInteger(record.anchor.pid)) return true;
+  if (!verifyIdentity({ ...record.anchor, group: false })) return isStopped(record.anchor.pid);
+  try {
+    process.kill(record.anchor.pid, 'SIGKILL');
+  } catch {}
+  return waitStoppedSync([record.anchor.pid], 500);
+}
+
+function buildAnchoredSpawn(command, args, { gateFile, anchorFile, anchorSecs = 300, shell = false } = {}) {
+  const argList = Array.isArray(args) ? args : [];
+  if (shell) {
+    const shellBin = typeof shell === 'string' ? shell : '/bin/sh';
+    const shellCmd = argList.length ? `${command} ${argList.join(' ')}` : String(command);
+    return {
+      command: '/bin/sh',
+      args: ['-c', ANCHOR_GATE_SCRIPT, '_', anchorFile, gateFile, String(anchorSecs), shellBin, '-c', shellCmd],
+    };
+  }
+  return {
+    command: '/bin/sh',
+    args: ['-c', ANCHOR_GATE_SCRIPT, '_', anchorFile, gateFile, String(anchorSecs), command, ...argList],
+  };
+}
+
+function readAnchorPid(anchorFile) {
+  try {
+    const raw = fs.readFileSync(anchorFile, 'utf8');
+    if (!/^[1-9]\d*\n$/.test(raw)) return null;
+    const pid = Number(raw.trim());
+    return Number.isInteger(pid) && pid > 0 ? pid : null;
+  } catch {
+    return null;
+  }
+}
+
+function releaseGate(gateFile) {
+  if (!gateFile) return;
+  try { fs.writeFileSync(gateFile, '1'); } catch {}
+}
+
+function cleanupGateFile(filePath) {
+  if (!filePath) return;
+  try { fs.unlinkSync(filePath); } catch {}
+}
+
+function buildAnchoredIdentity(leaderPid, anchorPid, anchorFile, launchId) {
+  cleanupGateFile(anchorFile);
+  if (!anchorPid) return null;
+  const leaderInfo = getProcessInfo(leaderPid);
+  if (!leaderInfo || isZombieState(leaderInfo.state) || leaderInfo.state === 'X') return null;
+  const anchor = captureAnchorIdentity(anchorPid, leaderPid, leaderInfo.sid);
+  if (!anchor) return null;
+  const record = captureIdentity(leaderPid, { group: true, launchId, anchor });
+  if (!record || !record.anchor || !verifyIdentity(record)) return null;
+  return record;
+}
+
+function acquireAnchoredGroupSync(leaderPid, anchorFile, { launchId = null, timeoutMs = 2000 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  let anchorPid = null;
+  while (Date.now() < deadline) {
+    anchorPid = readAnchorPid(anchorFile);
+    if (anchorPid) break;
+    if (isStopped(leaderPid)) break;
+    sleepSync(10);
+  }
+  return buildAnchoredIdentity(leaderPid, anchorPid, anchorFile, launchId);
+}
+
+async function acquireAnchoredGroupAsync(leaderPid, anchorFile, { launchId = null, timeoutMs = 2000, isCancelled = null } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  let anchorPid = null;
+  while (Date.now() < deadline) {
+    if (isCancelled && isCancelled()) break;
+    anchorPid = readAnchorPid(anchorFile);
+    if (anchorPid) break;
+    if (isStopped(leaderPid)) break;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  return buildAnchoredIdentity(leaderPid, anchorPid, anchorFile, launchId);
+}
+
 module.exports = {
   procAvailable,
   isZombieState,
@@ -280,9 +430,18 @@ module.exports = {
   listProcessGroup,
   isStopped,
   isGroupStopped,
+  captureAnchorIdentity,
   captureIdentity,
+  snapshotGroupMembers,
+  isOnlyAnchorAlive,
+  stopAnchor,
   verifyIdentity,
   signalVerified,
+  sleepSync,
   waitStoppedSync,
   waitStoppedAsync,
+  buildAnchoredSpawn,
+  releaseGate,
+  acquireAnchoredGroupSync,
+  acquireAnchoredGroupAsync,
 };

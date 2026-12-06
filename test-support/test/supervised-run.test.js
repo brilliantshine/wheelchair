@@ -713,3 +713,232 @@ exec node ${JSON.stringify(supervisedRunPath)} --timeout-ms 30000 --grace-ms 250
     await waitExited(unrelated, 3000).catch(() => {});
   }
 });
+
+function writeHideProcPreload(dir) {
+  const preload = path.join(dir, 'hide-proc-stat.js');
+  fs.writeFileSync(preload, `
+    'use strict';
+    const fs = require('node:fs');
+    const orig = fs.existsSync;
+    fs.existsSync = function(p) {
+      if (p === '/proc/self/stat') return false;
+      return orig.apply(this, arguments);
+    };
+  `);
+  return preload;
+}
+
+test('forced ps backend: success with lingering /bin/sleep 6 descendant exits 0 and cleans up descendant', async () => {
+  const root = sandbox();
+  const preload = writeHideProcPreload(root);
+  const pidFile = path.join(root, 'sleep.pid');
+  const env = cleanEnv(root);
+  env.NODE_OPTIONS = `--require ${preload}`;
+
+  const res = spawnSync(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '10000',
+    '--grace-ms', '300',
+    '--label', 'forced-ps-lingering-sleep',
+    '--',
+    process.execPath, '-e', `
+      const fs = require('node:fs');
+      const { spawn } = require('node:child_process');
+      const c = spawn('/bin/sleep', ['6'], { stdio: 'ignore' });
+      fs.writeFileSync(${JSON.stringify(pidFile)}, String(c.pid));
+      console.log('ok');
+      process.exit(0);
+    `,
+  ], { env, encoding: 'utf8' });
+
+  const sleepPid = fs.existsSync(pidFile) ? Number(fs.readFileSync(pidFile, 'utf8').trim()) : 0;
+  try {
+    assert.equal(res.status, 0, res.stderr);
+    assert.doesNotMatch(res.stderr, /cleanup failed to stop all owned processes/);
+    assert.match(res.stdout, /^ok/m);
+    assert.ok(sleepPid > 0);
+    assert.equal(await waitStopped(sleepPid, 3000), true, 'lingering /bin/sleep 6 must be stopped');
+  } finally {
+    if (sleepPid > 0) try { process.kill(sleepPid, 'SIGKILL'); } catch {}
+  }
+});
+
+test('forced ps backend: TERM killing group leader before TERM-resistant descendant still cleans up descendant', async () => {
+  const root = sandbox();
+  const preload = writeHideProcPreload(root);
+  const gcPidFile = path.join(root, 'resistant.pid');
+  const readyFile = path.join(root, 'ready');
+  const env = cleanEnv(root);
+  env.NODE_OPTIONS = `--require ${preload}`;
+
+  const child = spawn(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '20000',
+    '--grace-ms', '300',
+    '--label', 'forced-ps-term-resistant',
+    '--',
+    process.execPath, '-e', `
+      const fs = require('node:fs');
+      const { spawn } = require('node:child_process');
+      const gc = spawn('/bin/sh', ['-c', 'trap "" TERM; /bin/sleep 6'], { stdio: 'ignore' });
+      fs.writeFileSync(${JSON.stringify(gcPidFile)}, String(gc.pid));
+      fs.writeFileSync(${JSON.stringify(readyFile)}, '1');
+      setTimeout(() => {}, 6000);
+    `,
+  ], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+
+  let gcPid = 0;
+  try {
+    await waitFile(readyFile);
+    gcPid = Number(fs.readFileSync(gcPidFile, 'utf8').trim());
+    assert.ok(gcPid > 0);
+    assert.equal(ownership.isStopped(gcPid), false);
+
+    const start = Date.now();
+    child.kill('SIGTERM');
+    const { code } = await waitExited(child, 5000);
+    const elapsed = Date.now() - start;
+
+    assert.notEqual(code, 0);
+    assert.ok(elapsed < 4000, `cleanup took too long: ${elapsed}ms`);
+    assert.equal(await waitStopped(gcPid, 2000), true, 'TERM-resistant descendant must be SIGKILLed');
+  } finally {
+    if (gcPid > 0) try { process.kill(gcPid, 'SIGKILL'); } catch {}
+  }
+});
+
+test('forced ps backend: detached spawn and fork stop anchor promptly on clean exit', () => {
+  const root = sandbox();
+  const preload = writeHideProcPreload(root);
+  const env = cleanEnv(root);
+  env.NODE_OPTIONS = `--require ${preload}`;
+  const forkScript = path.join(root, 'fork-child.js');
+  fs.writeFileSync(forkScript, 'process.exit(0);\n');
+  const stateFile = path.join(root, 'detached-state.json');
+
+  const res = spawnSync(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '10000',
+    '--grace-ms', '300',
+    '--label', 'forced-ps-detached-clean',
+    '--',
+    process.execPath, '-e', `
+      const fs = require('node:fs');
+      const path = require('node:path');
+      const { spawn, fork } = require('node:child_process');
+      const regDir = process.env.WHEELCHAIR_SUPERVISED_REGISTRY;
+      const c1 = spawn(process.execPath, ['-e', 'process.exit(0)'], { detached: true, stdio: 'ignore' });
+      const c2 = fork(${JSON.stringify(forkScript)}, [], { detached: true, stdio: 'ignore' });
+      Promise.all([
+        new Promise(r => c1.once('exit', r)),
+        new Promise(r => c2.once('exit', r)),
+      ]).then(() => {
+        setTimeout(() => {
+          const g1 = fs.existsSync(path.join(regDir, 'groups', 'group-' + c1.pid + '.json'));
+          const g2 = fs.existsSync(path.join(regDir, 'groups', 'group-' + c2.pid + '.json'));
+          fs.writeFileSync(${JSON.stringify(stateFile)}, JSON.stringify({ g1, g2 }));
+          process.exit(0);
+        }, 50);
+      });
+    `,
+  ], { env, encoding: 'utf8' });
+
+  assert.equal(res.status, 0, res.stderr);
+  const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  assert.equal(state.g1, false, 'detached spawn group should unregister promptly on clean exit');
+  assert.equal(state.g2, false, 'detached fork group should unregister promptly on clean exit');
+});
+
+test('reaped detached leader with env-filtered descendant is cleaned up via retained anchor', async () => {
+  const root = sandbox();
+  const gcPidFile = path.join(root, 'filtered-gc.pid');
+  const readyFile = path.join(root, 'ready');
+
+  const sup = spawn(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '15000',
+    '--grace-ms', '300',
+    '--label', 'filtered-detached-anchor',
+    '--',
+    process.execPath, '-e', `
+      const fs = require('node:fs');
+      const { spawn } = require('node:child_process');
+      // Detached leader spawns an env-filtered descendant then exits immediately
+      const leader = spawn(process.execPath, ['-e', \`
+        const fs = require('node:fs');
+        const { spawn } = require('node:child_process');
+        const gc = spawn('/bin/sleep', ['6'], { env: {}, stdio: 'ignore' });
+        fs.writeFileSync(${JSON.stringify(gcPidFile)}, String(gc.pid));
+        fs.writeFileSync(${JSON.stringify(readyFile)}, '1');
+        process.exit(0);
+      \`], { detached: true, stdio: 'ignore' });
+      leader.unref();
+      setInterval(() => {}, 1000);
+    `,
+  ], { env: cleanEnv(root), stdio: ['ignore', 'pipe', 'pipe'] });
+
+  let gcPid = 0;
+  try {
+    await waitFile(readyFile, 5000);
+    gcPid = Number(fs.readFileSync(gcPidFile, 'utf8').trim());
+    assert.ok(gcPid > 0);
+    assert.equal(ownership.isStopped(gcPid), false);
+
+    // Cancel via SIGTERM so watchdog cleans up without parent exit handlers
+    sup.kill('SIGTERM');
+    const { code } = await waitExited(sup, 5000);
+    assert.equal(code, 143);
+    assert.equal(await waitStopped(gcPid, 3000), true, 'env-filtered descendant must be stopped via retained anchor');
+  } finally {
+    if (gcPid > 0) try { process.kill(gcPid, 'SIGKILL'); } catch {}
+  }
+});
+
+test('SIGTERM during already-started natural-exit cleanup retains 143 exit status', async () => {
+  const root = sandbox();
+  const finStarted = path.join(root, 'finalize-started');
+  const finalizeScript = path.join(root, 'finalize.sh');
+  fs.writeFileSync(finalizeScript, `#!/usr/bin/env bash
+echo 1 > ${JSON.stringify(finStarted)}
+/bin/sleep 0.4
+exit 0
+`);
+  fs.chmodSync(finalizeScript, 0o755);
+
+  const sup = spawn(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '15000',
+    '--grace-ms', '200',
+    '--finalize', finalizeScript,
+    '--label', 'term-during-cleanup',
+    '--',
+    process.execPath, '-e', 'process.exit(0);',
+  ], { env: cleanEnv(root), stdio: ['ignore', 'pipe', 'pipe'] });
+
+  await waitFile(finStarted, 5000);
+  sup.kill('SIGTERM');
+  const { code } = await waitExited(sup, 5000);
+  assert.equal(code, 143, 'SIGTERM during natural-exit cleanup must return 143');
+});
+
+test('preload path with spaces in NODE_OPTIONS loads without MODULE_NOT_FOUND', () => {
+  const root = sandbox();
+  const spaceDir = path.join(root, 'checkout with space', 'test-support');
+  fs.mkdirSync(spaceDir, { recursive: true });
+  for (const name of ['supervised-run.js', 'supervised-watchdog.js', 'detached-preload.js', 'process-ownership.js', 'supervised-registry.js']) {
+    fs.copyFileSync(path.resolve(__dirname, '..', name), path.join(spaceDir, name));
+  }
+
+  const res = spawnSync(process.execPath, [
+    path.join(spaceDir, 'supervised-run.js'),
+    '--timeout-ms', '10000',
+    '--grace-ms', '300',
+    '--label', 'space-preload',
+    '--',
+    process.execPath, '-e', 'console.log("space-ok"); process.exit(0);',
+  ], { env: cleanEnv(root), encoding: 'utf8' });
+
+  assert.equal(res.status, 0, res.stderr);
+  assert.doesNotMatch(res.stderr, /MODULE_NOT_FOUND/);
+  assert.match(res.stdout, /^space-ok$/m);
+});

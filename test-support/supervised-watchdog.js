@@ -51,24 +51,36 @@ function buildChildStdio(lockFd) {
 }
 
 function buildNodeOptions(existing, preloadPath) {
-  const flag = `--require ${preloadPath}`;
+  const escaped = String(preloadPath).replace(/(["\\])/g, '\\$1');
+  const flag = `--require "${escaped}"`;
   if (!existing || !String(existing).trim()) return flag;
   if (String(existing).includes(preloadPath)) return String(existing);
   return `${String(existing).trim()} ${flag}`;
 }
 
-async function runBoundedScript(scriptPath, env, cwd, childStdio, timeoutMs, launchId, onRecord) {
+async function runBoundedScript(scriptPath, env, cwd, childStdio, timeoutMs, launchId, registryDir, onRecord) {
+  let gateSeq = 0;
+  const anchorSecs = Math.max(30, Math.ceil(timeoutMs / 1000) + 30);
+  const useAnchor = Boolean(registryDir);
+  const gatesDir = useAnchor ? path.join(registryDir, 'gates') : null;
+  const gateFile = useAnchor ? path.join(gatesDir, `script-gate-${process.pid}-${++gateSeq}-${Date.now()}`) : null;
+  const anchorFile = useAnchor ? `${gateFile}.anchor` : null;
+  if (gatesDir) fs.mkdirSync(gatesDir, { recursive: true });
+  const spawnSpec = useAnchor
+    ? ownership.buildAnchoredSpawn('bash', [scriptPath], { gateFile, anchorFile, anchorSecs })
+    : { command: 'bash', args: [scriptPath] };
+
   return new Promise(resolve => {
     let settled = false;
     let timedOut = false;
     let killTimer = null;
-    const child = spawn('bash', [scriptPath], {
+    const child = spawn(spawnSpec.command, spawnSpec.args, {
       cwd,
       env,
       detached: true,
       stdio: childStdio,
     });
-    const record = child.pid ? ownership.captureIdentity(child.pid, { group: true, launchId }) : null;
+    let record = child.pid ? ownership.captureIdentity(child.pid, { group: true, launchId }) : null;
     if (onRecord) onRecord(record);
     child.stdout.on('data', chunk => safeWrite(process.stdout, chunk));
     child.stderr.on('data', chunk => safeWrite(process.stderr, chunk));
@@ -85,7 +97,10 @@ async function runBoundedScript(scriptPath, env, cwd, childStdio, timeoutMs, lau
     const deadlineTimer = setTimeout(() => {
       timedOut = true;
       safeWrite(process.stderr, `supervised-run: script ${scriptPath} timed out after ${timeoutMs}ms\n`);
-      if (record) ownership.signalVerified(record, 'SIGTERM');
+      if (record) {
+        ownership.snapshotGroupMembers(record);
+        ownership.signalVerified(record, 'SIGTERM');
+      }
       killTimer = setTimeout(() => {
         if (record) ownership.signalVerified(record, 'SIGKILL');
       }, 1000);
@@ -101,6 +116,18 @@ async function runBoundedScript(scriptPath, env, cwd, childStdio, timeoutMs, lau
       }
       finish({ code: code ?? (signal ? signalExitCode(signal) : 1), signal, timedOut, error: null });
     });
+
+    if (useAnchor && child.pid) {
+      ownership.acquireAnchoredGroupAsync(child.pid, anchorFile, { launchId, isCancelled: () => settled })
+        .then(anchored => {
+          if (!settled && anchored) {
+            record = anchored;
+            if (onRecord) onRecord(record);
+            ownership.releaseGate(gateFile);
+          }
+        })
+        .catch(() => {});
+    }
   });
 }
 
@@ -178,12 +205,14 @@ async function main() {
   let shutdownPromise = null;
 
   const launchId = crypto.randomUUID();
+  const anchorSecs = Math.max(30, Math.ceil((timeoutMs + graceMs + killWaitMs) / 1000) + 30);
   const childEnv = { ...process.env };
   delete childEnv[registry.WATCHDOG_ROLE_ENV];
   childEnv[registry.REGISTRY_ENV] = registryDir;
   childEnv[registry.TEST_RUN_DIR_ENV] = stateDir;
   childEnv.WHEELCHAIR_SUPERVISED_LABEL = label;
   childEnv.WHEELCHAIR_SUPERVISED_LAUNCH_ID = launchId;
+  childEnv.WHEELCHAIR_SUPERVISED_ANCHOR_SECS = String(anchorSecs);
   childEnv.NODE_OPTIONS = buildNodeOptions(childEnv.NODE_OPTIONS, preloadPath);
 
   function isTargetStopped(t) {
@@ -241,7 +270,10 @@ async function main() {
     const anyLive = preTermTargets.some(t => !isTargetStopped(t));
 
     if (anyLive && sendTermFirst) {
-      for (const t of preTermTargets) ownership.signalVerified(t, 'SIGTERM');
+      for (const t of preTermTargets) {
+        if (t.group) ownership.snapshotGroupMembers(t);
+        ownership.signalVerified(t, 'SIGTERM');
+      }
       await ownership.waitStoppedAsync(preTermTargets, graceMs);
     }
 
@@ -314,8 +346,15 @@ async function main() {
     });
   }
 
+  const INTERRUPT_REASONS = new Set(['SIGTERM', 'SIGINT', 'SIGHUP', 'cancelled', 'owner-lost', 'caller-disconnected']);
+
   async function finalizeAndExit(reason, exitCode) {
-    if (shutdownPromise) return shutdownPromise;
+    if (shutdownPromise) {
+      if (INTERRUPT_REASONS.has(reason) && finalExitCode === 0 && typeof exitCode === 'number' && exitCode !== 0) {
+        finalExitCode = exitCode;
+      }
+      return shutdownPromise;
+    }
     shutdownPromise = (async () => {
       shuttingDown = true;
       clearTimeout(deadlineTimer);
@@ -340,7 +379,7 @@ async function main() {
       }
 
       if (finalizePath) {
-        const fin = await runBoundedScript(finalizePath, childEnv, commandCwd, childStdio, DEFAULT_SCRIPT_TIMEOUT_MS, launchId);
+        const fin = await runBoundedScript(finalizePath, childEnv, commandCwd, childStdio, DEFAULT_SCRIPT_TIMEOUT_MS, launchId, registryDir);
         if (fin.error) {
           safeWrite(process.stderr, `supervised-run: finalize script error: ${fin.error.message}\n`);
           if (finalExitCode === 0) finalExitCode = 1;
@@ -403,7 +442,7 @@ async function main() {
   }, OWNER_POLL_MS);
 
   if (setupPath) {
-    const setupRes = await runBoundedScript(setupPath, childEnv, commandCwd, childStdio, DEFAULT_SCRIPT_TIMEOUT_MS, launchId, rec => {
+    const setupRes = await runBoundedScript(setupPath, childEnv, commandCwd, childStdio, DEFAULT_SCRIPT_TIMEOUT_MS, launchId, registryDir, rec => {
       activeScriptRecord = rec;
       meta.activeScriptIdentity = rec || null;
       registry.writeMeta(registryDir, meta);
@@ -426,7 +465,11 @@ async function main() {
     finalizeAndExit('timeout', 124);
   }, timeoutMs);
 
-  commandChild = spawn(command, args, {
+  const cmdGateFile = path.join(registryDir, 'gates', `cmd-gate-${process.pid}-${Date.now()}`);
+  const cmdAnchorFile = `${cmdGateFile}.anchor`;
+  const cmdSpawnSpec = ownership.buildAnchoredSpawn(command, args, { gateFile: cmdGateFile, anchorFile: cmdAnchorFile, anchorSecs });
+
+  commandChild = spawn(cmdSpawnSpec.command, cmdSpawnSpec.args, {
     cwd: commandCwd,
     env: childEnv,
     detached: true,
@@ -466,6 +509,19 @@ async function main() {
     const status = code !== null ? code : signalExitCode(signal);
     finalizeAndExit('command-exit', status);
   });
+
+  if (commandChild.pid) {
+    const anchored = await ownership.acquireAnchoredGroupAsync(commandChild.pid, cmdAnchorFile, {
+      launchId,
+      isCancelled: () => shuttingDown || commandFinished,
+    });
+    if (anchored && !shuttingDown) {
+      commandRecord = anchored;
+      meta.commandIdentity = commandRecord;
+      registry.writeMeta(registryDir, meta);
+      ownership.releaseGate(cmdGateFile);
+    }
+  }
 }
 
 main().catch(error => {
