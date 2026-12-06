@@ -1,23 +1,27 @@
 #!/usr/bin/env bash
 set -euo pipefail
-hooks_file="$HOME/.gemini/config/hooks.json"
-hooks_state() {
-  if [[ -e "$hooks_file" || -L "$hooks_file" ]]; then
-    printf 'present:'
-    node -e 'const fs = require("node:fs"), crypto = require("node:crypto"); process.stdout.write(crypto.createHash("sha256").update(fs.readFileSync(process.argv[1])).digest("hex"));' "$hooks_file"
+script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
+repo_root=$(cd -- "$script_dir/../.." && pwd)
+node_concurrency=$(node "$repo_root/test-support/node-concurrency.js")
+if [[ -n ${WHEELCHAIR_SUPERVISED_REGISTRY:-} && ${WHEELCHAIR_SUPERVISED_LABEL:-} == machine ]]; then
+  if [[ $# -eq 0 ]]; then
+    exec node --test --test-concurrency="$node_concurrency" "$script_dir"/*.test.js
   else
-    printf 'absent'
+    exec node --test --test-concurrency="$node_concurrency" "$@"
   fi
-}
-before=$(hooks_state)
-node_concurrency=$(node "$(dirname "$0")/../../test-support/node-concurrency.js")
-if [[ $# -eq 0 ]]; then
-  node --test --test-concurrency="$node_concurrency" "$(dirname "$0")"/*.test.js
-else
-  node --test --test-concurrency="$node_concurrency" "$@"
 fi
-after=$(hooks_state)
-if [[ "$before" != "$after" ]]; then
-  printf 'machine test suite modified %s (%s -> %s)\n' "$hooks_file" "$before" "$after" >&2
-  exit 1
+if [[ $# -eq 0 ]]; then
+  exec node "$repo_root/test-support/supervised-run.js" \
+    --timeout-ms 900000 \
+    --label machine \
+    --setup "$repo_root/test-support/machine-hooks-setup.sh" \
+    --finalize "$repo_root/test-support/machine-hooks-finalize.sh" \
+    -- node --test --test-concurrency="$node_concurrency" "$script_dir"/*.test.js
+else
+  exec node "$repo_root/test-support/supervised-run.js" \
+    --timeout-ms 900000 \
+    --label machine \
+    --setup "$repo_root/test-support/machine-hooks-setup.sh" \
+    --finalize "$repo_root/test-support/machine-hooks-finalize.sh" \
+    -- node --test --test-concurrency="$node_concurrency" "$@"
 fi
