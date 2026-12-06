@@ -121,7 +121,7 @@ Keep application changes in the viewer. Update its router and API contract where
 | T4 | Skip unchanged thread and popup rendering | Browser poll callers and browser specs | Standard · Gemini gemini-4-hydrogen high | wc-115b92458eb3-worker-4 | Spec 3 browser suites | done |
 | T5 | Reconcile viewer router and guide source references | Viewer router and guide after code stabilizes | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-11 | Compare guide references with final code and run name guard | done |
 | R1 | Fix browser chat fixtures that assume upstream JSON | Viewer browser test fixtures | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-12 | Approved browser specs and changed fixtures | in_progress |
-| R2 | Reuse validated empty transcript identity | Viewer chat transcript/cache and server tests | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-13 | Spec 3 Node suites | in_progress |
+| R2 | Reuse validated empty transcript identity | Viewer chat transcript/cache and server tests | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-13 | Spec 3 Node suites | done |
 | R3 | Cite queue text and remap remaining guide anchors | Guide Source lines after R2 | Standard · Gemini | — | Source check and name guard | pending |
 
 ## Log
@@ -161,3 +161,5 @@ Keep application changes in the viewer. Update its router and API contract where
 - 2026-12-06 — Choice: T6, test fixtures: sequence direct state writes and hub restarts in two assistant fixtures to maintain single-writer ownership.
 - 2026-12-06 — T5 accepted (band: scout): Final documentation candidate 4aa4c5e7c passed the two independently rerun name-guard checks. Script remapped 157 anchors and five replaced spans were checked directly across the affected guides.
 - 2026-12-06 — Verification 1 reported three must-fix gaps on f8c715aa2. See REMEDIATION-1.md. Compaction, archive scheduling and non-empty transcript fast-path probes matched the Spec.
+- 2026-12-06 — R2 accepted (band: bigger-scout): e98cac091 passed all 282 independently rerun Spec 3 Node checks. Valid no-gen and file-backed empty receipts reuse their parsed identity, preserving conditional transcript checks, late writes and fresh local fallback.
+- 2026-12-06 — Choice: R2, transcript cache: preserve an existing populated entry on a no-gen empty receipt, and verify current store identity after any awaited local fallback.
