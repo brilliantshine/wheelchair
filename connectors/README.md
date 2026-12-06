@@ -167,6 +167,7 @@ loads only the manifest and follows the manifest `hook` field:
 |---|---|
 | `hook.payload` | `stdin` reads stdin to the end; `last-arg` takes the last argument and never reads stdin (a Codex-style notify). Required for a hook-driven tool. |
 | `hook.sessionFromEnv` | If true, a missing session argument falls back to `WHEELCHAIR_SESSION_NAME`, and with neither the hook exits 0. Defaults to false. |
+| `hook.timing` | Optional `{ eventField, events }` for hook timing diagnostics: `eventField` names the raw payload field holding the native event label, and `events` maps each instrumented native event label to the array of valid translated event types. |
 
 It then posts through `machine/lib/hook-post.js`, which runs the connector's `hookEvent`. `hook.sh` exits 0 without a token before invoking `hook-in.js`. Without a session it exits 0 when `sessionFromEnv` is true and 1 otherwise. A tool without a manifest or without a `hook` field exits 64. A poller tool has no `hook` field. `hook.sh` keeps its path and
 arguments because account folders and tool config files of running sessions point at it, and
@@ -295,7 +296,7 @@ general fallback.
 | `asideParentField` | string | Required with the `aside` capability; forbidden without it. |
 | `asideRequiresFullAccess` | boolean, default false | Requires Full access for aside turns; allowed only with the `aside` capability. |
 | `asideSeedContext` | boolean, default false | Seeds fresh asides with main-thread context; allowed only with the `aside` capability. |
-| `hook.payload`, `hook.sessionFromEnv` | see "How a turn ends" | |
+| `hook.payload`, `hook.sessionFromEnv`, `hook.timing` | see "How a turn ends" | |
 | `login.killTarget` | `pane`, `session` or `name` | What the service kills to end a login. |
 | `recoverRank` | number | Match order for the `recover` capability. Required (a number) when `capabilities.recover` is true, because the restart-recovery sort in `machine/service.js` uses it; otherwise optional (a number or `null`). |
 | `recoverFallback` | boolean | The tool new adopted panes fall back to. |

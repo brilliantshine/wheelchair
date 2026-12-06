@@ -148,7 +148,13 @@ module.exports = {
   "stopWhenEnded": false,
   "asideParentField": "codex_thread_id",
   "hook": {
-    "payload": "last-arg"
+    "payload": "last-arg",
+    "timing": {
+      "eventField": "type",
+      "events": {
+        "agent-turn-complete": ["turn-ended"]
+      }
+    }
   },
   "recoverRank": 3,
   "recoverFallback": false

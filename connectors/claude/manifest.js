@@ -140,7 +140,14 @@ module.exports = {
   "stopWhenEnded": false,
   "asideParentField": "cli_session_id",
   "hook": {
-    "payload": "stdin"
+    "payload": "stdin",
+    "timing": {
+      "eventField": "hook_event_name",
+      "events": {
+        "Stop": ["turn-ended"],
+        "StopFailure": ["limit-hit", "turn-failed"]
+      }
+    }
   },
   "recoverRank": null,
   "recoverFallback": true
