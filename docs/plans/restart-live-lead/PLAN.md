@@ -702,7 +702,7 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|---|---|---|---|---|---|
 | T1 | tricky — Confirm exact machine stop, launch and restart-context receipt | machine/ | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-6 | service and name guard | done |
-| T2 | tricky — Coordinate restart acceptance, exact stop, replacement and recovery | viewer/app lifecycle, routes and projections, restart tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-7 | hub, Agents, handoff, project removal and restart tests | in_progress |
+| T2 | tricky — Coordinate restart acceptance, exact stop, replacement and recovery | viewer/app lifecycle, routes and projections, restart tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-7 | hub, Agents, handoff, project removal and restart tests | done |
 | T3 | tricky — Add Agents restart and show thread queue hold | viewer/pages and app views/threads browser tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-3 | app-views and app-threads browser specs | in_progress |
 | T4 | tricky — Preserve queue entries, restart context and child routing | viewer/app queue, card and lifecycle integration after T2, dedicated queue tests | Standard (hub selects) | | lead messages, session meta, restart queue and hub tests | pending |
 | T5 | Document restart APIs and guide behavior | viewer/app/API.md and docs/guide/ | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-8 | protocol checks and source references | done |
@@ -723,3 +723,9 @@ flowchart TD
 - 2026-12-06 — T1 accepted (band: self): Machine service and name guard checks passed 166/166 in my rerun. The two additional fake-service tests cover overlapping retirement writes and retry after the first write fails.
 - 2026-12-06 — Choice: T5, docs/guide: Give the Agents control its own guide entry and explain restart holds under the existing Threads actions.
 - 2026-12-06 — T5 accepted (band: scout): Protocol rules passed 59/59 and diff check passed. Final integration will remap existing source lines and keep the handoff note focused on export and import advance.
+- 2026-12-06 — Choice: T2, viewer/app/live-restart.js: Own durable restart and its redacted outcome in a dedicated module, separate from ordinary connector startup.
+- 2026-12-06 — Choice: T2, viewer/app/state.js: Publish intent under the existing settings lock and invoke the prepared request synchronously from the durable-write hook.
+- 2026-12-06 — Choice: T2, viewer/app/live-restart.js: Store the public outcome for settled attempts and retain a short history for ended leads. T4 will preserve every replay binding for the current live identity.
+- 2026-12-06 — Choice: T2, viewer/app/sessions.js: Share placement and start-body preparation, persist launch confirmation, and hold a reserved session through adoption.
+- 2026-12-06 — Choice: T2, viewer/app/routes.js: Accepted live requests use HTTP 200 and the outcome object. Stopped-only restart retains HTTP 201.
+- 2026-12-06 — T2 accepted (band: self): Re-ran all seven named viewer suites, 294/294 tests passed. Reviewed the durable launch/adoption checks, live placement proof, permission ordering, and page projection against the Spec. T4 owns remaining queue, held input and same-thread lifecycle integration.
