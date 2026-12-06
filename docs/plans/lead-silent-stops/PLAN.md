@@ -506,7 +506,7 @@ Empty. W1 settled in D6.
 
 ### Round 26 — 2026-12-05
 
-**Lanes:** to be recorded from the start receipts.
+**Lanes:** intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
 
 **Changed since Round 25:** Distinguish first contact from match-to-delivery receipt, preserve lifecycle fields, document the existing processing interval, and explicitly test a blocked bridge logger. Review stays within three timestamps.
 
