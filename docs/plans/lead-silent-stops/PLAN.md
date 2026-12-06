@@ -448,7 +448,7 @@ Empty. W1 settled in D6.
 
 ### Round 22 — 2026-12-05
 
-**Lanes:** to be recorded from the start receipts.
+**Lanes:** intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
 
 **Changed since Round 21:** Replace automatic recovery with metadata-only timing along the existing bridge, machine, and hub paths. Review the full new Spec. The old recovery design and its review record are history.
 
