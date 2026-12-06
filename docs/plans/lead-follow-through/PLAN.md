@@ -75,6 +75,7 @@ Empty.
 | F27 | Resume saved switch and PR work from the evidence of the step already reached. | Machine and lead restarts need the same evidence as uninterrupted work. | review-round-16 |
 | F28 | Commit a switch when its matching readiness arrives and reconcile a saved follow-up by identity. | Lost responses must preserve the chosen account and the original follow-up thread. | review-round-17 |
 | F29 | Move interrupted usage-limit account-switch recovery to **Recover interrupted usage-limit account switches**. | Chat, cards, builds, PRs and ordinary lead restarts can proceed using the existing account-switch lifecycle. | idea-change |
+| F30 | Scope a normal limit continuation to the exact interrupted work and apply the closed-PR checkpoint to every tracked handoff. | New input, withdrawal and restart must preserve the original authority and visibility. | review-round-19 |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -202,16 +203,20 @@ browser-local actions and technical retries as new inputs. A passive context can
    If a linked dependency reaches starter quiet escalation while the lead is offline, persist the
    exact notice even when the system already shows a needs card. Deliver it once after replacement
    if that dependency still owes a result. Supersede it on matching result or terminal outcome.
-5. An account switch or limit-clear continuation binds existing pending or active records and their
-   exact in-flight submit IDs before dispatch, including saved privacy and budgets. A limit event
-   closes no obligation and arms no recovery. Once the original input is confirmed, either delivery
-   order associates the continuation and its accepted end with the same work. Keep the privacy
-   restriction even if acceptance remains uncertain.
+5. When accepting a limit, save the interrupted generation's exact work and in-flight submit
+   identities with that limit, including privacy and budgets. The switch and limit-clear
+   producers use that saved association. Work that arrives afterwards cannot join it.
+   A limit event closes no obligation and arms no recovery. Once the original input is
+   confirmed, either delivery order associates the continuation and its accepted end with the
+   same work. For legacy input without a receipt, derive visibility from the original trusted
+   input class when available. Keep output and tool steps private when the original class
+   or association is uncertain.
    Use the existing switch lifecycle as the producer of the normal readiness continuation.
    The follow-up owns interrupted switch dispatch, machine respawn reconciliation and replay
-   of switch outcomes. On a normal readiness or limit-expiry continuation, check saved work
-   and withdrawal before enqueueing, using a stable queue identity.
-   Retire a continuation solely for withdrawn work. Preserve unrelated eligible work.
+   of switch outcomes. Check saved work and withdrawal before enqueueing and before dispatch.
+   Use a stable queue identity. The trusted prompt names only the authorized work still due and
+   expressly excludes withdrawn work. Retire a continuation solely for withdrawn work and
+   preserve unrelated eligible work. Keep the same restriction when reconciling a late submit.
 
 On restart, tracked decisions use their saved state rather than the recent-message replay
 heuristic. This includes Fix it now, even when its only terminal evidence is the recorded public
@@ -252,13 +257,14 @@ reply in the originating input or a trusted continuation. A later linked decisio
 Earlier updates cannot satisfy it. Keep the disposition provisional until its evidence is visible,
 and cancel a queued reminder on late settlement. One reply can settle several authorized receipts
 only when explicitly named and answered. Repeat submissions are idempotent.
-Before publishing a terminal reply that a tracked fix could not proceed because the PR was closed,
+Before publishing a terminal reply that a tracked PR handoff ended because the PR was closed,
+including an initial build handoff and a tracked fix,
 register the intended public text and observed closed-PR evidence using the authenticated path.
 Bind the digest to that text and exact decision. If registration is pending or refused, reconcile
 its outcome before publishing. On restart, look for the attributed reply first. If absent, the
 remaining action is to report the saved outcome using the registered text in a trusted
-continuation. The text describes what happened when the decision was handled. A later reopening
-does not revive the original press. Settle when the attributed reply is recorded.
+continuation. The text describes what happened when the handoff reached closure. A later
+reopening does not revive that handoff. Settle when the attributed reply is recorded.
 
 Persist wait links with their cards or session requests. Use trusted associations or validated explicit
 receipt IDs. An unlinked action keeps its existing behavior and cannot suspend unrelated tracked work.
@@ -558,6 +564,9 @@ Test lead restart before Done after a Full result and a change to Skip, a closed
 owed when the PR reopens, and a landed member push whose authorized PR is still missing.
 Test an interrupted parent save after creating its required follow-up thread, and a follow-up
 saved before board placement with and without a later user move.
+Test a new input submitted between limit expiry and the continuation timer, a mixed continuation
+after one receipt is withdrawn, a legacy private limit continuation, and initial PR closure
+recorded before restart and replied to after reopening.
 
 Run the affected fixtures in the existing isolated viewer and machine harnesses:
 
@@ -566,6 +575,7 @@ Run the affected fixtures in the existing isolated viewer and machine harnesses:
 - PR readiness, Done, check, post-verification and export: `node --test viewer/test/app-done-gate.test.js viewer/test/app-post-verify.test.js viewer/test/app-handoff.test.js`.
 - Durable submit, turn-end ordering, connector and machine checks: `node --test machine/test/service.test.js machine/test/agy-submit-recovery.test.js machine/test/name-guard.test.js machine/test/connectors-contract.test.js`.
 - Compatibility with the existing account-switch lifecycle: `node --test viewer/test/app-switch.test.js`.
+- Required follow-up placement and restart: `node --test viewer/test/project-board.test.js`.
 - Add any dedicated follow-through test files to the corresponding targeted command and confirm the test picker covers them. Keep synthetic inputs and isolated temp state.
 
 ## Accepted Risks
@@ -912,6 +922,16 @@ Intent review reported no findings.
 **Changed since Round 18:** Split interrupted account-switch recovery into its own follow-up.
 Keep privacy and work bindings on ordinary limit continuations, the existing pending switch
 hold, and the follow-up thread's saved identity and board placement.
+
+Intent review reported no findings.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| Mechanics | major | A newly delivered input can be mistaken for work interrupted by a limit (`viewer/app/sessions.js:663–669,1273–1280`). | upheld | Save work and submit identities at accepted limit and use that exact binding. |
+| Mechanics | major | The original carry-on prompt can resume withdrawn work (`viewer/app/sessions.js:789,920–922`). | upheld | Tell the lead which work is still authorized and to leave withdrawn work alone. |
+| Mechanics | major | Legacy private input may have no receipt to constrain continuation output (`connectors/hub-common.js:103–106,139–143`). | upheld | Use trusted original visibility when available and keep ambiguous output private. |
+| Mechanics | major | An initial build handoff can lose a terminal closed-PR outcome (`protocol/app/lead.md:880–882`). | upheld | Require the same saved closure and attributed reply before settling that handoff. |
+| Mechanics | minor | Targeted checks omit the board suite (`viewer/test/project-board.test.js:94–118,186`). | upheld | Add the existing placement and restart fixtures. |
 
 ## Prior Work
 
