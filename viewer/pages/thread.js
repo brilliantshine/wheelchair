@@ -2916,7 +2916,7 @@
       if (!res.ok) return;
       const out = await res.json();
       accountNames = Object.fromEntries((out.accounts || []).map((a) => [a.id, a.display_name || a.name]));
-      sigs.wait = null; render();
+      sigs.wait = null; refreshLocalDisplays();
     } catch (e) { accountNames = {}; }
   }
   function renderWait() {
@@ -2953,7 +2953,22 @@
   window.addEventListener('scroll', markVisibleNotices, { passive: true });
   window.addEventListener('resize', markVisibleNotices);
   document.addEventListener('visibilitychange', markVisibleNotices);
-  function render({ keepPlace = false } = {}) {
+  function syncComposerControls() {
+    const t = thread();
+    const canSend = canSendNow();
+    document.querySelectorAll('#chat .spot-btn').forEach((b) => { b.style.visibility = canSend ? '' : 'hidden'; });
+    const credBlocked = syncComposerGuard();
+    msgEl.disabled = !canSend || uploading; sendBtn.disabled = !canSend || uploading || credBlocked; $('attach').disabled = !canSend || uploading;
+    const messageLabel = t.assistant ? 'Message the assistant' : t.project_lead ? 'Message the project lead' : 'Message the lead';
+    document.querySelector('label[for=msg]').textContent = messageLabel;
+    msgEl.placeholder = (canSend && credBlocked) ? 'Draft paused before sending…' : (canSend ? messageLabel : (t.archived ? 'Archived' : 'No live lead'));
+  }
+  function refreshLocalDisplays() {
+    if (!data) return;
+    sync('wait', [waitingLine(), accountNames], renderWait);
+    syncComposerControls();
+  }
+  function render({ keepPlace = false, skipChat = false } = {}) {
     if (!data) return;
     // Recorded before the banners and pins above the chat change, so the chat can be put back.
     const place = chatPlace();
@@ -2983,7 +2998,7 @@
       if (groupFocused() || (!verifySaving && (pointerDownInHead || (document.activeElement && document.activeElement.id === 'verification')))) headDirty = true;
       else { sigs.head = headSig; renderHead(); }
     }
-    sync('files', [planRoot(t), slug(), t.archived, data.cards.filter(isArtifact), data.documents, t.imported && t.imported.at, data.cards.filter((c) => c.kind === 'file' || c.kind === 'image').map((c) => [c.id, c.title, c.file, c.name, c.size, c.retracted_at, c.created_at]), t.kept_files, (data.asides || []).map((a) => [a.id, a.anchor && a.anchor.quote, a.graphs])], renderFiles);
+    if (!skipChat) sync('files', [planRoot(t), slug(), t.archived, data.cards.filter(isArtifact), data.documents, t.imported && t.imported.at, data.cards.filter((c) => c.kind === 'file' || c.kind === 'image').map((c) => [c.id, c.title, c.file, c.name, c.size, c.retracted_at, c.created_at]), t.kept_files, (data.asides || []).map((a) => [a.id, a.anchor && a.anchor.quote, a.graphs])], renderFiles);
     if (stubEditing && !canEditStub(t)) {
       stubEditGen++;
       if (stubDirty()) stubRecovery = { reason: 'This stub can no longer be edited because it was started, archived, or handed off. Your unsaved edits are below.', title: stubDraft.title, text: stubDraft.text };
@@ -2997,14 +3012,16 @@
     sync('pinned', [data.pinned, data.cards.map((c) => [c.answered, c.answered_value, c.answered_by, c.retracted_at]), ideaOpen, deferredOpen, progressOpen, pinsFolded, cardErrors, t.handed_off, t.handoff_op, t.imported], renderPinned);
     const nearBottom = place.near;
     let changed = false;
-    const leadNow = leadSession();
-    // Preserve chat text selections until they clear. A double click can select a card's
-    // text while submitting it, and that card still needs to show the saved answer.
-    const chatSig = JSON.stringify([data.items, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, t.imported, t.kept_files, data.cards, data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
-    // An import moving the cutoff (or a hand-off starting) must not wait for the selection:
-    // what came before the import has to leave the chat at once.
-    const cutoff = JSON.stringify([t.imported && t.imported.at, Boolean(t.handed_off)]);
-    if (sigs.chat !== chatSig && (!selectingInChat() || sigs.chatCutoff !== cutoff)) { sigs.chat = chatSig; sigs.chatCutoff = cutoff; changed = renderChat() || changed; }
+    if (!skipChat) {
+      const leadNow = leadSession();
+      // Preserve chat text selections until they clear. A double click can select a card's
+      // text while submitting it, and that card still needs to show the saved answer.
+      const chatSig = JSON.stringify([data.items, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, t.imported, t.kept_files, data.cards, data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
+      // An import moving the cutoff (or a hand-off starting) must not wait for the selection:
+      // what came before the import has to leave the chat at once.
+      const cutoff = JSON.stringify([t.imported && t.imported.at, Boolean(t.handed_off)]);
+      if (sigs.chat !== chatSig && (!selectingInChat() || sigs.chatCutoff !== cutoff)) { sigs.chat = chatSig; sigs.chatCutoff = cutoff; changed = renderChat() || changed; }
+    }
     const workingEl = $('working');
     const working = leadWorking() && !t.archived;
     const workingText = ((t.project_lead ? t.title : t.lead_name) || 'The lead') + ' is working';
@@ -3018,20 +3035,13 @@
     if (noticeOpening && t.assistant) { const first = window.WCNotices.first(id, chatEl); if (first && first.getBoundingClientRect().top < noticeViewportTop()) first.scrollIntoView({ block: 'center' }); noticeOpening = false; }
     markVisibleNotices();
     // Spot-comment buttons follow the composer's eligibility in place (never part of a card's signature).
-    const sendOk = canSendNow();
-    document.querySelectorAll('#chat .spot-btn').forEach((b) => { b.style.visibility = sendOk ? '' : 'hidden'; });
+    syncComposerControls();
     const decision = t.archived || frozen() ? null : data.cards.findLast(isOpenDecision);
     decisionId = decision?.id;
     syncJump();
     const queuedTotal = Math.max(data.queued, pending.filter((p) => !p.sent).length);
     queuedNote.hidden = queuedTotal === 0;
     queuedNote.textContent = queuedTotal + (t.project_lead && !liveLead() ? ' queued: waiting for the lead to start' : ' queued: waiting for the lead to finish its turn');
-    const canSend = canSendNow();
-    const credBlocked = syncComposerGuard();
-    msgEl.disabled = !canSend || uploading; sendBtn.disabled = !canSend || uploading || credBlocked; $('attach').disabled = !canSend || uploading;
-    const messageLabel = t.assistant ? 'Message the assistant' : t.project_lead ? 'Message the project lead' : 'Message the lead';
-    document.querySelector('label[for=msg]').textContent = messageLabel;
-    msgEl.placeholder = (canSend && credBlocked) ? 'Draft paused before sending…' : (canSend ? messageLabel : (t.archived ? 'Archived' : 'No live lead'));
   }
 
   // The newest chat item this page has shown, for the pop-up's unread dot. Only moves forward.
@@ -3045,6 +3055,62 @@
     } catch (e) { /* storage blocked */ }
   }
 
+  const chatEtags = {};
+  function relatedPackageIds(t, list) {
+    const ids = new Set([id]);
+    if (t.package_of) ids.add(t.package_of);
+    if (t.package && Array.isArray(t.package.items)) {
+      for (const item of t.package.items) if (item && item.thread_id) ids.add(item.thread_id);
+    }
+    for (const x of list || []) {
+      if (x.id === id && x.package && Array.isArray(x.package.items)) {
+        for (const item of x.package.items) if (item && item.thread_id) ids.add(item.thread_id);
+      }
+      if (x.id === t.package_of || x.package_of === id) ids.add(x.id);
+    }
+    return ids;
+  }
+  function pickRelatedStages(stages, relIds) {
+    const out = {};
+    for (const tid of [...relIds].sort()) if (tid in stages) out[tid] = stages[tid];
+    return out;
+  }
+  async function refreshPackageInfo(t, renderOnChange) {
+    if (!(t.package || t.package_of)) return;
+    if (!packageSummariesLoading) {
+      packageSummariesLoading = true;
+      fetch(API + '/threads?view=list').then(async (summaryResponse) => {
+        if (!summaryResponse.ok) { packageSummariesLoading = false; return; }
+        const next = (await summaryResponse.json()).threads || [];
+        const related = (list) => list.filter((x) => x.id === id || x.id === t.package_of || x.package_of === id);
+        const changed = JSON.stringify(related(next)) !== JSON.stringify(related(packageSummaries)) || !packageSummariesLoaded;
+        packageSummaries = next;
+        packageSummariesLoaded = true;
+        packageSummariesLoading = false;
+        if (changed) {
+          sigs.head = null; sigs.pinned = null;
+          if (data) render({ skipChat: true });
+        }
+      }).catch(() => { packageSummariesLoading = false; /* keep the last package data; the next poll retries */ });
+    }
+    try {
+      const featureResponse = await fetch(API + '/features');
+      if (featureResponse.ok) {
+        const features = await featureResponse.json();
+        const nextStages = {};
+        for (const key of ['idea', 'planning', 'review', 'ready', 'building', 'verifying', 'done']) {
+          for (const f of features[key] || []) nextStages[f.id] = f.label || (key === 'ready' ? 'Ready to build' : key[0].toUpperCase() + key.slice(1));
+        }
+        const relIds = relatedPackageIds(t, packageSummaries);
+        const stagesChanged = JSON.stringify(pickRelatedStages(packageStages, relIds)) !== JSON.stringify(pickRelatedStages(nextStages, relIds));
+        packageStages = nextStages;
+        if (stagesChanged) {
+          sigs.pinned = null;
+          if (renderOnChange && data) render({ skipChat: true });
+        }
+      }
+    } catch { /* keep the last package data; the next poll retries */ }
+  }
   let pollInFlight = null;
   async function poll(force = false) {
     if (pollInFlight) {
@@ -3058,31 +3124,36 @@
   async function fetchChat() {
     const seq = verifySeq, groupStart = groupSeq;
     try {
-      const res = await fetch(T + '/chat');
+      const headers = {};
+      if (data && chatEtags[id]) headers['If-None-Match'] = chatEtags[id];
+      const res = await fetch(T + '/chat', Object.keys(headers).length ? { headers } : undefined);
+      if (res.status === 304) {
+        if (data && (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq)) return false;
+        if (!data) { delete chatEtags[id]; throw new Error('http 304'); }
+        const etag = res.headers.get('etag');
+        if (etag) chatEtags[id] = etag;
+        await refreshPackageInfo(data.thread, true);
+        if (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq) return false;
+        showError('');
+        let commandCleared = false;
+        for (const k of Object.keys(commandSending)) {
+          if (commandSending[k] === 'refreshing' || commandSending[k] === 'refreshing-stop') {
+            delete commandSending[k];
+            commandCleared = true;
+          }
+        }
+        if (commandCleared) { sigs.chat = null; render(); }
+        else refreshLocalDisplays();
+        return true;
+      }
       const out = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
       // Read before or during a verification change: the next poll has the newer value.
       if (data && (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq)) return false;
-      if (out.thread.package || out.thread.package_of) {
-      if (!packageSummariesLoading) {
-      packageSummariesLoading = true;
-      fetch(API + '/threads?view=list').then(async summaryResponse => {
-        if (!summaryResponse.ok) { packageSummariesLoading = false; return; }
-        const next = (await summaryResponse.json()).threads || [];
-        const related = list => list.filter(x => x.id === id || x.id === out.thread.package_of || x.package_of === id);
-        if (JSON.stringify(related(next)) !== JSON.stringify(related(packageSummaries)) || !packageSummariesLoaded) { sigs.head = null; sigs.pinned = null; }
-        packageSummaries = next;
-        packageSummariesLoaded = true;
-        packageSummariesLoading = false;
-        if (data) render();
-      }).catch(() => { packageSummariesLoading = false; /* keep the last package data; the next poll retries */ });
-      }
-      try {
-        const featureResponse = await fetch(API + '/features');
-        if (featureResponse.ok) { const features = await featureResponse.json(); const nextStages = {}; for (const key of ['idea', 'planning', 'review', 'ready', 'building', 'verifying', 'done']) for (const f of features[key] || []) nextStages[f.id] = f.label || (key === 'ready' ? 'Ready to build' : key[0].toUpperCase() + key.slice(1)); if (JSON.stringify(packageStages) !== JSON.stringify(nextStages)) sigs.pinned = null; packageStages = nextStages; }
-      } catch { /* keep the last package data; the next poll retries */ }
-      }
+      await refreshPackageInfo(out.thread, false);
       if (data && (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq)) return false;
+      const etag = res.headers.get('etag');
+      if (etag) chatEtags[id] = etag; else delete chatEtags[id];
       data = out;
       if (!draftFilesLoaded) loadDraftFiles();
       const waiting = waitingEntries();

@@ -822,3 +822,122 @@ test('pop-up shows an accepted queued message once after a reload', async ({ pag
   await expect(page.locator('.wc-asst-panel .wc-asst-human', { hasText: 'kept in the queue' })).toHaveCount(1);
   await expect(page.locator('.wc-asst-pending')).toHaveCount(0);
 });
+
+test('pop-up uses per-conversation ETag/304, skips unchanged serialization, recovers from errors, and keeps optimistic send', async ({ page }) => {
+  await signIn(page, ctx);
+  await page.evaluate(async () => {
+    const res = await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assistant: 'on', project_leads: 'on' }) });
+    if (!res.ok) throw new Error('preferences ' + res.status);
+  });
+  const asstId = await page.evaluate(async () => (await (await fetch('/wheelchair/api/assistant')).json()).thread);
+  const proj = await ctx.make({ cli: 'claude' });
+  const leadRes = await page.evaluate(async () => {
+    const res = await fetch('/wheelchair/api/project-leads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'hub', path: '/tmp/project' }) });
+    return res.json();
+  });
+  const leadId = leadRes.thread;
+
+  await page.addInitScript(() => {
+    const orig = JSON.stringify;
+    window.__popupSigCalls = { asst: 0, lead: 0 };
+    JSON.stringify = function (val, ...rest) {
+      if (Array.isArray(val) && Array.isArray(val[0])) {
+        if (val[0].some((x) => x && x.text === 'Popup sentinel asst')) window.__popupSigCalls.asst += 1;
+        if (val[0].some((x) => x && x.text === 'Popup sentinel lead')) window.__popupSigCalls.lead += 1;
+      }
+      return orig.call(this, val, ...rest);
+    };
+  });
+
+  const seenIfNoneMatch = { asst: [], lead: [] };
+  const counts304 = { asst: 0, lead: 0 };
+  let asstMode = 'v1';
+  let leadMode = 'v1';
+
+  await page.route(`**/api/threads/${asstId}/chat`, async (route) => {
+    const tag = asstMode === 'v2' ? '"asst-v2"' : '"asst-v1"';
+    const inm = route.request().headers()['if-none-match'] || null;
+    seenIfNoneMatch.asst.push(inm);
+    if (asstMode === 'fail') {
+      await route.fulfill({ status: 500, json: { error: 'asst outage' } });
+      return;
+    }
+    if (inm === tag) {
+      counts304.asst += 1;
+      await route.fulfill({ status: 304, headers: { etag: tag }, body: '' });
+      return;
+    }
+    const response = await route.fetch();
+    const json = await response.json();
+    json.items = [
+      { type: 'human', text: 'Popup sentinel asst', at: OLD },
+      ...(asstMode === 'v2' ? [{ type: 'assistant', text: 'Updated assistant v2', at: NEW }] : []),
+    ];
+    await route.fulfill({ status: 200, headers: { etag: tag }, json });
+  });
+
+  await page.route(`**/api/threads/${leadId}/chat`, async (route) => {
+    const tag = '"lead-v1"';
+    const inm = route.request().headers()['if-none-match'] || null;
+    seenIfNoneMatch.lead.push(inm);
+    if (leadMode === 'fail') {
+      await route.fulfill({ status: 500, json: { error: 'lead outage' } });
+      return;
+    }
+    if (inm === tag) {
+      counts304.lead += 1;
+      await route.fulfill({ status: 304, headers: { etag: tag }, body: '' });
+      return;
+    }
+    const response = await route.fetch();
+    const json = await response.json();
+    json.items = [{ type: 'human', text: 'Popup sentinel lead', at: OLD }];
+    await route.fulfill({ status: 200, headers: { etag: tag }, json });
+  });
+
+  await page.route(`**/api/threads/${asstId}/messages`, (route) => route.fulfill({ status: 200, json: { ok: true, id: 'opt-1', at: NEW } }));
+
+  await page.goto(`${ctx.server.url}/app/thread?id=${proj.id}`);
+  await page.locator('.wc-asst-float').click();
+  const panel = page.locator('.wc-asst-panel');
+  await expect(panel).toContainText('Popup sentinel lead');
+  const leadSigAfterLoad = await page.evaluate(() => window.__popupSigCalls.lead);
+
+  // Switch to Assistant, verify its own validator and 304 behavior.
+  await panel.getByRole('button', { name: 'Assistant' }).click();
+  await expect(panel).toContainText('Popup sentinel asst');
+  const asstSigAfterLoad = await page.evaluate(() => window.__popupSigCalls.asst);
+
+  await expect.poll(() => counts304.asst, { timeout: 10000 }).toBeGreaterThanOrEqual(2);
+  expect(seenIfNoneMatch.asst.slice(1)).toContain('"asst-v1"');
+  expect(seenIfNoneMatch.asst).not.toContain('"lead-v1"');
+  expect(await page.evaluate(() => window.__popupSigCalls.asst)).toBe(asstSigAfterLoad);
+
+  // Error recovery on 304.
+  asstMode = 'fail';
+  await expect(panel.locator('.wc-asst-error')).toContainText('asst outage', { timeout: 8000 });
+  asstMode = 'v1';
+  await expect(panel.locator('.wc-asst-error')).toBeHidden({ timeout: 8000 });
+
+  // Optimistic send still renders even when the follow-up poll returns 304.
+  await panel.getByRole('textbox', { name: 'Message the assistant' }).fill('Optimistic message');
+  await panel.getByRole('button', { name: 'Send' }).click();
+  await expect(panel.locator('.wc-asst-pending')).toContainText('Optimistic message');
+
+  // Changed 200 response updates chat and switches validator to "asst-v2".
+  asstMode = 'v2';
+  await expect(panel).toContainText('Updated assistant v2', { timeout: 10000 });
+  const beforeV2304 = counts304.asst;
+  await expect.poll(() => counts304.asst, { timeout: 10000 }).toBeGreaterThan(beforeV2304);
+  expect(seenIfNoneMatch.asst).toContain('"asst-v2"');
+
+  // Switch back to Lead and confirm its validator remained "lead-v1".
+  await panel.getByRole('button', { name: /lead/i }).click();
+  await expect(panel).toContainText('Popup sentinel lead');
+  const beforeLead304 = counts304.lead;
+  await expect.poll(() => counts304.lead, { timeout: 10000 }).toBeGreaterThan(beforeLead304);
+  expect(seenIfNoneMatch.lead).toContain('"lead-v1"');
+  expect(seenIfNoneMatch.lead).not.toContain('"asst-v1"');
+  expect(seenIfNoneMatch.lead).not.toContain('"asst-v2"');
+  expect(await page.evaluate(() => window.__popupSigCalls.lead)).toBeGreaterThanOrEqual(leadSigAfterLoad);
+});

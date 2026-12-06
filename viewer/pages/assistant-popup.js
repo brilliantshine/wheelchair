@@ -535,6 +535,7 @@
     }
     if (c === cur) render();
   }
+  const chatEtags = {};
   async function poll(which, force = false) {
     const c = which && which.kind ? which : cur;
     if (gone || !c) return false;
@@ -544,13 +545,29 @@
       await c.pollInFlight;
       return poll(c, true);
     }
+    const targetThread = c.thread;
     c.pollInFlight = (async () => {
       try {
-        const res = await fetch(threadApi(c) + '/chat');
+        const headers = {};
+        if (c.data && c.etagThread === targetThread && chatEtags[targetThread]) headers['If-None-Match'] = chatEtags[targetThread];
+        const res = await fetch(threadApi(c) + '/chat', Object.keys(headers).length ? { headers } : undefined);
+        if (res.status === 304) {
+          if (gone || conversations[c.kind] !== c || c.thread !== targetThread) return false;
+          if (!c.data || c.etagThread !== targetThread) { delete chatEtags[targetThread]; throw new Error('http 304'); }
+          const etag = res.headers.get('etag');
+          if (etag) chatEtags[targetThread] = etag;
+          showError(c, '');
+          if (isOpen && c === cur) { setSeen(c, newestAny(c.data, c.kind)); if (!sig) render(); }
+          if (c === cur) syncDot();
+          return true;
+        }
         const out = await res.json().catch(() => ({}));
-        if (gone || conversations[c.kind] !== c) return false;
+        if (gone || conversations[c.kind] !== c || c.thread !== targetThread) return false;
         if (res.status === 404 && (out.detail || out.error) === OFF[c.kind]) { drop(c.kind); return false; }
         if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
+        const etag = res.headers.get('etag');
+        if (etag) chatEtags[targetThread] = etag; else delete chatEtags[targetThread];
+        c.etagThread = targetThread;
         c.data = out; c.newest = newestAt(out, c.kind); reconcile(c);
         if (isOpen && c === cur) { setSeen(c, newestAny(out, c.kind)); showError(c, ''); }
         if (c === cur) { syncDot(); if (isOpen) render(); }

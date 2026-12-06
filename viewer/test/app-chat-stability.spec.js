@@ -171,3 +171,292 @@ test('an entry hidden behind the composer is not the scroll anchor', async ({ pa
   const y = await page.evaluate(() => window.scrollY);
   expect(Math.abs(y - setup.y)).toBeLessThanOrEqual(2);
 });
+
+async function installChatSigCounter(page, sentinelText) {
+  await page.addInitScript((marker) => {
+    const orig = JSON.stringify;
+    window.__chatSigCalls = 0;
+    JSON.stringify = function (val, ...rest) {
+      if (Array.isArray(val) && Array.isArray(val[0]) && val[0].some((x) => x && x.text === marker)) {
+        window.__chatSigCalls += 1;
+      }
+      return orig.call(this, val, ...rest);
+    };
+  }, sentinelText);
+}
+
+test('conditional ETag/304 polls skip full chat serialization and render changed responses', async ({ page }) => {
+  const made = await ctx.make({ cli: 'claude' });
+  await installChatSigCounter(page, 'Sentinel message');
+  const seenIfNoneMatch = [];
+  let version = 1;
+  let poll304Count = 0;
+
+  await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+    const reqHeaders = route.request().headers();
+    seenIfNoneMatch.push(reqHeaders['if-none-match'] || null);
+    const response = await route.fetch();
+    const json = await response.json();
+    const tag = `"v${version}"`;
+    if (reqHeaders['if-none-match'] === tag) {
+      poll304Count += 1;
+      await route.fulfill({ status: 304, headers: { etag: tag }, body: '' });
+      return;
+    }
+    json.items = [
+      { type: 'human', text: 'Sentinel message', at: '2026-01-01T00:00:00.000Z' },
+      ...(version >= 2 ? [{ type: 'assistant', text: 'Updated reply v2', at: '2026-01-01T00:01:00.000Z' }] : []),
+    ];
+    await route.fulfill({ status: 200, headers: { etag: tag }, json });
+  });
+
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await expect(page.locator('#chat')).toContainText('Sentinel message');
+  expect(seenIfNoneMatch[0]).toBeNull();
+  const initialSigCalls = await page.evaluate(() => window.__chatSigCalls);
+  expect(initialSigCalls).toBe(1);
+
+  await expect.poll(() => poll304Count, { timeout: 10000 }).toBeGreaterThanOrEqual(2);
+  expect(seenIfNoneMatch.slice(1)).toEqual(expect.arrayContaining(['"v1"']));
+  expect(await page.evaluate(() => window.__chatSigCalls)).toBe(initialSigCalls);
+
+  version = 2;
+  await expect(page.locator('#chat')).toContainText('Updated reply v2', { timeout: 10000 });
+  const afterUpdateSigCalls = await page.evaluate(() => window.__chatSigCalls);
+  expect(afterUpdateSigCalls).toBe(initialSigCalls + 1);
+
+  const countBeforeV2304 = poll304Count;
+  await expect.poll(() => poll304Count, { timeout: 10000 }).toBeGreaterThan(countBeforeV2304);
+  expect(seenIfNoneMatch).toContain('"v2"');
+  expect(await page.evaluate(() => window.__chatSigCalls)).toBe(afterUpdateSigCalls);
+});
+
+test('304 clears load errors and completes forced command refresh', async ({ page }) => {
+  const made = await ctx.make({ cli: 'claude' });
+  await ctx.patch(made.id, (t) => {
+    t.cards.push({
+      id: 'cmd-1',
+      kind: 'command',
+      title: 'Run check',
+      command: 'echo ok',
+      state: 'waiting',
+      at: '2026-01-01T00:00:00.000Z',
+    });
+  });
+
+  let mode = 'ok';
+  await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+    const reqHeaders = route.request().headers();
+    if (mode === 'fail') {
+      await route.fulfill({ status: 500, json: { error: 'temporary outage' } });
+      return;
+    }
+    if (reqHeaders['if-none-match'] === '"cmd-v1"') {
+      await route.fulfill({ status: 304, headers: { etag: '"cmd-v1"' }, body: '' });
+      return;
+    }
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ status: 200, headers: { etag: '"cmd-v1"' }, json });
+  });
+
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const card = page.locator('#card-cmd-1');
+  await expect(card).toBeVisible();
+
+  // Trigger a load error, then recover via 304.
+  mode = 'fail';
+  await expect(page.locator('#error')).toContainText('temporary outage', { timeout: 8000 });
+  mode = 'ok';
+  await expect(page.locator('#error')).toBeHidden({ timeout: 8000 });
+
+  // Fail a command press + its forced poll so commandSending enters 'refreshing',
+  // then let the next 304 poll complete and clear the pending state.
+  let pressCount = 0;
+  await page.route(`**/api/threads/${made.id}/cards/cmd-1/press`, async (route) => {
+    pressCount += 1;
+    mode = 'fail';
+    await route.abort('failed');
+  });
+  await card.getByRole('button', { name: 'Decline' }).click();
+  await expect.poll(() => pressCount).toBe(1);
+  await expect(card.getByRole('button', { name: 'Decline' })).toBeDisabled({ timeout: 5000 });
+
+  mode = 'ok';
+  await expect(card.getByRole('button', { name: 'Decline' })).toBeEnabled({ timeout: 8000 });
+  await expect(page.locator('#error')).toBeHidden();
+});
+
+test('out-of-order chat response during verification save does not apply data or validator', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const made = await ctx.make({ cli: 'claude' });
+  let chatCalls = 0;
+  let releaseHeld = null;
+  let heldStarted = null;
+  const heldStartedPromise = new Promise((r) => { heldStarted = r; });
+  const seenIfNoneMatch = [];
+
+  await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+    chatCalls += 1;
+    const reqHeaders = route.request().headers();
+    seenIfNoneMatch.push(reqHeaders['if-none-match'] || null);
+    const response = await route.fetch();
+    const json = await response.json();
+    if (chatCalls === 1) {
+      await route.fulfill({ status: 200, headers: { etag: '"v1"' }, json });
+      return;
+    }
+    if (chatCalls === 2) {
+      heldStarted();
+      await new Promise((r) => { releaseHeld = r; });
+      json.items = [{ type: 'assistant', text: 'Stale out-of-order item', at: '2026-01-01T00:05:00.000Z' }];
+      await route.fulfill({ status: 200, headers: { etag: '"v-stale"' }, json });
+      return;
+    }
+    if (reqHeaders['if-none-match'] === '"v1"') {
+      await route.fulfill({ status: 304, headers: { etag: '"v1"' }, body: '' });
+      return;
+    }
+    await route.fulfill({ status: 200, headers: { etag: '"v1"' }, json });
+  });
+
+  let releaseVerify = null;
+  await page.route(`**/api/threads/${made.id}/verification`, async (route) => {
+    await new Promise((r) => { releaseVerify = r; });
+    await route.continue();
+  });
+
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await expect(page.locator('#verification')).toBeVisible();
+
+  await heldStartedPromise;
+  await page.locator('#verification').selectOption('full');
+  await expect.poll(() => Boolean(releaseVerify)).toBe(true);
+  releaseHeld();
+  await page.waitForTimeout(200);
+  releaseVerify();
+
+  await expect.poll(() => chatCalls, { timeout: 10000 }).toBeGreaterThanOrEqual(3);
+  await expect(page.locator('#chat')).not.toContainText('Stale out-of-order item');
+  expect(seenIfNoneMatch).not.toContain('"v-stale"');
+  expect(seenIfNoneMatch.slice(2)).toContain('"v1"');
+});
+
+test('package polls skip full chat comparison on unchanged and unrelated changes, but update relevant roadmap', async ({ page }) => {
+  const pkg = await ctx.make({ cli: 'claude' });
+  await ctx.patch(pkg.id, (t) => {
+    t.title = 'Package Alpha';
+    t.package = { items: [{ title: 'Member One', thread_id: 'member-1', stage: null }] };
+  });
+  await installChatSigCounter(page, 'Package sentinel');
+
+  let unrelatedTitle = 'Unrelated A';
+  let unrelatedStage = 'idea';
+  let memberStage = 'idea';
+  let chat304s = 0;
+
+  await page.route(`**/api/threads/${pkg.id}/chat`, async (route) => {
+    const reqHeaders = route.request().headers();
+    if (reqHeaders['if-none-match'] === '"pkg-v1"') {
+      chat304s += 1;
+      await route.fulfill({ status: 304, headers: { etag: '"pkg-v1"' }, body: '' });
+      return;
+    }
+    const response = await route.fetch();
+    const json = await response.json();
+    json.items = [{ type: 'human', text: 'Package sentinel', at: '2026-01-01T00:00:00.000Z' }];
+    await route.fulfill({ status: 200, headers: { etag: '"pkg-v1"' }, json });
+  });
+
+  await page.route('**/api/threads?view=list', async (route) => {
+    await route.fulfill({
+      status: 200,
+      json: {
+        threads: [
+          { id: pkg.id, title: 'Package Alpha', package: { items: [{ title: 'Member One', thread_id: 'member-1' }] } },
+          { id: 'member-1', title: 'Member One', package_of: pkg.id },
+          { id: 'unrelated-1', title: unrelatedTitle },
+        ],
+      },
+    });
+  });
+
+  await page.route('**/api/features', async (route) => {
+    await route.fulfill({
+      status: 200,
+      json: {
+        idea: [
+          ...(memberStage === 'idea' ? [{ id: 'member-1', label: 'Idea' }] : []),
+          ...(unrelatedStage === 'idea' ? [{ id: 'unrelated-1', label: 'Idea' }] : []),
+        ],
+        building: [
+          ...(memberStage === 'building' ? [{ id: 'member-1', label: 'Building' }] : []),
+          ...(unrelatedStage === 'building' ? [{ id: 'unrelated-1', label: 'Building' }] : []),
+        ],
+      },
+    });
+  });
+
+  await page.goto(`${ctx.server.url}/app/thread?id=${pkg.id}`);
+  await expect(page.locator('.package-roadmap')).toContainText('Idea');
+  const sigCallsAfterLoad = await page.evaluate(() => window.__chatSigCalls);
+  expect(sigCallsAfterLoad).toBe(1);
+
+  // Unchanged 304 poll skips chatSig.
+  await expect.poll(() => chat304s, { timeout: 10000 }).toBeGreaterThanOrEqual(1);
+  expect(await page.evaluate(() => window.__chatSigCalls)).toBe(sigCallsAfterLoad);
+
+  // Unrelated thread summary and stage changes also skip chatSig.
+  unrelatedTitle = 'Unrelated B';
+  unrelatedStage = 'building';
+  const beforeUnrelated = chat304s;
+  await expect.poll(() => chat304s, { timeout: 10000 }).toBeGreaterThanOrEqual(beforeUnrelated + 2);
+  expect(await page.evaluate(() => window.__chatSigCalls)).toBe(sigCallsAfterLoad);
+
+  // Relevant member stage change updates the roadmap on 304 without recomputing chatSig.
+  memberStage = 'building';
+  await expect(page.locator('.package-roadmap')).toContainText('Building', { timeout: 10000 });
+  expect(await page.evaluate(() => window.__chatSigCalls)).toBe(sigCallsAfterLoad);
+});
+
+test('rate-limit banner clears and composer enables when deadline elapses during 304 polls', async ({ page }) => {
+  test.setTimeout(60000);
+  await page.clock.install();
+  const made = await ctx.make({ cli: 'claude' });
+  await installChatSigCounter(page, 'Rate-limit sentinel');
+
+  const futureIso = new Date(Date.now() + 5000).toISOString();
+  let chat304s = 0;
+  await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+    const reqHeaders = route.request().headers();
+    if (reqHeaders['if-none-match'] === '"rl-v1"') {
+      chat304s += 1;
+      await route.fulfill({ status: 304, headers: { etag: '"rl-v1"' }, body: '' });
+      return;
+    }
+    const response = await route.fetch();
+    const json = await response.json();
+    json.items = [{ type: 'human', text: 'Rate-limit sentinel', at: '2026-01-01T00:00:00.000Z' }];
+    json.thread.sessions = [{
+      name: 'wc-rl-lead',
+      role: 'lead',
+      live: true,
+      ready: true,
+      account: 'acct-1',
+      limited_until: futureIso,
+      queue: [],
+    }];
+    await route.fulfill({ status: 200, headers: { etag: '"rl-v1"' }, json });
+  });
+
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await expect(page.locator('#lead-wait')).toBeVisible();
+  await expect(page.locator('#lead-wait')).toContainText('to refill');
+  const sigCallsAfterLoad = await page.evaluate(() => window.__chatSigCalls);
+  expect(sigCallsAfterLoad).toBe(1);
+
+  await page.clock.fastForward(8000);
+  await expect.poll(() => chat304s, { timeout: 10000 }).toBeGreaterThanOrEqual(1);
+  await expect(page.locator('#lead-wait')).toBeHidden({ timeout: 8000 });
+  expect(await page.evaluate(() => window.__chatSigCalls)).toBe(sigCallsAfterLoad);
+});
