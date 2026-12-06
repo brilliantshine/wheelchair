@@ -119,26 +119,31 @@ function listNestedWatchdogs(outerRegistryDir) {
   return listJsonDir(path.join(outerRegistryDir, 'watchdogs'));
 }
 
-function registerActiveFile(registryDir, filePath, pid = process.pid) {
+function registerActiveFile(registryDir, filePath, pid = process.pid, key = `file-${pid}`) {
   if (!registryDir || !filePath) return null;
   const identity = ownership.captureIdentity(pid, { group: false });
   if (!identity) return null;
+  const safeKey = String(key).replace(/[^a-zA-Z0-9._-]/g, '_');
   const record = {
     ...identity,
     file: String(filePath),
+    key: safeKey,
     startedAt: Date.now(),
   };
-  writeJsonAtomic(path.join(registryDir, 'active-files', `file-${pid}.json`), record);
+  writeJsonAtomic(path.join(registryDir, 'active-files', `${safeKey}.json`), record);
   try {
     fs.writeFileSync(path.join(registryDir, 'markers', 'had-active-file'), '1');
   } catch {}
   return record;
 }
 
-function unregisterActiveFile(registryDir, pid = process.pid) {
+function unregisterActiveFile(registryDir, keyOrPid = process.pid) {
   if (!registryDir) return;
+  const safeKey = typeof keyOrPid === 'number'
+    ? `file-${keyOrPid}`
+    : String(keyOrPid).replace(/[^a-zA-Z0-9._-]/g, '_');
   try {
-    fs.unlinkSync(path.join(registryDir, 'active-files', `file-${pid}.json`));
+    fs.unlinkSync(path.join(registryDir, 'active-files', `${safeKey}.json`));
   } catch {}
 }
 
