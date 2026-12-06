@@ -252,7 +252,7 @@ function refreshProjectTools(thread) {
 }
 
 function publicSession(session) {
-  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, restart_hold, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, ...value } = session;
+  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, ...value } = session;
   if (value.queue) value.queue = value.queue.filter(entry => entry.source !== 'consultation');
   if (sign_in_request?.active) value.waiting_for_sign_in = true;
   return value;
@@ -702,7 +702,7 @@ function isCompacting(target) {
   return false;
 }
 function held(target) {
-  return Boolean(isCompacting(target) || target.switching || target.permission_open || target.needs_open || target.restart_hold || Number.isInteger(target.awaiting_turn_end_seq) || (target.limited_until && Date.parse(target.limited_until) > Date.now()));
+  return Boolean(isCompacting(target) || target.switching || target.permission_open || target.needs_open || target.restart_hold || target.retain_queue || Number.isInteger(target.awaiting_turn_end_seq) || (target.limited_until && Date.parse(target.limited_until) > Date.now()));
 }
 
 // `midTurn` skips only the wait for the turn to end; a held or unready session still waits.

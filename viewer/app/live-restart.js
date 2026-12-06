@@ -84,6 +84,7 @@ function isSendNowBlocked(thread, lead) {
   return Boolean(
     isPending(thread)
     || lead?.restart_hold
+    || lead?.retain_queue
     || Number.isInteger(lead?.awaiting_turn_end_seq)
     || (lead?.queue || []).some((entry) => entry.restart_context === true),
   );
@@ -197,6 +198,7 @@ async function findMachineLiveLead(hub, machineName, threadId, leadName, status)
 function latestRootLead(thread) {
   return [...(thread.sessions || [])]
     .filter((s) => s.role === 'lead')
+    .reverse()
     .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0] || null;
 }
 
@@ -212,6 +214,13 @@ function permanentIneligibilityError(hub, thread, op) {
     (s) => s.role === 'lead' && s.live && s.name !== op.replacement_name && !(stoppingExpected && s.name === op.expected_lead),
   );
   if (otherLive) return 'another live lead already exists';
+  const latestNonReplacement = [...(thread.sessions || [])]
+    .filter((s) => s.role === 'lead' && s.name !== op.replacement_name)
+    .reverse()
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0] || null;
+  if (!latestNonReplacement || latestNonReplacement.name !== op.expected_lead) {
+    return 'lead has changed; another lead already exists';
+  }
   return null;
 }
 
@@ -785,6 +794,19 @@ async function canResumeOutgoingDelivery(hub, thread, outgoing) {
   return true;
 }
 
+async function settleOutgoingHold(hub, thread, expectedLeadName) {
+  const outgoing = (thread.sessions || []).find((s) => s.name === expectedLeadName);
+  if (!outgoing) return null;
+  const canResume = await canResumeOutgoingDelivery(hub, thread, outgoing);
+  delete outgoing.restart_hold;
+  if (!canResume) {
+    outgoing.retain_queue = true;
+    return null;
+  }
+  delete outgoing.retain_queue;
+  return outgoing.name;
+}
+
 async function advanceAttemptLocked(hub, id, attemptId) {
   const sessions = require('./sessions.js');
   const quiet = require('./quiet.js');
@@ -805,13 +827,11 @@ async function advanceAttemptLocked(hub, id, attemptId) {
     if (!op.stop_dispatched) {
       const permanentError = await checkPermanentEligibility(hub, thread, op);
       if (permanentError) {
-        const outgoing = (thread.sessions || []).find((s) => s.name === op.expected_lead);
-        const canResume = await canResumeOutgoingDelivery(hub, thread, outgoing);
-        if (canResume) delete outgoing.restart_hold;
+        const deliverTo = await settleOutgoingHold(hub, thread, op.expected_lead);
         const hasLiveLead = (thread.sessions || []).some((s) => s.role === 'lead' && s.live);
         const outcome = settleAttempt(thread, op, { state: 'failed', error: permanentError, recovery: !hasLiveLead });
         await hub.save(thread);
-        stepAction = { done: true, outcome, deliverTo: canResume ? outgoing.name : null };
+        stepAction = { done: true, outcome, deliverTo };
         return;
       }
 
@@ -893,16 +913,14 @@ async function advanceAttemptLocked(hub, id, attemptId) {
       if (dispatch.disconnected) {
         const fresh = await hub.thread(id);
         const freshOp = fresh._live_restart;
-        const outgoing = (fresh.sessions || []).find((s) => s.name === freshOp.expected_lead);
-        const canResume = await canResumeOutgoingDelivery(hub, fresh, outgoing);
-        if (canResume) delete outgoing.restart_hold;
+        const deliverTo = await settleOutgoingHold(hub, fresh, freshOp.expected_lead);
         const hasLiveLead = (fresh.sessions || []).some((s) => s.role === 'lead' && s.live);
         const outcome = settleAttempt(fresh, freshOp, { state: 'failed', error: dispatch.error, recovery: !hasLiveLead });
         await hub.save(fresh);
-        stepAction = { done: true, outcome, deliverTo: canResume ? outgoing.name : null };
+        stepAction = { done: true, outcome, deliverTo };
         return;
       }
-      stepAction = { awaitStop: dispatch.promise, expectedLead: op.expected_lead };
+      stepAction = { awaitStop: dispatch.promise, expectedLead: op.expected_lead, isFirstDispatch: true };
       return;
     }
 
@@ -913,7 +931,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
       'POST',
       { action: 'stop', thread_id: id },
     );
-    stepAction = { awaitStop: sendStop().then((value) => ({ ok: true, value }), (error) => ({ ok: false, error })), expectedLead: op.expected_lead };
+    stepAction = { awaitStop: sendStop().then((value) => ({ ok: true, value }), (error) => ({ ok: false, error })), expectedLead: op.expected_lead, isFirstDispatch: false };
   });
 
   if (stepAction.deliverTo) {
@@ -938,14 +956,13 @@ async function advanceAttemptLocked(hub, id, attemptId) {
         return;
       }
       if (stopError) {
-        if (stopError.status >= 400 && stopError.status < 500) {
-          const outgoing = (thread.sessions || []).find((s) => s.name === op.expected_lead);
-          const canResume = await canResumeOutgoingDelivery(hub, thread, outgoing);
-          if (canResume) delete outgoing.restart_hold;
+        const definitiveRefusal = stepAction.isFirstDispatch && stopError.status >= 400 && stopError.status < 500;
+        if (definitiveRefusal) {
+          const deliverTo = await settleOutgoingHold(hub, thread, op.expected_lead);
           const hasLiveLead = (thread.sessions || []).some((s) => s.role === 'lead' && s.live);
           const outcome = settleAttempt(thread, op, { state: 'failed', error: stopError.message, recovery: !hasLiveLead });
           await hub.save(thread);
-          afterStop = { done: true, outcome, deliverTo: canResume ? outgoing.name : null };
+          afterStop = { done: true, outcome, deliverTo };
           return;
         }
         op.phase = 'stop_pending';
