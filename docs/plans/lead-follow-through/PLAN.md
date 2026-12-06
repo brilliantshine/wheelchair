@@ -70,6 +70,7 @@ Empty.
 | F22 | Use confirmed lifecycle and completion evidence even when a normal turn end or a public verification label is absent. | A stopped session or settled PR should not keep recovery work open. | review-round-12 |
 | F23 | Continue reviewing the agreed plan. | Collin chose Keep going after the latest review pause. | user |
 | F24 | Apply saved-start and exact completion rules across entry points and fix cycles. | First launch, a failed turn, and an after-Done fix need the same restart handling as a planned build. | review-round-13 |
+| F25 | Keep saved cancellation and workflow outcomes authoritative in every restart path. | Later notifications or changed settings should not launch stopped work or repeat settled decisions. | review-round-14 |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -203,6 +204,12 @@ browser-local actions and technical retries as new inputs. A passive context can
    order associates the continuation and its accepted end with the same work. Keep the privacy
    restriction even if acceptance remains uncertain.
 
+On restart, tracked decisions use their saved state rather than the recent-message replay
+heuristic. This includes Fix it now, even when its only terminal evidence is the recorded public
+reply that the PR was closed. A settled press remains history if the PR later reopens. Resume
+only an outstanding decision after revalidating its exact card and current authority.
+Keep the recent-message heuristic for legacy presses with no tracked state.
+
 After a normal accepted end, the retry timer checks outstanding work under the thread lock after
 the existing 30-second quiet grace. Prefer queued user input and valid child results. Respect all
 session-wide delivery holds. Schedule at most one recovery per remaining budget, with an ordinary
@@ -220,6 +227,10 @@ are fenced and reconciled under their original names. Pending archive blocks new
 same-attempt re-dispatch and account placement retries. Confirm stopped or absent at the machine
 before taking the final archive snapshot and completing archive. Keep transient failures on
 the existing Archive retry path and do not rely on the active-thread timer after archive.
+Whenever a saved start loses its authority, fence and reconcile that exact attempt before treating
+it as stopped. A post-verification Skip atomically revokes the bound attempt, blocks placement
+and retry, and uses the same stop-or-absence reconciliation even if initial registration or its
+response is pending. A stale verifier result cannot change a skipped cycle.
 
 ### Links, evidence, and public replies
 
@@ -351,7 +362,9 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   If a PR repair produces the pushed head, use the exact-head verification outcome of the latest
   repair cycle instead of inheriting the child's level. Before push, persist the repair cycle,
   its verification level and outcome, and the exact planned pushed commits and branch or member
-  PR targets with the handoff. On restart, match the pending push record against the remote
+  PR targets with the work record. Use this same pre-push checkpoint for all tracked work that
+  produces a Done, including after-Done fixes and Fix it now without a sub-lead. On restart
+  before the new Done exists, match the pending push record against the remote
   head or heads using the existing PR readiness checks. Use the saved cycle for the confirmed
   push even if its response was lost or the setting changed. If the push did not land, retain
   its pending evidence and follow the existing repair and push rules. Derive remaining Done and
@@ -395,8 +408,14 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   arrived late. After fencing, confirmed machine stop or absence for the original session can
   clear the export hold too. Preserve interrupted outcomes as history. Neither failure nor
   session retirement can trigger normal turn-end recovery or claim completion. Keep export
-  blocked when a possible running turn cannot be ruled out or confirmed ended. Never infer withdrawal from an export attempt
-  or replay the input.
+  blocked when a possible running turn cannot be ruled out or confirmed ended. If the exact
+  accepted generation ended at a limit, reconcile its existing switch or limit-clear continuation
+  under the saved submit links. Cancel undispatched continuation work belonging only to the withdrawn
+  input. For a continuation that may have dispatched, fence or wait for its matching terminal
+  boundary or confirmed stop or absence. Clear the export hold when the original limit boundary
+  was accepted and no linked continuation can still dispatch or run. A mixed continuation must
+  preserve its other work and holds. Withdrawal never arms recovery. Never infer withdrawal from
+  an export attempt or replay the input.
   After ordinary chat has no recovery, queue entry, or active dependency left, its missing
   completion receipt alone does not block export. Treat it as diagnostic history and carry its
   original user text as usual, without implying delivery of an answer or reissuing the request.
@@ -495,6 +514,9 @@ through the authorized assistant Restart action.
 Test saved starts before machine registration and after launch before input acknowledgement,
 matching turn failure after withdrawal, and an after-Done Quick fix whose public verification
 claim is absent and whose later restart uses the saved cycle instead of the new setting.
+Test Skip racing an unresolved verifier launch, export after withdrawal through account switch
+or limit clear, after-Done fix restart after push and before its new Done, and a settled closed-PR
+Fix it now whose PR later reopens.
 
 Run the affected fixtures in the existing isolated viewer and machine harnesses:
 
@@ -770,6 +792,15 @@ Intent review reported no findings.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Mechanics | major | A verifier launch can race the cancellation from Skip. | upheld | Fence and reconcile the exact revoked verifier attempt even before machine registration. |
+| Mechanics | major | Withdrawal can strand export when the original turn ends at a usage limit. | upheld | Reconcile its accepted limit and any linked continuation before clearing the hold. |
+| Mechanics | major | An after-Done fix can lose its governing cycle between push and its next Done. | upheld | Use the same pre-push checkpoint for every tracked completion path. |
+| Mechanics | major | Restart can replay a settled Fix it now when the PR later reopens. | upheld | Use tracked decision state as authority and reserve the heuristic for legacy presses. |
+
+### Round 15 — 2026-12-05
+
+**Changed since Round 14:** Fence verifier starts after Skip, reconcile limit continuations before
+export, persist after-Done fix evidence before push, and treat settled presses as history on restart.
 
 ## Prior Work
 
