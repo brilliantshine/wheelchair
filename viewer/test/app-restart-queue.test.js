@@ -1126,3 +1126,83 @@ test('(3e) restart_context receipt with only turn_start_seq updates durable floo
   assert.equal(saved.sessions[0].switching, undefined);
   assert.equal(machine.calls.some((c) => c.route.endsWith('/switch')), false);
 });
+
+test('(3f) ordinary mid-turn stale events after restart preserve updates while restart-context replay suppresses all side effects', async () => {
+  const { hub, machine } = await makeFixture();
+  const now = new Date().toISOString();
+  await hub.state.save({
+    id: 't-mixed-stale',
+    title: 'Mixed Stale',
+    machine: 'hub',
+    project: '/tmp/proj',
+    cli: 'claude',
+    sessions: [{
+      name: 'lead-1',
+      role: 'lead',
+      provider: 'claude',
+      account: 'default-claude',
+      live: true,
+      ready: true,
+      turn_ended: true,
+      queue: [
+        { id: 'ctx-1', text: '[wc:context restart] state', source: 'context', restart_context: true, at: now },
+      ],
+    }],
+    cards: [],
+    pinned: {},
+    queues: {},
+    delivered_ids: [],
+  });
+
+  machine.submitHandler = (_route, body) => {
+    if (body.restart_context) return { ok: true, turn_start_seq: 4 };
+    if (body.mid_turn) return { ok: true, turn_end_seq: 8 };
+    return { ok: true };
+  };
+
+  let t = await hub.thread('t-mixed-stale');
+  assert.equal(await sessions.deliver(hub, t, t.sessions[0]), true);
+  await hub.event({
+    thread_id: 't-mixed-stale',
+    session: 'lead-1',
+    type: 'turn-ended',
+    turn_end_seq: 5,
+    delivery_id: 'd-ctx-5',
+  });
+
+  // Start an ordinary turn and interrupt it with Send now (midTurn: true, turn_end_seq: 8)
+  await sessions.enqueue(hub, await hub.thread('t-mixed-stale'), 'lead-1', 'ordinary turn', 'user', false, { save: true, deliver: true });
+  await sessions.enqueue(hub, await hub.thread('t-mixed-stale'), 'lead-1', 'send now', 'user', false, { save: true, deliver: false });
+  t = await hub.thread('t-mixed-stale');
+  assert.equal(await sessions.deliver(hub, t, t.sessions[0], { midTurn: true }), true);
+
+  // Private restart-context floor is not exposed publicly
+  const chat = await api(hub, 'GET', '/threads/t-mixed-stale/chat');
+  assert.equal(Object.hasOwn(chat.body.thread.sessions[0], 'restart_context_min_turn_end_seq'), false);
+
+  // Ordinary stale event (seq 8: > restart_context floor 5, <= min_turn_end_seq 8) preserves metadata while keeping active turn
+  await hub.event({
+    thread_id: 't-mixed-stale',
+    session: 'lead-1',
+    type: 'turn-ended',
+    turn_end_seq: 8,
+    context_tokens: 321,
+    delivery_id: 'd-ordinary-stale-8',
+  });
+  let saved = await hub.thread('t-mixed-stale');
+  assert.equal(saved.sessions[0].turn_ended, false);
+  assert.equal(saved.sessions[0].context_tokens, 321);
+
+  // Replayed restart-context event (seq 5: <= restart_context floor 5) suppresses all side effects
+  await hub.event({
+    thread_id: 't-mixed-stale',
+    session: 'lead-1',
+    type: 'turn-ended',
+    turn_end_seq: 5,
+    context_tokens: 999,
+    delivery_id: 'd-restart-replay-5',
+  });
+  saved = await hub.thread('t-mixed-stale');
+  assert.equal(saved.sessions[0].turn_ended, false);
+  assert.equal(saved.sessions[0].context_tokens, 321);
+});
