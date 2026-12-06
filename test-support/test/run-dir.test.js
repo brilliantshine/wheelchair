@@ -312,3 +312,41 @@ test('vanished leader with matching sid but no anchored surviving member is inel
     try { process.kill(-leaderIdentity.pgid, 'SIGKILL'); } catch {}
   }
 });
+
+test('snapshotGroupMembers preserves verified group identity after leader dies on TERM', async () => {
+  const root = sandbox();
+  const gcPidFile = path.join(root, 'gc-snapshot.pid');
+  const leader = spawn(process.execPath, ['-e', `
+    const fs = require('node:fs');
+    const { spawn } = require('node:child_process');
+    const gc = spawn('/bin/sleep', ['6'], { stdio: 'ignore' });
+    fs.writeFileSync(${JSON.stringify(gcPidFile)}, String(gc.pid));
+    console.log('ready');
+    setTimeout(() => {}, 6000);
+  `], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+
+  await waitLine(leader);
+  const gcPid = Number(fs.readFileSync(gcPidFile, 'utf8').trim());
+  const identity = ownership.captureIdentity(leader.pid, { group: true });
+  // Clear members to simulate capture before descendant spawned, then snapshot while leader is live
+  identity.members = [];
+
+  try {
+    ownership.snapshotGroupMembers(identity);
+    assert.ok(identity.members.some(m => m.pid === gcPid), 'snapshot must record live descendant while leader is live');
+
+    leader.kill('SIGTERM');
+    await exited(leader);
+
+    assert.equal(ownership.verifyIdentity(identity), true, 'snapshotted member must keep group identity verifiable after leader exits');
+    assert.equal(ownership.signalVerified(identity, 'SIGKILL'), true, 'must be able to SIGKILL surviving descendant');
+    const deadline = Date.now() + 2000;
+    while (!ownership.isStopped(gcPid) && Date.now() < deadline) {
+      await new Promise(r => setTimeout(r, 20));
+    }
+    assert.equal(ownership.isStopped(gcPid), true);
+  } finally {
+    try { process.kill(-identity.pgid, 'SIGKILL'); } catch {}
+    try { process.kill(gcPid, 'SIGKILL'); } catch {}
+  }
+});
