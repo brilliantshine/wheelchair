@@ -40,11 +40,11 @@ Source: `viewer/pages/agents.js:232`, `viewer/pages/agents.js:361`, `viewer/page
 
 ### How do I restart a live lead?
 
-On **Agents**, select an eligible live work-thread lead and press **Restart lead** near **Open terminal**. Eligible leads are live root leads with a launched session and a recorded checkout; leads waiting for an account slot, assistant and project lead conversations, archived or handed-off threads, and other agent roles do not show **Restart lead**.
+On **Agents**, select an eligible live work-thread lead and press **Restart lead** near **Open terminal**. Eligible leads are live root leads with a launched session and a recorded checkout. Leads waiting for an account slot, assistant and project lead conversations, archived or handed-off threads, and other agent roles do not show **Restart lead**.
 
-Confirm before interrupting the current turn: **Confirm restart** ends the current turn and starts a fresh lead in the same thread while keeping the thread, conversation, queued messages, and saved work; **Cancel** leaves the lead running. While the restart is in progress, repeat submission is disabled and **Agents** shows **Restarting lead…**.
+**Confirm restart** ends the current turn and starts a fresh lead in the same thread. It keeps the conversation, queued messages, and saved work. **Cancel** leaves the lead running. While the restart is in progress, repeat submission is disabled and **Agents** shows **Restarting lead…**.
 
-On success, **Agents** refreshes and selects the replacement lead (or shows it waiting for an account slot), keeping any selection change you made while waiting. On refusal or failure, the error stays visible through refreshes; if the old lead has already stopped and no replacement started, **Open thread to restart** opens the thread page for the existing stopped-lead recovery.
+On success, **Agents** refreshes and selects the replacement lead (or shows it waiting for an account slot), keeping any selection change you made while waiting. On refusal or failure, the error stays visible through refreshes. If the old lead has already stopped and no replacement started, **Open thread to restart** opens the thread page for the existing stopped-lead recovery.
 
 Source: `viewer/app/API.md:40`, `viewer/app/API.md:200`, `protocol/app/lead.md:1182`, `protocol/app/cards.md:199`, `protocol/app/cards.md:207`
 
