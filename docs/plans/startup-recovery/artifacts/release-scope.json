@@ -1,0 +1,20 @@
+{
+  "form": "side-by-side",
+  "explanation": "Both versions preserve an accepted start through a brief disconnect before launch. The difference is when Wheelchair can identify a sign-in problem. This comparison leaves out how the checks run.",
+  "columns": [
+    {
+      "title": "Ship the basics first",
+      "items": [
+        "Name the provider, account, and machine when the login check confirms sign-out.",
+        "Save the Codex refresh check and its sign-in link for a follow-up."
+      ]
+    },
+    {
+      "title": "Keep the full scope",
+      "items": [
+        "Also explain a Codex refresh refusal when Settings looks signed in.",
+        "Make the longer refresh check safe to run while the machine handles other requests."
+      ]
+    }
+  ]
+}

@@ -41,7 +41,7 @@ esac
 }
 async function hubServer(status = 200, { failAfterStore = false, delay = 0, answer: initialAnswer = {} } = {}) {
   const calls = []; let current = status; const delivered = new Set();
-  const allowed = { idea: ['lead'], done: ['lead'], permit: ['lead'], post_verify: ['lead'], resolve: ['lead'], message: ['lead', 'sub-lead', 'worker', 'mapper'], result: ['worker', 'mapper', 'sub-lead'], progress: ['sub-lead', 'lead'] };
+  const allowed = { idea: ['lead'], done: ['lead'], package_done: ['lead'], permit: ['lead'], post_verify: ['lead'], resolve: ['lead'], message: ['lead', 'sub-lead', 'worker', 'mapper'], result: ['worker', 'mapper', 'sub-lead'], progress: ['sub-lead', 'lead'] };
   const server = http.createServer((request, response) => { let body = ''; request.on('data', c => { body += c; }); request.on('end', () => {
     let code = current; let answer = initialAnswer;
     let payload = {}; try { payload = JSON.parse(body || '{}'); } catch { /* test server records malformed payloads too */ }
@@ -373,7 +373,7 @@ test('permit is relayed synchronously and returns the hub\'s answer', async () =
     assert.equal(cards.filter(file => file.endsWith('.json')).length, 0);
   } finally { await refusedEnv.close(); await refusedHub.close(); }
 });
-for (const kind of ['post_verify', 'resolve']) {
+for (const kind of ['post_verify', 'resolve', 'package_done']) {
   test(`${kind} is never spooled when the hub is unavailable or earlier cards are waiting`, async () => {
     const message = `the ${kind} card was not recorded; try again in a minute`;
     const hub = await hubServer(503); const env = await service(await temp(), { config: { hub_url: hub.url } }); try {
@@ -610,11 +610,11 @@ test('sub-lead plan commits publish build progress without a separate card post'
     const first = await start(env, { role: 'sub-lead', thread_id: 'build-progress', worktree, token: 'build-first' });
     const plan = 'docs/plans/example/PLAN.md';
     const posts = () => hub.calls.filter(call => call.path.endsWith('/cards') && call.status === 200).map(call => JSON.parse(call.body));
-    const save = async (token, statuses, { stage = 'implementing', owner = first.name } = {}) => {
+    const save = async (token, statuses, { stage = 'implementing', owner = first.name, blankBeforeRows = false } = {}) => {
       const rows = statuses.map((status, i) => `| T${i + 1} | Task ${i + 1} | ${owner} | ${status} |`);
       await write(path.join(worktree, plan), [
         `status: ${stage}`, '', '## Implementation Tasks', '', '| # | Objective | Session id | Status |',
-        '|---|---|---|---|', ...rows, '', '## Log', '',
+        '|---|---|---|---|', ...(blankBeforeRows ? [''] : []), ...rows, '', '## Log', '',
       ].join('\n'));
       const response = await api(env, 'POST', '/v1/agent/git',
         { operation: 'commit', paths: [plan], message: 'Update implementation tasks' }, agentHeader(token));
@@ -642,7 +642,7 @@ test('sub-lead plan commits publish build progress without a separate card post'
       thread_id: 'build-progress', worktree, token: 'build-restarted' });
     const reconciled = ['done', 'done', 'done', 'done', 'done', 'pending', 'in_progress'];
     hub.setStatus(503);
-    await save('build-restarted', reconciled, { owner: restarted.name });
+    await save('build-restarted', reconciled, { owner: restarted.name, blankBeforeRows: true });
     assert.equal(posts().at(-1).done, 0);
     hub.setStatus(200);
     await env.instance.drainSpool('cards');
@@ -1204,8 +1204,43 @@ test('statusline posts a live reading and preflight accepts an account directory
     assert.equal(hub.calls.map(c => JSON.parse(c.body)).find(e => e.type === 'usage').reading.five_hour.used, 42);
     const dir = path.join(root, '.wheelchair/accounts/test'); await write(path.join(dir, 'auth.json'), '{}');
     const preflight = await api(env, 'POST', '/v1/preflight', { dir: '~/.wheelchair/accounts/test' }, hubHeader);
-    assert.equal(preflight.status, 200); assert.ok((await fs.stat(path.join(dir, '.wheelchair-refresh.lock'))).isFile());
+    assert.equal(preflight.status, 200); assert.deepEqual(preflight.body, { ok: true, status: 0, stdout: 'preflight: no OAuth tokens (API-key auth?); nothing to do\n', stderr: '' }); assert.ok((await fs.stat(path.join(dir, '.wheelchair-refresh.lock'))).isFile());
   } finally { await env.close(); await hub.close(); process.env.HOME = oldHome; }
+});
+test('preflight preserves its wire shape for success, refusal and spawn failure', async () => {
+  const root = await temp(); const fake = await fakeBin(root, readyClaude);
+  const secret = path.join(root, 'secret'); await write(secret, 'correct-secret\n');
+  const script = `
+    const { MachineService } = require('./machine/service.js');
+    const connectors = require('./connectors');
+    const adapter = connectors.machine('codex');
+    const root = process.argv[1];
+    const service = new MachineService({ stateDir: root + '/state', host: '127.0.0.1', port: 0, secretFile: root + '/secret', win: { procRoot: root, etcRoot: root, runRoot: root } });
+    (async () => {
+      await service.listen();
+      const responses = [];
+      for (const mode of ['success', 'refusal', 'spawn']) {
+        adapter.preflightCommand = () => mode === 'spawn'
+          ? { file: root + '/missing-preflight', args: [] }
+          : { file: process.execPath, args: ['-e', mode === 'success' ? "process.stdout.write('passed')" : "process.stderr.write('refused'); process.exit(2)"] };
+        const response = await fetch('http://127.0.0.1:' + service.server.address().port + '/v1/preflight', {
+          method: 'POST', headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': 'correct-secret' }, body: JSON.stringify({ dir: '~/.wheelchair/accounts/test' })
+        });
+        responses.push({ status: response.status, body: await response.json() });
+      }
+      console.log('RESULT ' + JSON.stringify(responses));
+      await new Promise(resolve => service.server.close(resolve));
+    })().catch(error => { console.error(error); process.exitCode = 1; });
+  `;
+  const child = spawnSync(process.execPath, ['-e', script, root], { encoding: 'utf8', env: { ...process.env, HOME: root, PATH: `${fake.bin}:${process.env.PATH}`, FAKE_LOG: fake.log, FAKE_PANE: fake.pane }, timeout: 30000 });
+  assert.equal(child.status, 0, child.stderr);
+  const line = child.stdout.split('\n').find(value => value.startsWith('RESULT '));
+  assert.ok(line, child.stdout);
+  const [success, refusal, failure] = JSON.parse(line.slice(7));
+  assert.deepEqual(success, { status: 200, body: { ok: true, status: 0, stdout: 'passed', stderr: '' } });
+  assert.deepEqual(refusal, { status: 409, body: { ok: false, status: 2, stdout: '', stderr: 'refused' } });
+  assert.equal(failure.status, 409);
+  assert.deepEqual(failure.body, { ok: false, status: 127, stdout: '', stderr: `spawnSync ${root}/missing-preflight ENOENT` });
 });
 test('login sessions start, expose state, accept code and stay out of session recovery', async () => {
   const root = await temp(), previous = process.env.HOME; process.env.HOME = root;
@@ -1252,7 +1287,7 @@ test('default Claude start preserves complete command and settings', async () =>
     assert.equal(await fs.readFile(flagValue(session.command, '--append-system-prompt-file'), 'utf8'), 'Role: lead\nrole');
     const hook = `'${path.resolve(__dirname, '../hook.sh')}' claude 'wc-t-lead'`;
     const entry = [{ hooks: [{ type: 'command', command: hook }] }];
-    assert.deepEqual(JSON.parse(await fs.readFile(settingsPath, 'utf8')), { cleanupPeriodDays: 30, promptSuggestionEnabled: false, hooks: { Stop: entry, Notification: entry, StopFailure: entry, ...Object.fromEntries(['PreToolUse', 'PostToolUse', 'PostToolUseFailure'].map(name => [name, [{ matcher: '*', hooks: [{ type: 'command', command: hook, async: true }] }]])) }, statusLine: { type: 'command', command: `'${path.resolve(__dirname, '../statusline.sh')}' claude 'wc-t-lead'` } });
+    assert.deepEqual(JSON.parse(await fs.readFile(settingsPath, 'utf8')), { cleanupPeriodDays: 30, promptSuggestionEnabled: false, hooks: { Stop: entry, Notification: entry, StopFailure: entry, SubagentStart: entry, SubagentStop: entry, ...Object.fromEntries(['PreToolUse', 'PostToolUse', 'PostToolUseFailure'].map(name => [name, [{ matcher: '*', hooks: [{ type: 'command', command: hook, async: true }] }]])) }, statusLine: { type: 'command', command: `'${path.resolve(__dirname, '../statusline.sh')}' claude 'wc-t-lead'` } });
     const sessionTmpDir = env.instance.tmpCleanup.sessionDir('wc-t-lead');
     const expected = ['env', `PATH=${process.env.PATH || ''}`, 'WHEELCHAIR_LANE=1', 'WHEELCHAIR_SESSION_TOKEN=alpha', `WHEELCHAIR_STATE_DIR=${env.state}`, `WHEELCHAIR_MACHINE_ORIGIN=http://127.0.0.1:${env.instance.config.port}`, `TMPDIR=${sessionTmpDir}`, `CLAUDE_CODE_TMPDIR=${path.join(sessionTmpDir, 'claude-tmp')}`, ...session.command].map(x => `'${x}'`).join(' ');
     assert.ok((await log(env)).includes(`tmux new-session -d -s wc-t-lead -x 200 -y 50 -c ${session.worktree} ${expected}`));
@@ -2761,5 +2796,201 @@ test('legacy, partial, mismatched, invalid-calendar, internal, and compact-ended
   } finally {
     await throwingEnv.close();
     await throwingHub.close();
+  }
+});
+
+test('status reports explicit login_observation, tool_observation and account_inventory without seeding', async t => {
+  const root = await temp();
+  const home = path.join(root, 'home');
+  const bin = path.join(root, 'bin');
+  await fs.mkdir(home, { recursive: true });
+  await fs.mkdir(bin, { recursive: true });
+  const priorHome = process.env.HOME;
+  const priorPath = process.env.PATH;
+  const priorClaude = process.env.CLAUDE_CONFIG_DIR;
+  const priorCodex = process.env.CODEX_HOME;
+  const priorKimi = process.env.KIMI_CODE_HOME;
+  const priorPi = process.env.PI_CODING_AGENT_DIR;
+  process.env.HOME = home;
+  delete process.env.CLAUDE_CONFIG_DIR;
+  delete process.env.CODEX_HOME;
+  delete process.env.KIMI_CODE_HOME;
+  delete process.env.PI_CODING_AGENT_DIR;
+  const writeExe = async (name, body) => write(path.join(bin, name), `#!/bin/sh\n${body}\n`, 0o755);
+  await writeExe('sh', 'exec /bin/sh "$@"');
+  await writeExe('tmux', 'exit 1');
+  await writeExe('claude', 'if [ "$1" = "--version" ]; then if [ -n "${TEST_CLAUDE_VER:-}" ]; then printf "%s\\n" "$TEST_CLAUDE_VER"; else echo "2.1.337 (Claude Code)"; fi; exit 0; fi\nif [ "$1" = "auth" ]; then if [ -n "${TEST_CLAUDE_AUTH:-}" ]; then printf "%s\\n" "$TEST_CLAUDE_AUTH"; else echo \'{"loggedIn":true}\'; fi; exit "${TEST_CLAUDE_EXIT:-0}"; fi');
+  await writeExe('codex', 'if [ "$1" = "--version" ]; then if [ -n "${TEST_CODEX_EMPTY_VER:-}" ]; then exit 0; fi; if [ -n "${TEST_CODEX_SIG_VER:-}" ]; then kill -TERM $$; fi; if [ -n "${TEST_CODEX_STDERR_VER:-}" ]; then echo "diagnostic stderr" >&2; exit 0; fi; if [ -n "${TEST_CODEX_BAD_VER:-}" ]; then echo fail >&2; exit 1; fi; if [ -n "${TEST_CODEX_VER:-}" ]; then printf "%s\\n" "$TEST_CODEX_VER"; else echo "codex-cli 0.172.0"; fi; exit 0; fi\nif [ "$1" = "login" ]; then if [ -n "${TEST_CODEX_SIG_LOGIN:-}" ]; then kill -TERM $$; fi; if [ -n "${TEST_CODEX_OUT:-}" ]; then printf "%s\\n" "$TEST_CODEX_OUT"; fi; if [ -n "${TEST_CODEX_STDERR:-}" ]; then printf "%s\\n" "$TEST_CODEX_STDERR" >&2; fi; exit "${TEST_CODEX_EXIT:-0}"; fi');
+  await writeExe('agy', 'if [ "$1" = "--version" ]; then echo "1.5.25"; exit 0; fi\nif [ "$1" = "models" ]; then if [ -n "${TEST_AGY_SIG_LOGIN:-}" ]; then kill -TERM $$; fi; if [ -n "${TEST_AGY_OUT:-}" ]; then printf "%s\\n" "$TEST_AGY_OUT"; fi; if [ -n "${TEST_AGY_ERR:-}" ]; then printf "%s\\n" "$TEST_AGY_ERR" >&2; fi; exit "${TEST_AGY_EXIT:-0}"; fi');
+  process.env.PATH = bin;
+  const machine = new MachineService({ win: noWsl, stateDir: path.join(root, 'state') });
+  try {
+    // 1. Absent ~/.wheelchair/accounts root is complete with empty slots and never seeded by status.
+    process.env.TEST_CODEX_OUT = 'Logged in using ChatGPT';
+    process.env.TEST_AGY_OUT = 'Fetching available models...\ngemini-3.8-flash-high\tGemini 3.8 Flash (High)';
+    let s = machine.status();
+    assert.deepEqual(s.account_inventory, { complete: true, slots: [] });
+    assert.equal(await fs.access(path.join(home, '.wheelchair', 'accounts')).then(() => true, () => false), false);
+    assert.equal(s.claude.tool_observation, 'ready');
+    assert.equal(s.codex.tool_observation, 'ready');
+    assert.equal(s.agy.tool_observation, 'ready');
+    assert.equal(s.kimi.tool_observation, 'missing');
+    assert.equal(s.pi.tool_observation, 'missing');
+    const byId = id => s.accounts.find(a => a.id === id);
+    assert.equal(byId('default-claude').login_observation, 'signed_in');
+    assert.equal(byId('default-gpt').login_observation, 'signed_in');
+    assert.equal(byId('default-gemini').login_observation, 'signed_in');
+    assert.equal('login_observation' in byId('default-kimi'), false);
+    assert.equal(byId('default-kimi').logged_in, false);
+    assert.equal(byId('default-openrouter').login_observation, 'signed_out');
+
+    // Codex API key sign-in form.
+    process.env.TEST_CODEX_OUT = 'Logged in using an API key';
+    s = machine.status();
+    assert.equal(byId('default-gpt').logged_in, true);
+    assert.equal(byId('default-gpt').login_observation, 'signed_in');
+
+    for (const line of ['API key configured - sk-...fake', 'Logged in using an API key - sk-...fake', 'Logged in using access token', 'Logged in using personal access token', 'Logged in using Amazon Bedrock API key', 'Logged in using Amazon Bedrock AWS access keys']) {
+      delete process.env.TEST_CODEX_OUT;
+      process.env.TEST_CODEX_STDERR = line;
+      s = machine.status();
+      assert.equal(byId('default-gpt').login_observation, 'signed_in');
+      assert.equal(JSON.stringify(byId('default-gpt')).includes('sk-...fake'), false);
+    }
+    delete process.env.TEST_CODEX_STDERR;
+
+    // 2. Provider-specific sign-out formats (exit 1 with JSON loggedIn:false, exact Not logged in, agy fixture).
+    delete process.env.TEST_CODEX_OUT;
+    delete process.env.TEST_AGY_OUT;
+    process.env.TEST_CLAUDE_AUTH = '{"loggedIn":false}';
+    process.env.TEST_CLAUDE_EXIT = '1';
+    process.env.TEST_CODEX_STDERR = 'Not logged in';
+    process.env.TEST_CODEX_EXIT = '1';
+    process.env.TEST_AGY_ERR = 'Fetching available models...\nError: Please sign in to view available models. Launch the CLI without arguments to sign in.';
+    process.env.TEST_AGY_EXIT = '1';
+    s = machine.status();
+    assert.equal(byId('default-claude').logged_in, false);
+    assert.equal(byId('default-claude').login_observation, 'signed_out');
+    assert.equal(byId('default-gpt').logged_in, false);
+    assert.equal(byId('default-gpt').login_observation, 'signed_out');
+    assert.equal(byId('default-gemini').logged_in, false);
+    assert.equal(byId('default-gemini').login_observation, 'signed_out');
+
+    // 3. Malformed/failed/signaled/empty/broad-substring probe and version outputs remain unknown (omitted), keeping legacy logged_in.
+    process.env.TEST_CLAUDE_AUTH = 'not-json';
+    process.env.TEST_CLAUDE_EXIT = '1';
+    process.env.TEST_CODEX_STDERR = 'Error: Not logged in to proxy';
+    process.env.TEST_CODEX_EXIT = '1';
+    process.env.TEST_AGY_ERR = 'Error: Please sign in later';
+    process.env.TEST_AGY_EXIT = '1';
+    process.env.TEST_CODEX_BAD_VER = '1';
+    process.env.TEST_CLAUDE_VER = 'not a version';
+    s = machine.status();
+    assert.equal('login_observation' in byId('default-claude'), false);
+    assert.equal('login_observation' in byId('default-gpt'), false);
+    assert.equal('login_observation' in byId('default-gemini'), false);
+    assert.equal('tool_observation' in s.codex, false);
+    assert.equal(s.claude.installed, true);
+    assert.equal(s.claude.version, 'not a version');
+    assert.equal('tool_observation' in s.claude, false);
+    delete process.env.TEST_CODEX_BAD_VER;
+    delete process.env.TEST_CLAUDE_VER;
+
+    process.env.TEST_CODEX_EMPTY_VER = '1';
+    process.env.TEST_CODEX_OUT = '';
+    process.env.TEST_CODEX_STDERR = '';
+    process.env.TEST_CODEX_EXIT = '0';
+    process.env.TEST_AGY_OUT = '';
+    process.env.TEST_AGY_ERR = '';
+    process.env.TEST_AGY_EXIT = '0';
+    s = machine.status();
+    assert.equal('tool_observation' in s.codex, false);
+    assert.equal(byId('default-gpt').logged_in, true);
+    assert.equal('login_observation' in byId('default-gpt'), false);
+    assert.equal(byId('default-gemini').logged_in, true);
+    assert.equal('login_observation' in byId('default-gemini'), false);
+    delete process.env.TEST_CODEX_EMPTY_VER;
+
+    // Antigravity retains stdout-only logged_in when stderr has Please sign in, but omits login_observation.
+    process.env.TEST_AGY_OUT = 'Fetching available models...\ngemini-3.8-flash-high\tGemini 3.8 Flash (High)';
+    process.env.TEST_AGY_ERR = 'Please sign in';
+    process.env.TEST_AGY_EXIT = '0';
+    process.env.TEST_CODEX_STDERR_VER = '1';
+    s = machine.status();
+    assert.equal(byId('default-gemini').logged_in, true);
+    assert.equal('login_observation' in byId('default-gemini'), false);
+    assert.equal(s.codex.version, 'diagnostic stderr');
+    assert.equal('tool_observation' in s.codex, false);
+    delete process.env.TEST_CODEX_STDERR_VER;
+    delete process.env.TEST_AGY_ERR;
+
+    // Signaled version and login checks stay unknown.
+    process.env.TEST_CODEX_SIG_VER = '1';
+    process.env.TEST_CODEX_SIG_LOGIN = '1';
+    process.env.TEST_AGY_SIG_LOGIN = '1';
+    s = machine.status();
+    assert.equal('tool_observation' in s.codex, false);
+    assert.equal(byId('default-gpt').logged_in, false);
+    assert.equal('login_observation' in byId('default-gpt'), false);
+    assert.equal(byId('default-gemini').logged_in, false);
+    assert.equal('login_observation' in byId('default-gemini'), false);
+    delete process.env.TEST_CODEX_SIG_VER;
+    delete process.env.TEST_CODEX_SIG_LOGIN;
+    delete process.env.TEST_AGY_SIG_LOGIN;
+
+    // Signaled or non-1 command -v exit does not claim missing.
+    await writeExe('sh', 'exit 2');
+    const nonOne = machine.cliStatus('claude', { logged_in: false });
+    assert.deepEqual(nonOne, { installed: false, logged_in: false });
+    await writeExe('sh', 'kill -TERM $$');
+    const signaled = machine.cliStatus('claude', { logged_in: false });
+    assert.deepEqual(signaled, { installed: false, logged_in: false });
+    await writeExe('sh', 'exec /bin/sh "$@"');
+
+    // 4. Valid seeded slot + unverified valid-name entries (missing marker, bad JSON, regular file) + invalid names.
+    const accountsRoot = path.join(home, '.wheelchair', 'accounts');
+    await write(path.join(accountsRoot, 'work', 'wheelchair-account.json'), JSON.stringify({ id: 'work', cli: 'codex' }));
+    await fs.mkdir(path.join(accountsRoot, 'unseeded-dir'), { recursive: true });
+    await write(path.join(accountsRoot, 'bad-marker', 'wheelchair-account.json'), '{not-json');
+    await write(path.join(accountsRoot, 'file-slot'), 'blocking-file');
+    await fs.mkdir(path.join(accountsRoot, 'INVALID_NAME'), { recursive: true });
+    s = machine.status();
+    assert.deepEqual(s.account_inventory, { complete: true, slots: ['bad-marker', 'file-slot', 'unseeded-dir', 'work'] });
+    assert.ok(s.accounts.some(a => a.id === 'work' && a.cli === 'codex'));
+    assert.equal(s.accounts.some(a => ['bad-marker', 'file-slot', 'unseeded-dir', 'INVALID_NAME'].includes(a.id)), false);
+
+    // 5. Unreadable accounts root marks inventory incomplete.
+    if (process.getuid?.() !== 0) {
+      await fs.chmod(accountsRoot, 0o000);
+      s = machine.status();
+      assert.deepEqual(s.account_inventory, { complete: false, slots: [] });
+      await fs.chmod(accountsRoot, 0o755);
+    } else t.diagnostic('chmod unreadable accounts root check skipped as root');
+  } finally {
+    delete process.env.TEST_CLAUDE_AUTH;
+    delete process.env.TEST_CLAUDE_EXIT;
+    delete process.env.TEST_CODEX_STDERR;
+    delete process.env.TEST_CODEX_EXIT;
+    delete process.env.TEST_AGY_OUT;
+    delete process.env.TEST_AGY_EXIT;
+    delete process.env.TEST_CODEX_BAD_VER;
+    delete process.env.TEST_CODEX_EMPTY_VER;
+    process.env.HOME = priorHome;
+    process.env.PATH = priorPath;
+    for (const [k, v] of [['CLAUDE_CONFIG_DIR', priorClaude], ['CODEX_HOME', priorCodex], ['KIMI_CODE_HOME', priorKimi], ['PI_CODING_AGENT_DIR', priorPi]]) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  }
+});
+
+test('version observations require complete strict semver for each CLI format', () => {
+  const adapters = [
+    [require('../../connectors/agy/machine'), v => v, v => `Antigravity ${v}`],
+    [require('../../connectors/claude/machine'), v => `${v} (Claude Code)`],
+    [require('../../connectors/codex/machine'), v => `codex-cli ${v}`],
+  ];
+  for (const [adapter, ...formats] of adapters) for (const format of formats) {
+    for (const value of ['1.5.25', '1.2.3-rc.1+build.02', '0.0.0-alpha-01']) assert.equal(adapter.versionObservation({ stdout: format(value) }), 'ready', format(value));
+    for (const value of ['1.05.2', '1.2.3-01', '1.2.3-alpha..1', '1.2.3+', '1.2.3+build.', '1.2.3 trailing', '1.2.3\nextra']) assert.equal(adapter.versionObservation({ stdout: format(value) }), null, format(value));
   }
 });

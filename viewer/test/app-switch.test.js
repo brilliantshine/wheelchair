@@ -164,3 +164,27 @@ test('lead reserve holds a worker back', async () => {
   assert.equal(await chooseSwitch(c.hub, c.thread, { provider: 'claude', role: 'worker' }), null);
   assert.equal((await chooseSwitch(c.hub, c.thread, { provider: 'claude', role: 'lead' })).account.id, 'second');
 });
+
+test('forecast holds the immediate worker switch; the original session expiry still continues it', async (t) => {
+  const now = Date.now(), hour = 3600000, at = ms => new Date(ms).toISOString();
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const c = await fixture('claude');
+  await settings.update(c.hub, s => { s.lead_order = ['claude']; s.margin = 30; s.held_back.worker = true; });
+  const reset = at(now + 10 * hour);
+  for (const [ago, used] of [[9.1, 31], [7.6, 37], [6.1, 43], [4.6, 49], [3.1, 55], [1.6, 61], [0.1, 67]]) {
+    await usage.recordProbe(c.hub, { account: 'default-claude', at: at(now - ago * hour), week: { used, resets_at: reset } }, { publishCurrent: false });
+  }
+  await usage.record(c.hub, { account: 'second', at: at(now - hour), week: { used: 67, resets_at: reset } });
+  let thread = await c.hub.thread(c.thread.id); thread.sessions[0].role = 'worker'; await c.hub.save(thread);
+  const sessionLimit = at(now + hour), probeLimit = at(now + 3 * hour);
+  await usage.recordProbe(c.hub, { account: 'default-claude', at: at(now), limited_until: probeLimit }, { publishCurrent: false });
+  await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'limit-hit', limited_until: sessionLimit });
+  assert.equal((await current(c)).limited_until, sessionLimit);
+  assert.equal((await usage.placementReadings(c.hub))['default-claude'].limited_until, probeLimit);
+  assert.equal(c.calls.some(x => x.path.endsWith('/switch')), false);
+  t.mock.timers.setTime(now + hour);
+  await sessions.releaseLimits(c.hub);
+  assert.deepEqual(c.submits, ['Continue.']);
+  assert.equal(c.calls.some(x => x.path.endsWith('/switch')), false);
+  assert.equal((await usage.placementReadings(c.hub))['default-claude'].limited_until, probeLimit);
+});

@@ -1066,6 +1066,27 @@ test.describe('one place for sign-in, usage and each draft', () => {
     expect(lines).toBeLessThan(1.5);
   });
 
+  test('the account card and the table show the freshest weekly window; null hides it and absent is the snapshot', async ({ page }) => {
+    const hour = (n) => new Date(Date.now() + n * 3600000).toISOString();
+    const body = usageBody('signed_in', ['hub'], { at: hour(-5), five_hour: { used: 42, resets_at: hour(2) }, week: { used: 61, resets_at: hour(60) } });
+    const [a] = body.providers.claude.accounts;
+    a.weekly = { used: 90, resets_at: hour(60) };
+    body.providers.claude.accounts.push({ ...a, id: 'cleared', name: 'Cleared', weekly: null }, { ...a, id: 'old', name: 'Old' });
+    delete body.providers.claude.accounts[2].weekly;
+    await page.route('**/api/usage', (r) => r.fulfill({ json: body }));
+    await openPage(page, context, '/app/settings#providers');
+    await expect(acct(page, 'default-claude').locator('.acct-usage')).toHaveText(/^5-hour 42% used \(as of [^)]+\) · week 90% used$/);
+    await expect(acct(page, 'cleared').locator('.acct-usage')).toHaveText(/^5-hour 42% used \(as of [^)]+\)$/);
+    await expect(acct(page, 'old').locator('.acct-usage')).toHaveText(/^5-hour 42% used · week 61% used · as of [^·]+$/);
+    await goTo(page, 'usage');
+    const claude = page.locator('.usage-prov[data-provider="claude"]');
+    await claude.locator('.usage-toggle').click();
+    const week = (id) => claude.locator(`tr[data-account="${id}"] td[data-label="Week used"]`);
+    await expect(week('default-claude')).toHaveText('90%');
+    await expect(week('cleared')).toHaveText('–');
+    await expect(week('old')).toHaveText('61%');
+  });
+
   test('the per-account table draws a bar for each window and account cards draw none', async ({ page }) => {
     const hour = (n) => new Date(Date.now() + n * 3600000).toISOString();
     const body = usageBody('signed_in', ['hub'], { at: hour(0), five_hour: { used: 42, resets_at: hour(2) }, week: { used: 61, resets_at: hour(60) } });
@@ -1182,7 +1203,7 @@ test.describe('one place for sign-in, usage and each draft', () => {
     await page.locator('#bal-leave').fill('33');
     await page.locator('#bal-save').click();
     await expect(page.locator('#bal-save-lead')).toHaveAttribute('aria-label', 'Save GPT for leads');
-    await expect(page.locator('.balancing')).toContainText('When GPT is projected to have less than this left at refill');
+    await expect(page.locator('.balancing')).toContainText('When GPT is estimated to have less than this left at refill');
     await expect(page.locator('.balancing')).toContainText('Held back when GPT runs short');
     await expect(page.locator('#bal-leave')).toHaveValue('33');
     expect(Object.keys(saved[0]).sort()).toEqual(['held_back', 'leave', 'margin', 'notify_below', 'save_for_leads', 'within']);
@@ -1216,7 +1237,7 @@ test.describe('one place for sign-in, usage and each draft', () => {
     await goTo(page, 'usage');
     await expect(page.locator('#bal-save-lead')).toHaveAttribute('aria-label', 'Save GPT for leads');
     await expect(page.locator('.balancing')).toContainText('Save GPT for leads');
-    await expect(page.locator('.balancing')).toContainText('When GPT is projected');
+    await expect(page.locator('.balancing')).toContainText('When GPT is estimated');
     await expect(page.locator('.balancing')).toContainText('Held back when GPT runs short');
     await expect(page.locator('#bal-leave')).toHaveValue('33');
   });
@@ -1303,6 +1324,71 @@ test.describe('one place for sign-in, usage and each draft', () => {
     await page.locator('#add-name').fill('Spare');
     await page.locator('.add-form button[type="submit"]').click();
     await expect(status).toHaveText('Signed in');
+  });
+
+  test('duplicate account names under one provider qualify row and sign-in labels and invoke exact pair', async ({ page }, testInfo) => {
+    const machines = ['hub', 'node-2'];
+    const posts = [];
+    const accounts = [
+      { id: 'work-a', provider: 'gpt', name: 'Work', plan: 'unknown', weight: 1, paused: false },
+      { id: 'work-b', provider: 'gpt', name: 'Work', plan: 'unknown', weight: 1, paused: false },
+      { id: 'claude-work', provider: 'claude', name: 'Work', plan: 'unknown', weight: 1, paused: false },
+    ];
+    await idle(page);
+    await patchSettings(page, () => ({
+      accounts: accounts.map((a) => ({
+        ...a,
+        display_name: a.provider === 'gpt' ? `${a.name} (${a.id})` : a.name,
+      })),
+    }));
+    await page.route('**/api/harnesses**', (r) => r.fulfill({ json: harnessBody({ machines }) }));
+    await page.route('**/api/usage', (r) => r.fulfill({
+      json: {
+        providers: {
+          claude: {
+            label: 'Claude',
+            left: null,
+            accounts: [{ ...accounts[2], machines: { hub: 'signed_out', 'node-2': 'signed_in' }, reading: null, next: false, reason: '', live_sessions: 0 }],
+          },
+          gpt: {
+            label: 'GPT',
+            left: null,
+            accounts: [
+              { ...accounts[0], machines: { hub: 'signed_out', 'node-2': 'signed_in' }, reading: null, next: false, reason: '', live_sessions: 0 },
+              { ...accounts[1], machines: { hub: 'signed_out', 'node-2': 'signed_out' }, reading: null, next: false, reason: '', live_sessions: 0 },
+            ],
+          },
+        },
+      },
+    }));
+    await page.route('**/api/accounts/*/signin', (r) => {
+      posts.push([new URL(r.request().url()).pathname, r.request().postDataJSON()]);
+      return r.fulfill({ json: {} });
+    });
+    await page.route('**/api/accounts/*/signin/*', (r) => r.fulfill({ json: { state: 'waiting', url: 'https://example.test/login' } }));
+
+    await openPage(page, context, '/app/settings#providers');
+
+    await expect(acct(page, 'work-a').locator('.acct-name')).toHaveText('Work (work-a)');
+    await expect(acct(page, 'work-b').locator('.acct-name')).toHaveText('Work (work-b)');
+    await expect(acct(page, 'claude-work').locator('.acct-name')).toHaveText('Work');
+
+    await expect(acct(page, 'work-a').getByRole('button', { name: 'Sign in Work (work-a) on hub' })).toBeVisible();
+    const targetBtn = acct(page, 'work-b').getByRole('button', { name: 'Sign in Work (work-b) on node-2' });
+    await expect(targetBtn).toBeVisible();
+
+    await acct(page, 'work-b').getByRole('button', { name: 'Rename' }).click();
+    await expect(acct(page, 'work-b').getByLabel('Account name')).toHaveValue('Work');
+    await acct(page, 'work-b').getByRole('button', { name: 'Cancel' }).click();
+
+    await targetBtn.click();
+    const card = page.locator('.signin-card');
+    await expect(card).toHaveAttribute('data-account', 'work-b');
+    await expect(card).toContainText('Sign in Work (work-b) on node-2');
+    await expect(card.getByRole('link', { name: 'https://example.test/login' })).toBeVisible();
+    expect(posts).toEqual([['/wheelchair/api/accounts/work-b/signin', { machine: 'node-2' }]]);
+
+    await page.screenshot({ path: testInfo.outputPath('duplicate-accounts-signin.png') });
   });
 });
 

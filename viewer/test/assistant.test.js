@@ -746,17 +746,26 @@ test('assistant chat projects archived source notices and public records hide st
     const assistant = (await api(c, '/assistant')).body.thread;
     const file = path.join(c.state, 'threads', `${source.id}.json`);
     const { State } = require('../app/state.js');
-    const state = new State(c.state);
-    await state.updateThread(source.id, t => { t.cards.push({ id: 'notice-done', kind: 'done' }); });
+    const { canonical, record } = require('../app/completion-merges.js');
+    const pr_url = 'https://github.com/o/r/pull/42', head = 'a'.repeat(40);
+    let now = Date.parse('2026-01-01T00:00:00Z');
+    const state = new State(c.state, () => now++);
+    await state.updateThread(source.id, t => { t.cards.push({ id: 'notice-done', kind: 'done', pr_url, head }); });
+    const merged = await state.thread(source.id);
+    record(merged, canonical(merged), [{ pr_url, state: 'MERGED', head }]);
+    await state.save(merged);
     const stored = JSON.parse(await fs.readFile(file, 'utf8'));
-    assert.equal(stored._assistant_notices.length, 1);
+    assert.equal(stored._assistant_notices.length, 2);
+    assert.ok(stored._completion_evidence['done:notice-done'].merged);
     await state.updateThread(source.id, t => { t.archived = true; });
     const chat = (await api(c, `/threads/${assistant}/chat`)).body;
-    const notice = chat.items.find(i => i.id === stored._assistant_notices[0].id);
-    assert.equal(notice.thread, source.id); assert.equal(notice.text, 'Lead posted Done');
+    const notices = chat.items.filter(i => i.type === 'notice' && i.thread === source.id);
+    assert.deepEqual(notices.map(n => n.text), ['Lead posted Done', 'Pull request merged']);
+    assert.deepEqual(notices.map(n => n.id), stored._assistant_notices.map(n => n.id));
     for (const route of ['/threads', '/threads?view=list', `/threads/${source.id}/chat`]) {
       const response = await api(c, route);
-      assert.equal(JSON.stringify(response.body).includes('_assistant_notice'), false, route);
+      assert.equal(response.status, 200, route);
+      assert.doesNotMatch(JSON.stringify(response.body), /_assistant_notice|_completion_/, route);
     }
   } finally { await close(c); }
 });
@@ -833,4 +842,353 @@ test('assistant chat retains notices across hub restart while busy or stopped', 
     chat = (await api(c, `/threads/${assistant}/chat`)).body;
     assert.equal(chat.items.filter(i => i.type === 'notice').length, 2);
   } finally { await close(c); }
+});
+
+test('sign-in notices: (3) initial vs later diagnosis, (12) assistant restart, (13) opt-out and public payload privacy', async (t) => {
+  const c = await setup();
+  try {
+    const balancer = require('../app/balancer.js');
+    const sessions = require('../app/sessions.js');
+    const threads = require('../app/threads.js');
+    const { Hub } = require('../app/hub.js');
+    const hub = new Hub({ stateDir: c.state });
+    const machines = await hub.machines();
+    const machineKey = Object.keys(machines)[0];
+
+    let mode = 'initial-signin';
+    t.mock.method(balancer, 'choose', async (_hub, _thread, role) => {
+      if (role !== 'lead') return { wait: { provider: null, until: new Date(Date.now() + 60000).toISOString(), reason: 'no account has room' } };
+      if (mode === 'initial-signin' || mode === 'later-signin') {
+        return {
+          wait: { provider: 'claude', until: new Date(Date.now() + 60000).toISOString(), reason: 'no claude account has room' },
+          signIn: { target: { provider: 'claude', account: 'default-claude', machine: machineKey }, disproved: false, signedIn: [] },
+        };
+      }
+      if (mode === 'generic-wait') {
+        return {
+          wait: { provider: 'claude', until: new Date(Date.now() + 60000).toISOString(), reason: 'no claude account has room' },
+          signIn: { target: null, disproved: false, signedIn: [] },
+        };
+      }
+      return {
+        provider: 'claude',
+        account: { id: 'default-claude', provider: 'claude', name: 'default' },
+        slot: 'heavy',
+      };
+    });
+
+    // (13a) Assistant opt-out: assistant off emits no sign-in notice.
+    const optedOut = threads.emptyThread({ project: '/tmp/signin-optout', machine: 'hub' });
+    await hub.save(optedOut);
+    await hub.withThread(optedOut.id, async () => {
+      await sessions.startSession(hub, await hub.thread(optedOut.id), { role: 'lead', brief: '', tier: 'top' });
+    });
+    assert.equal(((await hub.thread(optedOut.id))._assistant_notices || []).length, 0);
+
+    // Turn assistant on.
+    await api(c, '/settings/preferences', { method: 'PUT', body: { assistant: 'on' } });
+    const assistantId = (await api(c, '/assistant')).body.thread;
+
+    // (3a) Initial diagnosis replaces generic waiting notice.
+    const initialThread = threads.emptyThread({ project: '/tmp/signin-initial', machine: 'hub' });
+    await hub.save(initialThread);
+    await hub.withThread(initialThread.id, async () => {
+      await sessions.startSession(hub, await hub.thread(initialThread.id), { role: 'lead', brief: '', tier: 'top' });
+    });
+    const initialNotices = (await hub.thread(initialThread.id))._assistant_notices;
+    assert.equal(initialNotices.length, 1);
+    assert.match(initialNotices[0].text, /Settings → AI providers → Accounts → Sign in/);
+    assert.equal(initialNotices.some(n => n.text === 'Lead is waiting to start'), false);
+
+    // (3b) Later diagnosis on already-waiting thread adds its own notice.
+    mode = 'generic-wait';
+    const laterThread = threads.emptyThread({ project: '/tmp/signin-later', machine: 'hub' });
+    await hub.save(laterThread);
+    await hub.withThread(laterThread.id, async () => {
+      await sessions.startSession(hub, await hub.thread(laterThread.id), { role: 'lead', brief: '', tier: 'top' });
+    });
+    assert.deepEqual((await hub.thread(laterThread.id))._assistant_notices.map(n => n.text), ['Lead is waiting to start']);
+    mode = 'later-signin';
+    await sessions.retryWaiting(hub);
+    const laterNotices = (await hub.thread(laterThread.id))._assistant_notices;
+    assert.equal(laterNotices.length, 2);
+    assert.equal(laterNotices[0].text, 'Lead is waiting to start');
+    assert.match(laterNotices[1].text, /Settings → AI providers → Accounts → Sign in/);
+
+    // (13b) Public payload privacy: waiting_for_sign_in true (including dismissed), private sign_in_request omitted.
+    const cardId = (await hub.thread(initialThread.id)).sessions[0].sign_in_request.card_id;
+    await hub.dismiss(initialThread.id, cardId);
+    const chatRes = (await api(c, `/threads/${initialThread.id}/chat`)).body;
+    assert.equal(chatRes.thread.sessions[0].waiting_for_sign_in, true);
+    assert.equal(Object.hasOwn(chatRes.thread.sessions[0], 'sign_in_request'), false);
+    const listRes = (await api(c, '/threads')).body.threads.find(t => t.id === initialThread.id);
+    assert.equal(listRes.sessions[0].waiting_for_sign_in, true);
+    assert.equal(Object.hasOwn(listRes.sessions[0], 'sign_in_request'), false);
+    const leanRes = (await api(c, '/threads?view=list')).body.threads.find(t => t.id === initialThread.id);
+    assert.equal(Object.hasOwn(leanRes.sessions[0], 'sign_in_request'), false);
+    const agentsRes = (await api(c, '/agents')).body.leads.find(l => l.thread_id === initialThread.id);
+    assert.equal(agentsRes.session.waiting_for_sign_in, true);
+    assert.equal(Object.hasOwn(agentsRes.session, 'sign_in_request'), false);
+
+    // (12) Assistant restart preserves new waiting lead's sign-in request while retracting old cards, and emits no assistant notice.
+    await hub.withThread(assistantId, async () => {
+      const current = await hub.thread(assistantId);
+      for (const s of current.sessions.filter(s => s.live)) {
+        s.live = false; s.status = 'stopped';
+      }
+      current.cards.push({ id: 'old-q', kind: 'question', question: 'Old?', answered: false });
+      await hub.save(current);
+    });
+    mode = 'initial-signin';
+    await hub.restartLead(assistantId);
+    const afterAssistant = await hub.thread(assistantId);
+    assert.equal(afterAssistant.cards.find(x => x.id === 'old-q').retracted_note, 'The assistant restarted');
+    const newAssistantReq = afterAssistant.sessions.at(-1).sign_in_request;
+    assert.ok(newAssistantReq?.card_id);
+    assert.equal(afterAssistant.cards.find(x => x.id === newAssistantReq.card_id).retracted_at, undefined);
+    assert.equal((afterAssistant._assistant_notices || []).length, 0);
+  } finally { await close(c); }
+});
+
+test('sign-in notices: a sign-in card and another needs card in one save get their own notices, once', () => {
+  const { derive } = require('../app/assistant-notices.js');
+  const body = 'Sign in to Claude (work) on hearth in Settings → AI providers → Accounts → Sign in, then this lead starts on its own.';
+  const before = { id: 'thr-1', title: 'T', cards: [], sessions: [] };
+  const after = {
+    id: 'thr-1', title: 'T',
+    cards: [
+      { id: 'c-signin', kind: 'needs', title: 'Sign in to Claude', body, waiting_session: 'lead-1', blocker_type: 'sign_in' },
+      { id: 'c-perm', kind: 'needs', title: 'Permission needed', reason: 'permission_prompt' },
+    ],
+    sessions: [{ name: 'lead-1', role: 'lead', status: 'waiting', waiting_reason: 'no account has room' }],
+  };
+  derive(before, after, true, Date.now());
+  const texts = after._assistant_notices.map((n) => n.text);
+  assert.equal(texts.length, 2);
+  assert.ok(texts.includes(body), 'sign-in notice carries the full card body');
+  assert.ok(texts.includes('Permission needed'), 'other need has its own normal notice');
+  assert.equal(texts.includes('Lead is waiting to start'), false);
+  const first = JSON.stringify(after._assistant_notices);
+  // Retry: the same cards are already stored, so a later save adds nothing.
+  const retry = JSON.parse(JSON.stringify(after));
+  derive(after, retry, true, Date.now() + 1000);
+  assert.equal(JSON.stringify(retry._assistant_notices), first);
+});
+
+test('completion notices are scoped, ordered and do not backfill after opt-out', () => {
+  const notices = require('../app/assistant-notices');
+  const completions = require('../app/completion-merges');
+  const url = 'https://github.com/o/r/pull/42';
+  const base = { id: 'source', cards: [], sessions: [] };
+  const first = structuredClone(base);
+  first.cards.push({ kind: 'done', id: 'one', pr_url: url, head: 'a', at: '2026-01-01T00:00:00Z' });
+  const snap = completions.canonical(first);
+  completions.record(first, snap, [{ pr_url: url, state: 'OPEN', head: 'a' }]);
+  notices.derive(base, first, true, 1);
+  assert.deepEqual(first._assistant_notices.map(n => n.text), ['Lead posted Done']);
+  const next = structuredClone(first);
+  next.cards[0].replaced = true;
+  next._completion_pending = [snap];
+  next.cards.push({ kind: 'done', id: 'two', pr_url: url, head: 'b', at: '2026-01-02T00:00:00Z' });
+  completions.record(next, snap, [{ pr_url: url, state: 'MERGED', head: 'a' }]);
+  notices.derive(first, next, true, 2);
+  assert.deepEqual(next._assistant_notices.map(n => n.text), ['Lead posted Done', 'Pull request merged for earlier work (o/r#42) · Done now', 'Lead posted Done']);
+  const disabled = structuredClone(next);
+  const current = completions.canonical(disabled);
+  completions.record(disabled, current, [{ pr_url: url, state: 'MERGED', head: 'b' }]);
+  notices.derive(next, disabled, false, 3);
+  const enabled = structuredClone(disabled);
+  notices.derive(disabled, enabled, true, 4);
+  assert.deepEqual(enabled._assistant_notices, next._assistant_notices);
+});
+
+test('package finish notices cover new finish, stopped, re-finish, disabled interval, historical startup, closing replay, member notices, and privacy', async () => {
+  const { Hub } = require('../app/hub.js');
+  const packages = require('../app/packages.js');
+  const notices = require('../app/assistant-notices.js');
+  const completions = require('../app/completion-merges.js');
+  const dir = await require('./helpers/server.js').makeDir('assistant-package-notices-');
+
+  const prUrl = 'https://github.com/o/r/pull/101';
+  const head = 'a'.repeat(40);
+  const makeMergedMember = (id, coordinatorId, itemId) => {
+    const t = {
+      id, title: `Member ${id}`, project: '/srv/proj', package_of: coordinatorId, package_item: itemId,
+      cards: [{ id: `done-${id}`, kind: 'done', pr_url: prUrl, head, at: '2026-02-01T00:00:00.000Z' }],
+      sessions: [],
+    };
+    const snap = completions.canonical(t);
+    completions.record(t, snap, [{ pr_url: prUrl, state: 'MERGED', head }]);
+    return t;
+  };
+
+  // (1) New finish & (7) existing member notice
+  let now = Date.parse('2026-02-01T00:00:00.000Z');
+  const hub1 = new Hub({ stateDir: dir, now: () => now });
+  await hub1.init();
+  await hub1.state.saveSettings({ assistant: 'on' });
+  await hub1.save({
+    id: 'coord-1', title: 'Package One', project: '/srv/proj',
+    package: { created_at: '2026-02-01T00:00:00.000Z', rev: 1, confirmed_rev: 1, items: [{ id: 'a', title: 'Part A', scope: 's', needs: [], thread: 'mem-1' }], finished_at: null },
+    cards: [], sessions: [],
+  });
+  await hub1.save({ id: 'mem-1', title: 'Part A', project: '/srv/proj', package_of: 'coord-1', package_item: 'a', cards: [], sessions: [] });
+  await hub1.updateThread('mem-1', (t) => {
+    t.cards.push({ id: 'done-1', kind: 'done', pr_url: prUrl, head, at: '2026-02-01T00:01:00.000Z' });
+    completions.record(t, completions.canonical(t), [{ pr_url: prUrl, state: 'MERGED', head }]);
+  });
+  await packages.reconcileCoordinator(hub1, 'coord-1');
+  const coord1 = await hub1.thread('coord-1');
+  const firstFinishAt = coord1.package.finished_at;
+  assert.ok(firstFinishAt);
+  assert.deepEqual(coord1._assistant_notices.map(n => n.text), ['Package finished']);
+  const mem1 = await hub1.thread('mem-1');
+  assert.deepEqual(mem1._assistant_notices.map(n => n.text), ['Pull request merged']);
+
+  // (3) Re-finish: reopen -> retract -> fresh timestamp & notice even within the same clock tick
+  await hub1.updateThread('mem-1', (t) => {
+    t.cards.push({ id: 'prog-1', kind: 'progress', stage: 'build', done: 0, total: 1, machines: [], choice_waiting: false, at: '2026-02-01T00:02:00.000Z' });
+  });
+  await packages.reconcileCoordinator(hub1, 'coord-1');
+  assert.equal((await hub1.thread('coord-1')).package.finished_at, null);
+  await hub1.updateThread('mem-1', (t) => {
+    t.cards[1].retracted_at = '2026-02-01T00:03:00.000Z';
+  });
+  await packages.reconcileCoordinator(hub1, 'coord-1');
+  const coord1Refinish = await hub1.thread('coord-1');
+  assert.ok(coord1Refinish.package.finished_at && coord1Refinish.package.finished_at !== firstFinishAt);
+  assert.deepEqual(coord1Refinish._assistant_notices.map(n => n.text), ['Package finished', 'Package finished']);
+
+  // Non-reconciliation finished_at write (e.g. handoff import/advance) emits no package finish notice
+  await hub1.save({
+    id: 'coord-non-reconcile', title: 'Imported Pkg', project: '/srv/proj',
+    package: { created_at: '2026-02-01T00:00:00.000Z', rev: 1, confirmed_rev: 1, items: [], finished_at: null },
+    cards: [], sessions: [],
+  });
+  await hub1.updateThread('coord-non-reconcile', (t) => {
+    t.package.finished_at = '2026-02-01T00:04:00.000Z';
+  });
+  assert.deepEqual((await hub1.thread('coord-non-reconcile'))._assistant_notices, []);
+
+  // (6) Closing replay leaves the existing package notices alone.
+  await hub1.updateThread('coord-1', t => {
+    t.sessions.push({ name: 'wc-coord-1-lead', role: 'lead', live: true });
+  });
+  const closing = {
+    thread_id: 'coord-1', session: 'wc-coord-1-lead', delivery_id: 'close-1',
+    kind: 'package_done', title: 'Done', shipped: ['A'],
+  };
+  await assert.rejects(() => hub1.acceptCard(closing), /finished_at is required/);
+  await assert.rejects(() => hub1.acceptCard({ ...closing, finished_at: firstFinishAt }), /refresh package status/);
+  closing.finished_at = coord1Refinish.package.finished_at;
+  await hub1.acceptCard(closing);
+  assert.equal((await hub1.acceptCard(closing)).duplicate, true);
+  assert.equal((await hub1.thread('coord-1'))._assistant_notices.length, 2);
+  assert.equal(packages.hasClosing(await hub1.thread('coord-1')), true);
+
+  // (2) Stopped with unopened work -> no finish; then truly finished stopped package -> 'Package stopped'
+  await hub1.save({
+    id: 'coord-stopped', title: 'Stopped Pkg', project: '/srv/proj',
+    package: {
+      created_at: '2026-02-01T00:00:00.000Z', rev: 1, confirmed_rev: 1, stopped_at: '2026-02-01T00:01:00.000Z',
+      items: [{ id: 'a', title: 'A', scope: 's', needs: [], thread: 'mem-s1' }, { id: 'b', title: 'B', scope: 's', needs: [], thread: null }],
+      finished_at: null,
+    },
+    cards: [], sessions: [],
+  });
+  await hub1.save(makeMergedMember('mem-s1', 'coord-stopped', 'a'));
+  await packages.reconcileCoordinator(hub1, 'coord-stopped');
+  const stoppedUnfinished = await hub1.thread('coord-stopped');
+  assert.equal(stoppedUnfinished.package.finished_at, null);
+  assert.deepEqual(stoppedUnfinished._assistant_notices, []);
+  await hub1.updateThread('coord-stopped', (t) => {
+    t.package.items = [{ id: 'a', title: 'A', scope: 's', needs: [], thread: 'mem-s1' }];
+  });
+  await packages.reconcileCoordinator(hub1, 'coord-stopped');
+  const stoppedFinished = await hub1.thread('coord-stopped');
+  assert.ok(stoppedFinished.package.finished_at);
+  assert.deepEqual(stoppedFinished._assistant_notices.map(n => n.text), ['Package stopped']);
+
+  // (4) Disabled interval: no backfill when assistant is turned back on
+  await hub1.state.saveSettings({ assistant: 'off' });
+  await hub1.save({
+    id: 'coord-off', title: 'Off Pkg', project: '/srv/proj',
+    package: { created_at: '2026-02-01T00:00:00.000Z', rev: 1, confirmed_rev: 1, items: [{ id: 'a', title: 'A', scope: 's', needs: [], thread: 'mem-off' }], finished_at: null },
+    cards: [], sessions: [],
+  });
+  await hub1.save(makeMergedMember('mem-off', 'coord-off', 'a'));
+  await packages.reconcileCoordinator(hub1, 'coord-off');
+  assert.ok((await hub1.thread('coord-off')).package.finished_at);
+  assert.deepEqual((await hub1.thread('coord-off'))._assistant_notices, []);
+  await hub1.state.saveSettings({ assistant: 'on' });
+  await hub1.updateThread('coord-off', (t) => { t.title = 'Off Pkg Updated'; });
+  assert.deepEqual((await hub1.thread('coord-off'))._assistant_notices, []);
+
+  // (8) Public privacy: privateFields includes _package_reconcile and package object has no private fields
+  assert.equal(packages.privateFields.has('_package_reconcile'), true);
+  assert.equal('_package_reconcile' in coord1Refinish.package, false);
+  await hub1.close();
+
+  // (5) Historical startup: valid historical finish kept with no notice; stale historical finish cleared
+  const dir2 = await require('./helpers/server.js').makeDir('assistant-package-startup-');
+  const hub2Pre = new Hub({ stateDir: dir2 });
+  await hub2Pre.state.init();
+  await hub2Pre.state.saveSettings({ assistant: 'on' });
+  const writeLegacy = record => fs.writeFile(hub2Pre.state.threadPath(record.id), JSON.stringify(record));
+  const historicalFinish = '2026-02-01T00:01:00.000Z';
+  await writeLegacy({
+    id: 'hist-valid', title: 'Valid Historical', project: '/srv/proj',
+    package: { created_at: '2026-01-01T00:00:00.000Z', rev: 1, confirmed_rev: 1, items: [{ id: 'a', title: 'A', scope: 's', needs: [], thread: 'hist-m1' }], finished_at: historicalFinish },
+    cards: [], sessions: [],
+  });
+  await writeLegacy(makeMergedMember('hist-m1', 'hist-valid', 'a'));
+  await writeLegacy({
+    id: 'hist-stale', title: 'Stale Historical', project: '/srv/proj',
+    package: { created_at: '2026-01-01T00:00:00.000Z', rev: 1, confirmed_rev: 1, items: [{ id: 'a', title: 'A', scope: 's', needs: [], thread: 'hist-m2' }], finished_at: historicalFinish },
+    cards: [], sessions: [],
+  });
+  const staleMember = makeMergedMember('hist-m2', 'hist-stale', 'a');
+  staleMember.cards.push({ id: 'stale-pv', kind: 'post_verify', state: 'finished', at: '2026-02-02T00:00:00.000Z' });
+  await writeLegacy(staleMember);
+  for (const [id, finishedAt] of [['hist-pending', historicalFinish], ['hist-unstamped', null]]) {
+    const member = makeMergedMember(`${id}-member`, id, 'a');
+    if (finishedAt) delete member._completion_evidence;
+    await writeLegacy(member);
+    await writeLegacy({
+      id, title: id, project: '/srv/proj', cards: [], sessions: [],
+      package: { rev: 1, confirmed_rev: 1, items: [{ id: 'a', title: 'A', scope: 's', needs: [], thread: member.id }], finished_at: finishedAt },
+    });
+  }
+  await hub2Pre.close();
+
+  const hub2 = new Hub({ stateDir: dir2 });
+  hub2.pollMerged = async () => {};
+  await hub2.init();
+  const histValid = await hub2.thread('hist-valid');
+  assert.equal(histValid.package.finished_at, historicalFinish);
+  assert.deepEqual(histValid._assistant_notices, []);
+  const histStale = await hub2.thread('hist-stale');
+  assert.equal(histStale.package.finished_at, null);
+  assert.deepEqual(histStale._assistant_notices, []);
+  const staleStates = packages.itemStates(histStale, new Map((await hub2.allThreads()).map(t => [t.id, t])));
+  assert.equal(staleStates[0].state, 'open');
+  assert.equal(staleStates[0].stage, 'awaiting_done');
+  const unstamped = await hub2.thread('hist-unstamped');
+  assert.ok(unstamped.package.finished_at);
+  assert.deepEqual(unstamped._assistant_notices, []);
+  const pending = await hub2.thread('hist-pending');
+  assert.equal(pending.package.finished_at, null);
+  await hub2.updateThread('hist-pending-member', t => {
+    completions.record(t, completions.canonical(t), [{ pr_url: prUrl, state: 'MERGED', head }]);
+  });
+  await packages.reconcileCoordinator(hub2, 'hist-pending');
+  const recovered = await hub2.thread('hist-pending');
+  assert.equal(recovered.package.finished_at, historicalFinish);
+  assert.deepEqual(recovered._assistant_notices, []);
+  // Ensure direct derive never creates a notice on restored finish
+  const restored = structuredClone(histValid);
+  restored._package_reconcile = { restored_finish_at: historicalFinish };
+  notices.derive({ ...histValid, package: { ...histValid.package, finished_at: null } }, restored, true, Date.now());
+  assert.deepEqual(restored._assistant_notices, []);
+  await hub2.close();
 });

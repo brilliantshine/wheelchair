@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "title": "When Wheelchair asks you to sign in",
+  "source": "plan-proposal",
+  "source_detail": "docs/plans/startup-recovery/PLAN.md, Spec 1–2",
+  "explanation": "The sign-in request depends on confirmed account status. Follow the branch for evidence that all eligible, ready accounts are signed out. The picture leaves out how Wheelchair launches the lead.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "close",
+      "label": "Close the request when the blocker ends",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 420
+    },
+    {
+      "id": "evidence",
+      "label": "Check sign-in for eligible, ready accounts",
+      "kind": "decision",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 140
+    },
+    {
+      "id": "ordinary",
+      "label": "Continue the ordinary wait",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "request",
+      "label": "Name the provider, account and machine",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 280
+    },
+    {
+      "id": "wait",
+      "label": "A lead is waiting for an account",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 0
+    }
+  ],
+  "edges": [
+    {
+      "id": "evidence-ordinary",
+      "from": "evidence",
+      "to": "ordinary",
+      "label": "Capacity or unclear evidence",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "evidence-request",
+      "from": "evidence",
+      "to": "request",
+      "label": "All confirmed signed out",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "request-close",
+      "from": "request",
+      "to": "close",
+      "label": "Evidence changes or wait ends",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "wait-evidence",
+      "from": "wait",
+      "to": "evidence",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

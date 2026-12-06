@@ -1,0 +1,8 @@
+{
+  "form": "side-by-side",
+  "explanation": "Both notices need the same check for which work merged. Compare which thread builds that check first. The package's finish, dependency, and archive rules follow the confirmed idea in either case.",
+  "columns": [
+    {"title": "PR notices builds it", "items": ["PR notices adds the shared merge check.", "Package finish notices uses it once it lands."]},
+    {"title": "Package notices builds it", "items": ["Package finish notices adds the shared merge check.", "PR notices can use it once it lands."]}
+  ]
+}

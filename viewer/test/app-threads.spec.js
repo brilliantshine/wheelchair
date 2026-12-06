@@ -1154,6 +1154,66 @@ test.describe('working indicator', () => {
   });
 });
 
+test.describe('sign-in waiting line', () => {
+  test.beforeEach(async ({ page }) => { await signIn(page, ctx); });
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
+  test('shows Waiting for sign-in while waiting_for_sign_in is true and restores refill line when cleared', async ({ page }, testInfo) => {
+    const made = await ctx.make({ cli: 'gpt' });
+    const refillAt = new Date(Date.now() + 3600_000).toISOString();
+    await ctx.patch(made.id, (t) => {
+      t.sessions = [{
+        name: 'wc-wait-lead',
+        role: 'lead',
+        live: true,
+        status: 'waiting',
+        provider: 'gpt',
+        waiting_provider: 'gpt',
+        waiting_until: refillAt,
+        created_at: new Date().toISOString(),
+      }];
+      t.cards.push({
+        id: 'sign-in-literal-label',
+        kind: 'needs',
+        title: 'Sign in to GPT',
+        body: 'Sign in to Team *Backup* on office machine.',
+        blocker_type: 'sign_in',
+        at: new Date().toISOString(),
+        answered: false,
+      });
+    });
+
+    let waitingForSignIn = true;
+    await page.route(`**/api/threads/${made.id}/chat*`, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      if (body.thread && Array.isArray(body.thread.sessions)) {
+        for (const s of body.thread.sessions) {
+          if (s.role === 'lead' && s.status === 'waiting') s.waiting_for_sign_in = waitingForSignIn;
+        }
+      }
+      await route.fulfill({ response, json: body });
+    });
+
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const signInCard = page.locator('.card-needs').filter({ hasText: 'Sign in to GPT' });
+    await expect(signInCard.locator('.md > p')).toHaveText('Sign in to Team *Backup* on office machine.');
+    const waitEl = page.locator('#lead-wait');
+    await expect(waitEl).toBeVisible();
+    await expect(waitEl).toHaveText('Waiting for sign-in');
+    await page.screenshot({ path: testInfo.outputPath('thread-waiting-for-sign-in.png') });
+
+    waitingForSignIn = false;
+    await expect(waitEl).toContainText('Waiting for GPT to refill, about ', { timeout: 10000 });
+
+    await ctx.patch(made.id, (t) => {
+      t.sessions[0].status = 'running';
+      delete t.sessions[0].waiting_until;
+    });
+    await expect(waitEl).toBeHidden({ timeout: 10000 });
+  });
+});
+
 test.describe('threads sidebar controls', () => {
   test.beforeEach(async ({ page }) => { await signIn(page, ctx); });
   test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
@@ -1242,7 +1302,13 @@ test.describe('threads sidebar controls', () => {
     const archivedPart = await make('packages', 'Archived part');
     await stage(merged.id, 'verifying'); await stage(idea.id, 'idea');
     await ctx.post(archivedPart.id, { kind: 'needs', title: 'Stale ask', body: 'Already archived.' });
-    await ctx.patch(merged.id, t => { t.package_of = parent.id; t.package_item = 'a'; t.merge_noticed_url = 'https://example.com/pr/1'; });
+    await ctx.patch(merged.id, t => {
+      const pr_url = 'https://github.com/owner/repo/pull/1';
+      t.package_of = parent.id;
+      t.package_item = 'a';
+      t.cards.push({ id: 'accepted-done', kind: 'done', pr_url, at: '2026-01-01T00:00:00Z' });
+      t.merge_noticed_url = pr_url;
+    });
     await ctx.patch(idea.id, t => { t.package_of = parent.id; t.package_item = 'b'; });
     await ctx.patch(archivedPart.id, t => { t.package_of = parent.id; t.package_item = 'd'; t.archived = true; });
     await ctx.patch(parent.id, t => { t.package = { items: [

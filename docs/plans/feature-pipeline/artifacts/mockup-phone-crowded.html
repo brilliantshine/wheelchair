@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phone 390x844 — Crowded (Capped preview)</title>
+<style>
+:root {
+  --bg: #14161a; --panel: #1c1f25; --panel-2: #23262d; --panel-3: #181a1e; --band: #161a20;
+  --line: #2a2f38; --line-2: #3a3f48;
+  --ink: #e6e8ec; --ink-2: #c5cad3; --dim: #8b929e;
+  --accent: #5b9dd9; --accent-ink: #0e1114; --accent-soft: #1a2230; --accent-line: #3a5778;
+  --accent-text: #7fb4e6; --accent-hi: #a9cdf0; --accent-chip: #1f2b3a;
+  --good: #4ea87b; --good-soft: #1d2a23; --good-text: #8fd0ad;
+  --warn: #d9a441; --warn-bg: #241f15; --warn-line: #5c4a24;
+  --sans: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  --nav-h: 64px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink); font: 14px/1.45 var(--sans); }
+a { color: inherit; text-decoration: none; }
+h1, h2, h3 { margin: 0; }
+
+/* Header */
+#app-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; min-height: 64px; padding: 10px 24px; background: var(--panel); border-bottom: 1px solid var(--line); }
+#app-nav .brand { display: flex; align-items: center; gap: 10px; color: var(--ink); }
+#app-nav .logo { width: 26px; height: 26px; border-radius: 7px; background: var(--accent); color: var(--accent-ink); display: flex; align-items: center; justify-content: center; flex: none; }
+#app-nav .brand-name { font-weight: 700; font-size: 16px; letter-spacing: -.01em; }
+#app-nav .hubline { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); font-size: 12px; color: var(--dim); white-space: nowrap; }
+#app-nav .hubline .mono { font-family: var(--mono); color: var(--ink-2); }
+#app-nav .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); flex: none; }
+#app-nav .seg { display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--bg); border: 1px solid var(--line); }
+#app-nav .seg a { padding: 6px 14px; border-radius: 6px; color: var(--ink-2); font-size: 13px; display: inline-flex; align-items: center; gap: 6px; min-height: 30px; }
+#app-nav .seg a[aria-current="page"] { background: var(--line); color: var(--ink); font-weight: 600; }
+#app-nav .seg .count { color: var(--dim); }
+#app-nav .spacer { flex: 1 1 20px; }
+#app-nav .needs-count { color: var(--warn); font-weight: 600; font-size: 13px; padding: 6px 12px; border-radius: 999px; background: var(--warn-bg); border: 1px solid var(--warn-line); white-space: nowrap; }
+#app-nav .needs-count.none { color: var(--dim); font-weight: 400; background: transparent; border-color: var(--line); }
+
+/* Layout */
+.home { display: flex; min-height: calc(100vh - var(--nav-h)); align-items: stretch; }
+.home-side { flex: 0 0 240px; padding: 20px 16px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
+.side-title { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); padding: 0 10px 8px; }
+.side-rule { height: 1px; background: var(--line); margin: 14px 0; }
+.side-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 10px; border-radius: 8px; color: var(--ink-2); font-size: 14px; }
+.side-row.on { background: var(--panel-2); color: var(--ink); font-weight: 600; }
+.side-row .side-name { flex: 1; min-width: 0; }
+.side-row .side-count { font-size: 12px; color: var(--dim); }
+.side-row .side-count.warn { color: var(--warn); }
+.side-row .side-sub { display: block; font-size: 11px; font-weight: 400; color: var(--dim); }
+.dotmark { width: 7px; height: 7px; border-radius: 50%; background: var(--good); flex: none; display: inline-block; }
+
+.home-main { flex: 1; min-width: 0; padding: 18px 28px 28px; display: flex; flex-direction: column; gap: 22px; }
+.proj-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+.proj-head { flex: 1 1 280px; min-width: 0; }
+.proj-head h1 { font-size: 24px; font-weight: 600; line-height: 1.25; }
+.proj-path { margin: 4px 0 0; font: 12px/1.5 var(--mono); color: var(--dim); }
+.proj-tabs { display: flex; gap: 2px; width: max-content; margin-top: 12px; padding: 3px; border-radius: 9px; background: var(--bg); border: 1px solid var(--line); }
+.proj-tabs .tab { padding: 4px 14px; min-width: 76px; text-align: center; border-radius: 6px; font-size: 13px; color: var(--ink-2); }
+.proj-tabs .tab.on { background: var(--line); color: var(--ink); font-weight: 600; }
+.proj-actions { display: flex; gap: 8px; align-items: center; }
+.btn { font: inherit; font-size: 12px; min-height: 30px; padding: 5px 11px; border-radius: 6px; border: 1px solid var(--line); color: var(--ink-2); display: inline-flex; align-items: center; justify-content: center; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+
+/* Section header */
+.v-features { display: flex; flex-direction: column; min-width: 0; }
+.section-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-bottom: 14px; }
+.section-head h2 { font-size: 18px; font-weight: 600; }
+.section-sub { font-size: 13px; color: var(--dim); }
+.overflow-pill {
+  margin-left: auto; font-size: 11px; font-weight: 600;
+  color: var(--ink-2); background: var(--panel-2); border: 1px solid var(--line-2);
+  padding: 2px 9px; border-radius: 999px;
+}
+
+/* Desktop horizontal stepper rail + populated columns */
+.stages-wrap { position: relative; min-width: 0; }
+.stages-scroll { overflow-x: auto; padding-bottom: 10px; }
+.stages-scroll::-webkit-scrollbar { height: 8px; }
+.stages-scroll::-webkit-scrollbar-track { background: var(--panel-3); border-radius: 999px; }
+.stages-scroll::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 999px; }
+.stages-rail { position: relative; display: flex; align-items: flex-start; gap: 8px; min-width: max-content; width: 100%; }
+.stages-rail::before {
+  content: ''; position: absolute; top: 9px; left: 10px; right: 10px; height: 2px;
+  background: var(--line-2); z-index: 0;
+}
+
+.stage-col { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.stage-col.empty { flex: 0 0 auto; padding-right: 2px; }
+.stage-col.has-items { flex: 1 1 200px; min-width: 196px; max-width: 340px; }
+
+.stage-stop { display: flex; flex-direction: column; gap: 6px; }
+.stage-node {
+  width: 20px; height: 20px; border-radius: 999px; display: flex; align-items: center; justify-content: center;
+  background: var(--bg);
+}
+.stage-dot {
+  width: 10px; height: 10px; border-radius: 999px; background: var(--bg); border: 2px solid var(--line-2);
+}
+.stage-col.has-items .stage-dot {
+  width: 12px; height: 12px; background: var(--accent); border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.stage-col.has-waiting .stage-dot {
+  background: var(--warn); border-color: var(--warn);
+  box-shadow: 0 0 0 3px var(--warn-bg);
+}
+.stage-head { display: flex; align-items: center; gap: 5px; padding: 0 2px; white-space: nowrap; }
+.stage-col.empty .stage-head { opacity: .6; }
+.stage-head h3 { font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.stage-col.has-items .stage-head h3 { font-size: 13px; color: var(--ink); }
+.stage-count { font-size: 11px; color: var(--dim); font-weight: 500; }
+.stage-col.has-items .stage-count {
+  padding: 1px 7px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); color: var(--ink-2);
+}
+.stage-col.has-waiting .stage-count {
+  border-color: var(--warn-line); color: var(--warn); background: var(--warn-bg);
+}
+
+/* Feature cards */
+.v-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.v-card.feature {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.v-card.feature.waiting { border-color: var(--warn-line); }
+.feature-title { font-size: 13px; font-weight: 600; line-height: 1.35; color: var(--ink); overflow-wrap: anywhere; }
+.feature-state { font-size: 12px; color: var(--ink-2); display: flex; align-items: center; gap: 6px; }
+.feature-state.warn { color: var(--warn); font-weight: 500; }
+.feature-meta { font-family: var(--mono); font-size: 11px; color: var(--dim); overflow-wrap: anywhere; }
+
+/* Show all / Show fewer control */
+.show-all-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 100%;
+  padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-3);
+  color: var(--accent-text); font-size: 12px; font-weight: 600; text-align: center;
+}
+.show-all-btn.open { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-hi); }
+
+/* Overflow fade cue on shorter desktop */
+.overflow-fade {
+  position: absolute; top: 0; right: 0; bottom: 10px; width: 52px; pointer-events: none;
+  background: linear-gradient(to left, var(--bg) 20%, transparent);
+}
+
+/* Alternative: fixed-height scrollable column */
+.alt-scroll-box {
+  max-height: 430px; overflow-y: auto; padding-right: 4px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.alt-scroll-box::-webkit-scrollbar { width: 6px; }
+.alt-scroll-box::-webkit-scrollbar-track { background: var(--panel-3); border-radius: 999px; }
+.alt-scroll-box::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 999px; }
+.alt-scroll-hint {
+  font-size: 11px; color: var(--dim); padding: 4px 2px 0; text-align: center;
+}
+
+/* Phone layout (390px) */
+body.phone #app-nav { padding: 8px 14px; min-height: 54px; gap: 8px; }
+body.phone #app-nav .hubline { display: none; }
+body.phone #app-nav .seg a { padding: 5px 10px; font-size: 12px; min-height: 28px; }
+body.phone #app-nav .needs-count { font-size: 12px; padding: 4px 9px; }
+body.phone .home { display: block; }
+body.phone .home-side { display: none; }
+body.phone .home-main { padding: 14px 16px 24px; gap: 16px; }
+body.phone .proj-picker {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 42px;
+  padding: 6px 12px; border: 1px solid var(--line-2); border-radius: 8px; color: var(--ink-2); font-size: 13px;
+}
+body.phone .proj-picker small { color: var(--dim); }
+body.phone .proj-top { border-bottom: 0; padding-bottom: 0; gap: 12px; }
+body.phone .proj-head h1 { font-size: 20px; }
+body.phone .proj-tabs { width: 100%; margin-top: 10px; }
+body.phone .proj-tabs .tab { flex: 1; min-width: 0; padding: 6px 8px; }
+body.phone .proj-actions { width: 100%; }
+body.phone .proj-actions .btn { flex: 1; min-height: 36px; }
+
+body.phone .v-card.feature { padding: 9px 11px; gap: 4px; }
+body.phone .v-list { gap: 6px; }
+body.phone .v-stop.has-items { padding: 2px 0 6px; gap: 6px; }
+body.phone .show-all-btn { padding: 6px 10px; }
+.v-rail { position: relative; display: flex; flex-direction: column; gap: 6px; padding-left: 24px; }
+.v-rail::before {
+  content: ''; position: absolute; top: 12px; bottom: 12px; left: 7px; width: 2px; background: var(--line-2);
+}
+.v-stop { position: relative; display: flex; flex-direction: column; gap: 8px; }
+.v-stop.empty { padding: 1px 0; }
+.v-stop.has-items { padding: 4px 0 8px; }
+.v-stop-head { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.v-stop-dot {
+  position: absolute; left: -21px; top: 7px; width: 10px; height: 10px; border-radius: 999px;
+  background: var(--bg); border: 2px solid var(--line-2); z-index: 1;
+}
+.v-stop.has-items .v-stop-dot {
+  left: -22px; top: 6px; width: 12px; height: 12px; background: var(--accent); border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.v-stop.has-waiting .v-stop-dot {
+  background: var(--warn); border-color: var(--warn); box-shadow: 0 0 0 3px var(--warn-bg);
+}
+.v-stop.empty .v-stop-head { opacity: .6; }
+.v-stop-title { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.v-stop.has-items .v-stop-title { font-size: 14px; color: var(--ink); }
+.v-stop-count { font-size: 12px; color: var(--dim); }
+.v-stop.has-items .v-stop-count {
+  padding: 1px 8px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); color: var(--ink-2); font-size: 11px;
+}
+.v-stop.has-waiting .v-stop-count { border-color: var(--warn-line); color: var(--warn); background: var(--warn-bg); }
+</style>
+</head>
+<body class="phone">
+<header id="app-nav">
+    <a class="brand" href="#"><span class="logo"><svg width="18" height="18" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="27" cy="41" r="17"></circle><path d="M27 24A17 17 0 0 1 44 41"></path><path d="M10 6l4 1.5 5 22.5h26l3 17"></path><circle cx="27" cy="41" r="4" fill="currentColor" stroke="none"></circle><circle cx="51" cy="56" r="4.6" fill="currentColor" stroke="none"></circle></svg></span><span class="brand-name">wheelchair</span></a>
+    <div class="hubline"><span class="dot"></span><span class="mono">hearth</span><span>· ~/.local/state/wheelchair</span></div>
+    <nav class="seg">
+      <a href="#" aria-current="page">Projects</a>
+      <a href="#">Threads</a>
+      <a href="#">Agents <span class="count">3</span></a>
+    </nav>
+    <div class="spacer"></div>
+    <span class="needs-count">3 waiting</span>
+  </header>
+<div class="home">
+  
+  <main class="home-main">
+    <div class="proj-top">
+    <div class="proj-picker"><span>Project: <strong>wheelchair</strong> <small>· hearth</small></span><span>▾</span></div>
+    <div class="proj-head">
+      <h1>wheelchair</h1>
+      <p class="proj-path">/home/collin/projects/personal/wheelchair · hearth</p>
+      <div class="proj-tabs">
+        <span class="tab on">Work</span>
+        <span class="tab">Board</span>
+        <span class="tab">Settings</span>
+      </div>
+    </div>
+    <div class="proj-actions">
+      <span class="btn primary">New project / Clone</span>
+      <span class="btn">+ Multi-repo project</span>
+    </div>
+  </div>
+    <section class="v-features">
+    <div class="section-head">
+      <h2>Features</h2>
+      <span class="section-sub">Capped preview keeps later stages easy to reach.</span>
+    </div>
+    <div class="v-rail"><section class="v-stop empty">
+      <span class="v-stop-dot"></span>
+      <div class="v-stop-head"><span class="v-stop-title">Idea</span><span class="v-stop-count">0</span></div>
+      
+    </section><section class="v-stop empty">
+      <span class="v-stop-dot"></span>
+      <div class="v-stop-head"><span class="v-stop-title">Planning</span><span class="v-stop-count">0</span></div>
+      
+    </section><section class="v-stop has-items has-waiting">
+      <span class="v-stop-dot"></span>
+      <div class="v-stop-head"><span class="v-stop-title">Review</span><span class="v-stop-count">1</span></div>
+      <ul class="v-list"><li class="v-card feature waiting">
+    <div class="feature-title">Recover missed turn-end hooks when machine sleeps mid-turn</div>
+    <div class="feature-state warn">Waiting on you · Plan review</div>
+    <div class="feature-meta">lead-silent-stops</div>
+  </li></ul>
+    </section><section class="v-stop empty">
+      <span class="v-stop-dot"></span>
+      <div class="v-stop-head"><span class="v-stop-title">Ready to build</span><span class="v-stop-count">0</span></div>
+      
+    </section><section class="v-stop has-items has-waiting">
+      <span class="v-stop-dot"></span>
+      <div class="v-stop-head"><span class="v-stop-title">Building</span><span class="v-stop-count">24</span></div>
+      <ul class="v-list"><li class="v-card feature waiting">
+    <div class="feature-title">Rework feature pipeline rail and stage collapse controls</div>
+    <div class="feature-state warn">Waiting on you · choice</div>
+    <div class="feature-meta">feature-pipeline</div>
+  </li><li class="v-card feature">
+    <div class="feature-title">Streamline multi-repo worktree status polling across remote machines</div>
+    <div class="feature-state">Building · 5 of 8 tasks</div>
+    <div class="feature-meta">multi-repo-polling</div>
+  </li></ul><span class="show-all-btn">Show all 24</span>
+    </section><section class="v-stop has-items has-waiting">
+      <span class="v-stop-dot"></span>
+      <div class="v-stop-head"><span class="v-stop-title">Verifying</span><span class="v-stop-count">2</span></div>
+      <ul class="v-list"><li class="v-card feature">
+    <div class="feature-title">Sign-in instructions for waiting leads</div>
+    <div class="feature-state">Verifying · attempt 1</div>
+    <div class="feature-meta">startup-recovery</div>
+  </li><li class="v-card feature waiting">
+    <div class="feature-title">Show internal subagents on Agents</div>
+    <div class="feature-state warn">Waiting on you · gap check</div>
+    <div class="feature-meta">internal-subagents</div>
+  </li></ul>
+    </section><section class="v-stop has-items">
+      <span class="v-stop-dot"></span>
+      <div class="v-stop-head"><span class="v-stop-title">Verified</span><span class="v-stop-count">1</span></div>
+      <ul class="v-list"><li class="v-card feature">
+    <div class="feature-title">Theme palette contrast audit for Forest Light</div>
+    <div class="feature-state">Verified · passed</div>
+    <div class="feature-meta">forest-contrast</div>
+  </li></ul>
+    </section><section class="v-stop has-items">
+      <span class="v-stop-dot"></span>
+      <div class="v-stop-head"><span class="v-stop-title">Done</span><span class="v-stop-count">6</span></div>
+      <ul class="v-list"><li class="v-card feature">
+    <div class="feature-title">Add multi-repo group deletion confirmation</div>
+    <div class="feature-state">Done</div>
+    <div class="feature-meta">mr-delete-confirm</div>
+  </li><li class="v-card feature">
+    <div class="feature-title">Expose /api/features health timestamp</div>
+    <div class="feature-state">Done</div>
+    <div class="feature-meta">features-health-ts</div>
+  </li></ul><span class="show-all-btn">Show all 6</span>
+    </section><section class="v-stop has-items">
+      <span class="v-stop-dot"></span>
+      <div class="v-stop-head"><span class="v-stop-title">Merged</span><span class="v-stop-count">18</span></div>
+      <ul class="v-list"><li class="v-card feature">
+    <div class="feature-title">Add wheelchair favicon and dark theme tokens</div>
+    <div class="feature-state">Merged</div>
+    <div class="feature-meta">app-shell-tokens</div>
+  </li><li class="v-card feature">
+    <div class="feature-title">Support Firefox Playwright spec matrix</div>
+    <div class="feature-state">Merged</div>
+    <div class="feature-meta">firefox-specs</div>
+  </li></ul><span class="show-all-btn">Show all 18</span>
+    </section></div>
+  </section>
+  </main>
+</div>
+</body>
+</html>

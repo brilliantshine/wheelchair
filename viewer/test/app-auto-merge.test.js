@@ -49,16 +49,25 @@ test('silent gates and held gates', async () => {
     } finally { f.restore(); }
   }
 });
-test('held gate does not add notice when pull request already has a merged card', async () => {
+test('a late eligible check makes no attempt after the merge sweep', async () => {
+  const f = await fixture(`printf '%s' '${view('CLEAN', 'MERGED')}'`); try {
+    await f.hub.pollMerged();
+    const calls = await f.calls();
+    const result = await f.run();
+    assert.equal(result.auto_merge_attempts, undefined);
+    assert.ok(!result.cards.some(c => c.auto_merge));
+    assert.deepEqual(await f.calls(), calls);
+  } finally { f.restore(); }
+});
+test('an older merged card with the same URL does not suppress an unmerged held need', async () => {
   const f = await fixture(); try {
     const t = await f.hub.thread('one');
-    t.cards[1].steps = [{ ...step, agent: 'not-tried' }];
-    t.cards.push({ kind: 'merged', pr_url: url });
+    t.cards.unshift({ kind: 'merged', pr_url: url, created_at: '2025-01-01T00:00:00Z' });
+    t.cards.find(c => c.kind === 'check').steps = [{ ...step, agent: 'not-tried' }];
     await f.hub.save(t);
     const result = await f.run();
     assert.equal(result.auto_merge_attempts[head].outcome, 'held');
-    assert.ok(!result.auto_merge_attempts[head].card);
-    assert.ok(!result.cards.some(c => c.auto_merge));
+    assert.ok(result.cards.some(c => c.auto_merge));
     assert.deepEqual(await f.calls(), []);
   } finally { f.restore(); }
 });
@@ -159,9 +168,12 @@ test('finishing respects concurrent merged, newer done, and unrelated cards', as
     try {
       await fs.writeFile(path.join(f.dir, 'bin', 'gh'), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${f.log}'\nwhile [ ! -f '${gate}' ]; do sleep 0.01; done\nprintf '%s' '${view('BLOCKED')}'\n`, { mode: 0o755 });
       merge.afterCheck(f.hub, 'one', 'check'); await waitForCall(f);
+      if (change === 'merged') {
+        await fs.writeFile(path.join(f.dir, 'bin', 'gh'), `#!/bin/sh\nprintf '%s' '${view('CLEAN', 'MERGED')}'\n`, { mode: 0o755 });
+        await f.hub.pollMerged();
+      }
       await f.hub.withThread('one', async () => {
         const t = await f.hub.thread('one');
-        if (change === 'merged') t.cards.push({ kind: 'merged', pr_url: url });
         if (change === 'newer') t.cards.push({ ...done, head: 'b'.repeat(40) });
         if (change === 'unrelated') t.cards.push({ kind: 'needs', id: 'concurrent', title: 'Concurrent writer' });
         await f.hub.save(t);
@@ -176,7 +188,7 @@ test('finishing respects concurrent merged, newer done, and unrelated cards', as
 });
 
 test('pollMerged closes open auto-merge notices', async () => {
-  const f = await fixture(`printf '{"state":"MERGED"}'`);
+  const f = await fixture(`printf '%s' '${view('CLEAN', 'MERGED')}'`);
   try {
     const t = await f.hub.thread('one'); t.cards.push({ ...needs }); await f.hub.save(t);
     await f.hub.pollMerged(); const fresh = await f.hub.thread('one');
@@ -312,6 +324,35 @@ test('pre-import unverified done cards are ignored by auto-merge', async () => {
       assert.match(result.auto_merge_attempts[head].reason, /handed over from another machine/);
       assert.doesNotMatch(result.auto_merge_attempts[head].reason, /recorded passing check/);
       assert.deepEqual(await f.calls(), []);
+    } finally { f.restore(); }
+  }
+});
+
+test('reconciliation suppresses a need only for proof of the attempted multi-PR completion', async () => {
+  const prs = [
+    { repo: 'one', pr_url: 'https://github.com/o/one/pull/1', head },
+    { repo: 'two', pr_url: 'https://github.com/o/two/pull/2', head: 'b'.repeat(40) },
+  ];
+  for (const variant of ['bound', 'legacy', 'different identity', 'different set', 'different member', 'wrong head']) {
+    const f = await fixture(`printf '{"state":"OPEN"}'`);
+    try {
+      const t = await f.hub.thread('one');
+      const earlier = { id: 'earlier', kind: 'done', prs, head: 'c'.repeat(40), verified: true };
+      const newer = { id: 'newer', kind: 'done', prs: [...prs, { repo: 'three', pr_url: 'https://github.com/o/three/pull/3', head }], head: 'd'.repeat(40), verified: true };
+      t.cards = [earlier, newer];
+      const completion = require('../app/completion-merges');
+      const snapshot = completion.snapshot(t, earlier, 0);
+      if (variant === 'different set') snapshot.prs[1].pr_url = 'https://github.com/o/other/pull/2';
+      if (variant === 'different member') snapshot.prs[1].repo = 'other';
+      const observations = snapshot.prs.map(p => ({ pr_url: p.pr_url, state: 'MERGED', head: p.head }));
+      if (variant === 'wrong head') observations[1].head = 'e'.repeat(40);
+      t._completion_evidence = { [snapshot.identity]: { snapshot, observations, merged: true } };
+      t.auto_merge_attempts = { [earlier.head]: { outcome: 'started', prs, merged: [], ...(variant === 'legacy' ? {} : { completion_identity: variant === 'different identity' ? 'done:other' : snapshot.identity }) } };
+      await f.hub.save(t);
+      await merge.reconcile(f.hub);
+      const saved = await f.hub.thread('one');
+      assert.equal(saved.auto_merge_attempts[earlier.head].outcome, 'failed', variant);
+      assert.equal(saved.cards.some(c => c.auto_merge), !['bound', 'legacy'].includes(variant), variant);
     } finally { f.restore(); }
   }
 });

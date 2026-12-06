@@ -20,6 +20,7 @@ const threadsModule = require('./threads.js');
 const { guard, special, visible } = require('./assistant.js');
 const projectLead = require('./project-lead.js');
 const multiRepo = require('./multi-repo.js');
+const { privateFields: privateCompletionFields } = require('./completion-merges.js');
 const UPLOAD_LIMIT = 25 * 1024 * 1024;
 const HTML_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox";
 const HTML_HEADERS = { 'content-type': 'text/html; charset=utf-8', 'x-content-type-options': 'nosniff', 'content-security-policy': HTML_CSP };
@@ -37,11 +38,15 @@ async function readBody(request) {
 }
 
 function send(response, status, body) {
+  const packages = require('./packages.js');
   response.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
   });
-  response.end(JSON.stringify(body, (key, value) => ['_assistant_notices', '_assistant_notice_episodes'].includes(key) || value?.source === 'consultation' ? undefined : Array.isArray(value) ? value.filter(entry => entry?.source !== 'consultation') : value));
+  response.end(JSON.stringify(body, (key, value) => {
+    if (privateCompletionFields.has(key) || packages.privateFields.has(key) || key === '_assistant_notices' || key === '_assistant_notice_episodes' || value?.source === 'consultation') return undefined;
+    return Array.isArray(value) ? value.filter(entry => entry?.source !== 'consultation') : value;
+  }));
 }
 
 async function handle(hub, request, response, url, machineAuthenticated) {
@@ -916,12 +921,14 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
 
 
 async function listThreads(hub, lean = true, options = {}) {
-    const allVisible = await visible(hub, await hub.allThreads());
+    const rawVisible = await visible(hub, await hub.allThreads());
+    const rawById = new Map(rawVisible.map((thread) => [thread.id, thread]));
+    const allVisible = rawVisible.filter((thread) => !threadsModule.isUnlinkedPackageStub(thread, rawById));
     const selected = typeof options.include === 'function' ? allVisible.filter(options.include) : allVisible;
     const ids = new Set(selected.map((thread) => thread.id));
     for (const pkg of selected.filter((thread) => thread.package)) {
       const members = new Set((pkg.package.items || []).map((item) => item.thread));
-      for (const thread of allVisible) if (thread.package_of === pkg.id || members.has(thread.id)) ids.add(thread.id);
+      for (const thread of allVisible) if (members.has(thread.id)) ids.add(thread.id);
     }
     const toRefresh = allVisible.filter((thread) => ids.has(thread.id));
     const registry = await hub.machines();
@@ -946,14 +953,17 @@ async function listThreads(hub, lean = true, options = {}) {
 
     const visibility = await require('./boards.js').threadListVisibility(hub, registry, all);
     const byId = new Map(all.map(t => [t.id, t]));
+    const packages = require('./packages.js');
     return selected.map(({ id }) => byId.get(id)).map((record) => {
       const thread = { ...record, ...visibility.get(record.id), ...(record.asides ? { asides: record.asides.map(require('./asides.js').publicAside) } : {}), machine_key: machineKeys.get(record.machine) };
       const status = require('./status.js').resolveThreadStatus(thread, thread._planStatus);
       delete thread._planStatus;
       delete thread._assistant_notices;
+      for (const field of privateCompletionFields) delete thread[field];
+      for (const field of packages.privateFields) delete thread[field];
       delete thread._assistant_notice_episodes;
       if (!lean) return { ...thread, handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) };
-      if (thread.package) thread.package = { title: thread.title, stopped_at: thread.package.stopped_at || null, items: require('./packages.js').itemStates(thread, byId).map(i => ({ ...i, id: i.item_id, thread: i.thread_id })) };
+      if (thread.package) thread.package = { title: thread.title, stopped_at: thread.package.stopped_at || null, items: packages.itemStates(thread, byId).map(i => ({ ...i, id: i.item_id, thread: i.thread_id })) };
       const { cards, sent, delivered_ids, context, pinned, archive, queues, sudo_index, uploaded_files, ...summary } = thread;
       const { activeProgress, doneBoundary, progressStage: stageOf } = require('./status.js');
       const pStage = stageOf(activeProgress(thread, doneBoundary(thread)));
@@ -1209,7 +1219,14 @@ async function handleThreads(hub, request, response, url, bits, body) {
   if (request.method === 'POST' && bits[2] === 'open') {
     if ((await hub.thread(id)).package_of) throw appError(409, 'the coordinator opens this part');
     const result = await hub.openStub(id, { start_now: body?.start_now });
-    const clean = ({ _assistant_notices, _assistant_notice_episodes, ...thread }) => ({ ...thread, ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), sessions: thread.sessions.map(publicSession) });
+    const clean = (thread) => {
+      const copy = { ...thread, ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), sessions: thread.sessions.map(publicSession) };
+      delete copy._assistant_notices;
+      delete copy._assistant_notice_episodes;
+      for (const field of privateCompletionFields) delete copy[field];
+      for (const field of require('./packages.js').privateFields) delete copy[field];
+      return copy;
+    };
     return send(response, 200, result.waiting ? { ...result, thread: clean(result.thread) } : clean(result));
   }
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'undo-handoff') return send(response, 200, await hub.undoHandoff(id));

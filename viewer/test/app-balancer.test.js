@@ -609,3 +609,119 @@ test('waiting lead preflight retries keep recording cards with stable blocker id
     assert.equal(stored._assistant_notices.filter(n => n.text === 'Codex preflight failed').length, 1);
   } finally { await close(c); }
 });
+
+// Weekly probe observations in placement: S2/Hold reach ranking, leave checks, retry times and the reserve.
+test('weekly probe values and holds reach both placement paths', async (t) => {
+  const { Hub } = require('../app/hub.js');
+  const settings = require('../app/settings.js');
+  const usage = require('../app/usage.js');
+  const sessions = require('../app/sessions.js');
+  const { choose, chooseSwitch } = require('../app/balancer.js');
+  const { makeDir } = require('./helpers/server.js');
+  const H = 3600000;
+  async function fixture(changes = {}, signed = ['default-gpt', 'gpt-two']) {
+    const hub = new Hub({ stateDir: await makeDir('probe-balance-') });
+    await hub.state.init();
+    hub.machines = async () => ({ hub: { name: 'hub' } });
+    hub.call = async () => ({ claude: { installed: true }, codex: { installed: true }, accounts: signed.map((id) => ({ id, cli: id.includes('gpt') ? 'codex' : 'claude', logged_in: true })) });
+    hub.allThreads = async () => [];
+    await settings.update(hub, (s) => { s.accounts.push({ id: 'gpt-two', provider: 'gpt', name: 'two', plan: 'unknown', weight: 1, paused: false }, { id: 'claude-two', provider: 'claude', name: 'two', plan: 'unknown', weight: 1, paused: false }); Object.assign(s, changes); });
+    return hub;
+  }
+  const at = (ms) => new Date(ms).toISOString();
+  const probe = (hub, account, ago, reading, publishCurrent = false) => usage.recordProbe(hub, { account, at: at(Date.now() - ago * H), ...reading }, { publishCurrent });
+  // Sustained use on one account near a refill: the supported forecast projects a shortage that the current reading alone does not.
+  async function seedForecast(hub, account, resetHours = 10) {
+    const base = Date.now(), reset = at(base + resetHours * H);
+    for (const [ago, used] of [[9.1, 31], [7.6, 37], [6.1, 43], [4.6, 49], [3.1, 55], [1.6, 61], [0.1, 67]]) await usage.recordProbe(hub, { account, at: at(base - ago * H), week: { used, resets_at: reset } }, { publishCurrent: false });
+  }
+
+  await t.test('a forecast-only reset-less 92% reading blocks placement with the leave reason and no timed sample', async () => {
+    const hub = await fixture({}, ['default-gpt']);
+    await probe(hub, 'default-gpt', 0, { week: { used: 92, resets_at: null } });
+    assert.equal(await usage.readings(hub).then((r) => r['default-gpt']), undefined);
+    const selection = await choose(hub, { machine: 'hub' }, 'worker', 'top', { provider: 'gpt' });
+    assert.ok(selection.wait);
+    assert.equal(selection.wait.until && Date.parse(selection.wait.until) > Date.now(), true);
+    const settingsValue = await settings.load(hub);
+    const ranked = usage.rank(settingsValue.accounts.filter((a) => a.provider === 'gpt'), await usage.placementReadings(hub), await usage.machineAccounts(hub), settingsValue, 'hub');
+    assert.equal(ranked.find((a) => a.id === 'default-gpt').reason, `skipped: under the ${settingsValue.leave}% left for you`);
+    const visible = await usage.summary(hub, false);
+    assert.deepEqual(visible.providers.gpt.accounts.find((a) => a.id === 'default-gpt').weekly, { used: 92, resets_at: null });
+    const saved = JSON.parse(await require('node:fs/promises').readFile(path.join(hub.state.dir, 'usage.json'), 'utf8'));
+    assert.equal(saved.weekly_history?.['default-gpt'], undefined);
+  });
+
+  await t.test('a newer probe weekly value changes ranking and the wait reset, and limit-only writes cannot supersede it', async () => {
+    const hub = await fixture({ within: 'spread' });
+    await usage.record(hub, { account: 'default-gpt', at: at(Date.now() - 3 * H), week: { used: 10, resets_at: at(Date.now() + 40 * H) } }, { receivedAt: at(Date.now() - 3 * H) });
+    await usage.record(hub, { account: 'gpt-two', at: at(Date.now() - 3 * H), week: { used: 50, resets_at: at(Date.now() + 40 * H) } }, { receivedAt: at(Date.now() - 3 * H) });
+    assert.equal((await choose(hub, { machine: 'hub' }, 'worker', 'top', { provider: 'gpt' })).account.id, 'default-gpt');
+    const reset = at(Date.now() + 5 * H);
+    await probe(hub, 'default-gpt', 0.5, { week: { used: 80, resets_at: reset } });
+    assert.equal((await choose(hub, { machine: 'hub' }, 'worker', 'top', { provider: 'gpt' })).account.id, 'gpt-two');
+    // A session limit write copies the stale snapshot forward; its older weekly value must not win.
+    await usage.record(hub, { account: 'default-gpt', at: at(Date.now()), week: { used: 10, resets_at: at(Date.now() + 40 * H) }, limited_until: at(Date.now() + 600000) }, { limitOnly: true });
+    assert.equal((await choose(hub, { machine: 'hub' }, 'worker', 'top', { provider: 'gpt' })).account.id, 'gpt-two');
+    await probe(hub, 'gpt-two', 0.4, { week: { used: 96, resets_at: at(Date.now() + 8 * H) } });
+    await probe(hub, 'default-gpt', 0.3, { week: { used: 96, resets_at: reset } });
+    const exhausted = await choose(hub, { machine: 'hub' }, 'worker', 'top', { provider: 'gpt' });
+    assert.equal(exhausted.wait.until, reset);
+  });
+
+  await t.test('an explicit probe limit keeps blocking placement and shorter session limits cannot erase it', async () => {
+    const hub = await fixture({}, ['default-gpt']);
+    await usage.record(hub, { account: 'default-gpt', at: at(Date.now() - 600000), five_hour: { used: 5, resets_at: null } });
+    const limit = at(Date.now() + 3 * H);
+    await usage.recordProbe(hub, { account: 'default-gpt', at: at(Date.now() - 1000), limited_until: limit, week: { used: 92, resets_at: null } }, { publishCurrent: false });
+    assert.equal((await choose(hub, { machine: 'hub' }, 'worker', 'top', { provider: 'gpt' })).wait.until, limit);
+    const configured = await settings.load(hub);
+    const ranked = usage.rank(configured.accounts.filter((a) => a.provider === 'gpt'), await usage.placementReadings(hub), await usage.machineAccounts(hub), configured, 'hub');
+    assert.match(ranked.find((a) => a.id === 'default-gpt').reason, /^skipped: limit until /);
+    await usage.record(hub, { account: 'default-gpt', at: at(Date.now() + 1000), five_hour: { used: 5, resets_at: null }, limited_until: at(Date.now() + H) }, { limitOnly: true });
+    assert.equal((await choose(hub, { machine: 'hub' }, 'worker', 'top', { provider: 'gpt' })).wait.until, limit);
+    assert.equal((await usage.readings(hub))['default-gpt'].limited_until, at(Date.parse((await usage.readings(hub))['default-gpt'].limited_until)));
+    assert.ok(Date.parse((await usage.readings(hub))['default-gpt'].limited_until) < Date.parse(limit));
+  });
+
+  await t.test('a supported forecast holds back new starts and the initial switch for selected roles, with exemptions and no switch retry', async () => {
+    const changes = { worker_order: ['claude', 'gpt'], lead_order: ['claude'], margin: 30, save_for_leads: false };
+    const signed = ['default-claude', 'claude-two', 'default-gpt'];
+    const withForecast = await fixture(changes, signed);
+    await usage.record(withForecast, { account: 'claude-two', at: at(Date.now() - H), week: { used: 67, resets_at: at(Date.now() + 10 * H) } }, { receivedAt: at(Date.now() - H) });
+    await seedForecast(withForecast, 'default-claude');
+    const control = await fixture(changes, signed);
+    await usage.record(control, { account: 'default-claude', at: at(Date.now() - H), week: { used: 67, resets_at: at(Date.now() + 10 * H) } }, { receivedAt: at(Date.now() - H) });
+    await usage.record(control, { account: 'claude-two', at: at(Date.now() - H), week: { used: 67, resets_at: at(Date.now() + 10 * H) } }, { receivedAt: at(Date.now() - H) });
+    const thread = { machine: 'hub' };
+    const accounts = (await settings.load(withForecast)).accounts.filter(a => a.provider === 'claude');
+    const supported = usage.forecast(accounts, await usage.placementReadings(withForecast));
+    const withoutEvidence = usage.forecast(accounts, await usage.placementReadings(control));
+    assert.ok(supported.pace > 0);
+    assert.equal(usage.belowMargin(supported, changes.margin), true);
+    assert.equal(withoutEvidence.pace, 0);
+    assert.ok(withoutEvidence.left > changes.margin / 100);
+    assert.equal(usage.belowMargin(withoutEvidence, changes.margin), false);
+    const roles = ['worker', 'reviewer', 'verifier', 'mapper', 'designer', 'researcher'];
+    for (const role of roles) {
+      assert.equal((await choose(withForecast, thread, role)).provider, 'gpt', `${role} start held back`);
+      assert.equal((await choose(control, thread, role)).provider, 'claude', `${role} start not held without evidence`);
+    }
+    assert.equal((await choose(withForecast, thread, 'lead')).provider, 'claude');
+    const hold = { account: 'default-claude', at: at(Date.now()), limited_until: at(Date.now() + H) };
+    await usage.record(withForecast, hold, { limitOnly: true });
+    await usage.record(control, hold, { limitOnly: true });
+    for (const role of roles) {
+      assert.equal(await chooseSwitch(withForecast, thread, { provider: 'claude', role }), null, `${role} switch held back`);
+      assert.equal((await chooseSwitch(control, thread, { provider: 'claude', role })).account.id, 'claude-two');
+    }
+    assert.equal((await chooseSwitch(withForecast, thread, { provider: 'claude', role: 'lead' })).account.id, 'claude-two');
+  });
+
+  await t.test('the current reserve works without evidence', async () => {
+    const hub = await fixture({ worker_order: ['claude', 'gpt'], lead_order: ['claude'], margin: 50, save_for_leads: true }, ['default-claude', 'default-gpt']);
+    await probe(hub, 'default-claude', 0, { week: { used: 70, resets_at: at(Date.now() + 24 * H) } });
+    assert.equal((await choose(hub, { machine: 'hub' }, 'worker')).provider, 'gpt');
+    assert.equal((await choose(hub, { machine: 'hub' }, 'lead')).provider, 'claude');
+  });
+});

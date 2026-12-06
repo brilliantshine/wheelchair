@@ -102,8 +102,49 @@ function codexOverrides(mcp, { wsl = false, mount = '/mnt', replaceEntries = {},
   }
   return { args, tooLarge, warnings };
 }
+function internalAgentSource(session) {
+  if (typeof session.codex_thread_id !== 'string' || !session.codex_thread_id) return null;
+  const scope = path.resolve(session.account_dir || usual());
+  const root = path.join(scope, 'sessions');
+  const candidate = parts => Array.isArray(parts) && parts.length === 4 && /^\d{4}$/.test(parts[0]) && /^\d{2}$/.test(parts[1]) && /^\d{2}$/.test(parts[2]) && /^rollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-[A-Za-z0-9_-]+\.jsonl$/.test(parts[3]);
+  const created = typeof session.created_at === 'string' ? Date.parse(session.created_at) : NaN;
+  const cutoffDate = Number.isFinite(created) ? new Date(created - 86400000) : null;
+  const cutoff = cutoffDate && Number.isFinite(cutoffDate.getTime()) ? cutoffDate.toISOString().slice(0, 10) : null;
+  const descend = parts => {
+    if (!Array.isArray(parts) || parts.length < 1 || parts.length > 3 || !/^\d{4}$/.test(parts[0])) return false;
+    if (parts.length >= 2 && (!/^\d{2}$/.test(parts[1]) || +parts[1] < 1 || +parts[1] > 12)) return false;
+    if (parts.length === 3) {
+      if (!/^\d{2}$/.test(parts[2])) return false;
+      const date = `${parts[0]}-${parts[1]}-${parts[2]}`;
+      const parsed = new Date(`${date}T00:00:00Z`);
+      if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) return false;
+    }
+    const prefix = parts.join('-');
+    return !cutoff || prefix >= cutoff.slice(0, prefix.length);
+  };
+  const iso = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null;
+  return {
+    root, scope, key: session.codex_thread_id, depth: 4, candidate, descend,
+    identify(row, parts) {
+      if (!candidate(parts) || row?.type !== 'session_meta') return null;
+      const meta = row.payload, spawn = meta?.source?.subagent?.thread_spawn;
+      const id = meta?.id;
+      if (!spawn || typeof spawn !== 'object' || spawn.parent_thread_id !== session.codex_thread_id || typeof id !== 'string' || !/^[A-Za-z0-9_-]+$/.test(id) || parts[3] !== `rollout-${parts[3].slice(8, 27)}-${id}.jsonl`) return null;
+      const at = iso(row.timestamp); if (!at) return null;
+      const label = [spawn.agent_nickname, spawn.agent_role].find(value => typeof value === 'string' && value.trim() && value.length <= 80 && !/[\x00-\x1f\x7f]/.test(value));
+      return { child_id: id, ...(label ? { label } : {}), at };
+    },
+    evidence(row) {
+      if (row?.type !== 'event_msg' || !['task_started', 'task_complete', 'turn_aborted'].includes(row.payload?.type)) return null;
+      const at = iso(row.timestamp), run_id = row.payload.turn_id;
+      if (!at || typeof run_id !== 'string' || !run_id) return null;
+      return { state: row.payload.type === 'task_started' ? 'working' : 'finished', at, run_id };
+    }
+  };
+}
 const lastAside = text => text.split('\n').map(x => x.trim()).filter(Boolean).pop();
 module.exports = {
+  internalAgentSource,
   recognizePane: text => text.includes('Codex'),
 
   asideMessage: (i, prompt, message) => i.mode === 'fork' ? `${prompt}\n\n${message}` : message,
@@ -195,6 +236,20 @@ module.exports = {
   async findTranscript(session, dir) { if (!session.codex_thread_id) return null; const find = async directory => { for (const entry of await fs.promises.readdir(directory, { withFileTypes: true }).catch(() => [])) { const file = path.join(directory, entry.name); if (entry.isDirectory()) { const hit = await find(file); if (hit) return hit; } else if (entry.name.endsWith(`-${session.codex_thread_id}.jsonl`)) return file; } return null; }; return find(path.join(dir || usual(), 'sessions')); },
   hookEvent(raw) { return raw.type === 'agent-turn-complete' ? { ...raw, type: 'turn-ended' } : null; },
   usageFrom(source) { let raw = source; if (typeof raw === 'string') { try { raw = JSON.parse(raw); } catch { return null; } } const limits = raw?.payload?.rate_limits; if (!limits) return null; let five_hour = null, week = null; for (const w of [limits.primary, limits.secondary]) { if (!w || typeof w.used_percent !== 'number') continue; const v = { used: w.used_percent, resets_at: c.iso(w.resets_at) }; if (w.window_minutes === 300) five_hour = v; if (w.window_minutes === 10080) week = v; } if (!five_hour && !week) return null; return { at: c.iso(raw.timestamp) || new Date().toISOString(), five_hour, week, ...(limits.plan_type ? { plan_type: limits.plan_type } : {}), ...(limits.rate_limit_reached_type != null ? { reached: true } : {}) }; },
-  loginStatus(dir) { return c.status('codex', ['login', 'status'], loginEnv(dir)); },
+  versionObservation(r) {
+    const match = (r?.stdout || '').trim().match(/^codex-cli (.*)$/);
+    return match && c.strictSemver(match[1]) ? 'ready' : null;
+  },
+  loginStatus(dir) {
+    return c.status('codex', ['login', 'status'], loginEnv(dir), (out, r) => {
+      const lines = `${out || ''}\n${r.stderr || ''}`.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+      if (r.status === 0) {
+        const signedIn = lines.some(line => ['Logged in using ChatGPT', 'Logged in using an API key', 'Logged in using access token', 'Logged in using personal access token', 'Logged in using Amazon Bedrock API key', 'Logged in using Amazon Bedrock AWS access keys'].includes(line) || /^(?:API key configured|Logged in using an API key) - \S+$/.test(line));
+        return { logged_in: true, ...(signedIn ? { login_observation: 'signed_in' } : {}) };
+      }
+      if (r.status === 1 && lines.includes('Not logged in')) return { logged_in: false, login_observation: 'signed_out' };
+      return { logged_in: false };
+    });
+  },
   seed(dir, id) { c.seed(dir, usual(), 'AGENTS.md', 'codex', id); },
 };

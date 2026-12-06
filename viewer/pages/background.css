@@ -15,13 +15,11 @@ html.background-active body { position: relative; isolation: isolate; }
 @media (max-width: 899px) { .background-active :is(#new-form, .new-screen .saved) { padding: 12px; } }
 .background-active .placeholder { border-radius: 14px; }
 
-/* Features: one panel for Needs you, one for the stage columns; .home-main stays clear. */
+/* Features: one panel for Needs you, one for the pipeline; .home-main stays clear. */
 .background-active :is(#needs.v-needs, .v-features) { background-color: var(--bg); padding: 14px 16px; border-radius: 14px; }
 @media (min-width: 900px) {
   .background-active .home-main { gap: 24px; }
   .background-active .v-features .section-head { margin-bottom: 14px; }
-  .background-active .v-features .stages { grid-template-columns: repeat(6, minmax(125px, 1fr)); gap: 10px; min-width: 810px; align-items: stretch; }
-  .background-active .v-features .v-group { min-height: 212px; padding: 9px; background-color: var(--panel-3); border: 1px solid var(--line); border-radius: 10px; }
 }
 
 /* Agents: opaque header and zoom-control surfaces, bolder tree lines. */

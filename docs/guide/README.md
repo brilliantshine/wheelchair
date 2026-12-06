@@ -16,7 +16,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Does the thread list remember collapsed packages?](threads.md#does-the-thread-list-remember-collapsed-packages)
 - [Can I resize the sidebars on desktop?](threads.md#can-i-resize-the-sidebars-on-desktop)
 - [What files does a planned feature leave behind?](threads.md#what-files-does-a-planned-feature-leave-behind)
-- [What if the lead stops or I am finished with a thread?](threads.md#what-if-the-lead-stops-or-i-am-finished-with-a-thread)
+- [What if the lead stops or I am finished with a thread?](threads.md#what-if-the-lead-stops-or-i-am-finished-with-a-thread) Includes package archive checks.
 
 ## Plan modes
 
@@ -32,7 +32,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What do full quick and skip verification mean?](review-and-verification.md#what-do-full-quick-and-skip-verification-mean)
 - [What happens when verification finds a gap?](review-and-verification.md#what-happens-when-verification-finds-a-gap)
 - [What is Check it yourself?](review-and-verification.md#what-is-check-it-yourself)
-- [How do I skip post-verification?](review-and-verification.md#how-do-i-skip-post-verification)
+- [How do I skip post-verification?](review-and-verification.md#how-do-i-skip-post-verification) Includes skipping or withdrawing reopened post-verification.
 
 ## Cards and decisions
 
@@ -41,7 +41,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What does an approval card do?](cards.md#what-does-an-approval-card-do)
 - [What does Needs you mean?](cards.md#what-does-needs-you-mean)
 - [What are sudo reach and permit cards?](cards.md#what-are-sudo-reach-and-permit-cards)
-- [What does choice for you mean on the progress line?](cards.md#what-does-choice-for-you-mean-on-the-progress-line)
+- [What does choice for you mean on the progress line?](cards.md#what-does-choice-for-you-mean-on-the-progress-line) Includes keeping newer progress visible after an earlier merge.
 - [Can I see which build tasks are done?](cards.md#can-i-see-which-build-tasks-are-done) Includes how to read In progress.
 - [What do done check and merged cards tell me?](cards.md#what-do-done-check-and-merged-cards-tell-me)
 
@@ -50,9 +50,11 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What do the different agents do?](agents-and-models.md#what-do-the-different-agents-do)
 - [Which AI providers can I use?](agents-and-models.md#which-ai-providers-can-i-use)
 - [What happens when an account reaches its usage limit?](agents-and-models.md#what-happens-when-an-account-reaches-its-usage-limit)
+- [How do observed usage, the weekly forecast and actual limits differ?](agents-and-models.md#how-do-observed-usage-the-weekly-forecast-and-actual-limits-differ)
 - [How are models chosen?](agents-and-models.md#how-are-models-chosen)
 - [Where can I see archived packages?](agents-and-models.md#where-can-i-see-archived-packages)
 - [Where can I see agents and their terminals?](agents-and-models.md#where-can-i-see-agents-and-their-terminals)
+- [What are Internal agents on the Agents tree?](agents-and-models.md#what-are-internal-agents-on-the-agents-tree)
 
 ## Personal assistant and project lead
 
@@ -60,7 +62,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Where do I open a project lead?](assistant-and-project-lead.md#where-do-i-open-a-project-lead)
 - [What can the personal assistant do?](assistant-and-project-lead.md#what-can-the-personal-assistant-do)
 - [What can the personal assistant not do?](assistant-and-project-lead.md#what-can-the-personal-assistant-not-do)
-- [What automatic notices does the assistant show?](assistant-and-project-lead.md#what-automatic-notices-does-the-assistant-show)
+- [What automatic notices does the assistant show?](assistant-and-project-lead.md#what-automatic-notices-does-the-assistant-show) Includes work-ready, pull request merge, and package finish notices, plus confirmed sign-in instructions and Settings account matching.
 - [When does the assistant consult a project lead?](assistant-and-project-lead.md#when-does-the-assistant-consult-a-project-lead)
 - [What happens when a card press from the assistant is queued?](assistant-and-project-lead.md#what-happens-when-a-card-press-from-the-assistant-is-queued)
 - [How do I know the assistant has something new?](assistant-and-project-lead.md#how-do-i-know-the-assistant-has-something-new)
@@ -69,13 +71,13 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What can a project lead not do?](assistant-and-project-lead.md#what-can-a-project-lead-not-do)
 - [How do I tell a message from my project lead from one I typed?](assistant-and-project-lead.md#how-do-i-tell-a-message-from-my-project-lead-from-one-i-typed)
 - [What happens to my message while the project lead is not running?](assistant-and-project-lead.md#what-happens-to-my-message-while-the-project-lead-is-not-running)
-- [What happens if a project lead stops unexpectedly?](assistant-and-project-lead.md#what-happens-if-a-project-lead-stops-unexpectedly)
+- [What happens if a project lead stops unexpectedly?](assistant-and-project-lead.md#what-happens-if-a-project-lead-stops-unexpectedly) Includes waiting project leads needing sign-in.
 - [Where do I see a failed start, and how do I restart?](assistant-and-project-lead.md#where-do-i-see-a-failed-start-and-how-do-i-restart)
 
 ## Projects and tools
 
 - [What is a project?](projects-and-tools.md#what-is-a-project)
-- [What can I see on the Projects page?](projects-and-tools.md#what-can-i-see-on-the-projects-page)
+- [What can I see on the Projects page?](projects-and-tools.md#what-can-i-see-on-the-projects-page) Includes the one-row desktop and vertical phone feature pipeline, crowded stage previews, and Show all / Show fewer controls.
 - [How do I use a different file as a project's repo law?](projects-and-tools.md#how-do-i-use-a-different-file-as-a-projects-repo-law)
 - [How do I search and manage the Projects Board?](projects-and-tools.md#how-do-i-search-and-manage-the-projects-board)
 - [How do I give agents tools?](projects-and-tools.md#how-do-i-give-agents-tools)
@@ -103,8 +105,8 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 - [How many pull requests does a thread make?](pull-requests.md#how-many-pull-requests-does-a-thread-make)
 - [How do I turn on automatic merging?](pull-requests.md#how-do-i-turn-on-automatic-merging)
-- [When does the app try to merge?](pull-requests.md#when-does-the-app-try-to-merge)
-- [When does the app tell me it cannot merge automatically?](pull-requests.md#when-does-the-app-tell-me-it-cannot-merge-automatically)
+- [When does the app try to merge?](pull-requests.md#when-does-the-app-try-to-merge) Includes a Check after a confirmed merge.
+- [When does the app tell me it cannot merge automatically?](pull-requests.md#when-does-the-app-tell-me-it-cannot-merge-automatically) Includes how held needs are resolved.
 - [What does the app wait for on GitHub?](pull-requests.md#what-does-the-app-wait-for-on-github)
 - [What happens when a project has several pull requests?](pull-requests.md#what-happens-when-a-project-has-several-pull-requests)
 - [What if I find a problem after done?](pull-requests.md#what-if-i-find-a-problem-after-done)

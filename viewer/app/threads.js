@@ -8,6 +8,8 @@ const crypto = require('node:crypto');
 const { appError, normalizeProjectPath } = require('./state.js');
 const { special } = require('./assistant.js');
 const multi = require('./multi-repo.js');
+const completion = require('./completion-merges.js');
+const status = require('./status.js');
 const { truncateTitle } = require('./card.js');
 const { publicSession, startSession, newSessionName, deliver } = require('./sessions.js');
 const { check: readyCheck, same: sameReady } = require('./ready.js');
@@ -172,6 +174,27 @@ function isUnopenedStub(hub, thread) {
   return thread.stub === true && !thread.sessions.length && !thread.archived && !require('./handoff.js').frozen(hub, thread);
 }
 
+function isUnlinkedPackageStub(thread, threadsById) {
+  if (!thread?.package_of || !thread.stub || (Array.isArray(thread.sessions) && thread.sessions.length)) return false;
+  const packages = require('./packages.js');
+  const coordinator = threadsById instanceof Map ? threadsById.get(thread.package_of) : threadsById?.[thread.package_of];
+  if (!packages.ownedHere(coordinator) || !coordinator.package) return false;
+  return !(coordinator.package.items || []).some(i => i.thread === thread.id && (!thread.package_item || i.id === thread.package_item));
+}
+
+async function assertPackageMemberStartAllowed(hub, thread) {
+  if (!thread.package_of) return;
+  const packages = require('./packages.js');
+  const coordinator = hub.threadSnapshot
+    ? await hub.threadSnapshot(thread.package_of).catch(() => null)
+    : await hub.thread(thread.package_of).catch(() => null);
+  if (!packages.ownedHere(coordinator)) return;
+  if (coordinator.archived) throw appError(409, 'this package is archived');
+  if (coordinator.package?.stopped_at) throw appError(422, 'this package was stopped');
+  const linked = (coordinator.package?.items || []).some(i => i.thread === thread.id && (!thread.package_item || i.id === thread.package_item));
+  if (!linked) throw appError(403, 'that thread is not a member of this package');
+}
+
 function stubParts(thread) {
   const lines = (thread.context || '').replace(/\r\n/g, '\n').split('\n');
   const explicit = Array.isArray(thread.stub_attachments);
@@ -255,6 +278,7 @@ async function openStub(hub, id, input = {}) {
   require('./handoff.js').refuseFrozen(hub, thread);
   if (thread.archived) throw appError(409, 'this thread is archived');
   if (!thread.stub || thread.sessions.length) return thread;
+  await assertPackageMemberStartAllowed(hub, thread);
   if (thread.depends_on_parent && !thread.ready && !input.start_now) {
     thread.waiting_on_parent = true;
     await hub.save(thread);
@@ -272,8 +296,9 @@ async function openStub(hub, id, input = {}) {
 async function restartLead(hub, id, by, options = {}) {
   const thread = await hub.thread(id);
   if (!thread.assistant) await require('./settings.js').projectAdmission(hub, thread.machine, thread.project);
-  if (by === 'assistant' && thread.archived) throw appError(409, 'this thread is archived');
+  if ((by === 'assistant' || thread.package_of) && thread.archived) throw appError(409, 'this thread is archived');
   require('./handoff.js').refuseFrozen(hub, thread);
+  await assertPackageMemberStartAllowed(hub, thread);
   const liveLead = thread.sessions.some((session) => session.role === 'lead' && session.live);
   if (liveLead) {
     throw appError(409, 'lead is still live');
@@ -344,7 +369,9 @@ async function restartLead(hub, id, by, options = {}) {
     session.queue = [];
     delete thread.queues[session.name];
   }
+  const activeSignInCardId = lead.status === 'waiting' ? lead.sign_in_request?.card_id : null;
   if (special(thread) && !(options.silent === true && thread.project_lead)) for (const card of thread.cards) {
+    if (card.id === activeSignInCardId) continue;
     if (['question', 'needs'].includes(card.kind) && !card.answered && !card.retracted_at && !card.replaced) require('./cards.js').retractCard(card, 'app', thread.project_lead ? 'The project lead restarted' : 'The assistant restarted');
   }
   // The restart is the answer to every "Sessions ended" card the dead leads left open.
@@ -361,14 +388,9 @@ async function restartLead(hub, id, by, options = {}) {
 }
 
 async function archive(hub, id, by) {
-  const thread = await hub.thread(id);
+  let thread = await hub.thread(id);
   if (special(thread)) throw appError(409, thread.project_lead ? "a project lead can't be archived" : "the assistant can't be archived");
   if (require('./handoff.js').unfinished(hub, thread)) throw appError(409, 'Retry the unfinished import first');
-  if (thread.package) {
-    const members = (await hub.allThreads()).filter(t => t.package_of === thread.id);
-    if (members.some(t => require('./packages.js').ownedHere(t) && !t.archived && !t.merge_noticed_url && !thread.package.items.find(i => i.thread === t.id)?.merged_url)) throw appError(409, 'parts are still running: archive or merge them first');
-    if (thread.package.finished_at && !require('./packages.js').hasClosing(thread)) throw appError(409, "the coordinator hasn't posted its closing summary yet");
-  }
   const commands = (thread.cards || []).filter(card => card.kind === 'command' && !card.replaced);
   if (commands.some(card => card.state === 'running')) throw appError(409, 'A command is still running. Wait for it to finish before archiving.');
   const now = hub.now ? hub.now() : Date.now();
@@ -394,7 +416,29 @@ async function archive(hub, id, by) {
     }
     await hub.save(thread);
   }
-  const result = await hub.call(thread.machine, '/v1/archive', 'POST', archiveBody, 30000);
+  let archivePromise;
+  if (thread.package) {
+    const packages = require('./packages.js');
+    const dispatchArchive = await hub.prepareCall(thread.machine, '/v1/archive', 'POST', archiveBody, 30000);
+    await packages.recompute(hub, thread);
+    thread = await hub.thread(id);
+    await hub.state.withSettingsLock(async () => {
+      const map = new Map((await hub.allThreads()).map(t => [t.id, t]));
+      const states = packages.itemStates(thread, map);
+      if (states.some(i => i.owned && !['merged', 'archived'].includes(i.state))) {
+        throw appError(409, 'parts are still running: archive or merge them first');
+      }
+      const fullyEligible = thread.package.rev === thread.package.confirmed_rev && states.length > 0 && states.every(i => ['merged', 'archived'].includes(i.state));
+      if (fullyEligible && (!packages.effectiveFinishedAt(thread, map) || !packages.hasClosing(thread))) {
+        throw appError(409, "the coordinator hasn't posted its closing summary yet");
+      }
+      // Machine lookup and authentication are complete. Invocation starts the HTTP request here.
+      archivePromise = dispatchArchive();
+    });
+  } else {
+    archivePromise = hub.call(thread.machine, '/v1/archive', 'POST', archiveBody, 30000);
+  }
+  const result = await archivePromise;
   const stoppedTurns = new Set(Array.isArray(result?.aside_turns_stopped) ? result.aside_turns_stopped : []);
   if (thread.package && !thread.package.finished_at) thread.package.stopped_at ||= new Date().toISOString();
   for (const aside of thread.asides || []) {
@@ -442,7 +486,9 @@ async function archive(hub, id, by) {
     await hub.save(thread);
     return result;
   }
-  for (const card of commands) if (card.state === 'starting') card.state = 'declined';
+  for (const card of thread.cards) {
+    if (card.kind === 'command' && !card.replaced && card.state === 'starting') card.state = 'declined';
+  }
   for (const card of thread.cards) if (card.kind === 'post_verify' && card.state === 'running' && !card.answered && !card.retracted_at) require('./cards.js').retractCard(card, 'app', 'Thread archived');
   thread.archived = true;
   thread.archived_at = new Date().toISOString();
@@ -816,54 +862,126 @@ async function dismiss(hub, id, cardId) {
   return { ok: true };
 }
 
-function mergedPr(thread) {
-  return require('./status.js').doneBoundary(thread)?.pr_url
-    || require('./handoff.js').donePr(thread, { valid: (url) => typeof url === 'string' && Boolean(url.trim()) });
+const sameCompletion = (a, b) => (!a && !b) || completion.sameSnapshot(a, b);
+
+function legacyNeedBelongs(thread, selected, boundary, card, index) {
+  const at = Date.parse(card.created_at || card.at) || 0;
+  if (selected.source === 'import') {
+    if (!at || at <= selected.at) return false;
+    return !thread.cards.slice(0, index).some(c => c.kind === 'done' && !c.replaced && !c.retracted_at && (Date.parse(c.created_at || c.at) || 0) > selected.at);
+  }
+  const sourceIndex = thread.cards.indexOf(boundary?.card);
+  if (sourceIndex < 0 || sourceIndex >= index || (at && selected.at && at < selected.at)) return false;
+  return !thread.cards.slice(sourceIndex + 1, index).some(c => c.kind === 'done' && !c.replaced && !c.retracted_at);
+}
+
+async function observeMergeSnapshots(hub, thread, selected, pending) {
+  const snapshots = [...(selected && !completion.sameSnapshot(thread._completion_sweeps?.[selected.identity]?.snapshot, selected) ? [selected] : []), ...pending];
+  const urls = [...new Set(snapshots.flatMap(s => s.prs.map(p => p.pr_url)).filter(u => /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+$/.test(u)))];
+  const responses = await Promise.allSettled(urls.map(u => execFileAsync('gh', ['pr', 'view', u, '--json', 'state,headRefOid,statusCheckRollup'], { timeout: 15000 }).then(r => JSON.parse(r.stdout))));
+  const observations = responses.flatMap((response, i) => {
+    if (response.status !== 'fulfilled' || !['OPEN', 'CLOSED', 'MERGED'].includes(response.value?.state)) return [];
+    const { state, headRefOid } = response.value;
+    return [{ pr_url: urls[i], state, head: typeof headRefOid === 'string' ? headRefOid : undefined }];
+  });
+  const seenPaths = responses.flatMap((r, i) => {
+    if (r.status !== 'fulfilled' || !Array.isArray(r.value?.statusCheckRollup) || !r.value.statusCheckRollup.length) return [];
+    if (!multi.isMultiRepoThread(thread)) return [thread.project];
+    return snapshots.flatMap(s => s.prs.filter(p => p.pr_url === urls[i]).map(p => multi.memberRepo(thread, p.repo)?.path).filter(Boolean));
+  });
+  if (seenPaths.length) await require('./settings.js').recordProjectCiSeen(hub, seenPaths).catch(() => {});
+  return observations;
+}
+
+function applyCurrentMergeEffects(current, selected) {
+  if (!status.activeProgress(current) && !status.activePostVerify(current) && current.pinned) delete current.pinned.progress;
+  const boundary = status.doneBoundary(current);
+  for (const [i, card] of current.cards.entries()) {
+    if (card.kind !== 'needs' || !card.auto_merge || card.answered || card.replaced || card.retracted_at) continue;
+    const ownHead = boundary?.head || selected.prs[0]?.head;
+    const headMatch = card.auto_merge_head && ownHead && card.auto_merge_head === ownHead;
+    const legacy = !card.auto_merge_head && legacyNeedBelongs(current, selected, boundary, card, i);
+    if (headMatch || legacy) require('./cards.js').resolveCard(card, 'app', 'Merged');
+  }
+}
+
+function applyMergeObservations(current, canonical, selected, observations) {
+  let changed = false, callback = false;
+  const observedFor = snapshot => completion.scopedObservations(current, snapshot, observations);
+  // Include snapshots queued while the GitHub requests were in flight.
+  for (const earlier of [...completion.pending(current)]) {
+    const seen = observedFor(earlier);
+    if (!earlier.prs.some(p => seen.some(o => o.pr_url === p.pr_url))) continue;
+    completion.record(current, earlier, seen);
+    changed = true;
+  }
+  const latest = completion.canonical(current), watcher = completion.watchers(current)[0];
+  if (selected && sameCompletion(canonical, latest) && sameCompletion(selected, watcher) && !completion.sameSnapshot(current._completion_sweeps?.[selected.identity]?.snapshot, selected)) {
+    const seen = observedFor(selected);
+    const result = completion.match(selected, seen);
+    const primary = selected.prs.find(p => p.repo === current.multi_repo?.primary)?.pr_url || selected.prs[0]?.pr_url;
+    const currentSource = sameCompletion(selected, latest);
+    if (currentSource && multi.isMultiRepoThread(current) && selected.prs.every(p => seen.some(o => o.pr_url === p.pr_url))) {
+      current.pr_states = Object.fromEntries(selected.prs.map(p => [p.pr_url, seen.find(o => o.pr_url === p.pr_url).state]));
+      current.pr_states_head = status.doneBoundary(current)?.head;
+      changed = true;
+    }
+    if (result.allRawMerged) {
+      current._completion_pr_reports ||= {};
+      if (current.merge_noticed_url) current._completion_pr_reports[current.merge_noticed_url] = true;
+      const historicalRaw = current.cards.some(c => c.kind === 'merged' && !c.retracted_at && !c.replaced && c.pr_url === primary);
+      callback = !current._completion_pr_reports[primary] && !historicalRaw;
+      current._completion_pr_reports[primary] = true;
+      current.merge_noticed_url = primary;
+      current.merge_noticed_at = new Date().toISOString();
+      changed = true;
+    }
+    let verdict = result;
+    if (currentSource) {
+      if (selected.prs.some(p => seen.some(o => o.pr_url === p.pr_url))) {
+        verdict = completion.record(current, selected, seen) || result;
+        changed = true;
+      }
+    }
+    if (verdict.merged) {
+      if (!completion.historicalCard(current, selected)) require('./cards.js').addCard(current, { kind: 'merged', title: 'Pull request merged', pr_url: primary, ...(multi.isMultiRepoThread(current) ? { prs: selected.prs } : {}), completion_identity: selected.identity }, { system: true });
+      if (currentSource) applyCurrentMergeEffects(current, selected);
+      if (result.allRawMerged) {
+        current._completion_sweeps ||= {};
+        current._completion_sweeps[selected.identity] = { snapshot: selected, merged: true };
+      }
+      changed = true;
+    } else if (result.conflict) {
+      current._completion_sweeps ||= {};
+      current._completion_sweeps[selected.identity] = { snapshot: selected, conflict: true };
+      changed = true;
+    }
+  }
+  return { changed, callback };
+}
+
+async function applyMergeUnderLock(hub, thread, canonical, selected, observations) {
+  return hub.withThread(thread.id, async () => {
+    const current = await hub.thread(thread.id);
+    if (special(current) || (current.archived && !current.package_of)) return false;
+    const { changed, callback } = applyMergeObservations(current, canonical, selected, observations);
+    if (changed) await hub.save(current);
+    return callback;
+  });
 }
 
 async function pollMerged(hub) {
-  const eligible = (await hub.allThreads()).filter((thread) => !special(thread) && (!thread.archived || thread.package_of))
-    .map((thread) => ({ thread, url: mergedPr(thread) }))
-    .filter(({ thread, url }) => url && /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+$/.test(url) && thread.merge_noticed_url !== url);
+  const eligible = (await hub.allThreads()).filter(t => !special(t) && (!t.archived || t.package_of))
+    .map(thread => ({ thread, canonical: completion.canonical(thread), selected: completion.watchers(thread)[0], pending: completion.pending(thread) }))
+    .filter(({ thread, selected, pending }) => (selected && !completion.sameSnapshot(thread._completion_sweeps?.[selected.identity]?.snapshot, selected)) || pending.length);
   let next = 0;
   async function worker() {
     while (next < eligible.length) {
-      const { thread, url } = eligible[next++];
+      const { thread, canonical, selected, pending } = eligible[next++];
       try {
-        const done = require('./status.js').doneBoundary(thread);
-        const urls = done?.prs?.length ? done.prs.map(pr => pr.pr_url).filter(Boolean) : [url];
-        if (!urls.length) continue;
-        const responses = await Promise.allSettled(urls.map(u => execFileAsync('gh', ['pr', 'view', u, '--json', 'state,statusCheckRollup'], { timeout: 15000 }).then(r => JSON.parse(r.stdout))));
-        const seenPaths = responses.flatMap((response, i) => {
-          if (response.status !== 'fulfilled' || !Array.isArray(response.value.statusCheckRollup) || !response.value.statusCheckRollup.length) return [];
-          if (!multi.isMultiRepoThread(thread)) return [thread.project];
-          const entry = done.prs.find(pr => pr.pr_url === urls[i]);
-          const member = entry && multi.memberRepo(thread, entry.repo);
-          return member ? [member.path] : [];
-        });
-        if (seenPaths.length) await require('./settings.js').recordProjectCiSeen(hub, seenPaths).catch(() => {});
-        if (responses.some(response => response.status === 'rejected')) continue;
-        const states = responses.map(response => response.value.state);
-        const allMerged = states.every(state => state === 'MERGED');
-        if (!allMerged && !multi.isMultiRepoThread(thread)) continue;
-        const committed = await hub.withThread(thread.id, async () => {
-          const current = await hub.thread(thread.id);
-          const latest = require('./status.js').doneBoundary(current);
-          if (special(current) || (current.archived && !current.package_of) || mergedPr(current) !== url || current.merge_noticed_url === url || (multi.isMultiRepoThread(current) && (latest?.head !== done?.head || JSON.stringify(latest?.prs) !== JSON.stringify(done?.prs)))) return false;
-          if (multi.isMultiRepoThread(current)) {
-            current.pr_states = Object.fromEntries(urls.map((u, i) => [u, states[i]]));
-            current.pr_states_head = done.head;
-            if (!allMerged) { await hub.save(current); return false; }
-          }
-          if (current.pinned) delete current.pinned.progress;
-          current.merge_noticed_url = url;
-          current.merge_noticed_at = new Date().toISOString();
-          for (const card of current.cards) if (card.kind === 'needs' && card.auto_merge === true && !card.answered) require('./cards.js').resolveCard(card, 'app', 'Merged');
-          require('./cards.js').addCard(current, { kind: 'merged', title: 'Pull request merged', pr_url: url, ...(multi.isMultiRepoThread(current) && latest?.prs ? { prs: latest.prs } : {}) }, { system: true });
-          await hub.save(current);
-          return true;
-        });
-        if (committed) await require('./packages.js').memberEvent(hub, thread.id, 'merged', { force: true });
+        const observations = await observeMergeSnapshots(hub, thread, selected, pending);
+        const callback = await applyMergeUnderLock(hub, thread, canonical, selected, observations);
+        if (callback) await require('./packages.js').memberEvent(hub, thread.id, 'merged', { force: true });
       } catch {
         // An unavailable GitHub or a changed thread can be retried on the next sweep.
       }
@@ -940,6 +1058,8 @@ module.exports = {
   dismiss,
   openStub,
   isUnopenedStub,
+  isUnlinkedPackageStub,
+  assertPackageMemberStartAllowed,
   stubParts,
   joinStubContext,
   updateStub,

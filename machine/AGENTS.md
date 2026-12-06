@@ -63,6 +63,7 @@ agents own neither tmux nor the machine secret.
 | `lib/tmp-cleanup.js` | Isolates session temp directories and safely sweeps dead sessions and stale leftovers. |
 | `lib/limits.js` | Pure exhausted-window reset calculation. |
 | `lib/build-progress.js` | Reads the committed Implementation Tasks table for the build progress card. |
+| `lib/internal-agent-files.js` | Bounded child log discovery and tailing for connector-provided sources, with private cursors and tracking-loss evidence. |
 | `hook.sh` | CLI hook entry point; hands every payload to `lib/hook-in.js`, which follows the tool's manifest `hook` field and turns it into a local event, spooling while the service is down. |
 | `lib/hook-post.js` | Dependency-free HTTP/spool helper used by `lib/hook-in.js`. |
 | `lib/hook-timing.js` | Shared `hook_timing` allowlist/sanitizer, Linux detached `logger` breadcrumb emitter, and bounded deferred async trace logger used by `machine` and `viewer`. |

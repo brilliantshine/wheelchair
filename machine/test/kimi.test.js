@@ -570,3 +570,107 @@ test('usage probe reads without changing Kimi files', async () => {
     await assert.rejects(probe(), /login key has expired/); assert.equal(requests.length, count);
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
+
+test('Kimi tool_observation distinguishes missing, pending, ready, outdated, failed and malformed', async t => {
+  const dir = makeTempSync('kimi-obs-'), file = path.join(dir, 'kimi'), old = process.env.PATH, oldHome = process.env.HOME;
+  try {
+    process.env.HOME = dir;
+    fs.writeFileSync(path.join(dir, 'sh'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    process.env.PATH = dir;
+    assert.deepEqual(Object.create(MachineService.prototype).cliStatus('kimi', { logged_in: false }), { installed: false, logged_in: false });
+    fs.unlinkSync(path.join(dir, 'sh'));
+    process.env.PATH = `${dir}:/usr/bin:/bin`;
+    const machine = Object.create(MachineService.prototype);
+    assert.deepEqual(machine.cliStatus('kimi', { logged_in: false }), { installed: false, logged_in: false, tool_observation: 'missing' });
+
+    fs.writeFileSync(file, '#!/bin/sh\necho 2.6.2\n', { mode: 0o755 });
+    const pending = machine.cliStatus('kimi', { logged_in: true });
+    assert.equal(pending.installed, true);
+    assert.equal('tool_observation' in pending, false);
+    await machine.checkVersion('kimi');
+    const outdated = machine.cliStatus('kimi', { logged_in: true });
+    assert.equal(outdated.tool_observation, 'outdated');
+    assert.equal(outdated.logged_in, false);
+
+    fs.writeFileSync(file, '#!/bin/sh\necho 2.6.3\n', { mode: 0o755 });
+    fs.utimesSync(file, new Date(), new Date(Date.now() + 2000));
+    await machine.checkVersion('kimi');
+    const ready = machine.cliStatus('kimi', { logged_in: true });
+    assert.equal(ready.tool_observation, 'ready');
+    assert.equal(ready.logged_in, true);
+
+    fs.writeFileSync(file, '#!/bin/sh\necho 2.6.3\nexit 1\n', { mode: 0o755 });
+    fs.utimesSync(file, new Date(), new Date(Date.now() + 4000));
+    await machine.checkVersion('kimi');
+    const failed = machine.cliStatus('kimi', { logged_in: true });
+    assert.equal(failed.installed, true);
+    assert.equal('tool_observation' in failed, false);
+
+    fs.writeFileSync(file, '#!/bin/sh\necho "not a version"\n', { mode: 0o755 });
+    fs.utimesSync(file, new Date(), new Date(Date.now() + 6000));
+    await machine.checkVersion('kimi');
+    const malformed = machine.cliStatus('kimi', { logged_in: true });
+    assert.equal(malformed.installed, true);
+    assert.equal('tool_observation' in malformed, false);
+  } finally { process.env.PATH = old; process.env.HOME = oldHome; }
+  const credDir = fixture(), credFile = path.join(credDir, 'credentials', 'dummy.json');
+  if (process.getuid?.() !== 0) {
+    fs.chmodSync(path.join(credDir, 'credentials'), 0);
+    const unreadable = kimi.loginStatus(credDir);
+    assert.equal(unreadable.logged_in, false);
+    assert.equal('login_observation' in unreadable, false);
+    fs.chmodSync(path.join(credDir, 'credentials'), 0o755);
+    assert.equal(fs.existsSync(credFile), true);
+  } else t.diagnostic('chmod unreadable credentials check skipped as root');
+});
+
+test('existing Kimi configurations leave login evidence unknown', () => {
+  const dir = makeTempSync('kimi-existing-');
+  const file = path.join(dir, 'config.toml');
+  const base = `default_model = "kimi-code/k3"
+[providers."managed:kimi-code"]
+type = "kimi"
+api_key = ""
+base_url = "https://api.kimi.ai/coding/v1"
+[providers."managed:kimi-code".oauth]
+key = "oauth/missing"
+oauth_host = "https://auth.kimi.ai"
+[models."kimi-code/k3"]
+provider = "managed:kimi-code"
+model = "k3"
+`;
+  for (const config of [base, base.replace('key = "oauth/missing"', 'storage = "file"\nkey = "oauth/missing"') + 'api_key = "synthetic-model-key"\n']) {
+    fs.writeFileSync(file, config);
+    assert.deepEqual(kimi.loginStatus(dir), { logged_in: false, authenticated: false });
+  }
+  fs.mkdirSync(path.join(dir, 'credentials'));
+  fs.writeFileSync(path.join(dir, 'credentials', 'missing.json'), '{}');
+  assert.deepEqual(kimi.loginStatus(dir), { logged_in: true, authenticated: true });
+});
+
+test('Kimi version and tool observations reject malformed results', () => {
+  for (const output of ['2.6.3 diagnostic error', '2.6.2 malformed']) {
+    const status = kimi.kimiVersionStatus({ output, failed: false }, { logged_in: true });
+    assert.equal('tool_observation' in status, false);
+    assert.equal(status.version, output);
+    assert.equal(status.logged_in, output.startsWith('2.6.3'));
+  }
+
+  const oldPath = process.env.PATH, oldHome = process.env.HOME;
+  try {
+    const emptyHome = makeTempSync('kimi-nonconclusive-');
+    const badShBin = makeTempSync('kimi-badsh-');
+    fs.writeFileSync(path.join(badShBin, 'sh'), '#!/bin/sh\nexit 2\n', { mode: 0o755 });
+    process.env.HOME = emptyHome;
+    process.env.PATH = badShBin;
+    const machine = Object.create(MachineService.prototype);
+    assert.deepEqual(machine.cliStatus('kimi', { logged_in: false }), { installed: false, logged_in: false });
+  } finally { process.env.PATH = oldPath; process.env.HOME = oldHome; }
+});
+
+test('Kimi requires strict semver only for explicit version evidence', () => {
+  for (const value of ['2.6.3', 'kimi, version v2.6.4-rc.1+build.02', '2.6.2']) assert.ok(kimi.kimiVersionStatus({ output: value }, { logged_in: true }).tool_observation, value);
+  for (const value of ['2.06.2', '2.6.3-01', '2.6.3-rc..1', '2.6.3+', '2.6.3+build.', '2.6.3 trailing']) assert.equal(kimi.kimiVersionStatus({ output: value }, { logged_in: true }).tool_observation, undefined, value);
+  const legacy = kimi.kimiVersionStatus({ output: '2.06.2' }, { logged_in: true });
+  assert.equal(legacy.version, '2.06.2'); assert.equal(legacy.logged_in, false); assert.match(legacy.problem, /found 2\.06\.2/);
+});

@@ -14,7 +14,7 @@ Open a project lead from its pinned row in **Threads**, or from the floating but
 
 If all of a project’s threads are filtered out by unchecked priority groups, its pinned Project Lead row is hidden from Threads unless the lead needs you. You can still open it from the Projects page or assistant popup.
 
-Source: `viewer/pages/threads.js:222-227`, `viewer/pages/threads.js:268-283`, `viewer/pages/nav.js:241`, `viewer/pages/assistant-popup.js:3`
+Source: `viewer/pages/threads.js:230-235`, `viewer/pages/threads.js:276-291`, `viewer/pages/nav.js:241`, `viewer/pages/assistant-popup.js:3`
 
 ### What can the personal assistant do?
 
@@ -30,15 +30,23 @@ Source: `protocol/app/assistant.md:5`, `protocol/app/assistant.md:11`, `protocol
 
 ### What automatic notices does the assistant show?
 
-With **Personal assistant** on, the app records short notices about ordinary project threads and package coordinators, including package members. **Work ready** means a lead posted a new Done card; another Done after more work gets another notice. A PR merge alone, build progress, post-checks, plan metadata and package-wide completion do not create this notice.
+With **Personal assistant** on, the app records short notices about ordinary project threads and package coordinators, including package members. **Work ready** means a lead posted a new Done card. If all of that work's pull requests have already merged when Done is accepted, you get a merge notice instead. The assistant keeps watching earlier sets after a newer Done, even if the newer work still has an open pull request. A merge notice for earlier work identifies the pull requests and shows the newer stage.
 
 **Needs you** reports each newly actionable request, even if another is already open, including a roadmap confirmation or a blocked archive. New requests saved together are combined with the first title and a count of the rest. Replays, cleared requests and rewrites of an already open card do not add notices; a distinct new request does.
 
-**Stalled** reports specific system needs such as startup holds, permission prompts, lead turn failures, unexpectedly ended sessions and quiet agents. It also reports a lead waiting to start, a failed or uncertain start, and a usage-limit pause that holds delivery. A wait may later produce a failure notice. Repeated updates to the same wait, blocker or pause do not repeat it; a new blocker category or a later pause after delivery resumes can qualify. Startup recovery remains unchanged.
+**Stalled** reports specific system needs such as startup holds, permission prompts, lead turn failures, unexpectedly ended sessions and quiet agents. It also reports a lead waiting to start, a failed or uncertain start, and a usage-limit pause that holds delivery. A wait may later produce a failure notice. Repeated updates to the same wait, blocker or pause do not repeat it; a new blocker category or a later pause after delivery resumes can qualify.
 
-Notices are recorded only while the assistant is on; turning it on does not backfill earlier events. Earlier notices stay in history across restarts and archive, and are hidden while the assistant is off. Recording does not start an agent or call a model. Each notice has a time, reason, project and link to its source thread, where you can see the latest state and, for Done, PR and verification details. The notice describes the event as it was recorded.
+A lead that needs sign-in shows **Waiting for sign-in** in its thread. The request names the provider, account, and the machine as it appears in Settings. Follow **Settings → AI providers → Accounts → Sign in** for that account and machine. If two accounts under a provider share a name, Settings and the request show their stable account IDs in parentheses.
 
-Source: `viewer/app/assistant-notices.js:6-16`, `viewer/app/assistant-notices.js:18-64`, `viewer/app/state.js:160`, `viewer/app/state.js:182`, `viewer/app/chat.js:155-160`, `viewer/pages/nav.js:28-34`
+Wheelchair asks for sign-in when it has finished checking the eligible tools and confirmed that every eligible account on a ready tool is signed out. The account it names has room to run after sign-in. A confirmed missing credential slot also counts for named accounts with separate credentials. For Kimi, this is the only evidence that can trigger a sign-in request. Existing Kimi setups with unknown credentials keep the usual waiting status when no request has been established.
+
+If sign-in is confirmed when an ordinary thread first starts waiting, the assistant's waiting notice includes these instructions. If sign-out is confirmed later, the assistant adds a specific notice. Retries and restarts keep the same request. Dismissing it closes the card, and the wait line still shows the reason. A temporary check failure keeps the existing occurrence. When the blocker clears, the thread returns to its usual status and a later sign-out can create a new request.
+
+**Package finished** (or **Package stopped** if the package was already stopped) records one notice on the coordinator when every part on its confirmed roadmap is merged or archived. Stopping a package with unopened parts does not record a notice on its own. If a finished package reopens and later finishes again, the new finish records its own notice. Closing the package or archiving an already finished package does not add another notice.
+
+Notices are recorded only while the assistant is on; turning it on does not backfill earlier events. Earlier notices stay in history across restarts and archiving, and are hidden while the assistant is off. Recording does not start an agent or call a model. Each notice has a time, reason, project and link to its source thread, where you can see the latest state and, for Done, PR and verification details. The notice describes the event as it was recorded.
+
+Source: `viewer/app/assistant-notices.js:7-17`, `viewer/app/assistant-notices.js:20-58`, `viewer/app/assistant-notices.js:60-115`, `viewer/app/cards.js:373-384`, `viewer/app/threads.js:910-917`, `viewer/app/state.js:176`, `viewer/app/state.js:202`, `viewer/app/chat.js:156-161`, `viewer/pages/nav.js:28-34`, `connectors/kimi/machine.js:73-81`, `connectors/kimi/manifest.js:4`, `viewer/app/balancer.js:44-81`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-117`, `viewer/app/sessions.js:389-414`, `viewer/pages/settings.js:2471-2479`, `viewer/pages/thread.js:2473`
 
 ### When does the assistant consult a project lead?
 
@@ -58,11 +66,11 @@ Source: `viewer/pages/thread.js:328-335`, `viewer/pages/thread.js:1251-1263`, `v
 
 The dot on the floating assistant button lights for new replies, context, cards, tool steps, lines about talking with another thread, or an unseen automatic notice. Your own messages do not light it. New activity in a previously seen "Talked with" line lights the dot again. The project lead has its own seen time and does not count tool steps or those lines.
 
-Source: `viewer/pages/assistant-popup.js:136-158`, `viewer/pages/assistant-popup.js:24-25`, `viewer/pages/assistant-popup.js:180-188`, `viewer/pages/assistant-popup.js:516-521`, `viewer/app/chat.js:102`, `viewer/app/chat.js:118`, `viewer/app/chat.js:120`, `viewer/pages/thread.js:2600-2606`
+Source: `viewer/pages/assistant-popup.js:136-158`, `viewer/pages/assistant-popup.js:24-25`, `viewer/pages/assistant-popup.js:180-188`, `viewer/pages/assistant-popup.js:516-521`, `viewer/app/chat.js:103`, `viewer/app/chat.js:119`, `viewer/app/chat.js:121`, `viewer/pages/thread.js:2607-2613`
 
 The popup and full assistant thread share a browser-local set of seen notice IDs. A notice becomes seen only when its row is visible in the active conversation's scroll viewport; a rendered row outside it stays unread, even if its timestamp precedes already-seen chat. Opening the conversation brings the first unseen notice into view if it would otherwise be above the initial position. New notices follow normal scrolling and stay unread until visible. Other chat activity uses the existing seen-time marker.
 
-Source: `viewer/pages/assistant-popup.js:135-157`, `viewer/pages/assistant-popup.js:203-205`, `viewer/pages/assistant-popup.js:416-421`, `viewer/pages/assistant-popup.js:505-508`, `viewer/pages/nav.js:16-27`, `viewer/pages/thread.js:2507-2520`, `viewer/pages/thread.js:2579-2584`, `viewer/pages/thread.js:2599-2606`
+Source: `viewer/pages/assistant-popup.js:135-157`, `viewer/pages/assistant-popup.js:203-205`, `viewer/pages/assistant-popup.js:416-421`, `viewer/pages/assistant-popup.js:505-508`, `viewer/pages/nav.js:16-27`, `viewer/pages/thread.js:2514-2527`, `viewer/pages/thread.js:2586-2591`, `viewer/pages/thread.js:2606-2613`
 
 ### What can a project lead do?
 
@@ -74,7 +82,7 @@ Source: `protocol/app/project-lead.md:6`, `protocol/app/project-lead.md:75`, `pr
 
 Yes, when asked. It can inspect the project's Board with `wc.js project-lead board`, save an idea as an unopened stub with `save-idea` (in `backlog` by default, or with `--lane` and `--group`), move items with `board-move`, and create, rename or delete groups with `board-group create|rename|delete`. When you save an idea with Group on **Auto**, the project lead can also place it in a fitting existing group in the background. Threads it starts land in `up_next`. Unopened stubs saved in Backlog by default are hidden from the Threads list until opened or until you check Backlog on the Projects Board; you can find and open them from that board.
 
-Source: `viewer/app/project-lead.js:306-353`, `protocol/app/project-lead.md:47`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:93-96`, `viewer/pages/threads.js:222-227`, `viewer/pages/project-board.js:195-200`, `viewer/pages/project-board.js:213-214`, `protocol/app/project-lead.md:44`, `protocol/app/project-lead.md:56`, `protocol/app/project-lead.md:75`, `protocol/app/project-lead.md:76`, `protocol/app/project-lead.md:77`, `protocol/app/project-lead.md:78`, `protocol/app/project-lead.md:79`, `protocol/app/project-lead.md:80`, `protocol/app/project-lead.md:82`
+Source: `viewer/app/project-lead.js:306-353`, `protocol/app/project-lead.md:47`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:96-99`, `viewer/pages/threads.js:230-235`, `viewer/pages/project-board.js:195-200`, `viewer/pages/project-board.js:213-214`, `protocol/app/project-lead.md:44`, `protocol/app/project-lead.md:56`, `protocol/app/project-lead.md:75`, `protocol/app/project-lead.md:76`, `protocol/app/project-lead.md:77`, `protocol/app/project-lead.md:78`, `protocol/app/project-lead.md:79`, `protocol/app/project-lead.md:80`, `protocol/app/project-lead.md:82`
 
 ### What can a project lead not do?
 
@@ -92,16 +100,18 @@ Source: `protocol/app/project-lead.md:52`, `protocol/app/lead.md:27`, `viewer/pa
 
 It waits in the project lead’s saved queue, so it is still there after you reload the page, and it shows once as **queued**, in the thread and in the pop-up. The thread says how many are waiting and whether the lead must start first. Once the lead starts, it can receive the queued messages. **Take back** is available for messages you typed while they are still waiting.
 
-Source: `viewer/pages/thread.js:1387`, `viewer/pages/thread.js:1402`, `viewer/pages/thread.js:2591`, `viewer/pages/thread.js:1397`, `viewer/pages/assistant-popup.js:249-261`, `viewer/pages/assistant-popup.js:501`, `viewer/app/sessions.js:723-724`
+Source: `viewer/pages/thread.js:1387`, `viewer/pages/thread.js:1402`, `viewer/pages/thread.js:2598`, `viewer/pages/thread.js:1397`, `viewer/pages/assistant-popup.js:249-261`, `viewer/pages/assistant-popup.js:501`, `viewer/app/sessions.js:739-740`
 
 ### What happens if a project lead stops unexpectedly?
 
 When wheelchair confirms that a project lead ended on its own and you have a message still waiting, it tries once to start a replacement and hands the queue to it. It does not retry if the replacement also stops with only messages it already tried, but a message you send later can trigger another attempt. It does nothing if you stopped the lead, turned **Project leads** off, the machine is merely unreachable, only a background grouping wake is waiting, or no message from you is queued. A start waiting for a free slot stays pending. Sending a message or **Restart** still works.
 
-Source: `viewer/app/sessions.js:1216`, `viewer/app/project-lead.js:245-256`, `viewer/app/project-lead.js:259-280`, `viewer/app/threads.js:340-355`
+A project lead that needs sign-in shows **Waiting for sign-in** and posts its request in the project-lead thread. Use the provider, account, and machine named there in **Settings → AI providers → Accounts → Sign in**. The personal assistant records sign-in notices for ordinary threads.
+
+Source: `viewer/app/sessions.js:1242`, `viewer/app/project-lead.js:245-256`, `viewer/app/project-lead.js:259-280`, `viewer/app/threads.js:365-382`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:2473`, `viewer/pages/settings.js:2478`
 
 ### Where do I see a failed start, and how do I restart?
 
 If the automatic start fails, the queue stays intact and the thread and the pop-up show **Could not start the lead** with the reason, still there after a reload. A newer failure from a message or Restart replaces the reason, and a successful start clears it. Press **Restart lead** in the thread, or **Restart** in the pop-up.
 
-Source: `viewer/app/project-lead.js:200-207`, `viewer/app/hub.js:349`, `viewer/app/hub.js:354`, `viewer/pages/thread.js:1158`, `viewer/pages/thread.js:1167`, `viewer/pages/assistant-popup.js:398`, `viewer/pages/assistant-popup.js:405`
+Source: `viewer/app/project-lead.js:200-207`, `viewer/app/hub.js:380`, `viewer/app/hub.js:385`, `viewer/pages/thread.js:1158`, `viewer/pages/thread.js:1167`, `viewer/pages/assistant-popup.js:398`, `viewer/pages/assistant-popup.js:405`

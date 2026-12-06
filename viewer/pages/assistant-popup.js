@@ -315,7 +315,7 @@
     } else if (card.kind === 'needs') {
       eyebrow('NEEDS YOU');
       box.append(el('h3', '', card.title || ''));
-      if (card.body) { const body = el('div'); md(card.body, body); box.append(body); }
+      if (card.body) { const body = el('div'); if (card.blocker_type === 'sign_in') body.append(el('p', '', card.body)); else md(card.body, body); box.append(body); }
       if ((card.items || []).length) { const list = el('ul'); for (const item of card.items) list.append(el('li', '', item)); box.append(list); }
       if (card.resolved_by) box.append(el('p', '', card.resolved_note || (card.resolved_by === 'user' ? 'Dismissed' : 'Resolved')));
       if (card.system && !card.answered) {

@@ -63,7 +63,7 @@ any of these is missing or not a function. `command` and `seed` are the ones peo
 | `seed` | `seed(dir, accountId)` | Creating or reusing an account folder; links the tool's instruction file and writes `wheelchair-account.json`. |
 | `loginCommand` | `loginCommand(dir)` returns the argv for the sign-in command; `dir` is the account directory | Starting a login in tmux. May throw "… is not installed". |
 | `parseLogin` | `parseLogin(pane)` returns `{ url, code, wantsCode }` or `null` | Each poll of a login pane, to find the sign-in link or code. |
-| `loginStatus` | `loginStatus(dir)` returns `{ logged_in }` | Status checks of an account and after a login finishes. |
+| `loginStatus` | `loginStatus(dir)` returns `{ logged_in, login_observation? }` | Status checks of an account and after a login finishes. `login_observation` is `"signed_in"` or `"signed_out"`, omitted when unknown. |
 
 Plus exactly one turn-end member: `hookEvent` or `turnPoller` (see "How a turn ends").
 
@@ -86,12 +86,15 @@ These are called only when present; they need no flag in the manifest.
 | `retryStartupEnter` | boolean | Retry an Enter press while a session is starting (Pi). |
 | `onTurnEnded` | `async onTurnEnded(session, event)` returns `{ ignored?, reading?, … }` | Tool-specific work when a `turn-ended` event arrives; `ignored: true` drops the event (Codex binds its thread id here). |
 | `beforeTurnEvent` | `async beforeTurnEvent(service, session, event)` returns the event | Runs before a turn event is handled; may copy the transcript or rewrite the event (Pi). |
+| `internalAgentHook` | `internalAgentHook(payload)` returns a sanitized payload or null | Validates provider-native child lifecycle evidence received through the agent hook bridge. |
+| `internalAgentSource` | `internalAgentSource(session)` returns a source descriptor or null | Reads child evidence under an existing parent binding. The descriptor gives the directory `root`, account `scope`, binding `key`, maximum `depth`, and optionally a bound main file `anchor` with device and inode. `candidate(parts)` selects file paths, and optional `descend(parts)` prunes directories. `identify(firstRow, parts)` returns minimal identity or null. `evidence(row, child)` returns minimal lifecycle evidence or null. The shared reader bounds directory and file work, checks containment, persists a private cursor and spools authenticated events. |
 | `loginCwd` | `loginCwd(stateDir)` returns a folder | Where the login pane starts. |
 | `loginPrompt` | `loginPrompt(pane)` returns keys or `null` | Answer a prompt inside a login pane. |
 | `loginDone` | `loginDone(pane)` returns boolean | Recognise a finished login from the pane. |
 | `loginResult` | `loginResult(record)` | A login outcome known without reading the pane. |
 | `loginState` | `loginState(record, pane, captured, { liveTmux, account, kill })` | Replace the generic login state logic (Kimi and Pi). |
 | `tmpEnv` | `tmpEnv(dir)` returns an object of extra environment variables | Add tool-specific temp environment variables alongside `TMPDIR` for a managed session temp directory; Claude returns `{ CLAUDE_CODE_TMPDIR: path.join(dir, 'claude-tmp') }`. |
+| `versionObservation` | `versionObservation(result)` returns `'ready' \| null` | Recognizes a completed `--version` result (`{ status, stdout, stderr }`) for tools without `versionCheck`. |
 | `codeNeedsPrompt` | boolean | A login code is typed after checking the pane for the prompt (Pi). |
 | `resolveCli` | `resolveCli()` returns an executable path or `null` | Find the executable; the service refuses to start sign-in when it is missing. Session launch is gated by `versionCheck`. |
 | `redact` | `redact(value)` | The tool's own redaction of transcript lines, events and aside output (Pi). The shared output scrub in `common.js` applies to every tool regardless. |
@@ -298,6 +301,7 @@ general fallback.
 | `asideSeedContext` | boolean, default false | Seeds fresh asides with main-thread context; allowed only with the `aside` capability. |
 | `hook.payload`, `hook.sessionFromEnv`, `hook.timing` | see "How a turn ends" | |
 | `login.killTarget` | `pane`, `session` or `name` | What the service kills to end a login. |
+| `login.isolatedNamedCredentials` | boolean | Whether managed named account folders isolate credentials for that connector; forbidden when `singleAccount` is true. |
 | `recoverRank` | number | Match order for the `recover` capability. Required (a number) when `capabilities.recover` is true, because the restart-recovery sort in `machine/service.js` uses it; otherwise optional (a number or `null`). |
 | `recoverFallback` | boolean | The tool new adopted panes fall back to. |
 | `usage.showWarning`, `usage.probeWhileLive`, `usage.tryEveryMachine`, `usage.defaultProblem` | boolean | How the hub treats usage for the tool. |

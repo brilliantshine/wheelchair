@@ -695,18 +695,25 @@ Every reword retry or replacement verifier uses the same `--post-verify <card-id
 start refuses `that post-verification card is no longer running`, Skip won: stop retrying
 and follow the Skip path. On `[card <id>] skipped post-verification`, use `session list`
 to confirm no bound verifier is live and stop any still live; ignore late results. If no
-current `done` covers that exact `head`/`commits`, post `done` immediately, noting the
+current `done` covers that exact `head`/`commits`—or for a package member with a newer
+settled `post_verify` card for reopened work, even when the prior `done` names the same PR
+heads—post `done` immediately, noting the
 skip in `done.note` and setting `verified: true` only if the build/fix verification rules
 hold; post no `check`. Skip never applies to a replacement head.
 
 On normal completion stop the verifier and post `resolve` for the card with note
 `Finished`. On a lost reply (503/network error) or 422 `card is already answered`, read
 `post_verify.state` from `session list`: `finished` means proceed; `skipped` means follow
-the Skip path; `running` means retry `resolve`. Once finished, post `done`, then `check`
+the Skip path; `running` means retry `resolve`. Once finished, post `done` (for a package
+member with a newer settled check for reopened work, post the replacement `done` even when
+the prior `done` names the same PR heads), then `check`
 using its head or the multi-repo composite receipt head. If the PR gate refuses `done`,
 follow Making the pull request mergeable steps 3–8. A repair or merge producing a new
 commit starts a fresh post-verification cycle; a prior Skip never covers a new head. If
 the PR closes or is superseded while running, stop the verifier and retract the open card.
+When the user drops reopened work, retract any open `progress` card. For a package member,
+also retract any settled (`finished` or `skipped`) `post_verify` card that is newer than
+the last `done` or Done import and unbound to any accepted `done`.
 
 **Turning STEP lines into the card.**
 - `MATCH` → `agent: matched`.
@@ -806,7 +813,7 @@ Before running `pr-wait.py`, read `pr_ci_wait` from `wc.js session list`. Use it
 
 In steps 0–8, run `python3 <root>/viewer/app/pr-wait.py --no-checks-wait <mode> --repo-dir <workspace-root> [--ci-seen-repos <a,b>] <window-start-unix-seconds> <pr-url-1>@<pushed-commit-1>@<alias-1> ...` in the foreground, including `--ci-seen-repos` when `pr_ci_wait.ci_seen_repos` is non-empty. It polls the set on one 30-minute window, at most ten minutes per invocation; reset the window whenever a push in any repo adds commits. Ready means all are ready or merged at their pushed commits: for `full`, run step 10 before posting `done` with ordered `prs`. Any `CLOSED` PR ends the wait without `done`; say which closed. If a prior accepted `done` exists, retract the newer `progress` card. Repair conflicts, behind or failed checks in the affected alias, re-verify and run that repo’s full run if required, then push and resume.
 
-When a PR merged at another commit, fetch its `origin pull/<n>/head` and test whether the pushed commit is an ancestor of the merged head. On exit 0, adopt the merged head for that alias, fast-forward its workspace checkout with `wc.js git merge --repo <alias> --ff-only <merged>`, and continue waiting. On exit 1, post an independent `stub` with the missed `<alias>:<sha>` commits; if siblings remain `OPEN`, also post a `needs` card listing them, and end the wait. If an accepted `done` already exists and this after-done fix ends without a new `done`, retract the newer `progress` card; on a pre-done planned build, keep it. A fetch failure or other exit takes the existing lookup-failure path.
+When a PR merged at another commit, fetch its `origin pull/<n>/head` and test whether the pushed commit is an ancestor of the merged head. On exit 0, adopt the merged head for that alias, fast-forward its workspace checkout with `wc.js git merge --repo <alias> --ff-only <merged>`, and continue waiting. On exit 1, post an independent `stub` with the missed `<alias>:<sha>` commits; if siblings remain `OPEN`, also post a `needs` card listing them, and end the wait. If an accepted `done` already exists and this after-done fix ends without a new `done`, retract the newer `progress` card and, for a package member, follow the settled-check withdrawal rule in step 10 above. On a pre-done planned build, keep the cards. A fetch failure or other exit takes the existing lookup-failure path.
 
 For PR readiness restart recovery, first check `git -C <alias> status --untracked-files=no` across every member, abort unfinished merges, and stop and ask the user if any tracked edits remain. Fetch every member. If accepted `done` exists, every `done.prs` local HEAD is an ancestor of its entry head, and omitted repos have zero commits ahead, nothing remains. Otherwise reconstruct the complete set with `gh pr list --head wc/<thread-id> --state all` in each member. If a changed member lacks a PR, stop and ask. If every changed or PR-bearing repo’s PR is `CLOSED`, nothing remains; if some are `CLOSED` and others `OPEN` or `MERGED`, stop and ask. With no `CLOSED`, if every changed or PR-bearing repo has an `OPEN` or `MERGED` PR matching its local tip, resume waiting or follow step 10 for `full` before posting `done`; otherwise ask the user. When nothing remains because an accepted `done` covers the local tips, or all PRs are `CLOSED` after an accepted `done`, retract any open `progress` newer than that `done`.
 
@@ -871,7 +878,8 @@ Never post `verify/clean` in `skip` mode: leave progress at `build` until `done`
    card; on a pre-done planned build, keep it. A failed fetch or any other exit → the `needs` card in 8 saying
    the merge could not be matched to the work, never a stub for a lookup failure.
 5. **Closed:** say so in a reply. If a prior accepted `done` exists and no new `done`
-   will be posted, retract the newer `progress` card. The wait ends without a `needs` card.
+   will be posted, retract the newer `progress` card. For a package member, also follow
+   the settled-check withdrawal rule in step 10. The wait ends without a `needs` card.
 6. **Head changed while open:** `wc.js git fetch`, then `wc.js git merge
    origin/wc/<thread-id>`. Resolve conflicts as in 7 and commit the resolved files. If this
    brought in only their commits (a fast-forward, with nothing of yours unpushed), the new

@@ -253,12 +253,12 @@ test('safety 11 and 12 archive guards current dispatch and settles stale startin
   time += 20; await assert.rejects(hub.archive(t.id), /may still be starting/);
   saved = await hub.thread(t.id); assert.equal(saved.asides[0].status, 'open'); assert.equal(saved.asides[0].turn.id, 'turn-1'); assert.equal(saved.package.stopped_at, undefined);
   time += 80; const archiveCalls = [];
-  hub.call = async (_, route, method, body) => { archiveCalls.push({ route, method, body }); const e = new Error('machine running'); e.status = 409; throw e; };
+  hub.prepareCall = async (_, route, method, body) => async () => { archiveCalls.push({ route, method, body }); const e = new Error('machine running'); e.status = 409; throw e; };
   await assert.rejects(hub.archive(t.id), /machine running/);
   assert.deepEqual(archiveCalls[0].body.aside_turn_ids, ['turn-1']);
   saved = await hub.thread(t.id); assert.equal(saved.asides[0].status, 'open'); assert.equal(saved.asides[0].turn.id, 'turn-1'); assert.equal(saved.package.stopped_at, undefined);
   const calls = [];
-  hub.call = async (_, route, method, body) => { calls.push({ route, method, body }); return { kept: [], uploads_removed: true, aside_turns_stopped: ['turn-1'] }; };
+  hub.prepareCall = async (_, route, method, body) => async () => { calls.push({ route, method, body }); return { kept: [], uploads_removed: true, aside_turns_stopped: ['turn-1'] }; };
   await hub.archive(t.id);
   assert.deepEqual(calls.map(x => `${x.method} ${x.route}`), ['POST /v1/archive']);
   assert.deepEqual(calls[0].body.aside_turn_ids, ['turn-1']);

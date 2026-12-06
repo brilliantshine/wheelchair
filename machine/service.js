@@ -48,6 +48,7 @@ const { SudoRequests } = require('./lib/sudo');
 const { CommandRequests } = require('./lib/commands');
 const { ScreenManager, screenTools } = require('./lib/screen');
 const { WinBridge } = require('./lib/win');
+const { pollSource: pollInternalAgentSource, closeDiscovery } = require('./lib/internal-agent-files');
 const { createTmpCleanup, parsePositiveMs } = require('./lib/tmp-cleanup');
 const { buildProgress } = require('./lib/build-progress');
 const { nowIso, sanitizeIsoTimestamp, isTimingConsistent, sanitizeHookTiming, createAsyncTraceLogger } = require('./lib/hook-timing');
@@ -149,15 +150,18 @@ async function readJson(file, fallback) {
 }
 function publicSession(record) {
   const copy = { ...record };
-  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since']) delete copy[key];
+  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files']) delete copy[key];
   return copy;
 }
-function command(program, args, options = {}) {
+function command(program, args, options = {}, details = false) {
   const result = spawnSync(program, args, { encoding: 'utf8', ...options });
   // Optional commands (notably systemd-run and tailscale) may be absent.  Their
   // callers select the documented fallback instead of crashing the service.
-  if (result.error) return { ok: false, status: result.status ?? 127, stdout: result.stdout || '', stderr: result.stderr || result.error.message };
-  return { ok: result.status === 0, status: result.status, stdout: result.stdout || '', stderr: result.stderr || '' };
+  const output = result.error
+    ? { ok: false, status: result.status ?? 127, stdout: result.stdout || '', stderr: result.stderr || result.error.message }
+    : { ok: result.status === 0, status: result.status, stdout: result.stdout || '', stderr: result.stderr || '' };
+  if (details) { output.error = result.error; output.signal = result.signal || null; }
+  return output;
 }
 // git refuses to commit when the machine has no user.name or user.email set ("empty ident
 // name"). Fill only the missing ones for this one command; a configured identity is kept.
@@ -351,6 +355,7 @@ class MachineService {
     this.projectToolsWrites = new Map();
     this.platform = process.platform;
     this.stepReads = new Map();
+    this.internalAgentWatchers = new Map();
     this.codexStepChunkSize = options.codexStepChunkSize || 8 * 1024 * 1024;
     this.startingWorktrees = new Set();
     this.startingNames = new Map(); // name -> the start in progress, so a repeated start joins it
@@ -544,7 +549,13 @@ class MachineService {
     await this.recoverCompactions();
     this.pollTimer = setInterval(() => this.pollReadiness().catch(error => this.log(error)), 2000);
     this.pollTimer.unref();
-    this.stepsTimer = setInterval(() => this.pollSteps().catch(error => this.log(error)), 2000);
+    this.stepsTimer = setInterval(() => {
+      const live = this.liveTmux();
+      if (live) {
+        this.pollSteps(live).catch(error => this.log(error));
+        this.pollInternalAgents(live).catch(error => this.log(error));
+      }
+    }, 2000);
     this.stepsTimer.unref();
     this.kimiTimer = setInterval(() => this.pollTurns().catch(error => this.log(error)), 1000);
     this.kimiTimer.unref();
@@ -1385,10 +1396,42 @@ class MachineService {
     for (const session of Object.values(this.sessions)) if (connectors.manifest(session.cli)?.stopWhenEnded && session.end_reason && session.status !== 'stopped') await this.stopFatal(session);
     for (const manifest of connectors.list()) if (adapters[manifest.cli].turnPoller) await adapters[manifest.cli].turnPoller.call(this, manifest.cli);
   }
-  async pollSteps() {
-    const live = this.liveTmux();
+  async pollSteps(live = this.liveTmux()) {
     if (!live) return;
     await Promise.all(Object.values(this.sessions).filter(s => connectors.manifest(s.cli)?.capabilities.steps && s.status !== 'switching' && adapters[s.cli].stepsReady(s) && live.has(s.name)).map(s => this.readSteps(s)));
+  }
+  async pollInternalAgents(live = this.liveTmux()) {
+    if (!live || this.internalAgentPolling) return;
+    this.internalAgentPolling = true;
+    try {
+      for (const [name, watcher] of this.internalAgentWatchers) {
+        if (live.has(name)) continue;
+        this.internalAgentWatchers.delete(name);
+        await closeDiscovery(watcher);
+      }
+      let changed = false;
+      let spooled = false;
+      for (const session of Object.values(this.sessions)) {
+        const sourceFor = adapters[session.cli]?.internalAgentSource;
+        if (!sourceFor || !session.token || session.status === 'switching' || !live.has(session.name)) continue;
+        const source = sourceFor(session);
+        if (!source && !session.internal_agent_files) continue;
+        const watcher = this.internalAgentWatchers.get(session.name) || {};
+        this.internalAgentWatchers.set(session.name, watcher);
+        const previous = session.internal_agent_files;
+        try {
+          const next = await pollInternalAgentSource(source, previous, watcher, async payload => {
+            await this.spool('events', { type: 'internal_agent', payload, session: session.name, thread_id: session.thread_id, prepared: true });
+            spooled = true;
+          });
+          if (next !== previous) { session.internal_agent_files = next; changed = true; }
+        } catch (error) { this.log(error); }
+      }
+      if (changed) await this.persistSessions();
+      if (spooled) await this.drainSpool('events');
+    } finally {
+      this.internalAgentPolling = false;
+    }
   }
   async readSteps(session, { spoolOnly = false, flush = false } = {}) {
     const previous = this.stepReads.get(session.name) || Promise.resolve();
@@ -2111,6 +2154,11 @@ class MachineService {
       } catch { /* diagnostics must never disrupt hook handling */ }
     }
     if (current.status === 'switching') return { ignored: true };
+    if (event.type === 'internal_agent') {
+      const payload = adapter.internalAgentHook?.(event.payload);
+      if (!payload) return { ignored: true };
+      event = { type: 'internal_agent', payload };
+    }
     if (current.compacting) {
       if (['turn-ended', 'prompt'].includes(event.type)) return { ignored: true };
       if (['turn-failed', 'limit-hit'].includes(event.type)) {
@@ -2165,6 +2213,12 @@ class MachineService {
     const forwarded = { ...rest, session, thread_id: current.thread_id, prepared: true, ...(hookTiming ? { hook_timing: hookTiming } : {}), ...(turnEndSeq !== null ? { turn_end_seq: turnEndSeq } : {}) };
     if (event.type === 'prompt') { current.prompt_open = true; await this.persistSessions(); }
     if (spooled) return { ok: true, event: forwarded };
+    if (event.type === 'internal_agent') {
+      // A synchronous provider hook only waits for local durable acceptance.
+      await this.spool('events', forwarded);
+      this.drainSpool('events').catch(error => this.log(error));
+      return { ok: true };
+    }
     await this.emitEvent(forwarded);
     return { ok: true };
   }
@@ -2351,13 +2405,25 @@ class MachineService {
     const statuses = Object.fromEntries(connectors.list().map(m => [m.cli, this.cliStatus(m.cli, defaults[m.cli])]));
     const accounts = Object.entries(adapters).map(([cli, adapter]) => ({ id: defaultAccount(cli), cli, ...defaults[cli] }));
     const root = path.join(os.homedir(), '.wheelchair', 'accounts');
-    let folders = []; try { folders = fs.readdirSync(root, { withFileTypes: true }); } catch {}
+    let folders = [];
+    let inventoryComplete = false;
+    const slots = [];
+    try {
+      folders = fs.readdirSync(root, { withFileTypes: true });
+      inventoryComplete = true;
+      for (const entry of folders) {
+        if (/^[a-z0-9][a-z0-9-]{0,39}$/.test(entry.name)) slots.push(entry.name);
+      }
+      slots.sort();
+    } catch (error) {
+      if (error?.code === 'ENOENT') inventoryComplete = true;
+    }
     for (const folder of folders.filter(e => e.isDirectory())) {
       try { const record = JSON.parse(fs.readFileSync(path.join(root, folder.name, 'wheelchair-account.json'), 'utf8')); if (record.id !== folder.name || !adapters[record.cli] || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(record.id)) continue; accounts.push({ id: record.id, cli: record.cli, ...adapters[record.cli].loginStatus(path.join(root, folder.name)) }); } catch {}
     }
     for (const entry of accounts) delete entry.authenticated;
     for (const entry of accounts) if (statuses[entry.cli].problem && connectors.manifest(entry.cli)?.capabilities.versionCheck) { entry.logged_in = false; delete entry.problem; }
-    return { version: this.version, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, sessions: this.sessionList() };
+    return { version: this.version, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
   }
   async checkStartupExit(session) {
     const reason = adapters[session.cli]?.startupCheck?.(session);
@@ -2381,10 +2447,15 @@ class MachineService {
   }
   cliStatus(cli, login = adapters[cli].loginStatus(null)) {
     if (connectors.manifest(cli).capabilities.versionCheck) return adapters[cli].versionStatus(this, login);
-    const version = command('sh', ['-c', `command -v ${cli}`]);
-    if (!version.ok) return { installed: false, logged_in: false };
-    const check = command(cli, ['--version']);
-    return { installed: true, logged_in: login.logged_in, version: check.stdout.trim() || check.stderr.trim() };
+    const version = command('sh', ['-c', `command -v ${cli}`], {}, true);
+    if (!version.ok) {
+      const missing = (version.status === 1 || version.status === 127) && !version.error && !version.signal;
+      return { installed: false, logged_in: false, ...(missing ? { tool_observation: 'missing' } : {}) };
+    }
+    const check = command(cli, ['--version'], {}, true);
+    const out = check.stdout.trim() || check.stderr.trim();
+    const tool_observation = check.ok && !check.error && !check.signal ? adapters[cli].versionObservation?.(check) : undefined;
+    return { installed: true, logged_in: login.logged_in, version: out, ...(tool_observation ? { tool_observation } : {}) };
   }
   // Runs claude -p for the hub's style preview. Asynchronous on purpose: up to a minute of
   // waiting must not block the service's event loop. Never answers with a throw: the
@@ -3064,9 +3135,10 @@ class MachineService {
         const waiting = (await fsp.readdir(path.join(this.stateDir, 'spool', 'cards')).catch(() => [])).filter(f => f.endsWith('.json'));
         if (waiting.length && this.config.hub_url) await this.drainSpool('cards');
         const behind = (await fsp.readdir(path.join(this.stateDir, 'spool', 'cards')).catch(() => [])).some(f => f.endsWith('.json'));
-        if (input.kind === 'done' || input.kind === 'lesson' || input.kind === 'permit' || input.kind === 'post_verify' || input.kind === 'resolve') {
+        if (input.kind === 'done' || input.kind === 'package_done' || input.kind === 'lesson' || input.kind === 'permit' || input.kind === 'post_verify' || input.kind === 'resolve') {
           const unavailable = { error: ({
             done: 'the app is unreachable; the done card was not recorded; try again in a minute',
+            package_done: 'the app is unreachable; the package_done card was not recorded; try again in a minute',
             lesson: 'the app did not confirm the lesson; run the same card again in a minute (repeating it is safe)',
             permit: 'the app is unreachable; the permit card was not recorded; try again in a minute',
             post_verify: 'the app is unreachable; the post_verify card was not recorded; try again in a minute',
@@ -3175,6 +3247,10 @@ class MachineService {
     this.sudoTimer.unref();
     this.commandTimer = setInterval(() => this.commands.tick().catch(error => this.log(error)), Number(process.env.WHEELCHAIR_COMMAND_POLL_MS || process.env.WHEELCHAIR_SUDO_POLL_MS || 2000));
     this.commandTimer.unref();
+    this.server.once('close', () => {
+      for (const watcher of this.internalAgentWatchers.values()) closeDiscovery(watcher).catch(error => this.log(error));
+      this.internalAgentWatchers.clear();
+    });
     this.server.once('close', () => { clearInterval(this.tmpCleanupTimer); clearInterval(this.spoolTimer); clearInterval(this.pollTimer); clearInterval(this.stepsTimer); clearInterval(this.kimiTimer); clearInterval(this.trustTimer); clearInterval(this.sudoTimer); clearInterval(this.commandTimer); clearInterval(this.screenTimer); clearInterval(this.winTimer); clearInterval(this.win.healthTimer); clearInterval(this.agyToolsTimer); clearInterval(this.copyHashesTimer); this.screens.stopTimers(); for (const name of this.compactionWatchers.keys()) this.stopCompactionWatcher(name); });
     process.stdout.write(`machine service listening on ${this.config.host}:${this.config.port}\n`);
     await this.drainSpool('events'); await this.drainSpool('cards');

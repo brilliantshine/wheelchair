@@ -14,11 +14,23 @@ function trustChoices(pane) {
   return /^[ \t]*([❯›])?[ \t]*Trust and continue[ \t]*\r?\n[ \t]*([❯›])?[ \t]*Exit[ \t]*\r?$/m.exec(afterTitle);
 }
 
-function resolveCli() {
+function inspectCli() {
   const found = spawnSync('sh', ['-c', 'command -v kimi'], { encoding: 'utf8' });
+  if (found.error || found.signal || (found.status !== 0 && found.status !== 1 && found.status !== 127)) {
+    const fallback = path.join(os.homedir(), '.kimi-code/bin/kimi');
+    try { fs.accessSync(fallback, fs.constants.X_OK); return { executable: path.resolve(fallback), missing: false }; }
+    catch { return { executable: null, missing: false }; }
+  }
   const candidate = found.status === 0 ? found.stdout.trim() : path.join(os.homedir(), '.kimi-code/bin/kimi');
-  try { fs.accessSync(candidate, fs.constants.X_OK); return path.resolve(candidate); } catch { return null; }
+  if (!candidate) return { executable: null, missing: false };
+  try {
+    fs.accessSync(candidate, fs.constants.X_OK);
+    return { executable: path.resolve(candidate), missing: false };
+  } catch (error) {
+    return { executable: null, missing: error?.code === 'ENOENT' || error?.code === 'ENOTDIR' };
+  }
 }
+function resolveCli() { return inspectCli().executable; }
 function readConfig(dir) {
   let text;
   try { text = fs.readFileSync(path.join(home(dir), 'config.toml'), 'utf8'); }
@@ -105,6 +117,40 @@ async function usageProbe(dir, { timeout = 10000, url = USAGE_URL } = {}) {
   if (!five_hour && !week) throw new Error('no usage windows');
   return { five_hour, week, ...([five_hour, week].some(w => w && w.used >= 100) ? { reached: true } : {}) };
 }
+function compatibleWire(meta) {
+  if (meta?.type !== 'metadata') return false;
+  const parseVersion = value => typeof value === 'string' && /^\d+(?:\.\d+)*$/.test(value) ? value.split('.').map(BigInt) : null;
+  const parts = parseVersion(meta.protocol_version);
+  const min = meta.min_protocol_version === undefined ? [1n, 0n] : parseVersion(meta.min_protocol_version);
+  const ceiling = [1n, 5n];
+  let comparison = 0;
+  if (min) for (let i = 0; i < Math.max(min.length, ceiling.length); i++) {
+    const left = min[i] ?? 0n, right = ceiling[i] ?? 0n;
+    if (left !== right) { comparison = left < right ? -1 : 1; break; }
+  }
+  return !!(parts && parts[0] === 1n && min && comparison <= 0);
+}
+function internalAgentSource(session) {
+  const file = session.source_transcript, id = session.kimi_session_id, log = session.kimi_log_id;
+  if (typeof file !== 'string' || !path.isAbsolute(file) || !id || !log || !Number.isInteger(log.dev) || !Number.isInteger(log.ino)) return null;
+  const rel = path.relative(path.join(home(session.account_dir), 'sessions'), file).split(path.sep);
+  const safe = value => typeof value === 'string' && value !== '.' && value !== '..' && /^[A-Za-z0-9_-]+$/.test(value);
+  if (rel.length !== 5 || !safe(rel[0]) || !safe(rel[1]) || rel[1] !== id || rel[2] !== 'agents' || rel[3] !== 'main' || rel[4] !== 'wire.jsonl') return null;
+  const candidate = parts => Array.isArray(parts) && parts.length === 2 && safe(parts[0]) && parts[0] !== 'main' && parts[1] === 'wire.jsonl';
+  return {
+    root: path.dirname(path.dirname(file)), scope: home(session.account_dir), key: JSON.stringify([log.dev, log.ino]), depth: 2, anchor: { file, dev: log.dev, ino: log.ino }, candidate,
+    identify(row, parts) { return candidate(parts) && compatibleWire(row) ? { child_id: parts[0] } : null; },
+    evidence(row, child) {
+      if (!child || !safe(child.child_id) || row?.agentId !== child.child_id || !Number.isInteger(row.turnId) || typeof row.time !== 'number' || !Number.isFinite(row.time)) return null;
+      const date = new Date(row.time); if (!Number.isFinite(date.getTime())) return null;
+      let state;
+      if (row.type === 'turn.prompt') state = 'working';
+      else if (row.type === 'turn.ended') state = ['completed', 'cancelled', 'failed'].includes(row.reason) ? 'finished' : 'unknown';
+      else return null;
+      return { state, at: date.toISOString(), run_id: String(row.turnId) };
+    }
+  };
+}
 const bindings = new Map();
 function marker(value, name) {
   if (typeof value === 'string') return value.startsWith('[wc:role]') && value.split(/\r?\n/).includes(`Session: ${name}`);
@@ -135,16 +181,7 @@ async function findTranscript(session, dir) {
           const rows = text.split('\n').map(line => { try { return JSON.parse(line); } catch { return null; } }).filter(Boolean);
           const meta = rows.find(row => row.type === 'metadata');
           if (!meta) continue;
-          const parseVersion = value => typeof value === 'string' && /^\d+(?:\.\d+)*$/.test(value) ? value.split('.').map(BigInt) : null;
-          const parts = parseVersion(meta.protocol_version);
-          const min = meta.min_protocol_version === undefined ? [1n, 0n] : parseVersion(meta.min_protocol_version);
-          const ceiling = [1n, 5n];
-          let comparison = 0;
-          if (min) for (let i = 0; i < Math.max(min.length, ceiling.length); i++) {
-            const left = min[i] ?? 0n, right = ceiling[i] ?? 0n;
-            if (left !== right) { comparison = left < right ? -1 : 1; break; }
-          }
-          const compatible = parts && parts[0] === 1n && min && comparison <= 0;
+          const compatible = compatibleWire(meta);
           if (!compatible) {
             if (rows.some(row => marker(row, session.name))) throw Object.assign(new Error(`Kimi Code's log format changed (protocol ${meta.protocol_version}); update wheelchair`), { kimiFatal: true });
             continue;
@@ -254,10 +291,11 @@ const poller = {
   }
 };
 module.exports = {
+  internalAgentSource,
   shellToolsOnly() { return true; },
   keyedToolsByMachine() { return true; },
   checkVersion: (service, executable) => module.exports.checkKimiVersion.call(service, executable),
-  versionStatus(service, login) { const executable = resolveCli(); if (!executable) return { installed: false, logged_in: false }; let mtime; try { mtime = fs.statSync(executable).mtimeMs; } catch { return { installed: false, logged_in: false }; } service.checkVersion('kimi'); return module.exports.kimiVersionStatus(service.kimiVersions.get(JSON.stringify([executable, mtime])), login); },
+  versionStatus(service, login) { const { executable, missing } = inspectCli(); if (!executable) return { installed: false, logged_in: false, ...(missing ? { tool_observation: 'missing' } : {}) }; let mtime; try { mtime = fs.statSync(executable).mtimeMs; } catch (error) { return { installed: false, logged_in: false, ...(error?.code === 'ENOENT' || error?.code === 'ENOTDIR' ? { tool_observation: 'missing' } : {}) }; } service.checkVersion('kimi'); return module.exports.kimiVersionStatus(service.kimiVersions.get(JSON.stringify([executable, mtime])), login); },
   launchPath: service => module.exports.kimiLaunchPath.call(service),
   launchContext: async service => ({ kimiExecutable: (await service.launchPath('kimi')).executable }),
   checkKimiVersion(executable = resolveCli()) {
@@ -293,7 +331,8 @@ module.exports = {
     const firstLine = output.split(/\r?\n/, 1)[0].replace(/^(?:kimi-code|kimi code|kimi)(?:\s+|,\s*)/i, '').replace(/^version\s+/i, '');
     const match = (firstLine.split(/\s+/)[0] || '').match(/^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/);
     const valid = !entry.failed && match && (Number(match[1]) > 2 || Number(match[1]) === 2 && (Number(match[2]) > 6 || Number(match[2]) === 6 && (Number(match[3]) > 3 || Number(match[3]) === 3 && !match[4])));
-    return { installed: true, logged_in: !!valid && login.logged_in, version: output, ...(!valid ? { problem: `Kimi Code 2.6.3 or newer is needed (found ${output})` } : {}) };
+    const tool_observation = !entry.failed && match && c.strictSemver(firstLine.replace(/^v/, '')) && firstLine === firstLine.split(/\s+/)[0] && !/[\r\n]/.test(output.trim()) ? (valid ? 'ready' : 'outdated') : undefined;
+    return { installed: true, logged_in: !!valid && login.logged_in, version: output, ...(tool_observation ? { tool_observation } : {}), ...(!valid ? { problem: `Kimi Code 2.6.3 or newer is needed (found ${output})` } : {}) };
   },
   validTranscript: (session, stat, offset) => stat.dev === session.kimi_log_id?.dev && stat.ino === session.kimi_log_id?.ino && stat.size >= offset && !session.end_reason,
   turnPoller: poller.turnPoller, bindTranscript: poller.kimiBinding, spoolWaiting: poller.kimiSpoolWaiting,

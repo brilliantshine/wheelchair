@@ -15,7 +15,8 @@ const settingsStore = require('./settings.js');
 const projectLead = require('./project-lead.js');
 const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
 const usage = require('./usage.js');
-const { choose, chooseSwitch, slotFor, reviewFamilies } = require('./balancer.js');
+const balancer = require('./balancer.js');
+const { chooseSwitch, slotFor, reviewFamilies } = balancer;
 const { PROVIDERS, cliOf, providerOf } = require('./providers.js');
 const { nowIso, sanitizeHookTiming, createAsyncTraceLogger, resolveHookProvider, isTimingConsistent } = require('../../machine/lib/hook-timing.js');
 
@@ -247,8 +248,9 @@ function refreshProjectTools(thread) {
 }
 
 function publicSession(session) {
-  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, ...value } = session;
+  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, ...value } = session;
   if (value.queue) value.queue = value.queue.filter(entry => entry.source !== 'consultation');
+  if (sign_in_request?.active) value.waiting_for_sign_in = true;
   return value;
 }
 
@@ -384,7 +386,11 @@ async function startSession(hub, thread, input) {
     const slot = await slotFor(hub, role, input.tier);
     if (settingsStore.WORK_TIERS.indexOf(slot) > settingsStore.WORK_TIERS.indexOf(maxTier)) throw appError(400, `tier ${slot} is above the highest tier in Settings (${maxTier})`);
   }
-  let selection = await choose(hub, thread, role, input.tier, input);
+  if (role === 'lead' && input._waiting?.sign_in_request?.active) {
+    const local = await require('./signin-requests.js').reconcileLocal(hub, thread, input._waiting, input.tier);
+    if (local.changed) await hub.save(thread);
+  }
+  let selection = await balancer.choose(hub, thread, role, input.tier, input);
   if (selection.wait) {
     const waiting = input._waiting || {
       name: input.name || newSessionName(thread, role), role, started_by: input.started_by || null,
@@ -398,9 +404,14 @@ async function startSession(hub, thread, input) {
     const { _waiting, ...startInput } = input;
     Object.assign(waiting, { live: true, status: 'waiting', waiting_until: selection.wait.until, waiting_reason: selection.wait.reason, waiting_provider: selection.wait.provider, pending_start: waiting.pending_start || startInput });
     if (!input._waiting) thread.sessions.push(waiting);
+    if (role === 'lead') await require('./signin-requests.js').reconcileSelection(hub, thread, waiting, selection);
     if (role === 'lead' && !thread.lead_name) await hub.saveWithLeadName(thread);
     else await hub.save(thread);
     return waiting;
+  }
+  if (role === 'lead' && input._waiting?.sign_in_request?.active) {
+    const reconciled = await require('./signin-requests.js').reconcileSelection(hub, thread, input._waiting, selection);
+    if (reconciled.changed) await hub.save(thread);
   }
   let cli = cliOf(selection.provider);
   checkEffort(await settingsStore.load(hub), role, cli, input.effort);
@@ -413,7 +424,12 @@ async function startSession(hub, thread, input) {
       const resolvedMachine = await hub.state.resolveMachine(configured, thread.machine);
       const machineName = Object.keys(configured).find((name) => configured[name] === resolvedMachine || configured[name].name === resolvedMachine?.name) || thread.machine;
       if (machineState[machineName]) machineState[machineName].accounts[selection.account.id] = false;
-      selection = await choose(hub, thread, role, input.tier, input);
+      selection = await balancer.choose(hub, thread, role, input.tier, input);
+      // Fallback selection can observe a newer machine snapshot. Only reconcile clearance here.
+      if (role === 'lead' && input._waiting?.sign_in_request?.active) {
+        const reconciled = await require('./signin-requests.js').reconcileSelection(hub, thread, input._waiting, selection, { offerRequest: false });
+        if (reconciled.changed && !selection.wait) await hub.save(thread);
+      }
       if (selection.wait) {
         if (role === 'lead') { addCard(thread, { kind: 'needs', title: 'Codex preflight failed', body: `Codex preflight failed: ${error.body?.output || error.message}`, ...(input._waiting ? { waiting_session: input._waiting.name, blocker_type: 'codex_preflight' } : {}) }, { system: true }); await hub.save(thread); }
         throw appError(409, `Codex preflight failed: ${error.body?.output || error.message}`);
@@ -815,13 +831,20 @@ async function requestCompact(hub, threadId, name, turnEndedAt, machine) {
     if (!accepted) await deliver(hub, thread, target);
   });
 }
-async function event(hub, payload) {
+async function event(hub, payload, receivedAt = new Date().toISOString()) {
   const thread = await hub.thread(payload.thread_id);
   thread.delivered_ids ||= [];
   if (payload.delivery_id && thread.delivered_ids.includes(payload.delivery_id)) {
     return { ok: true, duplicate: true };
   }
   const target = session(thread, payload.session);
+  if (payload.type === 'internal_agent') {
+    // Invalid, stale and duplicate evidence is accepted and ignored so delivery never wedges.
+    require('./internal-agents.js').ingest(target, payload);
+    if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
+    await hub.save(thread);
+    return { ok: true };
+  }
   if (payload.type === 'step' || payload.type === 'context') {
     await activityEvent(hub, thread, target, payload);
     if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
@@ -839,7 +862,7 @@ async function event(hub, payload) {
     target.last_turn_id = payload.turn_id;
   }
   if (payload.reading) {
-    await usage.record(hub, { ...payload.reading, machine: thread.machine });
+    await usage.record(hub, { ...payload.reading, machine: thread.machine }, { receivedAt });
   }
   const limit = type === 'limit-hit' ? payload.limited_until : payload.reading?.limited_until;
   const limitEnded = type === 'limit-hit' || Boolean(payload.reading?.limited_until);
@@ -847,7 +870,7 @@ async function event(hub, payload) {
     if (!staleTurnEnd) endTurn(target, new Date().toISOString());
     const readings = await usage.readings(hub);
     const prior = readings[target.account] || { account: target.account, machine: thread.machine, five_hour: null, week: null };
-    await usage.record(hub, { ...prior, at: new Date(Math.max(Date.now(), Date.parse(prior.at) + 1 || 0)).toISOString(), limited_until: limit });
+    await usage.record(hub, { ...prior, at: new Date(Math.max(Date.now(), Date.parse(prior.at) + 1 || 0)).toISOString(), limited_until: limit }, { receivedAt, limitOnly: true });
     target.limited_until = limit;
     if (target.live && !target.switching && connectors.byProvider(target.provider)?.capabilities.liveSwitch) {
       const selection = await chooseSwitch(hub, thread, target);
@@ -1093,6 +1116,7 @@ async function stopManagedSession(hub, thread, target) {
   target.ended_at = new Date().toISOString();
   endTurn(target, target.ended_at);
   target.live = false;
+  if (target.internal_agents?.length) require('./internal-agents.js').markRecovered(target, target.ended_at);
   target.status = 'stopped';
   target.compacting = false;
   delete target.compacting_since;
@@ -1181,6 +1205,7 @@ async function pollDead(hub) {
         for (const target of thread.sessions) {
           const remote = listed.find((item) => item.name === target.name);
           for (const key of ['cli_session_id', 'codex_thread_id', 'agy_conversation_id']) if (remote?.[key] && remote[key] !== target[key]) { target[key] = remote[key]; changed = true; }
+          if (remote?.recovered === true && target.live && target.internal_agents?.length && require('./internal-agents.js').markRecovered(target)) changed = true;
         }
         if (!missing(thread, early).length) {
           if (changed) await hub.save(thread);
@@ -1204,6 +1229,7 @@ async function pollDead(hub) {
           target.ended_at = new Date().toISOString();
           endTurn(target, target.ended_at);
           target.live = false;
+          if (target.internal_agents?.length) require('./internal-agents.js').markRecovered(target, target.ended_at);
           target.status = 'ended';
           refreshProjectTools(thread);
           delete target.switching;
@@ -1220,19 +1246,28 @@ async function pollDead(hub) {
 }
 
 async function retryWaiting(hub) {
-  const waiting = (await hub.allThreads()).flatMap((t) => t.sessions.filter((s) => s.live && s.status === 'waiting').map((s) => ({ thread: t.id, name: s.name, at: s.created_at }))).sort((a, b) => a.at.localeCompare(b.at));
+  const threads = await hub.allThreads();
+  const waiting = threads.flatMap((t) => t.sessions.filter((s) => s.live && s.status === 'waiting').map((s) => ({ thread: t.id, name: s.name, role: s.role, package_of: t.package_of || null, at: s.created_at }))).sort((a, b) => a.at.localeCompare(b.at));
   for (const item of waiting) {
-    await hub.withThread(item.thread, async () => {
+    const retry = async () => {
       const thread = await hub.thread(item.thread);
       const target = thread.sessions.find((s) => s.name === item.name && s.live && s.status === 'waiting');
       if (target) {
+        if (target.role === 'lead' && thread.package_of) {
+          if (thread.archived) throw appError(409, 'this thread is archived');
+          await require('./threads.js').assertPackageMemberStartAllowed(hub, thread);
+        }
         let started;
         try { started = await startSession(hub, thread, { ...target.pending_start, _waiting: target }); }
         catch (error) { await projectLead.waitingStart(hub, thread.id, item.name, error).catch(() => {}); throw error; }
         await projectLead.waitingStart(hub, thread.id, item.name, null);
         if (thread.imported && started.role === 'lead' && started.status !== 'waiting') await deliver(hub, thread, started);
       }
-    }).catch(() => {});
+    };
+    const start = item.role === 'lead' && item.package_of
+      ? hub.withCoordinatedThread(item.thread, retry)
+      : hub.withThread(item.thread, retry);
+    await start.catch(() => {});
   }
 }
 async function releaseLimits(hub) {

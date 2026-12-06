@@ -175,6 +175,24 @@ test.describe('assistant pop-up', () => {
     expect((await press).postDataJSON()).toEqual({ action: 'answered', value: 'My own answer' });
   });
 
+  test('sign-in needs cards display account punctuation literally', async ({ page }) => {
+    const id = await turnOn(page);
+    await seedAssistant(id, [['assistant', 'Cards follow', OLD]]);
+    const body = 'Sign in to Team *Backup* on machine_[west].';
+    await ctx.patch(id, (t) => {
+      t.cards.push(
+        { id: 'sign-in-needs', kind: 'needs', system: true, blocker_type: 'sign_in', title: 'Sign in', body, at: '2030-01-01T01:00:00.000Z' },
+        { id: 'ordinary-needs', kind: 'needs', title: 'Other', body: 'Review *this*', at: '2030-01-01T02:00:00.000Z' }
+      );
+    });
+    await page.goto(`${ctx.server.url}/app/threads`);
+    await page.locator('.wc-asst-float').click();
+    const card = page.locator('.wc-asst-panel [data-card="sign-in-needs"]');
+    await expect(card.locator('p')).toHaveText(body);
+    await expect(card.locator('em')).toHaveCount(0);
+    await expect(page.locator('.wc-asst-panel [data-card="ordinary-needs"] em')).toHaveText('this');
+  });
+
   test('system needs, file, image and lesson cards retain their content and actions', async ({ page }) => {
     const id = await turnOn(page);
     await seedAssistant(id, [['assistant', 'Cards follow', OLD]]);

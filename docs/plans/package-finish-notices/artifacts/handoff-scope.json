@@ -1,0 +1,8 @@
+{
+  "form": "side-by-side",
+  "explanation": "Both options keep the package notice and checks for current member work. The choice is where to build the rules for moving a package between hubs.",
+  "columns": [
+    {"title": "Split handoff", "items": ["This thread covers the notice, dependency and archive checks, and restart recovery.", "A follow-up takes the agreed handoff rules."]},
+    {"title": "Keep handoff here", "items": ["One pull request covers the finish notice and handoff rules.", "The package plan stays in review until both are ready."]}
+  ]
+}

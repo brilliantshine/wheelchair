@@ -71,7 +71,8 @@ module.exports = {
     const hook = `${c.quote(path.join(c.root, 'machine', 'hook.sh'))} claude ${c.quote(session.name)}`;
     const entry = () => [{ hooks: [{ type: 'command', command: hook }] }];
     const toolEntry = () => [{ matcher: '*', hooks: [{ type: 'command', command: hook, async: true }] }];
-    const settings = { cleanupPeriodDays: 30, promptSuggestionEnabled: false, ...(session.permission_mode === 'bypass' ? { skipDangerousModePermissionPrompt: true } : {}), hooks: { Stop: entry(), Notification: entry(), StopFailure: entry(), PreToolUse: toolEntry(), PostToolUse: toolEntry(), PostToolUseFailure: toolEntry() }, statusLine: { type: 'command', command: `${c.quote(path.join(c.root, 'machine', 'statusline.sh'))} claude ${c.quote(session.name)}` } };
+    // Stamp start and stop in hook order, even if a spooled event reaches the hub later.
+    const settings = { cleanupPeriodDays: 30, promptSuggestionEnabled: false, ...(session.permission_mode === 'bypass' ? { skipDangerousModePermissionPrompt: true } : {}), hooks: { Stop: entry(), Notification: entry(), StopFailure: entry(), PreToolUse: toolEntry(), PostToolUse: toolEntry(), PostToolUseFailure: toolEntry(), SubagentStart: entry(), SubagentStop: entry() }, statusLine: { type: 'command', command: `${c.quote(path.join(c.root, 'machine', 'statusline.sh'))} claude ${c.quote(session.name)}` } };
     const replacements = context.replaceEntries || {};
     const loadedNames = context.tools && context.mcp ? Object.keys(context.mcp.servers).filter(name => !Object.hasOwn(replacements, name) || replacements[name] !== null) : [];
     const replacedNames = loadedNames.filter(name => Object.hasOwn(replacements, name) && replacements[name] != null);
@@ -103,6 +104,15 @@ module.exports = {
   },
   async findTranscript(session, dir) { const root = path.join(dir || usual(), 'projects'); for (const entry of await fs.promises.readdir(root, { withFileTypes: true }).catch(() => [])) { const file = path.join(root, entry.name, `${session.cli_session_id}.jsonl`); if (entry.isDirectory() && fs.existsSync(file)) return file; } return null; },
   hookEvent(raw) {
+    if (raw.hook_event_name === 'SubagentStart' || raw.hook_event_name === 'SubagentStop') {
+      const payload = module.exports.internalAgentHook({
+        child_id: raw.agent_id,
+        label: raw.agent_type,
+        state: raw.hook_event_name === 'SubagentStart' ? 'working' : 'finished',
+        at: new Date().toISOString(),
+      });
+      return payload ? { type: 'internal_agent', payload } : null;
+    }
     if (['PreToolUse', 'PostToolUse', 'PostToolUseFailure'].includes(raw.hook_event_name)) {
       if (!raw.tool_use_id) return null;
       const id = raw.tool_use_id, now = new Date().toISOString();
@@ -117,7 +127,27 @@ module.exports = {
     if (typeof raw.context_window?.used_percentage === 'number') events.push({ type: 'context', context: { percent: raw.context_window.used_percentage, at: new Date().toISOString() } });
     return events.length ? events : null;
   },
+  internalAgentHook(input) {
+    if (!input || typeof input.child_id !== 'string' || !/^[a-zA-Z0-9_-]{1,200}$/.test(input.child_id) ||
+        !['working', 'finished'].includes(input.state) || typeof input.at !== 'string') return null;
+    const time = Date.parse(input.at);
+    if (!Number.isFinite(time)) return null;
+    const label = typeof input.label === 'string' && /^[a-zA-Z0-9_.: -]{1,60}$/.test(input.label) ? input.label : null;
+    return { child_id: input.child_id, ...(label ? { label } : {}), state: input.state, at: new Date(time).toISOString() };
+  },
   usageFrom(raw) { if (!raw?.rate_limits) return null; const window = w => w && typeof w.used_percentage === 'number' ? { used: w.used_percentage, resets_at: c.iso(w.resets_at) } : null; const five_hour = window(raw.rate_limits.five_hour), week = window(raw.rate_limits.seven_day); return five_hour || week ? { at: new Date().toISOString(), five_hour, week } : null; },
-  loginStatus(dir) { return c.status('claude', ['auth', 'status'], loginEnv(dir), out => JSON.parse(out).loggedIn === true); },
+  versionObservation(r) {
+    const match = (r?.stdout || '').trim().match(/^(.*) \(Claude Code\)$/);
+    return match && c.strictSemver(match[1]) ? 'ready' : null;
+  },
+  loginStatus(dir) {
+    return c.status('claude', ['auth', 'status'], loginEnv(dir), (out, r) => {
+      const data = JSON.parse(out);
+      if (typeof data?.loggedIn !== 'boolean') return { logged_in: false };
+      if (r.status === 0 && data.loggedIn) return { logged_in: true, login_observation: 'signed_in' };
+      if ((r.status === 0 || r.status === 1) && data.loggedIn === false) return { logged_in: false, login_observation: 'signed_out' };
+      return { logged_in: false };
+    });
+  },
   seed(dir, id) { c.seed(dir, usual(), 'CLAUDE.md', 'claude', id); },
 };

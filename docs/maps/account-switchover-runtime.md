@@ -1,5 +1,13 @@
 # Map: account switchover runtime
 
+## Current follow-up: waiting lead startup (step 2 rechecked)
+
+Checked against: `fa073ec815d6dca839bf80b7d9cdac625a4e2d44` (origin/main). Files rechecked: `viewer/app/balancer.js`, `viewer/app/usage.js`, `viewer/app/sessions.js` (start/wait/retry only), `viewer/app/hub.js` (retry wiring only), `viewer/app/machine-client.js`, `machine/service.js` (preflight, status and start-join only), `codex/preflight.sh`, `connectors/codex/machine.js`, `connectors/common.js`. The CLI adapters moved from `machine/adapters/` to `connectors/<cli>/machine.js`; login probes go through `connectors/common.js:16`.
+
+Step 2's claims still hold, with new line numbers: start chooses by role, provider constraints, configured model, harness, machine sign-in, usage, reserves and rank (`viewer/app/balancer.js:70-150`); no eligible account creates a durable live waiting start (`viewer/app/sessions.js:360-376`) and retries rerun selection in creation order (`viewer/app/sessions.js:1189-1204`). GPT preflight failure marks the selected account unavailable in the 15-second cached machine state and reselects once; a second preflight failure returns 409 (`viewer/app/sessions.js:379-399`). Preflight runs with the account as `CODEX_HOME` (`connectors/codex/machine.js:130`), locks the auth file refresh and atomically persists the rotated token (`codex/preflight.sh:40-41`, `:103-120`). New since the snapshot: a waiting lead's preflight refusal adds a system needs card tagged `waiting_session` + `blocker_type` (`viewer/app/sessions.js:390`), and `retryWaiting` also runs at hub boot and on usage events, not only the minute timer (`viewer/app/hub.js:133`, `:122`, `:251`). The rest of this map was not rechecked; treat its other line references as historical.
+
+## Historical snapshot
+
 Checked against: `28d7471ce54f8e09154b345db4a9b066280aea34` (origin/main and worktree HEAD)
 Files covered: `viewer/app/balancer.js`, `viewer/app/usage.js`, `viewer/app/usage-poll.js`, `viewer/app/sessions.js`, `viewer/app/quiet.js`, `viewer/app/routes.js`, `viewer/pages/settings.js`, `machine/service.js`, `machine/adapters/claude.js`, `machine/adapters/codex.js`, `machine/adapters/common.js`, `machine/lib/aside-turns.js`, `machine/lib/limits.js`, `codex/preflight.sh`.
 
