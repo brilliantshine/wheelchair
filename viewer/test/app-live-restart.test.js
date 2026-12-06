@@ -2330,3 +2330,45 @@ test('R14: provider-scoped permission checks preserve adoption on unrelated sett
     assert.equal(adoptedR14d.queue.some((e) => e.id === 'q-r14d'), true);
   }
 });
+
+test('R17: GET /agents exposes public restart_history for superseded first attempt without leaking internals', async () => {
+  const { hub, machine } = await makeFixture({ codeVersion: 'v1', liveRestartCap: 1 });
+  await seedLiveThread(hub, { id: 't1' });
+
+  // First restart settles successfully (lead -> wc-t1-lead-2)
+  const first = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-r17-1' });
+  assert.equal(first.status, 200);
+  assert.equal(first.body.state, 'succeeded');
+  const firstReplacement = first.body.replacement;
+
+  // Make replacement eligible for a second restart
+  const mid = await hub.thread('t1');
+  const rep = mid.sessions.find((s) => s.name === firstReplacement);
+  rep.launch_confirmed = true;
+  rep.ready = true;
+  await hub.save(mid);
+
+  // Second restart supersedes latestOutcome
+  const second = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: firstReplacement, attempt_id: 'att-r17-2' });
+  assert.equal(second.status, 200);
+  assert.equal(second.body.state, 'succeeded');
+
+  const agentsRes = await api(hub, 'GET', '/agents');
+  assert.equal(agentsRes.status, 200);
+  const row = agentsRes.body.leads.find((l) => l.thread_id === 't1');
+  assert.equal(row.restart.attempt_id, 'att-r17-2');
+  assert.equal(row.restart.state, 'succeeded');
+  const hist1 = row.restart_history.find((h) => h.attempt_id === 'att-r17-1');
+  assert.deepEqual(hist1, {
+    attempt_id: 'att-r17-1',
+    expected_lead: 'wc-t1-lead',
+    state: 'succeeded',
+    replacement: firstReplacement,
+  });
+  for (const item of row.restart_history) {
+    for (const k of Object.keys(item)) {
+      assert.ok(['attempt_id', 'expected_lead', 'state', 'replacement', 'error', 'recovery'].includes(k), `unexpected key ${k}`);
+    }
+  }
+  assert.equal(machine.calls.filter((c) => c.route.endsWith('/restart') && c.body.action === 'stop').length, 2);
+});

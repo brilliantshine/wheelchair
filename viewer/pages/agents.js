@@ -469,7 +469,7 @@
       const box = el('div', 'agents-restart-feedback');
       box.setAttribute('role', 'alert');
       box.append(el('p', 'agents-restart-error', rs.error));
-      if (rs.recovery) {
+      if (rs.recovery && !lead.session?.live) {
         const link = el('a', 'agents-restart-recovery', 'Open thread to restart');
         link.href = `/wheelchair/app/thread?id=${encodeURIComponent(lead.thread_id)}`;
         box.append(link);
@@ -599,8 +599,11 @@
       if (state.phase !== 'pending') continue;
       const lead = (data.leads || []).find(l => l.thread_id === threadId);
       if (!lead) continue;
-      if (lead.restart && lead.restart.attempt_id === state.attemptId) {
-        await applyRestartOutcome(threadId, state, lead.restart, { skipRefresh: true });
+      const match = lead.restart?.attempt_id === state.attemptId
+        ? lead.restart
+        : (Array.isArray(lead.restart_history) ? lead.restart_history.find(item => item && item.attempt_id === state.attemptId) : null);
+      if (match) {
+        await applyRestartOutcome(threadId, state, match, { skipRefresh: true });
       } else if (state.needsRetry && !state.inFlight && !state.retryTimer) {
         scheduleRetryAttempt(threadId, state);
       }

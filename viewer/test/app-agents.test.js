@@ -248,3 +248,28 @@ test('agents expose restart_eligible and redacted restart outcome for live root 
   assert.equal(JSON.stringify(pending).includes('secret-tok'), false);
   assert.equal(Object.hasOwn(settled.restart, 'placement'), false);
 });
+
+test('agents expose bounded public restart_history alongside latest restart outcome', () => {
+  const withHistory = tree([lead({ name: 'lead-3', status: 'ready' })], {
+    worktree: '/tmp/wt-hist',
+    _live_restart: { attempt_id: 'att-2', expected_lead: 'lead-2', state: 'pending', phase: 'stop_pending', replacement_token: 'tok-2', replacement: 'lead-3' },
+    _live_restart_history: [
+      { attempt_id: 'att-1', expected_lead: 'lead', state: 'succeeded', replacement: 'lead-2', phase: 'done', placement: { secret: 'x' }, worktree: '/tmp/secret-wt' },
+      { attempt_id: 'att-err', expected_lead: 'lead-2', state: 'failed', error: 'No slot', recovery: true, token: 'secret-tok' },
+    ],
+  });
+  assert.deepEqual(withHistory.restart, { attempt_id: 'att-2', expected_lead: 'lead-2', state: 'pending', replacement: 'lead-3' });
+  assert.deepEqual(withHistory.restart_history, [
+    { attempt_id: 'att-1', expected_lead: 'lead', state: 'succeeded', replacement: 'lead-2' },
+    { attempt_id: 'att-err', expected_lead: 'lead-2', state: 'failed', error: 'No slot', recovery: true },
+  ]);
+  for (const forbidden of ['secret-tok', 'tok-2', 'secret-wt']) {
+    assert.equal(JSON.stringify(withHistory.restart_history).includes(forbidden), false);
+  }
+  for (const item of withHistory.restart_history) {
+    assert.equal(Object.hasOwn(item, 'placement'), false);
+    assert.equal(Object.hasOwn(item, 'phase'), false);
+    assert.equal(Object.hasOwn(item, 'worktree'), false);
+    assert.equal(Object.hasOwn(item, 'token'), false);
+  }
+});
