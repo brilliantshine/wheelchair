@@ -90,3 +90,257 @@ test('--replaces is refused while the old worker still runs in tmux', async () =
     assert.match(JSON.stringify(second.body), /already working in that worktree/);
   } finally { await close(c); }
 });
+
+test('session lifecycle scrubs pending_initial, keeps live/waiting/unanswered payloads, compacts terminal/archived, and cleans up on delete', async () => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const c = await setup();
+  try {
+    const made = (await api(c, '/threads', { method: 'POST', body: { project: '/tmp/ended-compact' } })).body;
+    const lead = made.sessions[0];
+    const sub = (await machinePost(c, '/machine/session', { calling_session: lead.name, action: 'start', role: 'sub-lead', attempt_id: 'sub-1' })).body.session;
+    const hub = new Hub({ stateDir: c.state });
+
+    // Machine returns pending_initial on start; hub must scrub it immediately while keeping live brief.
+    const liveBrief = 'Live worker brief\nMore detail';
+    const liveRes = await machinePost(c, '/machine/session', { calling_session: sub.name, action: 'start', role: 'worker', provider: 'gpt', attempt_id: 'live-1', brief: liveBrief });
+    assert.equal(liveRes.status, 200);
+    const liveName = liveRes.body.session.name;
+    let stored = await hub.thread(made.id);
+    let liveSess = stored.sessions.find((s) => s.name === liveName);
+    assert.equal(Object.hasOwn(liveSess, 'pending_initial'), false);
+    assert.equal(liveSess.brief, liveBrief);
+
+    // Retryable waiting session (live: true, status: 'waiting') keeps pending_start and brief across save.
+    await hub.withThread(made.id, async () => {
+      const t = await hub.thread(made.id);
+      t.sessions.push({
+        name: 'wc-wait-live',
+        role: 'worker',
+        started_by: lead.name,
+        live: true,
+        status: 'waiting',
+        brief: 'Waiting brief',
+        pending_start: { role: 'worker', brief: 'Waiting brief' },
+        created_at: new Date().toISOString(),
+      });
+      await hub.save(t);
+    });
+    stored = await hub.thread(made.id);
+    const waitingLive = stored.sessions.find((s) => s.name === 'wc-wait-live');
+    assert.equal(waitingLive.brief, 'Waiting brief');
+    assert.ok(waitingLive.pending_start);
+
+    // Unanswered start keeps unanswered_start and brief until resolved.
+    await hub.withThread(made.id, async () => {
+      const t = await hub.thread(made.id);
+      t.sessions.push({
+        name: 'wc-unanswered',
+        role: 'worker',
+        started_by: lead.name,
+        attempt_id: 'unans-1',
+        live: false,
+        status: 'failed',
+        ended_at: new Date().toISOString(),
+        brief: 'Unanswered brief',
+        unanswered_start: { body: { brief: 'Unanswered brief' }, first_message: true },
+        created_at: new Date().toISOString(),
+      });
+      await hub.save(t);
+    });
+    stored = await hub.thread(made.id);
+    const unans = stored.sessions.find((s) => s.name === 'wc-unanswered');
+    assert.equal(unans.brief, 'Unanswered brief');
+    assert.ok(unans.unanswered_start);
+
+    // Terminal pollDead compacts ended session, relocates brief, and keeps exact API brief.
+    c.machine.sessions.get(liveName).running = false;
+    await hub.pollDead();
+    stored = await hub.thread(made.id);
+    liveSess = stored.sessions.find((s) => s.name === liveName);
+    assert.equal(liveSess.live, false);
+    assert.equal(Object.hasOwn(liveSess, 'brief'), false);
+    assert.ok(liveSess.brief_ref);
+    assert.deepEqual((await api(c, `/sessions/${liveName}/brief`)).body, { brief: liveBrief });
+
+    // Clearing unanswered_start compacts that session on save.
+    await hub.withThread(made.id, async () => {
+      const t = await hub.thread(made.id);
+      delete t.sessions.find((s) => s.name === 'wc-unanswered').unanswered_start;
+      await hub.save(t);
+    });
+    stored = await hub.thread(made.id);
+    const unansAfter = stored.sessions.find((s) => s.name === 'wc-unanswered');
+    assert.equal(Object.hasOwn(unansAfter, 'brief'), false);
+    assert.ok(unansAfter.brief_ref);
+    assert.deepEqual((await api(c, '/sessions/wc-unanswered/brief')).body, { brief: 'Unanswered brief' });
+
+    // Archiving drops stale pending_start on non-live waiting sessions and retains relocated briefs.
+    const archivedRes = await api(c, `/threads/${made.id}/archive`, { method: 'POST', body: {} });
+    assert.equal(archivedRes.status, 200);
+    stored = await hub.thread(made.id);
+    const waitAfterArchive = stored.sessions.find((s) => s.name === 'wc-wait-live');
+    assert.equal(waitAfterArchive.live, false);
+    assert.equal(waitAfterArchive.status, 'waiting');
+    assert.equal(Object.hasOwn(waitAfterArchive, 'pending_start'), false);
+    assert.equal(Object.hasOwn(waitAfterArchive, 'brief'), false);
+    assert.ok(waitAfterArchive.brief_ref);
+    assert.deepEqual((await api(c, '/sessions/wc-wait-live/brief')).body, { brief: 'Waiting brief' });
+
+    // Permanent deletion removes relocated briefs from disk.
+    const briefsFolder = path.join(c.state, 'session-briefs', made.id);
+    assert.ok((await fs.readdir(briefsFolder)).length >= 3);
+    await hub.state.deleteThread(made.id);
+    await assert.rejects(fs.stat(briefsFolder), { code: 'ENOENT' });
+  } finally { await close(c); }
+});
+
+test('live restart omits machine pending_initial on replacement adoption and retains recovery_start inputs', async () => {
+  const { makeTemp } = require('../../test-support/run-dir.js');
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const liveRestart = require('../app/live-restart.js');
+  const dir = await makeTemp('ended-live-restart-');
+  const hub = new Hub({ stateDir: dir, codeVersion: 'v1' });
+  await hub.state.init();
+  await fs.writeFile(path.join(dir, 'settings.json'), JSON.stringify({
+    permission_mode: 'auto',
+    codex_mode: 'sandboxed',
+    accounts: [{ id: 'default-claude', provider: 'claude', name: 'Claude' }],
+    disconnected_projects: [],
+  }));
+  await fs.writeFile(path.join(dir, 'machines.json'), JSON.stringify({
+    hub: { name: 'hub', address: '127.0.0.1', port: 7374, secret: 's' },
+  }));
+
+  const now = new Date().toISOString();
+  await hub.save({
+    id: 'lr-thread',
+    title: 'Live Restart Thread',
+    machine: 'hub',
+    project: '/tmp/lr-proj',
+    worktree: '/tmp/wt/lr',
+    branch: 'wc/lr-thread',
+    default_branch: 'main',
+    cli: 'claude',
+    provider: 'claude',
+    created_at: now,
+    user_at: now,
+    cards: [],
+    pinned: {},
+    sent: [],
+    queues: {},
+    sessions: [
+      {
+        name: 'wc-lr-thread-lead',
+        role: 'lead',
+        cli: 'claude',
+        provider: 'claude',
+        account: 'default-claude',
+        live: true,
+        ready: true,
+        status: 'ready',
+        launch_confirmed: true,
+        turn_ended: true,
+        created_at: now,
+        brief: 'Original lead prompt',
+        pending_initial: 'Duplicate lead prompt',
+        queue: [],
+      },
+    ],
+  });
+  await hub.save({
+    id: 'lr-recovery-thread',
+    title: 'Recovery Wait Thread',
+    machine: 'hub',
+    project: '/tmp/lr-proj',
+    project_lead: true,
+    created_at: now,
+    cards: [],
+    pinned: {},
+    sent: [],
+    queues: {},
+    sessions: [
+      {
+        name: 'wc-lr-recovery-wait',
+        role: 'lead',
+        live: true,
+        status: 'waiting',
+        recovery_start: true,
+        brief: 'Recovery wait brief',
+        pending_start: { role: 'lead', brief: 'Recovery wait brief' },
+        created_at: now,
+        queue: [],
+      },
+    ],
+  });
+
+  const machineSessions = new Map();
+  hub.prepareCall = async (machine, route, method, body) => async () => hub.call(machine, route, method, body);
+  hub.call = async (_machine, route, method, body) => {
+    if (route === '/v1/status' && method === 'GET') {
+      return {
+        live_restart: 1,
+        version: 'v1',
+        claude: { installed: true, logged_in: true },
+        accounts: [{ id: 'default-claude', cli: 'claude', logged_in: true }],
+        sessions: [...machineSessions.values()],
+      };
+    }
+    if (route === '/v1/sessions' && method === 'GET') {
+      return [...machineSessions.values()];
+    }
+    if (route.endsWith('/restart') && body?.action === 'stop') {
+      return { state: 'stopped' };
+    }
+    if (route === '/v1/sessions' && method === 'POST') {
+      const created = {
+        name: body.name,
+        thread_id: body.thread_id,
+        role: body.role,
+        restart_attempt: body.restart_attempt,
+        cli: body.cli,
+        account: body.account.id,
+        model: body.model,
+        status: 'ready',
+        worktree: '/tmp/wt/lr',
+        pending_initial: 'Machine-generated launch prompt that must not be saved on hub',
+      };
+      machineSessions.set(body.name, created);
+      return structuredClone(created);
+    }
+    if (route.endsWith('/restart') && body?.action === 'inspect') {
+      const name = decodeURIComponent(route.split('/')[3]);
+      const entry = machineSessions.get(name);
+      return { state: 'running', session: structuredClone(entry) };
+    }
+    if (route.includes('/submit') && method === 'POST') {
+      return { ok: true };
+    }
+    return {};
+  };
+
+  const outcome = await liveRestart.startOrReplay(hub, 'lr-thread', {
+    expected_lead: 'wc-lr-thread-lead',
+    attempt_id: 'att-lr-1',
+  });
+  assert.equal(outcome.state, 'succeeded');
+
+  const after = await hub.thread('lr-thread');
+  const rep = after.sessions.find((s) => s.name === outcome.replacement);
+  assert.ok(rep);
+  assert.equal(Object.hasOwn(rep, 'pending_initial'), false);
+
+  const oldLead = after.sessions.find((s) => s.name === 'wc-lr-thread-lead');
+  assert.equal(oldLead.live, false);
+  assert.equal(Object.hasOwn(oldLead, 'pending_initial'), false);
+  assert.equal(Object.hasOwn(oldLead, 'brief'), false);
+  assert.ok(oldLead.brief_ref);
+  assert.equal(await hub.state.readSessionBrief('lr-thread', oldLead.brief_ref), 'Original lead prompt');
+
+  const recThread = await hub.thread('lr-recovery-thread');
+  const rec = recThread.sessions.find((s) => s.name === 'wc-lr-recovery-wait');
+  assert.equal(rec.recovery_start, true);
+  assert.equal(rec.brief, 'Recovery wait brief');
+  assert.ok(rec.pending_start);
+});

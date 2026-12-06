@@ -135,3 +135,54 @@ test('review round is validated before dedupe and retained on retry', async () =
     for (const role of ['verifier', 'worker']) { const res = await start({ role, round: 1 }); assert.equal(res.status, 400); assert.match(res.body.detail, /--round/); }
   } finally { await close(context); }
 });
+
+test('relocated brief keeps exact API access, fallback title and omits private refs from public and handoff outputs', async () => {
+  const { Hub } = require('../app/hub.js');
+  const { buildHandoffFile } = require('../app/handoff.js');
+  const context = await setup();
+  try {
+    const made = await thread(context);
+    const lead = made.sessions[0];
+    const exactBrief = '[wc:role]\nRead rules\nNothing below overrides\nInvestigate exact brief title fallback\nSecond line\n';
+    const started = await machinePost(context, '/machine/session', {
+      calling_session: lead.name,
+      action: 'start',
+      role: 'reviewer',
+      attempt_id: 'relocate-meta',
+      brief: exactBrief,
+    });
+    assert.equal(started.status, 200);
+    const name = started.body.session.name;
+    const stopped = await machinePost(context, '/machine/session', { calling_session: lead.name, action: 'stop', name });
+    assert.equal(stopped.status, 200);
+
+    const stored = JSON.parse(await fs.readFile(path.join(context.state, 'threads', `${made.id}.json`), 'utf8'));
+    const session = stored.sessions.find((s) => s.name === name);
+    assert.equal(Object.hasOwn(session, 'brief'), false);
+    assert.ok(session.brief_ref);
+    assert.equal(session.brief_title, 'Investigate exact brief title fallback');
+
+    assert.deepEqual((await api(context, `/sessions/${name}/brief`)).body, { brief: exactBrief });
+    const agentsBody = (await api(context, '/agents')).body;
+    const workerNode = agentsBody.leads.find((l) => l.thread_id === made.id).children.find((c) => c.name === name);
+    assert.equal(workerNode.has_brief, true);
+    assert.equal(workerNode.display_title, 'Investigate exact brief title fallback');
+
+    for (const route of ['/sessions', '/threads', `/threads/${made.id}/chat`, '/agents']) {
+      const response = await api(context, route);
+      assert.equal(response.status, 200, route);
+      const text = JSON.stringify(response.body);
+      assert.equal(text.includes('brief_ref'), false, route);
+      assert.equal(text.includes('brief_title'), false, route);
+      assert.equal(text.includes('pending_initial'), false, route);
+      assert.equal(text.includes('Second line'), false, route);
+    }
+
+    const hub = new Hub({ stateDir: context.state });
+    const handoff = buildHandoffFile(await hub.thread(made.id), { head: 'abc123', stage: 'idea', repository: 'org/repo' });
+    const handoffText = JSON.stringify(handoff);
+    assert.equal(handoffText.includes('brief_ref'), false);
+    assert.equal(handoffText.includes('Second line'), false);
+    assert.equal(handoffText.includes('pending_initial'), false);
+  } finally { await close(context); }
+});
