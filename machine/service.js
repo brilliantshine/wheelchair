@@ -1976,22 +1976,28 @@ class MachineService {
       die('restart_attempt required');
     }
     const restartAttempt = hasAttempt ? input.restart_attempt : null;
-    const session = this.sessions[name] || null;
-    const starting = this.startingMeta.get(name) || null;
-    if (starting) {
-      if (starting.role !== 'lead' || starting.thread_id !== threadId) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
-      if (restartAttempt && starting.restart_attempt !== restartAttempt) throw Object.assign(new Error('restart_attempt mismatch'), { status: 409 });
-    }
-    if (session) {
-      if (session.role !== 'lead' || session.thread_id !== threadId) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
-      if (restartAttempt && session.restart_attempt !== restartAttempt) throw Object.assign(new Error('restart_attempt mismatch'), { status: 409 });
-    }
-    if (!session && !starting) {
-      const live = this.liveTmux();
-      if (live && live.has(name) && !(restartAttempt && this.isRetiredStart(name, threadId, restartAttempt))) {
-        throw Object.assign(new Error('session is not a managed lead'), { status: 409 });
+    const validateTarget = (allowRetiredLive = true) => {
+      const currentSession = this.sessions[name] || null;
+      const currentStarting = this.startingMeta.get(name) || null;
+      if (currentStarting) {
+        if (currentStarting.role !== 'lead' || currentStarting.thread_id !== threadId) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
+        if (restartAttempt && currentStarting.restart_attempt !== restartAttempt) throw Object.assign(new Error('restart_attempt mismatch'), { status: 409 });
       }
-    }
+      if (currentSession) {
+        if (currentSession.role !== 'lead' || currentSession.thread_id !== threadId) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
+        if (restartAttempt && currentSession.restart_attempt !== restartAttempt) throw Object.assign(new Error('restart_attempt mismatch'), { status: 409 });
+      }
+      let hadLive = false;
+      if (!currentSession && !currentStarting) {
+        const live = this.liveTmux();
+        hadLive = Boolean(live && live.has(name));
+        if (hadLive && !(allowRetiredLive && restartAttempt && this.isRetiredStart(name, threadId, restartAttempt))) {
+          throw Object.assign(new Error('session is not a managed lead'), { status: 409 });
+        }
+      }
+      return { session: currentSession, starting: currentStarting, hadLive };
+    };
+    const { session, hadLive: initialHadLive } = validateTarget(true);
     if (action === 'inspect') {
       const retired = this.isDurablyRetired(name, threadId, restartAttempt);
       const retiring = this.isRetiredStart(name, threadId, restartAttempt);
@@ -2047,18 +2053,19 @@ class MachineService {
       return { state: 'stopped', session: publicSession(current) };
     }
     const key = this.retireKey(name, threadId, restartAttempt);
+    const wasRetired = this.isRetiredStart(name, threadId, restartAttempt);
     if (!this.retiredRestarts.has(key)) {
       this.retiredRestarts.set(key, { name, thread_id: threadId, restart_attempt: restartAttempt, retired_at: new Date().toISOString() });
     }
     await this.ensureRetiredPersisted(key);
-    if (this.startingNames.has(name)) this.cancelledStarts.add(name);
-    if (session || this.startingNames.has(name)) this.tmux(['kill-session', '-t', `=${name}`]);
+    const { session: currentSession, starting: currentStarting } = validateTarget(wasRetired && initialHadLive);
+    if (currentStarting && this.startingNames.has(name)) this.cancelledStarts.add(name);
+    if (currentSession || (currentStarting && this.startingNames.has(name))) this.tmux(['kill-session', '-t', `=${name}`]);
     const live = this.liveTmux();
     if (!live) return { state: 'unknown' };
     if (live.has(name)) return { state: 'running' };
     if (this.startingNames.has(name)) return { state: 'starting' };
-    const current = this.sessions[name] || null;
-    if (current && current.status !== 'stopped') await this.finalizeConfirmedStop(current, { retired: true });
+    if (currentSession && currentSession.status !== 'stopped') await this.finalizeConfirmedStop(currentSession, { retired: true });
     return { state: 'retired' };
   }
   gitPath(worktree, name) {
