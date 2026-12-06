@@ -183,7 +183,7 @@ node test-support/check-browser-cleanup.js
 | T2 | Supervise suite entry points and preserve full-run lock (tricky) | Suite wrappers, picker, runner tests, macOS CI, verification docs | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-2 | Full-run, picker, concurrency, standalone machine and viewer | done |
 | T3 | Bound fixture synchronization and HTTP teardown (tricky) | Service and HTTP fixture tests, viewer server helper | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-3 | Reported machine and viewer files singly and in groups | done |
 | T4 | Verify pane and browser cancellation and detached fixture paths (tricky) | Pane and browser regressions, tool fixtures and audit | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-4 | Pane, browser cleanup, tool and command regressions | done |
-| R1-portable | Verify ownership through launcher exit and preserve interruption status (tricky) | Supervisor ownership and supervisor/run-dir tests | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-5 | Raw and supervised ownership tests plus backend probes | in_progress |
+| R1-portable | Verify ownership through launcher exit and preserve interruption status (tricky) | Supervisor ownership and supervisor/run-dir tests | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-5 | Raw and supervised ownership tests plus backend probes | done |
 | R1-hub | Close restarted hub and diagnose standalone fixture failures (tricky) | app-hub fixture and helpers | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-6 | Standalone app-hub and grouped viewer commands | in_progress |
 
 ## Log
@@ -202,3 +202,6 @@ node test-support/check-browser-cleanup.js
 - 2026-12-06 — Choice: T4, fixture isolation: use an explicit tmux socket, systemd shims and a held detached child to verify Stop removes the checkout during the cleanup grace. The browser probe uses verified registrations and its own bounded cleanup.
 - 2026-12-06 — Integration: brought in origin/main at 43ff7dd6a before independent verification. The automatic merge preserved the scoped test changes.
 - 2026-12-06 — Verification 1 checked 87df75ee1 against 43ff7dd6a. The nine Spec commands passed. Six gaps went to remediation, including a reproduced ps-backend ownership failure.
+- 2026-12-06 — R1-portable accepted (band: self): 41 raw and 41 supervised ownership tests passed, and the forced ps probe and both browser cleanup modes passed.
+- 2026-12-06 — Choice: R1-portable, group ownership: a bounded sleep process anchors the group before each guarded exec is released. Snapshot verified members before TERM, and remove an anchor promptly when its launcher exits and it is the last member.
+- 2026-12-06 — Choice: integration, timeout reporting: distinguish a stall after all known test files exit from a startup stall. The targeted fixture printed the revised diagnostic with status 124.
