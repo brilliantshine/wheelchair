@@ -17,13 +17,13 @@ We saw a Codex turn stay active in Wheelchair for 102 seconds after Codex record
 
 ## What good looks like
 
-- When another turn clears late, its timing shows where the delay accumulated.
+- When another turn clears late, its three timestamps show which stretch of the notification path took time.
 - A turn-end notification sent straight through and one delivered from the offline spool can both be traced.
 - The log contains timestamps, event labels, and identifiers. It leaves chat and tool contents private.
 
 ## Not doing
 
-Automatic hook recovery or automatic lead follow-through. Automatic lead follow-through has its own thread. We will use the trace to identify the next fix.
+A breakdown of relay retries or hub lock wait, automatic hook recovery, and automatic lead follow-through. Automatic lead follow-through has its own thread. We will use the trace to identify the next fix.
 
 ## Constraints
 

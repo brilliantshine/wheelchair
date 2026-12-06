@@ -1,21 +1,21 @@
 {
   "form": "timeline",
-  "explanation": "Follow a single notification ID across the steps. The timestamps show which part took time and leave chat and tool contents out.",
+  "explanation": "Follow the same trace ID through the three timestamps to see which stretch was slow. This picture leaves out the individual network retries and what happened inside the hub.",
   "events": [
     {
       "when": "1",
       "label": "The hook runs",
-      "detail": "The trace uses the provider turn ID to match Codex's earlier completion when it exists."
+      "detail": "The bridge records when it started and the provider turn ID when available."
     },
     {
       "when": "2",
       "label": "The machine receives and prepares the event",
-      "detail": "Record first receipt, preparation, and each send attempt to see time spent waiting in the spool."
+      "detail": "Record when the machine sees the hook, including from the offline spool."
     },
     {
       "when": "3",
-      "label": "Wheelchair receives and applies the event",
-      "detail": "Record arrival, entry to the thread lock, and when the turn state was saved."
+      "label": "Wheelchair applies the turn end",
+      "detail": "Record when the hub saves the turn end, before sending the next queued message."
     }
   ]
 }
