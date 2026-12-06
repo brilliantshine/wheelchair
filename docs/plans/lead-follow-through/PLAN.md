@@ -64,6 +64,7 @@ Empty.
 | F16 | Retain durable decisions through uncertain delivery, clear only verified application-owned paste residue, and reconcile pending starts before archive. | Uncertainty should not repeat a decision, send an unknown draft, or leave a child working on an archived thread. | review-round-8 |
 | F17 | Apply those rules to all saved starts, all unfinished work on export, and the verification cycle for the current PR head. | Archive, export and repair should not bypass the same evidence used in ordinary follow-through. | review-round-9 |
 | F18 | Continue reviewing the simplified plan with the agreed scope. | Collin chose Keep going after the review pause. | user |
+| F19 | Let an inconclusive, exhausted ordinary chat remain diagnostic history for export. | A missing receipt should not permanently block export when no actionable step or wait is recorded. | review-round-10 |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -342,7 +343,13 @@ delivery rules above, with workflow evidence replacing ordinary reply evidence.
   source while unfinished tracked work would be discarded by the history-only export. This
   includes acknowledged chat requests, corrections, linked decisions and post-Done steps during
   quiet grace. Enforce the check in eligibility and immediately before freezing under the thread
-  lock. Explain what remains due. Settled work exports through the existing path without private records.
+  lock. After ordinary chat has no recovery, queue entry, or active dependency left, its missing
+  completion receipt alone does not block export. Treat it as diagnostic history and carry its
+  original user text as usual, without implying delivery of an answer or reissuing the request.
+  Continue to protect work with recorded authority for a specific step still due, a linked
+  dependency, or a required handoff outcome until it settles or the user explicitly pauses or
+  supersedes the relevant work. Explain what remains due using the existing export reason.
+  Settled work exports through the existing path without private records.
 
 Update the lead role, shared card contract and lead-only card contract. Check the actually rendered
 starting instructions. Keep child quiet behavior for unrelated sessions. Update the thread guide
@@ -420,6 +427,8 @@ Test settlement from the saved-decision continuation alone, manual Enter on a he
 archive fencing first and replacement leads and a verifier as well as a build, and export during
 the recovery grace for acknowledged ordinary work. Test a Quick build repaired under Full and
 a Full build repaired under Quick or Skip.
+Test an idle thread with only exhausted, inconclusive ordinary chat remains exportable, while
+recorded actionable work and the existing pending checks still block export.
 
 Run the affected fixtures in the existing isolated viewer and machine harnesses:
 
@@ -630,6 +639,7 @@ preserve ordinary outstanding work on export, and use the verification cycle for
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | Exhausted ordinary chat with a missing receipt can block export permanently. | upheld | Treat inconclusive exhausted chat as history when no recorded actionable step, queue entry, or wait remains. |
 
 ## Prior Work
 
