@@ -120,7 +120,7 @@ flowchart TD
 | T2 | tricky — Cover pipeline behavior on Chromium and Firefox | viewer/test/app-views.spec.js, app-ui.spec.js, background-rendering.spec.js | Standard · gemini-4-hydrogen | wc-f02f12e21c05-worker-2 | Three browser specs and browser.spec.js | done |
 | T3 | Update Projects Work guide and check source links | docs/guide/ | Standard · gemini-4-hydrogen | wc-f02f12e21c05-worker-3 | Compare guide references with feature and merge-base source, diff check | done |
 | T4 | tricky — Preserve overflow focus at the phone breakpoint | viewer/pages/views.css | Light · gemini-4-hydrogen | wc-f02f12e21c05-worker-4 | Chromium/Firefox resize and collapse probe, diff check | done |
-| T5 | tricky — Make the keyboard scroll assertion wait for native movement | viewer/test/app-views.spec.js | Standard · gemini-4-hydrogen | wc-f02f12e21c05-worker-5 | Repeated Chromium and Firefox narrow desktop checks | in_progress |
+| T5 | tricky — Make the keyboard scroll assertion wait for native movement | viewer/test/app-views.spec.js | Standard · gemini-4-hydrogen | wc-f02f12e21c05-worker-5 | Repeated Chromium and Firefox narrow desktop checks | done |
 | T6 | tricky — Continue the phone rail through stage dots | viewer/pages/views.css | Light · gemini-4-hydrogen | wc-f02f12e21c05-worker-6 | Isolated phone mockup comparisons, diff check | done |
 
 ## Log
@@ -140,3 +140,5 @@ flowchart TD
 - 2026-12-05 — T2 accepted (band: self): Reviewed the 554-line diff and test mapping. The exact worker command passed 202 cases with 28 existing viewport skips. Independent reruns covered the matrix in two invocations after the first runner was interrupted, and four repeated narrow desktop cases passed. Artifact checks passed all 122 cases.
 - 2026-12-05 — Verification attempt 1 found two normal-use gaps. Both full targeted browser runs reproduced a timing-sensitive keyboard assertion, and the phone screenshots showed the background masking the rail near each dot.
 - 2026-12-05 — T6 accepted (band: self): Reviewed the one-line phone wrapper change and reran the mockup capture. The rail meets the dots across all three phone states. Corrected the breakpoint cited in the worker report.
+- 2026-12-05 — Choice: T5, keyboard assertion: Pace native input at 100 ms with a 10 s deadline and require rail focus as the trailing empty stop enters view.
+- 2026-12-05 — T5 accepted (band: self): Reviewed the browser assertion diff. Three repeated narrow desktop runs per browser passed on the worker branch in both validation runs.
