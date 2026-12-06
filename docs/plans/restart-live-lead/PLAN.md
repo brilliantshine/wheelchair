@@ -719,6 +719,10 @@ flowchart TD
 | R8 | tricky — Retain work without suppressing settled liveness | viewer/app lifecycle and sessions, lifecycle tests | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-18 | restart queue, hub and lifecycle | done |
 | R9 | tricky — Recheck ownership before first stop after a newer lead ended | same isolated checkout and owner as R8 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-18 | restart queue, hub and lifecycle | done |
 | R10 | tricky — Keep an unanswered exact stop pending after nonconfirmation | same isolated checkout and owner as R8 | Standard / gemini / gemini-4-hydrogen | wc-bdae4b20b824-worker-18 | restart queue, hub and lifecycle | done |
+| R11 | tricky — Restore the multi-repo project-lead startup fixture | viewer/test/multi-repo-projects.test.js | — | — | multi-repo project tests | pending |
+| R12 | tricky — Preserve replacement failure cards through late outgoing callbacks | viewer/app/sessions.js and restart queue tests | — | — | restart queue and hub | pending |
+| R13 | tricky — Keep a nonconfirming launch inspection pending | viewer/app/live-restart.js and lifecycle tests | — | — | live restart, project removal and handoff | pending |
+| R14 | tricky — Recheck the selected provider’s effective permission | same isolated checkout and owner as R13 | — | — | live restart, project removal and handoff | pending |
 
 ## Log
 
@@ -763,3 +767,4 @@ flowchart TD
 - 2026-12-06 — Choice: R9, viewer/app/live-restart.js: For leads with the same creation timestamp, treat the later-appended identity as newer.
 - 2026-12-06 — Choice: R10, viewer/app/live-restart.js: Require an exact machine confirmation after an unanswered stop. Only an explicit initial refusal settles without confirmation.
 - 2026-12-06 — R8–R10 accepted (band: self): Lifecycle, restart queue and hub rerun passed 194/194. Both auth and identity refusals on a retry preserve the pending attempt, and a superseded settled lead remains visible to liveness polling.
+- 2026-12-06 — Verification 3 passed all prescribed suites and prior remediation checks. The picker caught a normal multi-repo startup fixture failure, and targeted callbacks and hub probes identified three lifecycle gaps. See REMEDIATION-3.md.
