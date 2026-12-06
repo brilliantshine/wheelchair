@@ -192,6 +192,8 @@ Show the succession links in order with the current lead on the right and earlie
 
 ### Round 7 — 2026-12-05
 
+**Lanes:** Intent gemini / gemini-4-neon. Mechanics gpt / gpt-6.2-sol. Cross-family yes.
+
 **Changed since Round 6:** Keep the current lead through build approval. Define safe recovery for an unresolved initialization prompt and preserve the account labels on earlier Agents links.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
