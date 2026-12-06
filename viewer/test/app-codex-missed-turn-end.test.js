@@ -782,15 +782,27 @@ test('case 2: stale generation, missing enrollment, newer terminal turn hold que
     const { threadId, leadName, codexThreadId, rollout } = await startBoundCodexThread(h);
     await sendUserMessage(h, threadId, 'Guarded turn');
     await waitFor(() => Boolean(h.machine.sessions[leadName]?.managed_turn?.generation), { label: 'enrolled' });
+    let injectStale = true;
+    let staleReplies = 0;
+    await h.installProxy(async ({ req, res }) => {
+      if (!injectStale || !req.url.endsWith(`/${leadName}/recover`)) return false;
+      staleReplies++;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({
+        completion: {
+          type: 'turn-ended', session: leadName, generation: 'synthetic-stale-generation',
+          delivery_id: 'synthetic-stale-delivery', turn_end_seq: 99,
+        },
+      }));
+      return true;
+    });
     await saveReviewerResult(h, leadName, 'att-c2', 'CASE2_QUEUED_REPORT');
 
-    // Stale generation event must not advance queue
-    await h.api('/machine/event', {
-      method: 'POST',
-      secret: h.secret,
-      body: { type: 'turn-ended', session: leadName, thread_id: threadId, generation: 'stale-gen-xyz', delivery_id: 'del-stale' },
-    });
+    await waitFor(() => staleReplies > 0, { label: 'stale response returned to queue recovery' });
+    const barrier = await h.api(`/sessions/${leadName}/keys`, { method: 'POST', body: { keys: 'Escape' } });
+    assert.equal(barrier.status, 200);
     assert.equal(pastedPayloads(h, 'CASE2_QUEUED_REPORT').length, 0);
+    injectStale = false;
 
     // Newer terminal turn in rollout holds queue
     appendRollout(rollout, [
@@ -856,17 +868,34 @@ test('case 2: stale generation, missing enrollment, newer terminal turn hold que
     await sendUserMessage(h, threadId, 'Unguarded fallback prompt');
     await waitFor(() => pastedPayloads(h, 'Unguarded fallback prompt').length === 1, { label: 'unguarded falls back on 404/501' });
 
+    // The old machine cannot acknowledge enrollment for the fallback turn.
+    const recoverCalls = () => proxy.calls.filter(call => call.path.endsWith(`/${leadName}/recover`)).length;
+    const recoverCallsBefore = recoverCalls();
+    await sendUserMessage(h, threadId, 'Queued during an unenrolled turn');
+    appendRollout(rollout, [
+      taskStartedRow('turn-unguarded-1'),
+      userMessageRow('turn-unguarded-1', lastPastedText(h, 'Unguarded fallback prompt')),
+      taskCompleteRow('turn-unguarded-1'),
+    ]);
+    await new Promise(resolve => setTimeout(resolve, 150));
+    assert.equal(recoverCalls(), recoverCallsBefore);
+    assert.equal(pastedPayloads(h, 'Queued during an unenrolled turn').length, 0);
+    await h.machine.hook(leadName, {
+      type: 'turn-ended', 'thread-id': codexThreadId, 'turn-id': 'turn-unguarded-1',
+    });
+    await waitFor(() => pastedPayloads(h, 'Queued during an unenrolled turn').length === 1, { label: 'genuine end releases legacy queue' });
+
     mode = 'ambiguous';
     const legacyCallsBefore = proxy.calls.filter((c) => c.path.includes('/v1/sessions/') && c.path.endsWith('/submit')).length;
     await h.machine.hook(leadName, {
       type: 'turn-ended',
       'thread-id': codexThreadId,
-      'turn-id': 'turn-unguarded-1',
-      'input-messages': ['Unguarded fallback prompt'],
-      'last-assistant-message': 'Done unguarded',
+      'turn-id': 'turn-legacy-queued',
     });
     await sendUserMessage(h, threadId, 'Ambiguous no fallback prompt');
-    await new Promise((r) => setTimeout(r, 120));
+    await waitFor(() => proxy.calls.filter(call =>
+      call.path.endsWith(`/managed-turns/${leadName}/submit`) && call.body?.text.includes('Ambiguous no fallback prompt')).length >= 2,
+    { label: 'managed submit retried after ambiguous response' });
     const legacyCallsAfter = proxy.calls.filter((c) => c.path.includes('/v1/sessions/') && c.path.endsWith('/submit')).length;
     assert.equal(legacyCallsAfter, legacyCallsBefore, 'ambiguous managed submit does not fall back to legacy submit');
   } finally {
@@ -886,17 +915,15 @@ test('case 3: recovery progresses while hub thread lock is held and finishes wit
     // Queue a report so hub retryQueues holds hub.withThread while calling /v1/managed-turns/:name/recover
     let releaseRecover = () => {};
     let recoverIntercepted = false;
-    let markRecoverHeld = () => {};
-    const waitRecoverHeld = new Promise((resolve) => { markRecoverHeld = resolve; });
     const recoverGate = new Promise((resolve) => { releaseRecover = resolve; });
-    const recoverTimeout = setTimeout(() => releaseRecover(), 5000);
-    let recoverResponse = null;
+    let recoverResponse;
+    let hookPromise;
+    let hookRelayed = false;
 
     try {
       await h.installProxy(async ({ req, res, forward }) => {
         if (req.url.includes(`/v1/managed-turns/${leadName}/recover`) && !recoverIntercepted) {
           recoverIntercepted = true;
-          markRecoverHeld();
           await recoverGate;
           const result = await forward();
           recoverResponse = { status: result.status, body: JSON.parse(result.body.toString('utf8')) };
@@ -908,32 +935,45 @@ test('case 3: recovery progresses while hub thread lock is held and finishes wit
       });
 
       await saveReviewerResult(h, leadName, 'att-c3', 'C3_QUEUED_REPORT');
-      await Promise.race([
-        waitRecoverHeld,
-        new Promise((_, reject) => setTimeout(() => reject(new Error('timed out waiting for hub /recover request')), 5000)),
-      ]);
+      await waitFor(() => recoverIntercepted, { label: 'hub holds the thread lock on recovery request' });
 
-      // While hub holds the thread lock on /recover, fire a genuine hook with synthetic step rows through the real machine-to-hub event relay
+      const stepId = 'synthetic-step-c3';
       appendRollout(rollout, [
         taskStartedRow('turn-c3-1'),
         userMessageRow('turn-c3-1', lastPastedText(h, 'Lock test turn')),
+        {
+          timestamp: new Date().toISOString(),
+          type: 'response_item',
+          payload: { type: 'function_call', name: 'exec_command', arguments: '{"cmd":"true"}', call_id: stepId },
+        },
         taskCompleteRow('turn-c3-1'),
       ]);
-      const hookResult = await h.machine.hook(leadName, {
+      hookPromise = h.machine.hook(leadName, {
         type: 'turn-ended',
         'thread-id': codexThreadId,
         'turn-id': 'turn-c3-1',
-        'input-messages': [lastPastedText(h, 'Lock test turn')],
         'last-assistant-message': 'Done c3',
+      }).then(result => {
+        hookRelayed = true;
+        return result;
       });
-      assert.equal(hookResult?.ok, true, 'genuine hook completes without waiting for blocked /recover');
-    } finally {
-      clearTimeout(recoverTimeout);
-      releaseRecover();
-    }
 
-    await waitFor(() => recoverResponse !== null, { label: 'bounded /recover forwarded and replied' });
-    assert.equal(recoverResponse.status, 200);
+      const eventDir = path.join(h.machineStateDir, 'spool', 'events');
+      await waitFor(async () => {
+        const events = await Promise.all((await fsp.readdir(eventDir)).filter(file => file.endsWith('.json'))
+          .map(async file => JSON.parse(await fsp.readFile(path.join(eventDir, file), 'utf8'))));
+        return events.some(event => event.session === leadName && event.type === 'step' && event.step.id === stepId)
+          && events.some(event => event.session === leadName && event.type === 'turn-ended' && event['turn-id'] === 'turn-c3-1');
+      }, { label: 'genuine hook and flushed step prepared locally' });
+      assert.equal(hookRelayed, false, 'hub lock is still blocking the ordinary relay');
+      releaseRecover();
+      await waitFor(() => recoverResponse, { label: 'bounded recovery replied while ordinary relay was pending' });
+      assert.deepEqual(recoverResponse, { status: 200, body: { completion: null } });
+      assert.equal((await hookPromise).ok, true);
+    } finally {
+      releaseRecover();
+      if (hookPromise) await hookPromise.catch(() => {});
+    }
     await waitFor(() => pastedPayloads(h, 'C3_QUEUED_REPORT').length === 1, { label: 'queued report delivered after arbitration' });
 
     // Ordinary genuine delivery still works
@@ -1000,63 +1040,75 @@ test('case 4: prepared end fetched fresh after restart preserves event ID while 
   }
 });
 
-test('case 5: dropped submit reply replays same ID without extra paste, style change preserves first payload/version, private queue stays private', { timeout: 30000 }, async () => {
-  const h = await createHarness({
-    serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '50' },
-  });
+test('case 5: dropped submit reply retains the actual payload and hides pending retry state', { timeout: 30000 }, async () => {
+  const h = await createHarness({ serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '50' } });
   try {
     const { threadId, leadName, rollout } = await startBoundCodexThread(h);
     await sendUserMessage(h, threadId, 'Turn before dropped reply');
     await waitFor(() => Boolean(h.machine.sessions[leadName]?.managed_turn?.generation), { label: 'enrolled' });
 
-    await saveReviewerResult(h, leadName, 'att-c5', 'PRIVATE_REPORT_PAYLOAD_5');
+    const report = 'SYNTHETIC_REPORT_5';
+    const firstStyleText = 'SYNTHETIC_STYLE_BEFORE_RETRY';
+    const nextStyleText = 'SYNTHETIC_STYLE_AFTER_RETRY';
+    const style = { length: 'short', lists: 'when-helpful', terms: 'build-up', never_say: [] };
+    const firstStyle = await h.api('/settings/style', { method: 'PUT', body: { ...style, text: firstStyleText } });
+    assert.equal(firstStyle.status, 200);
 
-    let dropOnce = true;
-    const submitIds = [];
-    const submittedTexts = [];
+    let accepted;
+    let allowRetry = false;
+    const submissions = [];
     await h.installProxy(async ({ req, res, body, forward }) => {
-      if (req.url.includes(`/v1/managed-turns/${leadName}/submit`)) {
-        if (body?.text?.includes('PRIVATE_REPORT_PAYLOAD_5')) {
-          if (body?.submit_id) submitIds.push(body.submit_id);
-          submittedTexts.push(body.text);
-        }
+      if (!req.url.includes(`/v1/managed-turns/${leadName}/submit`) || !body?.text?.includes(report)) return false;
+      submissions.push(body);
+      if (!accepted) {
         const result = await forward();
-        if (dropOnce && body?.text?.includes('PRIVATE_REPORT_PAYLOAD_5')) {
-          dropOnce = false;
-          res.writeHead(502, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ error: 'dropped reply' }));
-          return true;
-        }
-        res.writeHead(result.status, result.headers);
-        res.end(result.body);
-        return true;
+        assert.equal(result.status, 200);
+        accepted = body;
+      } else if (allowRetry) {
+        return false;
       }
-      return false;
+      res.writeHead(502, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'dropped fixture acknowledgment' }));
+      return true;
     });
 
-    await h.api('/settings/style', { method: 'PUT', body: { style: 'terse' } });
+    await saveReviewerResult(h, leadName, 'att-c5', report);
     appendRollout(rollout, [
       taskStartedRow('turn-c5-1'),
       userMessageRow('turn-c5-1', lastPastedText(h, 'Turn before dropped reply')),
       taskCompleteRow('turn-c5-1'),
     ]);
 
-    await waitFor(() => pastedPayloads(h, 'PRIVATE_REPORT_PAYLOAD_5').length === 1, { label: 'first report pasted once' });
-    // Change writing style while pending retry is in-flight
-    await h.api('/settings/style', { method: 'PUT', body: { style: 'detailed' } });
-    await waitFor(() => submitIds.length >= 2, { label: 'retry replayed same submit_id' });
-    assert.equal(submitIds[0], submitIds[1], 'same submit_id replayed after dropped reply');
-    assert.equal(submittedTexts[0], submittedTexts[1], 'frozen payload replayed after style change');
-    assert.equal(pastedPayloads(h, 'PRIVATE_REPORT_PAYLOAD_5').length, 1, 'no extra paste on replay');
+    const storedLead = async () => {
+      const stored = JSON.parse(await fsp.readFile(path.join(h.hubStateDir, 'threads', `${threadId}.json`), 'utf8'));
+      return stored.sessions.find(session => session.name === leadName);
+    };
+    const pending = await waitFor(async () => (await storedLead()).queue[0]?._managed_retry, { label: 'private retry state saved' });
+    assert.equal(pending.text, accepted.text);
+    assert.equal(pending.style_version, firstStyle.body.style_version);
+    assert.ok(accepted.text.includes(firstStyleText));
 
     const detail = await h.api(`/threads/${threadId}/chat`);
     const list = await h.api('/threads');
-    assert.ok(detail.body.thread.queues && !Array.isArray(detail.body.thread.queues), 'detail queues is a name-to-array map');
-    const listThread = (list.body.threads || []).find((t) => t.id === threadId);
-    assert.ok(listThread?.queues && !Array.isArray(listThread.queues), 'non-lean list queues is a name-to-array map');
-    assertPublicQueuePrivacy(detail.body, list.body, ['PRIVATE_REPORT_PAYLOAD_5']);
-    const sentEntry = (detail.body.thread.sent || []).find((e) => e.text?.includes('PRIVATE_REPORT_PAYLOAD_5'));
-    assert.ok(sentEntry, 'first report landed in sent history');
+    const listed = list.body.threads.find(thread => thread.id === threadId);
+    for (const thread of [detail.body.thread, listed]) {
+      assert.ok(thread.sessions.find(session => session.name === leadName).queue.some(entry => entry.text.includes(report)));
+      assert.ok(thread.queues[leadName].some(entry => entry.text.includes(report)));
+    }
+    assertPublicQueuePrivacy(detail.body, list.body, [firstStyleText]);
+
+    const nextStyle = await h.api('/settings/style', { method: 'PUT', body: { ...style, text: nextStyleText } });
+    assert.equal(nextStyle.status, 200);
+    assert.ok(nextStyle.body.style_version > firstStyle.body.style_version);
+    allowRetry = true;
+    const sent = await waitFor(async () => {
+      const after = await h.api(`/threads/${threadId}/chat`);
+      return after.body.thread.sent.find(entry => entry.text.includes(report));
+    }, { label: 'original payload saved in sent history' });
+    assert.deepEqual(submissions.at(-1), accepted);
+    assert.equal(sent.text, accepted.text);
+    assert.equal((await storedLead()).style_version, firstStyle.body.style_version);
+    assert.equal(pastedPayloads(h, report).length, 1);
   } finally {
     await h.close();
   }
@@ -1074,59 +1126,51 @@ test('case 6: delayed first guarded acknowledgment after genuine ended event set
     await saveReviewerResult(h, leadName, 'att-c6-1', 'C6_REPORT_FIRST');
     await saveReviewerResult(h, leadName, 'att-c6-2', 'C6_REPORT_SECOND');
 
-    let ackDroppedOnce = false;
-    let firstReportGen = null;
-    let releaseRetryAck = () => {};
-    const retryAckGate = new Promise((resolve) => { releaseRetryAck = resolve; });
-    const retryAckTimeout = setTimeout(() => releaseRetryAck(), 5000);
+    let firstReportGen;
+    let endSavedBeforeAck = false;
     await h.installProxy(async ({ req, res, body, forward }) => {
-      if (req.url.includes(`/v1/managed-turns/${leadName}/submit`) && body?.text?.includes('C6_REPORT_FIRST')) {
-        if (!ackDroppedOnce) {
-          ackDroppedOnce = true;
-          const result = await forward();
-          try { firstReportGen = JSON.parse(result.body.toString('utf8')).generation; } catch {}
-          res.writeHead(502, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ error: 'delayed/dropped ack' }));
-          return true;
+      if (!req.url.includes(`/v1/managed-turns/${leadName}/submit`) || !body?.text?.includes('C6_REPORT_FIRST')) return false;
+      if (!firstReportGen) {
+        const result = await forward();
+        firstReportGen = JSON.parse(result.body.toString('utf8')).generation;
+        assert.ok(firstReportGen);
+      } else {
+        const stored = JSON.parse(await fsp.readFile(path.join(h.hubStateDir, 'threads', `${threadId}.json`), 'utf8'));
+        if (stored.sessions[0].handled_managed_generations?.includes(firstReportGen)) {
+          assert.equal(stored.sessions[0].turn_ended, true);
+          endSavedBeforeAck = true;
+          return false;
         }
-        await retryAckGate;
       }
-      return false;
+      res.writeHead(502, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'delayed/dropped ack' }));
+      return true;
     });
 
-    try {
-      appendRollout(rollout, [
-        taskStartedRow('turn-c6-1'),
-        userMessageRow('turn-c6-1', lastPastedText(h, 'Turn C6')),
-        taskCompleteRow('turn-c6-1'),
-      ]);
+    appendRollout(rollout, [
+      taskStartedRow('turn-c6-1'),
+      userMessageRow('turn-c6-1', lastPastedText(h, 'Turn C6')),
+      taskCompleteRow('turn-c6-1'),
+    ]);
 
-      await waitFor(() => ackDroppedOnce && firstReportGen, { label: 'first report pasted and initial ack dropped' });
-      // Genuine ended event arrives BEFORE the retried submit ack returns; rollout has full matched turn
-      const firstReportPaste = lastPastedText(h, 'C6_REPORT_FIRST');
-      appendRollout(rollout, [
-        taskStartedRow('turn-c6-rep1'),
-        userMessageRow('turn-c6-rep1', firstReportPaste),
-        taskCompleteRow('turn-c6-rep1'),
-      ]);
-      await h.machine.hook(leadName, {
-        type: 'turn-ended',
-        'thread-id': codexThreadId,
-        'turn-id': 'turn-c6-rep1',
-        'input-messages': [firstReportPaste],
-        'last-assistant-message': 'Done C6 first',
-      });
-      assert.equal(h.machine.sessions[leadName]?.managed_turn?.genuine_ended, true, 'genuine hook matched rollout turn and generation');
-      await waitFor(async () => {
-        const d = await h.api(`/threads/${threadId}/chat`);
-        return d.body.thread.sessions[0]?.turn_ended === true;
-      }, { label: 'matching generation handled on hub before delayed ack settles' });
-    } finally {
-      clearTimeout(retryAckTimeout);
-      releaseRetryAck();
-    }
+    await waitFor(() => firstReportGen, { label: 'first report pasted and initial ack dropped' });
+    const reportText = lastPastedText(h, 'C6_REPORT_FIRST');
+    appendRollout(rollout, [
+      taskStartedRow('turn-c6-rep1'),
+      userMessageRow('turn-c6-rep1', reportText),
+      taskCompleteRow('turn-c6-rep1'),
+    ]);
+    await h.machine.hook(leadName, {
+      type: 'turn-ended',
+      'thread-id': codexThreadId,
+      'turn-id': 'turn-c6-rep1',
+      'input-messages': [lastPastedText(h, 'C6_REPORT_FIRST')],
+      'last-assistant-message': 'Done C6 first',
+    });
 
     await waitFor(() => pastedPayloads(h, 'C6_REPORT_SECOND').length === 1, { label: 'retried ack settles history without restoring busy state and second report follows' });
+    assert.equal(endSavedBeforeAck, true, 'hub saved the exact genuine generation before accepting the retry acknowledgment');
+    assert.equal(pastedPayloads(h, 'C6_REPORT_FIRST').length, 1);
     const detail = await h.api(`/threads/${threadId}/chat`);
     assert.equal(detail.status, 200);
     assert.ok((detail.body.thread.sent || []).some((e) => e.text?.includes('C6_REPORT_FIRST')), 'first report settled in sent history');
