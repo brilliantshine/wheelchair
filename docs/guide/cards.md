@@ -14,6 +14,12 @@ Press an option or type your own answer in the box under the options. You can al
 
 Source: `protocol/app/cards-lead.md:71`, `protocol/app/cards-lead.md:72`, `protocol/app/cards-lead.md:75`, `protocol/app/cards-lead.md:16`
 
+### How do I get back to a decision?
+
+When the latest open decision card is out of view, tap **Jump to decision** above the message box to return to it.
+
+Source: `viewer/pages/thread.js:2800-2817`
+
 ### What does an approval card do?
 
 It shows the Ready check, which checks whether the machine and agent are ready to build, and any serious reviewer objections the lead declined or downgraded. Use **Talk about this** to discuss an objection. **Start building** is enabled when Ready passes; the app checks again when you press it.

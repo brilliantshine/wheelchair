@@ -18,6 +18,13 @@ async function noSideScroll(page) {
   expect(wide).toBe(false);
 }
 
+async function addLaterMessages(id) {
+  await ctx.timedTranscript(id, [
+    ['human', 'Tell me more about the palette.', '2030-01-01T00:00:00.000Z'],
+    ['assistant', Array(100).fill('More information about the palette.').join('\n\n'), '2030-01-01T00:01:00.000Z'],
+  ]);
+}
+
 const { api } = require('./helpers/app');
 async function laneVisibility(project, lane, visible) {
   expect((await api(ctx, '/boards/lanes/' + lane, { method: 'PUT', body: { machine: 'hub', project, visible } })).status).toBe(200);
@@ -56,6 +63,46 @@ for (const [label, size] of SIZES) {
       await expect(jump).toBeVisible();
       await jump.click();
       await expect.poll(() => page.evaluate(() => document.body.scrollHeight - (window.innerHeight + window.scrollY))).toBeLessThan(5);
+      await expect(jump).toBeHidden();
+    });
+
+    test('jumps back to an unanswered decision buried by later messages', async ({ page }) => {
+      const made = await ctx.make({ cli: 'claude' });
+      const question = await ctx.post(made.id, {
+        kind: 'question', question: 'Which palette?', fits: 'The palette sets the mood.',
+        leaning: 'blue', why: 'Blue matches the rest of the app.',
+        options: [{ id: 'blue', label: 'Blue', consequence: 'Use blue.' }, { id: 'green', label: 'Green', consequence: 'Use green.' }],
+      });
+      await addLaterMessages(made.id);
+      await open(page, made.id);
+      const jump = page.getByRole('button', { name: 'Jump to decision' });
+      const card = page.locator(`#chat #card-${question.id}`);
+      await expect(jump).toBeVisible();
+      await jump.click();
+      await expect(card).toBeFocused();
+      await expect(card.getByRole('button', { name: /Blue/ })).toBeInViewport();
+      await expect(jump).toBeHidden();
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await expect(jump).toBeVisible();
+      await ctx.post(made.id, { kind: 'resolve', card: question.id, note: 'Blue.' });
+      await expect(card).toHaveClass(/is-answered/);
+      await expect(jump).toBeHidden();
+    });
+
+    test('a visible pinned offer needs no jump until the pins are folded', async ({ page }) => {
+      const made = await ctx.make({ cli: 'claude' });
+      const offer = await ctx.post(made.id, { kind: 'offer', summary: 'Plan a new palette.' });
+      await addLaterMessages(made.id);
+      await open(page, made.id);
+      const pin = page.locator(`#pinned #card-${offer.id}`);
+      const jump = page.getByRole('button', { name: 'Jump to decision' });
+      await expect(pin).toBeInViewport();
+      await expect(jump).toBeHidden();
+      await page.locator('#pinned .pin-toggle').click();
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await expect(jump).toBeVisible();
+      await jump.click();
+      await expect(page.locator(`#chat #card-${offer.id}`)).toBeFocused();
       await expect(jump).toBeHidden();
     });
 
