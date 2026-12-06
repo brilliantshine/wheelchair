@@ -20,7 +20,9 @@ const { PROVIDERS, cliOf, providerOf } = require('./providers.js');
 let nowIso = null;
 let sanitizeHookTiming = null;
 let createAsyncTraceLogger = null;
-try { ({ nowIso, sanitizeHookTiming, createAsyncTraceLogger } = require('../../machine/lib/hook-timing.js')); } catch (err) { if (err.code !== 'MODULE_NOT_FOUND') throw err; }
+let resolveHookProvider = null;
+let isTimingConsistent = null;
+try { ({ nowIso, sanitizeHookTiming, createAsyncTraceLogger, resolveHookProvider, isTimingConsistent } = require('../../machine/lib/hook-timing.js')); } catch (err) { if (err.code !== 'MODULE_NOT_FOUND') throw err; }
 
 const execFileAsync = promisify(execFile);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -29,17 +31,12 @@ function traceLoggerFor(hub) {
   return hub?.traceLogger || (defaultTraceLogger ||= createAsyncTraceLogger ? createAsyncTraceLogger() : null);
 }
 function isConsistentTiming(target, type, turnEnded, timing) {
-  if (!timing || !timing.trace_id || !timing.bridge_started_at || !timing.machine_received_at) return false;
-  if (target.provider === 'gpt') {
-    return timing.provider === 'codex' && timing.provider_event === 'agent-turn-complete' && turnEnded;
-  }
-  if (target.provider === 'claude') {
-    if (timing.provider !== 'claude') return false;
-    if (timing.provider_event === 'Stop') return turnEnded;
-    if (timing.provider_event === 'StopFailure') return type === 'turn-failed' || type === 'limit-hit';
-    return false;
-  }
-  return false;
+  if (!timing || !timing.trace_id || !timing.bridge_started_at || !timing.machine_received_at || !timing.receipt_source) return false;
+  if (typeof resolveHookProvider !== 'function' || typeof isTimingConsistent !== 'function') return false;
+  const targetCli = resolveHookProvider(target.provider);
+  if (!targetCli || timing.provider !== targetCli) return false;
+  const translatedType = turnEnded ? 'turn-ended' : type;
+  return isTimingConsistent(targetCli, timing.provider_event, translatedType);
 }
 function emitAppliedTrace(hub, target, type, turnEnded, payload, appliedAt) {
   if (!sanitizeHookTiming) return false;
@@ -48,12 +45,16 @@ function emitAppliedTrace(hub, target, type, turnEnded, payload, appliedAt) {
   if (typeof payload.delivery_id !== 'string' || !UUID_RE.test(payload.delivery_id)) return false;
   const timing = sanitizeHookTiming(payload.hook_timing);
   if (!isConsistentTiming(target, type, turnEnded, timing)) return false;
-  return logger.log('applied', {
-    session: target.name,
-    delivery_id: payload.delivery_id,
-    applied_at: appliedAt,
-    hook_timing: timing,
-  });
+  try {
+    return logger.log('applied', {
+      session: target.name,
+      delivery_id: payload.delivery_id,
+      applied_at: appliedAt,
+      hook_timing: timing,
+    });
+  } catch {
+    return false;
+  }
 }
 const COMPACT_HOLD_TIMEOUT_MS = 300_000;
 const KINDS = ['files', 'shell', 'helpers', 'web', 'starter', 'thinking'];

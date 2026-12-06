@@ -91,41 +91,39 @@ async function startServer({ open, cacheRoot, stateDir, port, env, cwd = ROOT, n
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     trackChild(child);
-    let stderr = '';
-    child.stderr.on('data', (chunk) => { stderr += chunk; });
     try {
       await waitForLine(child);
       token = (await fs.readFile(path.join(root, '.token'), 'utf8')).trim();
       assert.ok(token, 'server writes a token');
-      return {
-        root, stateDir: chosenStateDir, graphDir, graphPath, port: chosenPort, child, url: `http://127.0.0.1:${chosenPort}/wheelchair`,
-        token,
-        get stderr() { return stderr; },
-        async reset(options = {}) {
-          const headers = { 'x-graph-token': token, origin: `http://127.0.0.1:${chosenPort}` };
-          const body = options.stateDir === undefined ? undefined : JSON.stringify({ stateDir: options.stateDir });
-          if (body !== undefined) headers['content-type'] = 'application/json';
-          const response = await fetch(`http://127.0.0.1:${chosenPort}/wheelchair/api/_test/reset`, { method: 'POST', headers, body });
-          const text = await response.text();
-          if (!response.ok) throw new Error(`reset failed (${response.status}): ${text}`);
-          if (initialGraph === null) await fs.rm(graphPath, { force: true });
-          else { await fs.mkdir(path.dirname(graphPath), { recursive: true }); await fs.writeFile(graphPath, initialGraph); }
-          return JSON.parse(text).stateDir;
-        },
-        async stop({ leaveLock = false } = {}) {
-          if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
-          const timer = setTimeout(() => child.kill('SIGKILL'), 1500);
-          await waitForExit(child);
-          clearTimeout(timer);
-          if (!leaveLock) await fs.unlink(path.join(root, '.server')).catch(() => {});
-        },
-      };
+      break;
     } catch (error) {
       child.kill('SIGKILL');
       await waitForExit(child);
       if (port !== undefined || attempt === 4 || !/Refused to use a port held by a process it cannot identify|EADDRINUSE/.test(error.startupStderr || '')) throw error;
     }
   }
+  return {
+    root, stateDir: chosenStateDir, graphDir, graphPath, port: chosenPort, child, url: `http://127.0.0.1:${chosenPort}/wheelchair`,
+    token,
+    async reset(options = {}) {
+      const headers = { 'x-graph-token': token, origin: `http://127.0.0.1:${chosenPort}` };
+      const body = options.stateDir === undefined ? undefined : JSON.stringify({ stateDir: options.stateDir });
+      if (body !== undefined) headers['content-type'] = 'application/json';
+      const response = await fetch(`http://127.0.0.1:${chosenPort}/wheelchair/api/_test/reset`, { method: 'POST', headers, body });
+      const text = await response.text();
+      if (!response.ok) throw new Error(`reset failed (${response.status}): ${text}`);
+      if (initialGraph === null) await fs.rm(graphPath, { force: true });
+      else { await fs.mkdir(path.dirname(graphPath), { recursive: true }); await fs.writeFile(graphPath, initialGraph); }
+      return JSON.parse(text).stateDir;
+    },
+    async stop({ leaveLock = false } = {}) {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+      const timer = setTimeout(() => child.kill('SIGKILL'), 1500);
+      await waitForExit(child);
+      clearTimeout(timer);
+      if (!leaveLock) await fs.unlink(path.join(root, '.server')).catch(() => {});
+    },
+  };
 }
 
 async function request(

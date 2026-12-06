@@ -2860,6 +2860,8 @@ async function waitForAppliedLines(readStderr, count, timeoutMs = 2000) {
 
 test('applied trace emits metadata-only record on stderr after durable save and releases queued submit', async () => {
   await withContext(async context => {
+    let stderr = '';
+    context.server.child.stderr.on('data', chunk => { stderr += chunk; });
     const made = await thread(context, { cli: 'codex' });
     const lead = made.sessions[0];
     await event(context, made.id, lead.name, 'ready');
@@ -2892,7 +2894,7 @@ test('applied trace emits metadata-only record on stderr after durable save and 
 
     assert.ok(context.machine.sessions.get(lead.name).submits.includes('Next workflow input'));
 
-    const records = await waitForAppliedLines(() => context.server.stderr, 1);
+    const records = await waitForAppliedLines(() => stderr, 1);
     assert.equal(records.length, 1);
     const rec = records[0];
     assert.equal(rec.stage, 'applied');
@@ -2914,19 +2916,21 @@ test('applied trace emits metadata-only record on stderr after durable save and 
 
 test('applied trace persists turn end and delivery before next submit even when diagnostic sink stalls or fails', async () => {
   const { createAsyncTraceLogger } = require('../../machine/lib/hook-timing.js');
-  for (const mode of ['stall', 'fail']) {
+  for (const mode of ['stall', 'fail', 'sync-throw']) {
     await withContext(async context => {
       const made = await thread(context, { cli: 'codex' });
       let stalled = true;
       const pendingWrites = [];
       const dropped = [];
-      const traceLogger = createAsyncTraceLogger({
-        maxQueue: 1,
-        onDrop: reason => dropped.push(reason),
-        write: mode === 'stall'
-          ? () => new Promise(resolve => { if (!stalled) resolve(); else pendingWrites.push(resolve); })
-          : async () => { throw new Error('sink failed'); },
-      });
+      const traceLogger = mode === 'sync-throw'
+        ? { log() { throw new Error('sync logger failure'); }, flush: async () => {}, stats: () => ({ queued: 0, inFlight: 0, written: 0, dropped: 1 }) }
+        : createAsyncTraceLogger({
+            maxQueue: 1,
+            onDrop: reason => dropped.push(reason),
+            write: mode === 'stall'
+              ? () => new Promise(resolve => { if (!stalled) resolve(); else pendingWrites.push(resolve); })
+              : async () => { throw new Error('sink failed'); },
+          });
       const hub = new Hub({ stateDir: context.state, traceLogger });
       const stored = await hub.thread(made.id);
       const lead = stored.sessions[0];
@@ -2999,6 +3003,8 @@ test('applied trace persists turn end and delivery before next submit even when 
 
 test('applied trace covers Claude turn-failed and valid limit-hit, and skips invalid limit-hit and unrecognized types', async () => {
   await withContext(async context => {
+    let stderr = '';
+    context.server.child.stderr.on('data', chunk => { stderr += chunk; });
     const made = await thread(context, { cli: 'claude' });
     const lead = made.sessions[0];
     await event(context, made.id, lead.name, 'ready');
@@ -3060,7 +3066,7 @@ test('applied trace covers Claude turn-failed and valid limit-hit, and skips inv
       },
     });
 
-    const records = await waitForAppliedLines(() => context.server.stderr, 2);
+    const records = await waitForAppliedLines(() => stderr, 2);
     assert.deepEqual(records.map(r => r.delivery_id), [failId, limitId]);
     assert.deepEqual(records.map(r => r.provider_event), ['StopFailure', 'StopFailure']);
   });
