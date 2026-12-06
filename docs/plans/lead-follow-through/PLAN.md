@@ -83,6 +83,7 @@ Empty.
 | F35 | Separate switch readiness from interruption evidence, and use the current Done identity for post-verification Skip. | Delayed limit events and old Skip decisions must not change the current work. | review-round-24 |
 | F36 | Ship chat and card follow-through first. Move automatic build and PR handoffs to **Resume build and PR handoffs**, and normal limit continuation to **Recover interrupted usage-limit account switches**. | The first release can address unfinished requests, consent and ordinary restarts while the existing workflows handle builds, PRs and usage limits. | idea-change |
 | F37 | Preserve consent through workflow entry and keep each wait or export hold tied to the event that can release it. | A restarted lead can recover a decision without replaying a workflow that already began. | review-round-25 |
+| F38 | Record the intended destination before sending work across a workflow or service boundary. | Existing continuations can still run, and an interrupted handoff cannot repeat or release the wrong work. | review-round-26 |
 
 The retained D numbers refer to the pre-split plan at
 `e3b65be0218a89c153ffb7a6c0349beabc390777:docs/plans/lead-silent-stops/PLAN.md`.
@@ -161,16 +162,21 @@ decision hands off to it, save the intended entry action, its target and an obse
 under the receipt before the first action. Intent alone leaves the consent outstanding.
 Settle entry only when there is durable evidence that the matching workflow took ownership,
 such as the saved plan, an acknowledged launch, or an attributable working-tree edit or commit
-for an in-place fix. On restart, reconcile against the baseline and current authority. A
+for an in-place fix. An accepted first decision card or permit request linked to the entry
+also establishes ownership when the existing workflow recovers that card itself, such as
+the planning mode question. A pending or refused card does not count. On restart, reconcile
+against the baseline and current authority. A
 confirmed unstarted workflow can enter once under that consent. If entry cannot be determined,
 keep the outcome unresolved and ask before repeating an effect. Once entry is confirmed, the
 existing workflow owns the rest. Apply this contract on trusted input delivery at upgrade.
 
 An explicit decision to open a follow-up thread remains in scope. Save its child ID against the
 decision before creation. Recover an already-saved child and complete its missing initial board
-placement and parent card once. Preserve a later user board move. An addition to an existing
-stub uses the same decision identity. Save it with the destination update and recognize
-that saved outcome before appending again, then complete the parent card once.
+placement and parent card once. Preserve a later user board move. For an existing-stub
+addition, save the selected destination and decision ID at the source before appending.
+Commit that ID with the destination update. Reconcile a saved destination outcome first,
+even if the stub has since opened, and finish the parent card once. Check eligibility
+only for a new append.
 
 ### One delivery and restart path
 
@@ -239,11 +245,14 @@ that saved outcome before appending again, then complete the parent card once.
    hand recovery of that work to the existing account-limit workflow. This records who owns
    recovery, with no claim that the user's work is complete. A stale boundary cannot hand
    off newer receipts. The usual switch or refill continuation can carry on in scope without
-   another user message. It speaks only for the original authority, and preserves any explicit
-   stop or withdrawal. It creates no new chat receipt and cannot arm or spend the chat recovery
-   budget. Keep ambiguous output private under the attribution rules below. Leave switch and
-   refill dispatch, replay and transfer of receipt state to the existing workflow and its
-   follow-up.
+   another user message. At existing continuation enqueue sites, save its binding to the
+   accepted interruption and the exact input claims, including in-flight claims and their
+   visibility. Use that binding before dispatch to limit the prompt to authorized work and
+   exclude explicit stops or withdrawals. Apply it before rendering the continuation under
+   the publication rules below. It creates no new chat receipt and cannot arm or spend the
+   chat recovery budget. The existing workflow still decides when to switch or refill.
+   This release leaves interrupted switch reconciliation and receipt recovery after the
+   continuation to the account-limit follow-up.
 
 After a normal accepted end, the retry timer checks outstanding work under the thread lock after
 the existing 30-second quiet grace. Prefer queued user input and valid child results. Respect all
@@ -297,6 +306,12 @@ When an authorized retraction closes a linked card, save release or replacement 
 wait in the same hub transaction. A retraction is not a user answer. It allows only work
 whose authority survives the retraction, including when a waiting command or sudo request
 was withdrawn without sending any answer.
+For a linked sudo retraction, save the exact request and retraction intent before asking the
+machine to cancel it. Serialize a competing hub Decline against that intent. A lost response
+or restart reconciles the same request and eventual terminal outcome. A confirmed cancellation
+applies the saved retraction and releases its wait once. If the request ran or otherwise ended,
+record the actual outcome under the existing route. Keep an unresolved intent waiting for that
+evidence rather than treating it as a user answer.
 
 Use a single early-operation path for dispositions, linked typed resolves, linked cards, and linked
 starts received before input acknowledgement. Durably stage the operation against its known in-flight
@@ -370,9 +385,11 @@ After fencing, confirmed machine stop or absence for the original session can
 clear the export hold too. Preserve interrupted outcomes as history. Neither failure nor
 session retirement can trigger normal turn-end recovery or claim completion. Keep export
 blocked when a possible running turn cannot be ruled out or confirmed ended. The interrupted
-receipt handed to the existing account-limit workflow does not itself hold export. Existing
-delivery holds still apply, and an outstanding continuation or unresolved submit still has
-to become safe to export. Withdrawal never arms recovery or authorizes replay.
+receipt handed to the existing account-limit workflow does not itself hold export. Both
+export checks must still account for a matching pending switch or refill timer that can
+produce a continuation, even before it has a queue entry. An outstanding continuation or
+unresolved submit still has to become safe to export. Withdrawal never arms recovery or
+authorizes replay.
 
 Once ordinary chat has exhausted recovery and has no queue entry or active dependency, a missing
 completion receipt alone does not block export. Keep its original text as diagnostic history.
@@ -395,6 +412,8 @@ integration coverage for the following cases:
   authorized follow-up between child save, board placement and parent card, then retry.
   Test a retry after an existing-stub addition saves, an unstarted workflow after consent,
   one with durable entry, and workflow questions that do not create dialogue receipts.
+  Open the destination after append but before source completion. Cover entry through an
+  accepted mode question or permit request.
 - Delivery and restart: accepted, rejected and uncertain claims, late evidence, shared Send now
   generations, an ignored end, an unknown composer and manual Enter, a restart before first
   launch or delivery, and a settled saved idea remaining history. Include a first launch through
@@ -402,7 +421,8 @@ integration coverage for the following cases:
 - Waits and decisions: an exact linked card and typed resolve arriving before acknowledgement,
   competing answers, a linked dismissal with the lead offline, a detached uncertain answer and
   its saved decision continuation, and a real wait on only one of several requests. Retract
-  linked command and sudo cards with no answer and verify exact wait release.
+  linked command and sudo cards with no answer and verify exact wait release. Lose the
+  machine's sudo cancellation response and reconcile the terminal event.
 - Child and peer chat: retained dependency outcomes after lead replacement, quiet escalation
   while the lead is offline, held peer answers, replays across the two thread saves, late
   settlement, terminal removal by archive or handoff, and another ask remaining independent.
@@ -410,11 +430,14 @@ integration coverage for the following cases:
   after a lost acknowledgement and after settlement, cold-cache reads racing newer transcript
   bytes, and full browser and export projections omitting private records. Check that existing
   switch and refill continuations still carry on an interrupted request without a user prompt
-  or a second follow-through attempt.
+  or a second follow-through attempt. Test a mixed continuation with a withdrawn input and
+  private work.
 - Export: ordinary actionable work in the quiet grace, exhausted chat, a detached submit
   withdrawn before acceptance, a later accepted end or failure, and confirmed original lead
   death. Cover a withdrawn submit with a matching accepted limit end and a continuation
-  that may still run. Preserve original text and uncertain delivery history.
+  that may still run, and export before a pending switch or refill queues its continuation.
+  Exercise withdrawal of a detached entry through the thread page. Preserve original text
+  and uncertain delivery history.
 
 Run targeted suites:
 
@@ -425,6 +448,7 @@ Run targeted suites:
 - Existing limit behavior at the release boundary: `node --test viewer/test/app-switch.test.js`.
 - Follow-up thread placement: `node --test viewer/test/project-board.test.js`.
 - Linked command and sudo outcomes: `node --test viewer/test/app-command-card.test.js viewer/test/app-sudo.test.js`.
+- Pending-message controls and detached withdrawal: `npm --prefix viewer run test:browser -- app-send-now.spec.js app-take-back.spec.js`.
 - Add any dedicated follow-through test files to the corresponding command and confirm the test picker covers them. Use synthetic inputs and isolated temp state.
 
 ## Accepted Risks
@@ -890,6 +914,17 @@ workflow. Move automatic build and PR handoffs and account-limit continuity to t
 **Changed since Round 25:** Keep existing limit continuations available, preserve consent
 until workflow entry is confirmed, and make linked retraction, export and stub updates
 recoverable without repeating a decision.
+
+Intent review reported no findings.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| Mechanics | major | A normal limit continuation can pick up withdrawn or private work without the binding (`viewer/app/sessions.js:789,889–895,918–923,1273–1279`). | upheld | Bind existing enqueue sites to exact interrupted input claims and apply consent and visibility before use. |
+| Mechanics | major | Export can freeze before a pending switch or refill produces its continuation (`viewer/app/handoff.js:129–138,202–222`). | upheld | Include that pending producer in both export checks. |
+| Mechanics | major | An accepted mode question or permit can begin the existing workflow before the first edit (`protocol/app/lead.md:243–252,972–974,1194–1200`). | upheld | Use accepted linked workflow cards as entry evidence when the existing restart path owns them. |
+| Mechanics | major | Sudo cancellation can succeed before the retraction save (`viewer/app/cards.js:247–266`, `machine/lib/sudo.js:77–109`). | upheld | Persist intent before canceling and reconcile the terminal result under that intent. |
+| Mechanics | major | An addition can be applied before the destination opens, then replay as a refusal (`viewer/app/cards.js:343–355`). | upheld | Save source destination identity before append and reconcile the destination outcome first. |
+| Mechanics | minor | Targeted checks omit browser controls for pending messages (`viewer/test/app-send-now.spec.js:79–84`, `viewer/test/app-take-back.spec.js:209–216`). | upheld | Run those specs and cover detached withdrawal from the thread page. |
 
 ## Prior Work
 
