@@ -184,7 +184,7 @@ node test-support/check-browser-cleanup.js
 | T3 | Bound fixture synchronization and HTTP teardown (tricky) | Service and HTTP fixture tests, viewer server helper | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-3 | Reported machine and viewer files singly and in groups | done |
 | T4 | Verify pane and browser cancellation and detached fixture paths (tricky) | Pane and browser regressions, tool fixtures and audit | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-4 | Pane, browser cleanup, tool and command regressions | done |
 | R1-portable | Verify ownership through launcher exit and preserve interruption status (tricky) | Supervisor ownership and supervisor/run-dir tests | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-5 | Raw and supervised ownership tests plus backend probes | done |
-| R1-hub | Close restarted hub and diagnose standalone fixture failures (tricky) | app-hub fixture and helpers | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-6 | Standalone app-hub and grouped viewer commands | in_progress |
+| R1-hub | Close restarted hub and diagnose standalone fixture failures (tricky) | app-hub fixture and helpers | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-6 | Standalone app-hub and grouped viewer commands | done |
 
 ## Log
 
@@ -205,3 +205,5 @@ node test-support/check-browser-cleanup.js
 - 2026-12-06 — R1-portable accepted (band: self): 41 raw and 41 supervised ownership tests passed, and the forced ps probe and both browser cleanup modes passed.
 - 2026-12-06 — Choice: R1-portable, group ownership: a bounded sleep process anchors the group before each guarded exec is released. Snapshot verified members before TERM, and remove an anchor promptly when its launcher exits and it is the last member.
 - 2026-12-06 — Choice: integration, timeout reporting: distinguish a stall after all known test files exit from a startup stall. The targeted fixture printed the revised diagnostic with status 124.
+- 2026-12-06 — R1-hub accepted (band: self): three focused app-hub checks and 55 viewer server and port-retry checks passed. The initial grouped acceptance exposed an isolated port collision in the atomic-write fault fixture. The worker switched it to the shared startup helper and its five-attempt retry handling.
+- 2026-12-06 — Choice: R1-hub, thread fixture: add exact creation status to diagnostics in the two affected cases. Preserve the shared fixture's existing callers and keep restart Hub teardown in finally.

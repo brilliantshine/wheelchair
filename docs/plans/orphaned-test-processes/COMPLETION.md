@@ -2,7 +2,10 @@
 slug: orphaned-test-processes
 date: 2026-12-06
 implemented-by: "Standard gemini-4-hydrogen workers, integrated by gpt-6.2-sol"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: gpt-6.2-sol
+    checks: gemini-4-hydrogen
 ---
 
 # Stop orphaned test processes
@@ -102,6 +105,13 @@ check-browser-cleanup: launcher-sigkill ok (chromium pgid=1038476, firefox pgid=
 - The historical socket and concurrent viewer stalls remain unconfirmed as causes of the old processes. The controlled probes reproduced the underlying spin, active HTTP teardown and detached descendant mechanisms.
 - The plan accepts simultaneous SIGKILL of the watchdog and everything that owns its cleanup. Run deadlines and isolated ownership still cover the tested caller-only cancellation paths.
 
-## Remediation rounds
+## Remediation round 1
 
-None.
+The GPT verifier checked `87df75ee1c15376acbd80c43bfd95fa808799243` against `43ff7dd6a0daf6193ac13072a083ce24caee880d`. All nine Spec commands passed. It reported six gaps in edge-case ownership, interrupt status, preload quoting, zombie-aware assertions and fixture teardown or startup. The full findings and briefs are in [REMEDIATION-1.md](REMEDIATION-1.md).
+
+- Detached and command groups retain a verified lifetime anchor before the launch gate releases the payload. This closed the filtered-environment Linux and forced-`ps` regressions. Cleanup snapshots live identities before TERM and retains an interrupt status if a successful command's cleanup is interrupted.
+- Quoted preload paths support checkouts with spaces. The stale sweep regression uses zombie-aware liveness. Timeout output distinguishes a completed file's post-run stall from an initial startup stall.
+- Closed the restarted Hub and ran an instrumented fixture with zero unclosed hubs and zero timers. The two transient app-hub cases passed 30 bounded concurrent repetitions. Their creation status is now checked at the request boundary, and the original intermittent trigger is still unconfirmed.
+- The first combined acceptance run failed after a test-owned port was claimed before the atomic-write fixture could bind. That test now uses the existing isolated startup path and its retry behavior, then kills its own server after the injected hook fires.
+
+The starter reran 41 raw and 41 supervised ownership tests, the forced-`ps` probe, 70 runner tests, 12 run-dir tests, 202 machine tests, 41 command tests, 55 server and port-retry tests, three focused hub tests, and both real browser cancellation modes. All passed. The forced-`ps` simulation supplements the Linux checks. Native macOS execution remains a CI check.

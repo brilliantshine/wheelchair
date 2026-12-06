@@ -24,3 +24,7 @@ Plan orphaned-test-processes, remediation R1-hub. Lead session wc-5bf2e9f67161-l
 Checks: npm --prefix viewer test -- test/app-hub.test.js and npm --prefix viewer test -- test/{app-hub,app-new-stub,app-command-card,app-harnesses,app-project-tools-card,wc-tool,server}.test.js. Target the two named cases under repeated isolated fixture runs when feasible. If the same gate fails twice, stop and report rather than iterating. List each decision you made that this brief did not settle, one line each, naming the file or piece of the design it affected. Write 'none' if there were none.
 
 R1-portable also covers the Linux filtered-environment case, an interrupt while cleanup is already in progress, quoting the preload path and the zombie assertion. Review evidence is in the gap list above. All process signals remain confined to isolated fixtures.
+
+## Integration finding
+
+The grouped viewer check exposed an isolated startup port clash in the atomic-write fault fixture. The fixture now uses the shared server startup path with optional Node preloads, isolated state and automatic retries. The original test still kills its own fixture after the write hook records the marker.
