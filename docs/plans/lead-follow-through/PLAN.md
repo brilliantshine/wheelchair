@@ -907,6 +907,8 @@ Intent review reported no findings.
 
 ### Round 19 — 2026-12-05
 
+**Lanes:** Intent (Gemini) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
 **Changed since Round 18:** Split interrupted account-switch recovery into its own follow-up.
 Keep privacy and work bindings on ordinary limit continuations, the existing pending switch
 hold, and the follow-up thread's saved identity and board placement.
