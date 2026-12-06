@@ -10,10 +10,10 @@ verified-by: []
 | Spec item | Origin | Implemented at | Validated by |
 |---|---|---|---|
 | 1. Detect completed Codex downgrade and bind it to the originating pane | This run | `connectors/codex/machine.js:416`, `machine/service.js:2502`, `viewer/app/lead-recovery.js:237` | Independent rollout cursor, two spooled hooks, legacy hook validation, and delayed source evidence during and after an ordinary switch. |
-| 2. Hold the queue and protect accepted input | This run | `connectors/codex/machine.js:372`, `machine/service.js:1963`, `machine/service.js:2094`, `viewer/app/sessions.js:664`, `viewer/app/sessions.js:919`, `viewer/app/lead-recovery.js:345` | New-turn, steered and unbound input, overlapping submits, matched abort, lost acknowledgements, stale pane events, Send Now and compaction guards. |
+| 2. Hold the queue and protect accepted input | This run | `connectors/codex/machine.js:372`, `machine/service.js:1963`, `machine/service.js:2094`, `viewer/app/sessions.js:664`, `viewer/app/sessions.js:908`, `viewer/app/lead-recovery.js:346` | New-turn, steered and unbound input, overlapping submits, matched abort, lost acknowledgements, stale pane events, Send Now and compaction guards. |
 | 3. Use regular account quota | This run | `viewer/app/usage.js:240`, `viewer/app/usage.js:296`, `viewer/app/usage-poll.js:18`, `viewer/app/lead-recovery.js:89` | Reserve and legacy cap exclusion, explicit denial and null, ordinary window expiry and a live account's recovery-only probe. |
 | 4. Resume with the assigned model and original effort | This run | `viewer/app/balancer.js:129`, `machine/service.js:1146`, `machine/service.js:1295`, `viewer/app/lead-recovery.js:111` | Alternate account scheduling, sole-account reset, recheck before dispatch, explicit and recovered effort, first-turn default and isolated Codex resume. |
-| 5. Recover a protected switch across process failure | This run | `machine/service.js:1230`, `machine/service.js:1723`, `viewer/app/lead-recovery.js:413`, `viewer/app/lead-recovery.js:519` | Restart before launch, after tmux respawn and after durable readiness. Terminal failure restores the recorded source and leaves a retry card. |
+| 5. Recover a protected switch across process failure | This run | `machine/service.js:1230`, `machine/service.js:1723`, `viewer/app/lead-recovery.js:414`, `viewer/app/lead-recovery.js:528` | Restart before launch, after tmux respawn and after durable readiness. Terminal failure restores the recorded source and leaves a retry card. |
 | 6. Verify and update the guide | This run | `machine/test/switch-http.test.js:356`, `viewer/test/app-switch.test.js:33`, `docs/guide/agents-and-models.md:17`, `docs/guide/README.md:53` | Targeted tests, integrated machine-and-hub check and isolated Codex 0.172.0 fixture. |
 
 ## Deviations from plan
@@ -101,4 +101,23 @@ Machine and name guard: 179 passed, exit 0
 Assistant and project-lead: 162 passed, exit 0
 Connector: 26 passed, exit 0
 Check Once Built: 1 passed, exit 0
+```
+
+### Attempt 2
+
+GPT and Gemini independently checked `7bc1a239ecc16d57a491cb0b97a05958cde64fa1`. [REMEDIATION-2.md](REMEDIATION-2.md) includes the reported gaps and their resolutions.
+
+- The protected rollback uses the independently classified ordinary reset, even when the separately reported general cap expires much later.
+- Recovery wording and saved evidence use the effort the machine confirms it restored.
+- Ordinary usage rollups reach the account named in the reading. Ordinary submission retry retains its original submit ID and sequence boundary. Stale same-pane events preserve metadata and reporting side effects while the active turn stays busy.
+
+The targeted checks after the compatibility fixes reported the following totals.
+
+```text
+Hub and usage: 76 passed, exit 0
+Machine and name guard: 179 passed, exit 0
+Assistant and project-lead: 162 passed, exit 0
+Connector: 26 passed, exit 0
+Check Once Built: 1 passed, exit 0
+Ordinary balancer and hub compatibility: 213 passed, exit 0
 ```
