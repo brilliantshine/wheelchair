@@ -1,6 +1,6 @@
 ---
 slug: keep-lead-model
-status: implementing
+status: verifying
 created: 2026-12-05
 ---
 

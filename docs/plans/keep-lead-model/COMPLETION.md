@@ -1,0 +1,85 @@
+---
+slug: keep-lead-model
+date: 2026-12-06
+implemented-by: "Gemini gemini-4-hydrogen workers and GPT gpt-6.2-sol sub-lead"
+verified-by: []
+---
+
+# Completion Report — Keep GPT leads on their assigned model
+
+| Spec item | Origin | Implemented at | Validated by |
+|---|---|---|---|
+| 1. Detect completed Codex downgrade and bind it to the originating pane | This run | `connectors/codex/machine.js:416`, `machine/service.js:2484`, `viewer/app/lead-recovery.js:236` | Independent rollout cursor, two spooled hooks, legacy hook validation, and delayed source evidence during and after an ordinary switch. |
+| 2. Hold the queue and protect accepted input | This run | `connectors/codex/machine.js:372`, `machine/service.js:1948`, `machine/service.js:2076`, `viewer/app/sessions.js:664`, `viewer/app/sessions.js:899`, `viewer/app/lead-recovery.js:344` | New-turn, steered and unbound input, overlapping submits, matched abort, lost acknowledgements, stale pane events, Send Now and compaction guards. |
+| 3. Use regular account quota | This run | `viewer/app/usage.js:240`, `viewer/app/usage.js:296`, `viewer/app/usage-poll.js:18`, `viewer/app/lead-recovery.js:89` | Reserve and legacy cap exclusion, explicit denial and null, ordinary window expiry and a live account's recovery-only probe. |
+| 4. Resume with the assigned model and original effort | This run | `viewer/app/balancer.js:129`, `machine/service.js:1132`, `machine/service.js:1281`, `viewer/app/lead-recovery.js:111` | Alternate account scheduling, sole-account reset, recheck before dispatch, explicit and recovered effort, first-turn default and isolated Codex resume. |
+| 5. Recover a protected switch across process failure | This run | `machine/service.js:1216`, `machine/service.js:1708`, `viewer/app/lead-recovery.js:412`, `viewer/app/lead-recovery.js:518` | Restart before launch, after tmux respawn and after durable readiness. Terminal failure restores the recorded source and leaves a retry card. |
+| 6. Verify and update the guide | This run | `machine/test/switch-http.test.js:354`, `viewer/test/app-switch.test.js:33`, `docs/guide/agents-and-models.md:17`, `docs/guide/README.md:53` | Targeted tests, integrated machine-and-hub check and isolated Codex 0.172.0 fixture. |
+
+## Deviations from plan
+
+None. The restart fixture passes actual machine lookup output into a hub queue retry and delivers the matching readiness event twice. It checks that the same ID results in one respawn, one continuation and retention of the next queued message.
+
+## Routers
+
+`viewer/AGENTS.md` names the hub recovery module. `connectors/README.md` records the rollout and submission interface and the optional fallback model pattern.
+
+## Validation evidence
+
+The Check Once Built fixture interrupts persistence after the fake tmux accepts the respawn. The restarted machine identifies the replacement pane, records readiness for the original ID, and returns that outcome to the hub. The hub submits one continuation under the original conversation, and duplicate readiness leaves the queue intact. I also confirmed that both the PID and start command change on respawn in an isolated tmux 3.5a server.
+
+Codex CLI 0.172.0 resumed a synthetic Luna/low rollout in an isolated home with no account credentials. The control returned Luna/low. The explicit model and effort returned gpt-6.1-sol/high. The model-only override returned gpt-6.1-sol with no explicit effort. All three returned the original thread ID. The upstream cold resume code and its override tests cover the same precedence. [Codex 0.172.0 settings merge](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/app-server/src/request_processors/thread_processor.rs#L289-L350), [Codex 0.172.0 cold resume fixture](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/app-server/tests/suite/v2/thread_resume.rs#L1772-L1828).
+
+```text
+control gpt-6-luna low same thread
+configured override gpt-6.1-sol high same thread
+Codex default gpt-6.1-sol None same thread
+```
+
+```text
+$ node --test viewer/test/app-switch.test.js viewer/test/app-usage.test.js
+# tests 70
+# pass 70
+# fail 0
+# cancelled 0
+# skipped 0
+exit 0
+
+$ node --test machine/test/service.test.js machine/test/switch.test.js machine/test/switch-http.test.js machine/test/name-guard.test.js
+# tests 177
+# pass 177
+# fail 0
+# cancelled 0
+# skipped 0
+exit 0
+
+$ node --test viewer/test/assistant.test.js viewer/test/project-lead.test.js machine/test/assistant.test.js machine/test/project-lead.test.js
+# tests 162
+# pass 162
+# fail 0
+# cancelled 0
+# skipped 0
+exit 0
+
+$ node --test machine/test/codex-lead-recovery.test.js machine/test/connectors-contract.test.js machine/test/accounts.test.js
+# tests 26
+# pass 26
+# fail 0
+# cancelled 0
+# skipped 0
+exit 0
+
+$ node --test --test-name-pattern='Check Once Built' machine/test/switch-http.test.js
+# tests 1
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+exit 0
+```
+
+## Known gaps and residual risks
+
+Codex can run a Luna turn before its completion hook supplies evidence. This is the accepted risk in the plan.
+
+## Remediation rounds
