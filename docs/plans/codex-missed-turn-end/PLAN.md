@@ -58,6 +58,15 @@ Empty.
 
 ## Review Rounds
 
+### Round 1 — 2026-12-06
+
+**Lanes:** gemini / gemini-4-neon (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
+**Changed since Round 0:** n/a (first round, whole Spec in scope)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 PR #328 added turn-end timing. The existing Antigravity fallback is an example of the polling seam. Neither implements Codex recovery.
