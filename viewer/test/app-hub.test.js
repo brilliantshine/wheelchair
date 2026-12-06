@@ -186,8 +186,12 @@ test('keeps initialized hub state on disk across a new Hub instance', async () =
     assert.ok(await fs.readFile(path.join(context.state, 'machines.json'), 'utf8'));
     assert.equal(await fs.readFile(path.join(context.state, 'projects.json'), 'utf8'), '[\n  "/tmp/project"\n]\n');
     const restarted = new Hub({ stateDir: context.state });
-    await restarted.init();
-    assert.equal((await restarted.thread(made.id)).id, made.id);
+    try {
+      await restarted.init();
+      assert.equal((await restarted.thread(made.id)).id, made.id);
+    } finally {
+      await restarted.close();
+    }
   });
 });
 

@@ -68,15 +68,29 @@ async function api(context, route, options = {}) {
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
     signal: options.signal,
   }, options.timeoutMs ?? 15_000);
-  return { status: response.status, body: text ? JSON.parse(text) : null };
+  let body = null;
+  if (text) {
+    try {
+      body = JSON.parse(text);
+    } catch (error) {
+      throw new Error(`${method} ${route} returned non-JSON (${response.status}): ${text.slice(0, 500)}`, { cause: error });
+    }
+  }
+  return { status: response.status, body };
 }
 
 async function thread(context, input = {}) {
-  await api(context, '/settings/balancing', { method: 'PUT', body: { lead_order: [input.cli === 'claude' ? 'claude' : 'gpt'] } });
+  const balancing = await api(context, '/settings/balancing', { method: 'PUT', body: { lead_order: [input.cli === 'claude' ? 'claude' : 'gpt'] } });
+  if (balancing.status !== 200) {
+    throw new Error(`PUT /settings/balancing failed (${balancing.status}): ${JSON.stringify(balancing.body)}`);
+  }
   const result = await api(context, '/threads', {
     method: 'POST',
     body: { project: '/tmp/project', cli: 'codex', ...input },
   });
+  if (result.status !== 201 || !result.body?.id || !Array.isArray(result.body.sessions) || (!input.stub && !result.body.sessions.length)) {
+    throw new Error(`POST /threads failed (${result.status}): ${JSON.stringify(result.body)}`);
+  }
   return result.body;
 }
 
