@@ -123,6 +123,9 @@ Keep application changes in the viewer. Update its router and API contract where
 | R1 | Fix browser chat fixtures that assume upstream JSON | Viewer browser test fixtures | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-12 | Approved browser specs and changed fixtures | done |
 | R2 | Reuse validated empty transcript identity | Viewer chat transcript/cache and server tests | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-13 | Spec 3 Node suites | done |
 | R3 | Cite queue text and remap remaining guide anchors | Guide Source lines after R2 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-14 | Source check and name guard | done |
+| R4 | Require transcript proof after a failed machine check | Viewer chat and server tests | Standard · Gemini | — | Spec 3 Node suites | pending |
+| R5 | Restore Send now controls after an unchanged refresh | Thread page and browser tests | Standard · Gemini | — | Approved browser pair and Send now tests | pending |
+| R6 | Reconcile source references after R4 and R5 | Guide Source lines | Standard · Gemini | — | Source check and name guard | pending |
 
 ## Log
 
@@ -166,3 +169,4 @@ Keep application changes in the viewer. Update its router and API contract where
 - 2026-12-06 — R3 accepted (band: scout): 7c771c486 now cites the real queue count and waiting copy at viewer/pages/thread.js:3105–3107 and remaps the affected chat.js references. Name guard passed both independent checks.
 - 2026-12-06 — R1 accepted (band: scout): 1cec893b0 and its preceding landed fixture commit passed 96 approved and 308 affected-spec cases, plus 292 supplemental Threads and theme cases, on independent reruns. Intentional conditional test fixtures were preserved.
 - 2026-12-06 — Choice: R1, browser fixture helper: fetch upstream JSON without If-None-Match when transforming a test body, then strip the upstream ETag and content-length from the replacement.
+- 2026-12-06 — Verification 2 confirmed the first remediation and found two new must-fix gaps on e88be065c in failure-time transcript proof and Send now control refresh. All approved validation commands passed. See REMEDIATION-2.md.
