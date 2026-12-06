@@ -123,7 +123,7 @@ node test-support/check-browser-cleanup.js
 
 ### Round 4 — 2026-12-06
 
-**Lanes:** pending.
+**Lanes:** intent gemini / gemini-4-neon, mechanics gpt / gpt-6.2-sol, cross-family yes.
 
 **Changed since Round 3:** Collin split out verifier session lifecycle changes. Verify the remaining test and runner scope and check for references that depended on S3.
 
