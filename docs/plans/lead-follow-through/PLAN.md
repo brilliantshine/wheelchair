@@ -456,11 +456,16 @@ rounds did not review the split plan.
 
 ### Round 2 — 2026-12-05
 
+**Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
+
 **Changed since Round 1:** Persist and restore unfinished PR handoffs. Reconcile submit claims before
 lead replacement, including early card operations and accepted turn ends. Make build approval
 single-use and retire canceled unanswered starts. Save pending peer transfers, use durable linked
 answer delivery, and bind waits and dismissals to the exact work. Resume missing post-verification
 steps using the existing card.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
