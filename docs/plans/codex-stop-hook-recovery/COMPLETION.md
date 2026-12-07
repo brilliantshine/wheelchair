@@ -104,4 +104,4 @@ The verifier checked `52d3f8ed67a6cabef558df9d50bf12496f95e2ba`. Its prescribed 
 - Quota-interrupted startup completes with a guard stamped from the verified terminal rollout boundary. Eligible leads use the ordinary guard path. Other structured roles can submit the single guarded Continue without scanner enrollment. A nonempty composer blocks the guarded paste.
 - The API contract describes the ordinary-limit abort exception and guarded startup resume. Guide citations and the committed whitespace check were refreshed.
 
-The targeted machine remediation run passed 65 tests. The installed sandboxed service replay again passed interactive first binding, two same-turn Stop calls delivering one final answer, and account-switch resume. No rare paths were accepted.
+The targeted machine remediation run passed 65 tests. The targeted hub remediation run passed 67 tests. The installed sandboxed service replay again passed interactive first binding, two same-turn Stop calls delivering one final answer, and account-switch resume. No rare paths were accepted.
