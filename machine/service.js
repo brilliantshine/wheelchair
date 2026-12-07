@@ -2089,21 +2089,29 @@ class MachineService {
         let check;
         try { check = adapters[s.cli].idleTurnState(s, this.pane(s.name)); } catch { this.idleSince.delete(s.name); return; }
         if (check?.state !== 'idle-finished' || !check.event) { this.idleSince.delete(s.name); return; }
-        const now = Date.now(), since = this.idleSince.get(s.name);
-        if (since === undefined) this.idleSince.set(s.name, now);
-        else if (now - since >= (this.idleTurnGraceMs ?? 20_000)) {
+        const enrolled = isSessionEnrolled(s);
+        const turnId = enrolled ? s.lead_input?.active_turn_id ?? null : null;
+        const paneGeneration = s.pane_generation;
+        const now = Date.now();
+        const idle = this.idleSince.get(s.name);
+        if (!idle || idle.enrolled !== enrolled || idle.turnId !== turnId || idle.paneGeneration !== paneGeneration) {
+          this.idleSince.set(s.name, { at: now, enrolled, turnId, paneGeneration });
+        } else if (now - idle.at >= (this.idleTurnGraceMs ?? 20_000)) {
           this.idleSince.delete(s.name);
-          if (isSessionEnrolled(s)) {
+          if (enrolled) {
             await this.withSessionLock(s.name, () => this.withHookLock(s.name, async () => {
               const cur = this.sessions[s.name];
-              if (!cur || !isSessionEnrolled(cur) || !cur.turn_active) return;
+              if (cur !== s || !isSessionEnrolled(cur) || !cur.turn_active || cur.status !== 'ready' || cur.end_reason || cur.compacting || cur.prompt_open || this.submitting?.has(cur.name)) return;
+              if ((cur.lead_input?.active_turn_id ?? null) !== turnId || cur.pane_generation !== paneGeneration) return;
               const adapter = adapters[cur.cli];
-              const turnId = cur.lead_input?.active_turn_id ?? null;
-              const sourceEvidence = await this.buildImplicitSourceEvidence(cur, turnId, adapter);
               await this.prepareOfflineHooksForSession(s.name);
               await leadInput.revisitPendingCandidates(this, cur, { adapter });
               if (leadInput.hasApplicablePendingCandidate(cur, turnId) || leadInput.preparedGenuineCompletion(cur, turnId)) return;
-              const result = await this.hook(s.name, { ...check.event, turn_id: turnId, source_evidence: sourceEvidence }, { spooled: true, lockHeld: true });
+              let fresh;
+              try { fresh = adapter.idleTurnState(cur, this.pane(cur.name)); } catch { return; }
+              if (fresh?.state !== 'idle-finished' || !fresh.event) return;
+              const sourceEvidence = await this.buildImplicitSourceEvidence(cur, turnId, adapter);
+              const result = await this.hook(s.name, { ...fresh.event, turn_id: turnId, source_evidence: sourceEvidence }, { spooled: true, lockHeld: true });
               if (result?.ok && result.event) await this.spool('events', result.event);
             }));
           } else {
@@ -2134,7 +2142,7 @@ class MachineService {
       this.reconcileLostLeadPanes(),
     ]);
   }
-  async buildImplicitSourceEvidence(session, turnId, adapter, boundaryOffset = null) {
+  async buildImplicitSourceEvidence(session, turnId, adapter) {
     const transcriptPath = session.source_transcript
       || (typeof adapter?.findTranscript === 'function' ? await adapter.findTranscript(session, session.account_dir).catch(() => null) : null);
     let transcriptMeta = null;
@@ -2152,7 +2160,7 @@ class MachineService {
             path: transcriptPath,
             dev: stat.dev,
             ino: stat.ino,
-            complete_offset: Number.isInteger(boundaryOffset) && boundaryOffset <= completeOffset ? boundaryOffset : completeOffset,
+            complete_offset: completeOffset,
             ...(Number.isInteger(matchingRec?.transcript_record?.offset) ? { last_user_offset: matchingRec.transcript_record.offset } : {}),
             ...(matchingRec?.transcript_record?.uuid ? { last_user_uuid: matchingRec.transcript_record.uuid } : {}),
           };
@@ -2205,7 +2213,9 @@ class MachineService {
             const prepared = current.lead_input?.prepared_completions?.[sourceId];
             if (prepared?.event) prepRes = { ok: true, event: prepared.event };
           } else {
-            if (Number.isInteger(turn.successor_offset) && sourceEvidence.transcript) sourceEvidence.transcript.complete_offset = turn.successor_offset;
+            if (sourceEvidence.transcript && Number.isInteger(turn.successor_offset) && turn.successor_offset <= sourceEvidence.transcript.complete_offset) {
+              sourceEvidence.transcript.complete_offset = turn.successor_offset;
+            }
             const ev = {
               type: 'turn-ended',
               turn_id: targetTurnId,
@@ -2374,6 +2384,7 @@ class MachineService {
       const spooledAt = spooledMatch ? Number(spooledMatch[1]) : null;
       try {
         const result = await this.hook(payload.session, payload, { spooled: true, receivedAt, receiptSource: 'raw-spool', deliveryId, spooledAt });
+        if (result.deferred) continue;
         if (result.ignored) await this.rejectSpool('events', file, 'event ignored by the live hook handler');
         else await atomicWrite(path.join(dir, file), `${json({ ...result.event, delivery_id: deliveryId })}\n`);
       } catch (error) { await this.rejectSpool('events', file, error.message || String(error)); }
