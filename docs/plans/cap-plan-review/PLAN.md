@@ -155,3 +155,4 @@ flowchart TD
 
 - 2026-12-06 — Choice: T2, PLAN template: placed the fixed Input and State record below Lanes and marked the first round as an initial whole-Spec review.
 - 2026-12-06 — T2 accepted (band: self): compared c6a725b6d with the brief and S1–S4, and reran the protocol tripwires (59 passed) and whitespace check.
+- 2026-12-06 — Integration clarification: one build-check gate covers every verification level, with row-ID evidence for the current build and Skip-specific handling of failed checks.
