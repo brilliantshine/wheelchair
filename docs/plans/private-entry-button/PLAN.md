@@ -111,7 +111,7 @@ Intent review complete with no findings. Mechanics review complete.
 
 ### Round 3 — 2026-12-06
 
-**Lanes:** Starting intent and mechanics reviewers.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 2:** Navigation can only start from a checked button activation. Added coverage for stale rendered buttons and addresses staying out of Wheelchair requests. Recorded the rare simultaneous-edit window.
 
