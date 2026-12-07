@@ -150,6 +150,7 @@ flowchart TD
 | T4 | tricky. Repair the four lead restart-route gaps | `protocol/app/lead.md` | Standard (Gemini 4 Hydrogen) | wc-d133c54fbc52-worker-7 | Targeted protocol tests, legacy and capped restart traces | done |
 | T5 | tricky. Require decomposition before a zero-task restart can finish | `protocol/app/sub-lead.md` | Standard (Gemini 4 Hydrogen) | wc-d133c54fbc52-worker-6 | Targeted protocol tests and Skip restart traces | done |
 | T6 | tricky. Preserve current review decisions while their press is queued | `protocol/app/lead.md` | Standard (Gemini 4 Hydrogen) | wc-d133c54fbc52-worker-8 | Targeted protocol tests and review-decision replay | done |
+| T7 | tricky. Recover legacy review cards and committed split or discussion follow-ups | `protocol/app/lead.md` | Standard (Gemini 4 Hydrogen) | — | Protocol tests and controlled legacy, split and discussion traces | pending |
 
 ## Log
 
@@ -176,3 +177,4 @@ flowchart TD
 - 2026-12-06 — Choice: T6, review decisions: record intent and receipt in PLAN.md and link the committed decision to its card ID, using existing card types and the Decision Log.
 - 2026-12-06 — Choice: T6, Talk about it: keep the fork pending through restart until its follow-up question is settled.
 - 2026-12-06 — T6 accepted (band: self): isolated app confirmed Keep going and Keep it here replay after the answered snapshot. The role walkthrough preserves the choice and consumes its delivered response once. All 63 protocol tests and whitespace checks pass.
+- 2026-12-06 — Full verification attempt 3 confirmed the continuation for newly recorded review cards and found legacy receipt recovery and split/discussion follow-up gaps. Recorded them in REMEDIATION-3.md.
