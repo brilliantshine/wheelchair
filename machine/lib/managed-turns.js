@@ -105,6 +105,9 @@ async function managedSubmit(service, name, input, { adapters, runSubmitLocked }
   return service.withSessionLock(name, async () => {
     const prep = await service.withHookLock(name, async () => {
       const session = service.managed(name);
+      if (session.lead_input?.enrolled) {
+        throw Object.assign(new Error('session is enrolled in lead-input'), { status: 409 });
+      }
       const adapter = adapters[session.cli];
       if (!isManagedEligible(session, adapter)) {
         throw Object.assign(new Error('managed turns unsupported'), { status: 501 });
