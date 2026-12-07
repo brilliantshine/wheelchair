@@ -280,7 +280,11 @@
   const declining = {};      // card id -> true while a sudo Decline call is pending
   const privateSecretSending = {}; // card id -> 'decline' | 'talk' while that press is pending
   const privateSecretCopied = {};  // card id -> true briefly after Copy request code
+  const privateSecretForms = {};   // card id -> { mode, machine, code, openedRaw, value, error, focusInput }
   const dismissedExposedWarnings = {}; // chat entry key -> true once user dismisses post-exposure warning
+  let privateEntryStorageRev = 0;
+  let privateEntryExpiryTick = 0;
+  let privateEntryExpiryTimer = null;
   const commandAsk = {};     // card id -> true while a command card asks "Run it now?"
   const commandSending = {}; // card id -> 'run' | 'decline' | 'talk' while that press is pending
   const formCache = new Map();
@@ -1363,6 +1367,7 @@
     return JSON.stringify([card, pinned.has(card.id), t.archived, isArtifact(card) || card.kind === 'image' ? null : frozen(), slug(), planRoot(t), card.prs && [[...mergedRepos(card)], t.pr_states], ['lesson', 'reach'].includes(card.kind) && groupNamesRead, t.branch, t.kept_files, t.imported && t.imported.at,
       cardErrors[card.id], declining[card.id], commandAsk[card.id], commandSending[card.id], privateSecretSending[card.id], privateSecretCopied[card.id], mergedArchiveAsk[card.id], pressing[card.id], card.kind === 'idea' ? ideaOpen : card.kind === 'deferred' ? deferredOpen : null,
       card.kind === 'progress' ? Boolean(chatProgressOpen[card.id]) : null,
+      card.kind === 'private_secret' ? privateEntryCardSig(card) : null,
       card.kind === 'check' ? [(card.steps || []).map((x, i) => copied[card.id + ':' + i]), latestDone && latestDone.head] : null]);
   }
   // Brings the chat to `entries` ({key, sig, make}) without redrawing what did not change. An
@@ -1375,12 +1380,17 @@
     const kept = new Map();
     const outputScroll = new Map();
     const actionFocus = new Set();
+    const setupInputFocus = new Map();
     for (const node of [...chatEl.children]) {
       const e = want.get(node.dataset.key);
       if (e && node._sig === e.sig && !kept.has(e.key)) kept.set(e.key, node);
       else {
         const focused = node.dataset.kind === 'command' && node.querySelector('.actions button');
         if (e && focused && focused.contains(document.activeElement)) actionFocus.add(e.key);
+        const setupInput = e && node.querySelector('.setup-panel .url-input');
+        if (setupInput && setupInput === document.activeElement) {
+          setupInputFocus.set(e.key, [setupInput.selectionStart, setupInput.selectionEnd]);
+        }
         const output = node.dataset.kind === 'command' && node.querySelector('.sudo-output');
         if (e && output) outputScroll.set(e.key, { bottom: output.scrollHeight - output.scrollTop - output.clientHeight <= 8, top: output.scrollTop });
         node.remove(); changed = true;
@@ -1397,6 +1407,14 @@
         if (output) output.scrollTop = saved.bottom ? output.scrollHeight : saved.top;
         const btn = actionFocus.has(e.key) && node.querySelector('.actions button');
         if (btn && !btn.disabled) btn.focus();
+        const savedSel = setupInputFocus.get(e.key);
+        const newSetupInput = node.querySelector('.setup-panel .url-input');
+        if (newSetupInput && !newSetupInput.disabled && (savedSel || newSetupInput.dataset.autofocus === '1')) {
+          newSetupInput.focus();
+          if (savedSel && typeof savedSel[0] === 'number' && typeof savedSel[1] === 'number') {
+            try { newSetupInput.setSelectionRange(savedSel[0], savedSel[1]); } catch (err) { /* ignore */ }
+          }
+        }
       } else if (node !== (prev ? prev.nextSibling : chatEl.firstChild) && !node.querySelector('iframe')) {
         chatEl.insertBefore(node, prev ? prev.nextSibling : chatEl.firstChild);
       }
@@ -1527,6 +1545,7 @@
             repData.operation_label || repData.operation_id || '',
             repData.expires_at || '',
             Boolean(privateSecretCopied[repCard.id]),
+            privateEntryCardSig(repCard),
             cardErrors[repCard.id] || '',
             thread().archived,
             frozen(),
@@ -1536,6 +1555,7 @@
             w.setAttribute('aria-label', repCard ? 'Post-exposure warning and replacement' : 'Secret detected in chat');
             w.appendChild(el('div', 'eyebrow warn', 'Secret detected in chat'));
             w.appendChild(el('h3', '', 'Rotate that key and replace privately'));
+            let pePanel = null;
             if (repCard && repData) {
               w.id = 'card-' + repCard.id;
               const actor = thread().assistant ? 'The assistant' : thread().project_lead ? 'The project lead' : (thread().lead_name || 'The lead');
@@ -1549,14 +1569,38 @@
               pill.appendChild(el('span', '', destText));
               pill.appendChild(el('span', 'code-tag', repData.code));
               w.appendChild(pill);
-              w.appendChild(el('div', 'directions', 'Copy this code (' + formatPrivateExpiry(repData.expires_at).toLowerCase() + ') and enter it via your trusted private-entry bookmark.'));
+              pePanel = buildPrivateEntryPanel(repCard, 'pe-warn');
+              if (pePanel.box) w.appendChild(pePanel.box);
+              if (pePanel.savedOrigin) {
+                w.appendChild(el('div', 'directions', 'Opens your private-entry page in a new tab. Sign in there and enter this code (' + formatPrivateExpiry(repData.expires_at).toLowerCase() + ').'));
+              } else if (isEligiblePrivateRequest(repCard)) {
+                w.appendChild(el('div', 'directions', 'Copy this code (' + formatPrivateExpiry(repData.expires_at).toLowerCase() + ') and enter it on your private-entry page.'));
+              } else {
+                w.appendChild(el('div', 'directions', 'Copy this code (' + formatPrivateExpiry(repData.expires_at).toLowerCase() + ') and enter it via your trusted private-entry bookmark.'));
+              }
             } else {
               w.appendChild(el('p', '', 'Chat history still holds what was sent — rotate that key if you can, and use a private secret request instead of pasting keys in chat.'));
             }
             const actions = el('div', 'warning-actions');
             if (repCard && repData) {
               const copyLabel = privateSecretCopied[repCard.id] ? 'Copied' : 'Copy request code';
-              actions.appendChild(button(copyLabel, 'primary', () => copyPrivateSecretCode(live(repCard), repData.code), thread().archived || frozen()));
+              const copyClosed = thread().archived || frozen();
+              const openTarget = { cardId: repCard.id, machine: repData.machine, code: repData.code, raw: pePanel.savedRaw, origin: pePanel.savedOrigin };
+              if (pePanel && pePanel.savedOrigin && !pePanel.formOpen) {
+                const openBtn = button('Open private entry', 'primary', () => openPrivateEntry(openTarget), copyClosed);
+                openBtn.dataset.privateEntryControl = 'open';
+                actions.appendChild(openBtn);
+                actions.appendChild(button(copyLabel, '', () => copyPrivateSecretCode(live(repCard), repData.code), copyClosed));
+              } else {
+                actions.appendChild(button(copyLabel, 'primary', () => copyPrivateSecretCode(live(repCard), repData.code), copyClosed));
+                if (pePanel && pePanel.eligible && !pePanel.formOpen) {
+                  const setupTarget = { cardId: repCard.id, machine: repData.machine, code: repData.code };
+                  const setupBtn = button('Set up private entry', '', () => openPrivateSecretForm(setupTarget, 'setup'), copyClosed);
+                  setupBtn.dataset.privateEntryControl = 'setup';
+                  actions.appendChild(setupBtn);
+                }
+              }
+              if (pePanel && pePanel.eligible) w.dataset.privateEntryCard = repCard.id;
             }
             actions.appendChild(button('Dismiss', '', () => { dismissedExposedWarnings[base] = true; sigs.chat = null; render(); }));
             w.appendChild(actions);
@@ -1790,6 +1834,7 @@
   async function privateSecretPress(card, action) {
     if (privateSecretSending[card.id]) return;
     privateSecretSending[card.id] = action;
+    if (action === 'decline') delete privateSecretForms[card.id];
     delete cardErrors[card.id];
     sigs.chat = null; render();
     try {
@@ -1800,6 +1845,7 @@
       delete privateSecretSending[card.id];
       cardErrors[card.id] = e.message;
     }
+    prunePrivateSecretForms();
     sigs.chat = null; render();
   }
   async function copyPrivateSecretCode(card, code) {
@@ -1828,6 +1874,316 @@
     if (mins >= 60) return 'Expires in ' + Math.round(mins / 60) + 'h';
     return 'Expires in ' + mins + 'm';
   }
+  function privateSecretData(card) {
+    return (card && card.data && typeof card.data === 'object') ? card.data : (card || {});
+  }
+  function currentPrivateSecretCard(cardId) {
+    if (!data || !Array.isArray(data.cards) || !cardId) return null;
+    const c = data.cards.find((x) => x.id === cardId);
+    if (!c || c.kind !== 'private_secret') return null;
+    if (!sinceImport(c.created_at || c.at)) return null;
+    return c;
+  }
+  function isEligiblePrivateRequest(card) {
+    if (!card || card.kind !== 'private_secret' || card.retracted_at) return false;
+    if (!data || !data.thread || thread().archived || frozen()) return false;
+    if (!sinceImport(card.created_at || card.at)) return false;
+    const d = privateSecretData(card);
+    const state = d.state || card.state || 'unavailable';
+    if (state !== 'waiting') return false;
+    if (privateSecretSending[card.id] === 'decline') return false;
+    if (typeof d.code !== 'string' || !d.code) return false;
+    if (typeof d.machine !== 'string' || !d.machine) return false;
+    if (d.expires_at === null || d.expires_at === undefined || d.expires_at === '') return false;
+    const exp = Number(d.expires_at);
+    return Number.isFinite(exp) && exp > Date.now();
+  }
+  function readPrivateEntry(machine) {
+    const pe = window.wcPrivateEntry;
+    if (!pe || typeof machine !== 'string' || !machine) return { ok: true, raw: null, origin: null };
+    return pe.readEntry(machine);
+  }
+  function privateEntryCardSig(card) {
+    if (!card || card.kind !== 'private_secret') return null;
+    const d = privateSecretData(card);
+    const eligible = isEligiblePrivateRequest(card);
+    const form = eligible ? privateSecretForms[card.id] : null;
+    const activeForm = (form && form.machine === d.machine && form.code === d.code) ? form : null;
+    const entry = eligible ? readPrivateEntry(d.machine) : null;
+    return [
+      eligible,
+      entry ? entry.raw : null,
+      activeForm ? [activeForm.mode, activeForm.error, activeForm.openedRaw, activeForm.machine, activeForm.code] : null,
+      privateEntryStorageRev,
+    ];
+  }
+  function prunePrivateSecretForms() {
+    let changed = false;
+    for (const cid of Object.keys(privateSecretForms)) {
+      const form = privateSecretForms[cid];
+      const current = currentPrivateSecretCard(cid);
+      const cd = current ? privateSecretData(current) : null;
+      if (!isEligiblePrivateRequest(current) || cd.machine !== form.machine || cd.code !== form.code) {
+        delete privateSecretForms[cid];
+        changed = true;
+      }
+    }
+    return changed;
+  }
+  function syncDeferredPrivateSecretCards() {
+    if (!chatEl) return;
+    for (const node of [...chatEl.querySelectorAll('[data-private-entry-card]')]) {
+      const cid = node.dataset.privateEntryCard;
+      const current = currentPrivateSecretCard(cid);
+      if (!current || !isEligiblePrivateRequest(current)) {
+        const panel = node.querySelector('.setup-panel');
+        if (panel) panel.remove();
+        for (const btn of node.querySelectorAll('[data-private-entry-control]')) {
+          btn.disabled = true;
+          btn.hidden = true;
+        }
+      } else {
+        const entry = readPrivateEntry(privateSecretData(current).machine);
+        const urlEl = node.querySelector('.entry-url');
+        const openBtn = node.querySelector('[data-private-entry-control="open"]');
+        if (urlEl && openBtn && (!entry.ok || !entry.origin || entry.origin !== urlEl.textContent)) {
+          openBtn.disabled = true;
+        }
+      }
+    }
+  }
+  function schedulePrivateEntryExpiry() {
+    if (privateEntryExpiryTimer) {
+      clearTimeout(privateEntryExpiryTimer);
+      privateEntryExpiryTimer = null;
+    }
+    if (!data || !data.cards || !data.thread || thread().archived || frozen()) return;
+    const now = Date.now();
+    let earliest = Infinity;
+    for (const c of data.cards) {
+      if (!isEligiblePrivateRequest(c)) continue;
+      const exp = Number(privateSecretData(c).expires_at);
+      if (exp > now && exp < earliest) earliest = exp;
+    }
+    if (!Number.isFinite(earliest)) return;
+    const delay = Math.min(Math.max(10, earliest - now + 15), 2147483647);
+    privateEntryExpiryTimer = setTimeout(() => {
+      privateEntryExpiryTimer = null;
+      privateEntryExpiryTick++;
+      prunePrivateSecretForms();
+      syncDeferredPrivateSecretCards();
+      sigs.chat = null;
+      render();
+    }, delay);
+  }
+  function openPrivateSecretForm(rendered, mode) {
+    if (!rendered || !rendered.cardId) return;
+    const current = currentPrivateSecretCard(rendered.cardId);
+    if (!isEligiblePrivateRequest(current)) {
+      delete privateSecretForms[rendered.cardId];
+      sigs.chat = null; render();
+      return;
+    }
+    const d = privateSecretData(current);
+    if (d.machine !== rendered.machine || d.code !== rendered.code) {
+      delete privateSecretForms[rendered.cardId];
+      sigs.chat = null; render();
+      return;
+    }
+    const entry = readPrivateEntry(d.machine);
+    const isEdit = mode === 'edit' && Boolean(entry.origin);
+    privateSecretForms[current.id] = {
+      mode: isEdit ? 'edit' : 'setup',
+      machine: d.machine,
+      code: d.code,
+      openedRaw: entry.raw,
+      value: isEdit ? entry.origin : '',
+      error: '',
+      focusInput: true,
+    };
+    sigs.chat = null;
+    render();
+  }
+  function closePrivateSecretForm(cardId) {
+    if (!privateSecretForms[cardId]) return;
+    delete privateSecretForms[cardId];
+    sigs.chat = null;
+    render();
+  }
+  function savePrivateSecretForm(rendered) {
+    if (!rendered || !rendered.cardId) return;
+    const current = currentPrivateSecretCard(rendered.cardId);
+    const form = privateSecretForms[rendered.cardId];
+    if (!form || !isEligiblePrivateRequest(current)) {
+      delete privateSecretForms[rendered.cardId];
+      sigs.chat = null; render();
+      return;
+    }
+    const d = privateSecretData(current);
+    if (d.machine !== form.machine || d.code !== form.code || d.machine !== rendered.machine || d.code !== rendered.code) {
+      delete privateSecretForms[rendered.cardId];
+      sigs.chat = null; render();
+      return;
+    }
+    const pe = window.wcPrivateEntry;
+    const res = pe ? pe.saveEntry(d.machine, form.value, form.openedRaw) : { ok: false, error: 'Private entry helper unavailable.' };
+    if (!res.ok) {
+      form.error = res.error;
+      form.focusInput = false;
+      sigs.chat = null; render();
+      return;
+    }
+    delete privateSecretForms[rendered.cardId];
+    privateEntryStorageRev++;
+    sigs.chat = null;
+    render();
+  }
+  function removePrivateSecretForm(rendered) {
+    if (!rendered || !rendered.cardId) return;
+    const current = currentPrivateSecretCard(rendered.cardId);
+    const form = privateSecretForms[rendered.cardId];
+    if (!form || !isEligiblePrivateRequest(current)) {
+      delete privateSecretForms[rendered.cardId];
+      sigs.chat = null; render();
+      return;
+    }
+    const d = privateSecretData(current);
+    if (d.machine !== form.machine || d.code !== form.code || d.machine !== rendered.machine || d.code !== rendered.code) {
+      delete privateSecretForms[rendered.cardId];
+      sigs.chat = null; render();
+      return;
+    }
+    const pe = window.wcPrivateEntry;
+    const res = pe ? pe.removeEntry(d.machine, form.openedRaw) : { ok: false, error: 'Private entry helper unavailable.' };
+    if (!res.ok) {
+      form.error = res.error;
+      form.focusInput = false;
+      sigs.chat = null; render();
+      return;
+    }
+    delete privateSecretForms[rendered.cardId];
+    privateEntryStorageRev++;
+    sigs.chat = null;
+    render();
+  }
+  function openPrivateEntry(rendered) {
+    if (!rendered || !rendered.cardId) return;
+    const current = currentPrivateSecretCard(rendered.cardId);
+    if (!isEligiblePrivateRequest(current)) {
+      delete privateSecretForms[rendered.cardId];
+      sigs.chat = null; render();
+      return;
+    }
+    const d = privateSecretData(current);
+    if (d.machine !== rendered.machine || d.code !== rendered.code) {
+      delete privateSecretForms[rendered.cardId];
+      sigs.chat = null; render();
+      return;
+    }
+    const entry = readPrivateEntry(d.machine);
+    const pe = window.wcPrivateEntry;
+    const target = (pe && entry.ok && entry.origin && entry.origin === rendered.origin && entry.raw === rendered.raw)
+      ? pe.openUrlForOrigin(entry.origin)
+      : null;
+    if (!target) {
+      privateEntryStorageRev++;
+      sigs.chat = null; render();
+      return;
+    }
+    window.open(target, '_blank', 'noopener,noreferrer');
+  }
+  function buildPrivateEntryPanel(card, idPrefix) {
+    const eligible = isEligiblePrivateRequest(card);
+    if (!eligible) return { eligible: false, box: null, savedOrigin: null, savedRaw: null, formOpen: false };
+    const d = privateSecretData(card);
+    const machine = d.machine;
+    const code = d.code;
+    const hostName = d.origin || d.host || '';
+    const renderedRef = { cardId: card.id, machine, code };
+    const storedForm = privateSecretForms[card.id];
+    const form = (storedForm && storedForm.machine === machine && storedForm.code === code) ? storedForm : null;
+    if (form) {
+      const formEl = el('form', 'setup-panel');
+      formEl.noValidate = true;
+      formEl.setAttribute('aria-label', 'Private-entry sign-in address for ' + machine);
+      const head = el('div', 'setup-head');
+      head.append(
+        el('span', 'setup-title', 'Sign-in address for ' + machine),
+        el('span', 'scope-chip', 'This browser only')
+      );
+      formEl.appendChild(head);
+      const help = el('p', 'setup-help');
+      help.append('Enter the exact HTTPS address from administrator setup. Saved only in this browser for ', el('strong', '', machine));
+      if (hostName) help.append(' — separate from the API destination (', el('code', '', hostName), ')');
+      help.append('.');
+      formEl.appendChild(help);
+      const inputId = idPrefix + '-url-' + String(card.id).replace(/[^A-Za-z0-9_-]/g, '_');
+      const label = el('label', 'field-label', 'Exact HTTPS address');
+      label.setAttribute('for', inputId);
+      const input = el('input', 'url-input');
+      input.id = inputId;
+      input.type = 'text';
+      input.inputMode = 'url';
+      input.placeholder = 'https://machine.tailnet.ts.net:8444';
+      input.autocomplete = 'off';
+      input.spellcheck = false;
+      input.value = form.value || '';
+      if (form.focusInput) {
+        input.dataset.autofocus = '1';
+        form.focusInput = false;
+      }
+      input.addEventListener('input', () => { form.value = input.value; });
+      formEl.append(label, input);
+      if (form.error) {
+        const err = el('div', 'card-error', form.error);
+        err.setAttribute('role', 'status');
+        formEl.appendChild(err);
+      }
+      formEl.appendChild(el('p', 'setup-fallback', 'Your existing trusted bookmark still works as a fallback if you prefer not to save an address here.'));
+      const actions = el('div', 'setup-actions');
+      const saveBtn = button('Save address', 'primary', null, false);
+      saveBtn.type = 'submit';
+      actions.append(saveBtn, button('Cancel', '', () => closePrivateSecretForm(card.id), false));
+      if (form.mode === 'edit') {
+        actions.append(el('span', 'spacer'), button('Remove', 'danger', () => removePrivateSecretForm(renderedRef), false));
+      }
+      formEl.appendChild(actions);
+      formEl.addEventListener('submit', (e) => {
+        e.preventDefault();
+        savePrivateSecretForm(renderedRef);
+      });
+      return { eligible: true, box: formEl, savedOrigin: null, savedRaw: null, formOpen: true };
+    }
+    const entry = readPrivateEntry(machine);
+    if (entry.ok && entry.origin) {
+      const entryBox = el('div', 'entry-box');
+      const info = el('div', 'entry-info');
+      info.append(
+        el('div', 'fact-label', 'Sign-in address (this browser)'),
+        el('div', 'entry-url', entry.origin),
+        el('div', 'entry-scope', 'Saved in this browser for ' + machine)
+      );
+      const editBtn = button('Edit', 'small', () => openPrivateSecretForm(renderedRef, 'edit'), false);
+      editBtn.setAttribute('aria-label', 'Edit or remove sign-in address for ' + machine);
+      editBtn.dataset.privateEntryControl = 'edit';
+      entryBox.append(info, editBtn);
+      return { eligible: true, box: entryBox, savedOrigin: entry.origin, savedRaw: entry.raw, formOpen: false };
+    }
+    const missing = el('div', 'entry-missing');
+    missing.appendChild(el('div', 'entry-missing-title', 'No sign-in address saved in this browser'));
+    const note = el('div', 'entry-missing-note');
+    note.append('Enter the exact HTTPS address from administrator setup for ', el('strong', '', machine), ' to open it from here (saved only in this browser), or open your existing trusted bookmark as a fallback.');
+    missing.appendChild(note);
+    return { eligible: true, box: missing, savedOrigin: null, savedRaw: null, formOpen: false };
+  }
+  window.addEventListener('storage', (ev) => {
+    if (ev.storageArea && ev.storageArea !== localStorage) return;
+    const prefix = window.wcPrivateEntry ? window.wcPrivateEntry.STORAGE_PREFIX : 'wc-private-entry:';
+    if (ev.key && !ev.key.startsWith(prefix)) return;
+    privateEntryStorageRev++;
+    syncDeferredPrivateSecretCards();
+    if (data) { sigs.chat = null; render(); }
+  });
   // A command card's presses. As with sudo, the card changes only when the hub reports it.
   async function commandPress(card, action) {
     if (commandSending[card.id]) return;
@@ -2738,26 +3094,58 @@
         };
         addFact('Tool', toolName);
         addFact('Machine', machineName);
-        if (hostName) addFact('Approved host', hostName);
+        if (hostName) addFact('API destination', hostName);
         if (opName) addFact('Allowed op', opName);
         if (grid.childNodes.length) box.appendChild(grid);
 
-        if (d.code) {
+        const pePanel = buildPrivateEntryPanel(card, 'pe');
+        if (d.code && pePanel.savedOrigin && !pePanel.formOpen && pePanel.box) {
+          const pairRow = el('div', 'code-entry-row');
           const codeBox = el('div', 'code-box');
           const left = el('div');
           left.appendChild(el('div', 'fact-label', 'Request code'));
           left.appendChild(el('div', 'req-code', d.code));
           codeBox.append(left, el('span', 'req-exp', formatPrivateExpiry(d.expires_at)));
-          box.appendChild(codeBox);
+          pairRow.append(codeBox, pePanel.box);
+          box.appendChild(pairRow);
+        } else {
+          if (d.code) {
+            const codeBox = el('div', 'code-box');
+            const left = el('div');
+            left.appendChild(el('div', 'fact-label', 'Request code'));
+            left.appendChild(el('div', 'req-code', d.code));
+            codeBox.append(left, el('span', 'req-exp', formatPrivateExpiry(d.expires_at)));
+            box.appendChild(codeBox);
+          }
+          if (pePanel.box) box.appendChild(pePanel.box);
         }
 
-        box.appendChild(el('div', 'directions', 'Open your trusted private-entry bookmark, sign in, and enter this code. The thread and agent receive status only.'));
+        if (pePanel.savedOrigin && !pePanel.formOpen) {
+          box.appendChild(el('div', 'directions', 'Opens your private-entry page in a new tab. Sign in there and enter this code. The thread and agent receive status only.'));
+        } else if (!pePanel.eligible) {
+          box.appendChild(el('div', 'directions', 'Open your trusted private-entry bookmark, sign in, and enter this code. The thread and agent receive status only.'));
+        }
 
         const actions = el('div', 'actions');
         const sending = privateSecretSending[card.id];
         const closed = Boolean(sending) || thread().archived || frozen();
         const copyLabel = privateSecretCopied[card.id] ? 'Copied' : 'Copy request code';
-        actions.appendChild(button(copyLabel, 'primary', () => copyPrivateSecretCode(live(card), d.code), closed || !d.code));
+        if (pePanel.savedOrigin && !pePanel.formOpen) {
+          const openTarget = { cardId: card.id, machine: d.machine, code: d.code, raw: pePanel.savedRaw, origin: pePanel.savedOrigin };
+          const openBtn = button('Open private entry', 'primary', () => openPrivateEntry(openTarget), closed);
+          openBtn.dataset.privateEntryControl = 'open';
+          actions.appendChild(openBtn);
+          actions.appendChild(button(copyLabel, '', () => copyPrivateSecretCode(live(card), d.code), closed || !d.code));
+        } else {
+          actions.appendChild(button(copyLabel, 'primary', () => copyPrivateSecretCode(live(card), d.code), closed || !d.code));
+          if (pePanel.eligible && !pePanel.formOpen) {
+            const setupTarget = { cardId: card.id, machine: d.machine, code: d.code };
+            const setupBtn = button('Set up private entry', '', () => openPrivateSecretForm(setupTarget, 'setup'), closed);
+            setupBtn.dataset.privateEntryControl = 'setup';
+            actions.appendChild(setupBtn);
+          }
+        }
+        if (pePanel.eligible) box.dataset.privateEntryCard = card.id;
         actions.appendChild(button(sending === 'decline' ? 'Declining…' : 'Decline', 'danger', () => privateSecretPress(live(card), 'decline'), closed));
         actions.appendChild(button(sending === 'talk' ? 'Sending…' : 'Talk about it', '', () => privateSecretPress(live(card), 'talk'), closed));
         box.appendChild(actions);
@@ -3001,11 +3389,14 @@
     const leadNow = leadSession();
     // Preserve chat text selections until they clear. A double click can select a card's
     // text while submitting it, and that card still needs to show the saved answer.
-    const chatSig = JSON.stringify([data.items, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), Boolean(t.restart_send_now_blocked), t.imported, t.kept_files, data.cards, data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
+    prunePrivateSecretForms();
+    schedulePrivateEntryExpiry();
+    const chatSig = JSON.stringify([data.items, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), Boolean(t.restart_send_now_blocked), t.imported, t.kept_files, data.cards, data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, Object.entries(privateSecretForms).map(([id, f]) => [id, f.mode, f.error, f.openedRaw]), privateEntryStorageRev, privateEntryExpiryTick, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
     // An import moving the cutoff (or a hand-off starting) must not wait for the selection:
     // what came before the import has to leave the chat at once.
     const cutoff = JSON.stringify([t.imported && t.imported.at, Boolean(t.handed_off)]);
     if (sigs.chat !== chatSig && (!selectingInChat() || sigs.chatCutoff !== cutoff)) { sigs.chat = chatSig; sigs.chatCutoff = cutoff; changed = renderChat() || changed; }
+    else if (sigs.chat !== chatSig) { syncDeferredPrivateSecretCards(); }
     const workingEl = $('working');
     const working = leadWorking() && !t.archived;
     const workingText = ((t.project_lead ? t.title : t.lead_name) || 'The lead') + ' is working';
