@@ -841,11 +841,13 @@ Intent review reported no findings.
 | R3 | tricky: Hide private context and activity from all projections | public session steps and projections, step classification and fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-7 | publication, chat, polling, agents, handoff and machine classifier suites | done |
 | R4 | Correct quota expiry and the upstream boundary test | quota expiry, record wake, structured Stop and switch fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-8 | structured Stop, missed turn end, switch and follow-through suites | done |
 
-| R5 | tricky: Bind referential consent and decision-specific PR evidence | consent and workflow evidence, associated fixtures | Standard / Claude placement waiting | wc-bb4dfa1a4674-worker-9 | consent, hub and protocol suites | in_progress |
+| R5 | tricky: Bind referential consent and decision-specific PR evidence | consent and workflow evidence, associated fixtures | Standard / GPT authorized | | consent, hub and protocol suites | pending |
 | R6 | tricky: Reconcile an outgoing answer before live replacement context | live restart, restart context and evidence fixtures | Standard | | live restart, handoff restart and follow-through restart suites | pending |
 | R7 | Hide activity for ambiguous Send now output | delivery visibility and publication fixtures | Standard | | publication, core, agents, switch and polling suites | pending |
 
 ## Log
+
+- 2026-12-07 Collin chose Use GPT for R5–R7 on card `8aa2dfd5-1fc2-4af9-90c7-f8ff5487600e`. Retired the held Claude R5 attempt before redispatch.
 
 - 2026-12-07 R5 is held in Claude placement until 01:20 UTC. Asked the lead to choose between the original provider wait and a GPT repair lane.
 

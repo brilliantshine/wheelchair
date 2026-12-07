@@ -2,6 +2,10 @@
 
 Checked commit `1e01b3617b46039006e5ac4434e9b5996fe11425`. The lead confirmed all four surviving gaps as must-fix.
 
+## Provider decision
+
+Collin chose **Use GPT** on card `8aa2dfd5-1fc2-4af9-90c7-f8ff5487600e` for R5–R7 in this verification cycle. The waiting Claude attempt `wc-bb4dfa1a4674-worker-9` was stopped before replacement. Repair scope and full verification still apply.
+
 ## Reported gaps
 
 GAP: Check once built #2 — A typed yes that explicitly refers to the offered fix can bypass the winning **Leave it** press. I sent “Yes, please fix the total you just asked me about,” let it dispatch, then pressed **Leave it**. `working / fix` returned HTTP 202 and saved a fix workflow without an accepted resolve. The enqueue classifier binds only bare affirmatives or exact option labels, and the workflow gate lets unbound replies through. — `viewer/app/follow-through-consent.js:21–28,194–209`
