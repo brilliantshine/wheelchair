@@ -3304,9 +3304,10 @@ class MachineService {
       try {
         const { prepared: ignoredPrepared, ...eventBody } = payload;
         const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${kind}`, 'POST', { [HUB_HEADER]: await this.secret() }, kind === 'events' ? eventBody : payload);
+        const trackedClear = kind === 'events' && payload.type === 'prompt-cleared' && Boolean(payload.legacy_prompt_id);
+        if (trackedClear && (response.status === 408 || response.status === 429)) continue;
         if (response.status >= 200 && response.status < 300) {
-          const tracked = kind === 'events' && payload.type === 'prompt-cleared' && Boolean(payload.legacy_prompt_id);
-          if (tracked) {
+          if (trackedClear) {
             let answer = null;
             try { answer = JSON.parse(response.body || 'null'); } catch { answer = null; }
             const idMatches = Boolean(
@@ -3314,7 +3315,7 @@ class MachineService {
               (answer.legacy_prompt_id === undefined || answer.legacy_prompt_id === payload.legacy_prompt_id) &&
               (answer.delivery_id === undefined || answer.delivery_id === payload.delivery_id)
             );
-            if (!idMatches || (answer.applied !== true && answer.superseded !== true)) continue;
+            if (!idMatches || answer.staged === true || (answer.applied !== true && answer.superseded !== true)) continue;
             await this.withSessionLock(payload.session, () => this.withHookLock(payload.session, async () => {
               const sess = this.sessions[payload.session];
               const li = sess?.lead_input;
@@ -3337,7 +3338,7 @@ class MachineService {
           let reason = `hub refused (${response.status})`;
           try { reason = JSON.parse(response.body || '{}').error || reason; } catch { /* keep status */ }
           if (kind === 'cards') await this.sudo.dropped(payload);
-          if (kind === 'events' && payload.type === 'prompt-cleared' && payload.legacy_prompt_id) {
+          if (trackedClear) {
             await this.withSessionLock(payload.session, () => this.withHookLock(payload.session, async () => {
               const sess = this.sessions[payload.session];
               const li = sess?.lead_input;
