@@ -357,10 +357,10 @@ can post the card. List approved tools first and use the exact revision from tha
 | `replaces_exposed_key` | boolean | no | Set to `true` for a replacement request after recognizing an exposed credential in this thread |
 
 The card displays a request code once registration is confirmed. Ask the user to use **Open
-private entry** when enrolled (or their trusted bookmark) and copy the code, never a guessed
-or request-provided origin. The page shows the whole grant scope before entry. Use the card for
-submission or closure status; decline or retract starts cancellation. A dispatched code can
-block archive and handoff advance until the service confirms closure, even past the deadline.
+private entry** for an enrolled address or their trusted bookmark, then copy the code to the
+private page. The page shows the whole grant scope before entry. Decline or retract starts
+cancellation, and the card reports submission or closure. A dispatched code can block archive
+and handoff advance until the service confirms closure, even past the deadline.
 
 ### `command`
 
