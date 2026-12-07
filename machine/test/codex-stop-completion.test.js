@@ -98,3 +98,21 @@ test('non-success receipt lookup and same-ID retry recover acceptance without an
   assert.equal(retry.submission.state, 'running');
   assert.deepEqual(f.events(), [completion]);
 });
+
+test('restart replays the prepared payload before retiring a matching raw item', async t => {
+  const f = await fixture(t);
+  const session = f.service.sessions['wc-a'];
+  const raw = await f.raw('wc-a', 'thread-a', 'turn-a');
+  const at = '2026-12-06T01:00:00.000Z';
+  const reading = { at, quota_bucket: 'ordinary', five_hour: null, week: null, limited_until: '2026-12-06T02:00:00.000Z' };
+  const expected = await f.service.prepareStructuredCompletion(session, f.evidence('thread-a', 'turn-a', {
+    answer: 'prepared answer', reading,
+  }), { rawId: path.basename(raw.file) });
+  assert.equal(f.files('structured-hooks').length, 1);
+  assert.deepEqual(f.events(), []);
+  const restarted = f.restart();
+  f.terminal.set('turn-a', f.evidence('thread-a', 'turn-a', { outcome: 'failure', answer: null }));
+  await restarted.pollStructuredHooks();
+  assert.equal(f.files('structured-hooks').length, 0);
+  assert.deepEqual(f.events(), [expected]);
+});
