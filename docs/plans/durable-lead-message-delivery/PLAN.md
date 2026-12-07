@@ -790,6 +790,9 @@ flowchart TD
 
 | T16 | Verify browser Send now on enrolled and older machines | viewer/test/app-send-now.spec.js and viewer/test/helpers/app-machine.js | sub-lead | wc-270b86cb6061-sub-lead | Chromium Send now suite | done |
 
+| T17 | tricky — Make legacy permission clear durable before enrollment | machine/service.js legacy prompt handling and relay, machine/lib/lead-input.js legacy prompt markers, machine/test/lead-delivery-integration.test.js | Standard / gpt-6.1-terra | wc-270b86cb6061-worker-19 | machine legacy permission restart, service and source bridge tests | in_progress |
+| T18 | tricky — Require staged genuine evidence before idle and interrupt inference | machine/service.js idle and interrupt reconciliation, machine/lib/lead-input.js completion candidates, Claude/Antigravity machine adapters and source bridge tests | Standard / gpt-6.1-terra | wc-270b86cb6061-worker-20 | machine source bridge, real Send now, and interruption/idle fixtures | in_progress |
+
 ## Log
 
 - Collin chose **Verify in build** on card `be2e1af7-7727-4549-97c1-1827041e67eb`. This accepts the committed revised plan for build approval without another prose review. It retains all acceptance criteria, including the replay checks above, and leaves the previous review record intact.
@@ -842,3 +845,6 @@ flowchart TD
 - 2026-12-06 — Choice: T15, Claude discard handling: leave ambiguous removals pending unless the queued ID or unique prompt matches.
 - 2026-12-06 — Choice: T15, Antigravity ownership: keep uncorrelated newer input and an idle footer without terminal evidence pending. A matching body with an explicit conflicting steering target remains pending.
 - 2026-12-06 — T11 passed both hub restart cases on the integrated snapshot. First delivery after expiry settled the predecessor without changing either newer hold or the successor turn or queue. A still-applicable predecessor also left the newer account reading and limit unchanged.
+- 2026-12-06 — A version probe used to create receipt state before enrollment, changing legacy turn and limit hooks. Machine hook dispatch now follows committed enrollment. The real service fixture verifies the legacy turn sequence and limit after a probe returned unenrolled.
+- 2026-12-06 — T17 covers a crash between recording a newly observed legacy permission's dismissal and staging its clear. It also checks that a staged or rejected clear cannot advance enrollment.
+- 2026-12-06 — T18 covers raw-spooled genuine completions before Antigravity idle inference and Claude interruption. The original machine must keep an ambiguous candidate held and preserve an independently verified successor.
