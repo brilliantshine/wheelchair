@@ -479,7 +479,7 @@ created: 2026-12-06
 
 ### Round 31 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 30:** Persist the first prompt open with its event, reconcile a clear arriving ahead of its open, and preserve the queue when pre-upgrade Antigravity launch binding cannot be verified.
 
