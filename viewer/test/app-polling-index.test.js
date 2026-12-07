@@ -37,10 +37,12 @@ test('settled polling dispatch does not reread a history-heavy archive', { timeo
   for (let i = 0; i < 160; i++) {
     const id = `scale-${String(i).padStart(3, '0')}`;
     const row = { ...emptyThread({ machine: 'hub', project: '/srv/project' }), id, title: id, provider: 'gpt', lead_name: id,
-      archived: i % 5 === 0, cards: [{ kind: 'note', text: history }],
+      archived: i % 5 === 0 || i === 4, cards: [{ kind: 'note', text: history }],
       ...(i === 1 ? { assistant: true } : {}), ...(i === 2 ? { project_lead: true } : {}),
       ...(i === 3 ? { stub: true, package_of: 'scale-004', package_item: 'orphan' } : {}),
       ...(i === 8 ? { project: '/srv/hidden' } : {}),
+      ...(i === 9 ? { project: '/srv/hidden', project_lead: true, sessions: [{ name: 'hidden-lead', role: 'lead', live: true }] } : {}),
+      ...(i === 11 ? { stub: true } : {}),
       ...(i === 4 ? { sessions: [{ name: 'coordinator-lead', role: 'lead', live: false }], package: { rev: 1, confirmed_rev: 1, items: [{ id: 'live', title: 'Live part', needs: [], thread: 'scale-006' }, { id: 'archived', title: 'Archived part', needs: [], thread: 'scale-010' }] } } : {}),
       ...(i === 6 || i === 10 ? { package_of: 'scale-004', package_item: i === 6 ? 'live' : 'archived' } : {}),
       ...(i === 6 ? { imported: { at: '2020-01-01', history: [{ who: 'lead', kind: 'message', text: 'prior six' }] }, legacy_public_field: { value: 'six' }, sessions: [{ name: 'scale-six-lead', role: 'lead', live: true, token: 'private-token', steps: [{ id: 'step-six', label: 'Build six' }] }] } : {}),
@@ -49,6 +51,8 @@ test('settled polling dispatch does not reread a history-heavy archive', { timeo
     await fs.writeFile(hub.threadPath(id), body);
   }
   assert.ok(bytes > 32 * 1024 * 1024, `fixture bytes: ${bytes}`);
+  // Establish settled identities before the startup reads prove them.
+  await new Promise(resolve => setTimeout(resolve, SETTLE_MS + 100));
   // The production seed sweep is deliberately used, including its onThread callback.
   hub.threadWork.beginSeed();
   const noticeToken = hub.assistantNotices.beginSeed();
@@ -59,7 +63,6 @@ test('settled polling dispatch does not reread a history-heavy archive', { timeo
     }, shouldStop: () => hub.closed });
     hub.assistantNotices.finishSeed(noticeToken);
   } finally { hub.assistantNotices.abortSeed(noticeToken); hub.threadWork.finishSeed([]); }
-  await new Promise(resolve => setTimeout(resolve, SETTLE_MS + 100));
   const read = fs.readFile, readdir = fs.readdir, stat = fs.stat;
   let bodies = 0, directories = 0, stats = 0;
   fs.readFile = async (...args) => { if (path.dirname(String(args[0])) === hub.threadsDir && String(args[0]).endsWith('.json')) bodies++; return read(...args); };
@@ -80,6 +83,8 @@ test('settled polling dispatch does not reread a history-heavy archive', { timeo
   })(), 'background polling work');
   assert.ok(responses[0].threads.some(row => row.id === 'scale-004'));
   assert.equal(responses[0].threads.some(row => row.id === 'scale-003'), false, 'unlinked package stub is hidden');
+  assert.equal(responses[0].threads.some(row => row.id === 'scale-009'), false, 'disconnected project lead is hidden');
+  assert.equal(responses[0].threads.find(row => row.id === 'scale-011').show_in_threads, false);
   const projectedSix = responses[0].threads.find(row => row.id === 'scale-006');
   assert.deepEqual(projectedSix.imported.history, [{ who: 'lead', kind: 'message', text: 'prior six' }]);
   assert.deepEqual(projectedSix.legacy_public_field, { value: 'six' });
@@ -94,8 +99,8 @@ test('settled polling dispatch does not reread a history-heavy archive', { timeo
   const fallback = responses[4].find(group => group.machine === 'hub');
   assert.equal(fallback.reachable, false);
   const session = fallback.sessions.find(item => item.name === 'scale-six-lead');
-  assert.deepEqual(session.steps, [{ id: 'step-six', label: 'Build six' }]);
-  assert.equal(session.token, undefined);
+  assert.deepEqual(session, { name: 'scale-six-lead', role: 'lead', live: true, steps: [{ id: 'step-six', label: 'Build six' }], state: 'unreachable' });
+  assert.equal(fallback.sessions.some(item => item.name === 'hidden-lead'), false);
   assert.deepEqual(responses[7].saved, [{ machine: 'hub', path: '/srv/project', name: 'Selected' }]);
   assert.deepEqual(responses[7].previous, ['/srv/project']);
   const agent = responses[1].leads.find(item => item.thread_id === 'scale-006');
@@ -110,7 +115,8 @@ test('settled polling dispatch does not reread a history-heavy archive', { timeo
   assert.ok(hub.state.threadCache.size <= 64);
   assert.ok(hub.state.cacheBytes <= 32 * 1024 * 1024);
   t.diagnostic(`fixture bytes=${bytes}; unchanged body reads=${bodies}; directory reads=${directories}; stat calls=${stats}; cache entries=${hub.state.threadCache.size}; cache bytes=${hub.state.cacheBytes}`);
-  const expectedCold = 160 - hub.state.threadCache.size;
+  const firstCold = 160 - hub.state.threadCache.size;
+  const secondCold = 160 - hub.state.maxCacheEntries;
   let reached, release;
   const entered = new Promise(resolve => { reached = resolve; });
   const gate = new Promise(resolve => { release = resolve; });
@@ -135,10 +141,12 @@ test('settled polling dispatch does not reread a history-heavy archive', { timeo
       assert.deepEqual(row.cards, [{ kind: 'note', text: history }]);
     }
     assert.equal(directories, 2, 'one active and one pending full enumeration');
-    assert.equal(bodies, expectedCold * 2, 'each cold body read once per pass');
+    assert.equal(hub.state.threadCache.size, 64, 'cold admissions fit without evicting hot entries');
+    assert.ok(hub.state.cacheBytes <= 32 * 1024 * 1024);
+    assert.equal(bodies, firstCold + secondCold, 'each cold body read once per pass');
     await hub.state.threadSnapshot('scale-004');
-    assert.equal(bodies, expectedCold * 2, 'full scans preserve the hot entry');
-    t.diagnostic(`full passes=2; cold bodies per pass=${expectedCold}; measured body reads=${bodies}`);
+    assert.equal(bodies, firstCold + secondCold, 'full scans preserve the hot entry');
+    t.diagnostic(`full passes=2; cold bodies first=${firstCold} pending=${secondCold}; measured body reads=${bodies}`);
   } finally {
     release(); await Promise.allSettled(fullCalls); fs.readFile = countedRead;
   }
@@ -199,6 +207,43 @@ for (const change of ['add', 'edit', 'delete']) {
     assert.equal(later.threads.find(row => row.id === 'neighbor')?.title, 'neighbor');
   });
 }
+
+test('a later lean poll sees an external edit after the active pass checked the file', { timeout: 15000 }, async t => {
+  const hub = new Hub({ stateDir: await makeTemp('polling-lean-overlap-'), updateCheckInterval: 0 });
+  await hub.state.init();
+  const row = { ...emptyThread({ machine: 'hub', project: '/srv/project' }), id: 'target', title: 'before', provider: 'gpt' };
+  await hub.save(row);
+  const file = hub.threadPath(row.id);
+  let entered, release, paused = false;
+  const checked = new Promise(resolve => { entered = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  const read = hub.state._pollingFile;
+  hub.state._pollingFile = async function(target) {
+    const result = await read.call(this, target);
+    if (!paused && target === file) {
+      paused = true;
+      entered();
+      await gate;
+    }
+    return result;
+  };
+  const calls = [];
+  t.after(async () => {
+    release();
+    await Promise.allSettled(calls);
+    hub.state._pollingFile = read;
+    await hub.close();
+  });
+  calls.push(dispatch(hub, '/threads?view=list'));
+  await deadline(checked, 'active reconciliation checked the file');
+  await fs.writeFile(file, JSON.stringify({ ...row, title: 'after' }));
+  calls.push(dispatch(hub, '/threads?view=list'));
+  await waitUntil(() => hub.state.flights.polling?.pending, 'later poll queued behind the active pass');
+  release();
+  const [first, later] = await deadline(Promise.all(calls), 'lean poll responses');
+  assert.equal(first.threads[0].title, 'before');
+  assert.equal(later.threads[0].title, 'after');
+});
 
 test('lean Threads retains legacy public fields and imported history', async t => {
   const hub = new Hub({ stateDir: await makeTemp('polling-legacy-'), updateCheckInterval: 0 });
@@ -263,8 +308,14 @@ test('remote refresh publishes staggered files and rejects a reply stale under i
   const callbacks = new Map();
   hub.client.call = async (_machine, _route, _method, body) => new Promise(resolve => callbacks.set(body.thread_id, resolve));
   const read = fs.readFile, readdir = fs.readdir, now = Date.now;
-  let bodies = 0, directories = 0, clock = now(), guardWrite = false;
-  fs.readFile = async (...args) => { if (!guardWrite && path.dirname(String(args[0])) === hub.threadsDir && String(args[0]).endsWith('.json')) bodies++; return read(...args); };
+  let bodies = 0, guardBodies = 0, directories = 0, clock = now(), guardWrite = false;
+  fs.readFile = async (...args) => {
+    if (path.dirname(String(args[0])) === hub.threadsDir && String(args[0]).endsWith('.json')) {
+      if (guardWrite) guardBodies++;
+      else bodies++;
+    }
+    return read(...args);
+  };
   fs.readdir = async (...args) => { if (String(args[0]) === hub.threadsDir) directories++; return readdir(...args); };
   Date.now = () => clock;
   let release = () => {};
@@ -278,22 +329,29 @@ test('remote refresh publishes staggered files and rejects a reply stale under i
     while (!predicate() && now() < end) await new Promise(resolve => setTimeout(resolve, 10));
     assert.ok(predicate(), 'remote calls arrived');
   };
-  for (const row of rows) remote.refresh(hub, row);
+  await dispatch(hub, '/threads?view=list');
   await deadline(waitFor(() => callbacks.size === 3), 'remote calls');
+  assert.equal(directories, 1, 'first HTTP dispatch reconciled the index');
+  directories = 0;
   for (const id of ['c', 'a', 'b']) { callbacks.get(id)({ files: ['PLAN.md'] }); callbacks.delete(id); await new Promise(resolve => setImmediate(resolve)); }
   await deadline(Promise.all([...hub.remotePlanPromises]), 'first replies');
   for (const row of rows) assert.deepEqual(remote.cached(hub, row), ['PLAN.md']);
+  assert.equal(directories, 0, 'first replies used per-thread validation');
   clock += 31000;
-  for (const row of rows) remote.refresh(hub, row);
+  await dispatch(hub, '/threads?view=list');
   await deadline(waitFor(() => callbacks.size === 3), 'refreshed calls');
+  assert.equal(directories, 1, 'the second dispatch reconciled after the throttle');
+  directories = 0;
   let entered;
   const locked = new Promise(resolve => { entered = resolve; });
   const gate = new Promise(resolve => { release = resolve; });
   const lock = hub.withThread('a', async () => { entered(); await gate; guardWrite = true; try { const current = await hub.thread('a'); current.target_pr = 42; await hub.save(current); } finally { guardWrite = false; } });
   await deadline(locked, 'remote target lock');
+  const held = hub.threadLocks.get('a');
   callbacks.get('a')({ files: ['IDEA.md'] }); callbacks.delete('a');
   callbacks.get('b')({ files: ['MAP.md'] }); callbacks.delete('b');
   callbacks.get('c')({ files: ['IDEA.md', 'PLAN.md'] }); callbacks.delete('c');
+  await waitFor(() => hub.threadLocks.get('a') !== held);
   await deadline(waitFor(() => remote.cached(hub, rows[1])[0] === 'MAP.md' && remote.cached(hub, rows[2])[0] === 'IDEA.md'), 'unlocked replies published');
   assert.equal(bodies, 0, 'unchanged unlocked replies do not load bodies');
   release(); await deadline(lock, 'guard change');
@@ -303,6 +361,8 @@ test('remote refresh publishes staggered files and rejects a reply stale under i
   assert.deepEqual(remote.cached(hub, rows[2]), ['IDEA.md', 'PLAN.md']);
   assert.equal(directories, 0, 'remote replies do not enumerate threads');
   assert.equal(bodies, 0, 'unchanged remote replies do not load thread bodies');
+  assert.equal(guardBodies, 2, 'only the explicit guard-changing write loaded its current and previous bodies');
+  t.diagnostic(`reply rounds=2; replies=6; background directory reads=${directories}; background body reads=${bodies}; guard write body reads=${guardBodies}`);
 });
 
 test('one pending full pass observes several committed writes and intervening reads', { timeout: 20000 }, async t => {
@@ -339,7 +399,7 @@ test('one pending full pass observes several committed writes and intervening re
   await new Promise(resolve => setImmediate(resolve));
   release();
   const [first, second, later] = await deadline(Promise.all(calls), 'full responses');
-  assert.equal(first.threads.find(item => item.id === 'target').title, 'before');
+  assert.equal(first.threads.find(item => item.id === 'target').title, 'latest', 'response incorporates commits after the full scan captured the row');
   assert.equal(second.threads.find(item => item.id === 'target').title, 'latest');
   assert.equal(later.threads.find(item => item.id === 'target').title, 'latest');
   assert.deepEqual(later.threads.find(item => item.id === 'target').cards, row.cards);
