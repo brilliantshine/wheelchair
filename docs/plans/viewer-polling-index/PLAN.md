@@ -119,7 +119,15 @@ None.
   waits, other disk reads, record projection or any operation that can take another read
   slot. Allocate active filesystem work in proportion to the limit. Drain or cancel
   scheduled work before clearing a failed flight.
-  Reuse identity-validated full cache hits. Admit cold misses only if they fit without
+- In addition to the file-read ceiling, allow at most four list-triggered updates to
+  retain authoritative full records at a time across all polling and full-list routes,
+  including deferred provider migration, slug discovery, plan status persistence and
+  remote plan writeback. Queue the update before taking the thread/settings locks or
+  loading a full record. Keep the update slot until the authoritative read, any save,
+  and release of the operation's full records are complete. Waiting work carries just
+  the ID and compact facts needed to recheck under lock. Preserve existing contention
+  behavior that lets a poll return while its thread is locked. Release slots on failure.
+- Reuse identity-validated full cache hits. Admit cold misses only if they fit without
   capacity eviction, so scans preserve hot entries and avoid cycling the cache. Keep
   the 64-entry and 32 MiB defaults, configurable limits, direct read/write admission
   and promotion, and oversized-record behavior.
@@ -151,11 +159,15 @@ None.
   cached. Pause an active full scan across several writes and intervening requests.
   Verify that only one pending pass forms, later callers see committed data, and reads
   stay within the ceiling. Pause a full pass after enumerating and reading a file,
-  complete an external addition, edit or deletion, then start another full request
-  before releasing the first. Check that the second response sees the change. Exercise
-  overlapping list-triggered slug or status saves for more than eight threads and count
-  both authoritative and persistence body reads against the shared ceiling. Retain
-  the captured-response and lock-held provider, slug and status behavior checks.
+  apply an external change, then start another full request before releasing the first.
+  Test addition, edit and deletion separately and check the second response in each case.
+  Force simultaneous demand for thread-body reads from full scans, polling reconciliation,
+  and list-triggered writes, including previous-body reads. Measure one combined peak
+  across all paths and assert a maximum of eight. In a separate contention check, hold
+  the settings lock while list-triggered slug or status saves queue for more than eight
+  threads. Assert that at most four such updates start loading full records before the
+  lock is released, with the rest waiting, and that all updates then finish. Retain the
+  captured-response and lock-held provider, slug and status behavior checks.
 - Targeted viewer checks:
   `npm --prefix viewer test -- test/app-snapshot.test.js test/app-thread-list.test.js test/app-agents.test.js test/project-board.test.js test/app-thread-work.test.js test/app-features.test.js test/app-new-thread.test.js`.
   Targeted machine check:
@@ -229,10 +241,10 @@ persistence reads. Added the corresponding regression scenarios.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
-| Intent | blocking | List-triggered updates can retain full current and previous bodies while they wait for the settings lock (views.js:40–52,163–167, state.js:337–359). | upheld | Pending a bound on list-triggered writes across the entire read and save lifetime. |
-| Intent | minor | The overlapping full-scan regression allows just one external change case (Spec 4). | upheld | Pending explicit addition, edit, and deletion cases. |
+| Intent | blocking | List-triggered updates can retain full current and previous bodies while they wait for the settings lock (views.js:40–52,163–167, state.js:337–359). | upheld | Allow up to four updates to retain their full bodies through the save and test with a held settings lock. |
+| Intent | minor | The overlapping full-scan regression allows just one external change case (Spec 4). | upheld | Require all three cases. |
 | Mechanics | minor | Full freshness verification could skip edit and delete cases (Spec 4). | declined | Same omitted scenarios as the Intent test finding. |
-| Mechanics | minor | Independent read limits could pass separate tests and break the shared bound (Spec 3 and 4). | upheld | Pending a combined read peak test across all three paths. |
+| Mechanics | minor | Independent read limits could pass separate tests and break the shared bound (Spec 3 and 4). | upheld | Overlap all three paths and measure their combined peak. |
 
 ## Prior Work
 
@@ -244,3 +256,5 @@ None.
 |---|-----------|--------------------|------|------------|------------|--------|
 
 ## Log
+
+- Pending review decision for round 3. Ask whether to continue reviewing the revised plan or discuss the current scope first.
