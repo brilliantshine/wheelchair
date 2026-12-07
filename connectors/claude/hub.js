@@ -24,7 +24,7 @@ function parseClaude(raw, thread, sessionName) {
   const turns = [], calls = new Map();
   for (const row of transcriptRows(raw)) {
     if (row.type === 'user' && row.origin?.kind === 'human') turns.push({ human: unwrap(textOf(row.message?.content)), replies: [], at: itemAt(row) });
-    else if (isClaudeMidTurnHuman(row)) turns.push({ human: unwrap(textOf(row.attachment.prompt)), replies: [], at: itemAt(row) });
+    else if (isClaudeMidTurnHuman(row)) turns.push({ human: unwrap(textOf(row.attachment.prompt)), replies: [], at: itemAt(row), after: turns.at(-1) });
     else claudeReply(turns, row, calls);
   }
   if (sessionName) { let n = 0; for (const turn of turns) for (const reply of turn.replies) if (reply.type === 'assistant') reply.id = `${sessionName}#${n++}`; }

@@ -4,8 +4,8 @@ const { createHash } = require('node:crypto');
 
 // Lead follow-through publication. The hub appends a trailer to a lead input and records the
 // trailer's hash on the thread; only a recorded trailer changes what chat shows, so one a person
-// typed stays visible. `chat` strips the trailer, `replies` also hides the input, `private` hides
-// the whole turn. Record ids and receipt proofs are tokens that never appear in chat.
+// typed stays visible. `chat` strips the trailer, `replies` also hides the input, `input` hides the
+// replies (an input sent into a private turn), `private` hides the whole turn. Record ids and receipt proofs are tokens that never appear in chat.
 const FOLLOW_MARKER = '\n\n[wc:follow-through]\n';
 const FOLLOW_PROMPT = '[wc:context follow-through]';
 const FOLLOW_TOKEN = /wcft-[0-9a-f]{32}/g;
@@ -151,11 +151,14 @@ function foldResults(calls, found) {
 function renderTurn(turn, thread) {
   thread?.collectTurn?.(turn);
   const published = publication(turn.human, thread);
-  if (published.show === 'private') return [];
-  const replies = publicReplies(turn.replies);
-  if (published.show === 'replies') return replies;
   const humanText = stripStyleTrailer(published.text);
-  if (humanText.startsWith('[wc:role]') || humanText.startsWith('[wc:from ') || humanText.startsWith(FOLLOW_PROMPT)) return [];
+  const hidden = published.show === 'private' || (published.show !== 'replies'
+    && (humanText.startsWith('[wc:role]') || humanText.startsWith('[wc:from ') || humanText.startsWith(FOLLOW_PROMPT)));
+  // `after` is the turn this input landed in the middle of: its output cannot be told apart.
+  turn.repliesHidden = hidden || published.show === 'input' || Boolean(turn.after?.repliesHidden);
+  if (hidden) return [];
+  const replies = turn.repliesHidden ? [] : publicReplies(turn.replies);
+  if (published.show === 'replies') return replies;
   if (humanText.startsWith('[wc:context switch]')) return replies;
   if (humanText.startsWith('[wc:context stub]')) {
     return [

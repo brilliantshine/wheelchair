@@ -84,6 +84,16 @@ for (const cli of Object.keys(WRITERS)) {
     assert.deepEqual(shown(cli, turns, thread), ['assistant:Public recovery', 'assistant:Public switch', 'assistant:Public refill']);
   });
 
+  test(`${cli}: a Send now recorded into a private turn shows the input and none of its replies`, () => {
+    const thread = {};
+    const show = pub.inputShow({ midTurn: true, turnEnded: false, turnVisibility: 'private' });
+    const sent = pub.appendTrailer(thread, 'What now?', { show, ref: 'n' });
+    const turns = [['[wc:from wc-x-worker] result: secret', ['Reading it']], [sent, ['About the secret result', { tool: 'Bash', input: { command: 'cat secret' } }]]];
+    assert.deepEqual(shown(cli, turns, thread), ['human:What now?']);
+    const evidence = pub.transcriptEvidence(cli, write(cli, turns), { ref: 'n', thread });
+    assert.deepEqual([evidence.seen, evidence.public], [true, false]);
+  });
+
   test(`${cli}: disposition and proof-carrying tool steps are dropped and tokens redacted`, () => {
     const items = transcriptItems(cli, write(cli, [['Go', [
       { tool: 'Write', input: { path: 'd.json', content: `{"proof":"${proof}"}` } },
@@ -138,10 +148,10 @@ test('visibility only ever narrows and unknown sources stay private', () => {
   assert.throws(() => pub.appendTrailer(thread, 'x', { show: 'public', ref: 'a' }));
   assert.throws(() => pub.appendTrailer(thread, 'x', { show: 'chat' }));
   for (const entry of [undefined, { source: 'consultation', text: 'q' }, { source: 'session', text: '[wc:from a] hi' }, { source: 'app', text: 'Continue.' },
-    { source: 'app', text: '[wc:context switch] Moved.' }, { source: 'follow-through', text: `${pub.FOLLOW_PROMPT} Check.` }, { source: 'user', text: 'Hi', continuation: { private: true } }]) {
+    { source: 'app', text: '[wc:context switch] Moved.' }, { source: 'follow-through', text: `${pub.FOLLOW_PROMPT} Check.` }, { source: 'user', text: 'Hi', private: true }]) {
     assert.equal(pub.visibilityOf(entry), 'private', JSON.stringify(entry));
   }
-  for (const entry of [{ source: 'user', text: 'Hi' }, { source: 'card', text: '[card a] start building' }, { source: 'app', text: 'Continue.', continuation: { private: false } }]) {
+  for (const entry of [{ source: 'user', text: 'Hi' }, { source: 'card', text: '[card a] start building' }, { source: 'app', text: 'Continue.', private: false }]) {
     assert.equal(pub.visibilityOf(entry), 'replies', JSON.stringify(entry));
   }
 });
@@ -173,7 +183,7 @@ function seeded() {
   const recovery = pub.appendTrailer(thread, `${pub.FOLLOW_PROMPT} Pick up.`, { show: 'replies', ref: 'q2', body });
   const entry = (text, source, extra = {}) => ({ to: 'lead', id: `${source}-${text.length}`, text, source, at: '2026-01-01T00:00:01.000Z', ...extra });
   const internal = entry(`Pick up ${record}.`, 'follow-through', { follow_id: record });
-  const queue = [entry('Queued words', 'user', { follow: { kind: 'chat' }, continuation: { private: false } }), internal, entry(`${pub.FOLLOW_PROMPT} Untagged ${record}`, 'app')];
+  const queue = [entry('Queued words', 'user', { follow: { kind: 'chat' }, private: false }), internal, entry(`${pub.FOLLOW_PROMPT} Untagged ${record}`, 'app')];
   thread.queues = { lead: queue };
   thread.sent = [entry('Please fix it', 'user', { follow_id: record }), internal];
   thread.taken_back = [entry('Taken', 'user', { follow_through: { proof } })];
@@ -203,12 +213,13 @@ test('thread, chat, list and session views carry nothing private, before and aft
     for (const route of [`/threads/${thread.id}/chat`, '/threads', '/threads?view=list', '/agents']) {
       const result = await api(c, route);
       assert.equal(result.status, 200, `${label} ${route}`);
-      assert.doesNotMatch(JSON.stringify(result.body), /wcft-|follow_through|follow_publication|"follow"|follow_id|"continuation"|wc:follow-through|wc:context follow-through/, `${label} ${route}`);
+      assert.doesNotMatch(JSON.stringify(result.body), /wcft-|follow_through|follow_publication|"follow"|follow_id|wc:follow-through|wc:context follow-through/, `${label} ${route}`);
     }
     const { body: view } = await api(c, `/threads/${thread.id}/chat`);
     assert.deepEqual(view.items.map((i) => `${i.type}:${i.text}`), ['human:Please fix it', 'assistant:Looking', 'assistant:Fixed. ([private])'], label);
     assert.deepEqual(view.thread.sent.map((e) => e.text), ['Please fix it'], label);
     assert.deepEqual(view.thread.queues.lead.map((e) => e.text), ['Queued words'], label);
+    assert.equal(Object.hasOwn(view.thread.queues.lead[0], 'private'), false, label);
     assert.deepEqual(view.cards.map((card) => card.question || card.bullets[0].text), ['Fix it?', 'One'], label);
     assert.deepEqual(view.pinned.map((card) => card.id), ['card-i'], label);
     assert.deepEqual(view.taken_back.map((e) => e.text), ['Taken'], label);
@@ -225,6 +236,7 @@ test('assembled chat and the export file are public without the HTTP serializer'
   const result = await chat(hub, thread.id);
   assert.doesNotMatch(JSON.stringify(result), /wcft-|follow_through|follow_publication|"follow"|follow_id|wc:context follow-through/);
   assert.equal(result.queued, 1);
+  assert.equal(Object.hasOwn(result.thread.sessions[0].queue[0], 'private'), false);
 
   thread.cards.push({ id: 'card-d', kind: 'needs', title: 'Check', body: `Evidence ${record}`, at: '2026-01-01T00:00:04.000Z' });
   const file = buildHandoffFile(thread, { head: 'a'.repeat(40), stage: 'approved', repository: 'github.com/owner/repo' });
@@ -255,4 +267,37 @@ test('a trailer composed elsewhere is stripped once recorded, and its proof neve
   assert.deepEqual(transcriptItems('claude', raw, thread).map((item) => item.text), ['Fix it', 'Bash', 'Done']);
   assert.equal(pub.transcriptEvidence('claude', raw, { ref: bare }).seen, true);
   assert.throws(() => pub.recordTrailer(thread, 'no trailer', 'chat'));
+});
+
+const claudeRow = (text) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } });
+const claudeUser = (content) => ({ type: 'user', origin: { kind: 'human' }, message: { content } });
+const claudeQueued = (prompt) => ({ type: 'attachment', attachment: { type: 'queued_command', prompt, commandMode: 'prompt', origin: { kind: 'human' } } });
+
+// The transcript alone shows these landed mid-turn, with nothing recorded for the user's message.
+test('claude: a message queued into a private turn never publishes that turn, until a new one starts', () => {
+  const thread = {};
+  const continuation = pub.appendTrailer(thread, '[wc:context switch] Moved.', { show: 'private', ref: 'c' });
+  for (const source of ['[wc:from wc-x-worker] result: secret', continuation]) {
+    const raw = lines([claudeUser(source), claudeRow('Secret before'), claudeQueued('Status?'), claudeRow('Secret after'),
+      claudeQueued('And?'), claudeRow('Still secret'), claudeUser('New question'), claudeRow('Public answer')]);
+    assert.deepEqual(transcriptItems('claude', raw, thread, 'lead').map((i) => i.text), ['Status?', 'And?', 'New question', 'Public answer']);
+  }
+});
+
+test('codex: a second input inside a private turn leaves the output private', () => {
+  const message = (role, text) => ({ type: 'response_item', payload: { type: 'message', role, content: [{ type: 'input_text', text }] } });
+  const raw = lines([{ type: 'turn_context', payload: {} }, message('user', '[wc:from a] secret'), message('user', 'Status?'), message('assistant', 'Secret after')]);
+  assert.deepEqual(transcriptItems('codex', raw, {}), []);
+});
+
+test('only a mid-turn input into a turn not known to be public hides its replies', () => {
+  assert.equal(pub.inputShow({ midTurn: true, turnEnded: false, turnVisibility: undefined }), 'input');
+  assert.equal(pub.inputShow({ midTurn: true, turnEnded: false, turnVisibility: 'public' }), 'chat');
+  assert.equal(pub.inputShow({ midTurn: true, turnEnded: true, turnVisibility: 'private' }), 'chat');
+  assert.equal(pub.inputShow({ midTurn: false, turnEnded: false, turnVisibility: 'private' }), 'chat');
+  const thread = {};
+  pub.appendTrailer(thread, 'x', { show: 'input', ref: 'a' });
+  const both = pub.appendTrailer(thread, 'x', { show: 'replies', ref: 'a' });
+  assert.deepEqual(Object.values(thread.follow_publication), ['private']);
+  assert.deepEqual(transcriptItems('claude', lines([claudeUser(both), claudeRow('no')]), thread), []);
 });
