@@ -546,6 +546,7 @@ module.exports = {
     });
   },
   seed(dir, id) { c.seed(dir, usual(), 'AGENTS.md', 'codex', id); },
+  ...require('./stop-evidence').createStopEvidence({ usual, extractModelEvidence }),
   ...createManagedTurnHelpers({
     usageFrom: source => module.exports.usageFrom(source),
   }),
