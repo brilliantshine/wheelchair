@@ -1,6 +1,6 @@
 ---
 slug: long-thread-chat
-status: ready-for-review
+status: approved
 created: 2026-12-07
 ---
 
@@ -32,11 +32,19 @@ None.
 
 ## Spec
 
+```mermaid
+flowchart TD
+  A[Open a long thread] --> B[Show recent messages and active cards]
+  B -- Load older messages --> C[Add an older page and keep your place]
+  B -- Follow a message link --> D[Show the older message and nearby replies]
+  B -- New activity arrives --> E[Refresh recent messages and active cards]
+```
+
 ### Chat responses
 
 - Keep the existing parameter-free chat contract for full-history consumers, including internal assistant history and aside validation. Audit route callers, shared helpers, and `wc.js` before changing shapes. Only the main thread page opts into the compact contract for this work.
-- Start with the most recent 50 combined timeline entries. Use an older cursor with the same page size. Preserve the current renderer’s order for the unified sequence. Walk the assembled transcript rows in existing order. Before each transcript row, emit cards from the existing ordered card list while the next card timestamp is strictly earlier than the row timestamp. Emit remaining cards at the end. Use stable row identities for cursor and merge, without reordering ties or sorting transcript rows by timestamp. Perform existing sent reconciliation and peer folding before slicing. Apply the current import cutoff before page selection.
-- Use one copy of each card body in the compact response. Represent timeline rows, pins and active cards by identity when they share a body. Keep active and pinned cards plus the card-backed sidebar, files, completion and aside state available independently of their place in history. For assistant threads, keep source notices discoverable independently of the recent page through the existing source-notice index. Expose newly arrived or previously unseen notices even when their timestamp predates that page. On open or after an invalidated notice proof, discover notices independently in bounded pages. Use an independent notice change cursor or equivalent validator for warm polls to deliver changed notices without resending unchanged notice bodies. A backdated entry is a change regardless of its display timestamp. Merge by notice ID, preserve current reveal and in-viewport read marking, and keep notice metadata out of ordinary thread responses. Keep all required fields for live session state, live lead queues and ended lead summaries. Keep sent history and unrelated ended sessions server-side. Audit actual page and shared helper reads to verify the projection.
+- Start with the most recent 50 combined timeline entries. Use an older cursor with the same page size. Preserve the current renderer’s order for the unified sequence. Walk the assembled transcript rows in existing order. Before each transcript row, emit cards from the existing ordered card list while the next card timestamp is strictly earlier than the row timestamp. Emit remaining cards at the end. Use stable row identities for cursor and merge, without reordering ties or sorting transcript rows by timestamp. Perform existing sent reconciliation and peer folding before slicing. Apply the current import cutoff and the legacy renderer’s visibility rules before counting or slicing entries. Internal session-to-session cards do not count toward the 50 visible entries.
+- Use one copy of each card body in the compact response. Represent timeline rows, pins and active cards by identity when they share a body. Keep active and pinned cards plus the card-backed sidebar, files, completion and aside state available independently of their place in history. For assistant threads, keep source notices discoverable independently of the recent page through the existing source-notice index. Expose newly arrived or previously unseen notices even when their timestamp predates that page. On open or after an invalidated notice proof, discover notices independently in bounded pages. Continue opening discovery through pages of already seen notices until the first unseen notice in the existing reveal order is found or the index is exhausted. Use an independent notice change cursor or equivalent validator for warm polls to deliver changed notices without resending unchanged notice bodies. Carry removed IDs or replace the cached notice set after a reset so removed notices and their source links disappear. A backdated entry is a change regardless of its display timestamp. Merge by notice ID, preserve current reveal and in-viewport read marking, and keep notice metadata out of ordinary thread responses. Keep all required fields for live session state, live lead queues and ended lead summaries. Keep sent history and unrelated ended sessions server-side. Audit actual page and shared helper reads to verify the projection.
 - Compress eligible chat JSON when gzip is accepted. Keep identity responses for clients that do not accept gzip, merge `Vary: Accept-Encoding`, and prevent strong ETag reuse across different encoded representations. Preserve conditional 304 responses with matching validators, including current proofs and write invalidation. Key response variants by thread and normalized request parameters, including cursor or lookup mode, and bound variant storage. A full-chat validator cannot validate a compact response.
 - Bound ordinary compact poll serialization to recent or requested page entries and required metadata. Keep durable sent inputs reusable while their source revision is unchanged. Index receipt identity and coordinates and batch unmatched fallback placement so neither matching nor inserting a durable send requires a separate scan of the full transcript. Check the work on a warm single-append fixture with many durable sends, including spilled sends. Assert that the unchanged spill is not reread, and count matched receipt lookups and unmatched fallback placement work to rule out a complete timeline scan for every durable send.
 
@@ -58,7 +66,7 @@ None.
 
 - Exercise the API in `npm --prefix viewer test -- test/app-chat.test.js test/app-asides.test.js`, with assertions for unchanged legacy behavior, compact omission and deduplication, negotiated gzip/identity and 304, page boundaries and invalidation, lookup, and incremental transcript behavior. On the same long-thread fixture record the uncompressed legacy and compact body sizes and the actual gzip wire size for the compact response. Assert that compact removes the known bloat before gzip and that gzip further reduces transfer. Append a transcript row without a notice change and verify that unchanged notice bodies stay out, then add a backdated notice and verify its delivery.
 - Exercise the kept transcript contract with `bash machine/test/run.sh machine/test/service.test.js machine/test/name-guard.test.js`. Add regression coverage for append-only range reads, reset/truncation detection and legacy response behavior.
-- Exercise a long conversation in `npm --prefix viewer run test:browser -- test/app-chat-stability.spec.js test/app-asides.spec.js test/app-assistant.spec.js`. Add coverage for bounded initial DOM, anchor-preserving older loads, a more-than-one-page poll gap, late backdated assistant notices, an old card answered or replaced in another tab, deep links to unloaded history, pending/queue reconciliation and import cutoffs. Include the scroll spec in `viewer/test/firefox-specs.js`. Use the isolated server helper.
+- Exercise a long conversation in `npm --prefix viewer run test:browser -- test/app-chat-stability.spec.js test/app-asides.spec.js test/app-assistant.spec.js`. Add coverage for bounded initial DOM, anchor-preserving older loads, a more-than-one-page poll gap, late backdated assistant notices, unseen notices behind an all-seen discovery page, notice removal, an old card answered or replaced in another tab, and a historical withdrawal that preserves its link and note and disables its actions. Also cover deep links to unloaded history, pending/queue reconciliation and import cutoffs. Include the scroll spec in `viewer/test/firefox-specs.js`. Use the isolated server helper.
 - Update the relevant thread guide entry and its index for loading older messages and the reach of browser find. Update directory routers if ownership or their file-role descriptions change.
 
 ## Accepted Risks
@@ -120,12 +128,16 @@ None.
 
 **Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `f0dd78a8df62b005aa89ae34418c28c4fb105bca`. **State:** reserved.
+**Input:** `f0dd78a8df62b005aa89ae34418c28c4fb105bca`. **Outcome:** clean.
 
 **Changed since Round 2 (`4d9fa35bc`):** Preserve withdrawn history rows, specify existing interleaving order, send only changed assistant notices on warm polls, cover unmatched durable send placement, and measure compression on the same fixture.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Mechanics | minor | Internal cards can consume visible page slots. | upheld | Apply existing visibility rules before counting. |
+| Mechanics | minor | Opening reveal can stop after a page of seen notices. | upheld | Continue until the first unseen notice or exhaustion, and cover the path in the browser test. |
+| Mechanics | minor | Removed notices can survive in the warm browser cache. | upheld | Carry removals or replace the cached set after a reset. |
+| Mechanics | minor | Withdrawal behavior lacks a targeted paginated-card regression. | upheld | Check the older card’s note, link and disabled actions. |
 
 ## Prior Work
 
@@ -138,3 +150,5 @@ None.
 |---|-----------|--------------------|------|------------|------------|--------|
 
 ## Log
+
+- Ready check before approval. Hub session listing responded. The hub and machine services are active and started together from the same canonical checkout. Both configured reviewer CLIs recently ran there, and Codex preflight passed. The app reruns its service version and login checks on Start building.
