@@ -786,6 +786,7 @@ flowchart TD
 | T11 | Check first application of an expired predecessor limit | viewer/test/app-lead-receipt-limits.test.js | sub-lead | wc-270b86cb6061-sub-lead | `node --test viewer/test/app-lead-receipt-limits.test.js` | in_progress |
 | T12 | Check terminal effects and sent history through both service restarts | viewer/test/app-codex-missed-turn-end.test.js after hub lane merges | sub-lead | wc-270b86cb6061-sub-lead | real isolated hub and machine with fake tmux and rollout records | in_progress |
 | T14 | tricky — Provider transcript coordinates for visible receipt history | connectors/hub-common.js, Claude, Codex, Antigravity and Kimi connector hub halves and their chat parser tests | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-14 | connector chat parser tests | done |
+| T15 | tricky — Preserve original provider run in Send now acceptance | Claude, Antigravity and Codex connector machine halves and machine/test/lead-send-now-evidence.test.js | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-15 | provider evidence and source bridge tests | in_progress |
 
 ## Log
 
@@ -822,3 +823,4 @@ flowchart TD
 - 2026-12-06 — Choice: T3, hook bridge: authorize transcript snapshot paths against the recorded launch, and retain an observation-linked reading when it applies to that account and pane.
 - 2026-12-06 — T14 accepted (band: self): reran 135 related viewer tests and the final coordinate fixture. Scope checks reject turn-only matches and conflicting UUIDs. The hub still has to use the matcher on the exact original session and remove parser metadata before publishing chat.
 - 2026-12-06 — Choice: T14, transcript coordinates: retain parser-private record offsets and map Codex input evidence to the rendered human row only when the occurrence is unique in its bound turn.
+- 2026-12-06 — T15 dispatched after finding that Claude and Codex checked the accepted turn field while the operation only had its intended turn field before acceptance. The worker is testing same-run, queued successor, and ambiguous-input evidence on the existing provider paths.
