@@ -77,6 +77,80 @@
     if (content > max) msgEl.style.overflowY = 'auto';
   }
   let data = null;
+  // The displayed interval and the most recent server page have independent cursors.
+  let compactView = null, compactLatest = null, compactBehind = false, viewEpoch = 0, olderBusy = false;
+  const olderButton = $('load-older');
+  const cutoffOf = (out) => JSON.stringify(out.thread.imported || null);
+  function compactData(out, view) {
+    const bodies = { ...view.bodies, ...out.card_bodies };
+    const rows = view.rows;
+    const items = rows.filter((r) => r.item).map((r) => r.item);
+    const timelineCards = rows.filter((r) => r.card_id).map((r) => bodies[r.card_id]).filter(Boolean);
+    const ids = new Set([...timelineCards.map((c) => c.id), ...(out.active || []), ...(out.pinned || []), ...Object.keys(out.replacement_targets || {})]);
+    return { ...out, items, cards: [...ids].map((id) => bodies[id]).filter(Boolean), pinned: (out.pinned || []).map((id) => bodies[id]).filter(Boolean), _rows: rows, _timelineCards: timelineCards, _bodies: bodies };
+  }
+  function pageView(out) { return { rows: out.page.rows, older: out.page.older, newer: out.page.newer, revision: out.page.revision, cutoff: cutoffOf(out), bodies: { ...out.card_bodies } }; }
+  function updateOlderButton(error = '') {
+    olderButton.hidden = !compactView || !compactView.older;
+    olderButton.disabled = olderBusy;
+    olderButton.textContent = olderBusy ? 'Loading older messages…' : error ? 'Retry loading older messages' : 'Load older messages';
+    olderButton.title = error;
+  }
+  async function compactPage(mode, value) {
+    const params = new URLSearchParams({ compact: '1', [mode]: value });
+    const res = await fetch(T + '/chat?' + params);
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) { const error = new Error(out.detail || out.error || 'http ' + res.status); error.status = res.status; throw error; }
+    return out;
+  }
+  function installView(view) {
+    compactView = view;
+    compactBehind = Boolean(view.newer || (compactLatest && view.rows.at(-1)?.key !== compactLatest.page.rows.at(-1)?.key));
+    data = compactData(compactLatest, view);
+    updateOlderButton();
+  }
+  async function loadOlder() {
+    if (!compactView || !compactView.older || olderBusy) return;
+    const before = compactView, epoch = viewEpoch, place = chatPlace(true);
+    olderBusy = true; let failure = ''; updateOlderButton();
+    try {
+      const out = await compactPage('older', before.older);
+      if (epoch !== viewEpoch || compactView !== before || cutoffOf(out) !== before.cutoff || out.page.revision !== before.revision) return;
+      const page = pageView(out), existing = new Set(before.rows.map((r) => r.key));
+      installView({ ...before, rows: [...page.rows.filter((r) => !existing.has(r.key)), ...before.rows], older: page.older, bodies: { ...before.bodies, ...page.bodies } });
+      sigs.chat = null; render({ keepPlace: true }); restorePlace({ ...place, near: false });
+    } catch (e) { failure = e.message; }
+    finally { olderBusy = false; updateOlderButton(failure); }
+  }
+  olderButton.addEventListener('click', loadOlder);
+  async function refreshInterval(previous, latest, epoch) {
+    const keys = previous.rows.map((r) => r.key);
+    let anchor = null;
+    for (const key of keys) {
+      try { anchor = await compactPage('row', key); break; }
+      catch (e) { if (e.status !== 404) throw e; }
+    }
+    if (!anchor) return null;
+    if (epoch !== viewEpoch || cutoffOf(anchor) !== cutoffOf(latest) || anchor.page.revision !== latest.page.revision) return false;
+    let view = pageView(anchor);
+    const valid = (out) => epoch === viewEpoch && cutoffOf(out) === view.cutoff && out.page.revision === view.revision;
+    // Walk both sides until all surviving old rows are covered, including insertions at seams.
+    for (const direction of ['older', 'newer']) {
+      let steps = 0;
+      while (view[direction] && steps++ <= Math.ceil(keys.length / 50) + 1) {
+        const present = new Set(view.rows.map((r) => r.key));
+        const boundary = direction === 'older' ? keys.findIndex((k) => present.has(k)) : keys.findLastIndex((k) => present.has(k));
+        if (direction === 'older' ? boundary <= 0 : boundary >= keys.length - 1) break;
+        const out = await compactPage(direction, view[direction]);
+        if (!valid(out)) return false;
+        const page = pageView(out), have = new Set(view.rows.map((r) => r.key));
+        const rows = page.rows.filter((r) => !have.has(r.key));
+        view = { ...view, rows: direction === 'older' ? [...rows, ...view.rows] : [...view.rows, ...rows], [direction]: page[direction], bodies: { ...view.bodies, ...page.bodies } };
+        if (!rows.length) break;
+      }
+    }
+    return view;
+  }
   let uploading = false;
   function guardApi() { return window.wcCredentialGuard || { containsCredential: () => false, stripCredentials: (s) => String(s || '') }; }
   function hasCredential(text) { return guardApi().containsCredential(text); }
@@ -413,7 +487,7 @@
   }
   // Where the reader is in the chat: whether it is near the bottom, and the viewport offset of
   // every chat entry on screen. Taken before anything above the chat changes in an update.
-  function chatPlace() {
+  function chatPlace(forceAnchor = false) {
     const near = window.innerHeight + window.scrollY >= document.body.scrollHeight - 80;
     const seen = [];
     // The sticky header, dead-lead bar and pins cover the top, and the composer covers the bottom: rows under them are not on screen.
@@ -422,7 +496,7 @@
     const composer = $('composer');
     const cb = composer && !composer.hidden ? composer.getBoundingClientRect() : null;
     const visibleBottom = cb && cb.height > 0 ? Math.min(window.innerHeight, cb.top) : window.innerHeight;
-    if (!near && chatEl) for (const node of chatEl.children) {
+    if ((!near || forceAnchor) && chatEl) for (const node of chatEl.children) {
       if (!node.dataset.key) continue;
       const r = node.getBoundingClientRect();
       if (r.bottom > covered && r.top < visibleBottom) seen.push([node.dataset.key, r.top]);
@@ -1549,13 +1623,16 @@
     if (seenCutoff !== undefined && seenCutoff !== cutoffNow) pending = [];
     if (seenCutoffKey !== undefined && seenCutoffKey !== cutoffKey) chatEl.textContent = '';
     seenCutoff = cutoffNow; seenCutoffKey = cutoffKey;
-    reconcilePending(items);
-    const cards = data.cards.filter((c) => sinceImport(c.created_at || c.at));
+    if (data._rows) { const delivered = new Set(data.delivered || []); pending = pending.filter((p) => !p.id || !delivered.has(p.id)); }
+    else reconcilePending(items);
+    const cards = (data._timelineCards || data.cards).filter((c) => sinceImport(c.created_at || c.at));
     const pinned = pinnedIds();
     const entries = [];
     const used = new Map();
     const uniq = (base) => { const n = (used.get(base) || 0) + 1; used.set(base, n); return base + '#' + n; };
-    const itemKey = (item) => item.type + ':' + (item.id || '') + item.at + ':' + String(item.text || item.title || '').slice(0, 60);
+    const rowKey = new Map((data._rows || []).filter((r) => r.item).map((r) => [r.item, r.key]));
+    const rowOrder = new Map((data._rows || []).map((r, i) => [r.item || r.card_id, i]));
+    const itemKey = (item) => rowKey.get(item) || item.type + ':' + (item.id || '') + item.at + ':' + String(item.text || item.title || '').slice(0, 60);
     const leadName = () => thread().assistant ? 'Assistant' : thread().project_lead ? thread().title : thread().lead_name || 'Lead';
     // Who wrote the next message: the lead's first letter in a circle, then its name.
     // A sibling, not inside the bubble: asides measure offsets in the bubble's text.
@@ -1571,7 +1648,7 @@
     const inlineReplacements = new Set();
     const cardsBefore = (when) => {
       while (next < cards.length) {
-        const cardAt = Date.parse(cards[next].at);
+        const cardAt = data._rows ? rowOrder.get(cards[next].id) : Date.parse(cards[next].at);
         if (when !== undefined && !(cardAt < when)) break;
         const card = cards[next++];
         if (!CARD_KINDS.has(card.kind) || inlineReplacements.has(card.id)) continue;
@@ -1595,11 +1672,13 @@
       }
     }
     const replacementByHumanIdx = new Map();
-    for (const c of cards) {
+    for (const c of (data._rows ? data.cards : cards)) {
       if (c.kind !== 'private_secret' || c.retracted_at) continue;
       const cd = (c.data && typeof c.data === 'object') ? c.data : c;
       const cState = cd.state || c.state || 'unavailable';
       if (cd.replaces_exposed_key !== true || cState !== 'waiting' || !cd.code) continue;
+      const target = data.replacement_targets && data.replacement_targets[c.id];
+      if (data._rows) { const idx = items.findIndex((it) => rowKey.get(it) === target); if (idx >= 0) replacementByHumanIdx.set(idx, c); continue; }
       const cardAt = Date.parse(c.at);
       let match = null;
       for (const h of exposedHumans) {
@@ -1613,7 +1692,7 @@
     }
     for (let itemIdx = 0; itemIdx < items.length; itemIdx++) {
       const it = items[itemIdx];
-      cardsBefore(Date.parse(it.at));
+      cardsBefore(data._rows ? rowOrder.get(it) : Date.parse(it.at));
       const base = itemKey(it);
       if (it.type === 'human') {
         const parts = splitAttached(it.card ? '' : it.text);
@@ -3607,7 +3686,7 @@
       // text while submitting it, and that card still needs to show the saved answer.
       prunePrivateSecretForms();
       schedulePrivateEntryExpiry();
-      const chatSig = JSON.stringify([data.items, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), Boolean(t.restart_send_now_blocked), t.imported, t.kept_files, data.cards, data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.cards.filter((c) => c.kind === 'private_secret').map((c) => [c.id, isEligiblePrivateRequest(c)]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, Object.entries(privateSecretForms).map(([id, f]) => [id, f.mode, f.error, f.openedRaw]), privateEntryStorageRev, privateEntryExpiryTick, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
+      const chatSig = JSON.stringify([data.items, data._rows, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), Boolean(t.restart_send_now_blocked), t.imported, t.kept_files, data.cards, data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.cards.filter((c) => c.kind === 'private_secret').map((c) => [c.id, isEligiblePrivateRequest(c)]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, Object.entries(privateSecretForms).map(([id, f]) => [id, f.mode, f.error, f.openedRaw]), privateEntryStorageRev, privateEntryExpiryTick, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
       // An import moving the cutoff (or a hand-off starting) must not wait for the selection:
       // what came before the import has to leave the chat at once.
       const cutoff = JSON.stringify([t.imported && t.imported.at, Boolean(t.handed_off)]);
@@ -3724,7 +3803,10 @@
       const sentEtag = data && chatEtags[id] ? chatEtags[id] : null;
       const headers = {};
       if (sentEtag) headers['If-None-Match'] = sentEtag;
-      const res = await fetch(T + '/chat', Object.keys(headers).length ? { headers } : undefined);
+      const params = new URLSearchParams({ compact: '1' });
+      const pendingIds = [...new Set(pending.map((p) => p.id).filter(Boolean))].sort().slice(0, 100);
+      if (pendingIds.length) params.set('pending', pendingIds.join(','));
+      const res = await fetch(T + '/chat?' + params, Object.keys(headers).length ? { headers } : undefined);
       if (res.status === 304) {
         if (data && (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq)) return false;
         const etag = res.headers.get('etag');
@@ -3748,7 +3830,26 @@
       if (data && (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq)) return false;
       const etag = res.headers.get('etag');
       if (etag) chatEtags[id] = etag; else delete chatEtags[id];
-      data = out;
+      if (out.page && Array.isArray(out.page.rows)) {
+        const latest = pageView(out), previous = compactView;
+        compactLatest = out;
+        if (!previous || previous.cutoff !== latest.cutoff) { viewEpoch++; installView(latest); }
+        else if (previous.revision !== latest.revision) {
+          const reconcileEpoch = ++viewEpoch;
+          const refreshed = await refreshInterval(previous, out, reconcileEpoch);
+          if (reconcileEpoch !== viewEpoch) return false;
+          if (refreshed === false) { delete chatEtags[id]; return false; }
+          installView(refreshed || latest);
+        } else {
+          const at = previous.rows.findIndex((r) => latest.rows.some((n) => n.key === r.key));
+          if (at >= 0) {
+            const latestKeys = new Set(latest.rows.map((r) => r.key));
+            const first = previous.rows.findIndex((r) => latestKeys.has(r.key));
+            installView({ ...previous, rows: [...previous.rows.slice(0, first), ...latest.rows], newer: latest.newer, bodies: { ...previous.bodies, ...latest.bodies } });
+          } else if (chatPlace().near) { viewEpoch++; installView(latest); }
+          else installView(previous);
+        }
+      } else { viewEpoch++; compactView = compactLatest = null; compactBehind = false; data = out; updateOlderButton(); }
       if (!draftFilesLoaded) loadDraftFiles();
       const waiting = waitingEntries();
       for (const [key, rec] of pendingRecoveries) {
@@ -3766,7 +3867,7 @@
       }
       showError('');
       clearCoveredCommandRefreshes(refreshAtStart);
-      for (const c of out.cards) if (c.kind === 'command' && !['waiting', 'starting', 'running'].includes(c.state)) delete cardErrors[c.id];
+      for (const c of data.cards) if (c.kind === 'command' && !['waiting', 'starting', 'running'].includes(c.state)) delete cardErrors[c.id];
       const key = out.thread.handed_off && JSON.stringify(out.thread.handed_off);
       if (key && key !== handoffKey) {
         try { const response = await fetch(T + '/handoff'); const state = await response.json(); if (!response.ok) throw new Error(state.detail || state.error || 'http ' + response.status); handoffState = state; handoffKey = key; } catch (e) { handoffState = { state: 'inspect-failed', at: out.thread.handed_off.at }; handoffKey = key; }
@@ -3903,24 +4004,27 @@
   }
   function syncJump() {
     const fromBottom = document.body.scrollHeight - (window.innerHeight + window.scrollY);
-    latestJump.hidden = fromBottom < window.innerHeight * 2;
+    latestJump.hidden = !compactBehind && fromBottom < window.innerHeight * 2;
     const chatCard = decisionInChat();
-    if (!chatCard) { decisionJump.hidden = true; return; }
+    if (!chatCard) { decisionJump.hidden = !decisionId; return; }
     const bottom = Math.min(window.innerHeight, composerEl.getBoundingClientRect().top);
     const pinnedCard = pinnedEl.querySelector('#card-' + CSS.escape(decisionId));
     const list = pinnedCard?.parentElement.getBoundingClientRect();
     decisionJump.hidden = cardInView(chatCard, noticeViewportTop(), bottom)
       || Boolean(list && cardInView(pinnedCard, list.top, Math.min(list.bottom, bottom)));
   }
-  decisionJump.addEventListener('click', () => {
-    const card = decisionInChat();
+  decisionJump.addEventListener('click', async () => {
+    let card = decisionInChat();
+    if (!card && compactView && decisionId) {
+      try { const epoch = ++viewEpoch; const out = await compactPage('card', decisionId); if (epoch !== viewEpoch || cutoffOf(out) !== compactView.cutoff || out.page.revision !== compactLatest.page.revision) return; installView(pageView(out)); sigs.chat = null; render({ keepPlace: true }); card = decisionInChat(); } catch (e) { showError('Could not load the decision: ' + e.message); }
+    }
     if (!card) return;
     card.tabIndex = -1;
     card.focus({ preventScroll: true });
     card.scrollIntoView({ block: 'start' });
     syncJump();
   });
-  latestJump.addEventListener('click', () => { window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }); });
+  latestJump.addEventListener('click', () => { if (compactLatest && compactView && compactBehind) { viewEpoch++; installView(pageView(compactLatest)); sigs.chat = null; render(); } window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }); });
   window.addEventListener('scroll', syncJump, { passive: true });
   window.addEventListener('resize', syncJump);
   pinnedEl.addEventListener('scroll', syncJump, { capture: true, passive: true });
