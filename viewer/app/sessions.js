@@ -2251,6 +2251,26 @@ async function stopSession(hub, thread, caller, name) {
   return stopManagedSession(hub, thread, target);
 }
 
+// Receipt-dependent stop transitions require a fresh, unambiguous listing of the original
+// session while the thread lock is held. A missing record or unknown tmux state is not proof.
+function legacyStopNeedsProof(thread, target) {
+  if (target.role !== 'lead') return false;
+  const queue = target.queue?.length ? target.queue : (thread.queues?.[target.name] || []);
+  return Boolean(target.legacy_completion_hold || queue.some(entry => entry.submit_id && entry._lead_input?.protocol === 'legacy')
+    || (leadInput.hasUnresolvedSessionReceipt(thread, target) && !leadInput.hasUnresolvedEnrolledReceipt(thread, target)));
+}
+
+function exactStopped(listed, name) {
+  if (!Array.isArray(listed)) return false;
+  const matches = listed.filter(item => item && item.name === name);
+  return matches.length === 1 && matches[0].running === false;
+}
+
+async function confirmOriginalStopped(hub, thread, target) {
+  try { return exactStopped(await hub.call(thread.machine, '/v1/sessions', 'GET'), target.name); }
+  catch { return false; }
+}
+
 // The caller holds the thread lock. Authorization is checked by sessionRequest; export
 // stops its own sessions through the same lifecycle without needing a session caller.
 async function stopManagedSession(hub, thread, target) {
@@ -2259,8 +2279,11 @@ async function stopManagedSession(hub, thread, target) {
   if (target.status !== 'waiting') {
     result = await hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(target.name)}`, 'DELETE');
     if (result?.pending) return result;
-    if (result?.end_reason) target.end_reason = result.end_reason;
   }
+  if (legacyStopNeedsProof(thread, target) && !(await confirmOriginalStopped(hub, thread, target))) {
+    throw appError(409, `cannot confirm ${target.name} stopped; try again`);
+  }
+  if (result?.end_reason) target.end_reason = result.end_reason;
   target.ended_at = new Date().toISOString();
   endTurn(target, target.ended_at);
   target.live = false;
@@ -2377,6 +2400,7 @@ async function pollDead(hub) {
         }
         const recover = [];
         for (const target of missing(thread, fresh)) {
+          if (legacyStopNeedsProof(thread, target) && !exactStopped(confirming, target.name)) continue;
           if (thread.project_lead && target.role === 'lead') recover.push(thread.id);
           target.end_reason = confirming.find((item) => item.name === target.name)?.end_reason;
           target.ended_at = new Date().toISOString();
@@ -2517,7 +2541,9 @@ async function reconcileLeadThread(hub, thread) {
 
   for (const target of thread.sessions || []) {
     if (target.role !== 'lead') continue;
-    if (leadInput.retireStoppedLegacyHold(target)) changed = true;
+    if (target.legacy_completion_hold && target.live === false
+        && await confirmOriginalStopped(hub, thread, target)
+        && leadInput.retireStoppedLegacyHold(target)) changed = true;
     const res = await leadInput.reconcileSessionReceipts(hub, thread, target, {
       applyCompletion,
       reconcileLegacyEntry: async (h, t, tgt, entry) => {

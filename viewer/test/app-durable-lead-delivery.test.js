@@ -1834,6 +1834,54 @@ test('mixed-version admission guard: malformed/unversioned 200 and 404/501 with 
   }
 });
 
+test('R5-A: stop requires exact independent evidence before releasing a legacy turn', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 60000 });
+  const { MachineService } = require('../../machine/service.js');
+  const sessions = require('../app/sessions.js');
+  const threads = require('../app/threads.js');
+  try {
+    const m = new MachineService({ stateDir: path.join(h.root, 'real-stop-machine'), pasteSettleMs: 0 });
+    const name = h.leadName;
+    m.sessions[name] = { name, role: 'lead', status: 'ready', provider: 'claude', account: 'default-claude', cli: 'claude', thread_id: h.threadId };
+    let running = true;
+    m.liveTmux = () => new Set(running ? [name] : []);
+    m.tmux = args => ({ ok: args[0] !== 'kill-session' || !running, status: running && args[0] === 'kill-session' ? 1 : 0, stdout: '', stderr: '' });
+    const originalCall = h.hub.client.call.bind(h.hub.client);
+    let listing = () => m.sessionList();
+    h.hub.client.call = async (machine, route, method, body, timeout) => {
+      if (route === `/v1/sessions/${name}/submit` && method === 'POST') return m.submit(name, body.text, { submitId: body.submit_id });
+      if (route === `/v1/sessions/${name}` && method === 'DELETE') return (await m.stop(name)) || { ok: true };
+      if (route === '/v1/sessions' && method === 'GET') return listing();
+      return originalCall(machine, route, method, body, timeout);
+    };
+    await h.hub.withThread(h.threadId, async () => {
+      const thread = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(thread, name, 'Original accepted turn', 'user');
+    });
+    const stop = () => h.hub.withThread(h.threadId, async () => {
+      const thread = await h.hub.thread(h.threadId);
+      return sessions.stopManagedSession(h.hub, thread, thread.sessions[0]);
+    });
+    for (const getListing of [() => m.sessionList(), () => [], () => [{ name }], () => { throw new Error('unreachable'); }]) {
+      listing = getListing;
+      await assert.rejects(stop(), { status: 409 });
+      const lead = (await h.hub.thread(h.threadId)).sessions[0];
+      assert.equal(lead.live, true);
+      assert.ok(lead.legacy_completion_hold);
+      await assert.rejects(h.hub.withThread(h.threadId, () => threads.archive(h.hub, h.threadId)), { status: 409 });
+      assert.equal(h.machineState.archiveCalls, 0);
+    }
+    running = false;
+    listing = () => m.sessionList();
+    await stop();
+    const lead = (await h.hub.thread(h.threadId)).sessions[0];
+    assert.equal(lead.live, false);
+    assert.equal(lead.legacy_completion_hold, undefined);
+    await h.hub.withThread(h.threadId, () => threads.archive(h.hub, h.threadId));
+    assert.equal(h.machineState.archiveCalls, 1);
+  } finally { await h.close(); }
+});
+
 test('R3-D: accepted legacy turn holds Archive through restart until its completion', { timeout: 20000 }, async () => {
   const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 5000 });
   const routes = require('../app/routes.js');
