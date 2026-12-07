@@ -3306,7 +3306,6 @@ class MachineService {
         const { prepared: ignoredPrepared, ...eventBody } = payload;
         const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${kind}`, 'POST', { [HUB_HEADER]: await this.secret() }, kind === 'events' ? eventBody : payload);
         const trackedClear = kind === 'events' && payload.type === 'prompt-cleared' && Boolean(payload.legacy_prompt_id);
-        if (trackedClear && (response.status === 408 || response.status === 429)) continue;
         if (response.status >= 200 && response.status < 300) {
           if (trackedClear) {
             let answer = null;
