@@ -5,6 +5,10 @@ const { stripStyleTrailer, renderTurn, matchTranscriptRecord, stripPrivateChatFi
 
 // Cache only a successfully read spill whose file identity was stable across the read.
 const caches = new WeakMap();
+const deliveryTimes = new WeakMap();
+const renderedEntries = new WeakMap();
+const matchedEntries = new WeakMap();
+const deliveredAt = (item) => deliveryTimes.get(item);
 async function sentInputs(hub, thread) {
   const state = hub?.state;
   let cache = state && caches.get(state);
@@ -27,8 +31,9 @@ async function sentInputs(hub, thread) {
       }
     } catch { spilled = []; proved = false; }
   } else { revision = 'no-store'; proved = true; }
-  const sentKey = JSON.stringify(thread.sent || []);
   const old = cache?.get(thread.id);
+  if (proved && old?.revision === revision && old.sent === thread.sent && (!thread.sent || Object.isFrozen(thread.sent))) return old.entries;
+  const sentKey = JSON.stringify(thread.sent || []);
   if (proved && old?.revision === revision && old.sentKey === sentKey) return old.entries;
   const byKey = new Map();
   for (const entry of [...spilled, ...(thread.sent || [])]) {
@@ -43,8 +48,43 @@ async function sentInputs(hub, thread) {
     });
   }
   const entries = [...byKey.values()];
-  if (proved && cache) cache.set(thread.id, { revision, spilled, sentKey, entries });
+  if (proved && cache) {
+    cache.delete(thread.id);
+    cache.set(thread.id, { revision, spilled, sent: thread.sent, sentKey, entries });
+    if (cache.size > 256) cache.delete(cache.keys().next().value);
+  }
   return entries;
+}
+
+function sentRow(entry, thread) {
+  const context = JSON.stringify([thread.parent, thread.parent_title]);
+  const cached = renderedEntries.get(entry);
+  if (cached?.context === context) return cached.row;
+  const [rendered] = renderTurn({ human: entry.visible_text || entry.text, replies: [], at: entry.at }, thread);
+  const row = rendered ? Object.freeze({
+    ...rendered,
+    id: entry.queue_id || entry.submit_id,
+    ...(entry.queue_id ? { queue_id: entry.queue_id } : {}),
+    submit_id: entry.submit_id,
+    ...(entry.to ? { to: entry.to } : {}),
+  }) : null;
+  if (row) deliveryTimes.set(row, entry.at);
+  renderedEntries.set(entry, { context, row });
+  return row;
+}
+
+function matchedRow(item, entry) {
+  const cached = Object.isFrozen(item) && matchedEntries.get(item);
+  if (cached?.entry === entry) return cached.row;
+  const row = Object.freeze({
+    ...stripPrivateChatFields(item),
+    id: entry.queue_id || entry.submit_id,
+    ...(entry.queue_id ? { queue_id: entry.queue_id } : {}),
+    submit_id: entry.submit_id,
+  });
+  deliveryTimes.set(row, entry.at);
+  if (Object.isFrozen(item)) matchedEntries.set(item, { entry, row });
+  return row;
 }
 
 function bindingCompatibleWithSession(entry, s) {
@@ -85,7 +125,7 @@ function flatten(n, out) { if (!n) return; flatten(n.left, out); out.push(n.row)
 async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats) {
   const entries = await sentInputs(hub, thread);
   if (!entries.length) return transcriptItemsList.map(stripPrivateChatFields);
-  const result = transcriptItemsList.map((item) => ({ ...item }));
+  const result = transcriptItemsList.slice();
   const uuid = new Map(), offset = new Map(), ordinal = new Map();
   for (let i = 0; i < result.length; i++) {
     const item = result[i], c = item._transcript_record;
@@ -101,9 +141,8 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats) {
   for (const item of result) { const t = Date.parse(item.at); if (Number.isFinite(t)) high = Math.max(high, t); prefix.push(high); }
   let serial = 0;
   for (const entry of entries) {
-    const rendered = renderTurn({ human: stripStyleTrailer(entry.visible_text || entry.text), replies: [], at: entry.at }, thread);
-    if (!rendered.length) continue;
-    const stableId = entry.queue_id || entry.submit_id;
+    const row = sentRow(entry, thread);
+    if (!row) continue;
     const coord = entry.transcript_record || thread._receipt_transcript_records?.[entry.submit_id] || null;
     const session = entry.to ? sessions.get(entry.to) : null;
     const fallback = entry.receipt_binding?.cli_session_id || entry.receipt_binding?.agy_conversation_id || session?.cli_session_id || session?.agy_conversation_id || null;
@@ -121,13 +160,10 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats) {
       }
     }
     if (matched !== undefined) {
-      used.add(matched); const item = result[matched];
-      if (stableId) item.id = stableId;
-      if (entry.queue_id) item.queue_id = entry.queue_id;
-      item.submit_id = entry.submit_id;
+      used.add(matched);
+      result[matched] = matchedRow(result[matched], entry);
       continue;
     }
-    const row = { ...rendered[0], id: stableId, ...(entry.queue_id ? { queue_id: entry.queue_id } : {}), submit_id: entry.submit_id, ...(entry.to ? { to: entry.to } : {}) };
     const parsed = Date.parse(row.at), time = Number.isFinite(parsed) ? parsed : -Infinity;
     let lo = 0, hi = result.length;
     if (Number.isFinite(parsed)) while (lo < hi) { if (stats) stats.placementSteps++; const mid = (lo + hi) >>> 1; if (prefix[mid] > parsed) hi = mid; else lo = mid + 1; }
@@ -144,4 +180,4 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats) {
   return out.map(stripPrivateChatFields);
 }
 
-module.exports = { mergeDurableSentItems };
+module.exports = { mergeDurableSentItems, deliveredAt };
