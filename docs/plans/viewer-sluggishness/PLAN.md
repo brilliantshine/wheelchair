@@ -129,6 +129,7 @@ Keep application changes in the viewer. Update its router and API contract where
 | R7 | Avoid duplicate sent bubble when the transcript arrives first | Thread page and focused browser regression | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-18 | Approved browser pair and Send now tests | done |
 | R8 | Cite attachment recovery and verify final guide anchors | Guide Source lines after R7 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-19 | Source check and name guard | done |
 | R9 | Preserve distinct overlapping Send now occurrences | Thread page and focused browser regression | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-20 | Approved browser pair and Send now tests | done |
+| R10 | Reconcile overlapping sends by confirmed outcome | Thread page and focused browser regression | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-21 | Approved browser pair, focused Send now and real HTTP in both browsers | in_progress |
 
 ## Log
 
@@ -190,3 +191,5 @@ Keep application changes in the viewer. Update its router and API contract where
 - 2026-12-06 — Verification 4 confirmed that an already rendered transcript stays a single bubble. A different overlap on 7cd51b32 coalesced two distinct queued IDs with equal text before either entered the transcript. All approved commands and the attachment citation passed. See REMEDIATION-4.md.
 - 2026-12-06 — R9 accepted (band: scout): Independent reruns passed the approved chat and popup pair (100), the focused Send now spec (7), and both real-HTTP ordering probes in Chromium and Firefox (4). Exact IDs remain distinct during overlapping POSTs and both occurrences reconcile in order. Diff check and the Guide source dry run are clean.
 - 2026-12-06 — Choice: R9, fixture: placed the overlap regression and route cleanup in the focused Send now spec.
+
+- 2026-12-06 — Verification 5 passed all approved suites and performance probes. A mixed-outcome Send now overlap reproduced in both browsers and passed at the comparison commit. R10 dispatched to reconcile transcript occurrences with confirmed outcomes.
