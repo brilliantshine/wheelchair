@@ -530,3 +530,25 @@ test('HTTP keys clear a legacy hold during a matching pending enrollment, then u
   assert.equal((await key({ keys: 'Enter', permission_prompt: { id: 'guarded', action: 'Allow' } })).status, 200);
   assert.equal(writes.length, 3);
 });
+
+
+test('replacement context exports refresh helpers and keeps receipt coordinates private', () => {
+  const { buildRestartContext, filterLeadQueueItems } = require('../app/threads.js');
+  const thread = emptyThread({ machine: 'hub', project: '/tmp/project' });
+  thread.sent = [
+    { source: 'user', text: 'reconciled message', receipt_binding: { id: 'private' }, transcript_record: { offset: 12 }, at: '2026-01-01' },
+    { source: 'card', text: 'card answer', receipt_binding: 'secret', transcript_record: 'secret' },
+    { source: 'app', text: 'not included' },
+  ];
+  const before = structuredClone(thread.sent);
+  const context = buildRestartContext(thread, 'assistant', []);
+  const state = JSON.parse(context.split('Thread state:\n')[1]);
+  assert.deepEqual(state.recent_messages, [
+    { source: 'user', text: 'reconciled message', at: '2026-01-01' },
+    { source: 'card', text: 'card answer' },
+  ]);
+  assert.deepEqual(thread.sent, before);
+  assert.equal(state.by, 'assistant');
+  const queue = [{ source: 'context', text: 'old context' }, { source: 'user', text: 'keep' }];
+  assert.deepEqual(filterLeadQueueItems(thread, queue), [queue[1]]);
+});

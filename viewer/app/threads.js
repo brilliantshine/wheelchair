@@ -1239,6 +1239,8 @@ module.exports = {
   press,
   publicSession,
   restartLead,
+  buildRestartContext,
+  filterLeadQueueItems,
   migrateEndedLeadQueues,
   threadBySession,
 };
