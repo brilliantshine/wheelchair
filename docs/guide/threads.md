@@ -127,10 +127,14 @@ A package coordinator can archive once every linked part owned here is archived 
 
 Source: `viewer/pages/thread.js:1384`, `viewer/pages/thread.js:1210`, `protocol/app/lead.md:1349`, `viewer/pages/thread.js:776`, `viewer/app/threads.js:511`, `viewer/app/threads.js:513`, `protocol/app/lead.md:1620`, `viewer/app/threads.js:538-560`, `viewer/app/threads.js:580`, `viewer/app/threads.js:593`, `viewer/app/threads.js:610`, `viewer/app/threads.js:617`, `viewer/pages/threads.js:229`, `viewer/app/views.js:40`, `machine/service.js:2446`, `machine/service.js:2448`, `machine/service.js:2451`, `machine/service.js:2634`, `machine/service.js:2656`, `machine/service.js:2659`, `machine/service.js:2663`, `machine/service.js:2668`, `machine/service.js:2671`, `machine/service.js:2674`
 
-### What if a Codex lead finishes a turn while messages stay queued?
+### How does Wheelchair finish and recover Codex turns?
 
-In a regular project thread with a live, ready Codex lead whose rollout is already bound, if an ordinary app-sent message or saved agent result was accepted and its turn-end notification is missed, wheelchair checks the bound rollout and pane once the lead is idle with an empty input box and resumes queued delivery automatically. If that recovered turn hit a usage limit, wheelchair holds delivery until the limit resets (without starting a live account switch) and sends `Continue.` ahead of queued messages once it expires.
+Supported managed Codex panes use a Stop hook to tell Wheelchair a turn may have ended. Wheelchair saves the notice locally and waits for Codex’s session record to confirm the outcome. If Codex continues working after an initial Stop, the spinner stays on until the turn finishes. A fresh pane can establish its session record from its first verified Stop.
 
-The startup turn, turns started before upgrading, unbound sessions, **Send now**, browser-terminal **Enter**, direct terminal inputs, and other providers stay outside this recovery. For an already stuck pre-upgrade Codex lead, let the old lead exit cleanly and then press **Restart lead** to move its waiting queue to a replacement.
+In a regular project thread with a live, ready Codex lead whose session record is already linked, Wheelchair can also recover a successful turn or a verified ordinary usage limit when Stop is missing. This applies to enrolled messages sent from the app and saved agent results. Other terminal failures and interruptions on structured Stop panes need the Stop notice. Already-running legacy panes keep their existing notification path.
+
+When a successful turn uses the last of the ordinary quota, waiting messages resume in order after reset or an independent account switch. If an ordinary limit interrupted the turn, Wheelchair queues one `Continue.` ahead of waiting work. A limit recovered from the session record waits for reset. This recovery does not start a live account switch.
+
+Scanner recovery requires an enrolled turn with an existing session record. If a pre-upgrade lead is already stuck, let it exit cleanly and press **Restart lead** to move its waiting queue to a replacement.
 
 Source: `viewer/app/sessions.js:283`, `viewer/app/sessions.js:784`, `viewer/app/sessions.js:1160`, `viewer/app/sessions.js:1858`, `viewer/app/sessions.js:1859`, `machine/lib/managed-turns.js:4`, `connectors/codex/managed-turn.js:256`, `connectors/codex/managed-turn.js:276`, `viewer/pages/thread.js:1384`
