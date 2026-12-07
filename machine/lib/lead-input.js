@@ -30,6 +30,7 @@ function isLeadInputEligible(session, manifest, adapter) {
   return Boolean(
     session &&
     session.role === 'lead' &&
+    typeof adapter?.leadInputEvidence === 'function' &&
     !manifest?.capabilities?.spend &&
     !adapter?.retryStartupEnter
   );
