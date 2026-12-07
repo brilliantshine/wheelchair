@@ -7,7 +7,13 @@ const settings = require('../app/settings.js');
 function fixture(call) {
   const target = { name: 'wc-test-lead', role: 'lead', provider: 'gemini', live: true, ready: true, turn_ended: false, queue: [] };
   const thread = { id: 'test', machine: 'machine', sessions: [target], cards: [], queues: {}, sent: [] };
-  const hub = { thread: async () => thread, save: async () => {}, withThread: async (_, fn) => fn(), call, appendSent: async () => {} };
+  const wrappedCall = async (machine, path, method, body, timeout) => {
+    if (method === 'GET' && /^\/v1\/lead-input\/[^/]+$/.test(path)) {
+      throw Object.assign(new Error('not found'), { status: 404 });
+    }
+    return call(machine, path, method, body, timeout);
+  };
+  const hub = { thread: async () => thread, save: async () => {}, withThread: async (_, fn) => fn(), call: wrappedCall, appendSent: async () => {} };
   return { target, thread, hub };
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
