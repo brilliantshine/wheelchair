@@ -1,11 +1,8 @@
 'use strict';
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 
-// Match latest chat polls, leaving compact history and notice discovery requests alone.
-const latestChat = (id) => (url) => /\/api\/threads\/[^/]+\/chat$/.test(url.pathname)
-  && (!id || url.pathname.endsWith('/' + id + '/chat'))
-  && [...url.searchParams.keys()].every((key) => key === 'compact' || key === 'pending');
+const latestChat = (id) => (url) => isChatPoll(url, id);
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
 test.beforeEach(async () => { await ctx.reset(); });
@@ -454,4 +451,36 @@ test('assistant notices reveal earlier unseen history and persist when visible',
   await expect(row).toContainText('<b>Done</b>'); await expect(row.locator('b, img')).toHaveCount(0);
   await expect(row.locator('a')).toHaveAttribute('href', '/wheelchair/app/thread?id=wc-source-1');
   await expect.poll(() => page.evaluate(key => localStorage.getItem(key), 'wc-seen-notices:' + id)).toContain('notice-old');
+});
+
+test('compact assistant discovers an unseen notice after a seen page and applies a backdated replacement', async ({ page }) => {
+  await setAssistant(page, ctx, 'on');
+  await signIn(page, ctx);
+  const id = await assistantId(page, ctx);
+  const source = await ctx.make({ cli: 'claude', title: 'Notice source' });
+  const originals = Array.from({ length: 51 }, (_, n) => ({
+    type: 'notice', id: 'discovery-' + n, at: new Date(Date.UTC(2026, 0, 1) + n * 1000).toISOString(),
+    text: n === 50 ? 'First unseen beyond the discovery page' : 'Already seen ' + n, title: 'Notice source',
+  }));
+  const announce = async (notices) => {
+    await ctx.patch(source.id, (t) => { t._assistant_notices = notices; });
+    await ctx.post(source.id, { kind: 'progress', stage: 'review', pass: 1, phase: 'checking', machines: [], choice_waiting: false });
+  };
+  await announce(originals);
+  await ctx.timedTranscript(id, Array.from({ length: 65 }, (_, n) => [
+    'human', 'Recent assistant history ' + n, new Date(Date.UTC(2026, 1, 1) + n * 1000).toISOString(),
+  ]));
+  await page.evaluate(({ id, seen }) => localStorage.setItem('wc-seen-notices:' + id, JSON.stringify(seen)), { id, seen: originals.slice(0, 50).map((notice) => notice.id) });
+
+  await page.goto(ctx.server.url + '/app/thread?id=' + id);
+  await expect(page.locator('#chat')).toContainText('Recent assistant history 64');
+  await expect(page.locator('[data-notice-id="discovery-0"]')).toHaveCount(0);
+  const unseen = page.locator('[data-notice-id="discovery-50"]');
+  await expect(unseen).toBeInViewport({ timeout: 10000 });
+  await expect(unseen).toContainText('First unseen beyond the discovery page');
+  await expect(unseen.locator('a')).toHaveAttribute('href', '/wheelchair/app/thread?id=' + source.id);
+
+  await announce([...originals.slice(0, 50), { ...originals[0], id: 'backdated-discovery', text: 'Late backdated notice', at: '2025-12-31T00:00:00.000Z' }]);
+  await expect(page.locator('[data-notice-id="backdated-discovery"]')).toContainText('Late backdated notice', { timeout: 10000 });
+  await expect(unseen).toHaveCount(0);
 });
