@@ -1,6 +1,6 @@
 ---
 slug: cap-plan-review
-status: implementing
+status: verifying
 created: 2026-12-06
 ---
 
