@@ -30,13 +30,23 @@
     return n >= 1 && n <= 65535;
   }
 
-  function hasNonDecimalIpTrick(host) {
-    if (/^[0-9]+$/.test(host)) return true;
-    const labels = host.split('.');
-    if (labels.length >= 2 && labels.every((l) => /^(?:0[xX][0-9a-fA-F]+|0[0-9]+|[0-9]+)$/.test(l))) {
-      if (labels.some((l) => /^0[xX]/.test(l) || (l.length > 1 && l.startsWith('0')))) return true;
+  function isStrictIpv4(labels) {
+    if (labels.length !== 4) return false;
+    return labels.every((l) => /^(?:0|[1-9][0-9]{0,2})$/.test(l) && Number(l) <= 255);
+  }
+
+  function isValidDnsOrIpv4Host(host) {
+    if (!host || host.length > 253 || host.startsWith('.') || host.endsWith('.') || host.includes('..')) {
+      return false;
     }
-    return false;
+    const labels = host.split('.');
+    if (labels.every((l) => /^(?:0[xX][0-9a-fA-F]+|[0-9]+)$/.test(l))) {
+      return isStrictIpv4(labels);
+    }
+    const dnsLabelRe = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
+    if (!labels.every((l) => dnsLabelRe.test(l))) return false;
+    if (labels.length >= 2 && /^[0-9]+$/.test(labels[labels.length - 1])) return false;
+    return true;
   }
 
   /**
@@ -76,11 +86,8 @@
       } else {
         hostPart = auth;
       }
-      if (!hostPart || hostPart.startsWith('.') || hostPart.endsWith('.') || hostPart.includes('..')) {
-        return reject('Enter a valid HTTPS hostname.');
-      }
-      if (hasNonDecimalIpTrick(hostPart)) {
-        return reject('Enter a standard hostname or dotted IPv4 address.');
+      if (!isValidDnsOrIpv4Host(hostPart)) {
+        return reject('Enter a valid HTTPS hostname or dotted IPv4 address.');
       }
     }
 
