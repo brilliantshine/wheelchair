@@ -466,8 +466,26 @@ test('Check Once Built: machine restart just after tmux respawn before session s
   let env2 = null;
   const pidFile = path.join(f.root, 'pane.pid');
   const bufferFile = path.join(f.root, 'tmux.buffer');
+  const composerScript = path.join(f.root, 'tmux-composer.cjs');
   const newRollout = path.join(f.root, '.wheelchair', 'accounts', 'other', f.relative);
   await write(pidFile, '1001');
+  await write(composerScript, String.raw`
+const fs = require('node:fs');
+const [action, bufferFile, rollout] = process.argv.slice(2);
+const text = fs.readFileSync(bufferFile, 'utf8');
+if (action === 'paste') {
+  fs.writeFileSync(process.env.FAKE_PANE, '› ' + text.replace(/\r?\n$/, '') + '\n');
+} else {
+  if (fs.existsSync(rollout)) {
+    const rows = [
+      { type: 'task_started', turn_id: 'turn-cob-1' },
+      { type: 'user_message', message: text },
+    ].map(payload => JSON.stringify({ timestamp: new Date().toISOString(), type: 'event_msg', payload }));
+    fs.appendFileSync(rollout, rows.join('\n') + '\n');
+  }
+  fs.writeFileSync(process.env.FAKE_PANE, '• Working (0s • esc to interrupt)\n\n› Ask Codex to do anything\n');
+}
+`);
   // Patch fake tmux to report pane_pid from pidFile, increment it on respawn-pane,
   // update the focused composer on paste-buffer, and append a bound Codex turn on Enter.
   const tmuxBin = path.join(f.env.fake.bin, 'tmux');
@@ -477,8 +495,8 @@ test('Check Once Built: machine restart just after tmux respawn before session s
     .replace('  tmux:load-buffer) cat >> "$FAKE_LOG" ;;', [
       `  tmux:respawn-pane) echo '1002' > '${pidFile}' ;;`,
       `  tmux:load-buffer) tee '${bufferFile}' >> "$FAKE_LOG"; printf '\\n' >> "$FAKE_LOG" ;;`,
-      `  tmux:paste-buffer) node -e "const fs=require('fs');const text=fs.readFileSync('${bufferFile}','utf8').replace(/\\r?\\n$/,'');fs.writeFileSync(process.env.FAKE_PANE,'› '+text+'\\n');" ;;`,
-      `  tmux:send-keys) case " $* " in *" Enter"*) node -e "const fs=require('fs');if(fs.existsSync('${newRollout}')){const text=fs.readFileSync('${bufferFile}','utf8');const now=()=>new Date().toISOString();fs.appendFileSync('${newRollout}',JSON.stringify({timestamp:now(),type:'event_msg',payload:{type:'task_started',turn_id:'turn-cob-1'}})+'\\n'+JSON.stringify({timestamp:now(),type:'event_msg',payload:{type:'user_message',message:text}})+'\\n');}fs.writeFileSync(process.env.FAKE_PANE,'• Working (0s • esc to interrupt)\\n\\n› Ask Codex to do anything\\n');" ;; esac ;;`,
+      `  tmux:paste-buffer) node '${composerScript}' paste '${bufferFile}' ;;`,
+      `  tmux:send-keys) case " $* " in *" Enter"*) node '${composerScript}' enter '${bufferFile}' '${newRollout}' ;; esac ;;`,
     ].join('\n')));
 
   t.after(async () => {
