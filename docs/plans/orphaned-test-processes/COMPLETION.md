@@ -241,3 +241,26 @@ suite secret-helper exit 0 seconds 34
 The full runner exited 0 on the independently verified commit, with every suite reporting exit 0. The machine suite passed 1,290 tests with two skips. Viewer Node passed 1,770, including the large project-read case in 39.0 seconds. Browser tests passed 2,729 with 47 skips, and the earlier arrow timeout did not recur. The original full-run failures are retained above for audit.
 
 The earlier verification 4 setup reached the host user D-Bus and fetched npm update metadata before its isolation adjustments. Subsequent checks used private bus addresses and offline npm. Destructive process signals exercised identified fixture-owned processes only. Native macOS coverage remains a CI check.
+
+## Pull request verification
+
+The first macOS CI run exposed four portability failures. The repair uses privileged mode only for internal gate and anchor shells, runs the descriptor and nested-watchdog fixtures without requiring macOS to provide flock, and compares the unusual working-directory input against a native launch of the running Node executable. Independent Linux verification passed all 70 targeted checks, both no-flock cases, and the caller-shell startup probe.
+
+The first Linux full rerun hit the existing Chromium arrow timeout and two additional fixture failures. The screen test now allows time for the fake display tools to start before the existing five-second openbox readiness deadline. The board test waits for the drag source and target to be visible after refresh. Both repairs preserve the functional assertions. An independent check passed the complete screen and board files and the focused Chromium arrow test in isolation.
+
+Full-run result for the final repair:
+
+```text
+commit 83258795e574b8fb5a3782fa5a2a153277be3529
+suite viewer-browser exit 1 seconds 1183
+suite viewer-node exit 0 seconds 424
+suite machine exit 0 seconds 745
+suite test-support exit 0 seconds 80
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 15
+suite install exit 0 seconds 36
+suite sudo-helper exit 0 seconds 8
+suite secret-helper exit 0 seconds 35
+```
+
+Only the Chromium all-graphs arrow test failed, at its 30-second Playwright timeout. The same test and timeout reproduced on the comparison commit `43ff7dd6a0daf6193ac13072a083ce24caee880d`. The full run's `baseline.txt` records the match. The Firefox board and openbox cases passed in this run.
