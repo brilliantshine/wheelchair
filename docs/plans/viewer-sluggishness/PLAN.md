@@ -130,6 +130,7 @@ Keep application changes in the viewer. Update its router and API contract where
 | R8 | Cite attachment recovery and verify final guide anchors | Guide Source lines after R7 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-19 | Source check and name guard | done |
 | R9 | Preserve distinct overlapping Send now occurrences | Thread page and focused browser regression | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-20 | Approved browser pair and Send now tests | done |
 | R10 | Reconcile overlapping sends by confirmed outcome | Thread page and focused browser regression | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-21 | Approved browser pair, focused Send now and real HTTP in both browsers | in_progress |
+| R11 | Remap Guide sources after browser reconciliation | Guide Source lines after R10 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-22 | Source check and name guard | in_progress |
 
 ## Log
 
@@ -193,3 +194,5 @@ Keep application changes in the viewer. Update its router and API contract where
 - 2026-12-06 — Choice: R9, fixture: placed the overlap regression and route cleanup in the focused Send now spec.
 
 - 2026-12-06 — Verification 5 passed all approved suites and performance probes. A mixed-outcome Send now overlap reproduced in both browsers and passed at the comparison commit. R10 dispatched to reconcile transcript occurrences with confirmed outcomes.
+
+- 2026-12-06 — R11 dispatched after the R10 browser source stabilized at `11dfe894a`. A dry run identified 52 moved Guide anchors.
