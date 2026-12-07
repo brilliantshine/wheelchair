@@ -242,6 +242,18 @@ test('duplicate replays evidence only for the same id and text', async () => {
   assert.deepEqual(await late.service.submit('wc-test', 'go ahead', { submitId: 'late' }), { ok: true, duplicate: true });
 });
 
+test('legacy proof remains separate from enrolled lead input', async () => {
+  const e = await bound('', userRow(wrapped('go ahead')));
+  assert.deepEqual(await e.service.submit('wc-test', 'go ahead', { submitId: 'legacy' }),
+    { ok: true, submit_evidence: proof('legacy') });
+  e.session.lead_input = { enrolled: true, enrollment_id: 'enrolled', receipts: {} };
+  const before = e.calls.length;
+  await assert.rejects(e.service.submit('wc-test', 'go ahead', { submitId: 'legacy' }), { status: 409 });
+  await assert.rejects(e.service.submit('wc-test', 'another', { submitId: 'new' }), { status: 409 });
+  assert.equal(e.calls.length, before);
+  assert.deepEqual(e.session.lead_input.receipts, {});
+});
+
 test('agy leadInputComposer and observeTerminalState cover idle, draft, pasteIndicator, and permission prompt', async () => {
   const connectors = require('../../connectors');
   const agy = connectors.machine('agy');
