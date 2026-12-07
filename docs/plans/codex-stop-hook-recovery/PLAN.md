@@ -50,6 +50,8 @@ created: 2026-12-06
 
 | 23 | Fix the hooks here. Move the scanner repair to its own follow-up. Supersede the earlier hook migration stub. | Collin wants this thread to deliver the original hook fix. | idea-change |
 
+| 24 | Let raw Stop admission proceed independently of outbound relay. Bound legacy HTTP delivery and preserve original limit and report evidence. | An offline hub, stalled local POST or delayed Stop must not lose evidence or hold up another pane. | review-round-10 |
+
 ## Spec
 
 ### S1. Configure and run Wheelchair’s Stop hook
@@ -83,6 +85,8 @@ Update the connector and API documentation to describe the two supported Codex t
 
 | # | What to check | Round |
 |---|---------------|-------|
+
+| 1 | Deliver two verified Stops whose provider turn IDs sort opposite their completion order. Both apply once and the provider ID stays distinct from the hub ordering field. | review-round-10 |
 
 ## Review Rounds
 
@@ -218,6 +222,19 @@ Update the connector and API documentation to describe the two supported Codex t
 **Lanes:** Intent, Gemini / gemini-4-neon. Mechanics, GPT / gpt-6.2-sol. Cross-family: yes.
 
 **Changed since the previous round:** Collin chose the structured Stop migration and clean hook exits for this thread. The scanner repair moves to a follow-up. Review the new Spec as a whole and use earlier hook findings to check which issues are already addressed.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
+| Mechanics | Major | A structured Stop could erase an earlier prepared recovery while suppressing its own completion. | upheld | Preserve existing prepared recovery, guard and retry identity. Independent lost-reply relay redesign for the scanner remains follow-up work. |
+| Mechanics | Major | Delayed Stop can revive an expired limit or allow a successor to suppress a report. | upheld | Use original observation and outcome. |
+| Mechanics | Major | Pending local verification could get stuck behind an outbound failure or delay other panes. | upheld | Admit pending Stop independently and retire raw intake after durable save. |
+| Mechanics | Major | A legacy hook can wait indefinitely for the local HTTP reply. | upheld | Bound its wait and spool for retry, with a clean-exit test. |
+| Mechanics | Minor | Check provider turn ID versus the hub ordering field. | check-once-built | Check Once Built row 1. |
+
+### Round 11 — 2026-12-06
+
+**Changed since the previous round:** Durable pending intake independently of outbound relay, legacy hook timeout, original usage and report outcome, and preserving existing prepared scanner completions while introducing Stop.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
