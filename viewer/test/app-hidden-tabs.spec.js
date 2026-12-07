@@ -4,7 +4,7 @@
 // once at once when shown, and then keep a full interval between ticks. Visibility is simulated by
 // overriding document.visibilityState; time moves only through Playwright's clock.
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
@@ -82,7 +82,7 @@ test('an aside poll pauses while hidden, and a closed aside is not polled on sho
   const now = new Date().toISOString();
   await ctx.timedTranscript(made.id, [['human', 'Hello', now], ['assistant', 'Words to discuss.', now]]);
   const aside = { id: 'a1', number: 1, anchor: { message_id: '', start: 0, end: 5, quote: 'Words' }, created_at: now, status: 'open', slot: 'standard', cli_id: 'cli', heavy_usable: true, history: [{ kind: 'ask', text: 'why', reply: 'answer' }], turn: null, failed: null };
-  await page.route('**/api/threads/*/chat', async (route) => {
+  await page.route(isChatPoll, async (route) => {
     const { response, json } = await fetchUnconditionalChat(route);
     aside.anchor.message_id = json.items.find((item) => item.role === 'assistant' || item.type === 'assistant')?.message_id || '';
     json.asides = [aside]; await fulfillChatJson(route, response, json);

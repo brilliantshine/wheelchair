@@ -3,7 +3,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn } = require('./helpers/app-threads-world');
 
 let ctx;
 const entry = (text, extra = {}) => ({ id: 'queued-' + Math.random().toString(36).slice(2), text, source: 'user', at: new Date().toISOString(), ...extra });
@@ -76,7 +76,7 @@ test('404 notices distinguish delivery and another take-back and survive polling
   });
   await page.locator('.take-back').click();
   await expect(page.locator('#take-back-note')).toContainText('That message was already sent to the lead.');
-  await page.waitForResponse(r => r.url().endsWith('/chat'));
+  await page.waitForResponse(r => isChatPoll(r.url()));
   await expect(page.locator('#take-back-note')).toBeVisible();
   await page.locator('#msg').fill('typing');
   await expect(page.locator('#take-back-note')).toBeHidden();

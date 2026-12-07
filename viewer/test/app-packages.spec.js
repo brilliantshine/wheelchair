@@ -1,4 +1,5 @@
 'use strict';
+const { isChatPoll } = require('./helpers/app-threads-world');
 const { test, expect } = require('@playwright/test');
 const { canonical, record } = require('../app/completion-merges');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
@@ -52,7 +53,7 @@ test('ordinary thread polling does not fetch package summaries', async ({ page }
   await signIn(page, ctx);
   await page.goto('about:blank');
   let chats = 0, lists = 0;
-  page.on('request', r => { if (r.url().includes(`/threads/${made.id}/chat`)) chats++; if (r.url().includes('/threads?view=list')) lists++; });
+  page.on('request', r => { if (isChatPoll(r.url(), made.id)) chats++; if (r.url().includes('/threads?view=list')) lists++; });
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   await expect.poll(() => chats, { timeout: 12000 }).toBeGreaterThanOrEqual(1);
   await expect.poll(() => lists, { timeout: 12000 }).toBeGreaterThanOrEqual(1);
