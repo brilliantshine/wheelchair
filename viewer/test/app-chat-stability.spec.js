@@ -820,6 +820,7 @@ test('failed Send now POST followed by unchanged 304 restores Send now without r
 
 test('successful Send now held until transcript poll renders leaves one human bubble across matching 304s', async ({ page }) => {
   const made = await ctx.make({ cli: 'claude' });
+  ctx.enrollForSendNow(made.sessions[0]);
   const text = 'Already shown at POST settlement';
   const at = new Date().toISOString();
   await installChatSigCounter(page, text);
@@ -847,11 +848,19 @@ test('successful Send now held until transcript poll renders leaves one human bu
     const remote = ctx.machine.sessions.get(made.sessions[0].name);
     remote.transcript = JSON.stringify({
       type: 'user',
+      uuid: 'input-1',
       origin: { kind: 'human' },
       timestamp: at,
       message: { role: 'user', content: text },
     }) + '\n';
     await expect(page.locator('#chat .human:not(.pending)')).toHaveText(text, { timeout: 8000 });
+    await expect.poll(async () => {
+      const items = await page.evaluate(async (id) => {
+        const response = await fetch(`/wheelchair/api/threads/${id}/chat`);
+        return (await response.json()).items;
+      }, made.id);
+      return items.filter(item => item.type === 'human').map(item => ({ text: item.text, session: item.session }));
+    }).toEqual([{ text, session: made.sessions[0].name }]);
     sigCallsBeforeReply = await page.evaluate(() => window.__chatSigCalls);
     afterReply = true;
     await route.fulfill({ response: res });
