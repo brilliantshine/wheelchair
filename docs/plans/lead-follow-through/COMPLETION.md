@@ -129,3 +129,48 @@ change. The deferred cases and the separate build, PR and usage-limit follow-ups
 remain as listed in PLAN.md.
 
 ## Remediation rounds
+
+### Remediation 1
+
+Both independent verifiers found gaps on `78715ff80`. The lead approved the ten
+required repairs in REMEDIATION-1.md. R1–R4 and integration now:
+
+- Reconcile any outgoing answer against its original transcript before ordinary restart.
+  Keep possible first delivery informational with a decision path. Give a queued
+  correction priority over a known unsent first message and require the replacement's
+  fresh receipt before recording an effect. `viewer/app/follow-through.js:75`,
+  `viewer/app/follow-through.js:166`, `viewer/app/follow-through.js:418`.
+- Bind reply-shaped chat at enqueue to the open consent card. Refuse an unrelated
+  receipt, an unaccepted resolve and a generic action under a losing reply. Require
+  linked card evidence for workflow entry. `viewer/app/follow-through-consent.js:21`,
+  `viewer/app/follow-through-consent.js:124`, `viewer/app/follow-through-consent.js:180`.
+- Publish only naming facts from restart and import contexts. Remove proof and
+  disposition activity before labels truncate, and hide private lead-turn steps in
+  public views. `viewer/app/follow-through-publication.js:97`,
+  `viewer/app/follow-through-publication.js:106`, `viewer/app/sessions.js:98`.
+- Recheck older authorized work when a later turn's ordinary quota hold clears.
+  Preserve the structured Stop boundary and the visibility of its existing
+  continuation. `viewer/app/sessions.js:785`.
+
+```text
+Final targeted chat, consent, restart, queue and dedicated viewer cases:
+# tests 307
+# pass 307
+# fail 0
+Other Spec groups: transcript and protocol 116/116, limit and export 67/67,
+machine and upstream fixtures 209/209, Send now and Take back 23/23.
+Adjacent structured Stop, missed turn end, live restart, project lead, Agents,
+polling and classifier checks:
+# tests 201
+# pass 201
+# fail 0
+```
+
+C1–C3 passed again in the 307 tests. Added checks also cover a typed reply queued
+before Leave it, an attempted effect before the guarded restart continuation,
+an already answered outgoing request, and a first message still waiting for its
+first submission. The live-restart fixture comparison passed 26/26 on
+`fe5973e8b` and found three raw submit assertions that needed to compare original
+input separately from the new trailer. Those cases pass on the repaired tree.
+The repicked checks use `78715ff80` as their base and `fe5973e8b` remains the
+comparison commit. Worker output and choices are in reports/R1.md–R4.md.
