@@ -659,7 +659,7 @@ created: 2026-12-06
 
 ### Round 45 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 44:** Keep the existing steering and interruption controls. Reconcile input Claude queues into a later turn, preserve Antigravity mid-turn delivery, and settle confirmed Claude interruption. Retain durable chat while the original transcript is offline.
 
