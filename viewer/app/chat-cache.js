@@ -5,7 +5,7 @@ const {
   assembleChatFromDeps,
   gatherDependencies,
   parentPrKey,
-  sessionChatItems,
+  sessionChatItemsWithProof,
 } = require('./chat.js');
 
 const PRIVATE_CHAT_KEYS = new Set([
@@ -334,18 +334,20 @@ async function validateCachedEntry(hub, id, entry, { noticeIndex }) {
   if (leadSessions.length !== entry.deps.sessionParsedRefs.length) {
     return { valid: false, prefetched: { forThread: thread, slugChecked: true, parent, settings, board, planStatus, documents } };
   }
-  const sessionParsed = await Promise.all(leadSessions.map((session) => sessionChatItems(hub, thread, session)));
+  const sessionResults = await Promise.all(leadSessions.map((session) => sessionChatItemsWithProof(hub, thread, session)));
+  const sessionParsed = sessionResults.map((item) => item.items);
+  const sessionProved = sessionResults.map((item) => item.proved);
   for (let i = 0; i < leadSessions.length; i++) {
     const key = `${thread.machine}/${leadSessions[i].name}`;
     const storeEntry = hub.transcripts?.get(key);
     const ref = entry.deps.sessionParsedRefs[i];
     const expectedParsed = ref instanceof WeakRef ? ref.deref() : ref;
-    if (!expectedParsed || !storeEntry || storeEntry.parsed !== sessionParsed[i] || sessionParsed[i] !== expectedParsed) {
-      return { valid: false, prefetched: { forThread: thread, slugChecked: true, parent, settings, board, planStatus, documents, sessionParsed } };
+    if (!sessionProved[i] || !expectedParsed || !storeEntry || storeEntry.parsed !== sessionParsed[i] || sessionParsed[i] !== expectedParsed) {
+      return { valid: false, prefetched: { forThread: thread, slugChecked: true, parent, settings, board, planStatus, documents, sessionParsed, sessionProved } };
     }
   }
   if (!isDynamicProofCurrent(hub, id, thread, { ...entry.deps, expiresAt: entry.expiresAt }, noticeIndex)) {
-    return { valid: false, prefetched: { forThread: thread, slugChecked: true, parent, settings, board, planStatus, documents, sessionParsed } };
+    return { valid: false, prefetched: { forThread: thread, slugChecked: true, parent, settings, board, planStatus, documents, sessionParsed, sessionProved } };
   }
   return { valid: true, thread };
 }
@@ -448,9 +450,12 @@ async function conditionalChat(hub, id, {
     };
 
     const canFallback304 = Boolean(cache) && (!thread.assistant || Boolean(noticeIndex?.isReady()));
+    const allTranscriptsProved = Array.isArray(deps.sessionProved)
+      && deps.sessionProved.length === deps.leadSessions.length
+      && deps.sessionProved.every(Boolean);
     let published = false;
     let freshAfterDueWork = false;
-    if (cache && sampleConsistent && Object.isFrozen(deps.thread) && deps.slugPersisted && (!thread.assistant || deps.noticesFromIndex)) {
+    if (cache && allTranscriptsProved && sampleConsistent && Object.isFrozen(deps.thread) && deps.slugPersisted && (!thread.assistant || deps.noticesFromIndex)) {
       const latestThread = await (hub.readSnapshot ? hub.readSnapshot(id, { locked: false }) : hub.threadSnapshot(id)).catch(() => null);
       if (latestThread === deps.thread && cache.isTokenCurrent(id, startToken)) {
         if (isDynamicProofCurrent(hub, id, deps.thread, { ...proofDeps, expiresAt }, noticeIndex)) {
