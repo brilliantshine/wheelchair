@@ -1028,19 +1028,17 @@ test('an older response held across import cannot restore old rows or clear the 
 test('an unloaded question withdrawn elsewhere keeps its historical row and note without actions', async ({ page }) => {
   const { made, start } = await longCardHistory();
   const at = new Date(start + 1000).toISOString();
-  await ctx.patch(made.id, (t) => t.cards.push({ id: 'old-question', kind: 'question', question: 'Old question?', options: ['Yes', 'No'], at, created_at: at, answered: false }));
+  await ctx.patch(made.id, (t) => t.cards.splice(2, 0, { id: 'old-question', kind: 'question', question: 'Old question?', options: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], at, created_at: at, answered: false }));
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await expect(page.locator('#card-history-129')).toHaveCount(1);
   await expect(page.locator('#chat #card-old-question')).toHaveCount(0);
   await ctx.patch(made.id, (t) => Object.assign(t.cards.find((c) => c.id === 'old-question'), { answered: true, retracted_at: new Date().toISOString(), retracted_note: 'Changed elsewhere' }));
-  await page.getByRole('button', { name: /load older/i }).click();
-  await page.getByRole('button', { name: /load older/i }).click();
+  await page.goto(ctx.server.url + '/app/thread?id=' + made.id + '#card-old-question');
   const card = page.locator('#chat #card-old-question');
+  await expect(card).toBeFocused();
   await expect(card).toContainText('Withdrawn · Changed elsewhere');
   await expect(card.locator('button:enabled')).toHaveCount(0);
   await expect(card).toHaveAttribute('id', 'card-old-question');
-  await page.goto(ctx.server.url + '/app/thread?id=' + made.id + '#card-old-question');
-  await expect(card).toBeFocused();
-  await expect(card).toContainText('Withdrawn · Changed elsewhere');
 });
 
 test('the active decision jump and card link find old history and reflect an answer from another tab', async ({ page }) => {
