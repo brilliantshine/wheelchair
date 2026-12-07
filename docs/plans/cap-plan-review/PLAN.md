@@ -37,7 +37,7 @@ The role protocol owns this behavior. Use existing card types and fields. No hub
 
 ### S2. Review the changes after round one
 
-- Update `protocol/app/lead.md`, `reviewer.md`, and the PLAN template. Review the whole Spec in round one. Thereafter give reviewers a saved before/after Spec reference or an explicit diff and identify the changes in the round entry. Base the diff on the input of the last completed review. Include changes in abandoned briefs and edits made after approval. If no round has completed, use the first brief's Spec as the baseline and include its outstanding initial review scope alongside the changes. Where a legacy plan lacks recorded refs, recover the prior snapshot from saved history and use an explicit changed-sections diff if Git refs cannot be used.
+- Update `protocol/app/lead.md`, `reviewer.md`, and the PLAN template. Review the whole Spec in round one. Thereafter give reviewers a saved before/after Spec reference or an explicit diff and identify the changes in the round entry. Base the diff on the input of the last completed review. Include changes in abandoned briefs and edits made after approval. If no round has completed, the next available round is still the initial whole-Spec review. Where a legacy plan lacks recorded refs, recover the prior snapshot from saved history and use an explicit changed-sections diff if Git refs cannot be used.
 - Reviewers can read unchanged text and source for context and evidence. Later findings must be caused by a change in scope, such as a changed rule contradicting an unchanged one, or be a check that a previous round's requested edit landed where the change said it did. No pass over unrelated settled sections. The lead records and dismisses out-of-scope findings. Preserve the standing duty to surface concrete always-fixed problems if directly encountered, without widening the next brief or using this as a reason to search unrelated areas.
 
 ### S3. Route implementation questions to build
@@ -100,6 +100,7 @@ The role protocol owns this behavior. Use existing card types and fields. No hub
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | The scope before the first completed round was described as a hybrid review. | upheld | S2 calls it the initial whole-Spec review until a round completes. |
 
 ## Prior Work
 
