@@ -740,7 +740,7 @@ created: 2026-12-06
 
 ### Round 51 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 50:** Confirm terminal Claude state despite parallel Stop hooks and keep the original failure observation and limit expiry on replay.
 
