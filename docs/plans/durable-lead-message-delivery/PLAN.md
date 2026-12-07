@@ -528,7 +528,7 @@ created: 2026-12-06
 
 ### Round 35 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 34:** Recover a lost enrollment acknowledgment against the original pane and prevent raw pre-enrollment prompt replay from acquiring a new epoch.
 
