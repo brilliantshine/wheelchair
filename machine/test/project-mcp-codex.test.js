@@ -7,7 +7,7 @@ const { command } = require('../../connectors/codex/machine.js');
 const input = { role: 'worker', model: 'test-model' };
 const session = { name: 'wc-test', effort: 'high' };
 const worktree = '/work/tree';
-const base = ['codex', '-s', 'workspace-write', '-a', 'never', '-c', 'sandbox_workspace_write.network_access=true', '-c', `notify=[${JSON.stringify(path.resolve(__dirname, '../hook.sh'))},"codex","wc-test"]`, '-c', 'projects={"/work/tree"={trust_level="trusted"}}', '-c', 'check_for_update_on_startup=false', '-m', 'test-model', '-c', 'model_reasoning_effort=high'];
+const base = ['codex', '-s', 'workspace-write', '-a', 'never', '-c', 'sandbox_workspace_write.network_access=true', '-c', 'projects={"/work/tree"={trust_level="trusted"}}', '-c', 'check_for_update_on_startup=false', '-m', 'test-model', '-c', 'model_reasoning_effort=high'];
 const call = servers => command(input, session, worktree, { tools: true, mcp: { names: Object.keys(servers), servers } });
 const pairs = (...values) => values.flatMap(value => ['-c', value]);
 const { serverLabel } = require('../lib/project-mcp');
@@ -19,6 +19,19 @@ test('missing project tools leave the existing command unchanged', () => {
     assert.deepEqual(result.argv, base);
     assert.deepEqual(result.warnings || [], []);
   }
+});
+
+test('Codex project overrides keep their order under both approved hook configurations', () => {
+  const mcp = { servers: { tool: { command: 'node', args: ['tool.js'] } } };
+  const ordinary = command(input, session, worktree, { tools: true, mcp });
+  const legacy = command(input, session, worktree, { tools: true, mcp, stopLaunch: { mode: 'legacy' } });
+  const notify = `notify=[${JSON.stringify(path.resolve(__dirname, '../hook.sh'))},"codex","wc-test"]`;
+  assert.deepEqual(legacy.argv, [...ordinary.argv.slice(0, 7), '-c', notify, ...ordinary.argv.slice(7)]);
+  const args = pairs('hooks.Stop=[{hooks=[{type="command",command="fixture"}]}]', 'hooks.state={}');
+  const structured = command(input, session, worktree, { tools: true, mcp, stopLaunch: { mode: 'structured-stop', args } });
+  assert.deepEqual(structured.argv, [...ordinary.argv.slice(0, 7), ...args, ...ordinary.argv.slice(7)]);
+  assert.equal(structured.hook_transport, 'structured-stop');
+  assert.ok(structured.redactions.every(index => structured.argv[index].startsWith('mcp_servers.project_')));
 });
 
 test('translates stdio and http servers in order', () => {
