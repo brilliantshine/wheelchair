@@ -332,7 +332,8 @@ function buildRestartContext(thread, by, queued = []) {
     ...((thread.stub && !thread.parent) ? { stub_summary: `${SAVED_IDEA}\n${thread.context}` } : thread.context ? { stub_summary: thread.context } : {}),
     recent_messages: (thread.sent || [])
       .filter((message) => message.source === 'user' || message.source === 'card')
-      .slice(-20),
+      .slice(-20)
+      .map(({ receipt_binding, transcript_record, ...message }) => message),
   };
   if (by === 'assistant') state.by = 'assistant';
   const unacknowledged = queued.filter((message) => message.submit_id).map((message) => ({ id: message.id, at: message.at, text: message.text }));
@@ -1236,6 +1237,8 @@ module.exports = {
   press,
   publicSession,
   restartLead,
+  buildRestartContext,
+  filterLeadQueueItems,
   migrateEndedLeadQueues,
   threadBySession,
 };
