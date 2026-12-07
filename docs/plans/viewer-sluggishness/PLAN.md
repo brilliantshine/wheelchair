@@ -124,7 +124,7 @@ Keep application changes in the viewer. Update its router and API contract where
 | R2 | Reuse validated empty transcript identity | Viewer chat transcript/cache and server tests | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-13 | Spec 3 Node suites | done |
 | R3 | Cite queue text and remap remaining guide anchors | Guide Source lines after R2 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-14 | Source check and name guard | done |
 | R4 | Require transcript proof after a failed machine check | Viewer chat and server tests | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-15 | Spec 3 Node suites | done |
-| R5 | Restore Send now controls after an unchanged refresh | Thread page and browser tests | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-16 | Approved browser pair and Send now tests | in_progress |
+| R5 | Restore Send now controls after an unchanged refresh | Thread page and browser tests | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-16 | Approved browser pair and Send now tests | done |
 | R6 | Reconcile source references after R4 and R5 | Guide Source lines | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-17 | Source check and name guard | in_progress |
 
 ## Log
@@ -173,3 +173,6 @@ Keep application changes in the viewer. Update its router and API contract where
 - 2026-12-06 — R4 accepted (band: bigger-scout): 399dc9284 passed all 284 independently rerun Spec 3 Node checks, including healthy, failed and concurrent machine reads with populated and empty transcripts.
 - 2026-12-06 — Choice: R4, transcript proof: pass request-local proof separately from the parsed array through cache hits, misses and prefetched samples, preserving the existing item-only API.
 - 2026-12-06 — Choice: R4, fallback: keep prior parsed history on failure and decline a conditional validator without verified evidence; preserve the existing ended TTL and require valid fields on an unchanged machine receipt.
+- 2026-12-06 — R5 accepted (band: scout): e62cd21d8 passed all 98 independently rerun Chromium and Firefox cases and all six Send now regressions. Failed Send now restores the control after an unchanged 304 without a full chat signature.
+- 2026-12-06 — Choice: R5, thread page: reuse the pending-entry builder and reconcile only pending bubbles when the poll has not already rendered, maintaining the queued note, focus and scroll.
+- 2026-12-06 — Choice: R5, browser fixture: add the direct failure case to the two-browser chat stability suite and retain the existing optimistic-send coverage.
