@@ -54,11 +54,28 @@
     let options = { ...initial }, term, observer, interval, dataSubscription;
     let generation = 0, active = false, enabled = false, previous = null, polling = false, defaultCursor;
     let sending = Promise.resolve();
+    let writeSeq = 0;
+    let lastLines = null;
+    let displayedFrame = { permission_prompt: null, interrupt: null, owned_draft: null, writeSeq: 0 };
+    let keyGuidance = '';
+    const SAFE_NAV_KEYS = new Set([
+      'Left', 'Right', 'Up', 'Down',
+      'Home', 'End',
+      'PageUp', 'PageDown', 'PPage', 'NPage',
+      'BLeft', 'BRight',
+    ]);
+    const PROMPT_ACTION_KEYS = new Set(['Enter', 'C-m', 'KP_Enter', 'Escape', 'Tab', 'Space', 'y', 'n', 'C-c']);
+    const INTERRUPT_KEYS = new Set(['Escape', 'C-c']);
+    const stripAnsi = line => line.replace(/\x1b\[[0-9;:]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '');
     const switchEl = document.createElement('button');
     switchEl.type = 'button';
     switchEl.className = 'tv-switch';
     const notice = document.createElement('div');
     notice.className = 'tv-notice';
+    const guidanceEl = document.createElement('div');
+    guidanceEl.className = 'tv-notice tv-guidance';
+    guidanceEl.setAttribute('role', 'status');
+    guidanceEl.hidden = true;
     const host = document.createElement('div');
     host.className = 'tv-host';
     const keys = document.createElement('div');
@@ -70,14 +87,100 @@
       if (['Left', 'Up', 'Down', 'Right'].includes(key)) button.setAttribute('aria-label', key);
       keys.append(button);
     }
+    function updateGuidance() {
+      let text = keyGuidance;
+      if (!text && displayedFrame.owned_draft) {
+        text = displayedFrame.owned_draft.guidance || 'Delivery of a queued message must settle before editing.';
+      }
+      guidanceEl.textContent = text;
+      guidanceEl.hidden = !text;
+    }
+    function promptActionRow(prompt) {
+      if (!prompt) return null;
+      if (typeof prompt.action_line === 'number') return prompt.action_line;
+      if (typeof prompt.action_row === 'number') return prompt.action_row;
+      return null;
+    }
+    function locatePromptBufferRows(lines, prompt) {
+      const actionLine = promptActionRow(prompt);
+      if (actionLine === null) return null;
+      if (!term || !Array.isArray(lines) || actionLine < 0 || actionLine >= lines.length) {
+        return { invalid: true, startRow: -1, endRow: -1, actionText: '' };
+      }
+      const expectedText = stripAnsi(lines[actionLine]).trimEnd();
+      const buf = term.buffer.active;
+      const lastWritten = Math.min(buf.length - 1, buf.baseY + buf.cursorY);
+      const logicalLines = [];
+      for (let y = 0; y <= lastWritten; y++) {
+        const line = buf.getLine(y);
+        if (!line) continue;
+        const text = line.translateToString(true);
+        if (line.isWrapped && logicalLines.length > 0) {
+          const prev = logicalLines[logicalLines.length - 1];
+          prev.endRow = y;
+          prev.text += text;
+        } else {
+          logicalLines.push({ startRow: y, endRow: y, text });
+        }
+      }
+      const trimmed = Math.max(0, lines.length - logicalLines.length);
+      const idx = actionLine - trimmed;
+      if (idx < 0 || idx >= logicalLines.length) {
+        return { invalid: true, startRow: -1, endRow: -1, actionText: expectedText };
+      }
+      const entry = logicalLines[idx];
+      if (expectedText && entry.text.trimEnd() !== expectedText) {
+        return { invalid: true, startRow: -1, endRow: -1, actionText: expectedText };
+      }
+      return { invalid: false, startRow: entry.startRow, endRow: entry.endRow, actionText: expectedText };
+    }
+    function isPromptActionKey(key, prompt) {
+      if (PROMPT_ACTION_KEYS.has(key)) return true;
+      if (Array.isArray(prompt?.action_keys) && prompt.action_keys.includes(key)) return true;
+      if (prompt?.action_keys && typeof prompt.action_keys === 'object' && !Array.isArray(prompt.action_keys)) {
+        const mapped = prompt.action_keys[prompt.action];
+        if (Array.isArray(mapped) && mapped.includes(key)) return true;
+      }
+      return false;
+    }
+    function sanitizePromptPayload(prompt) {
+      if (!prompt) return null;
+      const copy = { ...prompt };
+      delete copy._location;
+      return copy;
+    }
+    function isPromptActionVisible(prompt) {
+      if (!prompt) return false;
+      if (prompt.action_visible === false) return false;
+      const actionLine = promptActionRow(prompt);
+      if (actionLine === null) return true;
+      if (!term) return false;
+      const loc = prompt._location;
+      if (!loc || loc.invalid) return false;
+      const buf = term.buffer.active;
+      const viewTop = buf.viewportY;
+      const viewBottom = buf.viewportY + term.rows - 1;
+      if (loc.startRow < viewTop || loc.endRow > viewBottom) return false;
+      if (loc.actionText) {
+        let rendered = '';
+        for (let y = loc.startRow; y <= loc.endRow; y++) {
+          const line = buf.getLine(y);
+          if (!line) return false;
+          rendered += line.translateToString(true);
+        }
+        if (rendered.trimEnd() !== loc.actionText) return false;
+      }
+      return true;
+    }
     function setTyping(value) {
       enabled = !!value && active;
-      if (!enabled) generation++;
+      if (!enabled) { generation++; keyGuidance = ''; }
       switchEl.textContent = enabled ? 'Typing' : 'View only';
       switchEl.setAttribute('aria-pressed', String(enabled));
       container.classList.toggle('tv-typing', enabled);
       notice.textContent = enabled ? `Keys and pastes go straight to ${options.label}.` : '';
       notice.hidden = !enabled;
+      updateGuidance();
       if (term) {
         if (enabled) {
           // The terminal stays dark in every theme, so the page's --warn would be unreadable here.
@@ -92,11 +195,42 @@
     function sendKey(key) {
       const queuedGeneration = generation;
       const base = options.base;
+      const activePrompt = displayedFrame.permission_prompt;
+      const activeInterrupt = displayedFrame.interrupt;
+      let capturedPrompt = null;
+      let capturedInterrupt = null;
+      if (activePrompt) {
+        if (!SAFE_NAV_KEYS.has(key) && isPromptActionKey(key, activePrompt)) {
+          if (!isPromptActionVisible(activePrompt)) {
+            keyGuidance = 'Scroll the permission prompt action into view before confirming.';
+            updateGuidance();
+            if (active) options.onStatus('prompt action offscreen', false);
+            return;
+          }
+          capturedPrompt = sanitizePromptPayload(activePrompt);
+        }
+      } else if (INTERRUPT_KEYS.has(key) && activeInterrupt) {
+        capturedInterrupt = { ...activeInterrupt };
+      }
       sending = sending.then(async () => {
         if (!active || !enabled || queuedGeneration !== generation) return;
         try {
-          const response = await fetch(`${base}/keys`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: key }) });
-          if (!response.ok) throw new Error(`keys ${response.status}`);
+          const payload = { keys: key };
+          if (capturedPrompt) payload.permission_prompt = capturedPrompt;
+          else if (capturedInterrupt) payload.interrupt = capturedInterrupt;
+          const response = await fetch(`${base}/keys`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+          if (!response.ok) {
+            const errBody = await response.json().catch(() => ({}));
+            if (errBody.guidance && queuedGeneration === generation) {
+              keyGuidance = errBody.guidance;
+              updateGuidance();
+            }
+            throw new Error(errBody.error || `keys ${response.status}`);
+          }
+          if (keyGuidance && queuedGeneration === generation) {
+            keyGuidance = '';
+            updateGuidance();
+          }
         } catch (failure) {
           if (queuedGeneration === generation) {
             generation++;
@@ -142,12 +276,18 @@
         const body = await response.json();
         if (!active || currentTerm !== term) return;
         const pane = stripMouseModes(String(body[options.paneField] ?? ''));
+        const nextFrame = {
+          permission_prompt: body.permission_prompt && typeof body.permission_prompt === 'object' ? body.permission_prompt : null,
+          interrupt: body.interrupt && typeof body.interrupt === 'object' ? body.interrupt : null,
+          owned_draft: body.owned_draft && typeof body.owned_draft === 'object' ? body.owned_draft : (body.owned_draft === true ? { owned: true } : null),
+        };
         options.onStatus('live', true);
         if (pane !== previous) {
+          const frameSeq = ++writeSeq;
           previous = pane;
           const lines = pane.replace(/\n$/, '').split('\n');
-          const visible = line => line.replace(/\x1b\[[0-9;:]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '');
-          const cols = Math.max(80, ...lines.map(line => visible(line).length));
+          lastLines = lines;
+          const cols = Math.max(80, ...lines.map(line => stripAnsi(line).length));
           const buffer = term.buffer.active;
           const distance = buffer.baseY - buffer.viewportY;
           if (cols !== term.cols) term.resize(cols, term.rows);
@@ -156,6 +296,32 @@
             if (!active || currentTerm !== term) return;
             if (distance > 0) term.scrollToLine(Math.max(0, term.buffer.active.baseY - distance));
             else term.scrollToBottom();
+            if (frameSeq >= displayedFrame.writeSeq) {
+              if (nextFrame.permission_prompt) {
+                nextFrame.permission_prompt = {
+                  ...nextFrame.permission_prompt,
+                  _location: locatePromptBufferRows(lines, nextFrame.permission_prompt),
+                };
+              }
+              displayedFrame = { ...nextFrame, writeSeq: frameSeq };
+              updateGuidance();
+            }
+          });
+        } else {
+          const frameSeq = writeSeq;
+          const linesForFrame = lastLines;
+          term.write('', () => {
+            if (!active || currentTerm !== term) return;
+            if (frameSeq === writeSeq && frameSeq >= displayedFrame.writeSeq) {
+              if (nextFrame.permission_prompt) {
+                nextFrame.permission_prompt = {
+                  ...nextFrame.permission_prompt,
+                  _location: locatePromptBufferRows(linesForFrame, nextFrame.permission_prompt),
+                };
+              }
+              displayedFrame = { ...nextFrame, writeSeq: frameSeq };
+              updateGuidance();
+            }
           });
         }
       } catch (failure) {
@@ -166,9 +332,10 @@
       } finally { if (currentTerm === term) polling = false; }
     }
     function start() {
-      active = true; previous = null; polling = false;
+      active = true; previous = null; polling = false; writeSeq = 0; lastLines = null; keyGuidance = '';
+      displayedFrame = { permission_prompt: null, interrupt: null, owned_draft: null, writeSeq: 0 };
       container.classList.add('tv-view');
-      container.append(notice, host, keys);
+      container.append(notice, guidanceEl, host, keys);
       term = new window.Terminal({ fontSize: 13, cols: 80, rows: 24, scrollback: 2000, cursorBlink: false, convertEol: false,
         theme: { background: '#0c0e10', foreground: '#e6e8ec', cursor: '#e6e8ec' } });
       term.open(host);
@@ -181,9 +348,10 @@
       poll(); interval = window.wcPoller(poll, 1000);
     }
     function stop() {
-      active = false; enabled = false; generation++;
+      active = false; enabled = false; generation++; writeSeq = 0; lastLines = null; keyGuidance = '';
+      displayedFrame = { permission_prompt: null, interrupt: null, owned_draft: null, writeSeq: 0 };
       interval.stop(); observer.disconnect(); dataSubscription.dispose(); term.dispose();
-      notice.remove(); host.remove(); keys.remove();
+      notice.remove(); guidanceEl.remove(); host.remove(); keys.remove();
       container.classList.remove('tv-view', 'tv-typing');
     }
     start();

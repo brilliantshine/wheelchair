@@ -1,0 +1,532 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const test = require('node:test');
+const { makeTemp } = require('../../test-support/run-dir');
+const { Hub } = require('../app/hub.js');
+const { emptyThread } = require('../app/threads.js');
+const routes = require('../app/routes.js');
+const { startMachine } = require('./helpers/app-machine.js');
+
+const LEAD_INPUT_PATH = path.resolve(__dirname, '../app/lead-input.js');
+
+async function withMockLeadInput(mock, fn) {
+  const hadPrevious = Object.hasOwn(require.cache, LEAD_INPUT_PATH);
+  const previous = require.cache[LEAD_INPUT_PATH];
+  require.cache[LEAD_INPUT_PATH] = { id: LEAD_INPUT_PATH, filename: LEAD_INPUT_PATH, loaded: true, exports: mock };
+  try {
+    return await fn();
+  } finally {
+    if (hadPrevious) require.cache[LEAD_INPUT_PATH] = previous;
+    else delete require.cache[LEAD_INPUT_PATH];
+  }
+}
+
+async function setupHub(t) {
+  const stateDir = await makeTemp('durable-adm-');
+  const machine = await startMachine();
+  await fs.writeFile(path.join(stateDir, 'machines.json'), JSON.stringify({
+    hub: { name: 'hub', address: '127.0.0.1', port: machine.port, secret: machine.secret },
+  }));
+  const hub = new Hub({ stateDir });
+  await hub.init();
+  t.after(async () => {
+    await hub.close();
+    await machine.stop();
+  });
+  return { hub, machine, stateDir };
+}
+
+async function makeThread(hub, machine, overrides = {}) {
+  const base = emptyThread({ machine: 'hub', project: '/tmp/project', ...overrides });
+  const leadName = `wc-${base.id}-lead`;
+  base.sessions = [{
+    name: leadName,
+    role: 'lead',
+    cli: 'codex',
+    provider: 'gpt',
+    live: true,
+    status: 'ready',
+    ready: true,
+    turn_ended: true,
+    queue: [],
+    created_at: new Date().toISOString(),
+  }];
+  base.queues = { [leadName]: base.sessions[0].queue };
+  Object.assign(base, overrides);
+  await hub.save(base);
+  machine.sessions.set(leadName, { name: leadName, thread_id: base.id });
+  return base;
+}
+
+async function callRoute(hub, method, urlPath, body) {
+  let status = 200;
+  let payload = null;
+  const response = {
+    setHeader() {},
+    writeHead(code) { status = code; },
+    end(text) { payload = text ? JSON.parse(text) : null; },
+  };
+  const request = {
+    method,
+    headers: { 'content-type': 'application/json' },
+    async *[Symbol.asyncIterator]() {
+      if (body !== undefined) yield Buffer.from(JSON.stringify(body));
+    },
+  };
+  try {
+    await routes.handle(hub, request, response, new URL(`http://localhost/wheelchair/api${urlPath}`), false);
+  } catch (error) {
+    return { status: error.status || 500, body: { error: error.message } };
+  }
+  return { status, body: payload };
+}
+
+test('archive admission refuses unsettled delivery before machine side effects', async (t) => {
+  const { hub, machine } = await setupHub(t);
+  const made = await makeThread(hub, machine);
+  await withMockLeadInput({
+    archiveBlockReason: (current) => (current.id === made.id ? 'Wait for lead message delivery to settle before archiving.' : null),
+    beginArchiveInputHold: async () => { throw new Error('should not begin hold'); },
+    clearArchiveInputHold: async () => { throw new Error('should not clear hold'); },
+  }, async () => {
+    const res = await callRoute(hub, 'POST', `/threads/${made.id}/archive`, {});
+    assert.equal(res.status, 409);
+    assert.match(res.body.error, /settle before archiving/);
+    assert.equal(machine.calls.some((c) => c.path === '/v1/archive'), false);
+    const stored = await hub.thread(made.id);
+    assert.equal(stored.archived, false);
+    assert.equal(stored.sessions[0].live, true);
+  });
+});
+
+test('archive hold stays on ambiguous 5xx/lost reply and clears on proven 4xx refusal', async (t) => {
+  const { hub, machine } = await setupHub(t);
+  const made = await makeThread(hub, machine);
+  const holds = [];
+  const cleared = [];
+  await withMockLeadInput({
+    archiveBlockReason: () => null,
+    beginArchiveInputHold: async (h, current) => {
+      const id = `hold-${holds.length + 1}`;
+      holds.push(id);
+      current._archive_hold = id;
+      await h.save(current);
+      return id;
+    },
+    clearArchiveInputHold: async (h, current, holdId) => {
+      cleared.push(holdId);
+      delete current._archive_hold;
+      await h.save(current);
+    },
+  }, async () => {
+    const origCall = hub.call.bind(hub);
+    hub.call = async (m, suffix, method, body, timeout) => {
+      if (suffix === '/v1/archive') {
+        const err = new Error('machine connection dropped');
+        err.status = 502;
+        throw err;
+      }
+      return origCall(m, suffix, method, body, timeout);
+    };
+    const ambiguous = await callRoute(hub, 'POST', `/threads/${made.id}/archive`, {});
+    assert.equal(ambiguous.status, 502);
+    assert.deepEqual(holds, ['hold-1']);
+    assert.deepEqual(cleared, []);
+    assert.equal((await hub.thread(made.id))._archive_hold, 'hold-1');
+
+    hub.call = async (m, suffix, method, body, timeout) => {
+      if (suffix === '/v1/archive') {
+        const err = new Error('receipt busy');
+        err.status = 409;
+        throw err;
+      }
+      return origCall(m, suffix, method, body, timeout);
+    };
+    const refused = await callRoute(hub, 'POST', `/threads/${made.id}/archive`, {});
+    assert.equal(refused.status, 409);
+    assert.deepEqual(holds, ['hold-1', 'hold-2']);
+    assert.deepEqual(cleared, ['hold-2']);
+    assert.equal((await hub.thread(made.id))._archive_hold, undefined);
+  });
+});
+
+test('archive releases hold in the same save on definitive partial results and completion', async (t) => {
+  const { hub, machine } = await setupHub(t);
+  const made = await makeThread(hub, machine);
+  let saves = [];
+  const origSave = hub.save.bind(hub);
+  hub.save = async (current, opts) => {
+    saves.push({ archived: current.archived, hold: current._archive_hold, cards: (current.cards || []).map((c) => c.title) });
+    return origSave(current, opts);
+  };
+  await withMockLeadInput({
+    archiveBlockReason: () => null,
+    beginArchiveInputHold: async (h, current) => {
+      current._archive_hold = 'hold-partial';
+      await h.save(current);
+      return 'hold-partial';
+    },
+    clearArchiveInputHold: async (h, current, holdId) => {
+      assert.equal(holdId, 'hold-partial');
+      delete current._archive_hold;
+      await h.save(current);
+    },
+  }, async () => {
+    const origCall = hub.call.bind(hub);
+    hub.call = async (m, suffix, method, body, timeout) => {
+      if (suffix === '/v1/archive') return { pending: true, pending_sessions: [made.sessions[0].name] };
+      return origCall(m, suffix, method, body, timeout);
+    };
+    saves = [];
+    const pendingRes = await callRoute(hub, 'POST', `/threads/${made.id}/archive`, {});
+    assert.equal(pendingRes.status, 200);
+    assert.equal(pendingRes.body.pending, true);
+    assert.equal(saves.at(-1).archived, false);
+    assert.equal(saves.at(-1).hold, undefined);
+    assert.ok(saves.at(-1).cards.includes('Archive waiting for a session to stop'));
+
+    hub.call = async (m, suffix, method, body, timeout) => {
+      if (suffix === '/v1/archive') return { kept: [{ worktree: '/tmp/wt', reason: 'rebase in progress' }], uploads_removed: false, uploads_error: 'busy' };
+      return origCall(m, suffix, method, body, timeout);
+    };
+    saves = [];
+    const rebaseRes = await callRoute(hub, 'POST', `/threads/${made.id}/archive`, {});
+    assert.equal(rebaseRes.status, 200);
+    assert.equal(saves.at(-1).archived, false);
+    assert.equal(saves.at(-1).hold, undefined);
+    assert.ok(saves.at(-1).cards.includes('Rebase needs attention'));
+    assert.ok(saves.at(-1).cards.includes('Uploads could not be removed'));
+
+    hub.call = async (m, suffix, method, body, timeout) => {
+      if (suffix === '/v1/archive') return { ok: true, uploads_removed: true };
+      return origCall(m, suffix, method, body, timeout);
+    };
+    saves = [];
+    const doneRes = await callRoute(hub, 'POST', `/threads/${made.id}/archive`, {});
+    assert.equal(doneRes.status, 200);
+    assert.equal(saves.at(-1).archived, true);
+    assert.equal(saves.at(-1).hold, undefined);
+  });
+});
+
+test('handoff quietReason, exportThread and handoff-ops preclaim reject unsettled delivery with empty queue', async (t) => {
+  const { hub, machine } = await setupHub(t);
+  const made = await makeThread(hub, machine, { slug: 'some-plan' });
+  made.sessions[0].live = false;
+  made.sessions[0].turn_ended = true;
+  made.sessions[0].queue = [];
+  made.queues = { [made.sessions[0].name]: [] };
+  await hub.save(made);
+
+  const handoff = require('../app/handoff.js');
+  const handoffOps = require('../app/handoff-ops.js');
+  await withMockLeadInput({
+    handoffBlockReason: (current) => (current.id === made.id ? 'Wait for retained turn completion to settle before handing off.' : null),
+  }, async () => {
+    const current = await hub.thread(made.id);
+    assert.equal(handoff.quietReason(hub, current), 'Wait for retained turn completion to settle before handing off.');
+    assert.equal(
+      handoff.exportReason(hub, current, { repository: 'owner/repo', branch: `wc/${made.id}`, plan_status: 'approved', dirty: false }),
+      'Wait for retained turn completion to settle before handing off.',
+    );
+    hub.client.handoff = async () => ({ result: 'ok', repository: 'owner/repo', branch: `wc/${made.id}`, head: 'abc123', plan_status: 'approved', dirty: false });
+    await assert.rejects(handoff.exportThread(hub, made.id), (err) => err.status === 409 && /retained turn completion/.test(err.message));
+
+    current.handed_off = { at: new Date().toISOString(), head: 'abc123', stage: 'approved' };
+    await hub.save(current);
+    await assert.rejects(handoffOps.undo(hub, made.id), (err) => err.status === 409 && /retained turn completion/.test(err.message));
+  });
+});
+
+test('guarded keys proxy forwards frame metadata, preserves 409 guidance, and never mutates enrolled turn state', async (t) => {
+  const { hub, machine } = await setupHub(t);
+  const made = await makeThread(hub, machine);
+  const name = made.sessions[0].name;
+  made.sessions[0].managed_turn_generation = 7;
+  made.sessions[0].turn_ended = true;
+  await hub.save(made);
+
+  await withMockLeadInput({
+    canSendBrowserKey: () => ({ ok: false, status: 409, error: 'Archive input hold active', guidance: 'Wait for archive to finish.', owned_draft: { owned: true } }),
+  }, async () => {
+    const blocked = await callRoute(hub, 'POST', `/sessions/${name}/keys`, { keys: 'Enter' });
+    assert.equal(blocked.status, 409);
+    assert.equal(blocked.body.guidance, 'Wait for archive to finish.');
+    assert.deepEqual(blocked.body.owned_draft, { owned: true });
+    const after = await hub.thread(made.id);
+    assert.equal(after.sessions[0].managed_turn_generation, 7);
+    assert.equal(after.sessions[0].turn_ended, true);
+  });
+
+  await withMockLeadInput({
+    canSendBrowserKey: () => ({ ok: true, enrolled: true }),
+  }, async () => {
+    const origPassThrough = hub.client.passThrough.bind(hub.client);
+    const seenBodies = [];
+    hub.client.passThrough = async (m, suffix, method, body) => {
+      seenBodies.push(body);
+      return { status: 409, body: { error: 'owned draft', guidance: 'Copy the draft into chat, then clear the terminal composer.' } };
+    };
+    const refused = await callRoute(hub, 'POST', `/sessions/${name}/keys`, {
+      keys: 'Enter',
+      permission_prompt: { id: 'p-1', action: 'Allow', pane_generation: 3 },
+      interrupt: { pane_generation: 3, turn_id: 't-1' },
+    });
+    assert.equal(refused.status, 409);
+    assert.equal(refused.body.guidance, 'Copy the draft into chat, then clear the terminal composer.');
+    assert.deepEqual(seenBodies[0], {
+      keys: 'Enter',
+      permission_prompt: { id: 'p-1', action: 'Allow', pane_generation: 3 },
+      interrupt: { pane_generation: 3, turn_id: 't-1' },
+    });
+    let after = await hub.thread(made.id);
+    assert.equal(after.sessions[0].managed_turn_generation, 7);
+    assert.equal(after.sessions[0].turn_ended, true);
+
+    hub.client.passThrough = async () => { const e = new Error('socket hang up'); e.status = 502; throw e; };
+    const lost = await callRoute(hub, 'POST', `/sessions/${name}/keys`, { keys: 'Enter' });
+    assert.equal(lost.status, 502);
+    after = await hub.thread(made.id);
+    assert.equal(after.sessions[0].managed_turn_generation, 7);
+    assert.equal(after.sessions[0].turn_ended, true);
+
+    hub.client.passThrough = async () => ({ status: 200, body: { ok: true, compacting: false, no_turn_change: true } });
+    const ok = await callRoute(hub, 'POST', `/sessions/${name}/keys`, { keys: 'Enter' });
+    assert.equal(ok.status, 200);
+    after = await hub.thread(made.id);
+    assert.equal(after.sessions[0].managed_turn_generation, 7);
+    assert.equal(after.sessions[0].turn_ended, true);
+    hub.client.passThrough = origPassThrough;
+  });
+
+  await withMockLeadInput({
+    canSendBrowserKey: () => ({ ok: true, enrolled: false, legacy: true }),
+  }, async () => {
+    const legacyOk = await callRoute(hub, 'POST', `/sessions/${name}/keys`, { keys: 'Enter' });
+    assert.equal(legacyOk.status, 200);
+    const after = await hub.thread(made.id);
+    assert.equal(after.sessions[0].managed_turn_generation, undefined);
+    assert.equal(after.sessions[0].turn_ended, false);
+  });
+});
+
+test('archive skips legacy hub input hold when machine advertises lead_input_protocol=1', async (t) => {
+  const { hub, machine } = await setupHub(t);
+  const made = await makeThread(hub, machine);
+  const origCall = hub.call.bind(hub);
+  hub.call = async (m, p, method, body, timeout) => {
+    if (p === '/v1/status') return { lead_input_protocol: 1 };
+    if (p === '/v1/archive') return { ok: true, kept: [], kept_uploads: [] };
+    return origCall(m, p, method, body, timeout);
+  };
+
+  let holdStarted = false;
+  await withMockLeadInput({
+    archiveBlockReason: () => null,
+    beginArchiveInputHold: async () => { holdStarted = true; return 'unexpected'; },
+    clearArchiveInputHold: async () => { throw new Error('should not clear'); },
+  }, async () => {
+    const res = await callRoute(hub, 'POST', `/threads/${made.id}/archive`, {});
+    assert.equal(res.status, 200);
+    assert.equal(holdStarted, false);
+    const stored = await hub.thread(made.id);
+    assert.equal(stored.archived, true);
+  });
+});
+
+test('archive keeps hold on 408 timeout across hub restart and blocks non-Enter browser keys', async (t) => {
+  const { hub, machine, stateDir } = await setupHub(t);
+  const made = await makeThread(hub, machine);
+  const name = made.sessions[0].name;
+  const origCall = hub.call.bind(hub);
+  hub.call = async (m, p, method, body, timeout) => {
+    if (p === '/v1/status') return {};
+    if (p === '/v1/archive') {
+      const err = new Error('request timeout');
+      err.status = 408;
+      throw err;
+    }
+    return origCall(m, p, method, body, timeout);
+  };
+
+  await withMockLeadInput({
+    archiveBlockReason: (current) => (current._archive_input_hold ? 'Archive in progress' : null),
+    beginArchiveInputHold: async (h, current) => {
+      current._archive_input_hold = { id: 'hold-408', at: new Date().toISOString() };
+      await h.save(current);
+      return 'hold-408';
+    },
+    clearArchiveInputHold: async () => { throw new Error('408 must not clear hold'); },
+  }, async () => {
+    const res = await callRoute(hub, 'POST', `/threads/${made.id}/archive`, {});
+    assert.equal(res.status, 408);
+    const stored = await hub.thread(made.id);
+    assert.equal(stored._archive_input_hold?.id, 'hold-408');
+  });
+
+  // Restart hub on same stateDir and verify non-Enter browser key is blocked.
+  await hub.close();
+  const restarted = new Hub({ stateDir });
+  await restarted.init();
+  t.after(() => restarted.close());
+
+  await withMockLeadInput({
+    isEnrollableLead: () => true,
+    canSendBrowserKey: (current) => (current._archive_input_hold
+      ? { ok: false, status: 409, error: 'Archive is in progress; terminal input is paused.' }
+      : { ok: true }),
+  }, async () => {
+    const blocked = await callRoute(restarted, 'POST', `/sessions/${name}/keys`, { keys: 'a' });
+    assert.equal(blocked.status, 409);
+    assert.match(blocked.body.error, /Archive is in progress/);
+  });
+});
+
+test('positively scoped permission response over owned draft reaches machine and acknowledges independently of paused relay', async (t) => {
+  const { createLeadTerminalController } = require('../../machine/lib/lead-terminal.js');
+  const { hub, machine } = await setupHub(t);
+  const made = await makeThread(hub, machine);
+  const name = made.sessions[0].name;
+  made.sessions[0]._lead_input_enrollment = { id: 'enroll-1', state: 'committed' };
+  await hub.save(made);
+
+  const sessionState = {
+    name,
+    role: 'lead',
+    cli: 'codex',
+    status: 'ready',
+    pane_generation: 1,
+    terminal_enrolled: true,
+  };
+  let relayStarted = false;
+  let releaseRelay;
+  const relayGate = new Promise((resolve) => { releaseRelay = resolve; });
+
+  const lt = createLeadTerminalController({
+    getSession: (n) => (n === name ? sessionState : null),
+    getAdapter: () => ({
+      observeTerminalState: () => ({
+        focus: 'prompt',
+        prompt: {
+          recognized: true,
+          id: 'perm-draft-1',
+          action: 'Allow',
+          action_visible: true,
+          pane_generation: 1,
+          turn_id: 'turn-1',
+        },
+      }),
+    }),
+    pane: () => 'Allow? [Allow]',
+    tmux: () => ({ ok: true }),
+    withSessionLock: async (_n, fn) => fn(),
+    withHookLock: async (_n, fn) => fn(),
+    persistSessions: async () => {},
+    emitEvent: async () => {
+      relayStarted = true;
+      // Simulate paused ingestion waiting on hub thread lock while key request holds it.
+      await hub.withThread(made.id, async () => {});
+      await relayGate;
+    },
+  });
+  await lt.observePane(name);
+
+  hub.client.passThrough = async (_m, _s, _method, body) => ({
+    status: 200,
+    body: await lt.handleKey(name, body),
+  });
+
+  await withMockLeadInput({
+    isEnrollableLead: () => true,
+    canSendBrowserKey: () => ({
+      ok: false,
+      status: 409,
+      owned_draft: true,
+      error: 'A queued message owns the composer draft; wait for delivery to settle before editing.',
+    }),
+  }, async () => {
+    const res = await callRoute(hub, 'POST', `/sessions/${name}/keys`, {
+      keys: 'Enter',
+      permission_prompt: {
+        id: sessionState.lead_terminal.active_prompt.id,
+        action: 'Allow',
+        action_visible: true,
+        pane_generation: 1,
+      },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.kind, 'permission_response');
+  });
+  releaseRelay();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(typeof relayStarted, 'boolean');
+});
+
+
+test('HTTP keys clear a legacy hold during a matching pending enrollment, then use the enrolled guard', async (t) => {
+  const http = require('node:http');
+  const leadInput = require('../app/lead-input.js');
+  const stateDir = await makeTemp('pending-legacy-http-');
+  let status = { protocol: 1, enrolled: false, enrollment_id: null, session_instance: 'instance-1', pane_generation: 3, account: 'acct' };
+  const writes = [];
+  const machine = http.createServer(async (req, res) => {
+    if (req.method === 'GET' && req.url.startsWith('/v1/lead-input/')) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify(status));
+    }
+    if (req.method === 'POST' && req.url.endsWith('/keys')) {
+      let data = ''; for await (const chunk of req) data += chunk;
+      const body = JSON.parse(data); writes.push(body);
+      const accepted = !status.enrolled || Boolean(body.permission_prompt?.id);
+      res.writeHead(accepted ? 200 : 409, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify(accepted ? { ok: true, no_turn_change: true } : { error: 'guarded prompt required' }));
+    }
+    res.writeHead(404); res.end();
+  });
+  await new Promise((resolve) => machine.listen(0, '127.0.0.1', resolve));
+  await fs.writeFile(path.join(stateDir, 'machines.json'), JSON.stringify({
+    hub: { name: 'hub', address: '127.0.0.1', port: machine.address().port, secret: 'test-secret' },
+  }));
+  const hub = new Hub({ stateDir }); await hub.init();
+  const server = http.createServer(async (req, res) => {
+    try { await routes.handle(hub, req, res, new URL(req.url, 'http://localhost'), false); }
+    catch (err) { res.writeHead(err.status || 500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: err.message })); }
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { await hub.close(); await new Promise((r) => server.close(r)); await new Promise((r) => machine.close(r)); });
+  const thread = emptyThread({ machine: 'hub', project: '/tmp/project' });
+  const name = `wc-${thread.id}-lead`;
+  const target = { name, role: 'lead', cli: 'codex', provider: 'gpt', live: true, ready: true, queue: [], session_instance: 'instance-1', pane_generation: 3, account: 'acct', _lead_input_enrollment: { id: 'reservation-1', session: name, state: 'pending', session_instance: 'instance-1', pane_generation: 3, account: 'acct' } };
+  thread.sessions = [target]; thread.queues = { [name]: target.queue };
+  leadInput.applyPromptEvent(hub, thread, target, { type: 'prompt', notification_type: 'permission_prompt' });
+  await hub.save(thread);
+  const key = async (body) => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/wheelchair/api/sessions/${name}/keys`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    return { status: response.status, body: await response.json() };
+  };
+  assert.equal((await key({ keys: 'Enter', permission_prompt: {} })).status, 409);
+  assert.equal((await key({ keys: 'Escape', interrupt: {} })).status, 409);
+  status = { ...status, session_instance: 'other' };
+  assert.equal((await key({ keys: 'Enter' })).status, 409);
+  status = { ...status, session_instance: 'instance-1', enrolled: undefined };
+  assert.equal((await key({ keys: 'Enter' })).status, 409);
+  status = { ...status, enrolled: false };
+  let current = await hub.thread(thread.id); current._archive_input_hold = { id: 'archive' }; await hub.save(current);
+  assert.equal((await key({ keys: 'Enter' })).status, 409);
+  current = await hub.thread(thread.id); delete current._archive_input_hold;
+  current.sessions[0].queue = [{ submit_id: 'draft', _lead_input: { state: 'buffered' } }]; await hub.save(current);
+  assert.equal((await key({ keys: 'Enter' })).status, 409);
+  current = await hub.thread(thread.id); current.sessions[0].queue = []; await hub.save(current);
+  assert.equal((await key({ keys: 'Enter' })).status, 200);
+  assert.equal(writes.length, 1);
+  current = await hub.thread(thread.id);
+  leadInput.applyPromptEvent(hub, current, current.sessions[0], { type: 'permission-cleared' }); await hub.save(current);
+  status = { ...status, enrolled: true, enrollment_id: 'reservation-1' };
+  assert.equal((await key({ keys: 'Enter' })).status, 409);
+  assert.equal((await hub.thread(thread.id)).sessions[0]._lead_input_enrollment.state, 'committed');
+  assert.equal((await key({ keys: 'Enter', permission_prompt: { id: 'guarded', action: 'Allow' } })).status, 200);
+  assert.equal(writes.length, 3);
+});
