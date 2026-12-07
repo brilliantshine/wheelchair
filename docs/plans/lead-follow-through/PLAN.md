@@ -841,7 +841,13 @@ Intent review reported no findings.
 | R3 | tricky: Hide private context and activity from all projections | public session steps and projections, step classification and fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-7 | publication, chat, polling, agents, handoff and machine classifier suites | done |
 | R4 | Correct quota expiry and the upstream boundary test | quota expiry, record wake, structured Stop and switch fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-8 | structured Stop, missed turn end, switch and follow-through suites | done |
 
+| R5 | tricky: Bind referential consent and decision-specific PR evidence | consent and workflow evidence, associated fixtures | Standard | | consent, hub and protocol suites | pending |
+| R6 | tricky: Reconcile an outgoing answer before live replacement context | live restart, restart context and evidence fixtures | Standard | | live restart, handoff restart and follow-through restart suites | pending |
+| R7 | Hide activity for ambiguous Send now output | delivery visibility and publication fixtures | Standard | | publication, core, agents, switch and polling suites | pending |
+
 ## Log
+
+- 2026-12-07 Verification 2 tested `1e01b3617` on GPT after the app routed the Claude request to GPT. All requested suites passed and the verifier reproduced four narrower gaps. The lead approved the second repair without deferral, including clarification for an ambiguous consent reply and decision-specific evidence for a shared PR head.
 
 - 2026-12-07 R1 accepted (band: self): the three branch suites passed 39 checks. Integration keeps a reserved or unreserved first input behind startup corrections before dispatch. The release keeps uncertain saved ideas informational with a user decision path.
 - 2026-12-07 R2 accepted (band: self): the consent, hub and protocol suites passed 251 checks in the worker overlay. Integrated C1–C3 and linked action checks passed. The existing restart fixture was corrected for the newly preserved unsent queue entry and passed on rerun.
