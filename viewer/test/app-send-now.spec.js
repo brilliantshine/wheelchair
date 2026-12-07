@@ -342,3 +342,58 @@ test('out-of-order replies for two successful equal-text Send now requests keep 
     gates.forEach(({ release }) => release());
   }
 });
+
+test('later successful Send now claims first transcript entry while earlier reply is held, so earlier waits for second entry', async ({ page }) => {
+  const made = await ctx.make({ cli: 'claude' });
+  const file = path.join(ctx.state, made.id + '.jsonl');
+  await fs.writeFile(file, '');
+  const text = 'Later claims first while earlier held';
+  const at = [new Date(Date.now() - 1000).toISOString(), new Date().toISOString()];
+  await ctx.patch(made.id, (t) => {
+    Object.assign(t.sessions[0], {
+      transcript_path: file,
+      cli: 'claude',
+      ready: true,
+      turn_ended: false,
+      queue: at.map((time, i) => ({ id: 'queued-' + i, text, source: 'user', at: time })),
+    });
+    t.queues = { [t.sessions[0].name]: t.sessions[0].queue };
+  });
+  let releaseFirst, reachedFirst;
+  const firstGate = new Promise((resolve) => { releaseFirst = resolve; });
+  const firstUpstream = new Promise((resolve) => { reachedFirst = resolve; });
+  await page.route(`**/api/threads/${made.id}/send-now`, async (route) => {
+    const isFirst = route.request().postDataJSON().at === at[0];
+    const res = await route.fetch();
+    expect(await res.json()).toEqual({ sent: true });
+    if (isFirst) {
+      reachedFirst();
+      await firstGate;
+    }
+    await route.fulfill({ response: res });
+  });
+  try {
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await expect(page.locator('.send-now')).toHaveCount(2);
+    await page.locator('.send-now').first().click();
+    await firstUpstream;
+    await page.locator('.send-now:enabled').click();
+    await expect(page.locator('#chat .pending .tag', { hasText: /^sent$/ })).toHaveCount(1);
+
+    await fs.appendFile(file, row(text));
+    await expect(page.locator('#chat .human:not(.pending)')).toHaveCount(1, { timeout: 5000 });
+    await expect(page.locator('#chat .pending .tag', { hasText: /^sent$/ })).toHaveCount(0);
+
+    const afterFirst = page.waitForResponse((res) => res.url().endsWith('/send-now') && res.request().postDataJSON().at === at[0]);
+    releaseFirst();
+    await afterFirst;
+    await expect(page.locator('#chat .human:not(.pending)')).toHaveCount(1);
+    await expect(page.locator('#chat .pending .tag', { hasText: /^sent$/ })).toHaveCount(1);
+
+    await fs.appendFile(file, row(text));
+    await expect(page.locator('#chat .human:not(.pending)')).toHaveCount(2, { timeout: 5000 });
+    await expect(page.locator('#chat .pending')).toHaveCount(0);
+  } finally {
+    releaseFirst();
+  }
+});

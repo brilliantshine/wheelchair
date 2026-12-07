@@ -1501,9 +1501,10 @@
       if (p.sending || (!p.sent && inWaiting.has(p))) continue;
       const key = pendingText(p.text).text;
       if ((counts.get(key) || 0) <= (p.seen || 0)) continue;
+      const claimPos = (p.seen || 0) + 1;
       claimed.add(p);
       for (const other of pending) {
-        if (other !== p && !claimed.has(other) && pendingText(other.text).text === key) {
+        if (other !== p && !claimed.has(other) && pendingText(other.text).text === key && claimPos > (other.seen || 0)) {
           other.seen = (other.seen || 0) + 1;
         }
       }
