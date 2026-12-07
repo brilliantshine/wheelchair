@@ -143,6 +143,7 @@
   }
   async function loadOlder() {
     if (!compactView || !compactView.older || olderRequest) return;
+    navigationToken++;
     const request = { epoch: viewEpoch, before: compactView };
     olderRequest = request;
     let failure = '';
@@ -208,7 +209,7 @@
     if (match[1] === 'aside') window.WCAside?.openByNumber(target);
     else void focusChatTarget(match[1] === 'message' ? 'item' : 'card', target);
   }
-  window.addEventListener('hashchange', followChatHash);
+  window.addEventListener('hashchange', () => { navigationToken++; followChatHash(); });
   async function refreshInterval(previous, latest, epoch) {
     const keys = previous.rows.map((r) => r.key);
     let anchor = null;
