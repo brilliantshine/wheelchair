@@ -215,6 +215,8 @@ Update the connector and API documentation to describe the two supported Codex t
 
 ### Round 10 — 2026-12-06
 
+**Lanes:** Intent, Gemini / gemini-4-neon. Mechanics, GPT / gpt-6.2-sol. Cross-family: yes.
+
 **Changed since the previous round:** Collin chose the structured Stop migration and clean hook exits for this thread. The scanner repair moves to a follow-up. Review the new Spec as a whole and use earlier hook findings to check which issues are already addressed.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
