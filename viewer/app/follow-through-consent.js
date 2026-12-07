@@ -11,6 +11,23 @@ const followThrough = require('./follow-through.js');
 const findCard = (thread, id) => (thread.cards || []).find((item) => item.id === id);
 const cardOpen = (card) => Boolean(card && !card.answered && !card.retracted_at && !card.replaced);
 
+// A whole message that only says yes. Anything naming its own subject is a distinct request.
+const GENERIC_YES = /^(?:(?:yes|yeah|yep|yup|y|ok|okay|sure|please|thanks|thank you|go ahead|go for it|do it|do that|do so|fix it|fix that|plan it|plan the fix|open a follow[ -]?up|open the follow[ -]?up|sounds good|looks good|lgtm|proceed|approved|agreed|lets do it|lets do that)(?: |$))+$/;
+const words = (text) => String(text).replace(/^\s*\[wc:(?:assistant|project-lead)\]/, '').toLowerCase()
+  .replace(/['\u2019]/g, '').replace(/[.,!;:\s]+/g, ' ').trim();
+
+// At queue insertion, under the thread lock: remember which open offer a bare go-ahead replies to,
+// so that a press which wins the race still governs it.
+function associate(thread, target, entry) {
+  if (entry.source !== 'user' || !followThrough.eligible(thread, target)) return;
+  const card = [...(thread.cards || [])].reverse().find((item) => cardOpen(item) && entryFor(thread, item.id));
+  if (!card) return;
+  const said = words(entry.text);
+  const { actions } = entryFor(thread, card.id).offer;
+  if (!GENERIC_YES.test(said) && !card.options.some((option) => actions[option.id] !== 'none' && words(option.label) === said)) return;
+  entry.follow = { ...entry.follow, answers: card.id };
+}
+
 // The consent card's actions and winning outcome live on the request that offered it.
 function entryFor(thread, cardId) {
   const request = (thread.follow_through || []).find((item) => item.offers?.[cardId]);
@@ -72,6 +89,7 @@ async function prepareConsentCard(hub, thread, session, card) {
   const { record: id, proof, actions } = card.consent;
   const record = claim(thread, session, id, proof);
   if (record.state === 'settled') throw appError(409, 'that request is already settled');
+  followThrough.assertCurrentReceipt(thread, session.name, record, proof);
   if (Object.values(actions).includes('fix')) refuseInPlaceFix(await lookupPrs(thread));
   return (stored) => {
     (record.offers ||= {})[stored.id] = { actions: { ...actions }, outcome: null };
@@ -110,7 +128,16 @@ function typedResolve(hub, thread, session, input) {
   if (!card || !entry) throw appError(422, 'that is not a consent card');
   if (record === entry.request) throw appError(422, 'name the record of the chat reply that answered the card, not the original request');
   if (!Object.hasOwn(entry.offer.actions, input.choice)) throw appError(422, 'choice must be one of the card option ids');
+  if (record.kind !== 'chat') throw appError(422, 'only a message the user typed in chat can answer a card this way');
+  if (record.state === 'settled') throw appError(409, `that request is already ${record.outcome}`);
+  followThrough.assertCurrentReceipt(thread, session.name, record, input.proof);
+  if (!followThrough.verifyReceipt(thread, session.name, { id: input.record, proof: input.proof })) {
+    throw appError(409, 'send the proof that came with that chat reply');
+  }
   if (record.consent?.via === 'chat' && record.consent.card === card.id) throw appError(422, 'this reply already answered that card');
+  const refused = record.consent?.via === 'refused' && record.consent.card === card.id;
+  if ((record.consent && !refused) || record.workflow) throw appError(422, 'this reply already carries another decision');
+  if (record.answers && record.answers !== card.id) throw appError(422, `that reply was sent while card ${record.answers} was the offer, not this one`);
   if (!cardOpen(card)) {
     record.consent = { card: card.id, action: 'none', via: 'refused' };
     followThrough.confirm(hub, thread, record);
@@ -131,18 +158,50 @@ async function planSlug(hub, thread) {
   return thread.slug || await require('./views.js').discoverSlug(thread, hub).catch(() => null);
 }
 
-// What already exists that looks like entry into the workflow, relative to its starting state.
-function found(thread, workflow) {
-  const after = (thread.cards || []).slice(workflow.start.cards).filter((card) => !card.retracted_at && !card.replaced);
-  if (workflow.action === 'follow-up') return after.filter((card) => card.kind === 'stub');
-  if (workflow.action === 'plan') return after.filter((card) => ['question', 'offer', 'approval'].includes(card.kind) && !entryFor(thread, card.id));
-  return after.filter((card) => card.kind === 'done' && !workflow.start.prs.some((pr) => pr.head === card.head));
+// The cards that can show entry into each action. Only one posted for this exact decision counts.
+const EVIDENCE = { plan: ['question', 'offer', 'approval'], 'follow-up': ['stub'], fix: ['done'] };
+
+function evidenceCards(thread, workflow) {
+  return (thread.cards || []).slice(workflow.start.cards).filter((card) => !card.retracted_at && !card.replaced
+    && EVIDENCE[workflow.action].includes(card.kind) && !entryFor(thread, card.id)
+    && !(card.kind === 'done' && workflow.start.prs.some((pr) => pr.head === card.head)));
 }
 
-async function startWorkflow(hub, thread, record, action) {
+const found = (thread, workflow) => evidenceCards(thread, workflow).filter((card) => workflow.cards?.includes(card.id));
+
+// Cards of the right kind that no decision claims: perhaps this work, perhaps not.
+function unattributed(thread, workflow) {
+  const claimed = new Set((thread.follow_through || []).flatMap((item) => item.workflow?.cards || []));
+  return evidenceCards(thread, workflow).filter((card) => !claimed.has(card.id));
+}
+
+// A card posted with `decision` names the working decision it carries out. Checked before the card
+// has any effect; the link is kept on the record, never on the card.
+function prepareWorkflowCard(thread, session, card) {
+  const { record: id, proof } = card.decision;
+  const record = claim(thread, session, id, proof);
+  if (record.state === 'settled') throw appError(409, `that request is already ${record.outcome}`);
+  followThrough.assertCurrentReceipt(thread, session.name, record, proof);
+  if (!followThrough.verifyReceipt(thread, session.name, { id, proof })) throw appError(409, 'send the proof that came with that decision');
+  const workflow = record.workflow;
+  if (!workflow || !EVIDENCE[workflow.action].includes(card.kind)) throw appError(422, `post outcome working with the action a ${card.kind} card carries out before naming this decision`);
+  const existing = found(thread, workflow);
+  // A follow-up is created once. A plan takes several cards and a fix may need a newer Done.
+  if (workflow.action === 'follow-up' && existing.length) throw appError(409, `already done since this decision (card ${existing[0].id}); record outcome done instead of repeating it`);
+  return (stored) => { (workflow.cards ||= []).push(stored.id); };
+}
+
+async function startWorkflow(hub, thread, session, record, action, proof) {
+  followThrough.assertCurrentReceipt(thread, session.name, record, proof);
   // A request that was put to the user is only authorized through the decision's own input.
   if (record.offers) throw appError(422, 'this request asked the user first; act under the input that carries their decision');
   const consent = consentOf(thread, record);
+  if (record.answers && !consent) {
+    const card = findCard(thread, record.answers);
+    throw appError(422, cardOpen(card)
+      ? `that message answers card ${record.answers}: post resolve with its record, proof and choice, and wait for it to be accepted`
+      : `card is already answered: ${card ? winningOutcome(card) : 'it is gone'}. Make no change under this chat reply; ask again with a new card if needed`);
+  }
   if (record.card_id && entryFor(thread, record.card_id) && !consent) throw appError(409, 'that card answer does not belong to this input');
   if (consent && consent.action !== action) {
     throw appError(422, consent.action === null
@@ -212,7 +271,7 @@ async function applyDisposition(hub, thread, session, input) {
     if (!followThrough.waitActive(thread, wait)) throw appError(422, 'waiting needs an open card or a working agent in this thread');
     followThrough.dispose(hub, thread, record, { outcome: 'waiting', wait });
   } else if (input.outcome === 'working') {
-    if (input.action) await startWorkflow(hub, thread, record, input.action);
+    if (input.action) await startWorkflow(hub, thread, session, record, input.action, input.proof);
     record.waits = [];
     followThrough.confirm(hub, thread, record);
   } else if (input.outcome === 'done') {
@@ -231,7 +290,8 @@ function restartState(thread) {
     return {
       ...item,
       ...(consent ? { consent } : {}),
-      ...(record.workflow ? { workflow: { action: record.workflow.action, start: record.workflow.start, already_there: found(thread, record.workflow).map((card) => card.id) } } : {}),
+      ...(record.answers ? { replies_to: record.answers } : {}),
+      ...(record.workflow ? { workflow: { action: record.workflow.action, start: record.workflow.start, already_there: found(thread, record.workflow).map((card) => card.id), possibly_there: unattributed(thread, record.workflow).map((card) => card.id) } } : {}),
     };
   };
   return {
@@ -250,9 +310,9 @@ function restartState(thread) {
 const CONSENT_POLICY = [
   'Disposition card: {"kind":"disposition","id","proof","outcome": answered (plus "reply") | done (plus "card" or "head") | waiting (plus "card" or "agent") | working | stopped}.',
   'To offer a change, post a question card with "consent": {"record": id, "proof", "actions": {option id: plan|fix|follow-up|none}}, including a Leave it option mapped to none. Only a clear yes authorizes that action; a different action needs a new card.',
-  'An answer typed in chat to such a card: post resolve with "card", "note", "record": this id, "proof" and "choice": option id. You are authorized only if it is accepted; if it is refused, honor the outcome it names and change nothing.',
+  'An answer typed in chat to such a card: post resolve with "card", "note", "record": this id, "proof" (required) and "choice": option id. You are authorized only if it is accepted; if it is refused, honor the outcome it names and change nothing.',
   'A [card <id>] answered: reply to such a card is consent only if it clearly accepts: add "consent": the action, or none, to a disposition. A question gets an answer and a new card if still needed.',
-  'Before any change, inspect what is already done, then post outcome working with "action": plan|fix|follow-up and wait for the app to accept it. When that workflow has it, post done with the new card, or the pushed commit as "head". Never repeat an effect.',
+  'Before any change, inspect what is already done, then post outcome working with "action": plan|fix|follow-up and wait for the app to accept it. Put "decision": {"record": id, "proof"} on the card that carries it out (plan: question, offer or approval; follow-up: stub; fix: done). When that workflow has it, post done with that card, or the pushed commit as "head". A card posted without "decision" is not evidence. Never repeat an effect: if one may already exist and you cannot tell, ask.',
 ].join('\n');
 
-module.exports = { CONSENT_POLICY, applyDisposition, consentOf, entryFor, pressConsent, prepareConsentCard, restartState, typedResolve };
+module.exports = { CONSENT_POLICY, applyDisposition, associate, consentOf, entryFor, pressConsent, prepareConsentCard, prepareWorkflowCard, restartState, typedResolve };

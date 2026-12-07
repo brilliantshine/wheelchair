@@ -236,6 +236,13 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
       if (stat.size > 2 * 1024 * 1024) throw appError(422, 'mockup file exceeds 2 MiB');
     }
 
+    // A card that carries out a recorded decision is checked before it has any effect.
+    let linkWorkflow = null;
+    if (checked.card.decision) {
+      linkWorkflow = require('./follow-through-consent.js').prepareWorkflowCard(thread, session, checked.card);
+      delete checked.card.decision;
+    }
+
     if (checked.card.kind === 'resolve') {
       // A resolve is an instruction, never a card: it marks its target and is not stored.
       // Typed consent: the open-card check and the authorization are one step under the lock.
@@ -413,6 +420,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
     }
     if (card.kind === 'sudo') thread.sudo_index[card.request_id] = card.id;
     linkConsent?.(card);
+    linkWorkflow?.(card);
     // A plain status message mid-task is not a reply the starter can act on: only a question or a result
     // clears the debt. A finished agent answering a follow-up has nothing left to do, so any message does.
     if ((card.kind === 'message' && (card.asks === true || session.finished === true)) || card.kind === 'result') { session.owes_reply = false; require('./quiet.js').reset(thread, session); }

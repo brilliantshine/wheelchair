@@ -88,6 +88,7 @@ function reserve(thread, target, entry, { retrying = false, midTurn = false } = 
     record = add(thread, {
       id: entry.follow_id, kind: meta.kind || 'chat', text: meta.text ?? entry.text,
       ...(meta.card_id ? { card_id: meta.card_id } : {}), ...(meta.choice !== undefined ? { choice: meta.choice } : {}),
+      ...(meta.answers ? { answers: meta.answers } : {}),
       input_id: entry.id, at: entry.at, state: 'pending', budget: 1, waits: [], receipts: [],
     });
   }

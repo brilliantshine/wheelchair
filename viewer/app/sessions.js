@@ -735,6 +735,7 @@ async function enqueue(hub, thread, name, text, source = 'app', first = false, {
   onEnqueued?.(message);
   if (tracked) followThrough.prepare(message, { ...tracked, kind: tracked.first ? 'first' : 'card' });
   followThrough.continuation(thread, target, message);
+  require('./follow-through-consent.js').associate(thread, target, message);
   // The thread list orders threads by when the user last wrote or pressed a card in them (see threads.js press), not by any activity.
   if (source === 'user') thread.user_at = message.at;
   if (first) {

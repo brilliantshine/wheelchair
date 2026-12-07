@@ -110,6 +110,9 @@ const privateSecretFields = {
 
 const consentActions = ['plan', 'fix', 'follow-up', 'none'];
 const optionalText = (value) => value === undefined || text(value);
+const decision = (value) => value === undefined || (object(value)
+  && Object.keys(value).every((key) => ['record', 'proof'].includes(key))
+  && text(value.record) && text(value.proof));
 
 const fields = {
   post_verify: { head: v => v === undefined || (typeof v === 'string' && /^[0-9a-f]{40}$/.test(v)), commits: v => v === undefined || (object(v) && Object.entries(v).every(([alias, sha]) => text(alias) && typeof sha === 'string' && /^[0-9a-f]{40}$/.test(sha))) },
@@ -122,7 +125,7 @@ const fields = {
     only_ai: (v) => v === undefined || v === 'any' || (typeof v === 'string' && Object.hasOwn(PROVIDERS, v)),
     only_project: (v) => v === undefined || typeof v === 'boolean',
   },
-  offer: { summary: text, package: (v) => v === undefined || typeof v === 'boolean' },
+  offer: { decision, summary: text, package: (v) => v === undefined || typeof v === 'boolean' },
   idea: {
     bullets: (value) => array(value, (item) => object(item) && text(item.id) && text(item.text), 1),
   },
@@ -134,6 +137,7 @@ const fields = {
     locked: (value) => value === undefined || typeof value === 'boolean',
   },
   question: {
+    decision,
     roadmap_rev: (v) => v === undefined || (Number.isInteger(v) && v >= 0),
     fits: text,
     about_thread: (value) => value === undefined || (typeof value === 'string' && /^[0-9a-f]{12}$/.test(value)),
@@ -156,6 +160,7 @@ const fields = {
   reach: { thread: text, why: line },
   permit: { pr_url: text, why: line },
   approval: {
+    decision,
     objections: (value) => array(value, (item) => (
       object(item)
       && text(item.id)
@@ -190,6 +195,7 @@ const fields = {
   },
   package_done: { title: text, shipped: (v) => array(v, text), finished_at: (v) => v === undefined || text(v), note: (v) => v === undefined || text(v), abandoned: (v) => v === undefined || typeof v === 'boolean' },
   done: {
+    decision,
     title: text,
     can_do: (value) => array(value, text),
     left_as_is: (value) => array(value, text),
@@ -217,6 +223,7 @@ const fields = {
   image: { path: (value) => text(value) && path.isAbsolute(value), title: text, mockup: (value) => value === undefined || (object(value) && Object.keys(value).length === 3 && (Object.hasOwn(value, 'artifact') ? artifactName(value.artifact) : text(value.graph)) && dimension(value.width) && dimension(value.height)) },
   file: { path: (value) => text(value) && path.isAbsolute(value), title: text },
   stub: {
+    decision,
     title: text,
     summary: text,
     depends_on_parent: (value) => typeof value === 'boolean',
@@ -300,8 +307,9 @@ function validate(kind, card, role, options = {}) {
     if (mapped.length !== ids.length || !ids.every((id) => mapped.includes(id))) return { ok: false, reason: 'consent actions must name every option' };
     if (!values.includes('none') || values.every((action) => action === 'none')) return { ok: false, reason: 'consent needs an offered action and a none option' };
   }
-  if (kind === 'resolve' && ((card.record === undefined) !== (card.choice === undefined) || (card.proof !== undefined && card.record === undefined))) {
-    return { ok: false, reason: 'record and choice go together' };
+  if (kind === 'question' && card.consent && card.decision) return { ok: false, reason: 'a consent card cannot carry out a decision; post them separately' };
+  if (kind === 'resolve' && new Set([card.record, card.choice, card.proof].map((value) => value === undefined)).size > 1) {
+    return { ok: false, reason: 'record, proof and choice go together' };
   }
   if (kind === 'disposition' && ((card.outcome === 'answered' && !card.reply) || (card.outcome === 'waiting' && Boolean(card.card) === Boolean(card.agent)))) {
     return { ok: false, reason: card.outcome === 'answered' ? 'answered needs reply, copied from your public answer' : 'waiting needs exactly one of card or agent' };
