@@ -2454,3 +2454,20 @@ test('R2-B: switch recovery reconciles pinned legacy submit (unknown holds, runn
     await h.close();
   }
 });
+
+test('confirmed stopped legacy hold retires without clearing unresolved delivery evidence', () => {
+  const queued = { submit_id: 'queued', _lead_input: { protocol: 'legacy', state: 'dispatching' } };
+  const enrolled = { submit_id: 'enrolled', _lead_input: { protocol: 'enrolled', state: 'dispatching' } };
+  const lead = { role: 'lead', name: 'original', live: true, status: 'running', legacy_completion_hold: { submit_id: 'accepted' }, queue: [queued, enrolled], active_turns: { turn: {} }, active_completion_hold: { submit_id: 'enrolled' } };
+  const thread = { sessions: [lead] };
+  assert.equal(leadInput.retireStoppedLegacyHold(lead), false, 'unreachable or ambiguous stop retains hold');
+  lead.live = false;
+  assert.equal(leadInput.retireStoppedLegacyHold(lead), false, 'unconfirmed state retains hold');
+  Object.assign(lead, { status: 'ended', ended_at: new Date().toISOString() });
+  assert.equal(leadInput.retireStoppedLegacyHold(lead), true);
+  assert.equal(lead.legacy_completion_hold, undefined);
+  assert.deepEqual(lead.queue, [queued, enrolled]);
+  assert.ok(lead.active_turns.turn);
+  assert.ok(lead.active_completion_hold);
+  assert.equal(leadInput.hasUnresolvedDelivery(thread), true);
+});

@@ -1040,7 +1040,8 @@ test('real auto-group lifecycle hides queued and transcript turns in all wake mo
   // End the lead without a user decision; the silent wake has no divider.
   await hub.withThread(id, async () => {
     const record = await hub.thread(id); const ended = record.sessions.at(-1);
-    ended.live = false; ended.status = 'ended'; ended.queue = []; record.queues[ended.name] = []; await hub.save(record);
+    c.machine.sessions.get(ended.name).running = false;
+    ended.live = false; ended.status = 'ended'; ended.ended_at = new Date().toISOString(); ended.queue = []; record.queues[ended.name] = []; await hub.save(record);
   });
   assert.equal((await pl.requestAutoGroup(hub, stub)).mode, 'restarted');
   saved = await hub.thread(id); lead = saved.sessions.at(-1);

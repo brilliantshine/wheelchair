@@ -100,6 +100,15 @@ function hasUnresolvedEnrolledReceipt(thread, session) {
   );
 }
 
+// Only a confirmed, persisted stop retires an already accepted legacy turn.
+// Receipts and enrolled turns have their own reconciliation and remain untouched.
+function retireStoppedLegacyHold(session) {
+  if (session?.role !== 'lead' || session.live !== false || !session.ended_at
+      || !['stopped', 'ended'].includes(session.status) || !session.legacy_completion_hold) return false;
+  delete session.legacy_completion_hold;
+  return true;
+}
+
 function hasUnsettledCompletionHold(thread, session) {
   if (!session || session.role !== 'lead') return false;
   if (session.active_completion_hold || session.legacy_completion_hold) return true;
@@ -1317,6 +1326,7 @@ module.exports = {
   hasUnresolvedSessionReceipt,
   hasUnresolvedEnrolledReceipt,
   hasUnsettledCompletionHold,
+  retireStoppedLegacyHold,
   hasUnresolvedDelivery,
   hasUnresolvedOtherLead,
   hasBufferedDraft,
