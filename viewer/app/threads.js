@@ -552,20 +552,28 @@ async function archive(hub, id, by) {
     const dispatchArchive = await hub.prepareCall(thread.machine, '/v1/archive', 'POST', archiveBody, 30000);
     await packages.recompute(hub, thread);
     thread = await hub.thread(id);
-    await hub.state.withSettingsLock(async () => {
-      const map = new Map((await hub.allThreads()).map(t => [t.id, t]));
-      const states = packages.itemStates(thread, map);
-      if (states.some(i => i.owned && !['merged', 'archived'].includes(i.state))) {
-        throw appError(409, 'parts are still running: archive or merge them first');
-      }
-      const fullyEligible = thread.package.rev === thread.package.confirmed_rev && states.length > 0 && states.every(i => ['merged', 'archived'].includes(i.state));
-      if (fullyEligible && (!packages.effectiveFinishedAt(thread, map) || !packages.hasClosing(thread))) {
-        throw appError(409, "the coordinator hasn't posted its closing summary yet");
-      }
-      // Machine lookup and authentication are complete. Invocation starts the HTTP request here.
-      if (!machineProtectsArchive) holdId = await leadInput.beginArchiveInputHold(hub, thread);
-      archivePromise = dispatchArchive();
-    });
+    if (!machineProtectsArchive) holdId = await leadInput.beginArchiveInputHold(hub, thread);
+    let dispatched = false;
+    try {
+      await hub.state.withSettingsLock(async () => {
+        thread = await hub.thread(id);
+        const map = new Map((await hub.allThreads()).map(t => [t.id, t]));
+        const states = packages.itemStates(thread, map);
+        if (states.some(i => i.owned && !['merged', 'archived'].includes(i.state))) {
+          throw appError(409, 'parts are still running: archive or merge them first');
+        }
+        const fullyEligible = thread.package.rev === thread.package.confirmed_rev && states.length > 0 && states.every(i => ['merged', 'archived'].includes(i.state));
+        if (fullyEligible && (!packages.effectiveFinishedAt(thread, map) || !packages.hasClosing(thread))) {
+          throw appError(409, "the coordinator hasn't posted its closing summary yet");
+        }
+        // Machine lookup and authentication are complete. Invocation starts the HTTP request here.
+        archivePromise = dispatchArchive();
+        dispatched = true;
+      });
+    } catch (error) {
+      if (holdId && !dispatched) await leadInput.clearArchiveInputHold(hub, thread, holdId);
+      throw error;
+    }
   } else {
     if (!machineProtectsArchive) holdId = await leadInput.beginArchiveInputHold(hub, thread);
     archivePromise = hub.call(thread.machine, '/v1/archive', 'POST', archiveBody, 30000);
