@@ -447,7 +447,7 @@ test('§3.5 original-broker identity check, push endpoint removed, outage past d
     assert.ok(context.broker.deliveries.some((s) => s.text.includes('supply unconfirmed')));
 
     // Delayed definitive outcome from original authenticated broker via bounded re-check
-    await event(context, t.id, lead.name, 'turn_end');
+    await event(context, t.id, lead.name, 'turn-ended');
     await context.hub.withThread(t.id, async () => {
       const th = await context.hub.thread(t.id);
       const l = th.sessions.find((s) => s.name === lead.name);
@@ -787,6 +787,7 @@ test('§3.7 Round 14 + HTTP handoff: older/same-head open, export/advance blocke
       await context.hub.save(th);
     });
     await context.hub.deliver(await context.hub.thread(t.id), newLeadName);
+    await event(context, t.id, newLeadName, 'turn-ended');
     // Simulate crash before queue removal saved -> replay same entry
     await context.hub.withThread(t.id, async () => {
       const th = await context.hub.thread(t.id);
