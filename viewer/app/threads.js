@@ -390,7 +390,7 @@ function filterLeadQueueItems(thread, raw) {
   const kept = (Array.isArray(raw) ? raw : []).filter((message) => followThrough.unsentFirst(thread, message)
     || (message.restart_context !== true && message.source !== 'context' && message.source !== followThrough.SOURCE
       && (!special(thread) || (message.source !== 'card' && message.auto_group !== true))));
-  for (const message of kept) if (followThrough.unsentFirst(thread, message)) message.carried = true;
+  for (const message of kept) if (followThrough.unsentFirst(thread, message)) message.follow.carried = true;
   return kept;
 }
 

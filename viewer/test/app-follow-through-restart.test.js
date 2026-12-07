@@ -209,6 +209,20 @@ test('with no tracked first message the saved idea is still the request', () => 
   assert.match(stateOf(thread.sessions[1].queue[0].text).stub_summary, /Build the idea/);
 });
 
+test('an initial queue entry survives restart before its first reservation', () => {
+  const thread = base(undefined);
+  const [old, next] = thread.sessions;
+  old.queue = [{ id: 'first', text: '[wc:context stub] Build the idea', source: 'context', follow: { kind: 'first' } }];
+  threads.migrateEndedLeadQueues({}, thread, next);
+  const state = stateOf(next.queue[0].text);
+  assert.equal(state.first_message_unsent, true);
+  assert.equal(state.stub_summary, undefined);
+  next.queue.shift();
+  next.queue.push({ id: 'correction', text: 'Start with the other page', source: 'user' });
+  follow.boundary({ quietGraceMs: 1 }, thread, next);
+  assert.deepEqual(next.queue.map((entry) => entry.id), ['correction', 'first']);
+});
+
 // An input with the app's own trailer, its visibility recorded on `thread` as a real submit does.
 const trailed = (thread, id) => appendTrailer(thread, 'Why?', { show: 'chat', ref: `s-${id}`, body: `id: ${id}\nproof: wcft-${id}` });
 

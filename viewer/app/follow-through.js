@@ -62,7 +62,11 @@ function prepare(entry, { kind = 'card', card_id, choice, text } = {}) {
 const firstRecord = (thread) => records(thread).find((item) => item.kind === 'first') || null;
 
 // A first message the machine positively never accepted: it still travels as ordinary delivery.
-const unsentFirst = (thread, entry) => entry.follow?.kind === 'first' && !entry.submit_id && find(thread, entry.follow_id)?.state === 'pending';
+function unsentFirst(thread, entry) {
+  if (entry.follow?.kind !== 'first' || entry.submit_id) return false;
+  const record = find(thread, entry.follow_id);
+  return !record || record.state === 'pending';
+}
 
 // Whatever else is queued may correct it, so it goes last.
 const firstLast = (thread, queue) => [...queue.filter((entry) => !unsentFirst(thread, entry)), ...queue.filter((entry) => unsentFirst(thread, entry))];
@@ -70,7 +74,7 @@ const firstLast = (thread, queue) => [...queue.filter((entry) => !unsentFirst(th
 // What a restart may say about a tracked first message: null when there is none.
 function firstState(thread, queued) {
   const record = firstRecord(thread);
-  if (!record) return null;
+  if (!record) return queued.some((entry) => unsentFirst(thread, entry)) ? { state: 'unsent' } : null;
   if (record.state !== 'pending') return { state: 'tracked' };
   return { state: queued.some((entry) => entry.follow_id === record.id && !entry.submit_id) ? 'unsent' : 'uncertain', request: record.text };
 }
@@ -308,7 +312,7 @@ function continuation(thread, target, entry) {
 
 // An accepted normal turn end for a lead.
 function boundary(hub, thread, session) {
-  if (!eligible(thread, session) || !thread.follow_through) return;
+  if (!eligible(thread, session)) return;
   if (session.live) transfer(thread, session.name);
   for (const record of records(thread)) {
     // A continuation that left a queue some other way (a reconciled lost reply) was sent.
@@ -319,7 +323,7 @@ function boundary(hub, thread, session) {
     if (record.lead === session.name && record.delivered_at && !record.ended_at) record.ended_at = new Date().toISOString();
   }
   // A correction sent while the replacement was starting goes ahead of a first message not yet sent.
-  if (session.queue?.some((entry) => entry.carried)) {
+  if (session.queue?.some((entry) => entry.follow?.carried)) {
     session.queue = firstLast(thread, session.queue);
     (thread.queues ||= {})[session.name] = session.queue;
   }

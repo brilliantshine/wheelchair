@@ -847,6 +847,10 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
     return deliver(hub, thread, target, { midTurn: false });
   }
   if (!canDeliver(hub, thread, target, midTurn)) return false;
+  if (target.queue.some((entry) => entry.follow?.carried)) {
+    target.queue = followThrough.firstLast(thread, target.queue);
+    (thread.queues ||= {})[target.name] = target.queue;
+  }
   const protectedLead = leadRecovery.isProtectedLead(target);
   let dropped = false;
   while (target.queue.length) {
