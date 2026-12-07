@@ -23,7 +23,12 @@ test('runtime compaction holds the queue until compact-ended and returns before 
   let finish, called; const calls = [];
   const f = fixture(async (_, path, method, body) => { calls.push({ path, body }); if (path.endsWith('/compact')) { called = true; return new Promise(resolve => { finish = resolve; }); } return {}; });
   try {
+    f.target.turn_ended = true;
+    await sessions.enqueue(f.hub, f.thread, f.target.name, 'first input', 'user');
+    assert.ok(f.target.legacy_completion_hold);
+    assert.equal(calls.shift().body.text, 'first input');
     assert.deepEqual(await sessions.event(f.hub, { thread_id: 'test', session: f.target.name, type: 'turn-ended', context_tokens: 100, delivery_id: 'one' }), { ok: true });
+    assert.equal(f.target.legacy_completion_hold, undefined);
     assert.equal(called, undefined); assert.equal(f.target.compacting, true);
     await sessions.enqueue(f.hub, f.thread, f.target.name, 'queued', 'user');
     await assert.rejects(sessions.sendNow(f.hub, f.thread, f.target.queue[0].at), { status: 409 });
