@@ -12,6 +12,9 @@ verified-by:
   - round: 3
     lane: "gpt / gpt-6.2-sol"
     checks: "standard gpt-6.1-terra and integration gpt-6.2-sol"
+  - round: 4
+    lane: "gpt / gpt-6.2-sol"
+    checks: "standard gpt-6.1-terra and integration gpt-6.2-sol"
 ---
 
 # Completion Report — Fix viewer polling disk thrash
@@ -167,3 +170,37 @@ checks (`viewer/test/project-lead.test.js:1107`). The starter re-ran
 # cancelled 0
 # skipped 0
 ```
+
+## Final verification and full run
+
+The fourth verifier passed on `bd94911bc8ac691e7342b48e996443faf7f506a8`.
+The package handoff probe observed the committed marker and returned 404 before
+chat. The verifier also passed Check Once Built 1 with both a direct external
+edit and a direct deletion. The implementation picker passed 1,474 viewer Node
+cases and 17 machine cases. The selected browser file passed all 122 tests
+when rerun in isolation at its default timeout.
+
+The starter's pre-push full run recorded:
+
+```text
+commit bd94911bc8ac691e7342b48e996443faf7f506a8
+suite viewer-browser exit 1 seconds 1016
+suite viewer-node exit 0 seconds 263
+suite machine exit 0 seconds 681
+suite test-support exit 0 seconds 78
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 14
+suite install exit 0 seconds 36
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 34
+```
+
+The single nonzero suite reported 2,777 browser passes and one Chromium
+failure. In `viewer/test/browser.spec.js:2158`, “no drawn arrow's line passes
+through either box it connects, over every committed graph” exceeded its
+30-second test timeout. The verifier reproduced that same Chromium test
+failure with `Test timeout of 30000ms exceeded.` at comparison commit
+`b5a18f17a1ffee19c474666bf0eb84d30bd7b5a2`. Its isolated rerun of the picked
+browser file passed on the verified commit. The full run meets the repository's
+baseline-failure rule. The full viewer Node suite passed 1,868 tests, and the
+full machine suite passed 1,322 tests. No rare paths were accepted.
