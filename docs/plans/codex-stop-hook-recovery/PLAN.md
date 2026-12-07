@@ -436,6 +436,8 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 
 ### Round 22 — 2026-12-06
 
+**Lanes:** Intent, GPT / gpt-6.2-sol. Mechanics, GPT / gpt-6.2-sol. Cross-family: no.
+
 **Changed since the previous round:** Preserve recovery for a retry that empties its queue, define genuinely bucketless quota evidence and let an existing scanner-won usage limit own reset and guarded Continue. Add the legacy switch regression suite.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
