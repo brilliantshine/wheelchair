@@ -2473,18 +2473,77 @@ test('R2-B: switch recovery reconciles pinned legacy submit (unknown holds, runn
 test('confirmed stopped legacy hold retires without clearing unresolved delivery evidence', () => {
   const queued = { submit_id: 'queued', _lead_input: { protocol: 'legacy', state: 'dispatching' } };
   const enrolled = { submit_id: 'enrolled', _lead_input: { protocol: 'enrolled', state: 'dispatching' } };
-  const lead = { role: 'lead', name: 'original', live: true, status: 'running', legacy_completion_hold: { submit_id: 'accepted' }, queue: [queued, enrolled], active_turns: { turn: {} }, active_completion_hold: { submit_id: 'enrolled' } };
+  const unsent = { id: 'unsent', submit_id: 'refused', send_now_priority: true, send_now_at: 'then', _send_now_boundary: { turn: 'old' }, _managed_retry: { session: 'original' }, _lead_input: { protocol: 'legacy', state: 'no_effect' } };
+  const lead = { role: 'lead', name: 'original', live: true, status: 'running', legacy_completion_hold: { submit_id: 'accepted' }, queue: [queued, unsent, enrolled], active_turns: { turn: {} }, active_completion_hold: { submit_id: 'enrolled' } };
   const thread = { sessions: [lead] };
   assert.equal(leadInput.retireStoppedLegacyHold(lead), false, 'unreachable or ambiguous stop retains hold');
   lead.live = false;
   assert.equal(leadInput.retireStoppedLegacyHold(lead), false, 'unconfirmed state retains hold');
+  assert.equal(unsent.submit_id, 'refused');
   Object.assign(lead, { status: 'ended', ended_at: new Date().toISOString() });
   assert.equal(leadInput.retireStoppedLegacyHold(lead), true);
   assert.equal(lead.legacy_completion_hold, undefined);
-  assert.deepEqual(lead.queue, [queued, enrolled]);
+  assert.deepEqual(lead.queue, [queued, { id: 'unsent', send_now_priority: true, send_now_at: 'then', _send_now_boundary: { turn: 'old' } }, enrolled]);
   assert.ok(lead.active_turns.turn);
   assert.ok(lead.active_completion_hold);
   assert.equal(leadInput.hasUnresolvedDelivery(thread), true);
+});
+
+test('confirmed stop releases proven unsent legacy input after replacement context', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 60000 });
+  try {
+    const sessions = require('../app/sessions.js');
+    const originalCall = h.hub.client.call.bind(h.hub.client);
+    let stopped = false;
+    h.hub.client.call = async (machine, route, method, body, timeout) => {
+      if (route === `/v1/sessions/${h.leadName}/submit` && method === 'POST') {
+        const err = new Error('thread is archiving');
+        err.status = 409;
+        throw err;
+      }
+      if (route === `/v1/sessions/${h.leadName}` && method === 'DELETE') {
+        stopped = true;
+        return { ok: true };
+      }
+      if (route === '/v1/sessions' && method === 'GET' && stopped) {
+        return [{ name: h.leadName, running: false, status: 'stopped' }];
+      }
+      return originalCall(machine, route, method, body, timeout);
+    };
+    await h.hub.withThread(h.threadId, async () => {
+      const thread = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(thread, h.leadName, 'Original unsent input', 'user');
+    });
+    let thread = await h.hub.thread(h.threadId);
+    const original = thread.sessions[0].queue[0];
+    assert.equal(original._lead_input.state, 'no_effect');
+    assert.equal(thread.sent.length, 0);
+    await h.hub.withThread(h.threadId, async () => {
+      const current = await h.hub.thread(h.threadId);
+      await sessions.stopManagedSession(h.hub, current, current.sessions[0]);
+      current.sessions.push({ name: 'wc-replacement', role: 'lead', cli: 'claude', provider: 'claude', account: 'default-claude', live: true, ready: true, status: 'ready', turn_ended: true, queue: [{ id: 'ctx', text: '[wc:context restart] {}', source: 'context', restart_context: true, at: new Date().toISOString() }] });
+      current.queues['wc-replacement'] = current.sessions[1].queue;
+      await h.hub.save(current);
+    });
+    await h.hub.retryQueues();
+    thread = await h.hub.thread(h.threadId);
+    assert.equal(thread.sessions[0].queue.length, 0);
+    assert.equal(thread.sent.length, 1);
+    assert.equal(thread.sent[0].to, 'wc-replacement');
+    assert.equal(thread.sent[0].queue_id, 'ctx');
+    assert.equal(thread.sessions[1].queue[0].id, original.id);
+    assert.equal(thread.sessions[1].queue[0].submit_id, undefined);
+    await h.hub.event({ thread_id: h.threadId, session: 'wc-replacement', type: 'turn-ended', delivery_id: 'replacement-context-ended' });
+    await h.hub.retryQueues();
+    thread = await h.hub.thread(h.threadId);
+    assert.equal(thread.sent.length, 2);
+    assert.equal(thread.sent[1].to, 'wc-replacement');
+    assert.equal(thread.sent[1].queue_id, original.id);
+    assert.match(thread.sent[1].text, /Original unsent input/);
+    assert.equal(thread.sent.some((row) => row.to === h.leadName), false);
+  } finally {
+    await h.close();
+  }
 });
 
 test('R4-A: lost legacy reply + Hub restart + machine upgrade + GET 404 holds with zero duplicate POSTs, then settles once on positive lookup', { timeout: 20000 }, async () => {
@@ -2545,13 +2604,13 @@ test('R4-A: legacy pre-effect no_effect permits retry while bare 5xx, transport 
   try {
     const sessionsMod = require('../app/sessions.js');
 
-    // 1. Definite pre-effect 409 ('tmux buffer failed') sets state='no_effect' and allows retry with same submit_id & saved text/style.
+    // 1. Definite pre-effect 409 sets state='no_effect' and allows retry with same submit_id & saved text/style.
     const origCall = h.hub.client.call.bind(h.hub.client);
-    let mode = 'tmux_buffer_failed';
+    let mode = 'archiving';
     h.hub.client.call = async (machine, route, method, body, timeout) => {
       if (method === 'POST' && route.endsWith('/submit')) {
-        if (mode === 'tmux_buffer_failed') {
-          const err = new Error('tmux buffer failed');
+        if (mode === 'archiving') {
+          const err = new Error('thread is archiving');
           err.status = 409;
           throw err;
         }
