@@ -308,3 +308,5 @@ None.
 
 - Round 3 review check-in settled. Continue review under Decision 7.
   Review check-in card `fc028d55-26eb-401a-8853-eb09883c1447`.
+- Ready check passed. The hub and machine service answered, the latest review sessions
+  started against the matching service, and the thread's Codex CLI and login preflight passed.
