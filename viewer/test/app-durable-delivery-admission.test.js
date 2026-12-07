@@ -84,6 +84,30 @@ async function callRoute(hub, method, urlPath, body) {
   return { status, body: payload };
 }
 
+test('older machine package archive persists its hold before the single POST', { timeout: 5000 }, async (t) => {
+  const { hub, machine, stateDir } = await setupHub(t);
+  const made = await makeThread(hub, machine, { package: { items: [], rev: 1, confirmed_rev: 1 } });
+  const prepare = hub.prepareCall.bind(hub);
+  let observedHold;
+  t.mock.method(hub, 'prepareCall', async (...args) => {
+    const dispatch = await prepare(...args);
+    return () => {
+      observedHold = fs.readFile(path.join(stateDir, 'threads', `${made.id}.json`), 'utf8')
+        .then(contents => JSON.parse(contents)._archive_input_hold);
+      return observedHold.then(() => dispatch());
+    };
+  });
+  let timer;
+  const res = await Promise.race([
+    callRoute(hub, 'POST', `/threads/${made.id}/archive`, {}),
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('archive timed out')), 3000); }),
+  ]).finally(() => clearTimeout(timer));
+  assert.equal(res.status, 200);
+  assert.ok((await observedHold)?.id);
+  assert.equal(machine.calls.filter(call => call.path === '/v1/archive').length, 1);
+  assert.equal((await hub.thread(made.id)).archived, true);
+});
+
 test('archive admission refuses unsettled delivery before machine side effects', async (t) => {
   const { hub, machine } = await setupHub(t);
   const made = await makeThread(hub, machine);
