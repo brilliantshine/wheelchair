@@ -119,6 +119,8 @@ Update the Codex recovery entry in `docs/guide/threads.md` and its link in `docs
 
 ### Round 4 — 2026-12-06
 
+**Lanes:** Intent, Gemini / gemini-4-neon. Mechanics, GPT / gpt-6.2-sol. Cross-family: yes.
+
 **Changed since the previous round:** Scope startup binding to panes that receive a first Stop. Move hookless startup recovery to a follow-up at the user’s choice. Preserve prepared completions across newer hooks, correlate receipts by provider turn, and order shared-account limits by their original observation time.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
