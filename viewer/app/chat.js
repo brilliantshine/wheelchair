@@ -120,22 +120,30 @@ async function sessionChatItemsWithProof(hub, thread, session) {
       }
       result = await hub.call(thread.machine, route, 'GET');
     }
-    if (typeof result?.data === 'string' && tailSeed && result.start !== 0 && (result.start !== tailSeed.end || result.gen !== tailSeed.gen || store.get(key) !== tailSeed || result.end !== result.start + Buffer.byteLength(result.data) || (result.data && !result.data.endsWith('\n')))) {
+    if (typeof result?.data === 'string' && tailSeed && result.start !== 0) {
+      const current = store.get(key);
+      const valid = result.start === tailSeed.end && result.gen === tailSeed.gen &&
+        result.end === result.start + Buffer.byteLength(result.data) && (!result.data || result.data.endsWith('\n'));
+      if (valid && current?.state && current.gen === result.gen && current.parsedKey === parsedKey && current.end >= result.start) {
+        if (result.end <= current.end) return { items: current.parsed, proved: result.end === current.end };
+        // A concurrent poll may have applied some of this proved range already.
+        const suffix = current.end === result.start ? result.data
+          : Buffer.from(result.data).subarray(current.end - result.start).toString('utf8');
+        const parsed = adapter.appendChat(current.state, suffix, current.end, thread, session.name);
+        const stored = { ...current, end: result.end, hash: null, parsed, lastRead: now() };
+        publishedReads.set(stored, Math.max(sequence, publishedReads.get(current) || 0));
+        store.set(key, stored);
+        if (ended) endedCheckedAt.set(stored, now());
+        return { items: parsed, proved: true };
+      }
       result = await hub.call(thread.machine, route, 'GET');
     }
     if (typeof result?.data === 'string') {
+      if (result.start !== 0 && result.start !== undefined) throw new Error('unproven transcript range');
       const current = store.get(key);
       if (current && publishedReads.get(current) > sequence &&
           (current.gen !== result.gen || current.parsedKey !== parsedKey)) {
         return { items: current.parsedKey === parsedKey ? current.parsed : [], proved: false };
-      }
-      if (tailSeed && current === tailSeed && result.start === tailSeed.end && result.gen === tailSeed.gen && result.end === result.start + Buffer.byteLength(result.data) && (!result.data || result.data.endsWith('\n'))) {
-        const parsed = adapter.appendChat(current.state, result.data, result.start, thread, session.name);
-        const stored = { ...current, end: result.end, hash: null, parsed, lastRead: now() };
-        publishedReads.set(stored, sequence);
-        store.set(key, stored);
-        if (ended) endedCheckedAt.set(stored, now());
-        return { items: parsed, proved: true };
       }
       if (current && current.parsedKey === parsedKey && current.gen === result.gen && typeof current.end === 'number' && typeof result.end === 'number' && result.end < current.end) {
         current.lastRead = now();
@@ -163,7 +171,7 @@ async function sessionChatItemsWithProof(hub, thread, session) {
         parsed = adapter.appendChat(state, result.data, 0, thread, session.name);
       } else parsed = module.exports.transcriptItems(session.cli, result.data, thread, session.name);
       const stored = { gen: result.gen, end: result.end, hash, parsedKey, parsed, ...(state ? { state } : {}), lastRead: now(), thread: thread.id };
-      publishedReads.set(stored, sequence);
+      publishedReads.set(stored, Math.max(sequence, publishedReads.get(current) || 0));
       store.set(key, stored);
       if (ended) endedCheckedAt.set(stored, now());
       return { items: parsed, proved: true };
