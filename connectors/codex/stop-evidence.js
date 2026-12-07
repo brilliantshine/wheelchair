@@ -11,9 +11,15 @@ function id(value) {
 }
 function structuredStopObservation(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (raw.hook_event_name != null && raw.hook_event_name !== 'Stop') return null;
   const session_id = id(raw.session_id), turn_id = id(raw.turn_id);
   if (!session_id || !turn_id || (raw.transcript_path != null && (typeof raw.transcript_path !== 'string' || !path.isAbsolute(raw.transcript_path) || raw.transcript_path.includes('\0')))) return null;
   return { session_id, turn_id, ...(raw.transcript_path ? { transcript_path: raw.transcript_path } : {}) };
+}
+function terminalError(value) {
+  if (!value) return null;
+  const message = typeof value === 'string' ? value : value.message;
+  return typeof message === 'string' && message.trim() ? message.trim().slice(0, 2000) : 'Codex reported a terminal error.';
 }
 function inside(root, file) { const rel = path.relative(root, file); return rel && !rel.startsWith(`..${path.sep}`) && rel !== '..' && !path.isAbsolute(rel); }
 function discover(root, session, state) {
@@ -140,7 +146,7 @@ function createStopEvidence({ usual, extractModelEvidence }) {
           if (r) { if (r.named) state.named = true; if (r.out.quota_bucket === 'ordinary') state.ordinary = r; else if (!r.named) state.bucketless = r; }
         }
         if (rowStart >= baseline && tid === obs.turn_id && ['task_complete', 'turn_aborted'].includes(p.type)) {
-          state.terminal = { type: p.type, answer: typeof p.last_agent_message === 'string' ? p.last_agent_message : null, error: p.error ?? null, end };
+          state.terminal = { type: p.type, answer: typeof p.last_agent_message === 'string' ? p.last_agent_message : null, error: terminalError(p.error), end };
         }
         if (tid && tid === state.active && ['task_complete', 'turn_aborted'].includes(p.type)) state.active = null;
       }
