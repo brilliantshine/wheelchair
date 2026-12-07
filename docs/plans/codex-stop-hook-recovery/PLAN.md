@@ -530,6 +530,10 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
+| T1 | S1 launch-scoped trust, clean Stop bridge, and installed interactive CLI proof (tricky) | Codex launch and hook registration, shared hook entrypoint, manifest, bridge and launch tests | Standard | | Hook and launch suites, installed CLI loopback fixture | pending |
+| T2 | S2 durable intake and verified completion on the machine, including scanner arbitration (tricky) | Machine service and managed-turn recovery, Codex rollout verification and scanner, machine completion tests | Standard | | Machine recovery, receipt, restart and Stop tests | pending |
+| T3 | S2 hub ownership, validation, reports, ordinary quota, and reset behavior (tricky) | Viewer app completion and protected lead recovery, hub tests | Standard | | Hub recovery, switch and structured Stop tests | pending |
+| T4 | S3 contract documentation and final integration checks | Connector, machine, hub and user documentation | Sub-lead | | Registry export check, guide source references and integrated acceptance | pending |
 
 ## Log
 
