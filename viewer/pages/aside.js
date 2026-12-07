@@ -29,7 +29,10 @@
   }
   function openAside(a, focusInput = false) { current = a; notice = ''; heavyBlocked = false; draft = null; summaryAfter = null; listOpen = false; panel.hidden = false; files.hidden = true; document.body.classList.add('aside-open'); renderPanel(); if (focusInput) panel.querySelector('.aside-input')?.focus(); if (timer) timer.stop(); timer = null; if (a.id) { refresh(); timer = window.wcPoller(refresh, 2000); } renderChip(); }
   async function openLocatedAside(a) {
-    if (a.anchor?.message_id) await window.WCChatFocus?.('item', a.anchor.message_id);
+    if (a.anchor?.message_id) {
+      const target = await window.WCChatFocus?.('item', a.anchor.message_id);
+      if (!target && data?._rows) return;
+    }
     openAside(a);
   }
   async function create(anchor, action) {
