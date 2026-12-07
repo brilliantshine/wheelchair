@@ -139,7 +139,7 @@ async function getBoundary(session, adapter, pane) {
   return { turn_end_seq: session.turn_end_seq || 0 };
 }
 
-function buildAdapterState(li, event = null) {
+function buildAdapterState(li, event = null, stableIdleTurnId = null) {
   const turnId = event?.turn_id ?? event?.turnId ?? li?.active_turn_id ?? null;
   let boundary = null;
   const receipts = Object.values(li?.receipts || {}).filter(Boolean);
@@ -155,6 +155,7 @@ function buildAdapterState(li, event = null) {
     ...li,
     ...(turnId !== null && turnId !== undefined ? { turn_id: turnId } : {}),
     ...(boundary ? { boundary } : {}),
+    ...(stableIdleTurnId !== null && stableIdleTurnId !== undefined ? { stable_idle_turn_id: stableIdleTurnId } : {}),
   };
 }
 
@@ -1137,7 +1138,7 @@ async function submitConsultation(service, name, input, { adapters, defaultAccou
   }));
 }
 
-async function prepareCompletionForHook(service, session, event, adapter, { receivedAt = null, deliveryId = null, limitedUntil, defaultAccount }) {
+async function prepareCompletionForHook(service, session, event, adapter, { receivedAt = null, deliveryId = null, limitedUntil, defaultAccount, stableIdleTurnId = null }) {
   if (!session?.lead_input) return null;
   const li = ensureLeadInputState(session);
   const sourceId = typeof event.source_id === 'string' && event.source_id ? event.source_id : null;
@@ -1155,18 +1156,39 @@ async function prepareCompletionForHook(service, session, event, adapter, { rece
   let comp = null;
   if (typeof adapter?.leadInputCompletion === 'function' && TERMINAL_EVENT_TYPES.has(event.type)) {
     const pane = safePane(service, session.name);
-    comp = await adapter.leadInputCompletion(session, event, buildAdapterState(li, event), pane);
+    const resolvedStableIdle = stableIdleTurnId ?? (sourceId ? li.pending_candidates?.[sourceId]?.stable_idle_turn_id ?? null : null);
+    comp = await adapter.leadInputCompletion(session, event, buildAdapterState(li, event, resolvedStableIdle), pane);
     if (comp?.disposition === 'continued') {
       if (sourceId) {
         li.retired_candidates[sourceId] = { retired_at: new Date().toISOString(), reason: comp.reason || 'continued' };
+      }
+      for (const cand of Object.values(li.pending_candidates || {})) {
+        if (cand) {
+          cand.idle_since_ms = null;
+          cand.idle_observations = 0;
+          cand.stable_idle_turn_id = null;
+        }
+      }
+      if (sourceId || Object.keys(li.pending_candidates || {}).length > 0) {
         await service.persistSessions();
       }
       return { ignored: true };
     }
     if (comp?.disposition === 'pending') {
       const stageId = sourceId || crypto.randomUUID();
-      li.pending_candidates[stageId] = { source_id: stageId, event, staged_at: new Date().toISOString() };
-      await service.persistSessions();
+      const prev = li.pending_candidates[stageId];
+      if (!prev) {
+        li.pending_candidates[stageId] = {
+          source_id: stageId,
+          event,
+          staged_at: new Date().toISOString(),
+          staged_turn_id: event.turn_id ?? comp?.turn_id ?? li.active_turn_id ?? null,
+          idle_since_ms: null,
+          idle_observations: 0,
+          stable_idle_turn_id: null,
+        };
+        await service.persistSessions();
+      }
       return { deferred: true };
     }
   }
@@ -1244,19 +1266,84 @@ async function prepareCompletionForHook(service, session, event, adapter, { rece
   };
 }
 
-async function revisitPendingCandidates(service, session) {
+async function isSessionObservablyIdle(service, session, adapter) {
+  if (!session || session.status !== 'ready' || session.end_reason || session.compacting || session.prompt_open || service.submitting?.has(session.name)) {
+    return false;
+  }
+  const pane = safePane(service, session.name);
+  if (pane === null) return false;
+  if (typeof adapter?.leadInputTurn === 'function') {
+    try {
+      const turn = await adapter.leadInputTurn(session, pane, buildAdapterState(ensureLeadInputState(session)));
+      if (turn?.turn_state === 'ended') return true;
+      if (turn?.turn_state === 'active') return false;
+    } catch {
+      return false;
+    }
+  }
+  if (typeof adapter?.observeTerminalState === 'function') {
+    try {
+      const obs = adapter.observeTerminalState(session, pane);
+      if (obs?.run?.active === true || obs?.focus === 'prompt' || obs?.focus === 'modal') return false;
+      if (obs?.focus === 'composer' && obs?.composer?.found && obs?.composer?.idle_footer !== false) return true;
+    } catch {
+      return false;
+    }
+  }
+  return Boolean(service.readyText?.(session, pane));
+}
+
+async function revisitPendingCandidates(service, session, { adapter = null } = {}) {
   const li = session?.lead_input;
   if (!li || !li.pending_candidates) return false;
-  const entries = Object.entries(li.pending_candidates);
+  const entries = Object.entries(li.pending_candidates).sort((a, b) => {
+    const ta = Date.parse(a[1]?.staged_at || 0) || 0;
+    const tb = Date.parse(b[1]?.staged_at || 0) || 0;
+    return ta - tb;
+  });
   if (!entries.length) return false;
   let changed = false;
+  const nowMs = Date.now();
+  const graceMs = service.idleTurnGraceMs ?? 20_000;
+  const idleNow = adapter ? await isSessionObservablyIdle(service, session, adapter) : null;
   for (const [stageId, entry] of entries) {
     if (!entry?.event) { delete li.pending_candidates[stageId]; changed = true; continue; }
+    if (idleNow !== null) {
+      const candidateTurn = entry.staged_turn_id ?? entry.event.turn_id ?? null;
+      const newerTurnActive = Boolean(
+        li.active_turn_id &&
+        candidateTurn !== null &&
+        String(li.active_turn_id) !== String(candidateTurn)
+      );
+      if (idleNow && !newerTurnActive) {
+        if (!Number.isFinite(entry.idle_since_ms)) {
+          entry.idle_since_ms = nowMs;
+          entry.idle_observations = 1;
+          changed = true;
+        } else {
+          entry.idle_observations = (entry.idle_observations || 0) + 1;
+          changed = true;
+        }
+        if (entry.idle_observations >= 2 && (nowMs - entry.idle_since_ms) >= graceMs) {
+          const resolvedTurn = candidateTurn ?? li.active_turn_id ?? `turn:${stageId}`;
+          if (entry.stable_idle_turn_id !== resolvedTurn) {
+            entry.stable_idle_turn_id = resolvedTurn;
+            changed = true;
+          }
+        }
+      } else if (entry.idle_since_ms !== null || entry.idle_observations || entry.stable_idle_turn_id !== null) {
+        entry.idle_since_ms = null;
+        entry.idle_observations = 0;
+        entry.stable_idle_turn_id = null;
+        changed = true;
+      }
+    }
     const res = await service.hook(session.name, entry.event, {
       spooled: true,
       receivedAt: entry.staged_at || null,
       deliveryId: entry.event.delivery_id || stageId,
       lockHeld: true,
+      stableIdleTurnId: entry.stable_idle_turn_id ?? null,
     });
     if (res?.deferred) continue;
     delete li.pending_candidates[stageId];

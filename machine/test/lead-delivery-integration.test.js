@@ -416,6 +416,31 @@ test('enrolled completion atomic snapshot, delayed predecessor non-invalidation,
     const seqBefore = sess.turn_end_seq;
     await env.instance.hook('wc-t-lead', { type: 'turn-ended', source_id: 'src-old-1', turn_id: 'turn-old' });
     assert.equal(sess.turn_end_seq, seqBefore);
+
+    // Repeated positive idle observations under grace populate candidate-specific state.stable_idle_turn_id
+    const seenStableIdle = [];
+    compResult = { disposition: 'pending', turn_id: 'turn-new' };
+    adapter.leadInputCompletion = (_s, _ev, state) => {
+      seenStableIdle.push(state.stable_idle_turn_id ?? null);
+      if (state.stable_idle_turn_id === 'turn-new') return { disposition: 'complete', turn_id: 'turn-new' };
+      return { disposition: 'pending', turn_id: 'turn-new' };
+    };
+    adapter.leadInputTurn = () => ({ turn_id: 'turn-new', turn_state: 'ended' });
+    const stagedIdle = await env.instance.hook('wc-t-lead', {
+      type: 'turn-ended',
+      source_id: 'src-idle-1',
+      turn_id: 'turn-new',
+    });
+    assert.equal(stagedIdle.deferred, true);
+    // First pollReadiness: single idle observation is NOT enough
+    await env.instance.pollReadiness();
+    assert.equal(sess.lead_input.receipts['rec-new'].turn_state, 'active');
+    assert.ok(sess.lead_input.pending_candidates['src-idle-1']);
+    // Second pollReadiness: repeated idle observation sets state.stable_idle_turn_id and completes
+    await env.instance.pollReadiness();
+    assert.equal(sess.lead_input.receipts['rec-new'].turn_state, 'ended');
+    assert.equal(sess.lead_input.pending_candidates['src-idle-1'], undefined);
+    assert.equal(seenStableIdle.includes('turn-new'), true);
   } finally {
     adapter.leadInputCompletion = origComp;
     adapter.leadInputTurn = origTurn;

@@ -2111,6 +2111,13 @@ class MachineService {
         if (s.lead_terminal?.active_interrupt && ['sent', 'persisted'].includes(s.lead_terminal.active_interrupt.status)) {
           await this.reconcileEnrolledInterrupt(s.name);
         }
+        if (Object.keys(s.lead_input?.pending_candidates || {}).length > 0) {
+          await this.withSessionLock(s.name, () => this.withHookLock(s.name, async () => {
+            const cur = this.sessions[s.name];
+            if (!cur?.lead_input) return;
+            await leadInput.revisitPendingCandidates(this, cur, { adapter: adapters[cur.cli] });
+          }));
+        }
       }),
       ...watched.filter(s => !isSessionEnrolled(s) && s.prompt_open && s.status === 'ready').map(s => this.checkPrompt(s)),
       ...watched.filter(s => !isSessionEnrolled(s) && s.status === 'ready' && !s.prompt_open && adapters[s.cli]?.promptText).map(async s => {
@@ -3189,7 +3196,7 @@ class MachineService {
       } catch { break; }
     }
   }
-  async hook(session, event, { spooled = false, receivedAt = null, receiptSource = null, deliveryId = null, spooledAt = null, lockHeld = false, connectorCursor = null, stoppedReconcile = false } = {}) {
+  async hook(session, event, { spooled = false, receivedAt = null, receiptSource = null, deliveryId = null, spooledAt = null, lockHeld = false, connectorCursor = null, stoppedReconcile = false, stableIdleTurnId = null } = {}) {
     const current = this.managed(session);
     const adapter = adapters[current.cli];
     const rawOrigin = event?.origin;
@@ -3339,7 +3346,7 @@ class MachineService {
         return { ignored: true };
       }
       const liPrep = current.lead_input && isTerminalHook
-        ? await leadInput.prepareCompletionForHook(this, current, turnEndedResult ? { ...event, ...(turnEndedResult.reading ? { reading: turnEndedResult.reading } : {}) } : event, adapter, { receivedAt, deliveryId, limitedUntil, defaultAccount })
+        ? await leadInput.prepareCompletionForHook(this, current, turnEndedResult ? { ...event, ...(turnEndedResult.reading ? { reading: turnEndedResult.reading } : {}) } : event, adapter, { receivedAt, deliveryId, limitedUntil, defaultAccount, stableIdleTurnId })
         : null;
       if (liPrep?.ignored) {
         current.usage_offset = priorUsageOffset;
