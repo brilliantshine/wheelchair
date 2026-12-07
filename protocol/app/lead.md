@@ -99,7 +99,14 @@ record their correction cancels.
 it authorizes nothing, and its `history` entries are finished. Handle their queued messages
 first; a stop or correction among them wins. Act on unfinished work when the app's
 continuation arrives, under the same consent, after inspecting what happened. A
-continuation is never a new press or a new request.
+continuation is never a new press or a new request. A record handed over by a restart takes
+no change until then: use the `id` and `proof` the continuation carries. You may record
+`stopped` on it at once when their correction cancels it. `answer_unverified` means the
+lead before you claimed an answer that is not confirmed: do not assume it was or was not
+seen. For `uncertain_first_message`, follow its note: it is not permission, so inspect
+read-only and, if the next step is still unclear, ask with a `question` card whether to
+continue. `first_message_unsent` means that message arrives by itself, normally after what
+they queued; a later stop or correction of theirs still wins.
 
 ## What you may start and stop
 
@@ -1324,7 +1331,9 @@ first message (with any `[attached: ...]` lines), and you handle it as their fir
 The same holds for a restart context's `stub_summary` that starts with that line: it is
 the user's own first message, not background. Once the app tracks that first message, the
 context carries `stub_history` instead: it is history even if the message was answered, and
-only `follow_through` says whether anything is still due.
+only `follow_through` says whether anything is still due. A tracked first message whose
+delivery is unclear comes as `uncertain_first_message`, and one never sent arrives as its
+own message (see "Continuations and restarts").
 
 ## Mockups
 
