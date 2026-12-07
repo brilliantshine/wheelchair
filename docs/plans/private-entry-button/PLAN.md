@@ -26,6 +26,7 @@ created: 2026-12-06
 | 5 | Keep handoff history informational, and render existing waiting cards from the browser's current enrollment. | Existing waiting cards already carry a machine. Handoff exports private cards as status text. See [MAP.md](MAP.md) and `viewer/app/handoff.js:71`. | defaulted |
 | 6 | Use the saved, missing, and setup or edit designs below. | Collin approved the four reviewed mockups at commit `4de0a1172`. | user |
 | 7 | Use the same controls in the inline replacement warning and refresh the saved address across tabs. | The warning replaces the ordinary card in an active rotation. The browser shares an enrollment across tabs. | review-round-1 |
+| 8 | Use a button whose activation checks the current request and saved address. | The approved appearance is preserved, and browser link actions cannot bypass those checks. | review-round-2 |
 
 ## Spec
 
@@ -41,7 +42,7 @@ created: 2026-12-06
 ### Card behavior
 
 - On an active waiting card with a code and a machine, use the recorded machine key already attached to the private request. Match it exactly, with no default, display-name inference, or fallback to the current thread machine. Older waiting cards carrying that key use the same lookup. Missing identity keeps existing copy and bookmark guidance but hides enrollment and open actions. Withdrawn, cancelling, expired, archived, frozen, unavailable, and exported historical requests have no enrollment or open action.
-- With a saved address, display the canonical HTTPS origin separately from the approved API destination and use it as the **Open private entry** target. Open the root page in a separate tab with `noopener noreferrer`. Keep **Copy request code** as a separate action. No code, session token, or other request metadata goes in the URL. Preserve existing request actions, status, and warning behavior.
+- With a saved address, display the canonical HTTPS origin separately from the approved API destination and use it as the **Open private entry** target. Render **Open private entry** as a button in both renderers. Only its checked activation may open the saved root page in a separate tab with `noopener noreferrer`. Do not attach a navigable link that the browser can follow without those checks. Keep **Copy request code** as a separate action. No code, session token, or other request metadata goes in the URL. Preserve existing request actions, status, and warning behavior.
 - With no saved address, show **Set up private entry** and the existing copy and bookmark fallback. Edit and setup expose the same inline form. The machine label and browser-only scope are visible. Start setup empty and prefill edits only from the current verified enrollment. Save updates the applicable cards immediately, Cancel leaves storage untouched, and Remove clears only that machine's address. Focus and keyboard behavior should make the form usable during normal card refreshes, without losing typed input or applying changes to another card.
 
 - Render the same private-entry controls for the waiting replacement request embedded in a chat exposure warning. Preserve the warning, code, copy action and dismiss behavior. A warning without an eligible request has no enrollment or open action.
@@ -56,13 +57,15 @@ created: 2026-12-06
 
 ### Validation
 
-- Extend `viewer/test/app-private-secret-card.spec.js` to cover saving, navigation target and code separation, reloading, editing, removing, per-machine and per-browser isolation, invalid inputs and storage, old waiting cards, terminal states, the inline replacement warning, deadline expiry with a form open, two-tab update and stale edit handling, and copy or bookmark fallback. Check that API and card-provided URLs never become a target. Run `npm --prefix viewer run test:browser -- test/app-private-secret-card.spec.js` in the existing Chromium and Firefox projects.
+- Extend `viewer/test/app-private-secret-card.spec.js` to cover saving, navigation target and code separation, reloading, editing, removing, per-machine and per-browser isolation, invalid inputs and storage, old waiting cards, terminal states, the inline replacement warning, deadline expiry with a form open, two-tab update and stale edit handling, and copy or bookmark fallback. Check that API and card-provided URLs never become a target, neither renderer exposes a navigable link that bypasses activation, and a stale rendered button cannot open an obsolete address. Assert that setup, edit, and remove send neither the typed nor saved address in Wheelchair requests. Run `npm --prefix viewer run test:browser -- test/app-private-secret-card.spec.js` in the existing Chromium and Firefox projects.
 - Run `node --test viewer/test/app-private-secret-card.test.js viewer/test/app-private-secret-integration.test.js` to verify admission and delivery still work through the existing path.
 
 ## Accepted Risks
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+
+| Two tabs submit conflicting edits for the same machine so nearly simultaneously that both compare before either writes. | The immediate comparison covers an ordinary stale form. The overlap requires concurrent writes in a narrow window, and the next card activation still checks the actual saved address. | review-round-2 |
 
 ## Check Once Built
 
@@ -97,7 +100,20 @@ Intent review complete with no findings. Mechanics review complete.
 
 **Changed since Round 1:** Added controls in the inline replacement warning, cross-tab and stale form behavior, deadline guards, exact-key guidance, and recovery of the original HTTPS address. Also made the raw origin grammar explicit.
 
-Intent review complete with no findings. Mechanics review pending.
+Intent review complete with no findings. Mechanics review complete.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
+| Mechanics | Major | Native link actions can bypass the button's current-address and deadline checks. | upheld | Use a button that navigates only after checking in both renderers. |
+| Mechanics | Major | Two tabs can compare the same value before either writes. | accepted-risk | Concurrent same-machine writes in the narrow compare-and-write window are a rare path. |
+| Mechanics | Minor | Browser isolation alone would miss sending an address to Wheelchair. | upheld | Add a network assertion that addresses stay local. |
+
+### Round 3 — 2026-12-06
+
+**Lanes:** Starting intent and mechanics reviewers.
+
+**Changed since Round 2:** Navigation can only start from a checked button activation. Added coverage for stale rendered buttons and addresses staying out of Wheelchair requests. Recorded the rare simultaneous-edit window.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
