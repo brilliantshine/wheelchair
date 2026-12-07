@@ -9,6 +9,9 @@ verified-by:
   - round: 2
     lane: GPT gpt-6.2-sol
     checks: Gemini gemini-4-hydrogen
+  - round: 3
+    lane: GPT gpt-6.2-sol
+    checks: Gemini gemini-4-hydrogen
 ---
 
 # Completion Report — Fix viewer sluggishness
@@ -106,3 +109,18 @@ The second five-session compaction probe shrank the thread from 704,834 to 1,499
 - R4 separated request-local transcript proof from the cached parsed history. A failed or unverified machine response returns readable JSON and leaves the prior history available. The 284 independently rerun checks included populated and empty fallback, concurrent healthy and failed reads, and recovery to an empty 304.
 - R5 repaired the Send now control and pending bubble state when an action finishes after an unchanged reply. The focused case failed before the fix and passed in both browsers afterwards. The independent verification by the sub-lead passed all 98 required browser and six Send now cases. The worker's first run had a popup fixture socket hangup, and its rerun and the independent run passed.
 - R6 remapped shifted Guide references after the two application changes, including the queued count and waiting copy at `viewer/pages/thread.js:3101-3103`. Both name-guard cases and diff check passed.
+
+### Remediation 3
+
+Independent verification 3 examined `5aa39fb49421d2fc708dfaa0b34ebfc15672c83a` with comparison commit `43ff7dd6a0daf6193ac13072a083ce24caee880d` and picker base `e88be065cad8634b60da06e3ce519ee013204ffa`. The outage and failed action probes passed. A successful delayed Send now reply could add a duplicate after the transcript had already rendered, and one uploaded-draft Guide citation landed on an unrelated brace. The two findings are recorded in [REMEDIATION-3.md](REMEDIATION-3.md).
+
+| Independent check | Result |
+|---|---|
+| Spec 1, 2 and 3 Node suites | 59, 222 and 284 passed |
+| Required Chromium and Firefox suites | 98 passed |
+| Recovery, restart queue and handoff | 61 passed |
+| Agents live restart in Chromium and Firefox | 32 passed |
+| Existing Send now and attachment recovery checks | 6 and 4 passed |
+| Name guard | 2 passed |
+
+The first Spec 2 run hit a loopback port collision. The exact retry passed all 222 tests, and a separate rerun of the affected permission fixture passed. A six-session compaction fixture shrank from 758,125 to 1,862 bytes. A second sweep rewrote zero records. Across 128 archived threads, three ticks each for asides, private secrets and queue retry made zero listings, stats or reads of the archive. The active snapshot was reused. Three mixed-history unchanged polls skipped assembly and serialization. An outage affecting one or both histories returned a 200, and a proved machine refresh returned to 304. A later write returned the new item. Chromium and Firefox each reproduced a duplicate optimistic bubble in the real-HTTP success race on the candidate and passed on the comparison commit.
