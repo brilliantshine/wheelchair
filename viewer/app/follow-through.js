@@ -10,16 +10,15 @@
 // Record: { id, kind: 'chat'|'card'|'first', text, card_id?, choice?, input_id, at,
 //   lead, submit_id, proof, state: 'pending'|'confirmed'|'settled', confirmed_by?,
 //   delivered_at?, ended_at?, shared?, budget: 0|1, waits: [{card_id}|{session}],
-//   claim?: {reply}, outcome?, interrupted?, recovery_id? }
+//   claim?: {reply}, outcome?, interrupted?, recovery_id?, submits: [] }
 
 const crypto = require('node:crypto');
 const { special } = require('./assistant.js');
 const { appError } = require('./state.js');
+const { appendTrailer, newToken, visibilityOf, FOLLOW_PROMPT: CONTEXT } = require('./follow-through-publication.js');
+const { splitFollowTrailer } = require('../../connectors/hub-common.js');
 
-const MARKER = '[wc:follow-through]';
-const CONTEXT = '[wc:context follow-through]';
 const SOURCE = 'follow-through';
-const TRAILER = /\n\n\[wc:follow-through\]\nid: [\s\S]*$/;
 const KEEP = 200;
 
 const POLICY = [
@@ -30,8 +29,7 @@ const POLICY = [
 
 const records = (thread) => thread.follow_through || [];
 const find = (thread, id) => records(thread).find((item) => item.id === id) || null;
-const trailer = (record) => `\n\n${MARKER}\nid: ${record.id}\nproof: ${record.proof}\n${POLICY}`;
-const strip = (text) => String(text).replace(TRAILER, '');
+const strip = (text) => splitFollowTrailer(text).text;
 
 function eligible(thread, session) {
   return Boolean(thread && session && session.role === 'lead' && !special(thread) && !thread.package
@@ -54,7 +52,7 @@ function add(thread, record) {
 // message) as one to track. Pass through enqueue's `onEnqueued`.
 function prepare(entry, { kind = 'card', card_id, choice, text } = {}) {
   entry.follow = { kind, ...(card_id ? { card_id } : {}), ...(choice !== undefined ? { choice } : {}), ...(text !== undefined ? { text } : {}) };
-  entry.follow_id ||= crypto.randomUUID();
+  entry.follow_id ||= newToken();
   return entry;
 }
 
@@ -68,21 +66,34 @@ function reserve(thread, target, entry, { retrying = false, midTurn = false } = 
   if (!record) {
     // An uncertain submit from before the record existed keeps its original text.
     if (retrying || entry.source === SOURCE || !(entry.source === 'user' || entry.follow)) return null;
-    entry.follow_id ||= crypto.randomUUID();
+    entry.follow_id ||= newToken();
     const meta = entry.follow || {};
     record = add(thread, {
       id: entry.follow_id, kind: meta.kind || 'chat', text: meta.text ?? entry.text,
       ...(meta.card_id ? { card_id: meta.card_id } : {}), ...(meta.choice !== undefined ? { choice: meta.choice } : {}),
-      input_id: entry.id, at: entry.at, state: 'pending', budget: 1, waits: [],
+      input_id: entry.id, at: entry.at, state: 'pending', budget: 1, waits: [], submits: [],
     });
   }
   if (record.submit_id !== entry.submit_id || record.lead !== target.name || !record.proof) {
     record.submit_id = entry.submit_id;
     record.lead = target.name;
-    record.proof = crypto.randomBytes(16).toString('hex');
+    record.proof = newToken();
+    if (!record.submits.includes(entry.submit_id)) record.submits.push(entry.submit_id);
   }
   if (midTurn) record.shared = true;
   return record;
+}
+
+// The text to submit, with its trusted trailer: the receipt for a tracked input, and for a
+// continuation the visibility of what it continues. The thread is saved before dispatch.
+function publish(thread, target, entry, record, text) {
+  const known = typeof entry.private === 'boolean';
+  if (!record && !(known && eligible(thread, target))) return text;
+  return appendTrailer(thread, text, {
+    show: known ? (entry.private ? 'private' : 'replies') : 'chat',
+    ref: entry.submit_id,
+    ...(record ? { body: `id: ${record.id}\nproof: ${record.proof}\n${POLICY}` } : {}),
+  });
 }
 
 // The submit was accepted by the machine. Only its exact transcript evidence confirms it.
@@ -90,8 +101,7 @@ function delivered(hub, thread, target, entry, result, { midTurn = false, ended 
   delete target.follow_check_at;
   if (target.role !== 'lead') return;
   // What the turn was given decides who may see a later account-limit continuation of it.
-  const hidden = entry.continuation ? entry.continuation.private
-    : ['session', 'result', 'app', 'consultation'].includes(entry.source) || /^\[wc:(?:from |role\])/.test(entry.text);
+  const hidden = entry.private ?? (['session', 'result', 'app', 'consultation'].includes(entry.source) || visibilityOf(entry) === 'private');
   if (hidden) target.turn_visibility = 'private';
   else if (!midTurn) target.turn_visibility = 'public';
   // Other input preempts a continuation still waiting to go; the next end looks again.
@@ -251,12 +261,11 @@ function interrupt(thread, session, reason) {
 }
 
 // The account-switch and limit-refill producers carry the interrupted turn on themselves.
-// Returns whether the entry is one of them, after binding its visibility.
+// Binds the visibility of what it continues to the producer's entry.
 function continuation(thread, target, entry) {
-  if (target.role !== 'lead' || !(entry.text.startsWith('[wc:context switch]') || (entry.source === 'app' && entry.text === 'Continue.'))) return false;
+  if (target.role !== 'lead' || !(entry.text.startsWith('[wc:context switch]') || (entry.source === 'app' && entry.text === 'Continue.'))) return;
   interrupt(thread, target, 'limit');
-  entry.continuation = { private: target.turn_visibility !== 'public' };
-  return true;
+  entry.private = target.turn_visibility !== 'public';
 }
 
 // An accepted normal turn end for a lead.
@@ -305,10 +314,11 @@ async function answerSeen(hub, thread, session, record) {
   const reply = String(record.claim.reply || '').replace(/\s+/g, ' ').trim();
   if (!reply) return false;
   try {
-    const chat = require('./chat.js');
-    const raw = await chat.sessionTranscript(hub, thread, session, { strict: true, timeout: 3000 });
-    return chat.transcriptItems(session.cli, raw, thread, session.name)
-      .some((item) => item.type === 'assistant' && String(item.text).replace(/\s+/g, ' ').includes(reply));
+    const raw = await require('./chat.js').sessionTranscript(hub, thread, session, { strict: true, timeout: 3000 });
+    const { transcriptEvidence } = require('./follow-through-publication.js');
+    // Only output attributed to one of this record's own submissions counts.
+    return record.submits.some((ref) => transcriptEvidence(session.cli, raw, { ref }).replies
+      .some((item) => String(item.text).replace(/\s+/g, ' ').includes(reply)));
   } catch {
     return false;
   }
@@ -358,7 +368,7 @@ async function checkThread(hub, id) {
     if (record) {
       record.recovery_id ||= crypto.randomUUID();
       lead.queue ||= [];
-      lead.queue.push({ id: record.recovery_id, text: prompt(record), source: SOURCE, follow_id: record.id, at: new Date().toISOString() });
+      lead.queue.push({ id: record.recovery_id, text: prompt(record), source: SOURCE, private: false, follow_id: record.id, at: new Date().toISOString() });
       thread.queues ||= {};
       thread.queues[lead.name] = lead.queue;
     }
@@ -375,7 +385,7 @@ function busy(thread) {
 }
 
 module.exports = {
-  CONTEXT, MARKER, SOURCE, actionable, addWait, boundary, busy, check, claim, confirm, continuation, delivered, dispose, drop,
-  eligible, find, firstRecord, interrupt, mayDispatch, needsCheck, prepare, records, reserve, restartContext,
-  settle, strip, trailer, transfer, verifyReceipt, waitActive, wake,
+  CONTEXT, SOURCE, actionable, addWait, boundary, busy, check, claim, confirm, continuation, delivered, dispose, drop,
+  eligible, find, firstRecord, interrupt, mayDispatch, needsCheck, prepare, publish, records, reserve, restartContext,
+  settle, strip, transfer, verifyReceipt, waitActive, wake,
 };

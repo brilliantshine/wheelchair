@@ -257,7 +257,7 @@ const isPublicEntry = (entry) => entry.source !== 'consultation' && entry.source
 
 function publicQueueEntry(entry) {
   if (!entry || typeof entry !== 'object') return entry;
-  const { _managed_retry, follow, follow_id, continuation, ...publicEntry } = entry;
+  const { _managed_retry, follow, follow_id, ...publicEntry } = entry;
   return publicEntry;
 }
 
@@ -860,8 +860,9 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
     next.submit_id = crypto.randomUUID();
   }
   const followRecord = followThrough.reserve(thread, target, next, { retrying: hadSubmitId, midTurn });
-  if (followRecord && !retryState) submitted += followThrough.trailer(followRecord);
-  if ((followRecord || (!hadSubmitId && (protectedLead || (!special(thread) && target.role === 'lead') || next.restart_context))) && next.source !== 'consultation') await hub.save(thread);
+  if (!retryState && next.submit_id) submitted = followThrough.publish(thread, target, next, followRecord, submitted);
+  const marked = Boolean(followRecord) || typeof next.private === 'boolean';
+  if ((marked || (!hadSubmitId && (protectedLead || (!special(thread) && target.role === 'lead') || next.restart_context))) && next.source !== 'consultation') await hub.save(thread);
   let submitResult;
   let alreadyHandled = false;
   let usedLegacyFallback = false;
@@ -1034,9 +1035,9 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   if (next.source !== 'consultation' && next.source !== followThrough.SOURCE) {
     thread.sent.push({
       to: target.name,
-      text: followThrough.strip(submitted),
+      text: marked ? followThrough.strip(submitted) : submitted,
       ...(followRecord ? { follow_id: followRecord.id } : {}),
-      ...(next.continuation ? { continuation: next.continuation } : {}),
+      ...(typeof next.private === 'boolean' ? { private: next.private } : {}),
       source: next.source,
       at: new Date().toISOString(),
       ...(protectedLead ? { submit_id: next.submit_id } : {}),

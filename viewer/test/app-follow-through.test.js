@@ -46,12 +46,12 @@ async function fixture(extra = {}) {
   return f;
 }
 const receipt = (text) => ({ id: text.match(/\nid: (\S+)/)[1], proof: text.match(/\nproof: (\S+)/)[1] });
-const answer = (text) => `${JSON.stringify({ type: 'user', origin: { kind: 'human' }, timestamp: new Date().toISOString(), message: { role: 'user', content: 'Why?' } })}\n${JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text }] } })}\n`;
+const answer = (text, input = 'Why?') => `${JSON.stringify({ type: 'user', origin: { kind: 'human' }, timestamp: new Date().toISOString(), message: { role: 'user', content: input } })}\n${JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text }] } })}\n`;
 
 test('a confirmed request ended after an interim reply gets exactly one continuation', async () => {
   const f = await fixture();
   await f.say('Fix the header');
-  assert.match(f.submits[0], /^Fix the header\n\n\[wc:follow-through\]\nid: /);
+  assert.match(f.submits[0], /^Fix the header\n\n\[wc:follow-through\]\nref: [\w-]+\nid: wcft-/);
   assert.equal((await f.read()).sent[0].text, 'Fix the header');
   assert.equal((await f.records())[0].state, 'confirmed');
   f.transcript = answer('Looking now.');
@@ -62,6 +62,7 @@ test('a confirmed request ended after an interim reply gets exactly one continua
   assert.match(f.recoveries()[0], /Saved request:\nFix the header\n\n\[wc:follow-through\]/);
   assert.equal((await f.records())[0].budget, 0);
   assert.equal((await f.read()).sent.length, 1);
+  assert.deepEqual(Object.values((await f.read()).follow_publication), ['chat', 'replies']);
   await f.end(); await f.tick(); await f.end(); await f.tick();
   assert.equal(f.recoveries().length, 1);
   assert.notEqual(await f.exportReason(), 'The lead is busy');
@@ -90,11 +91,12 @@ test('an unconfirmed submit stays out of recovery until the lead proves receipt'
 });
 
 test('an answered claim settles only when the reply is in the lead output', async () => {
-  for (const [said, recoveries, state] of [['It is blue because of the theme.', 0, 'settled'], ['Let me check.', 1, 'confirmed']]) {
+  for (const [said, own, recoveries, state] of [['It is blue because of the theme.', true, 0, 'settled'], ['Let me check.', true, 1, 'confirmed'], ['It is blue because of the theme.', false, 1, 'confirmed']]) {
     const f = await fixture();
     await f.say('Why is it blue?');
     await f.change((thread) => follow.dispose(f.hub, thread, follow.verifyReceipt(thread, LEAD, receipt(f.submits[0])), { outcome: 'answered', reply: 'blue because of the theme' }));
-    f.transcript = answer(said);
+    // The same words under another input's turn answer nothing here.
+    f.transcript = answer(said, own ? f.submits[0] : 'Another input');
     await f.end(); await f.tick();
     assert.equal(f.recoveries().length, recoveries, said);
     assert.equal((await f.records())[0].state, state, said);
@@ -180,8 +182,9 @@ test('both limit continuations carry the interrupted visibility and spend no sec
   await refill.say('Visible work');
   assert.equal((await refill.records())[0].budget, 1);
   await refill.end({ reading: { limited_until: past } });
-  assert.match(refill.submits[1], /^Continue\.$/);
-  assert.deepEqual((await refill.read()).sent[1].continuation, { private: false });
+  assert.match(refill.submits[1], /^Continue\.\n\n\[wc:follow-through\]\nref: [\w-]+$/);
+  assert.deepEqual(Object.values((await refill.read()).follow_publication), ['chat', 'replies']);
+  assert.equal((await refill.read()).sent[1].private, false);
   await refill.end(); await refill.tick();
   assert.equal(refill.recoveries().length, 0);
 
@@ -191,7 +194,8 @@ test('both limit continuations carry the interrupted visibility and spend no sec
   await switched.event('ready', { switch_id: 's1' });
   await switched.end();
   const carried = (await switched.read()).sent.find((item) => item.text.startsWith('[wc:context switch]'));
-  assert.deepEqual(carried.continuation, { private: true });
+  assert.equal(carried.private, true);
+  assert.deepEqual(Object.values((await switched.read()).follow_publication), ['private']);
 });
 
 test('overlapping Send now inputs keep separate records and reconcile read-only', async () => {
@@ -315,7 +319,7 @@ test('a switch continuation with no turn end is the interrupted work\'s only ret
   assert.equal((await f.records())[0].budget, 1);
   await f.event('ready', { switch_id: 's1' });
   assert.match(f.submits[1], /^\[wc:context switch\]/);
-  assert.deepEqual((await f.read()).sent[1].continuation, { private: false });
+  assert.equal((await f.read()).sent[1].private, false);
   await f.end(); await f.tick();
   assert.equal(f.recoveries().length, 0);
 });
