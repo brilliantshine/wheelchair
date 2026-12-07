@@ -195,6 +195,7 @@ node test-support/check-browser-cleanup.js
 | R5-budget | Reconcile machine deadline with measured full workload | Runner, picker and portable group capture | gpt-6.2-sol integration | — | Ownership and entry-point tests | done |
 
 | R6-spawn | Preserve remaining native startup diagnostics and argv0 (tricky) | Test launch preload and ownership fixtures | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-14 | Isolated native control and supervised fixture checks | done |
+| R7-http | Stop accepting before fixture start drain (tricky) | Service and switch HTTP fixture close | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-15 | Held-start regression and both reported files | in_progress |
 
 ## Log
 
@@ -242,3 +243,4 @@ node test-support/check-browser-cleanup.js
 - 2026-12-06 — R6-spawn accepted (band: self): the starter repeated all 41 supervised ownership tests and four focused machine Try checks at ccd7986a9.
 - 2026-12-06 — Choice: R6-spawn, executable probe: inspect at most 256 bytes of a regular file using a nonblocking open, cap interpreter lookup at three levels, and keep unreadable and ambiguous inputs gated.
 - 2026-12-06 — Choice: R6-spawn, argv0: use a post-release Bash exec -a for an explicit string and suppress Bash startup hooks while applying it. The default shell path continues to exec directly.
+- 2026-12-06 — Verification 7 checked e6bdd981c. All nine Spec commands, all seven reported files and the three retained retries passed. The native launch comparisons passed. A new isolated probe reproduced an existing S2 fixture close-order defect on both the checked and comparison commits.

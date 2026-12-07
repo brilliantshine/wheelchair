@@ -200,3 +200,10 @@ Native comparisons exposed missing-interpreter and explicit-undefined-PATH cases
 Detached test launches now match native startup errors for the known missing-interpreter and invalid-cwd fixtures and for a missing command when the caller passes an enumerable own `PATH: undefined`. Executable-header inspection is bounded and ambiguous inputs stay gated. When a caller supplies `argv0`, the gate applies it to the target after registration. A successfully gated child's wrapper remains the direct spawn reflected in the ChildProcess handle. The payload observes the supplied argument and the isolated fixture confirmed startup hooks stay disabled in the intermediary Bash invocation.
 
 The starter passed 41 supervised ownership tests and four focused machine Try tests after these changes. The ownership checks compare native error data, verify the exact group's presence before payload, and confirm cleanup on normal exit. Details and the worker's seven focused checks are in [R6-spawn.md](reports/R6-spawn.md).
+
+
+## Independent check 7
+
+The verifier checked `e6bdd981c1d948671b353a0cc2369b501ec0b7b1`. All nine Spec commands and all seven reported files passed. The runner and verifier Stop check passed 83 tests, grouped machine and viewer checks passed 202 and 328, browser Spec passed 122, and both browser cancellation checks passed. The three retained full-run retries passed, including 101 project-lead cases and 221 machine cases with one host-conditional skip. The five-file machine repeat took 558 seconds. Absolute and PATH-resolved missing-shebang, missing cwd, and explicit undefined PATH returned native errors with no assigned PID. Valid executable and script controls confirmed registration on entry. The requested `argv0` and argument boundaries survived the gate.
+
+An isolated held-start probe returned HTTP 200 on a fresh loopback connection after fixture teardown began in each of the service and switch HTTP helpers. The comparison commit reproduced both. It showed that waiting for pending starts delayed listener closure. S2 requires listener closure before draining remaining work. See [REMEDIATION-7.md](REMEDIATION-7.md).
