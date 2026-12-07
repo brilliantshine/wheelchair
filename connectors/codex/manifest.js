@@ -151,6 +151,7 @@ module.exports = {
   "asideParentField": "codex_thread_id",
   "hook": {
     "payload": "last-arg",
+    "structuredStop": true,
     "timing": {
       "eventField": "type",
       "events": {

@@ -9,6 +9,11 @@ const { run } = require('../../machine/lib/usage-probe');
 const { DUPLICATE_HEADERS, serverLabel } = require('../../machine/lib/project-mcp');
 const { isWindowsProgram } = require('../../machine/lib/project-programs');
 const { PRIVATE_TOOLS_MARKER, PRIVATE_TOOLS_RESERVED } = require('../../machine/lib/private-secret');
+function hookReviewOverlay(pane) {
+  return /Hooks need review/.test(pane) && /\b\d+ hooks? (?:is|are) new or changed\./.test(pane)
+    && /Review hooks/.test(pane) && /Trust all and continue/.test(pane)
+    && /Continue without trusting/.test(pane) && /esc skip/i.test(pane);
+}
 function classifyBucket(limitId, limitName) {
   const id = typeof limitId === 'string' ? limitId.trim() : '';
   const name = typeof limitName === 'string' ? limitName.trim() : '';
@@ -471,12 +476,17 @@ module.exports = {
       ...(submission ? { submission } : {}),
     };
   },
+  async launchContext(service, input, session) {
+    return { stopLaunch: await require('./stop-launch').prepareStop({ root: c.root, session: session.name, cwd: session.primary_worktree || session.worktree, env: { ...process.env, ...loginEnv(session.account_dir) } }) };
+  },
   command(input, session, worktree, context) {
     const trust = `projects={${JSON.stringify(worktree)}={trust_level="${session.project_lead === true ? 'untrusted' : 'trusted'}"}}`;
     const notify = `notify=[${JSON.stringify(path.join(c.root, 'machine', 'hook.sh'))},"codex",${JSON.stringify(session.name)}]`;
     const access = ['reviewer', 'researcher'].includes(input.role) ? ['-s', 'read-only', '-a', 'never'] : session.codex_mode === 'unrestricted' && !session.project_lead ? ['--dangerously-bypass-approvals-and-sandbox'] : ['-s', 'workspace-write', '-a', 'never', '-c', 'sandbox_workspace_write.network_access=true'];
     // No startup update menu: it waits for a keypress no one sends (the tmux pane is unattended).
-    const argv = ['codex', ...access, '-c', notify, '-c', trust, '-c', 'check_for_update_on_startup=false', ...(input.model ? ['-m', input.model] : [])];
+    const stop = context?.stopLaunch;
+    const hookArgs = stop?.mode === 'structured-stop' ? stop.args : stop?.mode === 'legacy' ? ['-c', notify] : [];
+    const argv = ['codex', ...access, ...hookArgs, '-c', trust, '-c', 'check_for_update_on_startup=false', ...(input.model ? ['-m', input.model] : [])];
     if (session.effort) {
       const effort = /^(none|minimal|low|medium|high|xhigh|max|ultra|persistent)$/.test(session.effort)
         ? session.effort
@@ -523,10 +533,11 @@ module.exports = {
     for (let i = projectStart + 1; i < argv.length; i += 2) redactions.push(i);
     const names = context?.tools && !tooLarge ? Object.keys(context.mcp?.servers || {}).filter(name => { const entry = Object.hasOwn(context.replaceEntries || {}, name) ? context.replaceEntries[name] : context.mcp.servers[name]; return entry !== null && !codexEntryReason(name, entry); }) : [];
     if (context?.resume) argv.push('resume', session.codex_thread_id);
-    return { argv, warnings, redactions, loaded: [...c.loadedTools(names, context?.mcp, context?.mount, context?.replaceEntries), ...folderNames.map(extra => ({ name: extra.name, windows: !!extra.windows, wrapped: !!extra.wrapped, unity: !!extra.unity }))] };
+    return { argv, warnings, redactions, ...(stop?.mode === 'structured-stop' ? { hook_transport: 'structured-stop' } : {}), loaded: [...c.loadedTools(names, context?.mcp, context?.mount, context?.replaceEntries), ...folderNames.map(extra => ({ name: extra.name, windows: !!extra.windows, wrapped: !!extra.wrapped, unity: !!extra.unity }))] };
   },
   firstMessage(input, promptPath) { const first = input.brief || input.first_message || ''; return `[wc:role] Role: ${input.role}\nRead ${promptPath} before responding: it holds your role rules and card rules. Read it again only if it is no longer in your context.\n\n${first}`; },
-  readyText(session, pane) { return pane.includes('Ask Codex to do anything'); }, answerPrompts() { return null; },
+  readyText(session, pane) { return !hookReviewOverlay(pane) && pane.includes('Ask Codex to do anything'); },
+  answerPrompts(session, pane) { return hookReviewOverlay(pane) ? { keys: ['Escape'] } : null; },
   async findTranscript(session, dir) { if (!session.codex_thread_id) return null; const find = async directory => { for (const entry of await fs.promises.readdir(directory, { withFileTypes: true }).catch(() => [])) { const file = path.join(directory, entry.name); if (entry.isDirectory()) { const hit = await find(file); if (hit) return hit; } else if (entry.name.endsWith(`-${session.codex_thread_id}.jsonl`)) return file; } return null; }; return find(path.join(dir || usual(), 'sessions')); },
   hookEvent(raw) { return raw.type === 'agent-turn-complete' ? { ...raw, type: 'turn-ended' } : null; },
   usageFrom(source) { let raw = source; if (typeof raw === 'string') { try { raw = JSON.parse(raw); } catch { return null; } } const limits = raw?.payload?.rate_limits; if (!limits) return null; let five_hour = null, week = null; for (const w of [limits.primary, limits.secondary]) { if (!w || typeof w.used_percent !== 'number') continue; const v = { used: w.used_percent, resets_at: c.iso(w.resets_at) }; if (w.window_minutes === 300) five_hour = v; if (w.window_minutes === 10080) week = v; } if (!five_hour && !week) return null; const quota_bucket = classifyBucket(limits.limit_id, limits.limit_name); return { at: c.iso(raw.timestamp) || new Date().toISOString(), five_hour, week, ...(limits.plan_type ? { plan_type: limits.plan_type } : {}), ...(limits.rate_limit_reached_type != null ? { reached: true } : {}), quota_bucket }; },
