@@ -108,14 +108,18 @@ function reserve(thread, target, entry, { retrying = false, midTurn = false } = 
 
 // The text to submit, with its trusted trailer: the receipt for a tracked input, and for a
 // continuation the visibility of what it continues. The thread is saved before dispatch.
-function publish(thread, target, entry, record, text, { midTurn = false } = {}) {
+function publication(thread, target, entry, { midTurn = false } = {}) {
   const known = typeof entry.private === 'boolean';
   // Sent into a turn not known to be public, the input shows and the output after it does not.
   const shared = !known && eligible(thread, target) && ['user', 'card'].includes(entry.source)
     && inputShow({ midTurn, turnEnded: target.turn_ended, turnVisibility: target.turn_visibility }) === 'input';
-  if (!record && !shared && !(known && eligible(thread, target))) return text;
+  return known ? (entry.private ? 'private' : 'replies') : shared ? 'input' : 'chat';
+}
+
+function publish(thread, target, entry, record, text, { show = publication(thread, target, entry) } = {}) {
+  if (!record && show === 'chat' && !(typeof entry.private === 'boolean' && eligible(thread, target))) return text;
   return appendTrailer(thread, text, {
-    show: known ? (entry.private ? 'private' : 'replies') : shared ? 'input' : 'chat',
+    show,
     ref: entry.submit_id,
     // Required here, not at the top: that module requires this one.
     ...(record ? { body: `id: ${record.id}\nproof: ${record.proof}\n${POLICY}\n${require('./follow-through-consent.js').CONSENT_POLICY}` } : {}),
@@ -123,12 +127,12 @@ function publish(thread, target, entry, record, text, { midTurn = false } = {}) 
 }
 
 // The submit was accepted by the machine. Only its exact transcript evidence confirms it.
-function delivered(hub, thread, target, entry, result, { midTurn = false, ended = null } = {}) {
+function delivered(hub, thread, target, entry, result, { midTurn = false, ended = null, show = 'chat' } = {}) {
   delete target.follow_check_at;
   if (target.role !== 'lead') return;
   // What the turn was given decides who may see a later account-limit continuation of it.
   const hidden = entry.private ?? (['session', 'result', 'app', 'consultation'].includes(entry.source) || visibilityOf(entry) === 'private');
-  if (hidden) target.turn_visibility = 'private';
+  if (hidden || show === 'input') target.turn_visibility = 'private';
   else if (!midTurn) target.turn_visibility = 'public';
   // Other input preempts a continuation still waiting to go; the next end looks again.
   if (entry.source !== SOURCE && target.queue.some((item) => item.source === SOURCE)) {
@@ -490,6 +494,6 @@ function busy(thread) {
 
 module.exports = {
   CONTEXT, SOURCE, actionable, addWait, assertCurrentReceipt, boundary, busy, check, claim, confirm, continuation, delivered,
-  dispose, drop, eligible, find, firstLast, firstRecord, firstState, interrupt, mayDispatch, needsCheck, prepare, publish,
+  dispose, drop, eligible, find, firstLast, firstRecord, firstState, interrupt, mayDispatch, needsCheck, prepare, publication, publish,
   records, reserve, restartContext, settle, settleOutgoing, strip, transfer, unsentFirst, verifyReceipt, waitActive, wake,
 };
