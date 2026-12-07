@@ -1,6 +1,6 @@
 ---
 slug: lead-account-succession
-status: ready-for-review
+status: approved
 created: 2026-12-05
 ---
 
@@ -38,6 +38,7 @@ created: 2026-12-05
 | 17 | Keep replacement startup and recovery in this account-switch feature. | Keep one separate prerequisite for durable message delivery. | user |
 | 18 | Wait for Recover lead message delivery after a restart before continuing review. | Check handoff against the implemented delivery and recovery behavior. | user |
 | 19 | Start with providers that support durable delivery in both directions (card ae68abe6-195f-4a09-8007-5b21e1abac1a). | Verify which lead received the work before releasing the queue. | user |
+| 20 | Move candidate `993ee358e8d71fd4812ada451a18b129ea99f972` to build approval with CW1 and CW2 carried into verification (card 203e7450-b415-4e64-848e-c7ba0e630a6e). | The plan defines when to hold work and when the new lead can receive it. Build verification checks both behaviors. | user |
 
 ## Spec
 
@@ -49,7 +50,24 @@ created: 2026-12-05
 
 Use **Settings → Usage and balancing → Leave for you (%)**. A current account with a measured, unexpired five-hour or weekly window triggers succession at or above `100 − leave` percent used. Count a measured window without a reset timestamp as effective. Ignore absent windows and those with a known reset at or before now. A spend-based account without these windows has no proactive trigger. Use the existing usage feeds and effective reset handling. The provider-wide **Keep for leads** forecast continues to apply through its existing placement rules. At the next safe turn boundary, attempt succession before delivering queued work to the lead. Require a nonempty, deliverable queue after normal filtering. A usage reading alone must not start a successor on a quiet thread, a thread waiting on Collin, or a finished thread with no new work. Recheck placement and usage before delivery, including when a new message arrives on an idle thread. If no successor is eligible, use the existing delivery or limit behavior. A current build approval takes priority over succession. The current lead handles its Start building press through the existing approval workflow. Do not prepare or promote a successor while the current approval is valid, including when it is Not Ready and the button is disabled, or the accepted build has yet to start. Resume succession eligibility after the build starts or the approval is withdrawn, replaced by an invalidating plan change, or otherwise invalidated. If the current account runs out while waiting on an approval, use existing limit handling.
 
+```mermaid
+flowchart TD
+  Press[You press Start building while the lead account is low] --> Start[The current lead starts the build]
+  Start --> Later[Switch on a later turn if usage is still low and work is queued]
+```
+
 ### Handoff lifecycle
+
+```mermaid
+flowchart TD
+  Reserve[Account reaches its usage reserve] --> Work[Wait for queued work between turns]
+  Work --> Account{Another eligible account available?}
+  Account -->|No| Current[Keep the current lead]
+  Account -->|Yes| Ready{Replacement ready and outgoing work settled?}
+  Ready -->|No| Current
+  Ready -->|Yes| Promote[New lead takes over the same thread]
+  Promote --> Agents[Agents links the superseded lead to its successor]
+```
 
 - Prepare a new lead session on the same thread and machine, with the existing branch, worktree, and member repositories. This applies to ordinary project-thread leads. Assistant and project-lead conversation sessions follow their existing placement paths. Automatic succession requires receipt support for both accounts on the thread's machine. Apply that filter to the current lead, alternative accounts, and gated recovery placement. This includes Claude, Codex, Antigravity, and Kimi Code on receipt-capable machines. Pi/OpenRouter and machines without the receipt protocol keep existing delivery and limit handling.
 - Use the thread's coordination boundary to reserve one successor attempt. Check the predecessor's enrollment and admission, receipts, outstanding completion holds, and pending live Restart. Share the thread lock and admission checks with ordinary Restart and in-place account switching. A pending succession attempt, Restart, or in-place switch owns further replacement work until it settles. A manual Restart during preparation must retire that attempt and confirm cleanup before reserving another launch. Start at a confirmed idle boundary. A message accepted by the predecessor is settled only after its completion and limit effects apply, or the exact stopped pane is confirmed and its receipt records that no completion remains due. A conclusively unsent message can stay queued for the successor with its queue identity and order preserved. Pending, buffered, queued at the provider, or unknown submissions remain pinned to the original session. Neither a timeout nor an absent receipt proves a submission was unsent. Recheck the same conditions after the outgoing fence and before promotion.
