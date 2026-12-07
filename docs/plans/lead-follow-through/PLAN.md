@@ -831,12 +831,24 @@ Intent review reported no findings.
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | Exact machine submit evidence | machine/service.js, machine submit tests, connector machine halves and contract docs | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-4 | machine service, name guard, Antigravity and structured Stop suites | done |
-| T2 | tricky: Persist confirmed work, integrate accepted boundaries and schedule guarded continuations | viewer/app/sessions.js, follow-through.js, thread-work.js, handoff busy guard, fake-machine submit fixture and related exact-text assertions | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker | app-hub, app-quiet, app-handoff, app-switch, dedicated core fixtures | in_progress |
+| T2 | tricky: Persist confirmed work, integrate accepted boundaries and schedule guarded continuations | viewer/app/sessions.js, follow-through.js, thread-work.js, handoff busy guard, fake-machine submit fixture and related exact-text assertions | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker | app-hub, app-quiet, app-handoff, app-switch, dedicated core fixtures | done |
 | T3 | tricky: Preserve public transcript and export visibility | connector hub halves, viewer/app/chat.js, public view and export projections excluding handoff busy guard, dedicated publication tests | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-3 | app-chat, app-handoff, dedicated publication fixtures | done |
-| T4 | tricky: Consent and ordinary restart, card and lead contract | viewer/app/cards.js, card.js, threads.js, follow-through-consent.js, protocol/app, guide and dedicated consent/restart fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-2 | app-hub, app-handoff-restart, protocol-rules, dedicated consent/restart fixtures | in_progress |
+| T4 | tricky: Consent and ordinary restart, card and lead contract | viewer/app/cards.js, card.js, threads.js, follow-through-consent.js, protocol/app, guide and dedicated consent/restart fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-2 | app-hub, app-handoff-restart, protocol-rules, dedicated consent/restart fixtures | done |
 | T5 | Integrate the lanes and verify private projections and the carried checks | Compact polling projection, worker interface integration, guide citations and integrated validation | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | Spec targeted commands, C1–C3, test picker | in_progress |
 
 ## Log
+
+- 2026-12-07 T2 and T4 accepted (band: self) on the integrated build. The five Spec command groups passed and the hub fixtures verified C1–C3. T5 added Codex rollout proof, synchronous disposition acknowledgement, and polling and activity projection checks.
+- 2026-12-07 — Choice: T2, interruption: an interrupted turn exhausts its records' recovery budget so the existing resumption remains the only automated continuation.
+- 2026-12-07 — Choice: T2, scheduling: continue the oldest due record, one per turn. All regular queued input takes priority. Dropping a continuation before its first dispatch preserves its budget.
+- 2026-12-07 — Choice: T2, attribution: a public answer must match the same submission's attributed transcript. Read the transcript after quiet grace when submit itself could not prove delivery.
+- 2026-12-07 — Choice: T2, upgrade and retention: keep existing uncertain retries unchanged and retain a tracked first message even when trimming settled records.
+- 2026-12-07 — Choice: T2, visibility and integration: omit recovery prompts from sent history, keep unknown limit visibility private, and test against copies of the adjoining task commits.
+- 2026-12-07 — Choice: T4, card format: use a hidden disposition and attach the offered action map to the request. Move consent authority from the original offered request to the input carrying the decision.
+- 2026-12-07 — Choice: T4, typed outcome: a losing reply and an unlinked closure authorize no change. A withdrawn card ends its wait without creating consent.
+- 2026-12-07 — Choice: T4, evidence: keep the first workflow starting state and require later evidence appropriate to the action, such as a new plan, stub or PR head. Recheck PR state under the thread lock.
+- 2026-12-07 — Choice: T4, restart: treat tracked first-message text as history for user ideas and lead-created stubs.
+- 2026-12-07 — Choice: T5, final integration: retain the canonical PR lookup, require a synchronous reply for disposition, and run evidence reads after existing holds and queue gates to avoid repeated State writes.
 
 - 2026-12-07 — T3 accepted (band: self): its committed publication and handoff suites passed 122 checks. T5 filtered the compact projection and independently passed 49 publication and polling checks, including a regression that failed before that change.
 - 2026-12-07 — Choice: T3, publication: record a hash before stripping a trusted trailer and retain those hashes so older private turns do not reopen.
