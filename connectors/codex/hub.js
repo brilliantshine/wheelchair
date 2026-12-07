@@ -1,5 +1,5 @@
 'use strict';
-const { textOf, unwrap, stripStyleTrailer, transcriptRowRecords, transcriptRows, itemAt, resetAt, toolDetail, resultText, foldResults, renderTurn, makeTool, consultationTool } = require('../hub-common');
+const { textOf, unwrap, stripStyleTrailer, transcriptRowRecords, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, renderTurn, makeTool, consultationTool } = require('../hub-common');
 
 function isCodexHuman(row, codexTurn, text) {
   const payload = row.payload || row;
@@ -33,7 +33,7 @@ function codexReply(turns, row, calls, privateIds) {
     const tool = makeTool(payload.name || payload.function?.name, input, itemAt(row));
     if (identifiers(input).some(id => privateIds.has(id))) consultationTool(tool);
     turns.at(-1).replies.push(tool);
-    if (payload.call_id) calls.set(payload.call_id, { item: tool, input });
+    if (payload.call_id) calls.set(payload.call_id, { item: tool, input, turnIndex: turns.length - 1 });
   }
 }
 
@@ -65,70 +65,77 @@ function finalizeCodexTurnCoord(turn) {
   delete turn.intervalEvents;
 }
 
-function parseCodex(raw, thread, sessionName) {
-  resetAt();
-  const turns = [], calls = new Map(), privateIds = new Set();
-  let codexTurn = false, codexHumanSeen = false;
-  let currentTurnId = null, humanOrdinal = 0;
-  let activeHumanTurn = null, pendingIntervalEvents = [];
-  for (const rec of transcriptRowRecords(raw)) {
+function createChatState() {
+  return { turns: [], calls: new Map(), privateIds: new Set(), codexTurn: false,
+    codexHumanSeen: false, currentTurnId: null, humanOrdinal: 0, activeHumanTurn: null,
+    pendingIntervalEvents: [], at: null, rendered: [], nextId: 0 };
+}
+
+function appendChat(state, raw, offset, thread, sessionName) {
+  resetAt(state.at);
+  const dirty = new Set();
+  for (const rec of transcriptRowRecords(raw, offset)) {
     const row = rec.row;
+    const activeIndex = state.activeHumanTurn ? state.turns.length - 1 : -1;
     const payload = row.payload || row;
     const content = payload.type === 'message' ? payload.content : row.message?.content;
     const text = unwrap(textOf(content));
     if (row.type === 'event_msg' && payload.type === 'task_started') {
-      finalizeCodexTurnCoord(activeHumanTurn);
-      activeHumanTurn = null;
-      pendingIntervalEvents = [];
-      currentTurnId = typeof payload.turn_id === 'string' && payload.turn_id ? payload.turn_id : null;
-      codexTurn = false;
-      codexHumanSeen = false;
+      if (activeIndex >= 0) dirty.add(activeIndex);
+      finalizeCodexTurnCoord(state.activeHumanTurn);
+      state.activeHumanTurn = null;
+      state.pendingIntervalEvents = [];
+      state.currentTurnId = typeof payload.turn_id === 'string' && payload.turn_id ? payload.turn_id : null;
+      state.codexTurn = false;
+      state.codexHumanSeen = false;
       continue;
     }
     if (row.type === 'turn_context' || payload.type === 'turn_context') {
-      if (activeHumanTurn) {
-        finalizeCodexTurnCoord(activeHumanTurn);
-        activeHumanTurn = null;
-        pendingIntervalEvents = [];
+      if (state.activeHumanTurn) {
+        if (activeIndex >= 0) dirty.add(activeIndex);
+        finalizeCodexTurnCoord(state.activeHumanTurn);
+        state.activeHumanTurn = null;
+        state.pendingIntervalEvents = [];
       }
-      if (typeof payload.turn_id === 'string' && payload.turn_id) currentTurnId = payload.turn_id;
-      codexTurn = true;
-      codexHumanSeen = false;
+      if (typeof payload.turn_id === 'string' && payload.turn_id) state.currentTurnId = payload.turn_id;
+      state.codexTurn = true;
+      state.codexHumanSeen = false;
       continue;
     }
     if (row.type === 'event_msg' && payload.type === 'user_message' && typeof payload.message === 'string') {
-      if (currentTurnId || codexTurn) {
-        const ev = { kind: 'user_message', offset: rec.offset, text: unwrap(payload.message), turnId: currentTurnId };
-        if (activeHumanTurn) activeHumanTurn.intervalEvents.push(ev);
-        else pendingIntervalEvents.push(ev);
+      if (state.currentTurnId || state.codexTurn) {
+        const ev = { kind: 'user_message', offset: rec.offset, text: unwrap(payload.message), turnId: state.currentTurnId };
+        if (state.activeHumanTurn) { state.activeHumanTurn.intervalEvents.push(ev); dirty.add(activeIndex); }
+        else state.pendingIntervalEvents.push(ev);
       }
       continue;
     }
     if (row.type === 'event_msg' && payload.type === 'item_completed' && payload.item?.type === 'UserMessage' && Array.isArray(payload.item.content)) {
       const itemTurn = typeof payload.turn_id === 'string' && payload.turn_id ? payload.turn_id : null;
-      const turnMatches = itemTurn ? itemTurn === currentTurnId : codexTurn;
+      const turnMatches = itemTurn ? itemTurn === state.currentTurnId : state.codexTurn;
       if (turnMatches) {
-        const ev = { kind: 'item_completed', offset: rec.offset, text: unwrap(textOf(payload.item.content)), turnId: itemTurn || currentTurnId };
-        if (activeHumanTurn) activeHumanTurn.intervalEvents.push(ev);
-        else pendingIntervalEvents.push(ev);
+        const ev = { kind: 'item_completed', offset: rec.offset, text: unwrap(textOf(payload.item.content)), turnId: itemTurn || state.currentTurnId };
+        if (state.activeHumanTurn) { state.activeHumanTurn.intervalEvents.push(ev); dirty.add(activeIndex); }
+        else state.pendingIntervalEvents.push(ev);
       }
       continue;
     }
     if (row.type === 'event_msg' && (payload.type === 'task_complete' || payload.type === 'turn_aborted')) {
-      const tid = (typeof payload.turn_id === 'string' && payload.turn_id) || currentTurnId;
-      if (tid === currentTurnId || !payload.turn_id) {
-        finalizeCodexTurnCoord(activeHumanTurn);
-        activeHumanTurn = null;
-        pendingIntervalEvents = [];
-        currentTurnId = null;
-        codexTurn = false;
-        codexHumanSeen = false;
+      const tid = (typeof payload.turn_id === 'string' && payload.turn_id) || state.currentTurnId;
+      if (tid === state.currentTurnId || !payload.turn_id) {
+        if (activeIndex >= 0) dirty.add(activeIndex);
+        finalizeCodexTurnCoord(state.activeHumanTurn);
+        state.activeHumanTurn = null;
+        state.pendingIntervalEvents = [];
+        state.currentTurnId = null;
+        state.codexTurn = false;
+        state.codexHumanSeen = false;
       }
       continue;
     }
     const user = row.type === 'response_item' && (payload.type === 'message' ? payload.role : row.message?.role) === 'user';
-    if (user && codexHumanSeen) { codexTurn = false; codexHumanSeen = false; }
-    if (isCodexHuman(row, codexTurn, text)) {
+    if (user && state.codexHumanSeen) { state.codexTurn = false; state.codexHumanSeen = false; }
+    if (isCodexHuman(row, state.codexTurn, text)) {
       const turn = {
         human: text,
         replies: [],
@@ -137,21 +144,49 @@ function parseCodex(raw, thread, sessionName) {
           provider: 'gpt',
           offset: rec.offset,
           end: rec.end,
-          ordinal: humanOrdinal++,
-          ...(currentTurnId ? { turn_id: currentTurnId } : {}),
+          ordinal: state.humanOrdinal++,
+          ...(state.currentTurnId ? { turn_id: state.currentTurnId } : {}),
         },
-        intervalEvents: pendingIntervalEvents,
+        intervalEvents: state.pendingIntervalEvents,
       };
-      pendingIntervalEvents = [];
-      activeHumanTurn = turn;
-      turns.push(turn);
-      codexHumanSeen = true;
-    } else codexReply(turns, row, calls, privateIds);
+      state.pendingIntervalEvents = [];
+      state.activeHumanTurn = turn;
+      state.turns.push(turn);
+      state.codexHumanSeen = true;
+    } else {
+      if (['function_call_output', 'custom_tool_call_output'].includes(payload.type)) {
+        const call = state.calls.get(payload.call_id);
+        if (Number.isInteger(call?.turnIndex)) dirty.add(call.turnIndex);
+      }
+      const index = state.turns.length - 1;
+      const turn = state.turns[index];
+      const before = turn?.replies.length || 0;
+      codexReply(state.turns, row, state.calls, state.privateIds);
+      if (turn && turn.replies.length !== before) {
+        dirty.add(index);
+        for (const reply of turn.replies.slice(before)) {
+          if (sessionName && reply.type === 'assistant') reply.id = `${sessionName}#${state.nextId++}`;
+        }
+      }
+    }
   }
-  finalizeCodexTurnCoord(activeHumanTurn);
-  if (sessionName) { let n = 0; for (const turn of turns) for (const reply of turn.replies) if (reply.type === 'assistant') reply.id = `${sessionName}#${n++}`; }
-  return turns.flatMap((turn) => renderTurn(turn, thread));
+  state.at = currentAt();
+  for (let i = state.rendered.length; i < state.turns.length; i++) dirty.add(i);
+  for (const i of dirty) {
+    const turn = state.turns[i];
+    // Finalization consumes receipt events; retain them on the active turn for later tails.
+    const view = turn === state.activeHumanTurn
+      ? { ...turn, coord: { ...turn.coord }, intervalEvents: [...turn.intervalEvents] }
+      : turn;
+    finalizeCodexTurnCoord(view);
+    state.rendered[i] = renderTurn(view, thread);
+  }
+  return state.rendered.flat();
+}
+
+function parseCodex(raw, thread, sessionName) {
+  return appendChat(createChatState(), raw, 0, thread, sessionName);
 }
 
 function readReport(raw, payload = {}) { let last = ''; for (const row of transcriptRows(raw)) { const text = unwrap(textOf((() => { const payload = row.payload || row; return row.type === 'response_item' && payload.type === 'message' && payload.role === 'assistant' ? payload.content : null; })())); if (text) last = text; } return { text: last, settled: true }; }
-module.exports = { parseChat: parseCodex, readReport, managedTurnRecovery: true };
+module.exports = { parseChat: parseCodex, createChatState, appendChat, readReport, managedTurnRecovery: true };
