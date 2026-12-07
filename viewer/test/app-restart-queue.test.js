@@ -23,6 +23,7 @@ async function makeFixture() {
   const machine = {
     calls,
     status: { ok: true, live_restart: 1, commit: 'v1', version: 'v1' },
+    leadInputStatus: null,
     submitHandler: null,
     uploadHandler: null,
     handoffHandler: null,
@@ -31,6 +32,14 @@ async function makeFixture() {
     calls.push({ machine: machineName, route: routePath, method, body: body ? structuredClone(body) : undefined });
     if (routePath === '/v1/status' && method === 'GET') return structuredClone(machine.status);
     if (routePath === '/v1/sessions' && method === 'GET') return [];
+    if (/^\/v1\/lead-input\/[^/]+$/.test(routePath) && method === 'GET') {
+      if (!machine.leadInputStatus) throw Object.assign(new Error('not found'), { status: 404 });
+      return structuredClone(machine.leadInputStatus);
+    }
+    if (routePath.endsWith('/enroll') && routePath.startsWith('/v1/lead-input/') && method === 'POST' && machine.leadInputStatus) {
+      Object.assign(machine.leadInputStatus, { enrolled: true, enrollment_id: body.enrollment_id });
+      return structuredClone(machine.leadInputStatus);
+    }
     if (routePath === '/v1/handoff' && method === 'POST') {
       if (machine.handoffHandler) return machine.handoffHandler(body);
       return {};
@@ -621,9 +630,12 @@ test('(9) ordinary stopped recovery compatibility and no leaked private evidence
   for (const forbidden of ['_live_restart', '_live_restart_history', '_ended_restart_identities', 'awaiting_turn_end_seq', 'applied_turn_end_seq', 'applied_turn_end_seqs', 'applied_restart_submit_id', 'restart_hold']) {
     assert.equal(text.includes(forbidden), false, `forbidden key ${forbidden} leaked`);
   }
-  // Public submit_id on queued entry IS preserved for Take back UI check
+  // The original queue retains its public submit ID while original delivery is uncertain.
+  const originalQueue = chat.body.thread.queues['wc-t-stop-compat-lead'];
+  assert.equal(originalQueue.find((e) => e.id === 'u1').submit_id, 's-1');
   const newQueue = chat.body.thread.queues[restarted.body.name];
-  assert.equal(newQueue.find((e) => e.id === 'u1').submit_id, 's-1');
+  assert.equal(newQueue.some((e) => e.id === 'u1'), false);
+  assert.equal(machine.calls.some(call => call.method === 'POST' && call.route.endsWith('/submit')), false);
 });
 
 test('(2b) migrateEndedLeadQueues and ordinary stopped retry merge heads by timestamp while preserving per-queue order and prepend', async () => {
@@ -1028,7 +1040,7 @@ test('(3d) restart_context end floor persists across recent-buffer rollover in b
   }
 });
 
-test('(3e) restart_context receipt with only turn_start_seq updates durable floor on forwarded end without holding mid-turn sends, and blocks stale replay including limit-hit', async () => {
+test('(3e) legacy restart context establishes a durable floor and leaves busy Send now queued for ordinary delivery', async () => {
   const { hub, machine } = await makeFixture();
   machine.status.claude = { installed: true, logged_in: true };
   machine.status.accounts = [
@@ -1076,13 +1088,14 @@ test('(3e) restart_context receipt with only turn_start_seq updates durable floo
   assert.equal(saved.sessions[0].min_turn_end_seq, 4);
   assert.equal(saved.sessions[0].awaiting_restart_context_start_seq, 4);
 
-  // Private tracking is not exposed publicly and mid-turn sends are not held
+  // Context tracking is private. An older machine cannot safely steer the busy lead.
   const chatMid = await api(hub, 'GET', '/threads/t-start-only/chat');
   assert.equal(chatMid.body.thread.restart_send_now_blocked, false);
   assert.equal(Object.hasOwn(chatMid.body.thread.sessions[0], 'awaiting_restart_context_start_seq'), false);
-  assert.equal(await sessions.deliver(hub, saved, saved.sessions[0], { midTurn: true }), true);
+  assert.equal(await sessions.deliver(hub, saved, saved.sessions[0], { midTurn: true }), false);
   saved = await hub.thread('t-start-only');
-  assert.equal(saved.sessions[0].queue.length, 0);
+  assert.deepEqual(saved.sessions[0].queue.map(item => item.id), ['mid-1']);
+  assert.equal(machine.calls.some(call => call.body?.mid_turn === true), false);
 
   // 2. First legitimate forwarded terminal event strictly after start baseline updates durable floor & clears tracking
   await hub.event({
@@ -1093,9 +1106,13 @@ test('(3e) restart_context receipt with only turn_start_seq updates durable floo
     delivery_id: 'd-ctx-end-5',
   });
   saved = await hub.thread('t-start-only');
-  assert.equal(saved.sessions[0].turn_ended, true);
+  assert.equal(saved.sessions[0].turn_ended, false);
   assert.equal(saved.sessions[0].min_turn_end_seq, 5);
   assert.equal(saved.sessions[0].awaiting_restart_context_start_seq, undefined);
+  assert.equal(saved.sessions[0].queue.length, 0);
+  assert.equal(machine.calls.filter(call => call.body?.text === 'mid-turn steer').length, 1);
+  await hub.event({ thread_id: 't-start-only', session: 'lead-1', type: 'turn-ended', turn_end_seq: 6 });
+  saved = await hub.thread('t-start-only');
 
   // 3. Newer turn begins (with an unanswered failure card to verify work/card state stays intact on stale replay)
   saved.cards.push({ id: 'card-fail-1', kind: 'needs', title: "The lead's turn failed", answered: false });
@@ -1163,8 +1180,11 @@ test('(3f) ordinary mid-turn stale events after restart preserve updates while r
 
   machine.submitHandler = (_route, body) => {
     if (body.restart_context) return { ok: true, turn_start_seq: 4 };
-    if (body.mid_turn) return { ok: true, turn_end_seq: 8 };
-    return { ok: true };
+    machine.leadInputStatus.turn_id = 'ordinary-provider-turn';
+    return {
+      disposition: 'accepted', turn_id: 'ordinary-provider-turn', turn_state: 'active',
+      ...(body.intent === 'send_now' ? { turn_end_seq: 8 } : {}),
+    };
   };
 
   let t = await hub.thread('t-mixed-stale');
@@ -1177,11 +1197,14 @@ test('(3f) ordinary mid-turn stale events after restart preserve updates while r
     delivery_id: 'd-ctx-5',
   });
 
-  // Start an ordinary turn and interrupt it with Send now (midTurn: true, turn_end_seq: 8)
+  // The same machine upgrades after the original legacy context turn. Fresh delivery can enroll.
+  machine.leadInputStatus = { protocol: 1, enrolled: false, pane_generation: 1, session_instance: 'lead-instance', account: 'default-claude' };
   await sessions.enqueue(hub, await hub.thread('t-mixed-stale'), 'lead-1', 'ordinary turn', 'user', false, { save: true, deliver: true });
+  assert.equal(machine.calls.filter(call => call.route === '/v1/lead-input/lead-1/enroll').length, 1);
   await sessions.enqueue(hub, await hub.thread('t-mixed-stale'), 'lead-1', 'send now', 'user', false, { save: true, deliver: false });
   t = await hub.thread('t-mixed-stale');
   assert.equal(await sessions.deliver(hub, t, t.sessions[0], { midTurn: true }), true);
+  assert.equal(machine.calls.filter(call => call.route === '/v1/lead-input/lead-1/submit' && call.body.intent === 'send_now').length, 1);
 
   // Private restart-context floor is not exposed publicly
   const chat = await api(hub, 'GET', '/threads/t-mixed-stale/chat');
