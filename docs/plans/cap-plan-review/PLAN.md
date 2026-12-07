@@ -146,3 +146,5 @@ flowchart TD
 |---|-----------|--------------------|------|------------|------------|--------|
 
 ## Log
+
+- Ready check: the hub and machine answered, the Codex lead is ready, and Codex preflight passed. The app rechecks the service version and login on Start building.
