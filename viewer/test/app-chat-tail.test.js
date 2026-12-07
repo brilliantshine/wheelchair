@@ -44,3 +44,33 @@ test('old machine without start requests a full replacement and overlapping read
   assert.deepEqual((await sessionChatItemsWithProof(hub, thread, session)).items, transcriptItems('claude', raw, thread, session.name));
   assert.equal(calls.length, 3);
 });
+
+test('a delayed full generation cannot overwrite a newer transcript reset proof', async () => {
+  const { sessionChatItemsWithProof } = require('../app/chat.js');
+  const line = (text) => JSON.stringify({ type: 'user', origin: { kind: 'human' }, message: { content: text } }) + '\n';
+  const frame = (gen, data) => ({ gen, data, start: 0, end: Buffer.byteLength(data) });
+  let release, entered;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const started = new Promise((resolve) => { entered = resolve; });
+  let reads = 0;
+  const hub = {
+    async call() {
+      reads++;
+      if (reads === 1) return frame('before', line('Before reset'));
+      if (reads === 2) { entered(); await gate; return frame('before', line('Before reset') + line('Delayed old reply')); }
+      return frame('after', line('Current reset history'));
+    },
+  };
+  const thread = { id: 'reset-race', machine: 'm' };
+  const session = { cli: 'claude', live: true, name: 'wc-reset-race-lead' };
+  await sessionChatItemsWithProof(hub, thread, session);
+  const oldRead = sessionChatItemsWithProof(hub, thread, session);
+  await started;
+  const current = await sessionChatItemsWithProof(hub, thread, session);
+  release();
+  assert.equal(current.proved, true);
+  const late = await oldRead;
+  assert.equal(late.proved, false);
+  assert.deepEqual(late.items.map((item) => item.text), ['Current reset history']);
+  assert.equal(hub.transcripts.get('m/wc-reset-race-lead').gen, 'after');
+});
