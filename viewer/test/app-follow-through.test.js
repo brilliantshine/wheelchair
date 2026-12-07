@@ -106,6 +106,28 @@ test('an input the machine could not prove is confirmed from its own transcript 
   }
 });
 
+test('a Codex bare success is confirmed only by the recorded input in its own transcript', async () => {
+  const rows = (input) => [
+    { type: 'turn_context', payload: {} },
+    { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: input }] } },
+    { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Looking now.' }] } },
+  ].map((row) => JSON.stringify(row)).join('\n');
+  for (const [name, input, recoveries] of [
+    ['exact input', (sent) => sent, 1],
+    ['no trailer', () => 'Fix the footer', 0],
+    ['another proof', (sent) => sent.replace(/\nproof: \S+/, `\nproof: wcft-${'0'.repeat(32)}`), 0],
+    ['a trailer that was never recorded', (sent) => `${sent}\nand more`, 0],
+  ]) {
+    const f = await fixture({ cli: 'codex', provider: 'gpt', sessions: [{ name: LEAD, role: 'lead', cli: 'codex', provider: 'gpt', live: true, ready: true, status: 'ready', turn_ended: true, queue: [] }] });
+    f.evidence = false;
+    await f.say('Fix the footer');
+    f.transcript = rows(input(f.submits[0]));
+    await f.end(); await f.tick();
+    assert.equal(f.recoveries().length, recoveries, name);
+    assert.equal((await f.records())[0].state, recoveries ? 'confirmed' : 'pending', name);
+  }
+});
+
 test('a shared turn cannot answer; the separate turn can', async () => {
   const f = await fixture();
   const claim = (index) => f.change((thread) => follow.dispose(f.hub, thread, follow.verifyReceipt(thread, LEAD, receipt(f.submits[index])), { outcome: 'answered', reply: 'It is blue.' }));

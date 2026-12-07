@@ -16,7 +16,8 @@ const crypto = require('node:crypto');
 const { special } = require('./assistant.js');
 const { appError } = require('./state.js');
 const { appendTrailer, newToken, visibilityOf, inputShow, FOLLOW_PROMPT: CONTEXT } = require('./follow-through-publication.js');
-const { splitFollowTrailer } = require('../../connectors/hub-common.js');
+const { splitFollowTrailer, followHash } = require('../../connectors/hub-common.js');
+const connectors = require('../../connectors');
 
 const SOURCE = 'follow-through';
 const KEEP = 200;
@@ -323,6 +324,16 @@ const transcript = (hub, thread, session) => require('./chat.js').sessionTranscr
 const evidenceFor = (raw, thread, session, receipt) => require('./follow-through-publication.js')
   .transcriptEvidence(session.cli, raw, { ref: receipt, thread });
 
+// The lead was given an input ending in exactly the trailer recorded for this submission.
+function received(thread, session, raw, proof) {
+  const turns = [];
+  if (connectors.manifest(session.cli)) connectors.hub(session.cli).parseChat(raw, { collectTurn: (turn) => turns.push(turn) });
+  return turns.some((turn) => {
+    const { trailer } = splitFollowTrailer(turn.human);
+    return Boolean(trailer?.split('\n').includes(`proof: ${proof}`) && Object.hasOwn(thread.follow_publication || {}, followHash(trailer)));
+  });
+}
+
 // Confirm what the machine could not, and settle answers, from output attributed to the
 // record's own submissions. Output of a shared turn answers neither input in it.
 async function readEvidence(hub, thread, lead) {
@@ -335,7 +346,7 @@ async function readEvidence(hub, thread, lead) {
     if (record.state === 'pending') {
       if (raw === null) continue;
       record.looked = true;
-      if (evidenceFor(raw, thread, lead, record.proof).seen) confirm(hub, thread, record, 'transcript');
+      if (received(thread, lead, raw, record.proof)) confirm(hub, thread, record, 'transcript');
       continue;
     }
     const reply = String(record.claim.reply || '').replace(/\s+/g, ' ').trim();
