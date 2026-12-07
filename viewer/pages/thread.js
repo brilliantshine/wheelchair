@@ -1645,11 +1645,28 @@
     return at;
   }
 
+  const matchedLegacyRows = new Set();
   function reconcilePending(items = data.items.filter((i) => sinceImport(i.at))) {
+    if (!pending.length) return;
     if (data._rows) {
       const delivered = new Set(data.delivered || []), deliveredAt = new Set(data.delivered_at || []);
       for (const item of items) if (item.type === 'human' && item.queue_id) delivered.add(item.queue_id);
-      pending = pending.filter((p) => p.sending || (p.id ? !delivered.has(p.id) : !deliveredAt.has(p.at)));
+      const queued = waitingEntries();
+      pending = pending.filter((p) => {
+        if (p.sending) return true;
+        if (p.id) return !delivered.has(p.id);
+        if (deliveredAt.has(p.at)) return false;
+        const submitted = Date.parse(p.at);
+        if (!Number.isFinite(submitted) || findWaitingIndex(p, queued) !== -1) return true;
+        // Legacy queue items may have only a submission timestamp. Require an
+        // unclaimed occurrence at or after that time, never an earlier equal bubble.
+        const text = pendingText(p.text).text;
+        const match = data._rows.find(({ key, item }) => item?.type === 'human' && !item.card &&
+          item.text === text && Date.parse(item.at) >= submitted && !matchedLegacyRows.has(key));
+        if (!match) return true;
+        matchedLegacyRows.add(match.key);
+        return false;
+      });
       // Older delivery results without queue IDs use their recorded submission
       // time. Only messages without either identifier need the text fallback.
       if (pending.every((p) => p.id || p.at)) return;
@@ -1717,7 +1734,7 @@
     // that, only messages since the import can match one. The same move redraws the chat whole.
     const cutoffNow = thread().imported ? thread().imported.at : null;
     const cutoffKey = JSON.stringify([cutoffNow, Boolean(thread().handed_off)]);
-    if (seenCutoff !== undefined && seenCutoff !== cutoffNow) pending = [];
+    if (seenCutoff !== undefined && seenCutoff !== cutoffNow) { pending = []; matchedLegacyRows.clear(); }
     if (seenCutoffKey !== undefined && seenCutoffKey !== cutoffKey) chatEl.textContent = '';
     seenCutoff = cutoffNow; seenCutoffKey = cutoffKey;
     reconcilePending(items);
