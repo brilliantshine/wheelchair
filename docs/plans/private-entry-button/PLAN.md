@@ -154,6 +154,8 @@ Intent review complete with no findings. Mechanics review complete.
 | T4 | Keep the private entry controls current and match the approved card appearance (tricky) | Thread page script and styles and the scoped theme hook | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker-5 | Both browsers and the deadline redraw probe | done |
 | T5 | Stabilize the two-tab check and update the private entry instructions (tricky) | Private card browser spec and lead card guidance | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker-4 | Both browsers and protocol rules | done |
 
+| T6 | Match the desktop layout and update the guide references (tricky) | Thread card styles and affected guide citations | Standard | — | Both browsers, desktop geometry and citation checks | pending |
+
 ## Log
 
 - Build readiness checked on hearth. The machine and viewer user services are running, the thread session list is reachable, and Codex preflight passed. The approval card rechecks service version and login before accepting Start building.
