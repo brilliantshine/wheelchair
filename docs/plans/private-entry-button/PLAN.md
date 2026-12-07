@@ -25,6 +25,7 @@ created: 2026-12-06
 | 4 | Use browser enrollment to replace the original bookmark-only requirement for the button. | The request remains unable to supply an address. Amend the admin and card guidance. | defaulted |
 | 5 | Keep handoff history informational, and render existing waiting cards from the browser's current enrollment. | Existing waiting cards already carry a machine. Handoff exports private cards as status text. See [MAP.md](MAP.md) and `viewer/app/handoff.js:71`. | defaulted |
 | 6 | Use the saved, missing, and setup or edit designs below. | Collin approved the four reviewed mockups at commit `4de0a1172`. | user |
+| 7 | Use the same controls in the inline replacement warning and refresh the saved address across tabs. | The warning replaces the ordinary card in an active rotation. The browser shares an enrollment across tabs. | review-round-1 |
 
 ## Spec
 
@@ -43,15 +44,19 @@ created: 2026-12-06
 - With a saved address, display the canonical HTTPS origin separately from the approved API destination and use it as the **Open private entry** target. Open the root page in a separate tab with `noopener noreferrer`. Keep **Copy request code** as a separate action. No code, session token, or other request metadata goes in the URL. Preserve existing request actions, status, and warning behavior.
 - With no saved address, show **Set up private entry** and the existing copy and bookmark fallback. Edit and setup expose the same inline form. The machine label and browser-only scope are visible. Start setup empty and prefill edits only from the current verified enrollment. Save updates the applicable cards immediately, Cancel leaves storage untouched, and Remove clears only that machine's address. Focus and keyboard behavior should make the form usable during normal card refreshes, without losing typed input or applying changes to another card.
 
+- Render the same private-entry controls for the waiting replacement request embedded in a chat exposure warning. Preserve the warning, code, copy action and dismiss behavior. A warning without an eligible request has no enrollment or open action.
+- Apply the new controls only with a finite future request deadline. Close any open form and hide or disable the new controls at the displayed deadline or when the latest card data becomes ineligible, whichever happens first. Recheck the current card and deadline in Open, Save, and Remove handlers, even if chat rendering was deferred.
+
 ### Browser storage and validation
 
-- Save the address in browser storage scoped to the Wheelchair app origin and exact recorded machine key. The browser must explicitly save every new or replacement address from administrator setup. Do not infer or fetch it from machine or hub metadata, the API destination, assistant text, or the request. Never send the saved address back to the hub. Revalidate stored addresses before use. Treat missing, corrupt or unavailable storage as no saved address, retain the existing fallback, and show a local error if saving or removing fails.
-- Accept a complete HTTPS origin consisting of a hostname and optional port, with an optional root slash. Reject credentials, non-root paths, queries, fragments, internal whitespace, and malformed input. Display the same normalized hostname and port the browser will open. Accept custom HTTPS ports. Open only the normalized origin's root. This depends on a trusted app page and the owner's independently verified address. Store no credentials in this enrollment.
-- Update the private entry guide and index, admin setup guide, and lead card guidance. Explain where the address comes from, per-browser enrollment, and the trusted bookmark fallback. Note the superseding link design at the original private-secret-entry plan's bookmark-only decision. Neither the broker nor its installer needs a change for existing installs to use the button.
+- Save the address in browser storage scoped to the Wheelchair app origin and exact recorded machine key. The browser must explicitly save every new or replacement address from administrator setup. Do not infer or fetch it from machine or hub metadata, the API destination, assistant text, or the request. Never send the saved address back to the hub. Historical `hub` and hostname keys remain separate enrollments. Show the recorded machine name in setup and document that those names each require setup if both appear. Revalidate stored addresses before use. Treat missing, corrupt or unavailable storage as no saved address, retain the existing fallback, and show a local error if saving or removing fails.
+- Write only the address for the machine being edited. Refresh open cards after a local change and when another tab changes that key. Immediately before Open, re-read the saved value and cancel navigation if it differs from the address shown. Before Save or Remove, compare the current value with the one the form was opened against. If it changed, leave the newer value in place and ask the user to reopen the form.
+- Accept a complete HTTPS origin consisting of a hostname and optional port, with an optional root slash. Reject credentials, non-root paths, queries, fragments, internal whitespace, and malformed input before URL parsing can normalize them away. Display the same normalized hostname and port the browser will open. Accept custom HTTPS ports. Open only the normalized origin's root. This depends on a trusted app page and the owner's independently verified address. Store no credentials in this enrollment.
+- Update the private entry guide and index, admin setup guide, and lead card guidance. Explain where the address comes from, per-browser enrollment, and the trusted bookmark fallback. Show administrators where to recover the exact hostname and port from the root-managed `/etc/wheelchair-secret/config.json`, including custom ports. Note the superseding link design at the original private-secret-entry plan's bookmark-only decision. Neither the broker nor its installer needs a change for existing installs to use the button.
 
 ### Validation
 
-- Extend `viewer/test/app-private-secret-card.spec.js` to cover saving, navigation target and code separation, reloading, editing, removing, per-machine and per-browser isolation, invalid inputs and storage, old waiting cards, terminal states, and copy or bookmark fallback. Check that API and card-provided URLs never become a target. Run `npm --prefix viewer run test:browser -- test/app-private-secret-card.spec.js` in the existing Chromium and Firefox projects.
+- Extend `viewer/test/app-private-secret-card.spec.js` to cover saving, navigation target and code separation, reloading, editing, removing, per-machine and per-browser isolation, invalid inputs and storage, old waiting cards, terminal states, the inline replacement warning, deadline expiry with a form open, two-tab update and stale edit handling, and copy or bookmark fallback. Check that API and card-provided URLs never become a target. Run `npm --prefix viewer run test:browser -- test/app-private-secret-card.spec.js` in the existing Chromium and Firefox projects.
 - Run `node --test viewer/test/app-private-secret-card.test.js viewer/test/app-private-secret-integration.test.js` to verify admission and delivery still work through the existing path.
 
 ## Accepted Risks
@@ -64,6 +69,8 @@ created: 2026-12-06
 | # | What to check | Round |
 |---|---------------|-------|
 
+| 1 | Verify typed and stored origins reject dot-segment paths and empty query, fragment, or userinfo delimiters before normalization. | review-round-1 |
+
 ## Review Rounds
 
 ### Round 1 — 2026-12-06
@@ -72,7 +79,23 @@ created: 2026-12-06
 
 **Changed since Round 0:** n/a (first round, whole Spec in scope).
 
-Intent review complete with no findings. Mechanics review pending.
+Intent review complete with no findings. Mechanics review complete.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
+| Mechanics | Blocking | The inline warning replaces the standard card for approved replacement requests. | upheld | Give it the same controls and coverage. |
+| Mechanics | Major | Other tabs could keep opening or overwriting a changed address. | upheld | Refresh on storage changes, re-read on Open, and reject edits based on stale values. |
+| Mechanics | Minor | The displayed deadline can pass before the hub changes the card state. | upheld | Gate controls and handlers on both the deadline and current card data. |
+| Mechanics | Minor | Historical hub and hostname keys can represent the same machine. | upheld | Document separate exact-key setup when both names appear. |
+| Mechanics | Minor | Owners who missed setup need a verified source for the address. | upheld | Document the protected config's hostname and port fields. |
+| Mechanics | Minor | URL normalization can hide prohibited syntax. | check-once-built | Check the actual parser using typed and stored values. |
+
+### Round 2 — 2026-12-06
+
+**Lanes:** Starting intent and mechanics reviewers.
+
+**Changed since Round 1:** Added controls in the inline replacement warning, cross-tab and stale form behavior, deadline guards, exact-key guidance, and recovery of the original HTTPS address. Also made the raw origin grammar explicit.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
