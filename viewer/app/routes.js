@@ -1173,7 +1173,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
     if (useCompact && (params.has('notice_page') || params.has('notice_since'))) {
       const page = params.get('notice_page'), since = params.get('notice_since');
       if ((page === null) === (since === null) || !(page || since) || (page || since).length > 2048
-          || ['older', 'newer', 'item', 'card', 'row', 'pending'].some((mode) => params.has(mode))) {
+          || ['older', 'newer', 'item', 'card', 'row', 'pending', 'pending_at'].some((mode) => params.has(mode))) {
         throw appError(400, 'invalid notice request');
       }
       const thread = await hub.threadSnapshot(id);
