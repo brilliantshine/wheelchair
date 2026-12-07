@@ -830,12 +830,18 @@ Intent review reported no findings.
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | Exact machine submit evidence | machine/service.js, machine submit tests, connector machine halves and contract docs | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-4 | machine service, name guard, Antigravity and structured Stop suites | in_progress |
+| T1 | Exact machine submit evidence | machine/service.js, machine submit tests, connector machine halves and contract docs | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-4 | machine service, name guard, Antigravity and structured Stop suites | done |
 | T2 | tricky: Persist confirmed work, integrate accepted boundaries and schedule guarded continuations | viewer/app/sessions.js, follow-through.js, thread-work.js, handoff busy guard, dedicated core fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker | app-hub, app-quiet, app-handoff, app-switch, dedicated core fixtures | in_progress |
 | T3 | tricky: Preserve public transcript and export visibility | connector hub halves, viewer/app/chat.js, public view and export projections excluding handoff busy guard, dedicated publication tests | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-3 | app-chat, app-handoff, dedicated publication fixtures | in_progress |
 | T4 | tricky: Consent and ordinary restart, card and lead contract | viewer/app/cards.js, card.js, threads.js, follow-through-consent.js, protocol/app, guide and dedicated consent/restart fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-2 | app-hub, app-handoff-restart, protocol-rules, dedicated consent/restart fixtures | in_progress |
 
 ## Log
+
+- 2026-12-07 T1 accepted (band: scout): exact post-baseline Antigravity evidence on submit. The hardware-independent binding fixture hit an occupied ephemeral port once during the prescribed rerun and passed alone. Exact/unmatched and connector contract checks passed.
+- 2026-12-07 — Choice: T1, managed submit: omit Codex evidence when its rollout match is unavailable at response time.
+- 2026-12-07 — Choice: T1, Antigravity verification: read the bound transcript once at the existing delivery verdict and normalize only line endings and outer whitespace.
+- 2026-12-07 — Choice: T1, evidence replay: require the same text digest for a duplicate and keep proof in memory. Restart-context duplicates omit it.
+- 2026-12-07 — Choice: T1, simultaneous input: rely on the hub's unique trailer to distinguish tracked submissions even when original text is identical.
 
 - 2026-12-07 Merged origin/main at `fe5973e8b` via the machine Git relay before dispatch. Both upstream Codex changes and the thread-work polling index are present.
 
