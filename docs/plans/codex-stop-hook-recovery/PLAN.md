@@ -530,12 +530,12 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | S1 launch-scoped trust, clean Stop bridge, and installed interactive CLI proof (tricky) | Codex launch and hook registration, shared hook entrypoint, manifest, bridge and launch tests | Standard / gpt-6.1-terra (high retry) | wc-40d1cab81cf2-worker-7 | in_progress |
-| T2 | S2 Codex identity, rollout evidence, terminal outcome and quota rules (tricky) | Codex rollout verifier and tests, machine connector verification exports and contract | Standard / gpt-6.1-terra (high retry) | wc-40d1cab81cf2-worker-6 | in_progress |
-| T3 | S2 hub ownership, validation, reports, ordinary quota, and reset behavior (tricky) | Viewer app completion and protected lead recovery, hub tests | Standard / gpt-6.1-terra (high retry) | wc-40d1cab81cf2-worker-5 | in_progress |
+| T1 | S1 launch-scoped trust, clean Stop bridge, and installed interactive CLI proof (tricky) | Codex launch and hook registration, shared hook entrypoint, manifest, bridge and launch tests | Standard / gpt-6.1-terra (high retry) | wc-40d1cab81cf2-worker-7 | Hook and launch suites, installed CLI loopback fixture | in_progress |
+| T2 | S2 Codex identity, rollout evidence, terminal outcome and quota rules (tricky) | Codex rollout verifier and tests, machine connector verification exports and contract | Standard / gpt-6.1-terra (high retry) | wc-40d1cab81cf2-worker-6 | Structured rollout tests and connector contract | in_progress |
+| T3 | S2 hub ownership, validation, reports, ordinary quota, and reset behavior (tricky) | Viewer app completion and protected lead recovery, hub tests | Standard / gpt-6.1-terra (high retry) | wc-40d1cab81cf2-worker-5 | Hub recovery, switch, thread index and structured Stop tests | in_progress |
 | T4 | S3 contract documentation and final integration checks | Connector, machine, hub and user documentation | Sub-lead / gpt-6.2-sol | wc-40d1cab81cf2-sub-lead | Registry export check, guide source references and integrated acceptance | in_progress |
-| T5 | S2 private Stop intake, per-turn preparation, recovery relay and pane provenance (tricky) | Machine service, structured machine completion library and service tests | Standard / gpt-6.1-terra | wc-40d1cab81cf2-worker-4 | in_progress |
-| T6 | S2 scanner and receipt compatibility for structured panes (tricky) | Managed-turn scanner and recovery helpers and scanner tests | Standard / gpt-6.1-terra | wc-40d1cab81cf2-worker-8 | in_progress |
+| T5 | S2 private Stop intake, per-turn preparation, recovery relay and pane provenance (tricky) | Machine service, structured machine completion library and service tests | Standard / gpt-6.1-terra | wc-40d1cab81cf2-worker-4 | Structured intake, restart and receipt tests | in_progress |
+| T6 | S2 scanner and receipt compatibility for structured panes (tricky) | Managed-turn scanner and recovery helpers and scanner tests | Standard / gpt-6.1-terra | wc-40d1cab81cf2-worker-8 | Codex managed-turn recovery tests | in_progress |
 
 ## Log
 
