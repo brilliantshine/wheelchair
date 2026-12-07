@@ -207,3 +207,10 @@ The starter passed 41 supervised ownership tests and four focused machine Try te
 The verifier checked `e6bdd981c1d948671b353a0cc2369b501ec0b7b1`. All nine Spec commands and all seven reported files passed. The runner and verifier Stop check passed 83 tests, grouped machine and viewer checks passed 202 and 328, browser Spec passed 122, and both browser cancellation checks passed. The three retained full-run retries passed, including 101 project-lead cases and 221 machine cases with one host-conditional skip. The five-file machine repeat took 558 seconds. Absolute and PATH-resolved missing-shebang, missing cwd, and explicit undefined PATH returned native errors with no assigned PID. Valid executable and script controls confirmed registration on entry. The requested `argv0` and argument boundaries survived the gate.
 
 An isolated held-start probe returned HTTP 200 on a fresh loopback connection after fixture teardown began in each of the service and switch HTTP helpers. The comparison commit reproduced both. It showed that waiting for pending starts delayed listener closure. S2 requires listener closure before draining remaining work. See [REMEDIATION-7.md](REMEDIATION-7.md).
+
+
+## Remediation round 7
+
+Both machine HTTP fixtures now close their listener and dispose active sockets before draining pending starts. They retain the fixture PATH until the drain settles. The context-restart fixture also uses the bounded close helper. Each new regression holds a test start in `createWorktree`, checks that the listener closes immediately, verifies a fresh loopback request is refused while the start is still held, and verifies the original HTTP request settles. Both release the callback on every path and check the environment is restored after startup cleanup.
+
+The starter independently reran both files in one supervised command. All 190 tests passed in 62.8 seconds, including both new regressions. See [R7-http.md](reports/R7-http.md).
