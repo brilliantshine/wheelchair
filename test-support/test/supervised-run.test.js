@@ -1384,14 +1384,14 @@ test('detached spawn preserves native ENOENT/EACCES, invalid input, missing cust
   const nonExec = path.join(relBin, 'non-exec');
   fs.writeFileSync(nonExec, '#!/bin/sh\nexit 0\n', { mode: 0o644 });
 
-  // Payload script that checks its own group is already registered before it executes
+  // Payload script that checks its own group-$$.json is already registered before it executes
   const checkRegPayload = `#!/bin/sh
-reg="$WHEELCHAIR_SUPERVISED_REGISTRY/groups"
-found=0
-for f in "$reg"/group-*.json; do
-  [ -f "$f" ] && found=$((found+1))
-done
-printf "reg=%s\\n" "$found"
+group_file="$WHEELCHAIR_SUPERVISED_REGISTRY/groups/group-$$.json"
+if [ -f "$group_file" ]; then
+  printf "reg=%s\\n" "$$"
+else
+  printf "missing=%s\\n" "$group_file"
+fi
 `;
   const cwdTool = path.join(targetCwd, 'cwd-tool');
   fs.writeFileSync(cwdTool, checkRegPayload, { mode: 0o755 });
@@ -1611,7 +1611,7 @@ printf "reg=%s\\n" "$found"
   ]) {
     assert.ok(r.pidAtReturn > 0, `${name}: expected pid > 0`);
     assert.equal(r.code, 0, `${name}: expected exit 0, got stderr=${r.stderr}`);
-    assert.match(r.stdout, /^reg=[1-9]\d*$/m, `${name}: group must be registered before payload executes (stdout=${JSON.stringify(r.stdout)})`);
+    assert.equal(r.stdout.trim(), `reg=${r.pidAtReturn}`, `${name}: group-${r.pidAtReturn}.json must be registered before payload executes (stdout=${JSON.stringify(r.stdout)})`);
   }
   for (const [name, r] of [
     ['omittedPathOk', obs.omittedPathOk],
