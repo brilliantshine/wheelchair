@@ -99,7 +99,7 @@ None.
 
 ### Round 2 — 2026-12-07
 
-**Lanes:** pending dispatch.
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Input:** `4d9fa35bc0fe28f28998e225f91fb7d6f3d9a0e8`. **State:** reserved.
 
