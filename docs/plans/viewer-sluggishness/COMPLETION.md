@@ -203,3 +203,7 @@ suite install exit 0 seconds 57
 suite sudo-helper exit 0 seconds 10
 suite secret-helper exit 0 seconds 36
 ```
+
+### Remediation 6
+
+R12 scopes an unconditional chat read to the held-save fixture while retaining both stale JSON assertions and the header mutation check. The earlier commit failed the focused test in both browsers. The repaired fixture, other verification-option tests and the unchanged chat-stability tests passed 70 cases in the independent rerun. Four opt-in screenshot tests were skipped. No application or Guide code changed after the first full run.
