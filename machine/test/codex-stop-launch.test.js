@@ -12,6 +12,20 @@ test('only the hook review overlay is dismissed before readiness', () => {
   assert.equal(adapter.readyText({}, unrelated), true);
 });
 
+test('a structured start waits for the loaded composer even if the splash shows the prompt', t => {
+  let now = 10_000;
+  t.mock.method(Date, 'now', () => now);
+  const session = { status: 'starting', hook_transport: 'structured-stop' };
+  const splash = '>_ OpenAI Codex (v0.172.0)\n› Ask Codex to do anything\n  ? for shortcuts';
+  const composer = splash + '\n  gpt-5.4 default · /tmp/work';
+  assert.equal(adapter.readyText(session, splash), false);
+  now += 500;
+  assert.equal(adapter.readyText(session, splash), false);
+  assert.equal(adapter.readyText(session, composer), false);
+  now += 500;
+  assert.equal(adapter.readyText(session, composer), true);
+});
+
 const fs = require('node:fs');
 const path = require('node:path');
 const { makeTempSync } = require('../../test-support/run-dir');
