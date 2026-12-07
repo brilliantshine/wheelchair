@@ -644,7 +644,7 @@ created: 2026-12-06
 
 ### Round 44 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 43:** Keep active Claude Send now for ordinary dispatch, normalize long transcript input, refuse local commands before paste, and guard interrupting browser keys while Claude owns a receipt-linked turn.
 
