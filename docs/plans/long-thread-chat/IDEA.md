@@ -9,7 +9,7 @@ created: 2026-12-07
 
 ## What we're building
 
-Open long threads on recent messages, with pinned and unanswered cards visible and a way to load older messages. Keep the chat responsive while the lead is active by sending smaller responses and reading only the new transcript data when it grows.
+Open long threads on recent messages, with pinned and unanswered cards visible and a way to load older messages. Keep the chat responsive while the lead is active by sending less chat data, compressing responses, and reading only the new transcript data when it grows.
 
 ## Why — the problem
 
