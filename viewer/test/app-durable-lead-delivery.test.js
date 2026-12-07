@@ -391,6 +391,14 @@ test('R3-B: Send now refuses reordering when an earlier pinned legacy reservatio
     assert.equal(afterFront.sessions[0].queue[1].text, 'front insert while pinned');
     assert.equal(afterFront.sessions[0].queue[2].id, next.id);
 
+    // Targeting the already-reserved legacy queue head while Hub still looks idle after lost ack must not rewrite intent or send mid_turn:true.
+    const headIdleSent = await h.hub.sendNow(h.threadId, original.at);
+    assert.equal(headIdleSent, false, 'already-reserved legacy head returns false with no write while idle');
+    const afterHeadIdle = await h.hub.thread(h.threadId);
+    assert.equal(afterHeadIdle.sessions[0].queue[0]._lead_input?.intent, 'ordinary', 'original POST intent stays ordinary');
+    assert.equal(afterHeadIdle.sessions[0].queue[0].send_now_priority, undefined, 'already-reserved legacy head priority stays untouched');
+    assert.equal(h.machineState.legacySubmits.length, 1, 'no mid_turn:true POST for already-reserved legacy head while idle');
+
     // Even when targeting the already-pinned legacy queue head directly, busy lead must not receive a mid-turn POST.
     await h.hub.withThread(h.threadId, async () => {
       const t = await h.hub.thread(h.threadId);

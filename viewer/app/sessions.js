@@ -1182,7 +1182,7 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
     if (enrollment.mode !== 'enrolled') return false;
     return deliverEnrolled(hub, thread, target, next, { midTurn, admissionStatus: enrollment.status || null });
   }
-  if (enrollable && next._lead_input?.protocol === 'legacy' && midTurn && !target.turn_ended) {
+  if (enrollable && next._lead_input?.protocol === 'legacy' && midTurn && (!target.turn_ended || next._lead_input.intent !== 'send_now')) {
     return false;
   }
   if (enrollable && next._lead_input?.protocol !== 'legacy') {
@@ -1488,6 +1488,9 @@ async function sendNow(hub, thread, at) {
   );
   if (hasOtherUnresolvedPinned) {
     throw appError(409, 'an unresolved message already owns the next dispatch');
+  }
+  if (isUnresolvedPinnedEntry(lead.queue[index]) && lead.queue[index]._lead_input?.protocol === 'legacy') {
+    return false;
   }
   const blockedForSendNow = Boolean(
     isCompacting(lead)
