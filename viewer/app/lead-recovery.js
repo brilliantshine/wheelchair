@@ -251,6 +251,28 @@ async function handleDowngradeEvent(hub, thread, target, payload, receivedAt) {
   const evidence = payload.model_evidence;
   if (!isProtectedLead(target) || !evidence || !isDowngradedModel(target, evidence.model)) return false;
 
+  if (payload.structured_stop) {
+    if (!evidenceMatchesActivePane(target, evidence)) return false;
+    const effort = resolveRecoveryEffort(target, evidence, { allowLastSwitch: true });
+    if (effort) target.source_effort = effort;
+    // Compare the verified original assignment once, independently of quota settlement.
+    // The managed-generation completion fence suppresses subsequent observations.
+    target.structured_model_reassessment = {
+      model: evidence.model,
+      effort: evidence.effort ?? null,
+      expected_model: target.model,
+      expected_effort: effort,
+      model_matches: evidence.model === target.model,
+      effort_matches: effort && evidence.effort ? evidence.effort === effort : null,
+      account: evidence.account,
+      pane_generation: evidence.generation,
+      turn_generation: payload.generation ?? null,
+      at: receivedAt,
+    };
+    // A recovered limit owns reset; absent a verified limit there is no quota action.
+    if (!payload.reading?.limited_until || payload.recovered) return false;
+  }
+
   if (target.switching) {
     if (evidenceMatchesSwitching(target, evidence)) {
       const effort = resolveRecoveryEffort(target, evidence, {
@@ -389,7 +411,7 @@ async function reconcileQueuedSubmits(hub, thread, target) {
     if (sub.state === 'running' || sub.state === 'done' || sub.state === 'aborted') {
       markSubmittedSent(thread, target, entry);
       changed = true;
-      if (sub.state === 'running') {
+      if (sub.state === 'running' || target.hook_transport === 'structured-stop') {
         target.active_submit_id = entry.submit_id;
         target.turn_ended = false;
       } else {
@@ -415,6 +437,7 @@ async function refreshActiveSubmit(hub, thread, target) {
   if (!target.active_submit_id) return false;
   const sub = await querySubmission(hub, thread, target, target.active_submit_id);
   if (!sub) return false;
+  if ((sub.state === 'done' || sub.state === 'aborted') && target.hook_transport === 'structured-stop') return false;
   if (sub.state === 'done' || sub.state === 'aborted') {
     delete target.active_submit_id;
     target.turn_ended = true;
