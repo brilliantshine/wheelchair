@@ -147,8 +147,8 @@ Intent review complete with no findings. Mechanics review complete.
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 
-| T1 | Build the private entry button and address form (tricky) | Thread page scripts, markup and styles | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker | Private card browser, admission and delivery, name guard | in_progress |
-| T2 | Verify private entry on both card views (tricky) | Private secret card browser spec | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker-3 | Private card browser in Chromium and Firefox | in_progress |
+| T1 | Build the private entry button and address form (tricky) | Thread page scripts, markup and styles | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker | Private card browser, admission and delivery, name guard | done |
+| T2 | Verify private entry on both card views (tricky) | Private secret card browser spec | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker-3 | Private card browser in Chromium and Firefox | done |
 | T3 | Explain how to find and save the private entry address | Private credentials guide and index, admin guide, lead guidance, original plan note | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker-2 | Protocol rules and Markdown checks | done |
 
 ## Log
@@ -159,3 +159,11 @@ Intent review complete with no findings. Mechanics review complete.
 - 2026-12-06 — Choice: T3, lead guidance: preserve line count for existing guide citations.
 - 2026-12-06 — Choice: T3, original plan: place the superseding note after the Decision Log and keep the original decision as history.
 - 2026-12-06 — T3 accepted (band: scout): reviewed the documentation diff and the original-plan note, checked the anchors and citations, and reran all 59 protocol rules tests.
+
+- 2026-12-06 — Choice: T1, browser storage: use a machine-specific localStorage key and save the canonical origin string.
+- 2026-12-06 — Choice: T1, address parser: trim outer whitespace on typed input and reject it in stored values. Validate DNS labels, standard IP literals and port syntax before using the URL parser.
+- 2026-12-06 — Choice: T1, inline warning: retain the expiry line when setup is available.
+- 2026-12-06 — Choice: T1, layout and input: allow the full saved address and code to fit within the existing desktop rails, match the mobile edit action order and emphasis, and restore caret position with a text input and URL keyboard.
+- 2026-12-06 — T1 accepted (band: self): inspected both renderers and current-card and storage checks, captured all four isolated screens, and reran the private card, delivery and name-guard checks and the integrated browser spec.
+- 2026-12-06 — Choice: T2, fixtures: keep the original no-machine fallback checks, check the assembled feature in an isolated source tree, and use the app's light theme for the comparison captures.
+- 2026-12-06 — T2 accepted (band: self): reviewed the browser assertions for stale actions and request boundaries, added an explicit historical cut-off case and matching edit-form capture, and reran all 34 browser tests across Chromium and Firefox.
