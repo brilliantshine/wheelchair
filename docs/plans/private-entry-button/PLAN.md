@@ -115,6 +115,8 @@ Intent review complete with no findings. Mechanics review complete.
 
 **Changed since Round 2:** Navigation can only start from a checked button activation. Added coverage for stale rendered buttons and addresses staying out of Wheelchair requests. Recorded the rare simultaneous-edit window.
 
+Intent review complete with no findings. Mechanics review pending.
+
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
 
