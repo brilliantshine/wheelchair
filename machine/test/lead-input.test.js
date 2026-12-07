@@ -52,6 +52,11 @@ async function setupService(root, { paneText = readyClaude, serviceOptions = {} 
     tmuxCalls.push({ args, input: opts?.input });
     if (args[0] === 'paste-buffer' && pasteShouldFail) return { ok: false, status: 1, stdout: '', stderr: 'paste failed' };
     if (args[0] === 'send-keys' && args.includes('Enter') && enterShouldFail) return { ok: false, status: 1, stdout: '', stderr: 'enter failed' };
+    if (args[0] === 'kill-session') {
+      const idx = args.indexOf('-t');
+      const target = idx >= 0 ? String(args[idx + 1] || '').replace(/^=/, '') : '';
+      if (target) liveSet?.delete(target);
+    }
     return { ok: true, status: 0, stdout: '', stderr: '' };
   };
   await instance.listen();
@@ -625,6 +630,150 @@ test('Codex adapter route acceptance with simulated rollout UserMessage and rest
     codex.leadInputBoundary = origBoundary;
     codex.leadInputEvidence = origEvidence;
     codex.leadInputTurn = origTurn;
+    await env.close();
+  }
+});
+
+test('enrolled stop admission: failed/unknown kill and live fatal pane stay 202 pending without cleanup; confirmed stop preserves staged replay', async () => {
+  const root = await makeTemp('lead-enrolled-stop-');
+  const env = await setupService(root);
+  try {
+    const name = 'wc-t-enrolled-stop';
+    const mcpPath = path.join(env.state, 'settings', `${name}.mcp.json`);
+    await write(mcpPath, '{}');
+    const sess = seedLead(env, {
+      name,
+      cli: 'claude',
+      account: 'default-claude',
+      turn_active: true,
+      lead_input: {
+        enrolled: true,
+        active_turn_id: 'turn-1',
+        receipts: {
+          'r-active': {
+            id: 'r-active', kind: 'user', initial_intent: 'ordinary', intent: 'ordinary',
+            disposition: 'accepted', turn_id: 'turn-1', turn_state: 'active',
+            session_instance: 'inst-1', pane_generation: 1, account: 'default-claude',
+          },
+          'r-buf': {
+            id: 'r-buf', kind: 'user', initial_intent: 'ordinary', intent: 'ordinary',
+            disposition: 'buffered', enter_attempted: false, text: 'draft-text',
+            session_instance: 'inst-1', pane_generation: 1, account: 'default-claude',
+          },
+        },
+        pending_candidates: {},
+        prepared_completions: {},
+        retired_candidates: {},
+      },
+    });
+    env.instance.pendingPastes.set(name, 'draft-text');
+    await env.instance.persistSessions();
+
+    // 1. Failed kill-session keeps pane live -> 202 pending, zero cleanup, active receipt & buffered draft untouched
+    const origTmux = env.instance.tmux.bind(env.instance);
+    let killShouldFail = true;
+    env.instance.tmux = (args, opts) => {
+      if (args[0] === 'kill-session' && killShouldFail) {
+        env.tmuxCalls.push({ args, input: opts?.input });
+        return { ok: false, status: 1, stdout: '', stderr: 'kill failed' };
+      }
+      return origTmux(args, opts);
+    };
+    env.setLive(new Set([name]));
+    const failedRes = await api(env, 'DELETE', `/v1/sessions/${name}`);
+    assert.equal(failedRes.status, 202);
+    assert.equal(failedRes.body.pending, true);
+    assert.equal(failedRes.body.state, 'running');
+    assert.deepEqual(env.tmuxCalls.filter(c => c.args[0] === 'kill-session').at(-1).args, ['kill-session', '-t', `=${name}`]);
+    assert.equal(sess.status, 'ready');
+    assert.equal(sess.lead_input.active_turn_id, 'turn-1');
+    assert.equal(sess.lead_input.receipts['r-active'].turn_state, 'active');
+    assert.equal(sess.lead_input.receipts['r-active'].no_completion_due, undefined);
+    assert.equal(sess.lead_input.receipts['r-buf'].disposition, 'buffered');
+    assert.equal(sess.lead_input.receipts['r-buf'].text, 'draft-text');
+    assert.equal(env.instance.pendingPastes.get(name), 'draft-text');
+    await fs.stat(mcpPath);
+
+    // 2. Unknown tmux state (liveTmux() === null) -> 202 pending, zero cleanup
+    env.setLive(null);
+    const unknownRes = await api(env, 'DELETE', `/v1/sessions/${name}`);
+    assert.equal(unknownRes.status, 202);
+    assert.equal(unknownRes.body.pending, true);
+    assert.equal(unknownRes.body.state, 'unknown');
+    assert.equal(sess.status, 'ready');
+    assert.equal(sess.lead_input.receipts['r-active'].turn_state, 'active');
+    assert.equal(sess.lead_input.receipts['r-buf'].disposition, 'buffered');
+    assert.equal(env.instance.pendingPastes.get(name), 'draft-text');
+
+    // 3. Fatal enrolled pane (pre.end_reason) still live -> 202 pending without finalizing receipt or clearing submit state
+    sess.end_reason = 'fatal';
+    env.setLive(new Set([name]));
+    const liveFatalRes = await api(env, 'DELETE', `/v1/sessions/${name}`);
+    assert.equal(liveFatalRes.status, 202);
+    assert.equal(liveFatalRes.body.pending, true);
+    assert.equal(liveFatalRes.body.state, 'running');
+    assert.equal(liveFatalRes.body.end_reason, 'fatal');
+    assert.equal(sess.status, 'ready');
+    assert.equal(sess.lead_input.receipts['r-active'].turn_state, 'active');
+    assert.equal(sess.lead_input.receipts['r-buf'].disposition, 'buffered');
+    assert.equal(env.instance.pendingPastes.get(name), 'draft-text');
+
+    // 3b. Persisted stopped label with still-live pane must NOT finalize during reconcileLostLeadPanes()
+    sess.status = 'stopped';
+    env.setLive(new Set([name]));
+    await env.instance.reconcileLostLeadPanes();
+    assert.equal(sess.lead_input.receipts['r-active'].turn_state, 'active');
+    assert.equal(sess.lead_input.receipts['r-active'].no_completion_due, undefined);
+    assert.equal(sess.lead_input.receipts['r-buf'].disposition, 'buffered');
+    assert.equal(sess.lead_input.receipts['r-buf'].text, 'draft-text');
+    assert.equal(env.instance.pendingPastes.get(name), 'draft-text');
+    // Also verify fresh liveness guard when outer liveTmux() missed the pane but freshLive sees it
+    let liveCalls = 0;
+    const origLiveTmux = env.instance.liveTmux;
+    env.instance.liveTmux = () => (++liveCalls === 1 ? new Set() : new Set([name]));
+    await env.instance.reconcileLostLeadPanes();
+    env.instance.liveTmux = origLiveTmux;
+    assert.equal(sess.lead_input.receipts['r-active'].turn_state, 'active');
+    assert.equal(sess.lead_input.receipts['r-buf'].disposition, 'buffered');
+    sess.status = 'ready';
+
+    // 4. Confirmed stop with staged raw-spooled completion -> preserves matching completion and settles remaining receipt/draft
+    const claude = connectors.machine('claude');
+    const origComp = claude.leadInputCompletion;
+    claude.leadInputCompletion = () => ({ disposition: 'complete', turn_id: 'turn-1' });
+    try {
+      await write(
+        path.join(env.state, 'spool', 'events', `${Date.now()}-stop-replay.json`),
+        JSON.stringify({
+          session: name,
+          type: 'turn-ended',
+          turn_id: 'turn-1',
+          last_assistant_message: 'done',
+        }),
+      );
+      sess.lead_input.receipts['r-unmatched'] = {
+        id: 'r-unmatched', kind: 'user', initial_intent: 'ordinary', intent: 'ordinary',
+        disposition: 'accepted', turn_id: 'turn-2', turn_state: 'active',
+        session_instance: 'inst-1', pane_generation: 1, account: 'default-claude',
+      };
+      killShouldFail = false;
+      const confirmedRes = await api(env, 'DELETE', `/v1/sessions/${name}`);
+      assert.equal(confirmedRes.status, 200);
+      assert.equal(confirmedRes.body.ok, true);
+      assert.equal(confirmedRes.body.end_reason, 'fatal');
+      assert.equal(sess.status, 'stopped');
+      assert.equal(sess.lead_input.receipts['r-active'].turn_state, 'ended');
+      assert.equal(sess.lead_input.receipts['r-active'].completion_applied, true);
+      assert.equal(sess.lead_input.receipts['r-active'].no_completion_due, undefined);
+      assert.equal(sess.lead_input.receipts['r-unmatched'].turn_state, 'ended');
+      assert.equal(sess.lead_input.receipts['r-unmatched'].no_completion_due, true);
+      assert.equal(sess.lead_input.receipts['r-buf'].disposition, 'unsent');
+      assert.equal(env.instance.pendingPastes.has(name), false);
+      await assert.rejects(fs.stat(mcpPath), { code: 'ENOENT' });
+    } finally {
+      claude.leadInputCompletion = origComp;
+    }
+  } finally {
     await env.close();
   }
 });

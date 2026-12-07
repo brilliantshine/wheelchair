@@ -54,6 +54,11 @@ async function setupService(root, { paneText = readyClaude, serviceOptions = {} 
     tmuxCalls.push({ args, input: opts?.input });
     if (args[0] === 'paste-buffer' && pasteShouldFail) return { ok: false, status: 1, stdout: '', stderr: 'paste failed' };
     if (args[0] === 'send-keys' && args.includes('Enter') && enterShouldFail) return { ok: false, status: 1, stdout: '', stderr: 'enter failed' };
+    if (args[0] === 'kill-session') {
+      const idx = args.indexOf('-t');
+      const target = idx >= 0 ? String(args[idx + 1] || '').replace(/^=/, '') : '';
+      if (target) liveSet?.delete(target);
+    }
     return { ok: true, status: 0, stdout: '', stderr: '' };
   };
   await instance.listen();
