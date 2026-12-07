@@ -1,5 +1,5 @@
 'use strict';
-const { textOf, unwrap, transcriptRowRecords, transcriptRows, itemAt, resetAt, toolDetail, resultText, foldResults, renderTurn, makeTool } = require('../hub-common');
+const { textOf, unwrap, transcriptRowRecords, transcriptRows, itemAt, resetAt, toolDetail, resultText, foldResults, snapshotTurn, makeTool } = require('../hub-common');
 
 function kimiReport(raw, turnId) {
   const turns = [];
@@ -77,7 +77,7 @@ function appendChat(state, raw, offset, thread, sessionName) {
     }
   }
   for (let i = state.rendered.length; i < state.turns.length; i++) dirty.add(i);
-  for (const i of dirty) state.rendered[i] = renderTurn(state.turns[i], thread);
+  for (const i of dirty) state.rendered[i] = snapshotTurn(state.turns[i], thread);
   if (!state.recognised) return [{ type: 'notice', text: "Couldn't read this Kimi Code transcript", at: new Date(0).toISOString() }];
   return state.rendered.flat();
 }
