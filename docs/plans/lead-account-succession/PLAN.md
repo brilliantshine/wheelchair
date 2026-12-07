@@ -311,6 +311,13 @@ Show the succession links in order with the current lead on the right and earlie
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Machine support: idle candidate start, succession fence/release/activate/abort route, initialize-kind envelope, Archive cancellation of gated launches | `machine/`, `connectors/*/machine.js`, `codex/machine.js` | standard | — | machine service, switch-http, name-guard, lead-delivery tests; `bash machine/test/run.sh`; `bash codex/test/run.sh` | pending |
+| T2 | Agents succession chain (desktop and phone v2 mockups) | `viewer/app/agents.js`, `viewer/pages/agents.js`, agents rules in `viewer/pages/views.css`, Agents tests | standard | — | `app-agents.test.js`; `test:browser -- test/app-views.spec.js` | pending |
+| T3 | Succession policy: usage trigger, receipt capability, approval hold, successor choice | new `viewer/app/succession-policy.js`, additive `balancer.js`/`usage.js`, their tests | standard | — | succession-policy, balancer, usage, switch, session-meta tests | pending |
+| T4 | Route arrivals and inherited children to the recorded active lead | `lead-recipient.js`, `quiet.js`, `cards.js` routing, routing tests | standard | — | routing, lead-messages, handoff-restart, live-restart, restart-queue, quiet, designer tests | pending |
+| T5 | tricky: Succession engine — attempt record, preparation, fence, promotion/abort, queue move, limit ownership, handoff context and gated first prompt (owns CW1) | `viewer/app/` hub modules except T2–T4 files; hub tests | standard | — | Spec validation bullets 1–3 plus new succession tests | pending |
+| T6 | tricky: Initialization gate recovery, permission/limit during init, gated Restart and recovery launches, Archive/Freeze coordination (owns CW2) | `viewer/app/` hub modules, `viewer/pages/thread.js` recovery action, hub tests | standard | — | Spec validation bullet 6 plus live-restart and durable-delivery suites | pending |
+| T7 | Role rules, chat context markers, API docs and user guide | `protocol/app/lead.md`, `connectors/hub-common.js`, `viewer/app/API.md`, `docs/guide/` | standard | — | app-chat test; guide Source: lines checked | pending |
 
 ## Log
 
@@ -322,3 +329,4 @@ Show the succession links in order with the current lead on the right and earlie
 - Build approval candidate `496029a27a5616982f87f9db322491f8865d4a80`, accepted for approval by the Move to build decision above. Scope and outcomes are unchanged from the capped candidate. CW1 and CW2 go to build verification. Ready check passed on the hub machine. The service answered on the app's version, Codex was installed and signed in, and Codex preflight passed.
 - Approval card `c22e917f-3c8d-403a-b0bb-6e6a308cec2e` was posted for candidate `496029a27a5616982f87f9db322491f8865d4a80`.
 - Build accepted: approval c22e917f-3c8d-403a-b0bb-6e6a308cec2e
+- 2026-12-07 Sub-lead: decomposed into T1–T7. Waves: T1–T4 in parallel (disjoint), then T5, then T6, then T7. Hub/machine contract and active-lead/edge data contract fixed in the briefs. CW1 is task-owned by T5 and CW2 by T6; the sub-lead re-runs both on the integrated build.
