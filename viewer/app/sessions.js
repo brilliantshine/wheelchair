@@ -2690,6 +2690,7 @@ module.exports = {
   sessionRequest,
   startSession,
   stopManagedSession,
+  exactStopped,
   confirmOriginalStopped,
   restoreUnresolvedEntriesToOriginals,
   refreshRestartContextEntry,

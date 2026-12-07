@@ -2293,7 +2293,7 @@ test('settings: actual Settings Off response while stop is pending confirms stop
     }],
   };
   await hub.save(leadThread);
-  machine.sessions.set('wc-pl-stop-lead', { name: 'wc-pl-stop-lead' });
+  machine.sessions.set('wc-pl-stop-lead', { name: 'wc-pl-stop-lead', running: true });
 
   machine.stopOk = false;
 
@@ -2323,6 +2323,13 @@ test('settings: actual Settings Off response while stop is pending confirms stop
   assert.equal(stored.sessions[0].live, true);
   assert.equal(stored.sessions[0].queue.length, 1);
   assert.equal(stored.sessions[0].queue[0].text, 'Queued task after stop');
+  const agents = () => require('../app/agents.js').agents(hub);
+  const assertStopCheck = async (confirmed) => {
+    const view = await agents();
+    assert.equal(view.leads.some((item) => item.thread_id === leadThread.id), false);
+    assert.deepEqual(view.stop_checks, [{ name: `Project lead for ${path.basename(project)}`, machine: 'hub', confirmed }]);
+  };
+  await assertStopCheck(false);
 
   // 2. Confirm stopping before re-enable; eligible queue remains retained.
   machine.stopOk = true;
@@ -2337,11 +2344,18 @@ test('settings: actual Settings Off response while stop is pending confirms stop
   assert.equal(stored.sessions[0].live, false);
   assert.equal(stored.sessions[0].queue.length, 1);
   assert.equal(stored.sessions[0].queue[0].text, 'Queued task after stop');
+  await assertStopCheck(true);
+  // A missing row cannot confirm the physical pane loss.
+  const stopped = machine.sessions.get('wc-pl-stop-lead');
+  machine.sessions.delete('wc-pl-stop-lead');
+  await assertStopCheck(false);
+  machine.sessions.set('wc-pl-stop-lead', stopped);
 
   // 3. Re-enable project leads; retained eligible queue stays intact for normal recovery.
   const onRes = await putSettings({ project_leads: 'on' });
   assert.equal(onRes.status, 200);
   assert.equal(onRes.body.project_leads, 'on');
+  assert.equal((await agents()).stop_checks, undefined);
   stored = await hub.thread(leadThread.id);
   assert.equal(stored.stop_pending, undefined);
   assert.equal(stored.sessions[0].queue.length, 1);

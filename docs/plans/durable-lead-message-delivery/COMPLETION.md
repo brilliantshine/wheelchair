@@ -256,3 +256,14 @@ node --test --test-name-pattern='startup preserves an inherited permission queue
 ```
 
 The combined machine and Hub gate passed all 235 cases after the initial R8-A amendment. It covered machine permission replay, Hub admission and replay, live restart, restart queue, switch, and project-lead Settings Off and recovery.
+
+### Attempts 9 and 10
+
+GPT independently checked `777c88a0e` and `92479d0d6`. Gemini was unavailable and the duplicate GPT placements were stopped each time. Targeted recovery, both sets of receipt effects and Check Once Built rows 1–3 passed. The first run found the disabled-lead stop display and mixed-version API documentation gaps. The second found the later successor restart migration gap and stale Threads source citations. [Remediation 9](REMEDIATION-9.md) · [Remediation 10](REMEDIATION-10.md)
+
+| Finding | Implementation and evidence |
+|---|---|
+| Disabled lead stop status | `viewer/app/agents.js:170-188` reuses the machine session listing and reports only status for an affected disabled lead. `viewer/pages/agents.js:267-270` shows the confirmation. The Settings Off fixture passed through pending, confirmed and missing-machine-row states with the queue retained. Four Agents tests passed for phone and desktop in Chromium and Firefox. |
+| Mixed-version API behavior | The Machine enrollment and Hub durable delivery API sections describe an inherited unlinked card, staged acknowledgment, and the confirmed replacement path while keeping applied and superseded acknowledgments valid. |
+| Restarting the recorded successor | `viewer/app/threads.js:389-395` and `viewer/app/live-restart.js:318-328` preserve the original's queue even while its successor is being restarted. The new regression sees zero submits and no movement while the original still runs, then restores the original entry ahead of the successor's entry after confirmation. |
+| Threads guide citations | The guide points to `viewer/app/sessions.js:2646-2647` for recovery and delivery. |

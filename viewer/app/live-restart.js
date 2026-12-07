@@ -320,7 +320,8 @@ function migrateWithUnresolvedPreserved(hub, thread, replacement) {
   const threads = require('./threads.js');
   const preserved = [];
   for (const session of thread.sessions || []) {
-    if (session.role !== 'lead' || session.live || session.name === replacement.name) continue;
+    if (session.role !== 'lead' || session.live || session.name === replacement.name
+      || leadInput.hasInheritedPermissionHold(thread, session)) continue;
     const raw = (session.queue?.length ? session.queue : thread.queues?.[session.name]) || [];
     const unresolved = raw.filter((entry) => leadInput.shouldPreserveOnEndedLead(entry, session));
     if (unresolved.length) preserved.push({ session, unresolved });

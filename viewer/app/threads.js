@@ -387,7 +387,9 @@ function endedLeadQueueItems(thread, session) {
 }
 
 function migrateEndedLeadQueues(hub, thread, targetLead, by = null) {
-  const endedLeads = thread.sessions.filter((session) => session.role === 'lead' && !session.live && session.name !== targetLead.name);
+  const { hasInheritedPermissionHold } = require('./lead-input.js');
+  const endedLeads = thread.sessions.filter((session) => session.role === 'lead'
+    && !session.live && session.name !== targetLead.name && !hasInheritedPermissionHold(thread, session));
   const endedLeadNames = new Set(endedLeads.map((session) => session.name));
   const endedQueues = endedLeads.map((session) => endedLeadQueueItems(thread, session));
   thread.queues ||= {};

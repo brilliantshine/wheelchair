@@ -214,6 +214,50 @@ async function api(hub, method, urlPath, body) {
   return { status, body: json };
 }
 
+test('restarting a recorded successor keeps the inherited queue on its still-running original', async () => {
+  const { hub, machine } = await makeFixture();
+  const thread = await seedLiveThread(hub);
+  const original = thread.sessions[0];
+  const successor = {
+    ...original, name: 'wc-t1-lead-2', created_at: '2099-01-01T00:00:00Z',
+    queue: [{ id: 'later', source: 'user', text: 'Later', at: '2026-01-02T00:00:00Z' }],
+  };
+  Object.assign(original, {
+    live: false, status: 'stopped', ended_at: '2026-01-01T00:00:00Z',
+    permission_open: true, needs_open: true, needs_card: 'inherited',
+    queue: [{ id: 'original', source: 'user', text: 'Original', at: '2026-01-01T00:00:00Z' }],
+  });
+  thread.sessions.push(successor);
+  thread.queues[original.name] = original.queue;
+  thread.queues[successor.name] = successor.queue;
+  thread.cards.push({ id: 'inherited', kind: 'needs', reason: 'permission_prompt', system: true, session: original.name, answered: false });
+  await hub.save(thread);
+  for (const session of [original, successor]) {
+    machine.sessions.set(session.name, { name: session.name, role: 'lead', thread_id: thread.id, status: 'ready' });
+  }
+
+  const response = await api(hub, 'POST', '/threads/t1/restart', {
+    expected_lead: successor.name, attempt_id: 'restart-recorded-successor',
+  });
+  assert.equal(response.body.state, 'succeeded');
+  assert.ok(machine.sessions.has(original.name));
+  const saved = await hub.thread(thread.id);
+  assert.deepEqual(saved.sessions[0].queue.map((entry) => entry.id), ['original']);
+  assert.equal(saved.cards.find((card) => card.id === 'inherited').answered, false);
+  const replacement = saved.sessions.find((session) => session.live);
+  assert.equal(replacement.queue.some((entry) => entry.id === 'original'), false);
+  assert.equal(replacement.queue.some((entry) => entry.id === 'later'), true);
+  assert.equal(machine.calls.some((call) => call.method === 'POST' && call.route.endsWith('/submit')), false);
+
+  machine.sessions.get(original.name).status = 'stopped';
+  await hub.retryQueues();
+  const settled = await hub.thread(thread.id);
+  assert.deepEqual(settled.sessions[0].queue, []);
+  assert.equal(settled.cards.find((card) => card.id === 'inherited').answered, true);
+  assert.deepEqual(settled.sessions.find((session) => session.name === replacement.name).queue
+    .filter((entry) => entry.source === 'user').map((entry) => entry.id), ['original', 'later']);
+});
+
 test('a confirmed live restart settles protected recovery for the stopped lead', async () => {
   const { hub } = await makeFixture();
   const thread = await seedLiveThread(hub, { cli: 'codex', provider: 'gpt' });

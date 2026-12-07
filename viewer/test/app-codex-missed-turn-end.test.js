@@ -1705,8 +1705,9 @@ test('an unscoped older-Hub permission holds queued inputs until confirmed repla
     const ids = [];
     for (const message of texts) ids.push((await sendUserMessage(h, threadId, message)).id);
     const proxy = await h.installProxy(null);
-    assert.equal(await h.machine.checkPrompt(h.machine.sessions[leadName]), true);
-    const [clear] = h.machine.sessions[leadName].lead_input.legacy_clears;
+    await h.machine.checkPrompt(h.machine.sessions[leadName]);
+    const clear = await waitFor(() => h.machine.sessions[leadName].lead_input.legacy_clears?.[0],
+      { label: 'machine saved dismissal before relay' });
     assert.equal(clear.legacy_prompt_id, open.event.legacy_prompt_id);
     await h.machine.drainSpool('events');
     await h.restart();
