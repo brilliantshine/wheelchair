@@ -1,5 +1,5 @@
 'use strict';
-const { textOf, unwrap, transcriptRowRecords, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, renderTurn, makeTool } = require('../hub-common');
+const { textOf, unwrap, transcriptRowRecords, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, snapshotTurn, makeTool } = require('../hub-common');
 
 function claudeReply(turns, row, calls) {
   if (row.type === 'user' && Array.isArray(row.message?.content) && foldResults(calls, row.message.content.filter((p) => p.type === 'tool_result').map((p) => [p.tool_use_id, p.content]))) return;
@@ -66,7 +66,7 @@ function appendChat(state, raw, offset, thread, sessionName) {
   }
   state.at = currentAt();
   for (let i = state.rendered.length; i < state.turns.length; i++) dirty.add(i);
-  for (const i of dirty) state.rendered[i] = renderTurn(state.turns[i], thread);
+  for (const i of dirty) state.rendered[i] = snapshotTurn(state.turns[i], thread);
   return state.rendered.flat();
 }
 
