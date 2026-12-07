@@ -1,39 +1,45 @@
 'use strict';
 
 // What lead follow-through may publish, and what the transcript proves about one submission.
-// Private follow-through data lives only under `follow_through` (thread, cards, sessions), `follow`
-// and `follow_id` (queue and sent entries) and `follow_publication` (thread). Recovery entries have
+// Private follow-through data lives only under `follow_through` (thread, cards, sessions), `follow`,
+// `follow_id` and `continuation` (queue and sent entries) and `follow_publication` (thread). Recovery entries have
 // source `follow-through`. The renderer rules are in
 // connectors/hub-common.js.
 const crypto = require('node:crypto');
 const connectors = require('../../connectors');
 const { FOLLOW_MARKER, FOLLOW_PROMPT, splitFollowTrailer, followHash, redactTokens } = require('../../connectors/hub-common');
 
-const PRIVATE_KEYS = ['follow_through', 'follow_publication', 'follow', 'follow_id'];
+const PRIVATE_KEYS = ['follow_through', 'follow_publication', 'follow', 'follow_id', 'continuation'];
 const RANK = { chat: 0, replies: 1, private: 2 };
 
 function newToken() {
   return `wcft-${crypto.randomBytes(16).toString('hex')}`;
 }
 
-// Records what chat shows for this submission and returns the text to submit. Save the thread
-// before dispatching it. `ref` is unique to the submission and stable across its retries; a
-// second call for the same trailer can only narrow what is shown.
-function appendTrailer(thread, text, { show, ref, body = '' }) {
+// Records what chat shows for a submission that already carries its trailer. Save the thread
+// before dispatching it. The trailer must be unique to the submission and stable across its
+// retries; recording the same one again can only narrow what is shown.
+function recordTrailer(thread, submitted, show) {
   if (!Object.hasOwn(RANK, show)) throw new Error(`unknown follow-through visibility: ${show}`);
-  if (typeof ref !== 'string' || !/^[\w-]+$/.test(ref)) throw new Error('follow-through trailer needs a ref');
-  const submitted = `${text}${FOLLOW_MARKER}ref: ${ref}${body ? `\n${body}` : ''}`;
-  const hash = followHash(splitFollowTrailer(submitted).trailer);
+  const { trailer } = splitFollowTrailer(submitted);
+  if (!trailer) throw new Error('follow-through trailer is missing');
+  const hash = followHash(trailer);
   const published = thread.follow_publication ||= {};
   if (!Object.hasOwn(published, hash) || RANK[show] > RANK[published[hash]]) published[hash] = show;
   return submitted;
 }
 
+// For an input with no receipt of its own, such as a limit continuation.
+function appendTrailer(thread, text, { show, ref, body = '' }) {
+  if (typeof ref !== 'string' || !/^[\w-]+$/.test(ref)) throw new Error('follow-through trailer needs a ref');
+  return recordTrailer(thread, `${text}${FOLLOW_MARKER}id: ${ref}${body ? `\n${body}` : ''}`, show);
+}
+
 // The visibility a continuation of this input must carry. Anything unknown stays private.
-// Continuation and recovery entries record theirs as `private: true|false`.
+// Limit continuation entries record theirs as `continuation: { private }`.
 function visibilityOf(entry) {
-  if (!entry || typeof entry.text !== 'string' || entry.source === 'consultation' || entry.private === true) return 'private';
-  if (entry.private === false) return 'replies';
+  if (!entry || typeof entry.text !== 'string' || entry.source === 'consultation') return 'private';
+  if (entry.continuation) return entry.continuation.private === false ? 'replies' : 'private';
   const text = entry.text;
   if (text.startsWith('[wc:role]') || text.startsWith('[wc:from ') || text.startsWith(FOLLOW_PROMPT)) return 'private';
   // A continuation is only as public as what it continued, which its text does not say.
@@ -41,17 +47,15 @@ function visibilityOf(entry) {
   return 'replies';
 }
 
-// What the lead's transcript shows for the submission carrying `ref`. `replies` are the assistant
+// What the lead's transcript shows for the submission whose trailer names `ref` as its `id` or
+// `proof`. A record id is shared by its recovery, so the latest such input wins; a proof is not. `replies` are the assistant
 // messages between that input and the next one; `followed` says another input came after it, so
 // a later reply cannot be attributed to this one.
 function transcriptEvidence(cli, raw, { ref }) {
   const turns = [];
   if (connectors.manifest(cli)) connectors.hub(cli).parseChat(raw, { collectTurn: (turn) => turns.push(turn) });
-  const first = `${FOLLOW_MARKER}ref: ${ref}`;
-  const index = turns.findLastIndex((turn) => {
-    const { trailer } = splitFollowTrailer(turn.human);
-    return trailer === first || Boolean(trailer?.startsWith(`${first}\n`));
-  });
+  const lines = [`id: ${ref}`, `proof: ${ref}`];
+  const index = turns.findLastIndex((turn) => splitFollowTrailer(turn.human).trailer?.split('\n').some((line) => lines.includes(line)));
   if (index < 0) return { seen: false, replies: [], tools: 0, followed: false };
   const { replies } = turns[index];
   return {
@@ -85,5 +89,5 @@ function publicEntries(entries) {
 
 module.exports = {
   PRIVATE_KEYS, FOLLOW_MARKER, FOLLOW_PROMPT, appendTrailer, internalEntry, newToken, publicEntries,
-  publicRecord, publicationKey, redactTokens, transcriptEvidence, visibilityOf,
+  publicRecord, publicationKey, recordTrailer, redactTokens, transcriptEvidence, visibilityOf,
 };
