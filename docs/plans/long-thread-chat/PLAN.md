@@ -149,6 +149,11 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 
+| T1 | Prove and serve kept transcript tails (tricky) | machine/ | Standard | | machine service and name guard | pending |
+| T2 | Consume transcript tails and bound durable sent work (tricky) | viewer chat assembly, hub parser code and tail tests | Standard | | app-chat-tail, app-chat and app-asides | pending |
+| T3 | Add compact chat pages, metadata and negotiated gzip (tricky) | viewer hub chat routes, cache, projections and API tests | Standard | | app-chat and app-asides, synthetic wire sizes | pending |
+| T4 | Render contiguous windows and live state (tricky) | thread and aside page UI, browser specs and thread guide | Standard | | chat stability, aside and assistant browser specs; Check Once Built 1 and 2 | pending |
+
 ## Log
 
 - Ready check before approval. Hub session listing responded. The hub and machine services are active and started together from the same canonical checkout. Both configured reviewer CLIs recently ran there, and Codex preflight passed. The app reruns its service version and login checks on Start building.
