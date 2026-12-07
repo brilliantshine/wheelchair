@@ -825,7 +825,7 @@ flowchart TD
 | R7-A | tricky — Require exact pane evidence in receipt lookup and finalization | machine/lib/lead-input.js and receipt routes | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-44 | stored stopped label cannot finalize active or buffered receipt | done |
 | R7-B | tricky — Settle spontaneous pane loss with the proper stored terminal outcome | machine receipt and confirmed pane loss reconciliation fixtures | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-44 | lookup first, pane-loss sweep, both restarts and one Archive | done |
 | R7-C | tricky — Acknowledge the exact legacy clear already applied by an older Hub | Hub permission duplicate acknowledgment and mixed-version fixture | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-45 | old Hub applied clear, replay under new Hub, one enrollment with scoped hold guards | done |
-| R8-A | tricky — Preserve unscoped old-Hub permission until settlement or confirmed replacement | Hub permission admission and stop/restart recovery, machine legacy bridge and integration fixtures as needed | Standard / gpt-6.1-terra | — | ambiguous delayed replay preserves current hold, confirmed replacement keeps ordered one-time delivery across restart, applied and superseded controls | pending |
+| R8-A | tricky — Preserve unscoped old-Hub permission until settlement or confirmed replacement | Hub permission admission and stop/restart recovery, machine legacy bridge and integration fixtures as needed | Standard / GPT requested, awaiting account | wc-270b86cb6061-worker-49 | ambiguous delayed replay preserves current hold, confirmed replacement keeps ordered one-time delivery across restart, applied and superseded controls | in_progress |
 
 ## Log
 
@@ -961,3 +961,4 @@ flowchart TD
 - 2026-12-06 — R8-A retry blocked at `403f6812c`. A prospective source marker passed the positive fixture but failed the identity argument for real stored older-Hub histories. The older Hub retained generic delivery IDs and unscoped Needs cards without linking them. Two histories with a later no-ID open are indistinguishable, and the machine event route does not currently pass authenticated machine identity to the event processor. Retained the conservative hold and escalated the policy choice to the lead.
 
 - 2026-12-07 — Collin chose Use confirmed replacement on question `e6820f09-82bc-4e1c-917a-567ffacd61de`. Resumed full verification, retaining the earlier remediation and passing terminal-effect and Check Once Built evidence. Reopened R8-A against the approved migration boundary.
+- 2026-12-07 — Dispatched the amended R8-A brief. The Hub placed worker-49 in the account queue before launch.
