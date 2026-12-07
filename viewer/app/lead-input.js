@@ -1008,18 +1008,30 @@ function closePromptCard(thread, cardId) {
 }
 
 function hasPositiveClosedLegacyPromptState(thread, target) {
-  if (!target || target.permission_open || target.needs_open || target._legacy_prompt_guard || target._prompt_guard) {
+  if (
+    !target
+    || target.permission_open !== false
+    || target.needs_open !== false
+    || target._legacy_prompt_guard
+    || target._prompt_guard
+    || typeof target.needs_card !== 'string'
+    || !target.needs_card
+  ) {
     return false;
   }
-  const hasOpenPermissionCard = (thread.cards || []).some(
+  const cards = thread.cards || [];
+  const hasOpenPermissionCard = cards.some(
     (c) => c.kind === 'needs' && !c.answered && c.session === target.name && c.reason === 'permission_prompt',
   );
   if (hasOpenPermissionCard) return false;
-  if (target.needs_card) {
-    const card = (thread.cards || []).find((c) => c.id === target.needs_card);
-    if (!card || card.answered !== true) return false;
-  }
-  return true;
+  const card = cards.find((c) => c.id === target.needs_card);
+  return Boolean(
+    card
+    && card.kind === 'needs'
+    && card.reason === 'permission_prompt'
+    && card.session === target.name
+    && card.answered === true,
+  );
 }
 
 function hasProvablyNewerScopedLegacyHold(target, legacyPromptId, payload) {
@@ -1041,11 +1053,21 @@ function resolveDuplicatePromptEvent(thread, target, payload) {
   if (!target) {
     return { result: { ok: true, duplicate: true, applied: false }, changed: false };
   }
-  if (payload?.delivery_id && Array.isArray(target._applied_prompt_delivery_ids) && target._applied_prompt_delivery_ids.includes(payload.delivery_id)) {
-    return { result: { ok: true, duplicate: true, applied: true }, changed: false };
-  }
-  if (payload?.delivery_id && Array.isArray(target._superseded_prompt_delivery_ids) && target._superseded_prompt_delivery_ids.includes(payload.delivery_id)) {
-    return { result: { ok: true, duplicate: true, applied: false, superseded: true }, changed: false };
+  const existingApplied = Boolean(
+    payload?.delivery_id
+    && Array.isArray(target._applied_prompt_delivery_ids)
+    && target._applied_prompt_delivery_ids.includes(payload.delivery_id),
+  );
+  const existingSuperseded = Boolean(
+    payload?.delivery_id
+    && Array.isArray(target._superseded_prompt_delivery_ids)
+    && target._superseded_prompt_delivery_ids.includes(payload.delivery_id),
+  );
+  if (existingApplied || existingSuperseded) {
+    return {
+      result: { ok: true, duplicate: true, applied: existingApplied, ...(existingSuperseded ? { superseded: true } : {}) },
+      changed: false,
+    };
   }
 
   const isPromptClear = payload?.type === 'prompt-cleared' || payload?.type === 'permission-cleared';
@@ -1053,6 +1075,13 @@ function resolveDuplicatePromptEvent(thread, target, payload) {
     ? payload.legacy_prompt_id
     : null;
   if (!isPromptClear || isTaggedPromptEvent(payload) || !legacyPromptId || !payload?.delivery_id) {
+    return { result: { ok: true, duplicate: true, applied: false }, changed: false };
+  }
+  if (
+    Number.isInteger(payload.pane_generation)
+    && Number.isInteger(target.pane_generation)
+    && payload.pane_generation !== target.pane_generation
+  ) {
     return { result: { ok: true, duplicate: true, applied: false }, changed: false };
   }
   if (target._lead_input_enrollment?.state === 'committed' || target._early_legacy_prompt_clears?.[legacyPromptId]) {
@@ -1069,18 +1098,20 @@ function resolveDuplicatePromptEvent(thread, target, payload) {
     return { result: { ok: true, duplicate: true, applied: false, superseded: true }, changed: true };
   }
 
-  const closed = hasPositiveClosedLegacyPromptState(thread, target);
-  const newerScopedHold = !closed && hasProvablyNewerScopedLegacyHold(target, legacyPromptId, payload);
-  if (!closed && !newerScopedHold) {
-    return { result: { ok: true, duplicate: true, applied: false }, changed: false };
+  if (hasPositiveClosedLegacyPromptState(thread, target)) {
+    retireLegacyPromptId(target, legacyPromptId, payload.delivery_id);
+    recordAppliedPromptDeliveryId(target, payload.delivery_id);
+    target._legacy_prompt_clear_acked = true;
+    return { result: { ok: true, duplicate: true, applied: true }, changed: true };
   }
 
-  retireLegacyPromptId(target, legacyPromptId, payload.delivery_id);
-  recordAppliedPromptDeliveryId(target, payload.delivery_id);
-  if (closed) {
-    target._legacy_prompt_clear_acked = true;
+  if (hasProvablyNewerScopedLegacyHold(target, legacyPromptId, payload)) {
+    retireLegacyPromptId(target, legacyPromptId, null);
+    recordSupersededPromptDeliveryId(target, payload.delivery_id);
+    return { result: { ok: true, duplicate: true, applied: false, superseded: true }, changed: true };
   }
-  return { result: { ok: true, duplicate: true, applied: true }, changed: true };
+
+  return { result: { ok: true, duplicate: true, applied: false }, changed: false };
 }
 
 function applyPromptEvent(hub, thread, target, payload, { addCard } = {}) {
