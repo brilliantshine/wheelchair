@@ -2213,7 +2213,7 @@ class MachineService {
   async pollStructuredHooks() {
     return pollStructuredHooks(this, adapters, defaultAccount);
   }
-  async runSubmit(name, text, { allowStarting, submitId, midTurn = false, includeTurnEndSeq = false, managedGeneration = null, restartContext = false }) {
+  async runSubmit(name, text, { allowStarting, submitId, midTurn = false, includeTurnEndSeq = false, managedGeneration = null, restartContext = false, guardedResume = false }) {
     this.submitting ||= new Set();
     this.idleSince ||= new Map();
     this.pendingPastes ||= new Map();
@@ -2266,7 +2266,7 @@ class MachineService {
     if (saved) return { ok: true, duplicate: true, ...(keepSeq && Number.isInteger(saved.turnEndSeq) ? { turn_end_seq: saved.turnEndSeq } : {}), ...(saved.generation ? { generation: saved.generation } : {}), ...(protectedSubmit ? { submission: { id: submitId, state: saved.state || 'running' } } : {}) };
     const recordAccepted = turnEndSeq => {
       if (!trackingId) return;
-      if (protectedSubmit) {
+      if (protectedSubmit || guardedResume) {
         const record = session.accepted_submits?.[trackingId];
         recordSessionSubmit(session, trackingId, { ...(session.hook_transport === 'structured-stop' ? record : {}), id: trackingId, state: record?.state || 'running', accepted: true, turnEndSeq: keepSeq ? turnEndSeq : null, ...(managedGeneration ? { generation: managedGeneration } : {}), at: new Date().toISOString() });
       }
@@ -2344,7 +2344,7 @@ class MachineService {
         session.turn_active = true;
         if (transcriptOffset !== null) session.turn_transcript_offset = transcriptOffset;
       }
-      if ((session.turn_end_seq || 0) === attemptEndSeq || protectedSubmit) await this.persistSessions();
+      if ((session.turn_end_seq || 0) === attemptEndSeq || protectedSubmit || guardedResume) await this.persistSessions();
       return {
         ok: true,
         ...(keepSeq ? { turn_end_seq: attemptEndSeq } : {}),
