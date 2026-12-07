@@ -837,6 +837,7 @@ Intent review reported no findings.
 - 2026-12-07 Move to build question `5b3e3978-a29e-49e3-9831-586d3a9e7736` issued for candidate `ffbd3bb21` and checks C1–C3.
 - 2026-12-07 Approval candidate `b079419d3` contains the confirmed first-release scope and checks C1–C3. Ready passed on hearth. The hub and machine answered, the service matched the app version, and Codex login and preflight passed.
 - 2026-12-07 Approval card `a48cbf23-60ce-4b08-8cec-83ea7a2c894f` issued for candidate `b079419d3` and checks C1–C3.
+- 2026-12-07 Build accepted: approval a48cbf23-60ce-4b08-8cec-83ea7a2c894f
 - 2026-12-05 Collin selected Thorough and confirmed the split scope.
 - 2026-12-05 Mapper checked the current branch and ran 90 focused tests. The split inherits
   the normal hook-to-hub path. The new follow-through runtime is unbuilt.
