@@ -66,7 +66,7 @@ Source: `viewer/pages/thread.js:520-527`, `viewer/pages/thread.js:1482-1494`, `v
 
 The dot on the floating assistant button lights for new replies, context, cards, tool steps, lines about talking with another thread, or an unseen automatic notice. Your own messages do not light it. New activity in a previously seen "Talked with" line lights the dot again. The project lead has its own seen time and does not count tool steps or those lines.
 
-Source: `viewer/pages/assistant-popup.js:156-189`, `viewer/pages/assistant-popup.js:24-25`, `viewer/pages/assistant-popup.js:211-219`, `viewer/pages/assistant-popup.js:617-622`, `viewer/app/chat.js:174`, `viewer/app/chat.js:190`, `viewer/app/chat.js:192`, `viewer/pages/thread.js:3635-3641`
+Source: `viewer/pages/assistant-popup.js:156-189`, `viewer/pages/assistant-popup.js:24-25`, `viewer/pages/assistant-popup.js:211-219`, `viewer/pages/assistant-popup.js:617-622`, `viewer/app/chat.js:174`, `viewer/app/chat.js:190`, `viewer/app/chat.js:192`, `viewer/pages/thread.js:3637-3645`
 
 The popup and full assistant thread share a browser-local set of seen notice IDs. A notice becomes seen only when its row is visible in the active conversation's scroll viewport; a rendered row outside it stays unread, even if its timestamp precedes already-seen chat. Opening the conversation brings the first unseen notice into view if it would otherwise be above the initial position. New notices follow normal scrolling and stay unread until visible. Other chat activity uses the existing seen-time marker.
 
@@ -100,7 +100,7 @@ Source: `protocol/app/project-lead.md:52`, `protocol/app/lead.md:27`, `viewer/pa
 
 It waits in the project lead’s saved queue, so it is still there after you reload the page, and it shows once as **queued**, in the thread and in the pop-up. The thread says how many are waiting and whether the lead must start first. Once the lead starts, it can receive the queued messages. **Take back** is available for messages you typed while they are still waiting.
 
-Source: `viewer/pages/thread.js:1770`, `viewer/pages/thread.js:1785`, `viewer/pages/thread.js:3633`, `viewer/pages/thread.js:1780`, `viewer/pages/assistant-popup.js:280-292`, `viewer/pages/assistant-popup.js:574`, `viewer/app/sessions.js:1030-1031`
+Source: `viewer/pages/thread.js:1770`, `viewer/pages/thread.js:1785`, `viewer/pages/thread.js:3547-3549`, `viewer/pages/thread.js:1780`, `viewer/pages/assistant-popup.js:280-292`, `viewer/pages/assistant-popup.js:574`, `viewer/app/sessions.js:1030-1031`
 
 ### What happens if a project lead stops unexpectedly?
 
