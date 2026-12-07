@@ -1,0 +1,287 @@
+'use strict';
+
+// Core follow-through lifecycle, against an in-process hub with a scripted machine.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { makeDir } = require('./helpers/server.js');
+const { Hub } = require('../app/hub.js');
+const sessions = require('../app/sessions.js');
+const handoff = require('../app/handoff.js');
+const follow = require('../app/follow-through.js');
+
+const ID = 'abc123abc123';
+const LEAD = `wc-${ID}-lead`;
+
+async function fixture(extra = {}) {
+  const hub = new Hub({ stateDir: await makeDir('app-follow-') });
+  await hub.state.init();
+  hub.quietGraceMs = 1;
+  const f = { hub, submits: [], evidence: true, fail: false, transcript: '', result: {} };
+  hub.call = async (machine, route, method, body) => {
+    if (!/\/submit$/.test(route)) return {};
+    if (f.fail) throw Object.assign(new Error('unavailable'), { status: 503 });
+    f.submits.push(body.text);
+    return { ok: true, ...(f.evidence ? { submit_evidence: { id: body.submit_id, kind: 'transcript' } } : {}), ...f.result };
+  };
+  hub.client.passThrough = async () => ({ status: 200, body: { data: f.transcript } });
+  await hub.save({
+    id: ID, machine: 'hub', project: '/tmp/project', cli: 'claude', provider: 'claude', title: 'Follow', cards: [], pinned: {}, queues: {}, sent: [], delivered_ids: [], asides: [],
+    sessions: [{ name: LEAD, role: 'lead', cli: 'claude', provider: 'claude', live: true, ready: true, status: 'ready', turn_ended: true, queue: [] }], ...extra,
+  });
+  f.read = () => hub.thread(ID);
+  f.lead = async () => (await f.read()).sessions.find((item) => item.name === LEAD);
+  f.records = async () => (await f.read()).follow_through || [];
+  f.change = (operation) => hub.withThread(ID, async () => {
+    const thread = await hub.thread(ID);
+    const result = await operation(thread, thread.sessions.find((item) => item.name === LEAD));
+    await hub.save(thread);
+    return result;
+  });
+  f.say = (text, options) => hub.withThread(ID, async () => sessions.enqueue(hub, await hub.thread(ID), LEAD, text, 'user', false, options));
+  f.event = (type, payload = {}) => hub.withThread(ID, () => sessions.event(hub, { thread_id: ID, session: LEAD, type, ...payload }));
+  f.end = (payload) => f.event('turn-ended', payload);
+  f.tick = async () => { await new Promise((resolve) => setTimeout(resolve, 10)); await follow.check(hub); };
+  f.recoveries = () => f.submits.filter((text) => text.startsWith(follow.CONTEXT));
+  f.exportReason = async () => handoff.exportReason(hub, await f.read());
+  return f;
+}
+const receipt = (text) => ({ id: text.match(/\nid: (\S+)/)[1], proof: text.match(/\nproof: (\S+)/)[1] });
+const answer = (text) => `${JSON.stringify({ type: 'user', origin: { kind: 'human' }, timestamp: new Date().toISOString(), message: { role: 'user', content: 'Why?' } })}\n${JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text }] } })}\n`;
+
+test('a confirmed request ended after an interim reply gets exactly one continuation', async () => {
+  const f = await fixture();
+  await f.say('Fix the header');
+  assert.match(f.submits[0], /^Fix the header\n\n\[wc:follow-through\]\nid: /);
+  assert.equal((await f.read()).sent[0].text, 'Fix the header');
+  assert.equal((await f.records())[0].state, 'confirmed');
+  f.transcript = answer('Looking now.');
+  await f.end();
+  assert.equal(await f.exportReason(), 'The lead is busy');
+  await f.tick();
+  assert.equal(f.recoveries().length, 1);
+  assert.match(f.recoveries()[0], /Saved request:\nFix the header\n\n\[wc:follow-through\]/);
+  assert.equal((await f.records())[0].budget, 0);
+  assert.equal((await f.read()).sent.length, 1);
+  await f.end(); await f.tick(); await f.end(); await f.tick();
+  assert.equal(f.recoveries().length, 1);
+  assert.notEqual(await f.exportReason(), 'The lead is busy');
+});
+
+test('an unconfirmed submit stays out of recovery until the lead proves receipt', async () => {
+  const f = await fixture();
+  f.evidence = false;
+  // A bare success with turn bookkeeping, or another submission's evidence, proves nothing.
+  f.result = { turn_end_seq: 4, submit_evidence: { id: 'another', kind: 'transcript' } };
+  await f.say('Rename it');
+  await f.end(); await f.tick();
+  assert.equal(f.recoveries().length, 0);
+  assert.equal((await f.records())[0].state, 'pending');
+  assert.notEqual(await f.exportReason(), 'The lead is busy');
+  const proof = receipt(f.submits[0]);
+  await f.change((thread) => {
+    assert.equal(follow.verifyReceipt(thread, LEAD, { ...proof, proof: 'f'.repeat(32) }), null);
+    assert.equal(follow.verifyReceipt(thread, `${LEAD}-2`, proof), null);
+    const record = follow.verifyReceipt(thread, LEAD, proof);
+    assert.equal(record.state, 'pending', 'verifying alone does not activate');
+    follow.confirm(f.hub, thread, record);
+  });
+  await f.tick();
+  assert.equal(f.recoveries().length, 1);
+});
+
+test('an answered claim settles only when the reply is in the lead output', async () => {
+  for (const [said, recoveries, state] of [['It is blue because of the theme.', 0, 'settled'], ['Let me check.', 1, 'confirmed']]) {
+    const f = await fixture();
+    await f.say('Why is it blue?');
+    await f.change((thread) => follow.dispose(f.hub, thread, follow.verifyReceipt(thread, LEAD, receipt(f.submits[0])), { outcome: 'answered', reply: 'blue because of the theme' }));
+    f.transcript = answer(said);
+    await f.end(); await f.tick();
+    assert.equal(f.recoveries().length, recoveries, said);
+    assert.equal((await f.records())[0].state, state, said);
+  }
+});
+
+test('queued user input preempts an undelivered continuation and keeps its attempt', async () => {
+  const f = await fixture();
+  await f.say('Add the button');
+  await f.end();
+  f.fail = true;
+  await f.tick();
+  assert.equal((await f.lead()).queue[0].source, follow.SOURCE);
+  const queueId = (await f.lead()).queue[0].id;
+  assert.equal((await f.records())[0].recovery_id, queueId);
+  assert.deepEqual(sessions.publicSession(await f.lead()).queue, []);
+  // Never attempted: stands for a continuation the machine definitely refused.
+  await f.change((thread, lead) => { delete lead.queue[0].submit_id; });
+  f.fail = false;
+  await f.say('Stop, do not add it');
+  assert.equal(f.submits.length, 2);
+  assert.match(f.submits[1], /^Stop, do not add it/);
+  assert.deepEqual((await f.lead()).queue, []);
+  assert.equal((await f.records())[0].budget, 1);
+  await f.change((thread) => follow.dispose(f.hub, thread, follow.verifyReceipt(thread, LEAD, receipt(f.submits[1])), { outcome: 'done' }));
+  await f.end(); await f.tick();
+  assert.equal(f.recoveries().length, 1);
+  assert.match(f.recoveries()[0], /Add the button/);
+  assert.equal((await f.records())[0].budget, 0);
+});
+
+test('the check waits behind queued input and session holds', async () => {
+  const f = await fixture();
+  await f.say('First');
+  await f.end();
+  await f.event('prompt', { notification_type: 'permission_prompt' });
+  await f.tick();
+  assert.equal(f.recoveries().length, 0);
+  assert.ok((await f.lead()).follow_check_at);
+  await f.event('prompt-cleared');
+  await f.change((thread, lead) => { lead.queue.push({ id: 'q', text: 'Second', source: 'user', at: new Date().toISOString() }); });
+  await f.tick();
+  assert.equal(f.recoveries().length, 0);
+  assert.equal((await f.lead()).queue.length, 1);
+});
+
+test('a linked wait holds only its own request', async () => {
+  const f = await fixture();
+  await f.say('Offer a fix');
+  await f.change((thread) => {
+    thread.cards.push({ id: 'card-1', kind: 'question', question: 'Fix it?' });
+    follow.dispose(f.hub, thread, follow.verifyReceipt(thread, LEAD, receipt(f.submits[0])), { outcome: 'waiting', wait: { card_id: 'card-1' } });
+  });
+  await f.end(); await f.tick();
+  assert.equal(f.recoveries().length, 0);
+  assert.notEqual(await f.exportReason(), 'The lead is busy');
+  await f.say('Unrelated request');
+  await f.end(); await f.tick();
+  assert.equal(f.recoveries().length, 1);
+  assert.match(f.recoveries()[0], /Unrelated request/);
+  await f.end(); await f.tick();
+  await f.change((thread) => { thread.cards[0].retracted_at = new Date().toISOString(); follow.wake(f.hub, thread); });
+  await f.tick();
+  assert.equal(f.recoveries().length, 2);
+  assert.match(f.recoveries()[1], /Offer a fix/);
+});
+
+test('stops and failures are not normal ends and are never retried', async () => {
+  for (const [type, payload] of [['turn-ended', { interrupted: true }], ['turn-failed', { error: 'boom' }], ['limit-hit', { limited_until: new Date(Date.now() - 1000).toISOString() }]]) {
+    const f = await fixture();
+    await f.say('Do the thing');
+    await f.event(type, payload);
+    await f.change((thread, lead) => { lead.turn_ended = true; });
+    await f.end(); await f.tick(); await f.end(); await f.tick();
+    assert.equal(f.recoveries().length, 0, type);
+    assert.equal((await f.records())[0].budget, 0, type);
+  }
+});
+
+test('both limit continuations carry the interrupted visibility and spend no second attempt', async () => {
+  const past = new Date(Date.now() - 1000).toISOString();
+  const refill = await fixture();
+  await refill.say('Visible work');
+  assert.equal((await refill.records())[0].budget, 1);
+  await refill.end({ reading: { limited_until: past } });
+  assert.match(refill.submits[1], /^Continue\.$/);
+  assert.deepEqual((await refill.read()).sent[1].continuation, { private: false });
+  await refill.end(); await refill.tick();
+  assert.equal(refill.recoveries().length, 0);
+
+  const switched = await fixture();
+  await switched.hub.withThread(ID, async () => sessions.enqueue(switched.hub, await switched.read(), LEAD, '[wc:from wc-x-worker] result: private', 'result'));
+  await switched.change((thread, lead) => { lead.switching = { id: 's1', to: 'default-claude', from: 'default-claude' }; });
+  await switched.event('ready', { switch_id: 's1' });
+  await switched.end();
+  const carried = (await switched.read()).sent.find((item) => item.text.startsWith('[wc:context switch]'));
+  assert.deepEqual(carried.continuation, { private: true });
+});
+
+test('overlapping Send now inputs keep separate records and reconcile read-only', async () => {
+  const f = await fixture();
+  await f.say('Change A');
+  await f.say('Change B');
+  assert.equal(f.submits.length, 1);
+  const at = (await f.lead()).queue[0].at;
+  await f.hub.withThread(ID, async () => sessions.sendNow(f.hub, await f.read(), at));
+  let records = await f.records();
+  assert.deepEqual(records.map((item) => [item.text, item.shared]), [['Change A', true], ['Change B', true]]);
+  await f.change((thread) => follow.dispose(f.hub, thread, follow.verifyReceipt(thread, LEAD, receipt(f.submits[1])), { outcome: 'done' }));
+  await f.end(); await f.tick();
+  records = await f.records();
+  assert.deepEqual(records.map((item) => item.state), ['confirmed', 'settled']);
+  assert.equal(f.recoveries().length, 1);
+  assert.match(f.recoveries()[0], /inspect read-only first[\s\S]*Change A/);
+});
+
+test('a replacement lead resumes with the same budget and a stale lead is refused', async () => {
+  const f = await fixture();
+  await f.say('Finish the guide');
+  const old = receipt(f.submits[0]);
+  const next = `${LEAD}-2`;
+  await f.change((thread, lead) => {
+    lead.live = false;
+    thread.sessions.push({ name: next, role: 'lead', cli: 'claude', provider: 'claude', live: true, ready: true, status: 'ready', turn_ended: true, queue: [] });
+    follow.transfer(thread, next);
+    assert.equal(follow.verifyReceipt(thread, LEAD, old), null);
+    assert.equal(follow.verifyReceipt(thread, next, old), null);
+    assert.deepEqual(follow.restartContext(thread).unfinished.map((item) => [item.request, item.automatic_attempts_left]), [['Finish the guide', 1]]);
+    assert.doesNotMatch(JSON.stringify(follow.restartContext(thread)), new RegExp(old.proof));
+  });
+  await f.hub.withThread(ID, () => sessions.event(f.hub, { thread_id: ID, session: next, type: 'turn-ended' }));
+  await f.tick();
+  assert.equal(f.recoveries().length, 1);
+  assert.equal((await f.records())[0].lead, next);
+});
+
+test('prepared card decisions are tracked and passive or ineligible input is not', async () => {
+  const f = await fixture();
+  const enqueue = (text, source, options) => f.hub.withThread(ID, async () => sessions.enqueue(f.hub, await f.read(), LEAD, text, source, false, options));
+  await enqueue('[wc:from app] notice', 'app');
+  assert.equal((await f.records()).length, 0);
+  await f.end();
+  await enqueue('[card c1] picked: Fix it', 'card', { onEnqueued: (entry) => follow.prepare(entry, { card_id: 'c1', choice: 'Fix it' }) });
+  assert.deepEqual((await f.records()).map((item) => [item.kind, item.card_id, item.choice]), [['card', 'c1', 'Fix it']]);
+
+  const special = await fixture({ package: { items: [] } });
+  await special.say('Coordinate');
+  assert.equal(special.submits[0], 'Coordinate');
+});
+
+test('a preempted continuation that was already attempted is not sent again', async () => {
+  const f = await fixture();
+  await f.say('Update the copy');
+  await f.end();
+  f.fail = true;
+  await f.tick();
+  assert.ok((await f.lead()).queue[0].submit_id);
+  assert.equal((await f.records())[0].budget, 1);
+  f.fail = false;
+  await f.say('Never mind');
+  assert.match(f.submits[1], /^Never mind/);
+  await f.end(); await f.tick();
+  assert.equal((await f.records())[0].budget, 0);
+  assert.equal(f.recoveries().filter((text) => text.includes('Update the copy')).length, 0);
+});
+
+test('a continuation reconciled out of the queue is not sent twice', async () => {
+  const f = await fixture();
+  await f.say('Ship the note');
+  await f.end();
+  f.fail = true;
+  await f.tick();
+  await f.change((thread, lead) => { lead.queue = []; thread.queues[LEAD] = []; });
+  f.fail = false;
+  await f.end(); await f.tick();
+  assert.equal(f.recoveries().length, 0);
+  assert.equal((await f.records())[0].budget, 0);
+});
+
+test('a switch continuation with no turn end is the interrupted work\'s only retry', async () => {
+  const f = await fixture();
+  await f.say('Long job');
+  await f.change((thread, lead) => { lead.switching = { id: 's1', to: 'default-claude', from: 'default-claude' }; lead.turn_ended = true; });
+  assert.equal((await f.records())[0].budget, 1);
+  await f.event('ready', { switch_id: 's1' });
+  assert.match(f.submits[1], /^\[wc:context switch\]/);
+  assert.deepEqual((await f.read()).sent[1].continuation, { private: false });
+  await f.end(); await f.tick();
+  assert.equal(f.recoveries().length, 0);
+});

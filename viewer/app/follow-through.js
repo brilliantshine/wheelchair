@@ -243,6 +243,11 @@ function boundary(hub, thread, session) {
   if (!eligible(thread, session) || !thread.follow_through) return;
   if (session.live) transfer(thread, session.name);
   for (const record of records(thread)) {
+    // A continuation that left a queue some other way (a reconciled lost reply) was sent.
+    if (record.recovery_id && !(thread.sessions || []).some((item) => item.queue?.some((entry) => entry.id === record.recovery_id))) {
+      record.budget = 0;
+      delete record.recovery_id;
+    }
     if (record.lead === session.name && record.delivered_at && !record.ended_at) record.ended_at = new Date().toISOString();
   }
   wake(hub, thread);
