@@ -78,22 +78,41 @@
   }
   let data = null;
   // The displayed interval and the most recent server page have independent cursors.
-  let compactView = null, compactLatest = null, compactBehind = false, viewEpoch = 0, olderBusy = false;
+  let compactView = null, compactLatest = null, compactBehind = false, viewEpoch = 0, olderRequest = null, timelineVersion = 0;
+  let sourceNotices = new Map(), sourceNoticeRevision = null, sourceNoticeNext = 'start', sourceNoticeRequest = null, sourceNoticeVersion = 0;
   const olderButton = $('load-older');
   const cutoffOf = (out) => JSON.stringify(out.thread.imported || null);
   function compactData(out, view) {
     const bodies = { ...view.bodies, ...out.card_bodies };
-    const rows = view.rows;
+    let rows = view.rows;
+    if (out.thread.assistant && sourceNotices.size) {
+      const notices = [...sourceNotices.values()].sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
+      let next = 0;
+      const noticeRow = (item) => ({ key: 'notice:' + item.id, item });
+      rows = [];
+      for (const row of view.rows) {
+        const at = row.item?.at || bodies[row.card_id]?.at || '';
+        while (next < notices.length && notices[next].at < at) rows.push(noticeRow(notices[next++]));
+        rows.push(row);
+      }
+      while (next < notices.length) rows.push(noticeRow(notices[next++]));
+    }
     const items = rows.filter((r) => r.item).map((r) => r.item);
     const timelineCards = rows.filter((r) => r.card_id).map((r) => bodies[r.card_id]).filter(Boolean);
-    const ids = new Set([...timelineCards.map((c) => c.id), ...(out.active || []), ...(out.pinned || []), ...Object.keys(out.replacement_targets || {})]);
-    return { ...out, items, cards: [...ids].map((id) => bodies[id]).filter(Boolean), pinned: (out.pinned || []).map((id) => bodies[id]).filter(Boolean), _rows: rows, _timelineCards: timelineCards, _bodies: bodies };
+    const keys = new Set(rows.map((r) => r.key));
+    const pins = new Set(out.pinned);
+    for (const [cardId, target] of Object.entries(out.replacement_targets || {})) {
+      if (!keys.has(target) || dismissedExposedWarnings[target]) pins.add(cardId);
+    }
+    const ids = new Set([...timelineCards.map((c) => c.id), ...out.active, ...pins]);
+    return { ...out, items, cards: [...ids].map((id) => bodies[id]).filter(Boolean), pinned: [...pins].map((id) => bodies[id]).filter(Boolean),
+      _rows: rows, _timelineCards: timelineCards, _activeCards: out.active.map((id) => bodies[id]).filter(Boolean) };
   }
   function pageView(out) { return { rows: out.page.rows, older: out.page.older, newer: out.page.newer, revision: out.page.revision, cutoff: cutoffOf(out), bodies: { ...out.card_bodies } }; }
   function updateOlderButton(error = '') {
     olderButton.hidden = !compactView || !compactView.older;
-    olderButton.disabled = olderBusy;
-    olderButton.textContent = olderBusy ? 'Loading older messages…' : error ? 'Retry loading older messages' : 'Load older messages';
+    olderButton.disabled = Boolean(olderRequest);
+    olderButton.textContent = olderRequest ? 'Loading older messages…' : error ? 'Retry loading older messages' : 'Load older messages';
     olderButton.title = error;
   }
   async function compactPage(mode, value) {
@@ -104,25 +123,78 @@
     return out;
   }
   function installView(view) {
+    if (compactView?.revision === view.revision) {
+      const previous = new Map(compactView.rows.map((row) => [row.key, row]));
+      view = { ...view, rows: view.rows.map((row) => previous.get(row.key) || row) };
+    }
+    if (compactView?.revision !== view.revision || compactView.rows.length !== view.rows.length ||
+        compactView.rows.some((row, i) => row !== view.rows[i])) timelineVersion++;
     compactView = view;
     compactBehind = Boolean(view.newer || (compactLatest && view.rows.at(-1)?.key !== compactLatest.page.rows.at(-1)?.key));
     data = compactData(compactLatest, view);
     updateOlderButton();
   }
+  function supersedeView() {
+    olderRequest = null;
+    updateOlderButton();
+    return ++viewEpoch;
+  }
   async function loadOlder() {
-    if (!compactView || !compactView.older || olderBusy) return;
-    const before = compactView, epoch = viewEpoch, place = chatPlace(true);
-    olderBusy = true; let failure = ''; updateOlderButton();
+    if (!compactView || !compactView.older || olderRequest) return;
+    const request = { epoch: viewEpoch, before: compactView };
+    olderRequest = request;
+    let failure = '';
+    updateOlderButton();
     try {
-      const out = await compactPage('older', before.older);
-      if (epoch !== viewEpoch || compactView !== before || cutoffOf(out) !== before.cutoff || out.page.revision !== before.revision) return;
-      const page = pageView(out), existing = new Set(before.rows.map((r) => r.key));
-      installView({ ...before, rows: [...page.rows.filter((r) => !existing.has(r.key)), ...before.rows], older: page.older, bodies: { ...before.bodies, ...page.bodies } });
+      const out = await compactPage('older', request.before.older);
+      const current = compactView;
+      if (olderRequest !== request || request.epoch !== viewEpoch || current.older !== request.before.older ||
+          cutoffOf(out) !== current.cutoff || out.page.revision !== current.revision) return;
+      const place = chatPlace(true);
+      const page = pageView(out), existing = new Set(current.rows.map((r) => r.key));
+      installView({ ...current, rows: [...page.rows.filter((r) => !existing.has(r.key)), ...current.rows], older: page.older, bodies: { ...current.bodies, ...page.bodies } });
       sigs.chat = null; render({ keepPlace: true }); restorePlace({ ...place, near: false });
     } catch (e) { failure = e.message; }
-    finally { olderBusy = false; updateOlderButton(failure); }
+    finally { if (olderRequest === request) { olderRequest = null; updateOlderButton(failure); } }
   }
   olderButton.addEventListener('click', loadOlder);
+  function chatTarget(mode, value) {
+    if (mode === 'card') return document.getElementById('card-' + value);
+    return chatEl.querySelector('[data-message-id="' + CSS.escape(value) + '"]');
+  }
+  async function focusChatTarget(mode, value) {
+    let node = chatTarget(mode, value);
+    if (!node && compactView) {
+      const cutoff = compactView.cutoff, epoch = supersedeView();
+      try {
+        const out = await compactPage(mode, value);
+        if (epoch !== viewEpoch || cutoffOf(out) !== cutoff || out.page.revision !== compactLatest?.page.revision) return null;
+        installView(pageView(out));
+        render({ keepPlace: true });
+        node = chatTarget(mode, value);
+      } catch (e) {
+        if (epoch === viewEpoch) showError('Could not open the chat entry: ' + e.message);
+      }
+    }
+    if (!node) return null;
+    node.tabIndex = -1;
+    node.focus({ preventScroll: true });
+    node.scrollIntoView({ block: 'center' });
+    syncJump();
+    return node;
+  }
+  window.WCChatFocus = focusChatTarget;
+  let initialHash = true;
+  function followChatHash() {
+    if (!data) return;
+    const match = /^#(card|message|aside)-(.+)$/.exec(location.hash);
+    if (!match) return;
+    let target;
+    try { target = decodeURIComponent(match[2]); } catch { return; }
+    if (match[1] === 'aside') window.WCAside?.openByNumber(target);
+    else void focusChatTarget(match[1] === 'message' ? 'item' : 'card', target);
+  }
+  window.addEventListener('hashchange', followChatHash);
   async function refreshInterval(previous, latest, epoch) {
     const keys = previous.rows.map((r) => r.key);
     let anchor = null;
@@ -1574,6 +1646,14 @@
   }
 
   function reconcilePending(items = data.items.filter((i) => sinceImport(i.at))) {
+    if (data._rows) {
+      const delivered = new Set(data.delivered || []), deliveredAt = new Set(data.delivered_at || []);
+      for (const item of items) if (item.type === 'human' && item.queue_id) delivered.add(item.queue_id);
+      pending = pending.filter((p) => p.sending || (p.id ? !delivered.has(p.id) : !deliveredAt.has(p.at)));
+      // Older delivery results without queue IDs use their recorded submission
+      // time. Only messages without either identifier need the text fallback.
+      if (pending.every((p) => p.id || p.at)) return;
+    }
     // A pending bubble goes once the transcript has more of its words than just before it was
     // sent, so an earlier message with the same words never stands in for it. In-flight
     // send-now requests and messages still in the server queue cannot claim a transcript
@@ -1590,6 +1670,7 @@
     }
     const claimed = new Set();
     for (const p of pending) {
+      if (data._rows && (p.id || p.at)) continue;
       if (p.sending || (!p.sent && inWaiting.has(p))) continue;
       const key = pendingText(p.text).text;
       if ((counts.get(key) || 0) <= (p.seen || 0)) continue;
@@ -1611,6 +1692,22 @@
     });
   }
 
+  const humanDetails = new WeakMap();
+  const itemSigs = new WeakMap();
+  function humanParts(item) {
+    let parts = humanDetails.get(item);
+    if (!parts) {
+      parts = splitAttached(item.card ? '' : item.text);
+      parts.exposed = Boolean(parts.text && hasCredential(parts.text));
+      humanDetails.set(item, parts);
+    }
+    return parts;
+  }
+  function itemSig(item) {
+    let sig = itemSigs.get(item);
+    if (sig === undefined) { sig = JSON.stringify(item); itemSigs.set(item, sig); }
+    return sig;
+  }
   let chatRenderSeq = 0;
   function renderChat() {
     chatRenderSeq += 1;
@@ -1623,8 +1720,7 @@
     if (seenCutoff !== undefined && seenCutoff !== cutoffNow) pending = [];
     if (seenCutoffKey !== undefined && seenCutoffKey !== cutoffKey) chatEl.textContent = '';
     seenCutoff = cutoffNow; seenCutoffKey = cutoffKey;
-    if (data._rows) { const delivered = new Set(data.delivered || []); pending = pending.filter((p) => !p.id || !delivered.has(p.id)); }
-    else reconcilePending(items);
+    reconcilePending(items);
     const cards = (data._timelineCards || data.cards).filter((c) => sinceImport(c.created_at || c.at));
     const pinned = pinnedIds();
     const entries = [];
@@ -1663,11 +1759,10 @@
       }
     };
     const exposedHumans = [];
-    for (let idx = 0; idx < items.length; idx++) {
+    for (let idx = 0; !data._rows && idx < items.length; idx++) {
       const it = items[idx];
       if (it.type !== 'human' || it.card) continue;
-      const parts = splitAttached(it.text);
-      if (parts.text && hasCredential(parts.text)) {
+      if (humanParts(it).exposed) {
         exposedHumans.push({ idx, at: Date.parse(it.at) });
       }
     }
@@ -1695,14 +1790,14 @@
       cardsBefore(data._rows ? rowOrder.get(it) : Date.parse(it.at));
       const base = itemKey(it);
       if (it.type === 'human') {
-        const parts = splitAttached(it.card ? '' : it.text);
-        if (it.card || parts.text) add(uniq(base), JSON.stringify(it), () => {
+        const parts = humanParts(it);
+        if (it.card || parts.text) add(uniq(base), itemSig(it), () => {
           const bubble = el('div', 'bubble human' + (it.card ? ' card' : ''), it.card ? it.text : parts.text);
           const agent = agentName(it.by);
           if (agent) bubble.prepend(el('span', 'by-assistant', 'From your ' + agent));
           return bubble;
         });
-        if (!it.card && parts.text && hasCredential(parts.text) && !dismissedExposedWarnings[base]) {
+        if (parts.exposed && !dismissedExposedWarnings[base]) {
           const repCard = replacementByHumanIdx.get(itemIdx) || null;
           const repData = repCard ? ((repCard.data && typeof repCard.data === 'object') ? repCard.data : repCard) : null;
           const repSig = repCard ? [
@@ -1771,7 +1866,12 @@
               }
               if (pePanel && pePanel.eligible) w.dataset.privateEntryCard = repCard.id;
             }
-            actions.appendChild(button('Dismiss', '', () => { dismissedExposedWarnings[base] = true; sigs.chat = null; render(); }));
+            actions.appendChild(button('Dismiss', '', () => {
+              dismissedExposedWarnings[base] = true;
+              if (compactView) installView(compactView);
+              sigs.chat = null;
+              render();
+            }));
             w.appendChild(actions);
             if (repCard && cardErrors[repCard.id]) w.appendChild(el('div', 'card-error', cardErrors[repCard.id]));
             return w;
@@ -1781,7 +1881,7 @@
       } else if (it.type === 'assistant') {
         const key = uniq(base);
         leadBy(key);
-        add(key, JSON.stringify(it), () => {
+        add(key, itemSig(it), () => {
           const lead = el('div', 'bubble assistant md');
           if (it.id) lead.dataset.messageId = it.id;
           window.WCMarkdown.render(it.text, lead);
@@ -1789,13 +1889,13 @@
         });
         lastAssistant = true;
       } else if (it.type === 'tool') {
-        add(uniq(base), JSON.stringify(it), () => {
+        add(uniq(base), itemSig(it), () => {
           const d = el('details', 'tool'); d.appendChild(el('summary', '', it.text));
           d.appendChild(el('pre', 'tool-detail', it.detail || 'No details recorded.'));
           return d;
         });
       } else if (it.type === 'peer') {
-        add(uniq(base), JSON.stringify(it), () => {
+        add(uniq(base), itemSig(it), () => {
           const c = el('div', 'ctx');
           const line = el('span', 'peer-line');
           const link = el('a', '', it.title || 'another thread');
@@ -1806,7 +1906,7 @@
           return c;
         });
       } else if (thread().assistant && window.WCNotices.isSourceNotice(it)) {
-        add(uniq(base), JSON.stringify(it), () => window.WCNotices.row(it, 'ctx'));
+        add(uniq(base), itemSig(it), () => window.WCNotices.row(it, 'ctx'));
       } else if (it.type === 'context') {
         add(uniq(base), JSON.stringify([it, thread().title, thread().context]), () => {
           const c = el('div', 'ctx');
@@ -3597,6 +3697,68 @@
   }
 
   let noticeOpening = true;
+  function resetCompactNotices() {
+    sourceNotices = new Map();
+    sourceNoticeRevision = null;
+    sourceNoticeNext = 'start';
+    sourceNoticeRequest = null;
+    sourceNoticeVersion++;
+  }
+  async function syncCompactNotices() {
+    const revision = compactLatest?.notice_revision;
+    if (!revision || !compactView || sourceNoticeRequest) return;
+    const opening = noticeOpening;
+    const seen = window.WCNotices.seen(id);
+    const needsDiscovery = () => sourceNoticeNext && ![...sourceNotices.keys()].some((key) => !seen.has(key));
+    if (revision === sourceNoticeRevision && !needsDiscovery()) return;
+    const request = { cutoff: compactView.cutoff };
+    const current = () => sourceNoticeRequest === request && compactView?.cutoff === request.cutoff;
+    sourceNoticeRequest = request;
+    let changed = false;
+    try {
+      if (sourceNoticeRevision && sourceNoticeRevision !== revision) {
+        const out = await compactPage('notice_since', sourceNoticeRevision);
+        if (!current()) return;
+        if (out.reset) {
+          sourceNotices.clear();
+          sourceNoticeNext = 'start';
+          changed = true;
+        } else {
+          for (const key of out.removed) changed = sourceNotices.delete(key) || changed;
+          for (const item of out.notices) { sourceNotices.set(item.id, item); changed = true; }
+          if (sourceNoticeNext) sourceNoticeNext = 'start';
+        }
+        sourceNoticeRevision = out.notice_revision;
+      }
+      while (needsDiscovery()) {
+        const out = await compactPage('notice_page', sourceNoticeNext);
+        if (!current()) return;
+        if (out.reset) { sourceNoticeNext = 'start'; break; }
+        sourceNoticeNext = out.next;
+        sourceNoticeRevision = out.notice_revision;
+        for (const item of out.notices) {
+          if (seen.has(item.id)) continue;
+          sourceNotices.set(item.id, item);
+          changed = true;
+        }
+      }
+      if (changed && current()) {
+        sourceNoticeVersion++;
+        installView(compactView);
+        render({ keepPlace: !opening });
+      }
+      if (opening && current() && (changed || !sourceNoticeNext)) {
+        noticeOpening = false;
+        const first = window.WCNotices.first(id, chatEl);
+        if (first && document.visibilityState === 'visible' && !location.hash) first.scrollIntoView({ block: 'center' });
+        markVisibleNotices();
+      }
+    } catch {
+      // The next poll can retry an interrupted discovery or delta.
+    } finally {
+      if (sourceNoticeRequest === request) sourceNoticeRequest = null;
+    }
+  }
   function noticeViewportTop() {
     let top = 0;
     for (const node of [headEl, deadEl, pinnedEl]) if (node && !node.hidden) top = Math.max(top, node.getBoundingClientRect().bottom);
@@ -3686,7 +3848,8 @@
       // text while submitting it, and that card still needs to show the saved answer.
       prunePrivateSecretForms();
       schedulePrivateEntryExpiry();
-      const chatSig = JSON.stringify([data.items, data._rows, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), Boolean(t.restart_send_now_blocked), t.imported, t.kept_files, data.cards, data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.cards.filter((c) => c.kind === 'private_secret').map((c) => [c.id, isEligiblePrivateRequest(c)]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, Object.entries(privateSecretForms).map(([id, f]) => [id, f.mode, f.error, f.openedRaw]), privateEntryStorageRev, privateEntryExpiryTick, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
+      const chatContent = data._rows ? [timelineVersion, sourceNoticeVersion] : data.items;
+      const chatSig = JSON.stringify([chatContent, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), Boolean(t.restart_send_now_blocked), t.imported, t.kept_files, data.cards, data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.cards.filter((c) => c.kind === 'private_secret').map((c) => [c.id, isEligiblePrivateRequest(c)]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, Object.entries(privateSecretForms).map(([id, f]) => [id, f.mode, f.error, f.openedRaw]), privateEntryStorageRev, privateEntryExpiryTick, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
       // An import moving the cutoff (or a hand-off starting) must not wait for the selection:
       // what came before the import has to leave the chat at once.
       const cutoff = JSON.stringify([t.imported && t.imported.at, Boolean(t.handed_off)]);
@@ -3703,11 +3866,11 @@
     if (window.WCAside && !special(t)) window.WCAside.update(data, changed);
     if (changed && nearBottom && !keepPlace) window.scrollTo(0, document.body.scrollHeight);
     else restorePlace(place);
-    if (noticeOpening && t.assistant) { const first = window.WCNotices.first(id, chatEl); if (first && first.getBoundingClientRect().top < noticeViewportTop()) first.scrollIntoView({ block: 'center' }); noticeOpening = false; }
+    if (noticeOpening && t.assistant && !data._rows) { const first = window.WCNotices.first(id, chatEl); if (first && first.getBoundingClientRect().top < noticeViewportTop()) first.scrollIntoView({ block: 'center' }); noticeOpening = false; }
     markVisibleNotices();
     // Spot-comment buttons follow the composer's eligibility in place (never part of a card's signature).
     syncComposerControls();
-    const decision = t.archived || frozen() ? null : data.cards.findLast(isOpenDecision);
+    const decision = t.archived || frozen() ? null : (data._activeCards || data.cards).findLast(isOpenDecision);
     decisionId = decision?.id;
     syncJump();
     syncQueuedNote();
@@ -3806,6 +3969,8 @@
       const params = new URLSearchParams({ compact: '1' });
       const pendingIds = [...new Set(pending.map((p) => p.id).filter(Boolean))].sort().slice(0, 100);
       if (pendingIds.length) params.set('pending', pendingIds.join(','));
+      const pendingTimes = [...new Set(pending.filter((p) => !p.id && p.at).map((p) => p.at))].sort().slice(0, 100 - pendingIds.length);
+      if (pendingTimes.length) params.set('pending_at', pendingTimes.join(','));
       const res = await fetch(T + '/chat?' + params, Object.keys(headers).length ? { headers } : undefined);
       if (res.status === 304) {
         if (data && (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq)) return false;
@@ -3820,6 +3985,7 @@
         const cleared = clearCoveredCommandRefreshes(refreshAtStart);
         if (cleared.length) refreshCommandCards(cleared);
         refreshLocalDisplays();
+        void syncCompactNotices();
         return true;
       }
       const out = await res.json().catch(() => ({}));
@@ -3829,16 +3995,20 @@
       await refreshPackageInfo(out.thread, false);
       if (data && (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq)) return false;
       const etag = res.headers.get('etag');
-      if (etag) chatEtags[id] = etag; else delete chatEtags[id];
       if (out.page && Array.isArray(out.page.rows)) {
         const latest = pageView(out), previous = compactView;
         compactLatest = out;
-        if (!previous || previous.cutoff !== latest.cutoff) { viewEpoch++; installView(latest); }
+        if (!previous || previous.cutoff !== latest.cutoff) {
+          supersedeView();
+          resetCompactNotices();
+          noticeOpening = true;
+          installView(latest);
+        }
         else if (previous.revision !== latest.revision) {
-          const reconcileEpoch = ++viewEpoch;
+          const reconcileEpoch = supersedeView();
           const refreshed = await refreshInterval(previous, out, reconcileEpoch);
           if (reconcileEpoch !== viewEpoch) return false;
-          if (refreshed === false) { delete chatEtags[id]; return false; }
+          if (refreshed === false) return false;
           installView(refreshed || latest);
         } else {
           const at = previous.rows.findIndex((r) => latest.rows.some((n) => n.key === r.key));
@@ -3846,10 +4016,18 @@
             const latestKeys = new Set(latest.rows.map((r) => r.key));
             const first = previous.rows.findIndex((r) => latestKeys.has(r.key));
             installView({ ...previous, rows: [...previous.rows.slice(0, first), ...latest.rows], newer: latest.newer, bodies: { ...previous.bodies, ...latest.bodies } });
-          } else if (chatPlace().near) { viewEpoch++; installView(latest); }
+          } else if (!compactBehind && chatPlace().near) { supersedeView(); installView(latest); }
           else installView(previous);
         }
-      } else { viewEpoch++; compactView = compactLatest = null; compactBehind = false; data = out; updateOlderButton(); }
+      } else {
+        supersedeView();
+        if (compactView) resetCompactNotices();
+        compactView = compactLatest = null;
+        compactBehind = false;
+        data = out;
+        updateOlderButton();
+      }
+      if (etag) chatEtags[id] = etag; else delete chatEtags[id];
       if (!draftFilesLoaded) loadDraftFiles();
       const waiting = waitingEntries();
       for (const [key, rec] of pendingRecoveries) {
@@ -3873,6 +4051,8 @@
         try { const response = await fetch(T + '/handoff'); const state = await response.json(); if (!response.ok) throw new Error(state.detail || state.error || 'http ' + response.status); handoffState = state; handoffKey = key; } catch (e) { handoffState = { state: 'inspect-failed', at: out.thread.handed_off.at }; handoffKey = key; }
       } else if (!key) { handoffState = null; handoffKey = null; }
       render();
+      if (initialHash) { initialHash = false; followChatHash(); }
+      void syncCompactNotices();
       return true;
     } catch (e) { showError('Could not load the thread: ' + e.message); return false; }
   }
@@ -4013,18 +4193,8 @@
     decisionJump.hidden = cardInView(chatCard, noticeViewportTop(), bottom)
       || Boolean(list && cardInView(pinnedCard, list.top, Math.min(list.bottom, bottom)));
   }
-  decisionJump.addEventListener('click', async () => {
-    let card = decisionInChat();
-    if (!card && compactView && decisionId) {
-      try { const epoch = ++viewEpoch; const out = await compactPage('card', decisionId); if (epoch !== viewEpoch || cutoffOf(out) !== compactView.cutoff || out.page.revision !== compactLatest.page.revision) return; installView(pageView(out)); sigs.chat = null; render({ keepPlace: true }); card = decisionInChat(); } catch (e) { showError('Could not load the decision: ' + e.message); }
-    }
-    if (!card) return;
-    card.tabIndex = -1;
-    card.focus({ preventScroll: true });
-    card.scrollIntoView({ block: 'start' });
-    syncJump();
-  });
-  latestJump.addEventListener('click', () => { if (compactLatest && compactView && compactBehind) { viewEpoch++; installView(pageView(compactLatest)); sigs.chat = null; render(); } window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }); });
+  decisionJump.addEventListener('click', () => { if (decisionId) void focusChatTarget('card', decisionId); });
+  latestJump.addEventListener('click', () => { if (compactLatest && compactView && compactBehind) { supersedeView(); installView(pageView(compactLatest)); render(); } window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }); });
   window.addEventListener('scroll', syncJump, { passive: true });
   window.addEventListener('resize', syncJump);
   pinnedEl.addEventListener('scroll', syncJump, { capture: true, passive: true });
