@@ -565,7 +565,8 @@ soft check-in interval reset (not the eight-round thread cap), and say so in you
 "Talk about it" means: commit a card-linked Decision Log entry (or durable transition
 record) naming `<card id>` in `PLAN.md`, explain the objections in plain words, and put
 the fork to them as a `question` card (recording its intent and `<card id>` receipt in
-`PLAN.md` as above). A round ended by a
+`PLAN.md` as above). The transition record keeps the fork pending until that follow-up
+is settled. A round ended by a
 dead or `BLOCKED:` reviewer is not triaged (though its reservation counts toward the eight-round
 cap); restart that reviewer under the same number and `**Input:**` (except a missing or
 rejected configured repo law file: do not auto-restart; surface it in a `needs` card per
@@ -574,8 +575,9 @@ naming the follow-up `<card id>` before allocating any next round), the soft che
 Apply any delivered review decision at most once (skipping any `<card id>` already
 committed in the Decision Log on replay). At the
 eight-round cap (eight rounds reserved/started, or legacy at or above eight), the cap path
-takes precedence over any soft check-in, including an already open (or `answered`) opt-in `needs` card to
-run another round. No finding, summary or reviewer detail reaches the thread; the progress
+takes precedence over any soft check-in. Retire an earlier review-budget `needs` card,
+retract it if unanswered, and ignore late presses on it. No finding, summary or reviewer
+detail reaches the thread; the progress
 line's pass number and counts are the only review state shown.
 
 **At the cap (no rounds left).** When eight distinct rounds have been reserved or started
@@ -1487,7 +1489,8 @@ completion evidence (a bare started marker never implies completion):
     - Only when no such current card is outstanding (or after its delivered response has been
       committed) and saved unclean triage meets the criteria, route through the normal
       split-first (**Offer a split**) and soft check-in (**Budget**) logic before starting
-      another numbered round.
+      another numbered round. If a committed `Talk about it` answer still has an unsettled
+      follow-up, recover or post that question before applying this fallback.
 
 In a done two-part thread, finish push, PR and done card first; then check for a stub whose
 summary starts with `Two-part follow-up for plan <slug>.` and post it only if rows exist and

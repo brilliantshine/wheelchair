@@ -11,10 +11,10 @@ verified-by: []
 
 | Spec item | Origin | Implemented at (file:line) | Validated by |
 |-----------|--------|----------------------------|--------------|
-| S1. Eight rounds total | this run | `protocol/app/lead.md:382-408`, `protocol/app/lead.md:547-565`, `protocol/app/lead.md:1415-1458` | Protocol tripwires and interrupted, legacy, and eighth-round walkthroughs. |
+| S1. Eight rounds total | this run | `protocol/app/lead.md:382-408`, `protocol/app/lead.md:558-581`, `protocol/app/lead.md:1432-1493` | Protocol tripwires and interrupted, legacy, and eighth-round walkthroughs. |
 | S2. Review what changed | this run | `protocol/app/lead.md:433-447`, `protocol/app/reviewer.md:39-50`, `protocol/templates/PLAN.md:102-104` | Protocol tripwires and template render with the last-completed input across an abandoned round. |
 | S3. Route implementation checks to build | this run | `protocol/app/realism.md:30-40`, `protocol/app/lead.md:473`, `protocol/app/sub-lead.md:78-89`, `protocol/app/sub-lead.md:279-290`, `protocol/templates/PLAN.md:72-81` | Realism boundary and Skip walkthroughs, render, and protocol tripwires. |
-| S4. Finish review at the cap | this run | `protocol/app/lead.md:492-513`, `protocol/app/lead.md:567-665`, `protocol/app/lead.md:1348-1458` | Normal and capped walkthroughs, isolated Ready and card-replay checks, and protocol tripwires. |
+| S4. Finish review at the cap | this run | `protocol/app/lead.md:492-513`, `protocol/app/lead.md:583-681`, `protocol/app/lead.md:1364-1493` | Normal and capped walkthroughs, isolated Ready and card-replay checks, and protocol tripwires. |
 | S5. Guide and targeted checks | this run | `docs/guide/review-and-verification.md:5`, `docs/guide/README.md:32`, `viewer/test/protocol-rules.test.js:257` | Targeted tests, source citations, and rendered Markdown review. |
 
 ## Deviations from plan
@@ -146,3 +146,16 @@ Targeted protocol tests after the repair (exit 0).
 ```
 
 The final render of all changed role documents and populated PLAN examples also passed. The role decisions in these scenarios were walked through without live agent sessions.
+
+## Remediation 2
+
+The second independent verification passed four repairs and reproduced the same restart race for an already-answered below-cap **Keep going** or **Keep it here** card. The lead now records the review decision intent and receipt, preserves a current card while its response is queued, and commits the delivered decision by card ID before allocating another round. On replay, that record prevents another reset or allocation. An unsettled **Talk about it** follow-up stays pending. At the cap an earlier soft check-in cannot allocate any round.
+
+The isolated app run exited 0 and reproduced both arrival orders.
+
+```text
+Keep going: restart context showed an answered decision before the original response arrived in its queue.
+Keep it here: restart context showed an answered decision before the original response arrived in its queue.
+```
+
+Controlled role walkthroughs covered both pending presses, already committed responses, a pending discussion follow-up, and a stale soft check-in at the cap. The protocol tests passed 63 of 63 and whitespace checks passed. The reviewer and lead decisions in these scenarios were not executed live.

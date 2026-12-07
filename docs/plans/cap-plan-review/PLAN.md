@@ -149,7 +149,7 @@ flowchart TD
 | T3 | tricky. Update the matching guide and add focused protocol tripwires | `docs/guide/{README,review-and-verification}.md`, affected source citations under `docs/guide/`, `viewer/test/protocol-rules.test.js` | Standard (gemini-4-hydrogen) | wc-d133c54fbc52-worker-5 | `node --test viewer/test/protocol-rules.test.js`, `git diff --check` | done |
 | T4 | tricky. Repair the four lead restart-route gaps | `protocol/app/lead.md` | Standard (Gemini 4 Hydrogen) | wc-d133c54fbc52-worker-7 | Targeted protocol tests, legacy and capped restart traces | done |
 | T5 | tricky. Require decomposition before a zero-task restart can finish | `protocol/app/sub-lead.md` | Standard (Gemini 4 Hydrogen) | wc-d133c54fbc52-worker-6 | Targeted protocol tests and Skip restart traces | done |
-| T6 | tricky. Preserve current review decisions while their press is queued | `protocol/app/lead.md` | Standard (Gemini 4 Hydrogen) | wc-d133c54fbc52-worker-8 | Targeted protocol tests and review-decision replay | in_progress |
+| T6 | tricky. Preserve current review decisions while their press is queued | `protocol/app/lead.md` | Standard (Gemini 4 Hydrogen) | wc-d133c54fbc52-worker-8 | Targeted protocol tests and review-decision replay | done |
 
 ## Log
 
@@ -173,3 +173,6 @@ flowchart TD
 - 2026-12-06 — T5 accepted (band: self): 63 protocol tests pass. Walked through restart before decomposition and the valid zero-task Skip path.
 - 2026-12-06 — T4 accepted (band: self): checked all four restart paths with the app contracts, the preserved soft-check-in and legacy round rules, 63 passing protocol tests, and updated guide source locations.
 - 2026-12-06 — Full verification attempt 2 confirmed four earlier repairs and found that a below-cap review decision could be reissued before an already-answered card press arrived. Recorded the remaining gap in REMEDIATION-2.md.
+- 2026-12-06 — Choice: T6, review decisions: record intent and receipt in PLAN.md and link the committed decision to its card ID, using existing card types and the Decision Log.
+- 2026-12-06 — Choice: T6, Talk about it: keep the fork pending through restart until its follow-up question is settled.
+- 2026-12-06 — T6 accepted (band: self): isolated app confirmed Keep going and Keep it here replay after the answered snapshot. The role walkthrough preserves the choice and consumes its delivered response once. All 63 protocol tests and whitespace checks pass.

@@ -271,6 +271,8 @@ test('lead.md enforces the eight-round review cap, reservation state, and re-ent
   assert.match(lead, /proceed\s+to\s+normal\s+approval\s+\(even\s+at\s+round\s+8\)/);
   assert.match(lead, /proven started, unfinished legacy round below eight/);
   assert.match(lead, /preserve any outstanding split `question`, soft check-in `needs`, or design `question`/);
+  assert.match(lead, /from the `answered` flag alone/);
+  assert.match(lead, /durable card-linked decision record for\s+`<card id>` is already committed, ignore the replay/);
 });
 
 test('lead.md and reviewer.md scope later rounds to the last completed review without a whole-Spec pass', () => {

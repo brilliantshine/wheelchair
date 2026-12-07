@@ -63,7 +63,7 @@ Source: `protocol/app/lead.md:203`, `protocol/app/lead.md:224`
 
 You agree on the idea, answer design questions, review the plan and decide when to start building. A mapper, an agent that examines the project, investigates while you discuss the idea; the lead confirms the goal before design questions. Independent reviewers examine the plan, and you can discuss objections before pressing **Start building**. A sub-lead, an agent coordinating the build, directs workers, agents that implement tasks; the result is checked and the lead opens a pull request. See [plan modes](plan-modes.md), [review and verification](review-and-verification.md), and [pull requests](pull-requests.md).
 
-Source: `protocol/app/lead.md:278`, `protocol/app/lead.md:293`, `protocol/app/lead.md:303`, `protocol/app/lead.md:419`, `protocol/app/lead.md:623`, `protocol/app/lead.md:635`, `protocol/app/lead.md:662`, `protocol/app/lead.md:706`
+Source: `protocol/app/lead.md:278`, `protocol/app/lead.md:293`, `protocol/app/lead.md:303`, `protocol/app/lead.md:419`, `protocol/app/lead.md:639`, `protocol/app/lead.md:651`, `protocol/app/lead.md:678`, `protocol/app/lead.md:722`
 
 ### How do I find my way around the app?
 
@@ -117,7 +117,7 @@ The feature's records live under `docs/plans/<slug>/` in the project:
 
 The `status:` in `PLAN.md` tracks `planning → ready-for-review → approved → implementing → verifying → done`. With verification set to skip, it goes directly from `implementing` to `done`.
 
-Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:63`, `protocol/app/mapper.md:64`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:293`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:48`, `protocol/templates/PLAN.md:83`, `protocol/templates/PLAN.md:132`, `protocol/app/lead.md:1496`, `protocol/app/sub-lead.md:307`, `protocol/app/sub-lead.md:313`, `protocol/app/sub-lead.md:413`, `protocol/app/lead.md:298`, `protocol/app/lead.md:320`, `protocol/app/lead.md:616`, `protocol/app/lead.md:665`, `protocol/app/sub-lead.md:290`, `protocol/app/lead.md:706`, `protocol/app/lead.md:176`, `protocol/app/sub-lead.md:286-290`
+Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:63`, `protocol/app/mapper.md:64`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:293`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:48`, `protocol/templates/PLAN.md:83`, `protocol/templates/PLAN.md:132`, `protocol/app/lead.md:1532`, `protocol/app/sub-lead.md:307`, `protocol/app/sub-lead.md:313`, `protocol/app/sub-lead.md:413`, `protocol/app/lead.md:298`, `protocol/app/lead.md:320`, `protocol/app/lead.md:632`, `protocol/app/lead.md:681`, `protocol/app/sub-lead.md:290`, `protocol/app/lead.md:722`, `protocol/app/lead.md:176`, `protocol/app/sub-lead.md:286-290`
 
 ### What if the lead stops or I am finished with a thread?
 
@@ -125,7 +125,7 @@ When the lead is no longer live and the thread is eligible, **Restart lead** on 
 
 A package coordinator can archive once every linked part owned here is archived or has merged its current work. A reopened part or a linked part still starting blocks archive. A finished confirmed roadmap also needs its current closing summary card.
 
-Source: `viewer/pages/thread.js:1332`, `viewer/pages/thread.js:1158`, `protocol/app/lead.md:1329`, `viewer/pages/thread.js:724`, `viewer/app/threads.js:511`, `viewer/app/threads.js:513`, `protocol/app/lead.md:1558`, `viewer/app/threads.js:538-560`, `viewer/app/threads.js:580`, `viewer/app/threads.js:593`, `viewer/app/threads.js:610`, `viewer/app/threads.js:617`, `viewer/pages/threads.js:229`, `viewer/app/views.js:40`, `machine/service.js:2446`, `machine/service.js:2448`, `machine/service.js:2451`, `machine/service.js:2634`, `machine/service.js:2656`, `machine/service.js:2659`, `machine/service.js:2663`, `machine/service.js:2668`, `machine/service.js:2671`, `machine/service.js:2674`
+Source: `viewer/pages/thread.js:1332`, `viewer/pages/thread.js:1158`, `protocol/app/lead.md:1345`, `viewer/pages/thread.js:724`, `viewer/app/threads.js:511`, `viewer/app/threads.js:513`, `protocol/app/lead.md:1594`, `viewer/app/threads.js:538-560`, `viewer/app/threads.js:580`, `viewer/app/threads.js:593`, `viewer/app/threads.js:610`, `viewer/app/threads.js:617`, `viewer/pages/threads.js:229`, `viewer/app/views.js:40`, `machine/service.js:2446`, `machine/service.js:2448`, `machine/service.js:2451`, `machine/service.js:2634`, `machine/service.js:2656`, `machine/service.js:2659`, `machine/service.js:2663`, `machine/service.js:2668`, `machine/service.js:2671`, `machine/service.js:2674`
 
 ### What if a Codex lead finishes a turn while messages stay queued?
 
