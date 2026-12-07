@@ -109,7 +109,7 @@ async function prepareStructuredCompletion(service, session, evidence, {
   const event = {
     type: evidence.outcome === 'failure' ? 'turn-failed' : 'turn-ended',
     session: session.name, thread_id: session.thread_id, prepared: true, structured_stop: true,
-    provider_turn_id: evidence.turn_id, turn_end_seq: turnEndSeq, pane_generation: origin.generation,
+    provider_turn_id: evidence.turn_id, ...(evidence.observed_at ? { observed_at: evidence.observed_at } : {}), turn_end_seq: turnEndSeq, pane_generation: origin.generation,
     account: origin.account, delivery_id: deliveryId,
     verified_answer: evidence.outcome === 'success' ? evidence.answer ?? null : null,
     ...(recovered ? { recovered: true } : {}),
@@ -122,6 +122,22 @@ async function prepareStructuredCompletion(service, session, evidence, {
     ...(managed ? { generation: managed.generation } : {}),
     ...(submission ? { submission } : {}),
   };
+  const receiptState = session.lead_input;
+  if (receiptState?.enrolled) {
+    event.receipt_turn_id = evidence.turn_id;
+    for (const receipt of Object.values(receiptState.receipts || {})) {
+      if (receipt.disposition === 'accepted' && receipt.turn_id === evidence.turn_id
+          && receipt.account === origin.account && receipt.pane_generation === origin.generation) {
+        receipt.turn_state = 'ended';
+        receipt.completion = event;
+        receipt.completion_applied = true;
+        delete receipt.no_completion_due;
+        delete receipt.structured_recovery_cursor;
+        delete receipt.text;
+      }
+    }
+    if (samePane && receiptState.active_turn_id === evidence.turn_id) receiptState.active_turn_id = null;
+  }
   if (samePane && session.status !== 'switching' && !session.codex_thread_id) {
     session.codex_thread_id = evidence.session_id;
     session.source_transcript = evidence.file || session.source_transcript;

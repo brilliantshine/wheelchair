@@ -1040,7 +1040,11 @@ test('real auto-group lifecycle hides queued and transcript turns in all wake mo
   // End the lead without a user decision; the silent wake has no divider.
   await hub.withThread(id, async () => {
     const record = await hub.thread(id); const ended = record.sessions.at(-1);
-    ended.live = false; ended.status = 'ended'; ended.queue = []; record.queues[ended.name] = []; await hub.save(record);
+    assert.deepEqual(await sessions.stopManagedSession(hub, record, ended), { ok: true });
+    assert.ok(c.machine.calls.some(call => call.method === 'DELETE' && call.path === `/v1/sessions/${encodeURIComponent(ended.name)}`));
+    assert.equal(c.machine.sessions.get(ended.name).running, false);
+    const persisted = (await hub.thread(id)).sessions.at(-1);
+    assert.equal(persisted.status, 'stopped'); assert.equal(persisted.live, false); assert.ok(persisted.ended_at);
   });
   assert.equal((await pl.requestAutoGroup(hub, stub)).mode, 'restarted');
   saved = await hub.thread(id); lead = saved.sessions.at(-1);
@@ -1791,6 +1795,54 @@ test('recovery: a confirmed dead lead with queued user text starts a replacement
   assert.ok(submitted.indexOf('one') >= 0 && submitted.indexOf('two') > submitted.indexOf('one'), JSON.stringify(submitted));
 });
 
+test('recovery: failed successor recovery leaves an inherited permission queue on its live original', async (t) => {
+  const { c, id, hub } = await fixture(t);
+  const first = await leadWithQueue(c, id, ['Queued on the original']);
+  await hub.withThread(id, async () => {
+    const thread = await hub.thread(id);
+    const original = thread.sessions[0];
+    Object.assign(original, {
+      live: false, status: 'stopped', ended_at: new Date().toISOString(),
+      permission_open: true, needs_open: true, needs_card: 'inherited',
+    });
+    thread.cards.push({
+      id: 'inherited', kind: 'needs', reason: 'permission_prompt',
+      system: true, session: original.name, answered: false,
+    });
+    thread.sessions.push({
+      ...original, name: `${original.name}-2`, status: 'ended',
+      permission_open: false, needs_open: false, queue: [],
+    });
+    await hub.save(thread);
+  });
+
+  assert.equal(c.machine.sessions.get(first.name).running, true);
+  const outcome = await projectLead.recover(hub, id);
+  assert.equal(outcome.started, false);
+  assert.match(outcome.error, /cannot confirm .* stopped/);
+  assert.equal(starts(c, id).length, 1);
+  const thread = await hub.thread(id);
+  assert.deepEqual(thread.sessions.map(userTexts), [['Queued on the original'], []]);
+  assert.equal(thread.cards.find((card) => card.id === 'inherited').answered, false);
+
+  kill(c, first.name);
+  c.machine.startOk = false;
+  const failedStart = await hub.withThread(id, async () => projectLead.message(hub, await hub.thread(id), 'Queued on the successor'));
+  assert.match(failedStart.start_error, /start refused/);
+  const afterFailure = await hub.thread(id);
+  assert.deepEqual(userTexts(afterFailure.sessions[0]), ['Queued on the original']);
+  assert.equal(afterFailure.cards.find((card) => card.id === 'inherited').answered, false);
+  assert.equal(afterFailure.sessions[0].permission_open, true);
+  assert.equal(afterFailure.sessions.at(-1).status, 'failed');
+
+  c.machine.startOk = true;
+  await hub.restartLead(id);
+  const afterReplacement = await hub.thread(id);
+  assert.deepEqual(afterReplacement.sessions[0].queue, []);
+  assert.equal(afterReplacement.cards.find((card) => card.id === 'inherited').answered, true);
+  assert.deepEqual(userTexts(afterReplacement.sessions.at(-1)), ['Queued on the original', 'Queued on the successor']);
+});
+
 test('recovery: an outage, an intentional stop, the switch, auto-group alone and no user text are not eligible', async (t) => {
   const { c, id, hub } = await fixture(t);
   const lead = await leadWithQueue(c, id, ['queued']);
@@ -2209,4 +2261,204 @@ test('sign-in requests: (12) project-lead restart preserves new waiting request 
   assert.equal(newCard.retracted_at, undefined);
   assert.equal(newCard.answered, false);
   assert.equal((stored._assistant_notices || []).length, 0);
+});
+
+test('consultation: enrolled project lead uses consultation entry point with request_id and deadline and keeps private text out of sent history', async (t) => {
+  const { hub, target, ordinary, machine } = await consultationFixture(t, 2000);
+  target.sessions[0].ready = true;
+  await hub.save(target);
+  const leadInputPath = path.resolve(__dirname, '../app/lead-input.js');
+  const hadPrevious = Object.hasOwn(require.cache, leadInputPath);
+  const previous = require.cache[leadInputPath];
+  require.cache[leadInputPath] = {
+    id: leadInputPath,
+    filename: leadInputPath,
+    loaded: true,
+    exports: {
+      canDispatchConsultation: () => ({ ok: true }),
+      consultationSubmitRoute: (thread, session, payload) => ({
+        path: `/v1/lead-input/${encodeURIComponent(session.name)}/consultation`,
+        body: {
+          request_id: payload.request_id,
+          deadline: payload.deadline,
+          text: payload.text,
+          machine: thread.machine,
+          session: session.name,
+        },
+        enrolled: true,
+      }),
+    },
+  };
+  t.after(() => {
+    if (hadPrevious) require.cache[leadInputPath] = previous;
+    else delete require.cache[leadInputPath];
+  });
+  const pending = require('../app/consultation.js').consult(hub, { calling_session: 'assistant-test', thread: ordinary.id, text: 'Private enrolled question' }, 'hub');
+  const deadline = Date.now() + 5000;
+  while (!machine.calls.some(call => call.path.endsWith('/lead-input/lead-test/consultation')) && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 15));
+  }
+  const call = machine.calls.find(c => c.path.endsWith('/lead-input/lead-test/consultation'));
+  assert.ok(call);
+  assert.equal(call.body.session, 'lead-test');
+  assert.equal(call.body.machine, 'hub');
+  assert.ok(typeof call.body.request_id === 'string' && call.body.request_id.length > 0);
+  assert.ok(typeof call.body.deadline === 'number' && call.body.deadline > Date.now() - 5000);
+  assert.match(call.body.text, /Private enrolled question/);
+  assert.equal(machine.calls.some(c => c.path.endsWith('/lead-test/submit')), false);
+
+  await require('../app/consultation.js').reply(hub, { calling_session: 'lead-test', request_id: call.body.request_id, text: 'Private enrolled answer' }, 'hub');
+  assert.deepEqual(await pending, { status: 'answered', answer: 'Private enrolled answer' });
+  const stored = await hub.thread(target.id);
+  assert.equal((stored.sent || []).length, 0);
+});
+
+test('consultation: canDispatchConsultation refusal blocks dispatch without calling machine', async (t) => {
+  const { hub, target, machine } = await consultationFixture(t, 2000);
+  const leadInputPath = path.resolve(__dirname, '../app/lead-input.js');
+  const hadPrevious = Object.hasOwn(require.cache, leadInputPath);
+  const previous = require.cache[leadInputPath];
+  require.cache[leadInputPath] = {
+    id: leadInputPath,
+    filename: leadInputPath,
+    loaded: true,
+    exports: {
+      canDispatchConsultation: () => ({ ok: false, reason: 'enrolled receipt owns the pane' }),
+      consultationSubmitRoute: () => { throw new Error('should not build route'); },
+    },
+  };
+  t.after(() => {
+    if (hadPrevious) require.cache[leadInputPath] = previous;
+    else delete require.cache[leadInputPath];
+  });
+  await assert.rejects(
+    require('../app/consultation.js').submit(hub, target, target.sessions[0], { request_id: 'req-1', deadline: Date.now() + 2000 }, { text: 'private' }),
+    (err) => err.status === 409 && /enrolled receipt owns the pane/.test(err.message),
+  );
+  assert.equal(machine.calls.some(c => c.path.includes('/consultation') || c.path.endsWith('/submit')), false);
+});
+
+test('settings: actual Settings Off response while stop is pending confirms stop before re-enable with retained eligible queue', async (t) => {
+  const { startMachine } = require('./helpers/app-machine.js');
+  const routes = require('../app/routes.js');
+  const pl = require('../app/project-lead.js');
+  const machine = await startMachine();
+  const state = await makeDir('pl-settings-off-');
+  await fs.writeFile(path.join(state, 'machines.json'), JSON.stringify({
+    hub: { name: 'hub', address: '127.0.0.1', port: machine.port, secret: machine.secret },
+  }));
+  const hub = new Hub({ stateDir: state });
+  await hub.init();
+  t.after(async () => { await hub.close(); await machine.stop(); });
+
+  await settings.update(hub, (value) => { value.project_leads = 'on'; });
+  const leadThread = {
+    ...emptyThread({ machine: 'hub', project }),
+    project_lead: true,
+    sessions: [{
+      name: 'wc-pl-stop-lead',
+      role: 'lead',
+      cli: 'codex',
+      provider: 'gpt',
+      live: true,
+      status: 'ready',
+      ready: true,
+      turn_ended: true,
+      queue: [{ text: 'Queued task after stop', source: 'user', at: new Date().toISOString() }],
+    }],
+  };
+  await hub.save(leadThread);
+  machine.sessions.set('wc-pl-stop-lead', { name: 'wc-pl-stop-lead', running: true });
+  const historical = {
+    ...emptyThread({ machine: 'hub', project: path.join(project, 'historical') }),
+    project_lead: true,
+    cards: [{ id: 'answered-permission', kind: 'needs', reason: 'permission_prompt', session: 'wc-historical-lead', answered: true }],
+    sessions: [{ name: 'wc-historical-lead', role: 'lead', live: false, status: 'stopped', needs_card: 'answered-permission', queue: [] }],
+  };
+  await hub.save(historical);
+  machine.sessions.set('wc-historical-lead', { name: 'wc-historical-lead', running: false });
+
+  machine.stopOk = false;
+
+  async function putSettings(payload) {
+    let status = 200;
+    let body = null;
+    const res = {
+      setHeader() {},
+      writeHead(code) { status = code; },
+      end(text) { body = text ? JSON.parse(text) : null; },
+    };
+    const req = {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify(payload)); },
+    };
+    await routes.handle(hub, req, res, new URL('http://localhost/wheelchair/api/settings/preferences'), false);
+    return { status, body };
+  }
+
+  // 1. Actual Settings Off response while stop is pending keeps session live and queue retained.
+  const offRes = await putSettings({ project_leads: 'off' });
+  assert.equal(offRes.status, 200);
+  assert.equal(offRes.body.project_leads, 'off');
+  let stored = await hub.thread(leadThread.id);
+  assert.equal(stored.stop_pending, true);
+  assert.equal(stored.sessions[0].live, true);
+  assert.equal(stored.sessions[0].queue.length, 1);
+  assert.equal(stored.sessions[0].queue[0].text, 'Queued task after stop');
+  const agents = () => require('../app/agents.js').agents(hub);
+  const assertStopCheck = async (confirmed) => {
+    const view = await agents();
+    assert.equal(view.leads.some((item) => item.thread_id === leadThread.id), false);
+    assert.deepEqual(view.stop_checks, [{ name: `Project lead for ${path.basename(project)}`, machine: 'hub', confirmed }]);
+  };
+  await assertStopCheck(false);
+
+  // 2. Confirm stopping before re-enable; eligible queue remains retained.
+  machine.stopOk = true;
+  pl.machineSeen(hub, 'hub');
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    stored = await hub.thread(leadThread.id);
+    if (!stored.stop_pending && stored.sessions[0].live === false) break;
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  assert.equal(stored.stop_pending, undefined);
+  assert.equal(stored.sessions[0].live, false);
+  assert.equal(stored.sessions[0].queue.length, 1);
+  assert.equal(stored.sessions[0].queue[0].text, 'Queued task after stop');
+  await assertStopCheck(true);
+  // A missing row cannot confirm the physical pane loss.
+  const stopped = machine.sessions.get('wc-pl-stop-lead');
+  machine.sessions.delete('wc-pl-stop-lead');
+  await assertStopCheck(false);
+  machine.sessions.set('wc-pl-stop-lead', stopped);
+
+  // 3. Re-enable project leads; retained eligible queue stays intact for normal recovery.
+  const onRes = await putSettings({ project_leads: 'on' });
+  assert.equal(onRes.status, 200);
+  assert.equal(onRes.body.project_leads, 'on');
+  assert.equal((await agents()).stop_checks, undefined);
+  stored = await hub.thread(leadThread.id);
+  assert.equal(stored.stop_pending, undefined);
+  assert.equal(stored.sessions[0].queue.length, 1);
+  assert.equal(stored.sessions[0].queue[0].text, 'Queued task after stop');
+  const permissionOnly = {
+    ...emptyThread({ machine: 'hub', project: path.join(project, 'permission-only') }),
+    project_lead: true,
+    cards: [{ id: 'permission-only', kind: 'needs', reason: 'permission_prompt', session: 'wc-permission-only', system: true, answered: false }],
+    sessions: [{
+      name: 'wc-permission-only', role: 'lead', cli: 'codex', provider: 'gpt', live: true, status: 'ready',
+      permission_open: true, needs_open: true, needs_card: 'permission-only', queue: [],
+    }],
+  };
+  await hub.save(permissionOnly);
+  machine.sessions.set('wc-permission-only', { name: 'wc-permission-only', running: true });
+  assert.equal((await putSettings({ project_leads: 'off' })).status, 200);
+  assert.deepEqual((await agents()).stop_checks.find((status) => status.name === 'Project lead for permission-only'),
+    { name: 'Project lead for permission-only', machine: 'hub', confirmed: true });
+  assert.equal((await hub.thread(permissionOnly.id)).cards.find((card) => card.id === 'permission-only').answered, false);
+  assert.equal((await putSettings({ project_leads: 'on' })).status, 200);
+  assert.equal((await putSettings({ project_leads: 'off' })).status, 200);
+  assert.equal((await agents()).stop_checks.some((status) => status.name === 'Project lead for permission-only'), false);
 });

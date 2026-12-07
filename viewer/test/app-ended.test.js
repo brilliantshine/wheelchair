@@ -3,7 +3,7 @@
 // let a replacement worker share a worktree with a worker whose tmux session still exists.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { setup, close, api, machinePost } = require('./helpers/app.js');
+const { setup, close, api, machinePost, event } = require('./helpers/app.js');
 const { Hub } = require('../app/hub.js');
 
 async function threadWithWorker(c, project, attempt) {
@@ -198,6 +198,14 @@ test('session lifecycle scrubs pending_initial, keeps live/waiting/unanswered pa
     assert.ok(unansAfter.brief_ref);
     assert.deepEqual((await api(c, '/sessions/wc-unanswered/brief')).body, { brief: 'Unanswered brief' });
 
+    // Finish any accepted lead input before exercising archive compaction.
+    const leadBeforeArchive = stored.sessions.find(s => s.name === lead.name);
+    if (leadBeforeArchive.legacy_completion_hold) {
+      const ended = await event(c, made.id, lead.name, 'turn-ended', {
+        submit_id: leadBeforeArchive.legacy_completion_hold.submit_id,
+      });
+      assert.equal(ended.status, 202);
+    }
     // Archiving drops stale pending_start on non-live waiting sessions and retains relocated briefs.
     const archivedRes = await api(c, `/threads/${made.id}/archive`, { method: 'POST', body: {} });
     assert.equal(archivedRes.status, 200);

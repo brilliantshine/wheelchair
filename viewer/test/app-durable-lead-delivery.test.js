@@ -1,0 +1,3393 @@
+'use strict';
+
+require('./helpers/isolate-models');
+
+const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const http = require('node:http');
+const path = require('node:path');
+const test = require('node:test');
+
+const { makeTempSync } = require('../../test-support/run-dir');
+const { Hub } = require('../app/hub.js');
+const leadInput = require('../app/lead-input.js');
+const { freePort, startServer } = require('./helpers/server.js');
+
+function initRepo(dir) {
+  execFileSync('git', ['init', '-b', 'main', dir], { stdio: 'ignore' });
+  execFileSync('git', ['-C', dir, 'config', 'user.email', 'test@example.com'], { stdio: 'ignore' });
+  execFileSync('git', ['-C', dir, 'config', 'user.name', 'Test User'], { stdio: 'ignore' });
+  fs.writeFileSync(path.join(dir, 'README.md'), 'init\n');
+  execFileSync('git', ['-C', dir, 'add', '.'], { stdio: 'ignore' });
+  execFileSync('git', ['-C', dir, 'commit', '-m', 'init'], { stdio: 'ignore' });
+}
+
+async function waitFor(fn, { timeoutMs = 6000, intervalMs = 25, label = 'condition' } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const val = await fn();
+    if (val) return val;
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+  throw new Error(`Timed out waiting for ${label}`);
+}
+
+/**
+ * Isolated fake machine server + real Hub + viewer HTTP server.
+ * Models fake tmux terminal writes (`terminalWrites`), enrolled `/v1/lead-input/:name`
+ * endpoints, and fault/version boundaries for T2 isolated integration tests.
+ */
+async function createIsolatedHarness({
+  supportsEnrolledInput = true,
+  provider = 'claude',
+  cli = 'claude',
+  queueRetryInterval = 50,
+} = {}) {
+  const root = makeTempSync('durable-lead-t2-');
+  const hubStateDir = path.join(root, 'hub-state');
+  const cacheRoot = path.join(root, 'cache');
+  const repoDir = path.join(root, 'repo');
+  fs.mkdirSync(hubStateDir, { recursive: true });
+  fs.mkdirSync(cacheRoot, { recursive: true });
+  fs.mkdirSync(repoDir, { recursive: true });
+  initRepo(repoDir);
+
+  const secret = 'test-machine-secret';
+  const machineState = {
+    supportsEnrolledInput,
+    unreachable: false,
+    enrolledBySession: new Map(),
+    receiptsBySession: new Map(),
+    statusBySession: new Map(),
+    legacySubmitStates: new Map(),
+    terminalWrites: [],
+    legacySubmits: [],
+    legacyReply: null,
+    archiveCalls: 0,
+    transcriptBySession: new Map(),
+    dropNextSubmitReply: false,
+    dropNextEnrollReply: false,
+    dropNextFinalizeReply: false,
+    onSubmitHook: null,
+    onFinalizeHook: null,
+  };
+
+  function getSessionReceipts(name) {
+    if (!machineState.receiptsBySession.has(name)) {
+      machineState.receiptsBySession.set(name, new Map());
+    }
+    return machineState.receiptsBySession.get(name);
+  }
+
+  function getSessionStatus(name) {
+    if (!machineState.statusBySession.has(name)) {
+      machineState.statusBySession.set(name, {
+        protocol: 1,
+        enrolled: false,
+        pane_generation: 1,
+        account: 'default-claude',
+        session_instance: `inst-${name}-1`,
+        turn_id: null,
+        idle_boundary: 'idle-0',
+      });
+    }
+    return machineState.statusBySession.get(name);
+  }
+
+  const machineServer = http.createServer((req, res) => {
+    if (machineState.unreachable) {
+      res.destroy();
+      return;
+    }
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', async () => {
+      const body = raw ? JSON.parse(raw) : {};
+      const send = (code, data) => {
+        res.writeHead(code, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(data));
+      };
+      const url = new URL(req.url, 'http://127.0.0.1');
+      const parts = url.pathname.split('/').filter(Boolean);
+
+      if (req.method === 'POST' && url.pathname === '/v1/archive') {
+        machineState.archiveCalls++;
+        return send(200, { ok: true });
+      }
+      if (req.method === 'GET' && url.pathname === '/v1/status') {
+        return send(200, { ok: true, live_restart: 1, sessions: [] });
+      }
+      if (req.method === 'GET' && url.pathname === '/v1/sessions') {
+        return send(200, [...machineState.statusBySession.entries()].map(([name, st]) => ({
+          name,
+          running: st.running !== false,
+          status: st.running === false ? 'stopped' : 'ready',
+          pane_generation: st.pane_generation,
+        })));
+      }
+
+      if (parts[0] === 'v1' && parts[1] === 'sessions' && parts[3] === 'transcript' && req.method === 'GET') {
+        const name = decodeURIComponent(parts[2]);
+        const data = machineState.transcriptBySession.get(name) || '';
+        return send(200, { data, gen: 1, end: data.length });
+      }
+
+      if (parts[0] === 'v1' && parts[1] === 'sessions' && parts[3] === 'submit' && parts[4] && parts.length === 5 && req.method === 'GET') {
+        const subId = decodeURIComponent(parts[4]);
+        const st = machineState.legacySubmitStates.get(subId);
+        if (!st) return send(404, { error: 'not found' });
+        return send(200, { submission: st });
+      }
+
+      if (parts[0] === 'v1' && parts[1] === 'sessions' && parts[3] === 'submit' && req.method === 'POST') {
+        const name = decodeURIComponent(parts[2]);
+        machineState.legacySubmits.push({ name, body });
+        machineState.terminalWrites.push({ route: 'legacy', name, id: body.submit_id, text: body.text });
+        if (machineState.dropNextSubmitReply) {
+          machineState.dropNextSubmitReply = false;
+          res.destroy();
+          return;
+        }
+        return send(200, machineState.legacyReply ? machineState.legacyReply(body) : { ok: true, submit_id: body.submit_id });
+      }
+
+      if (parts[0] === 'v1' && parts[1] === 'sessions' && parts[3] === 'switch' && req.method === 'POST') {
+        return send(200, { ok: true, state: 'accepted' });
+      }
+
+      if (parts[0] === 'v1' && parts[1] === 'lead-input') {
+        if (!machineState.supportsEnrolledInput) {
+          return send(404, { error: 'not found' });
+        }
+        const name = decodeURIComponent(parts[2]);
+        const st = getSessionStatus(name);
+        const receipts = getSessionReceipts(name);
+
+        if (parts.length === 3 && req.method === 'GET') {
+          const eid = machineState.enrolledBySession.get(name) || null;
+          return send(200, { ...st, enrolled: Boolean(eid), enrollment_id: eid });
+        }
+        if (parts[3] === 'enroll' && req.method === 'POST') {
+          if (typeof body.enrollment_id !== 'string' || !body.enrollment_id) {
+            return send(400, { error: 'enrollment_id required' });
+          }
+          machineState.enrolledBySession.set(name, body.enrollment_id);
+          st.enrolled = true;
+          st.enrollment_id = body.enrollment_id;
+          if (machineState.dropNextEnrollReply) {
+            machineState.dropNextEnrollReply = false;
+            res.destroy();
+            return;
+          }
+          return send(200, { ...st, enrolled: true, enrollment_id: body.enrollment_id });
+        }
+        if (parts[3] === 'submit' && req.method === 'POST') {
+          if (machineState.onSubmitHook) {
+            const custom = await machineState.onSubmitHook({ name, body, st, receipts, send, res });
+            if (custom === true) return;
+          }
+          const existing = receipts.get(body.id);
+          if (existing) {
+            if (existing.disposition === 'unsent') {
+              return send(200, existing);
+            }
+            if (existing.disposition === 'buffered' && body.retry === true) {
+              machineState.terminalWrites.push({ route: 'enrolled-enter', name, id: body.id, text: body.text });
+              const accepted = {
+                disposition: 'accepted',
+                turn_id: existing.turn_id || `turn-${body.id.slice(0, 6)}`,
+                turn_state: 'active',
+                transcript_record: { id: `rec-${body.id.slice(0, 6)}`, ordinal: machineState.terminalWrites.length },
+              };
+              receipts.set(body.id, accepted);
+              st.turn_id = accepted.turn_id;
+              st.idle_boundary = null;
+              if (machineState.dropNextSubmitReply) {
+                machineState.dropNextSubmitReply = false;
+                res.destroy();
+                return;
+              }
+              return send(200, accepted);
+            }
+            return send(200, existing);
+          }
+          machineState.terminalWrites.push({ route: 'enrolled', name, id: body.id, text: body.text, intent: body.intent });
+          const turnId = body.intent === 'send_now' && body.turn_id ? body.turn_id : `turn-${body.id.slice(0, 6)}`;
+          const accepted = {
+            disposition: 'accepted',
+            turn_id: turnId,
+            turn_state: 'active',
+            transcript_record: { id: `rec-${body.id.slice(0, 6)}`, ordinal: machineState.terminalWrites.length },
+          };
+          receipts.set(body.id, accepted);
+          st.turn_id = turnId;
+          st.idle_boundary = null;
+          if (machineState.dropNextSubmitReply) {
+            machineState.dropNextSubmitReply = false;
+            res.destroy();
+            return;
+          }
+          return send(200, accepted);
+        }
+        if (parts[3] === 'receipts' && parts[4] && parts.length === 5 && req.method === 'GET') {
+          const id = decodeURIComponent(parts[4]);
+          const rec = receipts.get(id);
+          if (!rec) return send(200, { disposition: 'absent' });
+          return send(200, rec);
+        }
+        if (parts[3] === 'receipts' && parts[4] && parts[5] === 'finalize' && req.method === 'POST') {
+          const id = decodeURIComponent(parts[4]);
+          if (machineState.onFinalizeHook) {
+            const custom = await machineState.onFinalizeHook({ name, id, body, st, receipts, send, res });
+            if (custom === true) return;
+          }
+          const rec = receipts.get(id);
+          if (!rec || rec.disposition === 'absent' || rec.disposition === 'no_effect' || (rec.disposition === 'buffered' && st.running === false)) {
+            const unsent = { disposition: 'unsent', permanent: true, reason: rec?.reason || 'finalized_absent' };
+            receipts.set(id, unsent);
+            if (machineState.dropNextFinalizeReply) {
+              machineState.dropNextFinalizeReply = false;
+              res.destroy();
+              return;
+            }
+            return send(200, unsent);
+          }
+          return send(200, rec);
+        }
+      }
+
+      send(404, { error: 'not found' });
+    });
+  });
+
+  const machinePort = await freePort();
+  await new Promise((resolve) => machineServer.listen(machinePort, '127.0.0.1', resolve));
+
+  await fsp.writeFile(
+    path.join(hubStateDir, 'machines.json'),
+    JSON.stringify({
+      hub: { name: 'hub', address: '127.0.0.1', port: machinePort, secret },
+    }, null, 2),
+  );
+  await fsp.writeFile(
+    path.join(hubStateDir, 'settings.json'),
+    JSON.stringify({
+      default_cli: cli,
+      style_version: 1,
+      style: { length: 'short', lists: 'when-helpful', terms: 'build-up', never_say: [], text: 'Initial style' },
+      accounts: {
+        [provider]: [
+          { id: `default-${provider}`, label: 'Default' },
+          { id: `alt-${provider}`, label: 'Alt' },
+        ],
+      },
+      projects: [{ machine: 'hub', path: repoDir, approved: true }],
+    }, null, 2),
+  );
+
+  let hub = new Hub({ stateDir: hubStateDir, cacheRoot, queueRetryInterval });
+  await hub.init();
+
+  const leadName = 'wc-t1-lead';
+  const thread = {
+    id: 't1',
+    title: 'Durable test thread',
+    machine: 'hub',
+    project: repoDir,
+    worktree: repoDir,
+    branch: 'main',
+    cli,
+    provider,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+    cards: [],
+    pinned: {},
+    sent: [],
+    queues: { [leadName]: [] },
+    sessions: [
+      {
+        name: leadName,
+        role: 'lead',
+        cli,
+        provider,
+        account: `default-${provider}`,
+        live: true,
+        ready: true,
+        status: 'ready',
+        turn_ended: true,
+        turn_ended_at: new Date().toISOString(),
+        pane_generation: 1,
+        session_instance: `inst-${leadName}-1`,
+        queue: [],
+        created_at: new Date().toISOString(),
+      },
+    ],
+  };
+  await hub.save(thread);
+
+  return {
+    root,
+    hubStateDir,
+    cacheRoot,
+    repoDir,
+    secret,
+    machineState,
+    leadName,
+    threadId: 't1',
+    get hub() { return hub; },
+    async restartHub() {
+      await hub.close();
+      hub = new Hub({ stateDir: hubStateDir, cacheRoot, queueRetryInterval });
+      await hub.init();
+      return hub;
+    },
+    async close() {
+      await hub.close();
+      machineServer.closeAllConnections?.();
+      await new Promise((resolve) => machineServer.close(resolve));
+    },
+  };
+}
+
+test('R3-B: Send now refuses reordering when an earlier pinned legacy reservation is possibly accepted and blocks legacy mid-turn POST while busy', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 60_000 });
+  try {
+    h.machineState.dropNextSubmitReply = true;
+    let original;
+    let next;
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(t, h.leadName, 'original input with lost acknowledgment', 'user', false, { save: true, deliver: true });
+      original = t.sessions[0].queue[0];
+      await h.hub.enqueue(t, h.leadName, 'next ordinary input', 'user', false, { save: true, deliver: false });
+      next = t.sessions[0].queue[1];
+    });
+
+    assert.equal(original._lead_input?.protocol, 'legacy');
+    assert.equal(h.machineState.legacySubmits.length, 1);
+    assert.equal(h.machineState.terminalWrites.length, 1);
+
+    const before = await h.hub.thread(h.threadId);
+    assert.equal(before.sessions[0].turn_ended, true, 'lost original response is not settlement');
+    assert.equal(before.sent.length, 0);
+
+    await assert.rejects(
+      () => h.hub.sendNow(h.threadId, next.at),
+      (err) => err.status === 409 && /unresolved message already owns the next dispatch/.test(err.message),
+      'Send now refuses reordering ahead of an unresolved pinned legacy reservation',
+    );
+
+    const after = await h.hub.thread(h.threadId);
+    assert.deepEqual(
+      after.sessions[0].queue.map((e) => e.id),
+      [original.id, next.id],
+      'later message stays in its original order',
+    );
+    assert.equal(after.sessions[0].queue[1].send_now_priority, undefined, 'later message priority is untouched');
+    assert.equal(after.sessions[0].queue[1].send_now_at, undefined, 'later message send_now_at is untouched');
+    assert.equal(h.machineState.legacySubmits.length, 1, 'no second legacy POST occurred');
+    assert.equal(h.machineState.terminalWrites.length, 1, 'no second terminal write occurred');
+    assert.equal(after.sent.length, 0, 'no sent row was recorded');
+
+    // Ordinary/front insert (e.g. enqueue(..., first = true)) cannot bypass the unresolved pinned reservation.
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(t, h.leadName, 'front insert while pinned', 'app', true, { save: true, deliver: false });
+    });
+    const afterFront = await h.hub.thread(h.threadId);
+    assert.equal(
+      afterFront.sessions[0].queue[0].id,
+      original.id,
+      'ordinary/front insert stays behind unresolved pinned legacy reservation',
+    );
+    assert.equal(afterFront.sessions[0].queue[1].text, 'front insert while pinned');
+    assert.equal(afterFront.sessions[0].queue[2].id, next.id);
+
+    // Targeting the already-reserved legacy queue head while Hub still looks idle after lost ack must not rewrite intent or send mid_turn:true.
+    const headIdleSent = await h.hub.sendNow(h.threadId, original.at);
+    assert.equal(headIdleSent, false, 'already-reserved legacy head returns false with no write while idle');
+    const afterHeadIdle = await h.hub.thread(h.threadId);
+    assert.equal(afterHeadIdle.sessions[0].queue[0]._lead_input?.intent, 'ordinary', 'original POST intent stays ordinary');
+    assert.equal(afterHeadIdle.sessions[0].queue[0].send_now_priority, undefined, 'already-reserved legacy head priority stays untouched');
+    assert.equal(h.machineState.legacySubmits.length, 1, 'no mid_turn:true POST for already-reserved legacy head while idle');
+
+    // Even when targeting the already-pinned legacy queue head directly, busy lead must not receive a mid-turn POST.
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      t.sessions[0].turn_ended = false;
+      await h.hub.save(t);
+    });
+    const headBusySent = await h.hub.sendNow(h.threadId, original.at);
+    assert.equal(headBusySent, false, 'pinned legacy head does not send mid-turn while busy');
+    assert.equal(h.machineState.legacySubmits.length, 1, 'still no second legacy POST while busy');
+  } finally {
+    await h.close();
+  }
+});
+
+test('R3-B: fresh Send now on known-idle legacy machine normalizes to ordinary payload without mid_turn', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 60_000 });
+  try {
+    let entryAt;
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      assert.equal(t.sessions[0].turn_ended, true);
+      await h.hub.enqueue(t, h.leadName, 'fresh idle legacy send now', 'user', false, { save: true, deliver: false });
+      entryAt = t.sessions[0].queue[0].at;
+    });
+
+    const sent = await h.hub.sendNow(h.threadId, entryAt);
+    assert.equal(sent, true);
+    assert.equal(h.machineState.legacySubmits.length, 1);
+    assert.equal(Object.hasOwn(h.machineState.legacySubmits[0].body, 'mid_turn'), false, 'idle legacy Send now normalizes to ordinary payload without mid_turn');
+  } finally {
+    await h.close();
+  }
+});
+
+test('two waiting reports + lost ack + hub restart: active vs ended settlement counts 1 write per turn', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 5000 });
+  try {
+    h.machineState.dropNextSubmitReply = true;
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(t, h.leadName, 'Start turn with two waiting reports', 'user');
+    });
+
+    assert.equal(h.machineState.terminalWrites.length, 1, 'exactly 1 terminal write occurred');
+
+    // Enqueue two saved reviewer results while the initial input ack was lost.
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(t, h.leadName, '[wc:from wc-t1-reviewer] result: Report one', 'result', false, { save: true, deliver: false });
+      await h.hub.enqueue(t, h.leadName, '[wc:from wc-t1-reviewer-2] result: Report two', 'result', false, { save: true, deliver: false });
+    });
+
+    // Restart hub before receipt settlement (turn still active on machine).
+    await h.restartHub();
+
+    const afterRestart = await h.hub.thread(h.threadId);
+    const lead = afterRestart.sessions.find((s) => s.name === h.leadName);
+    assert.equal(lead.queue.length, 2, 'initial user message settled into sent history; 2 reports still waiting');
+    assert.equal(afterRestart.sent.length, 1, 'initial message recorded once in sent history');
+    assert.ok(lead.active_completion_hold, 'completion hold keeps both waiting reports until turn ends');
+    assert.equal(h.machineState.terminalWrites.length, 1, 'still only 1 terminal write');
+
+    // Complete turn 1 -> should release ONLY report 1.
+    await h.hub.event({
+      thread_id: h.threadId,
+      session: h.leadName,
+      type: 'turn-ended',
+      receipt_turn_id: lead.active_completion_hold.turn_id,
+      delivery_id: 'del-turn-1',
+    });
+
+    await waitFor(() => h.machineState.terminalWrites.length === 2, { label: 'report 1 delivered' });
+    const midThread = await h.hub.thread(h.threadId);
+    assert.equal(midThread.sessions[0].queue.length, 1, 'report 2 waits while report 1 turn is active');
+    assert.equal(midThread.sent.length, 2);
+
+    // Complete report 1 turn -> releases report 2.
+    await h.hub.event({
+      thread_id: h.threadId,
+      session: h.leadName,
+      type: 'turn-ended',
+      receipt_turn_id: midThread.sessions[0].active_completion_hold.turn_id,
+      delivery_id: 'del-turn-2',
+    });
+
+    await waitFor(() => h.machineState.terminalWrites.length === 3, { label: 'report 2 delivered' });
+    const finalThread = await h.hub.thread(h.threadId);
+    assert.equal(finalThread.sessions[0].queue.length, 0);
+    assert.equal(finalThread.sent.length, 3, 'exact 3 sent history rows');
+  } finally {
+    await h.close();
+  }
+});
+
+test('ended lost ack + late replay of completion does not duplicate history or restore busy', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 5000 });
+  try {
+    h.machineState.onSubmitHook = async ({ name, body, st, receipts, send, res }) => {
+      h.machineState.terminalWrites.push({ route: 'enrolled', name, id: body.id, text: body.text });
+      const turnId = 'turn-ended-early';
+      const completion = {
+        session: name,
+        type: 'turn-ended',
+        receipt_turn_id: turnId,
+        delivery_id: 'del-ended-early',
+      };
+      receipts.set(body.id, {
+        disposition: 'accepted',
+        turn_id: turnId,
+        turn_state: 'ended',
+        completion,
+      });
+      st.turn_id = null;
+      st.idle_boundary = 'idle-1';
+      res.destroy();
+      return true;
+    };
+
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(t, h.leadName, 'Quick ended message', 'user');
+    });
+
+    h.machineState.onSubmitHook = null;
+    await h.restartHub();
+
+    const t = await h.hub.thread(h.threadId);
+    const lead = t.sessions[0];
+    assert.equal(lead.queue.length, 0, 'ended receipt consumed queue entry');
+    assert.equal(t.sent.length, 1, 'sent history recorded once');
+    assert.equal(lead.turn_ended, true, 'ended turn stays idle');
+    assert.equal(lead.active_completion_hold, undefined, 'completion applied and hold cleared');
+
+    // Late replay of the same completion event is a no-op.
+    const replay = await h.hub.event({
+      thread_id: h.threadId,
+      session: h.leadName,
+      type: 'turn-ended',
+      receipt_turn_id: 'turn-ended-early',
+      delivery_id: 'del-ended-early',
+    });
+    assert.equal(replay.duplicate, true);
+  } finally {
+    await h.close();
+  }
+});
+
+test('mixed-version: older machine without lead-input skips Send now while busy and pins legacy fallback', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 5000 });
+  try {
+    let entryAt;
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      t.sessions[0].turn_ended = false;
+      await h.hub.enqueue(t, h.leadName, 'Queued while busy', 'user', false, { save: true, deliver: false });
+      entryAt = t.sessions[0].queue[0].at;
+    });
+    const sent = await h.hub.sendNow(h.threadId, entryAt);
+    assert.equal(sent, false, 'legacy Send now refused while busy on older machine');
+
+    assert.equal(h.machineState.legacySubmits.length, 0, 'no legacy Send now POST sent while busy');
+    const afterDefer = await h.hub.thread(h.threadId);
+    assert.equal(afterDefer.sessions[0].queue[0].send_now_priority, true, 'priority preserved for ordinary delivery');
+
+    // Turn ends -> ordinary delivery uses pinned legacy fallback.
+    await h.hub.event({
+      thread_id: h.threadId,
+      session: h.leadName,
+      type: 'turn-ended',
+      delivery_id: 'del-legacy-turn',
+    });
+    await waitFor(() => h.machineState.legacySubmits.length === 1, { label: 'ordinary legacy fallback delivered' });
+    assert.equal(h.machineState.legacySubmits[0].body.mid_turn, undefined);
+    assert.ok((await h.hub.thread(h.threadId)).sessions[0].legacy_completion_hold, 'deferred Send now holds Archive after ordinary delivery');
+  } finally {
+    await h.close();
+  }
+});
+
+test('replacement acceptance and finalized-unsent restore queue ordering and barrier', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 5000 });
+  try {
+    // 1. Accepted on unavailable original lead, then machine comes back.
+    h.machineState.dropNextSubmitReply = true;
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(t, h.leadName, 'Original lead message', 'user');
+    });
+    const origId = (await h.hub.thread(h.threadId)).sessions[0].queue[0].submit_id;
+
+    // Simulate replacement lead while original machine is unreachable.
+    h.machineState.unreachable = true;
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      t.sessions[0].live = false;
+      t.sessions[0].status = 'stopped';
+      t.sessions.push({
+        name: 'wc-t1-lead-2',
+        role: 'lead',
+        cli: 'claude',
+        provider: 'claude',
+        account: 'default-claude',
+        live: true,
+        ready: true,
+        status: 'ready',
+        turn_ended: true,
+        queue: [{ id: 'later-1', text: 'Later message', source: 'user', at: new Date().toISOString() }],
+        created_at: new Date().toISOString(),
+      });
+      t.queues['wc-t1-lead-2'] = t.sessions[1].queue;
+      await h.hub.save(t);
+    });
+
+    // Delivery barrier prevents wc-t1-lead-2 from delivering while wc-t1-lead has unresolved receipt.
+    await h.hub.retryQueues();
+    assert.equal(h.machineState.terminalWrites.length, 1, 'replacement blocked by delivery barrier');
+
+    // Machine recovers -> original receipt settles as accepted (and turn ends) -> replacement delivers later message.
+    h.machineState.unreachable = false;
+    const origReceipts = h.machineState.receiptsBySession.get(h.leadName);
+    origReceipts.set(origId, {
+      disposition: 'accepted',
+      turn_id: 'turn-orig',
+      turn_state: 'ended',
+      completion: { session: h.leadName, type: 'turn-ended', receipt_turn_id: 'turn-orig', delivery_id: 'del-orig-end' },
+    });
+
+    await h.hub.retryQueues();
+    const afterSettle = await h.hub.thread(h.threadId);
+    assert.equal(afterSettle.sent.some((s) => s.submit_id === origId && s.to === h.leadName), true, 'settled against original lead');
+    assert.equal(h.machineState.terminalWrites.length, 2, 'replacement delivered later message after barrier cleared');
+  } finally {
+    await h.close();
+  }
+});
+
+test('Take back finalizes on machine and refuses late race after unsent', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 5000 });
+  try {
+    // Simulate a pending/absent dispatch that lost its ack before reaching terminal.
+    h.machineState.onSubmitHook = async ({ res }) => {
+      res.destroy();
+      return true;
+    };
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(t, h.leadName, 'Take back me', 'user');
+    });
+    h.machineState.onSubmitHook = null;
+
+    const before = await h.hub.thread(h.threadId);
+    const entry = before.sessions[0].queue[0];
+    assert.ok(entry.submit_id, 'entry has submit_id');
+
+    const res = await h.hub.takeBack(h.threadId, { id: entry.id });
+    assert.equal(res.taken_back, true);
+
+    // Late submit with the finalized ID is rejected as unsent by machine.
+    const lateRes = await fetch(`http://127.0.0.1:${(await h.hub.machine('hub')).port}/v1/lead-input/${h.leadName}/submit`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: entry.submit_id, text: 'Take back me', intent: 'ordinary' }),
+    });
+    const lateBody = await lateRes.json();
+    assert.equal(lateBody.disposition, 'unsent', 'late request cannot type after finalization');
+  } finally {
+    await h.close();
+  }
+});
+
+test('pinned style preserved across buffered draft Enter-only retry', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 5000 });
+  try {
+    h.machineState.onSubmitHook = async ({ name, body, receipts, send }) => {
+      if (body.retry) return false; // fall through to default Enter-only accept
+      h.machineState.terminalWrites.push({ route: 'enrolled-paste', name, id: body.id, text: body.text });
+      receipts.set(body.id, { disposition: 'buffered', reason: 'enter failed' });
+      send(200, { disposition: 'buffered', reason: 'enter failed' });
+      return true;
+    };
+
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(t, h.leadName, 'Pinned style message', 'user');
+    });
+
+    const bufferedThread = await h.hub.thread(h.threadId);
+    const pinnedText = bufferedThread.sessions[0].queue[0]._lead_input.text;
+    assert.ok(pinnedText.includes('[wc:style]'), 'initial style appended and pinned');
+
+    // Change settings style before Enter-only retry.
+    await h.hub.state.updateSettings((s) => ({
+      ...s,
+      style_version: 2,
+      style: { length: 'long', lists: 'when-helpful', terms: 'build-up', never_say: [], text: 'Updated style' },
+    }));
+
+    await h.hub.retryQueues();
+    const afterRetry = await h.hub.thread(h.threadId);
+    assert.equal(afterRetry.sessions[0].queue.length, 0);
+    assert.equal(afterRetry.sessions[0].style_version, 1, 'delivered style_version matches pinned payload');
+    assert.equal(afterRetry.sent[0].text, pinnedText, 'sent history matches pinned payload');
+  } finally {
+    await h.close();
+  }
+});
+
+test('offline & spilled chat merges only by transcript_record coordinate, not matching text', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 5000 });
+  try {
+    // Seed 500 spilled entries + 1 durable entry with a real T14 uuid/ordinal coordinate,
+    // plus an entry from an unrelated earlier run (pane_generation: 0) at the same ordinal.
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      t.sessions[0].pane_generation = 1;
+      t.sessions[0].cli_session_id = 'sess-live';
+      const spilled = [];
+      for (let i = 0; i < 500; i++) {
+        spilled.push({
+          to: h.leadName,
+          text: i === 0 ? 'Repeated hello' : (i === 1 ? 'Cross-run hello' : `Spilled ${i}`),
+          source: 'user',
+          at: new Date(1700000000000 + i * 1000).toISOString(),
+          queue_id: `q-spill-${i}`,
+          submit_id: `sub-spill-${i}`,
+          ...(i === 0 ? { transcript_record: { uuid: 'rec-spill-0', ordinal: 1 }, receipt_binding: { pane_generation: 1, cli_session_id: 'sess-live' } } : {}),
+          ...(i === 1 ? { transcript_record: { ordinal: 0 }, receipt_binding: { pane_generation: 0, cli_session_id: 'sess-old' } } : {}),
+        });
+      }
+      // The history file can exist before the thread's spill marker is saved.
+      await h.hub.appendSent(t, spilled);
+      await h.hub.save(t);
+    });
+
+    // Offline (machine unreachable, no transcript): chat still shows spilled durable rows.
+    h.machineState.unreachable = true;
+    const offlineChat = await h.hub.chat(h.threadId);
+    const offlineRepeated = offlineChat.items.filter((item) => item.type === 'human' && item.text === 'Repeated hello');
+    assert.equal(offlineRepeated.length, 1, 'offline spilled chat shows durable user row once');
+    assert.equal(offlineRepeated[0].id, 'q-spill-0', 'uses stable queue_id');
+
+    // Online with transcript containing an unrelated earlier identical-text message AND the matching record:
+    // only the matching record merges via T14 matchTranscriptRecord; unrelated equal text and cross-run receipts stay distinct;
+    // private _transcript_record and receipt_binding are stripped from wire responses.
+    h.machineState.unreachable = false;
+    const transcriptRows = [
+      { type: 'user', uuid: 'rec-unrelated', sessionId: 'sess-live', origin: { kind: 'human' }, timestamp: new Date(1699999000000).toISOString(), message: { role: 'user', content: [{ type: 'text', text: 'Repeated hello' }] } },
+      { type: 'user', uuid: 'rec-spill-0', sessionId: 'sess-live', origin: { kind: 'human' }, timestamp: new Date(1700000000000).toISOString(), message: { role: 'user', content: [{ type: 'text', text: 'Repeated hello' }] } },
+    ];
+    h.machineState.transcriptBySession.set(h.leadName, transcriptRows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    const onlineChat = await h.hub.chat(h.threadId);
+    const onlineRepeated = onlineChat.items.filter((item) => item.type === 'human' && item.text === 'Repeated hello');
+    assert.equal(onlineRepeated.length, 2, 'only matching coordinate merges; earlier identical row stays distinct');
+    assert.equal(onlineRepeated[1].id, 'q-spill-0', 'merged row preserves durable queue_id');
+    assert.equal(onlineRepeated[1].submit_id, 'sub-spill-0');
+    assert.equal(onlineChat.items.every((item) => !Object.hasOwn(item, '_transcript_record')), true, 'strips _transcript_record from wire chat items');
+    assert.equal(onlineChat.thread.sent.every((s) => !Object.hasOwn(s, 'transcript_record') && !Object.hasOwn(s, 'receipt_binding')), true, 'strips private receipt coordinates from thread.sent');
+    const crossRun = onlineChat.items.filter((item) => item.type === 'human' && item.text === 'Cross-run hello');
+    assert.equal(crossRun.length, 1, 'cross-run receipt remains distinct without merging onto live transcript ordinal 0');
+  } finally {
+    await h.close();
+  }
+});
+
+test('old completion & older limit cannot clear newer turn or overwrite newer limit; deferred switch retries on settle', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 5000 });
+  try {
+    const newerObserved = new Date(Date.now() - 10_000).toISOString();
+    const newerLimit = new Date(Date.now() + 600_000).toISOString();
+    const olderObserved = new Date(Date.now() - 120_000).toISOString();
+    const olderLimit = new Date(Date.now() + 60_000).toISOString();
+
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      const lead = t.sessions[0];
+      lead.turn_ended = false;
+      lead.limited_until = newerLimit;
+      lead.limit_observed_at = newerObserved;
+      lead.active_completion_hold = {
+        submit_id: 'sub-newer',
+        turn_id: 'turn-newer',
+        session: h.leadName,
+        ended_awaiting_completion: false,
+      };
+      lead.deferred_switch = {
+        account: `default-${lead.provider}`,
+        limited_until: newerLimit,
+        reason: 'receipt_unsettled',
+        at: newerObserved,
+      };
+      await h.hub.save(t);
+    });
+
+    // Deliver an older completion with an older limit observation -> must NOT clear newer turn or newer limit!
+    await h.hub.event({
+      thread_id: h.threadId,
+      session: h.leadName,
+      type: 'limit-hit',
+      receipt_turn_id: 'turn-older',
+      limited_until: olderLimit,
+      observed_at: olderObserved,
+      delivery_id: 'del-older-limit',
+    });
+
+    const afterOld = await h.hub.thread(h.threadId);
+    const leadAfterOld = afterOld.sessions[0];
+    assert.equal(leadAfterOld.limited_until, newerLimit, 'newer limit preserved');
+    assert.equal(leadAfterOld.active_completion_hold.turn_id, 'turn-newer', 'newer turn hold preserved');
+    assert.equal(leadAfterOld.turn_ended, false, 'newer active turn not cleared');
+
+    // Now settle newer turn -> deferred_switch is re-evaluated after hub restart!
+    await h.hub.event({
+      thread_id: h.threadId,
+      session: h.leadName,
+      type: 'turn-ended',
+      receipt_turn_id: 'turn-newer',
+      delivery_id: 'del-newer-end',
+    });
+    await h.restartHub();
+    await h.hub.retryQueues();
+
+    const afterSwitchCheck = await h.hub.thread(h.threadId);
+    assert.equal(afterSwitchCheck.sessions[0].deferred_switch, undefined, 'deferred switch re-evaluated and cleared/dispatched');
+  } finally {
+    await h.close();
+  }
+});
+
+test('Pi/OpenRouter exclusion and T6 guard helpers (Archive, Handoff, browser keys, consultation)', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 5000 });
+  try {
+    const t = await h.hub.thread(h.threadId);
+    assert.equal(leadInput.isEnrollableLead(t, t.sessions[0]), true);
+    assert.equal(leadInput.isEnrollableLead(t, { role: 'lead', cli: 'pi', provider: 'openrouter' }), false, 'Pi/OpenRouter excluded');
+
+    // Unsettled completion hold blocks Archive, Handoff, and consultation.
+    t.sessions[0].active_completion_hold = { submit_id: 's1', turn_id: 'turn-1' };
+    assert.ok(leadInput.archiveBlockReason(t));
+    assert.ok(leadInput.handoffBlockReason(t));
+    assert.equal(leadInput.canDispatchConsultation(t, h.leadName).ok, false);
+    delete t.sessions[0].active_completion_hold;
+
+    // Buffered draft blocks browser Enter/Backspace.
+    t.sessions[0].queue.push({ id: 'q1', submit_id: 's1', _lead_input: { id: 's1', state: 'buffered' } });
+    assert.equal(leadInput.canSendBrowserKey(t, h.leadName, 'Enter').ok, false);
+    assert.equal(leadInput.canSendBrowserKey(t, h.leadName, 'BSpace').ok, false);
+    assert.equal(leadInput.canSendBrowserKey(t, h.leadName, 'Escape').ok, true);
+    t.sessions[0].queue = [];
+
+    // Archive input hold blocks browser keys and consultation.
+    const holdId = await leadInput.beginArchiveInputHold(h.hub, t);
+    assert.ok(holdId);
+    assert.equal(leadInput.canSendBrowserKey(t, h.leadName, 'a').ok, false);
+    assert.equal(leadInput.canDispatchConsultation(t, h.leadName).ok, false);
+    await leadInput.clearArchiveInputHold(h.hub, t, holdId);
+    assert.equal(leadInput.canSendBrowserKey(t, h.leadName, 'a').ok, true);
+  } finally {
+    await h.close();
+  }
+});
+
+test('Send now deferral retains priority ahead of limit-expiry Continue and behind restart_context; deferred completion replays after receipt settles', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 5000 });
+  try {
+    let prioritizedAt;
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      const lead = t.sessions[0];
+      lead.turn_ended = false;
+      lead.limited_until = new Date(Date.now() - 1000).toISOString();
+      await h.hub.enqueue(t, h.leadName, 'First normal', 'user', false, {
+        save: false,
+        deliver: false,
+        onEnqueued: (m) => { m.at = '2026-12-06T00:00:01.000Z'; },
+      });
+      await h.hub.enqueue(t, h.leadName, 'Prioritized user', 'user', false, {
+        save: true,
+        deliver: false,
+        onEnqueued: (m) => { m.at = '2026-12-06T00:00:02.000Z'; },
+      });
+      prioritizedAt = lead.queue[1].at;
+    });
+    const sent = await h.hub.sendNow(h.threadId, prioritizedAt);
+    assert.equal(sent, false);
+
+    // Expire limit -> inserts 'Continue.' at front, but AFTER prioritized user entry!
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      const sessions = require('../app/sessions.js');
+      await sessions.settleExpiredLimit(h.hub, t, t.sessions[0], { deliver: false });
+    });
+
+    const afterContinue = await h.hub.thread(h.threadId);
+    assert.deepEqual(
+      afterContinue.sessions[0].queue.map((e) => e.text),
+      ['Prioritized user', 'Continue.', 'First normal'],
+      'Send now priority stays ahead of automatic limit-expiry Continue',
+    );
+  } finally {
+    await h.close();
+  }
+});
+
+
+test('defect 1: unknown session 404 does not mark unsupported; identity disagreement never overwrites; finalized unsent permanent fence requeues', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 5000 });
+  try {
+    // 1) Unknown session 404 ('unknown managed session') must NOT mark unsupported
+    const leadInput = require('../app/lead-input.js');
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      const lead = t.sessions[0];
+      const origCall = h.hub.call.bind(h.hub);
+      h.hub.call = async (machine, pathName, method, body, timeout) => {
+        if (pathName.startsWith('/v1/lead-input/') && method === 'GET') {
+          const err = new Error('unknown managed session');
+          err.status = 404;
+          throw err;
+        }
+        return origCall(machine, pathName, method, body, timeout);
+      };
+      const res = await leadInput.ensureEnrollment(h.hub, t, lead);
+      assert.equal(res.mode, 'pending', 'unknown session 404 stays pending, not legacy unsupported');
+      assert.notEqual(lead._lead_input_enrollment?.state, 'unsupported');
+      h.hub.call = origCall;
+    });
+
+    // 2) Identity disagreement never overwrites hub-known session_instance / pane_generation / account
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      const lead = t.sessions[0];
+      lead.session_instance = 'inst-hub';
+      lead.pane_generation = 7;
+      lead.account = 'acct-hub';
+      const disagreed = leadInput.syncAdmissionMetadata(lead, {
+        session_instance: 'inst-other',
+        pane_generation: 99,
+        account: 'acct-other',
+      });
+      assert.equal(disagreed, false);
+      assert.equal(lead.session_instance, 'inst-hub');
+      assert.equal(lead.pane_generation, 7);
+      assert.equal(lead.account, 'acct-hub');
+    });
+
+    // 3) Finalized unsent with permanent:true (fence) clears reservation and requeues even under unrelated hold
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      const lead = t.sessions[0];
+      lead.permission_open = true; // unrelated hold
+      lead.queue.push({
+        id: 'card-1',
+        source: 'card',
+        text: '[card c1] picked: A',
+        at: new Date().toISOString(),
+        submit_id: 'sub-absent-fence',
+        _lead_input: {
+          id: 'sub-absent-fence',
+          protocol: 'enrolled',
+          session: lead.name,
+          pane_generation: 1,
+          session_instance: 'inst-1',
+        },
+      });
+      const res = await leadInput.reconcileSessionReceipts(h.hub, t, lead);
+      assert.equal(res.changed, true);
+      assert.equal(lead.queue.length, 1);
+      assert.equal(lead.queue[0].submit_id, undefined, 'finalized unsent fence clears reservation');
+      assert.equal(lead.queue[0]._lead_input, undefined);
+      lead.permission_open = false;
+      lead.queue.length = 0;
+    });
+  } finally {
+    await h.close();
+  }
+});
+
+test('defect 1 & 2: Send now buffered draft retries as {retry:true, intent:ordinary}; multi-turn active_turns and Live Restart settlement', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 5000 });
+  try {
+    const submitPayloads = [];
+    h.machineState.onSubmitHook = async ({ body, receipts, send }) => {
+      submitPayloads.push({ id: body.id, intent: body.intent, retry: body.retry, turn_id: body.turn_id });
+      if (!body.retry && body.intent === 'send_now') {
+        receipts.set(body.id, { disposition: 'buffered', reason: 'modal_interrupt' });
+        send(200, { disposition: 'buffered', reason: 'modal_interrupt' });
+        return true;
+      }
+      return false;
+    };
+
+    // Enroll first, then start an active turn on lead
+    const leadInput = require('../app/lead-input.js');
+    let sendNowAt;
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      const lead = t.sessions[0];
+      await leadInput.ensureEnrollment(h.hub, t, lead);
+      lead.turn_ended = false;
+      lead.active_completion_hold = {
+        submit_id: 'sub-pred',
+        turn_id: 'turn-pred',
+        session: lead.name,
+        ended_awaiting_completion: false,
+        at: new Date().toISOString(),
+      };
+      lead.active_turns = { 'turn-pred': lead.active_completion_hold };
+      await h.hub.enqueue(t, h.leadName, 'Mid-turn draft', 'user', false, { save: true, deliver: false });
+      sendNowAt = lead.queue[0].at;
+    });
+    const st = h.machineState.statusBySession.get(h.leadName);
+    st.turn_id = 'turn-pred';
+
+    await h.hub.sendNow(h.threadId, sendNowAt);
+    assert.equal(submitPayloads[0].intent, 'send_now');
+    assert.equal(submitPayloads[0].retry, undefined);
+
+    // Predecessor completes -> buffered draft retries with { retry: true, intent: 'ordinary' }
+    await h.hub.event({
+      type: 'turn-ended',
+      session: h.leadName,
+      thread_id: h.threadId,
+      receipt_turn_id: 'turn-pred',
+      delivery_id: 'del-pred-end',
+    });
+    await h.hub.retryQueues();
+
+    assert.equal(submitPayloads.length, 2);
+    assert.equal(submitPayloads[1].retry, true);
+    assert.equal(submitPayloads[1].intent, 'ordinary');
+    assert.equal(submitPayloads[1].id, submitPayloads[0].id);
+
+    const afterThread = await h.hub.thread(h.threadId);
+    assert.equal(afterThread.sessions[0].queue.length, 0);
+  } finally {
+    await h.close();
+  }
+});
+
+test('defect 3: no fixed-count eviction of >50 deferred completions or >600 transcript coordinates; table dedup keeps fields & strips trailers', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 5000 });
+  try {
+    const leadInput = require('../app/lead-input.js');
+    const chat = require('../app/chat.js');
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      for (let i = 0; i < 65; i++) {
+        leadInput.deferCompletionEvent(t, { type: 'turn-ended', session: h.leadName, delivery_id: `del-${i}` }, new Date().toISOString());
+      }
+      assert.equal(t._deferred_completions.length, 65, 'must not evict deferred completions at 50');
+
+      for (let i = 0; i < 620; i++) {
+        leadInput.recordTranscriptCoordinate(t, `sub-${i}`, { id: `rec-${i}`, ordinal: i });
+      }
+      assert.equal(Object.keys(t._receipt_transcript_records).length, 620, 'must not evict transcript coordinates at 600');
+
+      t.sent ||= [];
+      t.sent.push({
+        to: h.leadName,
+        text: 'Hello world\n\n[wc:style]\nThis replaces any earlier writing style.\nBe brief.',
+        source: 'user',
+        at: '2026-12-06T01:00:00.000Z',
+        queue_id: 'q-123',
+        submit_id: 'sub-dedup',
+        account: 'acct-1',
+        style_version: 3,
+        transcript_record: { id: 'rec-dedup', ordinal: 5 },
+      });
+      await h.hub.save(t);
+    });
+
+    const snap = await chat.chatWithSnapshot(h.hub, h.threadId);
+    const row = snap.result.items.find((r) => r.submit_id === 'sub-dedup');
+    assert.ok(row);
+    assert.equal(row.id, 'q-123');
+    assert.equal(row.text, 'Hello world', 'style trailer stripped reliably');
+    assert.equal(snap.result.thread._deferred_completions, undefined, 'private fields stripped from public thread');
+    assert.equal(snap.result.thread._receipt_transcript_records, undefined);
+    assert.equal(snap.result.thread.sent[0].transcript_record, undefined, 'correlation payload stripped from public sent');
+  } finally {
+    await h.close();
+  }
+});
+
+test('defect 4: older source failure does not overwrite newer account limit or clear newer holds after reset', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 5000 });
+  try {
+    const usage = require('../app/usage.js');
+    const now = Date.now();
+    const newerObserved = new Date(now - 5_000).toISOString();
+    const newerUntil = new Date(now + 1_800_000).toISOString();
+    const olderObserved = new Date(now - 120_000).toISOString();
+    const olderExpiredUntil = new Date(now - 10_000).toISOString();
+
+    await usage.record(h.hub, {
+      account: 'default-claude',
+      machine: 'local',
+      at: newerObserved,
+      limited_until: newerUntil,
+    }, { receivedAt: newerObserved });
+
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      t.sessions[0].limited_until = newerUntil;
+      t.sessions[0].limit_observed_at = newerObserved;
+      await h.hub.save(t);
+    });
+
+    // Older already-expired failure arrives for an earlier turn
+    await h.hub.event({
+      type: 'limit-hit',
+      session: h.leadName,
+      thread_id: h.threadId,
+      delivery_id: 'del-old-expired',
+      observed_at: olderObserved,
+      limited_until: olderExpiredUntil,
+      reading: { account: 'default-claude', at: olderObserved, limited_until: olderExpiredUntil },
+    });
+
+    const readings = await usage.readings(h.hub);
+    assert.equal(readings['default-claude'].limited_until, newerUntil, 'newer account limit preserved');
+    assert.equal(readings['default-claude'].at, newerObserved, 'account clock not overwritten by relay clock');
+
+    const after = await h.hub.thread(h.threadId);
+    assert.equal(after.sessions[0].limited_until, newerUntil, 'newer session hold preserved');
+    assert.equal(after.sessions[0].queue.length, 0, 'no Continue enqueued while newer hold active');
+  } finally {
+    await h.close();
+  }
+});
+
+test('defect 5: guarded prompt/enrollment boundary: tagged open/clear, early clear, epoch supersede, legacy reject after commit', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 5000 });
+  try {
+    const leadInput = require('../app/lead-input.js');
+
+    // Enroll first
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      await leadInput.ensureEnrollment(h.hub, t, t.sessions[0]);
+    });
+    const enrolledThread = await h.hub.thread(h.threadId);
+    const eid = enrolledThread.sessions[0]._lead_input_enrollment.id;
+
+    // 1) Untagged legacy prompt rejected after enrollment despite missing fields
+    const legacyRes = await h.hub.event({
+      type: 'prompt',
+      notification_type: 'permission_prompt',
+      session: h.leadName,
+      thread_id: h.threadId,
+      delivery_id: 'del-legacy-prompt',
+    });
+    assert.equal(legacyRes.applied, false);
+    assert.equal(legacyRes.ignored, true);
+
+    // 2) Tagged open epoch 1
+    const open1 = await h.hub.event({
+      type: 'prompt',
+      notification_type: 'permission_prompt',
+      session: h.leadName,
+      thread_id: h.threadId,
+      delivery_id: 'del-open-1',
+      enrollment_id: eid,
+      prompt_id: 'p-1',
+      epoch: 1,
+      pane_generation: 1,
+      turn_id: 'turn-1',
+      action: 'Allow once',
+    });
+    assert.equal(open1.applied, true);
+
+    // 3) Ready / old completion never clears enrolled guarded prompt
+    await h.hub.event({ type: 'ready', session: h.leadName, thread_id: h.threadId, delivery_id: 'del-ready-1' });
+    let mid = await h.hub.thread(h.threadId);
+    assert.equal(mid.sessions[0].permission_open, true);
+
+    // 4) Greater epoch (epoch 2) supersedes old hold/Needs in same save
+    const open2 = await h.hub.event({
+      type: 'prompt',
+      notification_type: 'permission_prompt',
+      session: h.leadName,
+      thread_id: h.threadId,
+      delivery_id: 'del-open-2',
+      enrollment_id: eid,
+      prompt_id: 'p-2',
+      epoch: 2,
+      pane_generation: 1,
+      turn_id: 'turn-1',
+      action: 'Allow always',
+    });
+    assert.equal(open2.applied, true);
+
+    // 5) Older clear (epoch 1) rejected
+    const staleClear = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      delivery_id: 'del-clear-1',
+      enrollment_id: eid,
+      prompt_id: 'p-1',
+      epoch: 1,
+      pane_generation: 1,
+      turn_id: 'turn-1',
+    });
+    assert.equal(staleClear.applied, false);
+    assert.equal(staleClear.stale, true);
+
+    // 6) Early clear for epoch 3 arrives BEFORE its open -> staged, then open arrives and stays closed
+    const earlyClear = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      delivery_id: 'del-clear-3',
+      enrollment_id: eid,
+      prompt_id: 'p-3',
+      epoch: 3,
+      pane_generation: 1,
+      turn_id: 'turn-1',
+    });
+    assert.equal(earlyClear.applied, false);
+    assert.equal(earlyClear.staged, true);
+
+    const open3 = await h.hub.event({
+      type: 'prompt',
+      notification_type: 'permission_prompt',
+      session: h.leadName,
+      thread_id: h.threadId,
+      delivery_id: 'del-open-3',
+      enrollment_id: eid,
+      prompt_id: 'p-3',
+      epoch: 3,
+      pane_generation: 1,
+      turn_id: 'turn-1',
+      action: 'Allow once',
+    });
+    assert.equal(open3.applied, true);
+    const finalThread = await h.hub.thread(h.threadId);
+    assert.equal(finalThread.sessions[0].permission_open, false, 'early clear prevented reopening');
+  } finally {
+    await h.close();
+  }
+});
+
+test('defect 2: replacement restart_context enrolls under /v1/lead-input, completes before next input, and manual restartLead preserves unresolved predecessor receipt', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 5000 });
+  try {
+    // 1. Seed an ended original lead with an unresolved enrolled receipt AND a waiting report behind it,
+    // plus a live replacement lead with queued restart_context.
+    const predId = 'sub-pred-manual-1';
+    const predEntry = {
+      id: 'q-pred-1',
+      text: 'Original unresolved input',
+      source: 'user',
+      at: new Date(Date.now() - 5000).toISOString(),
+      submit_id: predId,
+      _lead_input: {
+        id: predId,
+        protocol: 'enrolled',
+        machine: 'hub',
+        session: h.leadName,
+        pane_generation: 1,
+        session_instance: `inst-${h.leadName}-1`,
+        account: 'default-claude',
+        kind: 'user',
+        intent: 'ordinary',
+        text: 'Original unresolved input',
+        state: 'possible_dispatch',
+      },
+    };
+    const waitingReport = {
+      id: 'q-rep-after-ctx',
+      text: 'Waiting report behind context',
+      source: 'report',
+      at: new Date(Date.now() - 4000).toISOString(),
+    };
+    const waitingUser = {
+      id: 'q-user-after-ctx',
+      text: 'User message for Send now check',
+      source: 'user',
+      at: new Date(Date.now() - 3000).toISOString(),
+    };
+
+    // Original lead has ended with unresolved predEntry and waitingReport.
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      t.sessions[0].live = false;
+      t.sessions[0].status = 'ended';
+      t.sessions[0].ended_at = new Date().toISOString();
+      t.sessions[0]._lead_input_enrollment = { id: 'enr-orig', session: h.leadName, state: 'committed', protocol: 1 };
+      t.sessions[0].queue = [predEntry, waitingReport, waitingUser];
+      t.queues[h.leadName] = t.sessions[0].queue;
+      await h.hub.save(t);
+    });
+
+    // Stub machine start/session for manual restartLead.
+    h.machineState.statusBySession.set(`${h.leadName}-2`, {
+      protocol: 1,
+      enrolled: false,
+      pane_generation: 1,
+      account: 'default-claude',
+      session_instance: `inst-${h.leadName}-2`,
+      turn_id: null,
+      idle_boundary: 'idle-0',
+    });
+    const origCall = h.hub.client.call.bind(h.hub.client);
+    h.hub.client.call = async (machine, route, method, body, timeout) => {
+      if (route === '/v1/status' && method === 'GET') {
+        return {
+          ok: true,
+          version: h.hub.codeVersion,
+          live_restart: 1,
+          claude: { installed: true, logged_in: true },
+          accounts: [{ id: 'default-claude', cli: 'claude', logged_in: true }],
+          sessions: [],
+        };
+      }
+      if (route === '/v1/sessions' && method === 'POST') {
+        return {
+          name: body.name,
+          role: 'lead',
+          cli: 'claude',
+          account: 'default-claude',
+          status: 'ready',
+          worktree: body.worktree,
+          pane_generation: 1,
+        };
+      }
+      return origCall(machine, route, method, body, timeout);
+    };
+
+    // Trigger manual continuation (hub.restartLead): unresolved predEntry MUST stay on original lead, never redispatch on successor!
+    const restartedLead = await h.hub.restartLead(h.threadId);
+    const afterManual = await h.hub.thread(h.threadId);
+    const origAfter = afterManual.sessions.find((s) => s.name === h.leadName);
+    const succAfter = afterManual.sessions.find((s) => s.name === restartedLead.name);
+    assert.equal(origAfter.queue.length, 1, 'unresolved predecessor entry stayed on original ended lead');
+    assert.equal(origAfter.queue[0].submit_id, predId);
+    assert.equal(succAfter.queue[0].restart_context, true, 'restart_context is first on successor');
+    assert.equal(succAfter.queue.some((q) => q.submit_id === predId), false, 'unresolved entry not moved to successor');
+
+    // Make successor ready; while predecessor receipt is still pending, successor must NOT deliver context.
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      const s2 = t.sessions.find((s) => s.name === restartedLead.name);
+      s2.ready = true;
+      s2.turn_ended = true;
+      await h.hub.save(t);
+    });
+    h.machineState.receiptsBySession.set(h.leadName, new Map([[predId, { disposition: 'pending' }]]));
+    await h.hub.retryQueues();
+    assert.equal(h.machineState.terminalWrites.length, 0, 'successor waits while predecessor receipt is pending');
+
+    // Now predecessor receipt settles as accepted + ended!
+    h.machineState.receiptsBySession.set(h.leadName, new Map([[predId, {
+      disposition: 'accepted',
+      turn_id: 'turn-pred-1',
+      turn_state: 'ended',
+      completion: { type: 'turn-ended', session: h.leadName, receipt_turn_id: 'turn-pred-1', delivery_id: 'del-pred-1' },
+    }]]));
+    await h.hub.retryQueues();
+
+    // Successor MUST enroll restart_context under /v1/lead-input (NOT legacy /v1/sessions/:name/submit)
+    // and deliver context ahead of waitingReport / waitingUser!
+    assert.equal(h.machineState.legacySubmits.length, 0, 'restart_context did not use legacy /v1/sessions/:name/submit');
+    assert.equal(h.machineState.terminalWrites.length, 1, 'only restart_context was delivered');
+    assert.equal(h.machineState.terminalWrites[0].route, 'enrolled');
+    assert.equal(h.machineState.terminalWrites[0].name, restartedLead.name);
+    assert.match(h.machineState.terminalWrites[0].text, /^\[wc:context restart\]/);
+    const ctxJson = JSON.parse(h.machineState.terminalWrites[0].text.split('\n')[1]);
+    assert.equal(ctxJson.recent_messages.some((m) => m.queue_id === 'q-pred-1'), true, 'refreshed restart_context includes settled predecessor message');
+    assert.equal(ctxJson.unacknowledged_messages?.some((m) => m.id === 'q-pred-1') || false, false);
+
+    // While enrolled restart_context turn is still active, even Send now must wait for context turn completion!
+    await assert.rejects(
+      () => h.hub.sendNow(h.threadId, waitingUser.at),
+      { status: 409 },
+      'Send now blocked until enrolled restart_context turn completes',
+    );
+
+    // Complete restart_context turn -> next report delivers!
+    const ctxHold = (await h.hub.thread(h.threadId)).sessions.find((s) => s.name === restartedLead.name).active_completion_hold;
+    await h.hub.event({
+      type: 'turn-ended',
+      thread_id: h.threadId,
+      session: restartedLead.name,
+      receipt_turn_id: ctxHold.turn_id,
+      delivery_id: 'del-ctx-done',
+    });
+    assert.equal(h.machineState.terminalWrites.length, 2, 'report delivered only after restart_context completed');
+    assert.equal(h.machineState.terminalWrites[1].text, 'Waiting report behind context');
+  } finally {
+    await h.close();
+  }
+});
+
+test('T17 legacy_prompt_id seam: open/clear matching, ack reset, replay after newer open & restart, stale/untagged guards, and staged delivery_id retention', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 5000 });
+  try {
+    const sessionsMod = require('../app/sessions.js');
+
+    // 1. Open legacy prompt A -> applies & creates Needs card
+    const openA = await h.hub.event({
+      type: 'prompt',
+      notification_type: 'permission_prompt',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-A',
+      delivery_id: 'd-open-A',
+    });
+    assert.deepEqual(openA, { ok: true, applied: true });
+    let t = await h.hub.thread(h.threadId);
+    let s = t.sessions[0];
+    assert.equal(s.permission_open, true);
+    assert.equal(s.needs_open, true);
+    const cardAId = s.needs_card;
+    assert.ok(cardAId);
+
+    // 2. Clear legacy prompt A with matching legacy_prompt_id -> applied: true, ack set
+    const clearA = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-A',
+      delivery_id: 'd-clear-A',
+    });
+    assert.deepEqual(clearA, { ok: true, applied: true });
+    t = await h.hub.thread(h.threadId);
+    s = t.sessions[0];
+    assert.equal(s.permission_open, false);
+    assert.equal(s.needs_open, false);
+    assert.equal(s._legacy_prompt_clear_acked, true);
+    assert.equal(t.cards.find((c) => c.id === cardAId).answered, true);
+
+    // 3. Open newer legacy prompt B -> opens new Needs card and resets _legacy_prompt_clear_acked
+    const openB = await h.hub.event({
+      type: 'prompt',
+      notification_type: 'permission_prompt',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-B',
+      delivery_id: 'd-open-B',
+    });
+    assert.deepEqual(openB, { ok: true, applied: true });
+    t = await h.hub.thread(h.threadId);
+    s = t.sessions[0];
+    const cardBId = s.needs_card;
+    assert.notEqual(cardBId, cardAId);
+    assert.equal(s.permission_open, true);
+    assert.equal(s.needs_open, true);
+    assert.equal(s._legacy_prompt_clear_acked, undefined, 'new open resets legacy ack');
+
+    // 4. Stale different clear for lp-A (new delivery_id) must NOT clear B or mark B acked
+    const staleOther = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-A',
+      delivery_id: 'd-clear-A-different',
+    });
+    assert.equal(staleOther.applied, false);
+    assert.equal(staleOther.superseded, true);
+
+    // 5. Untagged legacy clear (no legacy_prompt_id) cannot clear B's tagged hold
+    const untaggedClear = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      delivery_id: 'd-clear-untagged',
+    });
+    assert.equal(untaggedClear.applied, false);
+    assert.equal(untaggedClear.ignored, true);
+
+    t = await h.hub.thread(h.threadId);
+    s = t.sessions[0];
+    assert.equal(s.permission_open, true);
+    assert.equal(s.needs_open, true);
+    assert.equal(t.cards.find((c) => c.id === cardBId).answered, false);
+    assert.equal(s._legacy_prompt_clear_acked, undefined);
+
+    // 6. Replay original clear A (d-clear-A) AND superseded clear (d-clear-A-different) after B opens & restart
+    await h.restartHub();
+    const replayA = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-A',
+      delivery_id: 'd-clear-A',
+    });
+    assert.equal(replayA.applied, true);
+    assert.equal(replayA.duplicate, true);
+    const replayStaleOther = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-A',
+      delivery_id: 'd-clear-A-different',
+    });
+    assert.equal(replayStaleOther.applied, false);
+    assert.equal(replayStaleOther.superseded, true);
+    assert.equal(replayStaleOther.duplicate, true);
+    t = await h.hub.thread(h.threadId);
+    s = t.sessions[0];
+    assert.equal(s.permission_open, true, 'prompt B remains held on replay of original or superseded A clear');
+    assert.equal(s.needs_open, true);
+    assert.equal(t.cards.find((c) => c.id === cardBId).answered, false);
+    assert.equal(s._legacy_prompt_clear_acked, undefined);
+
+    // 6b. Unknown (non-retired) legacy_prompt_id clear while B is active returns staged:true, applied:false,
+    // preserves B's hold & Needs card, and applies once its own open arrives later.
+    const unknownWhileB = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-unknown-while-B',
+      delivery_id: 'd-clear-unknown-while-B',
+    });
+    assert.equal(unknownWhileB.applied, false);
+    assert.equal(unknownWhileB.staged, true);
+    assert.equal(unknownWhileB.superseded, undefined);
+    const lateOpenUnknown = await h.hub.event({
+      type: 'prompt',
+      notification_type: 'permission_prompt',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-unknown-while-B',
+      delivery_id: 'd-open-unknown-while-B',
+    });
+    assert.equal(lateOpenUnknown.applied, true);
+    const replayUnknownClear = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-unknown-while-B',
+      delivery_id: 'd-clear-unknown-while-B',
+    });
+    assert.equal(replayUnknownClear.applied, true);
+    assert.equal(replayUnknownClear.duplicate, true);
+    t = await h.hub.thread(h.threadId);
+    s = t.sessions[0];
+    assert.equal(s._legacy_prompt_guard?.legacy_prompt_id, 'lp-B', 'B remains active hold');
+    assert.equal(t.cards.find((c) => c.id === cardBId).answered, false);
+
+    // 7. Public session projection strips all legacy guard/replay private fields
+    const pub = sessionsMod.publicSession(s);
+    for (const privKey of ['_legacy_prompt_guard', '_early_legacy_prompt_clears', '_retired_legacy_prompt_ids', '_applied_prompt_delivery_ids', '_superseded_prompt_delivery_ids', '_legacy_prompt_clear_acked']) {
+      assert.equal(Object.hasOwn(pub, privKey), false, `publicSession leaked ${privKey}`);
+    }
+
+    // 8. Clear B -> closes B & sets ack; then late older open does not supersede newer timed hold
+    const clearB = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-B',
+      delivery_id: 'd-clear-B',
+    });
+    assert.deepEqual(clearB, { ok: true, applied: true });
+    t = await h.hub.thread(h.threadId);
+    assert.equal(t.sessions[0].permission_open, false);
+    assert.equal(t.cards.find((c) => c.id === cardBId).answered, true);
+    assert.equal(t.sessions[0]._legacy_prompt_clear_acked, true);
+
+    const openTimedNew = await h.hub.event({
+      type: 'prompt',
+      notification_type: 'permission_prompt',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-timed-new',
+      observed_at: '2026-01-02T00:00:10.000Z',
+      delivery_id: 'd-open-timed-new',
+    });
+    assert.equal(openTimedNew.applied, true);
+    const lateOlderBlocked = await h.hub.event({
+      type: 'prompt',
+      notification_type: 'permission_prompt',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-timed-old',
+      observed_at: '2026-01-02T00:00:01.000Z',
+      delivery_id: 'd-open-timed-old',
+    });
+    assert.equal(lateOlderBlocked.applied, false);
+    assert.equal(lateOlderBlocked.superseded, true);
+    t = await h.hub.thread(h.threadId);
+    assert.equal(t.sessions[0]._legacy_prompt_guard?.legacy_prompt_id, 'lp-timed-new');
+    await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-timed-new',
+      delivery_id: 'd-clear-timed-new',
+    });
+
+    // 8b. Identified legacy clear with no active hold and no retirement returns staged:true, applied:false, then replays to applied:true once open arrives
+    const earlyLegacyClear = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-early',
+      delivery_id: 'd-clear-early-legacy',
+    });
+    assert.equal(earlyLegacyClear.applied, false);
+    assert.equal(earlyLegacyClear.staged, true);
+    const openEarlyLegacy = await h.hub.event({
+      type: 'prompt',
+      notification_type: 'permission_prompt',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-early',
+      delivery_id: 'd-open-early-legacy',
+    });
+    assert.equal(openEarlyLegacy.applied, true);
+    const replayEarlyLegacyClear = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-early',
+      delivery_id: 'd-clear-early-legacy',
+    });
+    assert.equal(replayEarlyLegacyClear.applied, true);
+    assert.equal(replayEarlyLegacyClear.duplicate, true);
+
+    // 9. Staged early clear does not poison delivered_ids: original delivery_id replays to applied:true once applied
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      await leadInput.ensureEnrollment(h.hub, cur, cur.sessions[0]);
+    });
+    const eid = (await h.hub.thread(h.threadId)).sessions[0]._lead_input_enrollment.id;
+    const early = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      delivery_id: 'd-staged-early',
+      enrollment_id: eid,
+      prompt_id: 'p-early',
+      epoch: 1,
+      pane_generation: 1,
+    });
+    assert.equal(early.applied, false);
+    assert.equal(early.staged, true);
+    const earlyReplayBeforeOpen = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      delivery_id: 'd-staged-early',
+      enrollment_id: eid,
+      prompt_id: 'p-early',
+      epoch: 1,
+      pane_generation: 1,
+    });
+    assert.equal(earlyReplayBeforeOpen.applied, false);
+
+    const openEarly = await h.hub.event({
+      type: 'prompt',
+      notification_type: 'permission_prompt',
+      session: h.leadName,
+      thread_id: h.threadId,
+      delivery_id: 'd-open-early',
+      enrollment_id: eid,
+      prompt_id: 'p-early',
+      epoch: 1,
+      pane_generation: 1,
+    });
+    assert.equal(openEarly.applied, true);
+    const replayAfterApply = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      delivery_id: 'd-staged-early',
+      enrollment_id: eid,
+      prompt_id: 'p-early',
+      epoch: 1,
+      pane_generation: 1,
+    });
+    assert.equal(replayAfterApply.applied, true);
+    assert.equal(replayAfterApply.duplicate, true);
+  } finally {
+    await h.close();
+  }
+});
+
+test('pinned legacy fallback keeps submit_id on 404/unknown lookup without converting to safe retry', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, provider: 'gpt', cli: 'codex', queueRetryInterval: 5000 });
+  try {
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      const entry = {
+        id: 'q-pinned-legacy',
+        text: 'Pinned legacy msg',
+        source: 'user',
+        at: new Date().toISOString(),
+        submit_id: 'sub-pinned-404',
+        _lead_input: {
+          id: 'sub-pinned-404',
+          protocol: 'legacy',
+          machine: 'hub',
+          session: h.leadName,
+          kind: 'user',
+          intent: 'ordinary',
+          entry_id: 'q-pinned-legacy',
+        },
+      };
+      cur.sessions[0].live = false;
+      cur.sessions[0].status = 'stopped';
+      cur.sessions[0].queue = [entry];
+      cur.queues[h.leadName] = cur.sessions[0].queue;
+      cur.sessions.push({
+        name: 'wc-t1-lead-2',
+        role: 'lead',
+        cli: 'codex',
+        provider: 'gpt',
+        account: 'default-gpt',
+        live: true,
+        ready: true,
+        status: 'ready',
+        turn_ended: true,
+        queue: [{ id: 'ctx-2', text: '[wc:context restart] {}', source: 'context', restart_context: true, at: new Date().toISOString() }],
+      });
+      cur.queues['wc-t1-lead-2'] = cur.sessions[1].queue;
+      await h.hub.save(cur);
+    });
+
+    await h.hub.retryQueues();
+    const after = await h.hub.thread(h.threadId);
+    assert.equal(after.sessions[0].queue.length, 1);
+    assert.equal(after.sessions[0].queue[0].submit_id, 'sub-pinned-404', 'unknown lookup must not clear pinned legacy submit_id');
+    assert.equal(h.machineState.legacySubmits.length, 0, 'replacement held while pinned legacy submit remains unknown');
+    await assert.rejects(() => h.hub.takeBack(h.threadId, { id: 'q-pinned-legacy' }), { status: 409 });
+  } finally {
+    await h.close();
+  }
+});
+
+test('mixed-version admission guard: malformed/unversioned 200 and 404/501 with pending or enrolled retry never fall back to legacy', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 5000 });
+  try {
+    const sessionsMod = require('../app/sessions.js');
+    const origCall = h.hub.client.call.bind(h.hub.client);
+    let getReply = () => ({});
+    h.hub.client.call = async (machine, route, method, body, timeout) => {
+      if (route.startsWith('/v1/lead-input/') && method === 'GET') {
+        return getReply();
+      }
+      if (route.startsWith('/v1/lead-input/') && method === 'POST') {
+        const err = new Error('lead input unsupported');
+        err.status = 501;
+        throw err;
+      }
+      return origCall(machine, route, method, body, timeout);
+    };
+
+    // 1. Fresh lead receiving null, {}, or unversioned 200 stays pending (never legacy unsupported)
+    for (const reply of [null, {}, { ok: true }, { protocol: 2 }]) {
+      getReply = () => reply;
+      const t = await h.hub.thread(h.threadId);
+      const res = await leadInput.ensureEnrollment(h.hub, t, t.sessions[0]);
+      assert.equal(res.mode, 'pending');
+      assert.equal(t.sessions[0]._lead_input_enrollment, undefined);
+    }
+
+    // 2. Pre-existing pending reservation retains its id on 404/501 and returns pending (never legacy)
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      t.sessions[0]._lead_input_enrollment = {
+        id: 'pending-id-keep',
+        session: h.leadName,
+        protocol: 1,
+        state: 'pending',
+        created_at: new Date().toISOString(),
+      };
+      await h.hub.save(t);
+    });
+    for (const [status, msg] of [[404, 'not found'], [501, 'lead input unsupported']]) {
+      getReply = () => {
+        const err = new Error(msg);
+        err.status = status;
+        throw err;
+      };
+      const t = await h.hub.thread(h.threadId);
+      const res = await leadInput.ensureEnrollment(h.hub, t, t.sessions[0]);
+      assert.equal(res.mode, 'pending');
+      assert.equal(t.sessions[0]._lead_input_enrollment.state, 'pending');
+      assert.equal(t.sessions[0]._lead_input_enrollment.id, 'pending-id-keep');
+    }
+
+    // 3. Enrolled-pinned entry never falls back to legacy submit even if enrollment is pending or 501
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      t.sessions[0].queue = [{
+        id: 'q-enrolled-pinned',
+        text: 'Pinned enrolled retry',
+        source: 'user',
+        at: new Date().toISOString(),
+        submit_id: 'sub-enrolled-1',
+        _lead_input: { id: 'sub-enrolled-1', protocol: 'enrolled', state: 'reserved', text: 'Pinned enrolled retry' },
+      }];
+      t.queues[h.leadName] = t.sessions[0].queue;
+      await h.hub.save(t);
+      const delivered = await sessionsMod.deliver(h.hub, t, t.sessions[0]);
+      assert.equal(delivered, false);
+    });
+    assert.equal(h.machineState.legacySubmits.length, 0);
+
+    // 4. Committed enrollment never falls back to legacy even on 501 /submit error
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      t.sessions[0]._lead_input_enrollment = {
+        id: 'committed-id-1',
+        session: h.leadName,
+        protocol: 1,
+        state: 'committed',
+      };
+      const delivered = await sessionsMod.deliver(h.hub, t, t.sessions[0]);
+      assert.equal(delivered, false);
+    });
+    assert.equal(h.machineState.legacySubmits.length, 0);
+  } finally {
+    await h.close();
+  }
+});
+
+test('R5-A: stop requires exact independent evidence before releasing a legacy turn', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 60000 });
+  const { MachineService } = require('../../machine/service.js');
+  const sessions = require('../app/sessions.js');
+  const threads = require('../app/threads.js');
+  try {
+    const m = new MachineService({ stateDir: path.join(h.root, 'real-stop-machine'), pasteSettleMs: 0 });
+    const name = h.leadName;
+    m.sessions[name] = { name, role: 'lead', status: 'ready', provider: 'claude', account: 'default-claude', cli: 'claude', thread_id: h.threadId };
+    let running = true;
+    m.liveTmux = () => new Set(running ? [name] : []);
+    m.tmux = args => ({ ok: args[0] !== 'kill-session' || !running, status: running && args[0] === 'kill-session' ? 1 : 0, stdout: '', stderr: '' });
+    const originalCall = h.hub.client.call.bind(h.hub.client);
+    let listing = () => m.sessionList();
+    h.hub.client.call = async (machine, route, method, body, timeout) => {
+      if (route === `/v1/sessions/${name}/submit` && method === 'POST') return m.submit(name, body.text, { submitId: body.submit_id });
+      if (route === `/v1/sessions/${name}` && method === 'DELETE') return (await m.stop(name)) || { ok: true };
+      if (route === '/v1/sessions' && method === 'GET') return listing();
+      return originalCall(machine, route, method, body, timeout);
+    };
+    await h.hub.withThread(h.threadId, async () => {
+      const thread = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(thread, name, 'Original accepted turn', 'user');
+    });
+    const stop = () => h.hub.withThread(h.threadId, async () => {
+      const thread = await h.hub.thread(h.threadId);
+      return sessions.stopManagedSession(h.hub, thread, thread.sessions[0]);
+    });
+    for (const getListing of [() => m.sessionList(), () => [], () => [{ name }], () => { throw new Error('unreachable'); }]) {
+      listing = getListing;
+      await assert.rejects(stop(), { status: 409 });
+      const lead = (await h.hub.thread(h.threadId)).sessions[0];
+      assert.equal(lead.live, true);
+      assert.ok(lead.legacy_completion_hold);
+      await assert.rejects(h.hub.withThread(h.threadId, () => threads.archive(h.hub, h.threadId)), { status: 409 });
+      assert.equal(h.machineState.archiveCalls, 0);
+    }
+    running = false;
+    listing = () => m.sessionList();
+    await stop();
+    const lead = (await h.hub.thread(h.threadId)).sessions[0];
+    assert.equal(lead.live, false);
+    assert.equal(lead.legacy_completion_hold, undefined);
+    await h.hub.withThread(h.threadId, () => threads.archive(h.hub, h.threadId));
+    assert.equal(h.machineState.archiveCalls, 1);
+  } finally { await h.close(); }
+});
+
+test('R3-D: accepted legacy turn holds Archive through restart until its completion', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 5000 });
+  const routes = require('../app/routes.js');
+  async function archive() {
+    let status = 200;
+    const response = { setHeader() {}, writeHead(code) { status = code; }, end() {} };
+    const request = { method: 'POST', headers: { 'content-type': 'application/json' }, async *[Symbol.asyncIterator]() { yield Buffer.from('{}'); } };
+    try { await routes.handle(h.hub, request, response, new URL(`http://localhost/wheelchair/api/threads/${h.threadId}/archive`), false); }
+    catch (error) { status = error.status || 500; }
+    return status;
+  }
+  try {
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(t, h.leadName, 'Legacy input', 'user');
+    });
+    assert.equal(h.machineState.legacySubmits.length, 1);
+    assert.equal((await h.hub.thread(h.threadId)).sessions[0].queue.length, 0);
+    assert.equal(await archive(), 409);
+    assert.equal(h.machineState.archiveCalls, 0);
+    await h.restartHub();
+    assert.equal(await archive(), 409);
+    assert.equal(h.machineState.archiveCalls, 0);
+    await h.hub.event({ thread_id: h.threadId, session: h.leadName, type: 'turn-ended', submission: { id: 'predecessor', state: 'done' }, delivery_id: 'r3d-stale' });
+    assert.equal(await archive(), 409);
+    assert.equal(h.machineState.archiveCalls, 0);
+    const original = (await h.hub.thread(h.threadId)).sessions[0];
+    for (const payload of [
+      { receipt_turn_id: 'foreign-turn' },
+      { receipt_turn_id: 'older-turn', submission: { id: 'predecessor', state: 'done' } },
+    ]) {
+      await h.hub.event({ thread_id: h.threadId, session: h.leadName, type: 'turn-ended', ...payload });
+      const lead = (await h.hub.thread(h.threadId)).sessions[0];
+      assert.deepEqual(lead.legacy_completion_hold, original.legacy_completion_hold);
+      assert.equal(lead.active_submit_id, original.active_submit_id);
+      assert.equal(lead.turn_ended, original.turn_ended);
+      assert.equal(lead.pane_generation, original.pane_generation);
+      assert.equal(await archive(), 409);
+      assert.equal(h.machineState.archiveCalls, 0);
+    }
+    await h.hub.event({ thread_id: h.threadId, session: h.leadName, type: 'turn-ended', delivery_id: 'r3d-end' });
+    assert.equal((await h.hub.thread(h.threadId)).sessions[0].legacy_completion_hold, undefined);
+    assert.equal(await archive(), 200);
+    assert.equal(h.machineState.archiveCalls, 1);
+  } finally { await h.close(); }
+});
+
+test('R3-D: legacy completion advances the ordinary queue', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 5000 });
+  try {
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(t, h.leadName, 'First', 'user');
+      await h.hub.enqueue(t, h.leadName, 'Second', 'user');
+    });
+    assert.equal(h.machineState.legacySubmits.length, 1);
+    await h.hub.event({ thread_id: h.threadId, session: h.leadName, type: 'turn-ended', delivery_id: 'r3d-queue-end' });
+    await waitFor(() => h.machineState.legacySubmits.length === 2, { label: 'next legacy input' });
+    assert.equal((await h.hub.thread(h.threadId)).sessions[0].queue.length, 0);
+  } finally { await h.close(); }
+});
+
+test('R3-D: stale legacy terminal evidence preserves active submit until applicable terminal hook', { timeout: 20000 }, async () => {
+  for (const completionType of ['turn-ended', 'turn-failed', 'limit-hit']) {
+    const h = await createIsolatedHarness({ supportsEnrolledInput: false, provider: 'gpt', cli: 'codex', queueRetryInterval: 5000 });
+    try {
+      h.machineState.legacyReply = (body) => ({ ok: true, submission: { id: body.submit_id, state: 'running' }, turn_start_seq: 10 });
+      await h.hub.withThread(h.threadId, async () => {
+        const t = await h.hub.thread(h.threadId);
+        t.sessions[0].model = 'gpt-5.4';
+        await h.hub.enqueue(t, h.leadName, 'Legacy input', 'user');
+      });
+      const original = (await h.hub.thread(h.threadId)).sessions[0];
+      const submitId = original.active_submit_id;
+      assert.ok(submitId);
+      for (const payload of [
+        { submission: { id: submitId, state: 'done' }, turn_end_seq: 10 },
+        { submission: { id: 'predecessor', state: 'done' }, turn_end_seq: 11 },
+        { submission: { id: submitId, state: 'done' }, turn_end_seq: 11, pane_generation: 0 },
+      ]) {
+        await h.hub.event({ thread_id: h.threadId, session: h.leadName, type: 'turn-ended', ...payload });
+        const lead = (await h.hub.thread(h.threadId)).sessions[0];
+        assert.equal(lead.active_submit_id, submitId);
+        assert.ok(lead.legacy_completion_hold);
+        assert.equal(lead.turn_ended, false);
+      }
+      await h.hub.event({ thread_id: h.threadId, session: h.leadName, type: completionType, turn_end_seq: 11 });
+      const lead = (await h.hub.thread(h.threadId)).sessions[0];
+      assert.equal(lead.active_submit_id, undefined);
+      assert.equal(lead.legacy_completion_hold, undefined);
+      assert.equal(lead.turn_ended, true);
+    } finally { await h.close(); }
+  }
+});
+
+test('R1-B: pending enrollment newer tracked legacy hold rejects older unidentified open & clear across Hub restart', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 5000 });
+  try {
+    // 1. Pre-upgrade untracked behavior when there is no identified hold:
+    // untagged open creates an unguarded Needs card and untagged clear closes it & sets ack.
+    const untrackedOpen = await h.hub.event({
+      type: 'prompt',
+      notification_type: 'permission_prompt',
+      session: h.leadName,
+      thread_id: h.threadId,
+      delivery_id: 'd-r1b-untracked-open',
+    });
+    assert.deepEqual(untrackedOpen, { ok: true, applied: true });
+    let t = await h.hub.thread(h.threadId);
+    let s = t.sessions[0];
+    const untrackedCardId = s.needs_card;
+    assert.ok(untrackedCardId);
+    assert.equal(s._legacy_prompt_guard, undefined);
+    assert.equal(s.permission_open, true);
+    assert.equal(s.needs_open, true);
+
+    const untrackedClear = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      delivery_id: 'd-r1b-untracked-clear',
+    });
+    assert.deepEqual(untrackedClear, { ok: true, applied: true });
+    t = await h.hub.thread(h.threadId);
+    s = t.sessions[0];
+    assert.equal(s.permission_open, false);
+    assert.equal(s.needs_open, false);
+    assert.equal(s._legacy_prompt_clear_acked, true);
+    assert.equal(t.cards.find((c) => c.id === untrackedCardId).answered, true);
+
+    // 2. While enrollment is pending, a newer tracked legacy prompt opens an identified hold and Needs card.
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      cur.sessions[0]._lead_input_enrollment = {
+        id: 'pending-enroll-r1b',
+        session: h.leadName,
+        protocol: 1,
+        state: 'pending',
+        created_at: new Date().toISOString(),
+      };
+      await h.hub.save(cur);
+    });
+
+    const newerOpen = await h.hub.event({
+      type: 'prompt',
+      notification_type: 'permission_prompt',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-new-r1b',
+      observed_at: '2026-01-03T00:00:10.000Z',
+      delivery_id: 'd-r1b-new-open',
+    });
+    assert.deepEqual(newerOpen, { ok: true, applied: true });
+    t = await h.hub.thread(h.threadId);
+    s = t.sessions[0];
+    const newerCardId = s.needs_card;
+    assert.ok(newerCardId);
+    assert.notEqual(newerCardId, untrackedCardId);
+    assert.equal(s.permission_open, true);
+    assert.equal(s.needs_open, true);
+    assert.equal(s._legacy_prompt_guard?.legacy_prompt_id, 'lp-new-r1b');
+    assert.equal(s._legacy_prompt_guard?.card_id, newerCardId);
+    assert.equal(s._legacy_prompt_clear_acked, undefined);
+
+    // 3. Incoming older unidentified untagged legacy open must never retire or replace the newer hold/card.
+    const oldUnidentifiedOpen = await h.hub.event({
+      type: 'prompt',
+      notification_type: 'permission_prompt',
+      session: h.leadName,
+      thread_id: h.threadId,
+      delivery_id: 'd-r1b-old-untagged-open',
+    });
+    assert.equal(oldUnidentifiedOpen.applied, false);
+    assert.equal(oldUnidentifiedOpen.superseded, true);
+
+    // 4. Old unidentified clear cannot close the hold or advance acknowledgment.
+    const oldUnidentifiedClear = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      delivery_id: 'd-r1b-old-untagged-clear',
+    });
+    assert.equal(oldUnidentifiedClear.applied, false);
+    assert.equal(oldUnidentifiedClear.ignored, true);
+
+    t = await h.hub.thread(h.threadId);
+    s = t.sessions[0];
+    assert.equal(s._lead_input_enrollment?.state, 'pending');
+    assert.equal(s._legacy_prompt_guard?.legacy_prompt_id, 'lp-new-r1b');
+    assert.equal(s._legacy_prompt_guard?.card_id, newerCardId);
+    assert.equal(s.needs_card, newerCardId);
+    assert.equal(s.permission_open, true);
+    assert.equal(s.needs_open, true);
+    assert.equal(s._legacy_prompt_clear_acked, undefined);
+    assert.equal((s._retired_legacy_prompt_ids || []).some((r) => r.legacy_prompt_id === 'lp-new-r1b'), false);
+    assert.equal(t.cards.find((c) => c.id === newerCardId).answered, false);
+
+    // 5. Persist through Hub restart and replay the old unidentified open & clear.
+    await h.restartHub();
+    t = await h.hub.thread(h.threadId);
+    s = t.sessions[0];
+    assert.equal(s._lead_input_enrollment?.state, 'pending');
+    assert.equal(s._legacy_prompt_guard?.legacy_prompt_id, 'lp-new-r1b');
+    assert.equal(s._legacy_prompt_guard?.card_id, newerCardId);
+    assert.equal(s.needs_card, newerCardId);
+    assert.equal(s.permission_open, true);
+    assert.equal(s.needs_open, true);
+    assert.equal(s._legacy_prompt_clear_acked, undefined);
+    assert.equal(t.cards.find((c) => c.id === newerCardId).answered, false);
+
+    const replayOldOpen = await h.hub.event({
+      type: 'prompt',
+      notification_type: 'permission_prompt',
+      session: h.leadName,
+      thread_id: h.threadId,
+      delivery_id: 'd-r1b-old-untagged-open',
+    });
+    assert.equal(replayOldOpen.applied, false);
+    assert.equal(replayOldOpen.superseded, true);
+    assert.equal(replayOldOpen.duplicate, true);
+
+    const replayOldClear = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      delivery_id: 'd-r1b-old-untagged-clear',
+    });
+    assert.equal(replayOldClear.applied, false);
+    assert.equal(replayOldClear.ignored, true);
+
+    t = await h.hub.thread(h.threadId);
+    s = t.sessions[0];
+    assert.equal(s._legacy_prompt_guard?.legacy_prompt_id, 'lp-new-r1b');
+    assert.equal(s.needs_card, newerCardId);
+    assert.equal(s._legacy_prompt_clear_acked, undefined);
+    assert.equal(t.cards.find((c) => c.id === newerCardId).answered, false);
+
+    // 6. Matching clear for lp-new-r1b works after restart.
+    const matchingClear = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-new-r1b',
+      delivery_id: 'd-r1b-new-clear',
+    });
+    assert.deepEqual(matchingClear, { ok: true, applied: true });
+    t = await h.hub.thread(h.threadId);
+    s = t.sessions[0];
+    assert.equal(s._legacy_prompt_guard, undefined);
+    assert.equal(s.permission_open, false);
+    assert.equal(s.needs_open, false);
+    assert.equal(s._legacy_prompt_clear_acked, true);
+    assert.equal((s._retired_legacy_prompt_ids || []).some((r) => r.legacy_prompt_id === 'lp-new-r1b'), true);
+    assert.equal(t.cards.find((c) => c.id === newerCardId).answered, true);
+  } finally {
+    await h.close();
+  }
+});
+
+test('R3-C: pinned legacy fallback preserves rendered style across settings change, lost ack, and Hub restart', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 5000 });
+  try {
+    h.machineState.dropNextSubmitReply = true;
+
+    let origEntryId;
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(cur, h.leadName, 'Pinned legacy style prompt', 'user', false, { deliver: true });
+    });
+
+    assert.equal(h.machineState.legacySubmits.length, 1, 'exactly one legacy POST dispatched');
+    const origPost = h.machineState.legacySubmits[0];
+    assert.ok(origPost.body.text.includes('Pinned legacy style prompt'));
+    assert.ok(origPost.body.text.includes('[wc:style]'));
+    assert.ok(origPost.body.text.includes('Initial style'));
+
+    const afterLostAck = await h.hub.thread(h.threadId);
+    assert.equal(afterLostAck.sessions[0].queue.length, 1);
+    const pinnedEntry = afterLostAck.sessions[0].queue[0];
+    origEntryId = pinnedEntry.id;
+    assert.equal(pinnedEntry.submit_id, origPost.body.submit_id);
+    assert.equal(pinnedEntry._lead_input?.protocol, 'legacy');
+    assert.equal(pinnedEntry._lead_input?.text, origPost.body.text);
+    assert.equal(pinnedEntry._lead_input?.style_version, 1);
+    assert.equal(afterLostAck.sessions[0].style_version, undefined, 'style_version not advanced before acceptance');
+
+    const { publicSession } = require('../app/sessions.js');
+    const pubSession = publicSession(afterLostAck.sessions[0]);
+    assert.equal(pubSession.queue[0]._lead_input, undefined, 'private _lead_input omitted from public projection');
+    assert.equal(pubSession.queue[0].text, 'Pinned legacy style prompt', 'public queue text stays unrendered');
+
+    // Change settings style between original POST and positive lookup across Hub restart.
+    await h.hub.state.updateSettings((s) => ({
+      ...s,
+      style_version: 2,
+      style: { length: 'thorough', lists: 'when-helpful', terms: 'build-up', never_say: [], text: 'Updated style v2' },
+    }));
+
+    h.machineState.legacySubmitStates.set(origPost.body.submit_id, { id: origPost.body.submit_id, state: 'done' });
+    await h.restartHub();
+    await h.hub.retryQueues();
+
+    const afterRestart = await h.hub.thread(h.threadId);
+    assert.equal(h.machineState.legacySubmits.length, 1, 'no duplicate legacy POST after Hub restart');
+    assert.equal(afterRestart.sessions[0].queue.length, 0, 'queue entry settled after positive lookup');
+    assert.equal(afterRestart.sent.length, 1, 'exactly one sent row recorded');
+    assert.equal(afterRestart.sent[0].text, origPost.body.text, 'sent text matches original rendered payload');
+    assert.equal(afterRestart.sent[0].queue_id, origEntryId, 'original queue ID preserved');
+    assert.equal(afterRestart.sent[0].submit_id, origPost.body.submit_id, 'original submit ID preserved');
+    assert.equal(afterRestart.sessions[0].style_version, 1, 'delivered style_version matches original POST');
+  } finally {
+    await h.close();
+  }
+});
+
+test('R3-C: pinned legacy retry reuses saved payload, backfills _managed_retry, and never infers unrecorded legacy style', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 5000 });
+  try {
+    const sessionsMod = require('../app/sessions.js');
+
+    // 1. Pinned legacy entry with saved text + style_version reuses exact payload on retry after settings change.
+    await h.hub.state.updateSettings((s) => ({
+      ...s,
+      style_version: 2,
+      style: { length: 'thorough', lists: 'when-helpful', terms: 'build-up', never_say: [], text: 'Updated style v2' },
+    }));
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      const entry = {
+        id: 'q-legacy-retry-exact',
+        text: 'Raw prompt',
+        source: 'user',
+        submit_id: 'sub-legacy-retry-exact',
+        _lead_input: {
+          id: 'sub-legacy-retry-exact',
+          protocol: 'legacy',
+          machine: 'hub',
+          session: h.leadName,
+          kind: 'user',
+          intent: 'ordinary',
+          state: 'no_effect',
+          text: 'Raw prompt\n\n[wc:style]\nThis replaces any earlier writing style.\nInitial style',
+          style_version: 1,
+          entry_id: 'q-legacy-retry-exact',
+          reserved_at: new Date().toISOString(),
+        },
+        at: new Date().toISOString(),
+      };
+      cur.sessions[0].queue = [entry];
+      cur.queues[h.leadName] = cur.sessions[0].queue;
+      await h.hub.save(cur);
+      await sessionsMod.deliver(h.hub, cur, cur.sessions[0]);
+    });
+    assert.equal(h.machineState.legacySubmits.length, 1);
+    assert.equal(
+      h.machineState.legacySubmits[0].body.text,
+      'Raw prompt\n\n[wc:style]\nThis replaces any earlier writing style.\nInitial style',
+    );
+    let t = await h.hub.thread(h.threadId);
+    assert.equal(t.sessions[0].style_version, 1, 'retry preserves pinned style_version 1');
+
+    await h.hub.event({
+      thread_id: h.threadId,
+      session: h.leadName,
+      type: 'turn-ended',
+      delivery_id: 'del-r3c-turn-1',
+    });
+
+    // 2. Pre-fix legacy pin without text but with _managed_retry backfills from _managed_retry evidence.
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      delete cur.sessions[0].style_version;
+      const entry = {
+        id: 'q-legacy-backfill',
+        text: 'Backfill prompt',
+        source: 'user',
+        submit_id: 'sub-legacy-backfill',
+        _lead_input: {
+          id: 'sub-legacy-backfill',
+          protocol: 'legacy',
+          machine: 'hub',
+          session: h.leadName,
+          kind: 'user',
+          intent: 'ordinary',
+          state: 'no_effect',
+          entry_id: 'q-legacy-backfill',
+          reserved_at: new Date().toISOString(),
+        },
+        _managed_retry: {
+          session: h.leadName,
+          text: 'Backfill prompt\n\n[wc:style]\nThis replaces any earlier writing style.\nInitial style',
+          style_version: 1,
+        },
+        at: new Date().toISOString(),
+      };
+      cur.sessions[0].queue = [entry];
+      cur.queues[h.leadName] = cur.sessions[0].queue;
+      await h.hub.save(cur);
+      await sessionsMod.deliver(h.hub, cur, cur.sessions[0]);
+    });
+    assert.equal(h.machineState.legacySubmits.length, 2);
+    assert.equal(
+      h.machineState.legacySubmits[1].body.text,
+      'Backfill prompt\n\n[wc:style]\nThis replaces any earlier writing style.\nInitial style',
+    );
+    t = await h.hub.thread(h.threadId);
+    assert.equal(t.sessions[0].style_version, 1, 'backfilled style_version 1 applied');
+
+    await h.hub.event({
+      thread_id: h.threadId,
+      session: h.leadName,
+      type: 'turn-ended',
+      delivery_id: 'del-r3c-turn-2',
+    });
+
+    // 3. Pre-fix legacy pin without text and without _managed_retry keeps waiting on lookup without posting or inferring style.
+    let unrecordedDelivered;
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      delete cur.sessions[0].style_version;
+      const entry = {
+        id: 'q-legacy-no-infer',
+        text: 'Unrecorded legacy prompt',
+        source: 'user',
+        submit_id: 'sub-legacy-no-infer',
+        _lead_input: {
+          id: 'sub-legacy-no-infer',
+          protocol: 'legacy',
+          machine: 'hub',
+          session: h.leadName,
+          kind: 'user',
+          intent: 'ordinary',
+          entry_id: 'q-legacy-no-infer',
+          reserved_at: new Date().toISOString(),
+        },
+        at: new Date().toISOString(),
+      };
+      cur.sessions[0].queue = [entry];
+      cur.queues[h.leadName] = cur.sessions[0].queue;
+      await h.hub.save(cur);
+      unrecordedDelivered = await sessionsMod.deliver(h.hub, cur, cur.sessions[0]);
+    });
+    assert.equal(unrecordedDelivered, false, 'unrecorded legacy pin waits on lookup without dispatching');
+    assert.equal(h.machineState.legacySubmits.length, 2, 'no additional POST sent for unrecorded legacy pin');
+    t = await h.hub.thread(h.threadId);
+    assert.equal(t.sessions[0].queue.length, 1, 'queue entry preserved');
+    assert.equal(t.sessions[0].queue[0].submit_id, 'sub-legacy-no-infer', 'submit_id preserved');
+    assert.equal(t.sessions[0].queue[0]._lead_input?.protocol, 'legacy', 'legacy reservation preserved');
+    assert.equal(t.sessions[0].queue[0]._lead_input?.text, undefined, 'no payload text inferred');
+    assert.equal(t.sessions[0].queue[0]._lead_input?.style_version, undefined, 'no reservation style_version inferred');
+    assert.equal(t.sessions[0].style_version, undefined, 'no retroactive style_version inferred');
+  } finally {
+    await h.close();
+  }
+});
+
+test('R2-B: switch recovery reconciles pinned legacy submit (unknown holds, running preserves active, done settles once before switch/continuation) and holds enrolled pending input', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, provider: 'gpt', cli: 'codex', queueRetryInterval: 5000 });
+  try {
+    const settingsMod = require('../app/settings.js');
+    const leadRecovery = require('../app/lead-recovery.js');
+    await settingsMod.update(h.hub, (s) => {
+      s.accounts.push({ id: 'second-gpt', provider: 'gpt', name: 'Second GPT', plan: 'unknown', weight: 1, paused: false });
+    });
+
+    const events = [];
+    const submitStates = new Map();
+    const switchCalls = [];
+    const origCall = h.hub.client.call.bind(h.hub.client);
+    h.hub.client.call = async (machine, route, method, body, timeout) => {
+      if (route === '/v1/preflight' && method === 'POST') {
+        return { ok: true };
+      }
+      if (route === '/v1/status' && method === 'GET') {
+        return {
+          ok: true,
+          live_restart: 1,
+          codex: { installed: true },
+          accounts: [
+            { id: 'default-gpt', cli: 'codex', logged_in: true },
+            { id: 'second-gpt', cli: 'codex', logged_in: true },
+          ],
+          sessions: [],
+        };
+      }
+      const subMatch = route.match(/^\/v1\/sessions\/([^/]+)\/submit\/([^/]+)$/);
+      if (subMatch && method === 'GET') {
+        const subId = decodeURIComponent(subMatch[2]);
+        events.push({ type: 'lookup', submit_id: subId });
+        const st = submitStates.get(subId);
+        if (!st) {
+          const err = new Error('not found');
+          err.status = 404;
+          throw err;
+        }
+        return { submission: st };
+      }
+      if (route.endsWith('/switch') && method === 'POST') {
+        const cur = await h.hub.thread(h.threadId);
+        events.push({
+          type: 'switch',
+          switch_id: body.switch_id,
+          sent_count: (cur.sent || []).length,
+          sent_ids: (cur.sent || []).map((s) => s.submit_id),
+        });
+        switchCalls.push(body);
+        return { ok: true, state: 'done', switch_id: body.switch_id, pane_generation: 2, model: 'gpt-5.4', effort: null };
+      }
+      if (route.endsWith('/submit') && method === 'POST') {
+        if (String(body.text || '').includes('[wc:context switch]')) {
+          events.push({ type: 'continuation', submit_id: body.submit_id });
+        }
+      }
+      return origCall(machine, route, method, body, timeout);
+    };
+
+    // 1. Seed a pinned legacy entry whose submit reply was lost.
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      cur.sessions[0].account = 'default-gpt';
+      cur.sessions[0].model = 'gpt-5.4';
+      cur.sessions[0].pane_generation = 1;
+      cur.sessions[0].turn_ended = true;
+      await h.hub.save(cur);
+      h.machineState.dropNextSubmitReply = true;
+      await h.hub.enqueue(cur, h.leadName, 'Pinned legacy original prompt', 'user', false, { deliver: true });
+    });
+
+    let t = await h.hub.thread(h.threadId);
+    const origEntry = t.sessions[0].queue[0];
+    const origSubmitId = origEntry.submit_id;
+    assert.ok(origSubmitId, 'pinned legacy entry has submit_id');
+    assert.equal(origEntry._lead_input?.protocol, 'legacy');
+
+    // Trigger downgrade hold.
+    await h.hub.event({
+      thread_id: h.threadId,
+      session: h.leadName,
+      type: 'turn-ended',
+      pane_generation: 1,
+      model_evidence: { model: 'gpt-6-luna', account: 'default-gpt', generation: 1 },
+    });
+
+    // 2. Unknown lookup: must hold dispatch, preserve submit_id, and not fall back.
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      await leadRecovery.tick(h.hub, cur, cur.sessions[0], {});
+    });
+    t = await h.hub.thread(h.threadId);
+    assert.equal(events.filter((e) => e.type === 'lookup' && e.submit_id === origSubmitId).length >= 1, true, 'original lookup counted on unknown');
+    assert.equal(switchCalls.length, 0, 'unknown lookup holds switch dispatch');
+    assert.equal(events.some((e) => e.type === 'continuation'), false, 'unknown lookup holds continuation');
+    assert.equal(t.sessions[0].queue[0]?.submit_id, origSubmitId, 'no fallback clearing submit_id on unknown');
+    assert.equal((t.sent || []).length, 0, 'no sent row on unknown');
+
+    // 3. Running lookup: settles sent row once with exact old recipient and holds switch until turn ends.
+    submitStates.set(origSubmitId, { id: origSubmitId, state: 'running' });
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      await leadRecovery.tick(h.hub, cur, cur.sessions[0], {});
+    });
+    t = await h.hub.thread(h.threadId);
+    assert.equal(t.sent.filter((s) => s.submit_id === origSubmitId && s.to === h.leadName).length, 1, 'running settles original sent row once with exact old recipient');
+    assert.equal(t.sessions[0].active_submit_id, origSubmitId, 'running preserves original active ownership');
+    assert.equal(switchCalls.length, 0, 'running holds switch until turn ends');
+
+    // 4. Enrolled pending input: holds switch admission without calling /submit.
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      delete cur.sessions[0].active_submit_id;
+      cur.sessions[0].turn_ended = true;
+      cur.sessions[0].queue.push({
+        id: 'q-enrolled-pending',
+        text: 'Enrolled pending msg',
+        source: 'user',
+        submit_id: 'sub-enrolled-pending',
+        _lead_input: { id: 'sub-enrolled-pending', protocol: 'enrolled', state: 'possible_dispatch' },
+        at: new Date().toISOString(),
+      });
+      cur.queues[h.leadName] = cur.sessions[0].queue;
+      await h.hub.save(cur);
+    });
+    const lookupsBeforeEnrolled = events.filter((e) => e.type === 'lookup').length;
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      await leadRecovery.tick(h.hub, cur, cur.sessions[0], {});
+    });
+    assert.equal(events.filter((e) => e.type === 'lookup').length, lookupsBeforeEnrolled, 'enrolled pending input does not query legacy /submit');
+    assert.equal(switchCalls.length, 0, 'enrolled pending input holds switch admission');
+
+    // 5. Done lookup on a pinned legacy entry: settles durable history once before switch and continuation.
+    const doneSubmitId = 'sub-pinned-done-2';
+    submitStates.set(doneSubmitId, { id: doneSubmitId, state: 'done' });
+    events.length = 0;
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      cur.sessions[0].queue = [{
+        id: 'q-pinned-done-2',
+        text: 'Pinned legacy done prompt',
+        source: 'user',
+        submit_id: doneSubmitId,
+        _lead_input: {
+          id: doneSubmitId,
+          protocol: 'legacy',
+          machine: 'hub',
+          session: h.leadName,
+          kind: 'user',
+          intent: 'ordinary',
+          entry_id: 'q-pinned-done-2',
+        },
+        at: new Date().toISOString(),
+      }];
+      cur.queues[h.leadName] = cur.sessions[0].queue;
+      await h.hub.save(cur);
+    });
+
+    const sessionsMod = require('../app/sessions.js');
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      await leadRecovery.tick(h.hub, cur, cur.sessions[0], { enqueue: sessionsMod.enqueue, deliver: sessionsMod.deliver });
+    });
+    t = await h.hub.thread(h.threadId);
+    assert.equal(events.filter((e) => e.type === 'lookup' && e.submit_id === doneSubmitId).length, 1, 'original lookup counted once for done');
+    assert.equal(t.sent.filter((s) => s.submit_id === doneSubmitId && s.to === h.leadName).length, 1, 'original sent row settled once with exact old recipient');
+    assert.equal(switchCalls.length, 1, 'switch dispatched after done settlement');
+    const switchEvt = events.find((e) => e.type === 'switch');
+    assert.equal(switchEvt.sent_ids.includes(doneSubmitId), true, 'original sent row committed before switch');
+    const lookupIdx = events.findIndex((e) => e.type === 'lookup' && e.submit_id === doneSubmitId);
+    const switchIdx = events.findIndex((e) => e.type === 'switch');
+    const contIdx = events.findIndex((e) => e.type === 'continuation');
+    assert.equal(lookupIdx >= 0 && switchIdx > lookupIdx && contIdx > switchIdx, true, 'order is lookup -> switch -> continuation');
+  } finally {
+    await h.close();
+  }
+});
+
+test('confirmed stopped legacy hold retires without clearing unresolved delivery evidence', () => {
+  const queued = { submit_id: 'queued', _lead_input: { protocol: 'legacy', state: 'dispatching' } };
+  const enrolled = { submit_id: 'enrolled', _lead_input: { protocol: 'enrolled', state: 'dispatching' } };
+  const unsent = { id: 'unsent', submit_id: 'refused', send_now_priority: true, send_now_at: 'then', _send_now_boundary: { turn: 'old' }, _managed_retry: { session: 'original' }, _lead_input: { protocol: 'legacy', state: 'no_effect' } };
+  const lead = { role: 'lead', name: 'original', live: true, status: 'running', legacy_completion_hold: { submit_id: 'accepted' }, queue: [queued, unsent, enrolled], active_turns: { turn: {} }, active_completion_hold: { submit_id: 'enrolled' } };
+  const thread = { sessions: [lead] };
+  assert.equal(leadInput.retireStoppedLegacyHold(lead), false, 'unreachable or ambiguous stop retains hold');
+  lead.live = false;
+  assert.equal(leadInput.retireStoppedLegacyHold(lead), false, 'unconfirmed state retains hold');
+  assert.equal(unsent.submit_id, 'refused');
+  Object.assign(lead, { status: 'ended', ended_at: new Date().toISOString() });
+  assert.equal(leadInput.retireStoppedLegacyHold(lead), true);
+  assert.equal(lead.legacy_completion_hold, undefined);
+  assert.deepEqual(lead.queue, [queued, { id: 'unsent', send_now_priority: true, send_now_at: 'then', _send_now_boundary: { turn: 'old' } }, enrolled]);
+  assert.ok(lead.active_turns.turn);
+  assert.ok(lead.active_completion_hold);
+  assert.equal(leadInput.hasUnresolvedDelivery(thread), true);
+});
+
+test('confirmed stop releases proven unsent legacy input after replacement context', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 60000 });
+  try {
+    const sessions = require('../app/sessions.js');
+    const originalCall = h.hub.client.call.bind(h.hub.client);
+    let stopped = false;
+    h.hub.client.call = async (machine, route, method, body, timeout) => {
+      if (route === `/v1/sessions/${h.leadName}/submit` && method === 'POST') {
+        const err = new Error('thread is archiving');
+        err.status = 409;
+        throw err;
+      }
+      if (route === `/v1/sessions/${h.leadName}` && method === 'DELETE') {
+        stopped = true;
+        return { ok: true };
+      }
+      if (route === '/v1/sessions' && method === 'GET' && stopped) {
+        return [{ name: h.leadName, running: false, status: 'stopped' }];
+      }
+      return originalCall(machine, route, method, body, timeout);
+    };
+    await h.hub.withThread(h.threadId, async () => {
+      const thread = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(thread, h.leadName, 'Original unsent input', 'user');
+    });
+    let thread = await h.hub.thread(h.threadId);
+    const original = thread.sessions[0].queue[0];
+    assert.equal(original._lead_input.state, 'no_effect');
+    assert.equal(thread.sent.length, 0);
+    await h.hub.withThread(h.threadId, async () => {
+      const current = await h.hub.thread(h.threadId);
+      await sessions.stopManagedSession(h.hub, current, current.sessions[0]);
+      current.sessions.push({ name: 'wc-replacement', role: 'lead', cli: 'claude', provider: 'claude', account: 'default-claude', live: true, ready: true, status: 'ready', turn_ended: true, queue: [{ id: 'ctx', text: '[wc:context restart] {}', source: 'context', restart_context: true, at: new Date().toISOString() }] });
+      current.queues['wc-replacement'] = current.sessions[1].queue;
+      await h.hub.save(current);
+    });
+    await h.hub.retryQueues();
+    thread = await h.hub.thread(h.threadId);
+    assert.equal(thread.sessions[0].queue.length, 0);
+    assert.equal(thread.sent.length, 1);
+    assert.equal(thread.sent[0].to, 'wc-replacement');
+    assert.equal(thread.sent[0].queue_id, 'ctx');
+    assert.equal(thread.sessions[1].queue[0].id, original.id);
+    assert.equal(thread.sessions[1].queue[0].submit_id, undefined);
+    await h.hub.event({ thread_id: h.threadId, session: 'wc-replacement', type: 'turn-ended', delivery_id: 'replacement-context-ended' });
+    await h.hub.retryQueues();
+    thread = await h.hub.thread(h.threadId);
+    assert.equal(thread.sent.length, 2);
+    assert.equal(thread.sent[1].to, 'wc-replacement');
+    assert.equal(thread.sent[1].queue_id, original.id);
+    assert.match(thread.sent[1].text, /Original unsent input/);
+    assert.equal(thread.sent.some((row) => row.to === h.leadName), false);
+  } finally {
+    await h.close();
+  }
+});
+
+test('Hub restart releases a known unsent legacy pin only after confirming the stopped original', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 60000 });
+  try {
+    const entry = { id: 'known-unsent', source: 'user', text: 'Known unsent after restart', submit_id: 'legacy-refusal', _lead_input: { protocol: 'legacy', state: 'no_effect' } };
+    await h.hub.withThread(h.threadId, async () => {
+      const thread = await h.hub.thread(h.threadId);
+      const preceding = thread.sessions[0];
+      Object.assign(preceding, { queue: [entry], live: false, status: 'stopped', ended_at: new Date().toISOString() });
+      thread.queues[h.leadName] = preceding.queue;
+      thread.sessions.push({ name: 'wc-next', role: 'lead', cli: 'claude', provider: 'claude', account: 'default-claude', live: true, ready: true, status: 'ready', turn_ended: true, queue: [] });
+      await h.hub.save(thread);
+    });
+    h.machineState.statusBySession.set(h.leadName, { running: true, pane_generation: 1 });
+    await h.restartHub();
+    await h.hub.retryQueues();
+    let saved = await h.hub.thread(h.threadId);
+    assert.equal(saved.sessions[0].queue[0].submit_id, entry.submit_id);
+    assert.equal(h.machineState.terminalWrites.length, 0);
+    h.machineState.statusBySession.set(h.leadName, { running: false, pane_generation: 1 });
+    await h.hub.retryQueues();
+    saved = await h.hub.thread(h.threadId);
+    assert.deepEqual(saved.sessions[0].queue, []);
+    assert.equal(h.machineState.terminalWrites.length, 1);
+    assert.equal(saved.sent.length, 1);
+    assert.equal(saved.sent[0].queue_id, entry.id);
+    assert.equal(saved.sent[0].to, 'wc-next');
+    assert.notEqual(saved.sent[0].submit_id, entry.submit_id);
+  } finally {
+    await h.close();
+  }
+});
+
+test('startup preserves an inherited permission queue when an older Hub marked its pane stopped', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 60000 });
+  try {
+    await h.hub.withThread(h.threadId, async () => {
+      const thread = await h.hub.thread(h.threadId);
+      const preceding = thread.sessions[0];
+      Object.assign(preceding, {
+        live: false, status: 'stopped', ended_at: new Date().toISOString(),
+        permission_open: true, needs_open: true, needs_card: 'old-permission',
+        queue: [{ id: 'original-input', source: 'user', text: 'Queued before the stop' }],
+      });
+      thread.cards.push({
+        id: preceding.needs_card, kind: 'needs', reason: 'permission_prompt',
+        system: true, session: h.leadName, answered: false,
+      });
+      thread.queues[h.leadName] = preceding.queue;
+      thread.sessions.push({
+        name: 'wc-next', role: 'lead', cli: 'claude', provider: 'claude', account: 'default-claude',
+        live: true, ready: true, status: 'ready', turn_ended: true,
+        queue: [{ id: 'later-input', source: 'user', text: 'Queued after the stop' }],
+      });
+      thread.queues['wc-next'] = thread.sessions[1].queue;
+      await h.hub.save(thread);
+    });
+    h.machineState.statusBySession.set(h.leadName, { running: true, pane_generation: 1 });
+    await h.restartHub();
+    await h.hub.retryQueues();
+    let saved = await h.hub.thread(h.threadId);
+    assert.deepEqual(saved.sessions.map((s) => s.queue.map((entry) => entry.id)), [['original-input'], ['later-input']]);
+    assert.equal(saved.cards.find((c) => c.id === 'old-permission').answered, false);
+    assert.equal(h.machineState.terminalWrites.length, 0);
+
+    h.machineState.statusBySession.set(h.leadName, { running: false, pane_generation: 1 });
+    await h.hub.retryQueues();
+    saved = await h.hub.thread(h.threadId);
+    assert.equal(saved.cards.find((c) => c.id === 'old-permission').answered, true);
+    assert.deepEqual(saved.sessions.map((s) => s.queue.map((entry) => entry.id)), [[], ['later-input']]);
+    assert.deepEqual(saved.sent.map((row) => [row.queue_id, row.to]), [['original-input', 'wc-next']]);
+    assert.equal(h.machineState.terminalWrites.length, 1);
+  } finally {
+    await h.close();
+  }
+});
+
+test('R4-A: lost legacy reply + Hub restart + machine upgrade + GET 404 holds with zero duplicate POSTs, then settles once on positive lookup', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 5000 });
+  try {
+    h.machineState.dropNextSubmitReply = true;
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(t, h.leadName, 'Legacy acceptance lost during restart', 'user');
+    });
+
+    assert.equal(h.machineState.legacySubmits.length, 1);
+    assert.equal(h.machineState.terminalWrites.length, 1);
+    const first = h.machineState.legacySubmits[0];
+    const afterLost = await h.hub.thread(h.threadId);
+    const pinned = afterLost.sessions[0].queue[0];
+    assert.equal(pinned._lead_input?.protocol, 'legacy');
+    assert.equal(pinned._lead_input?.state, 'possible_dispatch');
+    assert.equal(h.machineState.legacySubmitStates.has(first.body.submit_id), false, 'older machine has no durable acceptance record after restart');
+
+    // Upgrade machine and restart Hub; GET /v1/sessions/:name/submit/:id returns 404.
+    h.machineState.supportsEnrolledInput = true;
+    await h.restartHub();
+    await h.hub.retryQueues();
+
+    let afterRetry = await h.hub.thread(h.threadId);
+    assert.equal(h.machineState.legacySubmits.length, 1, 'no duplicate legacy POST after Hub restart + upgrade + 404');
+    assert.equal(h.machineState.terminalWrites.length, 1, 'no second terminal write after 404');
+    assert.equal(afterRetry.sessions[0].queue.length, 1, 'pinned legacy entry remains queued on unknown');
+    assert.equal(afterRetry.sessions[0].queue[0].submit_id, first.body.submit_id);
+    assert.equal((afterRetry.sent || []).length, 0, 'no sent row on unknown');
+
+    // Positive fallback evidence settles exact saved text/style_version/recipient/ID into one durable sent row.
+    await h.hub.state.updateSettings((s) => ({
+      ...s,
+      style_version: 2,
+      style: { length: 'thorough', lists: 'when-helpful', terms: 'build-up', never_say: [], text: 'Updated style v2' },
+    }));
+    h.machineState.legacySubmitStates.set(first.body.submit_id, { id: first.body.submit_id, state: 'done' });
+    await h.hub.retryQueues();
+
+    afterRetry = await h.hub.thread(h.threadId);
+    assert.equal(h.machineState.legacySubmits.length, 1, 'still zero duplicate POSTs after positive lookup');
+    assert.equal(afterRetry.sessions[0].queue.length, 0, 'queue settled on positive lookup');
+    assert.equal(afterRetry.sent.length, 1, 'exactly one durable sent row');
+    assert.equal(afterRetry.sent[0].to, h.leadName);
+    assert.equal(afterRetry.sent[0].submit_id, first.body.submit_id);
+    assert.equal(afterRetry.sent[0].queue_id, pinned.id);
+    assert.equal(afterRetry.sent[0].text, first.body.text);
+    assert.equal(afterRetry.sessions[0].style_version, 1);
+  } finally {
+    await h.close();
+  }
+});
+
+test('R4-A: legacy pre-effect no_effect permits retry while bare 5xx, transport error, and ambiguous 409 hold in possible_dispatch', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 5000 });
+  try {
+    const sessionsMod = require('../app/sessions.js');
+
+    // 1. Definite pre-effect 409 ('thread is archiving') sets state='no_effect' and allows retry with same submit_id & saved text/style.
+    const origCall = h.hub.client.call.bind(h.hub.client);
+    let mode = 'thread_is_archiving';
+    h.hub.client.call = async (machine, route, method, body, timeout) => {
+      if (method === 'POST' && route.endsWith('/submit')) {
+        if (mode === 'thread_is_archiving') {
+          const err = new Error('thread is archiving');
+          err.status = 409;
+          throw err;
+        }
+        if (mode === 'bare_503') {
+          const err = new Error('temporarily unavailable');
+          err.status = 503;
+          throw err;
+        }
+        if (mode === 'tmux_submit_failed') {
+          const err = new Error('tmux submit failed');
+          err.status = 409;
+          throw err;
+        }
+        if (mode === 'tmux_buffer_failed') {
+          const err = new Error('tmux buffer failed');
+          err.status = 409;
+          throw err;
+        }
+      }
+      return origCall(machine, route, method, body, timeout);
+    };
+
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(t, h.leadName, 'Pre-effect retryable prompt', 'user');
+    });
+    let t = await h.hub.thread(h.threadId);
+    assert.equal(t.sessions[0].queue.length, 1);
+    const firstSubmitId = t.sessions[0].queue[0].submit_id;
+    assert.ok(firstSubmitId);
+    assert.equal(t.sessions[0].queue[0]._lead_input?.state, 'no_effect');
+
+    mode = 'pass';
+    await h.hub.retryQueues();
+    t = await h.hub.thread(h.threadId);
+    assert.equal(t.sessions[0].queue.length, 0, 'provable no_effect retried and delivered');
+    assert.equal(t.sent.length, 1);
+    assert.equal(t.sent[0].submit_id, firstSubmitId, 'retry reused original submit_id');
+
+    await h.hub.event({ thread_id: h.threadId, session: h.leadName, type: 'turn-ended', delivery_id: 'del-r4a-1' });
+
+    // 2. Bare 503 holds in possible_dispatch and refuses retry.
+    mode = 'bare_503';
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(cur, h.leadName, 'Ambiguous 503 prompt', 'user');
+    });
+    t = await h.hub.thread(h.threadId);
+    assert.equal(t.sessions[0].queue[0]._lead_input?.state, 'possible_dispatch');
+    mode = 'pass';
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      assert.equal(await sessionsMod.deliver(h.hub, cur, cur.sessions[0]), false, 'bare 503 holds in possible_dispatch');
+    });
+    assert.equal(h.machineState.legacySubmits.length, 1, 'no second POST after bare 503');
+
+    // Clear for next case
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      cur.sessions[0].queue = [];
+      cur.queues[h.leadName] = [];
+      await h.hub.save(cur);
+    });
+
+    // 3. Ambiguous 409 ('tmux submit failed', which can occur after paste-buffer) holds in possible_dispatch.
+    mode = 'tmux_submit_failed';
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(cur, h.leadName, 'Ambiguous tmux submit failed prompt', 'user');
+    });
+    t = await h.hub.thread(h.threadId);
+    assert.equal(t.sessions[0].queue[0]._lead_input?.state, 'possible_dispatch');
+    mode = 'pass';
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      assert.equal(await sessionsMod.deliver(h.hub, cur, cur.sessions[0]), false, 'tmux submit failed holds in possible_dispatch');
+    });
+    assert.equal(h.machineState.legacySubmits.length, 1, 'still no second POST after ambiguous 409');
+
+    // Clear for next case
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      cur.sessions[0].queue = [];
+      cur.queues[h.leadName] = [];
+      await h.hub.save(cur);
+    });
+
+    // 4. Ambiguous 409 ('tmux buffer failed', which an older Antigravity machine can return on a second internal load-buffer after paste+Enter) holds in possible_dispatch.
+    mode = 'tmux_buffer_failed';
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(cur, h.leadName, 'Ambiguous tmux buffer failed prompt', 'user');
+    });
+    t = await h.hub.thread(h.threadId);
+    assert.equal(t.sessions[0].queue[0]._lead_input?.state, 'possible_dispatch');
+    mode = 'pass';
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      assert.equal(await sessionsMod.deliver(h.hub, cur, cur.sessions[0]), false, 'tmux buffer failed holds in possible_dispatch');
+    });
+    assert.equal(h.machineState.legacySubmits.length, 1, 'still no second POST after late tmux buffer failed 409');
+  } finally {
+    await h.close();
+  }
+});
+
+test('R4-A: physical gate with real MachineService restart across upgrade preserves single paste-buffer and Enter', { timeout: 20000 }, async () => {
+  const { MachineService } = require('../../machine/service.js');
+  const root = makeTempSync('r4a-physical-');
+  const machineStateDir = path.join(root, 'machine-state');
+  const hubStateDir = path.join(root, 'hub-state');
+  const repoDir = path.join(root, 'repo');
+  fs.mkdirSync(machineStateDir, { recursive: true });
+  fs.mkdirSync(hubStateDir, { recursive: true });
+  fs.mkdirSync(repoDir, { recursive: true });
+  initRepo(repoDir);
+
+  const threadId = 'r4a-physical-thread';
+  const leadName = 'wc-r4a-physical-lead';
+  const tmuxActions = [];
+  let dropNextSubmitReply = false;
+  let supportsLeadInput = false;
+
+  const startMachine = async (sessions) => {
+    const service = new MachineService({ stateDir: machineStateDir, pasteSettleMs: 0 });
+    service.sessions = sessions;
+    service.tmux = (args) => {
+      tmuxActions.push(args);
+      return { ok: true, out: '', err: '' };
+    };
+    service.liveTmux = () => new Set([leadName]);
+    const port = await freePort();
+    const server = http.createServer(async (req, res) => {
+      const url = new URL(req.url, `http://127.0.0.1:${port}`);
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const raw = Buffer.concat(chunks).toString('utf8');
+      const body = raw ? JSON.parse(raw) : {};
+      if (!supportsLeadInput && url.pathname.startsWith('/v1/lead-input/')) {
+        res.writeHead(404, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ error: 'not found' }));
+      }
+      if (req.method === 'POST' && url.pathname === `/v1/sessions/${encodeURIComponent(leadName)}/submit`) {
+        try {
+          const result = await service.submit(leadName, String(body.text || ''), {
+            submitId: body.submit_id,
+            midTurn: body.mid_turn === true,
+            restartContext: body.restart_context === true,
+          });
+          if (dropNextSubmitReply) {
+            dropNextSubmitReply = false;
+            return res.socket.destroy();
+          }
+          res.writeHead(200, { 'content-type': 'application/json' });
+          return res.end(JSON.stringify(result));
+        } catch (err) {
+          res.writeHead(err.status || 500, { 'content-type': 'application/json' });
+          return res.end(JSON.stringify({ error: err.message }));
+        }
+      }
+      if (req.method === 'GET' && url.pathname.startsWith(`/v1/sessions/${encodeURIComponent(leadName)}/submit/`)) {
+        const subId = decodeURIComponent(url.pathname.split('/').pop());
+        const st = service.acceptedSubmits?.get(leadName)?.get(subId);
+        if (!st) {
+          res.writeHead(404, { 'content-type': 'application/json' });
+          return res.end(JSON.stringify({ error: 'not found' }));
+        }
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ submission: { id: subId, state: 'done' } }));
+      }
+      res.writeHead(404, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'not found' }));
+    });
+    await new Promise((r) => server.listen(port, '127.0.0.1', r));
+    return { service, server, port };
+  };
+
+  let machine = await startMachine({
+    [leadName]: {
+      name: leadName,
+      role: 'lead',
+      status: 'ready',
+      provider: 'claude',
+      account: 'default-claude',
+      cli: 'claude',
+      thread_id: threadId,
+    },
+  });
+  let hub = new Hub({ stateDir: hubStateDir, queueRetryInterval: 5000 });
+  try {
+    await fsp.writeFile(
+      path.join(hubStateDir, 'machines.json'),
+      JSON.stringify({
+        hub: { name: 'hub', address: '127.0.0.1', port: machine.port, secret: 'test-secret' },
+      }, null, 2),
+    );
+    await fsp.writeFile(
+      path.join(hubStateDir, 'settings.json'),
+      JSON.stringify({
+        default_cli: 'claude',
+        style_version: 1,
+        style: { length: 'short', lists: 'when-helpful', terms: 'build-up', never_say: [], text: 'Initial style' },
+        accounts: {
+          claude: [{ id: 'default-claude', label: 'Default' }],
+        },
+        projects: [{ machine: 'hub', path: repoDir, approved: true }],
+      }, null, 2),
+    );
+    await hub.save({
+      id: threadId,
+      machine: 'hub',
+      repo: repoDir,
+      branch: 'main',
+      sessions: [{
+        name: leadName,
+        role: 'lead',
+        cli: 'claude',
+        provider: 'claude',
+        account: 'default-claude',
+        live: true,
+        ready: true,
+        turn_ended: true,
+        queue: [],
+      }],
+      queues: { [leadName]: [] },
+      sent: [],
+      cards: [],
+    });
+
+    dropNextSubmitReply = true;
+    await hub.withThread(threadId, async () => {
+      const t = await hub.thread(threadId);
+      await hub.enqueue(t, leadName, 'Physical gate legacy prompt', 'user');
+    });
+
+    assert.equal(tmuxActions.filter((a) => a[0] === 'paste-buffer').length, 1);
+    assert.equal(tmuxActions.filter((a) => a[0] === 'send-keys' && a.at(-1) === 'Enter').length, 1);
+
+    // Simulate machine upgrade/restart (process-local acceptedSubmits gone) + Hub restart.
+    await new Promise((r) => machine.server.close(r));
+    hub.close();
+    const savedSessions = JSON.parse(fs.readFileSync(path.join(machineStateDir, 'sessions.json'), 'utf8'));
+    supportsLeadInput = true;
+    machine = await startMachine(savedSessions);
+    await fsp.writeFile(
+      path.join(hubStateDir, 'machines.json'),
+      JSON.stringify({
+        hub: { name: 'hub', address: '127.0.0.1', port: machine.port, secret: 'test-secret' },
+      }, null, 2),
+    );
+    hub = new Hub({ stateDir: hubStateDir, queueRetryInterval: 5000 });
+
+    await hub.retryQueues();
+    const after = await hub.thread(threadId);
+    assert.equal(tmuxActions.filter((a) => a[0] === 'paste-buffer').length, 1, 'no second paste-buffer after restart/upgrade + 404');
+    assert.equal(tmuxActions.filter((a) => a[0] === 'send-keys' && a.at(-1) === 'Enter').length, 1, 'no second Enter after restart/upgrade + 404');
+    assert.equal(after.sessions[0].queue.length, 1);
+    assert.equal((after.sent || []).length, 0);
+  } finally {
+    hub.close();
+    await new Promise((r) => machine.server.close(r));
+  }
+});
+
+test('R6-B: real Hub and MachineService restarts clear completion hold on confirmed enrolled stop with no_completion_due and allow one Archive', { timeout: 20000 }, async () => {
+  const { MachineService } = require('../../machine/service.js');
+  const sessionsMod = require('../app/sessions.js');
+  const threadsMod = require('../app/threads.js');
+  const root = makeTempSync('r6b-enrolled-stop-');
+  const machineStateDir = path.join(root, 'machine-state');
+  const hubStateDir = path.join(root, 'hub-state');
+  const cacheRoot = path.join(root, 'cache');
+  const repoDir = path.join(root, 'repo');
+  const secretFile = path.join(root, 'machine-secret');
+  const transcriptPath = path.join(root, 'bound-claude.jsonl');
+  fs.mkdirSync(machineStateDir, { recursive: true });
+  fs.mkdirSync(hubStateDir, { recursive: true });
+  fs.mkdirSync(cacheRoot, { recursive: true });
+  fs.mkdirSync(repoDir, { recursive: true });
+  initRepo(repoDir);
+  fs.writeFileSync(secretFile, 'test-secret\n', { mode: 0o600 });
+  fs.writeFileSync(transcriptPath, '');
+
+  const threadId = 'r6b-enrolled-stop-thread';
+  const leadName = 'wc-r6b-enrolled-lead';
+  const tmuxActions = [];
+  let running = true;
+  let paneText = 'auto mode on\n❯ \n';
+  let lastPasted = '';
+  let archiveCalls = 0;
+
+  const startRealMachine = async (seedSessions = null) => {
+    const port = await freePort();
+    fs.writeFileSync(
+      path.join(machineStateDir, 'machine.json'),
+      JSON.stringify({ secret_file: secretFile, host: '127.0.0.1', port }),
+    );
+    const service = new MachineService({
+      stateDir: machineStateDir,
+      host: '127.0.0.1',
+      port,
+      pasteSettleMs: 0,
+      submitVerifyTimeoutMs: 20,
+      submitVerifyPollMs: 5,
+    });
+    if (seedSessions) {
+      service.sessions = seedSessions;
+      await service.persistSessions();
+    }
+    service.liveTmux = () => new Set(running ? [leadName] : []);
+    service.pane = () => (running ? paneText : '');
+    service.tmux = (args, opts) => {
+      tmuxActions.push({ args, input: opts?.input });
+      if (args[0] === 'load-buffer' && opts?.input !== undefined) {
+        lastPasted = opts.input;
+      } else if (args[0] === 'paste-buffer') {
+        paneText = 'auto mode on\n❯ [Pasted text #1]\n';
+      } else if (args[0] === 'send-keys' && args.includes('Enter')) {
+        paneText = 'Working…\n';
+        fs.appendFileSync(
+          transcriptPath,
+          `${JSON.stringify({ type: 'user', origin: { kind: 'human' }, uuid: 'r6b-turn-1', message: { content: lastPasted } })}\n`,
+        );
+      } else if (args[0] === 'kill-session') {
+        running = false;
+      }
+      return { ok: true, status: 0, stdout: '', stderr: '' };
+    };
+    const origArchive = service.archive.bind(service);
+    service.archive = async (...args) => {
+      archiveCalls++;
+      return origArchive(...args);
+    };
+    await service.listen();
+    return { service, port };
+  };
+
+  let machine = await startRealMachine({
+    [leadName]: {
+      name: leadName,
+      role: 'lead',
+      cli: 'claude',
+      provider: 'claude',
+      status: 'ready',
+      thread_id: threadId,
+      account: 'default-claude',
+      session_instance: 'inst-r6b-1',
+      pane_generation: 1,
+      worktree: repoDir,
+      source_transcript: transcriptPath,
+      cli_session_id: 'claude-r6b-1',
+      turn_active: false,
+    },
+  });
+
+  const writeMachines = (port) => {
+    fs.writeFileSync(
+      path.join(hubStateDir, 'machines.json'),
+      JSON.stringify({
+        hub: { name: 'hub', address: '127.0.0.1', port, secret: 'test-secret' },
+      }, null, 2),
+    );
+  };
+  writeMachines(machine.port);
+  fs.writeFileSync(
+    path.join(hubStateDir, 'settings.json'),
+    JSON.stringify({
+      default_cli: 'claude',
+      style_version: 1,
+      style: { length: 'short', lists: 'when-helpful', terms: 'build-up', never_say: [], text: 'Initial style' },
+      accounts: { claude: [{ id: 'default-claude', label: 'Default' }] },
+      projects: [{ machine: 'hub', path: repoDir, approved: true }],
+    }, null, 2),
+  );
+
+  let hub = new Hub({ stateDir: hubStateDir, cacheRoot, queueRetryInterval: 60_000 });
+  await hub.init();
+  try {
+    await hub.save({
+      id: threadId,
+      title: 'R6-B enrolled stop thread',
+      machine: 'hub',
+      project: repoDir,
+      worktree: repoDir,
+      repo: repoDir,
+      branch: 'main',
+      cli: 'claude',
+      provider: 'claude',
+      sessions: [{
+        name: leadName,
+        role: 'lead',
+        cli: 'claude',
+        provider: 'claude',
+        account: 'default-claude',
+        session_instance: 'inst-r6b-1',
+        pane_generation: 1,
+        live: true,
+        ready: true,
+        status: 'ready',
+        turn_ended: true,
+        queue: [],
+      }],
+      queues: { [leadName]: [] },
+      sent: [],
+      cards: [],
+    });
+
+    await hub.withThread(threadId, async () => {
+      const t = await hub.thread(threadId);
+      await hub.enqueue(t, leadName, 'Deliver once before stop', 'user');
+    });
+
+    const afterSend = await hub.thread(threadId);
+    assert.equal(tmuxActions.filter((a) => a.args[0] === 'paste-buffer').length, 1);
+    assert.equal(tmuxActions.filter((a) => a.args[0] === 'send-keys' && a.args.includes('Enter')).length, 1);
+    assert.equal((afterSend.sent || []).length, 1);
+    const submitId = afterSend.sent[0].submit_id;
+    const queueId = afterSend.sent[0].queue_id;
+    assert.ok(submitId, 'expected original submit_id');
+    assert.ok(queueId, 'expected original queue_id');
+    assert.equal(afterSend.sessions[0].active_completion_hold?.submit_id, submitId);
+
+    // Archive before confirmed stop must be refused with zero cleanup calls.
+    await assert.rejects(
+      () => hub.withThread(threadId, () => threadsMod.archive(hub, threadId)),
+      (err) => err && err.status === 409,
+    );
+    assert.equal(archiveCalls, 0, 'zero cleanup before confirmed stop');
+
+    // Confirmed physical stop sets durable no_completion_due: true.
+    await hub.withThread(threadId, async () => {
+      const t = await hub.thread(threadId);
+      await sessionsMod.stopManagedSession(hub, t, t.sessions[0]);
+    });
+    assert.equal(running, false);
+    assert.equal(machine.service.sessionList().find((r) => r.name === leadName).running, false);
+
+    // Restart both MachineService and Hub from disk.
+    await new Promise((r) => machine.service.server.close(r));
+    hub.close();
+
+    machine = await startRealMachine();
+    writeMachines(machine.port);
+    hub = new Hub({ stateDir: hubStateDir, cacheRoot, queueRetryInterval: 60_000 });
+    await hub.init();
+
+    const receiptRes = await hub.client.call(
+      'hub',
+      `/v1/lead-input/${encodeURIComponent(leadName)}/receipts/${encodeURIComponent(submitId)}`,
+      'GET',
+    );
+    assert.equal(receiptRes.disposition, 'accepted');
+    assert.equal(receiptRes.turn_state, 'ended');
+    assert.equal(receiptRes.no_completion_due, true);
+
+    await hub.retryQueues();
+    const afterReconcile = await hub.thread(threadId);
+    assert.equal(afterReconcile.sessions[0].active_completion_hold, undefined, 'Hub must retire completion hold after confirmed terminal stop');
+
+    await hub.withThread(threadId, () => threadsMod.archive(hub, threadId));
+    assert.equal(archiveCalls, 1, 'exactly one Archive cleanup call after confirmed stop');
+    const archivedThread = await hub.thread(threadId);
+    assert.ok(archivedThread.archived_at, 'thread marked archived');
+    assert.equal(tmuxActions.filter((a) => a.args[0] === 'paste-buffer').length, 1);
+    assert.equal(tmuxActions.filter((a) => a.args[0] === 'send-keys' && a.args.includes('Enter')).length, 1);
+    assert.equal((archivedThread.sent || []).length, 1);
+    assert.equal(archivedThread.sent[0].submit_id, submitId);
+    assert.equal(archivedThread.sent[0].queue_id, queueId);
+  } finally {
+    hub.close();
+    await new Promise((r) => machine.service.server.close(r));
+  }
+});
+
+test('R7-C: legacy prompt-cleared duplicate recovery after old Hub upgrade', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 5000 });
+  try {
+    // 1. Simulate old Hub state: permission opened & cleared, Needs card answered,
+    // only delivery_id persisted in thread.delivered_ids (no _applied_prompt_delivery_ids / _retired_legacy_prompt_ids).
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      const s = t.sessions[0];
+      const cardId = 'card-old-closed';
+      t.cards.push({
+        id: cardId,
+        kind: 'needs',
+        title: 'Permission needed',
+        body: `${s.name} needs attention before messages can continue.`,
+        reason: 'permission_prompt',
+        system: true,
+        session: s.name,
+        answered: true,
+      });
+      s.permission_open = false;
+      s.needs_open = false;
+      s.needs_card = cardId;
+      t.delivered_ids = [...(t.delivered_ids || []), 'd-open-old-1', 'd-clear-old-1'];
+      await h.hub.save(t);
+    });
+
+    const replayClosed = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-old-1',
+      observed_at: '2026-12-06T00:00:01.000Z',
+      delivery_id: 'd-clear-old-1',
+    });
+    assert.deepEqual(replayClosed, { ok: true, duplicate: true, applied: true });
+
+    await h.restartHub();
+    const afterClosed = await h.hub.thread(h.threadId);
+    const sClosed = afterClosed.sessions[0];
+    assert.equal(sClosed._legacy_prompt_clear_acked, true);
+    assert.ok(sClosed._applied_prompt_delivery_ids?.includes('d-clear-old-1'));
+    assert.equal(
+      sClosed._retired_legacy_prompt_ids?.find((r) => r.legacy_prompt_id === 'lp-old-1')?.delivery_id,
+      'd-clear-old-1',
+    );
+
+    // Different delivery_id for the retired legacy_prompt_id is superseded.
+    const diffDelivery = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-old-1',
+      delivery_id: 'd-clear-old-1-other',
+    });
+    assert.equal(diffDelivery.applied, false);
+    assert.equal(diffDelivery.superseded, true);
+
+    // 2. Provably newer scoped hold under matching original evidence (observed_at < guard.observed_at):
+    // recovers exact already-durable clear without clearing the newer hold or setting ack.
+    const openNewer = await h.hub.event({
+      type: 'prompt',
+      notification_type: 'permission_prompt',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-new-2',
+      observed_at: '2026-12-06T00:00:10.000Z',
+      delivery_id: 'd-open-new-2',
+    });
+    assert.deepEqual(openNewer, { ok: true, applied: true });
+
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      const s = t.sessions[0];
+      t.delivered_ids = [...(t.delivered_ids || []), 'd-clear-prior-to-2', 'd-clear-no-ts'];
+      await h.hub.save(t);
+    });
+
+    // Missing observed_at must NOT infer against the newer scoped hold.
+    const replayNoTs = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-prior-to-2',
+      delivery_id: 'd-clear-no-ts',
+    });
+    assert.deepEqual(replayNoTs, { ok: true, duplicate: true, applied: false });
+
+    const replayUnderNewer = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-prior-to-2',
+      observed_at: '2026-12-06T00:00:05.000Z',
+      delivery_id: 'd-clear-prior-to-2',
+    });
+    assert.deepEqual(replayUnderNewer, { ok: true, duplicate: true, applied: false, superseded: true });
+
+    const tNewer = await h.hub.thread(h.threadId);
+    const sNewer = tNewer.sessions[0];
+    assert.equal(sNewer._legacy_prompt_guard?.legacy_prompt_id, 'lp-new-2');
+    assert.equal(sNewer.permission_open, true);
+    assert.equal(sNewer.needs_open, true);
+    assert.equal(tNewer.cards.find((c) => c.id === sNewer.needs_card)?.answered, false);
+    assert.equal(sNewer._legacy_prompt_clear_acked, undefined);
+    assert.ok(sNewer._superseded_prompt_delivery_ids?.includes('d-clear-prior-to-2'));
+
+    // 3. Unscoped open prompt hold (from old Hub) and untagged pre-receipt-capable clear:
+    // must NOT recover applied:true or clear the open hold.
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      const s = t.sessions[0];
+      delete s._legacy_prompt_guard;
+      delete s._legacy_prompt_clear_acked;
+      t.delivered_ids = [...(t.delivered_ids || []), 'd-clear-unscoped', 'd-clear-untagged', 'd-clear-missing-card', 'd-clear-gen-mismatch'];
+      await h.hub.save(t);
+    });
+
+    const replayWhileUnscoped = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-unscoped-old',
+      observed_at: '2026-12-06T00:00:01.000Z',
+      delivery_id: 'd-clear-unscoped',
+    });
+    assert.deepEqual(replayWhileUnscoped, { ok: true, duplicate: true, applied: false });
+
+    // Close the unscoped hold, then verify:
+    // (a) mismatched pane_generation when both stamped does NOT recover
+    // (b) missing closure evidence (missing needs_card) does NOT recover
+    // (c) untagged pre-receipt-capable clear is NOT migrated
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      const s = t.sessions[0];
+      s.permission_open = false;
+      s.needs_open = false;
+      s.pane_generation = 2;
+      const card = t.cards.find((c) => c.id === s.needs_card);
+      if (card) card.answered = true;
+      await h.hub.save(t);
+    });
+
+    const replayGenMismatch = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-gen-mismatch',
+      pane_generation: 1,
+      observed_at: '2026-12-06T00:00:01.000Z',
+      delivery_id: 'd-clear-gen-mismatch',
+    });
+    assert.deepEqual(replayGenMismatch, { ok: true, duplicate: true, applied: false });
+
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      delete t.sessions[0].needs_card;
+      await h.hub.save(t);
+    });
+
+    const replayMissingCard = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-missing-card',
+      observed_at: '2026-12-06T00:00:01.000Z',
+      delivery_id: 'd-clear-missing-card',
+    });
+    assert.deepEqual(replayMissingCard, { ok: true, duplicate: true, applied: false });
+
+    const replayUntagged = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      delivery_id: 'd-clear-untagged',
+    });
+    assert.deepEqual(replayUntagged, { ok: true, duplicate: true, applied: false });
+    const afterUntagged = await h.hub.thread(h.threadId);
+    assert.equal(afterUntagged.sessions[0]._legacy_prompt_clear_acked, undefined);
+  } finally {
+    await h.close();
+  }
+});

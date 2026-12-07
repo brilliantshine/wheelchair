@@ -43,4 +43,5 @@ module.exports = [
   'app-command-card.spec.js', // Scroll containment of long commands and output.
   'app-private-secret-card.spec.js', // Private secret thread layout, clipboard, and horizontal scroll containment.
   'private-secret-owner.spec.js', // Private secret owner page layout and horizontal scroll containment.
+  'app-terminal-controls.spec.js', // Terminal scrollback, resize and prompt visibility.
 ];

@@ -161,6 +161,118 @@ function userPromptText(input) {
   if (Array.isArray(input)) return input.filter(part => part?.type === 'text').map(part => part.text).join('');
   return '';
 }
+function normalizeKimiText(text) {
+  return String(text ?? '').replace(/\r\n?/g, '\n').trim();
+}
+function isKimiFooterLine(line) {
+  return /^\s*[╰└─━═]{2,}/.test(line) ||
+    /^\s*(?:Ask When Needed|Never Ask)\b/i.test(line) ||
+    /^\s*context:\s*\d+%/i.test(line) ||
+    /^\s*[•●⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s*(?:Working|Thinking|Running)\b/i.test(line);
+}
+function inspectKimiComposer(pane) {
+  if (typeof pane !== 'string' || !pane.trim() || trustTitle.test(pane) || module.exports.promptText(pane)) {
+    return { focused: false, empty: false };
+  }
+  const lines = pane.split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const match = /^\s*│\s*>(.*)$/.exec(lines[i]);
+    if (!match) continue;
+    const first = match[1].replace(/\s*│\s*$/, '').trimEnd();
+    const parts = [first.replace(/^\s+/, '')];
+    for (let j = i + 1; j < lines.length; j++) {
+      if (isKimiFooterLine(lines[j])) break;
+      const cleaned = lines[j].replace(/^\s*│\s?/, '').replace(/\s*│\s*$/, '').trimEnd();
+      parts.push(cleaned);
+    }
+    while (parts.length > 1 && parts[parts.length - 1].trim() === '') parts.pop();
+    const raw = parts.join('\n').trim();
+    if (!raw) return { focused: true, empty: true };
+    if (/\[pasted(?:\s+content|\s+#\d+)?[^\]]*\]/i.test(raw)) {
+      return { focused: true, empty: false, pasteIndicator: true };
+    }
+    if (/…\s*$/.test(raw)) {
+      return { focused: true, empty: false };
+    }
+    return { focused: true, empty: false, draft: raw };
+  }
+  return { focused: false, empty: false };
+}
+function lastCompleteRowOffset(file) {
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile()) return null;
+    if (stat.size === 0) return { dev: stat.dev, ino: stat.ino, boundary_offset: 0 };
+    const chunkSize = 64 * 1024;
+    const buf = Buffer.alloc(Math.min(chunkSize, stat.size));
+    let pos = stat.size;
+    while (pos > 0) {
+      const start = Math.max(0, pos - buf.length);
+      const len = pos - start;
+      let read = 0;
+      while (read < len) {
+        const n = fs.readSync(fd, buf, read, len - read, start + read);
+        if (!n) break;
+        read += n;
+      }
+      const idx = buf.subarray(0, read).lastIndexOf(0x0a);
+      if (idx >= 0) return { dev: stat.dev, ino: stat.ino, boundary_offset: start + idx + 1 };
+      pos = start;
+    }
+    return { dev: stat.dev, ino: stat.ino, boundary_offset: 0 };
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) try { fs.closeSync(fd); } catch {}
+  }
+}
+function mapKimiTurnEnd(row, file) {
+  let event = { type: 'turn-ended', turn_id: row.turnId, transcript_path: file };
+  if (row.reason === 'cancelled') event.interrupted = true;
+  else if (row.reason === 'failed') {
+    let error = row.error, messages = [], codes = [];
+    if (typeof error === 'string') messages.push(error);
+    else for (let e = error; e && typeof e === 'object'; e = e.cause) { if (e.message) messages.push(String(e.message)); if (e.code) codes.push(String(e.code)); if (typeof e.cause === 'string') messages.push(e.cause); }
+    const message = (typeof error === 'object' && error?.code ? `[${error.code}] ` : '') + (messages.join(': ') || 'Kimi Code turn failed');
+    event = { ...event, type: codes.some(code => /rate_limit|quota/i.test(code)) || /quota|rate.?limit|429|too many requests/i.test(message) ? 'limit-hit' : 'turn-failed', error: message };
+  } else if (row.reason !== 'completed') event = { ...event, type: 'turn-failed', error: `Kimi Code turn ended (${row.reason})` };
+  return event;
+}
+async function scanKimiWire(file, expectedIdentity) {
+  const handle = await fsp.open(file, 'r').catch(() => null);
+  if (!handle) return null;
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile()) return null;
+    if (Number.isInteger(expectedIdentity?.dev) && stat.dev !== expectedIdentity.dev) return null;
+    if (Number.isInteger(expectedIdentity?.ino) && stat.ino !== expectedIdentity.ino) return null;
+    if (Number.isInteger(expectedIdentity?.boundary_offset) && stat.size < expectedIdentity.boundary_offset) return null;
+    const data = await handle.readFile();
+    const lastNl = data.lastIndexOf(0x0a);
+    if (lastNl < 0) return { stat, records: [], compatible: false };
+    const endOffset = lastNl + 1;
+    const records = [];
+    let start = 0;
+    while (start < endOffset) {
+      const nl = data.indexOf(0x0a, start);
+      if (nl < 0 || nl >= endOffset) break;
+      const raw = data.subarray(start, nl).toString('utf8').trim();
+      if (raw) {
+        try { records.push({ row: JSON.parse(raw), start, end: nl + 1 }); } catch {}
+      }
+      start = nl + 1;
+    }
+    const meta = records.find(r => r.row?.type === 'metadata')?.row;
+    const compatible = Boolean(meta && compatibleWire(meta));
+    return { stat, records, compatible };
+  } catch {
+    return null;
+  } finally {
+    await handle.close().catch(() => {});
+  }
+}
 async function findTranscript(session, dir) {
   if (session.source_transcript) return session.source_transcript;
   if (bindings.has(session)) return bindings.get(session);
@@ -222,18 +334,37 @@ const poller = {
     }
     return false;
   },
-  async turnPoller(cli) {
-    if (this.kimiPolling) return;
-    this.kimiPolling = true;
+  /**
+   * Narrow poller-to-service API:
+   * - `turnPoller.call(service, 'kimi', { sessionName? })`: when `sessionName` is
+   *   provided, targets that exact session (including `status === 'stopped'`) for
+   *   unread completion discovery without inventing a file binding or calling `fatalKimi`.
+   * - Calls `this.hook(session.name, event, { connectorCursor, stoppedReconcile? })`
+   *   with deterministic `event.source_id` (namespaced by session, launch, pane,
+   *   bound file dev/ino, row offset, and turnId) and `connectorCursor`:
+   *   `{ kimi_last_turn, kimi_offset, kimi_log_id, kimi_source_id, row_start, row_end, file, dev, ino }`.
+   *   T8's `hook()` may atomically persist `connectorCursor` and the prepared event;
+   *   legacy `hook()` callers that ignore the 3rd arg fall back to updating
+   *   `kimi_last_turn` / `kimi_offset` and calling `this.persistSessions()`.
+   */
+  async turnPoller(cli, options = {}) {
+    const targetName = typeof options?.sessionName === 'string' && options.sessionName ? options.sessionName : null;
+    if (!targetName && this.kimiPolling) return;
+    if (!targetName) this.kimiPolling = true;
     try {
-      for (const session of Object.values(this.sessions)) {
-        if (session.cli !== cli || session.status === 'stopped') continue;
-        if (session.end_reason) { await this.stopFatal(session); continue; }
-        if (session.status !== 'ready') continue;
+      const sessions = targetName
+        ? (this.sessions[targetName] ? [this.sessions[targetName]] : [])
+        : Object.values(this.sessions);
+      for (const session of sessions) {
+        const targetedStopped = Boolean(targetName && session.name === targetName && session.status === 'stopped');
+        if (session.cli !== cli) continue;
+        if (!targetedStopped && session.status === 'stopped') continue;
+        if (!targetedStopped && session.end_reason) { await this.stopFatal(session); continue; }
+        if (!targetedStopped && session.status !== 'ready') continue;
         const file = await this.bindTranscript(session);
-        if (session.end_reason) continue;
+        if (!targetedStopped && session.end_reason) continue;
         if (!file) {
-          if (Date.now() - Date.parse(session.ready_at) >= 120000) await this.fatalKimi(session, "Couldn't find Kimi Code's log for this session");
+          if (!targetedStopped && Date.now() - Date.parse(session.ready_at) >= 120000) await this.fatalKimi(session, "Couldn't find Kimi Code's log for this session");
           continue;
         }
         let data, stat, handle, ioError, otherError;
@@ -254,40 +385,71 @@ const poller = {
         }
         if (otherError) { this.log(otherError); continue; }
         if (ioError) {
-          if (session.kimi_missing_since === undefined) { session.kimi_missing_since = Date.now(); await this.persistSessions(); }
-          if (Date.now() - session.kimi_missing_since >= 30000) await this.fatalKimi(session, "Kimi Code's log for this session disappeared or was replaced");
+          if (!targetedStopped) {
+            if (session.kimi_missing_since === undefined) { session.kimi_missing_since = Date.now(); await this.persistSessions(); }
+            if (Date.now() - session.kimi_missing_since >= 30000) await this.fatalKimi(session, "Kimi Code's log for this session disappeared or was replaced");
+          }
           continue;
         }
         try {
           if (!data) {
-            await this.fatalKimi(session, "Kimi Code's log for this session disappeared or was replaced"); continue;
+            if (!targetedStopped) await this.fatalKimi(session, "Kimi Code's log for this session disappeared or was replaced");
+            continue;
           }
-          if (session.kimi_missing_since !== undefined) { delete session.kimi_missing_since; await this.persistSessions(); }
+          if (!targetedStopped && session.kimi_missing_since !== undefined) { delete session.kimi_missing_since; await this.persistSessions(); }
           const end = data.lastIndexOf(10);
           if (end < 0 || await this.spoolWaiting(session)) continue;
-          const rows = data.subarray(0, end + 1).toString('utf8').split('\n').map(line => { try { return JSON.parse(line); } catch { return null; } });
-          const turns = rows.filter(row => row?.type === 'turn.ended' && row.agentId === 'main' && Number.isInteger(row.turnId) && (session.kimi_last_turn === undefined || row.turnId > session.kimi_last_turn)).sort((a,b) => a.turnId-b.turnId);
+          const records = [];
+          let start = 0;
+          while (start <= end) {
+            const nl = data.indexOf(10, start);
+            if (nl < 0 || nl > end) break;
+            const raw = data.subarray(start, nl).toString('utf8').trim();
+            if (raw) {
+              try { records.push({ row: JSON.parse(raw), start: offset + start, end: offset + nl + 1 }); } catch {}
+            }
+            start = nl + 1;
+          }
+          const turns = records
+            .filter(rec => rec.row?.type === 'turn.ended' && rec.row.agentId === 'main' && Number.isInteger(rec.row.turnId) && (session.kimi_last_turn === undefined || rec.row.turnId > session.kimi_last_turn))
+            .sort((a, b) => a.row.turnId - b.row.turnId);
+          const launch = session.launch_id || session.instance_id || session.created_at || session.name;
+          const paneGen = session.pane_generation ?? 1;
           let handedOffAll = true;
-          for (const row of turns) {
+          for (let idx = 0; idx < turns.length; idx++) {
+            const { row, start: rowStart, end: rowEnd } = turns[idx];
             if (session.kimi_last_turn !== undefined && row.turnId <= session.kimi_last_turn) continue;
             if (await this.spoolWaiting(session)) { handedOffAll = false; break; }
-            let event = { type: 'turn-ended', turn_id: row.turnId, transcript_path: file };
-            if (row.reason === 'cancelled') event.interrupted = true;
-            else if (row.reason === 'failed') {
-              let error = row.error, messages = [], codes = [];
-              if (typeof error === 'string') messages.push(error);
-              else for (let e = error; e && typeof e === 'object'; e = e.cause) { if (e.message) messages.push(String(e.message)); if (e.code) codes.push(String(e.code)); if (typeof e.cause === 'string') messages.push(e.cause); }
-              const message = (typeof error === 'object' && error?.code ? `[${error.code}] ` : '') + (messages.join(': ') || 'Kimi Code turn failed');
-              event = { ...event, type: codes.some(code => /rate_limit|quota/i.test(code)) || /quota|rate.?limit|429|too many requests/i.test(message) ? 'limit-hit' : 'turn-failed', error: message };
-            } else if (row.reason !== 'completed') event = { ...event, type: 'turn-failed', error: `Kimi Code turn ended (${row.reason})` };
-            await this.hook(session.name, event);
-            session.kimi_last_turn = row.turnId;
+            const source_id = `kimi:${session.name}:${launch}:p${paneGen}:${stat.dev}:${stat.ino}:${rowStart}:${row.turnId}`;
+            const event = { ...mapKimiTurnEnd(row, file), source_id };
+            const isLast = idx === turns.length - 1;
+            const connectorCursor = {
+              kimi_last_turn: row.turnId,
+              kimi_offset: isLast ? offset + end + 1 : (session.kimi_offset || 0),
+              kimi_log_id: { dev: stat.dev, ino: stat.ino },
+              kimi_source_id: source_id,
+              row_start: rowStart,
+              row_end: rowEnd,
+              file,
+              dev: stat.dev,
+              ino: stat.ino,
+            };
+            await this.hook(session.name, event, {
+              connectorCursor,
+              ...(targetedStopped ? { stoppedReconcile: true } : {}),
+            });
+            if (session.kimi_last_turn === undefined || session.kimi_last_turn < row.turnId) {
+              session.kimi_last_turn = row.turnId;
+              await this.persistSessions();
+            }
+          }
+          if (handedOffAll && !await this.spoolWaiting(session) && (session.kimi_offset || 0) < offset + end + 1) {
+            session.kimi_offset = offset + end + 1;
             await this.persistSessions();
           }
-          if (handedOffAll && !await this.spoolWaiting(session)) { session.kimi_offset = offset + end + 1; await this.persistSessions(); }
         } catch (error) { this.log(error); }
       }
-    } finally { this.kimiPolling = false; }
+    } finally { if (!targetName) this.kimiPolling = false; }
   }
 };
 module.exports = {
@@ -385,4 +547,260 @@ module.exports = {
     return false;
   },
   async findTranscript(session, dir) { return findTranscript(session, dir); },
+  leadInputComposer(session, pane) {
+    return inspectKimiComposer(pane);
+  },
+  observeTerminalState(session, pane) {
+    const emptyPrompt = (scope = null) => ({
+      recognized: false,
+      scope,
+      request_id: null,
+      action: null,
+      allowed_actions: [],
+      action_keys: {},
+      action_visible: false,
+      authorized_keys: { confirm: [], cancel: [], amend: [] },
+    });
+    const isWorking = /^\s*[•●⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s*(?:Working|Thinking|Running)\b/im.test(String(pane || ''));
+    if (typeof pane !== 'string' || !pane.trim()) {
+      return { focus: 'unknown', prompt: emptyPrompt(), composer: { found: false, focused: false, empty: false } };
+    }
+    if (trustTitle.test(pane)) {
+      return { focus: 'modal', prompt: emptyPrompt(), composer: { found: false, focused: false, empty: false } };
+    }
+    if (!/│\s*>/.test(pane)) {
+      const rawLines = pane.split(/\r?\n/);
+      const nonEmpty = [];
+      for (let idx = 0; idx < rawLines.length; idx++) {
+        if (rawLines[idx].trim()) nonEmpty.push({ index: idx, line: rawLines[idx].trim().replace(/^[│\s]+|[│\s]+$/g, '') });
+      }
+      const lines = nonEmpty.slice(-15);
+      for (let i = 0; i < lines.length; i++) {
+        const title = lines[i].line.replace(/^[▶❯›]\s*/, '');
+        const plan = title.startsWith('Ready to build with this plan?');
+        const perm = /^(?:Run this command\?|Write this file\?|Apply these edits\?|Stop this task\?)/.test(title) || /^Approve [^\n?]+\?$/.test(title);
+        if (!plan && !perm) continue;
+        const scope = plan ? 'plan' : 'permission';
+        const block = lines.slice(i);
+        const options = [];
+        const selected = [];
+        for (const entry of block.slice(1)) {
+          const rawLine = entry.line;
+          const selMatch = /^[▶❯›]\s*(.+)$/.exec(rawLine);
+          const clean = (selMatch ? selMatch[1] : rawLine).replace(/^\d+\.\s*/, '').trim();
+          let action = null;
+          if (/^Approve once\b/i.test(clean)) action = 'approve_once';
+          else if (/^Approve for this session\b/i.test(clean)) action = 'approve_session';
+          else if (plan && /^Approve\b/i.test(clean)) action = 'approve';
+          else if (/^Reject\b/i.test(clean)) action = 'reject';
+          else if (plan && /^Revise plan\b/i.test(clean)) action = 'revise';
+          if (action) options.push(action);
+          if (selMatch) selected.push({ index: entry.index, line: rawLine, action });
+        }
+        if (selected.length !== 1 || !selected[0].action) {
+          return {
+            focus: 'prompt',
+            prompt: emptyPrompt(scope),
+            composer: { found: false, focused: false, empty: false },
+            ...(isWorking ? { run: { active: true } } : {}),
+          };
+        }
+        const allowed_actions = [...new Set(options)];
+        const selectedAction = selected[0].action;
+        const cancelKeys = allowed_actions.includes('reject') ? ['Escape'] : [];
+        const action_keys = { [selectedAction]: ['Enter', 'C-m'] };
+        if (cancelKeys.length) {
+          action_keys.reject = selectedAction === 'reject' ? ['Enter', 'C-m', 'Escape'] : ['Escape'];
+        }
+        return {
+          focus: 'prompt',
+          prompt: {
+            recognized: true,
+            scope,
+            request_id: null,
+            action: selectedAction,
+            allowed_actions,
+            action_keys,
+            action_visible: true,
+            action_line: selected[0].index,
+            content_text: block.map(entry => entry.line).join('\n'),
+            authorized_keys: { confirm: ['Enter', 'C-m'], cancel: cancelKeys, amend: [] },
+          },
+          composer: { found: false, focused: false, empty: false },
+          ...(isWorking ? { run: { active: true } } : {}),
+        };
+      }
+    }
+    const comp = inspectKimiComposer(pane);
+    if (comp.focused) {
+      return {
+        focus: 'composer',
+        prompt: emptyPrompt(),
+        composer: {
+          found: true,
+          focused: true,
+          empty: comp.empty,
+          ...(comp.draft !== undefined ? { draft_text: comp.draft } : {}),
+          ...(comp.pasteIndicator ? { paste_indicator: true } : {}),
+          idle_footer: !isWorking && /^\s*context:\s*\d+%/im.test(pane),
+        },
+        run: { active: isWorking },
+      };
+    }
+    return {
+      focus: 'unknown',
+      prompt: emptyPrompt(),
+      composer: { found: false, focused: false, empty: false },
+      ...(isWorking ? { run: { active: true } } : {}),
+    };
+  },
+  async leadInputBoundary(session, pane) {
+    const file = session?.source_transcript || await findTranscript(session, session?.account_dir);
+    if (!file || !session?.kimi_log_id) return null;
+    const pos = lastCompleteRowOffset(file);
+    if (!pos || pos.dev !== session.kimi_log_id.dev || pos.ino !== session.kimi_log_id.ino) return null;
+    return {
+      file,
+      dev: pos.dev,
+      ino: pos.ino,
+      boundary_offset: pos.boundary_offset,
+      kimi_session_id: session.kimi_session_id || null,
+      last_turn_id: Number.isInteger(session.kimi_last_turn) ? session.kimi_last_turn : null,
+      pane_generation: session.pane_generation ?? null,
+      created_at: new Date().toISOString(),
+    };
+  },
+  async leadInputEvidence(session, receipt, pane) {
+    if (!receipt || typeof receipt.text !== 'string' || !normalizeKimiText(receipt.text)) {
+      return { disposition: 'pending' };
+    }
+    const boundary = receipt.boundary;
+    const file = boundary?.file || null;
+    if (!file || !Number.isInteger(boundary?.dev) || !Number.isInteger(boundary?.ino) || !Number.isInteger(boundary?.boundary_offset)) {
+      return { disposition: 'pending' };
+    }
+    const scanned = await scanKimiWire(file, boundary);
+    if (!scanned || !scanned.compatible) return { disposition: 'pending' };
+    const needle = normalizeKimiText(receipt.text);
+    let promptOrdinal = 0;
+    const matches = [];
+    const endedTurns = new Map();
+    for (const rec of scanned.records) {
+      const row = rec.row;
+      if (row?.type === 'turn.prompt' && row.origin?.kind === 'user' && (row.agentId === undefined || row.agentId === 'main')) {
+        const turnId = Number.isInteger(row.turnId) ? row.turnId : promptOrdinal;
+        promptOrdinal += 1;
+        if (rec.start >= boundary.boundary_offset && normalizeKimiText(userPromptText(row.input)) === needle) {
+          matches.push({ turnId, offset: rec.start });
+        }
+      } else if (row?.type === 'turn.ended' && (row.agentId === undefined || row.agentId === 'main') && Number.isInteger(row.turnId)) {
+        endedTurns.set(String(row.turnId), row);
+      }
+    }
+    const uniqueTurns = [...new Set(matches.map(m => String(m.turnId)))];
+    if (uniqueTurns.length !== 1) return { disposition: 'pending' };
+    const matched = matches[0];
+    const endRow = endedTurns.get(String(matched.turnId));
+    const mapped = endRow ? mapKimiTurnEnd(endRow, file) : null;
+    return {
+      disposition: 'accepted',
+      turn_id: String(matched.turnId),
+      turn_state: endRow ? 'ended' : 'active',
+      transcript_record: { file, dev: scanned.stat.dev, ino: scanned.stat.ino, offset: matched.offset, turn_id: matched.turnId },
+      ...(endRow ? { reason: endRow.reason } : {}),
+      ...(mapped?.interrupted ? { interrupted: true } : {}),
+      ...(mapped?.type === 'limit-hit' ? { limit_hit: true, error: mapped.error } : {}),
+      ...(mapped?.type === 'turn-failed' ? { failed: true, error: mapped.error } : {}),
+    };
+  },
+  async leadInputTurn(session, pane, state) {
+    const targetTurnId = state?.turn_id !== undefined && state?.turn_id !== null ? String(state.turn_id) : null;
+    const boundary = state?.boundary || null;
+    const file = boundary?.file || state?.file || session?.source_transcript || null;
+    const expected = boundary ? { dev: boundary.dev, ino: boundary.ino } : session?.kimi_log_id;
+    if (!file || !expected) return { turn_id: targetTurnId, turn_state: 'unknown' };
+    const scanned = await scanKimiWire(file, expected);
+    if (!scanned || !scanned.compatible) return { turn_id: targetTurnId, turn_state: 'unknown' };
+    let promptOrdinal = 0;
+    const seenPrompts = new Set();
+    let activeTurnId = null;
+    let lastEndedTurnId = null;
+    const endedTurns = new Map();
+    for (const rec of scanned.records) {
+      const row = rec.row;
+      if (row?.type === 'turn.prompt' && row.origin?.kind === 'user' && (row.agentId === undefined || row.agentId === 'main')) {
+        const turnId = String(Number.isInteger(row.turnId) ? row.turnId : promptOrdinal);
+        promptOrdinal += 1;
+        seenPrompts.add(turnId);
+        activeTurnId = turnId;
+      } else if (row?.type === 'turn.ended' && (row.agentId === undefined || row.agentId === 'main') && Number.isInteger(row.turnId)) {
+        const turnId = String(row.turnId);
+        endedTurns.set(turnId, row);
+        lastEndedTurnId = turnId;
+        if (activeTurnId === turnId) activeTurnId = null;
+      }
+    }
+    const formatEnded = (tid, endRow) => {
+      const mapped = mapKimiTurnEnd(endRow, file);
+      return {
+        turn_id: tid,
+        turn_state: 'ended',
+        reason: endRow.reason,
+        ...(mapped.interrupted ? { interrupted: true } : {}),
+        ...(mapped.type === 'limit-hit' ? { limit_hit: true, error: mapped.error } : {}),
+        ...(mapped.type === 'turn-failed' ? { failed: true, error: mapped.error } : {}),
+      };
+    };
+    if (targetTurnId !== null) {
+      if (endedTurns.has(targetTurnId)) return formatEnded(targetTurnId, endedTurns.get(targetTurnId));
+      if (seenPrompts.has(targetTurnId) || activeTurnId === targetTurnId) return { turn_id: targetTurnId, turn_state: 'active' };
+      return { turn_id: targetTurnId, turn_state: 'unknown' };
+    }
+    if (activeTurnId !== null) return { turn_id: activeTurnId, turn_state: 'active' };
+    if (lastEndedTurnId !== null) return formatEnded(lastEndedTurnId, endedTurns.get(lastEndedTurnId));
+    return { turn_id: null, turn_state: 'unknown' };
+  },
+  async leadInputCompletion(session, event, state, pane) {
+    const rawTurnId = event?.turn_id ?? event?.turnId ?? state?.turn_id ?? null;
+    const eventTurnId = rawTurnId !== null && rawTurnId !== undefined ? String(rawTurnId) : null;
+    const boundary = state?.boundary || null;
+    const file = event?.transcript_path || boundary?.file || state?.file || session?.source_transcript || null;
+    const expected = boundary ? { dev: boundary.dev, ino: boundary.ino } : session?.kimi_log_id;
+    if (!file || !expected || eventTurnId === null) {
+      return { turn_id: eventTurnId, disposition: 'pending', reason: 'missing_evidence' };
+    }
+    const scanned = await scanKimiWire(file, expected);
+    if (!scanned || !scanned.compatible) {
+      return { turn_id: eventTurnId, disposition: 'pending', reason: 'file_mismatch' };
+    }
+    let promptOrdinal = 0;
+    const seenPrompts = new Set();
+    const endedTurns = new Map();
+    for (const rec of scanned.records) {
+      const row = rec.row;
+      if (row?.type === 'turn.prompt' && row.origin?.kind === 'user' && (row.agentId === undefined || row.agentId === 'main')) {
+        const turnId = String(Number.isInteger(row.turnId) ? row.turnId : promptOrdinal);
+        promptOrdinal += 1;
+        seenPrompts.add(turnId);
+      } else if (row?.type === 'turn.ended' && (row.agentId === undefined || row.agentId === 'main') && Number.isInteger(row.turnId)) {
+        endedTurns.set(String(row.turnId), row);
+      }
+    }
+    const endRow = endedTurns.get(eventTurnId);
+    if (endRow) {
+      const mapped = mapKimiTurnEnd(endRow, file);
+      return {
+        turn_id: eventTurnId,
+        disposition: 'terminal',
+        reason: endRow.reason,
+        ...(mapped.interrupted ? { interrupted: true } : {}),
+        ...(mapped.type === 'limit-hit' ? { limit_hit: true, error: mapped.error } : {}),
+        ...(mapped.type === 'turn-failed' ? { failed: true, error: mapped.error } : {}),
+      };
+    }
+    if (seenPrompts.has(eventTurnId)) {
+      return { turn_id: eventTurnId, disposition: 'pending', reason: 'turn_active' };
+    }
+    return { turn_id: eventTurnId, disposition: 'pending', reason: 'unconfirmed' };
+  },
 };

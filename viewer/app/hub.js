@@ -180,6 +180,7 @@ class Hub {
     launch('privateSecretPromise', () => require('./private-secrets.js').reconcileAll(this));
     await this.pollWaiting();
     await this.expireCommands();
+    await sessions.reconcileStartup(this);
     await sessions.retryWaiting(this);
   }
 
@@ -337,6 +338,7 @@ class Hub {
   sendNow(id, at) { return this.withThread(id, async () => { const thread = await this.thread(id); handoff.refuseFrozen(this, thread); return sessions.sendNow(this, thread, String(at || '')); }); }
   deliver(thread, name, options) { return sessions.deliver(this, thread, sessions.session(thread, name), options); }
   appendSent(thread, entries) { return this.state.appendSent(thread.id, entries); }
+  readSent(thread) { return this.state.readSent(thread.id); }
   async event(payload) { const receivedAt = new Date().toISOString(); const result = await this.withThread(payload.thread_id, () => sessions.event(this, payload, receivedAt)); if (payload.reading && !result.duplicate) await sessions.retryWaiting(this); return result; }
   async sessionRequest(payload) {
     const thread = await threads.threadBySession(this, payload.calling_session);
@@ -452,8 +454,26 @@ class Hub {
     await require('./live-restart.js').reconcileThread(this, id);
     return this.withCoordinatedThread(id, async () => {
       const projectLead = require('./project-lead.js');
+      const leadInput = require('./lead-input.js');
+      const before = await this.thread(id);
+      const preserved = [];
+      for (const s of before.sessions || []) {
+        if (s.role !== 'lead' || s.live) continue;
+        const raw = (s.queue?.length ? s.queue : before.queues?.[s.name]) || [];
+        const unresolved = raw.filter((entry) => leadInput.shouldPreserveOnEndedLead(entry, s));
+        if (unresolved.length) preserved.push({ sessionName: s.name, unresolved });
+      }
+      this._restartPreserved ||= new Map();
+      if (preserved.length) this._restartPreserved.set(id, preserved);
       try {
         const lead = await threads.restartLead(this, id, by);
+        if (preserved.length) {
+          const fresh = await this.thread(id);
+          const newLead = (fresh.sessions || []).find((s) => s.name === lead?.name);
+          if (newLead && sessions.restoreUnresolvedEntriesToOriginals(this, fresh, newLead)) {
+            await this.save(fresh);
+          }
+        }
         await projectLead.recordStart(this, id, null);
         return lead;
       } catch (error) {
@@ -461,6 +481,8 @@ class Hub {
         const current = await this.thread(id);
         if (!current.sessions.some((item) => item.role === 'lead' && item.live)) await projectLead.recordStart(this, id, error);
         throw error;
+      } finally {
+        this._restartPreserved.delete(id);
       }
     });
   }

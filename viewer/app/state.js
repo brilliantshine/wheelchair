@@ -466,6 +466,27 @@ class State {
     );
   }
 
+  async readSent(id) {
+    try {
+      const file = this.sentPath(id);
+      if ((await fs.stat(file)).size === 0) return [];
+      const raw = await fs.readFile(file, 'utf8');
+      const entries = [];
+      for (const line of raw.split('\n')) {
+        if (!line.trim()) continue;
+        try {
+          entries.push(JSON.parse(line));
+        } catch {
+          // Ignore an incomplete trailing line if a crash occurred mid-append.
+        }
+      }
+      return entries;
+    } catch (error) {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    }
+  }
+
   async thread(id) {
     const thread = await this._readThreadJson(this.threadPath(id));
     if (!thread) throw appError(404, 'thread not found');

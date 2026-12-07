@@ -11,7 +11,7 @@ const multi = require('./multi-repo.js');
 const completion = require('./completion-merges.js');
 const status = require('./status.js');
 const { truncateTitle } = require('./card.js');
-const { publicSession, startSession, newSessionName, deliver } = require('./sessions.js');
+const { publicSession, startSession, newSessionName, deliver, confirmOriginalStopped } = require('./sessions.js');
 const { check: readyCheck, same: sameReady } = require('./ready.js');
 
 const SAVED_IDEA = '(saved from the New thread screen)';
@@ -332,7 +332,8 @@ function buildRestartContext(thread, by, queued = []) {
     ...((thread.stub && !thread.parent) ? { stub_summary: `${SAVED_IDEA}\n${thread.context}` } : thread.context ? { stub_summary: thread.context } : {}),
     recent_messages: (thread.sent || [])
       .filter((message) => message.source === 'user' || message.source === 'card')
-      .slice(-20),
+      .slice(-20)
+      .map(({ receipt_binding, transcript_record, ...message }) => message),
   };
   if (by === 'assistant') state.by = 'assistant';
   const unacknowledged = queued.filter((message) => message.submit_id).map((message) => ({ id: message.id, at: message.at, text: message.text }));
@@ -386,7 +387,9 @@ function endedLeadQueueItems(thread, session) {
 }
 
 function migrateEndedLeadQueues(hub, thread, targetLead, by = null) {
-  const endedLeads = thread.sessions.filter((session) => session.role === 'lead' && !session.live && session.name !== targetLead.name);
+  const { hasInheritedPermissionHold } = require('./lead-input.js');
+  const endedLeads = thread.sessions.filter((session) => session.role === 'lead'
+    && !session.live && session.name !== targetLead.name && !hasInheritedPermissionHold(thread, session));
   const endedLeadNames = new Set(endedLeads.map((session) => session.name));
   const endedQueues = endedLeads.map((session) => endedLeadQueueItems(thread, session));
   thread.queues ||= {};
@@ -416,7 +419,8 @@ function migrateEndedLeadQueues(hub, thread, targetLead, by = null) {
 
 async function restartLead(hub, id, by, options = {}) {
   const thread = await hub.thread(id);
-  if (require('./live-restart.js').isPending(thread)) throw appError(409, 'A lead restart is already in progress');
+  const liveRestart = require('./live-restart.js');
+  if (liveRestart.isPending(thread)) throw appError(409, 'A lead restart is already in progress');
   if (!thread.assistant) await require('./settings.js').projectAdmission(hub, thread.machine, thread.project);
   if ((by === 'assistant' || thread.package_of) && thread.archived) throw appError(409, 'this thread is archived');
   require('./handoff.js').refuseFrozen(hub, thread);
@@ -425,6 +429,18 @@ async function restartLead(hub, id, by, options = {}) {
   if (liveLead) {
     throw appError(409, 'lead is still live');
   }
+  const leadInput = require('./lead-input.js');
+  const inheritedPermissionHolds = thread.sessions.filter((session) => leadInput.hasInheritedPermissionHold(thread, session)
+    && !liveRestart.isEndedRestartIdentity(thread, session.name));
+  for (const session of inheritedPermissionHolds) {
+    if (!(await confirmOriginalStopped(hub, thread, session))) {
+      throw appError(409, `cannot confirm ${session.name} stopped; try again`);
+    }
+  }
+  for (const session of inheritedPermissionHolds) {
+    liveRestart.closeSessionHolds(thread, session.name);
+  }
+  if (inheritedPermissionHolds.length) await hub.save(thread);
   if (thread.checkout_sha && thread.worktree) {
     try {
       const inspected = await hub.client.handoff(thread.machine, { action: 'inspect', thread_id: thread.id, project: thread.project, branch: `wc/${thread.id}`, head: thread.checkout_sha, slug: thread.slug, worktree: thread.worktree });
@@ -441,7 +457,8 @@ async function restartLead(hub, id, by, options = {}) {
       const killed = await hub.client.handoff(thread.machine, { action: 'kill', thread_id: thread.id, names });
       if ((killed.names || []).some((name) => names.includes(name))) throw appError(409, 'The previous agent is still stopping; try again in a minute');
     }
-    const ended = thread.sessions.filter((session) => session.role === 'lead' && !session.live);
+    const ended = thread.sessions.filter((session) => session.role === 'lead'
+      && !session.live && !leadInput.hasInheritedPermissionHold(thread, session));
     const sessionNames = new Set(thread.sessions.map((session) => session.name));
     const extraQueueNames = [...new Set([...names, ...Object.keys(thread.queues || {})])]
       .filter((name) => isExactLeadName(name) && !sessionNames.has(name));
@@ -480,7 +497,9 @@ async function restartLead(hub, id, by, options = {}) {
     role: 'lead', cli: thread.cli, brief: '', tier: 'top', worktree: thread.worktree, branch: thread.branch,
     ...(!thread.worktree && thread.checkout_sha ? { from_remote_branch: { sha: thread.checkout_sha } } : {}),
   });
-  const endedLeads = thread.sessions.filter((session) => session.role === 'lead' && !session.live);
+  liveRestart.settleReplacedPermissionHolds(thread, lead);
+  const endedLeads = thread.sessions.filter((session) => session.role === 'lead'
+    && !session.live && !leadInput.hasInheritedPermissionHold(thread, session));
   // Move, not copy: each ended lead's waiting messages go to the new lead once, and an older
   // restart's context note is dropped because the fresh one below replaces it.
   const queued = mergeQueuesByHead(endedLeads.map((session) => endedLeadQueueItems(thread, session)));
@@ -491,6 +510,7 @@ async function restartLead(hub, id, by, options = {}) {
   const activeSignInCardId = lead.status === 'waiting' ? lead.sign_in_request?.card_id : null;
   if (special(thread) && !(options.silent === true && thread.project_lead)) for (const card of thread.cards) {
     if (card.id === activeSignInCardId) continue;
+    if (thread.sessions.some((session) => session.needs_card === card.id && leadInput.hasInheritedPermissionHold(thread, session))) continue;
     if (['question', 'needs'].includes(card.kind) && !card.answered && !card.retracted_at && !card.replaced) require('./cards.js').retractCard(card, 'app', thread.project_lead ? 'The project lead restarted' : 'The assistant restarted');
   }
   // The restart is the answer to every "Sessions ended" card the dead leads left open.
@@ -506,7 +526,10 @@ async function restartLead(hub, id, by, options = {}) {
   return lead;
 }
 
+const DEFINITIVE_PRE_CLEANUP_REFUSAL = new Set([400, 401, 403, 404, 409, 422]);
+
 async function archive(hub, id, by) {
+  const leadInput = require('./lead-input.js');
   let thread = await hub.thread(id);
   if (require('./live-restart.js').isPending(thread)) throw appError(409, 'A lead restart is in progress. Wait for it to finish before archiving.');
   if (special(thread)) throw appError(409, thread.project_lead ? "a project lead can't be archived" : "the assistant can't be archived");
@@ -516,6 +539,8 @@ async function archive(hub, id, by) {
   const now = hub.now ? hub.now() : Date.now();
   if (commands.some(card => card.state === 'starting' && typeof card.starting_at === 'number' && now - card.starting_at < (hub.commandStartingCutoffMs ?? COMMAND_STARTING_CUTOFF_MS))) throw appError(409, 'A command may still be starting. Wait for it to finish or confirm its state before archiving.');
   if (require('./private-secrets.js').hasUnresolvedRequest(thread)) throw appError(409, 'A private secret request is still unresolved. Wait for it to finish or cancel it before archiving.');
+  const deliveryBlock = leadInput.archiveBlockReason(thread);
+  if (deliveryBlock) throw appError(409, deliveryBlock);
   const leads = new Set((thread.sessions || []).filter((s) => ['lead', 'sub-lead'].includes(s.role)).map((s) => s.name));
   const keep = [...new Set((thread.cards || []).filter((c) => ['file', 'image'].includes(c.kind) && !c.retracted_at && leads.has(c.session) && typeof c.file === 'string').map((c) => c.file))];
   const asideTurnIds = [...new Set([
@@ -537,29 +562,50 @@ async function archive(hub, id, by) {
     }
     await hub.save(thread);
   }
+  const machineStatus = await hub.call(thread.machine, '/v1/status', 'GET', undefined, 5000).catch(() => null);
+  const machineProtectsArchive = machineStatus?.lead_input_protocol === 1;
   let archivePromise;
+  let holdId = null;
   if (thread.package) {
     const packages = require('./packages.js');
     const dispatchArchive = await hub.prepareCall(thread.machine, '/v1/archive', 'POST', archiveBody, 30000);
     await packages.recompute(hub, thread);
     thread = await hub.thread(id);
-    await hub.state.withSettingsLock(async () => {
-      const map = new Map((await hub.allThreads()).map(t => [t.id, t]));
-      const states = packages.itemStates(thread, map);
-      if (states.some(i => i.owned && !['merged', 'archived'].includes(i.state))) {
-        throw appError(409, 'parts are still running: archive or merge them first');
-      }
-      const fullyEligible = thread.package.rev === thread.package.confirmed_rev && states.length > 0 && states.every(i => ['merged', 'archived'].includes(i.state));
-      if (fullyEligible && (!packages.effectiveFinishedAt(thread, map) || !packages.hasClosing(thread))) {
-        throw appError(409, "the coordinator hasn't posted its closing summary yet");
-      }
-      // Machine lookup and authentication are complete. Invocation starts the HTTP request here.
-      archivePromise = dispatchArchive();
-    });
+    if (!machineProtectsArchive) holdId = await leadInput.beginArchiveInputHold(hub, thread);
+    let dispatched = false;
+    try {
+      await hub.state.withSettingsLock(async () => {
+        thread = await hub.thread(id);
+        const map = new Map((await hub.allThreads()).map(t => [t.id, t]));
+        const states = packages.itemStates(thread, map);
+        if (states.some(i => i.owned && !['merged', 'archived'].includes(i.state))) {
+          throw appError(409, 'parts are still running: archive or merge them first');
+        }
+        const fullyEligible = thread.package.rev === thread.package.confirmed_rev && states.length > 0 && states.every(i => ['merged', 'archived'].includes(i.state));
+        if (fullyEligible && (!packages.effectiveFinishedAt(thread, map) || !packages.hasClosing(thread))) {
+          throw appError(409, "the coordinator hasn't posted its closing summary yet");
+        }
+        // Machine lookup and authentication are complete. Invocation starts the HTTP request here.
+        archivePromise = dispatchArchive();
+        dispatched = true;
+      });
+    } catch (error) {
+      if (holdId && !dispatched) await leadInput.clearArchiveInputHold(hub, thread, holdId);
+      throw error;
+    }
   } else {
+    if (!machineProtectsArchive) holdId = await leadInput.beginArchiveInputHold(hub, thread);
     archivePromise = hub.call(thread.machine, '/v1/archive', 'POST', archiveBody, 30000);
   }
-  const result = await archivePromise;
+  let result;
+  try {
+    result = await archivePromise;
+  } catch (error) {
+    if (holdId && DEFINITIVE_PRE_CLEANUP_REFUSAL.has(error.status) && error.pre_cleanup !== false) {
+      await leadInput.clearArchiveInputHold(hub, thread, holdId);
+    }
+    throw error;
+  }
   const stoppedTurns = new Set(Array.isArray(result?.aside_turns_stopped) ? result.aside_turns_stopped : []);
   if (thread.package && !thread.package.finished_at) thread.package.stopped_at ||= new Date().toISOString();
   for (const aside of thread.asides || []) {
@@ -586,7 +632,8 @@ async function archive(hub, id, by) {
     require('./cards.js').addCard(thread, { kind: 'needs', title: 'Archive waiting for a session to stop', body: `Waiting for ${names} to stop on ${thread.machine}. Archive again to retry.` }, { system: true });
     thread.archived = false;
     delete thread.archived_at;
-    await hub.save(thread);
+    if (holdId) await leadInput.clearArchiveInputHold(hub, thread, holdId);
+    else await hub.save(thread);
     return result;
   }
   const rebases = (result.kept || []).filter((item) => item.reason === 'rebase in progress');
@@ -604,7 +651,8 @@ async function archive(hub, id, by) {
     }
     thread.archived = false;
     delete thread.archived_at;
-    await hub.save(thread);
+    if (holdId) await leadInput.clearArchiveInputHold(hub, thread, holdId);
+    else await hub.save(thread);
     return result;
   }
   for (const card of thread.cards) {
@@ -621,7 +669,8 @@ async function archive(hub, id, by) {
   for (const session of thread.sessions) { session.live = false; session.ended_at ||= new Date().toISOString(); }
   require('./sessions.js').refreshProjectTools(thread);
   require('./peer-log.js').dropHeld(thread);
-  await hub.save(thread);
+  if (holdId) await leadInput.clearArchiveInputHold(hub, thread, holdId);
+  else await hub.save(thread);
   return result;
 }
 
@@ -1215,6 +1264,8 @@ module.exports = {
   press,
   publicSession,
   restartLead,
+  buildRestartContext,
+  filterLeadQueueItems,
   migrateEndedLeadQueues,
   threadBySession,
 };

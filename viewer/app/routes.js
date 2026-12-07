@@ -1353,32 +1353,105 @@ async function handleSessions(hub, request, response, bits, body) {
       if (error.status === 404) throw appError(403, 'session is read-only');
       throw error;
     }
-    const result = await hub.withThread(thread.id, async () => {
+    const outcome = await hub.withThread(thread.id, async () => {
       const current = await hub.thread(thread.id);
       require('./handoff.js').refuseFrozen(hub, current);
+      const leadInput = require('./lead-input.js');
       const keys = String(body.keys || '');
+      const keyInfo = {
+        keys,
+        ...(body.permission_prompt && typeof body.permission_prompt === 'object' ? { permission_prompt: body.permission_prompt } : {}),
+        ...(body.interrupt && typeof body.interrupt === 'object' ? { interrupt: body.interrupt } : {}),
+      };
+      const targetSession = (current.sessions || []).find((s) => s.name === bits[1]);
+      let pendingLegacyPrompt = false;
+      if (targetSession && targetSession.role === 'lead' && targetSession._lead_input_enrollment?.state === 'pending' && leadInput.isEnrollableLead(current, targetSession)) {
+        const reserved = targetSession._lead_input_enrollment;
+        const reconciled = await leadInput.reconcilePendingEnrollment(hub, current, targetSession);
+        const status = reconciled.status;
+        // A legacy prompt may have opened after the reservation was saved. Only
+        // its untagged keys can clear the hold that prevents enrollment.
+        pendingLegacyPrompt = reconciled.mode === 'deferred'
+          && status?.protocol === 1 && status.enrolled === false
+          && typeof reserved.id === 'string' && Boolean(reserved.id)
+          && reserved.session === targetSession.name
+          && reserved.session_instance != null && status.session_instance === reserved.session_instance
+          && reserved.pane_generation != null && status.pane_generation === reserved.pane_generation
+          && (reserved.account == null || status.account === reserved.account)
+          && (status.enrollment_id == null || status.enrollment_id === reserved.id)
+          && targetSession.permission_open === true && !targetSession._prompt_guard
+          && !Object.hasOwn(body, 'permission_prompt') && !Object.hasOwn(body, 'interrupt')
+          && !current._archive_input_hold
+          && !leadInput.hasUnresolvedSessionReceipt(current, targetSession)
+          && !leadInput.hasBufferedDraft(targetSession);
+        if (reconciled.mode !== 'enrolled' && !pendingLegacyPrompt) {
+          return { status: 409, body: { error: 'Lead input enrollment is still settling; retry once settled.' } };
+        }
+        if (reconciled.mode === 'enrolled' && targetSession.permission_open && !targetSession._prompt_guard
+            && !Object.hasOwn(body, 'permission_prompt')) {
+          return { status: 409, body: { error: 'Lead input enrollment is still settling; retry once settled.' } };
+        }
+      }
+      const gate = leadInput.canSendBrowserKey(current, bits[1], keyInfo);
+      const hasScopedPermissionPrompt = Boolean(
+        keyInfo.permission_prompt
+        && typeof keyInfo.permission_prompt.id === 'string' && keyInfo.permission_prompt.id
+        && typeof keyInfo.permission_prompt.action === 'string' && keyInfo.permission_prompt.action,
+      );
+      if (!gate.ok && !(pendingLegacyPrompt && gate.pending_enrollment === true) && !(gate.owned_draft === true && hasScopedPermissionPrompt)) {
+        return {
+          status: gate.status || 409,
+          body: {
+            error: gate.error || 'browser key blocked',
+            ...(gate.guidance ? { guidance: gate.guidance } : {}),
+            ...(gate.owned_draft !== undefined ? { owned_draft: gate.owned_draft } : {}),
+          },
+        };
+      }
+      const enrolled = Boolean(gate.enrolled || targetSession?._lead_input_enrollment?.state === 'committed');
       const isSubmitKey = keys === 'Enter' || keys === 'C-m';
       let sent;
-      try {
-        sent = await hub.call(
-          current.machine,
-          `/v1/sessions/${encoded}/keys`,
-          'POST',
-          { keys },
-        );
-      } catch (error) {
-        if (isSubmitKey) {
-          const target = hub.session(current, bits[1]);
-          if (target.managed_turn_generation !== undefined) {
-            delete target.managed_turn_generation;
-            await hub.save(current);
+      if (typeof hub.client?.passThrough === 'function' && !Object.hasOwn(hub, 'call')) {
+        let machineResult;
+        try {
+          machineResult = await hub.client.passThrough(current.machine, `/v1/sessions/${encoded}/keys`, 'POST', keyInfo);
+        } catch (error) {
+          if (!enrolled && isSubmitKey) {
+            const target = hub.session(current, bits[1]);
+            if (target.managed_turn_generation !== undefined) {
+              delete target.managed_turn_generation;
+              await hub.save(current);
+            }
           }
+          throw error;
         }
-        throw error;
+        if (machineResult.status < 200 || machineResult.status >= 300) {
+          if (!enrolled && isSubmitKey) {
+            const target = hub.session(current, bits[1]);
+            if (target.managed_turn_generation !== undefined) {
+              delete target.managed_turn_generation;
+              await hub.save(current);
+            }
+          }
+          return { status: machineResult.status || 502, body: machineResult.body || { error: 'machine refused request' } };
+        }
+        sent = machineResult.body;
+      } else {
+        try {
+          sent = await hub.call(current.machine, `/v1/sessions/${encoded}/keys`, 'POST', keyInfo);
+        } catch (error) {
+          if (!enrolled && isSubmitKey) {
+            const target = hub.session(current, bits[1]);
+            if (target.managed_turn_generation !== undefined) {
+              delete target.managed_turn_generation;
+              await hub.save(current);
+            }
+          }
+          throw error;
+        }
       }
-      if (isSubmitKey) {
+      if (!enrolled && isSubmitKey && sent?.noop !== true && sent?.no_turn_change !== true) {
         const target = hub.session(current, bits[1]);
-        if (sent?.noop === true) return sent;
         let changed = false;
         if (target.managed_turn_generation !== undefined) {
           delete target.managed_turn_generation;
@@ -1391,9 +1464,9 @@ async function handleSessions(hub, request, response, bits, body) {
         }
         if (changed) await hub.save(current);
       }
-      return sent;
+      return { status: 200, body: sent };
     });
-    return send(response, 200, result);
+    return send(response, outcome.status, outcome.body);
   }
   throw appError(404, 'route not found');
 }

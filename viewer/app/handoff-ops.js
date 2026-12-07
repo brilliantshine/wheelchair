@@ -25,6 +25,8 @@ async function checked(hub, thread, action, fields) {
 }
 async function preclaim(hub, thread, parent) {
   if (require('./live-restart.js').isPending(thread)) throw new Error('A lead restart is in progress');
+  const deliveryBlock = require('./lead-input.js').handoffBlockReason(thread);
+  if (deliveryBlock) throw new Error(deliveryBlock);
   const branch = `wc/${thread.id}`;
   const inspect = await checked(hub, thread, 'inspect', { branch, head: parent, ...(thread.slug ? { slug: thread.slug } : {}), ...(thread.worktree ? { worktree: thread.worktree } : {}) });
   if (inspect.worktree_exists) {

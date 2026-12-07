@@ -173,3 +173,9 @@ for (const forced of [false, true]) test(`Pi startup download delivers queued fi
     for (const [key, value] of Object.entries(old)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
   }
 });
+
+test('Pi remains on the legacy delivery path without leadInput receipt helpers', () => {
+  for (const name of ['leadInputComposer', 'leadInputBoundary', 'leadInputEvidence', 'leadInputTurn', 'leadInputCompletion']) {
+    assert.equal(pi[name], undefined);
+  }
+});

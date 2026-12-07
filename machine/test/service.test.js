@@ -843,13 +843,14 @@ async function withEnv(vars, body) {
 const agentHeader = token => ({ 'x-wheelchair-session-token': token });
 
 test('a relayed permission prompt is reported cleared when the pane shows input again', async () => {
-  const hub = await hubServer(); const env = await service(await temp(), { pane: 'Do you want to proceed?\n❯ 1. Yes\n', config: { hub_url: hub.url } }); try {
+  const hub = await hubServer(200, { answer: { applied: true } }); const env = await service(await temp(), { pane: 'Do you want to proceed?\n❯ 1. Yes\n', config: { hub_url: hub.url } }); try {
     await start(env); const session = env.instance.sessions['wc-t-lead']; session.status = 'ready';
     await api(env, 'POST', '/v1/agent/hooks', { type: 'prompt', notification_type: 'permission_prompt' }, agentHeader('alpha'));
     assert.equal(session.prompt_open, true);
     await env.instance.pollReadiness();
     assert.equal(hub.calls.filter(call => call.body.includes('prompt-cleared')).length, 0);
     await write(env.fake.pane, readyClaude); await env.instance.pollReadiness();
+    await env.instance.drainSpool('events');
     const cleared = hub.calls.filter(call => call.body.includes('prompt-cleared'));
     assert.equal(cleared.length, 1); assert.equal(JSON.parse(cleared[0].body).session, 'wc-t-lead'); assert.equal(session.prompt_open, false);
     await env.instance.pollReadiness();
