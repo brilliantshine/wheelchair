@@ -96,9 +96,12 @@ async function sessionChatItemsWithProof(hub, thread, session) {
       return { items: entry.parsed, proved: true };
     }
     const adapter = connectors.manifest(session.cli) && connectors.hub(session.cli);
+    const fullRoute = adapter?.createChatState ? route + '?tail=1' : route;
     const tailSeed = entry?.state && entry.parsedKey === parsedKey && entry.gen && Number.isSafeInteger(entry.end) ? entry : null;
-    const known = entry?.gen && entry.parsedKey === parsedKey ? `?known=${encodeURIComponent(`${entry.gen}:${entry.end}`)}${tailSeed ? `&tail=1&offset=${entry.end}` : ''}` : '';
-    let result = await hub.call(thread.machine, route + known, 'GET');
+    const conditional = entry?.gen && entry.parsedKey === parsedKey
+      ? route + `?known=${encodeURIComponent(`${entry.gen}:${entry.end}`)}${adapter?.createChatState ? '&tail=1' : ''}${tailSeed ? `&offset=${entry.end}` : ''}`
+      : fullRoute;
+    let result = await hub.call(thread.machine, conditional, 'GET');
     if (result?.unchanged) {
       const current = store.get(key);
       if (
@@ -118,7 +121,7 @@ async function sessionChatItemsWithProof(hub, thread, session) {
         if (ended) endedCheckedAt.set(current, now());
         return { items: current.parsed, proved: true };
       }
-      result = await hub.call(thread.machine, route, 'GET');
+      result = await hub.call(thread.machine, fullRoute, 'GET');
     }
     if (typeof result?.data === 'string' && tailSeed && result.start !== 0) {
       const current = store.get(key);
@@ -136,7 +139,7 @@ async function sessionChatItemsWithProof(hub, thread, session) {
         if (ended) endedCheckedAt.set(stored, now());
         return { items: parsed, proved: true };
       }
-      result = await hub.call(thread.machine, route, 'GET');
+      result = await hub.call(thread.machine, fullRoute, 'GET');
     }
     if (typeof result?.data === 'string') {
       if (result.start !== 0 && result.start !== undefined) throw new Error('unproven transcript range');
