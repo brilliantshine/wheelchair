@@ -253,6 +253,16 @@ function advanceManagedScan(scan, textDigest, key, options = {}) {
 
 function createManagedTurnHelpers({ usageFrom }) {
   return {
+    structuredStopGuard(evidence) {
+      if (!evidence.file || !Number.isInteger(evidence.dev) || !Number.isInteger(evidence.ino)
+        || !Number.isInteger(evidence.terminal_offset)) return null;
+      return {
+        file: evidence.file, dev: evidence.dev, ino: evidence.ino,
+        boundary_offset: evidence.terminal_offset, scan_offset: evidence.terminal_offset,
+        status: 'scanning', first_candidate_turn_id: evidence.turn_id,
+        matched_turn_id: evidence.turn_id, matched_start: true, matched_user: true, matched_end: true,
+      };
+    },
     managedTurnBaseline(session, pane, text, key) {
       if (!session?.codex_thread_id || !session?.source_transcript) return null;
       if (!isCodexIdleReady(pane)) return null;
