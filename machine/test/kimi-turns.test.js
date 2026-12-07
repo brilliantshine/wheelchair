@@ -348,3 +348,76 @@ test('unchanged Kimi copy does not read source content or persist', async () => 
   try { assert.deepEqual(await machine.copyTranscriptNow(session, file), { offset: session.transcript_source.offset, lines: [] }); }
   finally { promises.open = open; machine.persistSessions = persist; }
 });
+
+test('Kimi leadInputComposer, leadInputBoundary, leadInputEvidence, leadInputTurn, and leadInputCompletion distinguish verified evidence from uncertain signals', async () => {
+  const { machine, session, log, metadata, prompt } = setup();
+  // Composer checks
+  assert.deepEqual(kimi.leadInputComposer(session, '│ >\nAsk When Needed\ncontext: 0%\n'), { focused: true, empty: true });
+  assert.deepEqual(kimi.leadInputComposer(session, '│ > hello kimi\ncontext: 0%\n'), { focused: true, empty: false, draft: 'hello kimi' });
+  assert.deepEqual(kimi.leadInputComposer(session, '│ > [Pasted Content 2000 chars]\ncontext: 0%\n'), { focused: true, empty: false, pasteIndicator: true });
+  assert.deepEqual(kimi.leadInputComposer(session, '│ > clipped…\ncontext: 0%\n'), { focused: true, empty: false });
+  assert.deepEqual(kimi.leadInputComposer(session, '▶ Run this command?\n▶ 1. Approve once\n  2. Reject\n'), { focused: false, empty: false });
+
+  // Unbound session returns null boundary
+  assert.equal(await kimi.leadInputBoundary(session, '│ >\ncontext: 0%\n'), null);
+
+  const file = log('ev', [metadata, prompt(session.name), { type: 'turn.ended', agentId: 'main', turnId: 0, reason: 'completed' }]);
+  await machine.bindTranscript(session);
+  const boundary = await kimi.leadInputBoundary(session, '│ >\ncontext: 0%\n');
+  assert.equal(boundary.file, file);
+  assert.equal(boundary.boundary_offset, fs.statSync(file).size);
+
+  // Negatives: pre-boundary role message, subagent prompt, non-user origin, working pane without wire prompt
+  assert.deepEqual(
+    await kimi.leadInputEvidence(session, { text: `[wc:role] Role: worker\nSession: ${session.name}`, boundary }, '• Working\n'),
+    { disposition: 'pending' }
+  );
+  fs.appendFileSync(file, [
+    JSON.stringify({ type: 'turn.prompt', agentId: 'sub', origin: { kind: 'user' }, input: [{ type: 'text', text: 'queued lead message' }] }),
+    JSON.stringify({ type: 'turn.prompt', agentId: 'main', origin: { kind: 'system' }, input: [{ type: 'text', text: 'queued lead message' }] }),
+  ].join('\n') + '\n');
+  assert.deepEqual(
+    await kimi.leadInputEvidence(session, { text: 'queued lead message', boundary }, '• Working\n'),
+    { disposition: 'pending' }
+  );
+
+  // Positive: main-agent user-origin turn.prompt after boundary
+  fs.appendFileSync(file, JSON.stringify({ type: 'turn.prompt', agentId: 'main', turnId: 1, origin: { kind: 'user' }, input: [{ type: 'text', text: 'queued lead message' }] }) + '\n');
+  const activeEv = await kimi.leadInputEvidence(session, { text: 'queued lead message', boundary }, '');
+  assert.equal(activeEv.disposition, 'accepted');
+  assert.equal(activeEv.turn_id, '1');
+  assert.equal(activeEv.turn_state, 'active');
+  assert.deepEqual(await kimi.leadInputTurn(session, '', { turn_id: '1', boundary }), { turn_id: '1', turn_state: 'active' });
+  assert.deepEqual(await kimi.leadInputCompletion(session, { turn_id: 1 }, { turn_id: '1', boundary }, ''), { turn_id: '1', disposition: 'pending', reason: 'turn_active' });
+
+  // Unread completion record (even before turnPoller advances kimi_offset) settles turn and completion
+  fs.appendFileSync(file, JSON.stringify({ type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'cancelled' }) + '\n');
+  const endedTurn = await kimi.leadInputTurn(session, '', { turn_id: '1', boundary });
+  assert.equal(endedTurn.turn_state, 'ended');
+  assert.equal(endedTurn.interrupted, true);
+  const comp = await kimi.leadInputCompletion(session, { turn_id: 1 }, { turn_id: '1', boundary }, '');
+  assert.equal(comp.disposition, 'terminal');
+  assert.equal(comp.interrupted, true);
+});
+
+test('Kimi stop before binding and ordered polled completion', async () => {
+  const { machine, session, log, metadata, prompt } = setup();
+  // Stop before binding: no source_transcript yet, pollTurns does not emit or bind if no log exists
+  session.end_reason = 'stopped early';
+  await machine.pollTurns();
+  assert.equal(session.source_transcript, undefined);
+  assert.equal(session.status, 'stopped');
+
+  // Ordered polled completion for out-of-order turn.ended rows in wire.jsonl
+  const { machine: m2, session: s2, log: log2, metadata: meta2, prompt: prompt2 } = setup();
+  log2('ordered', [
+    meta2,
+    prompt2(s2.name),
+    { type: 'turn.ended', agentId: 'main', turnId: 2, reason: 'completed' },
+    { type: 'turn.ended', agentId: 'main', turnId: 0, reason: 'completed' },
+    { type: 'turn.ended', agentId: 'main', turnId: 1, reason: 'completed' },
+  ]);
+  await m2.pollTurns();
+  assert.deepEqual(m2.events.map(e => e.turn_id), [0, 1, 2]);
+  assert.equal(s2.kimi_last_turn, 2);
+});

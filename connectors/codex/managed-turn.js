@@ -38,8 +38,52 @@ function hasCodexOverlay(pane) {
   return /Do you trust the contents|Choose your color scheme|Terms of Service|Requesting permission|Press enter to confirm|Select a model|\[y\/N\]|\(y\/n\)/i.test(pane);
 }
 
-function isCodexIdleReady(pane) {
-  return typeof pane === 'string' && pane.includes('Ask Codex to do anything') && !isCodexWorking(pane) && !hasCodexOverlay(pane) && codexComposer(pane).isEmpty;
+function isCodexFooterLine(line) {
+  return /^\s*[•●⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s*(?:Working|Thinking|Running)\b/i.test(line) ||
+    /^\s*\?\s+for\s+shortcuts\b/i.test(line) ||
+    /^\s*\d+%\s+context\s+left\b/i.test(line) ||
+    /^\s*context:\s*\d+%/i.test(line) ||
+    /^\s*[─━═]{3,}/.test(line) ||
+    /^\s*esc\s+to\s+(?:interrupt|cancel)\b/i.test(line);
+}
+
+function inspectCodexComposer(pane) {
+  if (typeof pane !== 'string' || !pane.trim() || hasCodexOverlay(pane)) {
+    return { focused: false, empty: false };
+  }
+  const lines = pane.split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const match = /^\s*›(?:\s+(.*))?$/.exec(lines[i]);
+    if (!match) continue;
+    const first = (match[1] || '').trimEnd();
+    if (first.trim() === '' || first.trim() === 'Ask Codex to do anything') {
+      return { focused: true, empty: true };
+    }
+    const parts = [first];
+    for (let j = i + 1; j < lines.length; j++) {
+      if (isCodexFooterLine(lines[j])) break;
+      parts.push(lines[j].trimEnd());
+    }
+    while (parts.length > 1 && parts[parts.length - 1].trim() === '') parts.pop();
+    const raw = parts.join('\n').trim();
+    if (!raw) return { focused: true, empty: true };
+    if (/\[pasted(?:\s+content|\s+#\d+)?[^\]]*\]/i.test(raw)) {
+      return { focused: true, empty: false, pasteIndicator: true };
+    }
+    if (/…\s*$/.test(raw)) {
+      return { focused: true, empty: false };
+    }
+    return { focused: true, empty: false, draft: raw };
+  }
+  return { focused: false, empty: false };
+}
+
+function isCodexIdleReady(pane, ownedDraft = null) {
+  if (typeof pane !== 'string' || isCodexWorking(pane) || hasCodexOverlay(pane)) return false;
+  const info = inspectCodexComposer(pane);
+  if (!info.focused) return false;
+  if (info.empty) return pane.includes('Ask Codex to do anything');
+  return typeof ownedDraft === 'string' && info.draft !== undefined && normalizeManagedText(info.draft) === normalizeManagedText(ownedDraft);
 }
 
 function lastCompleteRowOffset(file) {
@@ -253,9 +297,11 @@ function advanceManagedScan(scan, textDigest, key, options = {}) {
 
 function createManagedTurnHelpers({ usageFrom }) {
   return {
-    managedTurnBaseline(session, pane, text, key) {
+    managedTurnBaseline(session, pane, text, key, options = {}) {
       if (!session?.codex_thread_id || !session?.source_transcript) return null;
-      if (!isCodexIdleReady(pane)) return null;
+      const ownedDraft = typeof options?.ownedDraft === 'string' && normalizeManagedText(options.ownedDraft) === normalizeManagedText(text)
+        ? options.ownedDraft : null;
+      if (!isCodexIdleReady(pane, ownedDraft)) return null;
       const file = lastCompleteRowOffset(session.source_transcript);
       if (!file) return null;
       return {
@@ -289,7 +335,7 @@ function createManagedTurnHelpers({ usageFrom }) {
       if (!(state.scan.matched_turn_id && state.scan.matched_start && state.scan.matched_user && state.scan.matched_end)) {
         return { outcome: 'pending', reason: 'no_match' };
       }
-      if (!isCodexIdleReady(pane)) return { outcome: 'pending', reason: 'pane_not_idle' };
+      if (!isCodexIdleReady(pane, options?.ownedDraft ?? null)) return { outcome: 'pending', reason: 'pane_not_idle' };
       return { outcome: 'complete', turn_id: state.scan.matched_turn_id, reading: state.scan.matched_reading || null, usage_offset: state.scan.matched_end_offset ?? state.scan.scan_offset };
     },
     managedTurnPreSubmitCheck(session, pane, state, key, options = {}) {
@@ -309,8 +355,11 @@ function createManagedTurnHelpers({ usageFrom }) {
       if (hasCodexOverlay(pane)) return { status: 'temporarily-blocked', reason: 'pane_overlay' };
       const composer = codexComposer(pane);
       if (!composer.found) return { status: 'temporarily-blocked', reason: 'pane_unreadable' };
-      if (composer.hasPendingText) return { status: 'temporarily-blocked', reason: 'unsent_draft' };
-      if (!isCodexIdleReady(pane)) return { status: 'temporarily-blocked', reason: 'pane_not_idle' };
+      const ownedDraft = typeof options?.ownedDraft === 'string' ? options.ownedDraft : null;
+      const info = ownedDraft ? inspectCodexComposer(pane) : null;
+      const matchesOwnedDraft = Boolean(ownedDraft && info?.focused && !info.empty && info.draft !== undefined && normalizeManagedText(info.draft) === normalizeManagedText(ownedDraft));
+      if (composer.hasPendingText && !matchesOwnedDraft) return { status: 'temporarily-blocked', reason: 'unsent_draft' };
+      if (!isCodexIdleReady(pane, matchesOwnedDraft ? ownedDraft : null)) return { status: 'temporarily-blocked', reason: 'pane_not_idle' };
       return { status: 'ok' };
     },
     managedTurnMatchHook(session, event, state, key) {
@@ -331,4 +380,4 @@ function createManagedTurnHelpers({ usageFrom }) {
   };
 }
 
-module.exports = { createManagedTurnHelpers, normalizeManagedText, digestManagedText, isCodexIdleReady, isCodexWorking, codexComposer };
+module.exports = { createManagedTurnHelpers, normalizeManagedText, digestManagedText, isCodexIdleReady, isCodexWorking, codexComposer, inspectCodexComposer, lastCompleteRowOffset };
