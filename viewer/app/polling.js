@@ -7,9 +7,16 @@ function projectThread(record) {
   const status = require('./status.js');
   const { publicSession } = require('./sessions.js');
   const { publicAside } = require('./asides.js');
-  const omitted = new Set(['cards', 'sent', 'delivered_ids', 'context', 'pinned', 'archive', 'queues', 'sudo_index', 'uploaded_files', 'sessions', 'asides', '_assistant_notices', '_assistant_notice_episodes', '_live_restart', '_live_restart_history', '_ended_restart_identities', 'local_run_id', 'private_secret_admissions', 'private_secret_admissions_by_delivery', 'private_secret_notice_keys', ...require('./completion-merges.js').privateFields, ...require('./packages.js').privateFields]);
+  const { PRIVATE_KEYS, publicEntries, publicRecord } = require('./follow-through-publication.js');
+  const omitted = new Set(['cards', 'sent', 'delivered_ids', 'context', 'pinned', 'archive', 'queues', 'sudo_index', 'uploaded_files', 'sessions', 'asides', '_assistant_notices', '_assistant_notice_episodes', '_live_restart', '_live_restart_history', '_ended_restart_identities', 'local_run_id', 'private_secret_admissions', 'private_secret_admissions_by_delivery', 'private_secret_notice_keys', ...PRIVATE_KEYS, ...require('./completion-merges.js').privateFields, ...require('./packages.js').privateFields]);
   const projection = Object.fromEntries(Object.entries(record).filter(([key]) => !omitted.has(key)));
-  projection.sessions = (record.sessions || []).map(s => s.live ? publicSession(s) : ({ name: s.name, role: s.role, live: s.live, ready: s.ready, turn_ended: s.turn_ended, created_at: s.created_at }));
+  if (Array.isArray(record.taken_back)) projection.taken_back = publicEntries(record.taken_back);
+  projection.sessions = (record.sessions || []).map((session) => {
+    const { name, role, live, ready, turn_ended, created_at } = session;
+    if (!live) return { name, role, live, ready, turn_ended, created_at };
+    const projected = publicRecord(publicSession(session));
+    return Array.isArray(projected.queue) ? { ...projected, queue: publicEntries(projected.queue) } : projected;
+  });
   if (Object.hasOwn(record, 'asides')) projection.asides = Array.isArray(record.asides) ? record.asides.map(publicAside) : record.asides;
   const boundary = status.doneBoundary(record);
   const progress = status.progressStage(status.activeProgress(record, boundary));
