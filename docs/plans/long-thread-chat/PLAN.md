@@ -153,7 +153,7 @@ flowchart TD
 | T2 | Consume transcript tails and bound durable sent work (tricky) | viewer chat assembly, hub parser code and tail tests | Standard gpt-6.1-terra | wc-373f4059e53f-worker-2 | app-chat-tail, app-chat and app-asides | in_progress |
 | T3 | Add compact chat pages, metadata and negotiated gzip (tricky) | viewer hub chat routes, cache, projections and API tests | Standard gpt-6.1-terra | wc-373f4059e53f-worker-3 | app-chat and app-asides, synthetic wire sizes | in_progress |
 | T4 | Render contiguous windows and live state (tricky) | thread and aside page UI | Standard gpt-6.1-terra | wc-373f4059e53f-worker-4 | Existing browser suites and integrated T5 | in_progress |
-| T5 | Verify paging and live-state scenarios (tricky) | browser specs, Firefox matrix and thread guide | Standard | | chat stability, aside and assistant browser specs; Check Once Built 1 and 2 | pending |
+| T5 | Verify paging and live-state scenarios (tricky) | browser specs, Firefox matrix and thread guide | Standard gpt-6.1-terra | wc-373f4059e53f-worker-5 | chat stability, aside and assistant browser specs; Check Once Built 1 and 2 | in_progress |
 
 ## Log
 
