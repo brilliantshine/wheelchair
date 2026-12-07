@@ -251,7 +251,7 @@ persistence reads. Added the corresponding regression scenarios.
 
 **Lanes:** Intent (gpt / gpt-6.2-sol), mechanics (gpt / gpt-6.2-sol). Cross-family: no.
 
-**Input:** `292658cbf03f9e1d61a6a4b5b1c750504a7623a3`. **State:** reserved.
+**Input:** `292658cbf03f9e1d61a6a4b5b1c750504a7623a3`. **Outcome:** unclean.
 
 **Changed since Round 3:** Bound how many list-triggered updates can retain full records
 while waiting on persistence. Test that bound under settings-lock contention, combine the
@@ -261,6 +261,8 @@ read peaks across routes, and require all three external-change cases for full s
 |------|----------|---------|--------------|------------|
 | Intent | blocking | Four tasks awaiting busy thread locks can fill update slots before they load anything, delaying work on idle threads (hub.js:226–240, views.js:170–179). | upheld | Pending admission after entry to the per-thread lock and a held-lock test. |
 | Intent | minor | The combined peak test does not guarantee demand exceeds the read limit (Spec 4). | upheld | Pending a test gate that makes more than eight reads eligible. |
+| Mechanics | blocking | Lock-blocked work can reserve all update slots and stall unrelated polls (hub.js:224–240, views.js:170–179). | declined | Duplicate of the Intent lock-admission finding above. |
+| Mechanics | minor | Combined peak test needs more than eight eligible reads (Spec 4). | declined | Duplicate of the Intent demand finding above. |
 
 ## Prior Work
 
