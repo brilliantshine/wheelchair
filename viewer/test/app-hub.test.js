@@ -1391,7 +1391,7 @@ test('submit IDs survive a failed delivery and differ for the next message', asy
     const managedPath = `/v1/managed-turns/${name}/submit`;
     const legacyPath = `/v1/sessions/${name}/submit`;
     hub.call = async (...args) => {
-      calls.push(args);
+      if (args[2] === 'POST') calls.push(args);
       if (args[1] === managedPath) throw Object.assign(new Error('not found'), { status: 404 });
       return call(...args);
     };
@@ -2994,6 +2994,9 @@ test('applied trace persists turn end and delivery before next submit even when 
       let queuedStatsAtSubmit = null;
       const calls = [];
       hub.call = async (...args) => {
+        if (args[1] === `/v1/lead-input/${encodeURIComponent(lead.name)}` && args[2] === 'GET') {
+          throw Object.assign(new Error('not found'), { status: 404 });
+        }
         calls.push(args);
         if (args[1].endsWith('/submit')) {
           persistedAtSubmit = JSON.parse(await fs.readFile(hub.threadPath(made.id), 'utf8'));
