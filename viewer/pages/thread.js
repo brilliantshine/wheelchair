@@ -287,6 +287,55 @@
   let privateEntryExpiryTimer = null;
   const commandAsk = {};     // card id -> true while a command card asks "Run it now?"
   const commandSending = {}; // card id -> 'run' | 'decline' | 'talk' while that press is pending
+  let commandRefreshSeq = 0;
+  const commandRefreshTokens = {};
+  function clearCoveredCommandRefreshes(startSeq) {
+    const cleared = [];
+    for (const k of Object.keys(commandSending)) {
+      if ((commandSending[k] === 'refreshing' || commandSending[k] === 'refreshing-stop') && (commandRefreshTokens[k] || 0) <= startSeq) {
+        delete commandSending[k];
+        delete commandRefreshTokens[k];
+        cleared.push(k);
+      }
+    }
+    return cleared;
+  }
+  function refreshCommandCards(cardIds) {
+    if (!data || !cardIds.length) return;
+    const place = chatPlace();
+    const pinned = pinnedIds();
+    let changed = false;
+    for (const cardId of cardIds) {
+      const node = chatEl.querySelector('[data-key="card:' + CSS.escape(cardId) + '"]');
+      const card = data.cards.find((c) => c.id === cardId);
+      if (!node || !card) continue;
+      const focused = node.dataset.kind === 'command' && node.querySelector('.actions button');
+      const hadFocus = focused && focused.contains(document.activeElement);
+      const output = node.dataset.kind === 'command' && node.querySelector('.sudo-output');
+      const savedOutput = output ? { bottom: output.scrollHeight - output.scrollTop - output.clientHeight <= 8, top: output.scrollTop } : null;
+      const next = renderCard(card);
+      if (!next) continue;
+      if (pinned.has(card.id)) for (const elNode of [next, ...next.querySelectorAll('[id]')]) { elNode.dataset.chatId = elNode.id; elNode.removeAttribute('id'); }
+      next.dataset.key = node.dataset.key;
+      next._sig = cardSig(card, pinned);
+      node.replaceWith(next);
+      changed = true;
+      if (savedOutput) {
+        const nextOutput = next.querySelector('.sudo-output');
+        if (nextOutput) nextOutput.scrollTop = savedOutput.bottom ? nextOutput.scrollHeight : savedOutput.top;
+      }
+      if (hadFocus) {
+        const btn = next.querySelector('.actions button');
+        if (btn && !btn.disabled) btn.focus();
+      }
+    }
+    if (changed) {
+      placeIds();
+      restorePlace(place);
+      markVisibleNotices();
+      syncJump();
+    }
+  }
   const formCache = new Map();
   let attachments = [];
   let answerFocus = null;    // card id whose own-words box has focus
@@ -359,6 +408,8 @@
     const place = chatPlace();
     errorEl.hidden = !msg; errorEl.textContent = msg || '';
     restorePlace(place);
+    markVisibleNotices();
+    if (data) syncJump();
   }
   // Where the reader is in the chat: whether it is near the bottom, and the viewport offset of
   // every chat entry on screen. Taken before anything above the chat changes in an update.
@@ -436,9 +487,10 @@
 
   function sync(key, value, fn) {
     const sig = JSON.stringify(value);
-    if (sigs[key] === sig) return;
+    if (sigs[key] === sig) return false;
     sigs[key] = sig;
     fn();
+    return true;
   }
 
   // ---- derived thread facts ----
@@ -1440,7 +1492,54 @@
     return { text: label + action, by, card: true };
   }
 
+  function findWaitingIndex(p, left) {
+    let at = left.findIndex((q) => p.id && q.id && q.id === p.id);
+    if (at < 0) at = left.findIndex((q) => (!p.id || !q.id) && p.at && q.at && q.at === p.at);
+    if (at < 0) at = left.findIndex((q) => (!p.id || !q.id) && (!p.at || !q.at) && q.text === p.text);
+    return at;
+  }
+
+  function reconcilePending(items = data.items.filter((i) => sinceImport(i.at))) {
+    // A pending bubble goes once the transcript has more of its words than just before it was
+    // sent, so an earlier message with the same words never stands in for it. In-flight
+    // send-now requests and messages still in the server queue cannot claim a transcript
+    // occurrence; when one eligible entry claims an occurrence, every remaining entry with the
+    // same words counts that occurrence as already seen.
+    const counts = new Map();
+    for (const i of items) if (i.type === 'human') counts.set(i.text, (counts.get(i.text) || 0) + 1);
+    const left = waitingEntries().filter((q) => q.source === 'user');
+    const inWaiting = new Set();
+    for (const p of pending) {
+      if (p.sent) continue;
+      const at = findWaitingIndex(p, left);
+      if (at >= 0) { left.splice(at, 1); inWaiting.add(p); }
+    }
+    const claimed = new Set();
+    for (const p of pending) {
+      if (p.sending || (!p.sent && inWaiting.has(p))) continue;
+      const key = pendingText(p.text).text;
+      if ((counts.get(key) || 0) <= (p.seen || 0)) continue;
+      const claimPos = (p.seen || 0) + 1;
+      claimed.add(p);
+      for (const other of pending) {
+        if (other !== p && !claimed.has(other) && pendingText(other.text).text === key && claimPos > (other.seen || 0)) {
+          other.seen = (other.seen || 0) + 1;
+        }
+      }
+    }
+    pending = pending.filter((p) => {
+      if (claimed.has(p)) return false;
+      if (!p.sending && inWaiting.has(p)) {
+        const key = pendingText(p.text).text;
+        p.seen = Math.max(p.seen || 0, counts.get(key) || 0);
+      }
+      return true;
+    });
+  }
+
+  let chatRenderSeq = 0;
   function renderChat() {
+    chatRenderSeq += 1;
     const items = data.items.filter((i) => sinceImport(i.at));
     // An import that moves the cutoff makes every bubble sent before it moot (Advance needs an
     // empty queue), so this tab's pending bubbles are dropped then, transcript or not; after
@@ -1450,16 +1549,7 @@
     if (seenCutoff !== undefined && seenCutoff !== cutoffNow) pending = [];
     if (seenCutoffKey !== undefined && seenCutoffKey !== cutoffKey) chatEl.textContent = '';
     seenCutoff = cutoffNow; seenCutoffKey = cutoffKey;
-    // A pending bubble goes once the transcript has more of its words than just before it was
-    // sent, so an earlier message with the same words never stands in for it. The row that
-    // clears one is its own: later bubbles with the same words count it as already seen.
-    const counts = new Map();
-    for (const i of items) if (i.type === 'human') counts.set(i.text, (counts.get(i.text) || 0) + 1);
-    pending = pending.filter((p, index) => {
-      if ((counts.get(pendingText(p.text).text) || 0) <= (p.seen || 0)) return true;
-      for (const later of pending.slice(index + 1)) if (later.text === p.text) later.seen = (later.seen || 0) + 1;
-      return false;
-    });
+    reconcilePending(items);
     const cards = data.cards.filter((c) => sinceImport(c.created_at || c.at));
     const pinned = pinnedIds();
     const entries = [];
@@ -1651,6 +1741,17 @@
       }
     }
     cardsBefore();
+    for (const e of buildPendingEntries(uniq)) add(e.key, e.sig, e.make);
+    return reconcile(entries);
+  }
+
+  // Build pending/queued bubble entries for both full renderChat() and targeted 304 refreshes.
+  function buildPendingEntries(uniq) {
+    if (!uniq) {
+      const used = new Map();
+      uniq = (base) => { const n = (used.get(base) || 0) + 1; used.set(base, n); return base + '#' + n; };
+    }
+    const entries = [];
     // Pair each pending bubble with the user's message still in the lead's queue, so it can be
     // sent now. One queued before this page loaded has no pending bubble and gets its own.
     const lead = leadSession();
@@ -1661,8 +1762,7 @@
     const left = waiting.filter((q) => q.source === 'user');
     const delivered = pending.filter((p) => {
       if (p.sent) return true;
-      let at = left.findIndex((q) => p.id && q.id && q.id === p.id);
-      if (at < 0) at = left.findIndex((q) => (!p.id || !q.id) && q.text === p.text);
+      const at = findWaitingIndex(p, left);
       if (at < 0) return true;
       left.splice(at, 1);
       return false;
@@ -1678,7 +1778,7 @@
       const key = p.queued && (p.queued.id || at);
       const isCardQueue = Boolean(p.queued && p.queued.source === 'card');
       const canTakeBack = Boolean(p.queued && !isCardQueue && !thread().archived && !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(p.queued.text || '')));
-      add(pkey, JSON.stringify([p.sent, Boolean(p.queued), p.queued && p.queued.source, at, canSendNow, at && sendingNow[at], Boolean(key && takingBack[key]), Boolean(p.queued && p.queued.submit_id), Boolean(p.queued && p.queued.fromLiveLead), canTakeBack]), () => {
+      entries.push({ key: pkey, sig: JSON.stringify([p.sent, Boolean(p.queued), p.queued && p.queued.source, at, canSendNow, at && sendingNow[at], Boolean(key && takingBack[key]), Boolean(p.queued && p.queued.submit_id), Boolean(p.queued && p.queued.fromLiveLead), canTakeBack]), make: () => {
         const b = el('div', 'bubble human pending' + (shownText.card ? ' card' : ''), parts.text);
         const agent = agentName(shownText.by);
         if (agent) b.prepend(el('span', 'by-assistant', 'From your ' + agent));
@@ -1690,10 +1790,65 @@
         if (actions.childNodes.length) b.appendChild(actions);
         if (canTakeBack && p.queued.submit_id) b.appendChild(el('span', 'tag', 'may already be sent'));
         return b;
-      });
-      if (parts.files.length) add(pkey + ':files', JSON.stringify([parts.files, thread().archived]), () => attachedRow(parts.files, true));
+      } });
+      if (parts.files.length) entries.push({ key: pkey + ':files', sig: JSON.stringify([parts.files, thread().archived]), make: () => attachedRow(parts.files, true) });
     }
-    return reconcile(entries);
+    return entries;
+  }
+
+  function refreshPendingBubbles() {
+    if (!data) return;
+    const place = chatPlace();
+    const nearBottom = place.near;
+    const entries = buildPendingEntries();
+    const want = new Map(entries.map((e) => [e.key, e]));
+    const kept = new Map();
+    let changed = false;
+    let focusedKey = null;
+    let focusedClass = null;
+    for (const node of [...chatEl.children]) {
+      const k = node.dataset.key || '';
+      if (!k.startsWith('pending:')) continue;
+      const e = want.get(k);
+      if (e && node._sig === e.sig && !kept.has(k)) {
+        kept.set(k, node);
+      } else {
+        if (e && node.contains(document.activeElement)) {
+          focusedKey = k;
+          focusedClass = document.activeElement.className;
+        }
+        node.remove();
+        changed = true;
+      }
+    }
+    let prev = null;
+    for (const node of chatEl.children) {
+      if (!(node.dataset.key || '').startsWith('pending:')) prev = node;
+    }
+    for (const e of entries) {
+      let node = kept.get(e.key);
+      if (!node) {
+        node = e.make();
+        node.dataset.key = e.key;
+        node._sig = e.sig;
+        changed = true;
+        chatEl.insertBefore(node, prev ? prev.nextSibling : chatEl.firstChild);
+        if (focusedKey === e.key && focusedClass) {
+          const btn = [...node.querySelectorAll('button')].find((b) => b.className === focusedClass && !b.disabled);
+          if (btn) btn.focus();
+        }
+      } else if (node !== (prev ? prev.nextSibling : chatEl.firstChild)) {
+        chatEl.insertBefore(node, prev ? prev.nextSibling : chatEl.firstChild);
+      }
+      prev = node;
+    }
+    if (changed) {
+      if (nearBottom) window.scrollTo(0, document.body.scrollHeight);
+      else restorePlace(place);
+      markVisibleNotices();
+      syncJump();
+    }
+    syncQueuedNote();
   }
 
   // A message's trailing `[attached: <path>]` lines become files shown under its bubble.
@@ -1735,25 +1890,53 @@
 
   // Hand one queued message to the lead mid-turn instead of waiting for the turn to end.
   async function sendNow(at) {
-    sendingNow[at] = true; sigs.chat = null; render();
     const lead = leadSession();
     const item = ((lead && lead.queue) || []).find((q) => q.source === 'user' && q.at === at);
     const seen = item ? humanCount(item.text) : 0;   // counted before sending: the reply may lag the transcript
+    let target = item && (
+      pending.find((p) => !p.sent && !p.sending && item.id && p.id === item.id)
+      || pending.find((p) => !p.sent && !p.sending && (!item.id || !p.id) && item.at && p.at === item.at)
+      || pending.find((p) => !p.sent && !p.sending && (!item.id || !p.id) && (!item.at || !p.at) && p.text === item.text)
+    );
+    let created = false;
+    if (item && !target) {
+      target = { text: item.text, seen, id: item.id || null, at: item.at || null, sent: false };
+      pending.push(target);
+      created = true;
+    }
+    if (target) target.sending = true;
+    sendingNow[at] = true; sigs.chat = null; render();
     try {
       const out = await post(T + '/send-now', { at });
+      if (target) target.sending = false;
       // Not handed over: it stays first in the queue and goes when the turn ends.
-      if (!out || !out.sent) { showError('Could not send it now; it will go when the lead finishes its turn.'); return; }
+      if (!out || !out.sent) {
+        if (created) { const idx = pending.indexOf(target); if (idx >= 0) pending.splice(idx, 1); }
+        showError('Could not send it now; it will go when the lead finishes its turn.');
+        return;
+      }
       showError('');
-      // Keep its bubble, marked sent, until the transcript shows it. This tab's own bubble for
-      // it, if any, becomes that bubble; otherwise a new one is added.
-      if (item) {
-        const mine = pending.find((p) => !p.sent && item.id && p.id === item.id) || pending.find((p) => !p.sent && p.text === item.text);
-        if (mine) mine.sent = true;
-        else pending.push({ text: item.text, seen, sent: true });
+      // Keep its bubble, marked sent, until the transcript shows it. If a poll already
+      // applied this message to the transcript while the POST was in flight, target is
+      // reconciled out of pending here and must not be re-added.
+      if (target) target.sent = true;
+      reconcilePending();
+    }
+    catch (e) {
+      if (target) target.sending = false;
+      if (created) { const idx = pending.indexOf(target); if (idx >= 0) pending.splice(idx, 1); }
+      showError('Could not send it now: ' + e.message);
+    }
+    finally {
+      if (target) target.sending = false;
+      delete sendingNow[at];
+      const before = chatRenderSeq;
+      await poll();
+      if (chatRenderSeq === before) {
+        reconcilePending();
+        refreshPendingBubbles();
       }
     }
-    catch (e) { showError('Could not send it now: ' + e.message); }
-    finally { delete sendingNow[at]; sigs.chat = null; await poll(); }
   }
 
   function showTakeBackNote(msg) {
@@ -2188,8 +2371,9 @@
   async function commandPress(card, action) {
     if (commandSending[card.id]) return;
     commandSending[card.id] = action;
+    delete commandRefreshTokens[card.id];
     delete commandAsk[card.id]; delete cardErrors[card.id];
-    sigs.chat = null; render();
+    refreshCommandCards([card.id]);
     let refreshed = true;
     let failed = false;
     try {
@@ -2200,9 +2384,14 @@
       cardErrors[card.id] = e.message;
       if (action === 'run' || action === 'decline' || action === 'stop') refreshed = await poll(true);
     }
-    if (refreshed || (failed && action === 'stop')) delete commandSending[card.id];
-    else commandSending[card.id] = action === 'stop' ? 'refreshing-stop' : 'refreshing';
-    sigs.chat = null; render();
+    if (refreshed || (failed && action === 'stop')) {
+      delete commandSending[card.id];
+      delete commandRefreshTokens[card.id];
+    } else {
+      commandSending[card.id] = action === 'stop' ? 'refreshing-stop' : 'refreshing';
+      commandRefreshTokens[card.id] = ++commandRefreshSeq;
+    }
+    refreshCommandCards([card.id]);
   }
   // Run takes a second tap; this only shows or hides the question.
   function askToRun(card, asking) {
@@ -3305,7 +3494,7 @@
       if (!res.ok) return;
       const out = await res.json();
       accountNames = Object.fromEntries((out.accounts || []).map((a) => [a.id, a.display_name || a.name]));
-      sigs.wait = null; render();
+      sigs.wait = null; refreshLocalDisplays();
     } catch (e) { accountNames = {}; }
   }
   function renderWait() {
@@ -3342,7 +3531,33 @@
   window.addEventListener('scroll', markVisibleNotices, { passive: true });
   window.addEventListener('resize', markVisibleNotices);
   document.addEventListener('visibilitychange', markVisibleNotices);
-  function render({ keepPlace = false } = {}) {
+  function syncComposerControls() {
+    const t = thread();
+    const canSend = canSendNow();
+    document.querySelectorAll('#chat .spot-btn').forEach((b) => { b.style.visibility = canSend ? '' : 'hidden'; });
+    const credBlocked = syncComposerGuard();
+    msgEl.disabled = !canSend || uploading; sendBtn.disabled = !canSend || uploading || credBlocked; $('attach').disabled = !canSend || uploading;
+    const messageLabel = t.assistant ? 'Message the assistant' : t.project_lead ? 'Message the project lead' : 'Message the lead';
+    document.querySelector('label[for=msg]').textContent = messageLabel;
+    msgEl.placeholder = (canSend && credBlocked) ? 'Draft paused before sending…' : canSend ? (t.restart_pending ? 'Message will queue until the new lead is ready' : messageLabel) : (t.archived ? 'Archived' : t.restart_pending ? 'Restarting lead…' : 'No live lead');
+  }
+  function syncQueuedNote() {
+    if (!data) return;
+    const t = thread();
+    const queuedTotal = Math.max(data.queued, pending.filter((p) => !p.sent).length);
+    queuedNote.hidden = queuedTotal === 0;
+    queuedNote.textContent = queuedTotal + (t.restart_pending ? ' queued: waiting for the restarted lead' : t.project_lead && !liveLead() ? ' queued: waiting for the lead to start' : ' queued: waiting for the lead to finish its turn');
+  }
+  function refreshLocalDisplays() {
+    if (!data) return;
+    const place = chatPlace();
+    const waitChanged = sync('wait', [waitingLine(), accountNames], renderWait);
+    syncComposerControls();
+    if (waitChanged) restorePlace(place);
+    markVisibleNotices();
+    syncJump();
+  }
+  function render({ keepPlace = false, skipChat = false } = {}) {
     if (!data) return;
     // Recorded before the banners and pins above the chat change, so the chat can be put back.
     const place = chatPlace();
@@ -3372,7 +3587,7 @@
       if (groupFocused() || (!verifySaving && (pointerDownInHead || (document.activeElement && document.activeElement.id === 'verification')))) headDirty = true;
       else { sigs.head = headSig; renderHead(); }
     }
-    sync('files', [planRoot(t), slug(), t.archived, data.cards.filter(isArtifact), data.documents, t.imported && t.imported.at, data.cards.filter((c) => c.kind === 'file' || c.kind === 'image').map((c) => [c.id, c.title, c.file, c.name, c.size, c.retracted_at, c.created_at]), t.kept_files, (data.asides || []).map((a) => [a.id, a.anchor && a.anchor.quote, a.graphs])], renderFiles);
+    if (!skipChat) sync('files', [planRoot(t), slug(), t.archived, data.cards.filter(isArtifact), data.documents, t.imported && t.imported.at, data.cards.filter((c) => c.kind === 'file' || c.kind === 'image').map((c) => [c.id, c.title, c.file, c.name, c.size, c.retracted_at, c.created_at]), t.kept_files, (data.asides || []).map((a) => [a.id, a.anchor && a.anchor.quote, a.graphs])], renderFiles);
     if (stubEditing && !canEditStub(t)) {
       stubEditGen++;
       if (stubDirty()) stubRecovery = { reason: 'This stub can no longer be edited because it was started, archived, or handed off. Your unsaved edits are below.', title: stubDraft.title, text: stubDraft.text };
@@ -3386,17 +3601,19 @@
     sync('pinned', [data.pinned, data.cards.map((c) => [c.answered, c.answered_value, c.answered_by, c.retracted_at]), ideaOpen, deferredOpen, progressOpen, pinsFolded, cardErrors, t.handed_off, t.handoff_op, t.imported], renderPinned);
     const nearBottom = place.near;
     let changed = false;
-    const leadNow = leadSession();
-    // Preserve chat text selections until they clear. A double click can select a card's
-    // text while submitting it, and that card still needs to show the saved answer.
-    prunePrivateSecretForms();
-    schedulePrivateEntryExpiry();
-    const chatSig = JSON.stringify([data.items, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), Boolean(t.restart_send_now_blocked), t.imported, t.kept_files, data.cards, data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.cards.filter((c) => c.kind === 'private_secret').map((c) => [c.id, isEligiblePrivateRequest(c)]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, Object.entries(privateSecretForms).map(([id, f]) => [id, f.mode, f.error, f.openedRaw]), privateEntryStorageRev, privateEntryExpiryTick, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
-    // An import moving the cutoff (or a hand-off starting) must not wait for the selection:
-    // what came before the import has to leave the chat at once.
-    const cutoff = JSON.stringify([t.imported && t.imported.at, Boolean(t.handed_off)]);
-    if (sigs.chat !== chatSig && (!selectingInChat() || sigs.chatCutoff !== cutoff)) { sigs.chat = chatSig; sigs.chatCutoff = cutoff; changed = renderChat() || changed; }
-    else if (sigs.chat !== chatSig) { syncDeferredPrivateSecretCards(); }
+    if (!skipChat) {
+      const leadNow = leadSession();
+      // Preserve chat text selections until they clear. A double click can select a card's
+      // text while submitting it, and that card still needs to show the saved answer.
+      prunePrivateSecretForms();
+      schedulePrivateEntryExpiry();
+      const chatSig = JSON.stringify([data.items, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), Boolean(t.restart_send_now_blocked), t.imported, t.kept_files, data.cards, data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.cards.filter((c) => c.kind === 'private_secret').map((c) => [c.id, isEligiblePrivateRequest(c)]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, Object.entries(privateSecretForms).map(([id, f]) => [id, f.mode, f.error, f.openedRaw]), privateEntryStorageRev, privateEntryExpiryTick, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
+      // An import moving the cutoff (or a hand-off starting) must not wait for the selection:
+      // what came before the import has to leave the chat at once.
+      const cutoff = JSON.stringify([t.imported && t.imported.at, Boolean(t.handed_off)]);
+      if (sigs.chat !== chatSig && (!selectingInChat() || sigs.chatCutoff !== cutoff)) { sigs.chat = chatSig; sigs.chatCutoff = cutoff; changed = renderChat() || changed; }
+      else if (sigs.chat !== chatSig) { syncDeferredPrivateSecretCards(); }
+    }
     const workingEl = $('working');
     const working = leadWorking() && !t.archived;
     const workingText = ((t.project_lead ? t.title : t.lead_name) || 'The lead') + ' is working';
@@ -3410,20 +3627,11 @@
     if (noticeOpening && t.assistant) { const first = window.WCNotices.first(id, chatEl); if (first && first.getBoundingClientRect().top < noticeViewportTop()) first.scrollIntoView({ block: 'center' }); noticeOpening = false; }
     markVisibleNotices();
     // Spot-comment buttons follow the composer's eligibility in place (never part of a card's signature).
-    const sendOk = canSendNow();
-    document.querySelectorAll('#chat .spot-btn').forEach((b) => { b.style.visibility = sendOk ? '' : 'hidden'; });
+    syncComposerControls();
     const decision = t.archived || frozen() ? null : data.cards.findLast(isOpenDecision);
     decisionId = decision?.id;
     syncJump();
-    const queuedTotal = Math.max(data.queued, pending.filter((p) => !p.sent).length);
-    queuedNote.hidden = queuedTotal === 0;
-    queuedNote.textContent = queuedTotal + (t.restart_pending ? ' queued: waiting for the restarted lead' : t.project_lead && !liveLead() ? ' queued: waiting for the lead to start' : ' queued: waiting for the lead to finish its turn');
-    const canSend = canSendNow();
-    const credBlocked = syncComposerGuard();
-    msgEl.disabled = !canSend || uploading; sendBtn.disabled = !canSend || uploading || credBlocked; $('attach').disabled = !canSend || uploading;
-    const messageLabel = t.assistant ? 'Message the assistant' : t.project_lead ? 'Message the project lead' : 'Message the lead';
-    document.querySelector('label[for=msg]').textContent = messageLabel;
-    msgEl.placeholder = (canSend && credBlocked) ? 'Draft paused before sending…' : canSend ? (t.restart_pending ? 'Message will queue until the new lead is ready' : messageLabel) : (t.archived ? 'Archived' : t.restart_pending ? 'Restarting lead…' : 'No live lead');
+    syncQueuedNote();
   }
 
   // The newest chat item this page has shown, for the pop-up's unread dot. Only moves forward.
@@ -3437,6 +3645,69 @@
     } catch (e) { /* storage blocked */ }
   }
 
+  const chatEtags = {};
+  function relatedPackageIds(t, list) {
+    const ids = new Set([id]);
+    if (t.package_of) ids.add(t.package_of);
+    if (t.package && Array.isArray(t.package.items)) {
+      for (const item of t.package.items) {
+        const tid = item && (item.thread_id || item.thread);
+        if (tid) ids.add(tid);
+      }
+    }
+    for (const x of list || []) {
+      if (x.id === id && x.package && Array.isArray(x.package.items)) {
+        for (const item of x.package.items) {
+          const tid = item && (item.thread_id || item.thread);
+          if (tid) ids.add(tid);
+        }
+      }
+      if (x.id === t.package_of || x.package_of === id) ids.add(x.id);
+    }
+    return ids;
+  }
+  function pickRelatedStages(stages, relIds) {
+    const out = {};
+    for (const tid of [...relIds].sort()) if (tid in stages) out[tid] = stages[tid];
+    return out;
+  }
+  async function refreshPackageInfo(t, renderOnChange) {
+    if (!(t.package || t.package_of)) return;
+    if (!packageSummariesLoading) {
+      packageSummariesLoading = true;
+      fetch(API + '/threads?view=list').then(async (summaryResponse) => {
+        if (!summaryResponse.ok) { packageSummariesLoading = false; return; }
+        const next = (await summaryResponse.json()).threads || [];
+        const relIds = new Set([...relatedPackageIds(t, packageSummaries), ...relatedPackageIds(t, next)]);
+        const related = (list) => (list || []).filter((x) => relIds.has(x.id));
+        const changed = JSON.stringify(related(next)) !== JSON.stringify(related(packageSummaries)) || !packageSummariesLoaded;
+        packageSummaries = next;
+        packageSummariesLoaded = true;
+        packageSummariesLoading = false;
+        if (changed) {
+          sigs.head = null; sigs.pinned = null;
+          if (data) render({ skipChat: true });
+        }
+      }).catch(() => { packageSummariesLoading = false; /* keep the last package data; the next poll retries */ });
+    }
+    try {
+      const featureResponse = await fetch(API + '/features');
+      if (featureResponse.ok) {
+        const features = await featureResponse.json();
+        const nextStages = {};
+        for (const key of ['idea', 'planning', 'review', 'ready', 'building', 'verifying', 'done']) {
+          for (const f of features[key] || []) nextStages[f.id] = f.label || (key === 'ready' ? 'Ready to build' : key[0].toUpperCase() + key.slice(1));
+        }
+        const relIds = relatedPackageIds(t, packageSummaries);
+        const stagesChanged = JSON.stringify(pickRelatedStages(packageStages, relIds)) !== JSON.stringify(pickRelatedStages(nextStages, relIds));
+        packageStages = nextStages;
+        if (stagesChanged) {
+          sigs.pinned = null;
+          if (renderOnChange && data) render({ skipChat: true });
+        }
+      }
+    } catch { /* keep the last package data; the next poll retries */ }
+  }
   let pollInFlight = null;
   async function poll(force = false) {
     if (pollInFlight) {
@@ -3448,33 +3719,35 @@
     try { return await pollInFlight; } finally { pollInFlight = null; }
   }
   async function fetchChat() {
-    const seq = verifySeq, groupStart = groupSeq;
+    const seq = verifySeq, groupStart = groupSeq, refreshAtStart = commandRefreshSeq;
     try {
-      const res = await fetch(T + '/chat');
+      const sentEtag = data && chatEtags[id] ? chatEtags[id] : null;
+      const headers = {};
+      if (sentEtag) headers['If-None-Match'] = sentEtag;
+      const res = await fetch(T + '/chat', Object.keys(headers).length ? { headers } : undefined);
+      if (res.status === 304) {
+        if (data && (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq)) return false;
+        const etag = res.headers.get('etag');
+        if (!sentEtag || !data || (etag && etag !== sentEtag)) {
+          if (chatEtags[id] === sentEtag) delete chatEtags[id];
+          throw new Error('http 304');
+        }
+        await refreshPackageInfo(data.thread, true);
+        if (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq) return false;
+        showError('');
+        const cleared = clearCoveredCommandRefreshes(refreshAtStart);
+        if (cleared.length) refreshCommandCards(cleared);
+        refreshLocalDisplays();
+        return true;
+      }
       const out = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
       // Read before or during a verification change: the next poll has the newer value.
       if (data && (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq)) return false;
-      if (out.thread.package || out.thread.package_of) {
-      if (!packageSummariesLoading) {
-      packageSummariesLoading = true;
-      fetch(API + '/threads?view=list').then(async summaryResponse => {
-        if (!summaryResponse.ok) { packageSummariesLoading = false; return; }
-        const next = (await summaryResponse.json()).threads || [];
-        const related = list => list.filter(x => x.id === id || x.id === out.thread.package_of || x.package_of === id);
-        if (JSON.stringify(related(next)) !== JSON.stringify(related(packageSummaries)) || !packageSummariesLoaded) { sigs.head = null; sigs.pinned = null; }
-        packageSummaries = next;
-        packageSummariesLoaded = true;
-        packageSummariesLoading = false;
-        if (data) render();
-      }).catch(() => { packageSummariesLoading = false; /* keep the last package data; the next poll retries */ });
-      }
-      try {
-        const featureResponse = await fetch(API + '/features');
-        if (featureResponse.ok) { const features = await featureResponse.json(); const nextStages = {}; for (const key of ['idea', 'planning', 'review', 'ready', 'building', 'verifying', 'done']) for (const f of features[key] || []) nextStages[f.id] = f.label || (key === 'ready' ? 'Ready to build' : key[0].toUpperCase() + key.slice(1)); if (JSON.stringify(packageStages) !== JSON.stringify(nextStages)) sigs.pinned = null; packageStages = nextStages; }
-      } catch { /* keep the last package data; the next poll retries */ }
-      }
+      await refreshPackageInfo(out.thread, false);
       if (data && (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq)) return false;
+      const etag = res.headers.get('etag');
+      if (etag) chatEtags[id] = etag; else delete chatEtags[id];
       data = out;
       if (!draftFilesLoaded) loadDraftFiles();
       const waiting = waitingEntries();
@@ -3492,7 +3765,7 @@
         if (card.kind === 'post_verify' && (card.state !== 'running' || card.retracted_at)) { delete pressing[card.id]; delete cardErrors[card.id]; }
       }
       showError('');
-      for (const k of Object.keys(commandSending)) if (commandSending[k] === 'refreshing' || commandSending[k] === 'refreshing-stop') delete commandSending[k];
+      clearCoveredCommandRefreshes(refreshAtStart);
       for (const c of out.cards) if (c.kind === 'command' && !['waiting', 'starting', 'running'].includes(c.state)) delete cardErrors[c.id];
       const key = out.thread.handed_off && JSON.stringify(out.thread.handed_off);
       if (key && key !== handoffKey) {

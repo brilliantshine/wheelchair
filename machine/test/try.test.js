@@ -107,16 +107,16 @@ async function tryFixture() {
 test('first Try allows a slow ignored-files scan beyond the metadata deadline', async () => {
   const fs = require('node:fs/promises'); const path = require('node:path'); const f = await tryFixture();
   const wrapper = path.join(f.root, 'git-wrapper');
-  await fs.writeFile(wrapper, '#!/bin/sh\ncase "$*" in *"ls-files -z --others --ignored"*) sleep 2;; esac\nexec git "$@"\n', { mode: 0o755 });
-  f.instance.gitExecutable = wrapper; f.instance.metadataTimeout = 1000;
+  await fs.writeFile(wrapper, '#!/bin/sh\ncase "$*" in *"ls-files -z --others --ignored"*) sleep 3;; esac\nexec git "$@"\n', { mode: 0o755 });
+  f.instance.gitExecutable = wrapper; f.instance.metadataTimeout = 2000;
   assert.equal((await f.instance.handle(f.request)).accepted, true);
   const result = await f.done(); assert.equal(result.state, 'trying-this'); assert.equal(result.last.outcome, 'success');
 });
 test('metadata timeout in folder check is reported as a timeout', async () => {
   const fs = require('node:fs/promises'); const path = require('node:path'); const f = await tryFixture();
   const wrapper = path.join(f.root, 'git-wrapper');
-  await fs.writeFile(wrapper, '#!/bin/sh\ncase "$*" in *"ls-files -u"*) sleep 2;; esac\nexec git "$@"\n', { mode: 0o755 });
-  f.instance.gitExecutable = wrapper; f.instance.metadataTimeout = 100;
+  await fs.writeFile(wrapper, '#!/bin/sh\ncase "$*" in *"ls-files -u"*) sleep 3;; esac\nexec git "$@"\n', { mode: 0o755 });
+  f.instance.gitExecutable = wrapper; f.instance.metadataTimeout = 1200;
   const status = await f.instance.handle({ ...f.request, action: 'status' }); assert.equal(status.refused, 'Git did not answer in time. Try again.');
   const reply = await f.instance.handle(f.request); assert.equal(reply.accepted, false); assert.equal(reply.reason, status.refused);
 });
@@ -914,11 +914,24 @@ test('Forget shares one request deadline across identity and ref deletion', asyn
   assert.ok((await f.instance.read(f.repo)).kept.some(e => e.ref === keptRef));
 });
 test('Status skips optional ancestry check when request budget is below 500ms', async () => {
-  const f = await tryFixture(); const git = f.instance.git.bind(f.instance);
+  const f = await tryFixture();
+  const headSha = f.git('rev-parse', 'HEAD');
+  const targetSha = f.git('rev-parse', 'wc/0123456789ab');
+  const git = f.instance.git.bind(f.instance);
   let mergeBaseCalled = false;
-  f.instance.git = (folder, args, timeout) => { if (args[0] === 'merge-base') mergeBaseCalled = true; return git(folder, args, timeout); };
+  f.instance.head = async () => ({ branch: 'refs/heads/main', sha: headSha });
+  f.instance.folderCheck = async () => null;
+  f.instance.indexLock = async () => null;
+  f.instance.git = (folder, args, timeout) => {
+    if (args[0] === 'rev-parse') return Promise.resolve({ status: 0, stdout: `${targetSha}\n`, stderr: '' });
+    if (args[0] === 'merge-base') mergeBaseCalled = true;
+    return git(folder, args, timeout);
+  };
   const status = await f.instance.status(f.request, f.repo, Date.now() + 200);
-  assert.equal(mergeBaseCalled, false); assert.equal(status.state, 'none'); assert.equal(status.nothing_new, false);
+  assert.equal(mergeBaseCalled, false);
+  assert.equal(status.target_available, true);
+  assert.equal(status.state, 'none');
+  assert.equal(status.nothing_new, false);
 });
 test('performBack refuses cleanly if return branch disappears before detaching', async () => {
   const f = await tryFixture(); await f.instance.handle(f.request); const trial = await f.done();

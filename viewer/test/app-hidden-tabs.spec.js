@@ -4,7 +4,7 @@
 // once at once when shown, and then keep a full interval between ticks. Visibility is simulated by
 // overriding document.visibilityState; time moves only through Playwright's clock.
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
@@ -17,6 +17,7 @@ test.beforeEach(async ({ page }) => {
     window.__show = (visible) => { window.__vis = visible ? 'visible' : 'hidden'; document.dispatchEvent(new Event('visibilitychange')); };
   });
 });
+test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
 test.afterAll(async () => { await ctx?.close(); });
 
 // Counts requests by name; `reset` zeroes them.
@@ -82,9 +83,9 @@ test('an aside poll pauses while hidden, and a closed aside is not polled on sho
   await ctx.timedTranscript(made.id, [['human', 'Hello', now], ['assistant', 'Words to discuss.', now]]);
   const aside = { id: 'a1', number: 1, anchor: { message_id: '', start: 0, end: 5, quote: 'Words' }, created_at: now, status: 'open', slot: 'standard', cli_id: 'cli', heavy_usable: true, history: [{ kind: 'ask', text: 'why', reply: 'answer' }], turn: null, failed: null };
   await page.route('**/api/threads/*/chat', async (route) => {
-    const response = await route.fetch(); const json = await response.json();
+    const { response, json } = await fetchUnconditionalChat(route);
     aside.anchor.message_id = json.items.find((item) => item.role === 'assistant' || item.type === 'assistant')?.message_id || '';
-    json.asides = [aside]; await route.fulfill({ response, json });
+    json.asides = [aside]; await fulfillChatJson(route, response, json);
   });
   await page.route('**/api/threads/*/asides**', (route) => route.fulfill({ json: aside }));
   const c = counter(page, { aside: /\/asides\/a1$/ });

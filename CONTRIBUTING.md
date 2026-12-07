@@ -79,7 +79,7 @@ The pre-push full-run requirement applies to `full` verification threads; `quick
 Run the checks for the area you changed (`node test-support/pick-tests.js --base <commit>`
 prints the commands that cover your change), then run the full set before handing off a
 cross-cutting change. `bash test-support/full-run.sh <log-dir>` runs the whole set below
-except `./install.sh`, plus `node --test test-support/test/*.test.js`, and writes `<log-dir>/summary.txt`:
+except `./install.sh`, plus `node test-support/supervised-run.js --timeout-ms 600000 --label test-support -- node --test test-support/test/*.test.js`, and writes `<log-dir>/summary.txt`:
 
 ```bash
 bash sensitivity/test/run.sh
@@ -91,7 +91,7 @@ bash sudo-helper/test/install-test.sh              # the helper's installer, aga
 python3 -m unittest discover -s secret-helper/test  # isolated private broker and HTTPS fixtures
 bash secret-helper/test/install-test.sh            # administrator setup fixture, against a temp root
 ./install.sh && ./install.sh   # canonical clone only; refused from a worktree
-node --test viewer/test/*.test.js
+npm --prefix viewer test
 npm --prefix viewer run test:browser
 ```
 
@@ -116,4 +116,4 @@ The diagram dial governs ordinary conversation turns before any stage reads `pro
 
 The viewer test glob must be expanded by the shell: Node 20 does not discover a quoted glob, while Node 26.7.0 does not discover the suite from a bare directory. The unquoted glob works on both.
 
-A viewer `--open` or `--show` start can register with an existing server at the default port and reuse its old code (`viewer/server.js:2285, 2297`). Canonicalization drops unknown keys (`viewer/server.js:154`), so a write with a newer field can return 200 while silently losing it. The test helper starts an isolated server with `--port` and `--cache-root` (`viewer/test/helpers/server.js:72`). There is no cache-root environment variable: `server.js` reads `WHEELCHAIR_NO_BROWSER`, `WHEELCHAIR_BROWSER`, and `TMUX`, `TMUX_PANE`, `CLAUDECODE` for opener labels; exporting a cache-root variable leaves the default root in use.
+A viewer `--open` or `--show` start can register with an existing server at the default port and reuse its old code (`viewer/server.js:2285, 2297`). Canonicalization drops unknown keys (`viewer/server.js:154`), so a write with a newer field can return 200 while silently losing it. The test helper starts an isolated server with `--port` and `--cache-root` (`viewer/test/helpers/server.js:164`). There is no cache-root environment variable: `server.js` reads `WHEELCHAIR_NO_BROWSER`, `WHEELCHAIR_BROWSER`, and `TMUX`, `TMUX_PANE`, `CLAUDECODE` for opener labels; exporting a cache-root variable leaves the default root in use.

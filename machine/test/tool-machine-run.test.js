@@ -18,7 +18,7 @@ test('machine runs enforce eligibility, discovery and live keys', async t => {
   const service = new MachineService({stateDir:state});
   const session = { name:'wc-test', token:'test-token', cli:'kimi', role:'worker', status:'ready', worktree:work };
   service.sessions[session.name] = session; service.liveTmux = () => new Set([session.name]);
-  const server = http.createServer((req,res) => service.handle(req,res)); server.listen(0,'127.0.0.1'); await once(server,'listening'); t.after(() => new Promise(resolve => server.close(resolve)));
+  const server = http.createServer((req,res) => service.handle(req,res)); server.listen(0,'127.0.0.1'); await once(server,'listening'); t.after(() => { server.closeAllConnections?.(); return new Promise(resolve => server.close(resolve)); });
   const call = async body => { const r = await fetch(`http://127.0.0.1:${server.address().port}/v1/agent/tools/run`, {method:'POST', headers:{'x-wheelchair-session-token':session.token}, body:JSON.stringify(body), signal: AbortSignal.timeout(8000)}); return [r.status, await r.json()]; };
   const body = {name:'demo', input:{}, env:{PATH:process.env.PATH, VALUE:'present', SECRET:'caller', WHEELCHAIR_SESSION_TOKEN:'secret-token'}};
   assert.deepEqual(await call({...body,name:3}), [400,{error:'invalid name'}]);

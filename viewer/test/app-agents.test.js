@@ -215,6 +215,33 @@ test('agents expose verified and merged stages and null for unopened package ite
   assert.deepEqual(result.find(t => t.thread_id === 'c').package_items.map(i => i.stage), ['verified', 'merged', null]);
 });
 
+test('compacted sessions preserve has_brief, fallback display_title and hide private brief fields', () => {
+  const { refForBrief } = require('../app/session-briefs.js');
+  const sessions = [
+    lead({ token: 'secret' }),
+    worker('relocated', { live: false, ended_at: '2026-01-01', brief_ref: refForBrief('Derived from brief'), brief_title: 'Derived from brief' }),
+    worker('explicit', { live: false, ended_at: '2026-01-01', title: 'Explicit title', brief_ref: refForBrief('Explicit brief'), brief_title: 'Ignored' }),
+    worker('invalidref', { live: false, ended_at: '2026-01-01', brief_ref: '../escape.txt' }),
+    worker('nobrief', { live: false, ended_at: '2026-01-01' }),
+  ];
+  const t = tree(sessions);
+  assert.equal(node(t.session, 'relocated').has_brief, true);
+  assert.equal(node(t.session, 'relocated').display_title, 'Derived from brief');
+  assert.equal(node(t.session, 'explicit').has_brief, true);
+  assert.equal(node(t.session, 'explicit').display_title, 'Explicit title');
+  assert.equal(node(t.session, 'invalidref').has_brief, false);
+  assert.equal(node(t.session, 'nobrief').has_brief, false);
+  assert.equal(node(t.session, 'nobrief').display_title, 'worker');
+  const walk = (v) => {
+    if (!v || typeof v !== 'object') return;
+    for (const key of ['brief', 'brief_ref', 'brief_title', 'pending_initial', 'token']) {
+      assert.equal(Object.hasOwn(v, key), false, key);
+    }
+    Object.values(v).forEach(walk);
+  };
+  walk(t);
+});
+
 test('agents expose restart_eligible and redacted restart outcome for live root leads', () => {
   const ready = tree([lead({ status: 'ready' })], { worktree: '/tmp/wt-ready' });
   const startingLaunched = tree([lead({ status: 'starting', ready: false, launch_confirmed: true, turn_ended: undefined })], { worktree: '/tmp/wt-starting' });

@@ -749,6 +749,7 @@ test('assistant chat projects archived source notices and public records hide st
     const { canonical, record } = require('../app/completion-merges.js');
     const pr_url = 'https://github.com/o/r/pull/42', head = 'a'.repeat(40);
     let now = Date.parse('2026-01-01T00:00:00Z');
+    await c.server.stop();
     const state = new State(c.state, () => now++);
     await state.updateThread(source.id, t => { t.cards.push({ id: 'notice-done', kind: 'done', pr_url, head }); });
     const merged = await state.thread(source.id);
@@ -758,6 +759,7 @@ test('assistant chat projects archived source notices and public records hide st
     assert.equal(stored._assistant_notices.length, 2);
     assert.ok(stored._completion_evidence['done:notice-done'].merged);
     await state.updateThread(source.id, t => { t.archived = true; });
+    c.server = await require('./helpers/server.js').startServer({ stateDir: c.state, env: { WHEELCHAIR_MODELS: c.models, WHEELCHAIR_MODELS_CACHE: c.modelsCache } });
     const chat = (await api(c, `/threads/${assistant}/chat`)).body;
     const notices = chat.items.filter(i => i.type === 'notice' && i.thread === source.id);
     assert.deepEqual(notices.map(n => n.text), ['Lead posted Done', 'Pull request merged']);
@@ -831,13 +833,15 @@ test('assistant chat retains notices across hub restart while busy or stopped', 
     const assistant = (await api(c, '/assistant')).body.thread;
     const { State } = require('../app/state.js');
     const state = new State(c.state);
+    await c.server.stop();
     await state.updateThread(assistant, t => { t.sessions[0].live = true; t.sessions[0].turn_ended = false; });
     await state.updateThread(source.id, t => { t.cards.push({ id: 'busy', kind: 'done' }); });
+    c.server = await require('./helpers/server.js').startServer({ stateDir: c.state, env: { WHEELCHAIR_MODELS: c.models, WHEELCHAIR_MODELS_CACHE: c.modelsCache } });
     let chat = (await api(c, `/threads/${assistant}/chat`)).body;
     assert.equal(chat.items.filter(i => i.type === 'notice').length, 1);
+    await c.server.stop();
     await state.updateThread(assistant, t => { t.sessions[0].live = false; t.sessions[0].status = 'stopped'; });
     await state.updateThread(source.id, t => { t.cards.push({ id: 'stopped', kind: 'done' }); });
-    await c.server.stop();
     c.server = await require('./helpers/server.js').startServer({ stateDir: c.state, env: { WHEELCHAIR_MODELS: c.models, WHEELCHAIR_MODELS_CACHE: c.modelsCache } });
     chat = (await api(c, `/threads/${assistant}/chat`)).body;
     assert.equal(chat.items.filter(i => i.type === 'notice').length, 2);
@@ -1191,4 +1195,141 @@ test('package finish notices cover new finish, stopped, re-finish, disabled inte
   notices.derive({ ...histValid, package: { ...histValid.package, finished_at: null } }, restored, true, Date.now());
   assert.deepEqual(restored._assistant_notices, []);
   await hub2.close();
+});
+
+test('assistant notice index avoids archive scans on 304 and invalidates on cross-thread writes/deletions with unseeded fallback', async () => {
+  const { createNoticeIndex } = require('../app/assistant-notices.js');
+  const { ChatResponseCache, conditionalChat } = require('../app/chat-cache.js');
+  const deepFreeze = (value) => {
+    if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+      for (const child of Object.values(value)) deepFreeze(child);
+      Object.freeze(value);
+    }
+    return value;
+  };
+  const assistantThread = deepFreeze({ id: 'assistant-main', assistant: true, machine: 'hub', sessions: [], cards: [], pinned: {}, queues: {} });
+  const sourceA = deepFreeze({
+    id: 'source-a',
+    machine: 'hub',
+    _assistant_notices: [{ type: 'notice', id: 'n1', at: '2026-01-01T00:00:01.000Z', text: 'Lead posted Done', title: 'Alpha' }],
+  });
+  let allThreadsCalls = 0;
+  const hub = {
+    now: () => 1_000,
+    transcripts: new Map(),
+    threadSnapshot: async () => assistantThread,
+    allThreads: async () => { allThreadsCalls++; return [assistantThread, sourceA]; },
+    state: { settings: async () => null },
+  };
+  const cache = new ChatResponseCache();
+  const noticeIndex = createNoticeIndex();
+
+  // Unseeded fallback: scans allThreads and never returns 304
+  const unseeded1 = await conditionalChat(hub, 'assistant-main', { cache, noticeIndex });
+  assert.equal(unseeded1.status, 200);
+  assert.equal(allThreadsCalls, 1);
+  assert.deepEqual(JSON.parse(unseeded1.bodyBytes.toString('utf8')).items.map((n) => n.id), ['n1']);
+  const unseeded2 = await conditionalChat(hub, 'assistant-main', { ifNoneMatch: unseeded1.etag, cache, noticeIndex });
+  assert.equal(unseeded2.status, 200, 'unseeded notice index must use conservative no-304 fallback');
+  assert.equal(allThreadsCalls, 2);
+
+  // Seeded index: zero allThreads calls on miss or 304 hit
+  noticeIndex.seed([assistantThread, sourceA]);
+  allThreadsCalls = 0;
+  const seeded1 = await conditionalChat(hub, 'assistant-main', { cache, noticeIndex });
+  assert.equal(seeded1.status, 200);
+  assert.equal(allThreadsCalls, 0);
+  assert.deepEqual(JSON.parse(seeded1.bodyBytes.toString('utf8')).items.map((n) => n.id), ['n1']);
+  const seededHit = await conditionalChat(hub, 'assistant-main', { ifNoneMatch: seeded1.etag, cache, noticeIndex });
+  assert.equal(seededHit.status, 304);
+  assert.equal(allThreadsCalls, 0);
+
+  // Unrelated write with identical notices does not invalidate assistant 304
+  assert.equal(noticeIndex.onThreadWrite({ ...sourceA, title: 'Renamed without notice change' }), false);
+  assert.equal((await conditionalChat(hub, 'assistant-main', { ifNoneMatch: seeded1.etag, cache, noticeIndex })).status, 304);
+
+  // Cross-thread write adding a notice invalidates assistant 304
+  const sourceB = {
+    id: 'source-b',
+    _assistant_notices: [{ type: 'notice', id: 'n2', at: '2026-01-01T00:00:02.000Z', text: 'Pull request merged', title: 'Beta' }],
+  };
+  assert.equal(noticeIndex.onThreadWrite(sourceB), true);
+  const afterAdd = await conditionalChat(hub, 'assistant-main', { ifNoneMatch: seeded1.etag, cache, noticeIndex });
+  assert.equal(afterAdd.status, 200);
+  assert.deepEqual(JSON.parse(afterAdd.bodyBytes.toString('utf8')).items.map((n) => n.id), ['n1', 'n2']);
+  assert.equal((await conditionalChat(hub, 'assistant-main', { ifNoneMatch: afterAdd.etag, cache, noticeIndex })).status, 304);
+
+  // Thread deletion removes its notices and invalidates assistant 304
+  assert.equal(noticeIndex.onThreadDelete('source-a'), true);
+  const afterDelete = await conditionalChat(hub, 'assistant-main', { ifNoneMatch: afterAdd.etag, cache, noticeIndex });
+  assert.equal(afterDelete.status, 200);
+  assert.deepEqual(JSON.parse(afterDelete.bodyBytes.toString('utf8')).items.map((n) => n.id), ['n2']);
+  assert.equal(allThreadsCalls, 0);
+});
+
+test('assistant notice index streaming startup seed preserves concurrent writes/deletes without buffering archive', async () => {
+  const { createNoticeIndex } = require('../app/assistant-notices.js');
+  const { ChatResponseCache, conditionalChat } = require('../app/chat-cache.js');
+  const noticeIndex = createNoticeIndex();
+  const cache = new ChatResponseCache();
+
+  const assistantThread = Object.freeze({ id: 'assistant-main', assistant: true, machine: 'hub', sessions: [], cards: [], pinned: {}, queues: {} });
+  let liveSnapshot = Object.freeze([
+    { id: 't-keep', _assistant_notices: [{ type: 'notice', id: 'n-keep', at: '2026-01-01T00:00:01.000Z', text: 'Kept', title: 'Keep' }] },
+    { id: 't-cleared', _assistant_notices: [] },
+  ]);
+  let allThreadsCalls = 0;
+  const hub = {
+    now: () => 1_000,
+    transcripts: new Map(),
+    threadSnapshot: async () => assistantThread,
+    allThreads: async () => { allThreadsCalls++; return [assistantThread, ...liveSnapshot]; },
+    state: { settings: async () => null },
+  };
+
+  async function* streamThreads() {
+    // Yield first thread from disk
+    yield { id: 't-keep', _assistant_notices: [{ type: 'notice', id: 'n-keep', at: '2026-01-01T00:00:01.000Z', text: 'Kept', title: 'Keep' }] };
+
+    // While seeding is in progress, index is not ready yet -> conservative fallback
+    assert.equal(noticeIndex.isReady(), false);
+    const duringSeed = await conditionalChat(hub, 'assistant-main', { cache, noticeIndex });
+    assert.equal(duringSeed.status, 200);
+    assert.equal(allThreadsCalls, 1);
+
+    // Concurrent write clears notices on t-cleared before stale disk snapshot is yielded
+    noticeIndex.onThreadWrite({ id: 't-cleared', _assistant_notices: [] });
+    // Concurrent write adds a new notice on t-added after t-added was absent/earlier
+    noticeIndex.onThreadWrite({
+      id: 't-added',
+      _assistant_notices: [{ type: 'notice', id: 'n-added', at: '2026-01-01T00:00:02.000Z', text: 'Added', title: 'Added' }],
+    });
+    // Concurrent delete on t-deleted
+    noticeIndex.onThreadDelete('t-deleted');
+
+    // Now the stream yields stale disk snapshots for t-cleared and t-deleted, plus an unseeded thread t-plain
+    yield { id: 't-cleared', _assistant_notices: [{ type: 'notice', id: 'n-stale-cleared', at: '2026-01-01T00:00:00.000Z', text: 'Stale', title: 'Stale' }] };
+    yield { id: 't-deleted', _assistant_notices: [{ type: 'notice', id: 'n-stale-deleted', at: '2026-01-01T00:00:00.000Z', text: 'StaleDel', title: 'StaleDel' }] };
+    yield { id: 't-plain', _assistant_notices: [] };
+  }
+
+  await noticeIndex.seedFrom(streamThreads());
+  assert.equal(noticeIndex.isReady(), true);
+  assert.deepEqual(noticeIndex.list().map((n) => n.id), ['n-keep', 'n-added']);
+
+  // Seeded conditional polls avoid archive scans
+  allThreadsCalls = 0;
+  const r1 = await conditionalChat(hub, 'assistant-main', { cache, noticeIndex });
+  assert.equal(r1.status, 200);
+  assert.equal(allThreadsCalls, 0);
+  assert.deepEqual(JSON.parse(r1.bodyBytes.toString('utf8')).items.map((n) => n.id), ['n-keep', 'n-added']);
+  assert.equal((await conditionalChat(hub, 'assistant-main', { ifNoneMatch: r1.etag, cache, noticeIndex })).status, 304);
+  assert.equal(allThreadsCalls, 0);
+
+  // Mid-seed invalidate aborts seed cleanly
+  const token = noticeIndex.beginSeed();
+  assert.equal(noticeIndex.seedThread(token, { id: 't-keep', _assistant_notices: [] }), true);
+  noticeIndex.invalidate();
+  assert.equal(noticeIndex.finishSeed(token), false);
+  assert.equal(noticeIndex.isReady(), false);
 });

@@ -184,28 +184,40 @@ test.describe('Thread page', () => {
 
     let release; const gate = new Promise((resolve) => { release = resolve; });
     await page.route(`**/api/threads/${made.id}/verification`, async (route) => { await gate; await route.continue(); });
-    const isChat = (r) => r.url().endsWith(`/api/threads/${made.id}/chat`);
-    await control(page).selectOption('full');
-    await expect(control(page)).toBeDisabled();
-    // Records every level the header shows from here on, so a brief flip back is caught too.
-    await page.evaluate(() => {
-      window.__shown = [];
-      const read = () => { const o = document.querySelector('#head select#verification option:checked'); if (o) window.__shown.push(o.textContent); };
-      read();
-      new MutationObserver(read).observe(document.querySelector('#head'), { childList: true, subtree: true });
+    // Force unconditional chat reads during the held save so two real stale JSON polls land.
+    await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+      const headers = { ...route.request().headers() };
+      delete headers['if-none-match'];
+      await route.continue({ headers });
     });
-    // Two polls: the page starts the second only after it has finished with the first.
-    for (let i = 0; i < 2; i++) {
-      const res = await page.waitForResponse(isChat);
-      expect((await res.json()).thread.effective_verification).toBe('quick');
-    }
-    await expect(shown(page)).toHaveText('Verification: Full');
+    const isChat = (r) => r.url().endsWith(`/api/threads/${made.id}/chat`);
+    try {
+      await control(page).selectOption('full');
+      await expect(control(page)).toBeDisabled();
+      // Records every level the header shows from here on, so a brief flip back is caught too.
+      await page.evaluate(() => {
+        window.__shown = [];
+        const read = () => { const o = document.querySelector('#head select#verification option:checked'); if (o) window.__shown.push(o.textContent); };
+        read();
+        new MutationObserver(read).observe(document.querySelector('#head'), { childList: true, subtree: true });
+      });
+      // Two polls: the page starts the second only after it has finished with the first.
+      for (let i = 0; i < 2; i++) {
+        const res = await page.waitForResponse(isChat);
+        expect(res.status()).toBe(200);
+        expect((await res.json()).thread.effective_verification).toBe('quick');
+      }
+      await expect(shown(page)).toHaveText('Verification: Full');
 
-    release();
-    await expect(control(page)).toBeEnabled();
-    await page.waitForResponse(isChat);
-    await expect(shown(page)).toHaveText('Verification: Full');
-    expect([...new Set(await page.evaluate(() => window.__shown))]).toEqual(['Verification: Full']);
+      release();
+      await expect(control(page)).toBeEnabled();
+      await page.waitForResponse(isChat);
+      await expect(shown(page)).toHaveText('Verification: Full');
+      expect([...new Set(await page.evaluate(() => window.__shown))]).toEqual(['Verification: Full']);
+    } finally {
+      release();
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+    }
   });
 
   test('a refusal shows in the header and puts the level back', async ({ page }) => {

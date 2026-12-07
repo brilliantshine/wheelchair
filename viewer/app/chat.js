@@ -45,8 +45,25 @@ async function sessionTranscript(hub, thread, session, { strict = false, timeout
 
 const endedCheckedAt = new WeakMap();
 const ENDED_REVALIDATE_MS = 30_000;
+const EMPTY_HASH = createHash('sha256').update('').digest('hex');
 
-async function sessionChatItems(hub, thread, session) {
+async function readLocalFallback(session, store, key, expectedEntry, thread, parsedKey, now) {
+  if (!session.transcript_path) return null;
+  const text = await fs.readFile(session.transcript_path, 'utf8').catch(() => '');
+  const latest = store.get(key);
+  if (latest !== expectedEntry) {
+    if (latest && latest.parsedKey === parsedKey) {
+      latest.lastRead = now();
+      return { items: latest.parsed };
+    }
+    return { items: module.exports.transcriptItems(session.cli, text, thread, session.name) };
+  }
+  if (!text) return null;
+  if (expectedEntry?.hash === EMPTY_HASH) store.delete(key);
+  return { items: module.exports.transcriptItems(session.cli, text, thread, session.name) };
+}
+
+async function sessionChatItemsWithProof(hub, thread, session) {
   const key = `${thread.machine}/${session.name}`;
   const route = `/v1/sessions/${encodeURIComponent(session.name)}/transcript`;
   const store = hub.transcripts ??= new Map();
@@ -55,30 +72,84 @@ async function sessionChatItems(hub, thread, session) {
   const ended = session.live === false && Boolean(session.ended_at);
   try {
     const entry = store.get(key);
-    if (ended && entry && entry.parsedKey === parsedKey && endedCheckedAt.has(entry) && now() - endedCheckedAt.get(entry) < ENDED_REVALIDATE_MS) { entry.lastRead = now(); return entry.parsed; }
+    if (ended && entry && entry.parsedKey === parsedKey && endedCheckedAt.has(entry) && now() - endedCheckedAt.get(entry) < ENDED_REVALIDATE_MS) {
+      if (entry.hash === EMPTY_HASH) {
+        const fallback = await readLocalFallback(session, store, key, entry, thread, parsedKey, now);
+        if (fallback) return { items: fallback.items, proved: false };
+      }
+      entry.lastRead = now();
+      return { items: entry.parsed, proved: true };
+    }
     const known = entry?.gen && entry.parsedKey === parsedKey ? `?known=${encodeURIComponent(`${entry.gen}:${entry.end}`)}` : '';
     let result = await hub.call(thread.machine, route + known, 'GET');
     if (result?.unchanged) {
       const current = store.get(key);
-      if (current && current.gen === result.gen && current.end === result.end) { current.lastRead = now(); if (ended) endedCheckedAt.set(current, now()); return current.parsed; }
+      if (
+        current
+        && current.parsedKey === parsedKey
+        && typeof current.gen === 'string'
+        && current.gen.length > 0
+        && typeof current.end === 'number'
+        && current.gen === result.gen
+        && current.end === result.end
+      ) {
+        if (current.hash === EMPTY_HASH) {
+          const fallback = await readLocalFallback(session, store, key, current, thread, parsedKey, now);
+          if (fallback) return { items: fallback.items, proved: false };
+        }
+        current.lastRead = now();
+        if (ended) endedCheckedAt.set(current, now());
+        return { items: current.parsed, proved: true };
+      }
       result = await hub.call(thread.machine, route, 'GET');
     }
-    if (result?.data) {
-      const hash = createHash('sha256').update(result.data).digest('hex');
+    if (typeof result?.data === 'string') {
       const current = store.get(key);
+      if (current && current.parsedKey === parsedKey && current.gen === result.gen && typeof current.end === 'number' && typeof result.end === 'number' && result.end < current.end) {
+        current.lastRead = now();
+        if (ended) endedCheckedAt.set(current, now());
+        return { items: current.parsed, proved: true };
+      }
+      if (result.data === '') {
+        // Preserve an existing populated entry against a no-gen empty receipt,
+        // and keep consulting local transcript_path before caching an empty result.
+        if (current && current.hash !== EMPTY_HASH && !result.gen) {
+          current.lastRead = now();
+          return { items: current.parsed, proved: false };
+        }
+        const fallback = await readLocalFallback(session, store, key, current, thread, parsedKey, now);
+        if (fallback) return { items: fallback.items, proved: false };
+      }
+      const hash = createHash('sha256').update(result.data).digest('hex');
       const parsed = current?.hash === hash && current.parsedKey === parsedKey
         ? current.parsed : module.exports.transcriptItems(session.cli, result.data, thread, session.name);
       const stored = { gen: result.gen, end: result.end, hash, parsedKey, parsed, lastRead: now(), thread: thread.id };
       store.set(key, stored);
       if (ended) endedCheckedAt.set(stored, now());
-      return parsed;
+      return { items: parsed, proved: true };
     }
-  } catch { /* the service may be down or the session unknown to it */ }
+  } catch {
+    /* the service may be down or the session unknown to it */
+    const text = session.transcript_path ? await fs.readFile(session.transcript_path, 'utf8').catch(() => '') : '';
+    if (text) {
+      const hash = createHash('sha256').update(text).digest('hex');
+      const current = store.get(key);
+      if (current?.hash === hash && current.parsedKey === parsedKey) {
+        current.lastRead = now();
+        return { items: current.parsed, proved: false };
+      }
+      return { items: module.exports.transcriptItems(session.cli, text, thread, session.name), proved: false };
+    }
+  }
   const entry = store.get(key);
-  if (entry) { entry.lastRead = now(); return entry.parsed; }
+  if (entry) { entry.lastRead = now(); return { items: entry.parsed, proved: false }; }
   const text = session.transcript_path ? await fs.readFile(session.transcript_path, 'utf8').catch(() => '') : '';
-  if (text || !connectors.manifest(session.cli)) return module.exports.transcriptItems(session.cli, text, thread, session.name);
-  return [];
+  if (text || !connectors.manifest(session.cli)) return { items: module.exports.transcriptItems(session.cli, text, thread, session.name), proved: false };
+  return { items: [], proved: false };
+}
+
+async function sessionChatItems(hub, thread, session) {
+  return (await sessionChatItemsWithProof(hub, thread, session)).items;
 }
 
 // A reviewer's or verifier's report is the last assistant message of its turn.
@@ -137,45 +208,132 @@ function withPeerItems(items, thread) {
 
 async function chat(hub, id) { return (await chatWithSnapshot(hub, id)).result; }
 
-async function chatWithSnapshot(hub, id) {
-  let thread = await hub.readSnapshot(id, { locked: false });
+function parentPrKey(parent) {
+  if (!parent) return null;
+  const prUrl = require('./handoff.js').donePr(parent, { includeReplaced: true });
+  const prs = require('./multi-repo.js').isMultiRepoThread(parent) ? require('./cards.js').currentDone(parent)?.prs : undefined;
+  return JSON.stringify([prUrl, prs]);
+}
+
+async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices, prefetched } = {}) {
+  const prefetchedThread = prefetched?.forThread;
+  let thread = prefetchedThread || (hub.readSnapshot ? await hub.readSnapshot(id, { locked: false }) : await hub.threadSnapshot(id));
   const views = require('./views.js');
-  const slug = await views.discoverSlug(thread, hub);
-  if (slug) {
-    const persisted = await views.recordSlug(hub, structuredClone(thread), slug);
-    if (persisted) thread = await hub.readSnapshot(id, { locked: false });
-    else thread = { ...thread, slug };
+  let slugPersisted = true;
+  if (!(prefetched?.slugChecked && prefetchedThread === thread)) {
+    const slug = await views.discoverSlug(thread, hub);
+    if (slug) {
+      const persisted = await views.recordSlug(hub, structuredClone(thread), slug);
+      if (persisted) thread = hub.readSnapshot ? await hub.readSnapshot(id, { locked: false }) : await hub.threadSnapshot(id);
+      else { thread = { ...thread, slug }; slugPersisted = false; }
+    }
   }
-  const perSession = await Promise.all(thread.sessions.filter((item) => item.role === 'lead').map((session) => sessionChatItems(hub, thread, session)));
-  const items = perSession.flat();
-  // Settings "Tool steps: Hide" drops the lead's tool calls (commands, file reads) entirely.
+  const canUsePrefetched = Boolean(prefetchedThread && thread === prefetchedThread);
+  const leadSessions = (thread.sessions || []).filter((item) => item.role === 'lead');
+  let sessionParsed;
+  let sessionProved;
+  if (canUsePrefetched && prefetched.sessionParsed !== undefined) {
+    sessionParsed = prefetched.sessionParsed;
+    sessionProved = Array.isArray(prefetched.sessionProved) && prefetched.sessionProved.length === leadSessions.length
+      ? prefetched.sessionProved
+      : leadSessions.map(() => false);
+  } else {
+    const sessionResults = await Promise.all(leadSessions.map((session) => sessionChatItemsWithProof(hub, thread, session)));
+    sessionParsed = sessionResults.map((entry) => entry.items);
+    sessionProved = sessionResults.map((entry) => entry.proved);
+  }
   const settingsStore = require('./settings.js');
-  const settings = await settingsStore.load(hub);
+  const settings = canUsePrefetched && prefetched.settings !== undefined
+    ? prefetched.settings
+    : await settingsStore.load(hub);
+  let notices = null;
+  let noticeVersion = null;
+  let noticesFromIndex = false;
+  if (thread.assistant) {
+    if (noticeIndex?.isReady()) {
+      notices = noticeIndex.list();
+      noticeVersion = noticeIndex.version;
+      noticesFromIndex = true;
+    } else {
+      const collected = [];
+      for (const source of await hub.allThreads()) {
+        if (!/^[a-z0-9][a-z0-9-]*$/.test(source.id)) continue;
+        collected.push(...(source._assistant_notices || []).map(entry => ({ ...entry, thread: source.id })));
+      }
+      collected.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')) || String(a.id || '').localeCompare(String(b.id || '')) || String(a.thread || '').localeCompare(String(b.thread || '')));
+      notices = collected;
+    }
+  }
+  const parent = canUsePrefetched && prefetched.parent !== undefined
+    ? prefetched.parent
+    : (thread.parent ? await (hub.readSnapshot ? hub.readSnapshot(thread.parent, { locked: false }) : hub.threadSnapshot(thread.parent)).catch(() => null) : null);
+  const isSpecial = require('./assistant.js').special(thread);
+  const planStatus = canUsePrefetched && prefetched.planStatus !== undefined
+    ? prefetched.planStatus
+    : await views.currentStatus(hub, thread);
+  const board = canUsePrefetched && prefetched.board !== undefined
+    ? prefetched.board
+    : (!isSpecial ? (!thread.project || typeof hub.machines !== 'function' ? { groups: [], group: null, group_explicit: false } : await require('./boards.js').getThreadGroup(hub, thread)) : undefined);
+  const documents = canUsePrefetched && prefetched.documents !== undefined
+    ? prefetched.documents
+    : await require('./documents.js').list(thread, hub);
+  return {
+    thread,
+    slugPersisted,
+    leadSessions,
+    sessionParsed,
+    sessionProved,
+    settings,
+    notices,
+    noticeVersion,
+    noticesFromIndex,
+    parent,
+    isSpecial,
+    planStatus,
+    board,
+    documents,
+  };
+}
+
+function assembleChatFromDeps(hub, deps, sample) {
+  const { thread, sessionParsed, settings, notices, parent, isSpecial, planStatus, board, documents } = deps;
+  const now = sample?.now !== undefined ? sample.now : (typeof hub.now === 'function' ? hub.now() : Date.now());
+  const frozen = sample?.frozen !== undefined ? sample.frozen : require('./handoff.js').frozen(hub, thread);
+  const settingsStore = require('./settings.js');
+  const items = sessionParsed.flat();
+  // Settings "Tool steps: Hide" drops the lead's tool calls (commands, file reads) entirely.
   const { tool_steps: toolSteps } = settings;
   const shown = withPeerItems(toolSteps === 'hide' ? items.filter((item) => item.type !== 'tool') : items, thread);
-  if (thread.assistant) {
-    for (const source of await hub.allThreads()) {
-      if (!/^[a-z0-9][a-z0-9-]*$/.test(source.id)) continue;
-      shown.push(...(source._assistant_notices || []).map(entry => ({ ...entry, thread: source.id })));
-    }
-    shown.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')) || String(a.id || '').localeCompare(String(b.id || '')));
+  if (thread.assistant && notices) {
+    shown.push(...notices);
+    shown.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')) || String(a.id || '').localeCompare(String(b.id || '')) || String(a.thread || '').localeCompare(String(b.thread || '')));
   }
   // The pull request each thread produced, from its latest done card, so the page can link it
   // and a stub can link the one it waits on.
   const prOf = (item) => item ? require('./handoff.js').donePr(item, { includeReplaced: true }) : null;
-  const parent = thread.parent ? await hub.readSnapshot(thread.parent, { locked: false }).catch(() => null) : null;
-  const cards = thread.cards.map((card) =>
-    !card.replaced && card.kind === 'command' && card.state === 'starting' ? { ...card, starting_fresh: typeof card.starting_at === 'number' && (hub.now ? hub.now() : Date.now()) - card.starting_at < 10_000 } :
-    !card.replaced && card.kind === 'needs' && card.system && require('./card.js').blockingNeeds(thread, card.id) ? { ...card, blocking: true } : card);
-  const planStatus = await views.currentStatus(hub, thread);
+  let expiresAt = null;
+  const cards = thread.cards.map((card) => {
+    if (!card.replaced && card.kind === 'command' && card.state === 'starting') {
+      const fresh = typeof card.starting_at === 'number' && now - card.starting_at < 10_000;
+      if (fresh) {
+        const deadline = card.starting_at + 10_000;
+        expiresAt = expiresAt === null ? deadline : Math.min(expiresAt, deadline);
+      }
+      return { ...card, starting_fresh: fresh };
+    }
+    if (!card.replaced && card.kind === 'needs' && card.system && require('./card.js').blockingNeeds(thread, card.id)) {
+      return { ...card, blocking: true };
+    }
+    return card;
+  });
   const publicThread = {
     ...thread,
-    ...(!require('./assistant.js').special(thread) ? { board: !thread.project || typeof hub.machines !== 'function' ? { groups: [], group: null, group_explicit: false } : await require('./boards.js').getThreadGroup(hub, thread) } : {}),
+    ...(!isSpecial ? { board } : {}),
     status: require('./status.js').resolveThreadStatus(thread, planStatus),
     verification: thread.verification || null,
     project_verification: settingsStore.projectVerificationFor(settings, thread.project),
     effective_verification: settingsStore.effectiveVerification(thread, settings),
-    verification_locked: Boolean(require('./assistant.js').special(thread) || thread.archived || require('./handoff.js').frozen(hub, thread) || planStatus === 'verifying' || (thread.sessions || []).some(s => s.live && s.role === 'verifier')),
+    verification_locked: Boolean(isSpecial || thread.archived || frozen || planStatus === 'verifying' || (thread.sessions || []).some(s => s.live && s.role === 'verifier')),
     sessions: thread.sessions.map(publicSession),
     cards,
     pr_url: prOf(thread),
@@ -193,12 +351,12 @@ async function chatWithSnapshot(hub, id) {
   delete publicThread.private_secret_notice_keys;
   for (const field of privateCompletionFields) delete publicThread[field];
   for (const field of require('./packages.js').privateFields) delete publicThread[field];
-  if (require('./assistant.js').special(thread)) delete publicThread.board;
+  if (isSpecial) delete publicThread.board;
   const result = {
     thread: { ...publicThread, asides: (thread.asides || []).map(require('./asides.js').brief) },
     asides: (thread.asides || []).map(require('./asides.js').brief),
     taken_back: thread.taken_back || [],
-    documents: await require('./documents.js').list(thread, hub),
+    documents,
     items: shown,
     cards: cards.filter((card) => !card.replaced),
     pinned: shownPins(thread),
@@ -207,7 +365,13 @@ async function chatWithSnapshot(hub, id) {
     // are not the user's and never say the lead is busy.
     queued: Object.entries(thread.queues || {}).flatMap(([name, queue]) => { const session = (thread.sessions || []).find((item) => item.name === name); if (!session) return queue.filter((entry) => entry.source !== 'app' && entry.source !== 'consultation'); return session.role === 'lead' ? queue.filter((entry) => entry.source !== 'app' && entry.source !== 'consultation' && !require('./peer-log.js').heldEntry(session, entry)) : []; }).length,
   };
+  return { result, thread, expiresAt };
+}
+
+async function chatWithSnapshot(hub, id) {
+  const deps = await gatherDependencies(hub, id);
+  const { result, thread } = assembleChatFromDeps(hub, deps);
   return { result, thread };
 }
 
-module.exports = { cardBubble, chat, chatWithSnapshot, lastAssistantText, sessionChatItems, sessionTranscript, stripStyleTrailer, textOf, transcriptItems, unwrap };
+module.exports = { assembleChatFromDeps, cardBubble, chat, chatWithSnapshot, gatherDependencies, lastAssistantText, parentPrKey, sessionChatItems, sessionChatItemsWithProof, sessionTranscript, stripStyleTrailer, textOf, transcriptItems, unwrap };
