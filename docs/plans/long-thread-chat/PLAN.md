@@ -149,15 +149,19 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 
-| T1 | Prove and serve kept transcript tails (tricky) | machine/ | Standard gpt-6.1-terra | wc-373f4059e53f-worker | machine service and name guard | in_progress |
-| T2 | Consume transcript tails (tricky) | viewer chat assembly, hub parser code and tail tests | Standard gpt-6.1-terra | wc-373f4059e53f-worker-2 | app-chat-tail, app-chat and app-asides | pending |
-| T3 | Add compact chat pages and metadata (tricky) | viewer hub chat routes, cache, projections and API tests | Standard gpt-6.1-terra | wc-373f4059e53f-worker-3 | app-chat and app-asides | pending |
+| T1 | Prove and serve kept transcript tails (tricky) | machine/ | Standard gpt-6.1-terra | wc-373f4059e53f-worker | machine service and name guard | done |
+| T2 | Consume transcript tails (tricky) | viewer chat assembly, hub parser code and tail tests | Standard/high gpt-6.1-terra | wc-373f4059e53f-worker-6 | app-chat-tail, app-chat and app-asides | in_progress |
+| T3 | Add compact chat pages and metadata (tricky) | viewer hub chat routes, cache, projections and API tests | Standard/high gpt-6.1-terra | wc-373f4059e53f-worker-7 | app-chat and app-asides | in_progress |
 | T4 | Render contiguous windows and live state (tricky) | thread and aside page UI | Standard gpt-6.1-terra | wc-373f4059e53f-worker-4 | Existing browser suites and integrated T5 | in_progress |
 | T5 | Verify paging and live-state scenarios (tricky) | browser specs, Firefox matrix and thread guide | Standard gpt-6.1-terra | wc-373f4059e53f-worker-5 | chat stability, aside and assistant browser specs; Check Once Built 1 and 2 | in_progress |
-| T6 | Index and reuse durable sent inputs (tricky) | durable sent module and tests | Standard | | synthetic warm receipt and spill work | pending |
-| T7 | Serve bounded assistant notices, negotiate gzip and measure wire sizes (tricky) | independent notice/encoding modules and API evidence | Standard | | assistant delta and three actual HTTP body sizes | pending |
+| T6 | Index and reuse durable sent inputs (tricky) | durable sent module and tests | Standard gpt-6.1-terra | wc-373f4059e53f-worker-8 | synthetic warm receipt and spill work | in_progress |
+| T7 | Serve bounded assistant notices, negotiate gzip and measure wire sizes (tricky) | independent notice/encoding modules and API evidence | Standard gpt-6.1-terra | wc-373f4059e53f-worker-9 | assistant delta and three actual HTTP body sizes | in_progress |
 
 ## Log
 
 - Ready check before approval. Hub session listing responded. The hub and machine services are active and started together from the same canonical checkout. Both configured reviewer CLIs recently ran there, and Codex preflight passed. The app reruns its service version and login checks on Start building.
 - 2026-12-07 — T2 and T3 first attempts reported incomplete with no implementation. Narrowed both briefs around explicit parser and timeline designs. T2 no longer owns durable sent optimization. T3 no longer owns notice changes, gzip and wire measurement. Both retry at Standard/high after Standard/medium.
+- 2026-12-07 — T1 accepted (band: self): the independent machine/name-guard rerun passed all 178 tests. The wire suffix uses the existing `data` field.
+- 2026-12-07 — Choice: T1, machine proof: process-local random generations matched to file identity and disk revision, with reset on process restart or inconsistent read.
+- 2026-12-07 — Choice: T1, validation: instrumented kept-file reads and simulated generation loss by clearing the process-local map.
+- 2026-12-07 — Choice: T1, machine API: retain `data` and `offset` on tail responses.
