@@ -10,6 +10,8 @@ created: 2026-12-06
 
 ## Open Questions
 
+Should this release preserve the existing steering controls or ship with temporary limits? The current draft waits for ordinary delivery on active Claude and Antigravity turns and refuses browser interruption of active or unresolved Claude turns. Preserving both controls requires receipt reconciliation when a provider takes Send now after the prior turn, and durable evidence for a Claude turn interrupted without its ordinary Stop hook. Lead replacement is unavailable for live assistant and project leads.
+
 ## Watch List
 
 ## Decision Log
@@ -653,6 +655,8 @@ created: 2026-12-06
 | Mechanics | Major | Browser interruption can arrive while Claude acceptance is still unproved. | upheld | Guard interruption from possible Enter through turn settlement. |
 | Mechanics | Major | Sent history does not automatically appear in a fresh offline chat. | upheld | Render durable visible sent rows and merge matching transcript rows by receipt linkage. |
 | Mechanics | Minor | A permanent command refusal can be retried indefinitely. | upheld | Persist the refusal and preserve Take back until eligibility changes. |
+| Intent | Major | Claude and Antigravity Send now would wait for the next ordinary turn. | user-decision | Ask whether to preserve mid-turn steering or ship the temporary limitation. |
+| Intent | Major | Browser interruption would be disabled while a Claude receipt owns the turn. | user-decision | Ask whether to preserve the existing control before build. |
 
 ## Prior Work
 
