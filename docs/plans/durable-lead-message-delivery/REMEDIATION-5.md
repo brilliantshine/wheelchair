@@ -15,3 +15,7 @@ GAP: Spec §3, replacement ordering — When the original legacy machine refuses
 | R5-A | Successful stop response while the original pane is still running releases Archive | Check exact original live state before retiring the accepted legacy hold. Preserve the hold on failed or uncertain shutdown and prove zero Archive cleanup calls. |
 | R5-B | An older Antigravity submit can paste and press Enter before returning a buffer failure | Remove the old buffer error from definitive refusal evidence. Run real old Antigravity diagnostic to prove one POST, paste and Enter. Exercise retry only after an original known pre-input rejection. |
 | R5-C | A definitely unsent legacy reservation blocks its confirmed stopped replacement | Clear the private sent-attempt pin only for proven no effect at the confirmed stop boundary, and migrate the original unsent entry through existing replacement ordering with no sent history against the predecessor. |
+| R5-D | Offline Claude hook fixture expects the old smaller `StopFailure` event | Assert the original transcript path and payload that offline replay requires. |
+| R5-E | Kimi fatal-stop Archive fixture consumes the pending POST reply during the status probe | Answer status separately and retain both pending and successful Archive assertions. |
+
+The full-suite preflight reproduced R5-D and R5-E on the candidate. Both existing tests pass on the comparison commit, and both pass with the fixture corrections. The focused command passed all 14 cases on both the corrected candidate and comparison.
