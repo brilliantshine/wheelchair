@@ -1372,3 +1372,325 @@ test('detached spawn preserves null, undefined, and object options overloads and
     }
   }
 });
+
+test('detached spawn preserves native ENOENT/EACCES, invalid input, missing custom shell, and gates empty/relative PATH, uncertain env, uid/gid, and inconclusive stat', async () => {
+  const root = sandbox();
+  const callerCwd = path.join(root, 'caller-cwd');
+  const targetCwd = path.join(root, 'target-cwd');
+  const relBin = path.join(targetCwd, 'rel-bin');
+  fs.mkdirSync(callerCwd, { recursive: true });
+  fs.mkdirSync(relBin, { recursive: true });
+
+  const nonExec = path.join(relBin, 'non-exec');
+  fs.writeFileSync(nonExec, '#!/bin/sh\nexit 0\n', { mode: 0o644 });
+
+  // Payload script that checks its own group-$$.json is already registered before it executes
+  const checkRegPayload = `#!/bin/sh
+group_file="$WHEELCHAIR_SUPERVISED_REGISTRY/groups/group-$$.json"
+if [ -f "$group_file" ]; then
+  printf "reg=%s\\n" "$$"
+else
+  printf "missing=%s\\n" "$group_file"
+fi
+`;
+  const cwdTool = path.join(targetCwd, 'cwd-tool');
+  fs.writeFileSync(cwdTool, checkRegPayload, { mode: 0o755 });
+  const callerTool = path.join(callerCwd, 'caller-tool');
+  fs.writeFileSync(callerTool, checkRegPayload, { mode: 0o755 });
+  const symParent = path.join(root, 'sym-parent');
+  const symTarget = path.join(symParent, 'sub');
+  fs.mkdirSync(symTarget, { recursive: true });
+  const symTool = path.join(symParent, 'sym-tool');
+  fs.writeFileSync(symTool, checkRegPayload, { mode: 0o755 });
+  fs.symlinkSync(symTarget, path.join(targetCwd, 'sym'));
+  const relTool = path.join(relBin, 'rel-tool');
+  fs.writeFileSync(relTool, checkRegPayload, { mode: 0o755 });
+  const relShell = path.join(targetCwd, 'rel-sh');
+  fs.writeFileSync(relShell, `#!/bin/sh\n${checkRegPayload}`, { mode: 0o755 });
+  const relPathShell = path.join(relBin, 'path-sh');
+  fs.writeFileSync(relPathShell, `#!/bin/sh\n${checkRegPayload}`, { mode: 0o755 });
+
+  const outFile = path.join(root, 'spawn-classification.json');
+  const res = spawnSync(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '20000',
+    '--grace-ms', '300',
+    '--label', 'spawn-classification',
+    '--',
+    process.execPath, '-e', `
+      const assert = require('node:assert/strict');
+      const fs = require('node:fs');
+      const path = require('node:path');
+      const { spawn } = require('node:child_process');
+      process.chdir(${JSON.stringify(callerCwd)});
+      const regDir = process.env.WHEELCHAIR_SUPERVISED_REGISTRY;
+      const groupsDir = path.join(regDir, 'groups');
+
+      function runSpawn(cmd, args, opts) {
+        return new Promise(resolve => {
+          let err = null;
+          let stdout = '';
+          let stderr = '';
+          const child = spawn(cmd, args, opts);
+          const pidAtReturn = child.pid;
+          if (child.stdout) child.stdout.on('data', d => { stdout += d; });
+          if (child.stderr) child.stderr.on('data', d => { stderr += d; });
+          child.on('error', e => { err = e; });
+          child.on('close', (code, signal) => resolve({ pidAtReturn, errCode: err && err.code, code, signal, stdout, stderr }));
+        });
+      }
+
+      (async () => {
+        assert.throws(() => spawn('', [], { detached: true }), { code: 'ERR_INVALID_ARG_VALUE' });
+        assert.throws(() => spawn(123, [], { detached: true }), { code: 'ERR_INVALID_ARG_TYPE' });
+        assert.throws(() => spawn(${JSON.stringify(cwdTool)}, [], { detached: true, shell: 123 }), { code: 'ERR_INVALID_ARG_TYPE' });
+
+        const absMissing = await runSpawn('/nonexistent/wc-missing-bin', [], { detached: true, stdio: 'pipe' });
+        const pathMissing = await runSpawn('wc-missing-by-path-xyz', [], { detached: true, stdio: 'pipe' });
+        const nonExecRes = await runSpawn(${JSON.stringify(nonExec)}, [], { detached: true, stdio: 'pipe' });
+        const customEnvMissing = await runSpawn('ls', [], { detached: true, env: { PATH: ${JSON.stringify(relBin)} }, stdio: 'pipe' });
+        const missingShell = await runSpawn('echo', ['hi'], { detached: true, shell: 'wc-missing-shell-xyz', stdio: 'pipe' });
+        const missingRelShell = await runSpawn('echo', ['hi'], { detached: true, cwd: ${JSON.stringify(targetCwd)}, shell: './missing-sh', stdio: 'pipe' });
+        const nonExecShell = await runSpawn('echo', ['hi'], { detached: true, shell: ${JSON.stringify(nonExec)}, stdio: 'pipe' });
+        const missingCwdCmd = await runSpawn('./caller-tool', [], { detached: true, cwd: '/nonexistent/wc-cwd-xyz', stdio: 'pipe' });
+
+        const groupsBeforePresent = fs.existsSync(groupsDir) ? fs.readdirSync(groupsDir) : [];
+
+        // Normal cwd-relative command against opts.cwd
+        const relCmdInCwd = await runSpawn('./cwd-tool', [], {
+          detached: true,
+          cwd: ${JSON.stringify(targetCwd)},
+          env: { PATH: '/bin:/usr/bin', WHEELCHAIR_SUPERVISED_REGISTRY: regDir },
+          stdio: 'pipe',
+        });
+        // Empty cwd in cp.spawn (unlike spawnSync) inherits process.cwd() and stays gated
+        const emptyCwdCmd = await runSpawn('./caller-tool', [], {
+          detached: true,
+          cwd: '',
+          env: { PATH: '/bin:/usr/bin', WHEELCHAIR_SUPERVISED_REGISTRY: regDir },
+          stdio: 'pipe',
+        });
+        const emptyBufCwdCmd = await runSpawn('./caller-tool', [], {
+          detached: true,
+          cwd: Buffer.from(''),
+          env: { PATH: '/bin:/usr/bin', WHEELCHAIR_SUPERVISED_REGISTRY: regDir },
+          stdio: 'pipe',
+        });
+        // Symlink + .. resolves in the kernel, not lexically
+        const symlinkDotDotCmd = await runSpawn('sym/../sym-tool', [], {
+          detached: true,
+          cwd: ${JSON.stringify(targetCwd)},
+          env: { PATH: '/bin:/usr/bin', WHEELCHAIR_SUPERVISED_REGISTRY: regDir },
+          stdio: 'pipe',
+        });
+        // Inherited, non-enumerable, and accessor PATH stay gated
+        const inheritedPathEnv = Object.create({ PATH: ${JSON.stringify(relBin)} });
+        inheritedPathEnv.WHEELCHAIR_SUPERVISED_REGISTRY = regDir;
+        const inheritedPathOk = await runSpawn('rel-tool', [], {
+          detached: true,
+          env: inheritedPathEnv,
+          stdio: 'pipe',
+        });
+        const nonEnumPathEnv = { WHEELCHAIR_SUPERVISED_REGISTRY: regDir };
+        Object.defineProperty(nonEnumPathEnv, 'PATH', { value: ${JSON.stringify(relBin)}, enumerable: false });
+        const nonEnumPathOk = await runSpawn('true', [], {
+          detached: true,
+          env: nonEnumPathEnv,
+          stdio: 'pipe',
+        });
+        const accessorPathEnv = { WHEELCHAIR_SUPERVISED_REGISTRY: regDir };
+        Object.defineProperty(accessorPathEnv, 'PATH', { get: () => ${JSON.stringify(relBin)}, enumerable: true });
+        const accessorPathOk = await runSpawn('rel-tool', [], {
+          detached: true,
+          env: accessorPathEnv,
+          stdio: 'pipe',
+        });
+
+        // Empty PATH includes cwd and registers before payload executes
+        const emptyPathInCwd = await runSpawn('cwd-tool', [], {
+          detached: true,
+          cwd: ${JSON.stringify(targetCwd)},
+          env: { PATH: '', WHEELCHAIR_SUPERVISED_REGISTRY: regDir },
+          stdio: 'pipe',
+        });
+        // Empty segment in PATH includes cwd
+        const emptySegInCwd = await runSpawn('cwd-tool', [], {
+          detached: true,
+          cwd: ${JSON.stringify(targetCwd)},
+          env: { PATH: '/nonexistent:', WHEELCHAIR_SUPERVISED_REGISTRY: regDir },
+          stdio: 'pipe',
+        });
+        // Relative PATH segment resolves against opts.cwd, not caller process.cwd()
+        const relPathInCwd = await runSpawn('rel-tool', [], {
+          detached: true,
+          cwd: ${JSON.stringify(targetCwd)},
+          env: { PATH: 'rel-bin', WHEELCHAIR_SUPERVISED_REGISTRY: regDir },
+          stdio: 'pipe',
+        });
+        // Relative configured shell path against opts.cwd
+        const relShellOk = await runSpawn('ignored', [], {
+          detached: true,
+          cwd: ${JSON.stringify(targetCwd)},
+          shell: './rel-sh',
+          env: { PATH: '/bin:/usr/bin', WHEELCHAIR_SUPERVISED_REGISTRY: regDir },
+          stdio: 'pipe',
+        });
+        // Relative configured shell resolved via relative PATH against opts.cwd
+        const relPathShellOk = await runSpawn('ignored', [], {
+          detached: true,
+          cwd: ${JSON.stringify(targetCwd)},
+          shell: 'path-sh',
+          env: { PATH: 'rel-bin', WHEELCHAIR_SUPERVISED_REGISTRY: regDir },
+          stdio: 'pipe',
+        });
+        // Omitted PATH falls back to /bin:/usr/bin
+        const omittedPathOk = await runSpawn('true', [], { detached: true, env: {}, stdio: 'pipe' });
+        // Uncertain raw-env cases stay gated and work normally
+        const nonObjEnvOk = await runSpawn('true', [], { detached: true, env: 123, stdio: 'pipe' });
+        const arrayEnvOk = await runSpawn('true', [], { detached: true, env: [], stdio: 'pipe' });
+        // Explicit uid/gid stays gated
+        const uidGidOk = await runSpawn('cwd-tool', [], {
+          detached: true,
+          cwd: ${JSON.stringify(targetCwd)},
+          env: { PATH: '', WHEELCHAIR_SUPERVISED_REGISTRY: regDir },
+          uid: process.getuid(),
+          gid: process.getgid(),
+          stdio: 'pipe',
+        });
+        // Inconclusive statSync stays gated
+        const origStatSync = fs.statSync;
+        fs.statSync = function patchedStat(p) {
+          if (String(p) === ${JSON.stringify(cwdTool)}) {
+            const err = new Error('EIO');
+            err.code = 'EIO';
+            throw err;
+          }
+          return origStatSync.apply(this, arguments);
+        };
+        const inconclusiveStatOk = await runSpawn(${JSON.stringify(cwdTool)}, [], {
+          detached: true,
+          env: { WHEELCHAIR_SUPERVISED_REGISTRY: regDir },
+          stdio: 'pipe',
+        });
+        fs.statSync = origStatSync;
+
+        fs.writeFileSync(${JSON.stringify(outFile)}, JSON.stringify({
+          absMissing, pathMissing, nonExecRes, customEnvMissing, missingShell, missingRelShell, nonExecShell, missingCwdCmd,
+          groupsBeforePresentCount: groupsBeforePresent.length,
+          relCmdInCwd, emptyCwdCmd, emptyBufCwdCmd, symlinkDotDotCmd, inheritedPathOk, nonEnumPathOk, accessorPathOk,
+          emptyPathInCwd, emptySegInCwd, relPathInCwd, relShellOk, relPathShellOk,
+          omittedPathOk, nonObjEnvOk, arrayEnvOk, uidGidOk, inconclusiveStatOk,
+        }));
+      })();
+    `,
+  ], { env: cleanEnv(root), encoding: 'utf8' });
+
+  assert.equal(res.status, 0, res.stderr);
+  const obs = JSON.parse(fs.readFileSync(outFile, 'utf8'));
+  for (const [name, r, expectedErr] of [
+    ['absMissing', obs.absMissing, 'ENOENT'],
+    ['pathMissing', obs.pathMissing, 'ENOENT'],
+    ['nonExecRes', obs.nonExecRes, 'EACCES'],
+    ['customEnvMissing', obs.customEnvMissing, 'ENOENT'],
+    ['missingShell', obs.missingShell, 'ENOENT'],
+    ['missingRelShell', obs.missingRelShell, 'ENOENT'],
+    ['nonExecShell', obs.nonExecShell, 'EACCES'],
+    ['missingCwdCmd', obs.missingCwdCmd, 'ENOENT'],
+  ]) {
+    assert.equal(r.pidAtReturn ?? null, null, `${name}: pid must be null/undefined`);
+    assert.equal(r.errCode, expectedErr, `${name}: expected ${expectedErr}`);
+    assert.equal(r.stderr, '', `${name}: must not emit shell stderr`);
+  }
+  assert.equal(obs.groupsBeforePresentCount, 0, 'native error cases must not register groups');
+
+  for (const [name, r] of [
+    ['relCmdInCwd', obs.relCmdInCwd],
+    ['emptyCwdCmd', obs.emptyCwdCmd],
+    ['emptyBufCwdCmd', obs.emptyBufCwdCmd],
+    ['symlinkDotDotCmd', obs.symlinkDotDotCmd],
+    ['inheritedPathOk', obs.inheritedPathOk],
+    ['accessorPathOk', obs.accessorPathOk],
+    ['emptyPathInCwd', obs.emptyPathInCwd],
+    ['emptySegInCwd', obs.emptySegInCwd],
+    ['relPathInCwd', obs.relPathInCwd],
+    ['relShellOk', obs.relShellOk],
+    ['relPathShellOk', obs.relPathShellOk],
+    ['uidGidOk', obs.uidGidOk],
+    ['inconclusiveStatOk', obs.inconclusiveStatOk],
+  ]) {
+    assert.ok(r.pidAtReturn > 0, `${name}: expected pid > 0`);
+    assert.equal(r.code, 0, `${name}: expected exit 0, got stderr=${r.stderr}`);
+    assert.equal(r.stdout.trim(), `reg=${r.pidAtReturn}`, `${name}: group-${r.pidAtReturn}.json must be registered before payload executes (stdout=${JSON.stringify(r.stdout)})`);
+  }
+  for (const [name, r] of [
+    ['omittedPathOk', obs.omittedPathOk],
+    ['nonEnumPathOk', obs.nonEnumPathOk],
+    ['nonObjEnvOk', obs.nonObjEnvOk],
+    ['arrayEnvOk', obs.arrayEnvOk],
+  ]) {
+    assert.ok(r.pidAtReturn > 0, `${name}: expected pid > 0`);
+    assert.equal(r.code, 0, `${name}: expected exit 0`);
+  }
+});
+
+test('detached spawn native fallback that unexpectedly starts registers group immediately and is reaped on shutdown', async () => {
+  const root = sandbox();
+  const sleepScript = path.join(root, 'unexpected-start.sh');
+  fs.writeFileSync(sleepScript, '#!/bin/sh\nexec /bin/sleep 30\n', { mode: 0o755 });
+  const outFile = path.join(root, 'unexpected-start.json');
+  let spawnedId = null;
+
+  try {
+    const res = spawnSync(process.execPath, [
+      supervisedRunPath,
+      '--timeout-ms', '15000',
+      '--grace-ms', '300',
+      '--label', 'unexpected-native-start',
+      '--',
+      process.execPath, '-e', `
+        const assert = require('node:assert/strict');
+        const fs = require('node:fs');
+        const path = require('node:path');
+        const { spawn } = require('node:child_process');
+        const ownership = require(${JSON.stringify(require.resolve('../process-ownership.js'))});
+        const regDir = process.env.WHEELCHAIR_SUPERVISED_REGISTRY;
+
+        // Force probeExecutable to see ENOENT so wrappedSpawn takes the native fallback,
+        // while the real executable on disk unexpectedly starts.
+        const origStatSync = fs.statSync;
+        fs.statSync = function patchedStat(p) {
+          if (String(p) === ${JSON.stringify(sleepScript)}) {
+            const err = new Error('ENOENT');
+            err.code = 'ENOENT';
+            throw err;
+          }
+          return origStatSync.apply(this, arguments);
+        };
+        const child = spawn(${JSON.stringify(sleepScript)}, [], { detached: true, stdio: 'ignore' });
+        fs.statSync = origStatSync;
+
+        assert.ok(child.pid > 0, 'native fallback unexpectedly started');
+        const groupPath = path.join(regDir, 'groups', 'group-' + child.pid + '.json');
+        assert.equal(fs.existsSync(groupPath), true, 'unexpectedly started group must be registered immediately');
+        const groupRecord = JSON.parse(fs.readFileSync(groupPath, 'utf8'));
+        const id = ownership.captureIdentity(child.pid, { group: true });
+        fs.writeFileSync(${JSON.stringify(outFile)}, JSON.stringify({ pid: child.pid, groupRecord, id }));
+        process.exit(0);
+      `,
+    ], { env: cleanEnv(root), encoding: 'utf8' });
+
+    assert.equal(res.status, 0, res.stderr);
+    const obs = JSON.parse(fs.readFileSync(outFile, 'utf8'));
+    spawnedId = obs.id;
+    assert.equal(obs.groupRecord.pid, obs.pid);
+    assert.equal(obs.groupRecord.pgid, obs.pid);
+    assert.equal(obs.groupRecord.kind, 'detached-spawn');
+    assert.equal(obs.groupRecord.group, true);
+    assert.ok(obs.groupRecord.start, 'registered group must carry verified start identity');
+    assert.equal(await waitStopped(obs.pid, 3000), true, 'unexpectedly started fallback group must be reaped on shutdown');
+  } finally {
+    if (spawnedId) {
+      try { ownership.signalVerified(spawnedId, 'SIGKILL'); } catch {}
+    }
+  }
+});
