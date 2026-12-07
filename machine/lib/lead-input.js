@@ -200,7 +200,7 @@ function markLegacyPromptCleared(session, acked = false) {
 function markLegacyClearAcknowledged(session) {
   if (!session?.lead_input) return;
   const li = session.lead_input;
-  if (session.prompt_open || li.legacy_prompt_pending || li.legacy_prompt_id || li.legacy_clears?.length || li.legacy_clear_rejected) {
+  if (session.prompt_open || li.legacy_prompt_pending || li.legacy_prompt_id || li.legacy_clears?.length) {
     return;
   }
   li.legacy_clear_ack_required = false;
@@ -352,9 +352,6 @@ async function enrollLeadInput(service, name, input, { adapters, defaultAccount 
     }
     if (session.prompt_open || li.legacy_prompt_pending || li.legacy_prompt_id) {
       throw Object.assign(new Error('legacy prompt is still open'), { status: 409 });
-    }
-    if (li.legacy_clear_rejected) {
-      throw Object.assign(new Error('legacy prompt clear rejected'), { status: 409 });
     }
     if (li.legacy_clears?.length) {
       throw Object.assign(new Error('legacy prompt clear not acknowledged'), { status: 409 });

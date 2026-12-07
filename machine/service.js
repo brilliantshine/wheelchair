@@ -2305,7 +2305,7 @@ class MachineService {
         if (item && item.session === current.name && item.type === 'prompt-cleared') { stillPending = true; break; }
       }
       const li = current.lead_input;
-      if (!stillPending && !current.prompt_open && !li?.legacy_prompt_pending && !li?.legacy_prompt_id && !li?.legacy_clears?.length && !li?.legacy_clear_rejected) {
+      if (!stillPending && !current.prompt_open && !li?.legacy_prompt_pending && !li?.legacy_prompt_id && !li?.legacy_clears?.length) {
         leadInput.markLegacyClearAcknowledged(current);
         await this.persistSessions();
       }
@@ -3322,7 +3322,7 @@ class MachineService {
               const li = sess?.lead_input;
               if (!li?.legacy_clears?.some(e => e.delivery_id === payload.delivery_id && e.legacy_prompt_id === payload.legacy_prompt_id)) return;
               li.legacy_clears = li.legacy_clears.filter(e => !(e.delivery_id === payload.delivery_id && e.legacy_prompt_id === payload.legacy_prompt_id));
-              if (!li.legacy_clears.length && !li.legacy_clear_rejected && !sess.prompt_open && !li.legacy_prompt_pending && !li.legacy_prompt_id) {
+              if (!li.legacy_clears.length && !sess.prompt_open && !li.legacy_prompt_pending && !li.legacy_prompt_id) {
                 leadInput.markLegacyClearAcknowledged(sess);
               }
               await this.persistSessions();
@@ -3336,22 +3336,10 @@ class MachineService {
           continue;
         }
         if (response.status >= 400 && response.status < 500) {
+          if (trackedClear) continue;
           let reason = `hub refused (${response.status})`;
           try { reason = JSON.parse(response.body || '{}').error || reason; } catch { /* keep status */ }
           if (kind === 'cards') await this.sudo.dropped(payload);
-          if (trackedClear) {
-            await this.withSessionLock(payload.session, () => this.withHookLock(payload.session, async () => {
-              const sess = this.sessions[payload.session];
-              const li = sess?.lead_input;
-              if (!li) return;
-              if (Array.isArray(li.legacy_clears)) {
-                li.legacy_clears = li.legacy_clears.filter(e => !(e.delivery_id === payload.delivery_id && e.legacy_prompt_id === payload.legacy_prompt_id));
-              }
-              li.legacy_clear_rejected = true;
-              li.legacy_clear_ack_required = true;
-              await this.persistSessions();
-            }));
-          }
           await this.rejectSpool(kind, file, reason);
           continue;
         }
