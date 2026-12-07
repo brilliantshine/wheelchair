@@ -303,7 +303,7 @@ None.
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | Implement State polling index, freshness, and scan bounds (tricky) | State, State helpers, snapshot tests | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker | Snapshot tests and Check Once Built 1 | in_progress |
+| T1 | Implement State polling index, freshness, and scan bounds (tricky) | State, State helpers, snapshot tests | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-4 | Snapshot tests and Check Once Built 1 | in_progress |
 | T2 | Switch polling routes and bound authoritative list updates (tricky) | Hub, route and projection modules, Viewer router | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-2 | Existing route regression suites | in_progress |
 | T3 | Instrument production-shaped fixture and exercise integrated HTTP paths (tricky) | app-polling-index.test.js | Standard | — | Scale, payload, full-list and external change checks | pending |
 | T4 | Measure shared body admission and list update contention (tricky) | app-polling-admission.test.js | Standard | — | Cross-path gate, settings lock and thread locks | pending |
