@@ -18,6 +18,9 @@ verified-by:
   - round: 5
     lane: GPT gpt-6.2-sol
     checks: Gemini gemini-4-hydrogen
+  - round: 6
+    lane: GPT gpt-6.2-sol
+    checks: Gemini gemini-4-hydrogen
 ---
 
 # Completion Report — Fix viewer sluggishness
@@ -164,3 +167,39 @@ Both browsers passed two overlapping successful sends, a single delayed successf
 
 - R10 pairs pending entries with the current server queue and only lets eligible entries claim a transcript occurrence. Each claim advances a peer baseline only if the peer did not already observe that occurrence. The scout reproduced a duplicate on the initial worker commit when the second send started after the first transcript arrival. The final worker commit fixed it, and the exact pre-fix fixture failed and then passed in Chromium and Firefox. The independent final runs passed the 100-case approved browser pair, all 11 focused Send now tests and 22 real-HTTP browser checks. The latter included both mixed reply orders, a rejected local message followed by natural delivery, explicit retry, two successful replies arriving out of order and the staggered baseline.
 - R11 remapped 52 Source references spanning eight Guide files. My comparison found 51 identical source spans, one updated queue pairing span with valid endpoints and no Guide prose changes. Direct checks confirmed waiting queue copy, seen markers and upload persistence and rehydration. Both name-guard cases and diff checks passed.
+
+## Independent verification 6
+
+The verifier returned PASS for `518b49071f7ff9674eeea9a2f225b4e0bd0daca9`. The comparison commit was `43ff7dd6a0daf6193ac13072a083ce24caee880d` and the picker base was `df4ced24479d7c54d2211810ab3bb1841dcab7dc`. It ran the picked name guard. The browser and viewer Node whole suites selected by the picker were exercised by the first full run below.
+
+| Validation | Passed |
+|---|---:|
+| Approved Spec 1, 2 and 3 Node groups | 59, 222 and 284 |
+| Approved chat stability and assistant popup browser suites | 100 |
+| Focused Send now spec and independent HTTP ordering cases | 11 and 16 |
+| Active-start recovery, restart queue and handoff | 61 |
+| Agents live restart in Chromium and Firefox | 32 |
+| Name guard | 2 |
+
+Both browsers passed both mixed-outcome reply orders, explicit retry of the rejected entry, two overlapping successes, and the staggered pre-send observation case. A single successful reply delayed until its transcript appeared kept one message across matching 304s. Rejected actions recovered on an unchanged poll. The first isolated disk-fallback probe timed out on an incorrect expectation of a 304. The corrected test confirmed fresh 200 responses for local fallback, and a separate machine-backed browser probe confirmed empty matching 304s.
+
+Compaction shrank an isolated five-session record from 798,756 to 1,412 bytes with exact briefs, titles, cards and history retained. A repeat sweep rewrote zero records. Three aside, private-secret and queue retry cycles over 129 archived threads made zero archive directory listings, stats or reads, reused the active snapshot and kept the cache within eight entries. For a 1,000-item chat, three matching polls produced empty 304s with zero repeat assemblies, serializations or hashes. Each poll checked the machine transcript. New and late ended transcripts returned fresh JSON.
+
+The Guide audit found 51 identical source spans and one updated span that still supports the queue claim. The waiting copy, seen markers, and uploaded-draft persistence and rehydration references checked out. All verification used isolated fixtures.
+
+### First full run
+
+The browser suite returned one failing fixture in Chromium and Firefox, with 2,754 other cases passed and 47 skipped. The fixture expected stale JSON while a verification-level save was held, then attempted to parse a valid empty 304. The same browser cases passed at the comparison commit. The eight non-browser suites passed. See [REMEDIATION-6.md](REMEDIATION-6.md).
+
+```text
+commit 518b49071f7ff9674eeea9a2f225b4e0bd0daca9
+suite viewer-browser exit 1 seconds 1035
+suite viewer-node exit 0 seconds 293
+suite machine exit 0 seconds 214
+suite test-support exit 0 seconds 57
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 21
+suite install exit 0 seconds 57
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 36
+```
