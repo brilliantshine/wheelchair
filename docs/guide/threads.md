@@ -35,7 +35,7 @@ While a Claude, Codex, or Antigravity lead is busy on a turn, tap **Send now** o
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`, so pressing Enter directly in an Antigravity session's browser terminal while it is busy also joins the running turn, matching Claude and Codex. Antigravity sessions started before this update need a restart to pick up the setting.
 
-Source: `viewer/pages/thread.js:1644`, `viewer/app/sessions.js:823`, `viewer/app/sessions.js:1137`, `viewer/app/sessions.js:1221`, `viewer/app/sessions.js:1224`, `viewer/app/sessions.js:1456`, `viewer/app/sessions.js:1459`, `viewer/app/sessions.js:1504`, `viewer/app/sessions.js:1683`, `machine/service.js:2616-2628`, `connectors/agy/machine.js:282`, `viewer/app/sessions.js:925`, `machine/lib/lead-input.js:392`
+Source: `viewer/pages/thread.js:1644`, `viewer/app/sessions.js:823`, `viewer/app/sessions.js:1137`, `viewer/app/sessions.js:1221`, `viewer/app/sessions.js:1224`, `viewer/app/sessions.js:1456`, `viewer/app/sessions.js:1459`, `viewer/app/sessions.js:1504`, `viewer/app/sessions.js:1687`, `machine/service.js:2616-2628`, `connectors/agy/machine.js:282`, `viewer/app/sessions.js:925`, `machine/lib/lead-input.js:389`
 
 ### Can I take back a queued message?
 
@@ -133,4 +133,4 @@ In a regular project thread with a live, ready Codex lead whose rollout is alrea
 
 Enrolled lead deliveries (ordinary messages, card answers, saved reviewer results, **Send now**, and restart context) use durable receipts across Claude, Codex, Antigravity, and Kimi Code; OpenRouter/Pi stays on its existing delivery path. Retained Codex turns with a valid managed generation—including after same-turn **Send now**, with an empty queue, or with a receipt-owned draft still in the input box—continue to recover missed turn endings, and matched Codex aborts settle as interrupted turns. Startup turns before binding, turns started before upgrading, unbound sessions, browser-terminal **Enter**, direct terminal inputs, and OpenRouter/Pi stay outside this recovery. For an already stuck pre-upgrade Codex lead, let the old lead exit cleanly and then press **Restart lead** to move its waiting queue to a replacement.
 
-Source: `viewer/app/sessions.js:288`, `viewer/app/sessions.js:902`, `viewer/app/sessions.js:1603`, `viewer/app/sessions.js:2441`, `viewer/app/sessions.js:2442`, `machine/lib/managed-turns.js:4`, `connectors/codex/managed-turn.js:300`, `connectors/codex/managed-turn.js:322`, `viewer/pages/thread.js:1328`, `viewer/app/sessions.js:2346`, `machine/lib/lead-input.js:1152`
+Source: `viewer/app/sessions.js:288`, `viewer/app/sessions.js:902`, `viewer/app/sessions.js:1603`, `viewer/app/sessions.js:2459`, `viewer/app/sessions.js:2460`, `machine/lib/managed-turns.js:4`, `connectors/codex/managed-turn.js:300`, `connectors/codex/managed-turn.js:322`, `viewer/pages/thread.js:1328`, `viewer/app/sessions.js:2364`, `machine/lib/lead-input.js:1149`
