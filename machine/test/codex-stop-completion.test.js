@@ -176,3 +176,70 @@ test('an older Stop does not advance submit evidence while the new paste is bein
   assert.equal(session.turn_active, true);
   assert.equal(f.events()[0].owns_turn, false);
 });
+
+test('binding the first Stop preserves another pending observation on the same rollout', async () => {
+  const root = await makeTemp('stop-binding-');
+  const account = path.join(root, 'account');
+  const folder = path.join(account, 'sessions');
+  const file = path.join(folder, 'rollout-thread.jsonl');
+  fs.mkdirSync(folder, { recursive: true });
+  const event = (type, payload) => ({ type: 'event_msg', payload: { type, ...payload } });
+  const marker = '[wc:role] Role: worker';
+  const rows = [
+    { type: 'session_meta', payload: { id: 'thread', cwd: root } },
+    event('task_started', { turn_id: 'startup' }),
+    event('user_message', { message: marker }),
+    { type: 'response_item', payload: { content: 'x'.repeat(300_000) } },
+    event('task_complete', { turn_id: 'startup', last_agent_message: 'first' }),
+    event('task_started', { turn_id: 'successor' }),
+    event('task_complete', { turn_id: 'successor', last_agent_message: 'second' }),
+  ];
+  fs.writeFileSync(file, rows.map(row => JSON.stringify(row) + '\n').join(''));
+  const machine = new MachineService({ stateDir: root });
+  const pane = machine.sessions['wc-binding'] = { name: 'wc-binding', role: 'worker', cli: 'codex',
+    status: 'ready', account: 'codex-default', account_dir: account, thread_id: 'stop-binding',
+    pane_generation: 1, hook_transport: 'structured-stop', worktree: root, startup_role_marker: marker,
+    turn_active: true };
+  for (const turn of ['startup', 'successor']) {
+    await machine.spool('structured-hooks', { session: pane.name, origin: { account: pane.account, generation: 1 },
+      payload: { session_id: 'thread', turn_id: turn, transcript_path: file } });
+  }
+  await machine.pollStructuredHooks();
+  assert.equal(Object.keys(pane.structured_stops).length, 2);
+  for (let pass = 0; pass < 3; pass++) await machine.pollStructuredHooks();
+  assert.equal(pane.codex_thread_id, 'thread');
+  const events = Object.values(pane.structured_completions).map(item => item.event);
+  assert.deepEqual(events.map(item => [item.provider_turn_id, item.verified_answer]), [['startup', 'first'], ['successor', 'second']]);
+  assert.equal(events[0].owns_turn, false);
+  assert.equal(pane.turn_active, false);
+});
+
+test('an in-flight receipt lookup preserves a concurrent terminal acknowledgement', async t => {
+  const f = await fixture(t);
+  const session = f.service.sessions['wc-a'];
+  session.accepted_submits = { receipt: { id: 'receipt', accepted: true, state: 'running' } };
+  session.protected_submits = { receipt: { id: 'receipt', turn_id: 'turn-a', pane_generation: 1, state: 'running' } };
+  const prepared = await f.service.prepareStructuredCompletion(session, f.evidence('thread-a', 'turn-a', {
+    outcome: 'interrupted', answer: null,
+  }));
+  let beginRead, continueRead;
+  const entered = new Promise(resolve => { beginRead = resolve; });
+  const gate = new Promise(resolve => { continueRead = resolve; });
+  adapter.submissionOutcome = async candidate => {
+    beginRead();
+    await gate;
+    candidate.protected_submit.state = 'aborted';
+    return { id: 'receipt', state: 'aborted' };
+  };
+  const lookup = f.service.getSubmissionStatus(session.name, 'receipt');
+  try {
+    await entered;
+    const { acknowledgeStructuredCompletion } = require('../lib/structured-turns.js');
+    await acknowledgeStructuredCompletion(f.service, prepared);
+    assert.equal(session.accepted_submits.receipt.state, 'aborted');
+  } finally {
+    continueRead();
+    await lookup;
+  }
+  assert.deepEqual(await f.service.getSubmissionStatus(session.name, 'receipt'), { submission: { id: 'receipt', state: 'aborted' } });
+});
