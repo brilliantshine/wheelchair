@@ -47,7 +47,7 @@ The role protocol owns this behavior. Use existing card types and fields. No hub
 
 ### S4. Finish review at the cap
 
-- A clean round goes to normal approval, including round eight. If review would need another round once the cap is reached, triage available findings and resolve concrete Spec defects with focused edits. Settled behavior and explicit acceptance criteria are required. Get one user decision at a time for true design forks. For unresolved blocking or major defects, a mandatory fix, or a material redesign that would require fresh design review, keep the thread at review and offer a concrete resolution, a narrower split where applicable, or pausing. The option to move to build is unavailable while any such issue remains. Closing a card, typing to keep going or returning from approval cannot open a ninth round.
+- A clean round goes to normal approval, including round eight. If review would need another round once the cap is reached, triage available findings and resolve concrete Spec defects with focused edits. Settled behavior and explicit acceptance criteria are required. Get one user decision at a time for true design forks. While a blocking or major defect or mandatory fix remains unresolved, offer a concrete resolution, a narrower split where applicable, or pausing. A settled resolution can then take the capped approval path. If the only viable resolution materially redesigns the plan and needs a fresh design review, offer a narrower split or, with the user's agreement, a replacement thread for the redesigned scope. Record the replacement and stop review in this thread. The option to move to build is unavailable while any such issue remains. Closing a card, typing to keep going or returning from approval cannot open a ninth round.
 - Once the final Spec can be implemented safely, post an existing question card with **Move to build** as the option label. Its consequence says that open implementation checks go to Check Once Built and Start building still needs the Ready check and a separate press. List the remaining checks plainly, with a link to PLAN.md. Offer a pause option. If no implementation checks remain after resolving the design, the same choice proceeds with none carried. Use this cap choice only for a path that would otherwise require an additional review round.
 - On a current, explicit answer to proceed, save a Decision Log entry recording capped review, the final target Spec, and any carried row IDs. Commit the carry rows and decision with the final plan, then use the existing approval step with the closing record. Retract any still-pinned review progress on capped approval and leave the recorded outcome intact. A pause keeps work in review and clears its waiting flag. Save the question and approval IDs with their candidate revision in PLAN.md, and recover issued cards from restart context if the lead stopped before recording a receipt. Tie each candidate to the current scope, expected results, and carried checks.
 - Before dispatching a build approved via the cap, including on a lead restart, validate that the press is for the latest approval for the current candidate and that PLAN.md remains approved for that candidate. Record `Build accepted: approval <card id>` before dispatch. If a change to scope, expected results or carried checks has been applied ahead of build acceptance, retire the stale candidate, withdraw the stale question or approval if still open, and go back through the cap path. A hub refusal to retract an already answered approval does not establish that its candidate is current. Never dispatch the stale approval. Preserve the normal Ready and Start building rules. Ignore duplicate presses after the matching build is accepted and resume a recorded acceptance on restart by the existing no-duplicate-sub-lead rule.
@@ -76,6 +76,8 @@ The role protocol owns this behavior. Use existing card types and fields. No hub
 
 **Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics), cross-family: yes.
 
+**Input:** `61f56a73d`. **Outcome:** unclean.
+
 **Changed since the last round:** n/a (first round, whole Spec).
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
@@ -86,6 +88,16 @@ The role protocol owns this behavior. Use existing card types and fields. No hub
 | Mechanics | major | Diffing from an abandoned brief misses unreviewed edits. | upheld | S2 bases later diffs on the last completed review. |
 | Mechanics | major | Some Check Once Built items need an integrated build. | upheld | S3 assigns cross-task checks to the sub-lead and requires recorded results before finishing. |
 | Mechanics | minor | The validation omits rendered-output review. | upheld | S5 adds rendered protocol and populated-template inspection under CONTRIBUTING.md. |
+| Intent | major | The cap could strand a design that needs material redesign when no split fits. | upheld | S4 allows a focused resolution to proceed and gives a genuine redesign a replacement thread with the user's agreement. |
+
+### Round 2 — 2026-12-06
+
+**Lanes:** pending start.
+
+**Changed since Round 1:** S1 records reservations, round completion and preparation evidence. S2 identifies the completed-round baseline. S3 assigns integrated build checks. S4 adds current-candidate approval handling and an exit for material redesign. S5 adds rendered-output inspection.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
