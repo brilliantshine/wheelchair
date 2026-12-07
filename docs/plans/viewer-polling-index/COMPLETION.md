@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: "gpt / gpt-6.2-sol"
     checks: "standard gpt-6.1-terra and integration gpt-6.2-sol"
+  - round: 2
+    lane: "gpt / gpt-6.2-sol"
+    checks: "standard gpt-6.1-terra and integration gpt-6.2-sol"
 ---
 
 # Completion Report — Fix viewer polling disk thrash
@@ -116,6 +119,26 @@ reported:
 ```text
 # tests 12
 # pass 12
+# fail 0
+# cancelled 0
+# skipped 0
+```
+
+### Remediation 2
+
+The second verifier passed on `698d5476f710ee927620d00a98b8e71a16ccb659`.
+Before the queued full run acquired its lock, the starter reproduced two
+outdated test doubles in the Agents question and Features slug fixtures. Both
+failures were absent on the main comparison commit. The fixtures now send
+actual compact projections (`viewer/test/app-questions.test.js:69`,
+`viewer/test/app-slug.test.js:137`). The queued run was cancelled before any
+suite started.
+
+`npm --prefix viewer test -- test/app-questions.test.js test/app-slug.test.js`:
+
+```text
+# tests 16
+# pass 16
 # fail 0
 # cancelled 0
 # skipped 0
