@@ -116,7 +116,7 @@
       top.appendChild(chip);
     }
     // A stub is only a stub until it is opened: once a lead runs in it, it is ordinary work.
-    if (t.stub && !(t.sessions || []).length) {
+    if (isUnopenedStub(t)) {
       top.appendChild(el('span', 'badge', 'stub'));
       if (t.ready) top.appendChild(el('span', 'badge good', 'ready'));
       else if (t.depends_on_parent) {
@@ -135,6 +135,7 @@
 
   function stageOf(t) { return t.status ? t.status.label : stages[t.id] || (t.done_card ? 'Done' : QUICK_STAGE[t.progress_stage]); }
   function needsYouOf(t) { return t ? (t.status ? !!t.status.needs_you : waiting[t.id] > 0) : false; }
+  function isUnopenedStub(t) { return !!t.stub && !(t.sessions || []).length; }
   function isWorking(t) { return t ? (t.status ? !!t.status.working : !t.archived && (t.sessions || []).some(s => s.role === 'lead' && s.live && s.ready && s.turn_ended === false)) : false; }
   function packageItemStatus(item, member) {
     if (item.state === 'away') return 'On another machine';
@@ -153,7 +154,7 @@
   }
   function threadSearchText(t, groupText) {
     const stage = stageOf(t) || '';
-    const stub = t.stub && !(t.sessions || []).length;
+    const stub = isUnopenedStub(t);
     return [groupText, nameOf(t), stageSearchText(stage), needsYouOf(t) ? 'needs you waiting' : '', isWorking(t) ? 'working' : '',
       stub ? 'stub' : '', stub && t.ready ? 'ready' : '', stub && !t.ready && t.depends_on_parent ? 'waiting' : '',
       t.package_of && !threads.some(x => x.id === t.package_of) ? 'part of ' + (t.package_of_info?.title || 'package') + ' on another machine' : '',
@@ -232,8 +233,10 @@
     const prioritizeWorking = !showArchived && !hasSearch && sortMode === 'user';
     const workingIds = new Set(prioritizeWorking ? threads.filter(isWorking).map(t => t.id) : []);
     const workingFirst = t => Number(workingIds.has(t.id) || !!t.package?.items?.some(item => workingIds.has(item.thread_id)));
+    const stubLast = t => Number(!t.package && isUnopenedStub(t));
     const shown = ordinary.filter((t) => !!t.archived === showArchived && isVisibleByBoard(t))
       .sort((a, b) => (prioritizeWorking ? workingFirst(b) - workingFirst(a) : 0)
+        || (!showArchived ? stubLast(a) - stubLast(b) : 0)
         || (sortMode === 'created' ? createdStamp(b) - createdStamp(a) || userStamp(b) - userStamp(a) : userStamp(b) - userStamp(a) || createdStamp(b) - createdStamp(a))
         || String(a.id).localeCompare(String(b.id)));
     archivedBtn.setAttribute('aria-pressed', String(showArchived));
