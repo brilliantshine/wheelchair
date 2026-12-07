@@ -23,3 +23,9 @@ The sub-lead owns `viewer/app/compact.js`, the badge helper in `viewer/pages/thr
 ### R1-3 — Resolve link after racing revision
 
 A GPT worker owns lookup state in `viewer/pages/thread.js`. Retain the same target for a latest refresh and a bounded retry on revision change. Discard requests across import, jump-to-latest or another explicit target. A successful lookup renders and focuses the target. The existing main-page hash, decision and aside paths share the retry. The sub-lead owns the damaging race regression in `viewer/test/app-chat-stability.spec.js`. Validate with the specified browser command and the focused race.
+
+## Integration evidence
+
+- R1-1 and R1-2 passed the real-hub browser run in Chromium and Firefox, four tests total. The sidebar chooses the newer card for the shared artifact. Two PR badges remain Merged when the historical receipt row is absent from the DOM.
+- The specified viewer Node command passed 86 tests after the metadata changes.
+- R1-3 was dispatched to `wc-373f4059e53f-worker-15` (GPT Standard).
