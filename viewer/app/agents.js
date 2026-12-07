@@ -89,15 +89,25 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
         for (const child of node.children || []) if (facts.accounts[child.name]) update(child);
       };
       update(row.session);
+      for (const position of row.succession || []) { if (position.session.name !== row.session.name) update(position.session); position.account_name = position.session.account_name; }
       row.children = row.session.children;
       if (thread.package) row.package_items = require('./packages.js').itemStates(thread, byId).map(item => { const member = byId.get(item.thread_id); return { item_id: item.item_id, title: item.title, state: item.state, waiting_on: item.waiting_on, thread_id: item.thread_id, lead_name: member?.lead_name || null, stage: item.stage ?? stages[item.thread_id] ?? null, archived: !!member?.archived }; });
       return [row];
     }
     const sessions = thread.sessions || [];
-    const leads = sessions.filter((s) => s.role === 'lead').sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+    const leads = sessions.filter(s => s.role === 'lead' && !s.succession_candidate && !s.succession_failed).sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
     if (!leads.length) return [];
-    const lead = leads[0], leadNames = new Set(leads.map((s) => s.name));
-    const visible = sessions.filter((s) => s.role !== 'lead' || s === lead);
+    const edges = thread.lead_succession || [], positions = [], positionByName = new Map();
+    for (const session of leads) {
+      const edge = edges.find(e => e.to === session.name);
+      if (!positions.length || edge) positions.push({ session, edge });
+      else positions.at(-1).session = session;
+      positionByName.set(session.name, positions.length - 1);
+    }
+    const lead = leads.find(s => s.name === thread.active_lead) || [...leads].reverse().find(s => s.live) || leads.at(-1);
+    positions.at(-1).session = lead;
+    const leadNames = new Set(leads.map(s => s.name));
+    const visible = sessions.filter(s => s.role !== 'lead' || positions.some(p => p.session === s));
     const cards = thread.cards || [];
     const review = {};
     for (const card of cards) {
@@ -114,8 +124,8 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
       node.question = questionFor(s, cards, sessions);
       delete node.switches; delete node.steps; delete node.pending_ends; delete node.turns; delete node.step_counts;
     }
-    for (const s of visible.filter((item) => item !== lead)) {
-      let parent = leadNames.has(s.started_by) ? root : nodes.get(s.started_by);
+    for (const s of visible.filter((item) => item.role !== 'lead')) {
+      let parent = leadNames.has(s.started_by) ? nodes.get(positions[positionByName.get(s.started_by)].session.name) : nodes.get(s.started_by);
       // A parent chain that loops cannot be attached safely; put its node under the lead.
       const seen = new Set([s.name]); let cursor = s;
       while (cursor && cursor !== lead && !leadNames.has(cursor.started_by)) {
@@ -152,7 +162,7 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
         }
       }
       node.waiting_on = waiting;
-      node.state = !s.live || s.finished === true ? 'finished' : waitingForRestartSlot ? 'waiting' : s.status === 'starting' || s.status === 'waiting' ? 'not-started' : s === lead && needs.length ? 'needs-you' : waiting ? 'waiting' : s.turn_ended !== true ? 'working' : 'idle';
+      node.state = s.role === 'lead' && s !== lead ? 'superseded' : !s.live || s.finished === true ? 'finished' : waitingForRestartSlot ? 'waiting' : s.status === 'starting' || s.status === 'waiting' ? 'not-started' : s === lead && needs.length ? 'needs-you' : waiting ? 'waiting' : s.turn_ended !== true ? 'working' : 'idle';
       const result = [...cards].reverse().find((card) => card.kind === 'result' && card.session === s.name && card.summary);
       node.display_title = displayTitle(s, thread);
       if (s.role !== 'lead' && result) node.result_summary = result.summary;
@@ -162,14 +172,15 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
         node.report = { findings: lines.length, first: fields ? (fields.length >= 4 ? fields.slice(2, -1) : fields.slice(1)).join(' — ').trim() || null : null };
       }
       if (node.state === 'finished') node.finished_at = s.ended_at || result?.created_at || s.created_at;
-      counts.total++; counts[node.state === 'needs-you' ? 'waiting' : node.state.replace('-', '_')]++;
+      counts.total++; if (node.state === 'superseded') { counts.finished++; counts.superseded = (counts.superseded || 0) + 1; } else counts[node.state === 'needs-you' ? 'waiting' : node.state.replace('-', '_')]++;
     }
     const finished = !sessions.some((s) => s.live === true);
     const finishedAt = sessions.map((s) => s.ended_at).filter(Boolean).sort().pop();
     const restartEligible = liveRestart.isEligibleLead(thread, lead, { hub });
     const restart = liveRestart.latestOutcome(thread);
     const restartHistory = liveRestart.publicHistory(thread);
-    return [{ ...(thread.package ? { package_items: require('./packages.js').itemStates(thread, byId).map(item => { const member = byId.get(item.thread_id); return { item_id: item.item_id, title: item.title, state: item.state, waiting_on: item.waiting_on, thread_id: item.thread_id, lead_name: member?.lead_name || null, stage: item.stage ?? stages[item.thread_id] ?? null, archived: !!member?.archived }; }) } : {}), ...(thread.archived ? { archived: true, archived_at: thread.archived_at || null, updated_at: thread.updated_at || null } : {}), thread_id: thread.id, thread_title: thread.title, lead_name: thread.lead_name, machine: thread.machine, project: thread.multi_repo?.name || path.basename(thread.project || ''), stage: stages[thread.id] ?? null, finished, ...(finished && finishedAt ? { finished_at: finishedAt } : {}), restart_eligible: restartEligible, restart, restart_history: restartHistory, question_paths, rounds: { review }, asides: (thread.asides || []).filter((a) => a.status === 'open').map((a) => ({ kind: 'aside', id: a.id, number: a.number, display_title: `Side conversation ${a.number}`, state: a.turn || a.pending?.length ? 'working' : 'idle' })), counts, session: root, children: root.children }];
+    const succession = positions.length > 1 ? positions.map((p, i) => ({ session: nodes.get(p.session.name), superseded_at: i < positions.length - 1 ? (p.session.superseded_at || positions[i + 1].edge?.at || null) : null, account_name: nodes.get(p.session.name).account_name, edge_from_previous: p.edge ? { from_account_name: p.edge.from_account?.name || null, to_account_name: p.edge.to_account?.name || null, at: p.edge.at } : null })) : [];
+    return [{ ...(succession.length ? { succession } : {}), ...(thread.package ? { package_items: require('./packages.js').itemStates(thread, byId).map(item => { const member = byId.get(item.thread_id); return { item_id: item.item_id, title: item.title, state: item.state, waiting_on: item.waiting_on, thread_id: item.thread_id, lead_name: member?.lead_name || null, stage: item.stage ?? stages[item.thread_id] ?? null, archived: !!member?.archived }; }) } : {}), ...(thread.archived ? { archived: true, archived_at: thread.archived_at || null, updated_at: thread.updated_at || null } : {}), thread_id: thread.id, thread_title: thread.title, lead_name: thread.lead_name, machine: thread.machine, project: thread.multi_repo?.name || path.basename(thread.project || ''), stage: stages[thread.id] ?? null, finished, ...(finished && finishedAt ? { finished_at: finishedAt } : {}), restart_eligible: restartEligible, restart, restart_history: restartHistory, question_paths, rounds: { review }, asides: (thread.asides || []).filter((a) => a.status === 'open').map((a) => ({ kind: 'aside', id: a.id, number: a.number, display_title: `Side conversation ${a.number}`, state: a.turn || a.pending?.length ? 'working' : 'idle' })), counts, session: root, children: root.children }];
   });
 }
 
