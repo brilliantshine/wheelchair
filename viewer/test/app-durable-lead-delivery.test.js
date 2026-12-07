@@ -413,6 +413,26 @@ test('R3-B: Send now refuses reordering when an earlier pinned legacy reservatio
   }
 });
 
+test('R3-B: fresh Send now on known-idle legacy machine normalizes to ordinary payload without mid_turn', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 60_000 });
+  try {
+    let entryAt;
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      assert.equal(t.sessions[0].turn_ended, true);
+      await h.hub.enqueue(t, h.leadName, 'fresh idle legacy send now', 'user', false, { save: true, deliver: false });
+      entryAt = t.sessions[0].queue[0].at;
+    });
+
+    const sent = await h.hub.sendNow(h.threadId, entryAt);
+    assert.equal(sent, true);
+    assert.equal(h.machineState.legacySubmits.length, 1);
+    assert.equal(Object.hasOwn(h.machineState.legacySubmits[0].body, 'mid_turn'), false, 'idle legacy Send now normalizes to ordinary payload without mid_turn');
+  } finally {
+    await h.close();
+  }
+});
+
 test('two waiting reports + lost ack + hub restart: active vs ended settlement counts 1 write per turn', { timeout: 20000 }, async () => {
   const h = await createIsolatedHarness({ queueRetryInterval: 5000 });
   try {

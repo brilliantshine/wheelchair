@@ -1182,7 +1182,7 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
     if (enrollment.mode !== 'enrolled') return false;
     return deliverEnrolled(hub, thread, target, next, { midTurn, admissionStatus: enrollment.status || null });
   }
-  if (enrollable && next._lead_input?.protocol === 'legacy' && midTurn && (!target.turn_ended || next._lead_input.intent !== 'send_now')) {
+  if (enrollable && next._lead_input?.protocol === 'legacy' && midTurn) {
     return false;
   }
   if (enrollable && next._lead_input?.protocol !== 'legacy') {
@@ -1191,8 +1191,9 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
       return false;
     }
     if (enrollment.mode === 'legacy') {
-      if (midTurn && !target.turn_ended) {
-        return false;
+      if (midTurn) {
+        if (!canDeliver(hub, thread, target, false)) return false;
+        midTurn = false;
       }
       pinLegacy = !next._lead_input;
     } else if (enrollment.mode === 'enrolled') {

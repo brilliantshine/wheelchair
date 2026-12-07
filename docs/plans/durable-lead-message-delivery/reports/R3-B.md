@@ -5,10 +5,11 @@
 - [viewer/app/sessions.js](file:///home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-270b86cb6061-w31/viewer/app/sessions.js):
   - Added shared helper `isUnresolvedPinnedEntry(entry)` matching unresolved queued entries pinned under `'enrolled'` or `'legacy'` protocol (`leadInput.hasUnresolvedEntryReceipt(entry)` and `protocol === 'enrolled' || protocol === 'legacy'`).
   - In `enqueue(hub, thread, name, text, source, first, ...)`: when `first` is true, kept inserts behind any in-flight `isUnresolvedPinnedEntry` barrier (`minIndex = lastPinnedIdx + 1`), preserving `restartContext` precedence after the barrier and pre-existing Pi/unpinned behavior.
-  - In `deliver(hub, thread, target, { midTurn })`: added an early guard before `if (enrollable && next._lead_input?.protocol !== 'legacy')` returning `false` when `enrollable && next._lead_input?.protocol === 'legacy' && midTurn && (!target.turn_ended || next._lead_input.intent !== 'send_now')`, preventing a legacy mid-turn POST while busy or rewriting an ordinary reserved legacy head into `mid_turn: true`.
+  - In `deliver(hub, thread, target, { midTurn })`: added an early guard returning `false` when `enrollable && next._lead_input?.protocol === 'legacy' && midTurn` (rejecting `midTurn` altogether on existing pinned legacy entries), and when `enrollment.mode === 'legacy'` with `midTurn`, rechecked `canDeliver(hub, thread, target, false)` and normalized `midTurn = false` on idle older machines (keeping busy older machines deferred).
   - In `sendNow(hub, thread, at)`: refused with `409` (`an unresolved message already owns the next dispatch`) before setting priority, reordering `lead.queue`, or calling `deliver()` whenever any other queued entry (`idx !== index`) satisfies `isUnresolvedPinnedEntry(entry)`, including stale later queue positions; and returned `false` with no write when targeting an already-reserved legacy head (`isUnresolvedPinnedEntry(lead.queue[index]) && lead.queue[index]._lead_input?.protocol === 'legacy'`), keeping its original POST intent and leaving enrolled same-operation behavior unchanged.
 - [viewer/test/app-durable-lead-delivery.test.js](file:///home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-270b86cb6061-w31/viewer/test/app-durable-lead-delivery.test.js):
   - Added `R3-B: Send now refuses reordering when an earlier pinned legacy reservation is possibly accepted and blocks legacy mid-turn POST while busy` before `'two waiting reports'`, reusing `createIsolatedHarness`, including assertions that an ordinary/front insert (`enqueue(..., first = true)`) stays behind the unresolved pinned legacy reservation and that targeting the already-reserved legacy head while idle after lost ack returns `false` with no write and preserves `intent: 'ordinary'`.
+  - Added `R3-B: fresh Send now on known-idle legacy machine normalizes to ordinary payload without mid_turn` verifying that an initial Send now on an idle older machine sends no `mid_turn` field.
 
 ## Choices
 
@@ -22,20 +23,20 @@
 ```text
 durable exit 0
 # Subtest: R2-B: switch recovery reconciles pinned legacy submit (unknown holds, running preserves active, done settles once before switch/continuation) and holds enrolled pending input
-ok 22 - R2-B: switch recovery reconciles pinned legacy submit (unknown holds, running preserves active, done settles once before switch/continuation) and holds enrolled pending input
+ok 23 - R2-B: switch recovery reconciles pinned legacy submit (unknown holds, running preserves active, done settles once before switch/continuation) and holds enrolled pending input
   ---
-  duration_ms: 233.818617
+  duration_ms: 291.52924
   type: 'test'
   ...
-1..22
-# tests 22
+1..23
+# tests 23
 # suites 0
-# pass 22
+# pass 23
 # fail 0
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 6678.775252
+# duration_ms 3933.319731
 ```
 
 ### `node --test viewer/test/app-restart-queue.test.js`
