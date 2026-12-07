@@ -39,6 +39,7 @@ created: 2026-12-06
 | 21 | Split migration of permission holds already open at upgrade. | Collin chose to let existing prompts finish before those leads enroll. | idea-change |
 | 22 | Continue checking the revised surrounding cases. | Collin chose Keep going after Round 36. | user |
 | 23 | Keep compaction and private-consultation restart and lost-reply recovery out of this release. | Collin chose to keep provider coverage for queued delivery and leave the surrounding workflows on their existing behavior. | idea-change |
+| 24 | Continue checking Claude receipt evidence. | Collin chose Keep going after Round 42. | user |
 
 ## Spec
 
@@ -627,6 +628,15 @@ created: 2026-12-06
 |------|----------|---------|--------------|------------|
 | Mechanics | Blocking | A fresh Claude lead may not create a log before its first message. | upheld | Permit an absent-log boundary scoped to the fresh launch and verify the first created log. |
 | Mechanics | Major | Claude records a human Send now as a queued attachment. | upheld | Recognize correlated human prompt attachments for the pinned turn. |
+
+### Round 43 — 2026-12-06
+
+**Lanes:** Starts pending.
+
+**Changed since Round 42:** Support a fresh Claude launch without a transcript and match human queued prompt attachments to the original active turn.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
