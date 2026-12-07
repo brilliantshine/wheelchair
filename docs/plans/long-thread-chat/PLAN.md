@@ -1,6 +1,6 @@
 ---
 slug: long-thread-chat
-status: implementing
+status: verifying
 created: 2026-12-07
 ---
 
@@ -157,7 +157,7 @@ flowchart TD
 | T7 | Serve bounded assistant notices, negotiate gzip and measure wire sizes (tricky) | independent notice/encoding modules and API evidence | Standard gpt-6.1-terra | wc-373f4059e53f-worker-9 | assistant delta and three actual HTTP body sizes | done |
 | T9 | Preserve Codex parser turn state (tricky) | Codex hub parser and synthetic tests | Standard gpt-6.1-terra | wc-373f4059e53f-worker-11 | Codex tail and existing chat checks | done |
 | T10 | Preserve Antigravity, Kimi and OpenRouter parser state (tricky) | respective hub parsers and synthetic tests | Standard gpt-6.1-terra | wc-373f4059e53f-worker-12 | provider tail and existing chat checks | done |
-| T11 | Update existing browser fixtures for compact requests | browser fixtures outside T5 | Standard gpt-6.1-terra | wc-373f4059e53f-worker-14 | changed browser specs | in_progress |
+| T11 | Update existing browser fixtures for compact requests | browser fixtures outside T5 | Standard gpt-6.1-terra | wc-373f4059e53f-worker-14 | changed browser specs | done |
 
 ## Log
 
@@ -172,7 +172,7 @@ flowchart TD
 - 2026-12-07 — T4 first attempt delivered no code; retry at Standard/high against the landed compact route with paging and pending scoped separately from notice/deep-link work.
 - 2026-12-07 — Landed T7's independently checked notice delta and compression helpers as partial. Wire integration and synthetic byte evidence remain.
 - 2026-12-07 — Machine proof tightened independently to allow only issued complete-record ends and bound the process-local state. The machine and name-guard rerun passed 178 tests.
-- 2026-12-07 — T2, T6, T9 and T10 accepted (band: self) after the integrated 98-test Node run. The Claude, Codex, Antigravity, Kimi and Pi parser states and hub splice checks preserve fresh output. The overlap regression held an older full response across a new generation.
+- 2026-12-07 — T2, T6, T9 and T10 accepted (band: self) after the integrated 99-test Node run. The Claude, Codex, Antigravity, Kimi and Pi parser states and hub splice checks preserve fresh output. The overlap regression held an older full response across a new generation.
 - 2026-12-07 — Choice: T2, parser state: inherit provider timestamp and retain mutable parser state separately from immutable published rows. Unsupported machines and contexts reread the file.
 - 2026-12-07 — Choice: T9, Codex receipts: render a copy of the open turn and close the durable receipt event interval when the provider closes it.
 - 2026-12-07 — Choice: T10, provider parsers: preserve Antigravity's unreadable notice, Kimi step ownership and Pi's existing receipt coordinate behavior.
@@ -184,3 +184,6 @@ flowchart TD
 - 2026-12-07 — Choice: T4, browser: retain one displayed interval and the separate latest page, keep an anchor by surviving keyed rows, and use submission timestamps for legacy pending rows lacking IDs.
 - 2026-12-07 — Choice: T5, evidence: 130 seeded rows and a 110-row append cross two boundaries. The seam test keeps the newer-side row at the visible edge and checks a three-pixel tolerance.
 - 2026-12-07 — T11 is integrated as a browser fixture compatibility change; the broader rerun is still in progress.
+- 2026-12-07 — T11 accepted (band: self). The compatibility rerun passed 754 browser tests and reported five existing skips. The stale command poll, command retries, credentials, handoffs and legacy consumers passed.
+- 2026-12-07 — Choice: T11, fixtures: latest poll matchers accept normalized compact pending queries, while fixtures that mutate full chat JSON fetch the legacy representation and clear stale body headers.
+- 2026-12-07 — The final machine fixture bootstraps a complete legacy response into a proved warm tail. The final viewer fixture applies overlapping ranges once without rereading the prefix. The machine rerun passed 178 tests.
