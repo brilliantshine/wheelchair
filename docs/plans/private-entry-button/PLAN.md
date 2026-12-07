@@ -147,6 +147,10 @@ Intent review complete with no findings. Mechanics review complete.
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 
+| T1 | Build the private entry button and address form (tricky) | Thread page scripts, markup and styles | Standard | — | Private card browser, admission and delivery, name guard | pending |
+| T2 | Verify private entry on both card views (tricky) | Private secret card browser spec | Standard | — | Private card browser in Chromium and Firefox | pending |
+| T3 | Explain how to find and save the private entry address | Private credentials guide and index, admin guide, lead guidance, original plan note | Standard | — | Protocol rules and Markdown checks | pending |
+
 ## Log
 
 - Build readiness checked on hearth. The machine and viewer user services are running, the thread session list is reachable, and Codex preflight passed. The approval card rechecks service version and login before accepting Start building.
