@@ -4,7 +4,7 @@ const path = require('node:path');
 const { currentStatus } = require('./views.js');
 const { collectNeeds, resolveThreadStatus } = require('./status.js');
 const { publicSession } = require('./sessions.js');
-const { redactTokens } = require('./follow-through-publication.js');
+const { publicSteps } = require('./follow-through-publication.js');
 const internalAgents = require('./internal-agents.js');
 const { briefFallbackTitle, isValidBriefRef } = require('./session-briefs.js');
 const liveRestart = require('./live-restart.js');
@@ -18,15 +18,15 @@ function displayTitle(session, thread) {
 }
 
 function activity(session) {
-  const steps = session.steps || [];
+  const steps = publicSteps(session.steps || []);
   const counts = Object.fromEntries(['files', 'shell', 'helpers', 'web', 'starter', 'thinking'].map(k => [k, session.step_counts?.[k] || 0]));
   const trail = [];
   for (const step of steps.slice(-5)) if (trail[trail.length - 1] !== step.kind) trail.push(step.kind);
-  const latest = steps.slice(-4).reverse().map(step => ({ label: (step.failed === true ? 'Failed: ' : '') + redactTokens(step.label), at: step.started_at, state: !step.ended_at ? 'running' : step.failed === true ? 'failed' : 'done' }));
+  const latest = steps.slice(-4).reverse().map(step => ({ label: (step.failed === true ? 'Failed: ' : '') + step.label, at: step.started_at, state: !step.ended_at ? 'running' : step.failed === true ? 'failed' : 'done' }));
   let current = null;
   if (session.live && !session.ended_at) {
     const active = steps.filter(step => !step.ended_at).at(-1);
-    if (active) current = { kind: active.kind, label: redactTokens(active.label), since: active.started_at, id: active.id };
+    if (active) current = { kind: active.kind, label: active.label, since: active.started_at, id: active.id };
     else if (session.turn_started_at && session.turn_started_at > (session.turn_ended_at || '') && !session.turn_ended) {
       const since = steps.filter(step => step.ended_at && step.ended_at >= session.turn_started_at).map(step => step.ended_at).sort().pop() || session.turn_started_at;
       current = { kind: 'thinking', label: 'Thinking', since };
