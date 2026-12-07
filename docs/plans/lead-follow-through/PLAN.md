@@ -836,7 +836,14 @@ Intent review reported no findings.
 | T4 | tricky: Consent and ordinary restart, card and lead contract | viewer/app/cards.js, card.js, threads.js, follow-through-consent.js, protocol/app, guide and dedicated consent/restart fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-2 | app-hub, app-handoff-restart, protocol-rules, dedicated consent/restart fixtures | done |
 | T5 | Integrate the lanes and verify private projections and the carried checks | Compact polling projection, worker interface integration, guide citations and integrated validation | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | Spec targeted commands, C1–C3, test picker | done |
 
+| R1 | tricky: Preserve restart authority and settle outgoing replies | threads restart, record transfer and evidence, restart rule and fixtures | Standard | | restart, handoff restart and consent suites | pending |
+| R2 | tricky: Fence typed consent and bind workflow entry evidence | cards and consent, enqueue and reserve candidate link, card and consent protocol and fixtures | Standard | | consent, hub and protocol suites | pending |
+| R3 | tricky: Hide private context and activity from all projections | public session steps and projections, step classification and fixtures | Standard | | publication, chat, polling, agents, handoff and machine classifier suites | pending |
+| R4 | Correct quota expiry and the upstream boundary test | quota expiry, record wake, structured Stop and switch fixtures | Standard | | structured Stop, missed turn end, switch and follow-through suites | pending |
+
 ## Log
+
+- 2026-12-07 Verification 1 failed on `78715ff80`. The lead approved fixes for all ten gaps in REMEDIATION-1.md, with no new deferrals. An unconfirmed saved idea with possible delivery stays informational and has an explicit user decision path when read-only evidence cannot settle it.
 
 - 2026-12-07 T5 integrated and checked C1–C3, bounded polling and public activity, same-input Codex transcript proof, machine relay acknowledgement and retained consent history. The five required targeted groups passed after correcting the new machine relay case's fake hub allowlist. The retention change passed 21 focused tests. Begin full verification.
 
