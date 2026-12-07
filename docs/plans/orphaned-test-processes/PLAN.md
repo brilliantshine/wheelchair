@@ -187,7 +187,7 @@ node test-support/check-browser-cleanup.js
 | R1-hub | Close restarted hub and diagnose standalone fixture failures (tricky) | app-hub fixture and helpers | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-6 | Standalone app-hub and grouped viewer commands | done |
 | R2-anchor | Hold verified ownership through TERM and KILL (tricky) | Group anchor, supervisor cleanup and regressions | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-7 | Linux and forced-ps late-child probes plus supervisor and browser gates | done |
 | R3-entry | Preserve fork registration and short isolated pane paths (tricky) | Fork preload, portable pane fixture and verification pointers | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-8 | Filtered fork, deep TMPDIR and runner checks | done |
-| R4-fork | Handle native fork overloads and preload ordering (tricky) | Detached fork preload and supervisor tests | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-9 | Filtered fork forms, proc and forced-ps backend and runner tests | in_progress |
+| R4-fork | Handle native fork overloads and preload ordering (tricky) | Detached fork preload and supervisor tests | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-9 | Filtered fork forms, proc and forced-ps backend and runner tests | done |
 | R4-fixtures | Keep verifier bus and timeout fixtures isolated (tricky) | Verifier pane and affected machine/browser tests | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-10 | Deep TMPDIR pane, service and browser checks | in_progress |
 
 ## Log
@@ -218,3 +218,5 @@ node test-support/check-browser-cleanup.js
 - 2026-12-06 — R3-entry accepted (band: self): the filtered fork passed on proc and forced ps. The 49-test supervised runner subset passed again with a deliberately deep private TMPDIR. Verified all three viewer fixture line pointers against source.
 - 2026-12-06 — Choice: R3-entry, fork and socket: preserve the necessary test-only NODE_OPTIONS and explicit preload argument in a filtered fork, and move only the isolated socket into a short private run-dir base.
 - 2026-12-06 — Verification 4 checked e135fcae7. Explicit-argument filtered forks, the private socket path, and all verification pointers passed. The verifier found remaining native fork forms, tmux bus isolation and two validation failures under load.
+- 2026-12-06 — R4-fork accepted (band: self): repeated all 51 supervised ownership tests. Direct npm probes confirmed registrations and stopped descendants for the native fork variants on proc and forced ps.
+- 2026-12-06 — Choice: R4-fork, argument normalization: use the same detached overload selection for fork and spawn, preserve native execArgv processing, prepend the guard before caller preloads, and leave the watchdog's ordering compatible with outer test shims.
