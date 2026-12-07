@@ -1708,17 +1708,9 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       || payload.type === 'permission-cleared';
     if (isPromptEvent) {
       const existingTarget = (thread.sessions || []).find((s) => s.name === payload.session);
-      const applied = Boolean(
-        existingTarget
-        && Array.isArray(existingTarget._applied_prompt_delivery_ids)
-        && existingTarget._applied_prompt_delivery_ids.includes(payload.delivery_id),
-      );
-      const superseded = Boolean(
-        existingTarget
-        && Array.isArray(existingTarget._superseded_prompt_delivery_ids)
-        && existingTarget._superseded_prompt_delivery_ids.includes(payload.delivery_id),
-      );
-      return { ok: true, duplicate: true, applied, ...(superseded ? { superseded: true } : {}) };
+      const { result, changed } = leadInput.resolveDuplicatePromptEvent(thread, existingTarget, payload);
+      if (changed) await hub.save(thread);
+      return result;
     }
     return { ok: true, duplicate: true };
   }

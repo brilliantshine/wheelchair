@@ -3164,3 +3164,186 @@ test('R6-B: real Hub and MachineService restarts clear completion hold on confir
     await new Promise((r) => machine.service.server.close(r));
   }
 });
+
+test('R7-C: legacy prompt-cleared duplicate recovery after old Hub upgrade', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 5000 });
+  try {
+    // 1. Simulate old Hub state: permission opened & cleared, Needs card answered,
+    // only delivery_id persisted in thread.delivered_ids (no _applied_prompt_delivery_ids / _retired_legacy_prompt_ids).
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      const s = t.sessions[0];
+      const cardId = 'card-old-closed';
+      t.cards.push({
+        id: cardId,
+        kind: 'needs',
+        title: 'Permission needed',
+        body: `${s.name} needs attention before messages can continue.`,
+        reason: 'permission_prompt',
+        system: true,
+        session: s.name,
+        answered: true,
+      });
+      s.permission_open = false;
+      s.needs_open = false;
+      s.needs_card = cardId;
+      t.delivered_ids = [...(t.delivered_ids || []), 'd-open-old-1', 'd-clear-old-1'];
+      await h.hub.save(t);
+    });
+
+    const replayClosed = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-old-1',
+      observed_at: '2026-12-06T00:00:01.000Z',
+      delivery_id: 'd-clear-old-1',
+    });
+    assert.deepEqual(replayClosed, { ok: true, duplicate: true, applied: true });
+
+    await h.restartHub();
+    const afterClosed = await h.hub.thread(h.threadId);
+    const sClosed = afterClosed.sessions[0];
+    assert.equal(sClosed._legacy_prompt_clear_acked, true);
+    assert.ok(sClosed._applied_prompt_delivery_ids?.includes('d-clear-old-1'));
+    assert.equal(
+      sClosed._retired_legacy_prompt_ids?.find((r) => r.legacy_prompt_id === 'lp-old-1')?.delivery_id,
+      'd-clear-old-1',
+    );
+
+    // Different delivery_id for the retired legacy_prompt_id is superseded.
+    const diffDelivery = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-old-1',
+      delivery_id: 'd-clear-old-1-other',
+    });
+    assert.equal(diffDelivery.applied, false);
+    assert.equal(diffDelivery.superseded, true);
+
+    // 2. Provably newer scoped hold under matching original evidence (observed_at < guard.observed_at):
+    // recovers exact already-durable clear without clearing the newer hold or setting ack.
+    const openNewer = await h.hub.event({
+      type: 'prompt',
+      notification_type: 'permission_prompt',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-new-2',
+      observed_at: '2026-12-06T00:00:10.000Z',
+      delivery_id: 'd-open-new-2',
+    });
+    assert.deepEqual(openNewer, { ok: true, applied: true });
+
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      const s = t.sessions[0];
+      t.delivered_ids = [...(t.delivered_ids || []), 'd-clear-prior-to-2', 'd-clear-no-ts'];
+      await h.hub.save(t);
+    });
+
+    // Missing observed_at must NOT infer against the newer scoped hold.
+    const replayNoTs = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-prior-to-2',
+      delivery_id: 'd-clear-no-ts',
+    });
+    assert.deepEqual(replayNoTs, { ok: true, duplicate: true, applied: false });
+
+    const replayUnderNewer = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-prior-to-2',
+      observed_at: '2026-12-06T00:00:05.000Z',
+      delivery_id: 'd-clear-prior-to-2',
+    });
+    assert.deepEqual(replayUnderNewer, { ok: true, duplicate: true, applied: false, superseded: true });
+
+    const tNewer = await h.hub.thread(h.threadId);
+    const sNewer = tNewer.sessions[0];
+    assert.equal(sNewer._legacy_prompt_guard?.legacy_prompt_id, 'lp-new-2');
+    assert.equal(sNewer.permission_open, true);
+    assert.equal(sNewer.needs_open, true);
+    assert.equal(tNewer.cards.find((c) => c.id === sNewer.needs_card)?.answered, false);
+    assert.equal(sNewer._legacy_prompt_clear_acked, undefined);
+    assert.ok(sNewer._superseded_prompt_delivery_ids?.includes('d-clear-prior-to-2'));
+
+    // 3. Unscoped open prompt hold (from old Hub) and untagged pre-receipt-capable clear:
+    // must NOT recover applied:true or clear the open hold.
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      const s = t.sessions[0];
+      delete s._legacy_prompt_guard;
+      delete s._legacy_prompt_clear_acked;
+      t.delivered_ids = [...(t.delivered_ids || []), 'd-clear-unscoped', 'd-clear-untagged', 'd-clear-missing-card', 'd-clear-gen-mismatch'];
+      await h.hub.save(t);
+    });
+
+    const replayWhileUnscoped = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-unscoped-old',
+      observed_at: '2026-12-06T00:00:01.000Z',
+      delivery_id: 'd-clear-unscoped',
+    });
+    assert.deepEqual(replayWhileUnscoped, { ok: true, duplicate: true, applied: false });
+
+    // Close the unscoped hold, then verify:
+    // (a) mismatched pane_generation when both stamped does NOT recover
+    // (b) missing closure evidence (missing needs_card) does NOT recover
+    // (c) untagged pre-receipt-capable clear is NOT migrated
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      const s = t.sessions[0];
+      s.permission_open = false;
+      s.needs_open = false;
+      s.pane_generation = 2;
+      const card = t.cards.find((c) => c.id === s.needs_card);
+      if (card) card.answered = true;
+      await h.hub.save(t);
+    });
+
+    const replayGenMismatch = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-gen-mismatch',
+      pane_generation: 1,
+      observed_at: '2026-12-06T00:00:01.000Z',
+      delivery_id: 'd-clear-gen-mismatch',
+    });
+    assert.deepEqual(replayGenMismatch, { ok: true, duplicate: true, applied: false });
+
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      delete t.sessions[0].needs_card;
+      await h.hub.save(t);
+    });
+
+    const replayMissingCard = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-missing-card',
+      observed_at: '2026-12-06T00:00:01.000Z',
+      delivery_id: 'd-clear-missing-card',
+    });
+    assert.deepEqual(replayMissingCard, { ok: true, duplicate: true, applied: false });
+
+    const replayUntagged = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      delivery_id: 'd-clear-untagged',
+    });
+    assert.deepEqual(replayUntagged, { ok: true, duplicate: true, applied: false });
+    const afterUntagged = await h.hub.thread(h.threadId);
+    assert.equal(afterUntagged.sessions[0]._legacy_prompt_clear_acked, undefined);
+  } finally {
+    h.hub.close();
+  }
+});
