@@ -1214,8 +1214,6 @@ async function pollWaiting(hub) {
 }
 
 module.exports = {
-  buildRestartContext,
-  filterLeadQueueItems,
   defaultProjectTools,
   emptyThread,
   archive,
