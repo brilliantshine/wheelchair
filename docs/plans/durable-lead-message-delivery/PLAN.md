@@ -786,7 +786,7 @@ flowchart TD
 | T11 | Check first application of an expired predecessor limit | viewer/test/app-lead-receipt-limits.test.js | sub-lead | wc-270b86cb6061-sub-lead | `node --test viewer/test/app-lead-receipt-limits.test.js` | in_progress |
 | T12 | Check terminal effects and sent history through both service restarts | viewer/test/app-codex-missed-turn-end.test.js after hub lane merges | sub-lead | wc-270b86cb6061-sub-lead | real isolated hub and machine with fake tmux and rollout records | in_progress |
 | T14 | tricky — Provider transcript coordinates for visible receipt history | connectors/hub-common.js, Claude, Codex, Antigravity and Kimi connector hub halves and their chat parser tests | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-14 | connector chat parser tests | done |
-| T15 | tricky — Preserve original provider run in Send now acceptance | Claude, Antigravity and Codex connector machine halves and machine/test/lead-send-now-evidence.test.js | Standard / gemini-4-hydrogen, high effort | wc-270b86cb6061-worker-17 | provider evidence and source bridge tests | in_progress |
+| T15 | tricky — Preserve original provider run in Send now acceptance | Claude, Antigravity and Codex connector machine halves and machine/test/lead-send-now-evidence.test.js | Standard / gemini-4-hydrogen, high effort | wc-270b86cb6061-worker-17 | provider evidence and source bridge tests | done |
 
 | T16 | Verify browser Send now on enrolled and older machines | viewer/test/app-send-now.spec.js and viewer/test/helpers/app-machine.js | sub-lead | wc-270b86cb6061-sub-lead | Chromium Send now suite | done |
 
@@ -837,3 +837,7 @@ flowchart TD
 - 2026-12-06 — T6 second attempt passed its isolated checks but would refuse every key while an enrollment request waits for the old permission to clear. Rebriefed the legacy permission branch and its identity checks, keeping deferred and ambiguous key admission covered.
 - 2026-12-06 — T16 passed the seven Send now browser cases on the integrated snapshot. An enrolled fake machine returns receipt coordinates for the restored transcript, and the older-machine case proves no legacy submit while a supporting lead is busy.
 - 2026-12-06 — The real Antigravity bridge fixture now drains the original limit into a restarted MachineService and checks the stored successor remains active. Both Claude replay fixtures also assert the machine-wide active turn flag where applicable. All seven source-bridge fixtures passed.
+- 2026-12-06 — T15 accepted (band: self). Reran 66 provider, source-bridge, and machine tests in the integrated snapshot. The follow-up directly exercises Antigravity steering with a conflicting target and requires an evidence adapter for machine enrollment.
+- 2026-12-06 — Choice: T15, Claude turn lookup: compare indexes in the full transcript and use the original non-steering anchor when resolving the active run from a steer.
+- 2026-12-06 — Choice: T15, Claude discard handling: leave ambiguous removals pending unless the queued ID or unique prompt matches.
+- 2026-12-06 — Choice: T15, Antigravity ownership: keep uncorrelated newer input and an idle footer without terminal evidence pending. A matching body with an explicit conflicting steering target remains pending.
