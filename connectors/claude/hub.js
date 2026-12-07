@@ -1,5 +1,5 @@
 'use strict';
-const { textOf, unwrap, transcriptRowRecords, transcriptRows, itemAt, resetAt, toolDetail, resultText, foldResults, renderTurn, makeTool } = require('../hub-common');
+const { textOf, unwrap, transcriptRowRecords, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, renderTurn, makeTool } = require('../hub-common');
 
 function claudeReply(turns, row, calls) {
   if (row.type === 'user' && Array.isArray(row.message?.content) && foldResults(calls, row.message.content.filter((p) => p.type === 'tool_result').map((p) => [p.tool_use_id, p.content]))) return;
@@ -10,7 +10,7 @@ function claudeReply(turns, row, calls) {
   for (const item of Array.isArray(content) ? content.filter((p) => p.type === 'tool_use') : []) {
     const tool = makeTool(item.name, item.input, itemAt(row));
     turns.at(-1).replies.push(tool);
-    if (item.id) calls.set(item.id, { item: tool, input: item.input });
+    if (item.id) calls.set(item.id, { item: tool, input: item.input, turnIndex: turns.length - 1 });
   }
 }
 
@@ -32,23 +32,47 @@ function claudeCoord(rec, row, ordinal) {
   };
 }
 
-function parseClaude(raw, thread, sessionName) {
-  resetAt();
-  const turns = [], calls = new Map();
-  let ordinal = 0;
-  for (const rec of transcriptRowRecords(raw)) {
+function createChatState() {
+  return { turns: [], calls: new Map(), ordinal: 0, at: null, rendered: [], nextId: 0 };
+}
+
+function appendChat(state, raw, offset, thread, sessionName) {
+  resetAt(state.at);
+  const dirty = new Set();
+  for (const rec of transcriptRowRecords(raw, offset)) {
     const row = rec.row;
     if (row.type === 'user' && row.origin?.kind === 'human') {
-      turns.push({ human: unwrap(textOf(row.message?.content)), replies: [], at: itemAt(row), coord: claudeCoord(rec, row, ordinal++) });
+      state.turns.push({ human: unwrap(textOf(row.message?.content)), replies: [], at: itemAt(row), coord: claudeCoord(rec, row, state.ordinal++) });
     } else if (isClaudeMidTurnHuman(row)) {
-      turns.push({ human: unwrap(textOf(row.attachment.prompt)), replies: [], at: itemAt(row), coord: claudeCoord(rec, row, ordinal++) });
+      state.turns.push({ human: unwrap(textOf(row.attachment.prompt)), replies: [], at: itemAt(row), coord: claudeCoord(rec, row, state.ordinal++) });
     } else {
-      claudeReply(turns, row, calls);
+      for (const part of Array.isArray(row.message?.content) ? row.message.content : []) {
+        if (part?.type === 'tool_result') {
+          const call = state.calls.get(part.tool_use_id);
+          if (call && Number.isInteger(call.turnIndex)) dirty.add(call.turnIndex);
+        }
+      }
+      const index = state.turns.length - 1;
+      const turn = state.turns[index];
+      const before = turn?.replies.length || 0;
+      claudeReply(state.turns, row, state.calls);
+      if (turn && turn.replies.length !== before) {
+        dirty.add(index);
+        for (const reply of turn.replies.slice(before)) {
+          if (sessionName && reply.type === 'assistant') reply.id = `${sessionName}#${state.nextId++}`;
+        }
+      }
     }
   }
-  if (sessionName) { let n = 0; for (const turn of turns) for (const reply of turn.replies) if (reply.type === 'assistant') reply.id = `${sessionName}#${n++}`; }
-  return turns.flatMap((turn) => renderTurn(turn, thread));
+  state.at = currentAt();
+  for (let i = state.rendered.length; i < state.turns.length; i++) dirty.add(i);
+  for (const i of dirty) state.rendered[i] = renderTurn(state.turns[i], thread);
+  return state.rendered.flat();
+}
+
+function parseClaude(raw, thread, sessionName) {
+  return appendChat(createChatState(), raw, 0, thread, sessionName);
 }
 
 function readReport(raw, payload = {}) { let last = ''; for (const row of transcriptRows(raw)) { const text = unwrap(textOf(row.type === 'assistant' && row.message?.role === 'assistant' ? row.message.content : null)); if (text) last = text; } return { text: last, settled: true }; }
-module.exports = { parseChat: parseClaude, readReport };
+module.exports = { parseChat: parseClaude, createChatState, appendChat, readReport };
