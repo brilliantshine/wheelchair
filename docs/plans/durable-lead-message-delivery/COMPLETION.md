@@ -18,14 +18,14 @@ The implementation follows approval `1e485bcf-4b04-4b6d-82a2-465518e1ad9e` at pl
 | Versioned enrollment and pinned fallback across upgrades | this run | `viewer/app/lead-input.js:325`, `machine/lib/lead-input.js:317` | Legacy submit fence, pending enrollment, browser older-machine Send now, real machine wire case |
 | Shared machine input serialization and provider evidence before acceptance | this run | `machine/lib/lead-input.js:389`, `machine/service.js:2761` | Paste/Enter guards, modal and focus checks, and pre-Enter turn change |
 | Disposition, stable original provider identity, stopped and discovered panes | this run | `machine/lib/lead-input.js:1384`, `machine/service.js:2252` | Machine receipt integration, stopped Kimi logs, real bridge and successor evidence |
-| Read-only receipt lookup and finalization fence | this run | `machine/lib/lead-input.js:965`, `viewer/app/sessions.js:1408` | Machine absent receipt fence and Hub Take back race |
+| Read-only receipt lookup and finalization fence | this run | `machine/lib/lead-input.js:965`, `viewer/app/sessions.js:1407` | Machine absent receipt fence and Hub Take back race |
 | No repeated paste, exact owned draft and scoped Enter-only retry | this run | `machine/lib/lead-input.js:389`, `machine/lib/lead-terminal.js:1192` | Pending paste and Enter fixtures, retained Codex guarded recovery |
 | Displayed terminal action identity, Claude interrupt and refusal-key guidance | this run | `viewer/app/routes.js:1295`, `machine/lib/lead-terminal.js:1063` | Chromium and Firefox captured-frame, selection and scrolling fixtures, machine guards |
 | Prompt lifecycle, legacy enrollment transition, compaction and consultation fences | this run | `machine/service.js:2315`, `viewer/app/lead-input.js:452` | Legacy dismissal persistence, pending lookup, guarded replay, compaction and private consultation integration |
-| Existing Codex rollout and managed-turn recovery | pre-existing | `connectors/codex/managed-turn.js:300`, `viewer/app/lead-recovery.js:481` | Legacy recovery, protected path and missed genuine turn-end arbitration |
+| Existing Codex rollout and managed-turn recovery | pre-existing | `connectors/codex/managed-turn.js:300`, `viewer/app/lead-recovery.js:459` | Legacy recovery, protected path and missed genuine turn-end arbitration |
 | Recovery through startup, ordinary queue retries, and retained original completion hold | this run | `viewer/app/sessions.js:2364`, `viewer/app/lead-input.js:509` | Real hub and machine restart with active and ended original turns |
 | Same-name switch blocking and source-time limit ordering | this run | `viewer/app/lead-input.js:659`, `machine/lib/lead-input.js:1149` | Delayed expired and applicable predecessor limit, deferred switch, existing account-switch guards |
-| Replacement ordering, source-bound Send now and original settled context | this run | `viewer/app/sessions.js:757`, `viewer/app/sessions.js:1459` | Real replacement and all three provider Send now fixtures with counted terminal effects |
+| Replacement ordering, source-bound Send now and original settled context | this run | `viewer/app/sessions.js:757`, `viewer/app/sessions.js:1458` | Real replacement and all three provider Send now fixtures with counted terminal effects |
 | Archive and Handoff check before effects, including older machines | this run | `viewer/app/lead-input.js:141`, `viewer/app/threads.js:512`, `viewer/app/handoff-ops.js:26` | Unknown Archive response holds, still-owned transport and Handoff refusal |
 | Durable completion preparation, source observation, and predecessor-safe replay | this run | `machine/lib/lead-input.js:1149`, `machine/service.js:2391` | Actual hook bridge through restart and inferred-completion ordering |
 | Durable sent history, spill, and exact rendered transcript linkage | this run | `viewer/app/chat.js:150`, `connectors/hub-common.js:128` | Lost acknowledgment through restart, equal inputs, spill, and offline then restored transcripts |
@@ -40,7 +40,7 @@ None. Existing consultation and compaction limits and the exclusions in the appr
 - `machine/AGENTS.md` registers the machine receipt and terminal guard modules and their ownership of preparation, replay and browser input admission.
 - `viewer/AGENTS.md` records hub receipt reservations, visibility and legacy arbitration ownership.
 - `connectors/README.md` records which connector evidence the machine and hub consume. `machine/API.md` and `viewer/app/API.md` document the matching wire and mixed-version requirements.
-- User guide sources were updated in the affected sections and where referenced code moved. The source check validated 926 references in 13 guide files.
+- User guide sources were updated in the affected sections and where referenced code moved. The source check validated 1,117 references in 17 guide files.
 
 ## Check Once Built
 
@@ -126,3 +126,20 @@ Both verifiers found required compaction and switch fixture failures. The verifi
 | Refused tracked clear | An HTTP 422 leaves the original clear in both the registry and spool. The test reloads the machine and acknowledges that exact event after the hub resumes. The machine rerun passed 198 tests. |
 | Compaction callback | Usage readings load only on reading and limit paths. The unchanged callback test passed with the other integrated compaction, switch and limit fixtures. |
 | Switch continuation | A fake focused composer and bound Codex rollout supply positive evidence to the real restart path. The 14-case switch suite passed. The focused case measures one physical respawn, paste and Enter with one durable continuation row. |
+
+### Attempt 2
+
+GPT `gpt-6.2-sol` and Gemini `gemini-4-neon` checked `f76431976`. Both passed the five first-remediation checks, all Check Once Built cases, and the real lost-acknowledgment restart and replacement counts. Wider verification surfaced seven distinct issues in package Archive, legacy switch reconciliation, worker placement, compaction and switch fixtures, legacy step flush, and the Antigravity guide. [Remediation 2](REMEDIATION-2.md)
+
+### Fixes after attempt 2
+
+| Finding | Implementation and evidence |
+|---|---|
+| Older-machine package Archive | Persist the admission hold before entering the settings lock, then check fresh package eligibility while holding the lock. The real Hub fixture reads the hold from disk before the one machine POST and checks the successful archive. |
+| Existing switch recovery | Reconcile the pinned original legacy receipt before releasing switch dispatch. Unknown keeps the original reservation, running keeps turn ownership, and done records one original sent row before switch and continuation. Pending enrolled receipts retain their own admission hold. |
+| Account-wide usage | Apply the source observation to the account it describes even when a separate session reports it. Keep the pane and account checks on session holds. Four predecessor cases pass, including an original observation older than the active account hold with a newer attached reading timestamp. |
+| Older-machine compaction and switch fixtures | Return the actual unsupported capability response. The compaction test checks persistence before submit, removes only a newly refused identity and pin, and retains a prior identity and pin. The enrolled Send now fixture binds the newer turn and verifies that a delayed older completion leaves it active. |
+| Legacy step flush | Keep the original legacy flush options. Enrolled completion still defers step persistence to the atomic completion save. |
+| Antigravity guide | Explain how to move a terminal draft to chat before using queued Send now, with source references to browser guidance and the machine submission guard. |
+
+The integrated remediation gate passed 168 cases across the affected machine and Hub suites. The provider bridge and Send now gate passed 27 cases. The real Hub and MachineService counted restart gate passed all three scenarios again.
