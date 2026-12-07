@@ -138,10 +138,10 @@ test('visibility only ever narrows and unknown sources stay private', () => {
   assert.throws(() => pub.appendTrailer(thread, 'x', { show: 'public', ref: 'a' }));
   assert.throws(() => pub.appendTrailer(thread, 'x', { show: 'chat' }));
   for (const entry of [undefined, { source: 'consultation', text: 'q' }, { source: 'session', text: '[wc:from a] hi' }, { source: 'app', text: 'Continue.' },
-    { source: 'app', text: '[wc:context switch] Moved.' }, { source: 'follow-through', text: `${pub.FOLLOW_PROMPT} Check.` }, { source: 'user', text: 'Hi', private: true }]) {
+    { source: 'app', text: '[wc:context switch] Moved.' }, { source: 'follow-through', text: `${pub.FOLLOW_PROMPT} Check.` }, { source: 'user', text: 'Hi', continuation: { private: true } }]) {
     assert.equal(pub.visibilityOf(entry), 'private', JSON.stringify(entry));
   }
-  for (const entry of [{ source: 'user', text: 'Hi' }, { source: 'card', text: '[card a] start building' }, { source: 'app', text: 'Continue.', private: false }]) {
+  for (const entry of [{ source: 'user', text: 'Hi' }, { source: 'card', text: '[card a] start building' }, { source: 'app', text: 'Continue.', continuation: { private: false } }]) {
     assert.equal(pub.visibilityOf(entry), 'replies', JSON.stringify(entry));
   }
 });
@@ -172,8 +172,8 @@ function seeded() {
   const ordinary = pub.appendTrailer(thread, 'Please fix it', { show: 'chat', ref: 'q1', body });
   const recovery = pub.appendTrailer(thread, `${pub.FOLLOW_PROMPT} Pick up.`, { show: 'replies', ref: 'q2', body });
   const entry = (text, source, extra = {}) => ({ to: 'lead', id: `${source}-${text.length}`, text, source, at: '2026-01-01T00:00:01.000Z', ...extra });
-  const internal = entry(`Pick up ${record}.`, 'follow-through', { follow: { record_id: record }, private: false });
-  const queue = [entry('Queued words', 'user', { follow: { record_id: record } }), internal, entry(`${pub.FOLLOW_PROMPT} Untagged ${record}`, 'app')];
+  const internal = entry(`Pick up ${record}.`, 'follow-through', { follow_id: record });
+  const queue = [entry('Queued words', 'user', { follow: { kind: 'chat' }, continuation: { private: false } }), internal, entry(`${pub.FOLLOW_PROMPT} Untagged ${record}`, 'app')];
   thread.queues = { lead: queue };
   thread.sent = [entry('Please fix it', 'user', { follow_id: record }), internal];
   thread.taken_back = [entry('Taken', 'user', { follow_through: { proof } })];
@@ -203,7 +203,7 @@ test('thread, chat, list and session views carry nothing private, before and aft
     for (const route of [`/threads/${thread.id}/chat`, '/threads', '/threads?view=list', '/agents']) {
       const result = await api(c, route);
       assert.equal(result.status, 200, `${label} ${route}`);
-      assert.doesNotMatch(JSON.stringify(result.body), /wcft-|follow_through|follow_publication|"follow"|follow_id|wc:follow-through|wc:context follow-through/, `${label} ${route}`);
+      assert.doesNotMatch(JSON.stringify(result.body), /wcft-|follow_through|follow_publication|"follow"|follow_id|"continuation"|wc:follow-through|wc:context follow-through/, `${label} ${route}`);
     }
     const { body: view } = await api(c, `/threads/${thread.id}/chat`);
     assert.deepEqual(view.items.map((i) => `${i.type}:${i.text}`), ['human:Please fix it', 'assistant:Looking', 'assistant:Fixed. ([private])'], label);
@@ -236,4 +236,23 @@ test('agent activity labels redact tokens', () => {
   const { activity } = require('../app/agents.js');
   const view = activity({ live: true, steps: [{ kind: 'shell', label: `echo ${proof}`, started_at: '1' }] });
   assert.doesNotMatch(JSON.stringify(view), /wcft-/);
+});
+
+// The shape viewer/app/follow-through.js writes: a UUID id, a bare hex proof, after the style block.
+test('a trailer composed elsewhere is stripped once recorded, and its proof never shows', () => {
+  const bare = '0123456789abcdef0123456789abcdef';
+  const trailer = `\n\n[wc:follow-through]\nid: 1b4e28ba-2fa1-11d2-883f-0016d3cca427\nproof: ${bare}\nThis block is from the app.`;
+  const input = `Fix it${STYLE}${trailer}`;
+  const raw = write('claude', [[input, [
+    { tool: 'Write', input: { path: 'd.json', content: `{"proof": "${bare}"}` } },
+    { tool: 'Write', input: { proof: bare } },
+    { tool: 'Bash', input: { command: 'ls' } },
+    'Done',
+  ]]]);
+  const thread = {};
+  assert.match(transcriptItems('claude', write('claude', [[`Fix it${trailer}`, []]]), thread)[0].text, /proof:/);
+  assert.equal(pub.recordTrailer(thread, input, 'chat'), input);
+  assert.deepEqual(transcriptItems('claude', raw, thread).map((item) => item.text), ['Fix it', 'Bash', 'Done']);
+  assert.equal(pub.transcriptEvidence('claude', raw, { ref: bare }).seen, true);
+  assert.throws(() => pub.recordTrailer(thread, 'no trailer', 'chat'));
 });
