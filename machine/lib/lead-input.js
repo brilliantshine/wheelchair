@@ -363,6 +363,7 @@ async function enrollLeadInput(service, name, input, { adapters, defaultAccount 
   }
   return service.withSessionLock(name, () => service.withHookLock(name, async () => {
     const session = service.managed(name);
+    service.assertSuccessionInput?.(session);
     const adapter = adapters[session.cli];
     const manifest = service.manifestFor(session.cli);
     if (!isLeadInputEligible(session, manifest, adapter)) {
@@ -443,6 +444,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
 
   return service.withSessionLock(name, () => service.withHookLock(name, async () => {
     const session = service.managed(name);
+    service.assertSuccessionInput?.(session);
     const adapter = adapters[session.cli];
     const manifest = service.manifestFor(session.cli);
     if (!isLeadInputEligible(session, manifest, adapter)) {
@@ -457,6 +459,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
     const currentGen = session.pane_generation || 1;
     const key = await service.getManagedTurnKey();
     const fp = fingerprintText(key, input.text);
+    if (input.kind === 'initialize') input = { ...input, text: adapter.firstMessage({ role: session.role, brief: input.text }, path.join(service.stateDir, 'prompts', `${name}.md`), name) };
     const nowIso = () => new Date().toISOString();
 
     const existing = Object.hasOwn(li.receipts, input.id) ? li.receipts[input.id] : null;

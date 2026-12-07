@@ -4272,3 +4272,80 @@ test('service fixture close stops listener before draining held startup and rest
   assert.equal(env.instance.startingNames.size, 0);
   assert.equal(process.env.PATH.startsWith(`${env.fake.bin}:`), false, 'fake PATH should be restored after close settles');
 });
+
+test('succession idle candidate gates input and emits attempt readiness', async () => {
+  const root = await temp();
+  const hub = await hubServer();
+  const env = await service(root, { config: { hub_url: hub.url } });
+  try {
+    const candidate = await start(env, { idle_start: true, restart_attempt: 'attempt-idle', brief: 'must not start' });
+    const session = env.instance.sessions[candidate.name];
+    assert.equal(session.pending_initial, '');
+    assert.doesNotMatch(await log(env), /must not start/);
+    await env.instance.checkReady(session);
+    assert.equal(session.status, 'ready');
+    const ready = hub.calls.map(c => JSON.parse(c.body)).find(e => e.type === 'ready');
+    assert.equal(ready.restart_attempt, 'attempt-idle');
+    assert.equal(ready.idle_start, true);
+    for (const endpoint of [`/v1/lead-input/${candidate.name}/enroll`, `/v1/sessions/${candidate.name}/submit`, `/v1/sessions/${candidate.name}/keys`]) {
+      const body = endpoint.endsWith('enroll') ? { enrollment_id: 'enroll' } : endpoint.endsWith('keys') ? { keys: 'Enter' } : { text: 'hello' };
+      const result = await api(env, 'POST', endpoint, body, hubHeader);
+      assert.equal(result.status, 409);
+      assert.equal(result.body.error, 'succession candidate not activated');
+    }
+    const activation = await api(env, 'POST', `/v1/sessions/${candidate.name}/succession`, { action: 'activate', attempt_id: 'attempt-idle', thread_id: 't' }, hubHeader);
+    assert.equal(activation.body.state, 'activated');
+    assert.equal((await api(env, 'POST', `/v1/lead-input/${candidate.name}/enroll`, { enrollment_id: 'enroll' }, hubHeader)).status, 200);
+    for (const request of [{ idle_start: true }, { idle_start: true, restart_attempt: 'x', role: 'worker' }]) {
+      const result = await api(env, 'POST', '/v1/sessions', { role: 'lead', cli: 'claude', thread_id: 't', token: 'a', ...request }, hubHeader);
+      assert.equal(result.status, 400);
+    }
+  } finally { await env.close(); await hub.close(); }
+});
+
+test('succession fence and terminal abort survive repeated requests', async () => {
+  const env = await service(await temp());
+  try {
+    const started = await start(env, { brief: 'ordinary first turn' });
+    const session = env.instance.sessions[started.name];
+    session.status = 'ready'; session.pending_initial = ''; session.turn_active = true;
+    const action = (action, attempt_id = 'a') => api(env, 'POST', `/v1/sessions/${started.name}/succession`, { action, attempt_id, thread_id: 't' }, hubHeader);
+    assert.equal((await action('fence')).body.state, 'busy');
+    assert.equal((await action('status')).body.state, 'none');
+    session.turn_active = false;
+    const fenced = await action('fence');
+    assert.equal(fenced.body.state, 'fenced');
+    assert.equal(fenced.body.cards_pending, 0);
+    assert.equal((await api(env, 'POST', `/v1/sessions/${started.name}/submit`, { text: 'hello' }, hubHeader)).body.error, 'succession fence');
+    assert.equal((await api(env, 'POST', `/v1/sessions/${started.name}/keys`, { keys: 'Enter' }, hubHeader)).body.error, 'succession fence');
+    assert.equal((await action('release')).body.state, 'released');
+    assert.equal((await action('release')).body.state, 'released');
+    assert.equal((await action('fence')).status, 409);
+    assert.equal((await action('abort', 'b')).body.state, 'aborted');
+    assert.equal((await action('fence', 'b')).body.error, 'succession attempt aborted');
+    assert.equal((await api(env, 'POST', '/v1/sessions', { role: 'lead', cli: 'claude', thread_id: 't', token: 'a', name: 'wc-t-lead-2', idle_start: true, restart_attempt: 'b' }, hubHeader)).body.error, 'succession attempt aborted');
+  } finally { await env.close(); }
+});
+
+test('succession fence counts only its session cards and reloads its durable decision', async () => {
+  const root = await temp();
+  const hub = await hubServer(503);
+  const env = await service(root, { config: { hub_url: hub.url } });
+  try {
+    const started = await start(env, { brief: '' });
+    const session = env.instance.sessions[started.name];
+    session.status = 'ready'; session.pending_initial = ''; session.turn_active = false;
+    await env.instance.spool('cards', { kind: 'message', session: started.name, thread_id: 't' });
+    await env.instance.spool('cards', { kind: 'message', session: 'wc-t-worker', thread_id: 't' });
+    const request = { action: 'fence', attempt_id: 'cards', thread_id: 't' };
+    const first = await api(env, 'POST', `/v1/sessions/${started.name}/succession`, request, hubHeader);
+    assert.equal(first.body.cards_pending, 1);
+    const reloaded = new MachineService({ win: noWsl, stateDir: env.state });
+    const records = JSON.parse(await fs.readFile(path.join(env.state, 'lead-succession.json'), 'utf8'));
+    reloaded.successionAttempts = new Map(records.map(r => [`${r.thread_id}\0${r.attempt_id}`, r]));
+    assert.throws(() => reloaded.assertSuccessionInput(session), /succession fence/);
+    hub.setStatus(200);
+    const again = await api(env, 'POST', `/v1/sessions/${started.name}/succession`, request, hubHeader);
+    assert.equal(again.body.cards_pending, 0);
+  } finally { await env.close(); await hub.close(); }
+});
