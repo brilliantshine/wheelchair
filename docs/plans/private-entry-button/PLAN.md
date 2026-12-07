@@ -1,6 +1,6 @@
 ---
 slug: private-entry-button
-status: ready-for-review
+status: approved
 created: 2026-12-06
 ---
 
@@ -48,6 +48,17 @@ created: 2026-12-06
 - Render the same private-entry controls for the waiting replacement request embedded in a chat exposure warning. Preserve the warning, code, copy action and dismiss behavior. A warning without an eligible request has no enrollment or open action.
 - Apply the new controls only with a finite future request deadline. Close any open form and hide or disable the new controls at the displayed deadline or when the latest card data becomes ineligible, whichever happens first. Recheck the current card and deadline in Open, Save, and Remove handlers, even if chat rendering was deferred.
 
+```mermaid
+flowchart TD
+  A[Private entry request arrives] --> B{Address saved for this machine?}
+  B -- No --> C[Save the address from administrator setup]
+  B -- Yes --> D[Press Open private entry]
+  C --> D
+  D --> E{Request still active and address still matches?}
+  E -- Yes --> F[Open the private entry page in a new tab]
+  E -- No --> G[Keep the page closed and refresh the card]
+```
+
 ### Browser storage and validation
 
 - Save the address in browser storage scoped to the Wheelchair app origin and exact recorded machine key. The browser must explicitly save every new or replacement address from administrator setup. Do not infer or fetch it from machine or hub metadata, the API destination, assistant text, or the request. Never send the saved address back to the hub. Historical `hub` and hostname keys remain separate enrollments. Show the recorded machine name in setup and document that those names each require setup if both appear. Revalidate stored addresses before use. Treat missing, corrupt or unavailable storage as no saved address, retain the existing fallback, and show a local error if saving or removing fails.
@@ -57,8 +68,10 @@ created: 2026-12-06
 
 ### Validation
 
-- Extend `viewer/test/app-private-secret-card.spec.js` to cover saving, navigation target and code separation, reloading, editing, removing, per-machine and per-browser isolation, invalid inputs and storage, old waiting cards, terminal states, the inline replacement warning, deadline expiry with a form open, two-tab update and stale edit handling, and copy or bookmark fallback. Check that API and card-provided URLs never become a target, neither renderer exposes a navigable link that bypasses activation, and a stale rendered button cannot open an obsolete address. Assert that setup, edit, and remove send neither the typed nor saved address in Wheelchair requests. Run `npm --prefix viewer run test:browser -- test/app-private-secret-card.spec.js` in the existing Chromium and Firefox projects.
+- Extend `viewer/test/app-private-secret-card.spec.js` to cover saving, navigation target and code separation, reloading, editing, removing, per-machine and per-browser isolation, invalid inputs and storage, old waiting cards, terminal states, the inline replacement warning, deadline expiry with a form open, two-tab update and stale edit handling, and copy or bookmark fallback. Check that API and card-provided URLs never become a target, neither renderer exposes a navigable link that bypasses activation, and a stale rendered button cannot open an obsolete address. In both renderers, also defer the redraw and keep the saved address unchanged while the latest request becomes ineligible. Verify activation still leaves the page closed. Assert that setup, edit, and remove send neither the typed nor saved address in Wheelchair requests. Run `npm --prefix viewer run test:browser -- test/app-private-secret-card.spec.js` in the existing Chromium and Firefox projects.
 - Run `node --test viewer/test/app-private-secret-card.test.js viewer/test/app-private-secret-integration.test.js` to verify admission and delivery still work through the existing path.
+
+- Run `node --test machine/test/name-guard.test.js`, the targeted picker check for viewer page changes.
 
 ## Accepted Risks
 
@@ -115,10 +128,14 @@ Intent review complete with no findings. Mechanics review complete.
 
 **Changed since Round 2:** Navigation can only start from a checked button activation. Added coverage for stale rendered buttons and addresses staying out of Wheelchair requests. Recorded the rare simultaneous-edit window.
 
-Intent review complete with no findings. Mechanics review pending.
+Intent review complete with no findings. Mechanics review complete.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+
+| Mechanics | Minor | The previews use links instead of checked buttons. | upheld | Matched the markup to the Spec with the same appearance and label. |
+| Mechanics | Minor | The stale-button test could miss a handler that trusts stale request data. | upheld | Test both renderers with unchanged storage and an ineligible current request. |
+| Mechanics | Minor | The viewer page change selects the name-guard test. | upheld | Added the targeted command. |
 
 ## Prior Work
 
@@ -131,3 +148,5 @@ Intent review complete with no findings. Mechanics review pending.
 |---|-----------|--------------------|------|------------|------------|--------|
 
 ## Log
+
+- Build readiness checked on hearth. The machine and viewer user services are running, the thread session list is reachable, and Codex preflight passed. The approval card rechecks service version and login before accepting Start building.
