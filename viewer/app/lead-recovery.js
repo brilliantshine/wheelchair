@@ -364,7 +364,7 @@ async function querySubmission(hub, thread, target, submitId) {
   }
 }
 
-async function reconcileLegacySubmit(hub, thread, target, entry, { allowUnknownClear = false } = {}) {
+async function reconcileLegacySubmit(hub, thread, target, entry, { allowUnknownClear = false, allowUnpinnedPrivateNoticeUnknown = false } = {}) {
   if (!entry?.submit_id || entry._lead_input?.protocol === 'enrolled') {
     return { changed: false, unresolved: false };
   }
@@ -402,7 +402,10 @@ async function reconcileLegacySubmit(hub, thread, target, entry, { allowUnknownC
     target.turn_ended_at ||= new Date().toISOString();
     return { changed: true, unresolved: false };
   }
-  if (sub.state === 'unknown' && allowUnknownClear && !entry.private_secret_notice) {
+  if (sub.state === 'unknown' && allowUnknownClear) {
+    if (entry.private_secret_notice) {
+      return { changed: false, unresolved: !allowUnpinnedPrivateNoticeUnknown };
+    }
     delete entry.submit_id;
     return { changed: true, unresolved: false };
   }
@@ -427,8 +430,10 @@ async function reconcileQueuedSubmits(hub, thread, target) {
       }
       continue;
     }
+    const unpinnedLegacy = entry._lead_input?.protocol !== 'legacy';
     const res = await reconcileLegacySubmit(hub, thread, target, entry, {
-      allowUnknownClear: entry._lead_input?.protocol !== 'legacy',
+      allowUnknownClear: unpinnedLegacy,
+      allowUnpinnedPrivateNoticeUnknown: unpinnedLegacy,
     });
     if (res.changed) changed = true;
     if (target.queue[i] !== entry) i--;
