@@ -836,12 +836,27 @@ Intent review reported no findings.
 | T4 | tricky: Consent and ordinary restart, card and lead contract | viewer/app/cards.js, card.js, threads.js, follow-through-consent.js, protocol/app, guide and dedicated consent/restart fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-2 | app-hub, app-handoff-restart, protocol-rules, dedicated consent/restart fixtures | done |
 | T5 | Integrate the lanes and verify private projections and the carried checks | Compact polling projection, worker interface integration, guide citations and integrated validation | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | Spec targeted commands, C1–C3, test picker | done |
 
-| R1 | tricky: Preserve restart authority and settle outgoing replies | threads restart, record transfer and evidence, restart rule and fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-5 | restart, handoff restart and consent suites | in_progress |
-| R2 | tricky: Fence typed consent and bind workflow entry evidence | cards and consent, enqueue and reserve candidate link, card and consent protocol and fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-6 | consent, hub and protocol suites | in_progress |
-| R3 | tricky: Hide private context and activity from all projections | public session steps and projections, step classification and fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-7 | publication, chat, polling, agents, handoff and machine classifier suites | in_progress |
+| R1 | tricky: Preserve restart authority and settle outgoing replies | threads restart, record transfer and evidence, restart rule and fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-5 | restart, handoff restart and consent suites | done |
+| R2 | tricky: Fence typed consent and bind workflow entry evidence | cards and consent, enqueue and reserve candidate link, card and consent protocol and fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-6 | consent, hub and protocol suites | done |
+| R3 | tricky: Hide private context and activity from all projections | public session steps and projections, step classification and fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-7 | publication, chat, polling, agents, handoff and machine classifier suites | done |
 | R4 | Correct quota expiry and the upstream boundary test | quota expiry, record wake, structured Stop and switch fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-8 | structured Stop, missed turn end, switch and follow-through suites | done |
 
 ## Log
+
+- 2026-12-07 R1 accepted (band: self): the three branch suites passed 39 checks. Integration keeps a reserved or unreserved first input behind startup corrections before dispatch. The release keeps uncertain saved ideas informational with a user decision path.
+- 2026-12-07 R2 accepted (band: self): the consent, hub and protocol suites passed 251 checks in the worker overlay. Integrated C1–C3 and linked action checks passed. The existing restart fixture was corrected for the newly preserved unsent queue entry and passed on rerun.
+- 2026-12-07 R3 accepted (band: self): 177 publication, adjacent and classifier checks passed in independent reruns. The integration also passed 201 adjacent cases after preserving special-thread delivery and comparing intended input separately in live-restart fixtures.
+- 2026-12-07 — Choice: R1, outgoing replies: keep a claim tied to its original lead. When its transcript cannot establish the answer, show that uncertainty and withhold automatic replay.
+- 2026-12-07 — Choice: R1, restart receipts: require a fresh continuation receipt after ownership transfers. An exhausted transferred record still needs new user authority for changes.
+- 2026-12-07 — Choice: R1, input proof: file an unacknowledged input proven on the old transcript in sent history and remove it from the replacement queue. A previously checked pending input remains unconfirmed on restart.
+- 2026-12-07 — Choice: R1, context: use separate informational state for possible first delivery and a tagged first message still in the queue.
+- 2026-12-07 — Choice: R2, chat link: bind a generic affirmative or offered option label to the latest open consent card at queue insertion. A distinct request with its own subject stays actionable.
+- 2026-12-07 — Choice: R2, card evidence: use `decision: {record, proof}` only on the applicable workflow card. Refuse stale proof and retain the link on the record. A linked follow-up cannot be posted twice.
+- 2026-12-07 — Choice: R2, uncertain effects: show unlinked possible workflow cards in restart context for read-only inspection. A new plan slug or new PR head still provides non-card evidence. A replayed Done does not make a new link.
+- 2026-12-07 — Choice: R3, restart projection: include only the marker and naming fields in public restart and import entries.
+- 2026-12-07 — Choice: R3, activity: hide private lead activity at ingress, keep the most recent 20 private spans for late steps, and leave child session rules in place.
+- 2026-12-07 — Choice: R3, machine classification: recognize bookkeeping before truncating and use a neutral label for mixed-version relays.
+- 2026-12-07 — Choice: integration, queue tests: compare original text for live-restart delivery assertions. Keep the visibility-only Send now trailer on eligible ordinary threads.
 
 - 2026-12-07 R4 accepted (band: scout): all 87 structured Stop, missed turn end, switch and follow-through cases passed on rerun. Gaps 9 and 10 close.
 - 2026-12-07 — Choice: R4, quota expiry: wake older work on timer expiry, ready-switch release and an already lapsed hold at accepted turn end.
