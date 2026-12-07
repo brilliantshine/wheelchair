@@ -580,7 +580,7 @@ created: 2026-12-06
 
 ### Round 39 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 38:** Persist the legacy clear created during pending enrollment, keep permission controls available during paused compaction, resume verified compaction cleanup, and settle accepted private input after expiry.
 
