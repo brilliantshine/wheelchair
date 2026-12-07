@@ -76,7 +76,21 @@ test('empty reached answer and interrupted limit resume; cursor cannot change tu
   const g = fixture(t); g.write([token('codex', null, win(300, 100, after)), ev('turn_aborted', { turn_id: 't1' })]);
   assert.equal((await verify(g)).outcome, 'limited');
   const h = fixture(t); h.write([token('codex', null, win(300, 100, after)), ev('task_complete', { turn_id: 't1', last_agent_message: null })]);
-  assert.equal((await verify(h)).outcome, 'limited');
+  const completed = await verify(h);
+  assert.equal(completed.outcome, 'success');
+  assert.equal(completed.quota_interrupted, undefined);
+  assert.equal(completed.reading.limited_until, '2026-01-01T01:00:00.000Z');
+});
+
+test('continued turn uses the rollout reading time after the first Stop', async t => {
+  const f = fixture(t);
+  const row = token('codex', 'rate_limit_reached', null, null);
+  row.timestamp = '2026-01-01T00:17:00.000Z';
+  const first = await verify(f);
+  f.write([row, ev('task_complete', { turn_id: 't1', last_agent_message: 'final' })]);
+  const completed = await verify(f, first.cursor);
+  assert.equal(completed.reading.at, row.timestamp);
+  assert.equal(completed.reading.limited_until, '2026-01-01T01:17:00.000Z');
 });
 
 test('large complete rows advance in bounded passes and escaped paths are rejected', async t => {
