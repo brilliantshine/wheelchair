@@ -506,7 +506,10 @@ async function restartLead(hub, id, by, options = {}) {
   return lead;
 }
 
+const DEFINITIVE_PRE_CLEANUP_REFUSAL = new Set([400, 401, 403, 404, 409, 422]);
+
 async function archive(hub, id, by) {
+  const leadInput = require('./lead-input.js');
   let thread = await hub.thread(id);
   if (require('./live-restart.js').isPending(thread)) throw appError(409, 'A lead restart is in progress. Wait for it to finish before archiving.');
   if (special(thread)) throw appError(409, thread.project_lead ? "a project lead can't be archived" : "the assistant can't be archived");
@@ -516,6 +519,8 @@ async function archive(hub, id, by) {
   const now = hub.now ? hub.now() : Date.now();
   if (commands.some(card => card.state === 'starting' && typeof card.starting_at === 'number' && now - card.starting_at < (hub.commandStartingCutoffMs ?? COMMAND_STARTING_CUTOFF_MS))) throw appError(409, 'A command may still be starting. Wait for it to finish or confirm its state before archiving.');
   if (require('./private-secrets.js').hasUnresolvedRequest(thread)) throw appError(409, 'A private secret request is still unresolved. Wait for it to finish or cancel it before archiving.');
+  const deliveryBlock = leadInput.archiveBlockReason(thread);
+  if (deliveryBlock) throw appError(409, deliveryBlock);
   const leads = new Set((thread.sessions || []).filter((s) => ['lead', 'sub-lead'].includes(s.role)).map((s) => s.name));
   const keep = [...new Set((thread.cards || []).filter((c) => ['file', 'image'].includes(c.kind) && !c.retracted_at && leads.has(c.session) && typeof c.file === 'string').map((c) => c.file))];
   const asideTurnIds = [...new Set([
@@ -537,7 +542,10 @@ async function archive(hub, id, by) {
     }
     await hub.save(thread);
   }
+  const machineStatus = await hub.call(thread.machine, '/v1/status', 'GET', undefined, 5000).catch(() => null);
+  const machineProtectsArchive = machineStatus?.lead_input_protocol === 1;
   let archivePromise;
+  let holdId = null;
   if (thread.package) {
     const packages = require('./packages.js');
     const dispatchArchive = await hub.prepareCall(thread.machine, '/v1/archive', 'POST', archiveBody, 30000);
@@ -554,12 +562,22 @@ async function archive(hub, id, by) {
         throw appError(409, "the coordinator hasn't posted its closing summary yet");
       }
       // Machine lookup and authentication are complete. Invocation starts the HTTP request here.
+      if (!machineProtectsArchive) holdId = await leadInput.beginArchiveInputHold(hub, thread);
       archivePromise = dispatchArchive();
     });
   } else {
+    if (!machineProtectsArchive) holdId = await leadInput.beginArchiveInputHold(hub, thread);
     archivePromise = hub.call(thread.machine, '/v1/archive', 'POST', archiveBody, 30000);
   }
-  const result = await archivePromise;
+  let result;
+  try {
+    result = await archivePromise;
+  } catch (error) {
+    if (holdId && DEFINITIVE_PRE_CLEANUP_REFUSAL.has(error.status) && error.pre_cleanup !== false) {
+      await leadInput.clearArchiveInputHold(hub, thread, holdId);
+    }
+    throw error;
+  }
   const stoppedTurns = new Set(Array.isArray(result?.aside_turns_stopped) ? result.aside_turns_stopped : []);
   if (thread.package && !thread.package.finished_at) thread.package.stopped_at ||= new Date().toISOString();
   for (const aside of thread.asides || []) {
@@ -586,7 +604,8 @@ async function archive(hub, id, by) {
     require('./cards.js').addCard(thread, { kind: 'needs', title: 'Archive waiting for a session to stop', body: `Waiting for ${names} to stop on ${thread.machine}. Archive again to retry.` }, { system: true });
     thread.archived = false;
     delete thread.archived_at;
-    await hub.save(thread);
+    if (holdId) await leadInput.clearArchiveInputHold(hub, thread, holdId);
+    else await hub.save(thread);
     return result;
   }
   const rebases = (result.kept || []).filter((item) => item.reason === 'rebase in progress');
@@ -604,7 +623,8 @@ async function archive(hub, id, by) {
     }
     thread.archived = false;
     delete thread.archived_at;
-    await hub.save(thread);
+    if (holdId) await leadInput.clearArchiveInputHold(hub, thread, holdId);
+    else await hub.save(thread);
     return result;
   }
   for (const card of thread.cards) {
@@ -621,7 +641,8 @@ async function archive(hub, id, by) {
   for (const session of thread.sessions) { session.live = false; session.ended_at ||= new Date().toISOString(); }
   require('./sessions.js').refreshProjectTools(thread);
   require('./peer-log.js').dropHeld(thread);
-  await hub.save(thread);
+  if (holdId) await leadInput.clearArchiveInputHold(hub, thread, holdId);
+  else await hub.save(thread);
   return result;
 }
 
