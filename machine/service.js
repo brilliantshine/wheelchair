@@ -1277,6 +1277,9 @@ class MachineService {
     if (busy()) {
       throw Object.assign(new Error('session is busy'), { status: 409 });
     }
+    if (session.hook_transport === 'structured-stop' && Object.values(session.accepted_submits || {}).some(item => item.structured_completion_id)) {
+      throw Object.assign(new Error('session is busy'), { status: 409 });
+    }
     if (session.protected_submits && typeof adapter?.submissionOutcome === 'function') {
       for (const [pendingId, boundary] of Object.entries(session.protected_submits)) {
         const outcome = await adapter.submissionOutcome({ ...session, protected_submit: boundary });
@@ -2264,7 +2267,8 @@ class MachineService {
     const recordAccepted = turnEndSeq => {
       if (!trackingId) return;
       if (protectedSubmit) {
-        recordSessionSubmit(session, trackingId, { id: trackingId, state: session.accepted_submits?.[trackingId]?.state || 'running', accepted: true, turnEndSeq: keepSeq ? turnEndSeq : null, ...(managedGeneration ? { generation: managedGeneration } : {}), at: new Date().toISOString() });
+        const record = session.accepted_submits?.[trackingId];
+        recordSessionSubmit(session, trackingId, { ...(session.hook_transport === 'structured-stop' ? record : {}), id: trackingId, state: record?.state || 'running', accepted: true, turnEndSeq: keepSeq ? turnEndSeq : null, ...(managedGeneration ? { generation: managedGeneration } : {}), at: new Date().toISOString() });
       }
       if (!submitId) return;
       if (!this.acceptedSubmits.has(name)) this.acceptedSubmits.set(name, new Map());
