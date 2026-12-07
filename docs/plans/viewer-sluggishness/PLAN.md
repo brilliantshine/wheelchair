@@ -131,7 +131,7 @@ Keep application changes in the viewer. Update its router and API contract where
 | R9 | Preserve distinct overlapping Send now occurrences | Thread page and focused browser regression | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-20 | Approved browser pair and Send now tests | done |
 | R10 | Reconcile overlapping sends by confirmed outcome | Thread page and focused browser regression | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-21 | Approved browser pair, focused Send now and real HTTP in both browsers | done |
 | R11 | Remap Guide sources after browser reconciliation | Guide Source lines after R10 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-22 | Source check and name guard | done |
-| R12 | Keep held-save browser fixture asserting stale JSON | Verification-options Playwright spec only | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-23 | Affected spec in Chromium and Firefox, plus chat stability | in_progress |
+| R12 | Keep held-save browser fixture asserting stale JSON | Verification-options Playwright spec only | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-23 | Affected spec in Chromium and Firefox, plus chat stability | done |
 
 ## Log
 
@@ -203,3 +203,6 @@ Keep application changes in the viewer. Update its router and API contract where
 - 2026-12-06 — R11 accepted (band: scout): Independent check found 52 Source remaps across eight Guides. All source endpoints are in range, 51 source spans are identical and the updated queue-pairing range supports the original claim. Waiting, seen and uploaded-draft anchors verified directly. Both name-guard cases passed.
 
 - 2026-12-06 — Independent verification 6 passed `518b49071`. The full run passed eight suites and failed one legacy fixture in Chromium and Firefox. Both cases passed on the comparison commit. R12 dispatched.
+- 2026-12-06 — R12 accepted (band: scout): Independent rerun passed 70 cases across Chromium and Firefox, including both held-save cases and dedicated 304 checks. Four opt-in screenshots skipped. The fixture is the only code change since the first full-run candidate. Branch diff check clean.
+- 2026-12-06 — Choice: R12, fixture: removed only the validator via a test-local pass-through because the body is not transformed.
+- 2026-12-06 — Choice: R12, cleanup: released the held PUT and removed routes in a test-local finally block.
