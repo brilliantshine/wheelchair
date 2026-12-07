@@ -189,3 +189,5 @@ flowchart TD
 - 2026-12-07 — The final machine fixture bootstraps a complete legacy response into a proved warm tail. The final viewer fixture applies overlapping ranges once without rereading the prefix. The machine rerun passed 178 tests.
 - 2026-12-07 — Verification 1 found three must-fix regressions and independently confirmed both Check Once Built scenarios and the wire and warm-work evidence. The hub fell back to a GPT verifier after it could not place a different provider.
 - 2026-12-07 — Remediation 1 preserves Files ordering, carries historical merged PR status, and retains explicit navigation while refreshing a raced revision. All ten focused cases and 87 specified browser tests passed. No paths were accepted as rare.
+- 2026-12-07 — Verification 2 cleared the first three gaps and both Check Once Built checks, then reproduced two new cases involving a disjoint page with an edit and seen notices after reload.
+- 2026-12-07 — Remediation 2 keeps bottom-following readers current and retains seen notices and source links within loaded history. The integrated browser suite passed 91 tests. No paths were accepted as rare.
