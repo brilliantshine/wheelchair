@@ -116,4 +116,3 @@ Running 70 tests using 2 workers
 - viewer/test/app-assistant-popup.spec.js: Seeded 60 real synthetic assistant history lines after the popup marks the notice seen, ensuring the full page exercises its older-message control.
 
 - viewer/test/app-assistant-popup.spec.js: Used the synthetic source thread ID in the popup link assertion so the same notice is valid on both surfaces.
-
