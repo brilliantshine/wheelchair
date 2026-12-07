@@ -139,3 +139,18 @@ test('ThreadWork.candidateIds seeds once lazily and avoids subsequent allThreads
   assert.deepEqual(await work.candidateIds(hub, 'aside_cancel'), ['t1']);
   assert.equal(scans, 1);
 });
+
+test('queue retry index retains only the exact running retried generation with an empty queue', () => {
+  const work = new ThreadWork();
+  const target = { live: true, turn_ended: false, queue: [], managed_turn_generation: 'g1', managed_turn_retry_generation: 'g1' };
+  const thread = { id: 'retried-generation', sessions: [target] };
+  work.apply(thread);
+  assert.equal(work.has('queue_retry', thread.id), true);
+  target.managed_turn_generation = 'g2';
+  work.apply(thread);
+  assert.equal(work.has('queue_retry', thread.id), false);
+  target.managed_turn_generation = 'g1';
+  target.turn_ended = true;
+  work.apply(thread);
+  assert.equal(work.has('queue_retry', thread.id), false);
+});
