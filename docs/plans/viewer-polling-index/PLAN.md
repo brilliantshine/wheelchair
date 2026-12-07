@@ -148,7 +148,7 @@ None.
 
 **Lanes:** Intent (gpt / gpt-6.2-sol), mechanics (gpt / gpt-6.2-sol). Cross-family: no.
 
-**Input:** `6cb74630d6cc2305e79cc975439c91052ea31453`. **State:** reserved.
+**Input:** `6cb74630d6cc2305e79cc975439c91052ea31453`. **Outcome:** unclean.
 
 **Changed since Round N-1:** n/a (initial whole-Spec review)
 
@@ -160,6 +160,11 @@ None.
 | Mechanics | major | Assistant and project lead status popup polls still scan full records (nav.js:285–299,331, assistant.js:26, project-lead.js:130). | upheld | Pending migration and scale coverage. |
 | Mechanics | minor | The targeted checks omit the app-path name guard (test-map.json:160–165). | upheld | Pending targeted command. |
 | Mechanics | minor | A second poll during a paused pass must see a completed external edit or deletion (Spec 1). | check-once-built | Recorded above. |
+| Intent | blocking | Projects periodically polls new-thread discovery, which scans the full archive (projects.js:1143,1177, routes.js:432). | upheld | Pending discovery migration. Assistant and project lead overlap the Mechanics finding. |
+| Intent | blocking | Unreachable-machine fallback exposes raw steps (views.js:209, sessions.js:271). | declined | Same Sessions payload defect as the first Mechanics row. |
+| Intent | blocking | Full Threads repeats bulk body reads through readSnapshot after allThreads (routes.js:955–982). | upheld | Pending full-list reuse and exception budget. |
+| Intent | blocking | Full scan generations can accumulate across writes (Spec 3). | declined | Same generation defect as the third Mechanics row. |
+| Intent | minor | Targeted coverage omits Features and needs to follow the changed app paths (CONTRIBUTING.md:79, pick-tests.js:88). | upheld | Pending Features command and picker coverage. Name guard overlaps the Mechanics finding. |
 
 ## Prior Work
 
