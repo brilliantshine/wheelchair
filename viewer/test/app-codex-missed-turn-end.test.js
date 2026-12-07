@@ -935,7 +935,10 @@ test('case 3: recovery progresses while hub thread lock is held and finishes wit
     await sendUserMessage(h, threadId, 'Lock test turn');
     await waitFor(() => Boolean(h.machine.sessions[leadName]?.managed_turn?.generation), { label: 'enrolled' });
 
-    // Queue a report so hub retryQueues holds hub.withThread while calling /v1/managed-turns/:name/recover
+    // Queue the report before arming the /recover gate so its own hook relay does not block on the held thread lock.
+    await saveReviewerResult(h, leadName, 'att-c3', 'C3_QUEUED_REPORT');
+
+    // Now hub retryQueues holds hub.withThread while calling /v1/managed-turns/:name/recover
     let releaseRecover = () => {};
     let recoverIntercepted = false;
     const recoverGate = new Promise((resolve) => { releaseRecover = resolve; });
@@ -957,7 +960,6 @@ test('case 3: recovery progresses while hub thread lock is held and finishes wit
         return false;
       });
 
-      await saveReviewerResult(h, leadName, 'att-c3', 'C3_QUEUED_REPORT');
       await waitFor(() => recoverIntercepted, { label: 'hub holds the thread lock on recovery request' });
 
       const stepId = 'synthetic-step-c3';
