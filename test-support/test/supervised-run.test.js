@@ -1171,11 +1171,150 @@ for (const mode of [
       assert.equal(observed.hasExecArg, true, 'caller explicit execArgv must be preserved');
       assert.equal(observed.arg1, 'arg1', 'fork args must be preserved');
       assert.equal(observed.hasNodeOptionsPreload, true, 'NODE_OPTIONS must retain detached-preload.js for further child Node launches');
-      assert.ok(observed.descendantIdentity && observed.descendantIdentity.pid > 0, 'descendant identity must be captured');
+      assert.equal(observed.descendantIdentity && observed.descendantIdentity.pid > 0, true, 'descendant identity must be captured');
       assert.equal(await waitStopped(observed.descendantIdentity.pid, 3000), true, 'descendant of filtered detached fork must be cleaned up on exit 0');
     } finally {
       if (observed && observed.descendantIdentity) {
         try { ownership.signalVerified(observed.descendantIdentity, 'SIGKILL'); } catch {}
+      }
+    }
+  });
+}
+
+for (const mode of [
+  { name: 'linux /proc', hideProc: false },
+  { name: 'forced ps', hideProc: true },
+]) {
+  test(`detached fork preserves native overloads, node -e parent, explicit execArgv, and gates before caller NODE_OPTIONS preload (${mode.name})`, async () => {
+    const root = sandbox();
+    const env = cleanEnv(root);
+    if (mode.hideProc) {
+      const preload = writeHideProcPreload(root);
+      env.NODE_OPTIONS = `--require ${preload}`;
+    }
+
+    const ownershipPath = require.resolve('../process-ownership.js');
+    const childScript = path.join(root, 'fork-overload-child.js');
+    const callerPreload = path.join(root, 'caller-preload.js');
+    const preloadObservedFile = path.join(root, 'caller-preload-observed.json');
+    const trackedIdentities = [];
+
+    fs.writeFileSync(childScript, `
+      const fs = require('node:fs');
+      const path = require('node:path');
+      const { spawn } = require('node:child_process');
+      const ownership = require(${JSON.stringify(ownershipPath)});
+      const outFile = process.env.FORK_OUT_FILE;
+      const regDir = process.env.WHEELCHAIR_SUPERVISED_REGISTRY;
+      const groupFile = regDir ? path.join(regDir, 'groups', 'group-' + process.pid + '.json') : null;
+      const groupRecord = groupFile && fs.existsSync(groupFile) ? JSON.parse(fs.readFileSync(groupFile, 'utf8')) : null;
+      const descendant = spawn('/bin/sleep', ['10'], { env: {}, stdio: 'ignore' });
+      const descendantIdentity = ownership.captureIdentity(descendant.pid);
+      fs.writeFileSync(outFile, JSON.stringify({
+        pid: process.pid,
+        kind: groupRecord ? groupRecord.kind : null,
+        args: process.argv.slice(2),
+        execArgv: process.execArgv,
+        callerMarker: process.env.CALLER_MARKER || null,
+        descendantIdentity,
+      }));
+      Promise.resolve(globalThis.__preloadChildDone).then(() => process.exit(0));
+    `);
+
+    fs.writeFileSync(callerPreload, `
+      const fs = require('node:fs');
+      const path = require('node:path');
+      const { spawn } = require('node:child_process');
+      const ownership = require(${JSON.stringify(ownershipPath)});
+      const regDir = process.env.WHEELCHAIR_SUPERVISED_REGISTRY;
+      const groupFile = regDir ? path.join(regDir, 'groups', 'group-' + process.pid + '.json') : null;
+      const registeredBeforeCallerPreload = Boolean(groupFile && fs.existsSync(groupFile));
+      const gatePending = Boolean(process.env.WHEELCHAIR_DETACHED_GATE_FILE);
+      // In forced-ps mode on Linux, hide-proc-stat.js is loaded after prepended detached-preload.js,
+      // so let the preload-launched detached child exit cleanly before the forked child exits.
+      const preloadDescendant = ${mode.hideProc}
+        ? spawn(process.execPath, ['-e', 'process.exit(0)'], { detached: true, env: {}, stdio: 'ignore' })
+        : spawn('/bin/sleep', ['10'], { detached: true, env: {}, stdio: 'ignore' });
+      if (${mode.hideProc}) {
+        globalThis.__preloadChildDone = new Promise(resolve => {
+          preloadDescendant.once('exit', () => setTimeout(resolve, 100));
+        });
+      }
+      const preloadDescendantGroupFile = regDir ? path.join(regDir, 'groups', 'group-' + preloadDescendant.pid + '.json') : null;
+      const preloadDescendantRegistered = Boolean(preloadDescendantGroupFile && fs.existsSync(preloadDescendantGroupFile));
+      const preloadDescendantIdentity = ownership.captureIdentity(preloadDescendant.pid, { group: true });
+      fs.writeFileSync(${JSON.stringify(preloadObservedFile)}, JSON.stringify({
+        registeredBeforeCallerPreload,
+        gatePending,
+        preloadDescendantRegistered,
+        preloadDescendantIdentity,
+      }));
+    `);
+
+    const variants = [
+      { name: 'explicit-args', outFile: path.join(root, 'out-explicit-args.json'), invoke: `fork(${JSON.stringify(childScript)}, ['payload-1', 'payload-2'], { detached: true, stdio: 'ignore', env: { PATH: process.env.PATH, CALLER_MARKER: 'explicit', FORK_OUT_FILE: ${JSON.stringify(path.join(root, 'out-explicit-args.json'))} }, execArgv: ['--no-warnings'] })` },
+      { name: 'null-args', outFile: path.join(root, 'out-null-args.json'), invoke: `fork(${JSON.stringify(childScript)}, null, { detached: true, stdio: 'ignore', env: { PATH: process.env.PATH, CALLER_MARKER: 'null', FORK_OUT_FILE: ${JSON.stringify(path.join(root, 'out-null-args.json'))} }, execArgv: ['--no-warnings'] })` },
+      { name: 'undefined-args', outFile: path.join(root, 'out-undefined-args.json'), invoke: `fork(${JSON.stringify(childScript)}, undefined, { detached: true, stdio: 'ignore', env: { PATH: process.env.PATH, CALLER_MARKER: 'undef', FORK_OUT_FILE: ${JSON.stringify(path.join(root, 'out-undefined-args.json'))} }, execArgv: ['--no-warnings'] })` },
+      { name: 'object-options', outFile: path.join(root, 'out-object-options.json'), invoke: `fork(${JSON.stringify(childScript)}, { detached: true, stdio: 'ignore', env: { PATH: process.env.PATH, CALLER_MARKER: 'obj', FORK_OUT_FILE: ${JSON.stringify(path.join(root, 'out-object-options.json'))} }, execArgv: ['--no-warnings'] })` },
+      { name: 'eval-parent-omitted-execargv', outFile: path.join(root, 'out-eval-parent.json'), invoke: `fork(${JSON.stringify(childScript)}, ['eval-arg'], { detached: true, stdio: 'ignore', env: { PATH: process.env.PATH, CALLER_MARKER: 'eval', FORK_OUT_FILE: ${JSON.stringify(path.join(root, 'out-eval-parent.json'))} } })` },
+      { name: 'caller-preload', outFile: path.join(root, 'out-caller-preload.json'), invoke: `fork(${JSON.stringify(childScript)}, null, { detached: true, stdio: 'ignore', env: { ...process.env, CALLER_MARKER: 'preload', FORK_OUT_FILE: ${JSON.stringify(path.join(root, 'out-caller-preload.json'))}, NODE_OPTIONS: '--require ' + ${JSON.stringify(callerPreload)} + (process.env.NODE_OPTIONS ? ' ' + process.env.NODE_OPTIONS : '') } })` },
+    ];
+
+    try {
+      const res = spawnSync(process.execPath, [
+        supervisedRunPath,
+        '--timeout-ms', '15000',
+        '--grace-ms', '300',
+        '--label', `fork-overloads-${mode.hideProc ? 'ps' : 'proc'}`,
+        '--',
+        process.execPath, '--no-warnings', '-e', `
+          const assert = require('node:assert/strict');
+          const { fork } = require('node:child_process');
+          assert.throws(() => fork(${JSON.stringify(childScript)}, 123, { detached: true }), { code: 'ERR_INVALID_ARG_TYPE' });
+          assert.throws(() => fork(${JSON.stringify(childScript)}, [], 'bad-options'), { code: 'ERR_INVALID_ARG_TYPE' });
+          assert.throws(() => fork(${JSON.stringify(childScript)}, null, ['bad-options']), { code: 'ERR_INVALID_ARG_TYPE' });
+          const children = [
+            ${variants.map(v => v.invoke).join(',\n            ')}
+          ];
+          Promise.all(children.map(c => new Promise(resolve => c.once('exit', code => resolve(code ?? 0)))))
+            .then(codes => {
+              assert.deepEqual(codes, children.map(() => 0));
+              process.exit(0);
+            });
+        `,
+      ], { env, encoding: 'utf8' });
+
+      assert.equal(res.status, 0, res.stderr);
+
+      for (const v of variants) {
+        const obs = JSON.parse(fs.readFileSync(v.outFile, 'utf8'));
+        assert.equal(obs.kind, 'detached-fork', `${v.name}: must register as detached-fork`);
+        assert.ok(obs.descendantIdentity && obs.descendantIdentity.pid > 0, `${v.name}: must capture descendant`);
+        trackedIdentities.push(obs.descendantIdentity);
+        assert.equal(await waitStopped(obs.descendantIdentity.pid, 3000), true, `${v.name}: descendant must be stopped on exit 0`);
+
+        if (v.name === 'explicit-args') {
+          assert.deepEqual(obs.args, ['payload-1', 'payload-2']);
+          assert.deepEqual(obs.execArgv, ['--no-warnings']);
+        } else if (v.name === 'null-args' || v.name === 'undefined-args' || v.name === 'object-options') {
+          assert.deepEqual(obs.args, []);
+          assert.deepEqual(obs.execArgv, ['--no-warnings']);
+        } else if (v.name === 'eval-parent-omitted-execargv') {
+          assert.deepEqual(obs.args, ['eval-arg']);
+          assert.deepEqual(obs.execArgv, ['--no-warnings']);
+        }
+      }
+
+      const preloadObs = JSON.parse(fs.readFileSync(preloadObservedFile, 'utf8'));
+      assert.equal(preloadObs.registeredBeforeCallerPreload, true, 'detached-preload must gate and register before caller NODE_OPTIONS preload runs');
+      assert.equal(preloadObs.gatePending, false, 'gate env must be cleared before caller NODE_OPTIONS preload runs');
+      assert.equal(preloadObs.preloadDescendantRegistered, true, 'detached descendant launched by caller preload must be registered');
+      assert.ok(preloadObs.preloadDescendantIdentity && preloadObs.preloadDescendantIdentity.pid > 0);
+      trackedIdentities.push(preloadObs.preloadDescendantIdentity);
+      assert.equal(await waitStopped(preloadObs.preloadDescendantIdentity.pid, 3000), true, 'detached descendant launched by caller preload must be stopped');
+    } finally {
+      for (const id of trackedIdentities) {
+        try { ownership.signalVerified(id, 'SIGKILL'); } catch {}
       }
     }
   });

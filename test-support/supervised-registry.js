@@ -9,12 +9,17 @@ const REGISTRY_ENV = 'WHEELCHAIR_SUPERVISED_REGISTRY';
 const WATCHDOG_ROLE_ENV = 'WHEELCHAIR_SUPERVISED_WATCHDOG';
 const TEST_RUN_DIR_ENV = 'WHEELCHAIR_TEST_RUN_DIR';
 
-function buildNodeOptions(existing, preloadPath) {
+function buildNodeOptions(existing, preloadPath, { prepend = false } = {}) {
   const escaped = String(preloadPath).replace(/(["\\])/g, '\\$1');
   const flag = `--require "${escaped}"`;
-  if (!existing || !String(existing).trim()) return flag;
-  if (String(existing).includes(preloadPath) || String(existing).includes(escaped)) return String(existing);
-  return `${String(existing).trim()} ${flag}`;
+  const raw = existing ? String(existing).trim() : '';
+  if (!raw) return flag;
+  if (prepend) {
+    if (raw === flag || raw.startsWith(`${flag} `) || raw.startsWith(`${flag}\t`)) return raw;
+    return `${flag} ${raw}`;
+  }
+  if (raw.includes(preloadPath) || raw.includes(escaped)) return String(existing);
+  return `${raw} ${flag}`;
 }
 
 function ensureDir(dir) {

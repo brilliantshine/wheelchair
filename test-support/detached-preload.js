@@ -128,19 +128,18 @@ if (registryDir && !isWatchdog && !globalThis.__wheelchairDetachedPreloadInstall
     return registerAndRelease(child, command, 'detached-spawn', gateFile, anchorFile);
   };
 
-  function hasPreloadArg(execArgv, preloadPath) {
-    for (let i = 0; i < execArgv.length; i++) {
-      const arg = execArgv[i];
-      if ((arg === '--require' || arg === '-r') && execArgv[i + 1] === preloadPath) return true;
-      if (arg === `--require=${preloadPath}` || arg === `-r=${preloadPath}`) return true;
-    }
-    return false;
-  }
-
   const origFork = cp.fork;
   cp.fork = function wrappedFork(modulePath, args, options) {
-    const hasArgs = Array.isArray(args);
-    const opts = hasArgs ? options : (args && typeof args === 'object' ? args : undefined);
+    let opts;
+    let passArgs = false;
+    if (args == null || Array.isArray(args)) {
+      passArgs = true;
+      opts = options && typeof options === 'object' && !Array.isArray(options) ? options : undefined;
+    } else if (typeof args === 'object') {
+      opts = args;
+    } else {
+      return origFork.apply(this, arguments);
+    }
     if (!opts || opts.detached !== true) {
       return origFork.apply(this, arguments);
     }
@@ -162,13 +161,9 @@ if (registryDir && !isWatchdog && !globalThis.__wheelchairDetachedPreloadInstall
     if (process.env.WHEELCHAIR_SUPERVISED_LABEL && forkEnv.WHEELCHAIR_SUPERVISED_LABEL === undefined) {
       forkEnv.WHEELCHAIR_SUPERVISED_LABEL = process.env.WHEELCHAIR_SUPERVISED_LABEL;
     }
-    forkEnv.NODE_OPTIONS = registry.buildNodeOptions(forkEnv.NODE_OPTIONS, __filename);
-    const baseExecArgv = Array.isArray(opts.execArgv) ? opts.execArgv : process.execArgv;
-    const forkExecArgv = hasPreloadArg(baseExecArgv, __filename)
-      ? baseExecArgv
-      : ['--require', __filename, ...baseExecArgv];
-    const forkOpts = { ...opts, env: forkEnv, execArgv: forkExecArgv };
-    const child = hasArgs
+    forkEnv.NODE_OPTIONS = registry.buildNodeOptions(forkEnv.NODE_OPTIONS, __filename, { prepend: true });
+    const forkOpts = { ...opts, env: forkEnv };
+    const child = passArgs
       ? origFork.call(this, modulePath, args, forkOpts)
       : origFork.call(this, modulePath, forkOpts);
     return registerAndRelease(child, modulePath, 'detached-fork', gateFile, anchorFile);
