@@ -842,10 +842,12 @@ Intent review reported no findings.
 | R4 | Correct quota expiry and the upstream boundary test | quota expiry, record wake, structured Stop and switch fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-8 | structured Stop, missed turn end, switch and follow-through suites | done |
 
 | R5 | tricky: Bind referential consent and decision-specific PR evidence | consent and workflow evidence, associated fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-10 | consent, hub and protocol suites | in_progress |
-| R6 | tricky: Reconcile an outgoing answer before live replacement context | live restart, restart context and evidence fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-11 | live restart, handoff restart and follow-through restart suites | in_progress |
+| R6 | tricky: Reconcile an outgoing answer before live replacement context | live restart, restart context and evidence fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-11 | live restart, handoff restart and follow-through restart suites | done |
 | R7 | Hide activity for ambiguous Send now output | delivery visibility and publication fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-12 | publication, core, agents, switch and polling suites | in_progress |
 
 ## Log
+
+- 2026-12-07 R6 accepted (band: self). All 53 restart fixtures passed independently. The live restart HTTP fixture captures the outgoing answer, replacement context and queued correction.
 
 - 2026-12-07 Collin chose Use GPT for R5–R7 on card `8aa2dfd5-1fc2-4af9-90c7-f8ff5487600e`. Retired the held Claude R5 attempt before redispatch.
 
