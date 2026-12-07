@@ -129,11 +129,15 @@ if (registryDir && !isWatchdog && !globalThis.__wheelchairDetachedPreloadInstall
       if (bytesRead < 2 || buf[0] !== 0x23 || buf[1] !== 0x21) {
         return 'executable';
       }
-      const nl = buf.indexOf(0x0a, 2);
-      if (nl === -1 || nl > bytesRead) {
+      const nl = buf.subarray(0, bytesRead).indexOf(0x0a, 2);
+      if (nl === -1) {
         return 'inconclusive';
       }
-      const line = buf.slice(2, nl).toString('utf8');
+      const lineBuf = buf.subarray(2, nl);
+      const line = lineBuf.toString('utf8');
+      if (!Buffer.from(line, 'utf8').equals(lineBuf)) {
+        return 'inconclusive';
+      }
       const trimmed = line.replace(/^[ \t]+/, '');
       if (!trimmed) return 'inconclusive';
       const match = trimmed.match(/^([^ \t]+)/);
@@ -182,7 +186,10 @@ if (registryDir && !isWatchdog && !globalThis.__wheelchairDetachedPreloadInstall
     if (typeof opts.cwd === 'string') {
       rawCwd = opts.cwd;
     } else if (Buffer.isBuffer(opts.cwd)) {
-      rawCwd = opts.cwd.toString();
+      rawCwd = opts.cwd.toString('utf8');
+      if (!Buffer.from(rawCwd, 'utf8').equals(opts.cwd)) {
+        return { ok: false, invalid: false };
+      }
     } else if (opts.cwd instanceof URL) {
       try {
         rawCwd = require('node:url').fileURLToPath(opts.cwd);

@@ -1721,6 +1721,9 @@ test('detached spawn matches native control for missing shebang, absent cwd, and
   const longShebang = path.join(binDir, 'long-shebang');
   fs.writeFileSync(longShebang, `#!/${'a'.repeat(300)}/bin/sh\necho ok\n`, { mode: 0o755 });
 
+  const nonUtf8Shebang = path.join(binDir, 'non-utf8-shebang');
+  fs.writeFileSync(nonUtf8Shebang, Buffer.concat([Buffer.from('#!/nonexistent/'), Buffer.from([0xff, 0x0a]), Buffer.from('echo ok\n')]), { mode: 0o755 });
+
   const probeScript = `
     const cp = require('node:child_process');
     const fs = require('node:fs');
@@ -1798,6 +1801,8 @@ test('detached spawn matches native control for missing shebang, absent cwd, and
           stdio: 'pipe',
         }),
         longShebang: await runProbe(${JSON.stringify(longShebang)}, [], { detached: true, stdio: 'pipe' }),
+        nonUtf8Shebang: await runProbe(${JSON.stringify(nonUtf8Shebang)}, [], { detached: true, stdio: 'pipe' }),
+        nonUtf8CwdBuf: await runProbe('/bin/true', [], { detached: true, cwd: Buffer.from([0x2f, 0xff]), stdio: 'pipe' }),
         groupsAfterErrors: groupsDir && fs.existsSync(groupsDir) ? fs.readdirSync(groupsDir).length : 0,
         validShebang: await runProbe(${JSON.stringify(validShebang)}, ['ok'], {
           detached: true,
@@ -1848,6 +1853,11 @@ test('detached spawn matches native control for missing shebang, absent cwd, and
   assert.equal(sup.validShebang.stdout, 'reg=yes arg=ok');
   assert.equal(sup.longShebang.pidAssigned, true, 'overlong shebang exceeds bounded header and stays gated');
   assert.equal(sup.longShebang.err, null);
+  assert.equal(sup.nonUtf8Shebang.pidAssigned, true, 'non-UTF8 shebang stays gated');
+  assert.equal(sup.nonUtf8Shebang.err, null);
+  assert.equal(sup.nonUtf8CwdBuf.pidAssigned, true, 'non-UTF8 cwd Buffer stays gated');
+  assert.equal(sup.nonUtf8CwdBuf.err, null);
+  assert.equal(sup.nonUtf8CwdBuf.code, 0);
   for (const key of ['nonEnumUndef', 'inheritedUndef', 'getterUndef']) {
     assert.equal(sup[key].pidAssigned, true, `${key}: expected pid > 0`);
     assert.equal(sup[key].code, 0, `${key}: expected exit 0`);
@@ -1856,6 +1866,10 @@ test('detached spawn matches native control for missing shebang, absent cwd, and
 
 test('detached spawn preserves valid argv0, skips Bash startup hooks, registers before start, and cleans up', async () => {
   const root = sandbox();
+  const binDir = path.join(root, 'bin');
+  fs.mkdirSync(binDir, { recursive: true });
+  const dashCmd = path.join(binDir, '-dash-cmd');
+  fs.writeFileSync(dashCmd, `#!/bin/sh\necho "ok:$1"\n`, { mode: 0o755 });
   const bashEnvTrap = path.join(root, 'bash-env-trap.sh');
   const trapMarker = path.join(root, 'trap-ran');
   fs.writeFileSync(bashEnvTrap, `echo trapped > ${JSON.stringify(trapMarker)}\n`, { mode: 0o644 });
@@ -1915,6 +1929,12 @@ test('detached spawn preserves valid argv0, skips Bash startup hooks, registers 
           env: { ...process.env, BASH_ENV: ${JSON.stringify(bashEnvTrap)} },
           stdio: 'pipe',
         });
+        const dashArgv0 = await runSpawn('-dash-cmd', ['val'], {
+          detached: true,
+          argv0: 'wc-dash-argv0',
+          env: { ...process.env, PATH: ${JSON.stringify(`${binDir}:/bin:/usr/bin`)} },
+          stdio: 'pipe',
+        });
 
         // Wait briefly for exit cleanup to unregister finished groups
         const deadline = Date.now() + 2000;
@@ -1928,6 +1948,7 @@ test('detached spawn preserves valid argv0, skips Bash startup hooks, registers 
           emptyArgv0,
           nullArgv0,
           shellArgv0,
+          dashArgv0,
           remainingGroups,
         }));
       })();
@@ -1960,6 +1981,8 @@ test('detached spawn preserves valid argv0, skips Bash startup hooks, registers 
 
   assert.equal(obs.shellArgv0.code, 0, obs.shellArgv0.stderr);
   assert.equal(obs.shellArgv0.stdout, 'wc-shell-argv0');
+  assert.equal(obs.dashArgv0.code, 0, obs.dashArgv0.stderr);
+  assert.equal(obs.dashArgv0.stdout, 'ok:val');
   assert.equal(fs.existsSync(trapMarker), false, 'BASH_ENV startup hook must not run');
   assert.deepEqual(obs.remainingGroups, [], 'normal exit cleanup must unregister all groups');
 });
