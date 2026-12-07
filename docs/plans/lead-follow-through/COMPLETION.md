@@ -1,7 +1,7 @@
 ---
 slug: lead-follow-through
 date: 2026-12-07
-implemented-by: Claude Sonnet 5.5 Standard workers and GPT 6.2 Sol sub-lead
+implemented-by: Claude Sonnet 5.5 and GPT 6.1 Terra workers, with a GPT 6.2 Sol sub-lead
 verified-by: []
 ---
 
@@ -11,19 +11,19 @@ verified-by: []
 
 | Spec item | Origin | Implemented at | Validated by |
 |---|---|---|---|
-| Accepted ordinary turn end, managed Codex recovery and structured Stop | Pre-existing upstream boundary | `viewer/app/sessions.js:1177`, `machine/lib/managed-turns.js:102`, upstream `3723db81a` and `b5a18f17a` | Existing hub and structured Stop suites |
-| Ordinary lead eligibility and existing holds | This run | `viewer/app/follow-through.js:34`, `viewer/app/follow-through.js:368` | Special lead and permission-hold fixtures |
-| Direct requests, corrections and investigation-only authority | This run | `protocol/app/lead.md:61`, `viewer/app/follow-through-consent.js:250` | Direct request, correction, consent-card fixtures and machine-composed prompt |
-| Linked buttons, card-box answers and ordinary typed consent | This run | `viewer/app/follow-through-consent.js:71`, `viewer/app/follow-through-consent.js:89`, `viewer/app/follow-through-consent.js:106` | C1, C2, typed yes, typed question and winning reply cases |
-| Workflow intent, current PR state and later entry evidence | This run | `viewer/app/follow-through-consent.js:142`, `viewer/app/follow-through-consent.js:199` | Changed PR state, pre-existing Done, plan entry and follow-up already created |
-| Stable identity before submit, exact connector evidence and receiving-lead proof | This run | `viewer/app/sessions.js:864`, `viewer/app/follow-through.js:135`, `viewer/app/follow-through.js:330`, `connectors/agy/machine.js:235` | Antigravity exact and unmatched transcripts, Codex rollout with and without registered proof, C1 and stale lead |
-| Dispositions, attributable public replies, stops and exact waits | This run | `viewer/app/follow-through-consent.js:199`, `viewer/app/follow-through.js:330` | Answered, interim, failed, stopped, linked wait and stale receipt fixtures |
-| Quiet grace, user-queue priority, one attempt and bounded retry work | This run | `viewer/app/sessions.js:1502`, `viewer/app/follow-through.js:306`, `viewer/app/follow-through.js:359` | Interim, budget, priority, thread-work and quiet tests |
-| Send now and shared or ambiguous output | This run | `viewer/app/follow-through.js:89`, `viewer/app/follow-through.js:330`, `connectors/hub-common.js:151` | Public and private overlap, separate attributable recovery, and browser Send now tests |
-| Ordinary restart, first-message history and queued corrections | This run | `viewer/app/follow-through-consent.js:225`, `viewer/app/follow-through.js:237` | C3, unsettled first-message history guard, stale lead and handoff restart |
-| Existing limit continuations and export busy guard | This run | `viewer/app/follow-through.js:274`, `viewer/app/follow-through.js:403`, `viewer/app/handoff.js:142` | Both continuation visibility paths, interrupted budget and export during grace |
-| Private transcript data, tool steps, thread, polling and export | This run | `connectors/hub-common.js:151`, `viewer/app/follow-through-publication.js:66`, `viewer/app/follow-through-publication.js:96`, `viewer/app/polling.js:6` | All connector fixture formats, app restart projections, export and compact list |
-| Lead, card and guide contracts | This run | `protocol/app/lead.md:61`, `protocol/app/cards-lead.md:502`, `docs/guide/threads.md:130`, `docs/guide/README.md` | Protocol suite, real machine prompt fixture and 1,105 guide citations checked for bounds |
+| Accepted ordinary turn end, managed Codex recovery and structured Stop | Pre-existing upstream boundary | `viewer/app/sessions.js:2160`, `viewer/app/lead-input.js:553`, `3723db81a`, `b5a18f17a` and `cee63a8aa` | Existing hub and structured Stop suites |
+| Ordinary lead eligibility and existing holds | This run | `viewer/app/follow-through.js:35`, `viewer/app/follow-through.js:454` | Special lead and permission-hold fixtures |
+| Direct requests, corrections and investigation-only authority | This run | `protocol/app/lead.md:61`, `viewer/app/follow-through-consent.js:279` | Direct request, correction, consent-card fixtures and machine-composed prompt |
+| Linked buttons, card-box answers and ordinary typed consent | This run | `viewer/app/follow-through-consent.js:113`, `viewer/app/follow-through-consent.js:130` | C1, C2, typed yes, typed question and winning reply cases |
+| Workflow intent, current PR state and later entry evidence | This run | `viewer/app/follow-through-consent.js:200`, `viewer/app/follow-through-consent.js:279` | Changed PR state, pre-existing Done, plan entry and follow-up already created |
+| Stable identity before submit, exact connector evidence and receiving-lead proof | This run | `viewer/app/sessions.js:1010`, `viewer/app/follow-through.js:159`, `connectors/agy/machine.js:355` | Antigravity exact and unmatched transcripts, Codex rollout with and without registered proof, C1 and stale lead |
+| Dispositions, attributable public replies, stops and exact waits | This run | `viewer/app/follow-through.js:210`, `viewer/app/follow-through.js:372`, `viewer/app/follow-through.js:228` | Answered, interim, failed, stopped, linked wait and stale receipt fixtures |
+| Quiet grace, user-queue priority, one attempt and bounded retry work | This run | `viewer/app/follow-through.js:286`, `viewer/app/follow-through.js:348`, `viewer/app/follow-through.js:454` | Interim, budget, priority, thread-work and quiet tests |
+| Send now and shared or ambiguous output | This run | `viewer/app/follow-through.js:111`, `viewer/app/follow-through.js:130`, `connectors/hub-common.js:206` | Public and private overlap, separate attributable recovery, and browser Send now tests |
+| Ordinary restart, first-message history and queued corrections | This run | `viewer/app/threads.js:320`, `viewer/app/follow-through.js:422`, `viewer/app/live-restart.js:299` | C3, unsettled first-message history guard, stale lead and handoff restart |
+| Existing limit continuations and export busy guard | This run | `viewer/app/follow-through.js:311`, `viewer/app/follow-through.js:489`, `viewer/app/handoff.js:183` | Both continuation visibility paths, interrupted budget and export during grace |
+| Private transcript data, tool steps, thread, polling and export | This run | `viewer/app/follow-through-publication.js:106`, `viewer/app/follow-through-publication.js:97`, `viewer/app/chat-cache.js:21`, `viewer/app/polling.js:6` | All connector fixture formats, app restart projections, export and compact list |
+| Lead, card and guide contracts | This run | `protocol/app/lead.md:61`, `protocol/app/cards-lead.md:508`, `docs/guide/threads.md:134`, `docs/guide/README.md` | Protocol suite, real machine prompt fixture and 1,107 guide citations checked for bounds |
 
 ## Deviations from plan
 
@@ -44,9 +44,9 @@ machine response contract.
 
 | Check | Evidence | Result |
 |---|---|---|
-| C1 | `machine/test/agy-submit-recovery.test.js:208` returns success without exact evidence for unrelated activity. `viewer/test/app-follow-through-consent.test.js:217` shows pending state, refuses missing or wrong proof, and accepts the exact proof with the linked card in the same turn. | Passed |
-| C2 | `viewer/test/app-follow-through-consent.test.js:239` saves Leave it first, refuses typed resolve and refuses the action under both the typed reply and the winning press. | Passed |
-| C3 | `viewer/test/app-follow-through-consent.test.js:262` shows the settled first message as history and gives a correction sent during startup priority. The stopped prior request does not resume. | Passed |
+| C1 | `machine/test/agy-submit-recovery.test.js:208` returns success without exact evidence for unrelated activity. `viewer/test/app-follow-through-consent.test.js:331` shows pending state, refuses missing or wrong proof, and accepts the exact proof with the linked card in the same turn. | Passed |
+| C2 | `viewer/test/app-follow-through-consent.test.js:353` saves Leave it first, refuses typed resolve and refuses the action under both the typed reply and the winning press. | Passed |
+| C3 | `viewer/test/app-follow-through-consent.test.js:422` shows the settled first message as history and gives a correction sent during startup priority. The stopped prior request does not resume. | Passed |
 
 ### Targeted checks
 
