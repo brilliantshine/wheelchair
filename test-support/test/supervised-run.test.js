@@ -1452,6 +1452,7 @@ fi
         const missingShell = await runSpawn('echo', ['hi'], { detached: true, shell: 'wc-missing-shell-xyz', stdio: 'pipe' });
         const missingRelShell = await runSpawn('echo', ['hi'], { detached: true, cwd: ${JSON.stringify(targetCwd)}, shell: './missing-sh', stdio: 'pipe' });
         const nonExecShell = await runSpawn('echo', ['hi'], { detached: true, shell: ${JSON.stringify(nonExec)}, stdio: 'pipe' });
+        const missingCwdCmd = await runSpawn('./caller-tool', [], { detached: true, cwd: '/nonexistent/wc-cwd-xyz', stdio: 'pipe' });
 
         const groupsBeforePresent = fs.existsSync(groupsDir) ? fs.readdirSync(groupsDir) : [];
 
@@ -1462,10 +1463,16 @@ fi
           env: { PATH: '/bin:/usr/bin', WHEELCHAIR_SUPERVISED_REGISTRY: regDir },
           stdio: 'pipe',
         });
-        // Normal empty opts.cwd falls back to caller process.cwd()
+        // Empty cwd in cp.spawn (unlike spawnSync) inherits process.cwd() and stays gated
         const emptyCwdCmd = await runSpawn('./caller-tool', [], {
           detached: true,
           cwd: '',
+          env: { PATH: '/bin:/usr/bin', WHEELCHAIR_SUPERVISED_REGISTRY: regDir },
+          stdio: 'pipe',
+        });
+        const emptyBufCwdCmd = await runSpawn('./caller-tool', [], {
+          detached: true,
+          cwd: Buffer.from(''),
           env: { PATH: '/bin:/usr/bin', WHEELCHAIR_SUPERVISED_REGISTRY: regDir },
           stdio: 'pipe',
         });
@@ -1568,9 +1575,9 @@ fi
         fs.statSync = origStatSync;
 
         fs.writeFileSync(${JSON.stringify(outFile)}, JSON.stringify({
-          absMissing, pathMissing, nonExecRes, customEnvMissing, missingShell, missingRelShell, nonExecShell,
+          absMissing, pathMissing, nonExecRes, customEnvMissing, missingShell, missingRelShell, nonExecShell, missingCwdCmd,
           groupsBeforePresentCount: groupsBeforePresent.length,
-          relCmdInCwd, emptyCwdCmd, symlinkDotDotCmd, inheritedPathOk, nonEnumPathOk, accessorPathOk,
+          relCmdInCwd, emptyCwdCmd, emptyBufCwdCmd, symlinkDotDotCmd, inheritedPathOk, nonEnumPathOk, accessorPathOk,
           emptyPathInCwd, emptySegInCwd, relPathInCwd, relShellOk, relPathShellOk,
           omittedPathOk, nonObjEnvOk, arrayEnvOk, uidGidOk, inconclusiveStatOk,
         }));
@@ -1588,6 +1595,7 @@ fi
     ['missingShell', obs.missingShell, 'ENOENT'],
     ['missingRelShell', obs.missingRelShell, 'ENOENT'],
     ['nonExecShell', obs.nonExecShell, 'EACCES'],
+    ['missingCwdCmd', obs.missingCwdCmd, 'ENOENT'],
   ]) {
     assert.equal(r.pidAtReturn ?? null, null, `${name}: pid must be null/undefined`);
     assert.equal(r.errCode, expectedErr, `${name}: expected ${expectedErr}`);
@@ -1598,6 +1606,7 @@ fi
   for (const [name, r] of [
     ['relCmdInCwd', obs.relCmdInCwd],
     ['emptyCwdCmd', obs.emptyCwdCmd],
+    ['emptyBufCwdCmd', obs.emptyBufCwdCmd],
     ['symlinkDotDotCmd', obs.symlinkDotDotCmd],
     ['inheritedPathOk', obs.inheritedPathOk],
     ['accessorPathOk', obs.accessorPathOk],

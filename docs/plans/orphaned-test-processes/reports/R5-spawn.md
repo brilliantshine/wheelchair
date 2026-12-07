@@ -160,6 +160,8 @@ ok 4 - Status skips optional ancestry check when request budget is below 500ms
 
 ## Choices
 
+- `test-support/detached-preload.js`: Kept empty `opts.cwd` (`''` / `Buffer.from('')`) resolving to `process.cwd()` and gated (`'gate'`), because on Linux `cp.spawn('/bin/pwd', [], { cwd: '' })` and `cwd: Buffer.from('')` succeed (`pid > 0`, `code: 0`) via `libuv` inheriting `process.cwd()`, unlike `cp.spawnSync` which returns `ENOENT`. Non-existent `cwd` (e.g. `'/nonexistent/wc-cwd-xyz'`) returns `ENOENT` and is covered as a native error.
+
 - `test-support/detached-preload.js`: Treated `opts.env` non-object/array values, non-string `PATH`, `uid`/`gid` overrides, and non-`ENOENT`/`ENOTDIR`/`EACCES` `statSync`/`accessSync` errors as `'gate'` so only definite invalid shapes and definite missing/non-executable targets bypass the anchor gate.
 - `machine/test/try.test.js`: Increased `metadataTimeout` to `2000` ms and the ignored-files shim sleep to `3` seconds in `first Try allows a slow ignored-files scan beyond the metadata deadline` so metadata calls have headroom under contention while still staying well within `tryFixture`'s `done()` polling window.
 - `test-support/test/supervised-run.test.js`: Used a targeted `fs.statSync` patch inside the isolated child fixture to simulate both an inconclusive `EIO` stat (kept gated) and a native-fallback `ENOENT` race where the executable unexpectedly starts (immediately registered and reaped).
