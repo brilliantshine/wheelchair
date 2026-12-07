@@ -842,7 +842,7 @@ Intent review reported no findings.
 | R4 | Correct quota expiry and the upstream boundary test | quota expiry, record wake, structured Stop and switch fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-8 | structured Stop, missed turn end, switch and follow-through suites | done |
 
 | R5 | tricky: Bind referential consent and decision-specific PR evidence | consent and workflow evidence, associated fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-10 | consent, hub and protocol suites | in_progress |
-| R6 | tricky: Reconcile an outgoing answer before live replacement context | live restart, restart context and evidence fixtures | Standard | | live restart, handoff restart and follow-through restart suites | pending |
+| R6 | tricky: Reconcile an outgoing answer before live replacement context | live restart, restart context and evidence fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-11 | live restart, handoff restart and follow-through restart suites | in_progress |
 | R7 | Hide activity for ambiguous Send now output | delivery visibility and publication fixtures | Standard | | publication, core, agents, switch and polling suites | pending |
 
 ## Log
