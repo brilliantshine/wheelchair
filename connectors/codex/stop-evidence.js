@@ -124,7 +124,10 @@ function createStopEvidence({ usual, extractModelEvidence }) {
           state.meta = true;
         }
         const baseline = typeof pane.pane_baseline === 'number' ? pane.pane_baseline : pane.pane_baseline?.offset || 0;
-        if (rowStart >= baseline && !pane.codex_thread_id && typeof pane.startup_role_marker === 'string' && pane.startup_role_marker && state.active === obs.turn_id && texts(row).some(t => t.startsWith(pane.startup_role_marker))) state.startup = true;
+        if (rowStart >= baseline && !pane.codex_thread_id && typeof pane.startup_role_marker === 'string' && pane.startup_role_marker && state.active
+          && texts(row).some(text => text.startsWith(pane.startup_role_marker))) {
+          state.startup_turn_id ||= state.active;
+        }
         if (row.type === 'turn_context') {
           const tid = id(p.turn_id);
           if (tid) { state.latest = tid; state.active = tid; }
@@ -153,7 +156,8 @@ function createStopEvidence({ usual, extractModelEvidence }) {
       const tail = data.subarray(start); if (tail.length > MAX_ROW) return { status: 'discard' };
       state.partial = tail.toString('base64');
       if (state.offset < st.size || tail.length) return { status: 'pending', cursor: state };
-      if (!state.meta || (!pane.codex_thread_id && !state.startup)) return { status: 'discard' };
+      if (!state.meta || (!pane.codex_thread_id && !state.startup_turn_id && !state.startup)) return { status: 'discard' };
+      if (!pane.codex_thread_id && state.startup_turn_id && state.startup_turn_id !== obs.turn_id) return { status: 'pending', cursor: state };
       if (!state.terminal) return { status: 'pending', cursor: state };
       const quota = selectQuota(state), t = state.terminal;
       const outcome = t.error ? (quota.limited ? 'limited' : 'failure') : t.type === 'turn_aborted' ? (quota.limited ? 'limited' : 'interrupted') : !t.answer && quota.explicit ? 'limited' : 'success';
