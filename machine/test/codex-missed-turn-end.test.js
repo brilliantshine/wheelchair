@@ -814,3 +814,33 @@ test('(24) restart mid-record drops buffered pieces, resumes from saved complete
     fs.readSync = origReadSync;
   }
 });
+
+test('(25) managedTurn helpers accept exact ownedDraft when retrying Enter-only and reject mismatched drafts', () => {
+  const codex = require('../../connectors/codex/machine');
+  const root = path.join(path.dirname(require.resolve('./codex-missed-turn-end.test.js')), '.');
+  void root;
+  const { makeTempSync } = require('../../test-support/run-dir');
+  const dir = makeTempSync('wc-codex-owned-draft-');
+  const file = path.join(dir, 'rollout.jsonl');
+  fs.writeFileSync(file, rowStarted('t1') + rowUser('t1', 'prior turn') + rowComplete('t1'));
+  const session = { codex_thread_id: 'th-1', source_transcript: file };
+  const key = 'test-key';
+  const draftPane = '› Ask Codex to do anything\n';
+  const ownedPane = '› owned retry draft\n  ? for shortcuts\n';
+  const wrongPane = '› unrelated user draft\n  ? for shortcuts\n';
+
+  // Baseline without ownedDraft requires empty composer
+  assert.ok(codex.managedTurnBaseline(session, draftPane, 'owned retry draft', key));
+  assert.equal(codex.managedTurnBaseline(session, ownedPane, 'owned retry draft', key), null);
+  // With matching ownedDraft, baseline succeeds; mismatched draft or text fails
+  const base = codex.managedTurnBaseline(session, ownedPane, 'owned retry draft', key, { ownedDraft: 'owned retry draft' });
+  assert.ok(base);
+  assert.equal(codex.managedTurnBaseline(session, wrongPane, 'owned retry draft', key, { ownedDraft: 'owned retry draft' }), null);
+
+  const state = {
+    text_digest: base.text_digest,
+    scan: { ...base, scan_offset: base.boundary_offset, scanned_in_line: 0, status: 'scanning' },
+  };
+  assert.equal(codex.managedTurnPreSubmitCheck(session, wrongPane, state, key, { ownedDraft: 'owned retry draft' }).status, 'temporarily-blocked');
+  assert.equal(codex.managedTurnPreSubmitCheck(session, ownedPane, state, key, { ownedDraft: 'owned retry draft' }).status, 'ok');
+});

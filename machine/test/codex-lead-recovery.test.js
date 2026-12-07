@@ -343,3 +343,104 @@ test('onTurnEnded ignores pre-baseline source quota on replacement pane while ke
   assert.equal(rGenuineDest.reading.five_hour.used, 15);
   assert.deepEqual(rGenuineDest.model_evidence, { model: 'gpt-6.1-sol', effort: 'high', source_effort: 'high' });
 });
+
+test('Codex leadInputComposer distinguishes empty, verified draft, pasteIndicator, clipped, and overlay panes', () => {
+  assert.deepEqual(codex.leadInputComposer({}, '› Ask Codex to do anything\n  ? for shortcuts\n'), { focused: true, empty: true });
+  assert.deepEqual(codex.leadInputComposer({}, '› \n'), { focused: true, empty: true });
+  assert.deepEqual(codex.leadInputComposer({}, '› exact single line draft\n  ? for shortcuts\n'), { focused: true, empty: false, draft: 'exact single line draft' });
+  assert.deepEqual(codex.leadInputComposer({}, '› line one\nline two\n100% context left\n'), { focused: true, empty: false, draft: 'line one\nline two' });
+  assert.deepEqual(codex.leadInputComposer({}, '› [Pasted Content 4500 chars]\n'), { focused: true, empty: false, pasteIndicator: true });
+  assert.deepEqual(codex.leadInputComposer({}, '› clipped prefix…\n'), { focused: true, empty: false });
+  assert.deepEqual(codex.leadInputComposer({}, '› exact draft\nPress enter to confirm\n'), { focused: false, empty: false });
+  assert.deepEqual(codex.leadInputComposer({}, 'no prompt here'), { focused: false, empty: false });
+});
+
+test('Codex leadInputBoundary, leadInputEvidence, leadInputTurn, and leadInputCompletion handle acceptance, same-turn Send now, abort, and negatives', async () => {
+  const root = makeTempSync('wc-codex-evidence-');
+  const acctDir = path.join(root, 'acct');
+  const file = writeRollout(root, 'acct', 'th-ev', [
+    { timestamp: '2026-12-06T00:00:01Z', type: 'event_msg', payload: { type: 'task_started', turn_id: 't1' } },
+    { timestamp: '2026-12-06T00:00:02Z', type: 'event_msg', payload: { type: 'user_message', message: 'pre-boundary text' } },
+    { timestamp: '2026-12-06T00:00:03Z', type: 'event_msg', payload: { type: 'task_complete', turn_id: 't1' } },
+  ]);
+  // Unbound session returns null boundary
+  assert.equal(await codex.leadInputBoundary({ account_dir: acctDir }, '› Ask Codex to do anything\n'), null);
+
+  const session = { account_dir: acctDir, codex_thread_id: 'th-ev', source_transcript: file, pane_generation: 2 };
+  const boundary = await codex.leadInputBoundary(session, '› Ask Codex to do anything\n');
+  assert.equal(boundary.file, file);
+  assert.equal(boundary.boundary_offset, fs.statSync(file).size);
+  assert.equal(boundary.thread_id, 'th-ev');
+  assert.equal(boundary.pane_generation, 2);
+
+  // Negative: pre-boundary text does not count as post-boundary acceptance
+  assert.deepEqual(
+    await codex.leadInputEvidence(session, { text: 'pre-boundary text', boundary, intent: 'ordinary', pane_generation: 2 }, ''),
+    { disposition: 'pending' }
+  );
+
+  // Negative: UserMessage without turn_id or user_message without task_started stays pending
+  fs.appendFileSync(file, JSON.stringify({ timestamp: '2026-12-06T00:00:04Z', type: 'event_msg', payload: { type: 'item_completed', item: { type: 'UserMessage', content: [{ type: 'input_text', text: 'orphan msg' }] } } }) + '\n');
+  assert.deepEqual(
+    await codex.leadInputEvidence(session, { text: 'orphan msg', boundary, intent: 'ordinary', pane_generation: 2 }, ''),
+    { disposition: 'pending' }
+  );
+
+  // Active turn t2 with Send now same-turn input
+  fs.appendFileSync(file, [
+    JSON.stringify({ timestamp: '2026-12-06T00:00:05Z', type: 'event_msg', payload: { type: 'task_started', turn_id: 't2' } }),
+    JSON.stringify({ timestamp: '2026-12-06T00:00:06Z', type: 'event_msg', payload: { type: 'user_message', message: 'initial turn' } }),
+    JSON.stringify({ timestamp: '2026-12-06T00:00:07Z', type: 'event_msg', payload: { type: 'user_message', message: 'steer same turn' } }),
+  ].join('\n') + '\n');
+
+  const sameTurnEv = await codex.leadInputEvidence(session, { text: 'steer same turn', boundary, turn_id: 't2', intent: 'send_now', pane_generation: 2 }, '');
+  assert.equal(sameTurnEv.disposition, 'accepted');
+  assert.equal(sameTurnEv.turn_id, 't2');
+  assert.equal(sameTurnEv.turn_state, 'active');
+  assert.equal(sameTurnEv.same_turn, true);
+  assert.equal(sameTurnEv.transcript_record.file, file);
+
+  // Substring negative must remain pending
+  assert.deepEqual(
+    await codex.leadInputEvidence(session, { text: 'steer', boundary, intent: 'ordinary', pane_generation: 2 }, ''),
+    { disposition: 'pending' }
+  );
+
+  // leadInputTurn reports active, leadInputCompletion reports pending while active
+  assert.deepEqual(await codex.leadInputTurn(session, '', { turn_id: 't2', boundary }), { turn_id: 't2', turn_state: 'active' });
+  assert.deepEqual(await codex.leadInputCompletion(session, { 'thread-id': 'th-ev', 'turn-id': 't2' }, { turn_id: 't2', boundary }, ''), { turn_id: 't2', disposition: 'pending', reason: 'turn_active' });
+
+  // Matched abort settles turn_state: 'ended', aborted: true, interrupted: true and usage reading
+  fs.appendFileSync(file, [
+    JSON.stringify({ timestamp: '2026-12-06T00:00:08Z', type: 'event_msg', payload: { type: 'token_count', rate_limits: { limit_id: 'codex', primary: { used_percent: 42, window_minutes: 300, resets_at: 1800000000 } } } }),
+    JSON.stringify({ timestamp: '2026-12-06T00:00:09Z', type: 'event_msg', payload: { type: 'turn_aborted', turn_id: 't2' } }),
+  ].join('\n') + '\n');
+
+  const abortedEv = await codex.leadInputEvidence(session, { text: 'steer same turn', boundary, turn_id: 't2', intent: 'send_now', pane_generation: 2 }, '');
+  assert.equal(abortedEv.disposition, 'accepted');
+  assert.equal(abortedEv.turn_state, 'ended');
+  assert.equal(abortedEv.aborted, true);
+  assert.equal(abortedEv.interrupted, true);
+  assert.equal(abortedEv.reading.five_hour.used, 42);
+
+  const turnAfterAbort = await codex.leadInputTurn(session, '', { turn_id: 't2', boundary });
+  assert.equal(turnAfterAbort.turn_state, 'ended');
+  assert.equal(turnAfterAbort.aborted, true);
+  assert.equal(turnAfterAbort.interrupted, true);
+
+  const compAfterAbort = await codex.leadInputCompletion(session, { 'thread-id': 'th-ev', 'turn-id': 't2' }, { turn_id: 't2', boundary }, '');
+  assert.equal(compAfterAbort.disposition, 'terminal');
+  assert.equal(compAfterAbort.aborted, true);
+  assert.equal(compAfterAbort.interrupted, true);
+  assert.equal(compAfterAbort.reading.five_hour.used, 42);
+
+  // Thread mismatch and replaced rollout file negatives
+  assert.equal((await codex.leadInputCompletion(session, { 'thread-id': 'other', 'turn-id': 't2' }, { turn_id: 't2', boundary }, '')).disposition, 'pending');
+  fs.unlinkSync(file);
+  fs.writeFileSync(file, JSON.stringify({ timestamp: '2026-12-06T00:00:10Z', type: 'event_msg', payload: { type: 'task_started', turn_id: 't9' } }) + '\n');
+  assert.deepEqual(
+    await codex.leadInputEvidence(session, { text: 'steer same turn', boundary, intent: 'ordinary', pane_generation: 2 }, ''),
+    { disposition: 'pending' }
+  );
+  assert.deepEqual(await codex.leadInputTurn(session, '', { turn_id: 't2', boundary }), { turn_id: 't2', turn_state: 'unknown' });
+});

@@ -190,7 +190,7 @@ function internalAgentSource(session) {
     }
   };
 }
-const { createManagedTurnHelpers } = require('./managed-turn');
+const { createManagedTurnHelpers, inspectCodexComposer, lastCompleteRowOffset } = require('./managed-turn');
 const lastAside = text => text.split('\n').map(x => x.trim()).filter(Boolean).pop();
 const validEffort = value => typeof value === 'string' && value.trim() ? value.trim() : null;
 const normalizeText = value => String(value ?? '').replace(/\r\n/g, '\n').trim();
@@ -546,6 +546,240 @@ module.exports = {
     });
   },
   seed(dir, id) { c.seed(dir, usual(), 'AGENTS.md', 'codex', id); },
+  leadInputComposer(session, pane) {
+    return inspectCodexComposer(pane);
+  },
+  async leadInputBoundary(session, pane) {
+    if (!session?.codex_thread_id) return null;
+    const file = session.source_transcript || await module.exports.findTranscript(session, session.account_dir);
+    if (!file) return null;
+    const pos = lastCompleteRowOffset(file);
+    if (!pos) return null;
+    return {
+      file,
+      dev: pos.dev,
+      ino: pos.ino,
+      boundary_offset: pos.boundary_offset,
+      thread_id: session.codex_thread_id,
+      pane_generation: session.pane_generation ?? null,
+      created_at: new Date().toISOString(),
+    };
+  },
+  async leadInputEvidence(session, receipt, pane) {
+    if (!receipt || typeof receipt.text !== 'string' || !normalizeText(receipt.text)) {
+      return { disposition: 'pending' };
+    }
+    const boundary = receipt.boundary;
+    const file = boundary?.file || boundary?.transcript_path || null;
+    const offset = Number.isInteger(boundary?.boundary_offset)
+      ? boundary.boundary_offset
+      : (Number.isInteger(boundary?.offset) ? boundary.offset : null);
+    if (!file || offset === null || offset < 0) return { disposition: 'pending' };
+    const stat = await fs.promises.stat(file).catch(() => null);
+    if (!stat || !stat.isFile()) return { disposition: 'pending' };
+    if (Number.isInteger(boundary.dev) && stat.dev !== boundary.dev) return { disposition: 'pending' };
+    if (Number.isInteger(boundary.ino) && stat.ino !== boundary.ino) return { disposition: 'pending' };
+    if (stat.size < offset) return { disposition: 'pending' };
+    const { records } = await scanRollout(file);
+    const createdMs = boundary.created_at ? Date.parse(boundary.created_at) : NaN;
+    const requireAfterCreated = Boolean(boundary.was_unbound || (offset === 0 && Number.isFinite(createdMs)));
+    let currentTurnId = null;
+    let pendingMatch = null;
+    const turnStates = new Map();
+    const turnAborted = new Set();
+    const turnEndOffset = new Map();
+    const turnReading = new Map();
+    const matches = [];
+    for (const rec of records) {
+      const row = rec.row, p = row?.payload || {};
+      if (row?.type === 'event_msg' && p.type === 'task_started' && typeof p.turn_id === 'string' && p.turn_id) {
+        currentTurnId = p.turn_id;
+        if (!turnStates.has(currentTurnId)) turnStates.set(currentTurnId, 'active');
+        if (pendingMatch) {
+          matches.push({ turnId: currentTurnId, offset: pendingMatch.offset });
+          pendingMatch = null;
+        }
+      } else if (row?.type === 'turn_context' && typeof p.turn_id === 'string' && p.turn_id) {
+        if (!currentTurnId) currentTurnId = p.turn_id;
+        if (!turnStates.has(p.turn_id)) turnStates.set(p.turn_id, 'active');
+        if (pendingMatch) {
+          matches.push({ turnId: p.turn_id, offset: pendingMatch.offset });
+          pendingMatch = null;
+        }
+      } else if (row?.type === 'event_msg' && p.type === 'token_count' && currentTurnId) {
+        const r = module.exports.usageFrom(row);
+        if (r && (r.quota_bucket === 'ordinary' || r.quota_bucket === 'unknown')) {
+          turnReading.set(currentTurnId, r);
+        }
+      } else if (rec.start >= offset) {
+        const rowMs = typeof row?.timestamp === 'string' ? Date.parse(row.timestamp) : NaN;
+        const timeOk = !requireAfterCreated || (Number.isFinite(createdMs) && Number.isFinite(rowMs) && rowMs > createdMs);
+        if (timeOk) {
+          const isItemUser = row?.type === 'event_msg' && p.type === 'item_completed' && p.item?.type === 'UserMessage';
+          const texts = extractUserTexts(row);
+          if (texts.length) {
+            if (isItemUser) {
+              const itemTurn = typeof p.turn_id === 'string' && p.turn_id ? p.turn_id : null;
+              if (itemTurn && (!currentTurnId || itemTurn === currentTurnId) && matchesInput(texts, receipt.text)) {
+                matches.push({ turnId: itemTurn, offset: rec.start });
+              }
+            } else if (matchesInput(texts, receipt.text)) {
+              if (currentTurnId) matches.push({ turnId: currentTurnId, offset: rec.start });
+              else pendingMatch = { offset: rec.start };
+            } else if (pendingMatch) {
+              pendingMatch = null;
+            }
+          }
+        }
+      }
+      if (row?.type === 'event_msg' && p.type === 'task_complete') {
+        const tid = (typeof p.turn_id === 'string' && p.turn_id) || currentTurnId;
+        if (tid) {
+          turnStates.set(tid, 'ended');
+          turnEndOffset.set(tid, rec.end);
+        }
+        if (tid === currentTurnId || !p.turn_id) currentTurnId = null;
+        pendingMatch = null;
+      } else if (row?.type === 'event_msg' && p.type === 'turn_aborted') {
+        const tid = (typeof p.turn_id === 'string' && p.turn_id) || currentTurnId;
+        if (tid) {
+          turnStates.set(tid, 'ended');
+          turnAborted.add(tid);
+          turnEndOffset.set(tid, rec.end);
+        }
+        if (tid === currentTurnId || !p.turn_id) currentTurnId = null;
+        pendingMatch = null;
+      }
+    }
+    const uniqueTurns = [...new Set(matches.map(m => m.turnId))];
+    if (uniqueTurns.length !== 1) return { disposition: 'pending' };
+    const matchedTurnId = uniqueTurns[0];
+    const matchedOffset = matches.find(m => m.turnId === matchedTurnId).offset;
+    const turnState = turnStates.get(matchedTurnId) || 'active';
+    const aborted = turnAborted.has(matchedTurnId);
+    const sameTurn = Boolean(receipt.turn_id && matchedTurnId === receipt.turn_id);
+    return {
+      disposition: 'accepted',
+      turn_id: matchedTurnId,
+      turn_state: turnState,
+      ...(sameTurn ? { same_turn: true } : {}),
+      ...(aborted ? { aborted: true, interrupted: true } : {}),
+      transcript_record: { file, dev: stat.dev, ino: stat.ino, offset: matchedOffset, turn_id: matchedTurnId },
+      ...(turnState === 'ended' && turnReading.has(matchedTurnId) ? { reading: turnReading.get(matchedTurnId) } : {}),
+      ...(turnState === 'ended' && turnEndOffset.has(matchedTurnId) ? { usage_offset: turnEndOffset.get(matchedTurnId) } : {}),
+    };
+  },
+  async leadInputTurn(session, pane, state) {
+    const targetTurnId = state?.turn_id || null;
+    const boundary = state?.boundary || null;
+    const file = boundary?.file || state?.file || session?.source_transcript || null;
+    if (!file || !session?.codex_thread_id) return { turn_id: targetTurnId, turn_state: 'unknown' };
+    const stat = await fs.promises.stat(file).catch(() => null);
+    if (!stat || !stat.isFile()) return { turn_id: targetTurnId, turn_state: 'unknown' };
+    if (Number.isInteger(boundary?.dev) && stat.dev !== boundary.dev) return { turn_id: targetTurnId, turn_state: 'unknown' };
+    if (Number.isInteger(boundary?.ino) && stat.ino !== boundary.ino) return { turn_id: targetTurnId, turn_state: 'unknown' };
+    const { records } = await scanRollout(file);
+    let activeTurnId = null;
+    let lastEndedTurnId = null;
+    const endedTurns = new Map();
+    const turnReading = new Map();
+    for (const rec of records) {
+      const row = rec.row, p = row?.payload || {};
+      if (row?.type === 'event_msg' && p.type === 'task_started' && typeof p.turn_id === 'string' && p.turn_id) {
+        activeTurnId = p.turn_id;
+      } else if (row?.type === 'turn_context' && typeof p.turn_id === 'string' && p.turn_id) {
+        if (!activeTurnId) activeTurnId = p.turn_id;
+      } else if (row?.type === 'event_msg' && p.type === 'token_count' && activeTurnId) {
+        const r = module.exports.usageFrom(row);
+        if (r && (r.quota_bucket === 'ordinary' || r.quota_bucket === 'unknown')) turnReading.set(activeTurnId, r);
+      } else if (row?.type === 'event_msg' && (p.type === 'task_complete' || p.type === 'turn_aborted')) {
+        const tid = (typeof p.turn_id === 'string' && p.turn_id) || activeTurnId;
+        if (tid) {
+          endedTurns.set(tid, {
+            aborted: p.type === 'turn_aborted',
+            reading: turnReading.get(tid) || null,
+            offset: rec.end,
+          });
+          lastEndedTurnId = tid;
+        }
+        if (tid === activeTurnId || !p.turn_id) activeTurnId = null;
+      }
+    }
+    const formatEnded = (tid, info) => ({
+      turn_id: tid,
+      turn_state: 'ended',
+      ...(info.aborted ? { aborted: true, interrupted: true } : {}),
+      ...(info.reading ? { reading: info.reading } : {}),
+      ...(info.offset !== undefined ? { usage_offset: info.offset } : {}),
+    });
+    if (targetTurnId) {
+      if (endedTurns.has(targetTurnId)) return formatEnded(targetTurnId, endedTurns.get(targetTurnId));
+      if (activeTurnId === targetTurnId) return { turn_id: targetTurnId, turn_state: 'active' };
+      return { turn_id: targetTurnId, turn_state: 'unknown' };
+    }
+    if (activeTurnId) return { turn_id: activeTurnId, turn_state: 'active' };
+    if (lastEndedTurnId) return formatEnded(lastEndedTurnId, endedTurns.get(lastEndedTurnId));
+    return { turn_id: null, turn_state: 'unknown' };
+  },
+  async leadInputCompletion(session, event, state, pane) {
+    const eventThreadId = event?.['thread-id'] || event?.thread_id || null;
+    if (session?.codex_thread_id && eventThreadId && eventThreadId !== session.codex_thread_id) {
+      return { turn_id: null, disposition: 'pending', reason: 'thread_mismatch' };
+    }
+    const eventTurnId = event?.['turn-id'] || event?.turn_id || event?.provider_turn_id || state?.turn_id || null;
+    const boundary = state?.boundary || null;
+    const file = boundary?.file || state?.file || session?.source_transcript || null;
+    if (!file || !session?.codex_thread_id) {
+      return { turn_id: eventTurnId, disposition: 'pending', reason: 'missing_transcript' };
+    }
+    const stat = await fs.promises.stat(file).catch(() => null);
+    if (!stat || !stat.isFile()) return { turn_id: eventTurnId, disposition: 'pending', reason: 'file_mismatch' };
+    if (Number.isInteger(boundary?.dev) && stat.dev !== boundary.dev) return { turn_id: eventTurnId, disposition: 'pending', reason: 'file_mismatch' };
+    if (Number.isInteger(boundary?.ino) && stat.ino !== boundary.ino) return { turn_id: eventTurnId, disposition: 'pending', reason: 'file_mismatch' };
+    const { records } = await scanRollout(file);
+    let activeTurnId = null;
+    const endedTurns = new Map();
+    const turnReading = new Map();
+    const boundaryOffset = Number.isInteger(boundary?.boundary_offset) ? boundary.boundary_offset : 0;
+    const endedAfterBoundary = [];
+    for (const rec of records) {
+      const row = rec.row, p = row?.payload || {};
+      if (row?.type === 'event_msg' && p.type === 'task_started' && typeof p.turn_id === 'string' && p.turn_id) {
+        activeTurnId = p.turn_id;
+      } else if (row?.type === 'turn_context' && typeof p.turn_id === 'string' && p.turn_id) {
+        if (!activeTurnId) activeTurnId = p.turn_id;
+      } else if (row?.type === 'event_msg' && p.type === 'token_count' && activeTurnId) {
+        const r = module.exports.usageFrom(row);
+        if (r && (r.quota_bucket === 'ordinary' || r.quota_bucket === 'unknown')) turnReading.set(activeTurnId, r);
+      } else if (row?.type === 'event_msg' && (p.type === 'task_complete' || p.type === 'turn_aborted')) {
+        const tid = (typeof p.turn_id === 'string' && p.turn_id) || activeTurnId;
+        if (tid) {
+          const info = { aborted: p.type === 'turn_aborted', reading: turnReading.get(tid) || null, offset: rec.end };
+          endedTurns.set(tid, info);
+          if (rec.start >= boundaryOffset) endedAfterBoundary.push(tid);
+        }
+        if (tid === activeTurnId || !p.turn_id) activeTurnId = null;
+      }
+    }
+    const formatTerminal = (tid, info) => ({
+      turn_id: tid,
+      disposition: 'terminal',
+      ...(info.aborted ? { aborted: true, interrupted: true } : {}),
+      ...(info.reading ? { reading: info.reading } : {}),
+      ...(info.offset !== undefined ? { usage_offset: info.offset } : {}),
+    });
+    if (eventTurnId) {
+      if (endedTurns.has(eventTurnId)) return formatTerminal(eventTurnId, endedTurns.get(eventTurnId));
+      if (activeTurnId === eventTurnId) return { turn_id: eventTurnId, disposition: 'pending', reason: 'turn_active' };
+      return { turn_id: eventTurnId, disposition: 'pending', reason: 'unconfirmed' };
+    }
+    const uniqueEnded = [...new Set(endedAfterBoundary)];
+    if (uniqueEnded.length === 1 && !activeTurnId) {
+      const onlyId = uniqueEnded[0];
+      return formatTerminal(onlyId, endedTurns.get(onlyId));
+    }
+    return { turn_id: null, disposition: 'pending', reason: 'missing_turn_id' };
+  },
   ...createManagedTurnHelpers({
     usageFrom: source => module.exports.usageFrom(source),
   }),
