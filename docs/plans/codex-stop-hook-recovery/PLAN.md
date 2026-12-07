@@ -56,11 +56,13 @@ created: 2026-12-06
 
 | 26 | Keep admission local for both transports and use the verified terminal outcome for holds, continuation and reports. | A hub outage or delayed event cannot change which turn owns these effects. | review-round-12 |
 
+| 27 | Prove launch-scoped Stop registration and continuation against the installed CLI before continuing review. | Collin chose concrete CLI evidence first. The isolated interactive and exec runs passed. | user |
+
 ## Spec
 
 ### S1. Configure and run Wheelchair’s Stop hook
 
-Use one structured Stop registration for supported interactive Codex starts and account-switch resumes, including the installed `codex-cli 0.172.0`. Register and approve only Wheelchair’s exact hook through the launch-scoped configuration. Preserve user and account files, other hooks and their trust, project trust and administrator policy. Keep the legacy Wheelchair launch for a CLI without support where policy permits that command. If policy excludes the Wheelchair hook, do not use legacy notify to circumvent it. Keep existing legacy intake for live panes and use only one Wheelchair registration on new launches. [Codex hooks](https://developers.openai.com/codex/hooks), [0.172.0 hook discovery](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/engine/discovery.rs), [0.172.0 hook state](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/config_rules.rs).
+Use one structured Stop registration for supported interactive Codex starts and account-switch resumes, including the installed `codex-cli 0.172.0`. Register and approve only Wheelchair’s exact hook through launch-scoped configuration. On 0.172.0 use the version-proven inline `hooks.Stop` declaration and a `hooks.state` table containing only its exact source key and trust hash. Keep unrelated hook approvals under Codex control. If startup presents the exact Codex hook review prompt for unrelated entries, the tested Esc action continues without granting trust and still runs the already-trusted Wheelchair hook. Preserve user and account files, other hooks and their trust, project trust and administrator policy. Keep the legacy Wheelchair launch for a CLI without support where policy permits that command. If policy excludes the Wheelchair hook, do not use legacy notify to circumvent it. Keep existing legacy intake for live panes and use only one Wheelchair registration on new launches. [Codex hooks](https://developers.openai.com/codex/hooks), [0.172.0 hook discovery](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/engine/discovery.rs), [0.172.0 hook state](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/config_rules.rs).
 
 Accept structured JSON over stdin via an explicit invocation. Legacy invocations retain their existing last-argument transport and do not read stdin. Preserve the hook path and Bash 3.2 compatibility. The Wheelchair Codex hook returns exit 0 with neutral output on either transport, including parsing, bridge, forwarding and spool errors. Write both Codex transports directly to the existing private event spool and let the machine relay them. The Codex bridge performs no forwarding POST, so there is one durable intake and the hook has no network wait. Preserve authenticated direct intake for existing callers and keep sanitized spool failure diagnostics. Keep the other connectors’ hook behavior.
 
@@ -73,6 +75,12 @@ Stop can run before a continuation or before Codex writes `task_complete`. Admit
 ### S3. Update the hook contract
 
 Update the connector and API documentation to describe the two supported Codex transports, trust, spool intake and deferred terminal verification where those contracts change. Update manifest exports and routers as needed. Keep affected user-guide source references accurate.
+
+### Installed CLI proof
+
+On hearth, the installed `codex-cli 0.172.0` ran against a loopback mock Responses endpoint using a temporary Codex home with no real account data. Codex’s `hooks/list` reported the session-flag declaration, source key and `currentHash`. Approving only the expected entries in one inline `hooks.state` table worked. A dotted override whose key contained the synthetic source filename did not apply approval. The unrelated user hook stayed untrusted and its command never ran. Headless exec and interactive start and resume all ran the trusted hook. In the interactive test with the unrelated review prompt, Esc continued without changing trust, and the trusted hook still ran.
+
+The continuation test produced two stdin Stop payloads with the same turn ID and different answers. The first had `stop_hook_active: false`, the second `true`. Neither could see its matching `task_complete` while running. The rollout recorded exactly one matching terminal event with the final answer afterward. This verifies Codex behavior. The Wheelchair bridge, packaging and service integration still need implementation and verification.
 
 ### Validation
 
@@ -263,6 +271,13 @@ Update the connector and API documentation to describe the two supported Codex t
 | Mechanics | Major | A delayed live limit can replace a successor hold. | upheld | Installing or replacing the session hold requires active ownership. |
 | Mechanics | Major | A still-current limited turn first delivered after reset may never continue. | upheld | Queue one Continue ahead of waiting work even without a prior hold. |
 | Mechanics | Major | A failed continuation can retain provisional text that would be mistaken for a successful report. | upheld | Verified terminal error controls failure handling and report eligibility. |
+
+### Round 13 — 2026-12-06
+
+**Changed since the previous round:** Exact installed-CLI proof, safe interactive handling of the unrelated hook review screen, both transports admitting local evidence during a hub outage, and explicit ownership for active holds, expired-limit continuation and terminal errors.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
