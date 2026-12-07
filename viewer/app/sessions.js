@@ -1701,7 +1701,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     hasObservedAccountLimit ? await loadReadings() : null,
   );
   const staleOrMismatchedLimit = stalePaneEvent || mismatchedReadingAccount || unstampedPostSwitch || olderThanCurrentLimit;
-  if (payload.reading && !staleOrMismatchedLimit) {
+  if (payload.reading && !stalePaneEvent && !unstampedPostSwitch) {
     await usage.record(hub, { ...payload.reading, machine: thread.machine }, { receivedAt });
   }
   if (payload.model_evidence && leadRecovery.isProtectedLead(target) && !leadRecovery.isDowngradedModel(target, payload.model_evidence.model)) {

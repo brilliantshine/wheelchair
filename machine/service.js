@@ -3528,7 +3528,7 @@ class MachineService {
         const result = turnEndedResult || {};
         if (hasActiveManagedState(current)) matchedGeneration = await correlateGenuineHook(this, current, event, adapter, { skipInvalidateOnMismatch: isDelayedPredecessor });
         if (connectors.manifest(current.cli)?.capabilities.steps) {
-          await this.readSteps(current, { spoolOnly: true, flush: true, deferPersist: enrolled });
+          await this.readSteps(current, enrolled ? { spoolOnly: true, flush: true, deferPersist: true } : { spoolOnly: true, flush: true });
           // The hub closes any still-running steps at the turn boundary.
           current.steps_state = { open: {}, yielded: null };
         }
