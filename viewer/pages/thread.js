@@ -111,6 +111,13 @@
       _rows: rows, _timelineCards: timelineCards, _activeCards: out.active.map((id) => bodies[id]).filter(Boolean) };
   }
   function pageView(out) { return { rows: out.page.rows, older: out.page.older, newer: out.page.newer, revision: out.page.revision, cutoff: cutoffOf(out), bodies: out.card_bodies, order: out.card_order }; }
+  function joinLatest(view, latest) {
+    const newest = new Set(latest.rows.map((row) => row.key));
+    const overlap = view.rows.findIndex((row) => newest.has(row.key));
+    if (overlap < 0) return null;
+    return { ...view, rows: [...view.rows.slice(0, overlap), ...latest.rows], newer: latest.newer,
+      bodies: { ...view.bodies, ...latest.bodies }, order: { ...view.order, ...latest.order } };
+  }
   function updateOlderButton(error = '') {
     olderButton.hidden = !compactView || !compactView.older;
     olderButton.disabled = Boolean(olderRequest);
@@ -4029,6 +4036,7 @@
       const etag = res.headers.get('etag');
       if (out.page && Array.isArray(out.page.rows)) {
         const latest = pageView(out), previous = compactView;
+        const followingBottom = !compactBehind && chatPlace().near;
         compactLatest = out;
         if (!previous || previous.cutoff !== latest.cutoff) {
           if (previous) navigationToken++;
@@ -4039,17 +4047,16 @@
         }
         else if (previous.revision !== latest.revision) {
           const reconcileEpoch = supersedeView();
-          const refreshed = await refreshInterval(previous, out, reconcileEpoch);
-          if (reconcileEpoch !== viewEpoch) return false;
-          if (refreshed === false) return false;
-          installView(refreshed || latest);
+          if (followingBottom && !joinLatest(previous, latest)) installView(latest);
+          else {
+            const refreshed = await refreshInterval(previous, out, reconcileEpoch);
+            if (reconcileEpoch !== viewEpoch || refreshed === false) return false;
+            installView(refreshed ? joinLatest(refreshed, latest) || refreshed : latest);
+          }
         } else {
-          const at = previous.rows.findIndex((r) => latest.rows.some((n) => n.key === r.key));
-          if (at >= 0) {
-            const latestKeys = new Set(latest.rows.map((r) => r.key));
-            const first = previous.rows.findIndex((r) => latestKeys.has(r.key));
-            installView({ ...previous, rows: [...previous.rows.slice(0, first), ...latest.rows], newer: latest.newer, bodies: { ...previous.bodies, ...latest.bodies }, order: { ...previous.order, ...latest.order } });
-          } else if (!compactBehind && chatPlace().near) { supersedeView(); installView(latest); }
+          const joined = joinLatest(previous, latest);
+          if (joined) installView(joined);
+          else if (followingBottom) { supersedeView(); installView(latest); }
           else installView(previous);
         }
       } else {
