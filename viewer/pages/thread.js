@@ -84,6 +84,7 @@
   const cutoffOf = (out) => JSON.stringify(out.thread.imported || null);
   function compactData(out, view) {
     const bodies = { ...view.bodies, ...out.card_bodies };
+    const order = { ...view.order, ...out.card_order };
     let rows = view.rows;
     if (out.thread.assistant && sourceNotices.size) {
       const notices = [...sourceNotices.values()].sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
@@ -104,11 +105,12 @@
     for (const [cardId, target] of Object.entries(out.replacement_targets || {})) {
       if (!keys.has(target) || dismissedExposedWarnings[target]) pins.add(cardId);
     }
-    const ids = new Set([...timelineCards.map((c) => c.id), ...out.active, ...pins]);
-    return { ...out, items, cards: [...ids].map((id) => bodies[id]).filter(Boolean), pinned: [...pins].map((id) => bodies[id]).filter(Boolean),
+    const ids = [...new Set([...timelineCards.map((c) => c.id), ...out.active, ...pins])];
+    ids.sort((a, b) => (order[a] ?? Infinity) - (order[b] ?? Infinity));
+    return { ...out, items, cards: ids.map((id) => bodies[id]).filter(Boolean), pinned: [...pins].map((id) => bodies[id]).filter(Boolean),
       _rows: rows, _timelineCards: timelineCards, _activeCards: out.active.map((id) => bodies[id]).filter(Boolean) };
   }
-  function pageView(out) { return { rows: out.page.rows, older: out.page.older, newer: out.page.newer, revision: out.page.revision, cutoff: cutoffOf(out), bodies: { ...out.card_bodies } }; }
+  function pageView(out) { return { rows: out.page.rows, older: out.page.older, newer: out.page.newer, revision: out.page.revision, cutoff: cutoffOf(out), bodies: out.card_bodies, order: out.card_order }; }
   function updateOlderButton(error = '') {
     olderButton.hidden = !compactView || !compactView.older;
     olderButton.disabled = Boolean(olderRequest);
@@ -152,7 +154,7 @@
           cutoffOf(out) !== current.cutoff || out.page.revision !== current.revision) return;
       const place = chatPlace(true);
       const page = pageView(out), existing = new Set(current.rows.map((r) => r.key));
-      installView({ ...current, rows: [...page.rows.filter((r) => !existing.has(r.key)), ...current.rows], older: page.older, bodies: { ...current.bodies, ...page.bodies } });
+      installView({ ...current, rows: [...page.rows.filter((r) => !existing.has(r.key)), ...current.rows], older: page.older, bodies: { ...current.bodies, ...page.bodies }, order: { ...current.order, ...page.order } });
       sigs.chat = null; render({ keepPlace: true }); restorePlace({ ...place, near: false });
     } catch (e) { failure = e.message; }
     finally { if (olderRequest === request) { olderRequest = null; updateOlderButton(failure); } }
@@ -217,7 +219,7 @@
         if (!valid(out)) return false;
         const page = pageView(out), have = new Set(view.rows.map((r) => r.key));
         const rows = page.rows.filter((r) => !have.has(r.key));
-        view = { ...view, rows: direction === 'older' ? [...rows, ...view.rows] : [...view.rows, ...rows], [direction]: page[direction], bodies: { ...view.bodies, ...page.bodies } };
+        view = { ...view, rows: direction === 'older' ? [...rows, ...view.rows] : [...view.rows, ...rows], [direction]: page[direction], bodies: { ...view.bodies, ...page.bodies }, order: { ...view.order, ...page.order } };
         if (!rows.length) break;
       }
     }
@@ -2756,7 +2758,7 @@
   // The repos of a done card known to be merged: by a merged notice, auto-merge's record, or the
   // state the hub last read for the pull request (thread.pr_states, set while only some are merged).
   function mergedRepos(card) {
-    const noticed = new Set(data.cards.filter((c) => c.kind === 'merged').flatMap((c) => (c.prs || []).map((p) => p.pr_url)));
+    const noticed = new Set(data.merged_pr_urls ?? data.cards.filter((c) => c.kind === 'merged').flatMap((c) => (c.prs || []).map((p) => p.pr_url)));
     const attempt = (thread().auto_merge_attempts || {})[card.head];
     const recorded = new Set((attempt && attempt.merged) || []);
     const states = thread().pr_states || {};
@@ -4032,7 +4034,7 @@
           if (at >= 0) {
             const latestKeys = new Set(latest.rows.map((r) => r.key));
             const first = previous.rows.findIndex((r) => latestKeys.has(r.key));
-            installView({ ...previous, rows: [...previous.rows.slice(0, first), ...latest.rows], newer: latest.newer, bodies: { ...previous.bodies, ...latest.bodies } });
+            installView({ ...previous, rows: [...previous.rows.slice(0, first), ...latest.rows], newer: latest.newer, bodies: { ...previous.bodies, ...latest.bodies }, order: { ...previous.order, ...latest.order } });
           } else if (!compactBehind && chatPlace().near) { supersedeView(); installView(latest); }
           else installView(previous);
         }
