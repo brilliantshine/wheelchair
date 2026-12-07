@@ -25,6 +25,7 @@ None.
 | 3 | Keep the existing full-record interface and introduce compact polling reads. | Mutation callers and clients requesting full history retain their current contract. | defaulted |
 | 4 | Keep one active and at most one pending pass for each kind of list read. | Batching late arrivals protects freshness and avoids accumulating work during writes. | review-round-1 |
 | 5 | Retain exact public history fields where a poll already exposes them. | Imported history and the unreachable-machine Sessions response stay compatible. | review-round-1 |
+| 6 | Apply the same batch admission cutoff to both list interfaces. | External changes have no hub write generation and must still appear in later requests. | review-round-2 |
 
 ## Spec
 
@@ -87,11 +88,13 @@ None.
   persistence, including deferred work when the thread lock is held. Use compact facts
   to detect exceptions needing an authoritative read and keep the under-lock recheck for
   writes. Steady-state lean lists skip per-summary `readSnapshot` calls.
-- After a successful remote plan refresh, compare the reply with fresh, identity-checked
-  compact facts using the existing thread, repository and slug guards. If it belongs
-  to the current thread and leaves persisted slug and status unchanged, update the
-  plan-files cache without reopening the body. If it changes persisted state, read
-  the full thread under lock and reapply the existing stale-reply guards before saving.
+- After a successful remote plan refresh, take the existing thread lock. Validate only
+  the reply's thread by its current file identity and check the existing thread,
+  repository, slug and target PR guards. Do not enumerate the archive. Publish the
+  returned plan-files list under the same lock as the validation. A reply that leaves
+  persisted slug and status unchanged uses compact facts without reopening an unchanged
+  body. If a reply needs a write, read the full thread under that lock and apply the same
+  stale-reply guards before saving and publishing the file list.
 - Preserve the payload of unqualified `GET /threads` and other callers requesting full
   history. Reuse the full records returned by the shared scan to assemble responses.
   Reload only exceptions that need an authoritative read for migration or actual state
@@ -100,17 +103,22 @@ None.
 
 ### 3. Bound full scans and preserve hot entries
 
-- Keep `State.allThreads()` returning sorted, deep-frozen full records. Share an active
-  scan with callers in its write generation. Keep at most one active full scan and one
-  pending batch per State. Callers arriving after a commit share the pending pass, which
-  captures the current generation when it starts, after the active scan settles. The
-  pending batch owns no files or partial records. Clear settled flights on success and
-  failure. Preserve per-file freshness and stale-enumeration protections. Responses can
+- Keep `State.allThreads()` returning sorted, deep-frozen full records. Use the same
+  admission cutoff as polling reconciliation. Close the active batch before it begins
+  filesystem checks, and let later callers share one pending batch whose checks begin
+  after the active pass settles. This applies even when no hub write was observed.
+  Keep at most one active full scan and one pending batch per State. The pending batch
+  owns no files or partial records. Clear settled flights on success and failure.
+  Preserve per-file identity checks and stale-enumeration protections. Responses can
   transiently hold full records. Keep no full-list cache after scan completion.
-- Use a fixed bound of at most eight in-flight thread-body reads per State across full
-  scans, polling reconciliation and list-triggered reloads. Allocate active filesystem
-  work in proportion to the limit. Release read slots before waiting on operations
-  that need another slot. Drain or cancel scheduled work before clearing a failed flight.
+- Use one bound of at most eight in-flight thread-body reads per State across full
+  scans, polling reconciliation, authoritative reloads, and persistence reads initiated by
+  lists. This includes the previous-record read inside `State.save` or `updateThread`
+  when a list-triggered migration, slug discovery or status refresh writes a thread.
+  Enforce the budget at the thread-body file read, so a read slot does not cover lock
+  waits, other disk reads, record projection or any operation that can take another read
+  slot. Allocate active filesystem work in proportion to the limit. Drain or cancel
+  scheduled work before clearing a failed flight.
   Reuse identity-validated full cache hits. Admit cold misses only if they fit without
   capacity eviction, so scans preserve hot entries and avoid cycling the cache. Keep
   the 64-entry and 32 MiB defaults, configurable limits, direct read/write admission
@@ -123,9 +131,11 @@ None.
   Run startup seeding and verify that settled, unchanged polling traffic across item 2
   reads zero thread JSON bodies. Exercise repeated and overlapping requests through the
   actual HTTP dispatch with assistant and project leads enabled, a selected project, an
-  unreachable-machine fallback with public steps, and a successful unchanged remote
-  plan reply after the refresh throttle expires. Count body reads separately from
-  directory and stat operations, including deferred poll work. Compare representative
+  unreachable-machine fallback with public steps, and several successful unchanged remote
+  plan replies after the refresh throttle expires. For the remote replies, assert that
+  they publish their file lists without a directory enumeration and that a reply made
+  stale by a committed thread change while it waits for the lock is discarded. Count
+  body reads separately from directory and stat operations, including deferred poll work. Compare representative
   payloads and joins, including imported history and fallback session steps. Confirm
   the full-cache entry and byte limits and that a hot snapshot remains a cache hit.
   Use the isolated test-server or dispatch fixture and `test-support/run-dir.js`.
@@ -140,8 +150,12 @@ None.
   refresh, respect the concurrency ceiling through failures, and leave hot entries
   cached. Pause an active full scan across several writes and intervening requests.
   Verify that only one pending pass forms, later callers see committed data, and reads
-  stay within the ceiling. Retain the captured-response and lock-held provider, slug
-  and status behavior checks.
+  stay within the ceiling. Pause a full pass after enumerating and reading a file,
+  complete an external addition, edit or deletion, then start another full request
+  before releasing the first. Check that the second response sees the change. Exercise
+  overlapping list-triggered slug or status saves for more than eight threads and count
+  both authoritative and persistence body reads against the shared ceiling. Retain
+  the captured-response and lock-held provider, slug and status behavior checks.
 - Targeted viewer checks:
   `npm --prefix viewer test -- test/app-snapshot.test.js test/app-thread-list.test.js test/app-agents.test.js test/project-board.test.js test/app-thread-work.test.js test/app-features.test.js test/app-new-thread.test.js`.
   Targeted machine check:
@@ -197,11 +211,11 @@ scan reuse and bounded reloads; targeted and at-scale verification.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
-| Intent | blocking | Full Threads can join a pass that enumerated before a completed external addition (state.js:548). | upheld | Pending admission cutoff and an external-addition regression. |
-| Intent | minor | A background remote reply could trigger another archive-wide enumeration (routes.js:982, remote-plan.js:35). | upheld | Pending per-thread validation and a remote refresh regression. |
+| Intent | blocking | Full Threads can join a pass that enumerated before a completed external addition (state.js:548). | upheld | Use one closed-admission active batch and one pending batch. Test external addition, edit and delete. |
+| Intent | minor | A background remote reply could trigger another archive-wide enumeration (routes.js:982, remote-plan.js:35). | upheld | Check only the reply's thread and test several staggered replies without directory reads. |
 | Mechanics | blocking | Full Threads may return pre-change history or membership to a caller after an external edit or deletion (routes.js:971–980). | declined | Same active-pass freshness defect as the Intent row. Cover edits and deletes as well as additions. |
-| Mechanics | major | An unlocked remote reply can publish a file list while a permit changes the target (remote-plan.js:35–44, threads.js:868–885). | upheld | Pending locked validation and publication. |
-| Mechanics | blocking | State.save rereads previous bodies in parallel when several slug/status writes are triggered by lists (state.js:337–343). | upheld | Pending shared read limit for persistence and a concurrent status-change regression. |
+| Mechanics | major | An unlocked remote reply can publish a file list while a permit changes the target (remote-plan.js:35–44, threads.js:868–885). | upheld | Validate and publish under the existing lock. Test a stale reply that waited for the lock. |
+| Mechanics | blocking | State.save rereads previous bodies in parallel when several slug/status writes are triggered by lists (state.js:337–343). | upheld | Include previous-body reads in the shared limiter and scale test. |
 
 ## Prior Work
 
