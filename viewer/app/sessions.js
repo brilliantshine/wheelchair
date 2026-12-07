@@ -1156,6 +1156,7 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
     refreshRestartContextEntry(hub, thread, target);
   }
   const enrollable = next.source !== 'consultation' && leadInput.isEnrollableLead(thread, target);
+  let pinLegacy = false;
   if (next._lead_input?.protocol === 'enrolled') {
     if (!enrollable) return false;
     const enrollment = await leadInput.ensureEnrollment(hub, thread, target, { isCompacting });
@@ -1171,20 +1172,7 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
       if (midTurn && !target.turn_ended) {
         return false;
       }
-      // Positive evidence machine lacks enrolled input; pin legacy protocol before dispatch.
-      if (!next._lead_input) {
-        next._lead_input = {
-          id: next.submit_id || crypto.randomUUID(),
-          protocol: 'legacy',
-          machine: thread.machine,
-          session: target.name,
-          kind: next.source,
-          intent: (midTurn || next.send_now_priority) ? 'send_now' : 'ordinary',
-          entry_id: next.id,
-          reserved_at: new Date().toISOString(),
-        };
-        next.submit_id ||= next._lead_input.id;
-      }
+      pinLegacy = !next._lead_input;
     } else if (enrollment.mode === 'enrolled') {
       return deliverEnrolled(hub, thread, target, next, { midTurn, admissionStatus: enrollment.status || null });
     }
@@ -1212,7 +1200,19 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
     delete next._managed_retry;
     next.submit_id = crypto.randomUUID();
   }
-  if (!hadSubmitId && (protectedLead || (!special(thread) && target.role === 'lead') || next.restart_context) && next.source !== 'consultation') await hub.save(thread);
+  if (pinLegacy) {
+    next._lead_input = {
+      id: next.submit_id,
+      protocol: 'legacy',
+      machine: thread.machine,
+      session: target.name,
+      kind: next.source,
+      intent: (midTurn || next.send_now_priority) ? 'send_now' : 'ordinary',
+      entry_id: next.id,
+      reserved_at: new Date().toISOString(),
+    };
+  }
+  if (pinLegacy || (!hadSubmitId && (protectedLead || (!special(thread) && target.role === 'lead') || next.restart_context) && next.source !== 'consultation')) await hub.save(thread);
   let submitResult;
   let alreadyHandled = false;
   let usedLegacyFallback = false;
@@ -1265,7 +1265,7 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
     const initialRefusedConn = !error.status && (error.code === 'ECONNREFUSED' || error.cause?.code === 'ECONNREFUSED');
     const hadAmbiguous = Boolean(retryState?.ambiguous);
     if (error.status === 409 && error.message?.includes('session is compacting')) {
-      if (!hadSubmitId && !hadAmbiguous) { delete next.submit_id; delete next._managed_retry; }
+      if (!hadSubmitId && !hadAmbiguous) leadInput.clearEntryReservation(next, { preservePriority: true });
       target.compacting = true;
       target.compacting_since = new Date().toISOString();
       delete target.managed_turn_generation;
@@ -1286,8 +1286,7 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
       }
       if (definiteRefusal) {
         if (!hadSubmitId && !hadAmbiguous) {
-          delete next.submit_id;
-          delete next._managed_retry;
+          leadInput.clearEntryReservation(next, { preservePriority: true });
         }
       } else {
         next._managed_retry = {
@@ -1299,7 +1298,7 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
         };
       }
     } else if (next.source !== 'consultation' && !hadSubmitId && (initialRefusedConn || (!next.restart_context && protectedLead && error.status >= 400 && error.status < 500))) {
-      delete next.submit_id;
+      leadInput.clearEntryReservation(next, { preservePriority: true });
     }
     if (error.status === 409 && error.message?.includes('finalized unsent')) {
       leadInput.clearEntryReservation(next, { preservePriority: Boolean(next.send_now_priority) });
