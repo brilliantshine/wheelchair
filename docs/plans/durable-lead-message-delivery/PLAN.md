@@ -800,10 +800,10 @@ flowchart TD
 | R1-E | tricky — Verify switch continuation by physical effects | machine/test/switch-http.test.js | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-25 | machine/test/switch-http.test.js | done |
 
 | R2-A | tricky — Persist older-machine package Archive hold before dispatch | viewer/app/threads.js and package Archive fixture | Standard / gpt-6.1-terra | wc-270b86cb6061-worker-26 | package and durable admission checks | done |
-| R2-B | tricky — Reconcile original legacy receipt before existing switch continuation | viewer/app/lead-recovery.js and regression fixture | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-27 | legacy original-session receipt and switch ordering | in_progress |
+| R2-B | tricky — Reconcile original legacy receipt before existing switch continuation | viewer/app/lead-recovery.js and regression fixture | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-27 | legacy original-session receipt and switch ordering | done |
 | R2-C | tricky — Preserve account-wide usage for worker placement | viewer/app/sessions.js usage recording | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-28 | app-balancer and predecessor limit checks | in_progress |
 | R2-D | tricky — Give compaction fixtures a genuine older-machine reply | viewer/test/app-compaction.test.js | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-29 | existing app-compaction suite | done |
-| R2-E | tricky — Check legacy switch fixtures against guarded delivery | viewer/test/app-switch.test.js | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-29 | existing app-switch suite and R2-B integration | in_progress |
+| R2-E | tricky — Check legacy switch fixtures against guarded delivery | viewer/test/app-switch.test.js | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-29 | existing app-switch suite and R2-B integration | done |
 | R2-F | tricky — Preserve the legacy step flush arguments | machine/service.js step flush call | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-28 | machine/test/steps-turn-end.test.js | in_progress |
 | R2-G | tricky — Explain Antigravity Send now under terminal guards | docs/guide/threads.md | Standard / gpt-6.1-terra | wc-270b86cb6061-worker-26 | guide source check | done |
 
@@ -895,3 +895,5 @@ flowchart TD
 - 2026-12-06 — Choice: R2-A, lock order: persist the legacy hold before the package settings lock, check fresh package state within that lock, and clear the hold after a confirmed pre-dispatch failure outside that lock.
 - 2026-12-06 — R2-D accepted (band: self) at `f5b694c5b` with `d01324479` and the integrated compaction fixture follow-up. All nine hub compaction cases passed. The older-machine probe now returns unsupported explicitly.
 - 2026-12-06 — Choice: R2-D, legacy admission: capture whether the submit identity was already present before pinning its protocol. Persist a new identity and pin together before dispatch. A definitive first compaction refusal clears both; a prior possibly accepted reservation stays intact. The fixture compares the saved identity and wire identity before testing refusal.
+- 2026-12-06 — R2-B and R2-E accepted (band: self) at `077a63031` and `f5b694c5b`. All 89 integrated compaction, switch, durable Hub delivery and live-restart cases passed. The original legacy receipt lookup and one sent row precede switch and continuation. The enrolled Send now fixture keeps the newer turn active across a delayed older downgrade report.
+- 2026-12-06 — Choice: R2-B, reconciliation: keep a pinned legacy receipt unresolved on unknown and settle running, done or aborted through the existing exact-session query. An enrolled pending receipt blocks switch dispatch through its own receipt barrier.
