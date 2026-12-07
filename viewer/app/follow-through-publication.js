@@ -7,7 +7,7 @@
 // connectors/hub-common.js.
 const crypto = require('node:crypto');
 const connectors = require('../../connectors');
-const { FOLLOW_MARKER, FOLLOW_PROMPT, splitFollowTrailer, followHash, redactTokens } = require('../../connectors/hub-common');
+const { FOLLOW_MARKER, FOLLOW_PROMPT, splitFollowTrailer, followHash, redactTokens, isFollowThroughTool } = require('../../connectors/hub-common');
 
 const PRIVATE_KEYS = ['follow_through', 'follow_publication', 'follow', 'follow_id'];
 const SHOWS = ['chat', 'replies', 'input', 'private'];
@@ -89,10 +89,17 @@ function internalEntry(entry) {
     || (entry?.source === 'app' && typeof entry.text === 'string' && entry.text.startsWith(FOLLOW_PROMPT)));
 }
 
+function publicSteps(steps) {
+  return steps.filter((step) => !isFollowThroughTool(step.label));
+}
+
 function publicRecord(record) {
-  if (!record || typeof record !== 'object' || !PRIVATE_KEYS.some((key) => Object.hasOwn(record, key))) return record;
+  if (!record || typeof record !== 'object') return record;
+  const hasSteps = Array.isArray(record.steps);
+  if (!hasSteps && !PRIVATE_KEYS.some((key) => Object.hasOwn(record, key))) return record;
   const copy = { ...record };
   for (const key of PRIVATE_KEYS) delete copy[key];
+  if (hasSteps) copy.steps = publicSteps(record.steps);
   return copy;
 }
 
@@ -107,5 +114,5 @@ function publicEntries(entries) {
 
 module.exports = {
   PRIVATE_KEYS, FOLLOW_MARKER, FOLLOW_PROMPT, appendTrailer, inputShow, internalEntry, newToken, publicEntries,
-  publicRecord, publicationKey, recordTrailer, redactTokens, transcriptEvidence, visibilityOf,
+  publicRecord, publicSteps, publicationKey, recordTrailer, redactTokens, transcriptEvidence, visibilityOf,
 };
