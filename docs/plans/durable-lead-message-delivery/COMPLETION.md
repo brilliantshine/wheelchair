@@ -298,3 +298,22 @@ The verifier confirmed that ambiguous replay preserves the inherited card and ne
 The full run on that independently verified commit found a chat snapshot regression and 22 browser fixture failures. The seven other suites exited zero. An earlier runner invocation using `--help` was stopped when the runner interpreted it as a log directory. [Remediation 13](REMEDIATION-13.md) records the official full-run summary and comparison results.
 
 `viewer/app/state.js:156-160` now skips reading the contents of an empty or missing sent-history shard. A real shard without a spill marker still appears offline and deduplicates against matching provider transcript coordinates. The combined snapshot and durable-delivery gate passed 49 tests. The targeted retry passed all 25 browser cases across Chromium and Firefox, with enrolled Send now and actual restart-context completion in the fixtures. The original counted terminal effects and Check Once Built evidence remain above.
+
+### Attempt 14 — Independent verification passed after the full-run repairs
+
+GPT `gpt-6.2-sol` passed `95d455eeb434e322fe007ad691c4199508d5c02a`. Gemini placement fell back to GPT, so the duplicate verifier was stopped. The picker base was the failed full-run candidate `3ef383a5b31aa5765cfc73f0a97fe7477790f962`. The comparison and repo-law merge-base was `43ff7dd6a0daf6193ac13072a083ce24caee880d`.
+
+| Check | Result |
+|---|---|
+| Remediation Node retry | 49 passed |
+| Remediation browser retry | 25 passed |
+| Spec machine | 305 passed |
+| Spec Hub | 307 passed |
+| Spec browser | 121 passed, six existing layout skips |
+| Displayed terminal controls | 10 passed |
+| Source replay, legacy clear, and predecessor limits | 24 passed |
+| Picker name guard | 2 passed |
+
+The verifier independently repeated the original permission, restart and counted terminal effects, and Check Once Built rows 1–3. Missing and empty sent-history shards involved zero content reads. The existing saved shard without a spill marker preserved history and merged with its exact provider record. The browser retries exercised enrolled Send now and the older-machine deferral, busy queueing, restart completion before Archive, file-only uploads, and the visible terminal typing notice. The picker selected both whole Viewer suites for the full run. Zero new rare paths were accepted.
+
+The full run on `95d455eeb` passed eight suites. The only failure was the Firefox Project tools rename fixture. It passed eight isolated repetitions. The fixture now waits for the initial Windows reachability status before the existing rename and save actions. All 12 focused repetitions passed. [Remediation 14](REMEDIATION-14.md)
