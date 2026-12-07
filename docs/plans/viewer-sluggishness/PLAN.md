@@ -128,7 +128,7 @@ Keep application changes in the viewer. Update its router and API contract where
 | R6 | Reconcile source references after R4 and R5 | Guide Source lines | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-17 | Source check and name guard | done |
 | R7 | Avoid duplicate sent bubble when the transcript arrives first | Thread page and focused browser regression | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-18 | Approved browser pair and Send now tests | done |
 | R8 | Cite attachment recovery and verify final guide anchors | Guide Source lines after R7 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-19 | Source check and name guard | done |
-| R9 | Preserve distinct overlapping Send now occurrences | Thread page and focused browser regression | Standard · Gemini | — | Approved browser pair and Send now tests | pending |
+| R9 | Preserve distinct overlapping Send now occurrences | Thread page and focused browser regression | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-20 | Approved browser pair and Send now tests | in_progress |
 
 ## Log
 
