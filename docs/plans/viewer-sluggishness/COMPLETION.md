@@ -21,6 +21,9 @@ verified-by:
   - round: 6
     lane: GPT gpt-6.2-sol
     checks: Gemini gemini-4-hydrogen
+  - round: 7
+    lane: GPT gpt-6.2-sol
+    checks: Gemini gemini-4-hydrogen
 ---
 
 # Completion Report — Fix viewer sluggishness
@@ -207,3 +210,41 @@ suite secret-helper exit 0 seconds 36
 ### Remediation 6
 
 R12 scopes an unconditional chat read to the held-save fixture while retaining both stale JSON assertions and the header mutation check. The earlier commit failed the focused test in both browsers. The repaired fixture, other verification-option tests and the unchanged chat-stability tests passed 70 cases in the independent rerun. Four opt-in screenshot tests were skipped. No application or Guide code changed after the first full run.
+
+## Independent verification 7
+
+The verifier returned PASS for `28f6e507bab8828949de7e96fe21b315650df4ac` using comparison `43ff7dd6a0daf6193ac13072a083ce24caee880d` and picker base `518b49071f7ff9674eeea9a2f225b4e0bd0daca9`. The only picker-selected command was `npm --prefix viewer run test:browser -- app-verification-options.spec.js`.
+
+| Validation | Passed |
+|---|---:|
+| Approved Spec 1, 2 and 3 Node groups | 59, 222 and 284 |
+| Approved chat stability and assistant popup browser suites | 100 |
+| Verification-options in Chromium and Firefox | 40, with four opt-in screenshots skipped |
+| Name guard | 2 |
+| Active-start recovery, restart queue and handoff | 61 |
+| Agents live restart in Chromium and Firefox | 32 |
+
+The held-save fixture verified two real HTTP 200 responses with the stale server level while the header stayed on the newly selected level. The verifier also checked real conditional responses in the chat stability suite. An initial supplemental Agents test selector matched no cases. The corrected `app-views.spec.js -g 'live restart'` command passed all 32 cases across both browsers.
+
+The five-session fixture shrank from 881,110 to 1,387 bytes with exact briefs, titles, cards and history retained. A second sweep rewrote zero records. Three cycles each of aside, private-secret and queue retry work across 129 archived threads made zero archive listings, stats or reads. The active snapshot was reused and the cache stayed within eight entries. Three unchanged polls of a 1,000-item chat returned empty 304s with zero repeat assembly, serialization or hashing. Each poll checked the machine transcript. A late ended transcript returned fresh HTTP 200 JSON with 1,001 items. All viewer checks used isolated fixtures.
+
+The verifier checked 1,098 Guide Source references, including queue, seen markers and uploaded-draft recovery spans. Product code and documentation were identical to the earlier verified target.
+
+## Final full run
+
+All nine suites exited 0 on `28f6e507bab8828949de7e96fe21b315650df4ac`. Playwright passed 2,756 cases and skipped 47. The viewer Node suite passed 1,823 cases. The repaired held-save case passed in both Chromium and Firefox. There were no full-suite baseline failures, accepted rare paths or outstanding product gaps.
+
+```text
+commit 28f6e507bab8828949de7e96fe21b315650df4ac
+suite viewer-browser exit 0 seconds 1182
+suite viewer-node exit 0 seconds 347
+suite machine exit 0 seconds 262
+suite test-support exit 0 seconds 58
+suite sensitivity exit 0 seconds 6
+suite codex exit 0 seconds 26
+suite install exit 0 seconds 84
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 41
+```
+
+Build and verification used feature and worker worktrees and isolated fixtures. Live viewer state was untouched and no deployment ran. One stopped worker checkout was retained because it still contains an uncommitted merge. The feature checkout is clean.
