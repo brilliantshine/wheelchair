@@ -13,21 +13,21 @@ The implementation follows approval `1e485bcf-4b04-4b6d-82a2-465518e1ad9e` at pl
 
 | Spec item | Origin | Implemented at | Validated by |
 |---|---|---|---|
-| Queue inputs, supported connectors, fenced generic writes, and separate consultations | this run | `viewer/app/sessions.js:925`, `machine/lib/lead-input.js:1069` | Provider Send now and bridge fixtures, Pi exclusion, consultation and admission tests |
-| Durable reservation with a pinned recipient, input and dispatch intent | this run | `viewer/app/sessions.js:925`, `machine/lib/lead-input.js:392` | Core lost-acknowledgment cases and same-ID draft retry |
+| Queue inputs, supported connectors, fenced generic writes, and separate consultations | this run | `viewer/app/sessions.js:925`, `machine/lib/lead-input.js:1066` | Provider Send now and bridge fixtures, Pi exclusion, consultation and admission tests |
+| Durable reservation with a pinned recipient, input and dispatch intent | this run | `viewer/app/sessions.js:925`, `machine/lib/lead-input.js:389` | Core lost-acknowledgment cases and same-ID draft retry |
 | Versioned enrollment and pinned fallback across upgrades | this run | `viewer/app/lead-input.js:325`, `machine/lib/lead-input.js:317` | Legacy submit fence, pending enrollment, browser older-machine Send now, real machine wire case |
-| Shared machine input serialization and provider evidence before acceptance | this run | `machine/lib/lead-input.js:392`, `machine/service.js:2761` | Paste/Enter guards, modal and focus checks, and pre-Enter turn change |
-| Disposition, stable original provider identity, stopped and discovered panes | this run | `machine/lib/lead-input.js:1387`, `machine/service.js:2252` | Machine receipt integration, stopped Kimi logs, real bridge and successor evidence |
-| Read-only receipt lookup and finalization fence | this run | `machine/lib/lead-input.js:968`, `viewer/app/sessions.js:1408` | Machine absent receipt fence and Hub Take back race |
-| No repeated paste, exact owned draft and scoped Enter-only retry | this run | `machine/lib/lead-input.js:392`, `machine/lib/lead-terminal.js:1192` | Pending paste and Enter fixtures, retained Codex guarded recovery |
+| Shared machine input serialization and provider evidence before acceptance | this run | `machine/lib/lead-input.js:389`, `machine/service.js:2761` | Paste/Enter guards, modal and focus checks, and pre-Enter turn change |
+| Disposition, stable original provider identity, stopped and discovered panes | this run | `machine/lib/lead-input.js:1384`, `machine/service.js:2252` | Machine receipt integration, stopped Kimi logs, real bridge and successor evidence |
+| Read-only receipt lookup and finalization fence | this run | `machine/lib/lead-input.js:965`, `viewer/app/sessions.js:1408` | Machine absent receipt fence and Hub Take back race |
+| No repeated paste, exact owned draft and scoped Enter-only retry | this run | `machine/lib/lead-input.js:389`, `machine/lib/lead-terminal.js:1192` | Pending paste and Enter fixtures, retained Codex guarded recovery |
 | Displayed terminal action identity, Claude interrupt and refusal-key guidance | this run | `viewer/app/routes.js:1295`, `machine/lib/lead-terminal.js:1063` | Chromium and Firefox captured-frame, selection and scrolling fixtures, machine guards |
 | Prompt lifecycle, legacy enrollment transition, compaction and consultation fences | this run | `machine/service.js:2315`, `viewer/app/lead-input.js:452` | Legacy dismissal persistence, pending lookup, guarded replay, compaction and private consultation integration |
 | Existing Codex rollout and managed-turn recovery | pre-existing | `connectors/codex/managed-turn.js:300`, `viewer/app/lead-recovery.js:481` | Legacy recovery, protected path and missed genuine turn-end arbitration |
-| Recovery through startup, ordinary queue retries, and retained original completion hold | this run | `viewer/app/sessions.js:2346`, `viewer/app/lead-input.js:509` | Real hub and machine restart with active and ended original turns |
-| Same-name switch blocking and source-time limit ordering | this run | `viewer/app/lead-input.js:659`, `machine/lib/lead-input.js:1152` | Delayed expired and applicable predecessor limit, deferred switch, existing account-switch guards |
+| Recovery through startup, ordinary queue retries, and retained original completion hold | this run | `viewer/app/sessions.js:2364`, `viewer/app/lead-input.js:509` | Real hub and machine restart with active and ended original turns |
+| Same-name switch blocking and source-time limit ordering | this run | `viewer/app/lead-input.js:659`, `machine/lib/lead-input.js:1149` | Delayed expired and applicable predecessor limit, deferred switch, existing account-switch guards |
 | Replacement ordering, source-bound Send now and original settled context | this run | `viewer/app/sessions.js:757`, `viewer/app/sessions.js:1459` | Real replacement and all three provider Send now fixtures with counted terminal effects |
 | Archive and Handoff check before effects, including older machines | this run | `viewer/app/lead-input.js:141`, `viewer/app/threads.js:512`, `viewer/app/handoff-ops.js:26` | Unknown Archive response holds, still-owned transport and Handoff refusal |
-| Durable completion preparation, source observation, and predecessor-safe replay | this run | `machine/lib/lead-input.js:1152`, `machine/service.js:2391` | Actual hook bridge through restart and inferred-completion ordering |
+| Durable completion preparation, source observation, and predecessor-safe replay | this run | `machine/lib/lead-input.js:1149`, `machine/service.js:2391` | Actual hook bridge through restart and inferred-completion ordering |
 | Durable sent history, spill, and exact rendered transcript linkage | this run | `viewer/app/chat.js:150`, `connectors/hub-common.js:128` | Lost acknowledgment through restart, equal inputs, spill, and offline then restored transcripts |
 | Published boundaries for future lead succession and mixed versions | this run | `viewer/app/API.md:232`, `machine/API.md:29` | Guides and API source checks |
 
@@ -116,3 +116,13 @@ The four accepted risks in the plan govern out-of-scope consultation and compact
 GPT `gpt-6.2-sol` and Gemini `gemini-4-neon` checked `3191d3df7`. The independent checks passed the terminal-effect counts, stable history through both restarts and replacement, continued Claude Stop and terminal StopFailure replay, and first application of the expired predecessor limit. An additional restart test changed writing style during the lost acknowledgment and preserved the original payload and visible history identity.
 
 Both verifiers found required compaction and switch fixture failures. The verification also found early completion application and two legacy permission replay failures. The five distinct findings and their acceptance checks are recorded in [Remediation 1](REMEDIATION-1.md).
+
+### Fixes after attempt 1
+
+| Finding | Implementation and evidence |
+|---|---|
+| Completion deferral | An absent submit ID cannot identify a turn. The Hub restart fixture with a pending receipt observes zero early changes, then one original limit after settlement. The independent hub and compaction rerun passed 194 tests. |
+| Unidentified legacy open | An open without an identity is superseded while a newer identified hold is active. The identified hold and Needs card survive an older open and clear across Hub restart. The delivery and admission rerun passed 30 tests. |
+| Refused tracked clear | An HTTP 422 leaves the original clear in both the registry and spool. The test reloads the machine and acknowledges that exact event after the hub resumes. The machine rerun passed 198 tests. |
+| Compaction callback | Usage readings load only on reading and limit paths. The unchanged callback test passed with the other integrated compaction, switch and limit fixtures. |
+| Switch continuation | A fake focused composer and bound Codex rollout supply positive evidence to the real restart path. The 14-case switch suite passed. The focused case measures one physical respawn, paste and Enter with one durable continuation row. |
