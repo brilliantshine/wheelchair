@@ -6,6 +6,7 @@ const { applyCommandState, commandOutcome, terminalSafe } = require('../app/card
 const { addNeeds } = require('../app/views.js');
 const { cardBubble } = require('../../connectors/hub-common.js');
 const { api, card, close, machinePost, setup, thread } = require('./helpers/app.js');
+const { closeHttpServer } = require('../../test-support/http-teardown.js');
 const base = { kind: 'command', command: 'printf hi', does: 'Prints hi', why: 'Check' };
 
 async function fixture(work) {
@@ -150,7 +151,7 @@ test('8 press failures from throw, 500, 404, invalid answer and timeout leave wa
       await assert.rejects(hub.press(t.id, id, { action: 'run' }), e => e.status === 502 && e.message === `Couldn't confirm it started on hub: ${expected}. Try again.`);
       assert.equal((await chat(c, t, id)).state, 'starting');
     }
-  } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+  } finally { await closeHttpServer(server); }
 }));
 
 
@@ -280,7 +281,7 @@ test('safety 2 real client treats non-JSON error as uncertain', async () => fixt
     hub.client.commandStart = client.commandStart.bind(client);
     await assert.rejects(hub.press(t.id, id, { action: 'run' }), e => e.status === 502 && /no answer/.test(e.message));
     assert.equal((await chat(c, t, id)).state, 'starting');
-  } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+  } finally { await closeHttpServer(server); }
 }));
 test('safety 13 project removal reports blocked command archive', async () => fixture(async (c, t, id) => {
   const hub = new Hub({ stateDir: c.state }); let saved = await hub.thread(t.id);
@@ -386,7 +387,7 @@ test('stop 1 and 2 real client relays stop and running ticks retain cancelling',
       assert.equal((await outcome(c, t, id, { state: 'running', ...extra })).status, 200);
       assert.equal((await chat(c, t, id)).cancelling, true);
     }
-  } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+  } finally { await closeHttpServer(server); }
 }));
 
 test('stop 3 machine conflict and failures leave stop retryable', async () => fixture(async (c, t, id) => {

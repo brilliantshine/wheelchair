@@ -1,4 +1,5 @@
 'use strict';
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const c = require('../common');
@@ -7,9 +8,27 @@ const loginEnv = dir => dir ? { CODEX_HOME: dir } : {};
 const { run } = require('../../machine/lib/usage-probe');
 const { DUPLICATE_HEADERS, serverLabel } = require('../../machine/lib/project-mcp');
 const { isWindowsProgram } = require('../../machine/lib/project-programs');
-function parseUsage(response) {
-  if (response?.error || !response?.result?.rateLimits) throw new Error('invalid Codex usage response');
-  const limits = response.result.rateLimits; let five_hour = null, week = null;
+const { PRIVATE_TOOLS_MARKER, PRIVATE_TOOLS_RESERVED } = require('../../machine/lib/private-secret');
+const startupComposerSince = new WeakMap();
+
+function hookReviewOverlay(pane) {
+  return /Hooks need review/.test(pane) && /\b\d+ hooks? (?:is|are) new or changed\./.test(pane)
+    && /Review hooks/.test(pane) && /Trust all and continue/.test(pane)
+    && /Continue without trusting/.test(pane) && /esc skip/i.test(pane);
+}
+function projectTrust(session, worktree) {
+  return `projects={${JSON.stringify(worktree)}={trust_level="${session.project_lead === true ? 'untrusted' : 'trusted'}"}}`;
+}
+function classifyBucket(limitId, limitName) {
+  const id = typeof limitId === 'string' ? limitId.trim() : '';
+  const name = typeof limitName === 'string' ? limitName.trim() : '';
+  if (id === 'codex') return 'ordinary';
+  if (id === 'base_model_inference' || id === 'gpt-reserve' || name === 'gpt-reserve' || /reserve/i.test(id) || /reserve/i.test(name)) return 'reserve';
+  return 'unknown';
+}
+function parseProbeSnapshot(limits, forcedBucket = null, allowEmpty = false) {
+  if (!limits || typeof limits !== 'object') return null;
+  let five_hour = null, week = null;
   for (const w of [limits.primary, limits.secondary]) {
     if (!w || typeof w.usedPercent !== 'number' || !Number.isFinite(w.usedPercent)) continue;
     const value = { used: w.usedPercent, resets_at: w.resetsAt == null ? null : c.iso(w.resetsAt) };
@@ -17,8 +36,43 @@ function parseUsage(response) {
     if (w.windowDurationMins === 300) five_hour = value;
     if (w.windowDurationMins === 10080) week = value;
   }
-  if (!five_hour && !week) throw new Error('no usage windows');
-  return { five_hour, week, ...(limits.planType ? { plan_type: limits.planType } : {}), ...(limits.rateLimitReachedType != null ? { reached: true } : {}) };
+  if (!five_hour && !week && !allowEmpty) return null;
+  const quota_bucket = forcedBucket || classifyBucket(limits.limitId, limits.limitName);
+  return { five_hour, week, ...(limits.planType ? { plan_type: limits.planType } : {}), ...(limits.rateLimitReachedType != null ? { reached: true } : {}), quota_bucket };
+}
+function parseUsage(response) {
+  const res = response?.result;
+  if (response?.error || !res || (!res.rateLimits && !res.rateLimitsByLimitId)) throw new Error('invalid Codex usage response');
+  const hasAllowed = Object.hasOwn(res, 'ordinaryUsageAllowed') && (typeof res.ordinaryUsageAllowed === 'boolean' || res.ordinaryUsageAllowed === null);
+  const byId = res.rateLimitsByLimitId && typeof res.rateLimitsByLimitId === 'object' ? res.rateLimitsByLimitId : null;
+  let ordinarySnap = null;
+  if (byId && Object.hasOwn(byId, 'codex') && byId.codex && typeof byId.codex === 'object') ordinarySnap = byId.codex;
+  else if (res.rateLimits && classifyBucket(res.rateLimits.limitId, res.rateLimits.limitName) === 'ordinary') ordinarySnap = res.rateLimits;
+  else if (byId) {
+    for (const snap of Object.values(byId)) {
+      if (snap && classifyBucket(snap.limitId, snap.limitName) === 'ordinary') { ordinarySnap = snap; break; }
+    }
+  }
+  let selected = null;
+  if (ordinarySnap) {
+    selected = parseProbeSnapshot(ordinarySnap, 'ordinary', hasAllowed);
+  } else {
+    const single = parseProbeSnapshot(res.rateLimits);
+    if (single && single.quota_bucket === 'unknown') selected = single;
+    if (!selected && byId) {
+      for (const snap of Object.values(byId)) {
+        const parsed = parseProbeSnapshot(snap);
+        if (parsed && parsed.quota_bucket === 'unknown') { selected = parsed; break; }
+      }
+    }
+    if (!selected && hasAllowed) {
+      const fallbackBucket = res.rateLimits ? classifyBucket(res.rateLimits.limitId, res.rateLimits.limitName) : 'unknown';
+      selected = { five_hour: null, week: null, quota_bucket: fallbackBucket === 'ordinary' ? 'ordinary' : fallbackBucket };
+    }
+  }
+  if (!selected) throw new Error('no usage windows');
+  if (hasAllowed) selected.ordinary_allowed = res.ordinaryUsageAllowed;
+  return selected;
 }
 // TOML basic string. JSON.stringify is not enough: TOML forbids raw U+007F and other control
 // characters that JSON leaves unescaped, and Codex then rejects the whole configuration.
@@ -26,7 +80,11 @@ const tomlString = value => `"${String(value).replace(/[\\"\u0000-\u001f\u007f]/
 // The whole tmux command is one argument; Linux caps one argument at 128 KiB. Shell quoting can
 // grow the overrides about fourfold, so they are measured after quoting and dropped as a whole
 // when over budget, rather than letting the session fail to start.
+// The single machine-owned private-tools bridge gets separate bounded headroom so near-limit
+// project or folder entries cannot crowd it out while staying safely below the 128 KiB cap.
 const PROJECT_OVERRIDE_BUDGET = 64 * 1024;
+const PRIVATE_BRIDGE_HEADROOM = 8 * 1024;
+const SAFE_TMUX_ARG_LIMIT = 112 * 1024;
 const quotedLength = value => Buffer.byteLength(`'${String(value).replace(/'/g, `'\\''`)}'`, 'utf8') + 1;
 // Why Codex skips a server, or null. Shared by the launch and the project tools screen.
 function codexEntryReason(name, entry) {
@@ -142,7 +200,159 @@ function internalAgentSource(session) {
     }
   };
 }
+const { createManagedTurnHelpers } = require('./managed-turn');
 const lastAside = text => text.split('\n').map(x => x.trim()).filter(Boolean).pop();
+const validEffort = value => typeof value === 'string' && value.trim() ? value.trim() : null;
+const normalizeText = value => String(value ?? '').replace(/\r\n/g, '\n').trim();
+function extractUserTexts(row) {
+  const p = row?.payload;
+  if (row?.type === 'event_msg' && p?.type === 'user_message' && typeof p.message === 'string') return [p.message];
+  if (row?.type === 'event_msg' && p?.type === 'item_completed' && p.item?.type === 'UserMessage' && Array.isArray(p.item.content)) {
+    return p.item.content.filter(part => ['text', 'input_text'].includes(part?.type) && typeof part.text === 'string').map(part => part.text);
+  }
+  if (row?.type === 'response_item' && p?.type === 'message' && p?.role === 'user') {
+    const content = p.content;
+    const parts = typeof content === 'string' ? [content] : Array.isArray(content) ? content.map(x => typeof x === 'string' ? x : x?.text || '') : [];
+    return parts.filter(t => typeof t === 'string' && t && !t.startsWith('# AGENTS.md') && !t.startsWith('<environment_context>'));
+  }
+  return [];
+}
+function matchesInput(texts, target) {
+  const needle = normalizeText(target);
+  if (!needle) return false;
+  return texts.some(t => normalizeText(t) === needle);
+}
+async function scanRollout(file) {
+  const data = await fs.promises.readFile(file).catch(() => null);
+  if (!data || !data.length) return { endOffset: 0, records: [] };
+  const lastNl = data.lastIndexOf(0x0a);
+  if (lastNl < 0) return { endOffset: 0, records: [] };
+  const endOffset = lastNl + 1, records = [];
+  let start = 0;
+  while (start < endOffset) {
+    const nl = data.indexOf(0x0a, start);
+    if (nl < 0 || nl >= endOffset) break;
+    const raw = data.subarray(start, nl).toString('utf8').trim();
+    if (raw) {
+      try { records.push({ row: JSON.parse(raw), start, end: nl + 1 }); } catch {}
+    }
+    start = nl + 1;
+  }
+  return { endOffset, records };
+}
+function getPaneBaselineOffset(session) {
+  const b = session?.pane_baseline;
+  if (typeof b === 'number' && Number.isFinite(b) && b >= 0) return b;
+  if (b && typeof b === 'object') {
+    if (b.generation != null && session.pane_generation != null && b.generation !== session.pane_generation) return 0;
+    if (typeof b.offset === 'number' && Number.isFinite(b.offset) && b.offset >= 0) return b.offset;
+  }
+  return 0;
+}
+function extractModelEvidence(records, session, event, prevUsageOffset) {
+  const baselineOffset = getPaneBaselineOffset(session);
+  const turnId = event['turn-id'] || event.turn_id || null;
+  const contexts = [];
+  for (const rec of records) {
+    const p = rec.row?.payload;
+    if (rec.row?.type !== 'turn_context' || typeof p?.model !== 'string' || !p.model) continue;
+    contexts.push({
+      turn_id: typeof p.turn_id === 'string' && p.turn_id ? p.turn_id : null,
+      model: p.model,
+      effort: validEffort(p.effort) || validEffort(p.collaboration_mode?.reasoning_effort) || validEffort(p.collaboration_mode?.settings?.reasoning_effort) || null,
+      start: rec.start,
+      end: rec.end,
+    });
+  }
+  let completed = null;
+  if (turnId) {
+    for (const tc of contexts) {
+      if (tc.turn_id === turnId && tc.start >= baselineOffset) completed = tc;
+    }
+  } else {
+    const windowStart = Math.max(prevUsageOffset || 0, baselineOffset);
+    const fresh = contexts.filter(tc => tc.start >= windowStart);
+    if (fresh.length) {
+      const freshStarted = [];
+      const freshCompleted = new Set();
+      let completedWithoutId = false;
+      let trailingAfterComplete = false;
+      for (const rec of records) {
+        if (rec.start < windowStart) continue;
+        const row = rec.row, p = row?.payload || {};
+        if (row?.type === 'event_msg' && p.type === 'task_started') {
+          if (typeof p.turn_id === 'string' && p.turn_id) freshStarted.push(p.turn_id);
+          if (completedWithoutId) trailingAfterComplete = true;
+        } else if (row?.type === 'turn_context') {
+          if (completedWithoutId) trailingAfterComplete = true;
+        } else if (row?.type === 'event_msg' && p.type === 'task_complete') {
+          if (typeof p.turn_id === 'string' && p.turn_id) freshCompleted.add(p.turn_id);
+          else completedWithoutId = true;
+        }
+      }
+      const ids = new Set([...fresh.map(tc => tc.turn_id).filter(Boolean), ...freshStarted]);
+      if (ids.size === 1) {
+        const [onlyId] = ids;
+        if (freshCompleted.has(onlyId)) completed = fresh[fresh.length - 1];
+      } else if (ids.size === 0 && fresh.length === 1 && completedWithoutId && !trailingAfterComplete) {
+        completed = fresh[0];
+      }
+    }
+  }
+  if (!completed) return null;
+  // Older machine records kept the launch arguments but had no model field.
+  const modelFlag = Array.isArray(session.command) && session.command[0] === 'codex'
+    ? session.command.indexOf('-m')
+    : -1;
+  const assignedModel = session.model || (modelFlag >= 0 ? session.command[modelFlag + 1] : null);
+  let source_effort = null;
+  if (typeof assignedModel === 'string' && assignedModel) {
+    for (const tc of contexts) {
+      if (tc.end <= completed.end && tc.model === assignedModel && tc.effort) source_effort = tc.effort;
+    }
+  }
+  return { model: completed.model, effort: completed.effort, source_effort };
+}
+function correlateSubmission(records, boundary) {
+  const offset = typeof boundary.offset === 'number' && boundary.offset >= 0 ? boundary.offset : 0;
+  const createdMs = boundary.created_at ? Date.parse(boundary.created_at) : NaN;
+  const requireAfterCreated = Boolean(boundary.was_unbound || (offset === 0 && Number.isFinite(createdMs)));
+  let currentTurnId = null, pendingMatch = false, matchedTurnId = null;
+  const turnStates = new Map();
+  for (const rec of records) {
+    const row = rec.row, p = row?.payload || {};
+    if (row?.type === 'event_msg' && p.type === 'task_started' && typeof p.turn_id === 'string' && p.turn_id) {
+      currentTurnId = p.turn_id;
+      if (!turnStates.has(currentTurnId)) turnStates.set(currentTurnId, 'running');
+      if (pendingMatch && !matchedTurnId) { matchedTurnId = currentTurnId; pendingMatch = false; }
+    } else if (row?.type === 'turn_context' && typeof p.turn_id === 'string' && p.turn_id) {
+      if (!currentTurnId) currentTurnId = p.turn_id;
+      if (!turnStates.has(p.turn_id)) turnStates.set(p.turn_id, 'running');
+      if (pendingMatch && !matchedTurnId) { matchedTurnId = p.turn_id; pendingMatch = false; }
+    } else if (rec.start >= offset) {
+      const rowMs = typeof row?.timestamp === 'string' ? Date.parse(row.timestamp) : NaN;
+      const timeOk = !requireAfterCreated || (Number.isFinite(createdMs) && Number.isFinite(rowMs) && rowMs > createdMs);
+      if (timeOk && (p.type !== 'item_completed' || p.turn_id === currentTurnId)) {
+        const texts = extractUserTexts(row);
+        if (texts.length && !matchedTurnId && matchesInput(texts, boundary.text)) {
+          if (currentTurnId) matchedTurnId = currentTurnId;
+          else pendingMatch = true;
+        }
+      }
+    }
+    if (row?.type === 'event_msg' && p.type === 'task_complete') {
+      const tid = (typeof p.turn_id === 'string' && p.turn_id) || currentTurnId;
+      if (tid) turnStates.set(tid, 'done');
+      if (tid === currentTurnId || !p.turn_id) currentTurnId = null;
+    } else if (row?.type === 'event_msg' && p.type === 'turn_aborted') {
+      const tid = (typeof p.turn_id === 'string' && p.turn_id) || currentTurnId;
+      if (tid) turnStates.set(tid, 'aborted');
+      if (tid === currentTurnId || !p.turn_id) currentTurnId = null;
+    }
+  }
+  if (!matchedTurnId) return { id: boundary.id, state: 'running', turn_id: null };
+  return { id: boundary.id, state: turnStates.get(matchedTurnId) || 'running', turn_id: matchedTurnId };
+}
 module.exports = {
   internalAgentSource,
   recognizePane: text => text.includes('Codex'),
@@ -178,6 +388,52 @@ module.exports = {
   asideArgv(input, context) { return ['codex', 'exec', ...(input.access === 'full' ? ['--dangerously-bypass-approvals-and-sandbox'] : ['-s', 'read-only']), '--json', '-m', input.model, ...(input.effort ? ['-c', `model_reasoning_effort=${input.effort}`] : []), ...context.servers.flatMap(name => ['-c', `mcp_servers.${/^[A-Za-z0-9_-]+$/.test(name) ? name : JSON.stringify(name)}.enabled=false`]), '--disable', 'apps', input.mode, input.from, '-']; },
   loginCommand() { return ['codex', 'login', '--device-auth']; },
   parseLogin(pane) { const url = pane.match(/https:\/\/auth\.openai\.com\/[^\s]+/)?.[0] || null; const code = pane.match(/\b[A-Z0-9]{4}-[A-Z0-9]{4,}\b/)?.[0] || null; return url && code ? { url, code, wantsCode: false } : null; },
+  async submissionBoundary(session, text, id, managed) {
+    const threadId = session.codex_thread_id || null;
+    const file = threadId ? (session.source_transcript || await this.findTranscript(session, session.account_dir)) : null;
+    let offset = 0;
+    if (file && managed?.file === file && Number.isInteger(managed.boundary_offset)) {
+      offset = managed.boundary_offset;
+    } else if (file) {
+      const data = await fs.promises.readFile(file).catch(() => null);
+      if (data && data.length) {
+        const lastNl = data.lastIndexOf(0x0a);
+        if (lastNl >= 0) offset = lastNl + 1;
+      }
+    }
+    const now = new Date().toISOString();
+    const boundary = {
+      id: id || crypto.randomUUID(),
+      text: String(text ?? ''),
+      created_at: now,
+      pane_generation: session.pane_generation ?? null,
+      thread_id: threadId,
+      transcript_path: file || null,
+      offset,
+      unbound: !(threadId && file),
+      was_unbound: !(threadId && file),
+      state: 'running',
+      turn_id: null,
+      bound_at: threadId && file ? now : null,
+    };
+    session.protected_submit = boundary;
+    return boundary;
+  },
+  async submissionOutcome(session) {
+    const sub = session?.protected_submit;
+    if (!sub || sub.pane_generation !== (session.pane_generation ?? null)) return null;
+    if (sub.unbound) return { id: sub.id, state: sub.state || 'running' };
+    const file = sub.transcript_path || session.source_transcript || await this.findTranscript(session, session.account_dir);
+    if (!file) return { id: sub.id, state: sub.state || 'running' };
+    const { records } = await scanRollout(file);
+    const correlated = correlateSubmission(records, sub);
+    sub.state = correlated.state;
+    if (correlated.turn_id) sub.turn_id = correlated.turn_id;
+    return {
+      id: correlated.id, state: correlated.state,
+      ...(correlated.state === 'running' && correlated.turn_id ? { consumed: true } : {}),
+    };
+  },
   async onTurnEnded(session, event) {
     const threadId = event['thread-id'] || event.thread_id;
     if (!session.codex_thread_id) {
@@ -186,28 +442,76 @@ module.exports = {
       session.codex_thread_id = threadId;
       session.source_transcript = await this.findTranscript(session, session.account_dir);
       if (!session.source_transcript) { delete session.codex_thread_id; return { ignored: true }; }
+      if (session.protected_submit?.unbound && session.protected_submit.pane_generation === (session.pane_generation ?? null)) {
+        session.protected_submit.unbound = false;
+        session.protected_submit.thread_id = session.codex_thread_id;
+        session.protected_submit.transcript_path = session.source_transcript;
+        session.protected_submit.offset = 0;
+        session.protected_submit.bound_at = new Date().toISOString();
+      }
     }
     if (threadId && session.codex_thread_id !== threadId) return { ignored: true };
     const file = session.source_transcript || await this.findTranscript(session, session.account_dir);
     if (!file) return {};
-    const data = await fs.promises.readFile(file).catch(() => Buffer.alloc(0));
-    const start = Math.min(session.usage_offset || 0, data.length), chunk = data.subarray(start).toString('utf8'), end = chunk.lastIndexOf('\n');
-    if (end < 0) return {};
-    const complete = chunk.slice(0, end + 1); session.usage_offset = start + Buffer.byteLength(complete);
-    let reading = null; for (const line of complete.trimEnd().split('\n')) reading = this.usageFrom(line) || reading;
-    return { reading };
+    const { endOffset, records } = await scanRollout(file);
+    if (endOffset <= 0) return {};
+    const prevOffset = Math.min(session.usage_offset || 0, endOffset);
+    const usageStart = Math.max(prevOffset, getPaneBaselineOffset(session));
+    let latestOrdinary = null, latestUnknown = null;
+    for (const rec of records) {
+      if (rec.start < usageStart) continue;
+      const r = this.usageFrom(rec.row);
+      if (!r) continue;
+      if (r.quota_bucket === 'ordinary') latestOrdinary = r;
+      else if (r.quota_bucket === 'unknown') latestUnknown = r;
+    }
+    session.usage_offset = endOffset;
+    const reading = latestOrdinary || latestUnknown || null;
+    const model_evidence = extractModelEvidence(records, session, event, prevOffset);
+    let submission = null;
+    if (session.protected_submit && !session.protected_submit.unbound && session.protected_submit.pane_generation === (session.pane_generation ?? null)) {
+      const correlated = correlateSubmission(records, session.protected_submit);
+      session.protected_submit.state = correlated.state;
+      if (correlated.turn_id) session.protected_submit.turn_id = correlated.turn_id;
+      submission = { id: correlated.id, state: correlated.state };
+    }
+    return {
+      reading,
+      ...(model_evidence ? { model_evidence } : {}),
+      ...(submission ? { submission } : {}),
+    };
+  },
+  async launchContext(service, input, session) {
+    const cwd = session.primary_worktree || session.worktree;
+    const stopLaunch = await require('./stop-launch').prepareStop({
+      root: c.root, session: session.name, cwd, trust: projectTrust(session, cwd),
+      env: { ...process.env, ...loginEnv(session.account_dir) },
+    });
+    return { stopLaunch };
   },
   command(input, session, worktree, context) {
-    const trust = `projects={${JSON.stringify(worktree)}={trust_level="${session.project_lead === true ? 'untrusted' : 'trusted'}"}}`;
+    const trust = projectTrust(session, worktree);
     const notify = `notify=[${JSON.stringify(path.join(c.root, 'machine', 'hook.sh'))},"codex",${JSON.stringify(session.name)}]`;
     const access = ['reviewer', 'researcher'].includes(input.role) ? ['-s', 'read-only', '-a', 'never'] : session.codex_mode === 'unrestricted' && !session.project_lead ? ['--dangerously-bypass-approvals-and-sandbox'] : ['-s', 'workspace-write', '-a', 'never', '-c', 'sandbox_workspace_write.network_access=true'];
     // No startup update menu: it waits for a keypress no one sends (the tmux pane is unattended).
-    const argv = ['codex', ...access, '-c', notify, '-c', trust, '-c', 'check_for_update_on_startup=false', ...(input.model ? ['-m', input.model] : []), ...(session.effort ? ['-c', `model_reasoning_effort=${session.effort}`] : [])];
+    const stop = context?.stopLaunch;
+    const hookArgs = stop?.mode === 'structured-stop' ? stop.args : stop?.mode === 'legacy' ? ['-c', notify] : [];
+    const argv = ['codex', ...access, ...hookArgs, '-c', trust, '-c', 'check_for_update_on_startup=false', ...(input.model ? ['-m', input.model] : [])];
+    if (session.effort) {
+      const effort = /^(none|minimal|low|medium|high|xhigh|max|ultra|persistent)$/.test(session.effort)
+        ? session.effort
+        : tomlString(session.effort);
+      argv.push('-c', `model_reasoning_effort=${effort}`);
+    }
     if (Number.isInteger(session.compaction_limit)) argv.push('-c', `model_auto_compact_token_limit=${session.compaction_limit}`);
     const projectStart = argv.length;
     const { args, warnings, tooLarge } = codexOverrides(context?.tools ? context.mcp : null, { ...context, primaryWorktree: session.primary_worktree });
     const extras = context?.tools ? context.extraServers || [] : [];
     const folderNames = [];
+    const baseArgvBytes = argv.reduce((sum, value) => sum + quotedLength(value), 0)
+      + (context?.resume ? quotedLength('resume') + quotedLength(session.codex_thread_id) : 0);
+    let projectBytes = args.reduce((sum, value) => sum + quotedLength(value), 0);
+    let privateBridgeAdded = false;
     {
       for (const extra of extras) {
         const reason = codexEntryReason(extra.name, extra.entry);
@@ -216,11 +520,21 @@ module.exports = {
         const folderArgs = folder.args;
         if (context.wsl && extra.windows) { const index = folderArgs.findIndex(arg => arg.startsWith(`mcp_servers.project_${extra.name}.env_vars=`)); if (index >= 0) folderArgs[index] = `mcp_servers.project_${extra.name}.env_vars=["WHEELCHAIR_WINDOWS_PROJECT","WSLENV"]`; }
         if (extra.folder === 'bridge') folderArgs.push('-c', `mcp_servers.project_${extra.name}.tool_timeout_sec=260`);
-        if (folder.tooLarge || [...args, ...folderArgs].reduce((sum, value) => sum + quotedLength(value), 0) > PROJECT_OVERRIDE_BUDGET) {
+        const extraBytes = folderArgs.reduce((sum, value) => sum + quotedLength(value), 0);
+        const isPrivateBridge = Boolean(extra && extra[PRIVATE_TOOLS_MARKER] === true && extra.name === PRIVATE_TOOLS_RESERVED && extra.folder === 'bridge');
+        if (isPrivateBridge && !privateBridgeAdded) {
+          if (folder.tooLarge || extraBytes > PRIVATE_BRIDGE_HEADROOM || baseArgvBytes + projectBytes + extraBytes > SAFE_TMUX_ARG_LIMIT) {
+            warnings.push({ names: [extra.name], text: `tool ${extra.name}: left out on Codex: over Codex's launch size limit` });
+            continue;
+          }
+          args.push(...folderArgs); folderNames.push(extra); privateBridgeAdded = true;
+          continue;
+        }
+        if (folder.tooLarge || projectBytes + extraBytes > PROJECT_OVERRIDE_BUDGET) {
           warnings.push({ names: [extra.name], text: `tool ${extra.name}: left out on Codex: over Codex's launch size limit` });
           continue;
         }
-        args.push(...folderArgs); folderNames.push(extra);
+        args.push(...folderArgs); folderNames.push(extra); projectBytes += extraBytes;
       }
     }
     argv.push(...args);
@@ -229,13 +543,34 @@ module.exports = {
     for (let i = projectStart + 1; i < argv.length; i += 2) redactions.push(i);
     const names = context?.tools && !tooLarge ? Object.keys(context.mcp?.servers || {}).filter(name => { const entry = Object.hasOwn(context.replaceEntries || {}, name) ? context.replaceEntries[name] : context.mcp.servers[name]; return entry !== null && !codexEntryReason(name, entry); }) : [];
     if (context?.resume) argv.push('resume', session.codex_thread_id);
-    return { argv, warnings, redactions, loaded: [...c.loadedTools(names, context?.mcp, context?.mount, context?.replaceEntries), ...folderNames.map(extra => ({ name: extra.name, windows: !!extra.windows, wrapped: !!extra.wrapped, unity: !!extra.unity }))] };
+    return { argv, warnings, redactions, ...(stop?.mode === 'structured-stop' ? { hook_transport: 'structured-stop' } : {}), loaded: [...c.loadedTools(names, context?.mcp, context?.mount, context?.replaceEntries), ...folderNames.map(extra => ({ name: extra.name, windows: !!extra.windows, wrapped: !!extra.wrapped, unity: !!extra.unity }))] };
   },
   firstMessage(input, promptPath) { const first = input.brief || input.first_message || ''; return `[wc:role] Role: ${input.role}\nRead ${promptPath} before responding: it holds your role rules and card rules. Read it again only if it is no longer in your context.\n\n${first}`; },
-  readyText(session, pane) { return pane.includes('Ask Codex to do anything'); }, answerPrompts() { return null; },
+  readyText(session, pane) {
+    if (hookReviewOverlay(pane) || !pane.includes('Ask Codex to do anything')) {
+      startupComposerSince.delete(session);
+      return false;
+    }
+    if (session.hook_transport !== 'structured-stop' || !['starting', 'stuck'].includes(session.status)) return true;
+    // Codex paints the composer under its initial splash before it can draw hook review.
+    const loaded = /^\s*permissions:\s+\S/m.test(pane) || /^\s+\S.* · (?:~\/|\/)\S/m.test(pane);
+    if (!loaded) {
+      startupComposerSince.delete(session);
+      return false;
+    }
+    const since = startupComposerSince.get(session);
+    if (since !== undefined) return Date.now() - since >= 400;
+    startupComposerSince.set(session, Date.now());
+    return false;
+  },
+  answerPrompts(session, pane) {
+    if (!hookReviewOverlay(pane)) return null;
+    startupComposerSince.delete(session);
+    return { keys: ['Escape'] };
+  },
   async findTranscript(session, dir) { if (!session.codex_thread_id) return null; const find = async directory => { for (const entry of await fs.promises.readdir(directory, { withFileTypes: true }).catch(() => [])) { const file = path.join(directory, entry.name); if (entry.isDirectory()) { const hit = await find(file); if (hit) return hit; } else if (entry.name.endsWith(`-${session.codex_thread_id}.jsonl`)) return file; } return null; }; return find(path.join(dir || usual(), 'sessions')); },
   hookEvent(raw) { return raw.type === 'agent-turn-complete' ? { ...raw, type: 'turn-ended' } : null; },
-  usageFrom(source) { let raw = source; if (typeof raw === 'string') { try { raw = JSON.parse(raw); } catch { return null; } } const limits = raw?.payload?.rate_limits; if (!limits) return null; let five_hour = null, week = null; for (const w of [limits.primary, limits.secondary]) { if (!w || typeof w.used_percent !== 'number') continue; const v = { used: w.used_percent, resets_at: c.iso(w.resets_at) }; if (w.window_minutes === 300) five_hour = v; if (w.window_minutes === 10080) week = v; } if (!five_hour && !week) return null; return { at: c.iso(raw.timestamp) || new Date().toISOString(), five_hour, week, ...(limits.plan_type ? { plan_type: limits.plan_type } : {}), ...(limits.rate_limit_reached_type != null ? { reached: true } : {}) }; },
+  usageFrom(source) { let raw = source; if (typeof raw === 'string') { try { raw = JSON.parse(raw); } catch { return null; } } const limits = raw?.payload?.rate_limits; if (!limits) return null; let five_hour = null, week = null; for (const w of [limits.primary, limits.secondary]) { if (!w || typeof w.used_percent !== 'number') continue; const v = { used: w.used_percent, resets_at: c.iso(w.resets_at) }; if (w.window_minutes === 300) five_hour = v; if (w.window_minutes === 10080) week = v; } if (!five_hour && !week) return null; const quota_bucket = classifyBucket(limits.limit_id, limits.limit_name); return { at: c.iso(raw.timestamp) || new Date().toISOString(), five_hour, week, ...(limits.plan_type ? { plan_type: limits.plan_type } : {}), ...(limits.rate_limit_reached_type != null ? { reached: true } : {}), quota_bucket }; },
   versionObservation(r) {
     const match = (r?.stdout || '').trim().match(/^codex-cli (.*)$/);
     return match && c.strictSemver(match[1]) ? 'ready' : null;
@@ -252,4 +587,8 @@ module.exports = {
     });
   },
   seed(dir, id) { c.seed(dir, usual(), 'AGENTS.md', 'codex', id); },
+  ...require('./stop-evidence').createStopEvidence({ usual, extractModelEvidence }),
+  ...createManagedTurnHelpers({
+    usageFrom: source => module.exports.usageFrom(source),
+  }),
 };

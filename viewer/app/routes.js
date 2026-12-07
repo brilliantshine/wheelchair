@@ -7,7 +7,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 // Spec "Security" and "Views": browser and machine callback HTTP routes.
 const { appError, normalizeProjectPath } = require('./state.js');
-const { publicSession } = require('./sessions.js');
+const { publicQueues, publicSession } = require('./sessions.js');
 const { discoverSlug, findSlug } = require('./views.js');
 const settings = require('./settings.js');
 const cards = require('./cards.js');
@@ -21,6 +21,7 @@ const { guard, special, visible } = require('./assistant.js');
 const projectLead = require('./project-lead.js');
 const multiRepo = require('./multi-repo.js');
 const { privateFields: privateCompletionFields } = require('./completion-merges.js');
+const { serializeChatJson } = require('./chat-cache.js');
 const UPLOAD_LIMIT = 25 * 1024 * 1024;
 const HTML_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox";
 const HTML_HEADERS = { 'content-type': 'text/html; charset=utf-8', 'x-content-type-options': 'nosniff', 'content-security-policy': HTML_CSP };
@@ -38,15 +39,27 @@ async function readBody(request) {
 }
 
 function send(response, status, body) {
-  const packages = require('./packages.js');
   response.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
   });
-  response.end(JSON.stringify(body, (key, value) => {
-    if (privateCompletionFields.has(key) || packages.privateFields.has(key) || key === '_assistant_notices' || key === '_assistant_notice_episodes' || value?.source === 'consultation') return undefined;
-    return Array.isArray(value) ? value.filter(entry => entry?.source !== 'consultation') : value;
-  }));
+  response.end(serializeChatJson(body));
+}
+
+function sendConditionalChat(response, chatResponse) {
+  if (chatResponse.status === 304) {
+    response.writeHead(304, {
+      etag: chatResponse.etag,
+      'cache-control': 'no-store',
+    });
+    return response.end();
+  }
+  response.writeHead(200, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    etag: chatResponse.etag,
+  });
+  return response.end(chatResponse.bodyBytes);
 }
 
 async function handle(hub, request, response, url, machineAuthenticated) {
@@ -249,15 +262,18 @@ async function handle(hub, request, response, url, machineAuthenticated) {
 async function upload(hub, request, response, url, id) {
   const length = request.headers['content-length'];
   if (typeof length !== 'string' || !/^\d+$/.test(length) || Number(length) > UPLOAD_LIMIT) throw appError(413, 'missing or oversized content-length');
+  const name = url.searchParams.get('name') || '';
+  if (require('../pages/credential-guard.js').containsCredential(name)) throw appError(400, 'Remove the credential from the attachment name before uploading.');
   const thread = await hub.withThread(id, async () => {
     const current = await hub.thread(id);
     require('./handoff.js').refuseFrozen(hub, current);
+    if (!current.assistant) await settings.projectAdmission(hub, current.machine, current.project);
     const lead = current.sessions.find((session) => session.role === 'lead' && session.live);
-    if (current.archived || (!lead && !require('./threads.js').isUnopenedStub(hub, current))) throw appError(409, 'no live lead or thread is archived');
+    if (current.archived || (!lead && !require('./threads.js').isUnopenedStub(hub, current) && !(await require('./live-restart.js').canAcceptHeldInput(hub, current)))) throw appError(409, 'no live lead or thread is archived');
     hub.uploadsInFlight.set(id, (hub.uploadsInFlight.get(id) || 0) + 1);
     return current;
   });
-  const query = new URLSearchParams({ thread_id: id, name: url.searchParams.get('name') || '', vouched: '1' });
+  const query = new URLSearchParams({ thread_id: id, name, vouched: '1' });
   try {
     const result = await hub.client.stream(thread.machine, `/v1/uploads?${query}`, 'POST', request);
     const chunks = [];
@@ -301,7 +317,9 @@ async function removeProject(hub, body) {
   const key = settings.projectKey(machine, path);
   await hub.withProject(key, async () => {
     if (hub.removingProjects.has(key)) throw appError(409, 'This project is already being removed');
-    hub.removingProjects.add(key);
+    await settings.withProjectDispatch(hub, machine, path, () => {
+      hub.removingProjects.add(key);
+    });
     require('./consultation.js').projectRemoving(hub, key);
   });
   try {
@@ -333,7 +351,12 @@ async function removeProject(hub, body) {
       if (!settings.isDisconnected(value, machine, path)) value.disconnected_projects.push({ machine, path });
     });
     return { status: 200, body: { ok: true, machine, path, archived } };
-  } finally { hub.removingProjects.delete(key); }
+  } finally {
+    await settings.withProjectDispatch(hub, machine, path, () => {
+      hub.removingProjects.delete(key);
+    });
+    setImmediate(() => require('./live-restart.js').reconcileProject(hub, key).catch(() => {}));
+  }
 }
 
 async function pickerMachineName(hub, machine) {
@@ -406,7 +429,7 @@ async function newThread(hub, machine) {
     }
   }
   const matching = [];
-  for (const thread of await hub.allThreads()) {
+  for (const thread of await hub.pollingThreads()) {
     const entry = thread.machine === machine ? known : await hub.state.resolveMachine(machines, thread.machine);
     if (!special(thread) && entry === known) matching.push(thread);
   }
@@ -524,6 +547,15 @@ async function handleSettings(hub, request, response, url, bits, body) {
     if (request.method === 'POST') { const result = await diagramSensitivity.write(hub, body); return send(response, result.status, result.body); }
   }
   if (bits[1] === 'revision' && bits.length === 2 && request.method === 'GET') return send(response, 200, hub.settingsRevisions());
+  if (bits[1] === 'projects' && bits.length === 2 && request.method === 'GET') {
+    const settings_revision = hub.settingsRevisions().settings;
+    const value = await settings.load(hub);
+    const { multi_repo_projects, project_verification, project_repo_law, project_pr_ci_wait,
+      project_ci_seen, default_project_folder, saved_dirs, disconnected_projects } = value;
+    return send(response, 200, { settings_revision, multi_repo_projects, project_verification,
+      project_repo_law, project_pr_ci_wait, project_ci_seen, default_project_folder, saved_dirs,
+      disconnected_projects });
+  }
   if (bits.length === 1 && request.method === 'GET') {
     const settings_revision = hub.settingsRevisions().settings;
     return send(response, 200, { ...await settings.describe(hub), reserved_provider: await reservedLabel(hub, await settings.load(hub)), settings_revision });
@@ -921,7 +953,8 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
 
 
 async function listThreads(hub, lean = true, options = {}) {
-    const rawVisible = await visible(hub, await hub.allThreads());
+    const { POLLING_FACTS } = require('./polling.js');
+    const rawVisible = await visible(hub, lean ? await hub.pollingThreads() : await hub.allThreads());
     const rawById = new Map(rawVisible.map((thread) => [thread.id, thread]));
     const allVisible = rawVisible.filter((thread) => !threadsModule.isUnlinkedPackageStub(thread, rawById));
     const selected = typeof options.include === 'function' ? allVisible.filter(options.include) : allVisible;
@@ -937,24 +970,30 @@ async function listThreads(hub, lean = true, options = {}) {
       machineKeys.set(machine, await projectLead.machineKey(hub, registry, machine) || machine);
     }
     const all = await Promise.all(toRefresh.map(async (thread) => {
-      let current = await hub.readSnapshot(thread.id, { locked: false });
+      let current = thread;
+      if (hub.state.listRecordChanged(thread)) {
+        try { current = await (lean ? hub.pollingThread(thread.id) : hub.threadSnapshot(thread.id)); }
+        catch (error) { if (error.status === 404) return null; throw error; }
+      }
+      if (!current.provider && current.cli && current.sessions?.length) current = await hub.migrateListSnapshot(current);
       const slug = await discoverSlug(current, hub);
       if (slug) {
-        const persisted = await require('./views.js').recordSlug(hub, structuredClone(current), slug);
-        if (persisted) current = await hub.readSnapshot(thread.id, { locked: false });
-        else current = { ...current, slug };
+        const candidate = { id: current.id, worktree: multiRepo.primaryRepo(current).worktree };
+        const result = await require('./views.js').recordSlug(hub, candidate, slug, { returnRecord: true, lean });
+        current = result.persisted ? result.record : { ...current, slug };
       }
-      const planStatus = current.slug ? await require('./views.js').currentStatus(hub, current) : null;
+      const planStatus = current.slug ? await require('./views.js').currentStatus(hub, current, { list: true }) : null;
       return { ...thread, ...current, _planStatus: planStatus };
     }));
-    for (const thread of all) require('./remote-plan.js').refresh(hub, thread);
+    const refreshed = all.filter(Boolean);
+    for (const thread of refreshed) require('./remote-plan.js').refresh(hub, thread);
     // `?view=list` is what the pages poll: each thread's summary without its history
     // (cards, sent messages, briefs), which is most of the bytes and none of the list.
 
-    const visibility = await require('./boards.js').threadListVisibility(hub, registry, all);
-    const byId = new Map(all.map(t => [t.id, t]));
+    const visibility = await require('./boards.js').threadListVisibility(hub, registry, refreshed);
+    const byId = new Map(refreshed.map(t => [t.id, t]));
     const packages = require('./packages.js');
-    return selected.map(({ id }) => byId.get(id)).map((record) => {
+    return selected.map(({ id }) => byId.get(id)).filter(Boolean).map((record) => {
       const thread = { ...record, ...visibility.get(record.id), ...(record.asides ? { asides: record.asides.map(require('./asides.js').publicAside) } : {}), machine_key: machineKeys.get(record.machine) };
       const status = require('./status.js').resolveThreadStatus(thread, thread._planStatus);
       delete thread._planStatus;
@@ -962,11 +1001,20 @@ async function listThreads(hub, lean = true, options = {}) {
       for (const field of privateCompletionFields) delete thread[field];
       for (const field of packages.privateFields) delete thread[field];
       delete thread._assistant_notice_episodes;
-      if (!lean) return { ...thread, handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) };
+      delete thread._live_restart;
+      delete thread._live_restart_history;
+      delete thread._ended_restart_identities;
+      delete thread.local_run_id;
+      delete thread.private_secret_admissions;
+      delete thread.private_secret_admissions_by_delivery;
+      delete thread.private_secret_notice_keys;
+      if (!lean) return { ...thread, queues: publicQueues(thread.queues || {}), handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) };
       if (thread.package) thread.package = { title: thread.title, stopped_at: thread.package.stopped_at || null, items: packages.itemStates(thread, byId).map(i => ({ ...i, id: i.item_id, thread: i.thread_id })) };
       const { cards, sent, delivered_ids, context, pinned, archive, queues, sudo_index, uploaded_files, ...summary } = thread;
       const { activeProgress, doneBoundary, progressStage: stageOf } = require('./status.js');
-      const pStage = stageOf(activeProgress(thread, doneBoundary(thread)));
+      const facts = thread[POLLING_FACTS];
+      const pStage = facts ? facts.progress : stageOf(activeProgress(thread, doneBoundary(thread)));
+      delete summary[POLLING_FACTS];
       const progressStage = !summary.slug && pStage && ['building', 'verifying', 'verified'].includes(pStage.key) ? pStage.key : null;
       return { ...summary, status, handed_off: thread.handed_off || null, done_card: status.done, progress_stage: progressStage, sessions: thread.sessions.map(({ name, role, live, ready, turn_ended, created_at }) => ({ name, role, live, ready, turn_ended, created_at })) };
     });
@@ -981,7 +1029,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
   if (bits.length === 1 && request.method === 'POST') {
     const { _assistant_title, _initial_lane, _skip_auto_group, ...browserInput } = body;
     const thread = await hub.createThread(browserInput);
-    return send(response, 201, { ...thread, sessions: thread.sessions.map(publicSession) });
+    return send(response, 201, { ...thread, queues: publicQueues(thread.queues || {}), sessions: thread.sessions.map(publicSession) });
   }
   if (!bits[1]) throw appError(404, 'route not found');
   const id = bits[1];
@@ -1115,6 +1163,10 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return;
   }
   if (request.method === 'GET' && bits[2] === 'chat') {
+    if (typeof hub.conditionalChat === 'function') {
+      const chatResponse = await hub.conditionalChat(id, { ifNoneMatch: request.headers?.['if-none-match'] });
+      return sendConditionalChat(response, chatResponse);
+    }
     const result = await hub.chat(id);
     if (result.thread.stub) {
       const parts = threadsModule.stubParts(result.thread);
@@ -1162,11 +1214,23 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return send(response, 200, await require('./threads.js').archivedGraph(hub, id, url.searchParams.get('file'), url.searchParams.has('dir') ? url.searchParams.get('dir') : undefined));
   }
   if (request.method === 'POST' && bits[2] === 'messages') {
+    if (body.text !== undefined && body.text !== null && typeof body.text !== 'string') {
+      throw appError(400, 'message text must be a string');
+    }
+    const messageText = typeof body.text === 'string' ? body.text : '';
+    if (require('../pages/credential-guard.js').containsCredential(messageText)) {
+      throw appError(400, 'Remove the credential from your message before sending. Use a private secret request card instead.');
+    }
     const result = await hub.withThread(id, async () => {
       const thread = await hub.thread(id);
       require('./handoff.js').refuseFrozen(hub, thread);
+      if (thread.archived) throw appError(409, 'thread is archived');
+      if (!thread.assistant) await settings.projectAdmission(hub, thread.machine, thread.project);
       if (thread.project_lead) await require('./project-lead.js').guard(hub, thread);
       let lead = [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live);
+      if (!lead && !thread.project_lead && await require('./live-restart.js').canAcceptHeldInput(hub, thread)) {
+        lead = require('./live-restart.js').heldQueueTarget(thread);
+      }
       if (!lead && !thread.project_lead) throw appError(409, 'no live lead');
       if (!lead) return require('./project-lead.js').message(hub, thread, String(body.text || ''));
       if (thread.project_lead && lead.silent_wake) {
@@ -1193,6 +1257,9 @@ async function handleThreads(hub, request, response, url, bits, body) {
   }
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'stub-attachments') {
     if (!Array.isArray(body.paths) || body.paths.some(path => typeof path !== 'string' || !path.trim()) || (Object.hasOwn(body, 'done') && body.done !== true)) throw appError(400, 'invalid stub attachments');
+    if (body.paths.some(path => require('../pages/credential-guard.js').containsCredential(path))) {
+      throw appError(400, 'Remove the credential from your attachment name before saving. Use a private secret request card instead.');
+    }
     let stubSnapshot;
     const result = await hub.withThread(id, async () => {
       const thread = await hub.thread(id);
@@ -1220,9 +1287,16 @@ async function handleThreads(hub, request, response, url, bits, body) {
     if ((await hub.thread(id)).package_of) throw appError(409, 'the coordinator opens this part');
     const result = await hub.openStub(id, { start_now: body?.start_now });
     const clean = (thread) => {
-      const copy = { ...thread, ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), sessions: thread.sessions.map(publicSession) };
+      const copy = { ...thread, ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), queues: publicQueues(thread.queues || {}), sessions: thread.sessions.map(publicSession) };
       delete copy._assistant_notices;
       delete copy._assistant_notice_episodes;
+      delete copy._live_restart;
+      delete copy._live_restart_history;
+      delete copy._ended_restart_identities;
+      delete copy.local_run_id;
+      delete copy.private_secret_admissions;
+      delete copy.private_secret_admissions_by_delivery;
+      delete copy.private_secret_notice_keys;
       for (const field of privateCompletionFields) delete copy[field];
       for (const field of require('./packages.js').privateFields) delete copy[field];
       return copy;
@@ -1233,6 +1307,9 @@ async function handleThreads(hub, request, response, url, bits, body) {
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'retry-handoff') return send(response, 200, await hub.runHandoffOperation(id));
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'cancel-handoff') return send(response, 200, await hub.cancelHandoff(id));
   if (request.method === 'POST' && bits[2] === 'restart') {
+    if (body && (Object.hasOwn(body, 'expected_lead') || Object.hasOwn(body, 'attempt_id'))) {
+      return send(response, 200, await hub.liveRestartLead(id, body));
+    }
     return send(response, 201, publicSession(await hub.restartLead(id)));
   }
   if (request.method === 'POST' && bits[2] === 'archive') {
@@ -1252,8 +1329,12 @@ async function handleSessions(hub, request, response, bits, body) {
     if (!bits[1].startsWith('wc-')) throw appError(404, 'session not found');
     const thread = await hub.threadBySession(bits[1]);
     const target = hub.session(thread, bits[1]);
-    if (typeof target.brief !== 'string' || !target.brief) throw appError(404, 'brief not found');
-    return send(response, 200, { brief: target.brief });
+    let brief = typeof target.brief === 'string' && target.brief ? target.brief : null;
+    if (!brief && typeof target.brief_ref === 'string' && target.brief_ref) {
+      brief = await hub.state.readSessionBrief(thread.id, target.brief_ref);
+    }
+    if (!brief) throw appError(404, 'brief not found');
+    return send(response, 200, { brief });
   }
   if (bits[2] === 'pane' && request.method === 'GET') {
     const query = new URL(request.url, 'http://localhost').searchParams;
@@ -1275,19 +1356,40 @@ async function handleSessions(hub, request, response, bits, body) {
     const result = await hub.withThread(thread.id, async () => {
       const current = await hub.thread(thread.id);
       require('./handoff.js').refuseFrozen(hub, current);
-      const sent = await hub.call(
-        current.machine,
-        `/v1/sessions/${encoded}/keys`,
-        'POST',
-        { keys: String(body.keys || '') },
-      );
-      if (String(body.keys || '') === 'Enter' || String(body.keys || '') === 'C-m') {
+      const keys = String(body.keys || '');
+      const isSubmitKey = keys === 'Enter' || keys === 'C-m';
+      let sent;
+      try {
+        sent = await hub.call(
+          current.machine,
+          `/v1/sessions/${encoded}/keys`,
+          'POST',
+          { keys },
+        );
+      } catch (error) {
+        if (isSubmitKey) {
+          const target = hub.session(current, bits[1]);
+          if (target.managed_turn_generation !== undefined) {
+            delete target.managed_turn_generation;
+            await hub.save(current);
+          }
+        }
+        throw error;
+      }
+      if (isSubmitKey) {
         const target = hub.session(current, bits[1]);
+        if (sent?.noop === true) return sent;
+        let changed = false;
+        if (target.managed_turn_generation !== undefined) {
+          delete target.managed_turn_generation;
+          changed = true;
+        }
         if (!sent?.compacting) {
           target.turn_ended = false;
           target.turn_started_at = new Date().toISOString();
-          await hub.save(current);
+          changed = true;
         }
+        if (changed) await hub.save(current);
       }
       return sent;
     });

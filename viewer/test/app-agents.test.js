@@ -127,12 +127,12 @@ test('tree handles old leads, orphans, ordering, exclusions and cycles', () => {
 });
 
 test('agents reads stage from worktree or saved status without one', async () => {
-  const fs = require('node:fs/promises'); const os = require('node:os'); const path = require('node:path');
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'agents-stage-'));
+  const fs = require('node:fs/promises'); const { makeTemp } = require('../../test-support/run-dir'); const path = require('node:path');
+  const dir = await makeTemp('agents-stage-');
   await fs.mkdir(path.join(dir, 'docs/plans/feature'), { recursive: true });
   await fs.writeFile(path.join(dir, 'docs/plans/feature/PLAN.md'), '---\nstatus: implementing\n---\n');
   const threads = [{ id: 'worktree', slug: 'feature', worktree: dir }, { id: 'saved', slug: 'feature', project: dir, last_status: 'verifying' }, { id: 'no-slug', last_status: 'verifying' }].map((t) => ({ ...t, title: t.id, sessions: [lead()] }));
-  const hub = { allThreads: async () => threads, withThread: async (id, fn) => fn(), thread: async id => threads.find(t => t.id === id), save: async () => {}, machines: async () => ({}), state: { resolveMachine: async () => null, settings: async () => null } };
+  const hub = { allThreads: async () => threads, pollingThreads: async () => threads, withThread: async (id, fn) => fn(), thread: async id => threads.find(t => t.id === id), save: async () => {}, machines: async () => ({}), state: { resolveMachine: async () => null, settings: async () => null, withListUpdate: work => work() } };
   const result = await require('../app/agents.js').agents(hub);
   assert.deepEqual(Object.fromEntries(result.leads.map((t) => [t.thread_id, t.stage])), { worktree: 'building', saved: 'verifying', 'no-slug': null });
 });
@@ -213,4 +213,90 @@ test('agents expose verified and merged stages and null for unopened package ite
   assert.equal(result.find(t => t.thread_id === 'v').stage, 'verified');
   assert.equal(result.find(t => t.thread_id === 'm').stage, 'merged');
   assert.deepEqual(result.find(t => t.thread_id === 'c').package_items.map(i => i.stage), ['verified', 'merged', null]);
+});
+
+test('compacted sessions preserve has_brief, fallback display_title and hide private brief fields', () => {
+  const { refForBrief } = require('../app/session-briefs.js');
+  const sessions = [
+    lead({ token: 'secret' }),
+    worker('relocated', { live: false, ended_at: '2026-01-01', brief_ref: refForBrief('Derived from brief'), brief_title: 'Derived from brief' }),
+    worker('explicit', { live: false, ended_at: '2026-01-01', title: 'Explicit title', brief_ref: refForBrief('Explicit brief'), brief_title: 'Ignored' }),
+    worker('invalidref', { live: false, ended_at: '2026-01-01', brief_ref: '../escape.txt' }),
+    worker('nobrief', { live: false, ended_at: '2026-01-01' }),
+  ];
+  const t = tree(sessions);
+  assert.equal(node(t.session, 'relocated').has_brief, true);
+  assert.equal(node(t.session, 'relocated').display_title, 'Derived from brief');
+  assert.equal(node(t.session, 'explicit').has_brief, true);
+  assert.equal(node(t.session, 'explicit').display_title, 'Explicit title');
+  assert.equal(node(t.session, 'invalidref').has_brief, false);
+  assert.equal(node(t.session, 'nobrief').has_brief, false);
+  assert.equal(node(t.session, 'nobrief').display_title, 'worker');
+  const walk = (v) => {
+    if (!v || typeof v !== 'object') return;
+    for (const key of ['brief', 'brief_ref', 'brief_title', 'pending_initial', 'token']) {
+      assert.equal(Object.hasOwn(v, key), false, key);
+    }
+    Object.values(v).forEach(walk);
+  };
+  walk(t);
+});
+
+test('agents expose restart_eligible and redacted restart outcome for live root leads', () => {
+  const ready = tree([lead({ status: 'ready' })], { worktree: '/tmp/wt-ready' });
+  const startingLaunched = tree([lead({ status: 'starting', ready: false, launch_confirmed: true, turn_ended: undefined })], { worktree: '/tmp/wt-starting' });
+  const stillPreparing = tree([{ name: 'lead', role: 'lead', live: true, ready: false, status: 'starting' }], { worktree: '/tmp/wt-prep' });
+  const waiting = tree([lead({ status: 'waiting' })], { worktree: '/tmp/wt-waiting' });
+  const noWorktree = tree([lead({ status: 'ready' })]);
+  const assistant = tree([lead({ status: 'ready' })], { assistant: true, worktree: '/tmp/wt-a' });
+  const projectLead = tree([lead({ status: 'ready' })], { project_lead: true, worktree: '/tmp/wt-pl' });
+  const handedOff = tree([lead({ status: 'ready' })], { worktree: '/tmp/wt-ho', handed_off: { at: '2026-01-01', head: 'abc', stage: 'planning' } });
+  const pending = tree([lead({ status: 'ready' })], {
+    worktree: '/tmp/wt-pending',
+    _live_restart: { attempt_id: 'att-1', expected_lead: 'lead', state: 'pending', phase: 'stop_pending', replacement_token: 'secret-tok', replacement: 'lead-2' },
+  });
+  const settled = tree([lead({ name: 'lead-2', status: 'ready' })], {
+    worktree: '/tmp/wt-settled',
+    _live_restart: { attempt_id: 'att-2', expected_lead: 'lead', state: 'succeeded', replacement: 'lead-2', placement: { secret: 'x' } },
+  });
+  assert.equal(ready.restart_eligible, true);
+  assert.equal(ready.restart, null);
+  assert.equal(startingLaunched.restart_eligible, true);
+  assert.equal(stillPreparing.restart_eligible, false);
+  assert.equal(waiting.restart_eligible, false);
+  assert.equal(noWorktree.restart_eligible, false);
+  assert.equal(assistant.restart_eligible, false);
+  assert.equal(projectLead.restart_eligible, false);
+  assert.equal(handedOff.restart_eligible, false);
+  assert.equal(pending.restart_eligible, false);
+  assert.deepEqual(pending.restart, { attempt_id: 'att-1', expected_lead: 'lead', state: 'pending', replacement: 'lead-2' });
+  assert.equal(settled.restart_eligible, true);
+  assert.deepEqual(settled.restart, { attempt_id: 'att-2', expected_lead: 'lead', state: 'succeeded', replacement: 'lead-2' });
+  assert.equal(JSON.stringify(pending).includes('secret-tok'), false);
+  assert.equal(Object.hasOwn(settled.restart, 'placement'), false);
+});
+
+test('agents expose bounded public restart_history alongside latest restart outcome', () => {
+  const withHistory = tree([lead({ name: 'lead-3', status: 'ready' })], {
+    worktree: '/tmp/wt-hist',
+    _live_restart: { attempt_id: 'att-2', expected_lead: 'lead-2', state: 'pending', phase: 'stop_pending', replacement_token: 'tok-2', replacement: 'lead-3' },
+    _live_restart_history: [
+      { attempt_id: 'att-1', expected_lead: 'lead', state: 'succeeded', replacement: 'lead-2', phase: 'done', placement: { secret: 'x' }, worktree: '/tmp/secret-wt' },
+      { attempt_id: 'att-err', expected_lead: 'lead-2', state: 'failed', error: 'No slot', recovery: true, token: 'secret-tok' },
+    ],
+  });
+  assert.deepEqual(withHistory.restart, { attempt_id: 'att-2', expected_lead: 'lead-2', state: 'pending', replacement: 'lead-3' });
+  assert.deepEqual(withHistory.restart_history, [
+    { attempt_id: 'att-1', expected_lead: 'lead', state: 'succeeded', replacement: 'lead-2' },
+    { attempt_id: 'att-err', expected_lead: 'lead-2', state: 'failed', error: 'No slot', recovery: true },
+  ]);
+  for (const forbidden of ['secret-tok', 'tok-2', 'secret-wt']) {
+    assert.equal(JSON.stringify(withHistory.restart_history).includes(forbidden), false);
+  }
+  for (const item of withHistory.restart_history) {
+    assert.equal(Object.hasOwn(item, 'placement'), false);
+    assert.equal(Object.hasOwn(item, 'phase'), false);
+    assert.equal(Object.hasOwn(item, 'worktree'), false);
+    assert.equal(Object.hasOwn(item, 'token'), false);
+  }
 });

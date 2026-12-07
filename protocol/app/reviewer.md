@@ -37,8 +37,18 @@ cannot work without as a finding against its deferral.
   from the idea: solving a different problem, or reaching past the stated non-goals?
 
 Apply each lens you were given and label every finding with its lens. The scope in your
-brief says whether this is the whole Spec (round 1) or the changes since the last round in depth plus one whole-Spec
-coherence pass.
+brief says whether this is the whole Spec (before any round has completed, including round 1)
+or a change-scoped review after a completed round. For a change-scoped review, your brief
+provides a saved before/after Spec reference or an explicit diff from the input of the last
+completed review (including changes in abandoned briefs and edits made after approval, or an
+explicit changed-sections diff from saved history for legacy plans lacking recorded refs)
+and identifies the changes in the round entry. You may read unchanged Spec text and source
+code for context and evidence. Later-round findings must be caused by a change in scope
+(such as a changed rule contradicting an unchanged one) or be a check that a previous
+round's requested edit landed where the change said it did; do not run a pass over unrelated
+settled sections. Preserve your standing duty to surface concrete always-fixed problems
+(`realism.md`) if directly encountered, without using this as a reason to search unrelated
+areas.
 
 A Spec item that breaks a law rule it does not also change, or a required validation command missing from the Spec, is a finding. Cite the law file line and use the usual severity ladder; see `repo-law.md`.
 
@@ -71,8 +81,11 @@ or a variant of one, is never re-raised.
 ## The realism bar
 
 Apply the bar in `realism.md`. A rare-path finding starts its finding text with `Rare path:`
-and gets one line; its severity is still the worker consequence. A finding only the built
-code can settle starts with `Check once built:`.
+and gets one line; its severity is still the worker consequence. When the Spec gives an
+implementable expected behavior, a finding about plausible timing, event-ordering or
+provider interactions whose outcome depends on the built code starts with
+`Check once built:` and states the scenario and observable expected outcome drawn from the
+Spec; a real missing or contradictory design rule stays a normal Spec finding.
 
 ## The report
 

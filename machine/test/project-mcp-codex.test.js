@@ -7,7 +7,7 @@ const { command } = require('../../connectors/codex/machine.js');
 const input = { role: 'worker', model: 'test-model' };
 const session = { name: 'wc-test', effort: 'high' };
 const worktree = '/work/tree';
-const base = ['codex', '-s', 'workspace-write', '-a', 'never', '-c', 'sandbox_workspace_write.network_access=true', '-c', `notify=[${JSON.stringify(path.resolve(__dirname, '../hook.sh'))},"codex","wc-test"]`, '-c', 'projects={"/work/tree"={trust_level="trusted"}}', '-c', 'check_for_update_on_startup=false', '-m', 'test-model', '-c', 'model_reasoning_effort=high'];
+const base = ['codex', '-s', 'workspace-write', '-a', 'never', '-c', 'sandbox_workspace_write.network_access=true', '-c', 'projects={"/work/tree"={trust_level="trusted"}}', '-c', 'check_for_update_on_startup=false', '-m', 'test-model', '-c', 'model_reasoning_effort=high'];
 const call = servers => command(input, session, worktree, { tools: true, mcp: { names: Object.keys(servers), servers } });
 const pairs = (...values) => values.flatMap(value => ['-c', value]);
 const { serverLabel } = require('../lib/project-mcp');
@@ -19,6 +19,19 @@ test('missing project tools leave the existing command unchanged', () => {
     assert.deepEqual(result.argv, base);
     assert.deepEqual(result.warnings || [], []);
   }
+});
+
+test('Codex project overrides keep their order under both approved hook configurations', () => {
+  const mcp = { servers: { tool: { command: 'node', args: ['tool.js'] } } };
+  const ordinary = command(input, session, worktree, { tools: true, mcp });
+  const legacy = command(input, session, worktree, { tools: true, mcp, stopLaunch: { mode: 'legacy' } });
+  const notify = `notify=[${JSON.stringify(path.resolve(__dirname, '../hook.sh'))},"codex","wc-test"]`;
+  assert.deepEqual(legacy.argv, [...ordinary.argv.slice(0, 7), '-c', notify, ...ordinary.argv.slice(7)]);
+  const args = pairs('hooks.Stop=[{hooks=[{type="command",command="fixture"}]}]', 'hooks.state={}');
+  const structured = command(input, session, worktree, { tools: true, mcp, stopLaunch: { mode: 'structured-stop', args } });
+  assert.deepEqual(structured.argv, [...ordinary.argv.slice(0, 7), ...args, ...ordinary.argv.slice(7)]);
+  assert.equal(structured.hook_transport, 'structured-stop');
+  assert.ok(structured.redactions.every(index => structured.argv[index].startsWith('mcp_servers.project_')));
 });
 
 test('translates stdio and http servers in order', () => {
@@ -194,4 +207,40 @@ test('researcher receives project overrides with read-only Codex', () => {
   const result = command({ ...input, role: 'researcher' }, session, worktree, { tools: true, mcp: { names: ['local'], servers: { local: { command: 'node' } } } });
   assert.deepEqual(result.argv.slice(0, 5), ['codex', '-s', 'read-only', '-a', 'never']);
   assert.ok(result.argv.includes('mcp_servers.project_local.command="node"'));
+});
+
+test('machine-owned private-tools bridge uses separate bounded headroom without exempting unmarked declarations', () => {
+  const { privateToolsEntry, PRIVATE_TOOLS_MARKER, PRIVATE_TOOLS_RESERVED } = require('../lib/private-secret');
+  const nearLimit = { names: ['existing'], servers: { existing: { command: 'node', args: ["'".repeat(16200)] } } };
+  const overLimit = { names: ['existing'], servers: { existing: { command: 'node', args: ["'".repeat(16500)] } } };
+  const bridge = privateToolsEntry({ socketPath: '/run/wheelchair-secret/machine.sock' });
+
+  const retained = command(input, session, worktree, { tools: true, mcp: nearLimit, extraServers: [bridge] });
+  assert.ok(retained.argv.includes('mcp_servers.project_existing.command="node"'));
+  assert.ok(retained.argv.includes('mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=260'));
+  assert.deepEqual(retained.loaded.map(x => x.name), ['existing', PRIVATE_TOOLS_RESERVED]);
+  assert.deepEqual(retained.warnings, []);
+
+  const unmarked = { name: PRIVATE_TOOLS_RESERVED, folder: 'bridge', entry: { type: 'stdio', command: bridge.entry.command, args: [...bridge.entry.args], env: {} } };
+  const rejectedUnmarked = command(input, session, worktree, { tools: true, mcp: nearLimit, extraServers: [unmarked] });
+  assert.ok(rejectedUnmarked.argv.includes('mcp_servers.project_existing.command="node"'));
+  assert.ok(!rejectedUnmarked.argv.some(arg => arg.includes('mcp_servers.project_wheelchair-private-tools.')));
+  assert.deepEqual(rejectedUnmarked.warnings, [{ names: [PRIVATE_TOOLS_RESERVED], text: `tool ${PRIVATE_TOOLS_RESERVED}: left out on Codex: over Codex's launch size limit` }]);
+
+  const secondBridge = privateToolsEntry({ socketPath: '/run/wheelchair-secret/machine.sock' });
+  const onlyOneExempt = command(input, session, worktree, { tools: true, mcp: nearLimit, extraServers: [bridge, secondBridge] });
+  assert.deepEqual(onlyOneExempt.loaded.map(x => x.name), ['existing', PRIVATE_TOOLS_RESERVED]);
+  assert.deepEqual(onlyOneExempt.warnings, [{ names: [PRIVATE_TOOLS_RESERVED], text: `tool ${PRIVATE_TOOLS_RESERVED}: left out on Codex: over Codex's launch size limit` }]);
+
+  const oversizedBridge = { name: PRIVATE_TOOLS_RESERVED, folder: 'bridge', entry: { type: 'stdio', command: 'node', args: ["'".repeat(3000)], env: {} } };
+  Object.defineProperty(oversizedBridge, PRIVATE_TOOLS_MARKER, { value: true });
+  const bounded = command(input, session, worktree, { tools: true, mcp: nearLimit, extraServers: [oversizedBridge] });
+  assert.ok(!bounded.argv.some(arg => arg.includes('mcp_servers.project_wheelchair-private-tools.')));
+  assert.deepEqual(bounded.warnings, [{ names: [PRIVATE_TOOLS_RESERVED], text: `tool ${PRIVATE_TOOLS_RESERVED}: left out on Codex: over Codex's launch size limit` }]);
+
+  const droppedProject = command(input, session, worktree, { tools: true, mcp: overLimit, extraServers: [bridge] });
+  assert.ok(!droppedProject.argv.some(arg => arg.includes('mcp_servers.project_existing.')));
+  assert.ok(droppedProject.argv.includes('mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=260'));
+  assert.deepEqual(droppedProject.loaded.map(x => x.name), [PRIVATE_TOOLS_RESERVED]);
+  assert.deepEqual(droppedProject.warnings, [{ names: ['existing'], text: 'existing: skipped on Codex: .mcp.json is too large to pass on the command line' }]);
 });

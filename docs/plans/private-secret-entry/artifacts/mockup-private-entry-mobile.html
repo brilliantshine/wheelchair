@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Private secret entry — Mobile (390×844)</title>
+<style>
+:root {
+  --bg: #14161a; --panel: #1c1f25; --panel-2: #23262d; --panel-3: #181a1e;
+  --line: #2a2f38; --line-2: #3a3f48;
+  --ink: #e6e8ec; --ink-2: #c5cad3; --dim: #8b929e;
+  --accent: #5b9dd9; --accent-hi: #a9cdf0; --accent-ink: #0e1114;
+  --accent-soft: #1a2230; --accent-line: #3a5778; --accent-text: #7fb4e6;
+  --warn: #d9a441; --warn-bg: #241f15; --warn-line: #5c4a24;
+  --bad-text: #e09a96;
+  --code-bg: #23262d;
+  --sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --panel-2: #edf0f4; --panel-3: #f2f4f7;
+    --line: #d8dee6; --line-2: #bfc8d4;
+    --ink: #161b22; --ink-2: #3d4754; --dim: #576371;
+    --accent: #2c6fb3; --accent-hi: #1b4a7a; --accent-ink: #ffffff;
+    --accent-soft: #eaf2fb; --accent-line: #9bc0e6; --accent-text: #225a94;
+    --warn: #a66f0c; --warn-bg: #fdf6e7; --warn-line: #e4c686;
+    --bad-text: #a13430;
+    --code-bg: #edf0f4;
+  }
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; width: 390px; height: 844px; overflow: hidden;
+  background: var(--bg); color: var(--ink);
+  font: 15px/1.5 var(--sans);
+}
+main {
+  width: 390px; height: 844px;
+  padding: 20px 16px 24px;
+  display: flex; flex-direction: column;
+}
+.page-head {
+  display: flex; align-items: center; gap: 10px;
+}
+.lock-badge {
+  width: 32px; height: 32px; border-radius: 8px;
+  background: var(--accent-soft); border: 1px solid var(--accent-line); color: var(--accent-text);
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+}
+h1 { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.25; }
+.context {
+  margin: 4px 0 0; font-size: 13px; color: var(--dim);
+}
+
+h2 {
+  font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--dim); margin: 18px 0 6px;
+}
+.dest-box {
+  padding: 12px 14px; border-radius: 10px;
+  background: var(--panel); border: 1px solid var(--line);
+  display: flex; flex-direction: column; gap: 10px;
+}
+.dest-row { display: flex; flex-direction: column; gap: 2px; }
+.dest-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); }
+.dest-val { font-size: 14px; color: var(--ink); font-weight: 500; }
+.dest-val.dim { color: var(--ink-2); font-weight: 400; font-size: 13.5px; }
+.key-chip {
+  display: inline-block; align-self: flex-start; margin-top: 2px;
+  padding: 3px 8px; border-radius: 6px;
+  background: var(--code-bg); border: 1px solid var(--line);
+  font-family: var(--mono); font-size: 12.5px; color: var(--ink);
+}
+
+.form-card {
+  margin-top: 18px; padding: 14px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+}
+label { display: block; font-weight: 600; font-size: 14px; margin-bottom: 6px; }
+.input-wrap {
+  display: flex; align-items: center; gap: 6px;
+  padding: 4px 6px 4px 12px;
+  background: var(--bg); border: 1.5px solid var(--accent-line); border-radius: 8px;
+  min-height: 46px;
+}
+.masked-dots {
+  flex: 1; min-width: 0;
+  font-family: var(--mono); font-size: 15px; letter-spacing: .12em; color: var(--ink);
+  overflow: hidden; white-space: nowrap;
+}
+.input-tool {
+  min-height: 36px; padding: 0 10px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink-2);
+  font: inherit; font-size: 12px; font-weight: 500;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.hint {
+  margin: 8px 0 0; font-size: 12.5px; color: var(--dim); line-height: 1.45;
+}
+.status-note {
+  margin-top: 12px; padding: 9px 11px; border-radius: 8px;
+  background: var(--panel-3); border: 1px solid var(--line);
+  font-size: 12.5px; color: var(--ink-2); line-height: 1.4;
+}
+
+.form-actions {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+  margin-top: 16px;
+}
+.btn {
+  min-height: 44px; padding: 10px 14px; border-radius: 8px;
+  font: inherit; font-size: 15px; font-weight: 600;
+  border: 1px solid var(--line); background: transparent; color: var(--ink-2);
+  display: inline-flex; align-items: center; justify-content: center; text-decoration: none;
+}
+.btn.primary {
+  background: var(--accent); border-color: var(--accent); color: var(--accent-ink);
+}
+
+.footer-note {
+  margin-top: auto; padding-top: 16px;
+  font-size: 12px; color: var(--dim); line-height: 1.45;
+}
+</style>
+</head>
+<body>
+<main>
+  <div class="page-head">
+    <div class="lock-badge" aria-hidden="true">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7">
+        <rect x="3" y="7" width="10" height="7" rx="1.5"/>
+        <path d="M5 7V5a3 3 0 0 1 6 0v2"/>
+      </svg>
+    </div>
+    <div>
+      <h1>Private secret entry</h1>
+    </div>
+  </div>
+  <p class="context">Requested by Atlas in thread · Sync billing invoices</p>
+
+  <h2>Destination</h2>
+  <section class="dest-box" aria-label="Secret destination">
+    <div class="dest-row">
+      <span class="dest-label">Used by</span>
+      <span class="dest-val">invoice-sync (project tool on workstation)</span>
+    </div>
+    <div class="dest-row">
+      <span class="dest-label">Key name</span>
+      <span class="key-chip">STRIPE_API_KEY</span>
+    </div>
+    <div class="dest-row">
+      <span class="dest-label">Why</span>
+      <span class="dest-val dim">Read-only invoice lookup for the billing sync check</span>
+    </div>
+  </section>
+
+  <form class="form-card" aria-label="Secret entry form">
+    <label for="secret-input">Secret value</label>
+    <div class="input-wrap" id="secret-input">
+      <span class="masked-dots" aria-label="Masked secret value">••••••••••••••••</span>
+      <button class="input-tool" type="button">Show</button>
+      <button class="input-tool" type="button">Clear</button>
+    </div>
+    <p class="hint">Paste the secret text here. It stays masked and is never written to chat or agent logs.</p>
+
+    <div class="status-note">
+      Only submission status returns to the thread and agent.
+    </div>
+
+    <div class="form-actions">
+      <button class="btn" type="button">Cancel</button>
+      <button class="btn primary" type="submit">Submit</button>
+    </div>
+  </form>
+
+  <p class="footer-note">
+    This request stays open until submitted, cancelled, or expired.
+  </p>
+</main>
+</body>
+</html>

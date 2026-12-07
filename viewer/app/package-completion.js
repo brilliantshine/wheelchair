@@ -4,6 +4,7 @@ const { createHash } = require('node:crypto');
 const { canonical, isMerged } = require('./completion-merges.js');
 const { doneBoundary, isNewerThanBoundary, activeProgress, progressStage } = require('./status.js');
 const { isMultiRepoThread } = require('./multi-repo.js');
+const { POLLING_FACTS } = require('./polling.js');
 
 function completionSignature(snap) {
   if (!snap?.usable) return null;
@@ -47,6 +48,7 @@ function isReopenedForDone(thread, postVerifyCardId) {
 }
 
 function memberCompletion(thread) {
+  if (thread[POLLING_FACTS]) return thread[POLLING_FACTS].memberCompletion;
   const boundary = doneBoundary(thread);
   const snap = canonical(thread);
   const signature = completionSignature(snap);

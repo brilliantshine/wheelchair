@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const { execFileSync, spawn } = require('node:child_process');
 const { makeTempSync } = require('../../test-support/run-dir.js');
+const { closeHttpServer } = require('../../test-support/http-teardown.js');
 require('./helpers/isolate-models.js');
 process.env.WHEELCHAIR_MODELS = path.join(makeTempSync('ptools-models-'), 'models');
 const { setup, close, api } = require('./helpers/app.js');
@@ -172,7 +173,7 @@ test('default wc.js session list shows project_tools on the lead entry', async (
       child.on('close', (code) => (code ? reject(new Error(`exit ${code}`)) : resolve(JSON.parse(text))));
     });
     assert.deepEqual(out.sessions[0].project_tools, { problems: ['Server "a" is broken'] });
-  } finally { await new Promise((resolve) => server.close(resolve)); }
+  } finally { await closeHttpServer(server); }
 });
 
 test('with two lead sessions only the newest lead carries project_tools in the hub list', async () => {

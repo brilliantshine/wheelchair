@@ -37,19 +37,19 @@ async function features(hub) {
   // Read-only snapshot: no thread lock, so a thread busy starting a session (up to a minute)
   // does not hold up every page that asks for this list. A thread is locked only to record a
   // slug or status that changed, and then re-read under the lock so no concurrent write is lost.
-  const threads = (await visible(hub, await hub.allThreads())).filter((thread) => !thread.archived);
+  const threads = (await visible(hub, await hub.pollingThreads())).filter((thread) => !thread.archived);
   const rows = await Promise.all(threads.map(async (listed) => {
     let thread = listed;
     const needs = collectNeeds(thread);
     if (await remotePlan.isRemote(hub, thread)) remotePlan.refresh(hub, thread);
     if (!special(thread) && !thread.target_pr && !thread.slug && primaryRepo(thread).worktree && !await require('./remote-plan.js').isRemote(hub, thread)) {
       const names = await newPlanDirectories(primaryRepo(thread).worktree, primaryRepo(thread).default_branch || 'main');
-      if (names.length === 1) { thread = structuredClone(thread); await recordSlug(hub, thread, names[0]); }
+      if (names.length === 1) { thread = { ...thread }; await recordSlug(hub, thread, names[0], { list: true }); }
     }
     if (special(thread)) return { needs };
     if (thread.stub && !thread.sessions.length) return { needs };
     if (!thread.slug) return { needs };
-    const planStatus = await currentStatus(hub, thread);
+    const planStatus = await currentStatus(hub, thread, { list: true });
     const resolved = resolveThreadStatus(thread, planStatus);
     const group = resolved.group || 'idea';
     return { needs, group, row: { id: thread.id, project: thread.project, slug: thread.slug, status: resolved.key || 'idea', label: resolved.label || 'Idea', plan_status: planStatus || null } };
@@ -61,24 +61,35 @@ async function features(hub) {
   return output;
 }
 
-async function recordSlug(hub, snapshot, slug) {
+async function recordSlug(hub, snapshot, slug, { returnRecord = false, lean = true, list = returnRecord } = {}) {
   const expectedWorktree = primaryRepo(snapshot).worktree;
-  const persist = async () => {
-    const thread = await hub.thread(snapshot.id);
-    if (thread.target_pr || !expectedWorktree || primaryRepo(thread).worktree !== expectedWorktree) { delete snapshot.slug; return; }
-    if (thread.slug) { snapshot.slug = thread.slug; return; }
-    thread.slug = slug;
-    await hub.save(thread);
-    if (hub.registerPlan) await hub.registerPlan(path.join(primaryRepo(thread).worktree, 'docs', 'plans', slug));
+  const id = snapshot.id;
+  const persist = async (capture) => {
+    const thread = await hub.thread(id);
+    const matches = !thread.target_pr && expectedWorktree && primaryRepo(thread).worktree === expectedWorktree;
+    if (matches && !thread.slug) {
+      thread.slug = slug;
+      await hub.save(thread);
+      if (hub.registerPlan) await hub.registerPlan(path.join(primaryRepo(thread).worktree, 'docs', 'plans', slug));
+    }
+    if (!capture) return null;
+    return { slug: matches ? thread.slug || null : null, record: returnRecord ? (lean ? require('./polling.js').projectThread(thread) : thread) : null };
+  };
+  const update = capture => list ? hub.state.withListUpdate(() => persist(capture)) : persist(capture);
+  const publishSlug = saved => {
+    if (saved.slug) snapshot.slug = saved.slug;
+    else delete snapshot.slug;
   };
   snapshot.slug = slug;
-  if (hub.isThreadLocked?.(snapshot.id)) {
-    if (hub.scheduleBackground) hub.scheduleBackground(`slug:${snapshot.id}`, snapshot.id, persist);
-    else hub.withThread(snapshot.id, persist).catch(() => {});
-    return false;
+  if (hub.isThreadLocked?.(id)) {
+    const deferred = list ? () => update(false) : () => update(true).then(publishSlug);
+    if (hub.scheduleBackground) hub.scheduleBackground(`slug:${id}`, id, deferred);
+    else hub.withThread(id, deferred).catch(() => {});
+    return returnRecord ? { persisted: false, record: null } : false;
   }
-  await hub.withThread(snapshot.id, persist);
-  return true;
+  const saved = await hub.withThread(id, () => update(true));
+  publishSlug(saved);
+  return returnRecord ? { persisted: true, record: saved.record } : true;
 }
 
 // A thread's worktree is a full checkout, so docs/plans/ already holds every earlier plan. The
@@ -167,16 +178,30 @@ async function readStatusLocked(hub, thread, { mutable = false } = {}) {
   return fresh || null;
 }
 
-async function currentStatus(hub, snapshot) {
+function persistListStatus(hub, id) {
+  return hub.state.withListUpdate(async () => {
+    const record = await hub.thread(id);
+    if (!record.slug) return record.last_status || null;
+    const previous = record.last_status;
+    const fresh = await readStatusLocked(hub, record, { mutable: true });
+    if (record.last_status !== previous) await hub.save(record);
+    return fresh;
+  });
+}
+
+async function currentStatus(hub, snapshot, { list = false } = {}) {
   const remote = await remotePlan.isRemote(hub, snapshot);
   const status = await readStatus(snapshot, { isRemote: remote });
   if (remote || status === snapshot.last_status) return status || null;
-  if (hub.isThreadLocked?.(snapshot.id)) {
-    if (hub.scheduleBackground) hub.scheduleBackground(`status:${snapshot.id}`, snapshot.id, () => readStatusLocked(hub, snapshot));
-    else hub.withThread(snapshot.id, () => readStatusLocked(hub, snapshot)).catch(() => {});
+  const id = snapshot.id;
+  // A deferred list update keeps only the ID and loads current data after locking.
+  const persist = list ? persistListStatus.bind(null, hub, id) : readStatusLocked.bind(null, hub, snapshot);
+  if (hub.isThreadLocked?.(id)) {
+    if (hub.scheduleBackground) hub.scheduleBackground(`status:${id}`, id, persist);
+    else hub.withThread(id, persist).catch(() => {});
     return status || null;
   }
-  return hub.withThread(snapshot.id, () => readStatusLocked(hub, snapshot));
+  return hub.withThread(id, persist);
 }
 
 function addNeeds(needs, thread) {
@@ -185,7 +210,7 @@ function addNeeds(needs, thread) {
 
 async function sessions(hub) {
   const groups = [];
-  const allThreads = await hub.allThreads();
+  const allThreads = await hub.pollingThreads();
   const visibleThreads = await visible(hub, allThreads);
   const hiddenSessions = new Set(allThreads.filter((t) => !visibleThreads.some((v) => v.id === t.id)).flatMap((t) => t.sessions.map((s) => s.name)));
   const registry = await hub.machines();
@@ -210,7 +235,7 @@ async function sessions(hub) {
       const recorded = visibleThreads.flatMap((thread) => (
         (thread.machine === machine || (isHub && thread.machine === 'hub'))
           ? thread.sessions.filter((session) => session.live).map((session) => {
-            return { ...require('./sessions.js').publicSession(session), state: 'unreachable' };
+            return { ...session, state: 'unreachable' };
           })
           : []
       ));

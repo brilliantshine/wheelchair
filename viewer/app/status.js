@@ -2,8 +2,10 @@
 
 const { currentDone } = require('./cards.js');
 const { special } = require('./assistant.js');
+const { POLLING_FACTS } = require('./polling.js');
 
 function collectNeeds(thread) {
+  if (thread[POLLING_FACTS]) return thread[POLLING_FACTS].needs;
   return (thread.cards || []).filter((card) => {
     if (card.replaced || card.answered || card.retracted_at) return false;
     if (['question', 'needs', 'approval', 'reach', 'permit'].includes(card.kind)) return true;
@@ -37,11 +39,13 @@ function isNewerThanBoundary(thread, card, boundary = doneBoundary(thread)) {
 }
 
 function activePostVerify(thread) {
+  if (thread[POLLING_FACTS]) return thread[POLLING_FACTS].postVerify;
   const boundary = doneBoundary(thread);
   return (thread.cards || []).some((c) => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at && isNewerThanBoundary(thread, c, boundary));
 }
 
 function isWorking(thread) {
+  if (thread[POLLING_FACTS]) return thread[POLLING_FACTS].working;
   return !thread.archived && !thread.handed_off
     && (activePostVerify(thread) || (thread.sessions || []).some((s) => s.live && s.ready && s.turn_ended === false));
 }
@@ -88,9 +92,10 @@ function resolveThreadStatus(thread, planStatus) {
   if (special(thread) || thread.package || (thread.stub && !(thread.sessions || []).length)) {
     return { key: null, label: null, group: null, tone: needs_you ? 'amber' : '', needs_you, needs_count, working, merged: false, done: false, plan_status: null };
   }
-  const boundary = doneBoundary(thread);
-  const merged = isMerged(thread, boundary);
-  const pStage = progressStage(activeProgress(thread, boundary));
+  const facts = thread[POLLING_FACTS];
+  const boundary = facts ? facts.done : doneBoundary(thread);
+  const merged = facts ? facts.merged : isMerged(thread, boundary);
+  const pStage = facts ? facts.progress : progressStage(activeProgress(thread, boundary));
   let key = null;
   let label = null;
   if (activePostVerify(thread)) { key = 'verifying'; label = 'Verifying'; }

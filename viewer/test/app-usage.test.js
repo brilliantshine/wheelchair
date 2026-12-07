@@ -434,6 +434,96 @@ test('idle poll drops a reading when the account becomes live', async () => {
   try { const poll = hub.pollIdle(); await g.called; await hub.save({ id: 'during', sessions: [{ live: true, account: 'default-claude' }] }); g.release(); await poll; assert.equal((await usage.readings(hub))['default-claude'], undefined); } finally { g.release(); await close(c); }
 });
 
+test('ordinary Codex recovery sees a live probe without replacing current usage', async () => {
+  const { c, hub } = await pollSetup();
+  const id = 'default-gpt';
+  try {
+    await settings.update(hub, s => { s.accounts.find(a => a.id === id).paused = false; });
+    await hub.save({ id: 'live-gpt', sessions: [{ live: true, account: id, provider: 'gpt', recovery: { source: id } }] });
+    const current = {
+      account: id, at: new Date(Date.now() - 600_000).toISOString(), quota_bucket: 'ordinary',
+      five_hour: { used: 100, resets_at: new Date(Date.now() - 1000).toISOString() }, ordinary_allowed: false,
+      week: { used: 27, resets_at: null },
+    };
+    await usage.record(hub, current);
+    c.machine.usageReply = input => ({ reading: input.account === id ? {
+      account: id, quota_bucket: 'ordinary', ordinary_allowed: true, five_hour: { used: 4, resets_at: null },
+      week: { used: 30, resets_at: null },
+    } : { account: input.account, week: { used: 20, resets_at: null } } });
+    await hub.pollIdle();
+    assert.equal(usageCalls(c).filter(call => call.body.account === id).length, 1);
+    assert.deepEqual((await usage.readings(hub))[id], current);
+    assert.equal((await usage.placementReadings(hub))[id].week.used, 27);
+    assert.equal((await usage.probeState(hub)).latestWeeklyProbeAt[id], undefined);
+    assert.equal((await usage.recoveryReading(hub, id)).ordinary_allowed, true);
+    assert.equal((await usage.recoveryReading(hub, id)).five_hour.used, 4);
+    assert.equal((await usage.recoveryReading(hub, id)).week.used, 30);
+    await hub.pollIdle();
+    assert.equal(usageCalls(c).filter(call => call.body.account === id).length, 1);
+  } finally { await close(c); }
+});
+
+test('protected placement requires fresh ordinary evidence after a cap or permission denial', async () => {
+  const { State } = require('../app/state.js');
+  const hub = { state: new State(await makeTemp('ordinary-recovery-')) };
+  const source = { id: 'source', provider: 'gpt' };
+  const alternate = { id: 'alternate', provider: 'gpt' };
+  const iso = minutes => new Date(now + minutes * 60_000).toISOString();
+  const room = { used: 5, resets_at: iso(90) };
+  const ordinary = (account, minutes, fields) => ({
+    account, at: iso(minutes), quota_bucket: 'ordinary', five_hour: room, ...fields,
+  });
+  const placement = () => usage.recoveryPlacement(hub, [source, alternate], { source: source.id, since: iso(-20), now });
+  const ids = async () => (await placement()).accounts.map(a => a.id);
+  await usage.record(hub, { account: alternate.id, at: iso(-21), limited_until: iso(-1) });
+  await usage.recordRecoveryLimit(hub, { account: source.id, at: iso(-20), limited_until: iso(-1) });
+  assert.deepEqual(await ids(), []);
+  assert.equal(await usage.recoveryReading(hub, alternate.id), null);
+
+  await usage.recordProbe(hub, ordinary(source.id, -19, { ordinary_allowed: null }));
+  await usage.recordProbe(hub, ordinary(alternate.id, -19, { quota_bucket: 'reserve', ordinary_allowed: true }));
+  assert.deepEqual(await ids(), []);
+  assert.equal((await usage.placementReadings(hub))[alternate.id].limited_until, iso(-1));
+  await usage.recordProbe(hub, ordinary(alternate.id, -18, {}));
+  await usage.record(hub, ordinary(source.id, -17, { ordinary_allowed: false, week: { used: 100, resets_at: iso(80) } }));
+  await usage.recordProbe(hub, ordinary(source.id, -16, {}));
+  assert.deepEqual(await ids(), [alternate.id]);
+  await usage.recordProbe(hub, ordinary(source.id, -15, { ordinary_allowed: null }));
+  assert.deepEqual(await ids(), [alternate.id]);
+  await usage.recordProbe(hub, ordinary(source.id, -14, { ordinary_allowed: true }));
+  assert.deepEqual(await ids(), [source.id, alternate.id]);
+  assert.equal((await placement()).readings[source.id].week.used, 100);
+  assert.equal(usage.hasRoom(source, (await placement()).readings[source.id], { loggedIn: true, now }), false);
+  await usage.recordProbe(hub, ordinary(source.id, -13, { ordinary_allowed: true, week: room }));
+  assert.equal(usage.hasRoom(source, (await placement()).readings[source.id], { loggedIn: true, now }), true);
+  await usage.recordProbe(hub, ordinary(source.id, -12, { quota_bucket: 'reserve', ordinary_allowed: null }));
+  assert.deepEqual(await ids(), [alternate.id]);
+  assert.equal((await usage.recoveryReading(hub, source.id)).quota_bucket, 'ordinary');
+  assert.equal((await usage.recoveryReading(hub, source.id)).week.used, 5);
+  await usage.recordProbe(hub, ordinary(source.id, -11, { ordinary_allowed: true, five_hour: null }));
+  assert.deepEqual(await ids(), [source.id, alternate.id]);
+});
+
+test('an alternate held for its own downgrade needs fresh ordinary recovery evidence', async () => {
+  const { State } = require('../app/state.js');
+  const hub = { state: new State(await makeTemp('alternate-recovery-')) };
+  const alternate = { id: 'alternate', provider: 'gpt' };
+  const at = minutes => new Date(now + minutes * 60_000).toISOString();
+  const room = { used: 8, resets_at: at(60) };
+  const readings = [
+    { account: alternate.id, at: at(-30), quota_bucket: 'ordinary', ordinary_allowed: true, five_hour: room },
+    { account: alternate.id, at: at(-5), quota_bucket: 'ordinary', ordinary_allowed: true, five_hour: room },
+  ];
+  const eligible = async time => (await usage.recoveryPlacement(hub, [alternate], { source: 'other-lead', since: at(-10), now: time })).accounts;
+
+  await usage.record(hub, readings[0]);
+  await usage.recordRecoveryLimit(hub, { account: alternate.id, at: at(-20), limited_until: at(10), quota_bucket: 'ordinary' });
+  assert.deepEqual(await eligible(now), []);
+  assert.deepEqual(await eligible(now + 11 * 60_000), []);
+  await usage.recordProbe(hub, readings[1], { recoveryOnly: true });
+  assert.deepEqual(await eligible(now), [alternate]);
+});
+
 test('idle poll keeps stored usage on failure and throttles retries', async () => {
   const { c, hub } = await pollSetup();
   try { const old = { account: 'default-claude', at: new Date(Date.now() - 600000).toISOString(), week: { used: 80, resets_at: null } }; await usage.record(hub, old); c.machine.usageReply = { status: 502 }; await hub.pollIdle(); await hub.pollIdle(); assert.deepEqual((await usage.readings(hub))['default-claude'], old); assert.equal(usageCalls(c).length, 1); } finally { await close(c); }

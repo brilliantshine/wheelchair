@@ -433,7 +433,7 @@
   function syncProject(count) {
     const empty = count === 0;
     projectEl.disabled = empty;
-    goEl.disabled = empty || started || sending;
+    goEl.disabled = empty || started || sending || hasCredential(messageEl.value);
     const picked = empty ? null : pickedGroup();
     // A handoff file belongs to one repository.
     $('nt-import').disabled = empty || Boolean(picked) || started || sending;
@@ -817,6 +817,10 @@
     if (sending) return;
     const errors = [];
     for (let file of files) {
+      if (hasCredential(file.name)) {
+        errors.push('Remove the credential from the attachment name before uploading.');
+        continue;
+      }
       if (pasted && file.type.startsWith('image/') && (!file.name || /^image\.[a-z0-9]+$/i.test(file.name))) {
         const d = new Date(); const pad = (n) => String(n).padStart(2, '0');
         const stamp = d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
@@ -830,16 +834,66 @@
   const fileInput = $('attachment-input');
   const messageEl = $('nt-message');
   const DRAFT_KEY = 'wc-draft:new-thread';
-  function readDraft() { try { return localStorage.getItem(DRAFT_KEY) || ''; } catch (e) { return ''; } }
+  function guardApi() { return window.wcCredentialGuard || { containsCredential: () => false, stripCredentials: (s) => String(s || '') }; }
+  function hasCredential(text) { return guardApi().containsCredential(text); }
+  function stripCredentials(text) { return guardApi().stripCredentials(text); }
+  function readDraft() {
+    try {
+      const v = localStorage.getItem(DRAFT_KEY) || '';
+      const safe = stripCredentials(v);
+      if (safe !== v) localStorage.setItem(DRAFT_KEY, safe);
+      return safe;
+    } catch (e) { return ''; }
+  }
   function writeDraft(text) {
+    text = stripCredentials(text);
     try { if (text) localStorage.setItem(DRAFT_KEY, text); else localStorage.removeItem(DRAFT_KEY); }
     catch (e) { /* this page only */ }
   }
-  messageEl.value = readDraft();
-  function syncSave() {
-    saveEl.disabled = goEl.disabled || sending || started || (!messageEl.value.trim() && !attachments.length);
+  let ntWarnEl = null;
+  function syncMessageGuard() {
+    const blocked = hasCredential(messageEl.value);
+    messageEl.classList.toggle('has-cred-warn', blocked);
+    if (blocked && !ntWarnEl) {
+      ntWarnEl = el('div', 'draft-warn');
+      ntWarnEl.id = 'nt-cred-warn';
+      ntWarnEl.setAttribute('role', 'alert');
+      ntWarnEl.appendChild(el('div', 'draft-warn-head', 'Looks like an API key — not saved as draft'));
+      ntWarnEl.appendChild(el('div', 'draft-warn-body', 'Clear the box and request private entry after starting the thread instead.'));
+      const actions = el('div', 'draft-warn-actions');
+      const clearBtn = el('button', 'warn-action', 'Clear box'); clearBtn.type = 'button';
+      clearBtn.addEventListener('click', () => {
+        messageEl.value = ''; writeDraft(''); syncMessageGuard(); syncSave(); messageEl.focus();
+      });
+      const stripBtn = el('button', 'warn-action', 'Remove secret'); stripBtn.type = 'button';
+      stripBtn.addEventListener('click', () => {
+        const cleaned = stripCredentials(messageEl.value).replace(/\[credential removed\]/g, '').trim();
+        messageEl.value = cleaned; writeDraft(cleaned); syncMessageGuard(); syncSave(); messageEl.focus();
+      });
+      actions.append(clearBtn, stripBtn);
+      ntWarnEl.appendChild(actions);
+      messageEl.parentNode.insertBefore(ntWarnEl, messageEl.nextSibling);
+    } else if (!blocked && ntWarnEl) {
+      ntWarnEl.remove(); ntWarnEl = null;
+    }
+    if (blocked) {
+      goEl.disabled = true;
+    } else if (projectEl && !projectEl.disabled) {
+      goEl.disabled = !projectEl.options.length || started || sending;
+    }
+    return blocked;
   }
-  messageEl.addEventListener('input', () => { writeDraft(messageEl.value); syncSave(); });
+  messageEl.value = readDraft();
+  syncMessageGuard();
+  function syncSave() {
+    const blocked = hasCredential(messageEl.value);
+    saveEl.disabled = goEl.disabled || sending || started || blocked || (!messageEl.value.trim() && !attachments.length);
+  }
+  messageEl.addEventListener('input', () => {
+    syncMessageGuard();
+    writeDraft(messageEl.value);
+    syncSave();
+  });
   $('nt-attach').addEventListener('click', () => { if (!sending) fileInput.click(); });
   fileInput.addEventListener('change', () => { addFiles(fileInput.files, false); fileInput.value = ''; });
   messageEl.addEventListener('paste', (ev) => { if (ev.clipboardData && ev.clipboardData.files.length) { ev.preventDefault(); addFiles(ev.clipboardData.files, true); } });
@@ -870,6 +924,7 @@
 
   $('new-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
+    if (syncMessageGuard()) return;
     if (goEl.disabled || sending || started) return;
     if (!state || state.machine !== machineEl.value) return;
     const body = { project: projectEl.value, machine: state.machine };
@@ -906,6 +961,7 @@
   });
 
   saveEl.addEventListener('click', async () => {
+    if (syncMessageGuard()) return;
     if (saveEl.disabled || !state || state.machine !== machineEl.value) return;
     const rawDraft = messageEl.value;
     const message = rawDraft.trim();

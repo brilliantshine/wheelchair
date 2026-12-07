@@ -1,0 +1,1646 @@
+'use strict';
+
+const crypto = require('node:crypto');
+const { appError } = require('./state.js');
+const { special } = require('./assistant.js');
+const { outOfDate } = require('./ready.js');
+const { PROVIDERS } = require('./providers.js');
+const connectors = require('../../connectors');
+const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
+const settingsStore = require('./settings.js');
+
+const START_TIMEOUT_MS = 60_000;
+const HISTORY_MAX = 20;
+const ENDED_IDENTITIES_MAX = 50;
+const ATTEMPT_ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
+
+const SAFE_RECEIPT_FIELDS = [
+  'status',
+  'worktree',
+  'created_worktree',
+  'branch',
+  'default_branch',
+  'primary_worktree',
+  'repos',
+  'multi_repo',
+  'cli_session_id',
+  'codex_thread_id',
+  'agy_conversation_id',
+  'created_at',
+  'project_tools',
+  'note',
+];
+
+function isPending(thread) {
+  return Boolean(thread?._live_restart && thread._live_restart.state === 'pending');
+}
+
+function publicOutcome(op) {
+  if (!op) return null;
+  return {
+    attempt_id: op.attempt_id,
+    expected_lead: op.expected_lead,
+    state: op.state,
+    ...(op.replacement ? { replacement: op.replacement } : {}),
+    ...(op.error ? { error: op.error } : {}),
+    ...(op.recovery !== undefined ? { recovery: Boolean(op.recovery) } : {}),
+  };
+}
+
+function latestOutcome(thread) {
+  return publicOutcome(thread?._live_restart || thread?._live_restart_history?.at(-1) || null);
+}
+
+function publicHistory(thread) {
+  return (thread?._live_restart_history || []).map(publicOutcome).filter(Boolean);
+}
+
+function findAttempt(thread, attemptId) {
+  if (!attemptId) return null;
+  if (thread?._live_restart?.attempt_id === attemptId) return thread._live_restart;
+  return (thread?._live_restart_history || []).find((item) => item.attempt_id === attemptId) || null;
+}
+
+function heldQueueTarget(thread) {
+  if (!isPending(thread)) return null;
+  const op = thread._live_restart;
+  if (op.replacement_name) {
+    const replacement = (thread.sessions || []).find((s) => s.name === op.replacement_name);
+    if (replacement) return replacement;
+  }
+  return (thread.sessions || []).find((s) => s.name === op.expected_lead) || null;
+}
+
+async function canAcceptHeldInput(hub, thread) {
+  if (!isPending(thread) || thread.archived || special(thread)) return false;
+  if (require('./handoff.js').frozen(hub, thread)) return false;
+  if (!heldQueueTarget(thread)) return false;
+  if (!thread.assistant && hub) {
+    try {
+      await settingsStore.projectAdmission(hub, thread.machine, thread.project);
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isSendNowBlocked(thread, lead) {
+  return Boolean(
+    isPending(thread)
+    || lead?.restart_hold
+    || lead?.retain_queue
+    || Number.isInteger(lead?.awaiting_turn_end_seq)
+    || (lead?.queue || []).some((entry) => entry.restart_context === true),
+  );
+}
+
+function hasLaunchEvidence(lead) {
+  if (!lead || lead.role !== 'lead' || lead.live !== true || lead.status === 'waiting') return false;
+  if (lead.launch_confirmed === true) return true;
+  if (lead.ready === true || lead.status === 'ready') return true;
+  if (Object.hasOwn(lead, 'first_message')) return true;
+  if (lead.worktree || lead.cli_session_id || lead.codex_thread_id || lead.agy_conversation_id) return true;
+  if (lead.turn_ended !== undefined || lead.turn_started_at || lead.last_turn_id) return true;
+  if (lead.needs_open || lead.permission_open || lead.context || lead.steps?.length) return true;
+  return false;
+}
+
+function isEligibleLead(thread, lead, { hub } = {}) {
+  if (!thread || special(thread) || thread.archived) return false;
+  const frozen = hub
+    ? require('./handoff.js').frozen(hub, thread)
+    : Boolean(thread.handed_off || thread.handoff_op);
+  if (frozen) return false;
+  if (!hasLaunchEvidence(lead)) return false;
+  if (!thread.worktree) return false;
+  if (isPending(thread)) return false;
+  return true;
+}
+
+function isEndedRestartIdentity(thread, sessionName) {
+  return Boolean(sessionName && thread?._ended_restart_identities?.includes(sessionName));
+}
+
+function closeSessionHolds(thread, sessionName, now = new Date().toISOString()) {
+  if (!sessionName) return;
+  const existing = thread._ended_restart_identities || [];
+  if (!existing.includes(sessionName)) {
+    thread._ended_restart_identities = [...existing, sessionName].slice(-ENDED_IDENTITIES_MAX);
+  }
+  const target = (thread.sessions || []).find((s) => s.name === sessionName);
+  if (target) {
+    target.permission_open = false;
+    target.needs_open = false;
+    delete target.restart_hold;
+    require('./lead-recovery.js').clearOnStop(thread, target);
+    delete target.managed_turn_generation;
+    delete target.managed_turn_guard;
+  }
+  for (const card of thread.cards || []) {
+    if (
+      card.session === sessionName
+      && card.kind === 'needs'
+      && card.system
+      && !card.answered
+      && ['startup_stuck', 'permission_prompt'].includes(card.reason)
+    ) {
+      card.answered = true;
+      card.resolved_at = now;
+      card.resolved_by = 'app';
+    }
+  }
+}
+
+function settleAttempt(thread, op, { state, error, replacement, recovery }) {
+  const outcome = publicOutcome({
+    attempt_id: op.attempt_id,
+    expected_lead: op.expected_lead,
+    state,
+    ...(replacement ? { replacement } : {}),
+    ...(error !== undefined ? { error } : {}),
+    ...(recovery !== undefined ? { recovery: Boolean(recovery) } : {}),
+  });
+  const liveLeads = new Set(
+    (thread.sessions || []).filter((s) => s.role === 'lead' && s.live).map((s) => s.name),
+  );
+  const prior = (thread._live_restart_history || []).filter((item) => item.attempt_id !== outcome.attempt_id);
+  const retainedForLive = prior.filter((item) => liveLeads.has(item.expected_lead));
+  const older = prior.filter((item) => !liveLeads.has(item.expected_lead)).slice(-HISTORY_MAX);
+  thread._live_restart_history = [...older, ...retainedForLive, outcome];
+  thread._live_restart = outcome;
+  return outcome;
+}
+
+async function checkMachineCompatibility(hub, machineName) {
+  let status;
+  try {
+    status = await hub.call(machineName, '/v1/status', 'GET');
+  } catch (error) {
+    throw appError(error.status || 502, error.message || `Can't reach ${machineName}.`);
+  }
+  if (!status || status.live_restart !== 1) {
+    throw appError(409, 'machine service does not support live restart; update it first');
+  }
+  if (await outOfDate(hub, status)) {
+    throw appError(409, 'machine service out of date');
+  }
+  return status;
+}
+
+async function findMachineLiveLead(hub, machineName, threadId, leadName, status) {
+  const match = (list) => (Array.isArray(list) ? list : []).find((entry) => (
+    entry
+    && entry.name === leadName
+    && entry.managed === true
+    && (entry.running === true || (entry.running === undefined && entry.status !== 'stopped'))
+    && entry.thread_id === threadId
+    && entry.role === 'lead'
+  )) || null;
+  const fromStatus = match(status?.sessions);
+  if (fromStatus) return fromStatus;
+  const listed = await hub.call(machineName, '/v1/sessions', 'GET').catch(() => null);
+  return match(listed);
+}
+
+function latestRootLead(thread) {
+  return [...(thread.sessions || [])]
+    .filter((s) => s.role === 'lead')
+    .reverse()
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0] || null;
+}
+
+function permanentIneligibilityError(hub, thread, op) {
+  if (thread.archived) return 'this thread is archived';
+  try {
+    require('./handoff.js').refuseFrozen(hub, thread);
+  } catch (error) {
+    return error.message || 'thread is frozen';
+  }
+  const stoppingExpected = ['stop_intent', 'stop_pending'].includes(op.phase);
+  const otherLive = (thread.sessions || []).some(
+    (s) => s.role === 'lead' && s.live && s.name !== op.replacement_name && !(stoppingExpected && s.name === op.expected_lead),
+  );
+  if (otherLive) return 'another live lead already exists';
+  const latestNonReplacement = [...(thread.sessions || [])]
+    .filter((s) => s.role === 'lead' && s.name !== op.replacement_name)
+    .reverse()
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0] || null;
+  if (!latestNonReplacement || latestNonReplacement.name !== op.expected_lead) {
+    return 'lead has changed; another lead already exists';
+  }
+  return null;
+}
+
+async function checkPermanentEligibility(hub, thread, op) {
+  const basic = permanentIneligibilityError(hub, thread, op);
+  if (basic) return basic;
+  try {
+    await require('./threads.js').assertPackageMemberStartAllowed(hub, thread);
+  } catch (error) {
+    return error.message || 'package start not allowed';
+  }
+  return null;
+}
+
+async function isRemovingProject(hub, machine, project) {
+  if (!project) return false;
+  const canonical = await settingsStore.canonicalMachine(hub, machine);
+  const key = settingsStore.projectKey(canonical, project);
+  return Boolean(hub?.removingProjects?.has(key));
+}
+
+function failUnlaunchedReplacement(thread, op, errorMessage) {
+  const now = new Date().toISOString();
+  if (op.replacement_name) {
+    const replacement = (thread.sessions || []).find((s) => s.name === op.replacement_name);
+    if (replacement) {
+      replacement.live = false;
+      replacement.status = 'failed';
+      replacement.ended_at ||= now;
+      replacement.error = errorMessage;
+      delete replacement.restart_hold;
+      delete replacement.pending_start;
+      delete replacement.waiting_until;
+      delete replacement.waiting_reason;
+      delete replacement.waiting_provider;
+    }
+  }
+  const hasLiveLead = (thread.sessions || []).some((s) => s.role === 'lead' && s.live);
+  settleAttempt(thread, op, {
+    state: 'failed',
+    error: errorMessage,
+    ...(op.replacement_name ? { replacement: op.replacement_name } : {}),
+    recovery: !hasLiveLead,
+  });
+}
+
+async function sweepAndReserveReplacement(hub, thread, op) {
+  const sessions = require('./sessions.js');
+  const threads = require('./threads.js');
+  const now = new Date().toISOString();
+  op.replacement_name ||= sessions.newSessionName(thread, 'lead');
+  op.replacement_token ||= crypto.randomBytes(32).toString('hex');
+  thread.local_run_id ||= crypto.randomUUID();
+  let replacement = (thread.sessions || []).find((s) => s.name === op.replacement_name);
+  if (!replacement) {
+    replacement = {
+      name: op.replacement_name,
+      role: 'lead',
+      started_by: null,
+      token: op.replacement_token,
+      attempt_id: op.attempt_id,
+      restart_attempt: op.attempt_id,
+      restart_hold: true,
+      status: 'pending',
+      queue: [],
+      ready: false,
+      live: false,
+      created_at: now,
+    };
+    thread.sessions.push(replacement);
+  } else {
+    replacement.restart_hold = true;
+    replacement.restart_attempt = op.attempt_id;
+  }
+  replacement.local_run_id ||= thread.local_run_id;
+  threads.migrateEndedLeadQueues(hub, thread, replacement);
+  return replacement;
+}
+
+function hasLaunchEvidenceRecord(op) {
+  return Boolean(
+    op?.launch_permissions
+    && typeof op.launch_permissions.permission_mode === 'string'
+    && typeof op.launch_permissions.codex_mode === 'string'
+    && op.placement?.cli
+    && op.placement?.account,
+  );
+}
+
+function effectivePermissionSetting(thread, placement, settings) {
+  const manifest = connectors.byProvider(placement?.provider) || connectors.manifest(placement?.cli);
+  const modeKey = manifest?.settings?.permissionMode || null;
+  if (!modeKey) return null;
+  if (modeKey === 'codex_mode') {
+    return { key: modeKey, value: thread?.project_lead ? 'sandboxed' : settings.codex_mode };
+  }
+  return { key: modeKey, value: settings[modeKey] };
+}
+
+function effectivePermissionsMatch(thread, op, currentSettings) {
+  const effective = effectivePermissionSetting(thread, op?.placement, currentSettings);
+  if (!effective) return true;
+  return effective.value === op.launch_permissions[effective.key];
+}
+
+function pickSafeReceipt(started) {
+  if (!started || typeof started !== 'object') return {};
+  const out = {};
+  for (const key of SAFE_RECEIPT_FIELDS) {
+    if (key !== 'pending_initial' && started[key] !== undefined) out[key] = started[key];
+  }
+  return out;
+}
+
+function matchesExpectedReplacement(id, op, session) {
+  if (!session || typeof session !== 'object') return false;
+  if (session.name !== op.replacement_name) return false;
+  if (session.thread_id !== id) return false;
+  if (session.role !== 'lead') return false;
+  if (session.restart_attempt !== op.attempt_id) return false;
+  if (session.status === 'stopped' || session.retired === true) return false;
+  const placement = op.placement;
+  if (!placement) return false;
+  if (session.cli !== placement.cli) return false;
+  if (session.account !== placement.account) return false;
+  if ((session.model || null) !== (placement.model || null)) return false;
+  return true;
+}
+
+function applySafeAdoption(hub, thread, op, receipt, sessions) {
+  const replacement = (thread.sessions || []).find((s) => s.name === op.replacement_name);
+  if (!replacement) return { ok: false, reason: 'replacement session record missing' };
+  const quiet = require('./quiet.js');
+  const safe = pickSafeReceipt(receipt);
+  const becameReady = Boolean(replacement.ready || safe.status === 'ready');
+  const firstMessage = PROVIDERS[op.placement?.provider || replacement.provider]?.typesRoleMessage || false;
+  const preservedStatus = replacement.needs_open || replacement.permission_open
+    ? replacement.status
+    : (becameReady ? 'ready' : 'starting');
+
+  replacement.token = op.replacement_token;
+  replacement.attempt_id = replacement.attempt_id || op.attempt_id;
+  replacement.restart_attempt = op.attempt_id;
+  replacement.provider = op.placement.provider;
+  replacement.account = op.placement.account;
+  replacement.model = op.placement.model;
+  replacement.effort = op.placement.effort ?? null;
+  replacement.cli = op.placement.cli;
+  if (op.placement.template_id !== undefined) replacement.template_id = op.placement.template_id;
+  replacement.live = true;
+  replacement.launch_confirmed = true;
+  replacement.ready = becameReady;
+  replacement.status = preservedStatus;
+  replacement.first_message = firstMessage;
+  if (safe.worktree && !replacement.worktree) replacement.worktree = safe.worktree;
+  if (safe.created_worktree !== undefined && replacement.created_worktree === undefined) replacement.created_worktree = safe.created_worktree;
+  if (safe.branch && !replacement.branch) replacement.branch = safe.branch;
+  if (safe.default_branch && !replacement.default_branch) replacement.default_branch = safe.default_branch;
+  if (safe.primary_worktree && !replacement.primary_worktree) replacement.primary_worktree = safe.primary_worktree;
+  if (safe.repos && !replacement.repos) replacement.repos = safe.repos;
+  if (safe.multi_repo && !replacement.multi_repo) replacement.multi_repo = safe.multi_repo;
+  if (safe.note && !replacement.note) replacement.note = safe.note;
+  if (safe.cli_session_id && !replacement.cli_session_id) replacement.cli_session_id = safe.cli_session_id;
+  if (safe.codex_thread_id && !replacement.codex_thread_id) replacement.codex_thread_id = safe.codex_thread_id;
+  if (safe.agy_conversation_id && !replacement.agy_conversation_id) replacement.agy_conversation_id = safe.agy_conversation_id;
+
+  delete replacement.restart_hold;
+  delete replacement.pending_start;
+  delete replacement.pending_initial;
+  delete replacement.waiting_until;
+  delete replacement.waiting_reason;
+  delete replacement.waiting_provider;
+  delete replacement.project_tools;
+  delete replacement.ended_at;
+
+  if (replacement.first_message && !replacement.turn_started_at && replacement.turn_ended !== true) {
+    replacement.turn_started_at = new Date().toISOString();
+    sessions.beginTurn(replacement, replacement.turn_started_at);
+  }
+  if (quiet.watched(replacement) && replacement.first_message && replacement.turn_ended !== true && replacement.owes_reply === undefined) {
+    replacement.owes_reply = true;
+  }
+
+  require('./threads.js').migrateEndedLeadQueues(hub, thread, replacement);
+  sessions.adoptLeadReceipt(thread, 'lead', safe);
+  sessions.applyProjectTools(thread, safe);
+  sessions.refreshProjectTools(thread);
+  sessions.markIdleIfFresh(replacement);
+
+  const outcome = settleAttempt(thread, op, {
+    state: 'succeeded',
+    replacement: replacement.name,
+  });
+  return { ok: true, replacementName: replacement.name, outcome };
+}
+
+async function runRetireStep(hub, id, attemptId) {
+  const sessions = require('./sessions.js');
+  let machineName, replacementName;
+  await hub.withCoordinatedThread(id, async () => {
+    const thread = await hub.thread(id);
+    const op = thread._live_restart;
+    if (!op || op.attempt_id !== attemptId || op.state !== 'pending' || op.phase !== 'retiring') return;
+    machineName = thread.machine;
+    replacementName = op.replacement_name;
+  });
+  if (!replacementName) return;
+  let reply;
+  try {
+    reply = await hub.call(machineName, `/v1/sessions/${encodeURIComponent(replacementName)}/restart`, 'POST', {
+      action: 'retire',
+      thread_id: id,
+      restart_attempt: attemptId,
+    });
+  } catch {
+    return;
+  }
+  const replyMatches = reply?.state === 'retired' && (
+    !reply.session
+    || (
+      (!reply.session.name || reply.session.name === replacementName)
+      && (!reply.session.thread_id || reply.session.thread_id === id)
+      && (!reply.session.restart_attempt || reply.session.restart_attempt === attemptId)
+    )
+  );
+  if (replyMatches) {
+    await hub.withCoordinatedThread(id, async () => {
+      const thread = await hub.thread(id);
+      const op = thread._live_restart;
+      if (!op || op.attempt_id !== attemptId || op.state !== 'pending') return;
+      closeSessionHolds(thread, replacementName);
+      const replacement = (thread.sessions || []).find((s) => s.name === replacementName);
+      if (replacement) {
+        replacement.live = false;
+        replacement.status = 'failed';
+        replacement.ended_at ||= new Date().toISOString();
+        sessions.endTurn(replacement, replacement.ended_at);
+        delete replacement.restart_hold;
+        sessions.refreshProjectTools(thread);
+      }
+      settleAttempt(thread, op, {
+        state: 'failed',
+        error: op.error || 'replacement was retired',
+        replacement: replacementName,
+        recovery: !thread.sessions.some((s) => s.role === 'lead' && s.live),
+      });
+      await hub.save(thread);
+    });
+  }
+}
+
+async function tryAdoptWithReceipt(hub, id, attemptId, safeReceipt) {
+  const sessions = require('./sessions.js');
+  let outcome = null;
+  let needsRetire = false;
+  let deliverTarget = null;
+  let registerWorktree = null;
+  let registerSlug = null;
+
+  await hub.withCoordinatedThread(id, async () => {
+    const thread = await hub.thread(id);
+    const op = thread._live_restart;
+    if (!op || op.attempt_id !== attemptId || op.state !== 'pending') {
+      outcome = latestOutcome(thread);
+      return;
+    }
+    if (op.phase === 'retiring') {
+      needsRetire = true;
+      return;
+    }
+    if (!hasLaunchEvidenceRecord(op)) {
+      op.phase = 'retiring';
+      op.error = 'missing launch permission evidence';
+      await hub.save(thread);
+      needsRetire = true;
+      return;
+    }
+    const replacement = (thread.sessions || []).find((s) => s.name === op.replacement_name);
+    if (replacement && replacement.live === false && replacement.status !== 'pending') {
+      op.phase = 'retiring';
+      op.error = replacement.error || 'replacement exited before adoption';
+      await hub.save(thread);
+      needsRetire = true;
+      return;
+    }
+    const permanentError = await checkPermanentEligibility(hub, thread, op);
+    if (permanentError) {
+      op.phase = 'retiring';
+      op.error = permanentError;
+      await hub.save(thread);
+      needsRetire = true;
+      return;
+    }
+
+    const canonicalMachineName = await settingsStore.canonicalMachine(hub, thread.machine);
+    const canonicalKey = settingsStore.projectKey(canonicalMachineName, thread.project);
+    let dispatchResult;
+
+    await settingsStore.withProjectDispatch(hub, thread.machine, thread.project, async () => {
+      if (await isRemovingProject(hub, thread.machine, thread.project)) {
+        dispatchResult = { action: 'paused' };
+        return;
+      }
+      try {
+        await settingsStore.projectAdmission(hub, thread.machine, thread.project);
+      } catch (error) {
+        dispatchResult = { action: 'retire', reason: error.message };
+        return;
+      }
+
+      const candidate = structuredClone(thread);
+      const candOp = candidate._live_restart;
+      const applied = applySafeAdoption(hub, candidate, candOp, safeReceipt, sessions);
+      if (!applied.ok) {
+        dispatchResult = { action: 'retire', reason: applied.reason };
+        return;
+      }
+
+      let refusalReason = null;
+      let pausedByPublish = false;
+      const saved = await hub.save(candidate, {
+        shouldCommit: async (rawSettings, previous) => {
+          const currentSettings = settingsStore.normalize(rawSettings);
+          if (candidate.project && hub?.removingProjects?.has(canonicalKey)) {
+            pausedByPublish = true;
+            return false;
+          }
+          if (candidate.project && settingsStore.isDisconnected(currentSettings, canonicalMachineName, candidate.project)) {
+            refusalReason = 'This project is disconnected; add its folder again to reconnect it';
+            return false;
+          }
+          if (!effectivePermissionsMatch(candidate, op, currentSettings)) {
+            refusalReason = 'effective permissions changed before adoption';
+            return false;
+          }
+          if (!previous?._live_restart || previous._live_restart.attempt_id !== attemptId || previous._live_restart.state !== 'pending') {
+            refusalReason = 'restart attempt is no longer pending';
+            return false;
+          }
+          const prevRep = (previous.sessions || []).find((s) => s.name === op.replacement_name);
+          if (!prevRep || (prevRep.live === false && prevRep.status !== 'pending')) {
+            refusalReason = prevRep?.error || 'replacement exited before adoption';
+            return false;
+          }
+          return true;
+        },
+        beforeCommit: async (next, _previous, rawSettings) => {
+          const currentSettings = settingsStore.normalize(rawSettings);
+          const rep = (next.sessions || []).find((s) => s.name === op.replacement_name);
+          if (rep && currentSettings.style_version !== undefined && rep.style_version === undefined) {
+            rep.style_version = currentSettings.style_version;
+          }
+        },
+        shouldPublish: () => {
+          if (candidate.project && hub?.removingProjects?.has(canonicalKey)) {
+            pausedByPublish = true;
+            return false;
+          }
+          return true;
+        },
+      });
+
+      if (!saved) {
+        if (pausedByPublish || await isRemovingProject(hub, thread.machine, thread.project)) {
+          dispatchResult = { action: 'paused' };
+          return;
+        }
+        dispatchResult = { action: 'retire', reason: refusalReason || 'adoption refused' };
+        return;
+      }
+
+      dispatchResult = { action: 'adopted', name: applied.replacementName, outcome: applied.outcome };
+    });
+
+    if (dispatchResult.action === 'paused') {
+      const fresh = await hub.thread(id);
+      if (fresh._live_restart?.attempt_id === attemptId && fresh._live_restart.state === 'pending') {
+        fresh._live_restart.phase = 'adopting_pending';
+        await hub.save(fresh);
+        outcome = publicOutcome(fresh._live_restart);
+      } else {
+        outcome = latestOutcome(fresh);
+      }
+      return;
+    }
+    if (dispatchResult.action === 'retire') {
+      const fresh = await hub.thread(id);
+      if (fresh._live_restart?.attempt_id === attemptId && fresh._live_restart.state === 'pending') {
+        fresh._live_restart.phase = 'retiring';
+        fresh._live_restart.error = dispatchResult.reason;
+        await hub.save(fresh);
+        needsRetire = true;
+      } else {
+        outcome = latestOutcome(fresh);
+      }
+      return;
+    }
+    deliverTarget = dispatchResult.name;
+    if (thread.slug && thread.worktree && hub.registerPlan) {
+      registerWorktree = primaryRepo(thread).worktree;
+      registerSlug = thread.slug;
+    }
+    outcome = dispatchResult.outcome;
+  });
+
+  if (needsRetire) {
+    await runRetireStep(hub, id, attemptId);
+    const current = await hub.threadSnapshot(id).catch(() => null);
+    return latestOutcome(current);
+  }
+  if (deliverTarget) {
+    await hub.withThread(id, async () => {
+      const thread = await hub.thread(id);
+      const target = thread.sessions.find((s) => s.name === deliverTarget);
+      if (target) await sessions.deliver(hub, thread, target);
+    }).catch(() => {});
+    if (registerWorktree && registerSlug) {
+      try { await hub.registerPlan(require('node:path').join(registerWorktree, 'docs', 'plans', registerSlug)); }
+      catch {}
+    }
+    await require('./project-lead.js').recordStart(hub, id, null).catch(() => {});
+  }
+  return outcome;
+}
+
+async function reconcileDispatchedLaunch(hub, id, attemptId, initialReceipt = null) {
+  let machineName, replacementName, hasEvidence, retiring = false;
+  await hub.withCoordinatedThread(id, async () => {
+    const thread = await hub.thread(id);
+    const op = thread._live_restart;
+    if (!op || op.attempt_id !== attemptId || op.state !== 'pending') return;
+    if (op.phase === 'retiring') {
+      retiring = true;
+      return;
+    }
+    machineName = thread.machine;
+    replacementName = op.replacement_name;
+    hasEvidence = hasLaunchEvidenceRecord(op);
+    if (!hasEvidence) {
+      op.phase = 'retiring';
+      op.error = 'missing launch permission evidence';
+      await hub.save(thread);
+    }
+  });
+  if (retiring) {
+    await runRetireStep(hub, id, attemptId);
+    const current = await hub.threadSnapshot(id).catch(() => null);
+    return latestOutcome(current);
+  }
+  if (!replacementName) {
+    const current = await hub.threadSnapshot(id).catch(() => null);
+    return latestOutcome(current);
+  }
+  if (!hasEvidence) {
+    await runRetireStep(hub, id, attemptId);
+    const current = await hub.threadSnapshot(id).catch(() => null);
+    return latestOutcome(current);
+  }
+
+  let inspectReply;
+  try {
+    inspectReply = await hub.call(machineName, `/v1/sessions/${encodeURIComponent(replacementName)}/restart`, 'POST', {
+      action: 'inspect',
+      thread_id: id,
+      restart_attempt: attemptId,
+    });
+  } catch (error) {
+    if (error.status === 409) {
+      await hub.withCoordinatedThread(id, async () => {
+        const thread = await hub.thread(id);
+        const op = thread._live_restart;
+        if (!op || op.attempt_id !== attemptId || op.state !== 'pending') return;
+        if (op.phase !== 'retiring') {
+          op.phase = 'retiring';
+          op.error = error.message || 'replacement inspection refused';
+          await hub.save(thread);
+        }
+      });
+      await runRetireStep(hub, id, attemptId);
+      const current = await hub.threadSnapshot(id).catch(() => null);
+      return latestOutcome(current);
+    }
+    let becameRetiring = false;
+    await hub.withCoordinatedThread(id, async () => {
+      const thread = await hub.thread(id);
+      const op = thread._live_restart;
+      if (!op || op.attempt_id !== attemptId || op.state !== 'pending') return;
+      if (op.phase === 'retiring') {
+        becameRetiring = true;
+        return;
+      }
+      if (op.phase !== 'reconciling_launch') {
+        op.phase = 'reconciling_launch';
+        await hub.save(thread);
+      }
+    });
+    if (becameRetiring) await runRetireStep(hub, id, attemptId);
+    const current = await hub.threadSnapshot(id).catch(() => null);
+    return latestOutcome(current);
+  }
+
+  if (inspectReply?.state === 'running') {
+    if (inspectReply.session && typeof inspectReply.session === 'object') {
+      let matched = false;
+      let becameRetiring = false;
+      await hub.withCoordinatedThread(id, async () => {
+        const thread = await hub.thread(id);
+        const op = thread._live_restart;
+        if (!op || op.attempt_id !== attemptId || op.state !== 'pending') return;
+        if (op.phase === 'retiring') {
+          becameRetiring = true;
+          return;
+        }
+        matched = matchesExpectedReplacement(id, op, inspectReply.session);
+        if (!matched) {
+          op.phase = 'retiring';
+          op.error = 'replacement identity or placement mismatch';
+          await hub.save(thread);
+        }
+      });
+      if (becameRetiring || !matched) {
+        await runRetireStep(hub, id, attemptId);
+        const current = await hub.threadSnapshot(id).catch(() => null);
+        return latestOutcome(current);
+      }
+      const mergedReceipt = {
+        ...pickSafeReceipt(initialReceipt),
+        ...pickSafeReceipt(inspectReply.session),
+      };
+      return tryAdoptWithReceipt(hub, id, attemptId, mergedReceipt);
+    }
+    let becameRetiring = false;
+    await hub.withCoordinatedThread(id, async () => {
+      const thread = await hub.thread(id);
+      const op = thread._live_restart;
+      if (!op || op.attempt_id !== attemptId || op.state !== 'pending') return;
+      if (op.phase === 'retiring') {
+        becameRetiring = true;
+        return;
+      }
+      op.phase = 'reconciling_launch';
+      await hub.save(thread);
+    });
+    if (becameRetiring) await runRetireStep(hub, id, attemptId);
+    const current = await hub.threadSnapshot(id).catch(() => null);
+    return latestOutcome(current);
+  }
+
+  if (['starting', 'unknown'].includes(inspectReply?.state)) {
+    let becameRetiring = false;
+    await hub.withCoordinatedThread(id, async () => {
+      const thread = await hub.thread(id);
+      const op = thread._live_restart;
+      if (!op || op.attempt_id !== attemptId || op.state !== 'pending') return;
+      if (op.phase === 'retiring') {
+        becameRetiring = true;
+        return;
+      }
+      op.phase = 'reconciling_launch';
+      await hub.save(thread);
+    });
+    if (becameRetiring) await runRetireStep(hub, id, attemptId);
+    const current = await hub.threadSnapshot(id).catch(() => null);
+    return latestOutcome(current);
+  }
+
+  if (['stopped', 'absent', 'retired'].includes(inspectReply?.state)) {
+    await hub.withCoordinatedThread(id, async () => {
+      const thread = await hub.thread(id);
+      const op = thread._live_restart;
+      if (!op || op.attempt_id !== attemptId || op.state !== 'pending') return;
+      op.phase = 'retiring';
+      op.error ||= inspectReply.state === 'stopped'
+        ? 'replacement exited before adoption'
+        : 'the machine did not start the replacement session';
+      await hub.save(thread);
+    });
+    await runRetireStep(hub, id, attemptId);
+  }
+  const current = await hub.threadSnapshot(id).catch(() => null);
+  return latestOutcome(current);
+}
+
+async function canResumeOutgoingDelivery(hub, thread, outgoing) {
+  if (!outgoing || outgoing.live !== true || outgoing.status === 'waiting') return false;
+  if (special(thread) || thread.archived) return false;
+  if (require('./handoff.js').frozen(hub, thread)) return false;
+  const currentLead = latestRootLead(thread);
+  if (!currentLead || currentLead.name !== outgoing.name) return false;
+  if (!thread.assistant) {
+    try {
+      await settingsStore.projectAdmission(hub, thread.machine, thread.project);
+    } catch {
+      return false;
+    }
+  }
+  try {
+    await require('./threads.js').assertPackageMemberStartAllowed(hub, thread);
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+async function settleOutgoingHold(hub, thread, expectedLeadName) {
+  const outgoing = (thread.sessions || []).find((s) => s.name === expectedLeadName);
+  if (!outgoing) return null;
+  const canResume = await canResumeOutgoingDelivery(hub, thread, outgoing);
+  delete outgoing.restart_hold;
+  if (!canResume) {
+    outgoing.retain_queue = true;
+    return null;
+  }
+  delete outgoing.retain_queue;
+  return outgoing.name;
+}
+
+async function advanceAttemptLocked(hub, id, attemptId) {
+  const sessions = require('./sessions.js');
+  const quiet = require('./quiet.js');
+
+  // Step 1: Stop phase (intent / pending)
+  let stepAction = null;
+  await hub.withCoordinatedThread(id, async () => {
+    const thread = await hub.thread(id);
+    const op = thread._live_restart;
+    if (!op || op.attempt_id !== attemptId || op.state !== 'pending') {
+      stepAction = { done: true, outcome: publicOutcome(op) };
+      return;
+    }
+    if (!['stop_intent', 'stop_pending'].includes(op.phase)) {
+      stepAction = { next: op.phase };
+      return;
+    }
+    if (!op.stop_dispatched) {
+      const permanentError = await checkPermanentEligibility(hub, thread, op);
+      if (permanentError) {
+        const deliverTo = await settleOutgoingHold(hub, thread, op.expected_lead);
+        const hasLiveLead = (thread.sessions || []).some((s) => s.role === 'lead' && s.live);
+        const outcome = settleAttempt(thread, op, { state: 'failed', error: permanentError, recovery: !hasLiveLead });
+        await hub.save(thread);
+        stepAction = { done: true, outcome, deliverTo };
+        return;
+      }
+
+      const canonicalMachineName = await settingsStore.canonicalMachine(hub, thread.machine);
+      const canonicalKey = settingsStore.projectKey(canonicalMachineName, thread.project);
+      let dispatch;
+      await settingsStore.withProjectDispatch(hub, thread.machine, thread.project, async () => {
+        if (await isRemovingProject(hub, thread.machine, thread.project)) {
+          dispatch = { paused: true };
+          return;
+        }
+        try {
+          await settingsStore.projectAdmission(hub, thread.machine, thread.project);
+          await checkMachineCompatibility(hub, thread.machine);
+        } catch (error) {
+          dispatch = { disconnected: true, error: error.message };
+          return;
+        }
+
+        const candidate = structuredClone(thread);
+        let sendStop = null;
+        let stopPromise = null;
+        let refusalError = null;
+        let pausedByPublish = false;
+
+        const saved = await hub.save(candidate, {
+          shouldCommit: async (rawSettings, previous) => {
+            const currentSettings = settingsStore.normalize(rawSettings);
+            if (candidate.project && hub?.removingProjects?.has(canonicalKey)) {
+              pausedByPublish = true;
+              return false;
+            }
+            if (candidate.project && settingsStore.isDisconnected(currentSettings, canonicalMachineName, candidate.project)) {
+              refusalError = 'This project is disconnected; add its folder again to reconnect it';
+              return false;
+            }
+            if (!previous?._live_restart || previous._live_restart.attempt_id !== attemptId || previous._live_restart.state !== 'pending' || previous._live_restart.stop_dispatched) {
+              return false;
+            }
+            return true;
+          },
+          beforeCommit: async (next) => {
+            next._live_restart.stop_dispatched = true;
+            next._live_restart.phase = 'stop_pending';
+            sendStop = await hub.prepareCall(
+              next.machine,
+              `/v1/sessions/${encodeURIComponent(op.expected_lead)}/restart`,
+              'POST',
+              { action: 'stop', thread_id: id },
+            );
+          },
+          shouldPublish: () => {
+            if (candidate.project && hub?.removingProjects?.has(canonicalKey)) {
+              pausedByPublish = true;
+              return false;
+            }
+            return true;
+          },
+          afterDurable: () => {
+            stopPromise = sendStop().then((value) => ({ ok: true, value }), (error) => ({ ok: false, error }));
+          },
+        });
+
+        if (!saved) {
+          if (pausedByPublish || await isRemovingProject(hub, thread.machine, thread.project)) {
+            dispatch = { paused: true };
+            return;
+          }
+          dispatch = { disconnected: true, error: refusalError || 'project admission refused' };
+          return;
+        }
+        dispatch = { promise: stopPromise };
+      });
+
+      if (dispatch.paused) {
+        stepAction = { done: true, outcome: publicOutcome(op) };
+        return;
+      }
+      if (dispatch.disconnected) {
+        const fresh = await hub.thread(id);
+        const freshOp = fresh._live_restart;
+        const deliverTo = await settleOutgoingHold(hub, fresh, freshOp.expected_lead);
+        const hasLiveLead = (fresh.sessions || []).some((s) => s.role === 'lead' && s.live);
+        const outcome = settleAttempt(fresh, freshOp, { state: 'failed', error: dispatch.error, recovery: !hasLiveLead });
+        await hub.save(fresh);
+        stepAction = { done: true, outcome, deliverTo };
+        return;
+      }
+      stepAction = { awaitStop: dispatch.promise, expectedLead: op.expected_lead, isFirstDispatch: true };
+      return;
+    }
+
+    // Already dispatched (recovery or stop_pending): retry exact stop even if liveness ended.
+    const sendStop = await hub.prepareCall(
+      thread.machine,
+      `/v1/sessions/${encodeURIComponent(op.expected_lead)}/restart`,
+      'POST',
+      { action: 'stop', thread_id: id },
+    );
+    stepAction = { awaitStop: sendStop().then((value) => ({ ok: true, value }), (error) => ({ ok: false, error })), expectedLead: op.expected_lead, isFirstDispatch: false };
+  });
+
+  if (stepAction.deliverTo) {
+    await hub.withThread(id, async () => {
+      const thread = await hub.thread(id);
+      const target = thread.sessions.find((s) => s.name === stepAction.deliverTo);
+      if (target) await sessions.deliver(hub, thread, target);
+    }).catch(() => {});
+  }
+  if (stepAction.done) return stepAction.outcome;
+
+  if (stepAction.awaitStop) {
+    const settledStop = await stepAction.awaitStop;
+    const stopReply = settledStop.ok ? settledStop.value : null;
+    const stopError = settledStop.ok ? null : settledStop.error;
+    let afterStop = null;
+    await hub.withCoordinatedThread(id, async () => {
+      const thread = await hub.thread(id);
+      const op = thread._live_restart;
+      if (!op || op.attempt_id !== attemptId || op.state !== 'pending') {
+        afterStop = { done: true, outcome: publicOutcome(op) };
+        return;
+      }
+      if (stopError) {
+        const definitiveRefusal = stepAction.isFirstDispatch && stopError.status >= 400 && stopError.status < 500;
+        if (definitiveRefusal) {
+          const deliverTo = await settleOutgoingHold(hub, thread, op.expected_lead);
+          const hasLiveLead = (thread.sessions || []).some((s) => s.role === 'lead' && s.live);
+          const outcome = settleAttempt(thread, op, { state: 'failed', error: stopError.message, recovery: !hasLiveLead });
+          await hub.save(thread);
+          afterStop = { done: true, outcome, deliverTo };
+          return;
+        }
+        op.phase = 'stop_pending';
+        await hub.save(thread);
+        afterStop = { done: true, outcome: publicOutcome(op) };
+        return;
+      }
+      if (['stopped', 'absent'].includes(stopReply?.state)) {
+        const outgoing = (thread.sessions || []).find((s) => s.name === op.expected_lead);
+        if (outgoing) {
+          outgoing.ended_at ||= new Date().toISOString();
+          sessions.endTurn(outgoing, outgoing.ended_at);
+          outgoing.live = false;
+          if (outgoing.internal_agents?.length) require('./internal-agents.js').markRecovered(outgoing, outgoing.ended_at);
+          outgoing.status = 'stopped';
+          outgoing.compacting = false;
+          delete outgoing.compacting_since;
+          delete outgoing.restart_hold;
+          sessions.refreshProjectTools(thread);
+          quiet.reset(thread, outgoing, true);
+        }
+        closeSessionHolds(thread, op.expected_lead);
+        op.phase = 'stopped';
+        await hub.save(thread);
+        afterStop = { next: 'stopped' };
+        return;
+      }
+      op.phase = 'stop_pending';
+      await hub.save(thread);
+      afterStop = { done: true, outcome: publicOutcome(op) };
+    });
+    if (afterStop.deliverTo) {
+      await hub.withThread(id, async () => {
+        const thread = await hub.thread(id);
+        const target = thread.sessions.find((s) => s.name === afterStop.deliverTo);
+        if (target) await sessions.deliver(hub, thread, target);
+      }).catch(() => {});
+    }
+    if (afterStop.done) return afterStop.outcome;
+  }
+
+  // Step 2: Check current phase after stop
+  let currentPhase = null;
+  let dispatched = false;
+  await hub.withCoordinatedThread(id, async () => {
+    const thread = await hub.thread(id);
+    const op = thread._live_restart;
+    if (!op || op.attempt_id !== attemptId || op.state !== 'pending') {
+      currentPhase = { done: true, outcome: publicOutcome(op) };
+      return;
+    }
+    currentPhase = { phase: op.phase };
+    dispatched = Boolean(op.launch_dispatched);
+  });
+  if (currentPhase.done) return currentPhase.outcome;
+
+  if (currentPhase.phase === 'retiring') {
+    await runRetireStep(hub, id, attemptId);
+    const current = await hub.threadSnapshot(id).catch(() => null);
+    return latestOutcome(current);
+  }
+  if (dispatched || ['launching', 'reconciling_launch', 'adopting_pending'].includes(currentPhase.phase)) {
+    return reconcileDispatchedLaunch(hub, id, attemptId);
+  }
+
+  // Step 3: Prepare immutable identity/account/model/placement, save first, then durable dispatch
+  let launchStep = null;
+  await hub.withCoordinatedThread(id, async () => {
+    const thread = await hub.thread(id);
+    const op = thread._live_restart;
+    if (!op || op.attempt_id !== attemptId || op.state !== 'pending') {
+      launchStep = { done: true, outcome: publicOutcome(op) };
+      return;
+    }
+    if (op.launch_dispatched) {
+      launchStep = { reconcile: true };
+      return;
+    }
+    const permanentError = await checkPermanentEligibility(hub, thread, op);
+    if (permanentError) {
+      failUnlaunchedReplacement(thread, op, permanentError);
+      await hub.save(thread);
+      launchStep = { done: true, outcome: publicOutcome(thread._live_restart) };
+      return;
+    }
+    if (await isRemovingProject(hub, thread.machine, thread.project)) {
+      op.phase = 'waiting_removal';
+      await hub.save(thread);
+      launchStep = { done: true, outcome: publicOutcome(op) };
+      return;
+    }
+    try {
+      await settingsStore.projectAdmission(hub, thread.machine, thread.project);
+    } catch (error) {
+      failUnlaunchedReplacement(thread, op, error.message);
+      await hub.save(thread);
+      launchStep = { done: true, outcome: publicOutcome(thread._live_restart) };
+      return;
+    }
+
+    const replacement = await sweepAndReserveReplacement(hub, thread, op);
+    let placement;
+    try {
+      placement = await sessions.preparePlacement(
+        hub,
+        thread,
+        'lead',
+        { role: 'lead', cli: thread.cli, _waiting: replacement },
+        { saveOnError: false },
+      );
+    } catch (error) {
+      failUnlaunchedReplacement(thread, op, error.message);
+      await hub.save(thread);
+      launchStep = { done: true, outcome: publicOutcome(thread._live_restart) };
+      return;
+    }
+
+    if (placement.wait) {
+      Object.assign(replacement, {
+        live: true,
+        status: 'waiting',
+        waiting_until: placement.wait.until,
+        waiting_reason: placement.wait.reason,
+        waiting_provider: placement.wait.provider,
+        pending_start: replacement.pending_start || {
+          role: 'lead',
+          cli: thread.cli,
+          brief: '',
+          tier: 'top',
+          worktree: thread.worktree,
+          branch: thread.branch,
+          ...(!thread.worktree && thread.checkout_sha ? { from_remote_branch: { sha: thread.checkout_sha } } : {}),
+        },
+      });
+      op.phase = 'waiting_slot';
+      op.replacement = replacement.name;
+      await require('./signin-requests.js').reconcileSelection(hub, thread, replacement, placement.selection);
+      await hub.save(thread);
+      launchStep = { done: true, outcome: publicOutcome(op) };
+      return;
+    }
+    if (replacement.sign_in_request?.active) {
+      const reconciled = await require('./signin-requests.js').reconcileSelection(hub, thread, replacement, placement.selection);
+      if (reconciled.changed) await hub.save(thread);
+    }
+
+    try {
+      await checkMachineCompatibility(hub, thread.machine);
+    } catch (error) {
+      failUnlaunchedReplacement(thread, op, error.message);
+      await hub.save(thread);
+      launchStep = { done: true, outcome: publicOutcome(thread._live_restart) };
+      return;
+    }
+
+    // Save immutable identity / account / model / placement BEFORE taking dispatch boundary
+    op.placement = {
+      provider: placement.selection.provider,
+      account: placement.selection.account.id,
+      cli: placement.cli,
+      model: placement.resolved.model,
+      effort: placement.sessionEffort,
+      template_id: placement.layers.template?.id || null,
+      style_version: placement.settings.style_version,
+    };
+    op.phase = 'prepared';
+    op.launch_dispatched = false;
+    op.replacement = replacement.name;
+    Object.assign(replacement, {
+      live: false,
+      status: 'pending',
+      cli: placement.cli,
+      provider: placement.selection.provider,
+      account: placement.selection.account.id,
+      model: placement.resolved.model,
+      effort: placement.sessionEffort,
+      template_id: placement.layers.template?.id || null,
+      style_version: placement.settings.style_version,
+      restart_hold: true,
+    });
+    if (placement.selection.note) replacement.note = placement.selection.note;
+    delete replacement.pending_start;
+    delete replacement.waiting_until;
+    delete replacement.waiting_reason;
+    delete replacement.waiting_provider;
+    await hub.save(thread);
+
+    const canonicalMachineName = await settingsStore.canonicalMachine(hub, thread.machine);
+    const canonicalKey = settingsStore.projectKey(canonicalMachineName, thread.project);
+    let dispatch;
+
+    await settingsStore.withProjectDispatch(hub, thread.machine, thread.project, async () => {
+      if (await isRemovingProject(hub, thread.machine, thread.project)) {
+        dispatch = { paused: true };
+        return;
+      }
+      try {
+        await settingsStore.projectAdmission(hub, thread.machine, thread.project);
+        await checkMachineCompatibility(hub, thread.machine);
+      } catch (error) {
+        dispatch = { refused: true, error: error.message };
+        return;
+      }
+
+      const candidate = structuredClone(thread);
+      let sendLaunch = null;
+      let launchPromise = null;
+      let refusalError = null;
+      let pausedByPublish = false;
+
+      let saved;
+      try {
+        saved = await hub.save(candidate, {
+          shouldCommit: async (rawSettings, previous) => {
+            const finalSettings = settingsStore.normalize(rawSettings);
+            if (candidate.project && hub?.removingProjects?.has(canonicalKey)) {
+              pausedByPublish = true;
+              return false;
+            }
+            if (candidate.project && settingsStore.isDisconnected(finalSettings, canonicalMachineName, candidate.project)) {
+              refusalError = 'This project is disconnected; add its folder again to reconnect it';
+              return false;
+            }
+            if (!previous?._live_restart || previous._live_restart.attempt_id !== attemptId || previous._live_restart.state !== 'pending' || previous._live_restart.launch_dispatched) {
+              refusalError = 'restart attempt is no longer ready for dispatch';
+              return false;
+            }
+            return true;
+          },
+          beforeCommit: async (next, _previous, rawSettings) => {
+            const finalSettings = settingsStore.normalize(rawSettings);
+            const nextOp = next._live_restart;
+            const nextRep = (next.sessions || []).find((s) => s.name === nextOp.replacement_name);
+            const finalLayers = settingsStore.roleLayers(
+              finalSettings,
+              'lead',
+              next.project,
+              placement.scout,
+              placement.selection.provider,
+              false,
+              {
+                multiRepo: isMultiRepoThread(next) ? next.multi_repo : undefined,
+                verification: settingsStore.effectiveVerification(next, finalSettings),
+              },
+            );
+            nextOp.phase = 'launching';
+            nextOp.launch_dispatched = true;
+            nextOp.replacement = nextRep.name;
+            nextOp.placement.template_id = finalLayers.template?.id || null;
+            nextOp.placement.style_version = finalSettings.style_version;
+            Object.assign(nextRep, {
+              live: true,
+              status: 'starting',
+              template_id: finalLayers.template?.id || null,
+              style_version: finalSettings.style_version,
+              restart_hold: true,
+            });
+            const startBody = sessions.buildStartBody(
+              next,
+              nextRep,
+              {
+                role: 'lead',
+                cli: placement.cli,
+                selection: placement.selection,
+                resolved: placement.resolved,
+                sessionEffort: placement.sessionEffort,
+                layersText: finalLayers.text,
+              },
+              finalSettings,
+              {
+                worktree: next.worktree,
+                branch: next.branch,
+                from_remote_branch: !next.worktree && next.checkout_sha ? { sha: next.checkout_sha } : undefined,
+                brief: '',
+              },
+            );
+            nextOp.launch_permissions = {
+              permission_mode: startBody.permission_mode,
+              codex_mode: startBody.codex_mode,
+            };
+            sendLaunch = await hub.prepareCall(next.machine, '/v1/sessions', 'POST', startBody, START_TIMEOUT_MS);
+          },
+          shouldPublish: () => {
+            if (candidate.project && hub?.removingProjects?.has(canonicalKey)) {
+              pausedByPublish = true;
+              return false;
+            }
+            return true;
+          },
+          afterDurable: () => {
+            launchPromise = sendLaunch().then((value) => ({ ok: true, value }), (error) => ({ ok: false, error }));
+          },
+        });
+      } catch (error) {
+        dispatch = { refused: true, error: error.message };
+        return;
+      }
+
+      if (!saved) {
+        if (pausedByPublish || await isRemovingProject(hub, thread.machine, thread.project)) {
+          dispatch = { paused: true };
+          return;
+        }
+        dispatch = { refused: true, error: refusalError || 'launch dispatch refused' };
+        return;
+      }
+
+      dispatch = { launched: true, promise: launchPromise };
+    });
+
+    if (dispatch.paused) {
+      const fresh = await hub.thread(id);
+      const freshOp = fresh._live_restart;
+      const freshRep = (fresh.sessions || []).find((s) => s.name === freshOp?.replacement_name);
+      if (freshOp?.attempt_id === attemptId && freshOp.state === 'pending' && !freshOp.launch_dispatched) {
+        freshOp.phase = 'waiting_removal';
+        freshOp.launch_dispatched = false;
+        if (freshRep) {
+          freshRep.live = false;
+          freshRep.status = 'pending';
+        }
+        await hub.save(fresh);
+        launchStep = { done: true, outcome: publicOutcome(freshOp) };
+      } else {
+        launchStep = { done: true, outcome: latestOutcome(fresh) };
+      }
+      return;
+    }
+    if (dispatch.refused) {
+      const fresh = await hub.thread(id);
+      const freshOp = fresh._live_restart;
+      if (freshOp?.attempt_id === attemptId && freshOp.state === 'pending' && !freshOp.launch_dispatched) {
+        failUnlaunchedReplacement(fresh, freshOp, dispatch.error);
+        await hub.save(fresh);
+      }
+      launchStep = { done: true, outcome: latestOutcome(fresh) };
+      return;
+    }
+
+    launchStep = { awaitLaunch: dispatch.promise };
+  });
+
+  if (launchStep.reconcile) {
+    return reconcileDispatchedLaunch(hub, id, attemptId);
+  }
+  if (launchStep.done) return launchStep.outcome;
+
+  // Await prepared launch OUTSIDE all locks!
+  const settledLaunch = await launchStep.awaitLaunch;
+  const started = settledLaunch.ok ? settledLaunch.value : null;
+  const launchError = settledLaunch.ok ? null : settledLaunch.error;
+
+  if (started) {
+    return reconcileDispatchedLaunch(hub, id, attemptId, started);
+  }
+
+  // Definitive 4xx launch refusal (machine refused to create session)
+  if (launchError?.status >= 400 && launchError?.status < 500) {
+    let outcome;
+    let needsRetire = false;
+    await hub.withCoordinatedThread(id, async () => {
+      const thread = await hub.thread(id);
+      const op = thread._live_restart;
+      if (!op || op.attempt_id !== attemptId || op.state !== 'pending') {
+        outcome = latestOutcome(thread);
+        return;
+      }
+      if (op.phase === 'retiring') {
+        needsRetire = true;
+        return;
+      }
+      failUnlaunchedReplacement(thread, op, launchError.message);
+      await hub.save(thread);
+      outcome = publicOutcome(thread._live_restart);
+    });
+    if (needsRetire) {
+      await runRetireStep(hub, id, attemptId);
+      const current = await hub.threadSnapshot(id).catch(() => null);
+      return latestOutcome(current);
+    }
+    return outcome;
+  }
+
+  // Unanswered / lost / 5xx launch response -> reconcile via read-only inspect!
+  let retiringAfterLaunch = false;
+  await hub.withCoordinatedThread(id, async () => {
+    const thread = await hub.thread(id);
+    const op = thread._live_restart;
+    if (!op || op.attempt_id !== attemptId || op.state !== 'pending') return;
+    if (op.phase === 'retiring') {
+      retiringAfterLaunch = true;
+      return;
+    }
+    op.phase = 'reconciling_launch';
+    await hub.save(thread);
+  });
+  if (retiringAfterLaunch) {
+    await runRetireStep(hub, id, attemptId);
+    const current = await hub.threadSnapshot(id).catch(() => null);
+    return latestOutcome(current);
+  }
+  return reconcileDispatchedLaunch(hub, id, attemptId);
+}
+
+async function reconcileInFlightAttempt(hub, id, attemptId) {
+  let shouldRetire = false;
+  let targetAttemptId = attemptId || null;
+  let outcome = null;
+
+  await hub.withCoordinatedThread(id, async () => {
+    const thread = await hub.thread(id);
+    const op = thread._live_restart;
+    if (!op || (attemptId && op.attempt_id !== attemptId) || op.state !== 'pending') {
+      outcome = latestOutcome(thread);
+      return;
+    }
+    targetAttemptId = op.attempt_id;
+    if (op.phase === 'retiring') {
+      shouldRetire = true;
+      return;
+    }
+    if (!op.launch_dispatched) {
+      outcome = publicOutcome(op);
+      return;
+    }
+    if (await isRemovingProject(hub, thread.machine, thread.project)) {
+      outcome = publicOutcome(op);
+      return;
+    }
+    const canonicalMachineName = await settingsStore.canonicalMachine(hub, thread.machine);
+    const canonicalKey = settingsStore.projectKey(canonicalMachineName, thread.project);
+    let permanentReason = await checkPermanentEligibility(hub, thread, op);
+
+    await settingsStore.withProjectDispatch(hub, thread.machine, thread.project, async () => {
+      if (thread.project && hub?.removingProjects?.has(canonicalKey)) {
+        outcome = publicOutcome(op);
+        return;
+      }
+      const needSettings = (!permanentReason && !thread.assistant && thread.project)
+        || (!permanentReason && op.launch_permissions);
+      const currentSettings = needSettings ? await settingsStore.load(hub) : null;
+      if (!permanentReason && !thread.assistant && thread.project) {
+        if (settingsStore.isDisconnected(currentSettings, canonicalMachineName, thread.project)) {
+          permanentReason = 'This project is disconnected; add its folder again to reconnect it';
+        }
+      }
+      if (!permanentReason && op.launch_permissions) {
+        if (!effectivePermissionsMatch(thread, op, currentSettings)) {
+          permanentReason = 'effective permissions changed before adoption';
+        }
+      }
+      if (!permanentReason) {
+        outcome = publicOutcome(op);
+        return;
+      }
+      const candidate = structuredClone(thread);
+      candidate._live_restart.phase = 'retiring';
+      candidate._live_restart.error = permanentReason;
+      let pausedByMarker = false;
+      const saved = await hub.save(candidate, {
+        shouldCommit: () => {
+          if (candidate.project && hub?.removingProjects?.has(canonicalKey)) {
+            pausedByMarker = true;
+            return false;
+          }
+          return true;
+        },
+        shouldPublish: () => {
+          if (candidate.project && hub?.removingProjects?.has(canonicalKey)) {
+            pausedByMarker = true;
+            return false;
+          }
+          return true;
+        },
+      });
+      if (!saved && pausedByMarker) {
+        outcome = publicOutcome(op);
+        return;
+      }
+      shouldRetire = true;
+    });
+  });
+
+  if (shouldRetire && targetAttemptId) {
+    await runRetireStep(hub, id, targetAttemptId);
+    const current = await hub.threadSnapshot(id).catch(() => null);
+    return latestOutcome(current);
+  }
+  return outcome;
+}
+
+function advanceAttempt(hub, id, attemptId) {
+  hub._liveRestartInFlight ||= new Map();
+  if (hub._liveRestartInFlight.has(id)) {
+    return reconcileInFlightAttempt(hub, id, attemptId);
+  }
+  const work = advanceAttemptLocked(hub, id, attemptId).finally(() => {
+    hub._liveRestartInFlight.delete(id);
+  });
+  hub._liveRestartInFlight.set(id, work);
+  return work;
+}
+
+async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id: attemptId }) {
+  if (typeof expectedLead !== 'string' || !expectedLead.trim()) throw appError(400, 'expected_lead is required');
+  if (typeof attemptId !== 'string' || !attemptId) throw appError(400, 'attempt_id is required');
+  if (!ATTEMPT_ID_RE.test(attemptId)) throw appError(400, 'invalid attempt_id');
+  const targetLead = expectedLead.trim();
+
+  let action = null;
+  await hub.withCoordinatedThread(id, async () => {
+    const thread = await hub.thread(id);
+    const existing = findAttempt(thread, attemptId);
+    if (existing) {
+      if (existing.expected_lead !== targetLead) {
+        throw appError(409, 'attempt_id does not match expected_lead');
+      }
+      if (existing.state === 'pending' && thread._live_restart?.attempt_id === attemptId) {
+        action = { advance: true, attemptId };
+        return;
+      }
+      action = { replay: publicOutcome(existing) };
+      return;
+    }
+    if (isPending(thread)) {
+      throw appError(409, 'A lead restart is already in progress');
+    }
+    if (special(thread)) throw appError(409, 'this thread cannot be restarted here');
+    if (thread.archived) throw appError(409, 'this thread is archived');
+    require('./handoff.js').refuseFrozen(hub, thread);
+    await settingsStore.projectAdmission(hub, thread.machine, thread.project);
+    await require('./threads.js').assertPackageMemberStartAllowed(hub, thread);
+    const currentLead = latestRootLead(thread);
+    if (!currentLead || currentLead.name !== targetLead) {
+      throw appError(409, 'lead has changed; refresh and try again');
+    }
+    if (currentLead.live !== true || currentLead.status === 'waiting') {
+      throw appError(409, 'lead is not eligible for live restart');
+    }
+    if (!thread.worktree) {
+      throw appError(409, 'lead has no checkout yet');
+    }
+    const status = await checkMachineCompatibility(hub, thread.machine);
+    if (!hasLaunchEvidence(currentLead)) {
+      const liveEvidence = await findMachineLiveLead(hub, thread.machine, id, currentLead.name, status);
+      if (!liveEvidence) {
+        throw appError(409, 'lead has not launched yet');
+      }
+      currentLead.launch_confirmed = true;
+      for (const key of ['cli_session_id', 'codex_thread_id', 'agy_conversation_id']) {
+        if (liveEvidence[key] && !currentLead[key]) currentLead[key] = liveEvidence[key];
+      }
+    }
+
+    thread._live_restart = {
+      attempt_id: attemptId,
+      expected_lead: targetLead,
+      state: 'pending',
+      phase: 'stop_intent',
+      stop_dispatched: false,
+      created_at: new Date().toISOString(),
+    };
+    currentLead.restart_hold = true;
+    await hub.save(thread);
+    action = { advance: true, attemptId };
+  });
+
+  if (action.replay) return action.replay;
+  return advanceAttempt(hub, id, action.attemptId);
+}
+
+async function readSnapshotForWork(hub, id) {
+  const probe = hub.threadWork?.beginProbe?.(id);
+  try {
+    return await hub.threadSnapshot(id);
+  } catch (error) {
+    if (error?.status === 404) {
+      if (probe) hub.threadWork.removeIfUntouched(id, probe);
+      else hub.threadWork?.remove(id);
+    }
+    return null;
+  } finally {
+    if (probe) hub.threadWork?.endProbe?.(id, probe);
+  }
+}
+
+async function reconcileThread(hub, id) {
+  const snapshot = await readSnapshotForWork(hub, id);
+  if (!isPending(snapshot)) return null;
+  return advanceAttempt(hub, id, snapshot._live_restart.attempt_id);
+}
+
+async function reconcilePending(hub) {
+  const candidateIds = hub.threadWork && hub.initialized !== false
+    ? await hub.threadWork.candidateIds(hub, 'live_restart')
+    : (await hub.allThreads()).filter((t) => isPending(t)).map((t) => t.id);
+  for (const id of candidateIds) {
+    await reconcileThread(hub, id).catch(() => {});
+  }
+}
+
+async function reconcileProject(hub, projectKeyValue) {
+  const candidateIds = hub.threadWork && hub.initialized !== false
+    ? await hub.threadWork.candidateIds(hub, 'live_restart')
+    : (await hub.allThreads()).filter((t) => isPending(t)).map((t) => t.id);
+  for (const id of candidateIds) {
+    const thread = await readSnapshotForWork(hub, id);
+    if (!isPending(thread) || !thread.project) continue;
+    const canonical = await settingsStore.canonicalMachine(hub, thread.machine);
+    if (settingsStore.projectKey(canonical, thread.project) === projectKeyValue) {
+      await reconcileThread(hub, thread.id).catch(() => {});
+    }
+  }
+}
+
+async function resumeWaiting(hub, threadOrId, targetOrName, restartAttempt) {
+  const id = typeof threadOrId === 'string' ? threadOrId : threadOrId.id;
+  const attemptId = restartAttempt || targetOrName?.restart_attempt;
+  const snapshot = await hub.threadSnapshot(id).catch(() => null);
+  if (!isPending(snapshot) || snapshot._live_restart.attempt_id !== attemptId) return null;
+  return advanceAttempt(hub, id, attemptId);
+}
+
+module.exports = {
+  isPending,
+  publicOutcome,
+  latestOutcome,
+  publicHistory,
+  findAttempt,
+  heldQueueTarget,
+  canAcceptHeldInput,
+  isSendNowBlocked,
+  hasLaunchEvidence,
+  isEligibleLead,
+  isEndedRestartIdentity,
+  closeSessionHolds,
+  startOrReplay,
+  reconcileThread,
+  reconcilePending,
+  reconcileProject,
+  resumeWaiting,
+};

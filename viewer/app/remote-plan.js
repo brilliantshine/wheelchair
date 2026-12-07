@@ -24,6 +24,9 @@ async function read(hub, thread, file) {
 }
 function refresh(hub, snapshot) {
   if (snapshot.target_pr) return;
+  snapshot = { id: snapshot.id, machine: snapshot.machine, project: snapshot.project, slug: snapshot.slug, default_branch: snapshot.default_branch, target_pr: snapshot.target_pr, multi_repo: snapshot.multi_repo };
+  const repo = primaryRepo(snapshot);
+  const expectedPath = repo.path, expectedBranch = repo.default_branch || 'main';
   const s = state(hub), now = Date.now();
   if (s.flight.has(snapshot.id) || (s.attempts.has(snapshot.id) && now - s.attempts.get(snapshot.id) < 30000)) return;
   s.flight.add(snapshot.id); s.attempts.set(snapshot.id, now);
@@ -34,12 +37,21 @@ function refresh(hub, snapshot) {
     if (!documents.validSlug(slug)) return;
     const result = await call(hub, snapshot, 'list', { slug });
     await hub.withThread(snapshot.id, async () => {
-      const current = await hub.thread(snapshot.id);
-      if (current.target_pr || current.machine !== snapshot.machine || current.project !== snapshot.project || current.slug !== snapshot.slug || current.default_branch !== snapshot.default_branch) return;
-      let changed = false;
-      if (!current.slug) { current.slug = slug; changed = true; }
-      if (result.status != null && current.last_status !== result.status) { current.last_status = result.status; changed = true; }
-      if (changed) await hub.save(current);
+      const matches = current => !current.target_pr && current.machine === snapshot.machine && current.project === snapshot.project && current.slug === snapshot.slug && current.default_branch === snapshot.default_branch && primaryRepo(current).path === expectedPath && (primaryRepo(current).default_branch || 'main') === expectedBranch;
+      const current = await hub.pollingThread(snapshot.id);
+      if (!matches(current)) return;
+      const changed = !current.slug || (result.status != null && current.last_status !== result.status);
+      if (changed) {
+        const saved = await hub.state.withListUpdate(async () => {
+          const thread = await hub.thread(snapshot.id);
+          if (!matches(thread)) return false;
+          if (!thread.slug) thread.slug = slug;
+          if (result.status != null) thread.last_status = result.status;
+          await hub.save(thread);
+          return true;
+        });
+        if (!saved) return;
+      }
       state(hub).files.set(snapshot.id, Array.isArray(result.files) ? result.files.filter((f) => documents.FILES.includes(f)) : []);
     });
   })().catch(() => {}).finally(() => { s.flight.delete(snapshot.id); hub.remotePlanPromises?.delete(promise); });

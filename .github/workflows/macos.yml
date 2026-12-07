@@ -29,6 +29,7 @@ jobs:
           bash codex/test/run.sh
           bash install/test/run.sh
           node --test machine/test/aside-turns.test.js
+          node test-support/supervised-run.js --timeout-ms 600000 --label test-support -- node --test test-support/test/supervised-run.test.js test-support/test/run-dir.test.js
       - name: Install fake CLIs
         run: |
           cp test-support/macos/fake-claude "$RUNNER_TEMP/wheelchair-shims/claude"

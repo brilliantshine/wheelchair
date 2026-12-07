@@ -228,10 +228,14 @@ test('multi-repo project lead starts and restarts without adopting or sending de
   const lead = { ...threads.emptyThread({ project: 'multi:g', machine: 'hub' }), project_lead: true, multi_repo: group };
   await hub.save(lead);
   const { MachineService } = require('../../machine/service'); const calls = [];
-  const machine = { projectLead: () => ({ multiFolder: () => '/workspace' }), sessions: {}, startingNames: new Map(), cancelledStarts: new Set(), sweepAgyTools() {}, async startNamed(input, name) { return { name, worktree: '/workspace', primary_worktree: '/workspace/two', repos }; } };
+  const machineState = await makeTemp('multi-lead-machine-');
+  const machine = new MachineService({ stateDir: machineState, win: { procRoot: machineState, etcRoot: machineState, runRoot: machineState } });
+  machine.projectLead = () => ({ multiFolder: () => '/workspace' });
+  machine.sweepAgyTools = () => {};
+  machine.startNamed = async (input, name) => ({ name, worktree: '/workspace', primary_worktree: '/workspace/two', repos });
   const originalCall = hub.call.bind(hub); hub.call = async (machineName, route, method, body, ...rest) => {
     if (route !== '/v1/sessions' || method !== 'POST') return originalCall(machineName, route, method, body, ...rest);
-    calls.push(structuredClone(body)); return MachineService.prototype.start.call(machine, structuredClone(body));
+    calls.push(structuredClone(body)); return machine.start(structuredClone(body));
   };
   hub.client.handoff = async () => ({ names: [] });
   for (let i = 0; i < 2; i++) {

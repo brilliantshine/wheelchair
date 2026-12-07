@@ -119,7 +119,7 @@ test.describe('desktop', () => {
     let releaseSettings;
     const settingsHeld = new Promise((resolve) => { releaseSettings = resolve; });
     const holdSettings = async (route) => { await settingsHeld; await route.continue(); };
-    await page.route('**/wheelchair/api/settings', holdSettings);
+    await page.route('**/wheelchair/api/settings/projects', holdSettings);
     try {
       const history = page.waitForResponse('**/wheelchair/api/threads?view=list');
       const discovery = page.waitForRequest('**/wheelchair/api/new-thread?machine=hub');
@@ -132,7 +132,7 @@ test.describe('desktop', () => {
       await expect(page.locator('#project-picker option', { hasText: /^alpha$/ })).toHaveCount(0);
     } finally {
       releaseSettings();
-      await page.unroute('**/wheelchair/api/settings', holdSettings);
+      await page.unroute('**/wheelchair/api/settings/projects', holdSettings);
     }
     await expect(row(page, BETA)).toHaveCount(1);
     await expect(row(page, ALPHA)).toHaveCount(0);
@@ -159,7 +159,7 @@ test.describe('desktop', () => {
     await page.route('**/wheelchair/api/sessions', (route) => online
       ? route.fulfill({ json: [{ machine: 'hearth', hub: true, reachable: true }] })
       : route.fulfill({ status: 503, json: {} }));
-    const settings = page.waitForResponse('**/wheelchair/api/settings');
+    const settings = page.waitForResponse('**/wheelchair/api/settings/projects');
     const url = new URL(settingsUrl());
     url.searchParams.set('machine', 'hearth');
     await page.goto(url.href);

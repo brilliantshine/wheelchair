@@ -550,6 +550,11 @@ async function withProject(hub, machine, project, fn) {
   const key = projectKey(canonical, project);
   return typeof hub?.withProject === 'function' ? hub.withProject(key, fn) : fn();
 }
+async function withProjectDispatch(hub, machine, project, fn) {
+  const canonical = await canonicalMachine(hub, machine);
+  const key = projectKey(canonical, project);
+  return typeof hub?.withProjectDispatch === 'function' ? hub.withProjectDispatch(key, fn) : fn();
+}
 
 async function load(hub) {
   return normalize(await hub.state.settings(null));
@@ -701,4 +706,4 @@ async function preview(hub, style) {
   } catch (error) { throw appError(502, `Preview failed: ${error.message}`); }
 }
 
-module.exports = { accountDisplayName, normalizeRepoLawPath, projectRepoLawFor, COMMAND_EXPIRY_OPTIONS, PR_CI_WAIT_MODES, projectPrCiWaitFor, projectCiSeenFor, recordProjectCiSeen, compactionConnectors, validCompactionLimit, listMultiRepoProjects, getMultiRepoProject, createMultiRepoProject, updateMultiRepoProject, deleteMultiRepoProject, canonicalMachine, projectKey, isDisconnected, projectAdmission, withProject, VERIFICATION_LEVELS, projectVerificationFor, effectiveVerification, LEAD_FAMILY_ROLES, validProviderOrder, legacyLeadDiffs, isLessonStale, STALE_DAYS, HISTORY_MAX, REMOVED_MAX, recordHistory, mergeLessons, mergeIncoming, exportLessons, restoreLesson, keepLesson, waitingAction, applyLesson, validLessonText, MODEL_MAX, ESCALATION_VALUES, escalationSentences, PLANS, reportedPlan, BALANCING, validBalancing, DEFAULT_STYLE, ROLES, SAMPLE, TIER_ALIASES, WORK_TIERS, assertFits, defaults, describe, fullPrompt, headsUp, knownProjects, levelLines, levelTool, load, modelCommand, modelLevels, models, normalizeLevelModel, normalize, options, preview, renderStyle, roleLayers, save, switchSentences, templateFor, tier, update, validateStyle, validateTemplate, validUserName };
+module.exports = { accountDisplayName, normalizeRepoLawPath, projectRepoLawFor, COMMAND_EXPIRY_OPTIONS, PR_CI_WAIT_MODES, projectPrCiWaitFor, projectCiSeenFor, recordProjectCiSeen, compactionConnectors, validCompactionLimit, listMultiRepoProjects, getMultiRepoProject, createMultiRepoProject, updateMultiRepoProject, deleteMultiRepoProject, canonicalMachine, projectKey, isDisconnected, projectAdmission, withProject, withProjectDispatch, VERIFICATION_LEVELS, projectVerificationFor, effectiveVerification, LEAD_FAMILY_ROLES, validProviderOrder, legacyLeadDiffs, isLessonStale, STALE_DAYS, HISTORY_MAX, REMOVED_MAX, recordHistory, mergeLessons, mergeIncoming, exportLessons, restoreLesson, keepLesson, waitingAction, applyLesson, validLessonText, MODEL_MAX, ESCALATION_VALUES, escalationSentences, PLANS, reportedPlan, BALANCING, validBalancing, DEFAULT_STYLE, ROLES, SAMPLE, TIER_ALIASES, WORK_TIERS, assertFits, defaults, describe, fullPrompt, headsUp, knownProjects, levelLines, levelTool, load, modelCommand, modelLevels, models, normalizeLevelModel, normalize, options, preview, renderStyle, roleLayers, save, switchSentences, templateFor, tier, update, validateStyle, validateTemplate, validUserName };

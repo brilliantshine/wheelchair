@@ -4,7 +4,7 @@
 // a wide screen, one column at 390 px with no sideways scroll, the sticky thread header that
 // keeps Archive in reach, and a lead message that renders Markdown without running anything.
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 const { closeViews, openPage, setupViews } = require('./helpers/app-views-setup.js');
 
 async function noSideScroll(page) {
@@ -320,9 +320,9 @@ test.describe('thread page layout', () => {
     await ctx.timedTranscript(made.id, [['human', 'Hello', now], ['assistant', 'Words to discuss.', now]]);
     const aside = { id: 'a1', number: 1, anchor: { message_id: '', start: 0, end: 5, quote: 'Words' }, created_at: now, status: 'open', slot: 'standard', cli_id: 'cli', history: [], turn: null, failed: null };
     await page.route('**/api/threads/*/chat', async route => {
-      const response = await route.fetch(); const json = await response.json();
+      const { response, json } = await fetchUnconditionalChat(route);
       aside.anchor.message_id = json.items.find(item => item.type === 'assistant')?.id;
-      json.asides = [aside]; await route.fulfill({ response, json });
+      json.asides = [aside]; await fulfillChatJson(route, response, json);
     });
     await page.route('**/api/threads/*/asides**', route => route.fulfill({ json: aside }));
     await page.evaluate(() => localStorage.setItem('wheelchair.sideCollapsed', '1'));
@@ -350,10 +350,10 @@ test.describe('thread page layout', () => {
     const lead = await ctx.make({ cli: 'claude', title: 'Project lead' });
     const assistant = await ctx.make({ cli: 'claude', title: 'Assistant' });
     await page.route('**/api/threads/*/chat', async route => {
-      const response = await route.fetch(); const json = await response.json();
+      const { response, json } = await fetchUnconditionalChat(route);
       if (json.thread.id === lead.id) json.thread.project_lead = true;
       if (json.thread.id === assistant.id) json.thread.assistant = true;
-      await route.fulfill({ response, json });
+      await fulfillChatJson(route, response, json);
     });
 
     // Project lead: retains list collapse and reload checks.
@@ -779,5 +779,269 @@ test.describe('Projects and Agents at desktop width', () => {
     await expect(page.locator('body')).not.toContainText('tmux');
     await expect(page.locator('#unreachable')).toContainText('node-3 unreachable');
     await noSideScroll(page);
+  });
+});
+
+test.describe('Projects sidebar collapse', () => {
+  let context;
+  test.beforeAll(async () => { context = await setupViews(); });
+  test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
+  test.afterAll(async () => { await closeViews(context); });
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('first-load open, divider hover (scrollable and non-scrollable), outer edge, keyboard Tab/Enter/Space, labels and focus order', async ({ page }) => {
+    await openPage(page, context, '/app/projects');
+    const side = page.locator('#home-side');
+    const edge = page.locator('.home-edge');
+    const tab = page.locator('#home-side-collapse');
+
+    await expect(side).toBeVisible();
+    await expect(tab).toHaveAttribute('aria-controls', 'home-side');
+    await expect(tab).toHaveAttribute('aria-expanded', 'true');
+    await expect(tab).toHaveAttribute('aria-label', 'Hide the projects and machines sidebar');
+    await expect(tab).toHaveAttribute('title', 'Hide the projects and machines sidebar');
+    expect(await tab.evaluate(el => Boolean(el.closest('#home-side')))).toBe(false);
+
+    await page.mouse.move(600, 500);
+    await expect(tab).toHaveCSS('opacity', '0');
+
+    // Hover at the real divider (non-scrollable height).
+    const sideBox = await side.boundingBox();
+    const tabBox = await tab.boundingBox();
+    await page.mouse.move(sideBox.x + sideBox.width, tabBox.y + tabBox.height / 2);
+    await expect(tab).toHaveCSS('opacity', '1');
+    expect(Math.abs(tabBox.x - (sideBox.x + sideBox.width + 4))).toBeLessThanOrEqual(1);
+
+    // Scrollable page: divider hover still reveals the tab at the divider.
+    await page.setViewportSize({ width: 1280, height: 340 });
+    await page.mouse.move(600, 200);
+    await expect(tab).toHaveCSS('opacity', '0');
+    const scrollInfo = await page.evaluate(() => ({
+      scrollHeight: document.documentElement.scrollHeight,
+      innerHeight: window.innerHeight,
+    }));
+    expect(scrollInfo.scrollHeight).toBeGreaterThan(scrollInfo.innerHeight);
+    const sideBoxScroll = await side.boundingBox();
+    const tabBoxScroll = await tab.boundingBox();
+    await page.mouse.move(sideBoxScroll.x + sideBoxScroll.width, tabBoxScroll.y + tabBoxScroll.height / 2);
+    await expect(tab).toHaveCSS('opacity', '1');
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.mouse.move(tabBox.x + tabBox.width / 2, tabBox.y + tabBox.height / 2, { steps: 6 });
+    await tab.click();
+    await expect(side).toBeHidden();
+    await expect(tab).toHaveAttribute('aria-expanded', 'false');
+    await expect(tab).toHaveAttribute('aria-label', 'Show the projects and machines sidebar');
+    await expect(tab).toHaveAttribute('title', 'Show the projects and machines sidebar');
+    await expect(edge).toHaveClass(/is-collapsed/);
+
+    // Move away, then hover at the outer left edge.
+    await page.mouse.move(600, 500);
+    await expect(tab).toHaveCSS('opacity', '0');
+    await page.mouse.move(4, tabBox.y + tabBox.height / 2);
+    await expect(tab).toHaveCSS('opacity', '1');
+
+    // Keyboard Tab focus indicator, hidden pane out of focus order, Enter and Space.
+    await page.locator('#app-nav a').last().focus();
+    for (let i = 0; i < 10; i++) {
+      await page.keyboard.press('Tab');
+      if (!(await page.evaluate(() => document.activeElement.closest('#app-nav')))) break;
+    }
+    await expect(tab).toBeFocused();
+    expect(await tab.evaluate(el => el.matches(':focus-visible'))).toBe(true);
+    expect(await tab.evaluate(el => getComputedStyle(el).outlineStyle)).not.toBe('none');
+    await expect(tab).toHaveCSS('opacity', '1');
+
+    // Next Tab skips the hidden #home-side and lands inside .home-main.
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => ({
+      inSide: Boolean(document.activeElement.closest('#home-side')),
+      inMain: Boolean(document.activeElement.closest('.home-main')),
+    }))).toEqual({ inSide: false, inMain: true });
+
+    await tab.focus();
+    await page.keyboard.press('Enter');
+    await expect(side).toBeVisible();
+    await expect(tab).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Space');
+    await expect(side).toBeHidden();
+    await expect(tab).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test('preserves All projects, selected project, Work/Board/Settings URL/state, wider main, and reload/navigation persistence', async ({ page }) => {
+    await openPage(page, context, '/app/projects');
+    const side = page.locator('#home-side');
+    const main = page.locator('.home-main');
+    const tab = page.locator('#home-side-collapse');
+
+    const openMainWidth = (await main.boundingBox()).width;
+    await expect(page.locator('#all-projects-title')).toBeVisible();
+    await page.locator('.home-edge').hover();
+    await tab.click();
+    await expect(side).toBeHidden();
+    await expect(page.locator('#all-projects-title')).toBeVisible();
+    const closedMainWidth = (await main.boundingBox()).width;
+    expect(closedMainWidth - openMainWidth).toBeGreaterThan(200);
+
+    // Reopen, pick a project, and check Work / Board / Settings through toggle.
+    await page.locator('.home-edge').hover();
+    await tab.click();
+    await expect(side).toBeVisible();
+    await page.locator('#side-projects .side-row', { hasText: 'proj-alpha' }).first().click();
+    await expect(page.locator('#project-name')).toHaveText('proj-alpha');
+
+    // Work tab -> collapse -> still Work and proj-alpha.
+    await page.locator('.home-edge').hover();
+    await tab.click();
+    await expect(side).toBeHidden();
+    await expect(page.locator('#panel-work')).toBeVisible();
+    await expect(page.locator('#project-name')).toHaveText('proj-alpha');
+    const workUrl = page.url();
+    expect(workUrl).toContain('project=');
+
+    // Board tab while collapsed -> expand -> still Board and proj-alpha.
+    await page.locator('#tab-board').click();
+    await expect(page.locator('#panel-board')).toBeVisible();
+    expect(page.url()).toContain('tab=board');
+    await page.locator('.home-edge').hover();
+    await tab.click();
+    await expect(side).toBeVisible();
+    await expect(page.locator('#panel-board')).toBeVisible();
+    await expect(page.locator('#project-name')).toHaveText('proj-alpha');
+
+    // Settings tab -> collapse -> reload -> still collapsed, Settings, proj-alpha.
+    await page.locator('#tab-settings').click();
+    await expect(page.locator('#panel-settings')).toBeVisible();
+    expect(page.url()).toContain('tab=settings');
+    await page.locator('.home-edge').hover();
+    await tab.click();
+    await expect(side).toBeHidden();
+    expect(await page.evaluate(() => ({
+      proj: localStorage.getItem('wheelchair.projects.sideCollapsed'),
+      tList: localStorage.getItem('wheelchair.listCollapsed'),
+      tSide: localStorage.getItem('wheelchair.sideCollapsed'),
+    }))).toEqual({ proj: '1', tList: null, tSide: null });
+
+    await page.reload();
+    await expect(side).toBeHidden();
+    await expect(tab).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('#project-name')).toHaveText('proj-alpha');
+    await expect(page.locator('#panel-settings')).toBeVisible();
+
+    // Navigate away and back: preference persists.
+    await page.goto(`${context.server.url}/app/threads`);
+    await page.goto(`${context.server.url}/app/projects`);
+    await expect(side).toBeHidden();
+    await expect(tab).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test('ignores desktop preference below 900px while retaining it across 900/899 and 601/600', async ({ page }) => {
+    await openPage(page, context, '/app/projects');
+    const side = page.locator('#home-side');
+    const edge = page.locator('.home-edge');
+    const tab = page.locator('#home-side-collapse');
+
+    await page.locator('.home-edge').hover();
+    await tab.click();
+    await expect(side).toBeHidden();
+    expect(await page.evaluate(() => localStorage.getItem('wheelchair.projects.sideCollapsed'))).toBe('1');
+
+    // 900px: desktop collapse active.
+    await page.setViewportSize({ width: 900, height: 800 });
+    await expect(edge).toBeVisible();
+    await expect(side).toBeHidden();
+
+    // 899px: narrow stacked layout, edge hidden, sidebar visible, preference retained.
+    await page.setViewportSize({ width: 899, height: 800 });
+    await expect(edge).toBeHidden();
+    await expect(side).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('wheelchair.projects.sideCollapsed'))).toBe('1');
+
+    // 601px: still narrow stacked layout with sidebar visible.
+    await page.setViewportSize({ width: 601, height: 800 });
+    await expect(edge).toBeHidden();
+    await expect(side).toBeVisible();
+
+    // 600px: phone layout, sidebar hidden and project picker shown.
+    await page.setViewportSize({ width: 600, height: 800 });
+    await expect(edge).toBeHidden();
+    await expect(side).toBeHidden();
+    await expect(page.locator('#project-picker')).toBeVisible();
+
+    // Return to 900px: saved collapsed preference is still active.
+    await page.setViewportSize({ width: 900, height: 800 });
+    await expect(edge).toBeVisible();
+    await expect(side).toBeHidden();
+    await noSideScroll(page);
+  });
+
+  test('supports wide touch reveal, reduced motion, and storage-denial fallback', async ({ browser }) => {
+    // Wide touch reveal + reduced motion.
+    const touchCtx = await browser.newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true });
+    try {
+      const page = await touchCtx.newPage();
+      await openPage(page, context, '/app/projects');
+      const edge = page.locator('.home-edge');
+      const tab = page.locator('#home-side-collapse');
+
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      expect(await tab.evaluate(el => getComputedStyle(el).transitionDuration)).toMatch(/^0s$/);
+
+      // Simulate touch tap on the edge strip outside the button itself.
+      await edge.evaluate((el) => {
+        el.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true }));
+      });
+      await expect(edge).toHaveClass(/touch-reveal/);
+      await expect(tab).toHaveCSS('opacity', '1');
+
+      // Tapping outside clears touch-reveal.
+      await page.locator('.home-main').evaluate((el) => {
+        el.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true }));
+      });
+      await expect(edge).not.toHaveClass(/touch-reveal/);
+
+      // Verify wide no-hover CSS rule is present in app.css.
+      const hasHoverNoneRule = await page.evaluate(() => {
+        for (const sheet of document.styleSheets) {
+          try {
+            for (const rule of sheet.cssRules) {
+              if (rule.conditionText && rule.conditionText.includes('min-width: 900px') && rule.conditionText.includes('hover: none')) {
+                return true;
+              }
+            }
+          } catch (e) { /* cross-origin */ }
+        }
+        return false;
+      });
+      expect(hasHoverNoneRule).toBe(true);
+    } finally {
+      await touchCtx.close();
+    }
+
+    // Storage-denial fallback for the current visit.
+    const noStorageCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+      const page = await noStorageCtx.newPage();
+      await page.addInitScript(() => {
+        Object.defineProperty(window, 'localStorage', {
+          configurable: true,
+          get() { throw new DOMException('Storage blocked', 'SecurityError'); },
+        });
+      });
+      await openPage(page, context, '/app/projects');
+      const side = page.locator('#home-side');
+      const tab = page.locator('#home-side-collapse');
+      await expect(side).toBeVisible();
+      await page.locator('.home-edge').hover();
+      await tab.click();
+      await expect(side).toBeHidden();
+      await expect(tab).toHaveAttribute('aria-expanded', 'false');
+      await page.locator('.home-edge').hover();
+      await tab.click();
+      await expect(side).toBeVisible();
+      await expect(tab).toHaveAttribute('aria-expanded', 'true');
+    } finally {
+      await noStorageCtx.close();
+    }
   });
 });

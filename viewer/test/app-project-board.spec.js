@@ -178,7 +178,13 @@ const card = (page, id) => page.locator(`.board-card:not(.board-drag-ghost)[data
 const column = (page, id) => page.locator(`.board-lane[data-col-id="${id}"]`);
 async function dragStart(page, source, target) {
   await source.scrollIntoViewIfNeeded();
-  const a = await source.boundingBox(); const b = await target.boundingBox();
+  let a;
+  let b;
+  await expect.poll(async () => {
+    a = await source.boundingBox();
+    b = await target.boundingBox();
+    return a !== null && b !== null;
+  }, { message: 'the drag source and target are visible after the board refresh' }).toBe(true);
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2); await page.mouse.down();
   await page.mouse.move(b.x + b.width / 2, b.y + 15, { steps: 5 });
 }
@@ -278,6 +284,7 @@ test.describe('quick manage gestures', () => {
     await loadedReload(page); await expect(card(page, first.id)).toHaveAttribute('data-col-id', 'backlog');
     await page.getByRole('button', { name: 'By topic' }).click(); await expect(card(page, first.id)).toHaveAttribute('data-col-id', group.id);
     await page.getByRole('button', { name: 'Quick manage' }).click(); await dragStart(page, card(page, first.id), column(page, group.id)); await page.mouse.up();
+    await expect(page.locator('.board-drag-ghost')).toHaveCount(0);
     await dragStart(page, card(page, first.id), column(page, 'none')); await page.keyboard.press('Escape'); await page.mouse.up(); await expect(page.locator('.board-drag-ghost')).toHaveCount(0); expect(puts).toBe(3);
   });
   test('pending move locks normal controls and failed move rolls back', async ({ page }) => {

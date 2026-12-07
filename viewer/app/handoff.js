@@ -3,7 +3,7 @@
 // The handoff is data, not a live card or session record.
 const { special } = require('./assistant.js');
 const LIMIT = 10 * 1024 * 1024;
-const KINDS = new Set(['message', 'press', 'offer', 'idea', 'question', 'reach', 'approval', 'progress', 'needs', 'done', 'check', 'artifact', 'diagram', 'image', 'stub', 'sudo', 'command', 'title', 'resolve', 'retract', 'result', 'merged']);
+const KINDS = new Set(['message', 'press', 'offer', 'idea', 'question', 'reach', 'approval', 'progress', 'needs', 'done', 'check', 'artifact', 'diagram', 'image', 'stub', 'sudo', 'command', 'private_secret', 'title', 'resolve', 'retract', 'result', 'merged']);
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const keys = (value, required, optional = []) => object(value)
   && required.every((key) => Object.hasOwn(value, key))
@@ -68,6 +68,10 @@ function historyText(card) {
     case 'stub': case 'artifact': case 'diagram': case 'image': return card.title || '';
     case 'command':
     case 'sudo': return lines(card.command, card.state, card.exit_code === undefined ? '' : `exit ${card.exit_code}`, card.reason);
+    case 'private_secret': {
+      const d = card.data && typeof card.data === 'object' ? card.data : card;
+      return lines(d.tool_label || d.tool_id, d.why, d.state || card.state, d.reason);
+    }
     default: return null;
   }
 }
@@ -82,7 +86,7 @@ function buildHandoffFile(thread, { head, stage, repository, pr_url, lessons = {
   const newer = (at) => !since || at > since;
   const history = (thread.imported?.history || []).map((entry) => ({ ...entry }));
   for (const sent of thread.sent || []) {
-    if (['user', 'card'].includes(sent.source) && newer(sent.at)) history.push({ at: sent.at, who: 'user', kind: sent.source === 'card' ? 'press' : 'message', text: sent.text });
+    if (!sent.private_secret_notice && ['user', 'card'].includes(sent.source) && newer(sent.at)) history.push({ at: sent.at, who: 'user', kind: sent.source === 'card' ? 'press' : 'message', text: sent.text });
   }
   for (const card of thread.cards || []) {
     const at = card.created_at || card.at;
@@ -127,6 +131,7 @@ function refuseFrozen(hub, thread) {
   if (thread.handed_off) throw require('./state.js').appError(409, 'handed off');
 }
 function quietReason(hub, thread) {
+  if (require('./live-restart.js').isPending(thread)) return 'A lead restart is in progress';
   if ((thread.cards || []).some(c => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at)) return 'post-verification is still running';
   const sessions = thread.sessions || [];
   if (sessions.some((s) => s.role !== 'lead' && s.live) || (thread.asides || []).some((aside) => aside.status === 'open' || aside.turn)) return 'Agents are still working';
@@ -134,6 +139,7 @@ function quietReason(hub, thread) {
     || ((s.live || s.status === 'pending' || s.role === 'lead') && (s.queue || thread.queues?.[s.name] || []).some(entry => !require('./peer-log.js').heldEntry(s, entry))))) return 'The lead is busy';
   if ((thread.cards || []).some((card) => card.kind === 'command' && ['waiting', 'starting', 'running'].includes(card.state))) return 'A command is waiting';
   if ((thread.cards || []).some((card) => card.kind === 'sudo' && ['waiting', 'running'].includes(card.state))) return 'A root command is waiting';
+  if (require('./private-secrets.js').hasUnresolvedRequest(thread)) return 'The lead is busy';
   if ((thread.cards || []).some((card) => card.kind === 'reach' && !card.answered && !card.retracted_at)) return 'A request to talk to another project is waiting';
   if ((hub.uploadsInFlight?.get(thread.id) || 0) > 0) return 'A file is still uploading';
   return null;

@@ -33,6 +33,10 @@ For any request to make or change a tool, read `protocol/tools.md`.
 
 ## Rules
 
+- Ask your lead for a private credential card when an approved HTTPS tool needs a key. Name
+  the tool and the operation in the request. Ask the lead to coordinate private entry for
+  a replacement once you identify the appropriate tool.
+
 - **Never run `sudo`.** If the task needs a command run as root, send the lead a `message` with the exact command (full paths, no `~`, written out rather than a script you wrote), what it changes and why, and carry on with what you can do meanwhile. Only the lead can ask the user to run it.
 
 - If a command you cannot run, or that needs the user's say-so, is needed, send the lead a `message` with the exact command, what it does and why, including what blocked you.

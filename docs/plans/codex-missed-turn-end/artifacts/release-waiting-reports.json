@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "title": "When can Wheelchair release a waiting report?",
+  "source": "plan-proposal",
+  "source_detail": "docs/plans/codex-missed-turn-end/PLAN.md, eligibility and evidence",
+  "explanation": "Look for the check that ties the completion to the lead’s current turn. The picture leaves out how Wheelchair saves the queue across a restart.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "check",
+      "label": "Has the current turn ended?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 140
+    },
+    {
+      "id": "deliver",
+      "label": "Deliver the next report and let the lead take its turn",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 420
+    },
+    {
+      "id": "hold",
+      "label": "Keep the reports queued",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "queued",
+      "label": "Reviewer reports are saved while the lead works",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 0
+    },
+    {
+      "id": "record",
+      "label": "Record this turn as ended once",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 280
+    }
+  ],
+  "edges": [
+    {
+      "id": "check->hold",
+      "from": "check",
+      "to": "hold",
+      "label": "still active or uncertain",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "check->record",
+      "from": "check",
+      "to": "record",
+      "label": "notification or matching transcript",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "queued->check",
+      "from": "queued",
+      "to": "check",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "record->deliver",
+      "from": "record",
+      "to": "deliver",
+      "label": "when the lead can receive it",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

@@ -1,5 +1,13 @@
 # Map: account switchover runtime
 
+## Current follow-up: live switchover and Codex resume (steps 3–5 rechecked)
+
+Checked against: `2c7f972bc6543cdb5d6951e871f2490e1b1e45c9` (`origin/main`). Files rechecked: `viewer/app/sessions.js` (`event`, `requestSwitch`, `releaseLimits`), `viewer/app/balancer.js` (`chooseSwitch`), `machine/service.js` (`switchSession`, `runSwitch`, `hook`, `recoverFromTmux`), `connectors/codex/machine.js` (`hookEvent`, `onTurnEnded`, `usageFrom`, `command`), `viewer/app/usage-poll.js`.
+
+- Codex `hookEvent` translates only `agent-turn-complete` to `turn-ended` (`connectors/codex/machine.js:237`); `onTurnEnded` tails the rollout JSONL and `usageFrom` sets `reached: true` when `rate_limit_reached_type != null` (`connectors/codex/machine.js:181-199`, `:238`), which `hook` converts to `reading.limited_until` (`machine/service.js:2192-2198`). `usage-poll.js:53` records probes without triggering live switches.
+- On a future `limited_until`, `viewer/app/sessions.js:867-884` calls `chooseSwitch` (`viewer/app/balancer.js:114-128`) for a same-provider eligible account with Codex preflight; if none exists, `target.limited_until` stays set until `releaseLimits` enqueues `Continue.` (`viewer/app/sessions.js:1273-1282`). Otherwise `pendingSwitch` posts `POST /v1/sessions/:name/switch` with `model: target.model ?? null` and no `effort` field (`viewer/app/sessions.js:882`).
+- `runSwitch` (`machine/service.js:1091-1135`) copies the rollout transcript to the new account dir, passes `{ ...session, model: input.model, ... }` to `prepareLaunch(..., true)` (`:1120-1121`), and respawns tmux (`:1122`). `connectors/codex/machine.js:205,231` emits `-m <input.model>`, `-c model_reasoning_effort=<session.effort>`, and `resume <codex_thread_id>`. Machine-recovered sessions (`recoverFromTmux`, `machine/service.js:656-673`) lack `session.effort`.
+
 ## Current follow-up: waiting lead startup (step 2 rechecked)
 
 Checked against: `fa073ec815d6dca839bf80b7d9cdac625a4e2d44` (origin/main). Files rechecked: `viewer/app/balancer.js`, `viewer/app/usage.js`, `viewer/app/sessions.js` (start/wait/retry only), `viewer/app/hub.js` (retry wiring only), `viewer/app/machine-client.js`, `machine/service.js` (preflight, status and start-join only), `codex/preflight.sh`, `connectors/codex/machine.js`, `connectors/common.js`. The CLI adapters moved from `machine/adapters/` to `connectors/<cli>/machine.js`; login probes go through `connectors/common.js:16`.

@@ -1,0 +1,20 @@
+{
+  "form": "side-by-side",
+  "explanation": "Both options open the address you enrolled for the machine. Compare how often you set it up and who can replace the saved address. The picture leaves out sign-in and code entry.",
+  "columns": [
+    {
+      "title": "Save in each browser",
+      "items": [
+        "Set up once for each machine in each browser you use.",
+        "The saved address stays in that browser."
+      ]
+    },
+    {
+      "title": "Save in Wheelchair settings",
+      "items": [
+        "Set up once for each machine across your signed-in browsers.",
+        "Anyone who can edit the hub’s settings files can change the shared address."
+      ]
+    }
+  ]
+}
