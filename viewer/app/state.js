@@ -189,7 +189,6 @@ class State {
     this.readGate = { active: 0, waiters: [] };
     this.updateGate = { active: 0, waiters: [] };
     this.flights = { full: null, polling: null };
-
   }
 
   async _withGate(gate, limit, operation) {
@@ -210,7 +209,8 @@ class State {
   withListUpdate(operation) { return this._withGate(this.updateGate, 4, operation); }
 
   _project(record) {
-    return freezeSnapshot((this.projectThread || require('./polling.js').projectThread)(record));
+    const projection = (this.projectThread || require('./polling.js').projectThread)(record);
+    return freezeSnapshot(Object.isFrozen(record) ? projection : structuredClone(projection));
   }
 
   _publishPolling(file, record, identity, checkedAt, hubWritten) {
@@ -225,7 +225,7 @@ class State {
   }
 
   _batch(kind, operation) {
-    let flight = this.flights[kind];
+    const flight = this.flights[kind];
     if (!flight) return this._startBatch(kind, operation);
     if (!flight.closed) return flight.promise;
     if (!flight.pending) {
@@ -256,7 +256,8 @@ class State {
   }
 
   _absentFile(file) {
-    const known = this.knownFiles.delete(file) | this.threadCache.has(file) | this.pollingIndex.has(file);
+    const listed = this.knownFiles.delete(file);
+    const known = listed || this.threadCache.has(file) || this.pollingIndex.has(file);
     this._invalidateFile(file);
     this._deleteCacheEntry(file);
     this.pollingIndex.delete(file);
@@ -266,12 +267,17 @@ class State {
     }
   }
 
-  _enumeratedFiles(names, scanToken) {
+  async _enumeratedFiles(names, scanToken) {
     const files = names.filter(name => name.endsWith('.json')).map(name => path.join(this.threadsDir, name));
     const present = new Set(files);
-    for (const file of new Set([...this.knownFiles, ...this.threadCache.keys(), ...this.pollingIndex.keys()])) {
-      if (!present.has(file) && !scanToken.touchedFiles.has(file) && !this.writes.has(file)) this._absentFile(file);
-    }
+    const wasTouched = file => scanToken.touchedFiles.has(file) || this.writes.has(file);
+    const missing = [...new Set([...this.knownFiles, ...this.threadCache.keys(), ...this.pollingIndex.keys()])]
+      .filter(file => !present.has(file) && !wasTouched(file));
+    // A different read may have indexed a file after this pass enumerated.
+    await this._mapFiles(missing, async (file) => {
+      const absent = await fs.stat(file, { bigint: true }).then(() => false, error => error.code === 'ENOENT');
+      if (absent && !wasTouched(file)) this._absentFile(file);
+    });
     for (const file of files) if (!scanToken.touchedFiles.has(file)) this.knownFiles.add(file);
     return files;
   }
@@ -562,7 +568,8 @@ class State {
       this._invalidateFile(file);
       this._deleteCacheEntry(file);
       const committed = normalizeThread(record);
-      seed(committed, result.identity, true);
+      this._publishPolling(file, committed, result.identity, checkedAt, true);
+      this.knownFiles.add(file);
       return { compacted: true, failed, thread: committed };
     });
   }
@@ -681,7 +688,7 @@ class State {
     try {
       const names = await fs.readdir(this.threadsDir).catch(() => null);
       if (!names) return [];
-      const files = this._enumeratedFiles(names, scanToken);
+      const files = await this._enumeratedFiles(names, scanToken);
       const threads = await this._mapFiles(files, (file) => this.cachedThread(file, { scan: true }));
       return threads.filter(Boolean).sort((left, right) => String(right.updated_at).localeCompare(String(left.updated_at)));
     } finally {
@@ -697,7 +704,7 @@ class State {
     return projection;
   }
 
-  async _pollingFile(file, { admit = true } = {}) {
+  async _pollingFile(file) {
     for (let attempt = 0; attempt < 4; attempt += 1) {
       const token = { stale: false };
       let readers = this.activeReads.get(file);
@@ -709,7 +716,7 @@ class State {
         const entry = this.pollingIndex.get(file);
         if (!token.stale && entry && sameStatIdentity(entry, stat) &&
             (entry.hubWritten || Math.max(entry.mtimeMs, entry.ctimeMs) < entry.checkedAt - SETTLE_MS)) return entry.record;
-        const record = await this.cachedThread(file, { scan: true, admit });
+        const record = await this.cachedThread(file, { scan: true, admit: false });
         if (token.stale) continue;
         const after = await fs.stat(file, { bigint: true });
         if (!sameStatIdentity(statIdentity(stat), after)) continue;
@@ -738,7 +745,7 @@ class State {
     try {
       const names = await fs.readdir(this.threadsDir).catch(() => null);
       if (!names) return [];
-      const files = this._enumeratedFiles(names, scanToken);
+      const files = await this._enumeratedFiles(names, scanToken);
       const records = await this._mapFiles(files, (file) => this._pollingFile(file));
       return Object.freeze(records.filter(Boolean).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at))));
     } finally { this.activeScans.delete(scanToken); }
