@@ -187,3 +187,5 @@ flowchart TD
 - 2026-12-07 — T11 accepted (band: self). The compatibility rerun passed 754 browser tests and reported five existing skips. The stale command poll, command retries, credentials, handoffs and legacy consumers passed.
 - 2026-12-07 — Choice: T11, fixtures: latest poll matchers accept normalized compact pending queries, while fixtures that mutate full chat JSON fetch the legacy representation and clear stale body headers.
 - 2026-12-07 — The final machine fixture bootstraps a complete legacy response into a proved warm tail. The final viewer fixture applies overlapping ranges once without rereading the prefix. The machine rerun passed 178 tests.
+- 2026-12-07 — Verification 1 found three must-fix regressions and independently confirmed both Check Once Built scenarios and the wire and warm-work evidence. The hub fell back to a GPT verifier after it could not place a different provider.
+- 2026-12-07 — Remediation 1 preserves Files ordering, carries historical merged PR status, and retains explicit navigation while refreshing a raced revision. All ten focused cases and 87 specified browser tests passed. No paths were accepted as rare.
