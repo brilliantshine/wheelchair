@@ -149,6 +149,9 @@ flowchart TD
 | T2 | tricky. Align reviewer, realism, sub-lead, and PLAN template | `protocol/app/{reviewer,realism,sub-lead}.md`, `protocol/templates/PLAN.md` | Standard (gemini-4-hydrogen) | wc-d133c54fbc52-worker | `git diff --check`, targeted protocol tests, rendered template inspection | done |
 | T3 | tricky. Update the matching guide and add focused protocol tripwires | `docs/guide/{README,review-and-verification}.md`, affected source citations under `docs/guide/`, `viewer/test/protocol-rules.test.js` | Standard (gemini-4-hydrogen) | wc-d133c54fbc52-worker-5 | `node --test viewer/test/protocol-rules.test.js`, `git diff --check` | done |
 
+| T4 | tricky. Repair the four lead restart-route gaps | `protocol/app/lead.md` | Standard (Gemini 4 Hydrogen) | — | Targeted protocol tests, legacy and capped restart traces | pending |
+| T5 | tricky. Require decomposition before a zero-task restart can finish | `protocol/app/sub-lead.md` | Standard (Gemini 4 Hydrogen) | — | Targeted protocol tests and Skip restart traces | pending |
+
 ## Log
 
 - Ready check: the hub and machine answered, the Codex lead is ready, and Codex preflight passed. The app rechecks the service version and login on Start building.
@@ -166,3 +169,4 @@ flowchart TD
 - 2026-12-06 — Choice: T3, guide sources: updated shifted sub-lead and template pointers in the guide alongside the lead references.
 - 2026-12-06 — Choice: T3, protocol tests: used whitespace-tolerant anchors to keep the regression checks focused on role contracts.
 - 2026-12-06 — T3 accepted (band: self): compared e10a85589 with S5 and the final guide sources, aligned two assertion anchors with the subsequent integration clarification, and reran the combined protocol suite (63 passed) and whitespace checks.
+- 2026-12-06 — Full verification attempt 1 found five reachable restart gaps on 47ed996fc. Recorded evidence and repair tasks in REMEDIATION-1.md.
