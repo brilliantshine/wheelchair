@@ -228,6 +228,12 @@ async function pollStructuredHooks(service, adapters, defaultAccount) {
         service.structuredOffsets.set(session.name, offset + OBSERVATIONS_PER_PANE);
         for (const [key, item] of pending.slice(offset).concat(pending.slice(0, offset)).slice(0, OBSERVATIONS_PER_PANE)) {
           const pane = originPane(session, item.origin, defaultAccount) || item.pane;
+          if (!item.pane.codex_thread_id && pane.codex_thread_id === item.observation.session_id) {
+            // A different pending Stop may have established this same pane binding.
+            item.pane.codex_thread_id = pane.codex_thread_id;
+            item.pane.source_transcript = pane.source_transcript;
+            delete item.cursor;
+          }
           const { offset: oldOffset, visits: oldVisits } = item.cursor || {};
           const evidence = await adapter.verifyStructuredStop({ ...item.pane, ...pane }, item.observation, item.cursor);
           if (evidence.status === 'pending') {
