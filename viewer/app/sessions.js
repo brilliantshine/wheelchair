@@ -890,8 +890,9 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
     next.submit_id = crypto.randomUUID();
   }
   const followRecord = followThrough.reserve(thread, target, next, { retrying: hadSubmitId, midTurn });
+  const show = followThrough.publication(thread, target, next, { midTurn });
   const unmarked = submitted;
-  if (!retryState && next.submit_id) submitted = followThrough.publish(thread, target, next, followRecord, submitted, { midTurn });
+  if (!retryState && next.submit_id) submitted = followThrough.publish(thread, target, next, followRecord, submitted, { show });
   const marked = Boolean(followRecord) || typeof next.private === 'boolean' || submitted !== unmarked;
   if ((marked || (!hadSubmitId && (protectedLead || (!special(thread) && target.role === 'lead') || next.restart_context))) && next.source !== 'consultation') await hub.save(thread);
   const submittedAt = new Date().toISOString();
@@ -1060,7 +1061,7 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   thread.queues ||= {};
   thread.queues[target.name] = target.queue;
   followThrough.delivered(hub, thread, target, next, submitResult, {
-    midTurn,
+    midTurn, show,
     ended: terminalReceipt ? (receipt.state === 'aborted' ? 'aborted' : 'done') : (alreadyHandled || alreadyEndedRestart) ? 'done' : null,
   });
   if (target.role === 'lead') noteVisibility(target, submittedAt);

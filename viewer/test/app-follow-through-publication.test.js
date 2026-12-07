@@ -368,6 +368,34 @@ async function liveLead(t) {
   return f;
 }
 
+test('real HTTP: Send now during ambiguous startup hides output and activity', async (t) => {
+  const f = await liveLead(t);
+  await f.say('Startup question');
+  const queued = (await f.read()).sessions[0].queue.find((item) => item.source === 'user');
+  assert.ok(queued);
+  assert.equal((await f.api(`/threads/${f.id}/send-now`, { method: 'POST', body: { at: queued.at } })).status, 202);
+  const input = await f.sent('Startup question');
+  f.context.machine.sessions.get(f.lead).transcript = write('codex', [[input, ['Private startup answer']]]);
+  await f.run('echo ambiguous-activity');
+  const view = await f.views();
+  for (const key of ['full', 'list', 'agents', 'chat']) {
+    assert.doesNotMatch(JSON.stringify(view[key]), /ambiguous-activity|Private startup answer/, key);
+  }
+  assert.match(JSON.stringify(view.chat), /Startup question/);
+});
+
+test('real HTTP: first public input at idle publishes activity', async (t) => {
+  const f = await liveLead(t);
+  await f.end();
+  await f.say('First public question');
+  await f.sent('First public question');
+  await f.run('echo first-public-activity');
+  const view = await f.views();
+  for (const key of ['full', 'agents', 'chat']) {
+    assert.match(JSON.stringify(view[key]), /first-public-activity/, key);
+  }
+});
+
 test('real HTTP: a private lead turn keeps its activity private through Send now and a limit refill', async (t) => {
   const f = await liveLead(t);
   await f.say('Check the totals');
