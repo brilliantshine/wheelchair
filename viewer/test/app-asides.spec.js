@@ -1,6 +1,6 @@
 'use strict';
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
@@ -14,7 +14,7 @@ test('selection, aside links, rebuilding and finishing', async ({ page }) => {
     await ctx.timedTranscript(made.id, [['human', 'Hello', now], ['assistant', 'First **important words** here.', now], ['assistant', 'Second message.', now], ['human', 'I agree (from aside 1 on: "important words")', now]]);
     await ctx.patch(made.id, t => { t.cards.push({ id: 'q1', kind: 'question', question: 'Which option?', options: [], at: now, answered: false }); });
     let aside = null, posted, closed, rebuild = false, answered = false, archived = false;
-    await page.route('**/api/threads/*/chat', async route => { const response = await route.fetch(); const json = await response.json(); json.asides = aside ? [aside] : []; json.thread.archived = archived; if (answered) json.cards.find(c => c.id === 'q1').answered = true; if (rebuild) json.items.push({ type: 'human', text: 'New message', at: now }); await route.fulfill({ response, json }); });
+    await page.route('**/api/threads/*/chat', async route => { const { response, json } = await fetchUnconditionalChat(route); json.asides = aside ? [aside] : []; json.thread.archived = archived; if (answered) json.cards.find(c => c.id === 'q1').answered = true; if (rebuild) json.items.push({ type: 'human', text: 'New message', at: now }); await fulfillChatJson(route, response, json); });
     await page.route('**/api/threads/*/asides**', async route => {
       const req = route.request(); const url = new URL(req.url());
       if (req.method() === 'POST' && url.pathname.endsWith('/asides')) { posted = req.postDataJSON(); aside = { id: 'a1', number: 1, anchor: { message_id: posted.message_id, start: posted.start, end: posted.end, quote: posted.quote }, created_at: now, status: 'open', slot: 'standard', cli_id: 'cli', history: [], turn: null, failed: null, heavy_usable: false }; await route.fulfill({ status: 201, json: aside }); }
@@ -56,9 +56,9 @@ test('archiving makes all aside controls read-only and hides creation controls',
     let archived = false;
     const aside = { id: 'a1', number: 1, anchor: { message_id: '', start: 0, end: 5, quote: 'Words' }, created_at: now, status: 'open', slot: 'standard', cli_id: 'cli', heavy_usable: true, history: [{ kind: 'ask', text: 'why', reply: 'answer' }], turn: null, failed: null };
     await page.route('**/api/threads/*/chat', async route => {
-      const response = await route.fetch(); const json = await response.json();
+      const { response, json } = await fetchUnconditionalChat(route);
       aside.anchor.message_id = json.items.find(item => item.role === 'assistant' || item.type === 'assistant')?.message_id || aside.anchor.message_id;
-      json.asides = [aside]; json.thread.archived = archived; await route.fulfill({ response, json });
+      json.asides = [aside]; json.thread.archived = archived; await fulfillChatJson(route, response, json);
     });
     await page.route('**/api/threads/*/asides**', async route => {
       if (route.request().url().endsWith('/summary')) aside.history.push({ kind: 'control', reply: 'Changed answer' });

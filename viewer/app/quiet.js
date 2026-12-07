@@ -29,11 +29,35 @@ function alert(hub, thread, s, reason) {
   s.quiet_card = require('./cards.js').addCard(thread, { kind: 'needs', title: 'An agent stopped without reporting', reason: 'quiet_agent', body: `${body} Open it from the Agents tab to see what it's doing, or tell the lead.` }, { system: true, session: s.name }).id;
   s.quiet_stage = 3; delete s.quiet_check_at;
 }
+function needsCheck(thread) {
+  if (!thread || thread.archived || !Array.isArray(thread.sessions)) return false;
+  return thread.sessions.some((s) => {
+    if (!s || s.switching) return false;
+    if (s.quiet_check_at) return true;
+    return (s.quiet_stage || 0) === 2 && (Boolean(s.quiet_starter_at) || (watched(s) && Boolean(s.owes_reply)));
+  });
+}
 async function checkQuiet(hub) {
-  const threads = await hub.allThreads();
-  await Promise.all(threads.filter(t => !t.archived).map(async listed => {
-    try { await hub.withThread(listed.id, async () => {
-      const thread = await hub.thread(listed.id); if (thread.archived) return;
+  const candidateIds = hub.threadWork && hub.initialized !== false
+    ? await hub.threadWork.candidateIds(hub, 'quiet_check')
+    : (await hub.allThreads()).filter(t => !t.archived).map(t => t.id);
+  await Promise.all(candidateIds.map(async id => {
+    try { await hub.withThread(id, async () => {
+      const probe = hub.threadWork?.beginProbe?.(id);
+      let thread;
+      try {
+        thread = await hub.thread(id);
+      } catch (error) {
+        if (error?.status === 404) {
+          if (probe) hub.threadWork.removeIfUntouched(id, probe);
+          else hub.threadWork?.remove(id);
+          return;
+        }
+        throw error;
+      } finally {
+        if (probe) hub.threadWork?.endProbe?.(id, probe);
+      }
+      if (thread.archived) return;
       const { enqueue, deliver, isCompacting } = require('./sessions.js');
       let changed = false; const targets = new Set();
       for (const s of thread.sessions) {
@@ -57,4 +81,4 @@ async function checkQuiet(hub) {
     }); } catch { /* retry on the next tick */ }
   }));
 }
-module.exports = { watched, waiting, isQuiet, arm, reset, checkQuiet };
+module.exports = { watched, waiting, isQuiet, arm, reset, checkQuiet, needsCheck };

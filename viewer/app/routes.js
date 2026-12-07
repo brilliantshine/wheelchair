@@ -21,6 +21,7 @@ const { guard, special, visible } = require('./assistant.js');
 const projectLead = require('./project-lead.js');
 const multiRepo = require('./multi-repo.js');
 const { privateFields: privateCompletionFields } = require('./completion-merges.js');
+const { serializeChatJson } = require('./chat-cache.js');
 const UPLOAD_LIMIT = 25 * 1024 * 1024;
 const HTML_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox";
 const HTML_HEADERS = { 'content-type': 'text/html; charset=utf-8', 'x-content-type-options': 'nosniff', 'content-security-policy': HTML_CSP };
@@ -38,15 +39,27 @@ async function readBody(request) {
 }
 
 function send(response, status, body) {
-  const packages = require('./packages.js');
   response.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
   });
-  response.end(JSON.stringify(body, (key, value) => {
-    if (privateCompletionFields.has(key) || packages.privateFields.has(key) || ['_assistant_notices', '_assistant_notice_episodes', '_live_restart', '_live_restart_history', '_ended_restart_identities'].includes(key) || value?.source === 'consultation') return undefined;
-    return Array.isArray(value) ? value.filter(entry => entry?.source !== 'consultation') : value;
-  }));
+  response.end(serializeChatJson(body));
+}
+
+function sendConditionalChat(response, chatResponse) {
+  if (chatResponse.status === 304) {
+    response.writeHead(304, {
+      etag: chatResponse.etag,
+      'cache-control': 'no-store',
+    });
+    return response.end();
+  }
+  response.writeHead(200, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    etag: chatResponse.etag,
+  });
+  return response.end(chatResponse.bodyBytes);
 }
 
 async function handle(hub, request, response, url, machineAuthenticated) {
@@ -1141,6 +1154,10 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return;
   }
   if (request.method === 'GET' && bits[2] === 'chat') {
+    if (typeof hub.conditionalChat === 'function') {
+      const chatResponse = await hub.conditionalChat(id, { ifNoneMatch: request.headers?.['if-none-match'] });
+      return sendConditionalChat(response, chatResponse);
+    }
     const result = await hub.chat(id);
     if (result.thread.stub) {
       const parts = threadsModule.stubParts(result.thread);
@@ -1303,8 +1320,12 @@ async function handleSessions(hub, request, response, bits, body) {
     if (!bits[1].startsWith('wc-')) throw appError(404, 'session not found');
     const thread = await hub.threadBySession(bits[1]);
     const target = hub.session(thread, bits[1]);
-    if (typeof target.brief !== 'string' || !target.brief) throw appError(404, 'brief not found');
-    return send(response, 200, { brief: target.brief });
+    let brief = typeof target.brief === 'string' && target.brief ? target.brief : null;
+    if (!brief && typeof target.brief_ref === 'string' && target.brief_ref) {
+      brief = await hub.state.readSessionBrief(thread.id, target.brief_ref);
+    }
+    if (!brief) throw appError(404, 'brief not found');
+    return send(response, 200, { brief });
   }
   if (bits[2] === 'pane' && request.method === 'GET') {
     const query = new URL(request.url, 'http://localhost').searchParams;
