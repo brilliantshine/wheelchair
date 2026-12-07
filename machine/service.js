@@ -284,6 +284,8 @@ const isSafeEffort = value => typeof value === 'string' && /^[A-Za-z0-9._-]{1,64
 const PREVIEW_TIMEOUT_MS = 60_000;
 // A session's in-memory copy hashes are dropped when it stops or ends, or after this long without new lines.
 const COPY_HASHES_IDLE_MS = 10 * 60_000;
+const MAX_TRANSCRIPT_PROOFS = 2048;
+const MAX_TRANSCRIPT_ENDS = 16;
 const ROLE_CARDS = { lead: ['cards.md', 'cards-lead.md'], 'sub-lead': ['cards.md'], worker: ['cards.md'], mapper: ['cards.md'], designer: ['cards.md'], reviewer: [], verifier: [], researcher: [] };
 const ROLE_REALISM = new Set(['lead', 'sub-lead', 'reviewer', 'verifier']);
 const ROLE_REPO_LAW = new Set(['lead', 'sub-lead', 'worker', 'mapper', 'designer', 'reviewer', 'verifier']);
@@ -3266,12 +3268,14 @@ class MachineService {
         await mkdir(path.dirname(target));
         // Hashes join the set only once the append succeeded; a failed append may have
         // left part of a write behind, so the next copy rebuilds from the file.
-        try { await fsp.appendFile(target, `${additions.join('\n')}\n`, { mode: 0o600 }); }
+        const addition = `${additions.join('\n')}\n`;
+        try { await fsp.appendFile(target, addition, { mode: 0o600 }); }
         catch (error) { this.copyHashes.delete(session.name); this.transcriptProofs?.delete(target); throw error; }
         for (const hash of fresh.keys()) kept.hashes.add(hash);
         const after = await fsp.stat(target); kept.ino = after.ino; kept.size = after.size;
-        if (proof && after.dev === keptStat.dev && after.ino === keptStat.ino && after.size === keptStat.size + Buffer.byteLength(`${additions.join('\n')}\n`)) {
-          this.transcriptProofs.set(target, { gen: proof.gen, revision: this.transcriptRevision(after) });
+        if (proof && after.dev === keptStat.dev && after.ino === keptStat.ino && after.size === keptStat.size + Buffer.byteLength(addition)) {
+          proof.revision = this.transcriptRevision(after);
+          proof.completeEnd = null;
         } else this.transcriptProofs?.delete(target);
       }
       if (kept.ino !== undefined) this.copyHashes.set(session.name, kept);
@@ -3293,9 +3297,11 @@ class MachineService {
     const revision = this.transcriptRevision(stat);
     let proof = this.transcriptProofs.get(file);
     if (!proof || proof.revision !== revision) {
-      proof = { gen: crypto.randomUUID(), revision };
-      this.transcriptProofs.set(file, proof);
+      proof = { gen: crypto.randomUUID(), revision, ends: new Set(), completeEnd: null };
     }
+    this.transcriptProofs.delete(file);
+    this.transcriptProofs.set(file, proof);
+    if (this.transcriptProofs.size > MAX_TRANSCRIPT_PROOFS) this.transcriptProofs.delete(this.transcriptProofs.keys().next().value);
     return proof;
   }
   async readTranscript(file, offset, known, tail = false) {
@@ -3303,12 +3309,13 @@ class MachineService {
     let handle;
     try { handle = await fsp.open(file, 'r'); } catch (error) { if (error.code === 'ENOENT') { this.transcriptProofs?.delete(file); return null; } throw error; }
     try {
-      const stat = await handle.stat(); const { gen } = this.transcriptProof(file, stat); const end = stat.size;
+      const stat = await handle.stat(); const proof = this.transcriptProof(file, stat); const { gen } = proof; const end = stat.size;
       const split = typeof known === 'string' ? known.lastIndexOf(':') : -1;
       const valid = split > 0 && /^(0|[1-9]\d*)$/.test(known.slice(split + 1));
-      if (valid && known === `${gen}:${end}`) return { unchanged: true, gen, end };
+      const currentEnd = tail ? proof.completeEnd : end;
+      if (valid && known === `${gen}:${currentEnd}`) return { unchanged: true, gen, end: currentEnd };
       const requested = Number(offset);
-      const start = tail && valid && known.slice(0, split) === gen && Number.isSafeInteger(requested) && requested >= 0 && requested <= end && known.slice(split + 1) === String(requested) ? requested : 0;
+      const start = tail && proof.ends.has(requested) && requested <= end && valid && known === `${gen}:${requested}` ? requested : 0;
       // Legacy clients retain their slicing semantics. Tail clients get a full
       // replacement whenever their splice cannot be proven.
       const readStart = tail ? start : 0;
@@ -3316,7 +3323,16 @@ class MachineService {
       while (read < buffer.length) { const result = await handle.read(buffer, read, buffer.length - read, readStart + read); if (!result.bytesRead) throw new Error('transcript truncated during read'); read += result.bytesRead; }
       const after = await handle.stat();
       if (this.transcriptRevision(after) !== this.transcriptRevision(stat)) { this.transcriptProofs.delete(file); throw new Error('transcript changed during read'); }
-      return { offset: end, data: (tail ? buffer : buffer.subarray(Number(offset))).toString('utf8'), gen, end, ...(tail ? { start } : {}) };
+      if (!tail) return { offset: end, data: buffer.subarray(Number(offset)).toString('utf8'), gen, end };
+      // A forgotten session has no copier to repair an interrupted final record.
+      const complete = buffer.length && buffer[buffer.length - 1] !== 10
+        ? buffer.subarray(0, buffer.lastIndexOf(10) + 1)
+        : buffer;
+      const completeEnd = start + complete.length;
+      if (proof.ends.size >= MAX_TRANSCRIPT_ENDS && !proof.ends.has(completeEnd)) proof.ends.delete(proof.ends.values().next().value);
+      proof.ends.add(completeEnd);
+      proof.completeEnd = completeEnd;
+      return { offset: completeEnd, data: complete.toString('utf8'), gen, end: completeEnd, start };
     } finally { await handle.close(); }
   }
   async transcript(name, offset = 0, known, tail = false) {
