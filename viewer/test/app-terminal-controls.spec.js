@@ -221,7 +221,7 @@ test('same-text prompt replacement updates metadata once confirmed current and k
     if (body.keys === 'BSpace') {
       await route.fulfill({
         status: 409,
-        json: { error: 'owned draft', guidance: 'Copy the draft into chat, then clear the terminal composer.' },
+        json: { error: 'owned draft', guidance: 'owned_draft_pending' },
       });
       return;
     }
@@ -236,13 +236,40 @@ test('same-text prompt replacement updates metadata once confirmed current and k
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 
   await page.evaluate(() => window.termView._onDataForTest('\x7f'));
-  await expect(page.locator('.tv-guidance')).toContainText('Copy the draft into chat, then clear the terminal composer.');
+  await expect(page.locator('.tv-guidance')).toContainText('Wait for the queued message to finish sending before editing the terminal draft.');
 
   const beforePoll = paneCalls;
   await expect.poll(() => paneCalls).toBeGreaterThan(beforePoll);
-  await expect(page.locator('.tv-guidance')).toContainText('Copy the draft into chat, then clear the terminal composer.');
+  await expect(page.locator('.tv-guidance')).toContainText('Wait for the queued message to finish sending before editing the terminal draft.');
 
   await page.evaluate(() => window.termView._onDataForTest('\r'));
   await expect.poll(() => keyPayloads.length).toBe(2);
   expect(keyPayloads[1].permission_prompt.id).toBe('prompt-same-2');
+});
+
+
+test('Enter on an enrolled terminal draft explains how to send it through chat', async ({ page }) => {
+  let paneCalls = 0;
+  await page.route('**/api/sessions/wc-draft-lead/pane*', (route) => {
+    paneCalls++;
+    return route.fulfill({ json: { pane: '› my terminal draft\n' } });
+  });
+  await page.route('**/api/sessions/wc-draft-lead/keys', (route) => {
+    expect(route.request().postDataJSON()).toEqual({ keys: 'Enter' });
+    return route.fulfill({
+      status: 409,
+      json: { error: 'browser_draft_submission_disabled', guidance: 'copy_to_chat_and_clear' },
+    });
+  });
+
+  await openPage(page, context, '/app/terminal?name=wc-draft-lead');
+  await expect(page.locator('#term-status')).toHaveText('live');
+  await page.getByRole('button', { name: 'View only' }).click();
+  await page.evaluate(() => window.termView._onDataForTest('\r'));
+
+  const guidance = page.locator('.tv-guidance');
+  await expect(guidance).toHaveText('Copy the draft into chat, then clear the terminal composer.');
+  const beforePoll = paneCalls;
+  await expect.poll(() => paneCalls).toBeGreaterThan(beforePoll);
+  await expect(guidance).toHaveText('Copy the draft into chat, then clear the terminal composer.');
 });

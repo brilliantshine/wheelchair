@@ -2,6 +2,10 @@
 
 // Reusable terminal pane. Hosts own the switch placement and status display.
 (() => {
+  const KEY_GUIDANCE = new Map([
+    ['copy_to_chat_and_clear', 'Copy the draft into chat, then clear the terminal composer.'],
+    ['owned_draft_pending', 'Wait for the queued message to finish sending before editing the terminal draft.'],
+  ]);
   const SEQUENCES = {
     '\r': 'Enter',
     '\n': 'Enter',
@@ -92,7 +96,7 @@
       if (!text && displayedFrame.owned_draft) {
         text = displayedFrame.owned_draft.guidance || 'Delivery of a queued message must settle before editing.';
       }
-      guidanceEl.textContent = text;
+      guidanceEl.textContent = KEY_GUIDANCE.get(text) ?? text;
       guidanceEl.hidden = !text;
     }
     function promptActionRow(prompt) {
