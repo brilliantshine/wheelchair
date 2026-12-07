@@ -538,6 +538,7 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 | T6 | S2 scanner and receipt compatibility for structured panes (tricky) | Managed-turn scanner and recovery helpers and scanner tests | Standard / gpt-6.1-terra | wc-40d1cab81cf2-worker-8 | Codex managed-turn recovery tests | done |
 | T7 | Verification 1 receipt replay, independent switch expiry and startup guard | Hub lifecycle, receipt and queue tests | Sub-lead / gpt-6.2-sol | wc-40d1cab81cf2-sub-lead | Focused machine and hub regressions | done |
 | T8 | Verification 2 pending binding, receipt acknowledgement and API documentation | Machine spool, Codex verifier and status API | Sub-lead / gpt-6.2-sol | wc-40d1cab81cf2-sub-lead | Two verifier reproductions and 59 machine tests | done |
+| T9 | Verification 3 launch regression coverage | Codex project MCP fixture | Sub-lead / gpt-6.2-sol | wc-40d1cab81cf2-sub-lead | Project-tools, launch and connector contract tests | done |
 
 ## Log
 
@@ -559,3 +560,4 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 - 2026-12-07. T4 accepted. Updated API and guide contracts and remapped affected citations. Installed CLI and isolated machine/hub integration and all seven build checks are documented in COMPLETION.md.
 - 2026-12-07. Verification 1 found five gaps on 52d3f8ed. The sub-lead also reproduced late first binding losing immutable pane identity. All six are addressed by REMEDIATION-1.md. The same-family worker entered the queue until 20:00 UTC. The GPT sub-lead implemented the hub fixes and rechecked receipt replay, independent switch expiry and guarded startup resume.
 - 2026-12-07. Verification 2 passed 327 prescribed and focused tests and reproduced new pending-binding and receipt-acknowledgement races. The sub-lead fixed both and the route descriptions. Both verifier reproducers and the 59 targeted machine tests passed. No accepted risks were added.
+- 2026-12-07. Verification 3 passed both ownership fixes and found nine project-tools assertions expecting unconditional legacy notify. The sub-lead updated only fixtures and verified explicit approved legacy and structured argv order. The focused suite passed 32 tests.
