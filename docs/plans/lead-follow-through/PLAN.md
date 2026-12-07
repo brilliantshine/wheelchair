@@ -830,8 +830,14 @@ Intent review reported no findings.
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
+| T1 | Exact machine submit evidence | machine/service.js, machine submit tests, connector machine halves and contract docs | Standard | | machine service, name guard, Antigravity and structured Stop suites | pending |
+| T2 | tricky: Persist confirmed work, integrate accepted boundaries and schedule guarded continuations | viewer/app/sessions.js, follow-through.js, thread-work.js, handoff busy guard, dedicated core fixtures | Standard | | app-hub, app-quiet, app-handoff, app-switch, dedicated core fixtures | pending |
+| T3 | tricky: Preserve public transcript and export visibility | connector hub halves, viewer/app/chat.js, public view and export projections excluding handoff busy guard, dedicated publication tests | Standard | | app-chat, app-handoff, dedicated publication fixtures | pending |
+| T4 | tricky: Consent and ordinary restart, card and lead contract | viewer/app/cards.js, card.js, threads.js, follow-through-consent.js, protocol/app, guide and dedicated consent/restart fixtures | Standard | | app-hub, app-handoff-restart, protocol-rules, dedicated consent/restart fixtures | pending |
 
 ## Log
+
+- 2026-12-07 Merged origin/main at `fe5973e8b` via the machine Git relay before dispatch. Both upstream Codex changes and the thread-work polling index are present.
 
 - 2026-12-07 Capped review candidate `ffbd3bb21` (Spec), plus Check Once Built C1–C3. Scope is confirmed chat and consent decisions, including ordinary lead restart. Expect one guarded continuation after a confirmed turn ends early, the winning consent to govern changes, and answered or waiting work to stay quiet. The old review check-in `07d39414-914d-40ad-9c7e-5968f0410c1c` is superseded by the capped review decision.
 - 2026-12-07 Move to build question `5b3e3978-a29e-49e3-9831-586d3a9e7736` issued for candidate `ffbd3bb21` and checks C1–C3.
