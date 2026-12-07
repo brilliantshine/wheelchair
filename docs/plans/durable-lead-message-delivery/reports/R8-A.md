@@ -27,9 +27,9 @@ not ok 1 - permission first observed on receipt-capable machine and relayed to o
   failureType: 'testCodeFailure'
   error: |-
     Expected values to be strictly equal:
-    
+
     true !== false
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected: false
