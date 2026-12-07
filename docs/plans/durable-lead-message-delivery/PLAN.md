@@ -541,7 +541,7 @@ created: 2026-12-06
 
 ### Round 36 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 35:** Reconcile permission events during pending enrollment, fence delayed legacy writes, preserve private consultation through its own authenticated path, and require fresh evidence for both direct and spooled notifications.
 
