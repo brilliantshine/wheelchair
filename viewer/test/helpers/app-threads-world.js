@@ -98,6 +98,7 @@ async function fetchUnconditionalChat(route) {
   const url = new URL(route.request().url());
   url.searchParams.delete('compact');
   url.searchParams.delete('pending');
+  url.searchParams.delete('pending_at');
   const response = await route.fetch({ url: url.toString(), headers });
   const json = await response.json();
   return { response, json };
@@ -117,7 +118,7 @@ function fulfillChatJson(route, response, json) {
 function isChatPoll(url, id) {
   url = new URL(url.toString());
   return (id ? url.pathname.endsWith(`/api/threads/${id}/chat`) : /\/api\/threads\/[^/]+\/chat$/.test(url.pathname)) &&
-    [...url.searchParams.keys()].every((key) => key === 'compact' || key === 'pending');
+    [...url.searchParams.keys()].every((key) => key === 'compact' || key === 'pending' || key === 'pending_at');
 }
 
 module.exports = { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson, TRANSCRIPT };
