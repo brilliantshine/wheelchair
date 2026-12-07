@@ -67,7 +67,11 @@ function transcriptEvidence(cli, raw, { ref, thread } = {}) {
   const turns = [];
   if (connectors.manifest(cli)) connectors.hub(cli).parseChat(raw, { follow_publication: thread?.follow_publication, collectTurn: (turn) => turns.push(turn) });
   const lines = [`ref: ${ref}`, `id: ${ref}`, `proof: ${ref}`];
-  const index = turns.findLastIndex((turn) => splitFollowTrailer(turn.human).trailer?.split('\n').some((line) => lines.includes(line)));
+  const index = turns.findLastIndex((turn) => {
+    const { trailer } = splitFollowTrailer(turn.human);
+    return trailer && (!thread || Object.hasOwn(thread.follow_publication || {}, followHash(trailer)))
+      && trailer.split('\n').some((line) => lines.includes(line));
+  });
   if (index < 0) return { seen: false, public: false, replies: [], tools: 0, followed: false };
   const { replies } = turns[index];
   return {

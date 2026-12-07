@@ -84,7 +84,8 @@ follow-up), ask again with a new card.
 
 **Before any effect,** inspect what is already done (`git status`, `git log`, the pull
 request, the cards, existing follow-ups), then post `disposition` with `outcome: working` and
-the `action`. Never repeat a partial edit, commit or creation; if you cannot tell read-only
+the `action`. Wait for the app to accept it before acting. Never repeat a partial edit, commit
+or creation. If you cannot tell read-only
 whether it happened, explain what you see in a `question` card and ask. When the existing
 workflow has taken it over (the mode question or saved plan, the new stub, the pushed
 commit), post `outcome: done`. Then follow that workflow's own rules; this bookkeeping

@@ -252,7 +252,7 @@ const CONSENT_POLICY = [
   'To offer a change, post a question card with "consent": {"record": id, "proof", "actions": {option id: plan|fix|follow-up|none}}, including a Leave it option mapped to none. Only a clear yes authorizes that action; a different action needs a new card.',
   'An answer typed in chat to such a card: post resolve with "card", "note", "record": this id, "proof" and "choice": option id. You are authorized only if it is accepted; if it is refused, honor the outcome it names and change nothing.',
   'A [card <id>] answered: reply to such a card is consent only if it clearly accepts: add "consent": the action, or none, to a disposition. A question gets an answer and a new card if still needed.',
-  'Before any change, inspect what is already done, then post outcome working with "action": plan|fix|follow-up. When that workflow has it, post done with the new card, or the pushed commit as "head". Never repeat an effect.',
+  'Before any change, inspect what is already done, then post outcome working with "action": plan|fix|follow-up and wait for the app to accept it. When that workflow has it, post done with the new card, or the pushed commit as "head". Never repeat an effect.',
 ].join('\n');
 
 module.exports = { CONSENT_POLICY, applyDisposition, consentOf, entryFor, pressConsent, prepareConsentCard, restartState, typedResolve };

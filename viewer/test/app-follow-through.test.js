@@ -106,6 +106,28 @@ test('an input the machine could not prove is confirmed from its own transcript 
   }
 });
 
+test('a Codex rollout confirms only a registered transcript receipt after turn end', async () => {
+  for (const includeReceipt of [true, false]) {
+    const f = await fixture();
+    await f.change((thread, lead) => {
+      thread.cli = lead.cli = 'codex';
+      thread.provider = lead.provider = 'gpt';
+    });
+    f.evidence = false;
+    await f.say('Check the header');
+    const input = includeReceipt ? f.submits[0] : `${f.submits[0]}\nan unregistered trailer change`;
+    f.transcript = [
+      { type: 'turn_context', payload: { turn_id: 'header-read' } },
+      { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: input }] } },
+      { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'I will look.' }] } },
+    ].map(JSON.stringify).join('\n');
+    await f.end();
+    await f.tick();
+    assert.equal((await f.records())[0].state, includeReceipt ? 'confirmed' : 'pending');
+    assert.equal(f.recoveries().length, includeReceipt ? 1 : 0);
+  }
+});
+
 test('a shared turn cannot answer; the separate turn can', async () => {
   const f = await fixture();
   const claim = (index) => f.change((thread) => follow.dispose(f.hub, thread, follow.verifyReceipt(thread, LEAD, receipt(f.submits[index])), { outcome: 'answered', reply: 'It is blue.' }));

@@ -379,12 +379,10 @@ async function checkThread(hub, id) {
   for (const lead of thread.sessions || []) {
     if (!lead.follow_check_at || Date.parse(lead.follow_check_at) > Date.now()) continue;
     if (!lead.live || !eligible(thread, lead) || liveLead(thread) !== lead) { delete lead.follow_check_at; await hub.save(thread); continue; }
-    if (!lead.turn_ended) continue;
-    await readEvidence(hub, thread, lead);
-    await hub.save(thread);
     // Queued input goes first, and a held session keeps the check for later.
-    if (!lead.ready || lead.queue?.length || lead.switching || lead.recovery || lead.restart_hold || lead.retain_queue
+    if (!lead.turn_ended || !lead.ready || lead.queue?.length || lead.switching || lead.recovery || lead.restart_hold || lead.retain_queue
       || lead.permission_open || lead.needs_open || isCompacting(lead) || Date.parse(lead.limited_until) > Date.now()) continue;
+    await readEvidence(hub, thread, lead);
     delete lead.follow_check_at;
     const record = records(thread).find((item) => actionable(thread, item, lead));
     if (record) {

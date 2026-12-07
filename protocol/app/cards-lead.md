@@ -502,7 +502,8 @@ Post a fresh card when it is needed again.
 ### `disposition`
 
 Records where one confirmed request or decision stands (lead.md, "Following through"). It is
-never stored as a card or shown. Only the current lead may post it.
+never stored as a card or shown. Only the current lead may post it. The machine relays it
+synchronously and returns 503 when the app cannot confirm it.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|

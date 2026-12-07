@@ -454,7 +454,7 @@ test('permit is relayed synchronously and returns the hub\'s answer', async () =
     assert.equal(cards.filter(file => file.endsWith('.json')).length, 0);
   } finally { await refusedEnv.close(); await refusedHub.close(); }
 });
-for (const kind of ['post_verify', 'resolve', 'package_done']) {
+for (const kind of ['post_verify', 'resolve', 'package_done', 'disposition']) {
   test(`${kind} is never spooled when the hub is unavailable or earlier cards are waiting`, async () => {
     const message = `the ${kind} card was not recorded; try again in a minute`;
     const hub = await hubServer(503); const env = await service(await temp(), { config: { hub_url: hub.url } }); try {

@@ -4129,7 +4129,7 @@ class MachineService {
         const waiting = (await fsp.readdir(path.join(this.stateDir, 'spool', 'cards')).catch(() => [])).filter(f => f.endsWith('.json'));
         if (waiting.length && this.config.hub_url) await this.drainSpool('cards');
         const behind = (await fsp.readdir(path.join(this.stateDir, 'spool', 'cards')).catch(() => [])).some(f => f.endsWith('.json'));
-        if (input.kind === 'done' || input.kind === 'package_done' || input.kind === 'lesson' || input.kind === 'permit' || input.kind === 'post_verify' || input.kind === 'resolve') {
+        if (['done', 'package_done', 'lesson', 'permit', 'post_verify', 'resolve', 'disposition'].includes(input.kind)) {
           const unavailable = { error: ({
             done: 'the app is unreachable; the done card was not recorded; try again in a minute',
             package_done: 'the app is unreachable; the package_done card was not recorded; try again in a minute',
@@ -4137,6 +4137,7 @@ class MachineService {
             permit: 'the app is unreachable; the permit card was not recorded; try again in a minute',
             post_verify: 'the app is unreachable; the post_verify card was not recorded; try again in a minute',
             resolve: 'the app is unreachable; the resolve card was not recorded; try again in a minute',
+            disposition: 'the app is unreachable; the disposition card was not recorded; try again in a minute',
           })[input.kind] };
           if (behind || !this.config.hub_url) return send(response, 503, unavailable);
           try {
