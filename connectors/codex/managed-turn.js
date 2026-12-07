@@ -380,4 +380,145 @@ function createManagedTurnHelpers({ usageFrom }) {
   };
 }
 
-module.exports = { createManagedTurnHelpers, normalizeManagedText, digestManagedText, isCodexIdleReady, isCodexWorking, codexComposer, inspectCodexComposer, lastCompleteRowOffset };
+function emptyCodexPrompt(scope = null) {
+  return {
+    recognized: false,
+    scope,
+    request_id: null,
+    action: null,
+    allowed_actions: [],
+    action_keys: {},
+    action_visible: false,
+    authorized_keys: { confirm: [], cancel: [], amend: [] },
+  };
+}
+
+function classifyCodexPromptAction(text) {
+  const clean = String(text || '').trim();
+  if (/^(?:\d+\.\s*)?(?:Yes,\s*(?:proceed|run)|Approve(?:\s+once)?|Allow(?:\s+once)?)\b/i.test(clean)) return 'approve_once';
+  if (/^(?:\d+\.\s*)?(?:Yes,\s*(?:and\s*)?don'?t ask again|Always allow|Approve for (?:this )?session)\b/i.test(clean)) return 'approve_session';
+  if (/^(?:\d+\.\s*)?(?:No,\s*and tell Codex|No\b|Reject|Cancel|Deny)\b/i.test(clean)) return 'reject';
+  return null;
+}
+
+function observeCodexPrompt(pane) {
+  const rawLines = pane.split(/\r?\n/);
+  const lines = [];
+  for (let idx = 0; idx < rawLines.length; idx++) {
+    if (rawLines[idx].trim()) lines.push({ index: idx, text: rawLines[idx].trimEnd() });
+  }
+  const tail = lines.slice(-25);
+  const headerRe = /^(?:Requesting permission\b|Would you like to run the following command\?|Would you like to make the following edits\?|Approve\s+[^\n?]+\?|Permission requested\b)/i;
+  let headerIdx = -1;
+  for (let i = tail.length - 1; i >= 0; i--) {
+    const trimmed = tail[i].text.trim().replace(/^[│┃]\s*/, '').replace(/\s*[│┃]$/, '').trim();
+    if (headerRe.test(trimmed)) { headerIdx = i; break; }
+  }
+  if (headerIdx < 0) return emptyCodexPrompt(null);
+  const block = tail.slice(headerIdx).map(entry => ({
+    index: entry.index,
+    line: entry.text.trim().replace(/^[│┃]\s*/, '').replace(/\s*[│┃]$/, '').trim(),
+  }));
+  const options = [];
+  const selected = [];
+  let hasEscHint = false;
+  let hasTabHint = false;
+  for (const entry of block.slice(1)) {
+    if (/^Press enter to confirm\b/i.test(entry.line)) {
+      if (/\besc\b/i.test(entry.line)) hasEscHint = true;
+      if (/\btab\b/i.test(entry.line)) hasTabHint = true;
+      break;
+    }
+    const sel = /^[›❯]\s+(.+)$/.exec(entry.line);
+    if (sel) {
+      const action = classifyCodexPromptAction(sel[1]);
+      if (/\(esc\)/i.test(entry.line)) hasEscHint = true;
+      if (/No,\s*and tell Codex/i.test(sel[1]) || /\(tab\)/i.test(entry.line)) hasTabHint = true;
+      selected.push({ index: entry.index, line: entry.line, action });
+      if (action) options.push(action);
+      continue;
+    }
+    const unsel = /^(\d+\.\s+.+)$/.exec(entry.line);
+    if (unsel) {
+      const action = classifyCodexPromptAction(unsel[1]);
+      if (/\(esc\)/i.test(entry.line)) hasEscHint = true;
+      if (/No,\s*and tell Codex/i.test(unsel[1]) || /\(tab\)/i.test(entry.line)) hasTabHint = true;
+      if (action) options.push(action);
+    }
+  }
+  if (selected.length !== 1 || !selected[0].action) return emptyCodexPrompt('permission');
+  const allowed_actions = [...new Set(options)];
+  const selectedAction = selected[0].action;
+  const action_keys = { [selectedAction]: ['Enter', 'C-m'] };
+  const cancelKeys = (hasEscHint || allowed_actions.includes('reject')) ? ['Escape'] : [];
+  const amendKeys = hasTabHint ? ['Tab'] : [];
+  if (cancelKeys.length) {
+    if (selectedAction === 'reject') action_keys.reject = ['Enter', 'C-m', 'Escape'];
+    else if (allowed_actions.includes('reject')) action_keys.reject = ['Escape'];
+    else action_keys.cancel = ['Escape'];
+  }
+  if (amendKeys.length) action_keys.amend = ['Tab'];
+  return {
+    recognized: true,
+    scope: 'permission',
+    request_id: null,
+    action: selectedAction,
+    allowed_actions,
+    action_keys,
+    action_visible: true,
+    action_line: selected[0].index,
+    content_text: block.map(entry => entry.line).join('\n'),
+    authorized_keys: {
+      confirm: ['Enter', 'C-m'],
+      cancel: cancelKeys,
+      amend: amendKeys,
+    },
+  };
+}
+
+function observeCodexTerminalState(session, pane) {
+  const working = isCodexWorking(pane);
+  if (typeof pane !== 'string' || !pane.trim()) {
+    return { focus: 'unknown', prompt: emptyCodexPrompt(), composer: { found: false, focused: false, empty: false } };
+  }
+  if (/Do you trust the contents|Choose your color scheme|Terms of Service|Select a model/i.test(pane)) {
+    return { focus: 'modal', prompt: emptyCodexPrompt(), composer: { found: false, focused: false, empty: false } };
+  }
+  if (hasCodexOverlay(pane)) {
+    return {
+      focus: 'prompt',
+      prompt: observeCodexPrompt(pane),
+      composer: { found: false, focused: false, empty: false },
+      ...(working ? { run: { active: true } } : {}),
+    };
+  }
+  const comp = inspectCodexComposer(pane);
+  if (comp.focused) {
+    const idleFooter = !working && (
+      pane.includes('Ask Codex to do anything') ||
+      /^\s*\?\s+for\s+shortcuts\b/im.test(pane) ||
+      /^\s*\d+%\s+context\s+left\b/im.test(pane)
+    );
+    return {
+      focus: 'composer',
+      prompt: emptyCodexPrompt(),
+      composer: {
+        found: true,
+        focused: true,
+        empty: comp.empty,
+        ...(comp.draft !== undefined ? { draft_text: comp.draft } : {}),
+        ...(comp.pasteIndicator ? { paste_indicator: true } : {}),
+        idle_footer: idleFooter,
+      },
+      run: { active: working },
+    };
+  }
+  return {
+    focus: 'unknown',
+    prompt: emptyCodexPrompt(),
+    composer: { found: false, focused: false, empty: false },
+    ...(working ? { run: { active: true } } : {}),
+  };
+}
+
+module.exports = { createManagedTurnHelpers, normalizeManagedText, digestManagedText, isCodexIdleReady, isCodexWorking, codexComposer, inspectCodexComposer, observeCodexTerminalState, lastCompleteRowOffset };

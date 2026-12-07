@@ -334,18 +334,37 @@ const poller = {
     }
     return false;
   },
-  async turnPoller(cli) {
-    if (this.kimiPolling) return;
-    this.kimiPolling = true;
+  /**
+   * Narrow poller-to-service API:
+   * - `turnPoller.call(service, 'kimi', { sessionName? })`: when `sessionName` is
+   *   provided, targets that exact session (including `status === 'stopped'`) for
+   *   unread completion discovery without inventing a file binding or calling `fatalKimi`.
+   * - Calls `this.hook(session.name, event, { connectorCursor, stoppedReconcile? })`
+   *   with deterministic `event.source_id` (namespaced by session, launch, pane,
+   *   bound file dev/ino, row offset, and turnId) and `connectorCursor`:
+   *   `{ kimi_last_turn, kimi_offset, kimi_log_id, kimi_source_id, row_start, row_end, file, dev, ino }`.
+   *   T8's `hook()` may atomically persist `connectorCursor` and the prepared event;
+   *   legacy `hook()` callers that ignore the 3rd arg fall back to updating
+   *   `kimi_last_turn` / `kimi_offset` and calling `this.persistSessions()`.
+   */
+  async turnPoller(cli, options = {}) {
+    const targetName = typeof options?.sessionName === 'string' && options.sessionName ? options.sessionName : null;
+    if (!targetName && this.kimiPolling) return;
+    if (!targetName) this.kimiPolling = true;
     try {
-      for (const session of Object.values(this.sessions)) {
-        if (session.cli !== cli || session.status === 'stopped') continue;
-        if (session.end_reason) { await this.stopFatal(session); continue; }
-        if (session.status !== 'ready') continue;
+      const sessions = targetName
+        ? (this.sessions[targetName] ? [this.sessions[targetName]] : [])
+        : Object.values(this.sessions);
+      for (const session of sessions) {
+        const targetedStopped = Boolean(targetName && session.name === targetName && session.status === 'stopped');
+        if (session.cli !== cli) continue;
+        if (!targetedStopped && session.status === 'stopped') continue;
+        if (!targetedStopped && session.end_reason) { await this.stopFatal(session); continue; }
+        if (!targetedStopped && session.status !== 'ready') continue;
         const file = await this.bindTranscript(session);
-        if (session.end_reason) continue;
+        if (!targetedStopped && session.end_reason) continue;
         if (!file) {
-          if (Date.now() - Date.parse(session.ready_at) >= 120000) await this.fatalKimi(session, "Couldn't find Kimi Code's log for this session");
+          if (!targetedStopped && Date.now() - Date.parse(session.ready_at) >= 120000) await this.fatalKimi(session, "Couldn't find Kimi Code's log for this session");
           continue;
         }
         let data, stat, handle, ioError, otherError;
@@ -366,32 +385,71 @@ const poller = {
         }
         if (otherError) { this.log(otherError); continue; }
         if (ioError) {
-          if (session.kimi_missing_since === undefined) { session.kimi_missing_since = Date.now(); await this.persistSessions(); }
-          if (Date.now() - session.kimi_missing_since >= 30000) await this.fatalKimi(session, "Kimi Code's log for this session disappeared or was replaced");
+          if (!targetedStopped) {
+            if (session.kimi_missing_since === undefined) { session.kimi_missing_since = Date.now(); await this.persistSessions(); }
+            if (Date.now() - session.kimi_missing_since >= 30000) await this.fatalKimi(session, "Kimi Code's log for this session disappeared or was replaced");
+          }
           continue;
         }
         try {
           if (!data) {
-            await this.fatalKimi(session, "Kimi Code's log for this session disappeared or was replaced"); continue;
+            if (!targetedStopped) await this.fatalKimi(session, "Kimi Code's log for this session disappeared or was replaced");
+            continue;
           }
-          if (session.kimi_missing_since !== undefined) { delete session.kimi_missing_since; await this.persistSessions(); }
+          if (!targetedStopped && session.kimi_missing_since !== undefined) { delete session.kimi_missing_since; await this.persistSessions(); }
           const end = data.lastIndexOf(10);
           if (end < 0 || await this.spoolWaiting(session)) continue;
-          const rows = data.subarray(0, end + 1).toString('utf8').split('\n').map(line => { try { return JSON.parse(line); } catch { return null; } });
-          const turns = rows.filter(row => row?.type === 'turn.ended' && row.agentId === 'main' && Number.isInteger(row.turnId) && (session.kimi_last_turn === undefined || row.turnId > session.kimi_last_turn)).sort((a,b) => a.turnId-b.turnId);
+          const records = [];
+          let start = 0;
+          while (start <= end) {
+            const nl = data.indexOf(10, start);
+            if (nl < 0 || nl > end) break;
+            const raw = data.subarray(start, nl).toString('utf8').trim();
+            if (raw) {
+              try { records.push({ row: JSON.parse(raw), start: offset + start, end: offset + nl + 1 }); } catch {}
+            }
+            start = nl + 1;
+          }
+          const turns = records
+            .filter(rec => rec.row?.type === 'turn.ended' && rec.row.agentId === 'main' && Number.isInteger(rec.row.turnId) && (session.kimi_last_turn === undefined || rec.row.turnId > session.kimi_last_turn))
+            .sort((a, b) => a.row.turnId - b.row.turnId);
+          const launch = session.launch_id || session.instance_id || session.created_at || session.name;
+          const paneGen = session.pane_generation ?? 1;
           let handedOffAll = true;
-          for (const row of turns) {
+          for (let idx = 0; idx < turns.length; idx++) {
+            const { row, start: rowStart, end: rowEnd } = turns[idx];
             if (session.kimi_last_turn !== undefined && row.turnId <= session.kimi_last_turn) continue;
             if (await this.spoolWaiting(session)) { handedOffAll = false; break; }
-            const event = mapKimiTurnEnd(row, file);
-            await this.hook(session.name, event);
-            session.kimi_last_turn = row.turnId;
+            const source_id = `kimi:${session.name}:${launch}:p${paneGen}:${stat.dev}:${stat.ino}:${rowStart}:${row.turnId}`;
+            const event = { ...mapKimiTurnEnd(row, file), source_id };
+            const isLast = idx === turns.length - 1;
+            const connectorCursor = {
+              kimi_last_turn: row.turnId,
+              kimi_offset: isLast ? offset + end + 1 : (session.kimi_offset || 0),
+              kimi_log_id: { dev: stat.dev, ino: stat.ino },
+              kimi_source_id: source_id,
+              row_start: rowStart,
+              row_end: rowEnd,
+              file,
+              dev: stat.dev,
+              ino: stat.ino,
+            };
+            await this.hook(session.name, event, {
+              connectorCursor,
+              ...(targetedStopped ? { stoppedReconcile: true } : {}),
+            });
+            if (session.kimi_last_turn === undefined || session.kimi_last_turn < row.turnId) {
+              session.kimi_last_turn = row.turnId;
+              await this.persistSessions();
+            }
+          }
+          if (handedOffAll && !await this.spoolWaiting(session) && (session.kimi_offset || 0) < offset + end + 1) {
+            session.kimi_offset = offset + end + 1;
             await this.persistSessions();
           }
-          if (handedOffAll && !await this.spoolWaiting(session)) { session.kimi_offset = offset + end + 1; await this.persistSessions(); }
         } catch (error) { this.log(error); }
       }
-    } finally { this.kimiPolling = false; }
+    } finally { if (!targetName) this.kimiPolling = false; }
   }
 };
 module.exports = {
@@ -491,6 +549,110 @@ module.exports = {
   async findTranscript(session, dir) { return findTranscript(session, dir); },
   leadInputComposer(session, pane) {
     return inspectKimiComposer(pane);
+  },
+  observeTerminalState(session, pane) {
+    const emptyPrompt = (scope = null) => ({
+      recognized: false,
+      scope,
+      request_id: null,
+      action: null,
+      allowed_actions: [],
+      action_keys: {},
+      action_visible: false,
+      authorized_keys: { confirm: [], cancel: [], amend: [] },
+    });
+    const isWorking = /^\s*[•●⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s*(?:Working|Thinking|Running)\b/im.test(String(pane || ''));
+    if (typeof pane !== 'string' || !pane.trim()) {
+      return { focus: 'unknown', prompt: emptyPrompt(), composer: { found: false, focused: false, empty: false } };
+    }
+    if (trustTitle.test(pane)) {
+      return { focus: 'modal', prompt: emptyPrompt(), composer: { found: false, focused: false, empty: false } };
+    }
+    if (!/│\s*>/.test(pane)) {
+      const rawLines = pane.split(/\r?\n/);
+      const nonEmpty = [];
+      for (let idx = 0; idx < rawLines.length; idx++) {
+        if (rawLines[idx].trim()) nonEmpty.push({ index: idx, line: rawLines[idx].trim().replace(/^[│\s]+|[│\s]+$/g, '') });
+      }
+      const lines = nonEmpty.slice(-15);
+      for (let i = 0; i < lines.length; i++) {
+        const title = lines[i].line.replace(/^[▶❯›]\s*/, '');
+        const plan = title.startsWith('Ready to build with this plan?');
+        const perm = /^(?:Run this command\?|Write this file\?|Apply these edits\?|Stop this task\?)/.test(title) || /^Approve [^\n?]+\?$/.test(title);
+        if (!plan && !perm) continue;
+        const scope = plan ? 'plan' : 'permission';
+        const block = lines.slice(i);
+        const options = [];
+        const selected = [];
+        for (const entry of block.slice(1)) {
+          const rawLine = entry.line;
+          const selMatch = /^[▶❯›]\s*(.+)$/.exec(rawLine);
+          const clean = (selMatch ? selMatch[1] : rawLine).replace(/^\d+\.\s*/, '').trim();
+          let action = null;
+          if (/^Approve once\b/i.test(clean)) action = 'approve_once';
+          else if (/^Approve for this session\b/i.test(clean)) action = 'approve_session';
+          else if (plan && /^Approve\b/i.test(clean)) action = 'approve';
+          else if (/^Reject\b/i.test(clean)) action = 'reject';
+          else if (plan && /^Revise plan\b/i.test(clean)) action = 'revise';
+          if (action) options.push(action);
+          if (selMatch) selected.push({ index: entry.index, line: rawLine, action });
+        }
+        if (selected.length !== 1 || !selected[0].action) {
+          return {
+            focus: 'prompt',
+            prompt: emptyPrompt(scope),
+            composer: { found: false, focused: false, empty: false },
+            ...(isWorking ? { run: { active: true } } : {}),
+          };
+        }
+        const allowed_actions = [...new Set(options)];
+        const selectedAction = selected[0].action;
+        const cancelKeys = allowed_actions.includes('reject') ? ['Escape'] : [];
+        const action_keys = { [selectedAction]: ['Enter', 'C-m'] };
+        if (cancelKeys.length) {
+          action_keys.reject = selectedAction === 'reject' ? ['Enter', 'C-m', 'Escape'] : ['Escape'];
+        }
+        return {
+          focus: 'prompt',
+          prompt: {
+            recognized: true,
+            scope,
+            request_id: null,
+            action: selectedAction,
+            allowed_actions,
+            action_keys,
+            action_visible: true,
+            action_line: selected[0].index,
+            content_text: block.map(entry => entry.line).join('\n'),
+            authorized_keys: { confirm: ['Enter', 'C-m'], cancel: cancelKeys, amend: [] },
+          },
+          composer: { found: false, focused: false, empty: false },
+          ...(isWorking ? { run: { active: true } } : {}),
+        };
+      }
+    }
+    const comp = inspectKimiComposer(pane);
+    if (comp.focused) {
+      return {
+        focus: 'composer',
+        prompt: emptyPrompt(),
+        composer: {
+          found: true,
+          focused: true,
+          empty: comp.empty,
+          ...(comp.draft !== undefined ? { draft_text: comp.draft } : {}),
+          ...(comp.pasteIndicator ? { paste_indicator: true } : {}),
+          idle_footer: !isWorking && /^\s*context:\s*\d+%/im.test(pane),
+        },
+        run: { active: isWorking },
+      };
+    }
+    return {
+      focus: 'unknown',
+      prompt: emptyPrompt(),
+      composer: { found: false, focused: false, empty: false },
+      ...(isWorking ? { run: { active: true } } : {}),
+    };
   },
   async leadInputBoundary(session, pane) {
     const file = session?.source_transcript || await findTranscript(session, session?.account_dir);

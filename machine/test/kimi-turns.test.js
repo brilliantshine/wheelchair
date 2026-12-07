@@ -421,3 +421,138 @@ test('Kimi stop before binding and ordered polled completion', async () => {
   assert.deepEqual(m2.events.map(e => e.turn_id), [0, 1, 2]);
   assert.equal(s2.kimi_last_turn, 2);
 });
+
+test('Kimi observeTerminalState provides positive permission evidence and refuses unknown/ambiguous/modal/refocused panes', () => {
+  const permPane = [
+    '╭────────────────────────╮',
+    '│ Run this command?      │',
+    '│ ls -la                 │',
+    '│ ▶ 1. Approve once      │',
+    '│   2. Approve for this session │',
+    '│   3. Reject            │',
+    '╰────────────────────────╯',
+  ].join('\n');
+  const obs1 = kimi.observeTerminalState({}, permPane);
+  assert.equal(obs1.focus, 'prompt');
+  assert.equal(obs1.prompt.recognized, true);
+  assert.equal(obs1.prompt.scope, 'permission');
+  assert.equal(obs1.prompt.action, 'approve_once');
+  assert.deepEqual(obs1.prompt.allowed_actions, ['approve_once', 'approve_session', 'reject']);
+  assert.equal(obs1.prompt.action_visible, true);
+  assert.equal(obs1.prompt.action_line, 3);
+  assert.deepEqual(obs1.prompt.action_keys, { approve_once: ['Enter', 'C-m'], reject: ['Escape'] });
+  assert.deepEqual(obs1.prompt.authorized_keys, { confirm: ['Enter', 'C-m'], cancel: ['Escape'], amend: [] });
+
+  // Plan prompt
+  const planPane = '│ Ready to build with this plan? │\n│ ❯ Approve │\n│ Reject │\n│ Revise plan │';
+  const obsPlan = kimi.observeTerminalState({}, planPane);
+  assert.equal(obsPlan.focus, 'prompt');
+  assert.equal(obsPlan.prompt.recognized, true);
+  assert.equal(obsPlan.prompt.scope, 'plan');
+  assert.equal(obsPlan.prompt.action, 'approve');
+  assert.equal(obsPlan.prompt.action_line, 1);
+  assert.deepEqual(obsPlan.prompt.action_keys, { approve: ['Enter', 'C-m'], reject: ['Escape'] });
+  assert.deepEqual(obsPlan.prompt.allowed_actions, ['approve', 'reject', 'revise']);
+
+  // Replacement / selection change updates content_text and action
+  const permPane2 = permPane.replace('▶ 1. Approve once', '  1. Approve once').replace('  3. Reject', '▶ 3. Reject');
+  const obs2 = kimi.observeTerminalState({}, permPane2);
+  assert.equal(obs2.prompt.action, 'reject');
+  assert.equal(obs2.prompt.action_line, 5);
+  assert.deepEqual(obs2.prompt.action_keys, { reject: ['Enter', 'C-m', 'Escape'] });
+  assert.notEqual(obs2.prompt.content_text, obs1.prompt.content_text);
+
+  // Ambiguous / missing / unknown selection refuses
+  for (const bad of [
+    '│ Run this command? │\n│   1. Approve once │\n│   2. Reject │',
+    '│ Run this command? │\n│ ▶ 1. Approve once │\n│ ▶ 2. Reject │',
+    '│ Run this command? │\n│ ▶ 1. Unknown action │',
+  ]) {
+    const res = kimi.observeTerminalState({}, bad);
+    assert.equal(res.prompt.recognized, false);
+    assert.deepEqual(res.prompt.authorized_keys, { confirm: [], cancel: [], amend: [] });
+  }
+
+  // Trust modal refuses
+  const trustPane = '  Trust this folder?\n   ❯ Trust and continue\n     Exit\n';
+  assert.equal(kimi.observeTerminalState({}, trustPane).focus, 'modal');
+  assert.equal(kimi.observeTerminalState({}, trustPane).prompt.recognized, false);
+
+  // Refocus to composer reuses leadInputComposer
+  const compObs = kimi.observeTerminalState({}, '│ > hello kimi\nAsk When Needed\ncontext: 12%\n');
+  assert.equal(compObs.focus, 'composer');
+  assert.equal(compObs.composer.found, true);
+  assert.equal(compObs.composer.focused, true);
+  assert.equal(compObs.composer.empty, false);
+  assert.equal(compObs.composer.draft_text, 'hello kimi');
+  assert.equal(compObs.composer.idle_footer, true);
+});
+
+test('Kimi turnPoller prepares stable source_id with connectorCursor, survives crash/replay, and discovers stopped session completions by exact name', async () => {
+  const { machine, session, log, metadata, prompt } = setup();
+  const file = log('atomic', [
+    metadata,
+    prompt(session.name),
+    { type: 'turn.ended', agentId: 'main', turnId: 0, reason: 'completed' },
+  ]);
+  const hookCalls = [];
+  // Simulate crash after hook prepares event before poller updates cursor
+  machine.hook = async (name, event, meta) => {
+    hookCalls.push({ name, event, meta });
+    throw new Error('simulated crash before poller return');
+  };
+  await machine.pollTurns();
+  assert.equal(hookCalls.length, 1);
+  assert.equal(session.kimi_last_turn, undefined);
+  const firstCall = hookCalls[0];
+  assert.ok(firstCall.event.source_id.startsWith(`kimi:${session.name}:`));
+  assert.equal(firstCall.meta.connectorCursor.kimi_last_turn, 0);
+  assert.equal(firstCall.meta.connectorCursor.file, file);
+  assert.equal(firstCall.meta.connectorCursor.row_end, fs.statSync(file).size);
+
+  // Replay after restart produces identical source_id and event, and atomic cursor commit prevents duplicate
+  const committed = [];
+  machine.hook = async (name, event, meta) => {
+    committed.push({ name, event, meta });
+    Object.assign(session, {
+      kimi_last_turn: meta.connectorCursor.kimi_last_turn,
+      kimi_offset: meta.connectorCursor.kimi_offset,
+      kimi_log_id: meta.connectorCursor.kimi_log_id,
+    });
+  };
+  await machine.pollTurns();
+  assert.equal(committed.length, 1);
+  assert.equal(committed[0].event.source_id, firstCall.event.source_id);
+  assert.equal(committed[0].event.type, firstCall.event.type);
+  assert.equal(committed[0].event.turn_id, firstCall.event.turn_id);
+  assert.equal(session.kimi_last_turn, 0);
+  assert.equal(session.kimi_offset, fs.statSync(file).size);
+
+  // Next poll emits nothing
+  await machine.pollTurns();
+  assert.equal(committed.length, 1);
+
+  // Stopped session completion discovery by exact name without inventing binding
+  const { machine: mStop, session: sStop, log: logStop, metadata: metaStop, prompt: promptStop } = setup();
+  sStop.status = 'stopped';
+  sStop.end_reason = 'exited';
+  // No log exists yet -> does not invent binding
+  await kimi.turnPoller.call(mStop, 'kimi', { sessionName: sStop.name });
+  assert.equal(sStop.source_transcript, undefined);
+  assert.equal(mStop.events.length, 0);
+
+  // Real bound log with unread completion -> discovers and prepares it for exact stopped session
+  logStop('stopped-reconcile', [
+    metaStop,
+    promptStop(sStop.name),
+    { type: 'turn.ended', agentId: 'main', turnId: 0, reason: 'cancelled' },
+  ]);
+  const stopMeta = [];
+  const origHook = mStop.hook.bind(mStop);
+  mStop.hook = async (name, event, meta) => { stopMeta.push(meta); return origHook(name, event, meta); };
+  await kimi.turnPoller.call(mStop, 'kimi', { sessionName: sStop.name });
+  assert.equal(mStop.events.length, 1);
+  assert.equal(mStop.events[0].interrupted, true);
+  assert.equal(mStop.events[0].turn_id, 0);
+  assert.equal(stopMeta[0].stoppedReconcile, true);
+});
