@@ -86,7 +86,7 @@ function buildHandoffFile(thread, { head, stage, repository, pr_url, lessons = {
   const newer = (at) => !since || at > since;
   const history = (thread.imported?.history || []).map((entry) => ({ ...entry }));
   for (const sent of thread.sent || []) {
-    if (!sent.private_secret_notice && ['user', 'card'].includes(sent.source) && newer(sent.at)) history.push({ at: sent.at, who: 'user', kind: sent.source === 'card' ? 'press' : 'message', text: sent.text });
+    if (!sent.private_secret_notice && ['user', 'card'].includes(sent.source) && newer(sent.at)) history.push({ at: sent.at, who: 'user', kind: sent.source === 'card' ? 'press' : 'message', text: require('./follow-through-publication.js').publicText(sent.text, thread) });
   }
   for (const card of thread.cards || []) {
     const at = card.created_at || card.at;

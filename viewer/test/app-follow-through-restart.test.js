@@ -268,3 +268,17 @@ test('an unacknowledged message the old transcript shows is not queued for the r
   assert.deepEqual(thread.sent.map((item) => item.text), ['message r1']);
   assert.deepEqual(thread.follow_through.map((item) => item.state), ['confirmed', 'pending']);
 });
+
+test('restart retains an unresolved enrolled submission and its original proof with its owner', () => {
+  const pending = record('r1', { state: 'pending', kind: 'first' });
+  const thread = base([pending]);
+  const [old, next] = thread.sessions;
+  const entry = { id: 'first', submit_id: 'submit-1', text: 'Build the idea', source: 'user', follow_id: 'r1', _lead_input: { protocol: 'enrolled', state: 'possible_dispatch', text: 'private reservation' } };
+  old.queue = [entry];
+  threads.migrateEndedLeadQueues({}, thread, next);
+  assert.deepEqual(old.queue, [entry]);
+  assert.equal(next.queue.some((item) => item.id === 'first'), false);
+  assert.equal(pending.lead, 'old');
+  assert.equal(pending.proof, 'wcft-r1');
+  assert.equal(stateOf(next.queue[0].text).uncertain_first_message.request, 'request r1');
+});
