@@ -318,3 +318,8 @@ test('an old lead continuation is not carried into the replacement queue', () =>
   assert.deepEqual(target.queue.slice(1).map((item) => item.id), ['correction']);
   assert.equal(thread.follow_through[0].budget, 0);
 }));
+
+test('a tracked but unconfirmed first message cannot become actionable restart context', () => {
+  const thread = { follow_through: [record('r1', { kind: 'first', state: 'pending' })] };
+  assert.deepEqual(consent.restartState(thread), { firstTracked: true });
+});

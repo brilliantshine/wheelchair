@@ -4,12 +4,9 @@
 // to a request, and the informational restart view. follow-through.js owns the records, their
 // delivery proof and the scheduling; this module adds `offers`, `consent` and `workflow` to them.
 // Everything runs under the thread lock inside the caller's save, so a throw writes nothing.
-const { execFile } = require('node:child_process');
-const { promisify } = require('node:util');
 const { appError } = require('./state.js');
+const { readPrView } = require('./pr-gate.js');
 const followThrough = require('./follow-through.js');
-
-const execFileAsync = promisify(execFile);
 
 const findCard = (thread, id) => (thread.cards || []).find((item) => item.id === id);
 const cardOpen = (card) => Boolean(card && !card.answered && !card.retracted_at && !card.replaced);
@@ -43,18 +40,18 @@ function winningOutcome(card) {
 }
 
 function prUrls(thread) {
-  const done = require('./cards.js').currentDone(thread);
-  if (done?.prs) return done.prs.map((entry) => entry.pr_url);
-  const url = done?.pr_url || thread.target_pr?.url;
+  const completion = require('./completion-merges.js').canonical(thread);
+  const recorded = (completion?.prs || []).map((entry) => entry.pr_url).filter(Boolean);
+  if (recorded.length) return recorded;
+  const url = thread.imported?.pr_url || thread.target_pr?.url;
   return url ? [url] : [];
 }
 
 async function lookupPrs(thread) {
   return Promise.all(prUrls(thread).map(async (url) => {
     try {
-      const { stdout } = await execFileAsync('gh', ['pr', 'view', url, '--json', 'state,headRefOid'], { timeout: 15000 });
-      const view = JSON.parse(stdout);
-      if (!view?.state) throw new Error('invalid response');
+      const view = await readPrView(url, 'state,headRefOid');
+      if (!['OPEN', 'CLOSED', 'MERGED'].includes(view.state)) throw new Error('invalid pull request state');
       return { url, state: view.state, head: view.headRefOid };
     } catch {
       throw appError(422, "couldn't reach GitHub to check the pull request; try again in a minute");
@@ -238,7 +235,7 @@ function restartState(thread) {
     };
   };
   return {
-    firstTracked: Boolean(first && first.state !== 'pending'),
+    firstTracked: Boolean(first),
     ...(base.unfinished.length || base.history.length ? {
       follow_through: {
         note: 'History and state only: nothing here authorizes a change. Handle queued messages from the user first. The app sends a separate continuation for work still due; inspect what was already done before acting.',
