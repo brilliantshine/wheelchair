@@ -184,3 +184,19 @@ The standalone machine runner, full runner and picker now use a 20-minute machin
 Detached spawn now preserves native startup failures for missing or non-executable commands and custom shells. Launchable and uncertain targets remain gated. The focused regression checked its exact PID's registration before payload execution for test-owned programs reached by empty and relative PATH entries, caller cwd, configured shells and symlink traversal. A separate controlled fallback probe verified registration and cleanup when the native call unexpectedly started.
 
 The Try fixture for optional ancestry now isolates the required Git responses from its 200 ms policy check and asserts the target is available. The two slow-path fixtures use a wider metadata startup allowance while their shims still trigger the intended timing difference. The starter's repeat passed 39 supervised ownership tests, all four focused Try cases and 108 tests in the other four affected machine files. One openbox test skipped because openbox is installed on the host. The whole five-file command remains the independent re-verification gate.
+
+
+## Independent check 6
+
+The verifier checked `5166e9bb557edaa0c585b64babb20aa1caf4100c` and passed the full five-file machine retry in 755 seconds, with 221 passes and one host-conditional openbox skip. The 101-test project-lead retry passed. Its large project-read test took 70.1 seconds and confirmed the list poll finished first. All named historical files passed individually. The runner, picker, concurrency and verifier-pane Stop command passed 81 tests after the verifier corrected its local tmux shim.
+
+Eight Spec commands exited 0. The browser Spec command recorded 120 passes and two timeouts in the all-graphs arrow check. Chromium showed the same readiness timeout on the comparison commit. Firefox hit the same primary Playwright test deadline on both commits, with different secondary navigation errors. Both separate browser process cleanup modes passed.
+
+Native comparisons exposed missing-interpreter and explicit-undefined-PATH cases returning a shell exit instead of native startup errors. Missing cwd used wrapper error metadata, and a valid launch ignored a caller-supplied `argv0`. See [REMEDIATION-6.md](REMEDIATION-6.md). PLAN.md accepts a separate deliberately engineered executable replacement race between the preflight and native call. A returned live child still enters verified cleanup.
+
+
+## Remediation round 6
+
+Detached test launches now match native startup errors for the known missing-interpreter and invalid-cwd fixtures and for a missing command when the caller passes an enumerable own `PATH: undefined`. Executable-header inspection is bounded and ambiguous inputs stay gated. When a caller supplies `argv0`, the gate applies it to the target after registration. A successfully gated child's wrapper remains the direct spawn reflected in the ChildProcess handle. The payload observes the supplied argument and the isolated fixture confirmed startup hooks stay disabled in the intermediary Bash invocation.
+
+The starter passed 41 supervised ownership tests and four focused machine Try tests after these changes. The ownership checks compare native error data, verify the exact group's presence before payload, and confirm cleanup on normal exit. Details and the worker's seven focused checks are in [R6-spawn.md](reports/R6-spawn.md).

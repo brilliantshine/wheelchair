@@ -194,7 +194,7 @@ node test-support/check-browser-cleanup.js
 | R5-spawn | Preserve native startup errors and bound Try fixture (tricky) | Detached spawn preload and Try test | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-13 | Native startup and Try fixtures, ownership and five-file verifier gate | done |
 | R5-budget | Reconcile machine deadline with measured full workload | Runner, picker and portable group capture | gpt-6.2-sol integration | — | Ownership and entry-point tests | done |
 
-| R6-spawn | Preserve remaining native startup diagnostics and argv0 (tricky) | Test launch preload and ownership fixtures | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-14 | Isolated native control and supervised fixture checks | in_progress |
+| R6-spawn | Preserve remaining native startup diagnostics and argv0 (tricky) | Test launch preload and ownership fixtures | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-14 | Isolated native control and supervised fixture checks | done |
 
 ## Log
 
@@ -239,3 +239,6 @@ node test-support/check-browser-cleanup.js
 - 2026-12-06 — Choice: R5-spawn, preflight: leave uncertain environment, credential and filesystem checks gated. Preserve native startup errors for unambiguous missing and non-executable targets. Register any verified child returned by the fallback. Probe child-relative paths without lexical normalization and test the exact PID's registry entry before payload.
 - 2026-12-06 — Choice: R5-spawn, Try fixtures: stub required Git responses with real fixture commit IDs for the sub-500 ms Status decision. Use 2 s and 1.2 s metadata limits for the two slow-path tests and 3 s injected stalls.
 - 2026-12-06 — Verification 6 checked 5166e9bb5. The prior full-run machine and viewer retry files passed. Eight Spec commands exited 0. The ninth reproduced the baseline browser arrow timeout. Two new native launch gaps went to remediation. A deliberately raced executable replacement was accepted under the realism rule.
+- 2026-12-06 — R6-spawn accepted (band: self): the starter repeated all 41 supervised ownership tests and four focused machine Try checks at ccd7986a9.
+- 2026-12-06 — Choice: R6-spawn, executable probe: inspect at most 256 bytes of a regular file using a nonblocking open, cap interpreter lookup at three levels, and keep unreadable and ambiguous inputs gated.
+- 2026-12-06 — Choice: R6-spawn, argv0: use a post-release Bash exec -a for an explicit string and suppress Bash startup hooks while applying it. The default shell path continues to exec directly.
