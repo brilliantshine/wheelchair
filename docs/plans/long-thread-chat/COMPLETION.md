@@ -1,0 +1,77 @@
+---
+slug: long-thread-chat
+date: 2026-12-07
+implemented-by: GPT workers (gpt-6.1-terra Standard and Standard/high) and GPT sub-lead (gpt-6.2-sol)
+verified-by: []
+---
+
+# Completion Report — Speed up long threads
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at | Validated by |
+|---|---|---|---|
+| Preserve the parameter-free chat API and keep the opt-in on the main thread page | this run | `viewer/app/routes.js:1169`, `viewer/app/chat-cache.js:433` | Legacy API, aside API and wire fixture |
+| Page 50 visible entries in existing interleave order after reconciliation, peer folding and import filtering | this run | `viewer/app/compact.js:80`, `viewer/app/chat.js:350` | Projection, boundary, lookup and browser interval tests |
+| Share one card body and retain active, pinned, file, completion, aside and live session state | this run | `viewer/app/compact.js:120`, `viewer/app/chat.js:381`, `viewer/pages/thread.js:85` | Projection and browser decision, pin, aside, command and credential tests |
+| Discover assistant notices independently and deliver revisions, backdated additions and removals | this run | `viewer/app/chat-notices.js:8`, `viewer/app/chat-notices.js:26`, `viewer/pages/thread.js:3724` | API discovery and warm append, browser unseen discovery and removal |
+| Negotiate gzip, preserve per-representation validators and bound cached variants | this run | `viewer/app/routes.js:50`, `viewer/app/chat-cache.js:372`, `viewer/app/chat-encoding.js:25` | Actual identity and gzip HTTP responses, 304s, and cache invalidation tests |
+| Bound serialized history and reuse durable sent inputs and receipt indexes | this run | `viewer/app/compact.js:114`, `viewer/app/chat-sent.js:12`, `viewer/app/chat-sent.js:125` | Warm append compared to the legacy reconciliation reference |
+| Load older messages by keyboard and preserve a contiguous interval and scroll anchor | this run | `viewer/pages/thread.html:59`, `viewer/pages/thread.js:142`, `viewer/pages/thread.js:3991` | Bounded DOM, keyboard load, disjoint append and jump tests |
+| Present unanswered cards independently and refresh edited, answered, withdrawn and replaced history | this run | `viewer/pages/thread.js:198`, `viewer/pages/thread.js:3890`, `viewer/pages/thread.js:4202` | Historical seam, two-tab answer, withdrawn history link and existing pin/selection tests |
+| Open loaded or unloaded card and aside targets and retain Find on loaded entries | this run | `viewer/pages/thread.js:165`, `viewer/pages/aside.js:31`, `docs/guide/threads.md:12` | Card/aside browser tests and browser Find before and after an older load |
+| Preserve pending reconciliation, queue actions, import resets and credential replacement association | this run | `viewer/pages/thread.js:1649`, `viewer/app/compact.js:87`, `viewer/pages/thread.js:142` | Delayed import response, same-text legacy send-now, take-back and private entry cases |
+| Read a kept transcript range using a generation and complete-record splice proof | this run | `machine/service.js:3267`, `machine/service.js:3307` | Instrumented kept-file reads, legacy read, unchanged state, bogus boundary, recreation, restart and truncation/regrowth |
+| Cache provider state and preserve parser output, absolute receipts, and fallback during overlapping reads | this run | `viewer/app/chat.js:80`, `connectors/hub-common.js:34`, `connectors/hub-common.js:162` | All five adapters, synthetic scale, fresh parse parity, multi-lead and repeated text regressions, competing generations |
+| Update guide and source references, contracts and area routers | this run | `docs/guide/README.md:8`, `docs/guide/threads.md:12`, `viewer/app/API.md:19`, `machine/API.md:36` | Guide source comparison and `git diff --check` |
+
+The caller audit covered the assistant and project-lead pop-up, plan documents, thread list and picture metadata reads, assistant action history, and aside validation. These still use parameter-free chat or the existing full-history assembly. The CLI has no chat route call.
+
+## Deviations from plan
+
+None. The implementation uses process-local machine generations and remembers a bounded set of issued record ends. This can trade a range read for a full read after restart or proof eviction. History revisions stay stable for a pure append. On historical mutation the browser rebuilds the displayed interval from surviving keys and cursors.
+
+## Routers
+
+The machine router describes the kept range proof. The viewer router identifies the projection, sent index, notice modes and encoding helpers. The connector contract and guide describe the optional incremental parser pair.
+
+## Validation evidence
+
+- `npm --prefix viewer test -- test/app-chat.test.js test/app-asides.test.js` exited 0 with 86 passing tests.
+- Including the durable sent, wire helper and provider tail suites yielded 99 passing tests.
+- `bash machine/test/run.sh machine/test/service.test.js machine/test/name-guard.test.js` exited 0 with 178 passing tests.
+- `npm --prefix viewer run test:browser -- test/app-chat-stability.spec.js test/app-asides.spec.js test/app-assistant.spec.js` exited 0 with 81 passing tests. Stability and assistant cases include Firefox. The strengthened seam and withdrawal-link assertions also passed a six-test Chromium and Firefox rerun.
+- A focused Chromium and Firefox run of the import race, seam, older active decision, notice discovery, unloaded aside, Send now and stale command state passed 13 tests.
+- Compatibility rerun of the 16 browser specs with adjusted chat fixtures exited 0 with 754 passes and five skips.
+
+### Actual HTTP body bytes
+
+The same isolated HTTP fixture used 15,233,584 bytes of synthetic kept transcripts across two leads, 197 session records, 642 cards and 345 sent records. Node HTTP counted the body bytes before decoding. The gzip body decompressed to the same compact identity bytes. Separate validators produced matching empty 304s and rejected cross-encoding and legacy-to-compact validators.
+
+| Representation | Body bytes |
+|---|---:|
+| Legacy identity | 3,102,958 |
+| Compact identity | 13,480 |
+| Compact gzip on wire | 3,781 |
+
+### Warm work
+
+| Synthetic case | Cold transferred and parsed | Warm transferred and parsed |
+|---|---:|---:|
+| Claude | 17,197,226 bytes each | 300 bytes each |
+| Codex | 20,488,500 bytes each | 380 bytes each |
+
+The machine instrumented actual kept-file handle reads and observed zero bytes for unchanged, exactly the appended UTF-8 record for a proven warm read, and the full new prefix for a reset. With 701 original rows and 503 durable sends, the warm sent test recorded 300 receipt candidate checks and 2,394 placement steps. The spill was read once across cold and warm and left unread on the warm append. Both outputs matched the legacy reference. All fixtures were synthetic.
+
+### Check Once Built
+
+| # | Integrated result |
+|---|---|
+| 1 | Chromium and Firefox passed. The older response was held before import, and a new user submission established pending state under the new cutoff. After release, the post-import card and pending message remained and the pre-import page stayed out of the DOM. |
+| 2 | Chromium and Firefox passed. A row was inserted between the prior page boundaries. All 100 previously loaded rows plus the insertion appeared once in order, and the reference row stayed within the three-pixel anchor tolerance. |
+
+## Known gaps / residual risks
+
+Window assembly still walks row identities to preserve order and detect historical changes. Provider state and rendered snapshots let a warm append avoid rereading, hashing and parsing the old transcript bytes. Measurements apply to the synthetic fixture.
+
+## Remediation rounds
