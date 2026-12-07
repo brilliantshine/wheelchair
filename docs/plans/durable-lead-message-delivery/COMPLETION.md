@@ -111,3 +111,8 @@ The four accepted risks in the plan govern out-of-scope consultation and compact
 
 ## Remediation rounds
 
+### Attempt 1
+
+GPT `gpt-6.2-sol` and Gemini `gemini-4-neon` checked `3191d3df7`. The independent checks passed the terminal-effect counts, stable history through both restarts and replacement, continued Claude Stop and terminal StopFailure replay, and first application of the expired predecessor limit. An additional restart test changed writing style during the lost acknowledgment and preserved the original payload and visible history identity.
+
+Both verifiers found required compaction and switch fixture failures. The verification also found early completion application and two legacy permission replay failures. The five distinct findings and their acceptance checks are recorded in [Remediation 1](REMEDIATION-1.md).
