@@ -688,7 +688,7 @@ created: 2026-12-06
 
 ### Round 47 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 46:** Capture Antigravity Stop evidence before relay, guard Claude recall from possible Enter, fence interruption against a successor run, and settle proven provider-queue discard.
 
