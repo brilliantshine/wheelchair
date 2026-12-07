@@ -108,7 +108,9 @@ The role protocol owns this behavior. Use existing card types and fields. No hub
 
 ### Round 3 — 2026-12-06
 
-**Lanes:** pending start.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics), cross-family: yes.
+
+**Input:** `f21144c5d`.
 
 **Changed since Round 2:** S2 simplifies the scope until the first completed round. S3 gives unowned checks to the sub-lead. S4 orders pending plan changes before approval and build acceptance.
 
