@@ -250,6 +250,8 @@ Update the connector and API documentation to describe the two supported Codex t
 
 ### Round 12 — 2026-12-06
 
+**Lanes:** Intent, Gemini / gemini-4-neon. Mechanics, GPT / gpt-6.2-sol. Cross-family: yes.
+
 **Changed since the previous round:** One private spool intake for both Codex transports, originating-limit ownership for cleanup, and explicit no-answer handling.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
