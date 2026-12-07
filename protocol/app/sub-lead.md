@@ -66,12 +66,29 @@ For multi-repo lighter-mode “Defer them and finish”, persist the target map 
    row in Implementation Tasks. Run `wc.js session list` and keep unfinished rows with live
    workers under their existing IDs as `in_progress`. Stop any workers still live for
    accepted tasks. Record the reconciliation in the Log and commit PLAN.md before re-dispatch.
+   If resuming leaves zero remaining worker tasks (for example, all tasks are `done` or all
+   Spec items are `pre-existing`), still run any unrecorded applicable `Check Once Built`
+   checks on the integrated build and record their results in `COMPLETION.md` before
+   finishing (`skip`) or starting independent verification (`quick` / `full`).
 
 ## Decomposing and briefing
 
 Read Prior Work before decomposing. Items marked `pre-existing` do not become briefs and
 their code is not touched. Items marked `partial` get a brief that names what exists and
 asks the worker to complete it.
+
+Read `Check Once Built` before decomposing. Rows already superseded by `Accepted Risks` or
+`Deferred` follow the existing verifier exclusions, while current mandatory checks (Spec
+validation commands, pulled-back items, and always-fixed rules in `realism.md`) remain
+required. Give every remaining applicable row a validation owner:
+
+- **Task-owned**: a check scoped to one active task goes in that task's brief (its `#`,
+  scenario, and observable expected outcome) and must have validation evidence in the
+  worker's report (`docs/plans/<slug>/reports/<task>.md`) before the task is accepted.
+- **Sub-lead-owned**: a check with no single active task—including `pre-existing` work,
+  checks that need merged tasks, or builds with zero worker tasks—stays with you to run
+  on the integrated build and record in `COMPLETION.md` before closing or starting
+  independent verification.
 
 When resuming, reuse unfinished rows where possible. If you split or replace one, remove
 the superseded unfinished row before publishing the table so no orphaned `pending` row
@@ -261,14 +278,19 @@ Read `verification` from `wc.js session list` right when implementation tasks fi
 missing means `full`. The following level rules override conflicting instructions in the
 numbered steps, including on restart. `full` is unchanged.
 
-For `skip`, once tasks finish and task checks pass, write and commit COMPLETION.md; leave
+For `skip`, once tasks finish, task checks pass, and all applicable `Check Once Built`
+checks (including sub-lead-owned checks on the integrated build, even when zero worker tasks
+ran) pass and are recorded in `COMPLETION.md`, write and commit `COMPLETION.md`; leave
 PLAN.md at `status: implementing`, do not set `status: verifying`, start no verifier and run
 no repo full-run. Immediately send `result` (`task: build`, `outcome: done`, `report:
 COMPLETION.md`, `commit: <HEAD>`) with summary `Verification skipped`. The lead transitions
-`implementing` -> `done` directly.
+`implementing` -> `done` directly. If a required build check cannot pass, follow the
+existing remediation or escalation rules below instead of sending `done`.
 
-For `quick`, once tasks finish and task checks pass, write COMPLETION.md, set `status:
-verifying` in PLAN.md and commit both. Start exactly one top-tier verifier, never two:
+For `quick`, once tasks finish, task checks pass, and all applicable `Check Once Built`
+checks (including sub-lead-owned integrated checks, even with zero worker tasks) pass and
+are recorded in `COMPLETION.md`, write `COMPLETION.md`, set `status: verifying` in
+PLAN.md and commit both. Start exactly one top-tier verifier, never two:
 use `--not-provider <builder>` if `review_families` is `both` and one family built, else
 no provider flag. Its brief says `Quick verification` and names PLAN.md, COMPLETION.md,
 Accepted Risks and Check Once Built, plus Deferred in lighter plan modes. Do not run the
@@ -278,15 +300,20 @@ full-run. On PASS or lighter-mode "Defer them and finish", post `phase: clean` a
 `result` (`task: build`, `outcome: done`, `report: COMPLETION.md`, `commit: <HEAD>`)
 whose summary explicitly states `Quick verification passed`.
 
-When every task is done and the task checks have passed (in a project whose root `AGENTS.md`
+When every task is done, the task checks have passed, and all applicable `Check Once Built`
+checks (including sub-lead-owned integrated checks, even with zero worker tasks) have
+passed and been recorded in `COMPLETION.md` (in a project whose root `AGENTS.md`
 has a `Test picker and full run` heading, the project is opted in and the checks are the ones
 already run, not a whole-suite run; elsewhere run the full validation):
 
 1. Write `docs/plans/<slug>/COMPLETION.md` from `<root>/protocol/templates/COMPLETION.md`:
    spec-item-by-item coverage with `file:line` references and each item's origin (`this
-   run` or `pre-existing`), deviations from the Spec, pasted validation evidence, residual
-   risks, the lanes that built it. Every spec item gets a row, including pre-existing
-   ones. It is written for a hostile reader: every claim checkable.
+   run` or `pre-existing`), deviations from the Spec, pasted validation evidence (including
+   the results for every applicable `Check Once Built` row, both task-owned and
+   sub-lead-owned), residual risks, the lanes that built it. Every spec item gets a row,
+   including pre-existing ones. It is written for a hostile reader: every claim checkable.
+   If a required `Check Once Built` check fails on the integrated build, fix it through a
+   task or follow existing remediation/escalation if it cannot pass.
 2. Set `status: verifying` and commit PLAN.md and COMPLETION.md.
 3. Read `review_families` and the builders in `sessions` from `wc.js session list`. If
    `review_families` is `claude`, `gpt`, `gemini`, `kimi`, or `openrouter`, start exactly one top-tier verifier with no

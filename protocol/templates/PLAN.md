@@ -71,26 +71,36 @@ re-raise them. Rare paths per `protocol/app/realism.md` land here in every mode,
 
 ## Check Once Built
 
-Review findings only the built code can settle, per `protocol/app/realism.md`. Verifiers
-check each row against the build; a listed row is settled for later review rounds and
-stays as review history.
+Review findings only the built code can settle, per `protocol/app/realism.md`. Record each
+row as a scenario and observable expected outcome drawn from the Spec. Applicable rows are
+validated by the assigned task or by the sub-lead on the integrated build, and verifiers
+check them against the built code in Full and Quick. A listed row is settled for later
+review rounds and stays as review history.
 
 | # | What to check | Round |
 |---|---------------|-------|
 
 ## Review Rounds
 
+At most eight numbered rounds per thread. Commit `**Input:**` and `**State:** reserved`
+before dispatching the first reviewer. Persist `**Outcome:** clean` or `**Outcome:** unclean`
+with triage (superseding `**State:** reserved`), or `**State:** abandoned` when discarding
+a round's reports for a reopened plan.
+
 ### Round 1 — <date>
 
 **Lanes:** <family / model>; <family / model>; cross-family: <yes|no>.
+
+**Input:** `<spec-revision>`. **State:** reserved.
+<!-- Replace **State:** reserved with **Outcome:** clean | unclean on triage, or **State:** abandoned if discarded. -->
 
 Written for every round, including one where the table below stays empty. The table gets a row
 per finding, so a clean round would otherwise leave no record of which gate ran — which is the
 round where knowing it matters most.
 
-<!-- Round 2+: list what changed since the previous round; that list scopes the reviewers. -->
+<!-- Before any round has completed: whole Spec in scope. After a completed round: list what changed since the last completed round's Input (saved before/after Spec reference or explicit diff, including changes in abandoned briefs and after-approval edits; for legacy plans without recorded refs, an explicit changed-sections diff from saved history). -->
 
-**Changed since Round N-1:** n/a (first round — whole Spec in scope)
+**Changed since Round N-1:** n/a (initial whole-Spec review)
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
