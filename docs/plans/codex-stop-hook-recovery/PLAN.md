@@ -68,6 +68,8 @@ created: 2026-12-06
 
 | 32 | Deduplicate Stop observations by originating provider turn and preserve scanner evidence while Stop owns non-success outcomes. | Continuation can produce two independent Stop calls for one turn. A scanner that sees an abort or usage limit first must not take away Stop’s matching evidence. | review-round-16 |
 
+| 33 | Share quota selection for Stop and structured-pane arbitration. | A reserve reading is not evidence of an ordinary usage limit. | review-round-17 |
+
 ## Spec
 
 ### S1. Configure and run Wheelchair’s Stop hook
@@ -82,7 +84,7 @@ Normalize session and turn IDs. Bind an unbound pane from its first Stop using t
 
 Admit raw spooled notifications from both transports independently of outbound relay, even while the hub is unreachable. Prepare legacy binding and receipt updates locally. Save each structured Stop as a pending observation under its original pane, account, rollout and provider turn identity. Retire raw intake only after pending state or its verified completion is durable. Check pending observations in bounded passes across machine restart. A Stop waiting for evidence cannot hold up other panes. Stop may run before a continuation or before the rollout records completion.
 
-A matching `task_complete` supplies the final answer. A matching `turn_aborted` without an error settles as interrupted. A terminal error on either record takes precedence and routes through existing failure or usage-limit handling. An exhausted reading attributed to the completed turn is a limit even when `task_complete` has no error. Use only the original turn’s verified answer, usage and receipt evidence. Keep empty answers, provisional answers and terminal failures out of successful report pickup. Compute usage expiry at the original observation and keep that timestamp for shared-account ordering. Only the active owner may install a session hold. Only the owning limit may clear it. If the still-current limited turn first arrives after reset, queue one `Continue.` ahead of waiting work even if no hold was installed.
+A matching `task_complete` supplies the final answer. A matching `turn_aborted` without an error settles as interrupted. A terminal error on either record takes precedence and routes through existing failure or usage-limit handling. On structured panes, scanner arbitration and Stop use the same quota selection over the verified turn: the latest ordinary reading, or the latest unclassified reading only if there is no ordinary reading. Ignore reserve buckets. Exhaustion in the selected reading is a limit even when `task_complete` has no error. Use only the original turn’s verified answer, usage and receipt evidence. Keep empty answers, provisional answers and terminal failures out of successful report pickup. Compute usage expiry at the original observation and keep that timestamp for shared-account ordering. Only the active owner may install a session hold. Only the owning limit may clear it. If the still-current limited turn first arrives after reset, queue one `Continue.` ahead of waiting work even if no hold was installed.
 
 For both hook transports, persist the prepared outbound event and its local state effects together with its raw intake identity. Also deduplicate separate observations by the originating pane, account rollout and provider turn. Repeated Stop calls for that turn join one pending observation or reuse its already-prepared completion and stable delivery ID, including after a restart or a late second raw item. A delayed event may settle its own report or receipt. It cannot change a successor’s active turn, submit evidence, queue, holds, account switch or failure card.
 
@@ -102,7 +104,7 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 
 - Run `node --test machine/test/char-hook.test.js machine/test/char-hook-suppression.test.js machine/test/hook-timing-lookup.test.js machine/test/service.test.js machine/test/adapters-loaded.test.js machine/test/connectors-contract.test.js machine/test/name-guard.test.js` and `node connectors/export.js --check`. Cover fresh and resumed launch, older CLI compatibility, managed-hooks-only policy, an unrelated untrusted hook remaining untrusted, and concurrent panes sharing an account. Exercise unattended interactive start and resume with the Codex hook review overlay visible.
 - Prove registration, trust, Stop stdin and clean exit on Codex 0.172.0 in a temporary home using an isolated or mocked endpoint and harmless payloads. With a stalled local endpoint, prove both transports exit zero, write one replayable event and issue no forwarding POST. Test local intake, binding and receipt updates for both transports while the hub is offline. Separately test independent progress while another pane is waiting for terminal evidence. Exercise first-turn binding, a continuation with different final text, a failed continuation that retains earlier text, and interruption after an admitted Stop. For structured Stop, restart after saving the pending observation and retiring the raw item, then append the matching terminal row without a second hook. Separately, restart after durable completion preparation but before raw-hook retirement for both transports, then verify the originally prepared usage and outcome reach the hub. Preserve legacy intake.
-- Run `node --test machine/test/codex-missed-turn-end.test.js machine/test/codex-lead-recovery.test.js viewer/test/app-codex-missed-turn-end.test.js`. Check delayed and duplicate Stop delivery, including a second raw Stop for the same turn after the first has settled and a restart. Verify once-only continuation when the limit already reset. Check a successor’s usage hold and failure card, one Continue for a still-current limit delivered after reset, and no report from an adjacent turn when the verified answer is empty. Exercise both arrival orders for successful recovery and verify an already-prepared completion and guard survive a later Stop. With a structured-hook pane, test both arrival orders for a no-error terminal row with an exhausted usage reading. When recovery sees a matching abort first, check that the eventual Stop settles the exact managed submission once using the preserved provider-turn attribution. If Durable lead message delivery lands on the base, rerun applicable receipt and delivery tests.
+- Run `node --test machine/test/codex-missed-turn-end.test.js machine/test/codex-lead-recovery.test.js viewer/test/app-codex-missed-turn-end.test.js`. Check delayed and duplicate Stop delivery, including a second raw Stop for the same turn after the first has settled and a restart. Verify once-only continuation when the limit already reset. Check a successor’s usage hold and failure card, one Continue for a still-current limit delivered after reset, and no report from an adjacent turn when the verified answer is empty. Exercise both arrival orders for successful recovery and verify an already-prepared completion and guard survive a later Stop. With a structured-hook pane, test both arrival orders for a no-error terminal row with an exhausted ordinary reading among mixed quota buckets. An exhausted reserve alone cannot impose an ordinary hold or switch. Delay processing of a Stop that fired before interruption, let recovery see the abort first, and verify that the earlier Stop settles the exact managed submission once. If Durable lead message delivery lands on the base, rerun applicable receipt and delivery tests.
 
 ## Accepted Risks
 
@@ -115,6 +117,7 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 |---|---------------|-------|
 
 | 1 | Deliver two verified Stops whose provider turn IDs sort opposite their completion order. Both apply once and the provider ID stays distinct from the hub ordering field. | review-round-10 |
+| 2 | On one account, record another pane’s usage between early Stop and the continued turn’s terminal usage reading. Replay both Stops after restart. The selected rollout reading’s timestamp controls expiry and account ordering, and the turn settles once. | review-round-17 |
 
 ## Review Rounds
 
@@ -346,6 +349,17 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 **Lanes:** Intent, Gemini / gemini-4-neon. Mechanics, GPT / gpt-6.2-sol. Cross-family: yes.
 
 **Changed since the previous round:** Cross-invocation Stop deduplication, preserving provider-turn attribution on scanner-first abort, and Stop ownership of limit evidence with or without error text.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
+| Mechanics | Major | Mixed quota buckets can make Stop and recovery disagree about an ordinary usage limit. | upheld | Share existing ordinary-first selection within the originating turn. |
+| Mechanics | Minor | Scanner-first interruption test could invent a new Stop after abort. | upheld | Delay processing the actual pre-interruption Stop. |
+| Mechanics | Minor | Check continued Stop replay and same-account observation ordering. | check-once-built | Check Once Built row 2. |
+
+### Round 18 — 2026-12-06
+
+**Changed since the previous round:** Share ordinary quota selection, test scanner-first interruption with an earlier Stop, and check timestamp ordering after continued Stop replay once built.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
