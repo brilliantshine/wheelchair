@@ -315,11 +315,15 @@ function isFirstImport(thread) {
   );
 }
 
+const UNCERTAIN_FIRST = 'Information only, not a request or permission: the app cannot tell whether the lead before you received or acted on this first message. Handle queued messages first. Look read-only at your checkout, the cards and any pull request. If that does not settle the next step, ask with a question card whether to continue, unless the cards or later messages already answer that. Never repeat anything that may already have been done.';
+
 function buildRestartContext(thread, by, queued = []) {
   const tracked = special(thread) ? {} : require('./follow-through-consent.js').restartState(thread);
-  // A tracked first message is the authority on a saved idea: its summary is history, not a request.
-  const summary = tracked.firstTracked ? { stub_history: thread.context }
-    : (thread.stub && !thread.parent) ? { stub_summary: `${SAVED_IDEA}\n${thread.context}` } : { stub_summary: thread.context };
+  // A tracked first message is the authority on a saved idea: only without one is its summary a request.
+  const first = special(thread) ? null : require('./follow-through.js').firstState(thread, queued);
+  const summary = first?.state === 'uncertain' ? { uncertain_first_message: { note: UNCERTAIN_FIRST, request: first.request } }
+    : first ? { stub_history: thread.context, ...(first.state === 'unsent' ? { first_message_unsent: true } : {}) }
+      : (thread.stub && !thread.parent) ? { stub_summary: `${SAVED_IDEA}\n${thread.context}` } : { stub_summary: thread.context };
   const state = special(thread) ? {
     thread: thread.id,
     title: thread.project_lead ? thread.title : 'Personal assistant',
@@ -382,8 +386,12 @@ function mergeQueuesByHead(queues) {
 
 function filterLeadQueueItems(thread, raw) {
   // An old lead's continuation is not carried over: the guarded path decides again for the new one.
-  return (Array.isArray(raw) ? raw : []).filter((message) => message.restart_context !== true && message.source !== 'context' && message.source !== require('./follow-through.js').SOURCE
-    && (!special(thread) || (message.source !== 'card' && message.auto_group !== true)));
+  const followThrough = require('./follow-through.js');
+  const kept = (Array.isArray(raw) ? raw : []).filter((message) => followThrough.unsentFirst(thread, message)
+    || (message.restart_context !== true && message.source !== 'context' && message.source !== followThrough.SOURCE
+      && (!special(thread) || (message.source !== 'card' && message.auto_group !== true))));
+  for (const message of kept) if (followThrough.unsentFirst(thread, message)) message.carried = true;
+  return kept;
 }
 
 function endedLeadQueueItems(thread, session) {
@@ -413,8 +421,9 @@ function migrateEndedLeadQueues(hub, thread, targetLead, by = null) {
     }
   }
   targetLead.queue ||= [];
-  const existingWithoutContext = targetLead.queue.filter((entry) => entry.restart_context !== true && entry.source !== 'context');
-  const allQueued = mergeQueuesByHead([...endedQueues, existingWithoutContext]);
+  const followThrough = require('./follow-through.js');
+  const existingWithoutContext = targetLead.queue.filter((entry) => followThrough.unsentFirst(thread, entry) || (entry.restart_context !== true && entry.source !== 'context'));
+  const allQueued = followThrough.firstLast(thread, mergeQueuesByHead([...endedQueues, existingWithoutContext]));
   const context = buildRestartContext(thread, by, allQueued);
   const contextEntry = { id: crypto.randomUUID(), text: context, source: 'context', ...(isFirstImport(thread) ? {} : { restart_context: true }), at: new Date().toISOString() };
   targetLead.queue = [contextEntry, ...allQueued];
@@ -440,6 +449,7 @@ async function restartLead(hub, id, by, options = {}) {
     } catch {}
   }
   if (!special(thread) && thread.stub && !thread.sessions.length) await require('./boards.js').setThreadLane(hub, thread, (thread.package_of || by === 'assistant') ? 'up_next' : 'active');
+  if (!special(thread)) await require('./follow-through.js').settleOutgoing(hub, thread);
   if (thread.imported) {
     const running = await hub.client.handoff(thread.machine, { action: 'running', thread_id: thread.id });
     const prefix = `wc-${thread.id}-lead`;
@@ -453,10 +463,10 @@ async function restartLead(hub, id, by, options = {}) {
     const sessionNames = new Set(thread.sessions.map((session) => session.name));
     const extraQueueNames = [...new Set([...names, ...Object.keys(thread.queues || {})])]
       .filter((name) => isExactLeadName(name) && !sessionNames.has(name));
-    const queued = mergeQueuesByHead([
+    const queued = require('./follow-through.js').firstLast(thread, mergeQueuesByHead([
       ...ended.map((session) => endedLeadQueueItems(thread, session)),
       ...extraQueueNames.map((name) => filterLeadQueueItems(thread, thread.queues?.[name])),
-    ]);
+    ]));
     const importContext = buildRestartContext(thread, by, queued);
     const firstImport = isFirstImport(thread);
     thread.queues ||= {};
@@ -491,7 +501,7 @@ async function restartLead(hub, id, by, options = {}) {
   const endedLeads = thread.sessions.filter((session) => session.role === 'lead' && !session.live);
   // Move, not copy: each ended lead's waiting messages go to the new lead once, and an older
   // restart's context note is dropped because the fresh one below replaces it.
-  const queued = mergeQueuesByHead(endedLeads.map((session) => endedLeadQueueItems(thread, session)));
+  const queued = require('./follow-through.js').firstLast(thread, mergeQueuesByHead(endedLeads.map((session) => endedLeadQueueItems(thread, session))));
   require('./follow-through.js').transfer(thread, lead.name);
   for (const session of endedLeads) {
     session.queue = [];

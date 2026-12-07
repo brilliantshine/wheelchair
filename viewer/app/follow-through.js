@@ -10,7 +10,8 @@
 // Record: { id, kind: 'chat'|'card'|'first', text, card_id?, choice?, input_id, at,
 //   lead, submit_id, proof, state: 'pending'|'confirmed'|'settled', confirmed_by?,
 //   delivered_at?, ended_at?, shared?, budget: 0|1, waits: [{card_id}|{session}],
-//   claim?: {reply}, outcome?, interrupted?, recovery_id?, receipts: [], recovery_receipt?, looked? }
+//   claim?: {reply, lead?}, outcome?, interrupted?, recovery_id?, receipts: [], recovery_receipt?, looked?,
+//   awaiting_recovery?, answer_unverified? }
 
 const crypto = require('node:crypto');
 const { special } = require('./assistant.js');
@@ -59,6 +60,20 @@ function prepare(entry, { kind = 'card', card_id, choice, text } = {}) {
 }
 
 const firstRecord = (thread) => records(thread).find((item) => item.kind === 'first') || null;
+
+// A first message the machine positively never accepted: it still travels as ordinary delivery.
+const unsentFirst = (thread, entry) => entry.follow?.kind === 'first' && !entry.submit_id && find(thread, entry.follow_id)?.state === 'pending';
+
+// Whatever else is queued may correct it, so it goes last.
+const firstLast = (thread, queue) => [...queue.filter((entry) => !unsentFirst(thread, entry)), ...queue.filter((entry) => unsentFirst(thread, entry))];
+
+// What a restart may say about a tracked first message: null when there is none.
+function firstState(thread, queued) {
+  const record = firstRecord(thread);
+  if (!record) return null;
+  if (record.state !== 'pending') return { state: 'tracked' };
+  return { state: queued.some((entry) => entry.follow_id === record.id && !entry.submit_id) ? 'unsent' : 'uncertain', request: record.text };
+}
 
 // Called with the entry's submit id already assigned, before the submit. Returns the record
 // whose trailer goes on this submission, or null.
@@ -139,6 +154,15 @@ function verifyReceipt(thread, sessionName, { id, proof } = {}) {
   if (record.lead !== sessionName || !eligible(thread, lead)) return null;
   const given = Buffer.from(proof), saved = Buffer.from(record.proof);
   return given.length === saved.length && crypto.timingSafeEqual(given, saved) ? record : null;
+}
+
+// A record handed over by a restart is only information until the new lead holds a receipt from a
+// submission of its own. Call before an effect; a stop or an answer does not need it.
+function assertCurrentReceipt(thread, sessionName, record, proof) {
+  if (!record?.awaiting_recovery) return;
+  if (verifyReceipt(thread, sessionName, { id: record.id, proof }) !== record) {
+    throw appError(409, 'that request was handed over by a restart; wait for its continuation and use the id and proof it carries');
+  }
 }
 
 // For an operation that names a record: the live owner may act on a confirmed record, and a
@@ -226,7 +250,10 @@ function transfer(thread, name) {
       session.queue = session.queue.filter((item) => item !== entry);
       if (thread.queues) thread.queues[session.name] = session.queue;
     }
+    // An answer not yet checked is only ever checked against the lead that gave it.
+    if (record.claim) record.claim.lead ||= record.lead;
     record.lead = name;
+    record.awaiting_recovery = true;
     record.ended_at ||= new Date().toISOString();
     delete record.proof;
     delete record.submit_id;
@@ -238,6 +265,7 @@ function restartContext(thread) {
   const brief = (record) => ({
     id: record.id, kind: record.kind, request: record.text,
     ...(record.card_id ? { card: record.card_id } : {}), ...(record.choice !== undefined ? { choice: record.choice } : {}),
+    ...(record.answer_unverified || record.claim ? { answer_unverified: true } : {}),
   });
   return {
     unfinished: records(thread).filter(open).map((record) => ({ ...brief(record), waits: record.waits, automatic_attempts_left: record.budget })),
@@ -289,6 +317,11 @@ function boundary(hub, thread, session) {
     }
     if (record.lead === session.name && record.delivered_at && !record.ended_at) record.ended_at = new Date().toISOString();
   }
+  // A correction sent while the replacement was starting goes ahead of a first message not yet sent.
+  if (session.queue?.some((entry) => entry.carried)) {
+    session.queue = firstLast(thread, session.queue);
+    (thread.queues ||= {})[session.name] = session.queue;
+  }
   wake(hub, thread);
 }
 
@@ -325,28 +358,72 @@ const transcript = (hub, thread, session) => require('./chat.js').sessionTranscr
 const evidenceFor = (raw, thread, session, receipt) => require('./follow-through-publication.js')
   .transcriptEvidence(session.cli, raw, { ref: receipt, thread });
 
+// Judge one record against the transcript of the session its input or answer belongs to.
+// `raw` is null when that could not be read.
+function weigh(hub, thread, record, session, raw) {
+  if (record.state === 'pending') {
+    if (raw === null) return;
+    record.looked = true;
+    if (evidenceFor(raw, thread, session, record.proof).seen) confirm(hub, thread, record, 'transcript');
+    return;
+  }
+  // The lead that answered is gone and nothing is left to show it: do not answer a second time.
+  if (record.claim.lead && !raw) {
+    record.budget = 0;
+    record.answer_unverified = true;
+    delete record.claim;
+    return;
+  }
+  const reply = String(record.claim.reply || '').replace(/\s+/g, ' ').trim();
+  const receipts = record.shared ? [record.recovery_receipt].filter(Boolean) : record.receipts;
+  const seen = Boolean(raw && reply) && receipts.some((receipt) => {
+    const evidence = evidenceFor(raw, thread, session, receipt);
+    return evidence.public && evidence.replies.some((item) => String(item.text).replace(/\s+/g, ' ').includes(reply));
+  });
+  if (seen) settle(record, 'answered'); else delete record.claim;
+}
+
+const readOrNull = (hub, thread, session) => (session ? transcript(hub, thread, session).catch(() => null) : null);
+const sessionNamed = (thread, name) => (thread.sessions || []).find((item) => item.name === name);
+
 // Confirm what the machine could not, and settle answers, from output attributed to the
 // record's own submissions. Output of a shared turn answers neither input in it.
 async function readEvidence(hub, thread, lead) {
   const due = records(thread).filter((record) => record.lead === lead.name && record.ended_at
     && (unproven(record) || (open(record) && record.claim)));
-  if (!due.length) return;
-  let raw = null;
-  try { raw = await transcript(hub, thread, lead); } catch { /* unread: nothing is proven */ }
+  const reads = new Map();
   for (const record of due) {
-    if (record.state === 'pending') {
-      if (raw === null) continue;
-      record.looked = true;
-      if (evidenceFor(raw, thread, lead, record.proof).seen) confirm(hub, thread, record, 'transcript');
-      continue;
-    }
-    const reply = String(record.claim.reply || '').replace(/\s+/g, ' ').trim();
-    const receipts = record.shared ? [record.recovery_receipt].filter(Boolean) : record.receipts;
-    const seen = Boolean(raw && reply) && receipts.some((receipt) => {
-      const evidence = evidenceFor(raw, thread, lead, receipt);
-      return evidence.public && evidence.replies.some((item) => String(item.text).replace(/\s+/g, ' ').includes(reply));
-    });
-    if (seen) settle(record, 'answered'); else delete record.claim;
+    const session = record.claim?.lead ? sessionNamed(thread, record.claim.lead) : lead;
+    if (!reads.has(session)) reads.set(session, await readOrNull(hub, thread, session));
+    weigh(hub, thread, record, session, reads.get(session));
+  }
+}
+
+// An input the transcript shows arrived must not be submitted to a second lead.
+function arrived(thread, session, record) {
+  const queue = session.queue?.length ? session.queue : thread.queues?.[session.name] || [];
+  const entry = queue.find((item) => item.follow_id === record.id && item.source !== SOURCE);
+  if (!entry) return;
+  session.queue = queue.filter((item) => item !== entry);
+  (thread.queues ||= {})[session.name] = session.queue;
+  (thread.sent ||= []).push({ to: session.name, text: entry.text, follow_id: record.id, source: entry.source, at: new Date().toISOString() });
+}
+
+// Before a replacement is told what is due: read what the leads that are gone can still prove.
+async function settleOutgoing(hub, thread) {
+  const reads = new Map();
+  for (const record of records(thread)) {
+    const owner = sessionNamed(thread, record.lead);
+    if (!owner || owner.live) continue;
+    const unread = record.state === 'pending' && record.proof && !record.looked;
+    if (!unread && !(open(record) && record.claim)) continue;
+    if (record.claim) record.claim.lead ||= owner.name;
+    const session = record.claim ? sessionNamed(thread, record.claim.lead) : owner;
+    if (!reads.has(session)) reads.set(session, await readOrNull(hub, thread, session));
+    const raw = reads.get(session);
+    if (unread && !raw) continue;
+    weigh(hub, thread, record, session, raw);
+    if (unread && record.state === 'confirmed') arrived(thread, owner, record);
   }
 }
 
@@ -407,7 +484,7 @@ function busy(thread) {
 }
 
 module.exports = {
-  CONTEXT, SOURCE, actionable, addWait, boundary, busy, check, claim, confirm, continuation, delivered, dispose, drop,
-  eligible, find, firstRecord, interrupt, mayDispatch, needsCheck, prepare, publish, records, reserve, restartContext,
-  settle, strip, transfer, verifyReceipt, waitActive, wake,
+  CONTEXT, SOURCE, actionable, addWait, assertCurrentReceipt, boundary, busy, check, claim, confirm, continuation, delivered,
+  dispose, drop, eligible, find, firstLast, firstRecord, firstState, interrupt, mayDispatch, needsCheck, prepare, publish,
+  records, reserve, restartContext, settle, settleOutgoing, strip, transfer, unsentFirst, verifyReceipt, waitActive, wake,
 };
