@@ -777,3 +777,121 @@ test('enrolled stop admission: failed/unknown kill and live fatal pane stay 202 
     await env.close();
   }
 });
+
+test('R6-B: GET /v1/lead-input/:name/receipts/:id exposes no_completion_due only for accepted ended stop evidence without completion', async () => {
+  const root = await makeTemp('lead-input-ncd-');
+  const env = await setupService(root);
+  try {
+    const transcriptPath = path.join(root, 'claude-ncd.jsonl');
+    await write(transcriptPath, `${JSON.stringify({ type: 'user', uuid: 'turn-ncd-1', message: { content: 'Accepted before stop' } })}\n`);
+    const s = seedLead(env, {
+      cli: 'claude',
+      provider: 'claude',
+      source_transcript: transcriptPath,
+      cli_session_id: 'claude-ncd',
+    });
+    s.lead_input = {
+    enrolled: true,
+    enrollment_id: 'enr-ncd',
+    active_turn_id: null,
+    receipts: {
+      'r-accepted-ended-ncd': {
+        id: 'r-accepted-ended-ncd',
+        kind: 'user',
+        disposition: 'accepted',
+        turn_id: 'turn-ncd-1',
+        turn_state: 'ended',
+        no_completion_due: true,
+        completion: null,
+        session_instance: s.session_instance,
+        pane_generation: 1,
+        account: 'default-claude',
+        reason: 'pane_stopped',
+      },
+      'r-accepted-active-ncd': {
+        id: 'r-accepted-active-ncd',
+        kind: 'user',
+        disposition: 'accepted',
+        turn_id: 'turn-ncd-2',
+        turn_state: 'active',
+        no_completion_due: true,
+        completion: null,
+        session_instance: s.session_instance,
+        pane_generation: 1,
+        account: 'default-claude',
+      },
+      'r-accepted-ended-false': {
+        id: 'r-accepted-ended-false',
+        kind: 'user',
+        disposition: 'accepted',
+        turn_id: 'turn-ncd-3',
+        turn_state: 'ended',
+        no_completion_due: false,
+        completion: null,
+        session_instance: s.session_instance,
+        pane_generation: 1,
+        account: 'default-claude',
+      },
+      'r-accepted-ended-with-completion': {
+        id: 'r-accepted-ended-with-completion',
+        kind: 'user',
+        disposition: 'accepted',
+        turn_id: 'turn-ncd-4',
+        turn_state: 'ended',
+        no_completion_due: true,
+        completion: { type: 'turn-end', delivery_id: 'del-4' },
+        session_instance: s.session_instance,
+        pane_generation: 1,
+        account: 'default-claude',
+      },
+      'r-pending-ncd': {
+        id: 'r-pending-ncd',
+        kind: 'user',
+        disposition: 'pending',
+        turn_id: null,
+        turn_state: null,
+        no_completion_due: true,
+        completion: null,
+        session_instance: s.session_instance,
+        pane_generation: 1,
+        account: 'default-claude',
+      },
+    },
+  };
+    await env.instance.persistSessions();
+
+    const pos = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/r-accepted-ended-ncd`);
+    assert.equal(pos.status, 200);
+    assert.equal(pos.body.disposition, 'accepted');
+    assert.equal(pos.body.turn_state, 'ended');
+    assert.equal(pos.body.no_completion_due, true);
+    assert.equal(pos.body.completion, null);
+
+    env.setPane('Working…\n');
+    const active = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/r-accepted-active-ncd`);
+    env.setPane(readyClaude);
+    assert.equal(active.status, 200);
+    assert.equal(active.body.turn_state, 'active');
+    assert.equal(Object.hasOwn(active.body, 'no_completion_due'), false);
+
+    const falsy = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/r-accepted-ended-false`);
+    assert.equal(falsy.status, 200);
+    assert.equal(Object.hasOwn(falsy.body, 'no_completion_due'), false);
+
+    const withComp = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/r-accepted-ended-with-completion`);
+    assert.equal(withComp.status, 200);
+    assert.deepEqual(withComp.body.completion, { type: 'turn-end', delivery_id: 'del-4' });
+    assert.equal(Object.hasOwn(withComp.body, 'no_completion_due'), false);
+
+    const pending = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/r-pending-ncd`);
+    assert.equal(pending.status, 200);
+    assert.equal(Object.hasOwn(pending.body, 'no_completion_due'), false);
+
+    const absent = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/r-does-not-exist`);
+    assert.equal(absent.status, 200);
+    assert.equal(absent.body.disposition, 'absent');
+    assert.equal(Object.hasOwn(absent.body, 'no_completion_due'), false);
+  } finally {
+    await env.close();
+  }
+});
