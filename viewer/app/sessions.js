@@ -2501,7 +2501,7 @@ function migrateSettledEndedLeadQueues(hub, thread) {
   const threads = require('./threads.js');
   let migrated = false;
   for (const s of thread.sessions || []) {
-    if (s.role !== 'lead' || s.live || s.name === liveLead.name) continue;
+    if (s.role !== 'lead' || s.live || s.name === liveLead.name || leadInput.hasInheritedPermissionHold(thread, s)) continue;
     const raw = (s.queue?.length ? s.queue : thread.queues?.[s.name]) || [];
     if (!raw.length) continue;
     const settled = [];
@@ -2541,11 +2541,18 @@ async function reconcileLeadThread(hub, thread) {
   for (const target of thread.sessions || []) {
     if (target.role !== 'lead') continue;
     const queue = target.queue?.length ? target.queue : (thread.queues?.[target.name] || []);
+    const inheritedPermissionHold = leadInput.hasInheritedPermissionHold(thread, target);
     const hasConfirmedStopWork = target.legacy_completion_hold
+      || inheritedPermissionHold
       || queue.some(entry => entry?._lead_input?.protocol === 'legacy' && entry._lead_input.state === 'no_effect');
     if (hasConfirmedStopWork && target.live === false && target.ended_at
-        && await confirmOriginalStopped(hub, thread, target)
-        && leadInput.retireStoppedLegacyHold(target, thread)) changed = true;
+        && await confirmOriginalStopped(hub, thread, target)) {
+      if (inheritedPermissionHold) {
+        require('./live-restart.js').closeSessionHolds(thread, target.name);
+        changed = true;
+      }
+      if (leadInput.retireStoppedLegacyHold(target, thread)) changed = true;
+    }
     const res = await leadInput.reconcileSessionReceipts(hub, thread, target, {
       applyCompletion,
       reconcileLegacyEntry: async (h, t, tgt, entry) => {

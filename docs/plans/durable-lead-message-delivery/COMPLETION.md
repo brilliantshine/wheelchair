@@ -245,3 +245,14 @@ ok 1 - an unscoped older-Hub permission holds queued inputs until confirmed repl
 ```
 
 The test counts three replacement input submissions and three matching physical pastes and Enters, for restart context and the two existing queue entries. Sent history records each original queue ID once on the replacement in order, with a machine and Hub restart between delivery of the two entries. The existing counted terminal-effect cases and Check Once Built rows 1–3 also passed in the resumed build's 28-case source-bridge, predecessor-limit and isolated two-service restart run. Earlier verification and implementation results remain recorded above.
+
+
+Startup reconciliation also covers an older Hub that already marked the original stopped and recorded a replacement while the original pane was still running. The successor cannot send ahead of the inherited queue. Reconciliation preserves both queues until a fresh machine listing confirms the exact original stopped, then moves the earlier entry first using the existing migration. The focused test failed before the amendment at its held-queue assertion and passed with the fix. Applied and superseded replay controls also passed.
+
+```text
+node --test --test-name-pattern='startup preserves an inherited permission queue|R7-C:|R1-B:' viewer/test/app-durable-lead-delivery.test.js
+# pass 3
+# fail 0
+```
+
+The combined machine and Hub gate passed all 235 cases after the initial R8-A amendment. It covered machine permission replay, Hub admission and replay, live restart, restart queue, switch, and project-lead Settings Off and recovery.

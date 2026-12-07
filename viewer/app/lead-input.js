@@ -145,7 +145,7 @@ function hasUnresolvedOtherLead(thread, currentLeadName) {
   return (thread.sessions || []).some(
     (s) => s.role === 'lead'
       && s.name !== currentLeadName
-      && (hasUnresolvedSessionReceipt(thread, s) || hasUnsettledCompletionHold(thread, s)),
+      && (hasInheritedPermissionHold(thread, s) || hasUnresolvedSessionReceipt(thread, s) || hasUnsettledCompletionHold(thread, s)),
   );
 }
 

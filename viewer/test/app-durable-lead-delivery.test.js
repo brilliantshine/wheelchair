@@ -2626,6 +2626,50 @@ test('Hub restart releases a known unsent legacy pin only after confirming the s
   }
 });
 
+test('startup preserves an inherited permission queue when an older Hub marked its pane stopped', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 60000 });
+  try {
+    await h.hub.withThread(h.threadId, async () => {
+      const thread = await h.hub.thread(h.threadId);
+      const preceding = thread.sessions[0];
+      Object.assign(preceding, {
+        live: false, status: 'stopped', ended_at: new Date().toISOString(),
+        permission_open: true, needs_open: true, needs_card: 'old-permission',
+        queue: [{ id: 'original-input', source: 'user', text: 'Queued before the stop' }],
+      });
+      thread.cards.push({
+        id: preceding.needs_card, kind: 'needs', reason: 'permission_prompt',
+        system: true, session: h.leadName, answered: false,
+      });
+      thread.queues[h.leadName] = preceding.queue;
+      thread.sessions.push({
+        name: 'wc-next', role: 'lead', cli: 'claude', provider: 'claude', account: 'default-claude',
+        live: true, ready: true, status: 'ready', turn_ended: true,
+        queue: [{ id: 'later-input', source: 'user', text: 'Queued after the stop' }],
+      });
+      thread.queues['wc-next'] = thread.sessions[1].queue;
+      await h.hub.save(thread);
+    });
+    h.machineState.statusBySession.set(h.leadName, { running: true, pane_generation: 1 });
+    await h.restartHub();
+    await h.hub.retryQueues();
+    let saved = await h.hub.thread(h.threadId);
+    assert.deepEqual(saved.sessions.map((s) => s.queue.map((entry) => entry.id)), [['original-input'], ['later-input']]);
+    assert.equal(saved.cards.find((c) => c.id === 'old-permission').answered, false);
+    assert.equal(h.machineState.terminalWrites.length, 0);
+
+    h.machineState.statusBySession.set(h.leadName, { running: false, pane_generation: 1 });
+    await h.hub.retryQueues();
+    saved = await h.hub.thread(h.threadId);
+    assert.equal(saved.cards.find((c) => c.id === 'old-permission').answered, true);
+    assert.deepEqual(saved.sessions.map((s) => s.queue.map((entry) => entry.id)), [[], ['later-input']]);
+    assert.deepEqual(saved.sent.map((row) => [row.queue_id, row.to]), [['original-input', 'wc-next']]);
+    assert.equal(h.machineState.terminalWrites.length, 1);
+  } finally {
+    await h.close();
+  }
+});
+
 test('R4-A: lost legacy reply + Hub restart + machine upgrade + GET 404 holds with zero duplicate POSTs, then settles once on positive lookup', { timeout: 20000 }, async () => {
   const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 5000 });
   try {
