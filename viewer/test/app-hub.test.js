@@ -1401,8 +1401,8 @@ test('submit IDs survive a failed delivery and differ for the next message', asy
     assert.equal(stored.sessions[0].queue[0].submit_id, calls[0][3].submit_id);
     context.machine.submitOk = true;
     assert.equal(await hub.deliver(stored, lead.name), true);
+    await hub.event({ thread_id: made.id, session: lead.name, type: 'turn-ended' });
     stored = await hub.thread(made.id);
-    stored.sessions[0].turn_ended = true;
     stored.sessions[0].queue.push({ text: 'Another message.', source: 'user' });
     await hub.save(stored);
     assert.equal(await hub.deliver(stored, lead.name), true);
