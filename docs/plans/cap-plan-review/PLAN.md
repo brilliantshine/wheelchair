@@ -145,7 +145,7 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 
-| T1 | tricky. Enforce the round budget, changed scope, triage, and capped approval | `protocol/app/lead.md` | Standard (gemini-4-hydrogen) | wc-d133c54fbc52-worker-2 | `git diff --check`, targeted protocol tests, branch scope inspection | pending |
+| T1 | tricky. Enforce the round budget, changed scope, triage, and capped approval | `protocol/app/lead.md` | Standard (gemini-4-hydrogen) | wc-d133c54fbc52-worker-4 | `git diff --check`, targeted protocol tests, branch scope inspection | in_progress |
 | T2 | tricky. Align reviewer, realism, sub-lead, and PLAN template | `protocol/app/{reviewer,realism,sub-lead}.md`, `protocol/templates/PLAN.md` | Standard (gemini-4-hydrogen) | wc-d133c54fbc52-worker | `git diff --check`, targeted protocol tests, rendered template inspection | done |
 | T3 | tricky. Update the matching guide and add focused protocol tripwires | `docs/guide/{README,review-and-verification}.md`, affected source citations under `docs/guide/`, `viewer/test/protocol-rules.test.js` | Standard (gemini-4-hydrogen) | wc-d133c54fbc52-worker-3 | `node --test viewer/test/protocol-rules.test.js`, `git diff --check` | in_progress |
 
