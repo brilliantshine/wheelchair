@@ -4,7 +4,7 @@
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   const button = (text, fn, cls = '') => { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; };
   let data = { leads: [], machines: [] }, threads = [], term = null, termName = null, archivedOpen = false, showFinished = false, pathObserver = null, redrawPaths = null, pop = null, infoOpen = false, redrawPop = null, popKeep = null, placePopNow = null, deckNow = [], lastLead = null, popTop = null, selectedPackageItem = null;
-  const restartStates = new Map();
+  const restartStates = new Map(), successionPage = new Map();
   const RESTART_STORAGE_KEY = 'wheelchair.agents.restartStates';
   function saveRestartStates() {
     const out = {};
@@ -63,7 +63,7 @@
   const wideQuery = matchMedia('(min-width: 900px)');
   const phone = () => !wideQuery.matches;
   let view = null, active = new Map(), pending = false, gesture = null, syncTreeMode = null;
-  wideQuery.addEventListener('change', () => syncTreeMode?.());
+  wideQuery.addEventListener('change', () => { syncTreeMode?.(); render(); });
   function terminalSpace() { document.documentElement.style.setProperty('--agents-terminal-height', !panel.hidden && !panel.classList.contains('full') ? `${panel.getBoundingClientRect().height}px` : '0px'); }
   new ResizeObserver(terminalSpace).observe(panel);
   new MutationObserver(terminalSpace).observe(panel, { attributes: true, attributeFilter: ['hidden', 'class'] });
@@ -74,7 +74,7 @@
     const measure = () => { sizer.style.width = `${content.offsetWidth * zoom}px`; sizer.style.height = `${content.offsetHeight * zoom}px`; content.style.transform = `scale(${zoom})`; label.textContent = `${Math.round(zoom * 100)}%`; };
     const save = () => { view = { lead, zoom, left: tree.scrollLeft, top: tree.scrollTop, mainTop: main.scrollTop }; };
     const setZoom = (next, x, y) => { const old = zoom, oldOffset = Math.max(0, (tree.clientWidth - content.offsetWidth * old) / 2); const padTop = parseFloat(getComputedStyle(tree).paddingTop) || 0; const tx = (tree.scrollLeft + x - oldOffset) / old, ty = (tree.scrollTop + y - padTop) / old; zoom = Math.max(.2, Math.min(2, next)); measure(); const offset = Math.max(0, (tree.clientWidth - content.offsetWidth * zoom) / 2); tree.scrollLeft = tx * zoom + offset - x; tree.scrollTop = ty * zoom + padTop - y; save(); };
-    const full = () => { zoom = 1; measure(); tree.scrollTop = 0; const box = content.querySelector('.agents-box'); tree.scrollLeft = Math.max(0, (box.getBoundingClientRect().left - content.getBoundingClientRect().left) + box.offsetWidth / 2 - tree.clientWidth / 2); save(); };
+    const full = () => { zoom = 1; measure(); tree.scrollTop = 0; const box = content.querySelector('.agents-box'); tree.scrollLeft = content.classList.contains('agents-succession-content') ? Math.max(0, (content.offsetWidth - tree.clientWidth) / 2) : Math.max(0, (box.getBoundingClientRect().left - content.getBoundingClientRect().left) + box.offsetWidth / 2 - tree.clientWidth / 2); save(); };
     const fit = () => { zoom = Math.max(.2, Math.min(1, (tree.clientWidth - 16) / content.offsetWidth, (tree.clientHeight - 16) / content.offsetHeight)); measure(); tree.scrollTop = 0; tree.scrollLeft = Math.max(0, (content.offsetWidth * zoom - tree.clientWidth) / 2); save(); };
     const restore = () => { measure(); if (view?.lead === lead) { tree.scrollLeft = view.left; tree.scrollTop = view.top; main.scrollTop = view.mainTop; } else full(); };
     restore();
@@ -140,7 +140,7 @@
   document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (pop) { pop = null; redrawPop?.(); } if (infoOpen) { infoOpen = false; const box = document.querySelector('.agents-info'); if (box) box.hidden = true; document.querySelector('.agents-info-btn')?.setAttribute('aria-expanded', 'false'); } });
   function nodes(node) { return node ? [node, ...(node.children || []).flatMap(nodes)] : []; }
   function itemLabel(item) { return item.state === 'waiting' ? 'Waiting on #' + item.waiting_on : ({not_started:'Not started', stopped:'Stopped', merged:'Merged', archived:'Archived', away:'On another machine', open: ({idea:'Idea', planning:'Planning', review:'Review', ready:'Ready to build', building:'Building', verifying:'Verifying', verified:'Verified', awaiting_done:'Awaiting Done', done:'Done', merged:'Merged'})[item.stage] || item.stage || 'Not started'})[item.state] || item.state; }
-  function status(node) { return ({ working: 'Working', waiting: node.waiting_on?.label || 'Waiting', 'not-started': 'Not started', finished: 'Finished', idle: 'Idle', 'needs-you': 'Needs you' })[node.state] || 'Idle'; }
+  function status(node) { return ({ working: 'Working', waiting: node.waiting_on?.label || 'Waiting', 'not-started': 'Not started', finished: 'Finished', superseded: 'Superseded', idle: 'Idle', 'needs-you': 'Needs you' })[node.state] || 'Idle'; }
   function duration(node) { let start, end = Date.now(), word; if (node.state === 'finished') { start = node.created_at; end = Date.parse(node.ended_at); word = 'Ran'; } else if (node.state === 'working') { start = node.turn_started_at || node.created_at; word = 'Working for'; } else { start = node.turn_ended_at; word = 'Idle for'; } const t = Date.parse(start); if (!Number.isFinite(t) || !Number.isFinite(end)) return ''; const mins = Math.max(0, Math.floor((end - t) / 60000)); return `${word} ${mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h ${mins % 60}m`}`; }
   function agentCount(n) { return `${n} ${n === 1 ? 'agent' : 'agents'}`; }
   const isInternal = n => n?.kind === 'internal';
@@ -174,7 +174,7 @@
       el('p', 'agents-internal-note', `Started by ${label} and runs inside its session. There is no terminal to open.`));
   }
   function leadAgentCount(c = {}, session) { const total = c.total || 0, unknown = nodes(session).filter(n => isInternal(n) && n.status === 'unknown').length, active = Math.max(0, total - (c.finished || 0) - unknown); return `${active}/${total} ${total === 1 ? 'agent' : 'agents'}`; }
-  function counts(lead) { const c = lead.counts || {}; const parts = [agentCount(c.total || 0)]; for (const [k, label] of [['working','working'], ['waiting', lead.session?.state === 'needs-you' ? 'waiting on another agent or you' : 'waiting on another agent'], ['not_started','not started'], ['finished','finished'], ['idle','idle']]) if (c[k]) parts.push(`${c[k]} ${label}`); return parts.join(' · '); }
+  function counts(lead) { const c = lead.counts || {}; const parts = [agentCount(c.total || 0)]; for (const [k, label] of [['working','working'], ['waiting', lead.session?.state === 'needs-you' ? 'waiting on another agent or you' : 'waiting on another agent'], ['not_started','not started'], ['finished','finished'], ['superseded','superseded'], ['idle','idle']]) if (k === 'finished' ? c[k] - (c.superseded || 0) > 0 : c[k]) parts.push(`${k === 'finished' ? c[k] - (c.superseded || 0) : c[k]} ${label}`); return parts.join(' · '); }
   const svgNS = 'http://www.w3.org/2000/svg';
   function roleShort(role) { const short = { lead: 'L', 'sub-lead': 'SL', worker: 'W', mapper: 'M', designer: 'D', verifier: 'V', reviewer: 'R', researcher: 'RS' }; return Object.hasOwn(short, role) ? short[role] : (typeof role === 'string' && role ? role[0].toUpperCase() : 'A'); }
   function svg(tag, attrs = {}, text) { const n = document.createElementNS(svgNS, tag); for (const [k,v] of Object.entries(attrs)) n.setAttribute(k, v); if (text !== undefined) n.textContent = text; return n; }
@@ -277,8 +277,9 @@
     let lead = leads.find(l => l.thread_id === requested);
     if (requested && !lead) { lead = live[0]; u.searchParams.delete('agent'); u.searchParams.delete('internal'); if (lead) u.searchParams.set('lead', lead.thread_id); else u.searchParams.delete('lead'); history.replaceState(null, '', u); requested = lead?.thread_id; }
     if (!lead && !requested) lead = live[0];
-    const selectedKey = u.searchParams.get('internal'), selectedInternal = lead && selectedKey ? nodes(lead.session).find(n => isInternal(n) && n.key === selectedKey) : null;
-    const selected = lead && !selectedInternal && nodes(lead.session).find(n => !isInternal(n) && n.name === u.searchParams.get('agent'));
+    const allNodes = lead ? (lead.succession?.length ? lead.succession.flatMap(p => nodes(p.session)) : nodes(lead.session)) : [];
+    const selectedKey = u.searchParams.get('internal'), selectedInternal = lead && selectedKey ? allNodes.find(n => isInternal(n) && n.key === selectedKey) : null;
+    const selected = lead && !selectedInternal && allNodes.find(n => !isInternal(n) && n.name === u.searchParams.get('agent'));
     if (selectedPackageItem && (!lead || lead.thread_id !== selectedPackageItem.leadId || !Array.isArray(lead.package_items) || selected || selectedInternal)) selectedPackageItem = null;
     const selectedPackage = lead && selectedPackageItem ? lead.package_items.find(item => packageItemKey(item) === selectedPackageItem.itemId) || null : null;
     if (selectedPackageItem && !selectedPackage) selectedPackageItem = null;
@@ -303,14 +304,14 @@
     // Finished agents are folded out of the tree unless asked for; one that still has a running agent under it, or is the selected one, stays.
     const kidsOf = node => [...(node.children || []), ...(node === lead.session ? (lead.asides || []) : [])];
     const keeps = node => isInternal(node) ? node.status !== 'finished' || node.key === selectedInternal?.key || kidsOf(node).some(keeps) : node.state !== 'finished' || node.name === selected?.name || kidsOf(node).some(keeps);
-    const hidden = nodes(lead.session).concat(lead.asides || []).filter(n => n !== lead.session && !keeps(n)).length;
+    const hidden = allNodes.concat(lead.asides || []).filter(n => n !== lead.session && !keeps(n)).length;
     const bar = el('div','agents-finished-bar'); header.append(bar);
     if (hidden || showFinished) bar.append(toggle = button(showFinished ? 'Hide finished agents' : `Show ${hidden} finished ${hidden === 1 ? 'agent' : 'agents'}`, () => { showFinished = !showFinished; view = null; render(); document.querySelector('.agents-finished-toggle')?.focus(); }, 'agents-finished-toggle'));
     bar.append(infoButton(), infoPopout());
     // A kept agent's ancestors are kept too, so a path whose asker shows is drawn whole.
-    const shown = new Set(nodes(lead.session).filter(n => !isInternal(n)).filter(n => n === lead.session || showFinished || keeps(n)).map(n => n.name));
+    const shown = new Set(allNodes.filter(n => !isInternal(n)).filter(n => n === lead.session || showFinished || keeps(n)).map(n => n.name));
     const tree = el('div','agents-tree' + (lead.package_items ? ' agents-package-tree' : ''));
-    const parents = new Map(); for (const n of nodes(lead.session)) for (const c of n.children || []) if (!isInternal(c)) parents.set(c.name, n.name); const paths = []; for (const path of lead.question_paths || []) if (Array.isArray(path)) for (let i = 0; i < path.length - 1; i++) { let ancestor = parents.get(path[i]); while (ancestor && ancestor !== path[i+1]) ancestor = parents.get(ancestor); if (ancestor && shown.has(path[0])) paths.push([path[i], path[i+1]]); } const pathNames = new Set(paths.flat()); const pathChildren = new Set(); for (const [start, end] of paths) for (let child = start; child && child !== end; child = parents.get(child)) pathChildren.add(child);
+    const parents = new Map(); for (const n of allNodes) for (const c of n.children || []) if (!isInternal(c)) parents.set(c.name, n.name); const paths = []; for (const path of lead.question_paths || []) if (Array.isArray(path)) for (let i = 0; i < path.length - 1; i++) { let ancestor = parents.get(path[i]); while (ancestor && ancestor !== path[i+1]) ancestor = parents.get(ancestor); if (ancestor && shown.has(path[0])) paths.push([path[i], path[i+1]]); } const pathNames = new Set(paths.flat()); const pathChildren = new Set(); for (const [start, end] of paths) for (let child = start; child && child !== end; child = parents.get(child)) pathChildren.add(child);
     const kidsShown = node => kidsOf(node).filter(c => showFinished || keeps(c));
     const firstSeen = node => Date.parse(node.created_at || node.started_at) || 0;
     const byCreated = (a, b) => firstSeen(a) - firstSeen(b);
@@ -339,7 +340,34 @@
       else if (internal) card = internalTile(node, lead, selectedInternal?.key === node.key);
       else { card = aside ? el('div','agents-box') : button('', () => go(lead.thread_id,node.name), `agents-box${selected?.name === node.name ? ' selected' : ''}`); card.classList.add(`state-${node.state || 'idle'}`); if (!aside && pathNames.has(node.name)) card.classList.add('question-path'); if (!aside) card.dataset.session = node.name; if (lead.archived && node === lead.session) card.dataset.thread = lead.thread_id; card.append(el('div','agents-role',aside ? 'Side conversation' : (node === lead.session && lead.package_items ? 'Coordinator' : node.role || 'agent')),el('strong','agents-box-title',node.display_title || node.role || 'Agent')); const st = el('div','agents-status'); st.append(el('span','agents-dot'),document.createTextNode(status(node))); card.append(st); }
       wrap.append(card); const children = arrange(item.deck ? item.kids : kidsShown(node)); if (children.length) { const list = el('div','agents-children'); if (children.some(c => itemNames(c).some(n => pathChildren.has(n)))) list.classList.add('question-path-line'); children.forEach(c => list.append(branch(c))); wrap.append(list); } return wrap; }
-    deckNow = []; const content = branch({ node: lead.session });
+    deckNow = []; let content;
+    if (lead.succession?.length > 1) {
+      content = el('div', 'agents-succession-content');
+      const positions = lead.succession, max = positions.length - 2;
+      let page = Math.max(0, Math.min(max, successionPage.get(lead.thread_id) ?? max));
+      const hint = el('div', 'agents-succession-hint');
+      const navigate = delta => { successionPage.set(lead.thread_id, Math.max(0, Math.min(max, page + delta))); render(); };
+      if (page > 0) hint.append(button(`‹ Lead ${page} (${clock(positions[page - 1].superseded_at)}) · Swipe for earlier`, () => navigate(-1)));
+      if (page < max) hint.append(button('Later leads ›', () => navigate(1)));
+      const steps = el('span', 'agents-succession-steps'); positions.forEach((_, i) => steps.append(el('span', `agents-succession-pip${i === page || i === page + 1 ? ' shown' : ''}`))); steps.append(document.createTextNode(`${page + 1}–${page + 2}/${positions.length}`)); hint.append(steps);
+      const row = el('div', 'agents-succession'), phoneChildren = el('div', 'agents-succession-children');
+      positions.forEach((position, i) => {
+        if (i) { const link = el('div', 'agents-succession-link', '›'); link.setAttribute('aria-hidden', 'true'); link.dataset.position = i; link.title = `${position.edge_from_previous?.from_account_name || ''} → ${position.edge_from_previous?.to_account_name || ''}`; row.append(link); }
+        const b = branch({ node: position.session }); b.dataset.position = i;
+        const card = b.querySelector(':scope > .agents-box');
+        const head = el('div', 'agents-succession-head'); head.append(card.querySelector('.agents-role'), el('span', 'agents-succession-badge', i === positions.length - 1 ? 'Current' : 'Superseded')); card.prepend(head);
+        if (i < positions.length - 1) card.querySelector('.agents-status').lastChild.textContent = `Superseded ${clock(position.superseded_at)}`;
+        if (phone()) { const children = b.querySelector(':scope > .agents-children'); if (children) { children.dataset.position = i; phoneChildren.append(children); } }
+        card.append(el('span', 'agents-account', position.account_name || ''));
+        row.append(b);
+      });
+      const showPage = () => { for (const item of row.children) { const i = Number(item.dataset.position); item.classList.toggle('phone-hidden', item.classList.contains('agents-succession-link') ? i !== page + 1 : i < page || i > page + 1); } };
+      showPage(); let startX = null;
+      row.addEventListener('touchstart', e => { startX = e.touches[0]?.clientX; }, { passive: true });
+      row.addEventListener('touchend', e => { const dx = e.changedTouches[0]?.clientX - startX; if (Math.abs(dx) > 40) navigate(dx > 0 ? -1 : 1); }, { passive: true });
+      for (const child of phoneChildren.children) child.classList.toggle('phone-hidden', Number(child.dataset.position) < page || Number(child.dataset.position) > page + 1);
+      content.append(hint, row, phoneChildren);
+    } else content = branch({ node: lead.session });
     if (lead.package_items) {
       let children = content.querySelector(':scope > .agents-children');
       if (!children) { children = el('div', 'agents-children'); content.append(children); }
@@ -436,7 +464,7 @@
       }
       if (selected.has_brief) side.append(button('Read its brief', async () => { try { const res = await fetch(`/wheelchair/api/sessions/${encodeURIComponent(selected.name)}/brief`); if (!res.ok) throw new Error(`HTTP ${res.status}`); $('brief-text').textContent = (await res.json()).brief; } catch (e) { $('brief-text').textContent = `Could not load brief: ${e.message}`; } $('brief-dialog').showModal(); }));
       if (selected === lead.session) renderRestartPanel(side, lead, selected, rs);
-      side.append(activityPanel(selected, lead, nodes(lead.session)));
+      side.append(activityPanel(selected, lead, allNodes));
     } else if (ghostRestart) {
       side.append(button(`‹ ${lead.lead_name || 'Lead'}`, () => go(lead.thread_id), 'agents-back'), el('div', 'agents-role', 'lead'), el('h2', '', lead.thread_title || lead.lead_name || 'Lead'));
       renderRestartPanel(side, lead, null, ghostRestart);

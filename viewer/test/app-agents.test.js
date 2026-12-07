@@ -300,3 +300,36 @@ test('agents expose bounded public restart_history alongside latest restart outc
     assert.equal(Object.hasOwn(item, 'token'), false);
   }
 });
+
+test('succession positions preserve handoffs, restart attribution and compact projection', () => {
+  const sessions = [
+    lead({ name: 'one', created_at: '1', live: false, account: 'a', superseded_at: '2026-01-01T14:12:00Z' }),
+    lead({ name: 'two', created_at: '2', live: false, account: 'b' }),
+    lead({ name: 'restart', created_at: '3', live: false, account: 'c', switches: [{ from: 'b', to: 'c' }], superseded_at: '2026-01-01T15:08:00Z' }),
+    lead({ name: 'three', created_at: '4', account: 'd', switches: [{ from: 'b', to: 'd' }] }),
+    lead({ name: 'failed', created_at: '5', succession_failed: 'bad' }),
+    lead({ name: 'candidate', created_at: '6', succession_candidate: 'pending' }),
+    worker('old-child', { started_by: 'one' }), worker('restart-child', { started_by: 'two' }), worker('new-child', { started_by: 'three' }),
+  ];
+  const edges = [
+    { from: 'one', to: 'two', from_account: { name: 'Original A' }, to_account: { name: 'Original B' }, at: '2026-01-01T14:12:00Z' },
+    { from: 'restart', to: 'three', from_account: { name: 'Original C' }, to_account: { name: 'Original D' }, at: '2026-01-01T15:08:00Z' },
+  ];
+  const record = { id: 't', title: 'Feature', sessions, active_lead: 'three', lead_succession: edges };
+  const accounts = [{ id: 'a', name: 'Renamed A' }, { id: 'c', name: 'Restart account' }, { id: 'd', name: 'Switched account' }];
+  const result = buildAgents([record], {}, accounts)[0];
+  assert.deepEqual(result.succession.map(p => p.session.name), ['one', 'restart', 'three']);
+  assert.deepEqual(result.succession.map(p => p.session.state), ['superseded', 'superseded', 'waiting']);
+  assert.equal(result.succession[0].superseded_at, edges[0].at);
+  assert.deepEqual(result.succession[1].edge_from_previous, { from_account_name: 'Original A', to_account_name: 'Original B', at: edges[0].at });
+  assert.equal(result.succession[2].edge_from_previous.from_account_name, 'Original C');
+  assert.equal(result.succession[2].account_name, 'Switched account');
+  assert.equal(result.succession[0].session.children[0].name, 'old-child');
+  assert.equal(result.succession[1].session.children[0].name, 'restart-child');
+  assert.equal(result.session.children[0].name, 'new-child');
+  assert.equal(result.counts.superseded, 2);
+  const compact = require('../app/polling.js').projectThread(record);
+  assert.deepEqual(buildAgents([compact], {}, accounts)[0].succession, result.succession);
+  const fallback = tree([lead({ name: 'live', created_at: '1' }), lead({ name: 'dead', created_at: '2', live: false })]);
+  assert.equal(fallback.session.name, 'live');
+});

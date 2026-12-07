@@ -627,3 +627,38 @@ html[data-theme-mode="light"] .activity-trail { stroke-opacity: .75; }
   .quick-manage .board-card.holding { border-color: var(--accent-text); background: var(--accent-chip); }
   .board-grip { display: none; }
 }
+.agents-succession { display: flex; align-items: flex-start; }
+.agents-succession-link { flex: 0 0 28px; position: relative; margin-top: 45px; color: var(--accent-vis); font-size: 22px; line-height: 1; text-align: right; }
+.agents-succession-link::before { content: ''; position: absolute; left: 0; right: 6px; top: 11px; border-top: 2px solid var(--accent-vis); }
+.agents-succession-badge { align-self: flex-end; color: var(--dim); background: var(--panel-2); border-radius: 8px; padding: 2px 6px; font-size: 10px; }
+.agents-account { color: var(--dim); font-size: 11px; overflow-wrap: anywhere; }
+.agents-succession-hint { display: none; }
+@media not all and (min-width: 900px) {
+ .agents-succession-hint { display: flex; justify-content: space-between; align-items: center; color: var(--dim); font-size: 12px; }
+ .agents-succession-hint button { padding: 4px 0; border: 0; color: var(--accent-vis); background: transparent; }
+ .agents-succession > .phone-hidden { display: none; }
+ .agents-succession > .agents-branch { flex: 1; min-width: 0; }
+ .agents-succession-link { flex-basis: 24px; }
+}
+.agents-succession > .agents-branch > .agents-box { width: 166px; min-height: 108px; box-sizing: border-box; }
+.agents-succession-head { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 5px; }
+.agents-succession .state-superseded { border-style: dashed; }
+.agents-succession-steps { display: flex; align-items: center; gap: 4px; }
+.agents-succession-pip { width: 13px; height: 3px; border-radius: 2px; background: var(--line-2); }
+.agents-succession-pip.shown { background: var(--accent-vis); }
+@media not all and (min-width: 900px) {
+ .agents-succession > .agents-branch > .agents-box { width: 100%; }
+ .agents-succession-children > .phone-hidden { display: none; }
+}
+.agents-succession > .agents-branch { min-width: 166px; }
+.agents-succession > .agents-branch:last-child .agents-succession-badge { color: var(--green, #53ba88); border: 1px solid currentColor; }
+@media not all and (min-width: 900px) { .agents-succession > .agents-branch { min-width: 0; } }
+@media (min-width: 900px) { .agents-succession > .agents-branch { flex: 0 0 166px; width: 166px; } }
+@media (min-width: 900px) {
+ .agents-succession-content .agents-children .agents-branch { min-width: 158px; }
+ .agents-succession-content .agents-children .agents-box { width: 158px; min-height: 98px !important; box-sizing: border-box; }
+}
+@media not all and (min-width: 900px) {
+ .agents-succession-children:not(:empty)::before { content: ''; display: block; height: 10px; margin-left: 12px; width: calc(75% - 12px); border-top: 1px solid var(--line-2); border-right: 1px solid var(--line-2); }
+}
+@media (min-width: 900px) { .agents-layout:has(.agents-succession) { grid-template-columns: 270px minmax(0, 1fr) 360px; } }

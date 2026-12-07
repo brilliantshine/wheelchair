@@ -273,6 +273,40 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await expect(page).toHaveURL(/agent=lead-a/);
     });
 
+    test('succession chain shows account positions and phone navigation', async ({ page }) => {
+      const sessions = ['one', 'restart', 'three'].map((name, i) => ({ name, role: 'lead', display_title: `Lead ${i + 1}`, state: i === 2 ? 'working' : 'superseded', live: i === 2, children: [] }));
+      sessions[0].children.push({ name: 'old-worker', role: 'worker', display_title: 'Old work', state: 'finished', children: [] });
+      sessions[2].children.push({ name: 'new-worker', role: 'worker', display_title: 'New work', state: 'working', children: [] });
+      const succession = sessions.map((session, i) => ({ session, account_name: ['First', 'Restart account', 'Switched account'][i], superseded_at: i < 2 ? '2026-01-01T14:12:00Z' : null, edge_from_previous: i ? { from_account_name: 'Original', to_account_name: 'Original next', at: '2026-01-01T14:12:00Z' } : null }));
+      await page.route('**/api/agents', route => route.fulfill({ json: { leads: [{ thread_id: 'a', thread_title: 'A thread', lead_name: 'Alpha', counts: { total: 5, finished: 3, superseded: 2 }, session: sessions[2], succession, asides: [] }], machines: [] } }));
+      if (label === 'phone') await page.setViewportSize({ width: 390, height: 844 });
+      await openPage(page, context, '/app/agents?lead=a');
+      if (test.info().project.name === 'chromium') await page.screenshot({ path: `/tmp/wc-t2-${label}.png` });
+      await expect(page.locator('.agents-succession > .agents-branch')).toHaveCount(3);
+      await expect(page.locator('.agents-succession-link')).toHaveCount(2);
+      await expect(page.locator('.agents-count')).toContainText('2 superseded');
+      await expect(page.locator('.agents-succession-badge')).toHaveText(['Superseded', 'Superseded', 'Current']);
+      await page.locator('.agents-finished-toggle').click();
+      await expect(page.locator('.agents-succession > .agents-branch')).toHaveCount(3);
+      await page.locator('.agents-finished-toggle').click();
+      if (label === 'phone') {
+        await expect(page.locator('[data-session="restart"]')).toBeVisible();
+        await expect(page.locator('[data-session="three"]')).toBeVisible();
+        await expect(page.locator('.agents-succession-hint')).toContainText('2–3/3');
+        await page.locator('.agents-succession-hint button').click();
+        await expect(page.locator('[data-session="one"]')).toBeVisible();
+        await page.locator('.agents-succession-hint button').click();
+        await expect(page.locator('[data-session="three"]')).toBeVisible();
+        await page.locator('.agents-succession').evaluate(row => { for (const [type, property, x] of [['touchstart', 'touches', 100], ['touchend', 'changedTouches', 280]]) { const event = new Event(type, { bubbles: true }); Object.defineProperty(event, property, { value: [{ clientX: x }] }); row.dispatchEvent(event); } });
+        await expect(page.locator('[data-session="one"]')).toBeVisible();
+      } else {
+        await expect(page.locator('.agents-succession')).toContainText('Restart account');
+        await expect(page.locator('.agents-succession')).toContainText('Switched account');
+        await page.locator('[data-session="one"]').click();
+        await expect(page.locator('.agents-side')).toContainText('Superseded');
+      }
+    });
+
     async function showTree(page, children, selectedName) {
       const lead = { name: 'wc-a-lead', role: 'lead', display_title: 'A thread', live: true, state: 'working', children };
       await page.route('**/api/agents', route => route.fulfill({ json: { leads: [{ thread_id: 'a', thread_title: 'A thread', lead_name: 'Alpha', project: 'project-a', stage: 'building', counts: { total: children.length + 1 }, session: lead, asides: [] }], machines: [] } }));
