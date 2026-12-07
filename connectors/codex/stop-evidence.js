@@ -27,7 +27,6 @@ function discover(root, session, state) {
       while ((entry = dir.readSync())) {
         if (index++ < item.skip) continue;
         if (!remaining--) break;
-        if ((state.visits || 0) >= 8192) return { pending: true };
         state.visits = (state.visits || 0) + 1;
         item.skip++;
         const file = path.join(item.dir, entry.name);
@@ -37,7 +36,7 @@ function discover(root, session, state) {
       if (!entry) queue.shift();
     } finally { dir.closeSync(); }
   }
-  state.dirs = queue;
+  state.dirs = queue.length ? queue : null;
   return { pending: true };
 }
 function texts(row) {
@@ -53,7 +52,9 @@ function reading(row, observed) {
   const name = typeof l.limit_name === 'string' ? l.limit_name.trim() : '';
   const key = typeof l.limit_id === 'string' ? l.limit_id.trim() : '';
   const bucket = key === 'codex' ? 'ordinary' : /reserve/i.test(key) || /reserve/i.test(name) || key === 'base_model_inference' ? 'reserve' : 'unknown';
-  const out = { at: observed, five_hour: null, week: null, quota_bucket: bucket };
+  const rowTime = typeof row.timestamp === 'string' ? Date.parse(row.timestamp) : NaN;
+  const at = Number.isFinite(rowTime) ? new Date(rowTime).toISOString() : observed;
+  const out = { at, five_hour: null, week: null, quota_bucket: bucket };
   for (const w of [l.primary, l.secondary]) {
     if (!w || !Number.isFinite(w.used_percent)) continue;
     const reset = w.resets_at == null ? new Date(NaN) : typeof w.resets_at === 'number' ? new Date(w.resets_at * 1000) : new Date(w.resets_at);
@@ -64,15 +65,15 @@ function reading(row, observed) {
   if (l.plan_type) out.plan_type = l.plan_type;
   return { out, named: !!(key || name), reached: l.rate_limit_reached_type === 'rate_limit_reached' };
 }
-function selectQuota(state, observed) {
+function selectQuota(state) {
   const selected = state.ordinary || (!state.named && state.bucketless?.reached ? state.bucketless : null);
   if (!selected) return {};
-  const r = selected.out, time = Date.parse(observed);
+  const r = selected.out, time = Date.parse(r.at);
   const exhausted = [r.five_hour, r.week].filter(w => w && w.used >= 100 && Date.parse(w.resets_at) > time);
   const limited = selected.reached || (r.quota_bucket === 'ordinary' && exhausted.length > 0);
   if (limited) {
     r.reached = true;
-    r.limited_until = exhausted.length ? new Date(Math.max(...exhausted.map(w => Date.parse(w.resets_at)))).toISOString() : limitedUntil(r, observed);
+    r.limited_until = exhausted.length ? new Date(Math.max(...exhausted.map(w => Date.parse(w.resets_at)))).toISOString() : limitedUntil(r, r.at);
   }
   return { reading: r, limited, explicit: selected.reached };
 }
@@ -148,8 +149,8 @@ function createStopEvidence({ usual, extractModelEvidence }) {
       if (state.offset < st.size || tail.length) return { status: 'pending', cursor: state };
       if (!state.meta || (!pane.codex_thread_id && !state.startup)) return { status: 'discard' };
       if (!state.terminal) return { status: 'pending', cursor: state };
-      const quota = selectQuota(state, observed), t = state.terminal;
-      const outcome = t.error ? (quota.limited ? 'limited' : 'failure') : t.type === 'turn_aborted' ? (quota.limited ? 'limited' : 'interrupted') : !t.answer && quota.limited ? 'limited' : 'success';
+      const quota = selectQuota(state), t = state.terminal;
+      const outcome = t.error ? (quota.limited ? 'limited' : 'failure') : t.type === 'turn_aborted' ? (quota.limited ? 'limited' : 'interrupted') : !t.answer && quota.explicit ? 'limited' : 'success';
       const model = extractModelEvidence(state.records, pane, { turn_id: obs.turn_id }, 0);
       return { status: 'terminal', file, dev: st.dev, ino: st.ino, turn_id: obs.turn_id, session_id: obs.session_id, terminal_offset: t.end, latest_turn_id: state.latest || obs.turn_id, outcome, answer: outcome === 'success' ? t.answer : null, observed_at: observed, ...(t.error ? { error: t.error } : {}), ...(quota.reading ? { reading: quota.reading } : {}), ...(quota.limited && outcome !== 'success' ? { quota_interrupted: true } : {}), ...(model ? { model_evidence: model } : {}) };
     } catch (err) { return { status: err.code === 'ENOENT' ? 'pending' : 'discard', ...(err.code === 'ENOENT' ? { cursor: state } : {}) }; }
