@@ -1721,3 +1721,167 @@ test('mixed-version admission guard: malformed/unversioned 200 and 404/501 with 
     await h.close();
   }
 });
+
+test('R1-B: pending enrollment newer tracked legacy hold rejects older unidentified open & clear across Hub restart', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 5000 });
+  try {
+    // 1. Pre-upgrade untracked behavior when there is no identified hold:
+    // untagged open creates an unguarded Needs card and untagged clear closes it & sets ack.
+    const untrackedOpen = await h.hub.event({
+      type: 'prompt',
+      notification_type: 'permission_prompt',
+      session: h.leadName,
+      thread_id: h.threadId,
+      delivery_id: 'd-r1b-untracked-open',
+    });
+    assert.deepEqual(untrackedOpen, { ok: true, applied: true });
+    let t = await h.hub.thread(h.threadId);
+    let s = t.sessions[0];
+    const untrackedCardId = s.needs_card;
+    assert.ok(untrackedCardId);
+    assert.equal(s._legacy_prompt_guard, undefined);
+    assert.equal(s.permission_open, true);
+    assert.equal(s.needs_open, true);
+
+    const untrackedClear = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      delivery_id: 'd-r1b-untracked-clear',
+    });
+    assert.deepEqual(untrackedClear, { ok: true, applied: true });
+    t = await h.hub.thread(h.threadId);
+    s = t.sessions[0];
+    assert.equal(s.permission_open, false);
+    assert.equal(s.needs_open, false);
+    assert.equal(s._legacy_prompt_clear_acked, true);
+    assert.equal(t.cards.find((c) => c.id === untrackedCardId).answered, true);
+
+    // 2. While enrollment is pending, a newer tracked legacy prompt opens an identified hold and Needs card.
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      cur.sessions[0]._lead_input_enrollment = {
+        id: 'pending-enroll-r1b',
+        session: h.leadName,
+        protocol: 1,
+        state: 'pending',
+        created_at: new Date().toISOString(),
+      };
+      await h.hub.save(cur);
+    });
+
+    const newerOpen = await h.hub.event({
+      type: 'prompt',
+      notification_type: 'permission_prompt',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-new-r1b',
+      observed_at: '2026-01-03T00:00:10.000Z',
+      delivery_id: 'd-r1b-new-open',
+    });
+    assert.deepEqual(newerOpen, { ok: true, applied: true });
+    t = await h.hub.thread(h.threadId);
+    s = t.sessions[0];
+    const newerCardId = s.needs_card;
+    assert.ok(newerCardId);
+    assert.notEqual(newerCardId, untrackedCardId);
+    assert.equal(s.permission_open, true);
+    assert.equal(s.needs_open, true);
+    assert.equal(s._legacy_prompt_guard?.legacy_prompt_id, 'lp-new-r1b');
+    assert.equal(s._legacy_prompt_guard?.card_id, newerCardId);
+    assert.equal(s._legacy_prompt_clear_acked, undefined);
+
+    // 3. Incoming older unidentified untagged legacy open must never retire or replace the newer hold/card.
+    const oldUnidentifiedOpen = await h.hub.event({
+      type: 'prompt',
+      notification_type: 'permission_prompt',
+      session: h.leadName,
+      thread_id: h.threadId,
+      delivery_id: 'd-r1b-old-untagged-open',
+    });
+    assert.equal(oldUnidentifiedOpen.applied, false);
+    assert.equal(oldUnidentifiedOpen.superseded, true);
+
+    // 4. Old unidentified clear cannot close the hold or advance acknowledgment.
+    const oldUnidentifiedClear = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      delivery_id: 'd-r1b-old-untagged-clear',
+    });
+    assert.equal(oldUnidentifiedClear.applied, false);
+    assert.equal(oldUnidentifiedClear.ignored, true);
+
+    t = await h.hub.thread(h.threadId);
+    s = t.sessions[0];
+    assert.equal(s._lead_input_enrollment?.state, 'pending');
+    assert.equal(s._legacy_prompt_guard?.legacy_prompt_id, 'lp-new-r1b');
+    assert.equal(s._legacy_prompt_guard?.card_id, newerCardId);
+    assert.equal(s.needs_card, newerCardId);
+    assert.equal(s.permission_open, true);
+    assert.equal(s.needs_open, true);
+    assert.equal(s._legacy_prompt_clear_acked, undefined);
+    assert.equal((s._retired_legacy_prompt_ids || []).some((r) => r.legacy_prompt_id === 'lp-new-r1b'), false);
+    assert.equal(t.cards.find((c) => c.id === newerCardId).answered, false);
+
+    // 5. Persist through Hub restart and replay the old unidentified open & clear.
+    await h.restartHub();
+    t = await h.hub.thread(h.threadId);
+    s = t.sessions[0];
+    assert.equal(s._lead_input_enrollment?.state, 'pending');
+    assert.equal(s._legacy_prompt_guard?.legacy_prompt_id, 'lp-new-r1b');
+    assert.equal(s._legacy_prompt_guard?.card_id, newerCardId);
+    assert.equal(s.needs_card, newerCardId);
+    assert.equal(s.permission_open, true);
+    assert.equal(s.needs_open, true);
+    assert.equal(s._legacy_prompt_clear_acked, undefined);
+    assert.equal(t.cards.find((c) => c.id === newerCardId).answered, false);
+
+    const replayOldOpen = await h.hub.event({
+      type: 'prompt',
+      notification_type: 'permission_prompt',
+      session: h.leadName,
+      thread_id: h.threadId,
+      delivery_id: 'd-r1b-old-untagged-open',
+    });
+    assert.equal(replayOldOpen.applied, false);
+    assert.equal(replayOldOpen.superseded, true);
+    assert.equal(replayOldOpen.duplicate, true);
+
+    const replayOldClear = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      delivery_id: 'd-r1b-old-untagged-clear',
+    });
+    assert.equal(replayOldClear.applied, false);
+    assert.equal(replayOldClear.ignored, true);
+
+    t = await h.hub.thread(h.threadId);
+    s = t.sessions[0];
+    assert.equal(s._legacy_prompt_guard?.legacy_prompt_id, 'lp-new-r1b');
+    assert.equal(s.needs_card, newerCardId);
+    assert.equal(s._legacy_prompt_clear_acked, undefined);
+    assert.equal(t.cards.find((c) => c.id === newerCardId).answered, false);
+
+    // 6. Matching clear for lp-new-r1b works after restart.
+    const matchingClear = await h.hub.event({
+      type: 'prompt-cleared',
+      session: h.leadName,
+      thread_id: h.threadId,
+      legacy_prompt_id: 'lp-new-r1b',
+      delivery_id: 'd-r1b-new-clear',
+    });
+    assert.deepEqual(matchingClear, { ok: true, applied: true });
+    t = await h.hub.thread(h.threadId);
+    s = t.sessions[0];
+    assert.equal(s._legacy_prompt_guard, undefined);
+    assert.equal(s.permission_open, false);
+    assert.equal(s.needs_open, false);
+    assert.equal(s._legacy_prompt_clear_acked, true);
+    assert.equal((s._retired_legacy_prompt_ids || []).some((r) => r.legacy_prompt_id === 'lp-new-r1b'), true);
+    assert.equal(t.cards.find((c) => c.id === newerCardId).answered, true);
+  } finally {
+    await h.close();
+  }
+});
