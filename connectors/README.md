@@ -76,6 +76,9 @@ These are called only when present; they need no flag in the manifest.
 | `submitBaseline` | `submitBaseline(session, pane, options)` returns `{ bound, transcriptSize, wasBusy, wasIdle, inputBox, hasPendingText }` | Captures pre-submit state before pasting into tmux; optional `options` contains `{ midTurn }`. |
 | `submitCheck` | `submitCheck(session, pane, baseline, text, options)` returns `'accepted'`, `'pending-enter'`, `'dropped'`, or `'inconclusive'` | Checks whether the message was accepted, remains in the input box, was dropped, or cannot be determined; optional `options` contains `{ midTurn }`. |
 | `idleTurnState` | `idleTurnState(session, pane)` returns `{ state: 'idle-finished', event }`, `{ state: 'busy' }`, or `{ state: 'unknown' }` | Checks for a finished active turn during readiness polling; pass its event to `service.hook(session.name, event)`. |
+| `leadInputComposer`, `leadInputBoundary`, `leadInputEvidence`, `leadInputTurn`, `leadInputCompletion` | The connector supplies focused composer evidence, an original transcript boundary, receipt disposition, current or retained turn state, and ownership of a completion candidate. Export all five together. | Uses bound provider records for enrolled lead input. A buffered draft is eligible for Enter-only retry when the connector can verify its complete text. Uncertain acceptance or completion remains pending. |
+| `observeTerminalState` | `observeTerminalState(session, pane)` returns the focused surface and available composer, prompt, and run evidence. A recognized prompt carries the selected action, its zero-based pane line, the keys permitted for it, and a provider request ID when available. | Shares the same capture for permission identity and terminal focus. The machine uses opaque prompt identities in the authenticated terminal snapshot. |
+| `managedTurnBaseline`, `managedTurnPreSubmitCheck`, `managedTurnScan`, `managedTurnClassifyKey`, `managedTurnMatchHook` | `managedTurnBaseline(session, pane, text, key)` returns `{ file, dev, ino, boundary_offset, text_digest } \| null`; `managedTurnPreSubmitCheck(session, pane, state, key, options)` returns `{ status: 'ok' \| 'temporarily-blocked' \| 'superseded', reason? }`; `managedTurnScan(session, pane, state, key, options)` returns `{ outcome: 'complete' \| 'pending' \| 'superseded', turn_id?, reading?, usage_offset?, reason? }`; `managedTurnClassifyKey(session, pane, keys)` returns `'noop' \| 'submit' \| 'unknown' \| 'other'`; `managedTurnMatchHook(session, event, state, key)` returns boolean | Optional managed-turn recovery group (all five functions must be exported together when any is present): captures rollout/pane baseline and keyed digest, checks guard state before paste, incrementally scans bound rollout records for completed turns, classifies browser `Enter`/`C-m` no-ops, and correlates genuine hooks with enrolled turns. |
 | `sandboxWrapTool` | `sandboxWrapTool(command, { worktree, toolDir })` returns an argv array | Runs a folder tool inside the tool's sandbox confined to `worktree`, with `toolDir` as its working directory. |
 | `shellToolsOnly` | `shellToolsOnly(session)` returns a boolean | Whether folder scripts require shell calls. |
 | `keyedToolsReason` | `keyedToolsReason(session)` returns text or `null` | Why keyed folder tools cannot run in this session. |
@@ -84,8 +87,11 @@ These are called only when present; they need no flag in the manifest.
 | `sessionNameEnv` | boolean | Set `WHEELCHAIR_SESSION_NAME` in the launch environment, for hooks that take the session from it. |
 | `promptText` | `promptText(pane)` returns boolean | Watch a ready pane for a permission prompt the tool has no hook for; the service then posts a `prompt` event. |
 | `retryStartupEnter` | boolean | Retry an Enter press while a session is starting (Pi). |
-| `onTurnEnded` | `async onTurnEnded(session, event)` returns `{ ignored?, reading?, … }` | Tool-specific work when a `turn-ended` event arrives; `ignored: true` drops the event (Codex binds its thread id here). |
+| `onTurnEnded` | `async onTurnEnded(session, event)` returns `{ ignored?, reading?, model_evidence?, submission?, … }` | Tool-specific work when a `turn-ended` event arrives; `ignored: true` drops the event (Codex binds its thread id, extracts `model_evidence`, and correlates `protected_submit` here). |
+| `submissionBoundary` | `async submissionBoundary(session, text, id)` returns boundary object | Captures and stores `session.protected_submit` (rollout identity, pane generation, and last complete record offset, or an unbound boundary before first-turn binding) immediately before managed submission. |
+| `submissionOutcome` | `async submissionOutcome(session)` returns `{ id, state } \| null` | Checks `session.protected_submit` against the tool's rollout to report `'running'`, `'done'`, or `'aborted'` when a terminal record is observed. |
 | `beforeTurnEvent` | `async beforeTurnEvent(service, session, event)` returns the event | Runs before a turn event is handled; may copy the transcript or rewrite the event (Pi). |
+| `structuredStopObservation`, `verifyStructuredStop`, `structuredStopGuard` | `structuredStopObservation(raw)` returns normalized observation identity or null. `async verifyStructuredStop(pane, observation, cursor?)` returns pending with a cursor, discard, or verified terminal evidence. `structuredStopGuard(evidence)` produces a next-submit scan baseline when a verified interruption has no enrolled generation. | Required together when the manifest declares structured Stop. The connector verifies account rollout containment, pane and turn identity, outcome, and original answer, model and quota evidence. Structured managed recovery uses the same verifier. |
 | `internalAgentHook` | `internalAgentHook(payload)` returns a sanitized payload or null | Validates provider-native child lifecycle evidence received through the agent hook bridge. |
 | `internalAgentSource` | `internalAgentSource(session)` returns a source descriptor or null | Reads child evidence under an existing parent binding. The descriptor gives the directory `root`, account `scope`, binding `key`, maximum `depth`, and optionally a bound main file `anchor` with device and inode. `candidate(parts)` selects file paths, and optional `descend(parts)` prunes directories. `identify(firstRow, parts)` returns minimal identity or null. `evidence(row, child)` returns minimal lifecycle evidence or null. The shared reader bounds directory and file work, checks containment, persists a private cursor and spools authenticated events. |
 | `loginCwd` | `loginCwd(stateDir)` returns a folder | Where the login pane starts. |
@@ -161,7 +167,7 @@ The service must learn when a turn finishes. A machine half provides exactly one
 a half with `hookEvent` requires the manifest's `hook.payload` (`stdin` or `last-arg`), and a
 `turnPoller` tool must have no `hook` field at all.
 
-The hook path is the same for every hook-driven tool. The tool's own config (or a launch
+The tool's own config (or a launch
 settings file) runs `machine/hook.sh <cli> <session>`. `hook.sh` needs `WHEELCHAIR_SESSION_TOKEN`
 (it exits 0 without one) and execs `machine/lib/hook-in.js` with its arguments. `hook-in.js`
 loads only the manifest and follows the manifest `hook` field:
@@ -169,6 +175,7 @@ loads only the manifest and follows the manifest `hook` field:
 | Field | Meaning |
 |---|---|
 | `hook.payload` | `stdin` reads stdin to the end; `last-arg` takes the last argument and never reads stdin (a Codex-style notify). Required for a hook-driven tool. |
+| `hook.structuredStop` | Enables `machine/hook.sh <cli> <session> --structured-stop` as a distinct stdin and local-spool invocation. Defaults to false. |
 | `hook.sessionFromEnv` | If true, a missing session argument falls back to `WHEELCHAIR_SESSION_NAME`, and with neither the hook exits 0. Defaults to false. |
 | `hook.timing` | Optional `{ eventField, events }` for hook timing diagnostics: `eventField` names the raw payload field holding the native event label, and `events` maps each instrumented native event label to the array of valid translated event types. |
 
@@ -176,17 +183,25 @@ It then posts through `machine/lib/hook-post.js`, which runs the connector's `ho
 arguments because account folders and tool config files of running sessions point at it, and
 it must stay bash 3.2 compatible.
 
+New supported interactive Codex starts and account-switch resumes have a separate
+structured Stop invocation on the same executable. Codex receives the declaration and
+the exact hook's trust state as launch flags. The bridge reads JSON from stdin, saves
+the observation to a private local spool, and exits successfully without waiting for a
+request. The machine admits the observation and verifies the originating rollout’s
+terminal record before it prepares a completion. Codex retains control of policy and
+trust for other hooks. Legacy Codex notify and other connectors use their existing paths.
+
 ## Hub half (`hub.js`)
 
 | Member | Signature | When the hub calls it |
 |---|---|---|
 | `parseChat` | `parseChat(raw, thread, sessionName)` returns chat items | Rendering a session's transcript in a thread. Turns the tool's transcript text into the shared item shape; `connectors/hub-common.js` has the helpers. |
 | `readReport` | `readReport(raw, payload)` returns `{ text, settled }` | Picking reviewer or verifier report text on delivery, and when the hub renders a thread. `settled: false` means the transcript has not caught up with the hook yet (Pi, when the entry named by `payload.entry_id` is absent); the delivery loop retries on its usual schedule and stops on the first settled read. |
+| `managedTurnRecovery` (optional) | boolean (`false` when omitted) | Enables hub-side managed-turn recovery enrollment for regular thread leads using this connector. |
 
 Optional manifest `report.useHookText` (default true) says whether the reviewer/verifier delivery loop first takes the
 report text from the hook payload; Pi sets it false. The hub never loads `machine.js`; code
-the hub needs must be in the manifest or `hub.js`. There are no optional hub members
-(`OPTIONAL.hub` and every capability's `hub` list are empty).
+the hub needs must be in the manifest or `hub.js`. `OPTIONAL.hub` lists `managedTurnRecovery`.
 
 ## The manifest (`manifest.js`)
 
@@ -202,6 +217,7 @@ the type is checked only when present. Unless a default is stated below, an omit
 |---|---|---|
 | `cli` | string, the CLI and folder name | required |
 | `provider` | string, the stored provider id | required |
+| `leadRecoveryFallbackPattern` | anchored model pattern for the connector's usage-limit fallback. Its presence enables protected lead recovery. | optional |
 | `label` | string, short name used on pages | required |
 | `displayName` | string, full name used in prose | required |
 | `shortName` | string, machine-message name when it differs from `displayName` | defaulted: `displayName` |
@@ -299,7 +315,7 @@ general fallback.
 | `asideParentField` | string | Required with the `aside` capability; forbidden without it. |
 | `asideRequiresFullAccess` | boolean, default false | Requires Full access for aside turns; allowed only with the `aside` capability. |
 | `asideSeedContext` | boolean, default false | Seeds fresh asides with main-thread context; allowed only with the `aside` capability. |
-| `hook.payload`, `hook.sessionFromEnv`, `hook.timing` | see "How a turn ends" | |
+| `hook.payload`, `hook.structuredStop`, `hook.sessionFromEnv`, `hook.timing` | see "How a turn ends" | |
 | `login.killTarget` | `pane`, `session` or `name` | What the service kills to end a login. |
 | `login.isolatedNamedCredentials` | boolean | Whether managed named account folders isolate credentials for that connector; forbidden when `singleAccount` is true. |
 | `recoverRank` | number | Match order for the `recover` capability. Required (a number) when `capabilities.recover` is true, because the restart-recovery sort in `machine/service.js` uses it; otherwise optional (a number or `null`). |

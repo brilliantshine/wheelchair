@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Hub } = require('../app/hub.js');
+const { closeHttpServer } = require('../../test-support/http-teardown.js');
 const { api, card, close, event, machinePost, setup, thread } = require('./helpers/app.js');
 
 async function withContext(work, options = {}) {
@@ -71,8 +72,11 @@ test('an opened saved idea with a dead lead refuses uploads', async () => {
     const made = (await post(context, `/threads/${stub.id}/open`, {})).body;
     const hub = new Hub({ stateDir: context.state });
     context.machine.sessions.get(made.sessions[0].name).running = false;
-    await hub.init(); await hub.pollDead();
-    assert.equal((await upload(context, made.id)).status, 409);
+    await hub.init();
+    try {
+      await hub.pollDead();
+      assert.equal((await upload(context, made.id)).status, 409);
+    } finally { await hub.close(); }
   });
 });
 
@@ -133,12 +137,15 @@ test('restart context preserves a saved idea summary', async () => {
     const oldLead = made.sessions[0];
     const hub = new Hub({ stateDir: context.state });
     context.machine.sessions.get(oldLead.name).running = false;
-    await hub.init(); await hub.pollDead();
-    const restarted = await api(context, `/threads/${made.id}/restart`, { method: 'POST', body: {} });
-    const after = await hub.thread(made.id);
-    const message = after.sessions.find((s) => s.name === restarted.body.name).queue.find((m) => m.source === 'context').text;
-    const state = JSON.parse(message.replace(/^\[wc:context restart] Thread state:\n/, ''));
-    assert.equal(state.stub_summary, '(saved from the New thread screen)\nRestart idea');
+    await hub.init();
+    try {
+      await hub.pollDead();
+      const restarted = await api(context, `/threads/${made.id}/restart`, { method: 'POST', body: {} });
+      const after = await hub.thread(made.id);
+      const message = after.sessions.find((s) => s.name === restarted.body.name).queue.find((m) => m.source === 'context').text;
+      const state = JSON.parse(message.replace(/^\[wc:context restart] Thread state:\n/, ''));
+      assert.equal(state.stub_summary, '(saved from the New thread screen)\nRestart idea');
+    } finally { await hub.close(); }
   });
 });
 
@@ -159,16 +166,18 @@ test('saved idea placement survives opening and auto ideas stay eligible', async
   await withContext(async context => {
     const boards = require('../app/boards.js');
     const hub = new Hub({ stateDir: context.state }); await hub.init();
-    const placement = async id => boards.getThreadGroup(hub, await hub.thread(id));
-    const pinned = (await save(context, { message: 'Pinned', group: 'none' })).body;
-    let state = await placement(pinned.id); assert.deepEqual([state.group, state.group_explicit], [null, true]);
-    assert.equal((await post(context, `/threads/${pinned.id}/open`, {})).status, 200);
-    state = await placement(pinned.id); assert.deepEqual([state.group, state.group_explicit], [null, true]);
-    for (const files of [0, 1]) {
-      const made = (await save(context, { message: 'Auto', files })).body;
-      if (files) assert.equal((await attachments(context, made.id, { paths: ['/a'], done: true })).status, 200);
-      state = await placement(made.id); assert.deepEqual([state.group, state.group_explicit], [null, false]);
-    }
+    try {
+      const placement = async id => boards.getThreadGroup(hub, await hub.thread(id));
+      const pinned = (await save(context, { message: 'Pinned', group: 'none' })).body;
+      let state = await placement(pinned.id); assert.deepEqual([state.group, state.group_explicit], [null, true]);
+      assert.equal((await post(context, `/threads/${pinned.id}/open`, {})).status, 200);
+      state = await placement(pinned.id); assert.deepEqual([state.group, state.group_explicit], [null, true]);
+      for (const files of [0, 1]) {
+        const made = (await save(context, { message: 'Auto', files })).body;
+        if (files) assert.equal((await attachments(context, made.id, { paths: ['/a'], done: true })).status, 200);
+        state = await placement(made.id); assert.deepEqual([state.group, state.group_explicit], [null, false]);
+      }
+    } finally { await hub.close(); }
   });
 });
 
@@ -176,23 +185,25 @@ test('agent stub groups are validated and suggested without pinning', async () =
   await withContext(async context => {
     const boards = require('../app/boards.js');
     const hub = new Hub({ stateDir: context.state }); await hub.init();
-    const parent = await thread(context);
-    const group = (await boards.createGroup(hub, { machine: parent.machine, project: parent.project, name: 'Ideas' })).group;
-    const base = { kind: 'stub', title: 'Child', summary: 'Details', depends_on_parent: false };
-    for (const [ref, expected] of [['Ideas', group.id], [undefined, null]]) {
-      const result = await card(context, parent.id, parent.sessions[0].name, { ...base, ...(ref ? { group: ref } : {}) });
-      assert.equal(result.status, 202);
-      const board = await boards.getBoard(hub, { machine: parent.machine, project: parent.project });
-      const item = board.items.find(i => i.id === result.body.thread_id);
-      assert.ok(item); assert.deepEqual([item.lane, item.group, item.group_explicit], ['up_next', expected, false]);
-    }
-    const before = (await hub.allThreads()).length;
-    const missing = await card(context, parent.id, parent.sessions[0].name, { ...base, group: 'missing' });
-    assert.equal(missing.status, 422); assert.match(JSON.stringify(missing.body), /no such group/);
-    assert.equal((await hub.allThreads()).length, before);
-    const validate = require('../app/card.js').validate;
-    assert.equal(validate('stub', { ...base, group: 'Ideas', adds_to: parent.id }, 'lead').reason, 'group cannot be used with adds_to');
-    for (const group of ['none', 'UNGROUPED', 'x'.repeat(61)]) assert.equal(validate('stub', { ...base, group }, 'lead').ok, false);
+    try {
+      const parent = await thread(context);
+      const group = (await boards.createGroup(hub, { machine: parent.machine, project: parent.project, name: 'Ideas' })).group;
+      const base = { kind: 'stub', title: 'Child', summary: 'Details', depends_on_parent: false };
+      for (const [ref, expected] of [['Ideas', group.id], [undefined, null]]) {
+        const result = await card(context, parent.id, parent.sessions[0].name, { ...base, ...(ref ? { group: ref } : {}) });
+        assert.equal(result.status, 202);
+        const board = await boards.getBoard(hub, { machine: parent.machine, project: parent.project });
+        const item = board.items.find(i => i.id === result.body.thread_id);
+        assert.ok(item); assert.deepEqual([item.lane, item.group, item.group_explicit], ['up_next', expected, false]);
+      }
+      const before = (await hub.allThreads()).length;
+      const missing = await card(context, parent.id, parent.sessions[0].name, { ...base, group: 'missing' });
+      assert.equal(missing.status, 422); assert.match(JSON.stringify(missing.body), /no such group/);
+      assert.equal((await hub.allThreads()).length, before);
+      const validate = require('../app/card.js').validate;
+      assert.equal(validate('stub', { ...base, group: 'Ideas', adds_to: parent.id }, 'lead').reason, 'group cannot be used with adds_to');
+      for (const group of ['none', 'UNGROUPED', 'x'.repeat(61)]) assert.equal(validate('stub', { ...base, group }, 'lead').ok, false);
+    } finally { await hub.close(); }
   });
 });
 
@@ -288,7 +299,7 @@ async function startProxy(c, mode) {
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   await fs.writeFile(path.join(c.state, 'machines.json'), JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port: server.address().port, secret: c.machine.secret } }));
-  return { entered, release, close: () => new Promise(resolve => server.close(resolve)) };
+  return { entered, release, close: () => closeHttpServer(server) };
 }
 
 async function waitUntil(predicate) {
@@ -339,5 +350,51 @@ test('failed background HTTP startup does not fail saving or finalizing a stub',
       assert.equal(result.status, files ? 200 : 201);
       await Promise.race([proxy.entered, new Promise((_, reject) => setTimeout(() => reject(new Error('failed start not reached')), 5000))]);
     } finally { proxy.release(); await proxy.close(); }
+  });
+});
+
+test('held active HTTP request is disposed during machine and proxy fixture close', async () => {
+  await withContext(async (c) => {
+    const proxy = await startProxy(c, 'hold');
+    try {
+      let usageArrived;
+      const usageEntered = new Promise((resolve) => { usageArrived = resolve; });
+      c.machine.usageReply = async () => {
+        usageArrived();
+        return { status: 200, delay: 10_000 };
+      };
+      const heldReq = fetch(`http://127.0.0.1:${c.machine.port}/v1/usage`, {
+        method: 'POST',
+        headers: {
+          'x-wheelchair-machine-secret': c.machine.secret,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ account: 'a', cli: 'claude' }),
+      }).catch((error) => error);
+
+      const heldProxyReq = fetch(`http://127.0.0.1:${JSON.parse(await require('node:fs/promises').readFile(require('node:path').join(c.state, 'machines.json'), 'utf8')).hub.port}/v1/sessions`, {
+        method: 'POST',
+        headers: {
+          'x-wheelchair-machine-secret': c.machine.secret,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ name: 'wc-held-lead', role: 'lead', cli: 'claude', thread_id: 'held' }),
+      }).catch((error) => error);
+      await Promise.race([
+        Promise.all([usageEntered, proxy.entered]),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('held requests did not reach servers')), 5000)),
+      ]);
+
+      const start = Date.now();
+      await proxy.close();
+      await c.machine.stop();
+      assert.ok(Date.now() - start < 2000, 'fixture close should dispose held active HTTP requests promptly');
+      const [machineOutcome, proxyOutcome] = await Promise.all([heldReq, heldProxyReq]);
+      assert.ok(machineOutcome instanceof Error, 'held machine request should be disposed');
+      assert.ok(proxyOutcome instanceof Error, 'held proxy request should be disposed');
+    } finally {
+      proxy.release();
+      await proxy.close().catch(() => {});
+    }
   });
 });

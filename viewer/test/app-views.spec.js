@@ -557,6 +557,539 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await expect(page.getByRole('link', { name: 'Go to the question' })).toHaveAttribute('href','/wheelchair/app/thread?id=a#card-card1');
     });
 
+    test('live restart button appears only for eligible root leads including getting-ready leads', async ({ page }) => {
+      const worker = { name: 'wc-live-worker', role: 'worker', display_title: 'Build it', live: true, state: 'working', children: [] };
+      const internal = { kind: 'internal', key: 'int-1', title: 'Helper', status: 'working' };
+      const liveLead = { name: 'wc-live-lead', role: 'lead', display_title: 'Live work', live: true, state: 'working', children: [worker, internal] };
+      const startingLead = { name: 'wc-starting-lead', role: 'lead', display_title: 'Getting ready', live: true, status: 'starting', state: 'not-started', children: [] };
+      const waitingLead = { name: 'wc-waiting-lead', role: 'lead', display_title: 'Waiting slot', live: true, status: 'waiting', state: 'not-started', children: [] };
+      const assistantLead = { name: 'wc-asst-lead', role: 'lead', display_title: 'Assistant', live: true, state: 'idle', children: [] };
+      const archivedLead = { name: 'wc-arch-lead', role: 'lead', display_title: 'Archived', live: false, state: 'finished', children: [] };
+      const frozenLead = { name: 'wc-frozen-lead', role: 'lead', display_title: 'Frozen', live: true, state: 'idle', children: [] };
+      await page.route('**/api/agents', route => route.fulfill({
+        json: {
+          leads: [
+            { thread_id: 'live-ready', thread_title: 'Live work', lead_name: 'Alpha', project: 'proj', stage: 'building', restart_eligible: true, counts: { total: 3 }, session: liveLead, asides: [] },
+            { thread_id: 'getting-ready', thread_title: 'Getting ready', lead_name: 'Beta', project: 'proj', stage: 'idea', restart_eligible: true, counts: { total: 1 }, session: startingLead, asides: [] },
+            { thread_id: 'waiting-slot', thread_title: 'Waiting slot', lead_name: 'Gamma', project: 'proj', stage: 'idea', restart_eligible: false, counts: { total: 1 }, session: waitingLead, asides: [] },
+            { thread_id: 'assistant-conv', thread_title: 'Assistant', lead_name: 'Assistant', project: '', stage: 'idea', restart_eligible: false, counts: { total: 1 }, session: assistantLead, asides: [] },
+            { thread_id: 'frozen-thread', thread_title: 'Frozen', lead_name: 'Delta', project: 'proj', stage: 'idea', restart_eligible: false, counts: { total: 1 }, session: frozenLead, asides: [] },
+            { thread_id: 'archived-pkg', thread_title: 'Archived', lead_name: 'Epsilon', project: 'proj', archived: true, restart_eligible: false, package_items: [], counts: { total: 1 }, session: archivedLead, asides: [] },
+          ],
+          machines: [],
+        },
+      }));
+
+      await openPage(page, context, '/app/agents?lead=live-ready&agent=wc-live-lead');
+      await expect(page.locator('#agents-side').getByRole('button', { name: 'Restart lead' })).toBeVisible();
+      await openPage(page, context, '/app/agents?lead=live-ready&agent=wc-live-worker');
+      await expect(page.locator('#agents-side')).toContainText('Build it');
+      await expect(page.locator('#agents-side').getByRole('button', { name: 'Restart lead' })).toHaveCount(0);
+      await openPage(page, context, '/app/agents?lead=live-ready&internal=int-1');
+      await expect(page.locator('#agents-side')).toContainText('Helper');
+      await expect(page.locator('#agents-side').getByRole('button', { name: 'Restart lead' })).toHaveCount(0);
+      await openPage(page, context, '/app/agents?lead=getting-ready&agent=wc-starting-lead');
+      await expect(page.locator('#agents-side').getByRole('button', { name: 'Restart lead' })).toBeVisible();
+      await openPage(page, context, '/app/agents?lead=waiting-slot&agent=wc-waiting-lead');
+      await expect(page.locator('#agents-side').getByRole('button', { name: 'Restart lead' })).toHaveCount(0);
+      await openPage(page, context, '/app/agents?lead=assistant-conv&agent=wc-asst-lead');
+      await expect(page.locator('#agents-side').getByRole('button', { name: 'Restart lead' })).toHaveCount(0);
+      await openPage(page, context, '/app/agents?lead=frozen-thread&agent=wc-frozen-lead');
+      await expect(page.locator('#agents-side').getByRole('button', { name: 'Restart lead' })).toHaveCount(0);
+      await openPage(page, context, '/app/agents?lead=archived-pkg&agent=wc-arch-lead');
+      await expect(page.locator('#agents-side').getByRole('button', { name: 'Restart lead' })).toHaveCount(0);
+    });
+
+    test('live restart confirms before posting, cancels cleanly, and prevents repeat submission', async ({ page }) => {
+      let currentLead = { name: 'wc-a-lead', role: 'lead', display_title: 'A thread', live: true, state: 'working', model: 'model-a', children: [] };
+      let restartOutcome = null;
+      await page.route('**/api/agents', route => route.fulfill({
+        json: {
+          leads: [{ thread_id: 'a', thread_title: 'A thread', lead_name: 'Alpha', project: 'project-a', stage: 'building', restart_eligible: true, restart: restartOutcome, counts: { total: 1 }, session: currentLead, asides: [] }],
+          machines: [],
+        },
+      }));
+      const posts = [];
+      let releasePost;
+      const postGate = new Promise(resolve => { releasePost = resolve; });
+      await page.route('**/api/threads/a/restart', async route => {
+        const body = route.request().postDataJSON();
+        posts.push(body);
+        await postGate;
+        currentLead = { name: 'wc-a-lead-2', role: 'lead', display_title: 'A thread', live: true, state: 'idle', model: 'model-b', effort: 'medium', account_name: 'acct-2', children: [] };
+        restartOutcome = { attempt_id: body.attempt_id, expected_lead: body.expected_lead, state: 'succeeded', replacement: 'wc-a-lead-2' };
+        await route.fulfill({ status: 201, json: restartOutcome });
+      });
+
+      await openPage(page, context, '/app/agents?lead=a&agent=wc-a-lead');
+      await page.locator('#agents-side').getByRole('button', { name: 'Restart lead' }).click();
+      const confirm = page.locator('.agents-restart-confirm');
+      await expect(confirm).toBeVisible();
+      await expect(confirm).toContainText('ends the current turn');
+      await confirm.getByRole('button', { name: 'Cancel' }).click();
+      await expect(confirm).toHaveCount(0);
+      expect(posts).toHaveLength(0);
+
+      await page.locator('#agents-side').getByRole('button', { name: 'Restart lead' }).click();
+      await page.locator('.agents-restart-confirm').getByRole('button', { name: 'Confirm restart' }).click();
+      await expect.poll(() => posts.length).toBe(1);
+      expect(posts[0].expected_lead).toBe('wc-a-lead');
+      expect(typeof posts[0].attempt_id).toBe('string');
+      expect(posts[0].attempt_id.length).toBeGreaterThan(0);
+
+      const busyBtn = page.locator('#agents-side').getByRole('button', { name: 'Restarting…' });
+      await expect(busyBtn).toBeDisabled();
+      await expect(page.locator('.agents-restart-status')).toHaveText('Restarting lead…');
+      await busyBtn.click({ force: true });
+      expect(posts).toHaveLength(1);
+
+      releasePost();
+      await expect(page).toHaveURL(/agent=wc-a-lead-2/);
+      await expect(page.locator('#agents-side')).toContainText('model-b · medium');
+      await expect(page.locator('#agents-side')).toContainText('Account: acct-2');
+      await noSideScroll(page);
+    });
+
+    test('live restart selects waiting replacement after pending poll and retries lost POST by same attempt', async ({ page }) => {
+      let currentLead = { name: 'wc-a-lead', role: 'lead', display_title: 'A thread', live: true, state: 'working', children: [] };
+      let restartOutcome = null;
+      let agentPolls = 0;
+      await page.route('**/api/agents', route => {
+        agentPolls++;
+        if (restartOutcome?.state === 'pending' && !restartOutcome.replacement && agentPolls >= 2) {
+          currentLead = { name: 'wc-a-lead-2', role: 'lead', display_title: 'A thread', live: true, state: 'waiting', waiting_on: { label: 'Waiting for account slot' }, children: [] };
+          restartOutcome = { attempt_id: restartOutcome.attempt_id, expected_lead: 'wc-a-lead', state: 'pending', replacement: 'wc-a-lead-2' };
+        } else if (restartOutcome?.state === 'pending' && agentPolls >= 4) {
+          currentLead = { name: 'wc-a-lead-2', role: 'lead', display_title: 'A thread', live: true, state: 'working', children: [] };
+          restartOutcome = { attempt_id: restartOutcome.attempt_id, expected_lead: 'wc-a-lead', state: 'succeeded', replacement: 'wc-a-lead-2' };
+        }
+        return route.fulfill({
+          json: {
+            leads: [{ thread_id: 'a', thread_title: 'A thread', lead_name: 'Alpha', project: 'project-a', stage: 'building', restart_eligible: true, restart: restartOutcome, counts: { total: 1 }, session: currentLead, asides: [] }],
+            machines: [],
+          },
+        });
+      });
+      await page.route('**/api/threads/a/restart', async route => {
+        const body = route.request().postDataJSON();
+        restartOutcome = { attempt_id: body.attempt_id, expected_lead: body.expected_lead, state: 'pending' };
+        await route.fulfill({ status: 202, json: restartOutcome });
+      });
+
+      await openPage(page, context, '/app/agents?lead=a&agent=wc-a-lead');
+      await page.locator('#agents-side').getByRole('button', { name: 'Restart lead' }).click();
+      await page.locator('.agents-restart-confirm').getByRole('button', { name: 'Confirm restart' }).click();
+      await expect(page.locator('.agents-restart-status')).toHaveText('Restarting lead…');
+      await expect(page).toHaveURL(/agent=wc-a-lead-2/, { timeout: 15000 });
+      await expect(page.locator('#agents-side')).toContainText('Waiting for account slot');
+      await expect(page.locator('#agents-side')).toContainText('Working', { timeout: 15000 });
+
+      // Lost POST responses: poll first (ignore mismatched attempt), wait a poll delay before retrying with exact same attempt_id and expected_lead.
+      await page.unroute('**/api/agents');
+      await page.unroute('**/api/threads/a/restart');
+      let lead2 = { name: 'wc-b-lead', role: 'lead', display_title: 'B thread', live: true, state: 'working', children: [] };
+      let bOutcome = { attempt_id: 'other-attempt', expected_lead: 'wc-b-lead', state: 'failed', error: 'Wrong attempt error', recovery: true };
+      const retryPosts = [];
+      const retryTimes = [];
+      let pollsB = 0;
+      await page.route('**/api/agents', route => {
+        pollsB++;
+        return route.fulfill({
+          json: {
+            leads: [{ thread_id: 'b', thread_title: 'B thread', lead_name: 'Beta', project: 'project-b', stage: 'building', restart_eligible: true, restart: bOutcome, counts: { total: 1 }, session: lead2, asides: [] }],
+            machines: [],
+          },
+        });
+      });
+      await page.route('**/api/threads/b/restart', async route => {
+        const body = route.request().postDataJSON();
+        retryPosts.push(body);
+        retryTimes.push(Date.now());
+        if (retryPosts.length <= 2) {
+          await route.abort('failed');
+          return;
+        }
+        lead2 = { name: 'wc-b-lead-2', role: 'lead', display_title: 'B thread', live: true, state: 'idle', children: [] };
+        bOutcome = { attempt_id: body.attempt_id, expected_lead: body.expected_lead, state: 'succeeded', replacement: 'wc-b-lead-2' };
+        await route.fulfill({ status: 201, json: bOutcome });
+      });
+
+      await openPage(page, context, '/app/agents?lead=b&agent=wc-b-lead');
+      const pollsBeforeClick = pollsB;
+      await page.locator('#agents-side').getByRole('button', { name: 'Restart lead' }).click();
+      await page.locator('.agents-restart-confirm').getByRole('button', { name: 'Confirm restart' }).click();
+      await expect.poll(() => retryPosts.length, { timeout: 15000 }).toBe(3);
+      expect(pollsB).toBeGreaterThan(pollsBeforeClick);
+      expect(retryTimes[1] - retryTimes[0]).toBeGreaterThanOrEqual(750);
+      expect(retryTimes[2] - retryTimes[1]).toBeGreaterThanOrEqual(750);
+      expect(retryPosts[1]).toEqual(retryPosts[0]);
+      expect(retryPosts[2]).toEqual(retryPosts[0]);
+      await expect(page.locator('.agents-restart-error')).toHaveCount(0);
+      await expect(page).toHaveURL(/agent=wc-b-lead-2/);
+    });
+
+    test('live restart respects user selection changes while pending', async ({ page }) => {
+      const worker = { name: 'wc-a-worker', role: 'worker', display_title: 'Worker task', live: true, state: 'working', children: [] };
+      let lead = { name: 'wc-a-lead', role: 'lead', display_title: 'A thread', live: true, state: 'working', children: [worker] };
+      await page.route('**/api/agents', route => route.fulfill({
+        json: {
+          leads: [{ thread_id: 'a', thread_title: 'A thread', lead_name: 'Alpha', project: 'project-a', stage: 'building', restart_eligible: true, counts: { total: 2 }, session: lead, asides: [] }],
+          machines: [],
+        },
+      }));
+      let releasePost;
+      const postGate = new Promise(resolve => { releasePost = resolve; });
+      await page.route('**/api/threads/a/restart', async route => {
+        const body = route.request().postDataJSON();
+        await postGate;
+        lead = { name: 'wc-a-lead-2', role: 'lead', display_title: 'A thread', live: true, state: 'idle', children: [worker] };
+        await route.fulfill({ status: 201, json: { attempt_id: body.attempt_id, expected_lead: body.expected_lead, state: 'succeeded', replacement: 'wc-a-lead-2' } });
+      });
+
+      await openPage(page, context, '/app/agents?lead=a&agent=wc-a-lead');
+      await page.locator('#agents-side').getByRole('button', { name: 'Restart lead' }).click();
+      await page.locator('.agents-restart-confirm').getByRole('button', { name: 'Confirm restart' }).click();
+      await expect(page.locator('.agents-restart-status')).toHaveText('Restarting lead…');
+
+      if (label === 'phone') await page.getByRole('button', { name: '‹ Alpha' }).click();
+      await page.locator('[data-session="wc-a-worker"]').click();
+      await expect(page).toHaveURL(/agent=wc-a-worker/);
+      await expect(page.locator('#agents-side')).toContainText('Worker task');
+
+      releasePost();
+      await expect.poll(() => page.locator('[data-session="wc-a-lead-2"]').count()).toBe(1);
+      await expect(page).toHaveURL(/agent=wc-a-worker/);
+      await expect(page.locator('#agents-side')).toContainText('Worker task');
+    });
+
+    test('live restart keeps failure and recovery link visible across refresh and refreshes on stale 409', async ({ page }) => {
+      let lead = { name: 'wc-a-lead', role: 'lead', display_title: 'A thread', live: true, state: 'working', children: [] };
+      let eligible = true;
+      let restartOutcome = null;
+      await page.route('**/api/agents', route => route.fulfill({
+        json: {
+          leads: [{ thread_id: 'a', thread_title: 'A thread', lead_name: 'Alpha', project: 'project-a', stage: 'building', restart_eligible: eligible, restart: restartOutcome, counts: { total: 1 }, session: lead, asides: [] }],
+          machines: [],
+        },
+      }));
+      await page.route('**/api/threads/a/restart', async route => {
+        const body = route.request().postDataJSON();
+        // Old lead disappears from tree after stopping and replacement fails.
+        lead = { name: 'wc-a-lead-stopped', role: 'lead', display_title: 'A thread', live: false, state: 'finished', children: [] };
+        eligible = false;
+        restartOutcome = { attempt_id: body.attempt_id, expected_lead: body.expected_lead, state: 'failed', error: 'Replacement could not start: no accounts', recovery: true };
+        await route.fulfill({ status: 200, json: restartOutcome });
+      });
+
+      await openPage(page, context, '/app/agents?lead=a&agent=wc-a-lead');
+      await page.locator('#agents-side').getByRole('button', { name: 'Restart lead' }).click();
+      await page.locator('.agents-restart-confirm').getByRole('button', { name: 'Confirm restart' }).click();
+      await expect(page.locator('.agents-restart-error')).toHaveText('Replacement could not start: no accounts');
+      const link = page.locator('.agents-restart-recovery');
+      await expect(link).toHaveAttribute('href', '/wheelchair/app/thread?id=a');
+      await page.waitForTimeout(5500);
+      await expect(page.locator('.agents-restart-error')).toHaveText('Replacement could not start: no accounts');
+      await expect(link).toBeVisible();
+
+      // Stale 409 refreshes so the old selection does not encourage restarting the wrong session.
+      await page.unroute('**/api/agents');
+      await page.unroute('**/api/threads/a/restart');
+      let leadB = { name: 'wc-b-lead', role: 'lead', display_title: 'B thread', live: true, state: 'working', children: [] };
+      await page.route('**/api/agents', route => route.fulfill({
+        json: {
+          leads: [{ thread_id: 'b', thread_title: 'B thread', lead_name: 'Beta', project: 'project-b', stage: 'building', restart_eligible: true, counts: { total: 1 }, session: leadB, asides: [] }],
+          machines: [],
+        },
+      }));
+      await page.route('**/api/threads/b/restart', async route => {
+        leadB = { name: 'wc-b-lead-2', role: 'lead', display_title: 'B thread', live: true, state: 'idle', children: [] };
+        await route.fulfill({ status: 409, json: { error: 'lead changed' } });
+      });
+      await openPage(page, context, '/app/agents?lead=b&agent=wc-b-lead');
+      await page.locator('#agents-side').getByRole('button', { name: 'Restart lead' }).click();
+      await page.locator('.agents-restart-confirm').getByRole('button', { name: 'Confirm restart' }).click();
+      await expect(page.locator('.agents-restart-error')).toHaveText('lead changed');
+      await expect(page.locator('#agents-side').getByRole('button', { name: 'Restart lead' })).toHaveCount(0);
+      if (label === 'phone') await page.getByRole('button', { name: '‹ Beta' }).click();
+      await expect(page.locator('[data-session="wc-b-lead-2"]')).toBeVisible();
+    });
+
+    test('live restart preserves failure and recovery link across reload and ignores another tab failure', async ({ page }) => {
+      let lead = { name: 'wc-a-lead', role: 'lead', display_title: 'A thread', live: true, state: 'working', children: [] };
+      let eligible = true;
+      let restartOutcome = null;
+      await page.route('**/api/agents', route => route.fulfill({
+        json: {
+          leads: [{ thread_id: 'a', thread_title: 'A thread', lead_name: 'Alpha', project: 'project-a', stage: 'building', restart_eligible: eligible, restart: restartOutcome, counts: { total: 1 }, session: lead, asides: [] }],
+          machines: [],
+        },
+      }));
+      await page.route('**/api/threads/a/restart', async route => {
+        const body = route.request().postDataJSON();
+        // Old lead disappears from tree after stopping and replacement fails.
+        lead = { name: 'wc-a-lead-stopped', role: 'lead', display_title: 'A thread', live: false, state: 'finished', children: [] };
+        eligible = false;
+        restartOutcome = { attempt_id: body.attempt_id, expected_lead: body.expected_lead, state: 'failed', error: 'Replacement could not start: no accounts', recovery: true };
+        await route.fulfill({ status: 200, json: restartOutcome });
+      });
+
+      await openPage(page, context, '/app/agents?lead=a&agent=wc-a-lead');
+      await page.locator('#agents-side').getByRole('button', { name: 'Restart lead' }).click();
+      await page.locator('.agents-restart-confirm').getByRole('button', { name: 'Confirm restart' }).click();
+      await expect(page.locator('.agents-restart-error')).toHaveText('Replacement could not start: no accounts');
+      await expect(page.locator('.agents-restart-recovery')).toHaveAttribute('href', '/wheelchair/app/thread?id=a');
+
+      await page.reload();
+      await expect(page.locator('.agents-restart-error')).toHaveText('Replacement could not start: no accounts');
+      await expect(page.locator('.agents-restart-recovery')).toHaveAttribute('href', '/wheelchair/app/thread?id=a');
+
+      const otherTab = await page.context().newPage();
+      try {
+        await otherTab.route('**/api/agents', route => route.fulfill({
+          json: {
+            leads: [{ thread_id: 'a', thread_title: 'A thread', lead_name: 'Alpha', project: 'project-a', stage: 'building', restart_eligible: eligible, restart: restartOutcome, counts: { total: 1 }, session: lead, asides: [] }],
+            machines: [],
+          },
+        }));
+        await openPage(otherTab, context, '/app/agents?lead=a&agent=wc-a-lead');
+        await expect(otherTab.locator('.agents-restart-error')).toHaveCount(0);
+        await expect(otherTab.locator('.agents-restart-recovery')).toHaveCount(0);
+      } finally {
+        await otherTab.unrouteAll({ behavior: 'ignoreErrors' });
+        await otherTab.close();
+      }
+    });
+
+    test('live restart reconciles pending outcome after reload, ignores unrelated attempt, and retries lost POST with same identity', async ({ page }) => {
+      let currentLead = { name: 'wc-a-lead', role: 'lead', display_title: 'A thread', live: true, state: 'working', children: [] };
+      let restartOutcome = null;
+      let postCount = 0;
+      let phase = 'before-reload';
+      await page.route('**/api/agents', route => {
+        if (phase === 'after-reload-pending') {
+          currentLead = { name: 'wc-a-lead-2', role: 'lead', display_title: 'A thread', live: true, state: 'waiting', waiting_on: { label: 'Waiting for account slot' }, children: [] };
+          restartOutcome = { attempt_id: restartOutcome.attempt_id, expected_lead: 'wc-a-lead', state: 'pending', replacement: 'wc-a-lead-2' };
+        } else if (phase === 'after-reload-succeeded') {
+          currentLead = { name: 'wc-a-lead-2', role: 'lead', display_title: 'A thread', live: true, state: 'working', children: [] };
+          restartOutcome = { attempt_id: restartOutcome.attempt_id, expected_lead: 'wc-a-lead', state: 'succeeded', replacement: 'wc-a-lead-2' };
+        }
+        return route.fulfill({
+          json: {
+            leads: [{ thread_id: 'a', thread_title: 'A thread', lead_name: 'Alpha', project: 'project-a', stage: 'building', restart_eligible: true, restart: restartOutcome, counts: { total: 1 }, session: currentLead, asides: [] }],
+            machines: [],
+          },
+        });
+      });
+      await page.route('**/api/threads/a/restart', async route => {
+        postCount++;
+        const body = route.request().postDataJSON();
+        restartOutcome = { attempt_id: body.attempt_id, expected_lead: body.expected_lead, state: 'pending' };
+        await route.fulfill({ status: 202, json: restartOutcome });
+      });
+
+      await openPage(page, context, '/app/agents?lead=a&agent=wc-a-lead');
+      await page.locator('#agents-side').getByRole('button', { name: 'Restart lead' }).click();
+      await page.locator('.agents-restart-confirm').getByRole('button', { name: 'Confirm restart' }).click();
+      await expect(page.locator('.agents-restart-status')).toHaveText('Restarting lead…');
+      expect(postCount).toBe(1);
+
+      phase = 'after-reload-pending';
+      await page.reload();
+      await expect(page).toHaveURL(/agent=wc-a-lead-2/);
+      await expect(page.locator('#agents-side')).toContainText('Waiting for account slot');
+      await expect(page.locator('.agents-restart-status')).toHaveText('Restarting lead…');
+      expect(postCount).toBe(1);
+
+      phase = 'after-reload-succeeded';
+      await expect(page.locator('#agents-side')).toContainText('Working', { timeout: 15000 });
+      await expect(page.locator('.agents-restart-status')).toHaveCount(0);
+      await page.reload();
+      await expect(page.locator('#agents-side')).toContainText('Working');
+      await expect(page.locator('.agents-restart-status')).toHaveCount(0);
+
+      // Lost POST across reload with an unrelated attempt in GET /api/agents.
+      await page.unroute('**/api/agents');
+      await page.unroute('**/api/threads/a/restart');
+      let leadB = { name: 'wc-b-lead', role: 'lead', display_title: 'B thread', live: true, state: 'working', children: [] };
+      let outcomeB = { attempt_id: 'other-attempt', expected_lead: 'wc-b-lead', state: 'failed', error: 'Wrong attempt error', recovery: true };
+      const postsB = [];
+      await page.route('**/api/agents', route => route.fulfill({
+        json: {
+          leads: [{ thread_id: 'b', thread_title: 'B thread', lead_name: 'Beta', project: 'project-b', stage: 'building', restart_eligible: true, restart: outcomeB, counts: { total: 1 }, session: leadB, asides: [] }],
+          machines: [],
+        },
+      }));
+      await page.route('**/api/threads/b/restart', async route => {
+        const body = route.request().postDataJSON();
+        postsB.push(body);
+        if (postsB.length === 1) {
+          await route.abort('failed');
+          return;
+        }
+        leadB = { name: 'wc-b-lead-2', role: 'lead', display_title: 'B thread', live: true, state: 'idle', children: [] };
+        outcomeB = { attempt_id: body.attempt_id, expected_lead: body.expected_lead, state: 'succeeded', replacement: 'wc-b-lead-2' };
+        await route.fulfill({ status: 201, json: outcomeB });
+      });
+
+      await openPage(page, context, '/app/agents?lead=b&agent=wc-b-lead');
+      await page.locator('#agents-side').getByRole('button', { name: 'Restart lead' }).click();
+      await page.locator('.agents-restart-confirm').getByRole('button', { name: 'Confirm restart' }).click();
+      await expect.poll(() => postsB.length).toBe(1);
+      await expect(page.locator('.agents-restart-error')).toHaveCount(0);
+
+      await page.reload();
+      await expect(page.locator('.agents-restart-error')).toHaveCount(0);
+      await expect.poll(() => postsB.length, { timeout: 15000 }).toBe(2);
+      expect(postsB[1]).toEqual(postsB[0]);
+      await expect(page).toHaveURL(/agent=wc-b-lead-2/);
+      await expect(page.locator('.agents-restart-error')).toHaveCount(0);
+    });
+
+    test('live restart recovers initiating tab from restart_history when a second tab supersedes latest outcome', async ({ page }) => {
+      let currentLead = {
+        name: 'wc-a-lead',
+        role: 'lead',
+        display_title: 'A thread',
+        live: true,
+        state: 'working',
+        children: [{ name: 'wc-a-worker-1', role: 'worker', display_title: 'Worker 1', live: true, state: 'working', children: [] }],
+      };
+      let restartOutcome = null;
+      let restartHistory = [];
+      let postsA = 0;
+      let phase = 'initial';
+
+      await page.route('**/api/agents', route => {
+        if (phase === 'superseded-success') {
+          currentLead = { name: 'wc-a-lead-3', role: 'lead', display_title: 'A thread', live: true, state: 'working', children: [] };
+        }
+        return route.fulfill({
+          json: {
+            leads: [{
+              thread_id: 'a',
+              thread_title: 'A thread',
+              lead_name: 'Alpha',
+              project: 'project-a',
+              stage: 'building',
+              restart_eligible: true,
+              restart: restartOutcome,
+              restart_history: restartHistory,
+              counts: { total: 1 },
+              session: currentLead,
+              asides: [],
+            }],
+            machines: [],
+          },
+        });
+      });
+
+      await page.route('**/api/threads/a/restart', async route => {
+        postsA++;
+        const body = route.request().postDataJSON();
+        restartOutcome = { attempt_id: body.attempt_id, expected_lead: body.expected_lead, state: 'pending' };
+        await route.fulfill({ status: 200, json: restartOutcome });
+      });
+
+      await openPage(page, context, '/app/agents?lead=a&agent=wc-a-lead');
+      await page.locator('#agents-side').getByRole('button', { name: 'Restart lead' }).click();
+      await page.locator('.agents-restart-confirm').getByRole('button', { name: 'Confirm restart' }).click();
+      await expect(page.locator('.agents-restart-status')).toHaveText('Restarting lead…');
+      expect(postsA).toBe(1);
+
+      // Before first tab's next poll, a second attempt completes and supersedes `restart`.
+      // First attempt's replacement (wc-a-lead-2) has also disappeared behind wc-a-lead-3.
+      const firstAttemptId = restartOutcome.attempt_id;
+      const firstHistory = { attempt_id: firstAttemptId, expected_lead: 'wc-a-lead', state: 'succeeded', replacement: 'wc-a-lead-2' };
+      const secondOutcome = { attempt_id: 'att-second-tab', expected_lead: 'wc-a-lead-2', state: 'succeeded', replacement: 'wc-a-lead-3' };
+      restartHistory = [firstHistory, secondOutcome];
+      restartOutcome = secondOutcome;
+      phase = 'superseded-success';
+
+      // First tab resolves its own attempt from restart_history without extra POSTs and without applying second outcome.
+      await expect(page.locator('.agents-restart-status')).toHaveCount(0, { timeout: 15000 });
+      await expect(page).toHaveURL(/agent=wc-a-lead-2/);
+      expect(page.url()).not.toContain('wc-a-lead-3');
+      expect(postsA).toBe(1);
+
+      // Verify user-selection guard and failed first attempt recovery across reload when superseded by second attempt.
+      await page.unroute('**/api/agents');
+      await page.unroute('**/api/threads/a/restart');
+      let leadB = {
+        name: 'wc-b-lead',
+        role: 'lead',
+        display_title: 'B thread',
+        live: true,
+        state: 'working',
+        children: [{ name: 'wc-b-worker-1', role: 'worker', display_title: 'Worker 1', live: true, state: 'working', children: [] }],
+      };
+      let outcomeB = null;
+      let historyB = [];
+      let postsB = 0;
+
+      await page.route('**/api/agents', route => route.fulfill({
+        json: {
+          leads: [{
+            thread_id: 'b',
+            thread_title: 'B thread',
+            lead_name: 'Beta',
+            project: 'project-b',
+            stage: 'building',
+            restart_eligible: true,
+            restart: outcomeB,
+            restart_history: historyB,
+            counts: { total: 1 },
+            session: leadB,
+            asides: [],
+          }],
+          machines: [],
+        },
+      }));
+      await page.route('**/api/threads/b/restart', async route => {
+        postsB++;
+        const body = route.request().postDataJSON();
+        outcomeB = { attempt_id: body.attempt_id, expected_lead: body.expected_lead, state: 'pending' };
+        await route.fulfill({ status: 200, json: outcomeB });
+      });
+
+      await openPage(page, context, '/app/agents?lead=b&agent=wc-b-lead');
+      await page.locator('#agents-side').getByRole('button', { name: 'Restart lead' }).click();
+      await page.locator('.agents-restart-confirm').getByRole('button', { name: 'Confirm restart' }).click();
+      await expect(page.locator('.agents-restart-status')).toHaveText('Restarting lead…');
+      expect(postsB).toBe(1);
+
+      // User changes selection to worker while pending; then first attempt fails and second attempt succeeds.
+      if (label === 'phone') await page.getByRole('button', { name: '‹ Beta' }).click();
+      await page.locator('[data-session="wc-b-worker-1"]').click();
+      await expect(page).toHaveURL(/agent=wc-b-worker-1/);
+
+      const firstBId = outcomeB.attempt_id;
+      const firstBFailed = { attempt_id: firstBId, expected_lead: 'wc-b-lead', state: 'failed', error: 'First attempt failed', recovery: true };
+      const secondBSucceeded = { attempt_id: 'att-b-2', expected_lead: 'wc-b-lead', state: 'succeeded', replacement: 'wc-b-lead-2' };
+      historyB = [firstBFailed, secondBSucceeded];
+      outcomeB = secondBSucceeded;
+      leadB = {
+        name: 'wc-b-lead-2',
+        role: 'lead',
+        display_title: 'B thread',
+        live: true,
+        state: 'working',
+        children: [{ name: 'wc-b-worker-1', role: 'worker', display_title: 'Worker 1', live: true, state: 'working', children: [] }],
+      };
+
+      // Selection remains on worker-1 (user selection guard intact), and reloading on expectedLead shows first attempt's error.
+      await expect.poll(() => page.evaluate(() => {
+        try { return JSON.parse(sessionStorage.getItem('wheelchair.agents.restartStates') || '{}')?.b?.phase || null; } catch { return null; }
+      }), { timeout: 15000 }).toBe('failed');
+      await expect(page).toHaveURL(/agent=wc-b-worker-1/);
+      expect(postsB).toBe(1);
+
+      await openPage(page, context, '/app/agents?lead=b&agent=wc-b-lead');
+      await page.reload();
+      await expect(page.locator('.agents-restart-error')).toHaveText('First attempt failed');
+      await expect(page.locator('.agents-restart-recovery')).toHaveCount(0);
+      expect(postsB).toBe(1);
+    });
+
     test('sessions URL redirects to Agents', async ({ page }) => {
       await openPage(page, context, '/app/sessions');
       await expect(page).toHaveURL(/\/app\/agents$/);
@@ -774,7 +1307,7 @@ test('discovery refresh rejects superseded results and retries failures', async 
   const held = new Promise(resolve => { release = resolve; });
   await page.route('**/api/sessions', r => r.fulfill({ json: [{ machine: 'hub', hub: true, reachable: true, sessions: [] }, { machine: 'off', reachable: false, sessions: [] }] }));
   await page.route('**/api/settings/revision', r => r.fulfill({ json: { settings: `boot:${revision}` } }));
-  await page.route('**/api/settings', r => r.fulfill({ json: { settings_revision: `boot:${revision}`, saved_dirs: [], project_verification: {}, default_project_folder: revision === 1 ? '/old' : '/new' } }));
+  await page.route('**/api/settings/projects', r => r.fulfill({ json: { settings_revision: `boot:${revision}`, saved_dirs: [], project_verification: {}, default_project_folder: revision === 1 ? '/old' : '/new' } }));
   await page.route('**/api/new-thread*', async r => {
     expect(new URL(r.request().url()).searchParams.get('machine')).toBe('hub');
     const n = ++calls;
@@ -805,7 +1338,7 @@ test('settings snapshots reconcile saved projects in revision order', async ({ p
   const held = new Promise(resolve => { release = resolve; });
   await page.route('**/api/sessions', r => r.fulfill({ json: [{ machine: 'hub', hub: true, reachable: false, sessions: [] }] }));
   await page.route('**/api/settings/revision', r => r.fulfill({ json: { settings: `boot:${revision}` } }));
-  await page.route('**/api/settings', async r => {
+  await page.route('**/api/settings/projects', async r => {
     const n = ++calls;
     if (n === 2) await held;
     const seq = n === 1 ? 1 : n === 2 ? 2 : 3;
@@ -833,7 +1366,7 @@ test('a sidebar selection made during a sessions failure normalizes when the hub
   let online = false;
   const reads = [];
   await page.route('**/api/sessions', r => online ? r.fulfill({ json: [{ machine: 'hearth', hub: true, reachable: true, sessions: [] }] }) : r.abort());
-  await page.route('**/api/settings', r => r.fulfill({ json: { settings_revision: 'boot:1', saved_dirs: [{ machine: 'hearth', path: '/recovery', name: 'recovery' }], project_verification: {} } }));
+  await page.route('**/api/settings/projects', r => r.fulfill({ json: { settings_revision: 'boot:1', saved_dirs: [{ machine: 'hearth', path: '/recovery', name: 'recovery' }], project_verification: {} } }));
   await page.route('**/api/new-thread*', r => r.fulfill({ json: { found: [{ path: '/recovery' }], previous: [] } }));
   await page.route('**/api/project-tools/read', r => { reads.push(r.request().postDataJSON()); return r.fulfill({ status: 500, json: { error: 'fixture' } }); });
   await openPage(page, context, '/app/projects');
@@ -856,7 +1389,7 @@ test('Projects sidebar merges entries that differ only by a trailing slash', asy
   await page.route('**/api/sessions', r => r.fulfill({ json: [{ machine: 'Daybreak', hub: true, reachable: true, sessions: [] }] }));
   await page.route('**/api/threads*', r => r.fulfill({ json: { threads: [{ id: 't1', machine: 'hub', project: '/home/gleam/Projects/wheelchair/', slug: 's1', archived: false, sessions: [] }] } }));
   await page.route('**/api/features', r => r.fulfill({ json: { idea: [{ id: 't1', project: '/home/gleam/Projects/wheelchair/', slug: 's1', status: 'idea' }], planning: [], review: [], building: [], verifying: [], done: [], needs: [] } }));
-  await page.route('**/api/settings', r => r.fulfill({ json: { settings_revision: 'boot:1', saved_dirs: [{ machine: 'hub', path: '/home/gleam/Projects/wheelchair', name: '' }], project_verification: {}, default_project_folder: '/home/gleam/Projects' } }));
+  await page.route('**/api/settings/projects', r => r.fulfill({ json: { settings_revision: 'boot:1', saved_dirs: [{ machine: 'hub', path: '/home/gleam/Projects/wheelchair', name: '' }], project_verification: {}, default_project_folder: '/home/gleam/Projects' } }));
   await page.route('**/api/new-thread*', r => r.fulfill({ json: { found: [{ name: 'wheelchair', path: '/home/gleam/Projects/wheelchair' }], previous: ['/home/gleam/Projects/wheelchair/'] } }));
   await openPage(page, context, '/app/projects?machine=hub&project=%2Fhome%2Fgleam%2FProjects%2Fwheelchair%2F');
   const rows = page.locator('#side-projects button[data-path]');
@@ -913,7 +1446,7 @@ test.describe('feature pipeline', () => {
 
   async function mockPipeline(page, { projects, getThreads, getFeatures, onFeatures, waitForThreads }) {
     await page.route('**/api/sessions', r => r.fulfill({ json: [{ machine: 'hub', hub: true, reachable: true, sessions: [] }] }));
-    await page.route('**/api/settings', r => r.fulfill({
+    await page.route('**/api/settings/projects', r => r.fulfill({
       json: {
         settings_revision: 'boot:1',
         saved_dirs: projects.map(p => ({ machine: 'hub', path: p.path, name: p.name })),
@@ -1309,5 +1842,513 @@ test.describe('feature pipeline', () => {
     await expect(page.locator('#stages-wrap')).toBeHidden();
     await expect(page.locator('#empty')).toBeVisible();
     await expect(page.locator('#features-heading')).toBeFocused();
+  });
+});
+
+test.describe('Agents sidebar collapse', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  function makeAgentsPayload({ leadId = 'lead-a', titleSuffix = '', pkgTitle = 'Package item 1', pkgState = 'open', pkgStage = 'building', includePkgItem = true } = {}) {
+    const internal = { kind: 'internal', key: 'int-1', title: 'Internal helper', status: 'working', started_at: new Date(Date.now() - 120000).toISOString() };
+    const worker = { name: `${leadId}-worker`, role: 'worker', display_title: `Worker${titleSuffix}`, live: true, state: 'working', children: [internal] };
+    const coord = { name: `${leadId}-coord`, role: 'lead', display_title: `Lead${titleSuffix}`, live: true, state: 'working', children: [worker] };
+    const leads = [
+      {
+        thread_id: leadId,
+        thread_title: `Thread ${leadId}`,
+        lead_name: 'Alpha',
+        project: 'proj-a',
+        stage: 'building',
+        counts: { total: 3, working: 2 },
+        session: coord,
+        asides: [],
+        question_paths: [[`${leadId}-worker`, `${leadId}-coord`]],
+      },
+      {
+        thread_id: 'lead-b',
+        thread_title: 'Thread B',
+        lead_name: 'Beta',
+        project: 'proj-b',
+        stage: 'planning',
+        counts: { total: 1, working: 1 },
+        session: { name: 'lead-b-coord', role: 'lead', display_title: 'Beta lead', live: true, state: 'working', children: [] },
+        asides: [],
+      },
+    ];
+    if (includePkgItem !== null) {
+      leads.unshift({
+        thread_id: 'pkg-1',
+        thread_title: 'Package Coordinator',
+        lead_name: 'Coordinator',
+        project: 'proj-pkg',
+        stage: 'building',
+        counts: { total: 1, working: 1 },
+        session: { name: 'pkg-coord', role: 'lead', display_title: 'Coordinator', live: true, state: 'working', children: [] },
+        package_items: includePkgItem ? [{ item_id: 'item-1', title: pkgTitle, state: pkgState, stage: pkgStage, thread_id: 'member-1', archived: false, lead_name: 'Member 1' }] : [],
+        asides: [],
+      });
+    }
+    return { leads, machines: [] };
+  }
+
+  async function assertReachable(page, locator, label, hoverFirst = null) {
+    if (hoverFirst) await hoverFirst.hover();
+    await locator.click({ trial: true });
+    const hit = await locator.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return Boolean(top && (top === el || el.contains(top)));
+    });
+    expect(hit, `${label} should be topmost at its center`).toBe(true);
+  }
+  async function clickEdgeTab(edge, tab) {
+    await edge.hover();
+    await tab.click();
+  }
+
+  test('fresh desktop open, independent toggles, divider/outer hover, keyboard, selection preservation, and reload independence', async ({ page }) => {
+    const payload = makeAgentsPayload({ includePkgItem: null });
+    await page.route('**/api/agents', route => route.fulfill({ json: payload }));
+    await openPage(page, context, '/app/agents?lead=lead-a');
+
+    const list = page.locator('#agents-list');
+    const side = page.locator('#agents-side');
+    const main = page.locator('.agents-main');
+    const listEdge = page.locator('.agents-edge-list');
+    const sideEdge = page.locator('.agents-edge-side');
+    const listTab = page.locator('#agents-list-collapse');
+    const sideTab = page.locator('#agents-side-collapse');
+
+    await expect(list).toBeVisible();
+    await expect(side).toBeVisible();
+    await expect(listTab).toHaveAttribute('aria-controls', 'agents-list');
+    await expect(listTab).toHaveAttribute('aria-expanded', 'true');
+    await expect(listTab).toHaveAttribute('aria-label', 'Hide the leads list');
+    await expect(listTab).toHaveAttribute('title', 'Hide the leads list');
+    await expect(sideTab).toHaveAttribute('aria-controls', 'agents-side');
+    await expect(sideTab).toHaveAttribute('aria-expanded', 'true');
+    await expect(sideTab).toHaveAttribute('aria-label', 'Hide the agent details panel');
+    await expect(sideTab).toHaveAttribute('title', 'Hide the agent details panel');
+    expect(await listTab.evaluate(el => Boolean(el.closest('#agents')))).toBe(false);
+    expect(await sideTab.evaluate(el => Boolean(el.closest('#agents')))).toBe(false);
+
+    // Select an agent and tag the tree DOM node to verify toggles do not re-render.
+    await page.locator('[data-session="lead-a-worker"]').click();
+    await expect(side).toContainText('Worker');
+    await page.locator('.agents-tree').evaluate(el => { el.__sameTree = true; });
+
+    // Hover at each rendered divider and verify tab alignment.
+    await page.mouse.move(600, 500);
+    await expect(listTab).toHaveCSS('opacity', '0');
+    await expect(sideTab).toHaveCSS('opacity', '0');
+    const listBox = await list.boundingBox();
+    const sideBox = await side.boundingBox();
+    const listTabBox = await listTab.boundingBox();
+    const sideTabBox = await sideTab.boundingBox();
+    expect(Math.abs(listTabBox.x - (listBox.x + listBox.width + 4))).toBeLessThanOrEqual(1);
+    expect(Math.abs((sideTabBox.x + sideTabBox.width) - (sideBox.x - 4))).toBeLessThanOrEqual(1);
+
+    await page.mouse.move(listBox.x + listBox.width, listTabBox.y + listTabBox.height / 2);
+    await expect(listTab).toHaveCSS('opacity', '1');
+    await page.mouse.move(sideBox.x, sideTabBox.y + sideTabBox.height / 2);
+    await expect(sideTab).toHaveCSS('opacity', '1');
+
+    // Toggle left closed independently; tree grows, selection and DOM preserved.
+    const initialMainWidth = (await main.boundingBox()).width;
+    await clickEdgeTab(listEdge, listTab);
+    await expect(list).toBeHidden();
+    await expect(side).toBeVisible();
+    await expect(listEdge).toHaveClass(/is-collapsed/);
+    await expect(listTab).toHaveAttribute('aria-expanded', 'false');
+    await expect(listTab).toHaveAttribute('aria-label', 'Show the leads list');
+    expect((await main.boundingBox()).width - initialMainWidth).toBeGreaterThan(200);
+    expect(await page.locator('.agents-tree').evaluate(el => el.__sameTree)).toBe(true);
+
+    // Outer left edge hover reveals collapsed left tab.
+    await page.mouse.move(600, 500);
+    await expect(listTab).toHaveCSS('opacity', '0');
+    await page.mouse.move(4, listTabBox.y + listTabBox.height / 2);
+    await expect(listTab).toHaveCSS('opacity', '1');
+
+    // Toggle right closed too; both closed, tree grows again, selection preserved.
+    const oneClosedWidth = (await main.boundingBox()).width;
+    await page.mouse.move(sideBox.x, sideTabBox.y + sideTabBox.height / 2);
+    await sideTab.click();
+    await expect(list).toBeHidden();
+    await expect(side).toBeHidden();
+    await expect(sideEdge).toHaveClass(/is-collapsed/);
+    await expect(sideTab).toHaveAttribute('aria-expanded', 'false');
+    expect((await main.boundingBox()).width - oneClosedWidth).toBeGreaterThan(300);
+
+    // Outer right edge hover reveals collapsed right tab.
+    await page.mouse.move(600, 500);
+    await expect(sideTab).toHaveCSS('opacity', '0');
+    await page.mouse.move(1276, sideTabBox.y + sideTabBox.height / 2);
+    await expect(sideTab).toHaveCSS('opacity', '1');
+
+    // Keyboard Tab focus, :focus-visible outline, Enter and Space activation.
+    await page.locator('#app-nav a').last().focus();
+    for (let i = 0; i < 10; i++) {
+      await page.keyboard.press('Tab');
+      if (!(await page.evaluate(() => document.activeElement.closest('#app-nav')))) break;
+    }
+    await expect(listTab).toBeFocused();
+    expect(await listTab.evaluate(el => el.matches(':focus-visible'))).toBe(true);
+    expect(await listTab.evaluate(el => getComputedStyle(el).outlineStyle)).not.toBe('none');
+    await page.keyboard.press('Enter');
+    await expect(list).toBeVisible();
+    await expect(side).toBeHidden();
+
+    // Select Internal node while details pane is closed, then reopen via keyboard Space.
+    await page.locator('[data-internal="int-1"]').click();
+    await expect(page).toHaveURL(/internal=int-1/);
+    await sideTab.focus();
+    await page.keyboard.press('Space');
+    await expect(side).toBeVisible();
+    await expect(side).toContainText('Internal helper');
+
+    // Re-collapse right, check storage independence and reload persistence.
+    await page.keyboard.press('Space');
+    await expect(side).toBeHidden();
+    expect(await page.evaluate(() => ({
+      aList: localStorage.getItem('wheelchair.agents.listCollapsed'),
+      aSide: localStorage.getItem('wheelchair.agents.sideCollapsed'),
+      tList: localStorage.getItem('wheelchair.listCollapsed'),
+      tSide: localStorage.getItem('wheelchair.sideCollapsed'),
+      pSide: localStorage.getItem('wheelchair.projects.sideCollapsed'),
+    }))).toEqual({ aList: '0', aSide: '1', tList: null, tSide: null, pSide: null });
+
+    await page.reload();
+    await expect(list).toBeVisible();
+    await expect(side).toBeHidden();
+    await expect(page).toHaveURL(/internal=int-1/);
+    await sideTab.focus();
+    await page.keyboard.press('Enter');
+    await expect(side).toContainText('Internal helper');
+  });
+
+  test('narrow breakpoint 900/899 preserves saved state and updates tree zoom/controls immediately before next poll', async ({ page }) => {
+    const payload = makeAgentsPayload({ includePkgItem: null });
+    let agentPolls = 0;
+    await page.route('**/api/agents', async route => {
+      agentPolls++;
+      await route.fulfill({ json: payload });
+    });
+    await openPage(page, context, '/app/agents?lead=lead-a');
+    await expect(page.locator('#agents-list')).toBeVisible();
+
+    // Collapse both on desktop.
+    await clickEdgeTab(page.locator('.agents-edge-list'), page.locator('#agents-list-collapse'));
+    await clickEdgeTab(page.locator('.agents-edge-side'), page.locator('#agents-side-collapse'));
+    await expect(page.locator('#agents-list')).toBeHidden();
+    await expect(page.locator('#agents-side')).toBeHidden();
+
+    // Switch to 899px: narrow navigation active, preferences preserved.
+    await page.setViewportSize({ width: 899, height: 800 });
+    await expect(page.locator('.agents-edge-list')).toBeHidden();
+    await expect(page.locator('.agents-edge-side')).toBeHidden();
+    await expect(page.locator('.agents-toolbar')).toBeHidden();
+    await expect(page.locator('.agents-main')).toBeVisible();
+    await page.getByRole('button', { name: '‹ Leads' }).click();
+    await expect(page.locator('#agents-list')).toBeVisible();
+    await page.locator('.agents-entry', { hasText: 'Alpha' }).click();
+    await expect(page.locator('.agents-main')).toBeVisible();
+
+    // Return to 900px: saved closed state recovers.
+    await page.setViewportSize({ width: 900, height: 800 });
+    await expect(page.locator('#agents-list')).toBeHidden();
+    await expect(page.locator('#agents-side')).toBeHidden();
+    await expect(page.locator('.agents-toolbar')).toBeVisible();
+
+    // Reopen both, zoom in to 125%, then cross 900 -> 899 -> 900 before any new poll.
+    await clickEdgeTab(page.locator('.agents-edge-list'), page.locator('#agents-list-collapse'));
+    await clickEdgeTab(page.locator('.agents-edge-side'), page.locator('#agents-side-collapse'));
+    const pollsBefore = agentPolls;
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    await expect(page.locator('.agents-zoom')).toHaveText('125%');
+    expect(await page.locator('.agents-sizer > .agents-branch').evaluate(el => el.style.transform)).toContain('scale(1.25)');
+
+    await page.setViewportSize({ width: 899, height: 800 });
+    await expect(page.locator('.agents-toolbar')).toBeHidden();
+    await expect.poll(() => page.locator('.agents-sizer > .agents-branch').evaluate(el => el.style.transform)).toBe('');
+    await expect.poll(() => page.locator('.agents-sizer').evaluate(el => el.style.width)).toBe('');
+
+    await page.setViewportSize({ width: 900, height: 800 });
+    await expect(page.locator('.agents-toolbar')).toBeVisible();
+    await expect(page.locator('.agents-zoom')).toHaveText('125%');
+    await expect.poll(() => page.locator('.agents-sizer > .agents-branch').evaluate(el => el.style.transform)).toContain('scale(1.25)');
+    expect(agentPolls).toBe(pollsBefore);
+
+    // Also test loading at 899px and crossing to 900px before any new poll.
+    await page.setViewportSize({ width: 899, height: 800 });
+    await openPage(page, context, '/app/agents?lead=lead-a');
+    await expect(page.locator('.agents-tree')).toBeVisible();
+    await expect(page.locator('[data-session="lead-a-worker"]')).toBeVisible();
+    await expect(page.locator('.agents-toolbar')).toBeHidden();
+    const pollsAtNarrowLoad = agentPolls;
+    await page.setViewportSize({ width: 900, height: 800 });
+    await expect(page.locator('.agents-toolbar')).toBeVisible();
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    await expect(page.locator('.agents-zoom')).toHaveText('125%');
+    expect(agentPolls).toBe(pollsAtNarrowLoad);
+  });
+
+  test('toggle focus and visibility survive a refreshed existing tree', async ({ page }) => {
+    let suffix = '';
+    await page.route('**/api/agents', route => route.fulfill({ json: makeAgentsPayload({ titleSuffix: suffix, includePkgItem: null }) }));
+    await openPage(page, context, '/app/agents?lead=lead-a');
+
+    const listTab = page.locator('#agents-list-collapse');
+    await listTab.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#agents-list')).toBeHidden();
+    await expect(listTab).toBeFocused();
+
+    suffix = ' v2';
+    const refreshed = page.waitForResponse(res => res.url().includes('/api/agents') && res.status() === 200);
+    await refreshed;
+    await expect(page.locator('[data-session="lead-a-worker"]')).toContainText('Worker v2');
+    await expect(listTab).toBeFocused();
+    await expect(page.locator('#agents-list')).toBeHidden();
+    await expect(listTab).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test('archived-only no-tree shows lead list with tabs hidden, then reapplies saved state on archived package selection', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('wheelchair.agents.listCollapsed', '1');
+      localStorage.setItem('wheelchair.agents.sideCollapsed', '1');
+    });
+    const archivedLead = {
+      thread_id: 'arch-pkg',
+      thread_title: 'Archived Package',
+      lead_name: 'Coordinator',
+      project: 'proj-arch',
+      archived: true,
+      archived_at: '2026-01-01T00:00:00Z',
+      counts: { total: 1 },
+      session: { name: 'arch-coord', role: 'lead', display_title: 'Archived Coord', live: false, state: 'finished', children: [] },
+      package_items: [{ item_id: 'arch-1', title: 'Archived Member', state: 'archived', thread_id: 'arch-m1', archived: true, lead_name: 'M1' }],
+      asides: [],
+    };
+    await page.route('**/api/agents', route => route.fulfill({ json: { leads: [archivedLead], machines: [] } }));
+    await openPage(page, context, '/app/agents');
+
+    await expect(page.locator('#agents-list')).toBeVisible();
+    await expect(page.locator('.agents-edge-list')).toBeHidden();
+    await expect(page.locator('.agents-edge-side')).toBeHidden();
+    await expect(page.locator('.agents-finished')).toContainText('Archived packages (1)');
+
+    await page.locator('.agents-finished summary').click();
+    await page.locator('.agents-finished .agents-entry').click();
+
+    await expect(page.locator('.agents-main')).toBeVisible();
+    await expect(page.locator('.agents-edge-list')).toBeVisible();
+    await expect(page.locator('.agents-edge-side')).toBeVisible();
+    await expect(page.locator('#agents-list')).toBeHidden();
+    await expect(page.locator('#agents-side')).toBeHidden();
+  });
+
+  test('terminal alignment, tall dock bounds across viewport resize and reload, and fullscreen tab hiding', async ({ page }) => {
+    await page.route('**/api/agents', route => route.fulfill({ json: makeAgentsPayload({ includePkgItem: null }) }));
+    await page.route('**/api/sessions/*/pane?*', route => route.fulfill({ json: { pane: 'ready' } }));
+    await openPage(page, context, '/app/agents?lead=lead-a');
+
+    await page.locator('[data-session="lead-a-worker"]').click();
+    await page.getByRole('button', { name: 'Open terminal' }).click();
+    const term = page.locator('#agents-terminal');
+    await expect(term).toBeVisible();
+
+    const listEdge = page.locator('.agents-edge-list');
+    const sideEdge = page.locator('.agents-edge-side');
+    const listTab = page.locator('#agents-list-collapse');
+    const sideTab = page.locator('#agents-side-collapse');
+    const closeBtn = page.locator('#agents-close');
+    const fullBtn = page.locator('#agents-full');
+    const popBtn = page.locator('#agents-pop');
+    const switchBtn = page.locator('#agents-terminal-switch .tv-switch');
+    const main = page.locator('.agents-main');
+
+    const assertWithinViewport = async (locator, vh, label) => {
+      const box = await locator.boundingBox();
+      expect(box, `${label} should have a bounding box`).toBeTruthy();
+      expect(box.y, `${label} top should be >= 0`).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height, `${label} bottom should be <= ${vh}`).toBeLessThanOrEqual(vh);
+    };
+
+    const assertTabsAndDock = async (vh, stage) => {
+      await assertReachable(page, listTab, `list tab ${stage}`, listEdge);
+      await assertReachable(page, sideTab, `side tab ${stage}`, sideEdge);
+      for (const [loc, name] of [[switchBtn, 'typing switch'], [fullBtn, 'full screen'], [popBtn, 'pop out'], [closeBtn, 'close']]) {
+        await assertReachable(page, loc, `terminal ${name} ${stage}`);
+        await assertWithinViewport(loc, vh, `terminal ${name} ${stage}`);
+      }
+      const termBox = await term.boundingBox();
+      const listTabBox = await listTab.boundingBox();
+      const sideTabBox = await sideTab.boundingBox();
+      expect(termBox.y).toBeGreaterThan(listTabBox.y + listTabBox.height);
+      expect(termBox.y).toBeGreaterThan(sideTabBox.y + sideTabBox.height);
+    };
+
+    // Left edge aligns with .agents-main when Leads open and goes to 0 when Leads closed.
+    expect((await term.boundingBox()).x).toBe((await main.boundingBox()).x);
+    await clickEdgeTab(listEdge, listTab);
+    await expect(term).toBeVisible();
+    expect((await term.boundingBox()).x).toBe((await main.boundingBox()).x);
+    await clickEdgeTab(sideEdge, sideTab);
+    await expect(term).toBeVisible();
+    expect((await term.boundingBox()).x).toBe((await main.boundingBox()).x);
+    await clickEdgeTab(listEdge, listTab);
+    await expect(term).toBeVisible();
+    expect((await term.boundingBox()).x).toBe((await main.boundingBox()).x);
+    await clickEdgeTab(sideEdge, sideTab);
+    await expect(page.locator('#agents-side')).toBeVisible();
+
+    // Drag terminal tall, verify tabs and terminal controls are reachable without overlap.
+    const resizeBar = page.locator('#agents-resize');
+    const rBox = await resizeBar.boundingBox();
+    await page.mouse.move(rBox.x + rBox.width / 2, rBox.y + rBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(rBox.x + rBox.width / 2, 10, { steps: 5 });
+    await page.mouse.up();
+
+    const savedTall = await page.evaluate(() => Number(localStorage.getItem('agents-terminal-height')));
+    expect(savedTall).toBeGreaterThan(450);
+
+    await assertTabsAndDock(800, 'after tall drag');
+
+    // Shorten viewport height to 480: displayed dock shrinks so tabs & controls remain reachable, saved preference retained.
+    await page.setViewportSize({ width: 1280, height: 480 });
+    await assertTabsAndDock(480, 'in 480 viewport');
+    expect(await page.evaluate(() => Number(localStorage.getItem('agents-terminal-height')))).toBe(savedTall);
+
+    // Reload in 480 viewport with tall saved preference.
+    await page.reload();
+    await page.locator('[data-session="lead-a-worker"]').click();
+    await page.getByRole('button', { name: 'Open terminal' }).click();
+    await assertTabsAndDock(480, 'after 480 reload');
+    expect(await page.evaluate(() => Number(localStorage.getItem('agents-terminal-height')))).toBe(savedTall);
+
+    // Shrink already-open tall dock to 1280x220, then reload at 1280x220, then grow back to 800px.
+    await page.setViewportSize({ width: 1280, height: 220 });
+    await assertTabsAndDock(220, 'in 220 viewport');
+    const shortGrip = await resizeBar.boundingBox();
+    await page.mouse.move(shortGrip.x + shortGrip.width / 2, shortGrip.y + shortGrip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(shortGrip.x + shortGrip.width / 2, shortGrip.y - 20, { steps: 3 });
+    await page.mouse.up();
+    expect(await page.evaluate(() => Number(localStorage.getItem('agents-terminal-height')))).toBe(savedTall);
+
+    await page.reload();
+    await page.locator('[data-session="lead-a-worker"]').click();
+    await page.getByRole('button', { name: 'Open terminal' }).click();
+    await assertTabsAndDock(220, 'after 220 reload');
+    expect(await page.evaluate(() => Number(localStorage.getItem('agents-terminal-height')))).toBe(savedTall);
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    expect((await term.boundingBox()).height).toBeGreaterThan(450);
+    expect(await page.evaluate(() => Number(localStorage.getItem('agents-terminal-height')))).toBe(savedTall);
+
+    // Fullscreen hides both tabs; exit restores them.
+    await fullBtn.click();
+    await expect(term).toHaveClass(/full/);
+    await expect(page.locator('.agents-edge-list')).toBeHidden();
+    await expect(page.locator('.agents-edge-side')).toBeHidden();
+
+    await page.keyboard.press('Escape');
+    await expect(term).not.toHaveClass(/full/);
+    await expect(page.locator('.agents-edge-list')).toBeVisible();
+    await expect(page.locator('.agents-edge-side')).toBeVisible();
+  });
+
+  test('package selection with closed details replaces agent selection, updates on poll, and keeps tree reachable on narrow default lead', async ({ page }) => {
+    let pkgTitle = 'Package item 1';
+    let pkgStage = 'building';
+    let includePkgItem = true;
+    await page.route('**/api/agents', route => route.fulfill({ json: makeAgentsPayload({ pkgTitle, pkgStage, includePkgItem }) }));
+    await openPage(page, context, '/app/agents');
+
+    // Select coordinator agent first, then close details pane.
+    await page.locator('[data-session="pkg-coord"]').click();
+    await expect(page).toHaveURL(/lead=pkg-1&agent=pkg-coord/);
+    await clickEdgeTab(page.locator('.agents-edge-side'), page.locator('#agents-side-collapse'));
+    await expect(page.locator('#agents-side')).toBeHidden();
+
+    // Select package item while details pane is closed; stale agent param cleared.
+    await page.locator('[data-package-item="item-1"]').click();
+    await expect(page).not.toHaveURL(/agent=/);
+    await expect(page).not.toHaveURL(/internal=/);
+
+    // Poll with updated package item details, then reopen details pane.
+    pkgTitle = 'Package item 1 updated';
+    pkgStage = 'verified';
+    await page.waitForResponse(res => res.url().includes('/api/agents') && res.status() === 200);
+    await clickEdgeTab(page.locator('.agents-edge-side'), page.locator('#agents-side-collapse'));
+    await expect(page.locator('#agents-side')).toBeVisible();
+    await expect(page.locator('#agents-side')).toContainText('Package item 1 updated');
+    await expect(page.locator('#agents-side')).toContainText('Verified');
+
+    // Narrow this same view, wait for a response, and confirm package selection and tree remain reachable.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForResponse(res => res.url().includes('/api/agents') && res.status() === 200);
+    await expect(page.locator('.agents-main')).toBeVisible();
+    await expect(page.locator('#agents-side')).toBeVisible();
+    await expect(page.locator('#agents-side')).toContainText('Package item 1 updated');
+    await expect(page.locator('#agents-side')).toContainText('Verified');
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    // Start fresh at /app/agents without initial lead query, select package item on default lead, then narrow and poll.
+    await openPage(page, context, '/app/agents');
+    await page.locator('[data-package-item="item-1"]').click();
+    await expect(page).toHaveURL(/\/app\/agents$/);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForResponse(res => res.url().includes('/api/agents') && res.status() === 200);
+    await expect(page).toHaveURL(/\/app\/agents$/);
+    await expect(page.locator('.agents-main')).toBeVisible();
+    await expect(page.locator('#agents-side')).toBeVisible();
+    await page.getByRole('button', { name: '‹ Leads' }).click();
+    await expect(page.locator('#agents-list')).toBeVisible();
+
+    // Return to desktop, select package item again, and verify clearing on item disappearance.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.locator('.agents-entry', { hasText: 'Coordinator' }).click();
+    await page.locator('[data-package-item="item-1"]').click();
+    await expect(page.locator('#agents-side')).toContainText('Package item 1 updated');
+    includePkgItem = false;
+    await page.waitForResponse(res => res.url().includes('/api/agents') && res.status() === 200);
+    await expect(page.locator('#agents-side')).toContainText('Select an agent to see details.');
+  });
+
+  test('wide touch-only reveal, hit-testing, touch activation, and reduced motion', async ({ browser }) => {
+    const touchCtx = await browser.newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true });
+    let page;
+    try {
+      page = await touchCtx.newPage();
+      await page.route('**/api/agents', route => route.fulfill({ json: makeAgentsPayload({ includePkgItem: null }) }));
+      await openPage(page, context, '/app/agents?lead=lead-a');
+
+      const media = await page.evaluate(() => ({
+        hoverNone: matchMedia('(hover: none)').matches,
+        coarse: matchMedia('(pointer: coarse)').matches,
+      }));
+      expect(media).toEqual({ hoverNone: true, coarse: true });
+
+      const listTab = page.locator('#agents-list-collapse');
+      const sideTab = page.locator('#agents-side-collapse');
+      await expect(listTab).toHaveCSS('opacity', '0.7');
+      await expect(sideTab).toHaveCSS('opacity', '0.7');
+      await assertReachable(page, listTab, 'touch list tab');
+      await assertReachable(page, sideTab, 'touch side tab');
+
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      expect(await listTab.evaluate(el => getComputedStyle(el).transitionDuration)).toMatch(/^0s$/);
+
+      await listTab.tap();
+      await expect(page.locator('#agents-list')).toBeHidden();
+      await sideTab.tap();
+      await expect(page.locator('#agents-side')).toBeHidden();
+    } finally {
+      if (page) await page.unrouteAll({ behavior: 'ignoreErrors' });
+      await touchCtx.close();
+    }
   });
 });

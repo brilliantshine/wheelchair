@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { freePort } = require('./server.js');
+const { closeHttpServer, trackHttpConnections } = require('../../../test-support/http-teardown.js');
 
 async function readBody(request) {
   const chunks = [];
@@ -18,12 +19,23 @@ function send(response, status, value) {
   response.end(JSON.stringify(value));
 }
 
+function waitDelay(ms, response) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => { cleanup(); resolve(); }, ms);
+    if (typeof timer.unref === 'function') timer.unref();
+    const cleanup = () => { clearTimeout(timer); response.removeListener('close', onClose); };
+    const onClose = () => { cleanup(); resolve(); };
+    response.once('close', onClose);
+  });
+}
+
 // Another tmux session on the machine, which the real service lists as unmanaged.
 const UNMANAGED = { name: 'other-shell', managed: false };
 
 async function startMachine(secret = 'machine-test-secret', options = {}) {
   const port = await freePort();
   const sessions = new Map();
+  const leadInputs = new Map();
   const calls = [];
   const status = {
     // The hub's own commit: this repo, the same checkout the test server runs from.
@@ -105,7 +117,8 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     }
     if (request.method === 'POST' && /^\/v1\/project-tools\/(read|save|remove-key|key-status)$/.test(url.pathname)) {
       const reply = projectToolsReplies[url.pathname.split('/').pop()] || { status: 200, body: {} };
-      if (reply.delay) await new Promise((resolve) => setTimeout(resolve, reply.delay));
+      if (reply.delay) await waitDelay(reply.delay, response);
+      if (response.destroyed || response.writableEnded) return;
       if (reply.raw !== undefined) { response.writeHead(reply.status || 200); return response.end(reply.raw); }
       return send(response, reply.status || 200, reply.body);
     }
@@ -123,11 +136,13 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     }
     if (request.method === 'POST' && url.pathname === '/v1/usage') {
       const reply = typeof usageReply === 'function' ? await usageReply(input) : usageReply;
-      if (reply.delay) await new Promise((resolve) => setTimeout(resolve, reply.delay));
+      if (reply.delay) await waitDelay(reply.delay, response);
+      if (response.destroyed || response.writableEnded) return;
       return send(response, reply.status || 200, reply.status && reply.status !== 200 ? { error: reply.error || 'usage failed' } : { reading: reply.reading || { account: input.account, five_hour: null, week: null } });
     }
     if (request.method === 'POST' && url.pathname === '/v1/project-lead/refresh') {
-      if (refreshDelay) await new Promise((resolve) => setTimeout(resolve, refreshDelay));
+      if (refreshDelay) await waitDelay(refreshDelay, response);
+      if (response.destroyed || response.writableEnded) return;
       return send(response, 200, { ok: true, commit: 'a'.repeat(40) });
     }
     if (request.method === 'POST' && url.pathname === '/v1/sessions') {
@@ -145,6 +160,36 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     if (request.method === 'GET' && url.pathname === '/v1/sessions') {
       if (!sessionsAvailable) return send(response, 503, { error: 'machine unavailable' });
       return send(response, 200, [...sessions.values(), UNMANAGED]);
+    }
+    if (url.pathname.startsWith('/v1/lead-input/')) {
+      const [, , , encodedName, action, inputId] = url.pathname.split('/');
+      const name = decodeURIComponent(encodedName);
+      const session = sessions.get(name);
+      const leadInput = leadInputs.get(name);
+      if (!session || !leadInput) return send(response, 404, { error: 'not found' });
+      if (request.method === 'GET' && action === undefined) return send(response, 200, leadInput.status);
+      if (request.method === 'GET' && action === 'receipts') {
+        const receipt = leadInput.receipts.get(decodeURIComponent(inputId));
+        return receipt ? send(response, 200, receipt) : send(response, 404, { error: 'receipt not found' });
+      }
+      if (request.method === 'POST' && action === 'submit') {
+        const prior = leadInput.receipts.get(input.id);
+        if (prior) return send(response, 200, prior);
+        if (leadInput.refuseBeforeInput) return send(response, 200, { id: input.id, disposition: 'no_effect', reason: 'composer_unfocused' });
+        if (!submitOk) return send(response, 503, { error: 'temporarily unavailable' });
+        session.submits ||= [];
+        session.submits.push(input.text);
+        const receipt = {
+          id: input.id,
+          disposition: 'accepted',
+          turn_id: leadInput.status.turn_id,
+          turn_state: 'active',
+          transcript_record: { uuid: `input-${session.submits.length}` },
+        };
+        leadInput.receipts.set(input.id, receipt);
+        return send(response, 200, receipt);
+      }
+      return send(response, 404, { error: 'not found' });
     }
     if (request.method === 'POST' && /\/submit$/.test(url.pathname)) {
       return submit(response, sessions, url, input, submitOk);
@@ -184,6 +229,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     }
     return send(response, 404, { error: 'not found' });
   });
+  trackHttpConnections(server);
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, '127.0.0.1', resolve);
@@ -203,7 +249,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     planReplies,
     get keptUploads() { return keptUploads; },
     set keptUploads(value) { keptUploads = value; },
-    projectToolsReplies, sharedKeysReplies, projectSetupReplies,
+    projectToolsReplies, sharedKeysReplies, projectSetupReplies, leadInputs,
     status,
     get dropNextStart() { return dropNextStart; },
     set dropNextStart(value) { dropNextStart = value === true ? 1 : Number(value) || 0; },
@@ -230,7 +276,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     get preview() { return preview; },
     set preview(value) { preview = { ...preview, ...value }; },
     reset() {
-      sessions.clear(); calls.length = 0; uploads.clear();
+      sessions.clear(); leadInputs.clear(); calls.length = 0; uploads.clear();
       for (const object of [status, handoffReplies, planReplies, projectToolsReplies, sharedKeysReplies, projectSetupReplies]) {
         for (const key of Object.keys(object)) delete object[key];
       }
@@ -243,7 +289,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
       preview = { ok: true, text: 'Previewed message.' };
     },
     async stop() {
-      await new Promise((resolve) => server.close(resolve));
+      await closeHttpServer(server);
     },
   };
 }

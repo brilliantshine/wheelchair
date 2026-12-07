@@ -7,10 +7,11 @@ const { isWindowsProgram } = require('./project-programs');
 const { KEY_NAME, isReserved } = require('./project-keys');
 const NAME_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const RESERVED = 'wheelchair-tools';
+const RESERVED_PRIVATE = 'wheelchair-private-tools';
 const object = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 function validateToolJson(folderName, value) {
   const bad = field => { const parts = field.split('.'); let parent = value; for (const part of parts.slice(0, -1)) parent = object(parent) ? parent[part] : undefined; const missing = !object(parent) || !Object.hasOwn(parent, parts.at(-1)); return { ok: false, reason: missing ? `tool.json is missing "${field}"` : `tool.json has an invalid "${field}"` }; };
-  if (!NAME_RE.test(folderName) || folderName === RESERVED) return bad('name');
+  if (!NAME_RE.test(folderName) || folderName === RESERVED || folderName === RESERVED_PRIVATE) return bad('name');
   if (!object(value)) return bad('name');
   if (value.name !== folderName) return bad('name');
   if (typeof value.description !== 'string' || !value.description.trim() || /[\r\n]/.test(value.description)) return bad('description');

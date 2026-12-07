@@ -131,3 +131,55 @@ Sandboxed Codex runs folder scripts and stdio servers inside Codex's sandbox, ke
 Codex keeps `.mcp.json` entries first, then tries folder entries one at a time (bridge first, then server tools by name). Any entry that would push the launch arguments over Codex's 64 KiB budget is left out and named on the problems card; later smaller entries can still fit.
 
 Codex sets the bridge's MCP call deadline to 260 seconds. Codex 0.172.0 defaults to 300 seconds per call for server tools. Claude Code 2.1.332 defaults to 100,000,000 ms per MCP call (it reads `MCP_TOOL_TIMEOUT`, in milliseconds), well above 260 seconds. Wheelchair sets the Antigravity bridge's `timeoutSeconds` to 260; Antigravity's default for server tools was not established.
+
+## Private HTTPS tools
+
+The Linux private credential service runs separately from the agent account. The administrator
+enrolls the trusted bookmark and owner sign-in as described in
+[private credential service setup](../secret-helper/README.md). Keep production credentials
+out of proposals, chat, tool arguments, shell commands and project files. The owner supplies a
+pasted value from the trusted page after inspecting the exact approved scope.
+
+A lead proposes a definition with `wc.js tool private-propose --file <path>`. The same
+preferred destination receives the credential for every operation in a definition. The
+`version` field describes the proposal format. The broker assigns the ID for a new definition.
+For a change, include `tool_id` and `base_revision` from the approval being changed.
+
+```json
+{
+  "version": 1,
+  "label": "Support requests",
+  "origin": "https://tickets.example.com",
+  "credential": { "type": "bearer" },
+  "operations": [
+    {
+      "id": "get_ticket",
+      "method": "GET",
+      "path": "/v1/tickets/{ticket}",
+      "arguments": {
+        "path": { "ticket": { "type": "string", "required": true } }
+      },
+      "response": [["ticket", "id"], ["ticket", "status"], ["labels", null, "name"]]
+    }
+  ]
+}
+```
+
+Use `{"type":"header","name":"X-API-Key"}` for a dedicated credential header. Declare named
+inputs under `path`, `query` and `body` using `string`, `integer`, `number` or `boolean`
+descriptors. Use `required` and optional `enum`, string `min_length` and `max_length`, or
+numeric `min` and `max`. Path parameters are required. Response paths are arrays of literal object keys
+and optional `null` array-element steps. Each selected value must be a JSON scalar. An empty
+selection returns status only. The owner approves this complete snapshot on the private page.
+
+Use `wc.js tool private-list` or the list tool under `wheelchair-private-tools` to discover
+current revisions and operation arguments. The lead can then send a `private_secret` card for
+that revision. After submission, call the listed operation with the MCP call tool or
+`wc.js tool private-call <tool_id> <revision> <operation_id> --input '{"path":{"ticket":"123"}}'`.
+Format API calls inside the documented request limits. A proposal is at most 64 KiB,
+an upstream response body is at most 1 MiB and an invocation has a 15-second deadline.
+The paste field accepts up to 8 KiB of Latin-1 text with no control bytes or leading or trailing whitespace.
+List again after a stale revision response. While a grant is active, any process with the
+configured machine UID can invoke its approved operations. The owner trusts the approved
+HTTPS destination to receive and handle the credential. Check the upstream result before
+retrying a call reported as having an unknown outcome.

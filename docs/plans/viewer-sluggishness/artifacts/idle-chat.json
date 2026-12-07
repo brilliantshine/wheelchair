@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "title": "What happens when an open chat checks for updates",
+  "source": "plan-proposal",
+  "source_detail": "docs/plans/viewer-sluggishness/PLAN.md, conditional chat requests",
+  "explanation": "Follow the unchanged path to see where a quiet chat skips the full response. The picture focuses on the browser request and leaves out prompt cleanup and aside retries.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "check",
+      "label": "Check for new messages, cards, and status",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": "viewer/app/chat.js",
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 140
+    },
+    {
+      "id": "new",
+      "label": "Send and show the updated chat",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "poll",
+      "label": "Ask whether the open chat has changed",
+      "kind": "step",
+      "exclusive": false,
+      "ref": "viewer/pages/thread.js",
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 0
+    },
+    {
+      "id": "same",
+      "label": "Keep the chat already on screen",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 280
+    }
+  ],
+  "edges": [
+    {
+      "id": "check-new",
+      "from": "check",
+      "to": "new",
+      "label": "the chat may have changed",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "check-same",
+      "from": "check",
+      "to": "same",
+      "label": "nothing changed",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "poll-check",
+      "from": "poll",
+      "to": "check",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

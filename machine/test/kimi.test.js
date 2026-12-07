@@ -230,7 +230,7 @@ test('launch rechecks the executable after worktree creation and uses that path'
     process.env.PATH = `${bin}:/usr/bin:/bin`;
     const machine = Object.create(MachineService.prototype);
     machine.tmpCleanup = createTmpCleanup({ tmpRoot: path.join(root, 'tmp') });
-    Object.assign(machine, { stateDir: root, config: { host: '127.0.0.1', port: 0 }, sessions: {}, cancelledStarts: new Set(), startingNames: new Map(), startingBranches: new Set() });
+    Object.assign(machine, { stateDir: root, config: { host: '127.0.0.1', port: 0 }, sessions: {}, cancelledStarts: new Set(), startingNames: new Map(), startingMeta: new Map(), startingBranches: new Set() });
     machine.persistSessions = async () => {}; machine.checkReady = async () => {};
     const input = { cli: 'kimi', role: 'worker', thread_id: 'test', token: 'token', role_prompt: 'rules' };
     const time = Date.now() / 1000;
@@ -291,7 +291,7 @@ test('service launch and login include absolute home and executable', async () =
     process.env.PATH = `${bin}:/usr/bin:/bin`; process.env.HOME = root; process.env.KIMI_CODE_HOME = path.relative(process.cwd(), fixture());
     const machine = Object.create(MachineService.prototype);
     machine.tmpCleanup = createTmpCleanup({ tmpRoot: path.join(root, 'tmp') });
-    Object.assign(machine, { stateDir: root, config: { host: '127.0.0.1', port: 0 }, sessions: {}, logins: {}, cancelledStarts: new Set(), startingNames: new Map(), startingBranches: new Set() });
+    Object.assign(machine, { stateDir: root, config: { host: '127.0.0.1', port: 0 }, sessions: {}, logins: {}, cancelledStarts: new Set(), startingNames: new Map(), startingMeta: new Map(), startingBranches: new Set() });
     machine.createWorktree = async () => ({ worktree: root });
     machine.persistSessions = async () => {}; machine.checkReady = async () => {};
     const input = { cli: 'kimi', role: 'worker', thread_id: 'test', token: 'token', brief: 'brief', role_prompt: 'rules', effort: 'medium', permission_mode: 'bypass' };
@@ -404,7 +404,7 @@ test('China-region login succeeds and result remains after pane disappears', () 
 
 test('start allocates the name passed to the role message', async () => {
   const machine = Object.create(MachineService.prototype);
-  Object.assign(machine, { sessions: {}, startingNames: new Map(), cancelledStarts: new Set() });
+  Object.assign(machine, { sessions: {}, startingNames: new Map(), startingMeta: new Map(), cancelledStarts: new Set() });
   machine.startNamed = async (input, name) => ({ name, pending_initial: kimi.firstMessage(input, '/prompt', name) });
   const session = await machine.start({ cli: 'kimi', role: 'worker', thread_id: 'allocated', token: 'token' });
   assert.match(session.pending_initial, /^\[wc:role\] Role: worker\nSession: wc-allocated-worker\n/);

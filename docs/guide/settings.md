@@ -12,13 +12,13 @@ Source: `viewer/app/settings.js:102`, `viewer/pages/settings.js:1370`, `viewer/p
 
 Yes. On the **Projects** page, open your project's Settings and choose **Verification default**: Full, Quick or Skip. Full is the default, and a thread can override it. See [review and verification](review-and-verification.md).
 
-Source: `viewer/pages/projects.html:105`, `viewer/pages/projects.html:106`, `viewer/pages/projects.html:107`, `viewer/pages/projects.js:603`, `viewer/pages/projects.js:637`, `viewer/app/settings.js:90`
+Source: `viewer/pages/projects.html:110`, `viewer/pages/projects.html:111`, `viewer/pages/projects.html:112`, `viewer/pages/projects.js:603`, `viewer/pages/projects.js:637`, `viewer/app/settings.js:90`
 
 ### Can I choose who reviews and checks work?
 
 Yes. Under **Models**, **Reviewers and checkers** lets you choose **Mix families**, which uses different AI providers for plan reviewers and the checker where available, or an available provider, a company supplying an AI service. If a selected family is unavailable, the app can fall back and report that.
 
-Source: `viewer/pages/settings.js:1243`, `viewer/pages/settings.js:1244`, `viewer/app/balancer.js:190`
+Source: `viewer/pages/settings.js:1243`, `viewer/pages/settings.js:1244`, `viewer/app/balancer.js:223`
 
 ### Can I set model tiers and escalation?
 
@@ -30,7 +30,7 @@ Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pa
 
 Yes. Under **Usage and balancing**, **Keep for leads (%)** sets a margin for the provider whose capacity is reserved for leads, and checkboxes select workers, reviewers, verifiers, mappers, designers and researchers to hold back when capacity falls below it. Both comparisons require a known future refill. With an estimate, Wheelchair compares the projected capacity left at refill with the margin. With too little evidence for an estimate, it compares the current capacity left with the margin. **Save for leads** changes which provider is tried first for sessions without a provider preference. Work can wait when every suitable account lacks room.
 
-Source: `viewer/pages/settings.js:13`, `viewer/pages/settings.js:2655`, `viewer/pages/settings.js:2761-2766`, `viewer/app/balancer.js:112`, `viewer/app/balancer.js:214`, `viewer/app/usage.js:220-221`
+Source: `viewer/pages/settings.js:13`, `viewer/pages/settings.js:2655`, `viewer/pages/settings.js:2761-2766`, `viewer/app/balancer.js:112`, `viewer/app/balancer.js:247`, `viewer/app/usage.js:222-223`
 
 ### How often will agents draw diagrams?
 
@@ -52,9 +52,9 @@ Source: `viewer/pages/settings.js:2137`, `viewer/pages/settings.js:2143`, `viewe
 
 ### Can I turn the assistant and project leads on or off?
 
-Yes. Use the separate **Personal assistant** and **Project leads** switches under **Assistant and project leads**. See [personal assistant and project lead](assistant-and-project-lead.md) for their scope.
+Yes. Use the separate **Personal assistant** and **Project leads** switches under **Assistant and project leads**. Turning a switch off starts stopping the running session, but that acknowledgment alone does not confirm the stop has finished. For a session with waiting messages or an inherited permission hold when you turn it off, wait for **Stop confirmed** in **Agents** before turning the switch back on and starting a replacement. Eligible queued messages stay with the original session while it remains live. See [personal assistant and project lead](assistant-and-project-lead.md) for their scope.
 
-Source: `viewer/pages/settings.js:1358`, `viewer/pages/settings.js:1361`
+Source: `viewer/pages/settings.js:1358`, `viewer/pages/settings.js:1361`, `viewer/app/project-lead.js:356`, `viewer/app/agents.js:190-212`, `viewer/pages/agents.js:267-270`
 
 ### Why did updating wheelchair stop with "Local uncommitted changes"?
 

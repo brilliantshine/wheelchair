@@ -141,3 +141,20 @@ test('login.isolatedNamedCredentials is validated and exposed only for isolated 
   single.login = { isolatedNamedCredentials: true };
   assert.throws(() => contract.validateManifest(single), /login\.isolatedNamedCredentials/);
 });
+
+test('leadInput group and observeTerminalState are optional and validated consistently', () => {
+  const leadMembers = ['leadInputComposer', 'leadInputBoundary', 'leadInputEvidence', 'leadInputTurn', 'leadInputCompletion'];
+  for (const m of leadMembers) assert.ok(contract.OPTIONAL.machine.includes(m));
+  assert.ok(contract.OPTIONAL.machine.includes('observeTerminalState'));
+
+  const piManifest = structuredClone(manifests.find(m => m.cli === 'pi'));
+  const piHalf = { ...connectors.machine('pi') };
+  assert.doesNotThrow(() => contract.validate(piManifest, 'machine', piHalf));
+  for (const m of leadMembers) assert.equal(m in piHalf, false);
+
+  assert.throws(() => contract.validate(piManifest, 'machine', { ...piHalf, leadInputComposer: () => ({}) }), /leadInput/);
+  assert.throws(() => contract.validate(piManifest, 'machine', { ...piHalf, observeTerminalState: 'not-a-fn' }), /observeTerminalState/);
+
+  const allLead = Object.fromEntries(leadMembers.map(m => [m, () => {}]));
+  assert.doesNotThrow(() => contract.validate(piManifest, 'machine', { ...piHalf, ...allLead, observeTerminalState: () => ({}) }));
+});

@@ -158,7 +158,7 @@ for (const cli of ['claude', 'codex', 'agy']) {
         assert.ok(command.includes(pluginRoot));
         entries = (await readJson(path.join(pluginRoot, '.agents/plugins/wheelchair-project/mcp_config.json'))).mcpServers;
       }
-      assert.deepEqual(Object.keys(entries), ['wheelchair-tools', 'server']);
+      assert.deepEqual(Object.keys(entries), process.platform === 'linux' ? ['wheelchair-tools', 'server', 'wheelchair-private-tools'] : ['wheelchair-tools', 'server']);
       assertEntry(entries['wheelchair-tools'], 'tool-bridge.js', f.worktree, script);
       assertEntry(entries.server, 'tool-launch.js', f.worktree, server);
     }
@@ -173,7 +173,7 @@ test('all invalid folder tools are reported without .mcp.json and clear on a cle
   await fs.writeFile(path.join(malformed, 'tool.json'), '{');
   await fs.unlink(path.join(missing, 'tool.json'));
   const bad = await f.start();
-  assert.doesNotMatch(await f.command(), /mcp_servers\.project_/);
+  assert.doesNotMatch(await f.command(), /mcp_servers\.project_(?!wheelchair-private-tools)/);
   assert.deepEqual(bad.project_tools.folder.map(line => line.names), [['malformed'], ['missing']]);
   assert.match(bad.project_tools.folder[0].text, /not JSON/i);
   assert.match(bad.project_tools.folder[1].text, /missing/);
@@ -199,6 +199,34 @@ test('Codex keeps .mcp.json entries when folder entries exceed the launch budget
   assert.ok(!command.includes('mcp_servers.project_wheelchair-tools'), 'the bridge should exceed the remaining budget');
   assert.deepEqual(session.project_tools.clis.codex.lines.map(line => line.names), [['wheelchair-tools']]);
   assert.match(session.project_tools.clis.codex.lines[0].text, /over Codex's launch size limit/);
+  if (process.platform === 'linux') {
+    assert.ok(command.includes('mcp_servers.project_wheelchair-private-tools.command='), 'private bridge must still fit');
+  }
+});
+
+test('Codex retains Linux wheelchair-private-tools when .mcp.json is near or over its launch budget', { skip: process.platform !== 'linux' }, async t => {
+  const f = await fixture(t);
+  await fs.writeFile(path.join(f.worktree, '.mcp.json'), JSON.stringify({
+    mcpServers: { existing: { command: process.execPath, args: ["'".repeat(16200)] } },
+  }));
+  const nearSession = await f.start();
+  const nearCommand = await f.command();
+  assert.ok(nearCommand.includes('mcp_servers.project_existing.command='));
+  assert.ok(nearCommand.includes('mcp_servers.project_wheelchair-private-tools.command='));
+  assert.ok(Buffer.byteLength(nearCommand, 'utf8') < 128 * 1024);
+  assert.deepEqual(nearSession.project_tools.clis.codex.lines, []);
+
+  await fs.writeFile(path.join(f.worktree, '.mcp.json'), JSON.stringify({
+    mcpServers: { existing: { command: process.execPath, args: ["'".repeat(16500)] } },
+  }));
+  const overSession = await f.start();
+  const overCommand = await f.command();
+  assert.ok(!overCommand.includes('mcp_servers.project_existing.command='));
+  assert.ok(overCommand.includes('mcp_servers.project_wheelchair-private-tools.command='));
+  assert.deepEqual(overSession.project_tools.clis.codex.lines, [{
+    names: ['existing'],
+    text: 'existing: skipped on Codex: .mcp.json is too large to pass on the command line',
+  }]);
 });
 
 test('sandboxed Codex registers folder entries with its account home', async t => {
@@ -226,7 +254,7 @@ test('sandboxed Codex skips Windows executables on WSL', async t => {
   }
   f.machine.win.detected = { wsl: true, mount };
   const session = await f.start({ mode: 'sandboxed' });
-  assert.doesNotMatch(await f.command(), /tool-(bridge|launch)\.js/);
+  assert.doesNotMatch(await f.command(), /(?:^|\/)tool-(bridge|launch)\.js/);
   assert.deepEqual(session.project_tools.folder.map(row => row.text), ['script', 'server'].map(name => `tool ${name}: skipped in sandboxed Codex (Windows programs cannot run inside Codex's Linux sandbox; set Codex to unrestricted in Settings to use it)`));
 });
 
@@ -235,7 +263,7 @@ test('reviewers and mappers get no folder tools', async t => {
   await putTool(f.worktree, 'script', 'Project script');
   for (const role of ['reviewer', 'mapper']) {
     const session = await f.start({ role });
-    assert.doesNotMatch(await f.command(), /mcp_servers\.project_/);
+    assert.doesNotMatch(await f.command(), /mcp_servers\.project_(?!wheelchair-private-tools)/);
     assert.equal(session.shared_tools, undefined);
   }
 });
@@ -251,7 +279,7 @@ test('.mcp.json entries win over a folder server and the script bridge', async t
   const session = await f.start();
   const command = await f.command();
   for (const name of names) assert.ok(command.includes(`mcp_servers.project_${name}.args=["original.js"]`));
-  assert.doesNotMatch(command, /tool-(bridge|launch)\.js/);
+  assert.doesNotMatch(command, /(?:^|\/)tool-(bridge|launch)\.js/);
   assert.deepEqual(session.project_tools.folder, names.map(name => ({
     names: [name], text: `tool ${name}: hidden by the .mcp.json server of the same name`,
   })));
@@ -436,7 +464,7 @@ test('Codex orders shared and project servers by name after the bridge', async t
   await f.start({ choice: remote.choice });
   const command = await f.command();
   const names = [...command.matchAll(/mcp_servers\.project_([^.]+)\.command=/g)].map(match => match[1]);
-  assert.deepEqual(names, ['wheelchair-tools', 'alpha', 'zeta']);
+  assert.deepEqual(names, process.platform === 'linux' ? ['wheelchair-tools', 'alpha', 'zeta', 'wheelchair-private-tools'] : ['wheelchair-tools', 'alpha', 'zeta']);
 });
 
 for (const step of ['ls-remote', 'fetch']) {
@@ -570,7 +598,7 @@ async function keyedTool(worktree, name, keys=['TOKEN'], kind='script') {
 test('keyed discovery omits missing keys and keeps secrets out of launch artifacts', async t => {
   const {projectIdentity,writeKeyStore}=require('../lib/project-keys'); const f=await fixture(t); git(f.worktree,'init');
   const dir=await keyedTool(f.worktree,'secret');
-  const missing=await f.start({cli:'claude'}); assert.ok(!missing.command.includes('--mcp-config')); assert.equal(missing.project_tools.folder[0].text,'tool secret needs key TOKEN, not set on this machine');
+  const missing=await f.start({cli:'claude'}); assert.equal((await f.config(missing))['wheelchair-tools'], undefined); assert.equal(missing.project_tools.folder[0].text,'tool secret needs key TOKEN, not set on this machine');
   const value='sentinelvalue123'; await writeKeyStore(f.stateDir,await projectIdentity(f.worktree),{set:{TOKEN:value}});
   for(const cli of ['claude','codex']) {
     const session=await f.start({cli}); const artifacts=[await f.command(),JSON.stringify(session.command),await fs.readFile(f.promptPath(session.name),'utf8')];
@@ -583,7 +611,7 @@ test('keyed discovery omits missing keys and keeps secrets out of launch artifac
 test('shared project uses shared store and missing shared tool identifies its source', async t => {
   const {writeSharedKeys}=require('../lib/shared-keys'); const f=await fixture(t); const remote=await sharedRepo(f);
   await keyedTool(remote.source,'shared'); await keyedTool(remote.source,'shared-server',['TOKEN'],'server'); git(remote.source,'add','.wheelchair'); git(remote.source,'commit','-m','keyed'); git(remote.source,'push','origin','main');
-  const missing=await f.start({cli:'claude',choice:remote.choice}); assert.equal(missing.project_tools.folder.find(line=>line.names?.includes('shared'))?.text,'shared tool shared needs key TOKEN, not set on this machine'); assert.equal(missing.project_tools.folder.find(line=>line.names?.includes('shared-server'))?.text,'shared tool shared-server needs key TOKEN, not set on this machine'); assert.ok(!missing.command.includes('--mcp-config'));
+  const missing=await f.start({cli:'claude',choice:remote.choice}); assert.equal(missing.project_tools.folder.find(line=>line.names?.includes('shared'))?.text,'shared tool shared needs key TOKEN, not set on this machine'); assert.equal(missing.project_tools.folder.find(line=>line.names?.includes('shared-server'))?.text,'shared tool shared-server needs key TOKEN, not set on this machine'); const missingConfig=await f.config(missing); assert.equal(missingConfig['wheelchair-tools'],undefined); assert.equal(missingConfig['shared-server'],undefined);
   git(f.worktree,'init'); git(f.worktree,'remote','add','origin',origin); git(f.worktree,'config',`url.file://${remote.bare}.insteadOf`,origin);
   const dir=await keyedTool(f.worktree,'own'); await writeSharedKeys(f.stateDir,{set:{TOKEN:'sharedvalue'}});
   const own=await f.start({cli:'claude',choice:remote.choice}); assert.equal(own.shared_tools.own,true);

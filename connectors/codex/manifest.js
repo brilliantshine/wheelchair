@@ -3,6 +3,7 @@ module.exports = {
   "login": { "isolatedNamedCredentials": true },
   "cli": "codex",
   "provider": "gpt",
+  "leadRecoveryFallbackPattern": "^(?:gpt-reserve|(?:.*[^a-z])?luna(?:[^a-z].*)?)$",
   "label": "GPT",
   "displayName": "Codex",
   "typesRoleMessage": true,
@@ -150,6 +151,7 @@ module.exports = {
   "asideParentField": "codex_thread_id",
   "hook": {
     "payload": "last-arg",
+    "structuredStop": true,
     "timing": {
       "eventField": "type",
       "events": {

@@ -11,7 +11,7 @@ const multi = require('./multi-repo.js');
 const completion = require('./completion-merges.js');
 const status = require('./status.js');
 const { truncateTitle } = require('./card.js');
-const { publicSession, startSession, newSessionName, deliver } = require('./sessions.js');
+const { publicSession, startSession, newSessionName, deliver, confirmOriginalStopped } = require('./sessions.js');
 const { check: readyCheck, same: sameReady } = require('./ready.js');
 
 const SAVED_IDEA = '(saved from the New thread screen)';
@@ -28,6 +28,7 @@ function defaultProjectTools() { return { boot: null, seq: 0, created_at: null, 
 function emptyThread(input) {
   return {
     id: newId(),
+    local_run_id: crypto.randomUUID(),
     project: input.project,
     machine: input.machine || 'hub',
     stub: false,
@@ -67,6 +68,16 @@ async function checkProject(hub, machine, project) {
 async function createThread(hub, input) {
   if (!input || typeof input.project !== 'string' || !input.project) {
     throw appError(400, 'project is required');
+  }
+  const { containsCredential } = require('../pages/credential-guard.js');
+  for (const key of ['message', 'title', '_assistant_title', 'context']) {
+    const val = input[key];
+    if (val !== undefined && val !== null) {
+      if (typeof val !== 'string') throw appError(400, `${key} must be a string`);
+      if (containsCredential(val)) {
+        throw appError(400, 'Remove the credential from your message before sending. Use a private secret request card instead.');
+      }
+    }
   }
   if (input.verification != null && input.verification !== '' && !require('./settings.js').VERIFICATION_LEVELS.includes(input.verification)) throw appError(400, 'invalid verification level');
   const isStub = input.stub === true;
@@ -235,6 +246,10 @@ function joinStubContext(text, attachments) {
 
 async function updateStub(hub, id, input) {
   if (!input || typeof input !== 'object' || typeof input.title !== 'string' || typeof input.context !== 'string') throw appError(400, 'title and context must be strings');
+  const { containsCredential } = require('../pages/credential-guard.js');
+  if (containsCredential(input.title) || containsCredential(input.context)) {
+    throw appError(400, 'Remove the credential from your saved idea before saving. Use a private secret request card instead.');
+  }
   if ((input.expected_title !== undefined && typeof input.expected_title !== 'string') || (input.expected_text !== undefined && typeof input.expected_text !== 'string')) throw appError(400, 'invalid expected stub state');
   const thread = await hub.thread(id);
   require('./handoff.js').refuseFrozen(hub, thread);
@@ -293,8 +308,119 @@ async function openStub(hub, id, input = {}) {
   return thread;
 }
 
+function isFirstImport(thread) {
+  return Boolean(
+    thread.imported
+    && !thread.sessions.some((session) => session.role === 'lead' && Object.hasOwn(session, 'first_message') && Date.parse(session.created_at) > Date.parse(thread.imported.at))
+  );
+}
+
+function buildRestartContext(thread, by, queued = []) {
+  const state = special(thread) ? {
+    thread: thread.id,
+    title: thread.project_lead ? thread.title : 'Personal assistant',
+    ...(thread.project_lead ? { project_lead: true } : { assistant: true }),
+  } : {
+    slug: thread.slug,
+    cards: thread.cards.filter((card) => !card.replaced).map((card) => {
+      if (card.kind !== 'private_secret' || !Object.hasOwn(card.data || {}, 'code')) return card;
+      const { code, ...data } = card.data;
+      return { ...card, data };
+    }),
+    pinned: thread.pinned,
+    card_kinds: Object.fromEntries(thread.cards.map((card) => [card.id, card.kind])),
+    ...((thread.stub && !thread.parent) ? { stub_summary: `${SAVED_IDEA}\n${thread.context}` } : thread.context ? { stub_summary: thread.context } : {}),
+    recent_messages: (thread.sent || [])
+      .filter((message) => message.source === 'user' || message.source === 'card')
+      .slice(-20)
+      .map(({ receipt_binding, transcript_record, ...message }) => message),
+  };
+  if (by === 'assistant') state.by = 'assistant';
+  const unacknowledged = queued.filter((message) => message.submit_id).map((message) => ({ id: message.id, at: message.at, text: message.text }));
+  if (!special(thread) && unacknowledged.length) {
+    state.may_have_reached_outgoing_lead = true;
+    state.unacknowledged_messages = unacknowledged;
+  }
+  const peerMessages = (thread.peer_log || []).filter(item => ['sent', 'received'].includes(item.direction) && (!thread.imported || Date.parse(item.at) > Date.parse(thread.imported.at))).slice(-20);
+  if (!special(thread) && peerMessages.length) state.cross_thread_messages = peerMessages;
+  if (thread.imported) state.import = { stage: thread.imported.stage, exported_at: thread.imported.exported_at, pr_url: thread.imported.pr_url, history: (thread.imported.history || []).slice(-50) };
+  const firstImport = isFirstImport(thread);
+  const packageContext = firstImport && thread.package_of && thread.package_of_info ? `\nPart of package ${thread.package_of_info.title}; your part: ${thread.package_of_info.item_title} — ${thread.package_of_info.scope}` : '';
+  return `[wc:context ${firstImport ? 'import' : 'restart'}] Thread state:\n${JSON.stringify(state)}${packageContext}`;
+}
+
+function queueTimestamp(entry) {
+  const parsed = Date.parse(entry?.at);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function mergeQueuesByHead(queues) {
+  const active = queues.map((queue) => (Array.isArray(queue) ? queue : [])).filter((queue) => queue.length > 0);
+  const cursors = new Array(active.length).fill(0);
+  const merged = [];
+  while (true) {
+    let bestQueue = -1;
+    let bestTime = Infinity;
+    for (let i = 0; i < active.length; i++) {
+      const idx = cursors[i];
+      if (idx >= active[i].length) continue;
+      const time = queueTimestamp(active[i][idx]);
+      if (bestQueue === -1 || time < bestTime) {
+        bestQueue = i;
+        bestTime = time;
+      }
+    }
+    if (bestQueue === -1) break;
+    merged.push(active[bestQueue][cursors[bestQueue]++]);
+  }
+  return merged;
+}
+
+function filterLeadQueueItems(thread, raw) {
+  return (Array.isArray(raw) ? raw : []).filter((message) => message.restart_context !== true && message.source !== 'context'
+    && (!special(thread) || (message.source !== 'card' && message.auto_group !== true)));
+}
+
+function endedLeadQueueItems(thread, session) {
+  const raw = (session.queue?.length ? session.queue : thread.queues?.[session.name]) || [];
+  return filterLeadQueueItems(thread, raw);
+}
+
+function migrateEndedLeadQueues(hub, thread, targetLead, by = null) {
+  const { hasInheritedPermissionHold } = require('./lead-input.js');
+  const endedLeads = thread.sessions.filter((session) => session.role === 'lead'
+    && !session.live && session.name !== targetLead.name && !hasInheritedPermissionHold(thread, session));
+  const endedLeadNames = new Set(endedLeads.map((session) => session.name));
+  const endedQueues = endedLeads.map((session) => endedLeadQueueItems(thread, session));
+  thread.queues ||= {};
+  for (const session of endedLeads) {
+    session.queue = [];
+    delete thread.queues[session.name];
+  }
+  for (const card of thread.cards) {
+    if (
+      card.kind === 'needs'
+      && ['Sessions ended', "The lead's turn failed"].includes(card.title)
+      && !card.answered
+      && (!card.session || endedLeadNames.has(card.session))
+    ) {
+      card.answered = true;
+    }
+  }
+  targetLead.queue ||= [];
+  const existingWithoutContext = targetLead.queue.filter((entry) => entry.restart_context !== true && entry.source !== 'context');
+  const allQueued = mergeQueuesByHead([...endedQueues, existingWithoutContext]);
+  const context = buildRestartContext(thread, by, allQueued);
+  const contextEntry = { id: crypto.randomUUID(), text: context, source: 'context', ...(isFirstImport(thread) ? {} : { restart_context: true }), at: new Date().toISOString() };
+  targetLead.queue = [contextEntry, ...allQueued];
+  thread.queues[targetLead.name] = targetLead.queue;
+  return { context, queued: allQueued };
+}
+
 async function restartLead(hub, id, by, options = {}) {
   const thread = await hub.thread(id);
+  const liveRestart = require('./live-restart.js');
+  if (liveRestart.isPending(thread)) throw appError(409, 'A lead restart is already in progress');
   if (!thread.assistant) await require('./settings.js').projectAdmission(hub, thread.machine, thread.project);
   if ((by === 'assistant' || thread.package_of) && thread.archived) throw appError(409, 'this thread is archived');
   require('./handoff.js').refuseFrozen(hub, thread);
@@ -303,49 +429,57 @@ async function restartLead(hub, id, by, options = {}) {
   if (liveLead) {
     throw appError(409, 'lead is still live');
   }
+  const leadInput = require('./lead-input.js');
+  const inheritedPermissionHolds = thread.sessions.filter((session) => leadInput.hasInheritedPermissionHold(thread, session)
+    && !liveRestart.isEndedRestartIdentity(thread, session.name));
+  for (const session of inheritedPermissionHolds) {
+    if (!(await confirmOriginalStopped(hub, thread, session))) {
+      throw appError(409, `cannot confirm ${session.name} stopped; try again`);
+    }
+  }
+  for (const session of inheritedPermissionHolds) {
+    liveRestart.closeSessionHolds(thread, session.name);
+  }
+  if (inheritedPermissionHolds.length) await hub.save(thread);
   if (thread.checkout_sha && thread.worktree) {
     try {
       const inspected = await hub.client.handoff(thread.machine, { action: 'inspect', thread_id: thread.id, project: thread.project, branch: `wc/${thread.id}`, head: thread.checkout_sha, slug: thread.slug, worktree: thread.worktree });
       if (inspected.worktree_exists === false) { thread.worktree = null; await hub.save(thread); }
     } catch {}
   }
-  const state = special(thread) ? {
-    thread: thread.id,
-    title: thread.project_lead ? thread.title : 'Personal assistant',
-    ...(thread.project_lead ? { project_lead: true } : { assistant: true }),
-  } : {
-    slug: thread.slug,
-    cards: thread.cards.filter((card) => !card.replaced),
-    pinned: thread.pinned,
-    card_kinds: Object.fromEntries(thread.cards.map((card) => [card.id, card.kind])),
-    ...((thread.stub && !thread.parent) ? { stub_summary: `${SAVED_IDEA}\n${thread.context}` } : thread.context ? { stub_summary: thread.context } : {}),
-    recent_messages: (thread.sent || [])
-      .filter((message) => message.source === 'user' || message.source === 'card')
-      .slice(-20),
-  };
-  if (by === 'assistant') state.by = 'assistant';
-  const peerMessages = (thread.peer_log || []).filter(item => ['sent', 'received'].includes(item.direction) && (!thread.imported || Date.parse(item.at) > Date.parse(thread.imported.at))).slice(-20);
-  if (!special(thread) && peerMessages.length) state.cross_thread_messages = peerMessages;
-  if (thread.imported) state.import = { stage: thread.imported.stage, exported_at: thread.imported.exported_at, pr_url: thread.imported.pr_url, history: (thread.imported.history || []).slice(-50) };
-  const firstImport = thread.imported && !thread.sessions.some((session) => session.role === 'lead' && Object.hasOwn(session, 'first_message') && Date.parse(session.created_at) > Date.parse(thread.imported.at));
-  const packageContext = firstImport && thread.package_of && thread.package_of_info ? `\nPart of package ${thread.package_of_info.title}; your part: ${thread.package_of_info.item_title} — ${thread.package_of_info.scope}` : '';
-  const context = `[wc:context ${firstImport ? 'import' : 'restart'}] Thread state:\n${JSON.stringify(state)}${packageContext}`;
   if (!special(thread) && thread.stub && !thread.sessions.length) await require('./boards.js').setThreadLane(hub, thread, (thread.package_of || by === 'assistant') ? 'up_next' : 'active');
   if (thread.imported) {
     const running = await hub.client.handoff(thread.machine, { action: 'running', thread_id: thread.id });
     const prefix = `wc-${thread.id}-lead`;
-    const names = (running.names || []).filter((name) => (name === prefix || /^-\d+$/.test(name.slice(prefix.length))) && name.startsWith(prefix) && !thread.sessions.some((session) => session.name === name && session.live));
+    const isExactLeadName = (name) => name.startsWith(prefix) && (name === prefix || /^-\d+$/.test(name.slice(prefix.length)));
+    const names = (running.names || []).filter((name) => isExactLeadName(name) && !thread.sessions.some((session) => session.name === name && session.live));
     if (names.length) {
       const killed = await hub.client.handoff(thread.machine, { action: 'kill', thread_id: thread.id, names });
       if ((killed.names || []).some((name) => names.includes(name))) throw appError(409, 'The previous agent is still stopping; try again in a minute');
     }
-    const ended = thread.sessions.filter((session) => session.role === 'lead' && !session.live);
-    const queued = ended.flatMap((session) => session.queue || thread.queues?.[session.name] || []);
-    for (const name of names) if (!ended.some((session) => session.name === name)) queued.push(...(thread.queues?.[name] || []));
+    const ended = thread.sessions.filter((session) => session.role === 'lead'
+      && !session.live && !leadInput.hasInheritedPermissionHold(thread, session));
+    const sessionNames = new Set(thread.sessions.map((session) => session.name));
+    const extraQueueNames = [...new Set([...names, ...Object.keys(thread.queues || {})])]
+      .filter((name) => isExactLeadName(name) && !sessionNames.has(name));
+    const queued = mergeQueuesByHead([
+      ...ended.map((session) => endedLeadQueueItems(thread, session)),
+      ...extraQueueNames.map((name) => filterLeadQueueItems(thread, thread.queues?.[name])),
+    ]);
+    const importContext = buildRestartContext(thread, by, queued);
+    const firstImport = isFirstImport(thread);
     thread.queues ||= {};
     for (const session of ended) { session.queue = []; delete thread.queues[session.name]; }
-    for (const name of names) delete thread.queues[name];
-    const pending = { name: newSessionName(thread, 'lead'), role: 'lead', token: crypto.randomBytes(32).toString('hex'), started_by: null, attempt_id: null, status: 'pending', live: false, ready: false, created_at: new Date().toISOString(), queue: [{ text: context, source: 'context', at: new Date().toISOString() }, ...queued.filter((message) => message.source !== 'context')] };
+    for (const name of extraQueueNames) delete thread.queues[name];
+    const contextEntry = {
+      id: crypto.randomUUID(),
+      text: importContext,
+      source: 'context',
+      ...(firstImport ? {} : { restart_context: true }),
+      at: new Date().toISOString(),
+    };
+    thread.local_run_id ||= crypto.randomUUID();
+    const pending = { name: newSessionName(thread, 'lead'), role: 'lead', token: crypto.randomBytes(32).toString('hex'), started_by: null, attempt_id: null, local_run_id: thread.local_run_id, status: 'pending', live: false, ready: false, created_at: new Date().toISOString(), queue: [contextEntry, ...queued] };
     thread.sessions.push(pending);
     thread.queues[pending.name] = pending.queue;
     for (const card of thread.cards) if (card.kind === 'needs' && ['Sessions ended', "The lead's turn failed"].includes(card.title) && !card.answered) card.answered = true;
@@ -354,17 +488,21 @@ async function restartLead(hub, id, by, options = {}) {
     if (lead.status !== 'waiting') await deliver(hub, thread, lead);
     return lead;
   }
+  const endedLeadsPreview = thread.sessions.filter((session) => session.role === 'lead' && !session.live);
+  const queuedPreview = mergeQueuesByHead(endedLeadsPreview.map((session) => endedLeadQueueItems(thread, session)));
+  const context = buildRestartContext(thread, by, queuedPreview);
   // The thread keeps its worktree across leads; asking for a new one would fail on the
   // existing wc/<thread-id> branch.
   const lead = await startSession(hub, thread, {
     role: 'lead', cli: thread.cli, brief: '', tier: 'top', worktree: thread.worktree, branch: thread.branch,
     ...(!thread.worktree && thread.checkout_sha ? { from_remote_branch: { sha: thread.checkout_sha } } : {}),
   });
-  const endedLeads = thread.sessions.filter((session) => session.role === 'lead' && !session.live);
+  liveRestart.settleReplacedPermissionHolds(thread, lead);
+  const endedLeads = thread.sessions.filter((session) => session.role === 'lead'
+    && !session.live && !leadInput.hasInheritedPermissionHold(thread, session));
   // Move, not copy: each ended lead's waiting messages go to the new lead once, and an older
   // restart's context note is dropped because the fresh one below replaces it.
-  const queued = endedLeads.flatMap((session) => session.queue || [])
-    .filter((message) => message.source !== 'context' && (!special(thread) || (message.source !== 'card' && message.auto_group !== true)));
+  const queued = mergeQueuesByHead(endedLeads.map((session) => endedLeadQueueItems(thread, session)));
   for (const session of endedLeads) {
     session.queue = [];
     delete thread.queues[session.name];
@@ -372,6 +510,7 @@ async function restartLead(hub, id, by, options = {}) {
   const activeSignInCardId = lead.status === 'waiting' ? lead.sign_in_request?.card_id : null;
   if (special(thread) && !(options.silent === true && thread.project_lead)) for (const card of thread.cards) {
     if (card.id === activeSignInCardId) continue;
+    if (thread.sessions.some((session) => session.needs_card === card.id && leadInput.hasInheritedPermissionHold(thread, session))) continue;
     if (['question', 'needs'].includes(card.kind) && !card.answered && !card.retracted_at && !card.replaced) require('./cards.js').retractCard(card, 'app', thread.project_lead ? 'The project lead restarted' : 'The assistant restarted');
   }
   // The restart is the answer to every "Sessions ended" card the dead leads left open.
@@ -383,18 +522,25 @@ async function restartLead(hub, id, by, options = {}) {
   if (options.silent === true && thread.project_lead && !queued.some((message) => message.source === 'user')) {
     lead.silent_wake = true;
     await hub.save(thread);
-  } else await hub.enqueue(thread, lead.name, context, 'context', true);
+  } else await hub.enqueue(thread, lead.name, context, 'context', true, { restartContext: true });
   return lead;
 }
 
+const DEFINITIVE_PRE_CLEANUP_REFUSAL = new Set([400, 401, 403, 404, 409, 422]);
+
 async function archive(hub, id, by) {
+  const leadInput = require('./lead-input.js');
   let thread = await hub.thread(id);
+  if (require('./live-restart.js').isPending(thread)) throw appError(409, 'A lead restart is in progress. Wait for it to finish before archiving.');
   if (special(thread)) throw appError(409, thread.project_lead ? "a project lead can't be archived" : "the assistant can't be archived");
   if (require('./handoff.js').unfinished(hub, thread)) throw appError(409, 'Retry the unfinished import first');
   const commands = (thread.cards || []).filter(card => card.kind === 'command' && !card.replaced);
   if (commands.some(card => card.state === 'running')) throw appError(409, 'A command is still running. Wait for it to finish before archiving.');
   const now = hub.now ? hub.now() : Date.now();
   if (commands.some(card => card.state === 'starting' && typeof card.starting_at === 'number' && now - card.starting_at < (hub.commandStartingCutoffMs ?? COMMAND_STARTING_CUTOFF_MS))) throw appError(409, 'A command may still be starting. Wait for it to finish or confirm its state before archiving.');
+  if (require('./private-secrets.js').hasUnresolvedRequest(thread)) throw appError(409, 'A private secret request is still unresolved. Wait for it to finish or cancel it before archiving.');
+  const deliveryBlock = leadInput.archiveBlockReason(thread);
+  if (deliveryBlock) throw appError(409, deliveryBlock);
   const leads = new Set((thread.sessions || []).filter((s) => ['lead', 'sub-lead'].includes(s.role)).map((s) => s.name));
   const keep = [...new Set((thread.cards || []).filter((c) => ['file', 'image'].includes(c.kind) && !c.retracted_at && leads.has(c.session) && typeof c.file === 'string').map((c) => c.file))];
   const asideTurnIds = [...new Set([
@@ -416,29 +562,50 @@ async function archive(hub, id, by) {
     }
     await hub.save(thread);
   }
+  const machineStatus = await hub.call(thread.machine, '/v1/status', 'GET', undefined, 5000).catch(() => null);
+  const machineProtectsArchive = machineStatus?.lead_input_protocol === 1;
   let archivePromise;
+  let holdId = null;
   if (thread.package) {
     const packages = require('./packages.js');
     const dispatchArchive = await hub.prepareCall(thread.machine, '/v1/archive', 'POST', archiveBody, 30000);
     await packages.recompute(hub, thread);
     thread = await hub.thread(id);
-    await hub.state.withSettingsLock(async () => {
-      const map = new Map((await hub.allThreads()).map(t => [t.id, t]));
-      const states = packages.itemStates(thread, map);
-      if (states.some(i => i.owned && !['merged', 'archived'].includes(i.state))) {
-        throw appError(409, 'parts are still running: archive or merge them first');
-      }
-      const fullyEligible = thread.package.rev === thread.package.confirmed_rev && states.length > 0 && states.every(i => ['merged', 'archived'].includes(i.state));
-      if (fullyEligible && (!packages.effectiveFinishedAt(thread, map) || !packages.hasClosing(thread))) {
-        throw appError(409, "the coordinator hasn't posted its closing summary yet");
-      }
-      // Machine lookup and authentication are complete. Invocation starts the HTTP request here.
-      archivePromise = dispatchArchive();
-    });
+    if (!machineProtectsArchive) holdId = await leadInput.beginArchiveInputHold(hub, thread);
+    let dispatched = false;
+    try {
+      await hub.state.withSettingsLock(async () => {
+        thread = await hub.thread(id);
+        const map = new Map((await hub.allThreads()).map(t => [t.id, t]));
+        const states = packages.itemStates(thread, map);
+        if (states.some(i => i.owned && !['merged', 'archived'].includes(i.state))) {
+          throw appError(409, 'parts are still running: archive or merge them first');
+        }
+        const fullyEligible = thread.package.rev === thread.package.confirmed_rev && states.length > 0 && states.every(i => ['merged', 'archived'].includes(i.state));
+        if (fullyEligible && (!packages.effectiveFinishedAt(thread, map) || !packages.hasClosing(thread))) {
+          throw appError(409, "the coordinator hasn't posted its closing summary yet");
+        }
+        // Machine lookup and authentication are complete. Invocation starts the HTTP request here.
+        archivePromise = dispatchArchive();
+        dispatched = true;
+      });
+    } catch (error) {
+      if (holdId && !dispatched) await leadInput.clearArchiveInputHold(hub, thread, holdId);
+      throw error;
+    }
   } else {
+    if (!machineProtectsArchive) holdId = await leadInput.beginArchiveInputHold(hub, thread);
     archivePromise = hub.call(thread.machine, '/v1/archive', 'POST', archiveBody, 30000);
   }
-  const result = await archivePromise;
+  let result;
+  try {
+    result = await archivePromise;
+  } catch (error) {
+    if (holdId && DEFINITIVE_PRE_CLEANUP_REFUSAL.has(error.status) && error.pre_cleanup !== false) {
+      await leadInput.clearArchiveInputHold(hub, thread, holdId);
+    }
+    throw error;
+  }
   const stoppedTurns = new Set(Array.isArray(result?.aside_turns_stopped) ? result.aside_turns_stopped : []);
   if (thread.package && !thread.package.finished_at) thread.package.stopped_at ||= new Date().toISOString();
   for (const aside of thread.asides || []) {
@@ -465,7 +632,8 @@ async function archive(hub, id, by) {
     require('./cards.js').addCard(thread, { kind: 'needs', title: 'Archive waiting for a session to stop', body: `Waiting for ${names} to stop on ${thread.machine}. Archive again to retry.` }, { system: true });
     thread.archived = false;
     delete thread.archived_at;
-    await hub.save(thread);
+    if (holdId) await leadInput.clearArchiveInputHold(hub, thread, holdId);
+    else await hub.save(thread);
     return result;
   }
   const rebases = (result.kept || []).filter((item) => item.reason === 'rebase in progress');
@@ -483,7 +651,8 @@ async function archive(hub, id, by) {
     }
     thread.archived = false;
     delete thread.archived_at;
-    await hub.save(thread);
+    if (holdId) await leadInput.clearArchiveInputHold(hub, thread, holdId);
+    else await hub.save(thread);
     return result;
   }
   for (const card of thread.cards) {
@@ -500,7 +669,8 @@ async function archive(hub, id, by) {
   for (const session of thread.sessions) { session.live = false; session.ended_at ||= new Date().toISOString(); }
   require('./sessions.js').refreshProjectTools(thread);
   require('./peer-log.js').dropHeld(thread);
-  await hub.save(thread);
+  if (holdId) await leadInput.clearArchiveInputHold(hub, thread, holdId);
+  else await hub.save(thread);
   return result;
 }
 
@@ -567,13 +737,18 @@ async function archivedHtml(hub, id, file, dir = 'graphs') {
 // Spec "Decline" and "What reaches the lead": a sudo card has two presses. Talk about it tells
 // the lead and leaves the card waiting and open (nothing runs). Decline is one synchronous call
 // to the lead's machine; nothing is saved on the card until the machine answers, and the card's
+function requireLiveLead(thread, lead) {
+  if (lead) return lead;
+  if (require('./live-restart.js').isPending(thread)) throw appError(409, 'A lead restart is in progress; wait for it to finish before pressing this action');
+  throw appError(409, 'no live lead');
+}
+
 // state then moves only through applySudoState, which tells the lead.
 async function pressSudo(hub, thread, card, input) {
   if (!['talk', 'decline'].includes(input.action)) throw appError(400, 'unknown card press');
   if (card.state !== 'waiting') throw appError(409, 'this sudo request is no longer waiting');
   if (input.action === 'talk') {
-    const lead = [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live);
-    if (!lead) throw appError(409, 'no live lead');
+    const lead = requireLiveLead(thread, [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live));
     await hub.enqueue(thread, lead.name, `[card ${card.id}] talk about: sudo request`, 'card');
     return { queued: true, text: 'talk about: sudo request' };
   }
@@ -616,8 +791,7 @@ async function pressCommand(hub, thread, card, input) {
   if (!['waiting', 'starting'].includes(card.state)) throw appError(409, 'this command is no longer waiting');
   if (card.retracted_at) throw appError(422, 'this card was withdrawn');
   if (input.action === 'talk') {
-    const lead = [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live);
-    if (!lead) throw appError(409, 'no live lead');
+    const lead = requireLiveLead(thread, [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live));
     await hub.enqueue(thread, lead.name, `[card ${card.id}] talk about: command request`, 'card');
     return { queued: true, text: 'talk about: command request' };
   }
@@ -661,6 +835,13 @@ async function pressCommand(hub, thread, card, input) {
 }
 
 async function press(hub, id, cardId, input, by) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw appError(400, 'invalid card press');
+  if (typeof input.action !== 'string' || !input.action) throw appError(400, 'invalid card press action');
+  if (input.value !== undefined && input.value !== null && typeof input.value !== 'string') throw appError(400, 'invalid card press value');
+  const { containsCredential } = require('../pages/credential-guard.js');
+  if (containsCredential(input.action) || (input.action !== 'removed' && typeof input.value === 'string' && containsCredential(input.value))) {
+    throw appError(400, 'Remove the credential from your reply before sending. Use a private secret request card instead.');
+  }
   const thread = await hub.thread(id);
   require('./handoff.js').refuseFrozen(hub, thread);
   const card = thread.cards.find((item) => item.id === cardId && !item.replaced);
@@ -690,13 +871,31 @@ async function press(hub, id, cardId, input, by) {
     thread.user_at = new Date().toISOString();
     return pressCommand(hub, thread, card, input);
   }
+  if (card.kind === 'private_secret') {
+    if (thread.archived) throw appError(409, 'thread is archived');
+    if (by === 'assistant') throw appError(403, 'a private secret request needs you');
+    if (card.retracted_at) throw appError(422, 'this card was withdrawn');
+    if (input.action === 'talk') {
+      const state = card.data?.state || card.state;
+      if (['supplied', 'expired', 'cancelled', 'unconfirmed', 'refused'].includes(state)) {
+        throw appError(409, `this private secret request is already ${state}`);
+      }
+      const lead = [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live);
+      if (!lead) throw appError(409, 'no live lead');
+      await hub.enqueue(thread, lead.name, `${prefix}[card ${card.id}] talk about: private secret request`, 'card');
+      return { queued: true, text: 'talk about: private secret request' };
+    }
+    if (input.action !== 'decline') throw appError(400, 'a private_secret card takes decline or talk');
+    const admissionId = require('./private-secrets.js').markCancelIntentLocked(hub, thread, card, { retract: false });
+    await hub.save(thread);
+    return { queued: false, state: 'cancelling', _privateSecretCancel: admissionId };
+  }
   if (card.retracted_at) throw appError(422, 'this card was withdrawn');
   if (by === 'assistant' && card.kind === 'sudo') throw appError(403, 'a root command needs you');
   if (card.kind === 'reach') {
     if (input.action !== 'picked' || !['allow', "don't allow"].includes(input.value)) throw appError(400, 'unknown card press');
     if (card.answered) throw appError(422, 'card is already answered');
-    const lead = require('./peers.js').latestLiveLead(thread);
-    if (!lead) throw appError(409, 'no live lead');
+    const lead = requireLiveLead(thread, require('./peers.js').latestLiveLead(thread));
     let text = `picked: ${input.value}`;
     if (input.value === 'allow') {
       const peers = require('./peers.js');
@@ -718,8 +917,7 @@ async function press(hub, id, cardId, input, by) {
   if (card.kind === 'permit') {
     if (input.action !== 'picked' || !['allow', "don't allow"].includes(input.value)) throw appError(400, 'unknown card press');
     if (card.answered) throw appError(422, 'card is already answered');
-    const lead = require('./peers.js').latestLiveLead(thread);
-    if (!lead) throw appError(409, 'no live lead');
+    const lead = requireLiveLead(thread, require('./peers.js').latestLiveLead(thread));
     let text = `picked: ${input.value}`;
     if (input.value === 'allow') {
       const { others, multiMachines } = await require('./cards.js').permitContext(hub, thread);
@@ -751,8 +949,7 @@ async function press(hub, id, cardId, input, by) {
     if (!card.steps.some((step) => step.agent === 'broken')) throw appError(400, 'this check card has nothing to fix');
     if (require('./cards.js').currentDone(thread)?.head !== card.head) throw appError(422, 'a newer version was finished since');
     if (card.answered) throw appError(422, 'card is already answered');
-    const lead = [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live);
-    if (!lead) throw appError(409, 'no live lead');
+    const lead = requireLiveLead(thread, [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live));
     card.answered = true;
     attribute();
     card.answered_action = input.action;
@@ -798,8 +995,7 @@ async function press(hub, id, cardId, input, by) {
     input = { ...input, value: typeof input.value === 'string' ? input.value.trim() : '' };
     if (!input.value) throw appError(400, 'a typed answer needs text');
   }
-  const lead = [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live);
-  if (!lead) throw appError(409, 'no live lead');
+  const lead = requireLiveLead(thread, [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live));
   if (card.kind === 'offer' && card.package && input.action === 'picked' && input.value === 'take it on as a package') {
     if (!require('./packages.js').canConvert(thread)) throw appError(422, 'this thread cannot become a package');
     thread.package = { created_at: new Date().toISOString(), rev: 0, confirmed_rev: null, items: [], finished_at: null };
@@ -1068,5 +1264,8 @@ module.exports = {
   press,
   publicSession,
   restartLead,
+  buildRestartContext,
+  filterLeadQueueItems,
+  migrateEndedLeadQueues,
   threadBySession,
 };

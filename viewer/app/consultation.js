@@ -116,6 +116,14 @@ async function reply(hub, input, machine) {
 // Called with the target thread lock. Resolve credentials before the settings lock, then
 // start the HTTP request synchronously inside it; never wait for the response there.
 async function submit(hub, thread, target, entry, payload) {
+  const leadInput = require('./lead-input.js');
+  const gate = leadInput.canDispatchConsultation(thread, target.name);
+  if (!gate.ok) throw appError(409, gate.reason || 'consultation blocked by pending delivery');
+  const route = leadInput.consultationSubmitRoute(thread, target, {
+    ...payload,
+    request_id: entry.request_id,
+    deadline: entry.deadline,
+  });
   const machine = await hub.state.machine(thread.machine);
   const secret = await hub.client.secret(machine);
   let pending;
@@ -129,7 +137,7 @@ async function submit(hub, thread, target, entry, payload) {
       if (request) finish(hub, request, { status: Date.now() >= request.deadline ? 'timed_out' : 'unavailable' });
       return;
     }
-    pending = requestJson(hub.client.url(machine, `/v1/sessions/${encodeURIComponent(target.name)}/submit`), 'POST', { 'x-wheelchair-machine-secret': secret }, payload, 10_000);
+    pending = requestJson(hub.client.url(machine, route.path), 'POST', { 'x-wheelchair-machine-secret': secret }, route.body, 10_000);
   });
   if (!pending) return null;
   const result = await pending;

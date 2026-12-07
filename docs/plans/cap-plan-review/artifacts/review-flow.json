@@ -1,0 +1,224 @@
+{
+  "schema": 1,
+  "title": "How plan review ends",
+  "source": "plan-proposal",
+  "source_detail": "cap-plan-review PLAN.md, review scope and cap",
+  "explanation": "Follow [the path at eight rounds](#cap) to see how a settled plan can reach approval with checks for the build. The picture leaves out the earlier check-in after three unclean rounds and how a paused thread resumes.",
+  "groups": [
+    {
+      "id": "cap",
+      "label": null,
+      "note": null,
+      "visible": false,
+      "nodes": [
+        "carry-checks",
+        "design",
+        "round-limit",
+        "settle-design"
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "approval",
+      "label": "Run Ready check and ask to start building",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 191,
+      "y": 700
+    },
+    {
+      "id": "build",
+      "label": "Build and run the recorded checks",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 191,
+      "y": 840
+    },
+    {
+      "id": "carry-checks",
+      "label": "Choose whether to move to build with checks",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 560
+    },
+    {
+      "id": "design",
+      "label": "Is the design settled?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 57,
+      "y": 420
+    },
+    {
+      "id": "findings",
+      "label": "Is another review needed?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 368,
+      "y": 140
+    },
+    {
+      "id": "first-review",
+      "label": "Review the whole plan once",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 368,
+      "y": 0
+    },
+    {
+      "id": "review-changes",
+      "label": "Review what changed",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 317,
+      "y": 420
+    },
+    {
+      "id": "round-limit",
+      "label": "Any review rounds left?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 108,
+      "y": 280
+    },
+    {
+      "id": "settle-design",
+      "label": "Resolve, split, or pause",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 560
+    }
+  ],
+  "edges": [
+    {
+      "id": "approval->build",
+      "from": "approval",
+      "to": "build",
+      "label": "Start building",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "carry-checks->approval",
+      "from": "carry-checks",
+      "to": "approval",
+      "label": "Move to build",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "design->carry-checks",
+      "from": "design",
+      "to": "carry-checks",
+      "label": "Design is settled",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "design->settle-design",
+      "from": "design",
+      "to": "settle-design",
+      "label": "Design issue remains",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "findings->approval",
+      "from": "findings",
+      "to": "approval",
+      "label": "Clean",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "findings->round-limit",
+      "from": "findings",
+      "to": "round-limit",
+      "label": "More review needed",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "first-review->findings",
+      "from": "first-review",
+      "to": "findings",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "review-changes->findings",
+      "from": "review-changes",
+      "to": "findings",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "round-limit->design",
+      "from": "round-limit",
+      "to": "design",
+      "label": "Eight used",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "round-limit->review-changes",
+      "from": "round-limit",
+      "to": "review-changes",
+      "label": "Fewer than eight used",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

@@ -25,7 +25,12 @@ test('archive stays open while a fatal stop is pending, then retries successfull
     },
     { pending: false, pending_sessions: [], stopped: ['wc-thread-one-worker'], committed: [], removed: [], kept: [] },
   ];
-  hub.call = async () => responses.shift();
+  hub.call = async (_machine, endpoint, method) => {
+    if (endpoint === '/v1/status' && method === 'GET') return {};
+    assert.equal(endpoint, '/v1/archive');
+    assert.equal(method, 'POST');
+    return responses.shift();
+  };
 
   const first = await hub.archive('thread-one');
   assert.equal(first.pending, true);

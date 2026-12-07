@@ -10,11 +10,11 @@ Every stage reads rules from `protocol/` and writes state to `docs/plans/<slug>/
 |---|---|---|
 | Canonical rules | `protocol/` | an agent executing a stage |
 | Per-feature state | `docs/plans/<slug>/` | every stage |
-| Executable | `sensitivity/`, `install/`, `test-support/`, `connectors/`, `viewer/`, `machine/`, `sudo-helper/`, `install.sh` | commands, not guidance |
+| Executable | `sensitivity/`, `install/`, `test-support/`, `connectors/`, `viewer/`, `machine/`, `sudo-helper/`, `secret-helper/`, `install.sh` | commands, not guidance |
 
 The diagram-sensitivity dial is the deliberate exception: `sensitivity/set.sh` is the only writer of the region rendered from `protocol/sensitivity.md` into each present harness's global instruction file, loaded every turn in every project. That repo-owned region is overwritten on every run; other context-window rules belong in `protocol/`.
 
-The root sudo helper is the other reach outside the clone and the only part that runs as root. The user installs it as a system service with `sudo-helper/install.sh` from a root-owned copy agents cannot edit; `./install.sh` never installs or updates it.
+The administrator installs system services from protected copies agents cannot edit. The sudo helper runs as root. The private credential service runs as a dedicated user and uses administrator-managed certificates and sockets. `./install.sh` leaves both services to their own installers.
 
 **`status:` in `PLAN.md` is the state machine, not a label.** Stages refuse to run out of order; editing it to pass a gate skips the gate.
 
@@ -25,13 +25,14 @@ The root sudo helper is the other reach outside the clone and the only part that
 | `protocol/` | [AGENTS.md](protocol/AGENTS.md) | stages, writing and diagram rules, templates |
 | `sensitivity/` | [AGENTS.md](sensitivity/AGENTS.md) | dial block writer |
 | `install/` | — | `bootstrap.sh` one-command dependency, clone, sign-in, and install bootstrapper; `guard.sh` canonical-clone guard; `unseen.py` old hook removal; `test/run.sh` installer fixtures; `test/bootstrap-test.sh` bootstrap fixtures. Temp homes and command shims only; real harness and machine state stay untouched |
-| `test-support/` | — | `run-dir.js`: every temp folder a machine or viewer test makes lives in one per-process folder, removed at exit and swept when its owner is gone; `pick-tests.js` with `test-map.json` (test picker), `full-run.sh` (full run), `browser-workers.js` (worker count), `node-concurrency.js` (Node test concurrency); smoke and Mac CI checks |
+| `test-support/` | — | `run-dir.js`: every temp folder a machine or viewer test makes lives in one per-process folder, removed at exit and swept when its owner is gone; `supervised-run.js` (test command supervisor), `viewer-node-run.js` and `viewer-browser-run.js` (viewer npm wrappers), `machine-hooks-setup.sh` and `machine-hooks-finalize.sh` (Gemini hooks guard), `pick-tests.js` with `test-map.json` (test picker), `full-run.sh` (full run), `browser-workers.js` (worker count), `node-concurrency.js` (Node test concurrency); smoke and Mac CI checks |
 | `.github/workflows/macos.yml` | — | Mac CI job |
 | `connectors/` | [README.md](connectors/README.md) | per-tool connectors: manifests, machine and hub halves, registry |
 | `codex/` | [AGENTS.md](codex/AGENTS.md) | `preflight.sh` login check and model heads-up; `model.sh` GPT model pins; fixtures |
 | `docs/` | — | plans, maps, proposals and known issues; state, not rules or contracts; `docs/guide/`: user guide, what wheelchair can do and how to approach things |
 | `machine/` | [AGENTS.md](machine/AGENTS.md) | session service, hooks, API and tests; runs as the `wheelchair-machine` user service |
 | `sudo-helper/` | [AGENTS.md](sudo-helper/AGENTS.md) | root sudo helper, run page, installer and tests |
+| `secret-helper/` | [AGENTS.md](secret-helper/AGENTS.md) | Linux private credential service, owner page, administrator setup and tests |
 | `viewer/` | [AGENTS.md](viewer/AGENTS.md) | viewer, server, hub app, pages, vendor and tests; runs as the `wheelchair-viewer` user service |
 
 ## Files at the root
@@ -40,7 +41,7 @@ The root sudo helper is the other reach outside the clone and the only part that
 |---|---|
 | `README.md` | workflow and usage for new readers |
 | `CONTRIBUTING.md` | conventions, sources of truth and validation |
-| `install.sh` | idempotent installer; updates harness and service state outside the tree, never the sudo helper |
+| `install.sh` | idempotent installer; updates harness and user services outside the tree |
 | `.gitignore` | generated dependencies, graphs, test output and scratch files |
 
 ## Navigation
@@ -59,17 +60,19 @@ bash install/test/run.sh              # presence-aware installer assertions, exi
 bash machine/test/run.sh              # the machine service, with fake tmux, CLIs and hub
 python3 -m unittest discover -s sudo-helper/test   # the root sudo helper, with shim runuser and sudo
 bash sudo-helper/test/install-test.sh              # the helper's installer, against a temp root
-node --test test-support/test/*.test.js     # the shared test run folder
+python3 -m unittest discover -s secret-helper/test  # isolated private broker and HTTPS fixtures
+bash secret-helper/test/install-test.sh            # administrator setup fixture, against a temp root
+node test-support/supervised-run.js --timeout-ms 600000 --label test-support -- node --test test-support/test/*.test.js     # the shared test run folder and runner tests (unquoted glob)
 bash test-support/smoke/run.sh        # hearth only
 bash test-support/smoke/live.sh       # hearth only, costs model turns
 ./install.sh && ./install.sh          # canonical clone only: refused from a worktree; elsewhere, install/test/run.sh
-node --test viewer/test/*.test.js     # unquoted glob; works on Node 20 and 26
-npm --prefix viewer run test:browser  # fails loudly if either browser is missing
+npm --prefix viewer test              # supervised viewer Node tests; pass `-- <file>` for targeted runs
+npm --prefix viewer run test:browser  # supervised Playwright tests; fails loudly if either browser is missing
 ```
 
-Run `./install.sh` only from the canonical clone; it and its two writers refuse linked worktrees and paths under `~/.local/state/wheelchair/worktrees` (exit 3 unless `WHEELCHAIR_ALLOW_WORKTREE=1`). From a worktree use `bash install/test/run.sh` instead. Leave the `node --test viewer/test/*.test.js` glob unquoted.
+Run `./install.sh` only from the canonical clone; it and its two writers refuse linked worktrees and paths under `~/.local/state/wheelchair/worktrees` (exit 3 unless `WHEELCHAIR_ALLOW_WORKTREE=1`). From a worktree use `bash install/test/run.sh` instead. Leave the `node --test` globs unquoted when invoking `node --test` directly.
 
-**Never check the viewer by starting a server by hand.** Start your own isolated server with `--port` and `--cache-root` as in `viewer/test/helpers/server.js:72`. There is no cache-root environment variable.
+**Never check the viewer by starting a server by hand.** Start your own isolated server with `--port` and `--cache-root` as in `viewer/test/helpers/server.js:164`. There is no cache-root environment variable.
 
 There is no protocol document test suite; stages enforce their order and each stage's output is the next stage's input.
 

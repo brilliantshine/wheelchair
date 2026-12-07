@@ -25,7 +25,7 @@ async function guard(hub, id) {
 }
 async function status(hub) {
   if ((await settings.load(hub)).assistant !== 'on') return { on: false };
-  const thread = (await hub.allThreads()).find((item) => item.assistant);
+  const thread = (await hub.pollingThreads()).find((item) => item.assistant);
   return { on: true, thread: thread?.id || null, lead_live: !!thread?.sessions.some((s) => s.role === 'lead' && s.live) };
 }
 async function change(hub, on) {
@@ -37,14 +37,16 @@ async function change(hub, on) {
       await hub.save(thread);
       try { await hub.withThread(thread.id, async () => require('./sessions.js').startSession(hub, await hub.thread(thread.id), { role: 'lead', brief: '', tier: 'top' })); }
       catch (error) { error.assistantStart = true; throw error; }
-    } else if (on && thread && !thread.sessions.some((s) => s.role === 'lead' && s.live)) {
-      try { await hub.restartLead(thread.id); }
-      catch (error) { error.assistantStart = true; throw error; }
-    } else if (!on && thread) {
+    } else if (thread) {
       await hub.withThread(thread.id, async () => {
         const current = await hub.thread(thread.id);
-        for (const session of current.sessions.filter((s) => s.live)) await require('./sessions.js').stopManagedSession(hub, current, session);
+        if (require('./lead-input.js').trackPermissionStopRequests(current, !on)) await hub.save(current);
+        if (!on) for (const session of current.sessions.filter((s) => s.live)) await require('./sessions.js').stopManagedSession(hub, current, session);
       });
+      if (on && !thread.sessions.some((s) => s.role === 'lead' && s.live)) {
+        try { await hub.restartLead(thread.id); }
+        catch (error) { error.assistantStart = true; throw error; }
+      }
     }
   });
   hub.assistantChange = work;

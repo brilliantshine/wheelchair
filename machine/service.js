@@ -16,6 +16,19 @@ const { TOOL_ROLES, readProjectMcp, hasWindowsProgram, serverLabel } = require('
 const { windowsTarget, rewriteUrl } = require('./lib/win-mark');
 const { missingPrograms } = require('./lib/project-programs');
 const { projectIdentity, readKeyStore, launchKeys, keyReferences, usableReason } = require('./lib/project-keys');
+const leadInput = require('./lib/lead-input');
+const {
+  createLeadTerminalController,
+  getPublicMetadata: getTerminalPublicMetadata,
+  PRIVATE_TERMINAL_FIELDS,
+  isSessionEnrolled,
+} = require('./lib/lead-terminal');
+
+function stripAnsi(text) {
+  return typeof text === 'string'
+    ? text.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-_]/g, '')
+    : text;
+}
 
 /*
  * Wheelchair machine service.  The HTTP API is documented in machine/API.md.
@@ -52,6 +65,9 @@ const { pollSource: pollInternalAgentSource, closeDiscovery } = require('./lib/i
 const { createTmpCleanup, parsePositiveMs } = require('./lib/tmp-cleanup');
 const { buildProgress } = require('./lib/build-progress');
 const { nowIso, sanitizeIsoTimestamp, isTimingConsistent, sanitizeHookTiming, createAsyncTraceLogger } = require('./lib/hook-timing');
+const { isTurnSuppressed, invalidateManagedTurn, hasActiveManagedState, managedSubmit, managedRecover, correlateGenuineHook } = require('./lib/managed-turns');
+const { prepareStructuredCompletion, pollStructuredHooks, acknowledgeStructuredCompletion } = require('./lib/structured-turns');
+const privateSecret = require('./lib/private-secret');
 
 const ROOT = path.resolve(__dirname, '..');
 const updateGit = require('./update-runner');
@@ -150,8 +166,53 @@ async function readJson(file, fallback) {
 }
 function publicSession(record) {
   const copy = { ...record };
-  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files']) delete copy[key];
+  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'managed_turn', 'accepted_submits', 'protected_submit', 'protected_submits', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms', 'structured_stops', 'structured_completions', 'startup_role_marker', 'lead_input', ...PRIVATE_TERMINAL_FIELDS]) delete copy[key];
   return copy;
+}
+function paneSnapshot(record, cli, defaultAcct) {
+  return {
+    generation: record.pane_generation || 1,
+    account: record.account || defaultAcct,
+    account_dir: record.account_dir ?? null,
+    codex_thread_id: record.codex_thread_id || null,
+    source_transcript: record.source_transcript || null,
+    usage_offset: record.usage_offset || 0,
+    pane_baseline: record.pane_baseline ?? null,
+    model: record.model ?? null,
+    ...(record.model ? {} : { command: record.command }),
+    effort: record.effort ?? null,
+    source_effort: record.source_effort ?? null,
+    hook_transport: record.hook_transport ?? null,
+    startup_role_marker: record.startup_role_marker ?? null,
+    cli,
+  };
+}
+function isProtectedSubmit(session, adapter) {
+  return session?.role === 'lead' && typeof adapter?.submissionBoundary === 'function';
+}
+function consumedStructuredSubmission(session, id, boundary, outcome) {
+  if (session.hook_transport !== 'structured-stop' || outcome?.id !== id) return false;
+  if (!(outcome.consumed || outcome.state === 'done' || outcome.state === 'aborted') || !boundary.turn_id) return false;
+  const record = session.accepted_submits?.[id];
+  if (record?.state === 'done' || record?.state === 'aborted') return false;
+  if (record) {
+    record.accepted = true;
+    record.state = 'running';
+    record.provider_turn_id = boundary.turn_id;
+  }
+  for (const tracked of [session.protected_submits?.[id], session.protected_submit]) {
+    if (tracked?.id === id && tracked.state !== 'done' && tracked.state !== 'aborted') {
+      tracked.turn_id = boundary.turn_id;
+      tracked.state = 'running';
+    }
+  }
+  return true;
+}
+function recordSessionSubmit(session, id, entry) {
+  session.accepted_submits ||= {};
+  session.accepted_submits[id] = entry;
+  const keys = Object.keys(session.accepted_submits);
+  while (keys.length > 20) delete session.accepted_submits[keys.shift()];
 }
 function command(program, args, options = {}, details = false) {
   const result = spawnSync(program, args, { encoding: 'utf8', ...options });
@@ -219,6 +280,7 @@ async function linkInstalledPackages(repo, worktree) {
 const PERMISSION_MODES = { auto: 'auto', bypass: 'bypassPermissions' };
 const CODEX_MODES = ['sandboxed', 'unrestricted'];
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const isSafeEffort = value => typeof value === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(value);
 const PREVIEW_TIMEOUT_MS = 60_000;
 // A session's in-memory copy hashes are dropped when it stops or ends, or after this long without new lines.
 const COPY_HASHES_IDLE_MS = 10 * 60_000;
@@ -346,20 +408,30 @@ class MachineService {
     this.submitVerifyPollMs = options.submitVerifyPollMs ?? 100;
     this.submitMaxRetries = options.submitMaxRetries ?? 2;
     this.idleTurnGraceMs = options.idleTurnGraceMs ?? 20_000;
-    this.submitQueues = new Map(); this.submitting = new Set(); this.idleSince = new Map();
+    this.submitQueues = new Map(); this.hookLocks = new Map(); this.submitting = new Set(); this.idleSince = new Map();
     this.pendingPastes = new Map(); this.readyChecks = new Set();
     this.acceptedSubmits = new Map(); this.compactionWatchers = new Map();
+    this.sessionWrites = Promise.resolve();
+    this.managedTurnKey = null;
+    this.managedTurnKeyPromise = null;
     this.toolRuns = new Map();
     this.projectToolsBoot = crypto.randomUUID();
     this.projectToolsState = new Map();
     this.projectToolsWrites = new Map();
     this.platform = process.platform;
+    this.privateSecretSocket = options.privateSecretSocket || null;
     this.stepReads = new Map();
     this.internalAgentWatchers = new Map();
     this.codexStepChunkSize = options.codexStepChunkSize || 8 * 1024 * 1024;
     this.startingWorktrees = new Set();
     this.startingNames = new Map(); // name -> the start in progress, so a repeated start joins it
+    this.startingMeta = new Map(); // name -> metadata for in-flight start identity checks
     this.cancelledStarts = new Set();
+    this.retiredRestartsPath = path.join(this.stateDir, 'retired-restarts.json');
+    this.retiredRestarts = new Map();
+    this.durableRetiredRestarts = new Set();
+    this.retiredRestartWrites = Promise.resolve();
+    this.retiredPersistInFlight = new Map();
     this.startingBranches = new Set(); // worker branches named by a start not yet recorded
     this.repoQueues = new Map(); // repo -> tail of its fetch-and-add chain; one git writer per repo at a time
     this.logins = {};
@@ -372,6 +444,7 @@ class MachineService {
     // the JavaScript this service is executing.
     this.version = command('git', ['-C', this.root, 'rev-parse', 'HEAD']).stdout.trim();
     this.drains = new Map();
+    this.structuredOffsets = new Map();
     this.threadLocks = new Map();
     this.closingThreads = new Map();
     this.archiveMarkersPath = path.join(this.stateDir, 'archive-markers.json');
@@ -385,6 +458,75 @@ class MachineService {
     this.screens = new ScreenManager(this);
     this.win = new WinBridge(this, options.win || {});
     this.traceLogger = options.traceLogger || createAsyncTraceLogger();
+    this.leadTerminal = createLeadTerminalController({
+      getSession: name => this.sessions[name] || null,
+      getSessions: () => Object.values(this.sessions),
+      getAdapter: cli => adapters[cli] || null,
+      withSessionLock: (name, fn) => this.withSessionLock(name, fn),
+      withHookLock: (name, fn) => this.withHookLock(name, fn),
+      persistSessions: () => this.persistSessions(),
+      pane: name => this.pane(name),
+      tmux: args => this.tmux(args),
+      emitEvent: ev => this.emitEvent(ev),
+      hasSpooledEvent: id => this.hasSpooledEvent(id),
+      checkFreshProviderRun: (session, intent) => this.checkFreshProviderRunForTerminal(session, intent),
+      log: error => this.log(error),
+    });
+  }
+
+  async hasSpooledEvent(deliveryId) {
+    if (!deliveryId) return false;
+    const dir = path.join(this.stateDir, 'spool', 'events');
+    const files = await fsp.readdir(dir).catch(() => []);
+    if (files.some(f => f.endsWith(`-${deliveryId}.json`))) return true;
+    for (const file of files) {
+      if (!file.endsWith('.json')) continue;
+      const item = await readJson(path.join(dir, file), null);
+      if (item && item.delivery_id === deliveryId) return true;
+    }
+    return false;
+  }
+
+  async checkFreshProviderRunForTerminal(session, _intent) {
+    if (!session) return null;
+    const adapter = adapters[session.cli];
+    const li = session.lead_input;
+    let pane = null;
+    try { pane = this.pane(session.name); } catch {}
+    let pendingInputId = null;
+    if (li?.receipts) {
+      for (const rec of Object.values(li.receipts)) {
+        if (!rec) continue;
+        if (rec.disposition === 'pending' || rec.disposition === 'buffered' || rec.disposition === 'queued') {
+          if (typeof adapter?.leadInputEvidence === 'function') {
+            try {
+              const ev = await adapter.leadInputEvidence(session, rec, pane);
+              if (ev?.disposition === 'accepted' && ev.turn_state !== 'ended') {
+                return {
+                  status: 'active',
+                  turn_id: ev.turn_id ?? rec.turn_id ?? `turn:${rec.id}`,
+                  pending_input_id: null,
+                };
+              }
+            } catch {}
+          }
+          pendingInputId ||= rec.id;
+        }
+      }
+    }
+    if (typeof adapter?.leadInputTurn === 'function' && pane !== null) {
+      try {
+        const turn = await adapter.leadInputTurn(session, pane, li || {});
+        if (turn) {
+          return {
+            status: turn.turn_state === 'active' ? 'active' : (turn.turn_state === 'ended' ? 'ended' : 'unknown'),
+            turn_id: turn.turn_id ?? null,
+            pending_input_id: pendingInputId,
+          };
+        }
+      } catch {}
+    }
+    return pendingInputId ? { pending_input_id: pendingInputId } : null;
   }
 
   getUnityPrep() {
@@ -408,6 +550,33 @@ class MachineService {
     const pending = this.archiveMarkerWrites.then(write, write);
     this.archiveMarkerWrites = pending.catch(() => {});
     return pending;
+  }
+  async persistRetiredRestarts() {
+    const write = async () => {
+      const entries = [...this.retiredRestarts.entries()];
+      await atomicWrite(this.retiredRestartsPath, `${json(entries.map(([, value]) => value))}\n`);
+      for (const [key] of entries) this.durableRetiredRestarts.add(key);
+    };
+    const pending = this.retiredRestartWrites.then(write, write);
+    this.retiredRestartWrites = pending.catch(() => {});
+    return pending;
+  }
+  retireKey(name, threadId, attempt) { return `${name}\0${threadId}\0${attempt}`; }
+  isRetiredStart(name, threadId, attempt) { return Boolean(attempt && this.retiredRestarts.has(this.retireKey(name, threadId, attempt))); }
+  isDurablyRetired(name, threadId, attempt) { return Boolean(attempt && this.durableRetiredRestarts.has(this.retireKey(name, threadId, attempt))); }
+  async ensureRetiredPersisted(key) {
+    if (this.durableRetiredRestarts.has(key)) return;
+    const inFlight = this.retiredPersistInFlight.get(key);
+    if (inFlight) { await inFlight; return; }
+    const pending = (async () => {
+      if (this.durableRetiredRestarts.has(key)) return;
+      await this.persistRetiredRestarts();
+      this.durableRetiredRestarts.add(key);
+    })();
+    this.retiredPersistInFlight.set(key, pending);
+    try { await pending; } finally {
+      if (this.retiredPersistInFlight.get(key) === pending) this.retiredPersistInFlight.delete(key);
+    }
   }
   async reserveUpload(id, name) {
     const dir = path.join(this.stateDir, 'uploads', threadName(id));
@@ -527,11 +696,23 @@ class MachineService {
     await this.sudo.load();
     await this.commands.load();
     this.sessions = await readJson(this.sessionsPath, {});
+    let backfilledInstances = false;
+    for (const s of Object.values(this.sessions)) {
+      if (s && !s.session_instance) { s.session_instance = crypto.randomUUID(); backfilledInstances = true; }
+    }
+    if (backfilledInstances) await this.persistSessions();
     const markers = await readJson(this.archiveMarkersPath, { archiving: [], archived: [] });
+    const retired = await readJson(this.retiredRestartsPath, []);
+    const retiredEntries = (Array.isArray(retired) ? retired : [])
+      .filter(r => r && typeof r.name === 'string' && typeof r.thread_id === 'string' && typeof r.restart_attempt === 'string')
+      .map(r => [this.retireKey(r.name, r.thread_id, r.restart_attempt), r]);
+    this.retiredRestarts = new Map(retiredEntries);
+    this.durableRetiredRestarts = new Set(retiredEntries.map(([key]) => key));
     this.archivingThreads = new Set(markers.archiving || []);
     this.archivedThreads = new Set(markers.archived || []);
     for (const m of connectors.list().filter(m => m.capabilities.versionCheck)) this.checkVersion(m.cli);
     await this.recoverFromTmux();
+    await this.recoverProtectedSwitches();
     this.sweepTmp();
     this.tmpCleanupTimer = setInterval(() => this.sweepTmp(), this.tmpSweepMs);
     this.tmpCleanupTimer.unref();
@@ -545,7 +726,14 @@ class MachineService {
     await mkdir(path.join(this.stateDir, 'spool', 'events'));
     this.recoveringCompactions = true;
     await this.prepareOfflineHooks();
+    for (const s of Object.values(this.sessions)) {
+      if (s?.lead_input && Object.keys(s.lead_input.pending_candidates || {}).length > 0) {
+        await this.withSessionLock(s.name, () => this.withHookLock(s.name, () => leadInput.revisitPendingCandidates(this, s))).catch(error => this.log(error));
+      }
+    }
     this.recoveringCompactions = false;
+    await this.reconcileLostLeadPanes();
+    await this.leadTerminal.reconcileStartup();
     await this.recoverCompactions();
     this.pollTimer = setInterval(() => this.pollReadiness().catch(error => this.log(error)), 2000);
     this.pollTimer.unref();
@@ -663,7 +851,7 @@ class MachineService {
       const where = this.tmux(['display-message', '-p', '-t', name, '#{pane_current_path}']);
       const recovered = connectors.list().filter(m => m.capabilities.recover).sort((a, b) => a.recoverRank - b.recoverRank).find(m => pane.ok && adapters[m.cli].recognizePane(pane.stdout)) || connectors.list().find(m => m.recoverFallback);
       this.sessions[name] = { name, thread_id: parsed[1], role: parsed[2], status: 'ready', recovered: true,
-        cli: recovered.cli,
+        cli: recovered.cli, pane_generation: 1, session_instance: crypto.randomUUID(),
         worktree: where.ok ? where.stdout.trim() : '', created_worktree: false, token: '', created_at: new Date().toISOString() };
       if (recovered.capabilities.restartLoss) this.sessions[name].end_reason = adapters[recovered.cli].restartLossReason();
       changed = true;
@@ -671,7 +859,65 @@ class MachineService {
     if (changed) await this.persistSessions();
     for (const session of Object.values(this.sessions)) if (connectors.manifest(session.cli)?.stopWhenEnded && session.end_reason && session.status !== 'stopped') await this.stopFatal(session);
   }
-  async persistSessions() { await atomicWrite(this.sessionsPath, `${JSON.stringify(this.sessions, (key, value) => key === 'transcript_unsaved' ? undefined : value)}\n`); }
+  async withSessionLock(name, fn) {
+    this.submitQueues ||= new Map();
+    const prev = this.submitQueues.get(name) || Promise.resolve();
+    const next = prev.catch(() => {}).then(fn);
+    this.submitQueues.set(name, next);
+    try { return await next; } finally { if (this.submitQueues.get(name) === next) this.submitQueues.delete(name); }
+  }
+  async withHookLock(name, fn) {
+    this.hookLocks ||= new Map();
+    const prev = this.hookLocks.get(name);
+    let release;
+    const current = new Promise(resolve => { release = resolve; });
+    this.hookLocks.set(name, current);
+    if (prev) await prev;
+    try { return await fn(); } finally {
+      release();
+      if (this.hookLocks.get(name) === current) this.hookLocks.delete(name);
+    }
+  }
+  async getManagedTurnKey() {
+    if (this.managedTurnKey) return this.managedTurnKey;
+    if (this.managedTurnKeyPromise) return this.managedTurnKeyPromise;
+    this.managedTurnKeyPromise = (async () => {
+      if (!this.stateDir) {
+        this.managedTurnKey = crypto.randomBytes(32).toString('hex');
+        return this.managedTurnKey;
+      }
+      const keyPath = path.join(this.stateDir, 'managed-turn.key');
+      try {
+        const existing = (await fsp.readFile(keyPath, 'utf8')).trim();
+        if (existing) { this.managedTurnKey = existing; return existing; }
+      } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      const created = crypto.randomBytes(32).toString('hex');
+      await mkdir(this.stateDir);
+      await atomicWrite(keyPath, `${created}\n`, 0o600);
+      this.managedTurnKey = created;
+      return created;
+    })();
+    try {
+      return await this.managedTurnKeyPromise;
+    } finally {
+      this.managedTurnKeyPromise = null;
+    }
+  }
+  async persistSessions() {
+    // Independent sessions share one file. A delayed older rename must not
+    // replace a newer protected switch outcome or submission receipt.
+    const previous = this.sessionWrite || Promise.resolve();
+    const write = previous.catch(() => {}).then(() => atomicWrite(
+      this.sessionsPath,
+      `${JSON.stringify(this.sessions, (key, value) => key === 'transcript_unsaved' ? undefined : value)}\n`,
+    ));
+    this.sessionWrite = write;
+    try {
+      await write;
+    } finally {
+      if (this.sessionWrite === write) delete this.sessionWrite;
+    }
+  }
   log(error) { process.stderr.write(`machine: ${error.message || error}\n`); }
   async secret() {
     if (!this.config.secret_file) return '';
@@ -972,18 +1218,43 @@ class MachineService {
     if (input.prompt_role === 'assistant' && (input.role !== 'lead' || input.assistant !== true)) die('invalid start body');
     if (input.assistant === true && Object.hasOwn(input, 'worktree') && (typeof input.worktree !== 'string' || path.resolve(input.worktree) !== path.join(this.stateDir, 'assistant'))) die('invalid start body');
     for (const key of ['role', 'cli', 'thread_id', 'token']) if (!input[key]) die(`missing ${key}`);
+    const restartAttempt = Object.hasOwn(input, 'restart_attempt') && input.restart_attempt !== undefined && input.restart_attempt !== null ? input.restart_attempt : null;
+    if (restartAttempt !== null && (typeof restartAttempt !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(restartAttempt))) die('invalid restart_attempt');
+    if (restartAttempt !== null && input.role !== 'lead') die('restart_attempt is only valid for lead sessions');
     const name = input.name || this.sessionName(input.thread_id, input.role);
     safeName(name, 'session name');
     if (!name.startsWith('wc-') || name.startsWith('wc-login-')) die('invalid session name');
-    if (this.sessions[name]) return publicSession(this.sessions[name]);
+    if (this.isRetiredStart(name, input.thread_id, restartAttempt)) throw Object.assign(new Error('replacement start was retired'), { status: 409 });
+    if (this.sessions[name]) {
+      const existing = this.sessions[name];
+      if ((restartAttempt || existing.restart_attempt)
+        && (existing.thread_id !== input.thread_id || existing.role !== input.role || (existing.restart_attempt || null) !== restartAttempt)) {
+        throw Object.assign(new Error('session identity mismatch'), { status: 409 });
+      }
+      return publicSession(existing);
+    }
     // The hub repeats a start it got no answer to, under the same name. Join the one still
     // running rather than create a second worktree and tmux session for it.
-    if (this.startingNames.has(name)) return publicSession(await this.startingNames.get(name));
-    const starting = this.startNamed(input, name);
+    if (this.startingNames.has(name)) {
+      const meta = this.startingMeta?.get(name) || null;
+      if ((restartAttempt || meta?.restart_attempt)
+        && (!meta || meta.thread_id !== input.thread_id || meta.role !== input.role || (meta.restart_attempt || null) !== restartAttempt)) {
+        throw Object.assign(new Error('session identity mismatch'), { status: 409 });
+      }
+      const started = await this.startingNames.get(name);
+      if (this.isRetiredStart(name, input.thread_id, restartAttempt)) throw Object.assign(new Error('replacement start was retired'), { status: 409 });
+      return publicSession(started);
+    }
+    this.startingMeta.set(name, { name, role: input.role, thread_id: input.thread_id, restart_attempt: restartAttempt, cli: input.cli, model: input.model || null });
+    const starting = this.startNamed(input, name, restartAttempt);
     this.startingNames.set(name, starting);
-    try { return publicSession(await starting); } finally { this.startingNames.delete(name); this.sweepAgyTools(); this.cancelledStarts.delete(name); }
+    try {
+      const started = await starting;
+      if (this.isRetiredStart(name, input.thread_id, restartAttempt)) throw Object.assign(new Error('replacement start was retired'), { status: 409 });
+      return publicSession(started);
+    } finally { this.startingNames.delete(name); this.startingMeta.delete(name); this.sweepAgyTools(); this.cancelledStarts.delete(name); }
   }
-  async startNamed(input, name) {
+  async startNamed(input, name, restartAttempt = null) {
     const adapter = adapters[input.cli];
     if (!adapter) die(`cli must be ${listWords(connectors.list().map(m => m.cli))}`);
     await this.versionGate(input.cli);
@@ -993,6 +1264,8 @@ class MachineService {
     if (!dir && account.id !== defaultAccount(input.cli)) die('invalid default account');
     if (dir) adapter.seed(dir, account.id);
     await adapter.prepare?.(dir);
+    if (this.isRetiredStart(name, input.thread_id, restartAttempt)) throw Object.assign(new Error('replacement start was retired'), { status: 409 });
+    if (this.cancelledStarts.has(name)) die('session start was cancelled');
     const options = startOptions(input);
     if (!connectors.manifest(input.cli).models.efforts.length) options.effort = null;
     const createdWorktree = input.assistant !== true && input.project_lead !== true && !input.worktree;
@@ -1004,7 +1277,7 @@ class MachineService {
       const promptPath = path.join(this.stateDir, 'prompts', `${name}.md`);
       await atomicWrite(promptPath, rolePrompt);
       created = await this.createWorktree(input, name);
-      return await this.startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt);
+      return await this.startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt);
     } catch (error) {
       if (input._multiTransaction && !this.sessions[name]) await this.rollbackMulti(input._multiTransaction);
       throw error;
@@ -1015,17 +1288,20 @@ class MachineService {
       if (created?.branch && input.role === 'worker') this.startingBranches.delete(created.branch);
     }
   }
-  launchEnv(session, adapter, codexHome, sessionTmpDir) {
-    const env = [['PATH', process.env.PATH || ''], ['WHEELCHAIR_LANE', '1'], ...(adapter.sessionNameEnv ? [['WHEELCHAIR_SESSION_NAME', session.name]] : []), ...(session.primary_worktree ? [['WHEELCHAIR_PRIMARY_WORKTREE', session.primary_worktree]] : []), ...(session.repos ? [['WHEELCHAIR_REPOS', Object.keys(session.repos).join(',')]] : []), ['WHEELCHAIR_STATE_DIR', this.stateDir], ['WHEELCHAIR_MACHINE_ORIGIN', `http://${this.config.host}:${this.config.port}`], ...Object.entries(codexHome ? { ...adapter.loginEnv(session.account_dir), CODEX_HOME: codexHome } : adapter.loginEnv(session.account_dir))];
+  launchEnv(session, adapter, codexHome, sessionTmpDir, generation) {
+    const manifest = adapter.onTurnEnded ? connectors.manifest(session.cli) : null;
+    const originAccount = adapter.onTurnEnded && (session.account || (manifest && defaultAccount(session.cli)));
+    const env = [['PATH', process.env.PATH || ''], ['WHEELCHAIR_LANE', '1'], ...(adapter.sessionNameEnv ? [['WHEELCHAIR_SESSION_NAME', session.name]] : []), ...(session.primary_worktree ? [['WHEELCHAIR_PRIMARY_WORKTREE', session.primary_worktree]] : []), ...(session.repos ? [['WHEELCHAIR_REPOS', Object.keys(session.repos).join(',')]] : []), ['WHEELCHAIR_STATE_DIR', this.stateDir], ['WHEELCHAIR_MACHINE_ORIGIN', `http://${this.config.host}:${this.config.port}`], ...(originAccount ? [['WHEELCHAIR_ACCOUNT', originAccount], ['WHEELCHAIR_PANE_GENERATION', String(generation || session.pane_generation || 1)]] : []), ...Object.entries(codexHome ? { ...adapter.loginEnv(session.account_dir), CODEX_HOME: codexHome } : adapter.loginEnv(session.account_dir))];
     if (sessionTmpDir) {
       env.push(['TMPDIR', sessionTmpDir], ...Object.entries(adapter.tmpEnv?.(sessionTmpDir) || {}));
     }
     return env;
   }
-  async startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt) {
+  async startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt = null) {
     const worktree = created.worktree;
-    const session = { name, role: input.role, cli: input.cli, account: account.id, account_dir: dir, permission_mode: options.permission_mode, codex_mode: input.project_lead === true ? 'sandboxed' : options.codex_mode, effort: options.effort, compaction_limit: options.compaction_limit, thread_id: input.thread_id, token: input.token,
+    const session = { name, role: input.role, cli: input.cli, account: account.id, account_dir: dir, permission_mode: options.permission_mode, codex_mode: input.project_lead === true ? 'sandboxed' : options.codex_mode, model: input.model || null, effort: options.effort, compaction_limit: options.compaction_limit, thread_id: input.thread_id, token: input.token, pane_generation: 1, pane_started_ms: Date.now(), pane_baseline: { generation: 1, offset: 0 }, session_instance: crypto.randomUUID(),
       worktree, created_worktree: createdWorktree, attempt_id: input.attempt_id || null, started_by: input.started_by || null,
+      ...(restartAttempt ? { restart_attempt: restartAttempt } : {}),
       branch: input.assistant === true || input.project_lead === true ? null : created.branch || input.branch || null, default_branch: input.assistant === true || input.project_lead === true ? null : created.defaultBranch || input.default_branch || input.defaultBranch || null,
       ...(created.repos ? { repos: created.repos, primary_worktree: created.primary_worktree, multi_repo: input.multi_repo } : {}),
       ...(input.assistant === true ? { assistant: true } : {}),
@@ -1042,11 +1318,21 @@ class MachineService {
     const tmuxArgs = ['new-session', '-d', '-s', name, '-x', '200', '-y', '50', '-c', worktree, commandText];
     // systemd-run scope prevents service restarts killing tmux; installer sets KillMode=process too.
     // Both asynchronous, like the git above: a slow systemd-run must not hold up the service.
-    if (this.cancelledStarts.has(name)) die('session start was cancelled');
+    const checkCancelledOrRetired = (kill = false) => {
+      if (this.isRetiredStart(name, input.thread_id, restartAttempt)) {
+        if (kill) this.tmux(['kill-session', '-t', `=${name}`]);
+        throw Object.assign(new Error('replacement start was retired'), { status: 409 });
+      }
+      if (this.cancelledStarts.has(name)) {
+        if (kill) this.tmux(['kill-session', '-t', `=${name}`]);
+        die('session start was cancelled');
+      }
+    };
+    checkCancelledOrRetired();
     const scoped = process.platform === 'darwin' ? { ok: false } : await commandAsync('systemd-run', ['--user', '--scope', `--description=wheelchair ${name}`, 'tmux', ...tmuxArgs]);
-    if (this.cancelledStarts.has(name)) { if (scoped.ok) this.tmux(['kill-session', '-t', `=${name}`]); die('session start was cancelled'); }
+    checkCancelledOrRetired(scoped.ok);
     const result = scoped.ok ? scoped : await commandAsync('tmux', tmuxArgs);
-    if (this.cancelledStarts.has(name)) { if (result.ok) this.tmux(['kill-session', '-t', `=${name}`]); die('session start was cancelled'); }
+    checkCancelledOrRetired(result.ok);
     if (!result.ok) die(result.stderr.trim() || 'tmux session failed to start');
     if (input.project_lead === true) session.project_lead_consultation = true;
     this.sessions[name] = session;
@@ -1065,32 +1351,245 @@ class MachineService {
       await fsp.appendFile(path.join(this.stateDir, 'session-ledger.jsonl'), `${json({ at: new Date().toISOString(), name, role: input.role, provider: connectors.manifest(input.cli).provider, model: input.model || null, account_dir: dir, cli_session_id: session.cli_session_id, thread_id: input.thread_id })}\n`);
     } catch (error) { console.error('session ledger append failed:', error.message); }
     await this.checkReady(session);
+    if (this.isRetiredStart(name, input.thread_id, restartAttempt)) {
+      this.tmux(['kill-session', '-t', `=${name}`]);
+      if (!this.liveTmux()?.has(name)) {
+        this.clearSubmitState(name);
+        this.abortToolRuns(name);
+        await this.removeMcpConfig(name);
+        session.status = 'stopped';
+        session.stopped_at = new Date().toISOString();
+        session.retired = true;
+        await this.persistSessions();
+      }
+      throw Object.assign(new Error('replacement start was retired'), { status: 409 });
+    }
     return session;
   }
+  async assertProtectedIdle(session, adapter) {
+    const name = session.name;
+    const busy = () => session.compacting || session.prompt_open || session.turn_active ||
+      this.submitting?.has(name);
+    if (busy()) {
+      throw Object.assign(new Error('session is busy'), { status: 409 });
+    }
+    if (session.hook_transport === 'structured-stop' && Object.values(session.accepted_submits || {}).some(item => item.structured_completion_id)) {
+      throw Object.assign(new Error('session is busy'), { status: 409 });
+    }
+    if (session.protected_submits && typeof adapter?.submissionOutcome === 'function') {
+      for (const [pendingId, boundary] of Object.entries(session.protected_submits)) {
+        const outcome = await adapter.submissionOutcome({ ...session, protected_submit: boundary });
+        if (outcome && outcome.id === pendingId && (outcome.state === 'done' || outcome.state === 'aborted')) {
+          if (session.protected_submit?.id === pendingId) session.protected_submit.state = outcome.state;
+          if (session.accepted_submits?.[pendingId]) session.accepted_submits[pendingId].state = outcome.state;
+          delete session.protected_submits[pendingId];
+        }
+      }
+      if (!Object.keys(session.protected_submits).length) {
+        session.turn_active = false;
+        await this.persistSessions();
+      }
+    } else if (session.protected_submit?.state === 'running' && typeof adapter?.submissionOutcome === 'function') {
+      const outcome = await adapter.submissionOutcome(session);
+      if (outcome && outcome.id === session.protected_submit.id && (outcome.state === 'done' || outcome.state === 'aborted')) {
+        session.protected_submit.state = outcome.state;
+        if (session.accepted_submits?.[outcome.id]) session.accepted_submits[outcome.id].state = outcome.state;
+        session.turn_active = false;
+        await this.persistSessions();
+      }
+    }
+    if (busy() || Object.keys(session.protected_submits || {}).length > 0 || session.protected_submit?.state === 'running' || Object.values(session.accepted_submits || {}).some(item => item.state === 'running')) {
+      throw Object.assign(new Error('session is busy'), { status: 409 });
+    }
+    let pane;
+    try { pane = this.pane(name); } catch { throw Object.assign(new Error('session is not running'), { status: 409 }); }
+    if (adapter?.idleTurnState && adapter.idleTurnState(session, pane)?.state === 'busy') throw Object.assign(new Error('session is busy'), { status: 409 });
+    if (!this.readyText(session, pane) || /\besc to interrupt\b/i.test(pane)) throw Object.assign(new Error('session is busy'), { status: 409 });
+  }
+  manifestFor(cli) {
+    return connectors.manifest(cli);
+  }
   async switchSession(name, input) {
+    this.switchRequests ||= new Map();
+    const previous = this.switchRequests.get(name) || Promise.resolve();
+    const request = previous.catch(() => {}).then(() => this.withSessionLock(name, () => this.withHookLock(name, () => this.acceptSwitch(name, input))));
+    this.switchRequests.set(name, request);
+    try {
+      return await request;
+    } finally {
+      if (this.switchRequests.get(name) === request) this.switchRequests.delete(name);
+    }
+  }
+  async acceptSwitch(name, input) {
     const session = this.managed(name), adapter = adapters[session.cli];
     if (!connectors.manifest(session.cli)?.capabilities.liveSwitch) die('unsupported cli');
-    if (!input || typeof input.switch_id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(input.switch_id) || !input.account || typeof input.account.id !== 'string' || !Object.hasOwn(input.account, 'dir') || !(input.model === null || typeof input.model === 'string') || !(session.assistant === true && input.assistant === true) && (typeof input.project !== 'string' || !input.project || path.basename(input.project) !== input.project || typeof input.project_dir !== 'string' || !path.isAbsolute(input.project_dir))) die('invalid switch body');
+    const isProtected = input?.protected === true;
+    if (input?.protected !== undefined && typeof input.protected !== 'boolean') die('invalid switch body');
+    if (isProtected && (session.role !== 'lead' || typeof adapter?.onTurnEnded !== 'function')) die('protected switch requires a supported lead session');
+    const validModel = isProtected ? (input.model === undefined || input.model === null || typeof input.model === 'string') : (input.model === null || typeof input.model === 'string');
+    const validEffort = !Object.hasOwn(input || {}, 'effort') || input.effort === null || (typeof input.effort === 'string' && (isProtected ? isSafeEffort(input.effort) : EFFORTS.includes(input.effort)));
+    const validProtected = !isProtected || (typeof input.from === 'string' && input.from.length > 0 && Number.isInteger(input.source_generation) && input.source_generation >= 1);
+    if (!input || typeof input.switch_id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(input.switch_id) || !input.account || typeof input.account.id !== 'string' || !Object.hasOwn(input.account, 'dir') || !validModel || !validEffort || !validProtected || !(session.assistant === true && input.assistant === true) && (typeof input.project !== 'string' || !input.project || path.basename(input.project) !== input.project || typeof input.project_dir !== 'string' || !path.isAbsolute(input.project_dir))) die('invalid switch body');
     const stripSlash = value => (typeof value === 'string' && value.length > 1 ? value.replace(/\/+$/, '') || '/' : value);
     if (session.project_lead && (input.project_lead !== true || stripSlash(input.project_dir) !== stripSlash(session.project_dir) || (!session.multi_repo && input.project !== path.basename(session.project_dir)))) die('invalid switch body');
     const dir = accountDir(input.account.dir, input.account.id);
     if (!dir && input.account.id !== defaultAccount(session.cli)) die('invalid default account');
     session.switches ||= {};
     const prior = Object.hasOwn(session.switches, input.switch_id) ? session.switches[input.switch_id] : null;
-    if (prior) return { accepted: true, switch_id: input.switch_id, state: prior.state };
-    if (Object.values(session.switches).some(item => item.state === 'running')) throw Object.assign(new Error('switch already running'), { status: 409 });
+    if (prior) {
+      if ((prior.protected || isProtected) && (prior.state === 'done' || prior.state === 'failed')) {
+        return { accepted: true, ...this.getSwitchStatus(name, input.switch_id) };
+      }
+      return { accepted: true, switch_id: input.switch_id, state: prior.state };
+    }
+    if (leadInput.hasUnsettledLeadInput(session)) throw Object.assign(new Error('lead input or turn completion is unsettled'), { status: 409 });
+    if (this.protectedReadiness?.has(session) || Object.values(session.switches).some(item => item.state === 'running')) throw Object.assign(new Error('switch already running'), { status: 409 });
     const live = this.liveTmux();
     if (!live || !live.has(name)) throw Object.assign(new Error('session is not running'), { status: 409 });
-    const snapshot = JSON.parse(json(session));
-    Object.defineProperty(session.switches, input.switch_id, { value: { state: 'running' }, enumerable: true, writable: true, configurable: true });
+    if (isProtected) {
+      const currentAccount = session.account || defaultAccount(session.cli);
+      const currentGeneration = session.pane_generation || 1;
+      if (input.from !== currentAccount || input.source_generation !== currentGeneration) throw Object.assign(new Error('stale switch source'), { status: 409 });
+      if (session.status !== 'ready') throw Object.assign(new Error('session is busy'), { status: 409 });
+      await this.assertProtectedIdle(session, adapter);
+      if (this.sessions[name] !== session || session.status !== 'ready' || session.end_reason) {
+        throw Object.assign(new Error('session is not running'), { status: 409 });
+      }
+    }
+    const resolvedModel = isProtected ? (input.model ?? session.model ?? null) : input.model;
+    const resolvedEffort = !connectors.manifest(session.cli).models.efforts.length
+      ? null
+      : isProtected
+        ? (typeof input.effort === 'string' ? input.effort : (session.effort || session.source_effort || null))
+        : (Object.hasOwn(input, 'effort') ? input.effort : (session.effort ?? null));
+    const { switches: _ignoredSwitches, ...snapshotBase } = session;
+    const snapshot = JSON.parse(json(snapshotBase));
+    const sw = {
+      state: 'running',
+      model: resolvedModel,
+      effort: resolvedEffort,
+      ...(session.role === 'lead' && typeof adapter?.onTurnEnded === 'function' ? { source_pane: paneSnapshot(session, session.cli, defaultAccount(session.cli)) } : {}),
+      ...(isProtected ? {
+        protected: true,
+        from: input.from,
+        source_generation: input.source_generation,
+        target_generation: (snapshot.pane_generation || 1) + 1,
+        account: input.account,
+        dir,
+        project: input.project,
+        project_dir: input.project_dir,
+        ...(input.assistant !== undefined ? { assistant: input.assistant } : {}),
+        ...(input.project_lead !== undefined ? { project_lead: input.project_lead } : {}),
+        ...(input.multi_repo !== undefined ? { multi_repo: input.multi_repo } : {}),
+        phase: 'accepted',
+        snapshot,
+      } : {}),
+    };
+    const previousStatus = session.status;
+    Object.defineProperty(session.switches, input.switch_id, { value: sw, enumerable: true, writable: true, configurable: true });
     session.status = 'switching';
-    await this.persistSessions();
+    invalidateManagedTurn(session, 'switch');
+    try {
+      await this.persistSessions();
+    } catch (error) {
+      delete session.switches[input.switch_id];
+      if (snapshot.managed_turn) session.managed_turn = snapshot.managed_turn;
+      if (session.status === 'switching' && !session.end_reason) session.status = previousStatus;
+      throw error;
+    }
     setImmediate(() => this.runSwitch(session, snapshot, input, dir).catch(error => this.log(error)));
     return { accepted: true, switch_id: input.switch_id, state: 'running' };
   }
+  getSwitchStatus(name, id) {
+    const session = this.managed(name);
+    const sw = Object.hasOwn(session.switches || {}, id) ? session.switches[id] : null;
+    if (!sw) throw Object.assign(new Error('unknown switch'), { status: 404 });
+    if (this.protectedReadiness?.get(session) === id) return { switch_id: id, state: 'running' };
+    if (sw.state === 'done') {
+      return {
+        switch_id: id,
+        state: 'done',
+        pane_generation: sw.pane_generation ?? session.pane_generation ?? 1,
+        model: sw.model !== undefined ? sw.model : (session.model ?? null),
+        effort: sw.effort !== undefined ? sw.effort : (session.effort ?? null),
+        project_tools: sw.project_tools !== undefined ? sw.project_tools : (session.project_tools ?? null),
+      };
+    }
+    if (sw.state === 'failed') return { switch_id: id, state: 'failed', error: sw.error || 'switch failed' };
+    return { switch_id: id, state: 'running' };
+  }
+  async recoverProtectedSwitches() {
+    const live = this.liveTmux();
+    for (const session of Object.values(this.sessions)) {
+      const running = Object.entries(session.switches || {}).find(([, sw]) => sw?.state === 'running' && sw.protected);
+      if (!running) continue;
+      const [id, sw] = running;
+      const failBeforeRespawn = async (message) => {
+        const switches = session.switches;
+        for (const key of Object.keys(session)) delete session[key];
+        Object.assign(session, sw.snapshot, { switches });
+        switches[id].state = 'failed';
+        switches[id].phase = 'failed';
+        switches[id].error = message;
+        delete switches[id].snapshot;
+        await this.persistSessions();
+        await this.emitEvent({ type: 'switch-failed', session: session.name, thread_id: session.thread_id, switch_id: id, error: message });
+      };
+      if (sw.phase === 'respawning') {
+        const pidRes = this.tmux(['display-message', '-p', '-t', `=${session.name}:`, '#{pane_pid}']);
+        const nowPid = pidRes.ok ? pidRes.stdout.trim() : '';
+        const validPrePid = typeof sw.pre_respawn_pane_pid === 'string' && /^[1-9]\d*$/.test(sw.pre_respawn_pane_pid);
+        const validNowPid = /^[1-9]\d*$/.test(nowPid);
+        if (validPrePid && validNowPid && nowPid !== sw.pre_respawn_pane_pid) {
+          session.status = 'starting';
+          session.relaunched_at = sw.relaunched_at || new Date().toISOString();
+          session.active_switch = id;
+          session.pane_generation = sw.target_generation || ((sw.source_generation || 1) + 1);
+          session.pane_started_ms = Date.now();
+          if (sw.source_pane) session.previous_pane = sw.source_pane;
+          session.model = sw.model ?? session.model ?? null;
+          session.effort = sw.effort !== undefined ? sw.effort : (session.effort ?? null);
+          delete session.protected_submit;
+          delete session.protected_submits;
+          sw.phase = 'respawned';
+          await this.persistSessions();
+          await this.checkReady(session);
+          continue;
+        }
+        if (live && !live.has(session.name)) {
+          await failBeforeRespawn('session is not running');
+          continue;
+        }
+        if (!validPrePid || !validNowPid) {
+          await failBeforeRespawn('tmux pane pid unavailable during switch recovery');
+          continue;
+        }
+      }
+      if (sw.phase === 'accepted' || sw.phase === 'prepared' || sw.phase === 'respawning') {
+        if (live && !live.has(session.name)) {
+          await failBeforeRespawn('session is not running');
+          continue;
+        }
+        const switches = session.switches;
+        for (const key of Object.keys(session)) delete session[key];
+        Object.assign(session, sw.snapshot, { switches });
+        session.status = 'switching';
+        await this.persistSessions();
+        setImmediate(() => this.runSwitch(session, sw.snapshot, { ...sw, switch_id: id }, sw.dir ?? null).catch(error => this.log(error)));
+        continue;
+      }
+      if (sw.phase === 'respawned' || (session.status === 'starting' && session.active_switch === id)) {
+        await this.checkReady(session);
+      }
+    }
+  }
   async runSwitch(session, snapshot, input, dir) {
     const adapter = adapters[session.cli], name = session.name, id = input.switch_id;
+    const sw = session.switches?.[id] || {};
+    const resolvedModel = sw.model !== undefined ? sw.model : (input.model ?? null);
+    const resolvedEffort = sw.effort !== undefined ? sw.effort : (Object.hasOwn(input, 'effort') ? input.effort : (session.effort ?? null));
     let rebuildInput;
+    let respawned = false;
     try {
       if (dir) adapter.seed(dir, input.account.id);
       await adapter.prepare?.(dir);
@@ -1105,10 +1604,14 @@ class MachineService {
       if (source !== destination) await fsp.copyFile(source, destination);
       const stat = await fsp.stat(destination);
       session.account = input.account.id; session.account_dir = dir;
+      session.model = resolvedModel; session.effort = resolvedEffort;
       session.ready = false; session.source_transcript = destination;
       session.transcript_source = { ...(session.transcript_source || {}), path: destination, ino: stat.ino };
+      const targetGeneration = sw.target_generation || ((snapshot.pane_generation || 1) + 1);
+      session.pane_baseline = { generation: targetGeneration, offset: stat.size };
       delete session.last_reading;
       for (const suffix of ['', '.context']) await fsp.unlink(path.join(this.stateDir, 'statusline', name + suffix)).catch(error => { if (error.code !== 'ENOENT') throw error; });
+      if (sw.protected) sw.phase = 'prepared';
       await this.persistSessions();
       const promptPath = path.join(this.stateDir, 'prompts', `${name}.md`);
       const rolePrompt = await fsp.readFile(promptPath, 'utf8');
@@ -1117,25 +1620,57 @@ class MachineService {
         const rebuilt = await this.createMultiWorktree(rebuildInput, name);
         session.repos = rebuilt.repos; session.primary_worktree = rebuilt.primary_worktree;
       }
-      const launchInput = { ...session, model: input.model, project: input.project, project_dir: session.assistant && input.assistant === true ? path.join(this.stateDir, 'assistant') : input.project_dir };
+      const launchInput = { ...session, pane_generation: targetGeneration, model: resolvedModel, effort: resolvedEffort, project: input.project, project_dir: session.assistant && input.assistant === true ? path.join(this.stateDir, 'assistant') : input.project_dir };
       const prepared = await this.prepareLaunch(launchInput, session, adapter, session.worktree, promptPath, rolePrompt, true);
+      if (sw.protected) {
+        await this.assertProtectedIdle(session, adapter);
+        const pidRes = this.tmux(['display-message', '-p', '-t', `=${name}:`, '#{pane_pid}']);
+        const prePid = pidRes.ok ? pidRes.stdout.trim() : '';
+        if (!/^[1-9]\d*$/.test(prePid)) throw new Error('tmux pane pid unavailable');
+        sw.pre_respawn_pane_pid = prePid;
+        sw.phase = 'respawning';
+        sw.relaunched_at = new Date().toISOString();
+        await this.persistSessions();
+      }
       const result = await commandAsync('tmux', ['respawn-pane', '-k', '-t', `=${name}:`, prepared.commandText]);
       if (!result.ok) throw new Error(result.stderr.trim() || 'tmux respawn failed');
-      session.status = 'starting'; session.relaunched_at = new Date().toISOString(); session.active_switch = id;
+      respawned = true;
+      session.pane_generation = targetGeneration;
+      session.pane_started_ms = Date.now();
+      if (session.role === 'lead' && typeof adapter?.onTurnEnded === 'function') {
+        session.previous_pane = sw.source_pane || paneSnapshot(snapshot, session.cli, defaultAccount(session.cli));
+      }
+      delete session.protected_submit;
+      delete session.protected_submits;
+      session.status = 'starting'; session.relaunched_at = sw.relaunched_at || new Date().toISOString(); session.active_switch = id;
+      if (sw.protected) sw.phase = 'respawned';
       await this.persistSessions();
     } catch (error) {
+      if (respawned) {
+        if (sw.protected) sw.phase = 'respawning';
+        this.log(error);
+        return;
+      }
       if (rebuildInput?._multiTransaction) await this.rollbackMulti(rebuildInput._multiTransaction);
       const switches = session.switches;
       for (const key of Object.keys(session)) delete session[key];
       Object.assign(session, snapshot, { switches });
+      const cleanError = String(error.message || error).replace(/[\r\n]+/g, ' ');
       switches[id].state = 'failed';
+      switches[id].error = cleanError;
+      if (switches[id].protected) { switches[id].phase = 'failed'; delete switches[id].snapshot; }
       await this.persistSessions();
-      await this.emitEvent({ type: 'switch-failed', session: name, thread_id: session.thread_id, switch_id: id, error: String(error.message || error).replace(/[\r\n]+/g, ' ') });
+      await this.emitEvent({ type: 'switch-failed', session: name, thread_id: session.thread_id, switch_id: id, error: cleanError });
     }
   }
   async failedResume(session) {
     session.end_reason = 'switch-resume-failed';
-    if (session.switches?.[session.active_switch]) session.switches[session.active_switch].state = 'failed';
+    if (session.switches?.[session.active_switch]) {
+      const sw = session.switches[session.active_switch];
+      sw.state = 'failed';
+      sw.error = 'switch resume failed';
+      if (sw.protected) { sw.phase = 'failed'; delete sw.snapshot; }
+    }
     delete session.active_switch;
     await this.stopFatal(session);
   }
@@ -1145,7 +1680,8 @@ class MachineService {
     worktree = session.primary_worktree || worktree;
     const { wsl, mount } = this.win?.detected || { wsl: false, mount: '/mnt' };
     const read = session.assistant || session.project_lead ? { mcp: null, warnings: [], hash: null, dropped: [] } : await readProjectMcp(worktree, { wsl, mount, kernel: !!this.win?.detected?.kernel });
-    const { mcp, warnings } = read;
+    let { mcp } = read;
+    const { warnings } = read;
     const tools = TOOL_ROLES.has(input.role) && !session.assistant && !session.project_lead;
     const codexHome = adapter.sandboxed?.(session) ? (session.account_dir ? adapter.loginEnv(session.account_dir).CODEX_HOME : adapter.usual()) : null;
     const sandbox = tools && codexHome ? { cli: input.cli, codexHome } : undefined;
@@ -1157,7 +1693,7 @@ class MachineService {
     const readyFile = path.join(this.stateDir, 'win-ready', name);
     let commonDir = worktree;
     if (wrapFolderWindows) { const common = await commandAsync('git', ['-C', worktree, 'rev-parse', '--path-format=absolute', '--git-common-dir']); commonDir = common.ok && common.stdout.trim() || worktree; }
-    let folder = [], scriptRows = [], validScripts = [], keyedLines = [], hasValidScript = false;
+    let folder = [], scriptRows = [], validScripts = [], keyedLines = [], projectExtraServers = [], hasValidScript = false;
     if (tools) {
       if (!Object.hasOwn(session, 'shared_tools')) {
         const choice = input.shared_tools;
@@ -1232,11 +1768,23 @@ class MachineService {
         servers.push(folderTools.serverEntry(worktree, row, options));
       }
       const entries = [...(scriptRows.length ? [folderTools.bridgeEntry(worktree, scriptRows, { stateDir: this.stateDir, sandbox, ...(scriptRows.some(row => row.windows) ? { winReadyFile: readyFile } : {}) })] : []), ...servers];
-      context.extraServers = entries.filter(entry => {
+      projectExtraServers = entries.filter(entry => {
         if (!mcp?.names.includes(entry.name)) return true;
         folder.push({ names: [entry.name], text: `tool ${entry.name}: hidden by the .mcp.json server of the same name` });
         return false;
       });
+      context.extraServers = [...projectExtraServers];
+      if (this.platform === 'linux') {
+        if (mcp?.names.includes(privateSecret.PRIVATE_TOOLS_RESERVED)) {
+          if (Object.hasOwn(mcp.servers, privateSecret.PRIVATE_TOOLS_RESERVED)) {
+            const serversCopy = { ...mcp.servers };
+            delete serversCopy[privateSecret.PRIVATE_TOOLS_RESERVED];
+            mcp = { ...mcp, servers: serversCopy };
+          }
+          folder.push({ names: [privateSecret.PRIVATE_TOOLS_RESERVED], text: `${privateSecret.PRIVATE_TOOLS_RESERVED}: reserved for Wheelchair private tools; project declaration ignored` });
+        }
+        context.extraServers.push(privateSecret.privateToolsEntry({ socketPath: this.privateSecretSocket, sandbox }));
+      }
     }
     if (wsl && tools && mcp && !session.repos && connectors.manifest(input.cli).wrapProjectTools) {
       context.replaceEntries = wrapEntries({ servers: mcp.servers, wsl, mount,
@@ -1273,7 +1821,7 @@ class MachineService {
     const windowsTools = loaded.some(entry => entry.windows);
     const wrappedTools = loaded.some(entry => entry.wrapped);
     if (TOOL_ROLES.has(input.role)) for (const warning of [...warnings, ...(built.warnings || [])]) console.error(`${session.name}: project tools: ${warning.text}`);
-    if (tools) this.updateProjectTools(input, session, worktree, promptPath, rolePrompt, read, built, thread, programs, folder, context.extraServers, keyedLines);
+    if (tools) this.updateProjectTools(input, session, worktree, promptPath, rolePrompt, { ...read, mcp }, built, thread, programs, folder, projectExtraServers, keyedLines);
     adapters[input.cli].disableProjectServers?.(built, read.dropped);
     if (built.settingsPath) await atomicWrite(built.settingsPath, `${json(built.settings)}\n`);
     if (built.mcpConfig) {
@@ -1319,7 +1867,7 @@ class MachineService {
       } catch (error) { console.error("the key store on this machine can't be read"); }
     }
     const sessionTmpDir = this.tmpCleanup.ensureSessionDir(session.name);
-    const env = this.launchEnv(session, adapter, codexHome, sessionTmpDir);
+    const env = this.launchEnv(session, adapter, codexHome, sessionTmpDir, input.pane_generation);
     if (tools) {
       const started = Date.now();
       await this.win?.beforeLaunch(session, { windowsTools, wrappedTools });
@@ -1343,6 +1891,12 @@ class MachineService {
     const redactions = new Set(built.redactions || []);
     session.command = built.argv.map((arg, index) => redactions.has(index) ? `${arg.slice(0, arg.indexOf('=') + 1)}<redacted>` : arg);
     session.pending_initial = resume ? '' : adapter.firstMessage(input, promptPath, name);
+    if (built.hook_transport) session.hook_transport = built.hook_transport;
+    else delete session.hook_transport;
+    if (!resume && session.hook_transport === 'structured-stop') {
+      const prefix = `[wc:role] Role: ${input.role}\nRead ${promptPath} before responding:`;
+      if (session.pending_initial.startsWith(prefix)) session.startup_role_marker = prefix;
+    }
     return { commandText, windowsTools };
   }
   readyText(session, pane) {
@@ -1366,7 +1920,7 @@ class MachineService {
   abortToolRuns(name) { for (const controller of this.toolRuns?.get(name) || []) controller.abort(); }
   clearSubmitState(name) {
     this.stopCompactionWatcher(name);
-    for (const state of [this.submitQueues, this.submitting, this.idleSince, this.pendingPastes, this.readyChecks, this.acceptedSubmits]) state?.delete(name);
+    for (const state of [this.submitting, this.idleSince, this.pendingPastes, this.readyChecks, this.acceptedSubmits, this.pendingConsultations]) state?.delete(name);
   }
   async stopFatal(session) {
     this.clearSubmitState(session.name);
@@ -1433,7 +1987,7 @@ class MachineService {
       this.internalAgentPolling = false;
     }
   }
-  async readSteps(session, { spoolOnly = false, flush = false } = {}) {
+  async readSteps(session, { spoolOnly = false, flush = false, deferPersist = false } = {}) {
     const previous = this.stepReads.get(session.name) || Promise.resolve();
     const reading = previous.catch(() => {}).then(async () => {
       if (!adapters[session.cli].stepsReady(session)) return;
@@ -1458,14 +2012,14 @@ class MachineService {
           if (end < 0) {
             if (bytesRead === this.codexStepChunkSize) {
               session.steps_offset = start + bytesRead;
-              await this.persistSessions();
+              if (!deferPersist) await this.persistSessions();
             } else break; // Leave an incomplete trailing line for the next read.
           } else {
             const complete = data.subarray(0, end + 1);
             const events = adapters[session.cli].readSteps(state, complete.toString('utf8').split('\n'), { cwd: session.worktree });
             for (const event of events) await this.spool('events', { ...event, session: session.name, thread_id: session.thread_id, prepared: true });
             session.steps_offset = start + end + 1; session.steps_state = state;
-            await this.persistSessions();
+            if (!deferPersist) await this.persistSessions();
           }
           start = session.steps_offset;
           if (!flush) break;
@@ -1499,10 +2053,51 @@ class MachineService {
         catch (error) { this.log(error); submitted = false; }
       }
       if (submitted) {
+        const previousStatus = session.status;
+        const previousReadyAt = session.ready_at;
+        const switchId = session.active_switch || null;
+        const previousSwitch = switchId ? session.switches?.[switchId] : null;
+        const sw = previousSwitch?.protected ? { ...previousSwitch } : previousSwitch;
+        if (sw?.protected) {
+          // Keep lookups and submissions behind the same write as the ready event.
+          this.protectedReadiness ||= new WeakMap();
+          this.protectedReadiness.set(session, switchId);
+          session.switches[switchId] = sw;
+        }
         session.status = 'ready'; session.ready_at = new Date().toISOString();
-        await this.persistSessions();
-        await this.emitEvent({ type: 'ready', session: session.name, thread_id: session.thread_id, ...(session.relaunched_at ? { project_tools: session.project_tools, created_at: session.created_at } : {}), ...(session.active_switch ? { switch_id: session.active_switch } : {}) });
-        if (session.active_switch) { session.switches[session.active_switch].state = 'done'; delete session.active_switch; await this.persistSessions(); }
+        if (sw) {
+          sw.state = 'done';
+          sw.pane_generation = session.pane_generation || 1;
+          sw.model = session.model !== undefined ? session.model : (sw.model ?? null);
+          sw.effort = session.effort !== undefined ? session.effort : (sw.effort ?? null);
+          sw.project_tools = session.project_tools ?? null;
+          if (sw.protected) { sw.phase = 'ready'; delete sw.snapshot; }
+        }
+        if (switchId) delete session.active_switch;
+        try {
+          await this.persistSessions();
+        } catch (error) {
+          if (sw?.protected) {
+            session.switches[switchId] = previousSwitch;
+            if (!session.end_reason && session.status === 'ready') {
+              session.status = previousStatus;
+              session.ready_at = previousReadyAt;
+              session.active_switch = switchId;
+            }
+          }
+          throw error;
+        } finally {
+          if (sw?.protected) this.protectedReadiness.delete(session);
+        }
+        await this.emitEvent({
+          type: 'ready',
+          session: session.name,
+          thread_id: session.thread_id,
+          pane_generation: session.pane_generation || 1,
+          ...(session.hook_transport ? { hook_transport: session.hook_transport } : {}),
+          ...(session.relaunched_at ? { project_tools: session.project_tools, created_at: session.created_at } : {}),
+          ...(switchId ? { switch_id: switchId, model: session.model ?? null, effort: session.effort ?? null } : {}),
+        });
         return true;
       }
     }
@@ -1526,20 +2121,201 @@ class MachineService {
         let check;
         try { check = adapters[s.cli].idleTurnState(s, this.pane(s.name)); } catch { this.idleSince.delete(s.name); return; }
         if (check?.state !== 'idle-finished' || !check.event) { this.idleSince.delete(s.name); return; }
-        const now = Date.now(), since = this.idleSince.get(s.name);
-        if (since === undefined) this.idleSince.set(s.name, now);
-        else if (now - since >= (this.idleTurnGraceMs ?? 20_000)) {
-          s.turn_active = false; this.idleSince.delete(s.name);
-          await this.hook(s.name, check.event);
+        const enrolled = isSessionEnrolled(s);
+        const turnId = enrolled ? s.lead_input?.active_turn_id ?? null : null;
+        const paneGeneration = s.pane_generation;
+        const now = Date.now();
+        const idle = this.idleSince.get(s.name);
+        if (!idle || idle.enrolled !== enrolled || idle.turnId !== turnId || idle.paneGeneration !== paneGeneration) {
+          this.idleSince.set(s.name, { at: now, enrolled, turnId, paneGeneration });
+        } else if (now - idle.at >= (this.idleTurnGraceMs ?? 20_000)) {
+          this.idleSince.delete(s.name);
+          if (enrolled) {
+            await this.withSessionLock(s.name, () => this.withHookLock(s.name, async () => {
+              const cur = this.sessions[s.name];
+              if (cur !== s || !isSessionEnrolled(cur) || !cur.turn_active || cur.status !== 'ready' || cur.end_reason || cur.compacting || cur.prompt_open || this.submitting?.has(cur.name)) return;
+              if ((cur.lead_input?.active_turn_id ?? null) !== turnId || cur.pane_generation !== paneGeneration) return;
+              const adapter = adapters[cur.cli];
+              await this.prepareOfflineHooksForSession(s.name);
+              await leadInput.revisitPendingCandidates(this, cur, { adapter });
+              if (leadInput.hasApplicablePendingCandidate(cur, turnId) || leadInput.preparedGenuineCompletion(cur, turnId)) return;
+              let fresh;
+              try { fresh = adapter.idleTurnState(cur, this.pane(cur.name)); } catch { return; }
+              if (fresh?.state !== 'idle-finished' || !fresh.event) return;
+              const sourceEvidence = await this.buildImplicitSourceEvidence(cur, turnId, adapter);
+              const result = await this.hook(s.name, { ...fresh.event, turn_id: turnId, source_evidence: sourceEvidence }, { spooled: true, lockHeld: true });
+              if (result?.ok && result.event) await this.spool('events', result.event);
+            }));
+          } else {
+            s.turn_active = false;
+            await this.hook(s.name, check.event);
+          }
         }
       }),
       ...watched.filter(s => s.status === 'starting' || s.status === 'stuck').map(s => this.checkReady(s)),
-      ...watched.filter(s => s.prompt_open && s.status === 'ready').map(s => this.checkPrompt(s)),
-      ...watched.filter(s => s.status === 'ready' && !s.prompt_open && adapters[s.cli]?.promptText).map(async s => {
+      ...watched.filter(s => isSessionEnrolled(s) && s.status === 'ready').map(async s => {
+        await this.leadTerminal.observePane(s.name);
+        if (s.lead_terminal?.active_interrupt && ['sent', 'persisted'].includes(s.lead_terminal.active_interrupt.status)) {
+          await this.reconcileEnrolledInterrupt(s.name);
+        }
+        if (Object.keys(s.lead_input?.pending_candidates || {}).length > 0) {
+          await this.withSessionLock(s.name, () => this.withHookLock(s.name, async () => {
+            const cur = this.sessions[s.name];
+            if (!cur?.lead_input) return;
+            await leadInput.revisitPendingCandidates(this, cur, { adapter: adapters[cur.cli] });
+          }));
+        }
+      }),
+      ...watched.filter(s => !isSessionEnrolled(s) && s.prompt_open && s.status === 'ready').map(s => this.checkPrompt(s)),
+      ...watched.filter(s => !isSessionEnrolled(s) && s.status === 'ready' && !s.prompt_open && adapters[s.cli]?.promptText).map(async s => {
         let pane; try { pane = this.pane(s.name); } catch { return; }
         if (adapters[s.cli].promptText(pane)) await this.hook(s.name, { type: 'prompt', notification_type: 'permission_prompt' });
       }),
+      this.reconcileLostLeadPanes(),
     ]);
+  }
+  async buildImplicitSourceEvidence(session, turnId, adapter) {
+    const transcriptPath = session.source_transcript
+      || (typeof adapter?.findTranscript === 'function' ? await adapter.findTranscript(session, session.account_dir).catch(() => null) : null);
+    let transcriptMeta = null;
+    if (transcriptPath) {
+      try {
+        const stat = await fsp.stat(transcriptPath);
+        if (stat.isFile()) {
+          const data = await fsp.readFile(transcriptPath);
+          const lastNl = data.lastIndexOf(0x0a);
+          const completeOffset = lastNl >= 0 ? lastNl + 1 : 0;
+          const matchingRec = Object.values(session.lead_input?.receipts || {}).find(
+            r => r && (turnId ? String(r.turn_id) === String(turnId) : (r.disposition === 'accepted' && r.turn_state !== 'ended'))
+          );
+          transcriptMeta = {
+            path: transcriptPath,
+            dev: stat.dev,
+            ino: stat.ino,
+            complete_offset: completeOffset,
+            ...(Number.isInteger(matchingRec?.transcript_record?.offset) ? { last_user_offset: matchingRec.transcript_record.offset } : {}),
+            ...(matchingRec?.transcript_record?.uuid ? { last_user_uuid: matchingRec.transcript_record.uuid } : {}),
+          };
+        }
+      } catch {}
+    }
+    return {
+      observed_at: new Date().toISOString(),
+      provider: session.cli,
+      session: session.name,
+      session_instance: session.session_instance,
+      account: session.account || defaultAccount(session.cli),
+      pane_generation: session.pane_generation || 1,
+      provider_ids: {
+        ...(session.cli_session_id ? { cli_session_id: session.cli_session_id } : {}),
+        ...(session.agy_conversation_id ? { conversation_id: session.agy_conversation_id } : {}),
+        ...(turnId ? { turn_id: turnId } : {}),
+      },
+      ...(transcriptMeta ? { transcript: transcriptMeta } : {}),
+    };
+  }
+  async reconcileEnrolledInterrupt(name) {
+    let implicitToEmit = null;
+    await this.withSessionLock(name, () => this.withHookLock(name, async () => {
+      const current = this.sessions[name];
+      const intent = current?.lead_terminal?.active_interrupt;
+      if (!current || !intent || !['sent', 'persisted'].includes(intent.status)) return;
+      const adapter = adapters[current.cli];
+      const sourceEvidence = await this.buildImplicitSourceEvidence(current, intent.turn_id, adapter);
+      await this.prepareOfflineHooksForSession(name);
+      await leadInput.revisitPendingCandidates(this, current, { adapter });
+      if (!['sent', 'persisted'].includes(intent.status)) return;
+      if (leadInput.hasApplicablePendingCandidate(current, intent.turn_id)) return;
+      const genuine = leadInput.preparedGenuineCompletion(current, intent.turn_id);
+      if (genuine) {
+        await this.leadTerminal.reconcileInterruptionLocked(current, { kind: 'provider_interrupted', turn_id: intent.turn_id });
+        return;
+      }
+      let pane = null;
+      try { pane = this.pane(name); } catch {}
+      if (typeof adapter?.leadInputTurn === 'function' && pane !== null) {
+        const turn = await adapter.leadInputTurn(current, pane, { ...leadInput.buildAdapterState(current.lead_input || {}, { turn_id: intent.turn_id }), include_successor_offset: true });
+        if (turn?.turn_state === 'ended' && (!intent.turn_id || String(turn.turn_id) === String(intent.turn_id))) {
+          const targetTurnId = intent.turn_id || turn.turn_id;
+          const sourceId = `interrupt-idle:${intent.intent_id}`;
+          const alreadyStaged = current.lead_input?.pending_candidates?.[sourceId];
+          let prepRes = null;
+          if (alreadyStaged) {
+            await leadInput.revisitPendingCandidates(this, current, { adapter });
+            const prepared = current.lead_input?.prepared_completions?.[sourceId];
+            if (prepared?.event) prepRes = { ok: true, event: prepared.event };
+          } else {
+            if (sourceEvidence.transcript && Number.isInteger(turn.successor_offset) && turn.successor_offset <= sourceEvidence.transcript.complete_offset) {
+              sourceEvidence.transcript.complete_offset = turn.successor_offset;
+            }
+            const ev = {
+              type: 'turn-ended',
+              turn_id: targetTurnId,
+              source_id: sourceId,
+              implicit: true,
+              ...(turn.interrupted ? { interrupted: true } : {}),
+              source_evidence: sourceEvidence,
+            };
+            prepRes = await this.hook(name, ev, { spooled: true, receivedAt: new Date().toISOString(), deliveryId: sourceId, lockHeld: true });
+          }
+          if (prepRes?.ok && prepRes.event) {
+            implicitToEmit = prepRes.event;
+            await this.leadTerminal.reconcileInterruptionLocked(current, {
+              kind: turn.interrupted ? 'provider_interrupted' : 'idle_confirmed',
+              turn_id: targetTurnId,
+            });
+          }
+        } else if (turn?.turn_state === 'active' && turn.turn_id && intent.turn_id && String(turn.turn_id) !== String(intent.turn_id)) {
+          const attributedRec = Object.values(current.lead_input?.receipts || {}).find(r => r && String(r.turn_id) === String(turn.turn_id));
+          if (attributedRec || turn.queued_input_id) {
+            await this.leadTerminal.reconcileInterruptionLocked(current, {
+              kind: 'successor_started',
+              predecessor_turn_id: intent.turn_id,
+              successor_turn_id: turn.turn_id,
+              successor_receipt_id: attributedRec?.id || null,
+              queued_input_id: turn.queued_input_id || null,
+            });
+          }
+        }
+      }
+    }));
+    if (implicitToEmit) await this.emitEvent(implicitToEmit);
+  }
+  async reconcileLostLeadPanes() {
+    const candidates = Object.values(this.sessions).filter(s => s && s.role === 'lead' && !s.active_switch && (s.lead_input?.enrolled || leadInput.hasUnsettledLeadInput(s)));
+    if (!candidates.length) return;
+    const live = this.liveTmux();
+    if (!live) return;
+    for (const candidate of candidates) {
+      if (live.has(candidate.name)) continue;
+      if (candidate.status === 'stopped' && !leadInput.hasUnsettledLeadInput(candidate)) continue;
+      if (candidate.status !== 'ready' && candidate.status !== 'stopped') continue;
+      await this.withSessionLock(candidate.name, async () => {
+        const cur = this.sessions[candidate.name];
+        if (!cur || cur.active_switch) return;
+        const freshLive = this.liveTmux();
+        if (!freshLive || freshLive.has(cur.name) || (cur.status !== 'ready' && cur.status !== 'stopped')) return;
+        const adapter = adapters[cur.cli];
+        if (typeof adapter?.reconcileSessionOnStop !== 'function' && typeof adapter?.turnPoller === 'function') {
+          await adapter.turnPoller.call(this, cur.cli, { sessionName: cur.name }).catch(error => this.log(error));
+        }
+        await this.withHookLock(candidate.name, async () => {
+          const current = this.sessions[candidate.name];
+          if (!current || current.active_switch) return;
+          await this.prepareOfflineHooksForSession(current.name);
+          if (typeof adapter?.reconcileSessionOnStop === 'function') {
+            await adapter.reconcileSessionOnStop.call(this, current, { lockHeld: true });
+          }
+          await leadInput.revisitPendingCandidates(this, current);
+          if (current.status === 'ready') {
+            await this.finalizeConfirmedStop(current, { lockHeld: true });
+          } else {
+            const changed = await leadInput.finalizeOnStop(this, current, { adapter, stopConfirmed: true });
+            if (changed) await this.persistSessions();
+          }
+        });
+      }).catch(error => this.log(error));
+    }
   }
   async pollTrust() {
     const now = Date.now();
@@ -1548,13 +2324,61 @@ class MachineService {
         && now - new Date(session.relaunched_at || session.created_at).getTime() < 30_000)
       .map(session => this.checkReady(session)));
   }
+  async settleUntrackedPromptClear(name) {
+    await this.withSessionLock(name, () => this.withHookLock(name, async () => {
+      const current = this.sessions?.[name];
+      if (!current || current.lead_input?.enrolled) return;
+      const dir = this.stateDir ? path.join(this.stateDir, 'spool', 'events') : null;
+      const files = dir ? await fsp.readdir(dir).catch(() => []) : [];
+      let stillPending = false;
+      for (const file of files) {
+        if (!file.endsWith('.json')) continue;
+        const item = await readJson(path.join(dir, file), null);
+        if (item && item.session === current.name && item.type === 'prompt-cleared') { stillPending = true; break; }
+      }
+      const li = current.lead_input;
+      if (!stillPending && !current.prompt_open && !li?.legacy_prompt_pending && !li?.legacy_prompt_id && !li?.legacy_clears?.length) {
+        leadInput.markLegacyClearAcknowledged(current);
+        await this.persistSessions();
+      }
+    }));
+  }
   // A permission prompt the service relayed is cleared once the pane shows the input screen again.
   async checkPrompt(session) {
-    let pane;
-    try { pane = this.pane(session.name); } catch { const live = this.liveTmux(); if (live && !live.has(session.name)) await this.checkStartupExit(session); return false; }
-    if (!this.readyText(session, pane)) return false;
-    session.prompt_open = false; await this.persistSessions();
-    await this.emitEvent({ type: 'prompt-cleared', session: session.name, thread_id: session.thread_id });
+    const result = await this.withSessionLock(session.name, () => this.withHookLock(session.name, async () => {
+      const current = this.sessions?.[session?.name] || session;
+      if (!current.prompt_open || current.lead_input?.enrolled) return { cleared: false };
+      let pane;
+      try { pane = this.pane(current.name); } catch { const live = this.liveTmux(); if (live && !live.has(current.name)) await this.checkStartupExit(current); return { cleared: false }; }
+      if (!this.readyText(current, pane)) return { cleared: false };
+      current.prompt_open = false;
+      if (!current.lead_input?.enrolled) leadInput.markLegacyPromptCleared(current, false);
+      const li = current.lead_input;
+      const event = { type: 'prompt-cleared', session: current.name, thread_id: current.thread_id };
+      if (li?.legacy_prompt_id) {
+        event.legacy_prompt_id = li.legacy_prompt_id;
+        if (li.legacy_prompt_observed_at) event.observed_at = li.legacy_prompt_observed_at;
+        event.delivery_id = crypto.randomUUID();
+        event.prepared = true;
+        (li.legacy_clears ||= []).push(event);
+        delete li.legacy_prompt_id;
+        await this.persistSessions();
+        await this.spool('events', event);
+        return { cleared: true, drain: true };
+      }
+      await this.persistSessions();
+      if (this.emitEvent === MachineService.prototype.emitEvent) {
+        await this.spool('events', { ...event, prepared: true });
+        return { cleared: true, drain: true };
+      }
+      return { cleared: true, emit: event, sessionName: current.name };
+    }));
+    if (!result.cleared) return false;
+    if (result.drain) setImmediate(() => this.drainSpool('events').catch(error => this.log(error)));
+    else if (result.emit) {
+      await this.emitEvent(result.emit);
+      await this.settleUntrackedPromptClear(result.sessionName);
+    }
     return true;
   }
   retryPiStartupEnter(session) {
@@ -1575,9 +2399,13 @@ class MachineService {
     };
     retry.timer = setTimeout(check, 500); retry.timer.unref();
   }
-  clearCompactionInput(name) {
+  clearCompactionInput(name, expectedStartedAt = null) {
+    const session = this.sessions?.[name];
+    if (expectedStartedAt !== null && session?.compacting?.started_at !== expectedStartedAt) return false;
+    if (session && leadInput.hasUnsettledLeadInput(session)) return false;
     this.tmux(['send-keys', '-t', name, 'Escape']);
     this.tmux(['send-keys', '-t', name, 'C-u']);
+    return true;
   }
   stopCompactionWatcher(name) {
     const watcher = this.compactionWatchers?.get(name);
@@ -1592,6 +2420,23 @@ class MachineService {
     if (wait) await this.emitEvent(event);
     else setImmediate(() => this.emitEvent(event).catch(err => this.log(err)));
   }
+  async prepareOfflineHooksForSession(targetName) {
+    const dir = path.join(this.stateDir, 'spool', 'events');
+    for (const file of (await fsp.readdir(dir).catch(() => [])).filter(f => f.endsWith('.json')).sort()) {
+      const receivedAt = nowIso();
+      const payload = await readJson(path.join(dir, file), null);
+      if (!payload || payload.prepared === true || payload.session !== targetName) continue;
+      const deliveryId = payload.delivery_id || this.deliveryId(file);
+      const spooledMatch = /^(\d{13,15})-/.exec(file);
+      const spooledAt = spooledMatch ? Number(spooledMatch[1]) : null;
+      try {
+        const result = await this.hook(payload.session, payload, { spooled: true, receivedAt, receiptSource: 'raw-spool', deliveryId, spooledAt, lockHeld: true });
+        if (result.deferred) continue;
+        if (result.ignored) await this.rejectSpool('events', file, 'event ignored by the live hook handler');
+        else await atomicWrite(path.join(dir, file), `${json({ ...result.event, delivery_id: deliveryId })}\n`);
+      } catch (error) { await this.rejectSpool('events', file, error.message || String(error)); }
+    }
+  }
   async prepareOfflineHooks() {
     const dir = path.join(this.stateDir, 'spool', 'events');
     for (const file of (await fsp.readdir(dir)).filter(f => f.endsWith('.json')).sort()) {
@@ -1599,8 +2444,11 @@ class MachineService {
       const payload = await readJson(path.join(dir, file), null);
       if (!payload || payload.prepared === true) continue;
       const deliveryId = payload.delivery_id || this.deliveryId(file);
+      const spooledMatch = /^(\d{13,15})-/.exec(file);
+      const spooledAt = spooledMatch ? Number(spooledMatch[1]) : null;
       try {
-        const result = await this.hook(payload.session, payload, { spooled: true, receivedAt, receiptSource: 'raw-spool', deliveryId });
+        const result = await this.hook(payload.session, payload, { spooled: true, receivedAt, receiptSource: 'raw-spool', deliveryId, spooledAt });
+        if (result.deferred) continue;
         if (result.ignored) await this.rejectSpool('events', file, 'event ignored by the live hook handler');
         else await atomicWrite(path.join(dir, file), `${json({ ...result.event, delivery_id: deliveryId })}\n`);
       } catch (error) { await this.rejectSpool('events', file, error.message || String(error)); }
@@ -1627,11 +2475,16 @@ class MachineService {
       let pane, ready = false, state = 'running';
       try { pane = this.pane(name); ready = adapter.compactReady(session, pane); state = adapter.compactState(session, pane, { transcriptSize: session.compacting.baseline_size }); } catch { /* keep the guard until the pane can be checked */ }
       if (!session.compacting.cancelling && state === 'done') { await this.finishCompaction(session, true); return; }
+      const startedAt = session.compacting.started_at;
       if (!session.compacting.cancelling && (state === 'failed' || Date.now() - session.compacting.started_at >= (this.compactTimeoutMs ?? 90000))) {
-        session.compacting.cancelling = true;
-        session.compacting.error ||= state === 'failed' ? 'compaction failed' : 'compaction timed out';
-        await this.persistSessions();
-        if (!ready) this.clearCompactionInput(name);
+        await this.withSessionLock(name, async () => {
+          const cur = this.sessions[name];
+          if (!cur?.compacting || cur.compacting.started_at !== startedAt) return;
+          cur.compacting.cancelling = true;
+          cur.compacting.error ||= state === 'failed' ? 'compaction failed' : 'compaction timed out';
+          await this.persistSessions();
+          if (!ready) this.clearCompactionInput(name, startedAt);
+        });
       }
       if (session.compacting.cancelling && ready) { await this.finishCompaction(session, false, session.compacting.error || 'compaction failed'); return; }
       if (this.compactionWatchers.get(name) === watcher) { watcher.timer = setTimeout(() => poll().catch(error => this.log(error)), this.compactPollMs ?? 500); watcher.timer.unref(); }
@@ -1643,12 +2496,12 @@ class MachineService {
     const check = () => {
       const live = this.liveTmux();
       if (session.compacting) throw Object.assign(new Error('session is compacting'), { status: 409 });
+      if (leadInput.hasUnsettledLeadInput(session)) throw Object.assign(new Error('lead input or turn completion is unsettled'), { status: 409 });
       if (this.sessions[name] !== session || !live || !live.has(name) || session.status !== 'ready' || session.end_reason || session.turn_active || !connectors.manifest(session.cli)?.capabilities.runtimeCompact)
         throw Object.assign(new Error('session is not ready for compaction'), { status: 409 });
     };
-    check(); this.submitQueues ||= new Map();
-    const prev = this.submitQueues.get(name) || Promise.resolve();
-    const next = prev.catch(() => {}).then(async () => {
+    check();
+    return this.withSessionLock(name, async () => {
       check(); const adapter = adapters[session.cli];
       const deadline = Date.now() + (this.compactIdleWaitMs ?? 5000);
       while (!adapter.compactReady(session, this.pane(name))) {
@@ -1656,6 +2509,7 @@ class MachineService {
         await new Promise(resolve => setTimeout(resolve, Math.min(100, Math.max(0, deadline - Date.now())))); check();
       }
       check(); const baseline = adapter.submitBaseline(session, this.pane(name));
+      invalidateManagedTurn(session, 'compact');
       session.compacting = { started_at: Date.now(), baseline_size: baseline.transcriptSize, cancelling: false, error: null };
       await this.persistSessions();
       const active = () => session.compacting && !session.compacting.cancelling;
@@ -1686,42 +2540,135 @@ class MachineService {
       if (active()) { session.compacting = null; await this.persistSessions(); this.clearCompactionInput(name); }
       throw Object.assign(new Error('session did not accept compaction command'), { status: 503 });
     });
-    this.submitQueues.set(name, next);
-    try { return await next; } finally { if (this.submitQueues.get(name) === next) this.submitQueues.delete(name); }
   }
-  async submit(name, text, { allowStarting = false, submitId = null, midTurn = false } = {}) {
+  async submit(name, text, { allowStarting = false, submitId = null, midTurn = false, restartContext = false } = {}) {
     this.managed(name);
-    this.submitQueues ||= new Map();
-    const prev = this.submitQueues.get(name) || Promise.resolve();
-    const next = prev.catch(() => {}).then(() => this.runSubmit(name, text, { allowStarting, submitId, midTurn }));
-    this.submitQueues.set(name, next);
-    try { return await next; } finally { if (this.submitQueues.get(name) === next) this.submitQueues.delete(name); }
+    return this.withSessionLock(name, async () => {
+      const session = this.managed(name);
+      if (!allowStarting && session.lead_input?.enrolled) {
+        throw Object.assign(new Error('session is enrolled in lead-input'), { status: 409 });
+      }
+      if (this.closingThreads?.has(session.thread_id) || this.archivingThreads?.has(session.thread_id) || this.archivedThreads?.has(session.thread_id)) {
+        throw Object.assign(new Error('thread is archiving'), { status: 409 });
+      }
+      if (session.managed_turn) {
+        await this.withHookLock(name, async () => {
+          if (invalidateManagedTurn(this.managed(name), midTurn ? 'send_now' : 'legacy_submit')) {
+            await this.persistSessions();
+          }
+        });
+      }
+      return this.runSubmit(name, text, { allowStarting, submitId, midTurn, restartContext });
+    });
   }
-  async runSubmit(name, text, { allowStarting, submitId, midTurn = false }) {
+  async managedSubmit(name, input) {
+    return managedSubmit(this, name, input, {
+      adapters,
+      runSubmitLocked: (sessionName, text, opts) => this.runSubmit(sessionName, text, opts),
+    });
+  }
+  async managedRecover(name, input) {
+    return managedRecover(this, name, input, { adapters, defaultAccount, limitedUntil });
+  }
+  async prepareStructuredCompletion(session, evidence, options) {
+    return prepareStructuredCompletion(this, session, evidence, { adapter: adapters[session.cli], defaultAccount, ...options });
+  }
+  async pollStructuredHooks() {
+    return pollStructuredHooks(this, adapters, defaultAccount);
+  }
+  async runSubmit(name, text, { allowStarting, submitId, midTurn = false, includeTurnEndSeq = false, managedGeneration = null, restartContext = false, guardedResume = false }) {
     this.submitting ||= new Set();
     this.idleSince ||= new Map();
     this.pendingPastes ||= new Map();
     this.acceptedSubmits ||= new Map();
+    if (restartContext && !submitId) die('submit_id required for restart_context');
     const session = this.managed(name), adapter = adapters[session.cli];
+    const protectedSubmit = !allowStarting && isProtectedSubmit(session, adapter);
+    const trackingId = submitId || (protectedSubmit ? crypto.randomUUID() : null);
     const assertLive = () => {
       if (this.sessions[name] !== session) throw Object.assign(new Error('session is not ready'), { status: 409 });
       if (session.end_reason) throw Object.assign(new Error(session.end_reason), { status: 409 });
+      if (this.protectedReadiness?.has(session)) throw Object.assign(new Error('session is not ready'), { status: 409 });
       if (!(allowStarting ? ['starting', 'stuck'].includes(session.status) : session.status === 'ready'))
         throw Object.assign(new Error('session is not ready'), { status: 409 });
     };
     assertLive();
     if (session.compacting) throw Object.assign(new Error('session is compacting'), { status: 409 });
-    const saved = submitId && this.acceptedSubmits.get(name)?.get(submitId);
-    if (saved) return { ok: true, duplicate: true, ...(midTurn && Number.isInteger(saved.turnEndSeq) ? { turn_end_seq: saved.turnEndSeq } : {}) };
+    if (restartContext && session.restart_submit?.submit_id === submitId) {
+      return {
+        ok: true,
+        duplicate: true,
+        turn_start_seq: session.restart_submit.turn_start_seq,
+        ...(Number.isInteger(session.restart_submit.turn_end_seq) ? { turn_end_seq: session.restart_submit.turn_end_seq } : {}),
+      };
+    }
+    const keepSeq = midTurn || includeTurnEndSeq;
+    const existingPersisted = submitId && Object.hasOwn(session.accepted_submits || {}, submitId) ? session.accepted_submits[submitId] : null;
+    if (existingPersisted && !existingPersisted.accepted && protectedSubmit && typeof adapter?.submissionOutcome === 'function') {
+      const boundary = session.protected_submits?.[submitId] || (session.protected_submit?.id === submitId ? session.protected_submit : null);
+      if (boundary) {
+        const observed = session.hook_transport === 'structured-stop' ? { ...boundary } : boundary;
+        const outcome = await adapter.submissionOutcome({ ...session, protected_submit: observed });
+        if (consumedStructuredSubmission(session, submitId, observed, outcome)) {
+          await this.persistSessions();
+          return { ok: true, duplicate: true, ...(keepSeq && Number.isInteger(existingPersisted.turnEndSeq) ? { turn_end_seq: existingPersisted.turnEndSeq } : {}), ...(existingPersisted.generation ? { generation: existingPersisted.generation } : {}), submission: { id: submitId, state: 'running' } };
+        }
+        if (session.hook_transport !== 'structured-stop' && outcome && outcome.id === submitId && (outcome.state === 'done' || outcome.state === 'aborted' || outcome.consumed === true)) {
+          existingPersisted.accepted = true;
+          existingPersisted.state = outcome.state || 'running';
+          if (outcome.state === 'done' || outcome.state === 'aborted') {
+            if (session.protected_submits) delete session.protected_submits[submitId];
+            if (session.protected_submit?.id === submitId) session.protected_submit.state = outcome.state;
+          }
+          await this.persistSessions();
+          return { ok: true, duplicate: true, ...(keepSeq && Number.isInteger(existingPersisted.turnEndSeq) ? { turn_end_seq: existingPersisted.turnEndSeq } : {}), ...(existingPersisted.generation ? { generation: existingPersisted.generation } : {}), submission: { id: submitId, state: existingPersisted.state } };
+        }
+      }
+    }
+    const persistedSaved = existingPersisted?.accepted ? existingPersisted : null;
+    const saved = persistedSaved || (submitId && this.acceptedSubmits.get(name)?.get(submitId));
+    if (saved) return { ok: true, duplicate: true, ...(keepSeq && Number.isInteger(saved.turnEndSeq) ? { turn_end_seq: saved.turnEndSeq } : {}), ...(saved.generation ? { generation: saved.generation } : {}), ...(protectedSubmit ? { submission: { id: submitId, state: saved.state || 'running' } } : {}) };
     const recordAccepted = turnEndSeq => {
+      if (!trackingId) return;
+      if (protectedSubmit || guardedResume) {
+        const record = session.accepted_submits?.[trackingId];
+        recordSessionSubmit(session, trackingId, { ...(session.hook_transport === 'structured-stop' ? record : {}), id: trackingId, state: record?.state || 'running', accepted: true, turnEndSeq: keepSeq ? turnEndSeq : null, ...(managedGeneration ? { generation: managedGeneration } : {}), at: new Date().toISOString() });
+      }
       if (!submitId) return;
       if (!this.acceptedSubmits.has(name)) this.acceptedSubmits.set(name, new Map());
-      const ids = this.acceptedSubmits.get(name); ids.set(submitId, { turnEndSeq: midTurn ? turnEndSeq : null });
+      const ids = this.acceptedSubmits.get(name); ids.set(submitId, { turnEndSeq: keepSeq ? turnEndSeq : null, ...(managedGeneration ? { generation: managedGeneration } : {}) });
       if (ids.size > 20) ids.delete(ids.keys().next().value);
     };
+    const captureProtectedBoundary = async () => {
+      if (!protectedSubmit) return;
+      const managed = managedGeneration && session.managed_turn?.generation === managedGeneration ? session.managed_turn.scan : null;
+      await adapter.submissionBoundary(session, text, trackingId, managed);
+      session.protected_submits ||= {};
+      if (session.protected_submit) session.protected_submits[trackingId] = JSON.parse(json(session.protected_submit));
+      recordSessionSubmit(session, trackingId, { id: trackingId, state: 'running', accepted: false, turnEndSeq: keepSeq ? attemptEndSeq : null, ...(managedGeneration ? { generation: managedGeneration } : {}), at: new Date().toISOString() });
+      await this.persistSessions();
+      const createdAt = session.protected_submit?.created_at;
+      const createdAtMs = typeof createdAt === 'number'
+        ? (Number.isFinite(createdAt) ? createdAt : NaN)
+        : (typeof createdAt === 'string' ? Date.parse(createdAt) : NaN);
+      if (Number.isFinite(createdAtMs)) {
+        while (Date.now() <= createdAtMs) await new Promise(resolve => setTimeout(resolve, 1));
+      }
+    };
     let attemptEndSeq = session.turn_end_seq || 0;
-    const enter = () => {
-      if (!this.tmux(['send-keys', '-t', name, 'Enter']).ok) throw Object.assign(new Error('tmux submit failed'), { status: 409 });
+    let attemptForwardedEndSeq = session.forwarded_turn_end_seq || 0;
+    const enter = async () => {
+      await captureProtectedBoundary();
+      attemptForwardedEndSeq = session.forwarded_turn_end_seq || 0;
+      if (!this.tmux(['send-keys', '-t', name, 'Enter']).ok) {
+        if (protectedSubmit && trackingId) {
+          if (session.accepted_submits) delete session.accepted_submits[trackingId];
+          if (session.protected_submits) delete session.protected_submits[trackingId];
+          if (session.protected_submit?.id === trackingId) delete session.protected_submit;
+          await this.persistSessions();
+        }
+        throw Object.assign(new Error('tmux submit failed'), { status: 409 });
+      }
     };
     const pasteAndEnter = async () => {
       assertLive();
@@ -1733,16 +2680,47 @@ class MachineService {
       }
       if ((this.pasteSettleMs ?? 50) > 0) { await new Promise(resolve => setTimeout(resolve, this.pasteSettleMs ?? 50)); assertLive(); }
       attemptEndSeq = session.turn_end_seq || 0;
-      try { enter(); } catch (error) { this.pendingPastes.set(name, text); throw error; }
+      try { await enter(); } catch (error) { this.pendingPastes.set(name, text); throw error; }
+    };
+    const finishAccepted = async (transcriptOffset = null) => {
+      this.pendingPastes.delete(name);
+      recordAccepted(attemptEndSeq);
+      if (restartContext) {
+        const currentForwarded = session.forwarded_turn_end_seq || 0;
+        const endedDuringSubmit = currentForwarded > attemptForwardedEndSeq;
+        session.restart_submit = {
+          submit_id: submitId,
+          turn_start_seq: attemptForwardedEndSeq,
+          turn_end_seq: endedDuringSubmit ? currentForwarded : null,
+        };
+        if (!endedDuringSubmit) {
+          session.turn_active = true;
+          if (transcriptOffset !== null) session.turn_transcript_offset = transcriptOffset;
+        }
+        await this.persistSessions();
+        return {
+          ok: true,
+          turn_start_seq: attemptForwardedEndSeq,
+          ...(endedDuringSubmit ? { turn_end_seq: currentForwarded } : {}),
+        };
+      }
+      if ((session.turn_end_seq || 0) === attemptEndSeq) {
+        session.turn_active = true;
+        if (transcriptOffset !== null) session.turn_transcript_offset = transcriptOffset;
+      }
+      if ((session.turn_end_seq || 0) === attemptEndSeq || protectedSubmit || guardedResume) await this.persistSessions();
+      return {
+        ok: true,
+        ...(keepSeq ? { turn_end_seq: attemptEndSeq } : {}),
+        ...(protectedSubmit ? { submission: { id: trackingId, state: session.accepted_submits?.[trackingId]?.state || 'running' } } : {}),
+      };
     };
     this.submitting.add(name); this.idleSince.delete(name);
     try {
       if (!adapter?.submitBaseline || !adapter?.submitCheck) {
-        await pasteAndEnter(); this.pendingPastes.delete(name);
+        await pasteAndEnter();
         if (adapter?.retryStartupEnter) this.retryPiStartupEnter(session);
-        recordAccepted(attemptEndSeq);
-        if ((session.turn_end_seq || 0) === attemptEndSeq) { session.turn_active = true; await this.persistSessions(); }
-        return midTurn ? { ok: true, turn_end_seq: attemptEndSeq } : { ok: true };
+        return await finishAccepted();
       }
       const baseline = adapter.submitBaseline(session, this.pane(name), { midTurn });
       if (!baseline.hasPendingText) this.pendingPastes.delete(name);
@@ -1751,7 +2729,7 @@ class MachineService {
         if (attempt === 0) {
           if (baseline.hasPendingText && this.pendingPastes.get(name) === text) {
             attemptEndSeq = session.turn_end_seq || 0;
-            try { enter(); } catch (error) { this.pendingPastes.set(name, text); throw error; }
+            try { await enter(); } catch (error) { this.pendingPastes.set(name, text); throw error; }
           }
           else await pasteAndEnter();
         }
@@ -1764,14 +2742,10 @@ class MachineService {
           if (Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, Math.min(this.submitVerifyPollMs ?? 100, Math.max(0, deadline - Date.now()))));
         } while (Date.now() < deadline);
         if (verdict === 'accepted' || verdict === 'inconclusive') {
-          this.pendingPastes.delete(name); recordAccepted(attemptEndSeq);
-          if ((session.turn_end_seq || 0) === attemptEndSeq) {
-            session.turn_active = true; session.turn_transcript_offset = baseline.transcriptSize ?? 0; await this.persistSessions();
-          }
-          return midTurn ? { ok: true, turn_end_seq: attemptEndSeq } : { ok: true };
+          return await finishAccepted(baseline.transcriptSize ?? 0);
         }
         if (attempt < (this.submitMaxRetries ?? 2)) {
-          if (verdict === 'pending-enter') { assertLive(); attemptEndSeq = session.turn_end_seq || 0; try { enter(); } catch (error) { this.pendingPastes.set(name, text); throw error; } }
+          if (verdict === 'pending-enter') { assertLive(); attemptEndSeq = session.turn_end_seq || 0; attemptForwardedEndSeq = session.forwarded_turn_end_seq || 0; try { await enter(); } catch (error) { this.pendingPastes.set(name, text); throw error; } }
           else if (verdict === 'dropped') await pasteAndEnter();
         }
       }
@@ -1779,8 +2753,47 @@ class MachineService {
       throw Object.assign(new Error('session did not accept submitted message'), { status: 503 });
     } finally { this.submitting.delete(name); }
   }
-  raw(name, keys) {
+  async getSubmissionStatus(name, id) {
     const session = this.managed(name);
+    const adapter = adapters[session.cli];
+    const record = Object.hasOwn(session.accepted_submits || {}, id) ? session.accepted_submits[id] : (session.protected_submit?.id === id ? session.protected_submit : null);
+    if (!record) throw Object.assign(new Error('unknown submission'), { status: 404 });
+    if (record.state === 'done' || record.state === 'aborted') return { submission: { id, state: record.state } };
+    const boundary = session.protected_submits?.[id] || (session.protected_submit?.id === id ? session.protected_submit : null);
+    if (typeof adapter?.submissionOutcome === 'function' && boundary) {
+      const structured = session.hook_transport === 'structured-stop';
+      const observed = structured ? { ...boundary } : boundary;
+      const outcome = await adapter.submissionOutcome({ ...session, protected_submit: observed });
+      if (structured && (record.state === 'done' || record.state === 'aborted')) {
+        return { submission: { id, state: record.state } };
+      }
+      if (consumedStructuredSubmission(session, id, observed, outcome)) {
+        await this.persistSessions();
+        return { submission: { id, state: 'running' } };
+      }
+      if (!structured && outcome && outcome.id === id && (outcome.state === 'done' || outcome.state === 'aborted')) {
+        record.state = outcome.state;
+        record.accepted = true;
+        if (session.accepted_submits?.[id]) { session.accepted_submits[id].state = outcome.state; session.accepted_submits[id].accepted = true; }
+        if (session.protected_submit?.id === id) session.protected_submit.state = outcome.state;
+        if (session.protected_submits) delete session.protected_submits[id];
+        if (!Object.keys(session.protected_submits || {}).length) session.turn_active = false;
+        await this.persistSessions();
+        return { submission: { id, state: outcome.state } };
+      }
+      if (!structured && outcome && outcome.id === id && outcome.consumed === true) {
+        record.accepted = true;
+        record.state = 'running';
+        if (session.accepted_submits?.[id]) { session.accepted_submits[id].accepted = true; session.accepted_submits[id].state = 'running'; }
+        await this.persistSessions();
+        return { submission: { id, state: 'running' } };
+      }
+    }
+    if (record.accepted === false) return { submission: { id, state: 'pending' } };
+    return { submission: { id, state: record.state || 'running' } };
+  }
+  rawLocked(session, keys) {
+    const name = session.name;
     if (session.end_reason) throw Object.assign(new Error(session.end_reason), { status: 409 });
     if (session.compacting && !session.compacting.cancelling) throw Object.assign(new Error('session is compacting'), { status: 409 });
     let pre = null; const adapter = adapters[session.cli];
@@ -1795,31 +2808,247 @@ class MachineService {
     }
     return { ok: true, compacting: Boolean(session.compacting) };
   }
+  raw(name, keys) {
+    return this.rawLocked(this.managed(name), keys);
+  }
+  async rawKeys(name, keysOrRequest) {
+    this.managed(name);
+    const request = typeof keysOrRequest === 'string' ? { keys: keysOrRequest } : (keysOrRequest || {});
+    const keys = String(request.keys || '');
+    const relayState = { needed: false };
+    try {
+      return await this.withSessionLock(name, () => this.withHookLock(name, async () => {
+        const current = this.managed(name);
+        if (this.closingThreads?.has(current.thread_id) || this.archivingThreads?.has(current.thread_id) || this.archivedThreads?.has(current.thread_id)) {
+          throw Object.assign(new Error('thread is archiving'), { status: 409 });
+        }
+        if (isSessionEnrolled(current)) {
+          const out = await this.leadTerminal.handleKeyLocked(current, request, relayState);
+          return out.result;
+        }
+        const adapter = adapters[current.cli];
+        if ((keys === 'Enter' || keys === 'C-m') && hasActiveManagedState(current) && typeof adapter?.managedTurnClassifyKey === 'function') {
+          if (current.end_reason) throw Object.assign(new Error(current.end_reason), { status: 409 });
+          if (current.compacting && !current.compacting.cancelling) throw Object.assign(new Error('session is compacting'), { status: 409 });
+          let pane = null;
+          try { pane = this.pane(name); } catch {}
+          const classification = pane !== null && !current.compacting && current.status === 'ready'
+            ? adapter.managedTurnClassifyKey(current, pane, keys)
+            : 'unknown';
+          let pre = null;
+          if (classification !== 'noop' && !current.compacting && current.status === 'ready' && adapter?.idleTurnState && adapter?.submitBaseline) {
+            try { pre = adapter.submitBaseline(current, pane ?? this.pane(name)); } catch {}
+          }
+          const result = this.tmux(['send-keys', '-t', name, keys]);
+          if (!result.ok) throw Object.assign(new Error('tmux keys failed'), { status: 409 });
+          if (classification === 'noop') {
+            return { ok: true, compacting: Boolean(current.compacting), noop: true };
+          }
+          let changed = invalidateManagedTurn(current, 'browser_enter');
+          if (pre?.hasPendingText) {
+            current.turn_active = true;
+            current.turn_transcript_offset = pre.transcriptSize ?? 0;
+            this.idleSince?.delete(name);
+            changed = true;
+          }
+          if (changed) await this.persistSessions();
+          return { ok: true, compacting: Boolean(current.compacting) };
+        }
+        return this.rawLocked(current, keys);
+      }));
+    } finally {
+      if (relayState.needed) this.leadTerminal.scheduleRelay(name);
+    }
+  }
   async stop(name) {
-    const session = this.managed(name);
+    this.managed(name);
+    return this.withSessionLock(name, async () => {
+      const pre = this.managed(name);
+      const adapter = adapters[pre.cli];
+      const enrolled = isSessionEnrolled(pre);
+      if (enrolled) {
+        this.tmux(['kill-session', '-t', `=${name}`]);
+        const live = this.liveTmux();
+        if (!live || live.has(name)) {
+          return {
+            pending: true,
+            state: !live ? 'unknown' : 'running',
+            ...(pre.end_reason ? { end_reason: pre.end_reason } : {}),
+          };
+        }
+      } else if (!pre.end_reason) {
+        this.tmux(['kill-session', '-t', name]);
+      }
+      if (enrolled && typeof adapter?.reconcileSessionOnStop !== 'function' && typeof adapter?.turnPoller === 'function') {
+        await adapter.turnPoller.call(this, pre.cli, { sessionName: name }).catch(error => this.log(error));
+      }
+      return this.withHookLock(name, async () => {
+        const session = this.managed(name);
+        if (isSessionEnrolled(session)) {
+          await this.prepareOfflineHooksForSession(name);
+          if (typeof adapter?.reconcileSessionOnStop === 'function') {
+            await adapter.reconcileSessionOnStop.call(this, session, { lockHeld: true });
+          }
+          await leadInput.revisitPendingCandidates(this, session);
+          await leadInput.finalizeOnStop(this, session, { adapter, stopConfirmed: true });
+        }
+        this.clearSubmitState(name);
+        this.abortToolRuns(name);
+        if (session.end_reason) return this.stopFatal(session);
+        await this.removeMcpConfig(name);
+        this.copyHashes?.delete(name);
+        session.prompt_open = false;
+        session.status = 'stopped'; session.stopped_at = new Date().toISOString();
+        if (session.compacting) await this.finishCompaction(session, false, 'session ended during compaction', { wait: false });
+        this.screens.killSession(name);
+        this.win?.onStop(session);
+        await this.persistSessions();
+        if (session.role === 'verifier' && session.created_worktree) {
+          if (session.repos) {
+            for (const member of Object.values(session.repos)) command('git', ['-C', member.path, 'worktree', 'remove', '--force', member.worktree]);
+            await fsp.rmdir(session.worktree).catch(() => {});
+          } else {
+            const removed = command('git', ['-C', session.worktree, 'worktree', 'remove', '--force', session.worktree]);
+            if (removed.ok) this.win.onWorktreeRemoved(session, { kind: 'verifier' }).catch(error => this.log(error));
+          }
+        }
+        await fsp.rm(path.join(this.stateDir, 'settings', `${name}.mcp.json`), { force: true });
+        this.sweepAgyTools();
+      });
+    });
+  }
+  async finalizeConfirmedStop(session, { retired = false, lockHeld = false } = {}) {
+    const name = session.name;
+    const adapter = adapters[session.cli];
+    if (isSessionEnrolled(session)) {
+      if (!lockHeld) {
+        await this.prepareOfflineHooksForSession(name);
+        if (typeof adapter?.reconcileSessionOnStop === 'function') {
+          await adapter.reconcileSessionOnStop.call(this, session, { lockHeld: true });
+        }
+        await leadInput.revisitPendingCandidates(this, session);
+      }
+      await leadInput.finalizeOnStop(this, session, { adapter });
+    }
     this.clearSubmitState(name);
     this.abortToolRuns(name);
-    if (session.end_reason) return this.stopFatal(session);
     await this.removeMcpConfig(name);
-    this.tmux(['kill-session', '-t', name]);
     this.copyHashes?.delete(name);
     session.prompt_open = false;
-    session.status = 'stopped'; session.stopped_at = new Date().toISOString();
+    session.status = 'stopped';
+    session.stopped_at = new Date().toISOString();
+    if (retired) session.retired = true;
     if (session.compacting) await this.finishCompaction(session, false, 'session ended during compaction', { wait: false });
     this.screens.killSession(name);
     this.win?.onStop(session);
     await this.persistSessions();
-    if (session.role === 'verifier' && session.created_worktree) {
-      if (session.repos) {
-        for (const member of Object.values(session.repos)) command('git', ['-C', member.path, 'worktree', 'remove', '--force', member.worktree]);
-        await fsp.rmdir(session.worktree).catch(() => {});
-      } else {
-        const removed = command('git', ['-C', session.worktree, 'worktree', 'remove', '--force', session.worktree]);
-        if (removed.ok) this.win.onWorktreeRemoved(session, { kind: 'verifier' }).catch(error => this.log(error));
-      }
-    }
-    await fsp.rm(path.join(this.stateDir, 'settings', `${name}.mcp.json`), { force: true });
     this.sweepAgyTools();
+  }
+  async restartSession(name, input) {
+    safeName(name, 'session name');
+    if (!name.startsWith('wc-') || name.startsWith('wc-login-')) die('invalid session name');
+    if (!input || typeof input !== 'object' || Array.isArray(input)) die('invalid restart body');
+    const { action } = input;
+    if (!['stop', 'inspect', 'retire'].includes(action)) die('action must be stop, inspect or retire');
+    const threadId = threadName(input.thread_id);
+    const hasAttempt = Object.hasOwn(input, 'restart_attempt') && input.restart_attempt !== undefined && input.restart_attempt !== null;
+    if (action === 'stop') {
+      if (hasAttempt) die('restart_attempt is not allowed for stop');
+    } else if (!hasAttempt || typeof input.restart_attempt !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(input.restart_attempt)) {
+      die('restart_attempt required');
+    }
+    const restartAttempt = hasAttempt ? input.restart_attempt : null;
+    const validateTarget = (allowRetiredLive = true) => {
+      const currentSession = this.sessions[name] || null;
+      const currentStarting = this.startingMeta.get(name) || null;
+      if (currentStarting) {
+        if (currentStarting.role !== 'lead' || currentStarting.thread_id !== threadId) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
+        if (restartAttempt && currentStarting.restart_attempt !== restartAttempt) throw Object.assign(new Error('restart_attempt mismatch'), { status: 409 });
+      }
+      if (currentSession) {
+        if (currentSession.role !== 'lead' || currentSession.thread_id !== threadId) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
+        if (restartAttempt && currentSession.restart_attempt !== restartAttempt) throw Object.assign(new Error('restart_attempt mismatch'), { status: 409 });
+      }
+      let hadLive = false;
+      if (!currentSession && !currentStarting) {
+        const live = this.liveTmux();
+        hadLive = Boolean(live && live.has(name));
+        if (hadLive && !(allowRetiredLive && restartAttempt && this.isRetiredStart(name, threadId, restartAttempt))) {
+          throw Object.assign(new Error('session is not a managed lead'), { status: 409 });
+        }
+      }
+      return { session: currentSession, starting: currentStarting, hadLive };
+    };
+    const { session, hadLive: initialHadLive } = validateTarget(true);
+    if (action === 'inspect') {
+      const retired = this.isDurablyRetired(name, threadId, restartAttempt);
+      const retiring = this.isRetiredStart(name, threadId, restartAttempt);
+      const live = this.liveTmux();
+      if (this.startingNames.has(name) && !session) return { state: 'starting' };
+      if (session) {
+        if (!live) return { state: 'unknown' };
+        if (live.has(name)) {
+          if (session.status === 'stopped' || retiring) return { state: 'running' };
+          return { state: 'running', session: publicSession(session) };
+        }
+        if (retired) return { state: 'retired' };
+        if (retiring) return { state: 'unknown' };
+        return { state: 'stopped', session: publicSession(session) };
+      }
+      if (!live) return { state: 'unknown' };
+      if (live.has(name)) return { state: 'running' };
+      if (retired) return { state: 'retired' };
+      if (retiring) return { state: 'unknown' };
+      return { state: 'absent' };
+    }
+    if (action === 'stop') {
+      if (this.startingNames.has(name)) {
+        this.cancelledStarts.add(name);
+        this.tmux(['kill-session', '-t', `=${name}`]);
+        const live = this.liveTmux();
+        if (!live) return { state: 'unknown' };
+        if (live.has(name)) return { state: 'running' };
+        if (this.startingNames.has(name)) return { state: 'starting' };
+      }
+      const current = this.sessions[name] || null;
+      if (!current) {
+        const live = this.liveTmux();
+        if (!live) return { state: 'unknown' };
+        return { state: 'absent' };
+      }
+      if (current.status === 'stopped') {
+        const live = this.liveTmux();
+        if (!live) return { state: 'unknown' };
+        if (live.has(name)) {
+          this.tmux(['kill-session', '-t', `=${name}`]);
+          const after = this.liveTmux();
+          if (!after) return { state: 'unknown' };
+          if (after.has(name)) return { state: 'running', session: publicSession(current) };
+        }
+        return { state: 'stopped', session: publicSession(current) };
+      }
+      this.tmux(['kill-session', '-t', `=${name}`]);
+      const live = this.liveTmux();
+      if (!live) return { state: 'unknown' };
+      if (live.has(name)) return { state: 'running', session: publicSession(current) };
+      await this.finalizeConfirmedStop(current);
+      return { state: 'stopped', session: publicSession(current) };
+    }
+    const key = this.retireKey(name, threadId, restartAttempt);
+    const wasRetired = this.isRetiredStart(name, threadId, restartAttempt);
+    if (!this.retiredRestarts.has(key)) {
+      this.retiredRestarts.set(key, { name, thread_id: threadId, restart_attempt: restartAttempt, retired_at: new Date().toISOString() });
+    }
+    await this.ensureRetiredPersisted(key);
+    const { session: currentSession, starting: currentStarting } = validateTarget(wasRetired && initialHadLive);
+    if (currentStarting && this.startingNames.has(name)) this.cancelledStarts.add(name);
+    if (currentSession || (currentStarting && this.startingNames.has(name))) this.tmux(['kill-session', '-t', `=${name}`]);
+    const live = this.liveTmux();
+    if (!live) return { state: 'unknown' };
+    if (live.has(name)) return { state: 'running' };
+    if (this.startingNames.has(name)) return { state: 'starting' };
+    if (currentSession && currentSession.status !== 'stopped') await this.finalizeConfirmedStop(currentSession, { retired: true });
+    return { state: 'retired' };
   }
   gitPath(worktree, name) {
     const result = command('git', ['-C', worktree, 'rev-parse', '--git-path', name]);
@@ -1848,6 +3077,16 @@ class MachineService {
     const turnIds = [...new Set((Array.isArray(asideTurnIds) ? asideTurnIds : []).filter(id => typeof id === 'string' && id))];
     if (typeof threadId !== 'string' || !threadId) throw Object.assign(new Error('thread_id required'), { status: 400 });
     threadName(threadId);
+    const threadLeadSessions = Object.values(this.sessions).filter(s => !s.name.startsWith('wc-login-') && s.thread_id === threadId && s.role === 'lead');
+    for (const s of threadLeadSessions) {
+      await this.withSessionLock(s.name, () => this.withHookLock(s.name, async () => {
+        const cur = this.sessions[s.name];
+        if (!cur) return;
+        if (leadInput.hasUnsettledLeadInput(cur) || cur.managed_turn?.in_flight || Object.keys(cur.protected_submits || {}).length > 0) {
+          throw Object.assign(new Error('lead input or turn completion is unsettled'), { status: 409 });
+        }
+      }));
+    }
     await this.commands.beginArchive(threadId);
     for (const request of this.uploadRequests.get(threadId) || []) request.destroy();
     try { return await this.withThreadLock(threadId, async () => {
@@ -2067,9 +3306,17 @@ class MachineService {
   }
   async spool(kind, payload) {
     const dir = path.join(this.stateDir, 'spool', kind);
-    await mkdir(dir);
     const deliveryId = payload.delivery_id || crypto.randomUUID();
-    const name = `${String(Date.now()).padStart(15, '0')}-${deliveryId}.json`;
+    let timestamp = Date.now(), order = '';
+    if (kind === 'events') {
+      // The ID is random. Use a separate sort key for locally prepared events in the same millisecond.
+      timestamp = Math.max(timestamp, this.eventSpoolTime ?? 0);
+      this.eventSpoolOrder = timestamp === this.eventSpoolTime ? this.eventSpoolOrder + 1 : 0;
+      this.eventSpoolTime = timestamp;
+      order = `${String(this.eventSpoolOrder).padStart(8, '0')}-`;
+    }
+    const name = `${String(timestamp).padStart(15, '0')}-${order}${deliveryId}.json`;
+    await mkdir(dir);
     const file = path.join(dir, name);
     const stored = { ...payload, delivery_id: deliveryId };
     await atomicWrite(file, `${json(stored)}\n`);
@@ -2096,14 +3343,26 @@ class MachineService {
   async drainSpoolNow(kind) {
     if (!this.config.hub_url) return;
     const dir = path.join(this.stateDir, 'spool', kind);
+    if (kind === 'events') {
+      const existing = await fsp.readdir(dir).catch(() => []);
+      for (const session of Object.values(this.sessions)) {
+        for (const event of [...(session.lead_input?.legacy_clears || [])]) {
+          if (!event?.delivery_id) continue;
+          if (!existing.some(file => file.endsWith(`-${event.delivery_id}.json`))) await this.spool('events', event);
+        }
+      }
+    }
     const files = (await fsp.readdir(dir).catch(() => [])).filter(f => f.endsWith('.json')).sort();
     for (const file of files) {
       const receivedAt = nowIso();
       let payload = await readJson(path.join(dir, file), null); if (!payload) continue;
       payload.delivery_id ||= this.deliveryId(file);
       if (kind === 'events' && payload.prepared !== true) {
+        const spooledMatch = /^(\d{13,15})-/.exec(file);
+        const spooledAt = spooledMatch ? Number(spooledMatch[1]) : null;
         try {
-          const prepared = await this.hook(payload.session, payload, { spooled: true, receivedAt, receiptSource: 'raw-spool', deliveryId: payload.delivery_id });
+          const prepared = await this.hook(payload.session, payload, { spooled: true, receivedAt, receiptSource: 'raw-spool', deliveryId: payload.delivery_id, spooledAt });
+          if (prepared.deferred) continue;
           if (prepared.ignored) { await this.rejectSpool(kind, file, 'event ignored by the live hook handler'); continue; }
           payload = { ...prepared.event, delivery_id: payload.delivery_id };
         } catch (error) { await this.rejectSpool(kind, file, error.message || String(error)); continue; }
@@ -2112,8 +3371,38 @@ class MachineService {
       try {
         const { prepared: ignoredPrepared, ...eventBody } = payload;
         const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${kind}`, 'POST', { [HUB_HEADER]: await this.secret() }, kind === 'events' ? eventBody : payload);
-        if (response.status >= 200 && response.status < 300) { if (kind === 'cards') await this.sudo.accepted(payload); await fsp.unlink(path.join(dir, file)); continue; }
+        const trackedClear = kind === 'events' && payload.type === 'prompt-cleared' && Boolean(payload.legacy_prompt_id);
+        if (response.status >= 200 && response.status < 300) {
+          if (trackedClear) {
+            let answer = null;
+            try { answer = JSON.parse(response.body || 'null'); } catch { answer = null; }
+            const idMatches = Boolean(
+              answer && typeof answer === 'object' && !Array.isArray(answer) &&
+              (answer.legacy_prompt_id === undefined || answer.legacy_prompt_id === payload.legacy_prompt_id) &&
+              (answer.delivery_id === undefined || answer.delivery_id === payload.delivery_id)
+            );
+            if (!idMatches || answer.staged === true || (answer.applied !== true && answer.superseded !== true)) continue;
+            await this.withSessionLock(payload.session, () => this.withHookLock(payload.session, async () => {
+              const sess = this.sessions[payload.session];
+              const li = sess?.lead_input;
+              if (!li?.legacy_clears?.some(e => e.delivery_id === payload.delivery_id && e.legacy_prompt_id === payload.legacy_prompt_id)) return;
+              li.legacy_clears = li.legacy_clears.filter(e => !(e.delivery_id === payload.delivery_id && e.legacy_prompt_id === payload.legacy_prompt_id));
+              if (!li.legacy_clears.length && !sess.prompt_open && !li.legacy_prompt_pending && !li.legacy_prompt_id) {
+                leadInput.markLegacyClearAcknowledged(sess);
+              }
+              await this.persistSessions();
+            }));
+          }
+          if (kind === 'cards') await this.sudo.accepted(payload);
+          if (kind === 'events' && payload.structured_stop === true) await acknowledgeStructuredCompletion(this, payload);
+          await fsp.unlink(path.join(dir, file));
+          if (kind === 'events' && payload.type === 'prompt-cleared' && !payload.legacy_prompt_id) {
+            await this.settleUntrackedPromptClear(payload.session);
+          }
+          continue;
+        }
         if (response.status >= 400 && response.status < 500) {
+          if (trackedClear) continue;
           let reason = `hub refused (${response.status})`;
           try { reason = JSON.parse(response.body || '{}').error || reason; } catch { /* keep status */ }
           if (kind === 'cards') await this.sudo.dropped(payload);
@@ -2124,9 +3413,11 @@ class MachineService {
       } catch { break; }
     }
   }
-  async hook(session, event, { spooled = false, receivedAt = null, receiptSource = null, deliveryId = null } = {}) {
+  async hook(session, event, { spooled = false, receivedAt = null, receiptSource = null, deliveryId = null, spooledAt = null, lockHeld = false, connectorCursor = null, stoppedReconcile = false, stableIdleTurnId = null } = {}) {
     const current = this.managed(session);
     const adapter = adapters[current.cli];
+    const rawOrigin = event?.origin;
+    const stampedOrigin = rawOrigin && typeof rawOrigin.account === 'string' && rawOrigin.account && Number.isInteger(rawOrigin.generation) && rawOrigin.generation >= 1 ? { account: rawOrigin.account, generation: rawOrigin.generation } : null;
     let hookTiming = null;
     try {
       const canonicalReceivedAt = sanitizeIsoTimestamp(receivedAt);
@@ -2153,74 +3444,334 @@ class MachineService {
         });
       } catch { /* diagnostics must never disrupt hook handling */ }
     }
-    if (current.status === 'switching') return { ignored: true };
-    if (event.type === 'internal_agent') {
-      const payload = adapter.internalAgentHook?.(event.payload);
-      if (!payload) return { ignored: true };
-      event = { type: 'internal_agent', payload };
-    }
-    if (current.compacting) {
-      if (['turn-ended', 'prompt'].includes(event.type)) return { ignored: true };
-      if (['turn-failed', 'limit-hit'].includes(event.type)) {
-        const live = this.liveTmux();
-        let busy = current.status !== 'stopped' && (!live || live.has(session));
-        if (busy) { try { busy = !adapter.compactReady(current, this.pane(session)); } catch { busy = true; } }
-        if (busy) {
-          current.compacting.cancelling = true; current.compacting.error = event.error || 'compaction failed';
-          await this.persistSessions(); this.clearCompactionInput(session); if (!this.recoveringCompactions) this.watchCompaction(session);
-          return { ignored: true };
-        }
-        this.stopCompactionWatcher(session); current.compacting = null; current.context_tokens = adapter.contextTokens(current);
-        await this.persistSessions();
-        const forwarded = { type: 'compact-ended', session, thread_id: current.thread_id, ok: false, error: event.error || 'compaction failed', context_tokens: current.context_tokens, prepared: true };
+    const runHook = async () => {
+      const current = this.managed(session);
+      const adapter = adapters[current.cli];
+      if (['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type) && isTurnSuppressed(current, event)) {
+        return { ignored: true };
+      }
+      const publish = async forwarded => {
         if (spooled) return { ok: true, event: forwarded };
-        await this.emitEvent(forwarded); return { ok: true };
+        if (event.type === 'internal_agent' || this.emitEvent === MachineService.prototype.emitEvent) {
+          await this.spool('events', forwarded);
+          return { ok: true, drainEvents: true, waitDrain: event.type !== 'internal_agent' };
+        }
+        return { ok: true, emit: forwarded };
+      };
+      const forwardSourcePaneTurn = async (sourcePane) => {
+        const sourceView = {
+          name: current.name,
+          role: current.role,
+          cli: current.cli,
+          thread_id: current.thread_id,
+          account: sourcePane.account,
+          account_dir: sourcePane.account_dir,
+          codex_thread_id: sourcePane.codex_thread_id,
+          source_transcript: sourcePane.source_transcript,
+          usage_offset: sourcePane.usage_offset || 0,
+          pane_baseline: sourcePane.pane_baseline,
+          model: sourcePane.model,
+          command: sourcePane.command,
+          effort: sourcePane.effort,
+          pane_generation: sourcePane.generation,
+        };
+        const result = await adapter.onTurnEnded(sourceView, event);
+        if (result.ignored) return { ignored: true };
+        sourcePane.usage_offset = sourceView.usage_offset || 0;
+        let ev = { ...event };
+        if (result.model_evidence) {
+          ev = {
+            ...ev,
+            model_evidence: {
+              ...result.model_evidence,
+              account: sourcePane.account,
+              generation: sourcePane.generation,
+              ...(isSafeEffort(sourcePane.effort) ? { launch_effort: sourcePane.effort } : {}),
+            },
+          };
+        }
+        if (result.reading) {
+          const { reached, ...reading } = result.reading;
+          reading.account = sourcePane.account;
+          if (reached) reading.limited_until = limitedUntil(reading);
+          ev = { ...ev, reading };
+        }
+        const { session: _s, thread_id: _t, delivery_id: _d, hook_timing: _h, origin: _o, ...rest } = ev;
+        const forwarded = { ...rest, session, thread_id: current.thread_id, prepared: true, pane_generation: sourcePane.generation, ...(hookTiming ? { hook_timing: hookTiming } : {}) };
+        await this.persistSessions();
+        return publish(forwarded);
+      };
+      if (current.status === 'switching') {
+        if (current.role === 'lead' && typeof adapter?.onTurnEnded === 'function' && event.type === 'turn-ended' && stampedOrigin) {
+          const runningSw = Object.values(current.switches || {}).find(sw => sw?.state === 'running');
+          if (runningSw?.source_pane && stampedOrigin.account === runningSw.source_pane.account && stampedOrigin.generation === runningSw.source_pane.generation) {
+            return forwardSourcePaneTurn(runningSw.source_pane);
+          }
+        }
+        return { ignored: true };
       }
-    }
-    const turnEndSeq = ['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type) ? (current.turn_end_seq = (current.turn_end_seq || 0) + 1) : null;
-    if (adapter.beforeTurnEvent) event = await adapter.beforeTurnEvent(this, current, event);
-    if (event.transcript_path) { current.source_transcript = event.transcript_path; await this.copyTranscript(current, event.transcript_path); }
-    if (event.type === 'turn-ended') {
-      const result = adapter.onTurnEnded ? await adapter.onTurnEnded(current, event) : {};
-      if (result.ignored) return { ignored: true };
-      if (connectors.manifest(current.cli)?.capabilities.steps) {
-        await this.readSteps(current, { spoolOnly: spooled, flush: true });
-        // The hub closes any still-running steps at the turn boundary.
-        current.steps_state = { open: {}, yielded: null };
+      if (current.role === 'lead' && typeof adapter?.onTurnEnded === 'function' && event.type === 'turn-ended' && stampedOrigin && current.previous_pane && stampedOrigin.account === current.previous_pane.account && stampedOrigin.generation === current.previous_pane.generation) {
+        return forwardSourcePaneTurn(current.previous_pane);
       }
-      if (Number.isInteger(result.context_tokens) && result.context_tokens > 0) { current.context_tokens = result.context_tokens; event = { ...event, context_tokens: result.context_tokens }; }
-      if (result.reading) {
-        const { reached, ...reading } = result.reading;
+      if (event.type === 'internal_agent') {
+        const payload = adapter.internalAgentHook?.(event.payload);
+        if (!payload) return { ignored: true };
+        event = { type: 'internal_agent', payload };
+      }
+      if (current.compacting) {
+        if (['turn-ended', 'prompt'].includes(event.type)) return { ignored: true };
+        if (['turn-failed', 'limit-hit'].includes(event.type)) {
+          const live = this.liveTmux();
+          let busy = current.status !== 'stopped' && (!live || live.has(session));
+          if (busy) { try { busy = !adapter.compactReady(current, this.pane(session)); } catch { busy = true; } }
+          if (busy) {
+            current.compacting.cancelling = true; current.compacting.error = event.error || 'compaction failed';
+            await this.persistSessions(); this.clearCompactionInput(session); if (!this.recoveringCompactions) this.watchCompaction(session);
+            return { ignored: true };
+          }
+          this.stopCompactionWatcher(session); current.compacting = null; current.context_tokens = adapter.contextTokens(current);
+          await this.persistSessions();
+          const forwarded = { type: 'compact-ended', session, thread_id: current.thread_id, ok: false, error: event.error || 'compaction failed', context_tokens: current.context_tokens, prepared: true };
+          return publish(forwarded);
+        }
+      }
+      const enrolled = isSessionEnrolled(current);
+      if (event.type === 'prompt' && enrolled) {
+        const obs = await this.leadTerminal.onUnscopedPromptNotificationLocked(current, null, adapter);
+        return { ignored: true, relayTerminal: Boolean(obs?.relayNeeded) };
+      }
+      const isTerminalHook = ['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type);
+      const sourceId = typeof event.source_id === 'string' && event.source_id ? event.source_id : null;
+      if (enrolled && isTerminalHook && sourceId) {
+        if (current.lead_input.retired_candidates?.[sourceId]) return { ignored: true };
+        const preparedReplay = current.lead_input.prepared_completions?.[sourceId];
+        if (preparedReplay) return publish(preparedReplay.event);
+      }
+      if (isTerminalHook && !enrolled) {
+        current.turn_end_seq = (current.turn_end_seq || 0) + 1;
+      }
+      const priorUsageOffset = current.usage_offset;
+      if (isTerminalHook && adapter.beforeTurnEvent) event = await adapter.beforeTurnEvent(this, current, event);
+      if (isTerminalHook && event.transcript_path) {
+        current.source_transcript = event.transcript_path;
+        await this.copyTranscript(current, event.transcript_path);
+      }
+      const turnEndedResult = (event.type === 'turn-ended' && adapter.onTurnEnded)
+        ? await adapter.onTurnEnded(current, event)
+        : null;
+      if (turnEndedResult?.ignored) {
+        current.usage_offset = priorUsageOffset;
+        return { ignored: true };
+      }
+      const liPrep = enrolled && isTerminalHook
+        ? await leadInput.prepareCompletionForHook(this, current, turnEndedResult ? { ...event, ...(turnEndedResult.reading ? { reading: turnEndedResult.reading } : {}) } : event, adapter, { receivedAt, deliveryId, limitedUntil, defaultAccount, stableIdleTurnId })
+        : null;
+      if (liPrep?.ignored) {
+        current.usage_offset = priorUsageOffset;
+        return { ignored: true };
+      }
+      if (liPrep?.deferred) {
+        current.usage_offset = priorUsageOffset;
+        return { deferred: true };
+      }
+      if (liPrep?.replay) {
+        current.usage_offset = priorUsageOffset;
+        return publish(liPrep.event);
+      }
+      const turnEndSeq = isTerminalHook ? (enrolled ? (current.turn_end_seq = (current.turn_end_seq || 0) + 1) : current.turn_end_seq) : null;
+      if (!isTerminalHook && adapter.beforeTurnEvent) event = await adapter.beforeTurnEvent(this, current, event);
+      if (!isTerminalHook && event.transcript_path) { current.source_transcript = event.transcript_path; await this.copyTranscript(current, event.transcript_path); }
+      let eventGeneration = null;
+      let matchedGeneration = null;
+      const compTurnId = liPrep?.compTurnId || null;
+      const activeTurnId = current.lead_input?.active_turn_id || null;
+      const isDelayedPredecessor = Boolean(
+        enrolled &&
+        ((activeTurnId && compTurnId && compTurnId !== activeTurnId) ||
+         (liPrep?.matchedReceipts?.length === 0 && activeTurnId) ||
+         (stampedOrigin && stampedOrigin.generation !== (current.pane_generation || 1)))
+      );
+      if (event.type === 'turn-ended') {
+        const result = turnEndedResult || {};
+        if (hasActiveManagedState(current)) matchedGeneration = await correlateGenuineHook(this, current, event, adapter, { skipInvalidateOnMismatch: isDelayedPredecessor });
+        if (connectors.manifest(current.cli)?.capabilities.steps) {
+          await this.readSteps(current, enrolled ? { spoolOnly: true, flush: true, deferPersist: true } : { spoolOnly: true, flush: true });
+          // The hub closes any still-running steps at the turn boundary.
+          current.steps_state = { open: {}, yielded: null };
+        }
+        if (Number.isInteger(result.context_tokens) && result.context_tokens > 0) { current.context_tokens = result.context_tokens; event = { ...event, context_tokens: result.context_tokens }; }
+        let provenOrigin = false, evidenceAccount = null, evidenceGeneration = null;
+        if (stampedOrigin) {
+          provenOrigin = true; evidenceAccount = stampedOrigin.account; evidenceGeneration = stampedOrigin.generation;
+        } else if (!spooled) {
+          provenOrigin = true; evidenceAccount = current.account || defaultAccount(current.cli); evidenceGeneration = current.pane_generation || 1;
+        } else {
+          const root = adapter.usual ? path.resolve(current.account_dir || adapter.usual()) : (current.account_dir ? path.resolve(current.account_dir) : '');
+          const transcript = event.transcript_path || current.source_transcript;
+          const matchingRollout = !!(root && transcript && !path.relative(root, path.resolve(transcript)).startsWith('..'));
+          const paneStartMs = Number.isFinite(current.pane_started_ms) ? current.pane_started_ms : Date.parse(current.relaunched_at || current.created_at || '');
+          const eventMs = sanitizeIsoTimestamp(event.hook_timing?.bridge_started_at) ? Date.parse(event.hook_timing.bridge_started_at) : (Number.isFinite(spooledAt) ? spooledAt : NaN);
+          const gen = current.pane_generation || 1;
+          if (matchingRollout && ((gen === 1 && !current.relaunched_at) || (Number.isFinite(paneStartMs) && Number.isFinite(eventMs) && eventMs >= paneStartMs))) {
+            provenOrigin = true; evidenceAccount = current.account || defaultAccount(current.cli); evidenceGeneration = gen;
+          }
+        }
+        eventGeneration = stampedOrigin ? stampedOrigin.generation : (provenOrigin ? evidenceGeneration : (current.pane_generation || 1));
+        if (result.model_evidence && provenOrigin) {
+          const isCurrentPane = evidenceAccount === (current.account || defaultAccount(current.cli)) && evidenceGeneration === (current.pane_generation || 1);
+          const launchEffort = isCurrentPane
+            ? current.effort
+            : (current.previous_pane && evidenceAccount === current.previous_pane.account && evidenceGeneration === current.previous_pane.generation
+              ? current.previous_pane.effort
+              : null);
+          event = {
+            ...event,
+            model_evidence: {
+              ...result.model_evidence,
+              account: evidenceAccount,
+              generation: evidenceGeneration,
+              ...(isSafeEffort(launchEffort) ? { launch_effort: launchEffort } : {}),
+            },
+          };
+          if (isSafeEffort(result.model_evidence.source_effort) && isCurrentPane) {
+            current.source_effort = result.model_evidence.source_effort;
+          }
+        }
+        if (result.submission && result.submission.id && (result.submission.state === 'done' || result.submission.state === 'aborted')) {
+          if (current.accepted_submits?.[result.submission.id]) {
+            current.accepted_submits[result.submission.id].state = result.submission.state;
+            current.accepted_submits[result.submission.id].accepted = true;
+          }
+          if (current.protected_submit?.id === result.submission.id) current.protected_submit.state = result.submission.state;
+          if (current.protected_submits) delete current.protected_submits[result.submission.id];
+          event = { ...event, submission: { id: result.submission.id, state: result.submission.state } };
+        }
+        if (current.codex_thread_id && current.source_transcript && current.protected_submits) {
+          for (const [pendingId, boundary] of Object.entries(current.protected_submits)) {
+            if (!boundary || (!boundary.unbound && boundary.thread_id && boundary.transcript_path)) continue;
+            boundary.unbound = false;
+            boundary.thread_id = current.codex_thread_id;
+            boundary.transcript_path = current.source_transcript;
+            if (!Number.isInteger(boundary.offset)) boundary.offset = 0;
+            if (current.protected_submit?.id === pendingId && current.protected_submit.created_at) boundary.created_at = current.protected_submit.created_at;
+          }
+        }
+        if (current.protected_submits && typeof adapter?.submissionOutcome === 'function') {
+          for (const [pendingId, boundary] of Object.entries(current.protected_submits)) {
+            if (pendingId === result.submission?.id) continue;
+            const outcome = await adapter.submissionOutcome({ ...current, protected_submit: boundary });
+            if (outcome && outcome.id === pendingId && (outcome.state === 'done' || outcome.state === 'aborted')) {
+              if (current.accepted_submits?.[pendingId]) current.accepted_submits[pendingId].state = outcome.state;
+              if (current.protected_submit?.id === pendingId) current.protected_submit.state = outcome.state;
+              delete current.protected_submits[pendingId];
+            }
+          }
+        }
+        if (result.reading) {
+          const { reached, ...reading } = result.reading;
+          const isCurrentPane = !stampedOrigin || (stampedOrigin.account === (current.account || defaultAccount(current.cli)) && stampedOrigin.generation === (current.pane_generation || 1));
+          reading.account = stampedOrigin ? stampedOrigin.account : (current.account || defaultAccount(current.cli));
+          if (reached) reading.limited_until = limitedUntil(reading);
+          if (isCurrentPane && !isDelayedPredecessor && (!spooled || provenOrigin)) current.last_reading = reading;
+          event = { ...event, reading };
+        }
+      }
+      if (['turn-failed', 'limit-hit'].includes(event.type) && !isDelayedPredecessor) invalidateManagedTurn(current, event.type);
+      if (['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type)) {
+        if (!enrolled) {
+          current.forwarded_turn_end_seq = turnEndSeq;
+          if (current.restart_submit?.turn_end_seq === null) current.restart_submit.turn_end_seq = turnEndSeq;
+          this.idleSince?.delete(session); current.turn_active = false; await this.persistSessions();
+        }
+      }
+      if (event.type === 'usage-source') {
+        const reading = connectors.manifest(current.cli).capabilities.usageEvents ? adapter.usageFrom(event.payload) : null;
+        if (!reading) return { ignored: true };
         reading.account = current.account || defaultAccount(current.cli);
-        if (reached) reading.limited_until = limitedUntil(reading);
-        current.last_reading = reading;
-        event = { ...event, reading };
+        current.last_reading = reading; await this.persistSessions();
+        event = { type: 'usage', reading };
       }
+      if (event.type === 'limit-hit' && !enrolled) event = { ...event, limited_until: limitedUntil(current.last_reading) };
+      if (event.type === 'prompt' && event.notification_type !== 'permission_prompt') return { ignored: true };
+      const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, hook_timing: ignoredHookTiming, origin: ignoredOrigin, legacy_prompt_id: ignoredLegacyPromptId, ...rest } = event;
+      const forwarded = { ...rest, session, thread_id: current.thread_id, prepared: true, ...(hookTiming ? { hook_timing: hookTiming } : {}), ...(turnEndSeq !== null ? { turn_end_seq: turnEndSeq } : {}), ...(eventGeneration !== null ? { pane_generation: eventGeneration } : {}), ...(matchedGeneration ? { generation: matchedGeneration } : {}), ...(liPrep?.extra || {}) };
+      let relayTerminal = false;
+      let cursorCommitted = false;
+      if (liPrep?.commitPrepared) {
+        liPrep.commitPrepared(forwarded, {
+          applyExtra: () => {
+            current.forwarded_turn_end_seq = turnEndSeq;
+            if (current.restart_submit?.turn_end_seq === null) current.restart_submit.turn_end_seq = turnEndSeq;
+            if (connectorCursor && typeof connectorCursor === 'object') {
+              if (connectorCursor.kimi_last_turn !== undefined && (current.kimi_last_turn === undefined || current.kimi_last_turn < connectorCursor.kimi_last_turn)) {
+                current.kimi_last_turn = connectorCursor.kimi_last_turn;
+              }
+              if (Number.isInteger(connectorCursor.kimi_offset) && (current.kimi_offset || 0) < connectorCursor.kimi_offset) {
+                current.kimi_offset = connectorCursor.kimi_offset;
+              }
+              if (connectorCursor.kimi_log_id) {
+                current.kimi_log_id = connectorCursor.kimi_log_id;
+              }
+              cursorCommitted = true;
+            }
+            const stillHasActiveTurn = Boolean(
+              current.lead_input?.active_turn_id ||
+              Object.values(current.lead_input?.receipts || {}).some(r => r && r.disposition === 'accepted' && r.turn_state !== 'ended')
+            );
+            if (!stillHasActiveTurn) {
+              this.idleSince?.delete(session);
+              current.turn_active = false;
+            }
+          },
+        });
+        if (current.lead_terminal?.active_prompt) {
+          const activePrompt = current.lead_terminal.active_prompt;
+          const clearRes = await this.leadTerminal.clearPromptIfOwnedLocked(current, {
+            prompt_id: activePrompt.id,
+            pane_generation: forwarded.pane_generation ?? activePrompt.pane_generation,
+            turn_id: forwarded.receipt_turn_id ?? null,
+            epoch: activePrompt.epoch,
+            reason: event.type,
+          });
+          if (clearRes?.relayNeeded) relayTerminal = true;
+        }
+        await this.persistSessions();
+      }
+      if (event.type === 'prompt') {
+        if (!enrolled && !current.prompt_open && leadInput.isLeadInputEligible(current, this.manifestFor(current.cli), adapter)) {
+          const li = leadInput.ensureLeadInputState(current);
+          li.legacy_prompt_id = crypto.randomUUID();
+          const previous = Date.parse(li.legacy_prompt_observed_at || '');
+          li.legacy_prompt_observed_at = new Date(Math.max(Date.now(), Number.isFinite(previous) ? previous + 1 : 0)).toISOString();
+        }
+        if (!enrolled && current.lead_input?.legacy_prompt_id) {
+          forwarded.legacy_prompt_id = current.lead_input.legacy_prompt_id;
+          if (current.lead_input.legacy_prompt_observed_at) forwarded.observed_at = current.lead_input.legacy_prompt_observed_at;
+        }
+        current.prompt_open = true;
+        if (!enrolled) leadInput.markLegacyPromptObserved(current);
+        await this.persistSessions();
+      }
+      const pub = await publish(forwarded);
+      if (relayTerminal) pub.relayTerminal = true;
+      if (cursorCommitted) pub.cursorCommitted = true;
+      return pub;
+    };
+    const outcome = lockHeld ? await runHook() : await this.withHookLock(session, runHook);
+    if (outcome.relayTerminal) this.leadTerminal.scheduleRelay(session);
+    if (outcome.drainEvents && !lockHeld) {
+      if (outcome.waitDrain) await this.drainSpool('events');
+      else this.drainSpool('events').catch(error => this.log(error));
+    } else if (outcome.drainEvents && lockHeld) {
+      setImmediate(() => this.drainSpool('events').catch(error => this.log(error)));
+    } else if (outcome.emit && !lockHeld) {
+      await this.emitEvent(outcome.emit);
+    } else if (outcome.emit && lockHeld) {
+      await this.spool('events', outcome.emit);
+      setImmediate(() => this.drainSpool('events').catch(error => this.log(error)));
     }
-    if (['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type)) {
-      this.idleSince?.delete(session); current.turn_active = false; await this.persistSessions();
-    }
-    if (event.type === 'usage-source') {
-      const reading = connectors.manifest(current.cli).capabilities.usageEvents ? adapter.usageFrom(event.payload) : null;
-      if (!reading) return { ignored: true };
-      reading.account = current.account || defaultAccount(current.cli);
-      current.last_reading = reading; await this.persistSessions();
-      event = { type: 'usage', reading };
-    }
-    if (event.type === 'limit-hit') event = { ...event, limited_until: limitedUntil(current.last_reading) };
-    if (event.type === 'prompt' && event.notification_type !== 'permission_prompt') return { ignored: true };
-    const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, hook_timing: ignoredHookTiming, ...rest } = event;
-    const forwarded = { ...rest, session, thread_id: current.thread_id, prepared: true, ...(hookTiming ? { hook_timing: hookTiming } : {}), ...(turnEndSeq !== null ? { turn_end_seq: turnEndSeq } : {}) };
-    if (event.type === 'prompt') { current.prompt_open = true; await this.persistSessions(); }
-    if (spooled) return { ok: true, event: forwarded };
-    if (event.type === 'internal_agent') {
-      // A synchronous provider hook only waits for local durable acceptance.
-      await this.spool('events', forwarded);
-      this.drainSpool('events').catch(error => this.log(error));
-      return { ok: true };
-    }
-    await this.emitEvent(forwarded);
-    return { ok: true };
+    if (outcome.drainEvents || outcome.emit) return { ok: true, ...(outcome.cursorCommitted ? { cursorCommitted: true } : {}) };
+    return outcome;
   }
   // Spec "Branches and checkouts": a sub-lead removes a worker's worktree once that worker is done and merged.
   async removeWorkerWorktree(caller, workerName, cwd) {
@@ -2423,7 +3974,7 @@ class MachineService {
     }
     for (const entry of accounts) delete entry.authenticated;
     for (const entry of accounts) if (statuses[entry.cli].problem && connectors.manifest(entry.cli)?.capabilities.versionCheck) { entry.logged_in = false; delete entry.problem; }
-    return { version: this.version, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
+    return { version: this.version, live_restart: 1, lead_input_protocol: 1, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
   }
   async checkStartupExit(session) {
     const reason = adapters[session.cli]?.startupCheck?.(session);
@@ -3055,13 +4606,58 @@ class MachineService {
             if (!/^\d+$/.test(value) || Number(value) > 2000) throw Object.assign(new Error('history must be 0-2000'), { status: 400 });
             history = Number(value);
           }
-          return send(response, 200, { pane: this.pane(name, true, history) });
+          const session = this.managed(name);
+          if (!isSessionEnrolled(session)) {
+            return send(response, 200, { pane: this.pane(name, true, history) });
+          }
+          let relayNeeded = false;
+          const payload = await this.withSessionLock(name, () => this.withHookLock(name, async () => {
+            const current = this.managed(name);
+            const pane = this.pane(name, true, history);
+            const plainPane = stripAnsi(pane);
+            const obs = await this.leadTerminal.observePaneLocked(current, plainPane, adapters[current.cli]);
+            relayNeeded = Boolean(obs?.relayNeeded);
+            const meta = getTerminalPublicMetadata(current);
+            return { pane, ...meta };
+          }));
+          if (relayNeeded) this.leadTerminal.scheduleRelay(name);
+          return send(response, 200, payload);
         }
         if (request.method === 'GET' && pathBits[3] === 'transcript') return send(response, 200, await this.transcript(name, url.searchParams.get('offset') || 0, url.searchParams.get('known')));
         if (request.method === 'POST' && pathBits[3] === 'switch' && pathBits.length === 4) return send(response, 202, await this.switchSession(name, await bodyOf(request)));
+        if (request.method === 'GET' && pathBits[3] === 'switch' && pathBits.length === 5) return send(response, 200, this.getSwitchStatus(name, decodeURIComponent(pathBits[4])));
         if (request.method === 'POST' && pathBits[3] === 'compact' && pathBits.length === 4) return send(response, 200, await this.compact(name));
-        if (request.method === 'POST' && pathBits[3] === 'submit') { const input = await bodyOf(request); const result = await this.submit(name, String(input.text || ''), { submitId: input.submit_id, midTurn: input.mid_turn === true }); return send(response, 200, result); }
-        if (request.method === 'POST' && pathBits[3] === 'keys') { const input = await bodyOf(request); return send(response, 200, this.raw(name, String(input.keys || ''))); }
+        if (request.method === 'POST' && pathBits[3] === 'restart' && pathBits.length === 4) return send(response, 200, await this.restartSession(name, await bodyOf(request)));
+        if (request.method === 'POST' && pathBits[3] === 'submit' && pathBits.length === 4) { const input = await bodyOf(request); const result = await this.submit(name, String(input.text || ''), { submitId: input.submit_id, midTurn: input.mid_turn === true, restartContext: input.restart_context === true }); return send(response, 200, result); }
+        if (request.method === 'GET' && pathBits[3] === 'submit' && pathBits.length === 5) return send(response, 200, await this.getSubmissionStatus(name, decodeURIComponent(pathBits[4])));
+        if (request.method === 'POST' && pathBits[3] === 'keys') {
+          const input = await bodyOf(request);
+          const payload = typeof input === 'string'
+            ? { keys: input }
+            : {
+                keys: String(input?.keys || ''),
+                ...(input?.permission_prompt !== undefined ? { permission_prompt: input.permission_prompt } : {}),
+                ...(input?.interrupt !== undefined ? { interrupt: input.interrupt } : {}),
+              };
+          return send(response, 200, await this.rawKeys(name, payload));
+        }
+      }
+      if (pathBits[0] === 'v1' && pathBits[1] === 'managed-turns' && pathBits[2] && pathBits.length === 4 && request.method === 'POST') {
+        await this.authorize(request, 'hub');
+        const name = decodeURIComponent(pathBits[2]);
+        const input = await bodyOf(request);
+        if (pathBits[3] === 'submit') return send(response, 200, await this.managedSubmit(name, input));
+        if (pathBits[3] === 'recover') return send(response, 200, await this.managedRecover(name, input));
+      }
+      if (pathBits[0] === 'v1' && pathBits[1] === 'lead-input' && pathBits[2]) {
+        await this.authorize(request, 'hub');
+        const name = decodeURIComponent(pathBits[2]);
+        if (request.method === 'GET' && pathBits.length === 3) return send(response, 200, await leadInput.getLeadInputStatus(this, name, { adapters, defaultAccount }));
+        if (request.method === 'POST' && pathBits[3] === 'enroll' && pathBits.length === 4) return send(response, 200, await leadInput.enrollLeadInput(this, name, await bodyOf(request), { adapters, defaultAccount }));
+        if (request.method === 'POST' && pathBits[3] === 'submit' && pathBits.length === 4) return send(response, 200, await leadInput.submitLeadInput(this, name, await bodyOf(request), { adapters, defaultAccount }));
+        if (request.method === 'GET' && pathBits[3] === 'receipts' && pathBits.length === 5) return send(response, 200, await leadInput.getLeadInputReceipt(this, name, decodeURIComponent(pathBits[4]), { adapters, defaultAccount }));
+        if (request.method === 'POST' && pathBits[3] === 'receipts' && pathBits[5] === 'finalize' && pathBits.length === 6) return send(response, 200, await leadInput.finalizeLeadInputReceipt(this, name, decodeURIComponent(pathBits[4]), await bodyOf(request), { adapters, defaultAccount }));
+        if (request.method === 'POST' && pathBits[3] === 'consultation' && pathBits.length === 4) return send(response, 200, await leadInput.submitConsultation(this, name, await bodyOf(request), { adapters, defaultAccount }));
       }
       if (request.method === 'POST' && url.pathname === '/v1/commands/start') {
         await this.authorize(request, 'hub');
@@ -3079,6 +4675,11 @@ class MachineService {
         await this.authorize(request, 'hub');
         try { return send(response, 200, await this.sudo.cancel(pathBits[2])); }
         catch (error) { if (!error.status) throw Object.assign(new Error('sudo helper unavailable'), { status: 503 }); throw error; }
+      }
+      if (request.method === 'POST' && url.pathname === '/v1/private-secret') {
+        await this.authorize(request, 'hub');
+        const result = await privateSecret.handleHubAction(privateSecret.defaultSocketPath(this.privateSecretSocket), await bodyOf(request));
+        return send(response, result.status, result.body);
       }
       if (url.pathname.startsWith('/v1/agent/')) {
         const agent = await this.authorize(request, 'agent');
@@ -3130,6 +4731,10 @@ class MachineService {
             if (error.status) throw error;
             throw Object.assign(new Error(`sudo helper not installed on ${os.hostname()}; the user installs it once with: sudo ${ROOT}/sudo-helper/install.sh`), { status: 503 });
           }
+        }
+        if (input.kind === 'private_secret') {
+          if (agent.role !== 'lead') throw Object.assign(new Error('only a lead may post a private_secret card'), { status: 403 });
+          privateSecret.validateCardPayload(input);
         }
         // Cards keep their order: anything still spooled from a hub outage goes first.
         const waiting = (await fsp.readdir(path.join(this.stateDir, 'spool', 'cards')).catch(() => [])).filter(f => f.endsWith('.json'));
@@ -3231,7 +4836,19 @@ class MachineService {
       }
       if (request.method === 'POST' && url.pathname === '/v1/agent/session') { const agent = await this.authorize(request, 'agent'); return send(response, 200, await this.forwardSession(agent, await bodyOf(request))); }
       throw Object.assign(new Error('not found'), { status: 404 });
-    } catch (error) { if (!response.destroyed && !response.headersSent) send(response, error.status || 500, { ...(error.handoff ? { result: 'failed' } : {}), error: error.message || String(error) }); }
+    } catch (error) {
+      if (!response.destroyed && !response.headersSent) {
+        send(response, error.status || 500, {
+          ...(error.handoff ? { result: 'failed' } : {}),
+          ...(error.refused ? { refused: true } : {}),
+          ...(error.no_effect ? { no_effect: true } : {}),
+          ...(error.reason ? { reason: error.reason } : {}),
+          ...(error.guidance ? { guidance: error.guidance } : {}),
+          ...(error.disposition ? { disposition: error.disposition } : {}),
+          error: error.message || String(error),
+        });
+      }
+    }
   }
   async listen() {
     await this.init();
@@ -3243,6 +4860,11 @@ class MachineService {
     // Spec "Machine service on the hub": spools are retried until the hub acknowledges them.
     this.spoolTimer = setInterval(() => { for (const kind of ['events', 'cards']) this.drainSpool(kind).catch(error => this.log(error)); }, this.spoolInterval);
     this.spoolTimer.unref();
+    this.structuredHookTimer = setInterval(() => {
+      this.pollStructuredHooks().then(() => this.drainSpool('events')).catch(() => this.log('structured hook intake failed'));
+    }, this.spoolInterval);
+    this.structuredHookTimer.unref();
+    this.server.once('close', () => clearInterval(this.structuredHookTimer));
     this.sudoTimer = setInterval(() => this.sudo.tick().catch(error => this.log(error)), Number(process.env.WHEELCHAIR_SUDO_POLL_MS || 2000));
     this.sudoTimer.unref();
     this.commandTimer = setInterval(() => this.commands.tick().catch(error => this.log(error)), Number(process.env.WHEELCHAIR_COMMAND_POLL_MS || process.env.WHEELCHAIR_SUDO_POLL_MS || 2000));

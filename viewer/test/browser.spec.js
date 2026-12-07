@@ -2156,6 +2156,8 @@ test('a back edge between two boxes whose x-ranges overlap uses top-to-bottom in
 // only reaches into viewer/test/fixtures.
 // ============================================================================================
 test("no drawn arrow's line passes through either box it connects, over every committed graph", async ({ page }) => {
+  // Each committed graph starts its own viewer, so parallel suites need extra time.
+  test.setTimeout(60_000);
   // A run picture (`run` set) draws each arrow as a curve between sockets on the boxes' sides
   // (index.html's wirePath), never as the straight segment this guard clips, so it is left out:
   // the regex below has no `M… L…` to read from a curve's `d`, and the straight-line rule is not
@@ -2463,5 +2465,11 @@ test('legacy verdict fields have no visual effect', async ({ page }) => {
     const markers = await page.locator('.edge-line').evaluateAll(els => els.map(el => el.getAttribute('marker-end')));
     assert.ok(markers.length > 0);
     assert.ok(markers.every(marker => marker === 'url(#arrow)'));
-  } finally { await ctx.stop(); }
+  } finally {
+    try {
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+    } finally {
+      await ctx.stop();
+    }
+  }
 });

@@ -343,6 +343,25 @@ What reaches you, once per card (the output follows `ran` on the next lines):
 
 The password is never in any of these.
 
+### `private_secret`
+
+Ask for a pasted credential for one approved tool on the thread's machine. Only the thread lead
+can post the card. List approved tools first and use the exact revision from that list.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `tool_id` | string | yes | Approved broker tool ID |
+| `revision` | string | yes | Exact approved revision |
+| `why` | string | yes | Why the tool needs the credential |
+| `operation_id` | string | no | The approved operation that prompted the request |
+| `replaces_exposed_key` | boolean | no | Set to `true` for a replacement request after recognizing an exposed credential in this thread |
+
+The card displays a request code once registration is confirmed. Ask the user to use **Open
+private entry** for an enrolled address or their trusted bookmark, then copy the code to the
+private page. The page shows the whole grant scope before entry. Decline or retract starts
+cancellation, and the card reports submission or closure. A dispatched code can block archive
+and handoff advance until the service confirms closure, even past the deadline.
+
 ### `command`
 
 Ask the user to run an ordinary command. Only a lead posts it.
@@ -447,7 +466,7 @@ Only a lead may retract, and any lead of the thread may retract an earlier lead'
 The hub checks these refusals in order (422):
 
 1. `no such card in this thread`: missing, in another thread, or replaced.
-2. `only a question, offer, approval, needs, sudo, command, deferred, reach, permit, progress or post_verify card can be retracted`.
+2. Only a question, offer, approval, needs, sudo, command, private_secret, deferred, reach, permit, progress or post_verify card can be retracted.
 3. `a system needs card closes itself` (the user can dismiss it unless its live session is still held).
 4. `card is already answered`: including a previous retraction, resolution or press; sudo and
    command cards are checked by state instead, and a settled (`finished` or `skipped`)

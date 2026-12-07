@@ -24,6 +24,9 @@ async function checked(hub, thread, action, fields) {
   return result;
 }
 async function preclaim(hub, thread, parent) {
+  if (require('./live-restart.js').isPending(thread)) throw new Error('A lead restart is in progress');
+  const deliveryBlock = require('./lead-input.js').handoffBlockReason(thread);
+  if (deliveryBlock) throw new Error(deliveryBlock);
   const branch = `wc/${thread.id}`;
   const inspect = await checked(hub, thread, 'inspect', { branch, head: parent, ...(thread.slug ? { slug: thread.slug } : {}), ...(thread.worktree ? { worktree: thread.worktree } : {}) });
   if (inspect.worktree_exists) {
@@ -43,7 +46,7 @@ async function firstPreclaim(hub, thread, parent) {
   catch (error) { throw appError(409, error.message); }
 }
 async function abandon(hub, thread) {
-  if (thread.handoff_op.kind === 'create') { await fs.unlink(hub.threadPath(thread.id)).catch((error) => { if (error.code !== 'ENOENT') throw error; }); delete thread.handoff_op; }
+  if (thread.handoff_op.kind === 'create') { await hub.state.deleteThread(thread.id); delete thread.handoff_op; }
   else { delete thread.handoff_op; await hub.save(thread); }
 }
 async function claim(hub, thread, reimport, prechecked = false) {
@@ -110,6 +113,16 @@ async function runLocked(hub, thread, reimport = false, prechecked = false) {
         require('./peer-log.js').dropHeld(thread);
         for (const card of thread.cards || []) require('./cards.js').retractCard(card, 'import', 'Replaced by an import');
         thread.pinned = {};
+        thread.local_run_id = crypto.randomUUID();
+        thread.private_secret_notice_keys = [];
+        for (const s of thread.sessions || []) {
+          if (Array.isArray(s.queue)) s.queue = s.queue.filter((entry) => !entry.private_secret_notice);
+        }
+        if (thread.queues) {
+          for (const [name, q] of Object.entries(thread.queues)) {
+            if (Array.isArray(q)) thread.queues[name] = q.filter((entry) => !entry.private_secret_notice);
+          }
+        }
       }
       thread.handed_off = null; thread.archived = false; delete thread.archived_at; thread.checkout_sha = op.claim_sha; op.applied = true; op.last_error = null;
       await hub.save(thread);
@@ -143,7 +156,7 @@ async function runOperation(hub, id, { reimport = false } = {}) {
 // starts the lead after releasing that lock once the returned operation completed.
 async function createLocked(hub, { file, machine, project, lessons }) {
   const id = file.thread.id, now = new Date().toISOString();
-  const thread = { id, title: file.thread.title, slug: file.thread.slug, machine, project, branch: `wc/${id}`, stub: false, context: '', depends_on_parent: false, waiting_on_parent: false, sessions: [], cards: [], asides: [], pinned: {}, queues: {}, sent: [], archived: false, project_tools: require('./threads.js').defaultProjectTools(), created_at: now, updated_at: now };
+  const thread = { id, local_run_id: crypto.randomUUID(), title: file.thread.title, slug: file.thread.slug, machine, project, branch: `wc/${id}`, stub: false, context: '', depends_on_parent: false, waiting_on_parent: false, sessions: [], cards: [], asides: [], pinned: {}, queues: {}, sent: [], archived: false, project_tools: require('./threads.js').defaultProjectTools(), created_at: now, updated_at: now };
   await firstPreclaim(hub, thread, file.head);
   if (lessons) await require('./settings.js').mergeIncoming(hub, lessons, { source: 'handoff', targetProject: project });
   thread.handoff_op = operation('create', file.head, file);

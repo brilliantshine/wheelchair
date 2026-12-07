@@ -6,7 +6,7 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 
 const OLD = '2026-01-01T10:00:00.000Z';
 const NEW = '2026-01-01T11:00:00.000Z';
@@ -88,10 +88,9 @@ test.describe('assistant pop-up', () => {
     await seedAssistant(id, [['assistant', 'Old news', OLD]]);
     let restarted = false;
     await page.route(`**/api/threads/${id}/chat`, async (route) => {
-      const response = await route.fetch();
-      const data = await response.json();
+      const { response, json: data } = await fetchUnconditionalChat(route);
       if (restarted) data.items.push({ type: 'context', text: 'Assistant restarted · starting fresh', at: NEW });
-      await route.fulfill({ response, json: data });
+      await fulfillChatJson(route, response, data);
     });
     await page.goto(`${ctx.server.url}/app/threads`);
     await page.locator('.wc-asst-float').click();
@@ -694,9 +693,9 @@ test('switching to the assistant reveals only the first unread notice', async ({
   const waiting = new Promise(resolve => { arrived = resolve; });
   try {
     await page.route(`**/api/threads/${id}/chat`, async route => {
-      const response = await route.fetch(); const json = await response.json();
+      const { response, json } = await fetchUnconditionalChat(route);
       json.items = [first, ...Array.from({ length: 60 }, (_, i) => ({ type: 'human', text: 'History ' + i, at: '2026-02-01T00:00:00.000Z' })), last];
-      arrived(); await held; await route.fulfill({ response, json });
+      arrived(); await held; await fulfillChatJson(route, response, json);
     });
     await page.goto(`${ctx.server.url}/app/thread?id=${source.id}`);
     await page.locator('.wc-asst-float').click();
@@ -729,10 +728,10 @@ test('popup keeps a delayed older notice unread until opening reveals it', async
   const stoppedNotice = { type: 'notice', id: 'stopped-notice', at: '2026-03-01T00:00:00.000Z', text: 'Stopped update', thread: 'wc-source-1', title: 'Source', project: 'Project' };
   let publish = false, busy = false;
   await page.route(`**/api/threads/${id}/chat`, async route => {
-    const response = await route.fetch(); const json = await response.json();
+    const { response, json } = await fetchUnconditionalChat(route);
     json.thread.sessions = busy ? [{ role: 'lead', name: 'assistant-lead', live: true, ready: true, turn_ended: false, queue: [] }] : [];
     json.items = [...(publish ? [notice] : []), ...Array.from({ length: 60 }, (_, i) => ({ type: 'human', text: 'History ' + i, at: '2026-02-01T00:00:00.000Z' })), stoppedNotice];
-    await route.fulfill({ response, json });
+    await fulfillChatJson(route, response, json);
   });
   await page.goto(`${ctx.server.url}/app/threads`); await page.locator('.wc-asst-float').click();
   await expect(page.locator('.wc-asst-convo')).toContainText('History 59');
@@ -821,4 +820,326 @@ test('pop-up shows an accepted queued message once after a reload', async ({ pag
   await ctx.timedTranscript(id, [['human', 'hello', OLD], ['assistant', 'Hi', OLD], ['human', 'kept in the queue', NEW], ['assistant', 'Done', NEW]]);
   await expect(page.locator('.wc-asst-panel .wc-asst-human', { hasText: 'kept in the queue' })).toHaveCount(1);
   await expect(page.locator('.wc-asst-pending')).toHaveCount(0);
+});
+
+test('pop-up uses per-conversation ETag/304, skips unchanged serialization, recovers from errors, and keeps optimistic send', async ({ page }) => {
+  await signIn(page, ctx);
+  await page.evaluate(async () => {
+    const res = await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assistant: 'on', project_leads: 'on' }) });
+    if (!res.ok) throw new Error('preferences ' + res.status);
+  });
+  const asstId = await page.evaluate(async () => (await (await fetch('/wheelchair/api/assistant')).json()).thread);
+  const proj = await ctx.make({ cli: 'claude' });
+  const leadRes = await page.evaluate(async () => {
+    const res = await fetch('/wheelchair/api/project-leads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'hub', path: '/tmp/project' }) });
+    return res.json();
+  });
+  const leadId = leadRes.thread;
+
+  await page.addInitScript(() => {
+    const origStringify = JSON.stringify;
+    const origJson = Response.prototype.json;
+    window.__popupSigCalls = { asst: 0, lead: 0 };
+    window.__popupDataReads = { asst: 0, lead: 0 };
+    function wrapArray(arr, key) {
+      if (!Array.isArray(arr)) return arr;
+      return new Proxy(arr, {
+        get(target, prop, receiver) {
+          if (prop !== 'then') window.__popupDataReads[key] += 1;
+          const val = Reflect.get(target, prop, receiver);
+          return typeof val === 'function' ? val.bind(target) : val;
+        },
+      });
+    }
+    JSON.stringify = function (val, ...rest) {
+      if (Array.isArray(val) && Array.isArray(val[0])) {
+        if (val[0].some((x) => x && x.text === 'Popup sentinel asst')) window.__popupSigCalls.asst += 1;
+        if (val[0].some((x) => x && x.text === 'Popup sentinel lead')) window.__popupSigCalls.lead += 1;
+      }
+      return origStringify.call(this, val, ...rest);
+    };
+    Response.prototype.json = async function (...args) {
+      const out = await origJson.apply(this, args);
+      if (out && Array.isArray(out.items)) {
+        if (out.items.some((x) => x && x.text === 'Popup sentinel asst')) {
+          out.items = wrapArray(out.items, 'asst');
+          out.cards = wrapArray(out.cards || [], 'asst');
+        } else if (out.items.some((x) => x && x.text === 'Popup sentinel lead')) {
+          out.items = wrapArray(out.items, 'lead');
+          out.cards = wrapArray(out.cards || [], 'lead');
+        }
+      }
+      return out;
+    };
+  });
+
+  test.setTimeout(60000);
+  const seenIfNoneMatch = { asst: [], lead: [] };
+  const counts304 = { asst: 0, lead: 0 };
+  let asstMode = 'v1';
+  let leadMode = 'v1';
+
+  await page.route(`**/api/threads/${asstId}/chat`, async (route) => {
+    const tag = asstMode === 'v2' ? '"asst-v2"' : '"asst-v1"';
+    const inm = route.request().headers()['if-none-match'] || null;
+    seenIfNoneMatch.asst.push(inm);
+    if (asstMode === 'fail') {
+      await route.fulfill({ status: 500, json: { error: 'asst outage' } });
+      return;
+    }
+    if (inm === tag) {
+      counts304.asst += 1;
+      await route.fulfill({ status: 304, headers: { etag: tag }, body: '' });
+      return;
+    }
+    const response = await route.fetch();
+    const json = await response.json();
+    json.items = [
+      { type: 'human', text: 'Popup sentinel asst', at: OLD },
+      { type: 'notice', id: 'popup-notice-1', thread: proj.id, project: 'proj', title: 'Proj', text: 'Notice item', at: OLD },
+      ...(asstMode === 'v2' ? [{ type: 'assistant', text: 'Updated assistant v2', at: NEW }] : []),
+    ];
+    await route.fulfill({ status: 200, headers: { etag: tag }, json });
+  });
+
+  await page.route(`**/api/threads/${leadId}/chat`, async (route) => {
+    const tag = '"lead-v1"';
+    const inm = route.request().headers()['if-none-match'] || null;
+    seenIfNoneMatch.lead.push(inm);
+    if (leadMode === 'fail') {
+      await route.fulfill({ status: 500, json: { error: 'lead outage' } });
+      return;
+    }
+    if (inm === tag) {
+      counts304.lead += 1;
+      await route.fulfill({ status: 304, headers: { etag: tag }, body: '' });
+      return;
+    }
+    const response = await route.fetch();
+    const json = await response.json();
+    json.items = [{ type: 'human', text: 'Popup sentinel lead', at: OLD }];
+    await route.fulfill({ status: 200, headers: { etag: tag }, json });
+  });
+
+  await page.route(`**/api/threads/${asstId}/messages`, (route) => route.fulfill({ status: 200, json: { ok: true, id: 'opt-1', at: NEW } }));
+
+  await page.goto(`${ctx.server.url}/app/thread?id=${proj.id}`);
+  await page.locator('.wc-asst-float').click();
+  const panel = page.locator('.wc-asst-panel');
+  await expect(panel).toContainText('Popup sentinel lead');
+  const leadSigAfterLoad = await page.evaluate(() => window.__popupSigCalls.lead);
+
+  // Switch to Assistant, verify its own validator and 304 behavior (0 serialization and 0 items/cards reads).
+  await panel.getByRole('button', { name: 'Assistant' }).click();
+  await expect(panel).toContainText('Popup sentinel asst');
+  const asstSigAfterLoad = await page.evaluate(() => window.__popupSigCalls.asst);
+  const asstReadsAfterLoad = await page.evaluate(() => window.__popupDataReads.asst);
+  await expect.poll(() => page.evaluate((id) => localStorage.getItem('wc-seen-notices:' + id) || '', asstId), { timeout: 5000 }).toContain('popup-notice-1');
+
+  await expect.poll(() => counts304.asst, { timeout: 10000 }).toBeGreaterThanOrEqual(2);
+  expect(seenIfNoneMatch.asst.slice(1)).toContain('"asst-v1"');
+  expect(seenIfNoneMatch.asst).not.toContain('"lead-v1"');
+  expect(await page.evaluate(() => window.__popupSigCalls.asst)).toBe(asstSigAfterLoad);
+  expect(await page.evaluate(() => window.__popupDataReads.asst)).toBe(asstReadsAfterLoad);
+
+  // Close popup, mark the notice unread locally, and confirm a closed 304 updates the unread dot
+  // without traversing items/cards.
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.evaluate((id) => localStorage.removeItem('wc-seen-notices:' + id), asstId);
+  const closed304Start = counts304.asst;
+  await expect.poll(() => counts304.asst, { timeout: 15000 }).toBeGreaterThan(closed304Start);
+  await expect(page.locator('.wc-asst-unread')).toBeVisible();
+  expect(await page.evaluate(() => window.__popupDataReads.asst)).toBe(asstReadsAfterLoad);
+  expect(await page.evaluate(() => window.__popupSigCalls.asst)).toBe(asstSigAfterLoad);
+
+  await page.locator('.wc-asst-float').click();
+  await expect.poll(() => page.evaluate((id) => localStorage.getItem('wc-seen-notices:' + id) || '', asstId), { timeout: 5000 }).toContain('popup-notice-1');
+  await expect(page.locator('.wc-asst-unread')).toBeHidden();
+
+  // Error recovery on 304.
+  asstMode = 'fail';
+  await expect(panel.locator('.wc-asst-error')).toContainText('asst outage', { timeout: 8000 });
+  asstMode = 'v1';
+  await expect(panel.locator('.wc-asst-error')).toBeHidden({ timeout: 8000 });
+
+  // Optimistic send still renders even when the follow-up poll returns 304.
+  await panel.getByRole('textbox', { name: 'Message the assistant' }).fill('Optimistic message');
+  await panel.getByRole('button', { name: 'Send' }).click();
+  await expect(panel.locator('.wc-asst-pending')).toContainText('Optimistic message');
+
+  // Changed 200 response updates chat and switches validator to "asst-v2".
+  asstMode = 'v2';
+  await expect(panel).toContainText('Updated assistant v2', { timeout: 10000 });
+  const beforeV2304 = counts304.asst;
+  await expect.poll(() => counts304.asst, { timeout: 10000 }).toBeGreaterThan(beforeV2304);
+  expect(seenIfNoneMatch.asst).toContain('"asst-v2"');
+
+  // Switch back to Lead and confirm its validator remained "lead-v1".
+  await panel.getByRole('button', { name: /lead/i }).click();
+  await expect(panel).toContainText('Popup sentinel lead');
+  const beforeLead304 = counts304.lead;
+  await expect.poll(() => counts304.lead, { timeout: 10000 }).toBeGreaterThan(beforeLead304);
+  expect(seenIfNoneMatch.lead).toContain('"lead-v1"');
+  expect(seenIfNoneMatch.lead).not.toContain('"asst-v1"');
+  expect(seenIfNoneMatch.lead).not.toContain('"asst-v2"');
+  expect(await page.evaluate(() => window.__popupSigCalls.lead)).toBeGreaterThanOrEqual(leadSigAfterLoad);
+});
+
+test('pop-up clears stale UI and protects against late responses when thread id changes for the same project', async ({ page }) => {
+  test.setTimeout(60000);
+  await signIn(page, ctx);
+  await page.evaluate(async () => {
+    const res = await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assistant: 'on', project_leads: 'on' }) });
+    if (!res.ok) throw new Error('preferences ' + res.status);
+  });
+  const asstId = await page.evaluate(async () => (await (await fetch('/wheelchair/api/assistant')).json()).thread);
+  const lead1 = await ctx.make({ cli: 'claude' });
+  const lead2 = await ctx.make({ cli: 'claude' });
+  await ctx.patch(lead1.id, (t) => {
+    t.project_lead = true;
+    t.sessions = [{ name: 'wc-lead-1', role: 'lead', live: false, ended_at: OLD, queue: [{ id: 'q-old', source: 'user', at: NEW, text: 'Old pending action' }] }];
+    t.queues = { 'wc-lead-1': [{ id: 'q-old', source: 'user', at: NEW, text: 'Old pending action' }] };
+  });
+  await ctx.patch(lead2.id, (t) => {
+    t.project_lead = true;
+    t.sessions = [{ name: 'wc-lead-2', role: 'lead', live: true, ready: true, queue: [] }];
+  });
+
+  const [lead1Base, lead2Base] = await page.evaluate(async (ids) => Promise.all(ids.map(async (tid) => {
+    const res = await fetch(`/wheelchair/api/threads/${tid}/chat`);
+    if (!res.ok) throw new Error('chat ' + tid + ' ' + res.status);
+    return res.json();
+  })), [lead1.id, lead2.id]);
+  await page.goto('about:blank');
+  const lead2V2 = {
+    ...structuredClone(lead2Base),
+    items: [{ type: 'assistant', text: 'New lead fresh after mismatch', at: NEW }],
+  };
+
+  const projectInfo = { machine: 'hub', path: '/tmp/proj-replace', name: 'proj-replace' };
+  let activeLeadId = lead1.id;
+
+  await page.route('**/api/project-lead*', async (route) => {
+    await route.fulfill({ status: 200, json: { on: true, thread: activeLeadId, project: projectInfo } });
+  });
+
+  let lead1Mode = 'v1';
+  let lead1Held = false;
+  let lead1HeldStarted;
+  const lead1HeldStartedPromise = new Promise((r) => { lead1HeldStarted = r; });
+  let releaseLead1;
+  const lead1ReleasePromise = new Promise((r) => { releaseLead1 = r; });
+
+  await page.route(`**/api/threads/${lead1.id}/chat`, async (route) => {
+    const inm = route.request().headers()['if-none-match'] || null;
+    if (lead1Mode === 'fail') {
+      await route.fulfill({ status: 500, json: { error: 'old lead poll failed' } });
+      return;
+    }
+    if (lead1Mode === 'hold' && !lead1Held) {
+      lead1Held = true;
+      lead1HeldStarted();
+      await lead1ReleasePromise;
+      const json = structuredClone(lead1Base);
+      json.items = [{ type: 'assistant', text: 'Late stale old lead response', at: NEW }];
+      await route.fulfill({ status: 200, headers: { etag: '"lead1-late"' }, json });
+      return;
+    }
+    if (inm === '"lead1-v1"') {
+      await route.fulfill({ status: 304, headers: { etag: '"lead1-v1"' }, body: '' });
+      return;
+    }
+    const json = structuredClone(lead1Base);
+    json.items = [
+      { type: 'human', text: 'Old lead prompt', at: OLD },
+      { type: 'assistant', text: 'Old lead reply', at: NEW },
+    ];
+    await route.fulfill({ status: 200, headers: { etag: '"lead1-v1"' }, json });
+  });
+
+  let lead2Calls = 0;
+  const lead2IfNoneMatch = [];
+  let lead2Gate1Started;
+  const lead2Gate1Promise = new Promise((r) => { lead2Gate1Started = r; });
+  let releaseLead2Gate1;
+  const lead2Wait1 = new Promise((r) => { releaseLead2Gate1 = r; });
+
+  await page.route(`**/api/threads/${lead2.id}/chat`, async (route) => {
+    lead2Calls += 1;
+    const inm = route.request().headers()['if-none-match'] || null;
+    lead2IfNoneMatch.push(inm);
+    if (lead2Calls === 1) {
+      lead2Gate1Started();
+      await lead2Wait1;
+      // First attempt returns a spurious 304 with no applied data: must NOT succeed.
+      await route.fulfill({ status: 304, headers: { etag: '"bogus-304"' }, body: '' });
+      return;
+    }
+    if (lead2Calls === 2) {
+      const json = structuredClone(lead2Base);
+      json.items = [{ type: 'assistant', text: 'New lead reply', at: NEW }];
+      await route.fulfill({ status: 200, headers: { etag: '"lead2-v1"' }, json });
+      return;
+    }
+    if (lead2Calls === 3) {
+      await route.fulfill({ status: 304, headers: { etag: '"lead2-v1"' }, body: '' });
+      return;
+    }
+    if (lead2Calls === 4) {
+      // Mismatched 304 validator must not succeed or keep stale validator.
+      await route.fulfill({ status: 304, headers: { etag: '"lead2-wrong"' }, body: '' });
+      return;
+    }
+    if (lead2Calls > 5 && inm === '"lead2-v2"') {
+      await route.fulfill({ status: 304, headers: { etag: '"lead2-v2"' }, body: '' });
+      return;
+    }
+    await route.fulfill({ status: 200, headers: { etag: '"lead2-v2"' }, json: structuredClone(lead2V2) });
+  });
+
+  await page.goto(`${ctx.server.url}/app/projects?machine=hub&project=${encodeURIComponent(projectInfo.path)}`);
+  await page.locator('.wc-asst-float').click();
+  const panel = page.locator('.wc-asst-panel');
+  await expect(panel).toContainText('Old lead reply');
+  await expect(panel.locator('.wc-asst-pending')).toContainText('Old pending action');
+  await expect(panel.locator('.wc-asst-stopped')).toBeVisible();
+  lead1Mode = 'fail';
+  await expect(panel.locator('.wc-asst-error')).toContainText('old lead poll failed', { timeout: 8000 });
+
+  // Arm delayed old poll on lead1, wait for it to enter flight, then replace thread id for the same project.
+  lead1Mode = 'hold';
+  await lead1HeldStartedPromise;
+
+  activeLeadId = lead2.id;
+  await page.evaluate(({ nextThread, project, assistantThread }) => {
+    window.WCPopup.update({ lead: { thread: nextThread, project }, assistant: { thread: assistantThread } });
+  }, { nextThread: lead2.id, project: projectInfo, assistantThread: asstId });
+
+  // Immediately while lead2's response is still held: old conversation, pending action, error, stopped UI, and dot are cleared.
+  await lead2Gate1Promise;
+  await expect(panel).not.toContainText('Old lead reply');
+  await expect(panel.locator('.wc-asst-pending')).toHaveCount(0);
+  await expect(panel.locator('.wc-asst-stopped')).toBeHidden();
+  await expect(panel.locator('.wc-asst-error')).toBeHidden();
+  await expect(page.locator('.wc-asst-unread')).toBeHidden();
+  await expect(panel.locator('.wc-asst-send')).toBeDisabled();
+  await expect(panel.locator('a', { hasText: 'Open thread' })).toHaveAttribute('href', `/wheelchair/app/thread?id=${lead2.id}`);
+  expect(lead2IfNoneMatch[0]).toBeNull();
+
+  // Release delayed old lead1 response: must be ignored.
+  releaseLead1();
+  await page.waitForTimeout(100);
+  await expect(panel).not.toContainText('Late stale old lead response');
+
+  // Release lead2's bogus initial 304 -> must error (not treat as success), then call 2 returns 200 -> succeeds.
+  releaseLead2Gate1();
+  await expect(panel).toContainText('New lead reply', { timeout: 8000 });
+  await expect(panel.locator('.wc-asst-error')).toBeHidden();
+
+  // Call 3 returns matching 304 ("lead2-v1"), call 4 returns mismatched 304 ("lead2-wrong"),
+  // and call 5 recovers with a fresh non-conditional 200!
+  await expect(panel).toContainText('New lead fresh after mismatch', { timeout: 12000 });
+  expect(lead2IfNoneMatch[2]).toBe('"lead2-v1"');
+  expect(lead2IfNoneMatch[3]).toBe('"lead2-v1"');
+  expect(lead2IfNoneMatch[4]).toBeNull();
 });

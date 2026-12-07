@@ -428,3 +428,179 @@ test('standalone Linux bridge completes live delivery and raw spooling while log
   if (alive) { try { process.kill(loggerPid, 'SIGKILL'); } catch {} }
   assert.equal(alive, false, 'blocked logger subprocess must be terminated within bounded lifetime');
 });
+
+test('claude leadInputComposer, observeTerminalState, absent/file boundary, and queued_command attribution', async () => {
+  const crypto = require('node:crypto');
+  const connectors = require('../../connectors');
+  const claude = connectors.machine('claude');
+  const root = makeTempSync('claude-contract-');
+  const configDir = path.join(root, 'claude-cfg');
+  const projDir = path.join(configDir, 'projects', 'proj-a');
+  fs.mkdirSync(projDir, { recursive: true });
+
+  const idlePane = '❯ \n────────────────\nauto mode on (shift+tab to cycle)';
+  assert.deepEqual(claude.leadInputComposer({ permission_mode: 'auto' }, idlePane), { focused: true, empty: true });
+
+  const draftPane = '❯ fix the bug\n────────────────\nauto mode on';
+  assert.deepEqual(claude.leadInputComposer({}, draftPane), { focused: true, empty: false, draft: 'fix the bug' });
+
+  const pastePane = '❯ [Pasted text #1 +12 lines]\n────────────────\nauto mode on';
+  const pasteComp = claude.leadInputComposer({}, pastePane);
+  assert.equal(pasteComp.pasteIndicator, true);
+  assert.equal('draft' in pasteComp, false);
+
+  const promptPane = 'Do you want to proceed?\n❯ 1. Yes\n  2. No\nEsc to cancel';
+  const promptObs = claude.observeTerminalState({}, promptPane);
+  assert.equal(promptObs.focus, 'prompt');
+  assert.equal(promptObs.prompt.recognized, true);
+  assert.equal(promptObs.prompt.action_visible, true);
+  assert.equal(promptObs.prompt.action, '1. Yes');
+  assert.equal(promptObs.prompt.action_line, 1);
+  assert.ok(Array.isArray(promptObs.prompt.action_keys) && promptObs.prompt.action_keys.includes('Enter'));
+
+  const modalPane = 'Choose the text style that looks best with your terminal';
+  assert.equal(claude.observeTerminalState({}, modalPane).focus, 'modal');
+
+  const session = {
+    name: 'wc-claude-c',
+    cli: 'claude',
+    cli_session_id: 'sess-123',
+    account: 'acct-1',
+    account_dir: configDir,
+    worktree: '/tmp/wt',
+  };
+  const absentBoundary = await claude.leadInputBoundary(session, idlePane);
+  assert.equal(absentBoundary.kind, 'absent');
+  assert.equal(absentBoundary.cli_session_id, 'sess-123');
+  assert.deepEqual(await claude.leadInputEvidence(session, { text: 'hello', boundary: absentBoundary }, idlePane), { disposition: 'pending' });
+
+  const logFile = path.join(projDir, 'sess-123.jsonl');
+  const msg = 'deliver queued prompt';
+  const fp = crypto.createHash('sha256').update(msg).digest('hex');
+  fs.writeFileSync(logFile, [
+    JSON.stringify({ type: 'user', origin: { kind: 'human' }, isSynthetic: true, message: { content: msg } }),
+    JSON.stringify({ type: 'user', origin: { kind: 'human' }, message: { content: [{ type: 'tool_result', content: msg }] } }),
+    JSON.stringify({ type: 'user', origin: { kind: 'human' }, message: { content: '<task-notification>done</task-notification>' } }),
+    JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command', commandMode: 'prompt', origin: { kind: 'human' }, prompt: msg } }),
+  ].join('\n') + '\n');
+
+  const evQueued = await claude.leadInputEvidence(session, { id: 'rcpt-q1', text_fingerprint: fp, boundary: absentBoundary }, idlePane);
+  assert.equal(evQueued.disposition, 'queued');
+  assert.equal(evQueued.boundary.kind, 'file');
+  assert.equal(evQueued.boundary.offset, 0);
+
+  fs.appendFileSync(logFile, JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command_discarded', prompt: msg } }) + '\n');
+  const evDiscarded = await claude.leadInputEvidence(session, {
+    id: 'rcpt-q1',
+    disposition: 'queued',
+    text: msg,
+    transcript_record: evQueued.transcript_record,
+    boundary: evQueued.boundary,
+  }, idlePane);
+  assert.equal(evDiscarded.disposition, 'unsent');
+
+  // Competing attribution and proven same-run steering (intent: 'send_now').
+  const steerLog = path.join(projDir, 'sess-steer.jsonl');
+  const steerSession = { ...session, cli_session_id: 'sess-steer', lead_input: { receipts: {} } };
+  const steerBoundary = await claude.leadInputBoundary(steerSession, idlePane);
+  fs.writeFileSync(steerLog, [
+    JSON.stringify({ type: 'user', uuid: 'u-base', origin: { kind: 'human' }, message: { content: 'steer me' } }),
+    JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command', commandMode: 'prompt', origin: { kind: 'human' }, prompt: 'steer me' } }),
+    JSON.stringify({ type: 'user', uuid: 'u-steer-row', parentUuid: 'u-base', steering: true, origin: { kind: 'human' }, message: { content: 'steer me' } }),
+  ].join('\n') + '\n');
+  const rFirst = { id: 'r-1', text: 'steer me', boundary: steerBoundary };
+  const evFirst = await claude.leadInputEvidence(steerSession, rFirst, idlePane);
+  assert.equal(evFirst.disposition, 'accepted');
+  steerSession.lead_input.receipts['r-1'] = { ...rFirst, ...evFirst };
+  const evSecond = await claude.leadInputEvidence(steerSession, {
+    id: 'r-2',
+    intent: 'send_now',
+    turn_id: 'u-base',
+    text: 'steer me',
+    boundary: steerBoundary,
+  }, idlePane);
+  assert.equal(evSecond.disposition, 'accepted');
+  assert.equal(evSecond.turn_id, 'u-base');
+  assert.equal(evSecond.queued, true);
+
+  const logFile2 = path.join(projDir, 'sess-456.jsonl');
+  const session2 = { ...session, cli_session_id: 'sess-456' };
+  fs.writeFileSync(logFile2, [
+    JSON.stringify({ type: 'user', uuid: 'u-1', origin: { kind: 'human' }, message: { content: 'first turn' } }),
+    JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command', commandMode: 'prompt', origin: { kind: 'human' }, prompt: 'queued successor' } }),
+    JSON.stringify({ type: 'user', uuid: 'u-2', origin: { kind: 'human' }, message: { content: 'queued successor' } }),
+  ].join('\n') + '\n');
+
+  const turnRes = await claude.leadInputTurn(session2, idlePane, { turn_id: 'u-1', offset: 0 });
+  assert.equal(turnRes.turn_id, 'u-1');
+  assert.equal(turnRes.turn_state, 'ended');
+  assert.equal(turnRes.predecessor_terminal, true);
+  assert.equal(turnRes.successor_turn_id, 'u-2');
+  assert.equal(turnRes.successor_state, 'active');
+  assert.equal(turnRes.attributed_queued, true);
+
+  const stat2 = fs.statSync(logFile2);
+  const srcEv2 = {
+    observed_at: '2026-12-06T00:00:01.000Z',
+    provider: 'claude',
+    session: session2.name,
+    account: session2.account,
+    provider_ids: { cli_session_id: 'sess-456' },
+    transcript: { path: logFile2, dev: stat2.dev, ino: stat2.ino, size: stat2.size, complete_offset: stat2.size },
+  };
+  const stopActiveFlagOnly = { ...claude.hookEvent({ hook_event_name: 'Stop', session_id: 'sess-456', transcript_path: logFile2, stop_hook_active: true }), source_evidence: srcEv2 };
+  assert.equal((await claude.leadInputCompletion(session2, stopActiveFlagOnly, { turn_id: 'u-2' }, '')).disposition, 'pending');
+  const stopCont = { ...claude.hookEvent({ hook_event_name: 'Stop', session_id: 'sess-456', transcript_path: logFile2, continuation_active: true }), source_evidence: srcEv2 };
+  assert.equal((await claude.leadInputCompletion(session2, stopCont, { turn_id: 'u-2' }, idlePane)).disposition, 'continued');
+  const stopFail = { ...claude.hookEvent({ hook_event_name: 'StopFailure', session_id: 'sess-456', transcript_path: logFile2, error: 'api_error' }), source_evidence: srcEv2 };
+  assert.equal(stopFail.transcript_path, logFile2);
+  assert.equal((await claude.leadInputCompletion(session2, stopFail, { turn_id: 'u-2' }, idlePane)).disposition, 'terminal');
+  // Unverified source without source_evidence remains pending.
+  assert.equal((await claude.leadInputCompletion(session2, claude.hookEvent({ hook_event_name: 'StopFailure', transcript_path: logFile2, error: 'api_error' }), { turn_id: 'u-2' }, idlePane)).disposition, 'pending');
+});
+
+test('structured Stop spools raw input privately without forwarding', async () => {
+  const { state, env } = setup();
+  const raw = { hook_event_name: 'Stop', session_id: 'provider-session', last_assistant_message: 'private answer' };
+  let posts = 0;
+  const server = http.createServer(() => { posts++; });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  fs.writeFileSync(path.join(state, 'machine.json'), JSON.stringify({ host: '127.0.0.1', port: server.address().port }));
+  const child = spawn(hook, ['codex', 'wc-codex', '--structured-stop'], {
+    env: { ...env, WHEELCHAIR_ACCOUNT: 'account-a', WHEELCHAIR_PANE_GENERATION: '3' },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  let stdout = '', stderr = '';
+  child.stdout.on('data', chunk => { stdout += chunk; });
+  child.stderr.on('data', chunk => { stderr += chunk; });
+  child.stdin.end(JSON.stringify(raw));
+  const status = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { child.kill('SIGKILL'); reject(Error('Stop waited on HTTP')); }, 5000);
+    child.on('error', reject);
+    child.on('close', code => { clearTimeout(timer); resolve(code); });
+  });
+  await new Promise(resolve => server.close(resolve));
+  assert.equal(status, 0);
+  assert.equal(stdout, '');
+  assert.equal(stderr, '');
+  assert.equal(posts, 0);
+  const dir = path.join(state, 'spool', 'structured-hooks');
+  const files = fs.readdirSync(dir);
+  assert.equal(files.length, 1);
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  assert.equal(fs.statSync(path.join(dir, files[0])).mode & 0o777, 0o600);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, files[0]))), { session: 'wc-codex', origin: { account: 'account-a', generation: 3 }, payload: raw });
+  assert.deepEqual(events(state), []);
+});
+
+test('structured Stop failure exits cleanly and records a sanitized diagnostic', () => {
+  const { state, env } = setup();
+  const result = spawnSync(hook, ['codex', 'wc-codex', '--structured-stop'], {
+    env, input: 'private invalid JSON', timeout: 5000, encoding: 'utf8',
+  });
+  assert.equal(result.status, 0);
+  assert.equal(result.stdout, ''); assert.equal(result.stderr, '');
+  const diagnostic = fs.readFileSync(path.join(state, 'spool/structured-hook-errors.log'), 'utf8');
+  assert.equal(diagnostic, 'structured Stop intake failed\n');
+  assert.doesNotMatch(diagnostic, /private|synthetic/);
+});

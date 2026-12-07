@@ -245,10 +245,12 @@ test('revoke expiry, machine exceptions, repeated revocation, and dismissal', as
 
 test('faults at every operation step converge to the uninterrupted record', async () => {
   const { makeTemp } = require('../../test-support/run-dir.js'); const { Hub } = require('../app/hub.js');
+  const initialRunId = '11111111-1111-4111-8111-111111111111';
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   async function run(kind, failure) {
     const hub = new Hub({ stateDir: await makeTemp('handoff-converge-') }); await hub.state.init();
     const op = ops.operation(kind, parent, kind === 'undo' ? null : { stage: 'approved', exported_at: 'date', history: [], repository: 'github.com/o/r' }); op.started_at = '2026-01-01T00:00:00.000Z';
-    await hub.save({ id, machine: 'hub', project: '/repo', slug: 'plan', sessions: [], cards: [], pinned: {}, archived: true, archived_at: '2026-01-01T00:00:00Z', handoff_op: op });
+    await hub.save({ id, local_run_id: initialRunId, private_secret_notice_keys: ['stale-key'], machine: 'hub', project: '/repo', slug: 'plan', sessions: [], cards: [], pinned: {}, archived: true, archived_at: '2026-01-01T00:00:00Z', handoff_op: op });
     let failed = false, commits = 0, starts = 0, calls = 0;
     hub.client.handoff = async (_, input) => {
       if (input.action === 'claim-commit') { commits++; return { sha }; }
@@ -259,12 +261,35 @@ test('faults at every operation step converge to the uninterrupted record', asyn
     const save = hub.save.bind(hub);
     hub.save = async (thread) => { if (failure === 'done' && !failed && !thread.handoff_op) { failed = true; throw new Error('fault'); } return save(thread); };
     hub.restartLead = async () => { starts++; assert.equal((await hub.thread(id)).handoff_op, undefined); };
-    if (failure) { await assert.rejects(ops.runOperation(hub, id), /fault/); assert.equal(starts, 0); }
-    await ops.runOperation(hub, id); const result = await hub.thread(id); assert.equal(result.archived, false); assert.equal(result.archived_at, undefined); delete result.updated_at; assert.equal(commits, 1); assert.equal(starts, 1); return result;
+    let persistedRunId = null;
+    if (failure) {
+      await assert.rejects(ops.runOperation(hub, id), /fault/);
+      assert.equal(starts, 0);
+      const mid = await hub.thread(id);
+      if (kind === 'advance' && failure === 'done') {
+        assert.equal(mid.handoff_op.applied, true);
+        assert.notEqual(mid.local_run_id, initialRunId);
+        assert.match(mid.local_run_id, uuidPattern);
+        persistedRunId = mid.local_run_id;
+      } else {
+        assert.equal(mid.local_run_id, initialRunId);
+      }
+    }
+    await ops.runOperation(hub, id); const result = await hub.thread(id); assert.equal(result.archived, false); assert.equal(result.archived_at, undefined); delete result.updated_at; assert.equal(commits, 1); assert.equal(starts, 1);
+    if (kind === 'advance') {
+      assert.notEqual(result.local_run_id, initialRunId);
+      assert.match(result.local_run_id, uuidPattern);
+      assert.deepEqual(result.private_secret_notice_keys, []);
+      if (persistedRunId) assert.equal(result.local_run_id, persistedRunId);
+    } else {
+      assert.equal(result.local_run_id, initialRunId);
+    }
+    return result;
   }
+  const normalize = (kind, record) => (kind === 'advance' ? { ...record, local_run_id: '<rotated-uuid>' } : record);
   for (const kind of ['create', 'advance', 'undo']) {
-    const baseline = await run(kind, null);
-    for (const failure of ['claim-push', 'running', 'kill', 'set-branch', 'reopen', 'done']) assert.deepEqual(await run(kind, failure), baseline, `${kind}/${failure}`);
+    const baseline = normalize(kind, await run(kind, null));
+    for (const failure of ['claim-push', 'running', 'kill', 'set-branch', 'reopen', 'done']) assert.deepEqual(normalize(kind, await run(kind, failure)), baseline, `${kind}/${failure}`);
   }
 });
 
@@ -336,4 +361,38 @@ test('cancelled advance keeps existing verification', async () => {
   await hub.save({ id, machine: 'hub', project: '/repo', verification: 'full', handoff_op: op });
   await ops.cancel(hub, id);
   const saved = await hub.thread(id); assert.equal(saved.verification, 'full'); assert.equal(saved.handoff_op, undefined);
+});
+
+test('create rollback and cancel invoke State.deleteThread and remove relocated briefs and sent history', async () => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { makeTemp } = require('../../test-support/run-dir.js');
+  const { Hub } = require('../app/hub.js');
+  const hub = new Hub({ stateDir: await makeTemp('handoff-create-cleanup-') });
+  await hub.state.init();
+
+  const op = ops.operation('create', parent, { stage: 'approved', exported_at: 'date', history: [] });
+  await hub.save({
+    id,
+    machine: 'hub',
+    project: '/repo',
+    handoff_op: op,
+    sessions: [{ name: `wc-${id}-w`, role: 'worker', live: false, status: 'ended', brief: 'Create brief to clean up' }],
+  });
+  await hub.state.appendSent(id, [{ at: new Date().toISOString(), source: 'user', text: 'sent entry' }]);
+  const briefsDir = path.join(hub.stateDir, 'session-briefs', id);
+  assert.equal((await fs.readdir(briefsDir)).length, 1);
+
+  let deleteCalls = 0;
+  const origDelete = hub.state.deleteThread.bind(hub.state);
+  hub.state.deleteThread = async (threadId) => {
+    deleteCalls += 1;
+    return origDelete(threadId);
+  };
+
+  await ops.cancel(hub, id);
+  assert.equal(deleteCalls, 1);
+  await assert.rejects(hub.thread(id), { status: 404 });
+  await assert.rejects(fs.stat(hub.state.sentPath(id)), { code: 'ENOENT' });
+  await assert.rejects(fs.stat(briefsDir), { code: 'ENOENT' });
 });

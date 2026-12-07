@@ -5,6 +5,7 @@ const { setup, close, api, machinePost } = require('./helpers/app.js');
 const settings = require('../app/settings.js');
 const path = require('node:path');
 const { makeTempSync } = require('../../test-support/run-dir.js');
+const { closeHttpServer } = require('../../test-support/http-teardown.js');
 process.env.WHEELCHAIR_MODELS = path.join(makeTempSync('harness-models-'), 'models');
 
 test('harness settings normalize and preserve fresh onboarding', () => {
@@ -263,7 +264,7 @@ test('wc session start prints the left-out waiting reason', async () => {
     let next = ''; second.stdout.on('data', chunk => { next += chunk; });
     assert.equal(await new Promise(resolve => second.on('close', resolve)), 0);
     assert.ok(next.startsWith(`waiting: ${reason}\n`)); assert.doesNotMatch(next, /waiting for room until/);
-  } finally { await new Promise(resolve => server.close(resolve)); }
+  } finally { await closeHttpServer(server); }
 });
 
 test('install forwarders retain every machine status and response body', async () => {

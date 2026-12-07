@@ -229,6 +229,7 @@ test('deleting the branch after a merge follows its setting and only records a f
     ['on', `printf '{"message":"no"}'; exit 1`, 'failed', undefined],
   ]) {
     const f = await fixture(script('CLEAN', 'OPEN', api)); try {
+      f.hub.triggerMergePoll = () => Promise.resolve();
       await settings.update(f.hub, v => { v.auto_merge_delete_branch = setting; });
       const result = await f.run(), record = result.auto_merge_attempts[head];
       assert.equal(record.outcome, outcome); assert.equal(record.branch_deleted, deleted);
@@ -248,6 +249,7 @@ test('branch deletion targets the repository that holds the branch', async () =>
     [{}, undefined],
   ]) {
     const f = await fixture(script('CLEAN', 'OPEN', api, extra)); try {
+      f.hub.triggerMergePoll = () => Promise.resolve();
       await settings.update(f.hub, v => { v.auto_merge_delete_branch = 'on'; });
       const result = await f.run(), calls = await f.calls();
       assert.equal(result.auto_merge_attempts[head].outcome, 'merged');

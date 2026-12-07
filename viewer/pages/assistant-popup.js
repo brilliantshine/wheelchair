@@ -24,12 +24,32 @@
   function setSeen(c, at) {
     try { if (at && at > getSeen(c)) localStorage.setItem('wc-seen:' + c.thread, at); } catch (e) { /* this page only */ }
   }
+  function guardApi() { return window.wcCredentialGuard || { containsCredential: () => false, stripCredentials: (s) => String(s || '') }; }
+  function hasCredential(text) { return guardApi().containsCredential(text); }
+  function stripCredentials(text) { return guardApi().stripCredentials(text); }
+  function makeDraftWarn({ onClear, onStrip, clearLabel = 'Clear box', stripLabel = 'Request private entry', bodyText = 'Clear the box and request private entry for an approved tool instead.' } = {}) {
+    const box = el('div', 'wc-asst-cred-warn');
+    box.setAttribute('role', 'alert');
+    box.append(el('div', 'wc-asst-cred-warn-head', 'Looks like an API key — not saved as draft'));
+    box.append(el('div', 'wc-asst-cred-warn-body', bodyText));
+    const actions = el('div', 'wc-asst-cred-warn-actions');
+    if (onClear) { const b = el('button', '', clearLabel); b.type = 'button'; b.addEventListener('click', onClear); actions.append(b); }
+    if (onStrip) { const b = el('button', '', stripLabel); b.type = 'button'; b.addEventListener('click', onStrip); actions.append(b); }
+    if (actions.childNodes.length) box.append(actions);
+    return box;
+  }
   function getDraft(c) {
     if (!c || !c.thread) return '';
-    try { return localStorage.getItem('wc-draft:thread:' + c.thread) || ''; } catch (e) { return ''; }
+    try {
+      const v = localStorage.getItem('wc-draft:thread:' + c.thread) || '';
+      const safe = stripCredentials(v);
+      if (safe !== v) localStorage.setItem('wc-draft:thread:' + c.thread, safe);
+      return safe;
+    } catch (e) { return ''; }
   }
   function setDraft(c, text) {
     if (!c) return;
+    text = stripCredentials(text);
     c.draft = text;
     if (!c.thread) return;
     try { if (text) localStorage.setItem('wc-draft:thread:' + c.thread, text); else localStorage.removeItem('wc-draft:thread:' + c.thread); }
@@ -138,23 +158,34 @@
   const activityAt = (i, kind) => (kind === 'assistant' && i.type === 'peer' && i.last_at && i.last_at > i.at ? i.last_at : i.at) || '';
   // The newest thing the user did not write: the lead's text, context and cards. The assistant's dot
   // also counts its tool steps and peer lines; the project lead's does not.
-  function newestAt(d, kind) {
-    let best = '';
+  function computeMarkers(d, kind) {
+    let newest = '', any = '';
+    const noticeIds = [];
     for (const i of d.items || []) {
+      const isNotice = window.WCNotices.isSourceNotice(i);
+      if (isNotice) {
+        if (kind === 'assistant') noticeIds.push(i.id);
+        continue;
+      }
+      const at = activityAt(i, kind);
+      if (at > any) any = at;
       const counts = i.type === 'assistant' || i.type === 'context' || (kind === 'assistant' && (i.type === 'tool' || i.type === 'peer'));
-      const at = counts ? activityAt(i, kind) : '';
-      if (at > best) best = at;
+      if (counts && at > newest) newest = at;
     }
-    for (const c of d.cards || []) { const at = c.at || c.created_at || ''; if (at > best) best = at; }
-    return best;
+    for (const c of d.cards || []) {
+      const at = c.at || c.created_at || '';
+      if (at > newest) newest = at;
+      if (at > any) any = at;
+    }
+    return { newest, newestAny: any, noticeIds };
   }
-  function newestAny(d, kind) {
-    let best = newestAt(d, kind);
-    for (const i of d.items || []) { const at = window.WCNotices.isSourceNotice(i) ? '' : activityAt(i, kind); if (at > best) best = at; }
-    return best;
+  function hasUnreadNotices(c) {
+    if (!c || c.kind !== 'assistant' || !c.noticeIds || !c.noticeIds.length) return false;
+    const seen = window.WCNotices.seen(c.thread);
+    return c.noticeIds.some((nid) => !seen.has(nid));
   }
   function syncDot() {
-    dot.hidden = !(cur.data && ((cur.newest && cur.newest > getSeen(cur)) || (cur.kind === 'assistant' && window.WCNotices.unread(cur.thread, cur.data.items))));
+    dot.hidden = !(cur.data && ((cur.newest && cur.newest > getSeen(cur)) || hasUnreadNotices(cur)));
     button.setAttribute('aria-label', dot.hidden ? nameOf(cur) : nameOf(cur) + ', new message');
   }
 
@@ -184,7 +215,7 @@
     input.value = c.draft; sig = ''; convo.textContent = '';
     showError(c, c.error);
     paintChrome();
-    if (isOpen) { opening = true; if (c.data) setSeen(c, newestAny(c.data, c.kind)); }
+    if (isOpen) { opening = true; if (c.data) setSeen(c, c.newestAny); }
     render();
     poll();
   }
@@ -274,7 +305,7 @@
       convo.append(w);
     }
   }
-  const cardErrors = {}, drafts = {}, pressing = {};
+  const cardErrors = {}, drafts = {}, pressing = {}, dismissedWarnings = {};
   let answerFocus = null; const answerCaret = {};
   function drawCard(c, card) {
     const data = c.data, T = threadApi(c);
@@ -300,16 +331,42 @@
       if (!card.answered && !card.retracted_at) {
         const row = el('div', 'wc-asst-own-words');
         const answer = el('textarea'); answer.placeholder = 'Or answer in your own words'; answer.setAttribute('aria-label', 'Answer in your own words');
-        answer.value = drafts[card.id] || '';
-        const sendAnswer = el('button', '', 'Send answer'); sendAnswer.type = 'button'; sendAnswer.disabled = !answer.value.trim();
-        answer.addEventListener('input', () => { drafts[card.id] = answer.value; sendAnswer.disabled = !answer.value.trim(); });
+        const savedDraft = drafts[card.id] || '';
+        answer.value = stripCredentials(savedDraft);
+        let warnBox = null;
+        const sendAnswer = el('button', '', 'Send answer'); sendAnswer.type = 'button';
+        const syncAnswerWarn = () => {
+          const blocked = hasCredential(answer.value);
+          answer.classList.toggle('has-cred-warn', blocked);
+          sendAnswer.disabled = !answer.value.trim() || blocked;
+          if (blocked && !warnBox) {
+            warnBox = makeDraftWarn({
+              bodyText: 'Clear the box and request private entry instead of answering with a secret.',
+              onClear: () => { answer.value = ''; delete drafts[card.id]; syncAnswerWarn(); answer.focus(); },
+            });
+            row.insertBefore(warnBox, answer);
+          } else if (!blocked && warnBox) {
+            warnBox.remove(); warnBox = null;
+          }
+          return blocked;
+        };
+        answer.addEventListener('input', () => {
+          syncAnswerWarn();
+          drafts[card.id] = stripCredentials(answer.value);
+        });
         answer.addEventListener('focus', () => { answerFocus = card.id; });
         answer.addEventListener('blur', () => setTimeout(() => { if (answer.isConnected && answerFocus === card.id) answerFocus = null; }, 0));
         const keepCaret = () => { answerCaret[card.id] = [answer.selectionStart, answer.selectionEnd, answer.selectionDirection]; };
         for (const event of ['input', 'keyup', 'mouseup', 'select']) answer.addEventListener(event, keepCaret);
         if (answerFocus === card.id) requestAnimationFrame(() => { if (!answer.isConnected) return; answer.focus(); const [a, b, direction] = answerCaret[card.id] || [answer.value.length, answer.value.length, 'none']; answer.setSelectionRange(a, b, direction); });
-        sendAnswer.addEventListener('click', () => { sendAnswer.disabled = true; press(c, card, 'answered', answer.value.trim()); });
-        row.append(answer, sendAnswer); box.append(row);
+        sendAnswer.addEventListener('click', () => {
+          if (!answer.value.trim() || syncAnswerWarn()) return;
+          sendAnswer.disabled = true;
+          press(c, card, 'answered', answer.value.trim());
+        });
+        row.append(answer, sendAnswer);
+        syncAnswerWarn();
+        box.append(row);
       }
       if (card.answered && !card.retracted_at) { const label = card.resolved_by ? 'Answered in chat' + (card.resolved_note ? ' · ' + card.resolved_note : '') : card.answered_action === 'answered' ? 'You answered: ' + card.answered_value : card.answered_value != null ? 'You picked ' + card.answered_value : 'Answered'; const by = card.answered_by === 'project-lead' ? ' · by your project lead' : card.answered_by === 'assistant' ? ' · by your assistant' : ''; box.append(el('p', '', label + by)); }
     } else if (card.kind === 'needs') {
@@ -321,8 +378,12 @@
       if (card.system && !card.answered) {
         if (card.session) { const a = el('a', '', 'Open terminal'); a.href = '/wheelchair/app/terminal?name=' + encodeURIComponent(card.session); box.append(a); }
         if (!card.blocking || card.auto_merge) { const dismiss = el('button', '', 'Dismiss'); dismiss.type = 'button'; dismiss.addEventListener('click', async () => {
+          const targetThread = c.thread;
           dismiss.disabled = true; try { await post(T + '/cards/' + encodeURIComponent(card.id) + '/dismiss', {}); delete cardErrors[card.id]; }
-          catch (e) { cardErrors[card.id] = e.message; } sig = ''; await poll(c);
+          catch (e) { cardErrors[card.id] = e.message; }
+          if (gone || conversations[c.kind] !== c || c.thread !== targetThread) return;
+          if (c === cur) sig = '';
+          await poll(c);
         }); box.append(dismiss); }
       }
       if (!card.answered && !card.system) {
@@ -370,13 +431,16 @@
   }
   async function press(c, card, action, value) {
     if (pressing[card.id]) return;
+    const targetThread = c.thread;
     pressing[card.id] = true;
     const once = card.kind === 'question';
-    if (once) { card.answered = true; sig = ''; render(); }
+    if (once && c === cur) { card.answered = true; sig = ''; render(); }
     try { await post(threadApi(c) + '/cards/' + encodeURIComponent(card.id) + '/press', value === undefined ? { action } : { action, value }); delete cardErrors[card.id]; }
     catch (e) { if (once && !/already answered/.test(e.message)) card.answered = false; cardErrors[card.id] = e.message; }
     finally { delete pressing[card.id]; }
-    sig = ''; await poll(c);
+    if (gone || conversations[c.kind] !== c || c.thread !== targetThread) return;
+    if (c === cur) sig = '';
+    await poll(c);
   }
 
   function render() {
@@ -389,6 +453,7 @@
       dismiss.addEventListener('click', () => { c.takeBackNote = ''; render(); }); noteEl.append(dismiss);
     }
     renderWait(configWait(c.data));
+    syncPopupWarn();
     if (!c.data) { stopped.hidden = true; input.disabled = false; send.disabled = true; return; }
     const live = liveLead(c.data);
     if (live) c.startError = '';
@@ -410,7 +475,8 @@
       stopped.append(r);
     }
     const canSend = c.kind === 'lead' || live;
-    input.disabled = !canSend; send.disabled = !canSend || c.sending;
+    const credBlocked = hasCredential(input.value);
+    input.disabled = !canSend; send.disabled = !canSend || c.sending || credBlocked;
     const next = JSON.stringify([c.data.items, c.data.cards, working(c.data), c.pending, cardErrors, live, leadsOf(c.data), c.takingBack, c.data.taken_back]);
     if (next === sig) return;
     sig = next;
@@ -427,8 +493,8 @@
     c.ensuring = true;
     try {
       const out = await post(API + '/project-leads', { machine: c.project.machine, path: c.project.path });
-      c.thread = out.thread; c.ensuring = false;
-      if (gone || conversations[c.kind] !== c) return;
+      if (gone || conversations[c.kind] !== c) { c.ensuring = false; return; }
+      c.thread = out.thread; c.ensured = true; c.ensuring = false;
       if (c.draft) setDraft(c, c.draft);
       else { c.draft = getDraft(c); if (c === cur && !input.value) input.value = c.draft; }
       showError(c, '');
@@ -487,6 +553,7 @@
     }
     if (c === cur) render();
   }
+  const chatEtags = {};
   async function poll(which, force = false) {
     const c = which && which.kind ? which : cur;
     if (gone || !c) return false;
@@ -496,18 +563,52 @@
       await c.pollInFlight;
       return poll(c, true);
     }
+    const targetThread = c.thread;
     c.pollInFlight = (async () => {
       try {
-        const res = await fetch(threadApi(c) + '/chat');
+        const sentEtag = (c.data && c.etagThread === targetThread && c.appliedEtag && chatEtags[targetThread] === c.appliedEtag)
+          ? c.appliedEtag
+          : null;
+        const headers = {};
+        if (sentEtag) headers['If-None-Match'] = sentEtag;
+        const res = await fetch(threadApi(c) + '/chat', Object.keys(headers).length ? { headers } : undefined);
+        if (res.status === 304) {
+          if (gone || conversations[c.kind] !== c || c.thread !== targetThread) return false;
+          const etag = res.headers.get('etag');
+          if (!sentEtag || !c.data || c.etagThread !== targetThread || c.appliedEtag !== sentEtag || (etag && etag !== sentEtag)) {
+            if (chatEtags[targetThread] === sentEtag) delete chatEtags[targetThread];
+            c.etagThread = null;
+            c.appliedEtag = null;
+            throw new Error('http 304');
+          }
+          showError(c, '');
+          if (isOpen && c === cur) { setSeen(c, c.newestAny); if (!sig) render(); }
+          if (c === cur) syncDot();
+          return true;
+        }
         const out = await res.json().catch(() => ({}));
-        if (gone || conversations[c.kind] !== c) return false;
+        if (gone || conversations[c.kind] !== c || c.thread !== targetThread) return false;
         if (res.status === 404 && (out.detail || out.error) === OFF[c.kind]) { drop(c.kind); return false; }
         if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
-        c.data = out; c.newest = newestAt(out, c.kind); reconcile(c);
-        if (isOpen && c === cur) { setSeen(c, newestAny(out, c.kind)); showError(c, ''); }
+        const etag = res.headers.get('etag');
+        if (etag) {
+          chatEtags[targetThread] = etag;
+          c.etagThread = targetThread;
+          c.appliedEtag = etag;
+        } else {
+          delete chatEtags[targetThread];
+          c.etagThread = null;
+          c.appliedEtag = null;
+        }
+        const markers = computeMarkers(out, c.kind);
+        c.data = out; c.newest = markers.newest; c.newestAny = markers.newestAny; c.noticeIds = markers.noticeIds; reconcile(c);
+        if (isOpen && c === cur) { setSeen(c, c.newestAny); showError(c, ''); }
         if (c === cur) { syncDot(); if (isOpen) render(); }
         return true;
-      } catch (e) { if (isOpen && !gone) showError(c, 'Could not load the ' + (c.kind === 'lead' ? 'project lead' : 'assistant') + ': ' + e.message); return false; }
+      } catch (e) {
+        if (isOpen && !gone && conversations[c.kind] === c && c.thread === targetThread) showError(c, 'Could not load the ' + (c.kind === 'lead' ? 'project lead' : 'assistant') + ': ' + e.message);
+        return false;
+      }
     })();
     try { return await c.pollInFlight; } finally { c.pollInFlight = null; }
   }
@@ -517,7 +618,7 @@
     isOpen = true; panel.hidden = false; button.hidden = true;
     shade.hidden = false;
     opening = true;
-    if (cur.data) { setSeen(cur, newestAny(cur.data, cur.kind)); sig = ''; render(); }
+    if (cur.data) { setSeen(cur, cur.newestAny); sig = ''; render(); }
     poll(); startPolling(); input.focus();
   }
   function shut() {
@@ -535,6 +636,26 @@
     if (v === '1' || v === '0') return v === '1';
     return !(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
   }
+  let popupWarnEl = null;
+  function syncPopupWarn() {
+    const blocked = hasCredential(input.value);
+    input.classList.toggle('has-cred-warn', blocked);
+    if (blocked && !popupWarnEl) {
+      popupWarnEl = makeDraftWarn({
+        onClear: () => { input.value = ''; if (cur) setDraft(cur, ''); render(); input.focus(); },
+        onStrip: () => {
+          const cleaned = stripCredentials(input.value).replace(/\[credential removed\]/g, '').trim();
+          input.value = cleaned ? cleaned + '\n\nPlease request private entry for this tool.' : 'Please request private entry for this tool.';
+          if (cur) setDraft(cur, input.value);
+          render(); input.focus();
+        },
+      });
+      form.parentNode.insertBefore(popupWarnEl, form);
+    } else if (!blocked && popupWarnEl) {
+      popupWarnEl.remove(); popupWarnEl = null;
+    }
+    return blocked;
+  }
   input.addEventListener('input', () => { if (cur) { setDraft(cur, input.value); cur.takeBackNote = ''; render(); } });
   input.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing || ev.keyCode === 229 || !enterSends()) return;
@@ -543,7 +664,9 @@
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const c = cur;
+    const targetThread = c.thread;
     const draft = input.value;
+    if (syncPopupWarn()) return;
     const text = draft.trim();
     if (!text || send.disabled) return;
     c.takeBackNote = ''; render();
@@ -557,10 +680,13 @@
       } else if (input.value === draft) {
         input.value = ''; c.draft = ''; if (getDraft(c) === draft) setDraft(c, '');
       }
-      c.pending.push({ text, seen, id: out && out.id || null, at: out && out.at || null }); c.startError = out.start_error || ''; sig = ''; showError(c, '');
+      if (gone || conversations[c.kind] !== c || c.thread !== targetThread) return;
+      c.pending.push({ text, seen, id: out && out.id || null, at: out && out.at || null }); c.startError = out.start_error || ''; if (c === cur) sig = ''; showError(c, '');
       await poll(c);
-    } catch (e) { showError(c, 'Message not sent: ' + e.message); }
-    finally { c.sending = false; if (!gone) render(); }
+    } catch (e) {
+      if (!gone && conversations[c.kind] === c && c.thread === targetThread) showError(c, 'Message not sent: ' + e.message);
+    }
+    finally { c.sending = false; if (!gone && c === cur) render(); }
   });
 
   function destroy() {
@@ -588,17 +714,25 @@
     return Boolean(a && b && a.machine === b.machine && a.path === b.path);
   }
 
+  function makeConversation(kind) {
+    return { kind, thread: null, project: null, data: null, etagThread: null, appliedEtag: null, ensured: false, newest: '', newestAny: '', noticeIds: [], pending: [], draft: '', error: '', startError: '', sending: false, pollInFlight: null, ensuring: false, takingBack: {}, restoredTakeBacks: new Set(), pendingRecoveries: new Map(), takeBackNote: '' };
+  }
+
   // `offered` is nav.js's reading: { lead?: { thread, project }, assistant?: { thread } }.
   function update(offered) {
+    let threadAssignedOnCur = false;
     for (const kind of ['lead', 'assistant']) {
       const next = offered[kind];
       if (!next) { delete conversations[kind]; continue; }
       const prev = conversations[kind];
-      const changed = kind === 'lead' && prev && !sameProject(prev.project, next.project);
+      const threadChanged = Boolean(prev && ((next.thread && prev.thread && prev.thread !== next.thread) || (!next.thread && prev.thread && !prev.ensured)));
+      const changed = (kind === 'lead' && prev && !sameProject(prev.project, next.project)) || threadChanged;
       if (changed && prev === cur && input.value !== prev.draft) setDraft(prev, input.value);
-      const c = (!changed && prev) || (conversations[kind] = { kind, thread: null, project: null, data: null, newest: '', pending: [], draft: '', error: '', startError: '', sending: false, pollInFlight: null, ensuring: false, takingBack: {}, restoredTakeBacks: new Set(), pendingRecoveries: new Map(), takeBackNote: '' });
+      const c = (!changed && prev) || (conversations[kind] = makeConversation(kind));
       c.project = next.project || null;
       if (next.thread) {
+        if (c.thread === next.thread) c.ensured = false;
+        if (!c.thread && c === cur) threadAssignedOnCur = true;
         c.thread = next.thread;
         if (!c.draft) {
           c.draft = getDraft(c);
@@ -609,7 +743,9 @@
     const first = conversations.lead || conversations.assistant;
     if (!first) { destroy(); return; }
     // The project lead is the default; an open panel or the user's own pick is never switched away.
-    if (!cur || conversations[cur.kind] !== cur || (cur !== first && !picked && !isOpen)) show(first);
+    if (!cur || conversations[cur.kind] !== cur) show(cur && conversations[cur.kind] ? conversations[cur.kind] : first);
+    else if (cur !== first && !picked && !isOpen) show(first);
+    else if (threadAssignedOnCur) show(cur);
     else paintChrome();
   }
 

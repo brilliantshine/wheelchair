@@ -21,6 +21,17 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
     const serve = async (page, getLead) => { await page.route('**/api/agents', route => route.fulfill({ json: { leads: [getLead()], machines: [] } })); };
     const open = async (page, getLead, tail = '') => { await serve(page, getLead); await openPage(page, context, `/app/agents?lead=a${tail}`); await page.getByRole('button', { name: /Show \d+ finished/ }).click(); };
 
+    test('shows confirmation for a disabled project lead with a waiting queue', async ({ page }) => {
+      let confirmed = false;
+      await page.route('**/api/agents', (route) => route.fulfill({
+        json: { leads: [], machines: [], stop_checks: [{ name: 'Example project lead', machine: 'hub', confirmed }] },
+      }));
+      await openPage(page, context, '/app/agents');
+      await expect(page.getByText('Example project lead (hub) · Waiting for stop confirmation')).toBeVisible();
+      confirmed = true;
+      await expect(page.getByText('Example project lead (hub) · Stop confirmed')).toBeVisible({ timeout: 10_000 });
+    });
+
     test('reviewers, workers, verifiers and live agents', async ({ page }) => {
       const rounds = { review: { 1: { found: 6 }, 2: { found: 3 }, 3: { found: 0, clean: true } } };
       await open(page, () => lead([

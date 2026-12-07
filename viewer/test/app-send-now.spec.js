@@ -6,16 +6,19 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { api, event } = require('./helpers/app');
 
-const row = (text) => JSON.stringify({ type: 'attachment', timestamp: new Date().toISOString(), attachment: { type: 'queued_command', prompt: text, commandMode: 'prompt', origin: { kind: 'human' } } }) + '\n';
+const row = (text, uuid = 'input-1') => JSON.stringify({ type: 'user', uuid, origin: { kind: 'human' }, timestamp: new Date().toISOString(), message: { role: 'user', content: text } }) + '\n';
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
 test.afterAll(async () => { await ctx?.close(); });
 test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
-async function open(page, text, copies = 1, source = 'user') {
+test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+async function open(page, text, copies = 1, source = 'user', enrolled = true) {
   const made = await ctx.make({ cli: 'claude' });
   const file = path.join(ctx.state, made.id + '.jsonl');
   await fs.writeFile(file, '');
+  if (enrolled) ctx.enrollForSendNow(made.sessions[0]);
   await ctx.patch(made.id, (t) => {
     Object.assign(t.sessions[0], { transcript_path: file, cli: 'claude', ready: true, turn_ended: false, queue: Array.from({ length: copies }, (_, i) => ({ text, source, at: new Date(Date.now() + i).toISOString() })) });
     t.queues = { [t.sessions[0].name]: t.sessions[0].queue };
@@ -49,14 +52,17 @@ test('a chat poll ahead of the send response does not leave a duplicate', async 
 });
 test('a later identical send remains visible while only the earlier send is in the transcript', async ({ page }) => {
   const { file } = await open(page, 'same', 2);
+  const humans = page.locator('#chat .human:not(.pending)');
   await page.locator('.send-now').first().click();
-  await expect(page.locator('#chat .pending .tag')).toHaveText(['sent', 'queued']);
+  await expect(humans).toHaveText(['same']);
+  await expect(page.locator('#chat .pending .tag')).toHaveText(['queued']);
   await page.locator('.send-now').click();
-  await expect(page.locator('#chat .pending .tag')).toHaveText(['sent', 'sent']);
+  await expect(humans).toHaveText(['same', 'same']);
+  await expect(page.locator('#chat .pending')).toHaveCount(0);
   await fs.appendFile(file, row('same'));
-  await expect(page.locator('#chat .pending .tag')).toHaveText(['sent']);
-  await page.waitForResponse((r) => r.url().endsWith('/chat'));
-  await expect(page.locator('#chat .pending .tag')).toHaveText(['sent']);
+  const chat = await page.waitForResponse((r) => r.url().endsWith('/chat'));
+  expect((await chat.json()).items.filter((item) => item.type === 'human' && item.text === 'same')).toHaveLength(2);
+  await expect(humans).toHaveText(['same', 'same']);
 });
 test('a regular composer send already shown by a poll does not get a queued duplicate', async ({ page }) => {
   const { file, made } = await open(page, '', 0);
@@ -65,7 +71,7 @@ test('a regular composer send already shown by a poll does not get a queued dupl
     const response = await route.fetch();
     expect(response.status()).toBe(202);
     expect(ctx.machine.sessions.get(made.sessions[0].name).submits).toEqual(['regular fast prompt']);
-    await fs.appendFile(file, JSON.stringify({type: 'user', origin: {kind: 'human'}, timestamp: new Date().toISOString(), message: {role: 'user', content: 'regular fast prompt'}}) + '\n');
+    await fs.appendFile(file, row('regular fast prompt'));
     await expect(page.locator('#chat .human:not(.pending)')).toHaveText('regular fast prompt');
     await route.fulfill({ response });
   });
@@ -78,9 +84,20 @@ test('a regular composer send already shown by a poll does not get a queued dupl
 
 test('an old queued message remains pending and can be sent now', async ({ page }) => {
   const { made } = await open(page, 'old queued message', 1, 'collin');
+  await expect(page.locator('#chat .pending .tag')).toHaveText(['queued']);
   await page.locator('.send-now').click();
-  await expect(page.locator('#chat .pending .tag')).toHaveText(['sent']);
+  await expect(page.locator('#chat .human:not(.pending)')).toHaveText(['old queued message']);
+  await expect(page.locator('#chat .pending')).toHaveCount(0);
   expect(ctx.machine.sessions.get(made.sessions[0].name).submits).toContain('old queued message');
+});
+
+test('a busy lead on an older machine keeps Send now queued without a legacy submit', async ({ page }) => {
+  const { made } = await open(page, 'wait for the ordinary turn', 1, 'user', false);
+  const response = page.waitForResponse((r) => r.url().endsWith('/send-now'));
+  await page.locator('.send-now').click();
+  expect(await (await response).json()).toEqual({ sent: false });
+  await expect(page.locator('#chat .pending .tag')).toHaveText(['queued']);
+  expect(ctx.machine.sessions.get(made.sessions[0].name).submits || []).toEqual([]);
 });
 
 test('Enter sends, Shift+Enter starts a new line, and the switch turns Enter-to-send off', async ({ page }) => {
@@ -106,4 +123,298 @@ test('Enter sends, Shift+Enter starts a new line, and the switch turns Enter-to-
   await msg.fill('no send');
   await msg.press('Enter');
   await expect(msg).toHaveValue('no send\n');
+});
+
+test('two distinct queued IDs with identical text remain visible while overlapping Send now replies await transcript', async ({ page }) => {
+  const made = await ctx.make({ cli: 'claude' });
+  ctx.enrollForSendNow(made.sessions[0]);
+  const file = path.join(ctx.state, made.id + '.jsonl');
+  await fs.writeFile(file, '');
+  const text = 'Same text from two queued occurrences';
+  const at = [new Date(Date.now() - 1000).toISOString(), new Date().toISOString()];
+  await ctx.patch(made.id, (t) => {
+    Object.assign(t.sessions[0], {
+      transcript_path: file,
+      cli: 'claude',
+      ready: true,
+      turn_ended: false,
+      queue: at.map((time, i) => ({ id: 'queued-' + i, text, source: 'user', at: time })),
+    });
+    t.queues = { [t.sessions[0].name]: t.sessions[0].queue };
+  });
+  const gates = at.map(() => {
+    let reached, release;
+    const upstream = new Promise((resolve) => { reached = resolve; });
+    const gate = new Promise((resolve) => { release = resolve; });
+    return { upstream, reached, gate, release };
+  });
+  await page.route(`**/api/threads/${made.id}/send-now`, async (route) => {
+    const index = at.indexOf(route.request().postDataJSON().at);
+    expect(index).toBeGreaterThanOrEqual(0);
+    const res = await route.fetch();
+    expect(await res.json()).toEqual({ sent: true });
+    gates[index].reached();
+    await gates[index].gate;
+    await route.fulfill({ response: res });
+  });
+
+  try {
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await expect(page.locator('.send-now')).toHaveCount(2);
+    await page.locator('.send-now').first().click();
+    await gates[0].upstream;
+    await page.locator('.send-now:enabled').click();
+    await gates[1].upstream;
+
+    const afterFirst = page.waitForResponse((res) => res.url().endsWith('/send-now') && res.request().postDataJSON().at === at[0]);
+    gates[0].release();
+    await afterFirst;
+    await expect(page.locator('#chat .human:not(.pending)')).toHaveCount(2);
+
+    const afterSecond = page.waitForResponse((res) => res.url().endsWith('/send-now') && res.request().postDataJSON().at === at[1]);
+    gates[1].release();
+    await afterSecond;
+    expect(ctx.machine.sessions.get(made.sessions[0].name).submits).toEqual([text, text]);
+    await expect(page.locator('#chat .pending')).toHaveCount(0);
+
+    await fs.appendFile(file, row(text, 'input-1'));
+    await expect(page.locator('#chat .human:not(.pending)')).toHaveCount(2, { timeout: 5000 });
+
+    await fs.appendFile(file, row(text, 'input-2'));
+    await expect(page.locator('#chat .human:not(.pending)')).toHaveCount(2, { timeout: 5000 });
+    await expect(page.locator('#chat .pending')).toHaveCount(0);
+    const { body: chat } = await api(ctx, `/threads/${made.id}/chat`);
+    expect(chat.items.filter(item => item.type === 'human' && item.text === text).map(item => item.id))
+      .toEqual(['queued-0', 'queued-1']);
+  } finally {
+    gates.forEach(({ release }) => release());
+  }
+});
+
+test('held earlier rejected Send now does not consume later successful transcript entry, and a later retry reconciles cleanly', async ({ page }) => {
+  const made = await ctx.make({ cli: 'claude' });
+  ctx.enrollForSendNow(made.sessions[0]);
+  const file = path.join(ctx.state, made.id + '.jsonl');
+  await fs.writeFile(file, '');
+  const text = 'Mixed outcome with retry';
+  const at = [new Date(Date.now() - 1000).toISOString(), new Date().toISOString()];
+  await ctx.patch(made.id, (t) => {
+    Object.assign(t.sessions[0], {
+      transcript_path: file,
+      cli: 'claude',
+      ready: true,
+      turn_ended: false,
+      queue: at.map((time, i) => ({ id: 'queued-' + i, text, source: 'user', at: time })),
+    });
+    t.queues = { [t.sessions[0].name]: t.sessions[0].queue };
+  });
+  let releaseFirst, reachedFirst;
+  let holdFirst = true;
+  const firstGate = new Promise((resolve) => { releaseFirst = resolve; });
+  const firstUpstream = new Promise((resolve) => { reachedFirst = resolve; });
+  await page.route(`**/api/threads/${made.id}/send-now`, async (route) => {
+    const isFirst = route.request().postDataJSON().at === at[0];
+    ctx.machine.leadInputs.get(made.sessions[0].name).refuseBeforeInput = isFirst && holdFirst;
+    const response = await route.fetch();
+    expect(response.status()).toBe(202);
+    expect(await response.json()).toEqual({ sent: !(isFirst && holdFirst) });
+    if (isFirst && holdFirst) {
+      holdFirst = false;
+      reachedFirst();
+      await firstGate;
+    }
+    await route.fulfill({ response });
+  });
+  try {
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await expect(page.locator('.send-now')).toHaveCount(2);
+    await page.locator('.send-now').first().click();
+    await firstUpstream;
+    await page.locator('.send-now:enabled').click();
+    await expect(page.locator('#chat .human:not(.pending)')).toHaveCount(1);
+
+    await fs.appendFile(file, row(text, 'input-1'));
+    await expect(page.locator('#chat .human:not(.pending)')).toHaveCount(1, { timeout: 5000 });
+
+    const firstReply = page.waitForResponse((r) => r.url().endsWith('/send-now') && r.request().postDataJSON().at === at[0]);
+    releaseFirst();
+    await firstReply;
+    await expect(page.locator('.send-now')).toBeEnabled();
+    await expect(page.locator('#chat .pending .tag', { hasText: /^sent$/ })).toHaveCount(0);
+    await expect(page.locator('#chat .pending')).toHaveCount(1);
+
+    await page.locator('.send-now').click();
+    await expect(page.locator('#chat .human:not(.pending)')).toHaveCount(2);
+    await fs.appendFile(file, row(text, 'input-2'));
+    await expect(page.locator('#chat .human:not(.pending)')).toHaveCount(2, { timeout: 5000 });
+    await expect(page.locator('#chat .pending')).toHaveCount(0);
+  } finally {
+    releaseFirst();
+  }
+});
+
+test('local pending equal-text entries keep rejected earlier item queued across earlier rejection release and eventual queue delivery', async ({ page }) => {
+  const { file, made } = await open(page, '', 0);
+  const text = 'Composer equal text mixed';
+  const msg = page.locator('#msg');
+  await msg.fill(text);
+  await page.locator('#send').click();
+  await msg.fill(text);
+  await page.locator('#send').click();
+  await expect(page.locator('.send-now')).toHaveCount(2);
+
+  let rejectFirst = true;
+  await page.route(`**/api/threads/${made.id}/send-now`, async (route) => {
+    ctx.machine.leadInputs.get(made.sessions[0].name).refuseBeforeInput = rejectFirst;
+    rejectFirst = false;
+    const response = await route.fetch();
+    expect(response.status()).toBe(202);
+    await route.fulfill({ response });
+  });
+
+  const firstReply = page.waitForResponse((r) => r.url().endsWith('/send-now'));
+  await page.locator('.send-now').first().click();
+  await firstReply;
+  await expect(page.locator('.send-now')).toHaveCount(2);
+
+  const secondReply = page.waitForResponse((r) => r.url().endsWith('/send-now'));
+  await page.locator('.send-now').nth(1).click();
+  await secondReply;
+  await expect(page.locator('#chat .human:not(.pending)')).toHaveCount(1);
+
+  await fs.appendFile(file, row(text, 'input-1'));
+  await expect(page.locator('#chat .human:not(.pending)')).toHaveCount(1, { timeout: 5000 });
+  await expect(page.locator('#chat .pending .tag', { hasText: /^sent$/ })).toHaveCount(0);
+  await expect(page.locator('#chat .pending')).toHaveCount(1);
+  await expect(page.locator('.send-now')).toHaveCount(1);
+
+  // The matching completion releases ordinary delivery of the original queued message.
+  const completion = await event(ctx, made.id, made.sessions[0].name, 'turn-ended', { receipt_turn_id: 'fixture-active-turn' });
+  expect(completion.status).toBe(202);
+  await expect(page.locator('.send-now')).toHaveCount(0, { timeout: 5000 });
+  await expect(page.locator('#chat .human:not(.pending)')).toHaveCount(2);
+  expect(ctx.machine.sessions.get(made.sessions[0].name).submits).toEqual([text, text]);
+
+  await fs.appendFile(file, row(text, 'input-2'));
+  await expect(page.locator('#chat .human:not(.pending)')).toHaveCount(2, { timeout: 5000 });
+  await expect(page.locator('#chat .pending')).toHaveCount(0);
+});
+
+test('out-of-order replies for two successful equal-text Send now requests keep two sent bubbles and reconcile both', async ({ page }) => {
+  const made = await ctx.make({ cli: 'claude' });
+  ctx.enrollForSendNow(made.sessions[0]);
+  const file = path.join(ctx.state, made.id + '.jsonl');
+  await fs.writeFile(file, '');
+  const text = 'Out of order equal text';
+  const at = [new Date(Date.now() - 1000).toISOString(), new Date().toISOString()];
+  await ctx.patch(made.id, (t) => {
+    Object.assign(t.sessions[0], {
+      transcript_path: file,
+      cli: 'claude',
+      ready: true,
+      turn_ended: false,
+      queue: at.map((time, i) => ({ id: 'queued-' + i, text, source: 'user', at: time })),
+    });
+    t.queues = { [t.sessions[0].name]: t.sessions[0].queue };
+  });
+  const gates = at.map(() => {
+    let reached, release;
+    const upstream = new Promise((resolve) => { reached = resolve; });
+    const gate = new Promise((resolve) => { release = resolve; });
+    return { upstream, reached, gate, release };
+  });
+  await page.route(`**/api/threads/${made.id}/send-now`, async (route) => {
+    const index = at.indexOf(route.request().postDataJSON().at);
+    expect(index).toBeGreaterThanOrEqual(0);
+    const res = await route.fetch();
+    expect(await res.json()).toEqual({ sent: true });
+    gates[index].reached();
+    await gates[index].gate;
+    await route.fulfill({ response: res });
+  });
+  try {
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await expect(page.locator('.send-now')).toHaveCount(2);
+    await page.locator('.send-now').first().click();
+    await gates[0].upstream;
+    await page.locator('.send-now:enabled').click();
+    await gates[1].upstream;
+
+    const afterSecond = page.waitForResponse((res) => res.url().endsWith('/send-now') && res.request().postDataJSON().at === at[1]);
+    gates[1].release();
+    await afterSecond;
+    await expect(page.locator('#chat .human:not(.pending)')).toHaveCount(2);
+
+    const afterFirst = page.waitForResponse((res) => res.url().endsWith('/send-now') && res.request().postDataJSON().at === at[0]);
+    gates[0].release();
+    await afterFirst;
+    await expect(page.locator('#chat .pending')).toHaveCount(0);
+
+    await fs.appendFile(file, row(text, 'input-1'));
+    await expect(page.locator('#chat .human:not(.pending)')).toHaveCount(2, { timeout: 5000 });
+
+    await fs.appendFile(file, row(text, 'input-2'));
+    await expect(page.locator('#chat .human:not(.pending)')).toHaveCount(2, { timeout: 5000 });
+    await expect(page.locator('#chat .pending')).toHaveCount(0);
+    const { body: chat } = await api(ctx, `/threads/${made.id}/chat`);
+    expect(chat.items.filter(item => item.type === 'human' && item.text === text).map(item => item.id))
+      .toEqual(['queued-0', 'queued-1']);
+  } finally {
+    gates.forEach(({ release }) => release());
+  }
+});
+
+test('an earlier held reply does not add a bubble when the first transcript row arrives', async ({ page }) => {
+  const made = await ctx.make({ cli: 'claude' });
+  ctx.enrollForSendNow(made.sessions[0]);
+  const file = path.join(ctx.state, made.id + '.jsonl');
+  await fs.writeFile(file, '');
+  const text = 'Later claims first while earlier held';
+  const at = [new Date(Date.now() - 1000).toISOString(), new Date().toISOString()];
+  await ctx.patch(made.id, (t) => {
+    Object.assign(t.sessions[0], {
+      transcript_path: file,
+      cli: 'claude',
+      ready: true,
+      turn_ended: false,
+      queue: at.map((time, i) => ({ id: 'queued-' + i, text, source: 'user', at: time })),
+    });
+    t.queues = { [t.sessions[0].name]: t.sessions[0].queue };
+  });
+  let releaseFirst, reachedFirst;
+  const firstGate = new Promise((resolve) => { releaseFirst = resolve; });
+  const firstUpstream = new Promise((resolve) => { reachedFirst = resolve; });
+  await page.route(`**/api/threads/${made.id}/send-now`, async (route) => {
+    const isFirst = route.request().postDataJSON().at === at[0];
+    const res = await route.fetch();
+    expect(await res.json()).toEqual({ sent: true });
+    if (isFirst) {
+      reachedFirst();
+      await firstGate;
+    }
+    await route.fulfill({ response: res });
+  });
+  try {
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await expect(page.locator('.send-now')).toHaveCount(2);
+    await page.locator('.send-now').first().click();
+    await firstUpstream;
+    await page.locator('.send-now:enabled').click();
+    await expect(page.locator('#chat .human:not(.pending)')).toHaveCount(2);
+
+    await fs.appendFile(file, row(text, 'input-1'));
+    await expect(page.locator('#chat .human:not(.pending)')).toHaveCount(2, { timeout: 5000 });
+    await expect(page.locator('#chat .pending .tag', { hasText: /^sent$/ })).toHaveCount(0);
+
+    const afterFirst = page.waitForResponse((res) => res.url().endsWith('/send-now') && res.request().postDataJSON().at === at[0]);
+    releaseFirst();
+    await afterFirst;
+    await expect(page.locator('#chat .human:not(.pending)')).toHaveCount(2);
+
+    await fs.appendFile(file, row(text, 'input-2'));
+    await expect(page.locator('#chat .human:not(.pending)')).toHaveCount(2, { timeout: 5000 });
+    await expect(page.locator('#chat .pending')).toHaveCount(0);
+  } finally {
+    releaseFirst();
+  }
 });

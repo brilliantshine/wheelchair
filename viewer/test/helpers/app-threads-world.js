@@ -58,6 +58,15 @@ async function startWorld(options = {}) {
   ctx.post = (id, value) => post(ctx, id, value);
   ctx.patch = (id, fn) => patch(ctx, id, fn);
   ctx.close = () => close(ctx);
+  ctx.enrollForSendNow = (lead) => {
+    ctx.machine.leadInputs.set(lead.name, {
+      status: {
+        protocol: 1, enrolled: true, enrollment_id: 'fixture-enrollment',
+        session_instance: 'fixture-session', pane_generation: 1, account: 'default-claude', turn_id: 'fixture-active-turn',
+      },
+      receipts: new Map(),
+    });
+  };
   ctx.transcript = async (id) => {
     const file = path.join(ctx.state, `${id}.jsonl`);
     await fs.writeFile(file, TRANSCRIPT);
@@ -81,4 +90,23 @@ async function signIn(page, ctx) {
   await page.goto(`${ctx.server.url}/?token=${ctx.server.token}`);
 }
 
-module.exports = { startWorld, signIn, TRANSCRIPT };
+// Fetches GET /threads/:id/chat unconditionally (without If-None-Match) so a route fixture
+// can sample or decorate the JSON body even during conditional polling.
+async function fetchUnconditionalChat(route) {
+  const headers = { ...route.request().headers() };
+  delete headers['if-none-match'];
+  const response = await route.fetch({ headers });
+  const json = await response.json();
+  return { response, json };
+}
+
+// Fulfills a rewritten chat JSON response without the upstream ETag or stale content-length
+// so the browser does not cache the original body validator for test-modified bytes.
+function fulfillChatJson(route, response, json) {
+  const headers = { ...response.headers() };
+  delete headers.etag;
+  delete headers['content-length'];
+  return route.fulfill({ status: response.status(), headers, json });
+}
+
+module.exports = { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson, TRANSCRIPT };

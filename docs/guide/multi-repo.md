@@ -12,16 +12,16 @@ Source: `viewer/app/multi-repo.js:21`, `viewer/app/multi-repo.js:28`, `viewer/ap
 
 Start a thread in a multi-repo project to work across its repositories. Create or choose one on the New thread screen, then start a thread in it. The thread works in a workspace with a checkout, or working copy, of each repository; plan files live in the primary repository.
 
-Source: `viewer/pages/new.html:59`, `viewer/pages/new.js:59`, `viewer/pages/new.js:325`, `protocol/app/repo-law.md:3`
+Source: `viewer/pages/new.html:60`, `viewer/pages/new.js:59`, `viewer/pages/new.js:325`, `protocol/app/repo-law.md:3`
 
 ### How many pull requests does a thread make?
 
 It opens one pull request, a proposed change for review, for each repository with commits, or saved changes, ahead of its default branch. Untouched repositories get none; the pull requests are checked together.
 
-Source: `protocol/app/lead.md:808`, `protocol/app/lead.md:812`
+Source: `protocol/app/lead.md:962`, `protocol/app/lead.md:966`
 
 ### Can I export a multi-repo thread?
 
 No. Handoff export is not supported for multi-repo threads. A single-repository thread can use [handoffs](handoffs.md) at a suitable stopping point. Multi-repo threads load project tools only from the primary repository.
 
-Source: `viewer/app/handoff.js:193`, `viewer/app/handoff.js:122`, `viewer/pages/project-tools.js:158`
+Source: `viewer/app/handoff.js:201`, `viewer/app/handoff.js:126`, `viewer/pages/project-tools.js:158`

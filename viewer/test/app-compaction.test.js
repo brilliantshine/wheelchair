@@ -7,7 +7,13 @@ const settings = require('../app/settings.js');
 function fixture(call) {
   const target = { name: 'wc-test-lead', role: 'lead', provider: 'gemini', live: true, ready: true, turn_ended: false, queue: [] };
   const thread = { id: 'test', machine: 'machine', sessions: [target], cards: [], queues: {}, sent: [] };
-  const hub = { thread: async () => thread, save: async () => {}, withThread: async (_, fn) => fn(), call, appendSent: async () => {} };
+  const wrappedCall = async (machine, path, method, body, timeout) => {
+    if (method === 'GET' && /^\/v1\/lead-input\/[^/]+$/.test(path)) {
+      throw Object.assign(new Error('not found'), { status: 404 });
+    }
+    return call(machine, path, method, body, timeout);
+  };
+  const hub = { thread: async () => thread, save: async () => {}, withThread: async (_, fn) => fn(), call: wrappedCall, appendSent: async () => {} };
   return { target, thread, hub };
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -17,7 +23,12 @@ test('runtime compaction holds the queue until compact-ended and returns before 
   let finish, called; const calls = [];
   const f = fixture(async (_, path, method, body) => { calls.push({ path, body }); if (path.endsWith('/compact')) { called = true; return new Promise(resolve => { finish = resolve; }); } return {}; });
   try {
+    f.target.turn_ended = true;
+    await sessions.enqueue(f.hub, f.thread, f.target.name, 'first input', 'user');
+    assert.ok(f.target.legacy_completion_hold);
+    assert.equal(calls.shift().body.text, 'first input');
     assert.deepEqual(await sessions.event(f.hub, { thread_id: 'test', session: f.target.name, type: 'turn-ended', context_tokens: 100, delivery_id: 'one' }), { ok: true });
+    assert.equal(f.target.legacy_completion_hold, undefined);
     assert.equal(called, undefined); assert.equal(f.target.compacting, true);
     await sessions.enqueue(f.hub, f.thread, f.target.name, 'queued', 'user');
     await assert.rejects(sessions.sendNow(f.hub, f.thread, f.target.queue[0].at), { status: 409 });
@@ -136,10 +147,20 @@ test('terminal Enter during idle gate prevents queued delivery after compact fai
 for (const prior of [false, true]) test(`compaction conflict ${prior ? 'preserves' : 'clears'} prior submit identity`, async () => {
   const original = settings.load; settings.load = async () => ({ style_version: 0 });
   try {
-    const f = fixture(async () => { throw Object.assign(new Error('session is compacting'), { status: 409 }); });
+    let savedEntry;
+    const f = fixture(async (_machine, _path, _method, body) => {
+      assert.ok(savedEntry);
+      assert.equal(savedEntry.submit_id, body.submit_id);
+      assert.equal(savedEntry._lead_input.id, body.submit_id);
+      assert.equal(savedEntry._lead_input.protocol, 'legacy');
+      throw Object.assign(new Error('session is compacting'), { status: 409 });
+    });
+    f.hub.save = async () => { savedEntry = structuredClone(f.target.queue[0]); };
     f.target.turn_ended = true; f.target.queue.push({ id: 'id', at: 'time', text: 'queued', source: 'user', ...(prior ? { submit_id: 'prior' } : {}) });
     await sessions.deliver(f.hub, f.thread, f.target);
+    assert.equal(f.target.compacting, true);
     assert.equal(f.target.queue[0].submit_id, prior ? 'prior' : undefined);
+    assert.equal(f.target.queue[0]._lead_input?.id, prior ? 'prior' : undefined);
     if (prior) await assert.rejects(sessions.takeBack(f.hub, f.thread, { id: 'id' }), { status: 409 });
     else assert.deepEqual(await sessions.takeBack(f.hub, f.thread, { id: 'id' }), { taken_back: true, text: 'queued' });
   } finally { settings.load = original; }

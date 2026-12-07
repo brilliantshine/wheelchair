@@ -66,7 +66,7 @@ test('paste uploads bytes, oversize is refused, and image cards respect archive'
   expect(await fs.readFile(match[1])).toEqual(png);
   const preview = page.locator('.sent-attachments .sent-image img'); await expect(preview).toBeVisible();
   await expect.poll(() => preview.evaluate((n) => n.naturalWidth)).toBeGreaterThan(0);
-  await expect(page.locator('.bubble.human')).not.toContainText('[attached:');
+  await expect(page.locator('#chat')).not.toContainText('[attached:');
   const before = ctx.machine.calls.filter((c) => c.path === '/v1/uploads').length;
   await page.locator('#attachment-input').setInputFiles({ name: 'large.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(25 * 1024 * 1024 + 1) });
   await expect(page.locator('#attachment-error')).toHaveText('large.bin is over 25 MB');

@@ -184,28 +184,40 @@ test.describe('Thread page', () => {
 
     let release; const gate = new Promise((resolve) => { release = resolve; });
     await page.route(`**/api/threads/${made.id}/verification`, async (route) => { await gate; await route.continue(); });
-    const isChat = (r) => r.url().endsWith(`/api/threads/${made.id}/chat`);
-    await control(page).selectOption('full');
-    await expect(control(page)).toBeDisabled();
-    // Records every level the header shows from here on, so a brief flip back is caught too.
-    await page.evaluate(() => {
-      window.__shown = [];
-      const read = () => { const o = document.querySelector('#head select#verification option:checked'); if (o) window.__shown.push(o.textContent); };
-      read();
-      new MutationObserver(read).observe(document.querySelector('#head'), { childList: true, subtree: true });
+    // Force unconditional chat reads during the held save so two real stale JSON polls land.
+    await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+      const headers = { ...route.request().headers() };
+      delete headers['if-none-match'];
+      await route.continue({ headers });
     });
-    // Two polls: the page starts the second only after it has finished with the first.
-    for (let i = 0; i < 2; i++) {
-      const res = await page.waitForResponse(isChat);
-      expect((await res.json()).thread.effective_verification).toBe('quick');
-    }
-    await expect(shown(page)).toHaveText('Verification: Full');
+    const isChat = (r) => r.url().endsWith(`/api/threads/${made.id}/chat`);
+    try {
+      await control(page).selectOption('full');
+      await expect(control(page)).toBeDisabled();
+      // Records every level the header shows from here on, so a brief flip back is caught too.
+      await page.evaluate(() => {
+        window.__shown = [];
+        const read = () => { const o = document.querySelector('#head select#verification option:checked'); if (o) window.__shown.push(o.textContent); };
+        read();
+        new MutationObserver(read).observe(document.querySelector('#head'), { childList: true, subtree: true });
+      });
+      // Two polls: the page starts the second only after it has finished with the first.
+      for (let i = 0; i < 2; i++) {
+        const res = await page.waitForResponse(isChat);
+        expect(res.status()).toBe(200);
+        expect((await res.json()).thread.effective_verification).toBe('quick');
+      }
+      await expect(shown(page)).toHaveText('Verification: Full');
 
-    release();
-    await expect(control(page)).toBeEnabled();
-    await page.waitForResponse(isChat);
-    await expect(shown(page)).toHaveText('Verification: Full');
-    expect([...new Set(await page.evaluate(() => window.__shown))]).toEqual(['Verification: Full']);
+      release();
+      await expect(control(page)).toBeEnabled();
+      await page.waitForResponse(isChat);
+      await expect(shown(page)).toHaveText('Verification: Full');
+      expect([...new Set(await page.evaluate(() => window.__shown))]).toEqual(['Verification: Full']);
+    } finally {
+      release();
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+    }
   });
 
   test('a refusal shows in the header and puts the level back', async ({ page }) => {
@@ -331,7 +343,7 @@ test('shared path names the other machine and an active save survives a settings
   const gate = new Promise(resolve => { release = resolve; });
   await page.route('**/api/sessions', r => r.fulfill({ json: [{ machine: 'hearth', hub: true, reachable: true, sessions: [] }, { machine: 'studio', reachable: true, sessions: [] }] }));
   await page.route('**/api/settings/revision', r => r.fulfill({ json: { settings: `boot:${rev}` } }));
-  await page.route('**/api/settings', r => r.fulfill({ json: { settings_revision: `boot:${rev}`, project_verification: {}, default_project_folder: rev === 1 ? '/old' : '/new', saved_dirs: [{ machine: 'hub', path: STARFALL, name: 'starfall' }, { machine: 'studio', path: STARFALL, name: 'starfall' }, ...(rev === 2 ? [{ machine: 'hub', path: '/new/repo', name: 'new repo' }] : [])] } }));
+  await page.route('**/api/settings/projects', r => r.fulfill({ json: { settings_revision: `boot:${rev}`, project_verification: {}, default_project_folder: rev === 1 ? '/old' : '/new', saved_dirs: [{ machine: 'hub', path: STARFALL, name: 'starfall' }, { machine: 'studio', path: STARFALL, name: 'starfall' }, ...(rev === 2 ? [{ machine: 'hub', path: '/new/repo', name: 'new repo' }] : [])] } }));
   await page.route('**/api/settings/project-verification', async r => { await gate; await r.fulfill({ json: {} }); });
   try {
     await go(page, `projects?machine=hub&project=${encodeURIComponent(STARFALL)}&tab=settings`);
@@ -349,7 +361,7 @@ test('a settings poll spanning a completed verification write cannot restore the
   let revision = 1, calls = 0, release;
   const held = new Promise(resolve => { release = resolve; });
   await page.route('**/api/settings/revision', r => r.fulfill({ json: { settings: `boot:${revision}` } }));
-  await page.route('**/api/settings', async r => {
+  await page.route('**/api/settings/projects', async r => {
     const n = ++calls;
     if (n === 2) await held;
     await r.fulfill({ json: { settings_revision: `boot:${n}`, project_verification: {}, saved_dirs: n === 2 ? [{ machine: 'hub', path: '/new', name: 'new folder' }] : [], default_project_folder: n === 2 ? '/new' : '/old' } });
@@ -375,7 +387,7 @@ test('a dropped committed verification response reconciles on the next poll', as
   let revision = 1, settingsCalls = 0, committed = false, release;
   const held = new Promise(resolve => { release = resolve; });
   await page.route('**/api/settings/revision', r => r.fulfill({ json: { settings: `boot:${revision}` } }));
-  await page.route('**/api/settings', r => { settingsCalls++; return r.fulfill({ json: { settings_revision: `boot:${revision}`, project_verification: committed ? { [STARFALL]: 'quick' } : {}, saved_dirs: [] } }); });
+  await page.route('**/api/settings/projects', r => { settingsCalls++; return r.fulfill({ json: { settings_revision: `boot:${revision}`, project_verification: committed ? { [STARFALL]: 'quick' } : {}, saved_dirs: [] } }); });
   await page.route('**/api/settings/project-verification', async r => {
     expect(r.request().postDataJSON()).toEqual({ project: STARFALL, verification: 'quick' });
     committed = true; revision = 2;
