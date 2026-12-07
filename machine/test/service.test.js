@@ -4239,24 +4239,33 @@ test('service fixture close stops listener before draining held startup and rest
     assert.ok(env.instance.startingNames.has('wc-held-start-lead'));
 
     closePromise = env.close();
-    const deadline = Date.now() + 2000;
-    while (env.instance.server.listening && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
     assert.equal(env.instance.server.listening, false, 'listener should stop accepting connections immediately on close');
 
-    const statusOutcome = await fetch(`${env.base}/v1/status`, { headers: hubHeader }).catch((error) => error);
+    const statusOutcome = await fetch(`${env.base}/v1/status`, {
+      headers: hubHeader,
+      signal: AbortSignal.timeout(1000),
+    }).catch((error) => error);
     assert.ok(statusOutcome instanceof Error, `expected connection error after close, got ${statusOutcome?.status}`);
+    assert.notEqual(statusOutcome.name, 'TimeoutError', 'status check should fail with connection error rather than timing out');
+    assert.equal(statusOutcome.cause?.code, 'ECONNREFUSED', `expected ECONNREFUSED after close, got ${statusOutcome.cause?.code || statusOutcome.message}`);
 
-    const heldOutcome = await Promise.race([
-      heldStart,
-      new Promise((_, reject) => setTimeout(() => reject(new Error('held start HTTP request did not settle on close')), 2000)),
-    ]);
+    let heldTimer;
+    let heldOutcome;
+    try {
+      heldOutcome = await Promise.race([
+        heldStart,
+        new Promise((_, reject) => {
+          heldTimer = setTimeout(() => reject(new Error('held start HTTP request did not settle on close')), 2000);
+        }),
+      ]);
+    } finally {
+      clearTimeout(heldTimer);
+    }
     assert.ok(heldOutcome instanceof Error, 'held start HTTP request should be disposed on close');
     assert.ok(process.env.PATH.startsWith(`${env.fake.bin}:`), 'fake PATH should remain active until pending start drains');
   } finally {
     gate.abort(new Error('fixture intentionally aborts held start'));
-    await (closePromise || env.close()).catch(() => {});
+    await (closePromise || env.close());
   }
   assert.equal(env.instance.startingNames.size, 0);
   assert.equal(process.env.PATH.startsWith(`${env.fake.bin}:`), false, 'fake PATH should be restored after close settles');
