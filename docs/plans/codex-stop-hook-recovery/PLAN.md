@@ -305,6 +305,8 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 
 ### Round 15 — 2026-12-06
 
+**Lanes:** Intent, Gemini / gemini-4-neon. Mechanics, GPT / gpt-6.2-sol. Cross-family: yes.
+
 **Changed since the previous round:** Recovery-first failure and limit settlement at the hub, terminal abort classification, and restart testing before and after final preparation.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
