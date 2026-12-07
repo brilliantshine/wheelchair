@@ -6,7 +6,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 - [What is a thread?](threads.md#what-is-a-thread)
 - [How do I try a thread in my own copy?](threads.md#how-do-i-try-a-thread-in-my-own-copy)
-- [What does Send now do?](threads.md#what-does-send-now-do) Includes unresolved-delivery and turn-boundary holds.
+- [What does Send now do?](threads.md#what-does-send-now-do) Covers active-turn delivery, queue holds, and what to do with an Antigravity browser-terminal draft.
 - [Can I take back a queued message?](threads.md#can-i-take-back-a-queued-message) Includes held messages, attachment draft recovery during a restart, settlement-gated Take back, and offline sent history.
 - [How do I copy a code block from chat?](threads.md#how-do-i-copy-a-code-block-from-chat)
 - [How does the lead choose between a small fix and a planned feature?](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature)
