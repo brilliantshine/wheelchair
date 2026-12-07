@@ -786,7 +786,9 @@ flowchart TD
 | T11 | Check first application of an expired predecessor limit | viewer/test/app-lead-receipt-limits.test.js | sub-lead | wc-270b86cb6061-sub-lead | `node --test viewer/test/app-lead-receipt-limits.test.js` | in_progress |
 | T12 | Check terminal effects and sent history through both service restarts | viewer/test/app-codex-missed-turn-end.test.js after hub lane merges | sub-lead | wc-270b86cb6061-sub-lead | real isolated hub and machine with fake tmux and rollout records | in_progress |
 | T14 | tricky — Provider transcript coordinates for visible receipt history | connectors/hub-common.js, Claude, Codex, Antigravity and Kimi connector hub halves and their chat parser tests | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-14 | connector chat parser tests | done |
-| T15 | tricky — Preserve original provider run in Send now acceptance | Claude, Antigravity and Codex connector machine halves and machine/test/lead-send-now-evidence.test.js | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-15 | provider evidence and source bridge tests | in_progress |
+| T15 | tricky — Preserve original provider run in Send now acceptance | Claude, Antigravity and Codex connector machine halves and machine/test/lead-send-now-evidence.test.js | Standard / gemini-4-hydrogen, high effort | wc-270b86cb6061-worker-17 | provider evidence and source bridge tests | in_progress |
+
+| T16 | Verify browser Send now on enrolled and older machines | viewer/test/app-send-now.spec.js and viewer/test/helpers/app-machine.js | sub-lead | wc-270b86cb6061-sub-lead | Chromium and Firefox Send now suite | in_progress |
 
 ## Log
 
@@ -824,3 +826,6 @@ flowchart TD
 - 2026-12-06 — T14 accepted (band: self): reran 135 related viewer tests and the final coordinate fixture. Scope checks reject turn-only matches and conflicting UUIDs. The hub still has to use the matcher on the exact original session and remove parser metadata before publishing chat.
 - 2026-12-06 — Choice: T14, transcript coordinates: retain parser-private record offsets and map Codex input evidence to the rendered human row only when the occurrence is unique in its bound turn.
 - 2026-12-06 — T15 dispatched after finding that Claude and Codex checked the accepted turn field while the operation only had its intended turn field before acceptance. The worker is testing same-run, queued successor, and ambiguous-input evidence on the existing provider paths.
+- 2026-12-06 — T2 second attempt stopped after the legacy arbitration fixture timed out twice. The approved baseline and a later integrated machine snapshot pass it in isolation with the original concurrency assertions. A fresh high-effort attempt owns the remaining restored-history and replacement-context defects and must verify the legacy gate again.
+- 2026-12-06 — T15 first attempt passed its fixture suite, but the Claude turn check compared transcript row indexes to the index of the human row in a separate list, and the Antigravity check could return the requested active turn for an unattributed newer input. Rebriefed at high effort with direct ownership regression cases.
+- 2026-12-06 — Updated a consultation fixture to restore the simulated live pane with an empty composer after discovered loss. The placeholder text in the old synthetic frame was treated as a draft by the real Claude adapter.
