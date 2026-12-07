@@ -1718,7 +1718,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   const legacyId = payload.submission?.id || payload.submit_id;
   const legacySeqFloor = Math.max(legacyHold?.start_seq ?? -Infinity, legacyHold?.prior_seq ?? -Infinity, target.min_turn_end_seq ?? -Infinity);
   const legacyCompletion = Boolean(legacyHold && isTurnHook
-    && (!legacyId || legacyId === legacyHold.submit_id)
+    && (payload.receipt_turn_id ? legacyId === legacyHold.submit_id : !legacyId || legacyId === legacyHold.submit_id)
     && (!payload.submission?.state || ['done', 'aborted'].includes(payload.submission.state))
     && (!Number.isInteger(payload.turn_end_seq) || payload.turn_end_seq > legacySeqFloor)
     && !stalePaneEvent
