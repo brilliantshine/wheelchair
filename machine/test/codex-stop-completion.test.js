@@ -1,0 +1,97 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { MachineService } = require('../service');
+const adapter = require('../../connectors').machine('codex');
+const { makeTemp } = require('../../test-support/run-dir');
+
+async function fixture(t) {
+  const root = await makeTemp('codex-stop-completion-');
+  const terminal = new Map();
+  const saved = { observation: adapter.structuredStopObservation, verify: adapter.verifyStructuredStop, submission: adapter.submissionOutcome };
+  t.after(() => {
+    for (const [key, value] of Object.entries({ structuredStopObservation: saved.observation, verifyStructuredStop: saved.verify, submissionOutcome: saved.submission })) {
+      if (value === undefined) delete adapter[key]; else adapter[key] = value;
+    }
+  });
+  adapter.structuredStopObservation = raw => ({ session_id: raw.session_id, turn_id: raw.turn_id });
+  adapter.verifyStructuredStop = async (pane, obs, cursor) => terminal.get(obs.turn_id) || { status: 'pending', cursor: cursor || { observed_at: obs.observed_at, offset: 0 } };
+  const makeService = () => {
+    const service = new MachineService({ stateDir: root, pasteSettleMs: 0, submitVerifyTimeoutMs: 0 });
+    service.log = () => {};
+    service.pane = () => '› Ask Codex to do anything\n';
+    service.tmux = () => { throw new Error('unexpected paste'); };
+    return service;
+  };
+  const service = makeService();
+  const pane = (name, provider) => ({ name, cli: 'codex', role: 'lead', status: 'ready', thread_id: name, account: 'codex-default', pane_generation: 1, hook_transport: 'structured-stop', codex_thread_id: provider, turn_active: true });
+  service.sessions = { 'wc-a': pane('wc-a', 'thread-a'), 'wc-b': pane('wc-b', 'thread-b') };
+  await service.persistSessions();
+  const raw = (name, provider, turn, extra = {}) => service.spool('structured-hooks', { session: name, origin: { account: 'codex-default', generation: 1 }, payload: { session_id: provider, turn_id: turn, ...extra } });
+  const evidence = (provider, turn, extra = {}) => ({ status: 'terminal', file: path.join(root, provider + '.jsonl'), dev: 1, ino: 2, turn_id: turn, session_id: provider, terminal_offset: 100, latest_turn_id: turn, outcome: 'success', answer: 'final answer', ...extra });
+  const files = kind => fs.readdirSync(path.join(root, 'spool', kind), { withFileTypes: true }).filter(f => f.isFile() && f.name.endsWith('.json')).map(f => path.join(root, 'spool', kind, f.name)).sort();
+  const events = () => { try { return files('events').map(f => JSON.parse(fs.readFileSync(f))); } catch (e) { if (e.code === 'ENOENT') return []; throw e; } };
+  const restart = () => { const next = makeService(); next.sessions = JSON.parse(fs.readFileSync(next.sessionsPath)); return next; };
+  return { service, terminal, raw, evidence, files, events, restart };
+}
+
+test('offline polling advances another pane and retains a pending Stop across restart', async t => {
+  const f = await fixture(t);
+  await f.raw('wc-a', 'thread-a', 'turn-a');
+  await f.raw('wc-b', 'thread-b', 'turn-b');
+  f.terminal.set('turn-b', f.evidence('thread-b', 'turn-b'));
+  await f.service.pollStructuredHooks();
+  assert.equal(f.files('structured-hooks').length, 0, 'raw observations were retired');
+  assert.deepEqual(f.events().map(e => e.provider_turn_id), ['turn-b']);
+  const restarted = f.restart();
+  f.terminal.set('turn-a', f.evidence('thread-a', 'turn-a'));
+  await restarted.pollStructuredHooks();
+  assert.deepEqual(f.events().map(e => e.provider_turn_id).sort(), ['turn-a', 'turn-b']);
+  await restarted.pollStructuredHooks();
+  assert.equal(f.events().length, 2);
+});
+
+test('duplicate raw Stop after preparation and restart reuses original identity and evidence', async t => {
+  const f = await fixture(t);
+  const reading = { at: '2026-12-06T00:00:00.000Z', quota_bucket: 'ordinary', five_hour: { used: 75, resets_at: '2026-12-07T00:00:00.000Z' }, week: null };
+  f.terminal.set('turn-a', f.evidence('thread-a', 'turn-a', { answer: 'original final', reading }));
+  await f.raw('wc-a', 'thread-a', 'turn-a', { last_assistant_message: 'provisional' });
+  await f.service.pollStructuredHooks();
+  const [original] = f.events();
+  assert.ok(original.delivery_id);
+  assert.equal(original.provider_turn_id, 'turn-a');
+  assert.deepEqual(original.reading, reading);
+  assert.equal(original.answer, 'original final');
+  const restarted = f.restart();
+  f.terminal.set('turn-a', f.evidence('thread-a', 'turn-a', { answer: 'later text', reading: { ...reading, five_hour: { ...reading.five_hour, used: 99 } } }));
+  await f.raw('wc-a', 'thread-a', 'turn-a', { last_assistant_message: 'different provisional' });
+  await restarted.pollStructuredHooks();
+  assert.deepEqual(f.events(), [original]);
+});
+
+test('non-success receipt lookup and same-ID retry recover acceptance without another paste while relay is paused', async t => {
+  const f = await fixture(t);
+  const session = f.service.sessions['wc-a'];
+  session.accepted_submits = { receipt: { id: 'receipt', state: 'running', accepted: false, generation: 'gen-a' } };
+  session.protected_submit = { id: 'receipt', state: 'running' };
+  session.protected_submits = { receipt: { id: 'receipt', state: 'running' } };
+  session.managed_turn = { generation: 'gen-a', submit_id: 'receipt', in_flight: true, scan: { turn_id: 'turn-a' } };
+  adapter.submissionOutcome = async () => ({ id: 'receipt', state: 'aborted', consumed: true, turn_id: 'turn-a' });
+  await f.service.persistSessions();
+  f.terminal.set('turn-a', f.evidence('thread-a', 'turn-a', { outcome: 'interrupted', answer: null }));
+  await f.raw('wc-a', 'thread-a', 'turn-a');
+  await f.service.pollStructuredHooks();
+  const [completion] = f.events();
+  assert.equal(completion.provider_turn_id, 'turn-a');
+  await f.service.drainSpool('events');
+  await f.service.getSubmissionStatus('wc-a', 'receipt');
+  assert.equal(session.accepted_submits.receipt.accepted, true);
+  assert.equal(session.managed_turn.generation, 'gen-a');
+  assert.equal(session.managed_turn.genuine_ended, undefined);
+  const retry = await f.service.managedSubmit('wc-a', { submit_id: 'receipt', text: 'original message' });
+  assert.equal(retry.duplicate, true);
+  assert.equal(retry.generation, 'gen-a');
+  assert.deepEqual(f.events(), [completion]);
+});
