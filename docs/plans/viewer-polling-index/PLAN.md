@@ -249,7 +249,7 @@ persistence reads. Added the corresponding regression scenarios.
 
 ### Round 4 — 2026-12-07
 
-**Lanes:** Intent and mechanics, assigned at dispatch.
+**Lanes:** Intent (gpt / gpt-6.2-sol), mechanics (gpt / gpt-6.2-sol). Cross-family: no.
 
 **Input:** `292658cbf03f9e1d61a6a4b5b1c750504a7623a3`. **State:** reserved.
 
