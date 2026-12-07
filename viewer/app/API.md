@@ -172,7 +172,9 @@ When Personal assistant is on, a request on an eligible ordinary thread records 
 
 Researcher reports use the last assistant message from the hook or transcript, create a result card and are delivered to the starter. If the starter lead or sub-lead is no longer live, delivery goes to the current live session of that role when available; reviewer and verifier delivery remains addressed to the original starter.
 
-Machine events may carry a `reading`, including Codex `turn-ended` events; they include `usage` with a reading, `limit-hit` with `limited_until` and `error`, and `turn-failed` with `error`. A limit-ended turn never delivers a report: a future limit holds delivery until reset, while an already expired limit queues `Continue.` immediately, in both cases at the front of the queue. A failed turn releases the queue and informs the starter without delivering a partial reviewer, verifier or researcher report; a failed lead turn creates a needs card.
+Machine events may carry a `reading`, including Codex `turn-ended` events. The machine sends `usage` with a reading, `limit-hit` with `limited_until` and `error`, and `turn-failed` with `error`. Legacy limit events hold delivery until reset and queue `Continue.` at the front, or queue it immediately if the limit expired before delivery. A failed turn releases the queue and informs the starter without delivering a partial reviewer, verifier or researcher report. A failed lead turn creates a needs card.
+
+On a structured Stop pane, a verified successful answer can be reported even when ordinary quota pauses subsequent delivery. When the originating turn was interrupted by an ordinary limit, the queue gets one guarded `Continue.` at reset or on first delivery of an already expired limit. When the originating turn succeeded, the existing queue keeps its order. Stale completions can apply their own report or receipt while leaving the current turn’s queue, hold, account and failure card under its own control.
 
 A sub-lead starting a worker may pass `--effort <e>` to `wc.js session start`; the
 `POST /machine/session` start body carries it as `effort`. Other starts with effort receive
