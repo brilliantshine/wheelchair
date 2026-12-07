@@ -308,6 +308,7 @@ None.
 | T3 | Instrument production-shaped fixture and exercise integrated HTTP paths (tricky) | app-polling-index.test.js | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-5 | Scale, payload, full-list and external change checks | done |
 | T4 | Measure shared body admission and list update contention (tricky) | app-polling-admission.test.js | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-6 | Cross-path gate, settings lock and thread locks | done |
 | T5 | Preserve legacy aside values after independent verification (tricky) | polling.js, polling index HTTP fixture | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-7 | Polling index tests | done |
+| T6 | Adapt remaining Agents and Features test doubles to polling (tricky) | app-questions.test.js and app-slug.test.js | Standard | — | Questions and slug tests | pending |
 
 ## Log
 
@@ -330,3 +331,4 @@ None.
 - 2026-12-07 — Integrated compatibility: records keep an in-memory publication token for later hub commits. Polling facts use a symbol so legacy saved string fields retain their public shape. Authoritative non-list status and slug operations keep their existing lock path.
 - 2026-12-07 — Verification 1 failed on explicit legacy asides: null in lean Threads. All required targeted commands passed. Remediation 1 records the reproduction and scoped fix.
 - 2026-12-07 — T5 accepted (band: self): explicit null and absent asides match the legacy response, array projection still omits private aside seed context, and the exact mtime probe distinguishes ctime-only edits. The two integrated polling files passed all 12 tests.
+- 2026-12-07 — Verification 2 independently passed. While its pre-push run was queued, a targeted check found two remaining test doubles using the superseded list API. Cancelled the queued run for that commit and recorded Remediation 2.
