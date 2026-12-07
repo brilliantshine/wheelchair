@@ -1317,15 +1317,6 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   } else if (receipt?.id) {
     target.active_submit_id = receipt.id;
   }
-  if (next._lead_input?.protocol === 'legacy' && next._lead_input.intent === 'ordinary'
-      && !terminalReceipt && submitResult?.turn_ended !== true) {
-    target.legacy_completion_hold = {
-      submit_id: next.submit_id,
-      ...(Number.isInteger(submitResult?.turn_start_seq) ? { start_seq: submitResult.turn_start_seq } : {}),
-      ...(Number.isInteger(target.applied_turn_end_seq) ? { prior_seq: target.applied_turn_end_seq } : {}),
-      ...(target.pane_generation != null ? { pane_generation: target.pane_generation } : {}),
-    };
-  }
   if (next.peer) require('./peer-log.js').append(thread, { at: new Date().toISOString(), ...next.peer, direction: 'received', text: next.text.slice(`[wc:from ${next.peer.session}] [thread ${next.peer.thread}: ${next.peer.title}] ${next.peer.question ? `[question ${next.peer.question}] ` : ''}`.length) });
   if (!alreadyHandled && !terminalReceipt && quiet.watched(target)) target.owes_reply = true;
   if (target.role === 'designer' && target.finished && next.source === 'session') {
@@ -1383,6 +1374,14 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
     target.turn_ended = false;
     target.turn_started_at = new Date().toISOString();
     beginTurn(target, target.turn_started_at);
+    if (next._lead_input?.protocol === 'legacy' && !midTurn) {
+      target.legacy_completion_hold = {
+        submit_id: next.submit_id,
+        ...(Number.isInteger(submitResult?.turn_start_seq) ? { start_seq: submitResult.turn_start_seq } : {}),
+        ...(Number.isInteger(target.applied_turn_end_seq) ? { prior_seq: target.applied_turn_end_seq } : {}),
+        ...(target.pane_generation != null ? { pane_generation: target.pane_generation } : {}),
+      };
+    }
   }
   delete target.delivery_error;
   thread.queues ||= {};
@@ -1672,18 +1671,25 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     target.pane_generation = payload.pane_generation;
   }
   const stalePaneEvent = type !== 'ready' && payload.pane_generation != null && target.pane_generation != null && payload.pane_generation !== target.pane_generation;
-  let delayedOlderTurn = false;
+  const legacyHold = target.legacy_completion_hold;
+  const legacyId = payload.submission?.id || payload.submit_id;
+  const legacySeqFloor = Math.max(legacyHold?.start_seq ?? -Infinity, legacyHold?.prior_seq ?? -Infinity, target.min_turn_end_seq ?? -Infinity);
+  const legacyCompletion = Boolean(legacyHold && isTurnHook
+    && (!legacyId || legacyId === legacyHold.submit_id)
+    && (!payload.submission?.state || ['done', 'aborted'].includes(payload.submission.state))
+    && (!Number.isInteger(payload.turn_end_seq) || payload.turn_end_seq > legacySeqFloor)
+    && !stalePaneEvent
+    && (legacyHold.pane_generation == null || payload.pane_generation == null || payload.pane_generation === legacyHold.pane_generation)
+    && !target.active_completion_hold && !target.active_turns);
+  let delayedOlderTurn = Boolean(legacyHold && isTurnHook && !legacyCompletion);
   let endedActiveSubmission = false;
   if (target.active_submit_id) {
-    if ((matchesActiveSubmission && (payload.submission.state === 'done' || payload.submission.state === 'aborted'))
-        || (target.legacy_completion_hold?.submit_id === target.active_submit_id && turnEnded
-          && !payload.submission?.id && !payload.submit_id
-          && !target.active_completion_hold && !target.active_turns
-          && (!Number.isInteger(payload.turn_end_seq) || payload.turn_end_seq > Math.max(target.legacy_completion_hold.start_seq ?? -Infinity, target.legacy_completion_hold.prior_seq ?? -Infinity))
-          && (payload.pane_generation == null || target.legacy_completion_hold.pane_generation == null || payload.pane_generation === target.legacy_completion_hold.pane_generation))) {
+    const legacyActive = legacyHold?.submit_id === target.active_submit_id;
+    if ((legacyActive && legacyCompletion)
+        || (!legacyActive && matchesActiveSubmission && (payload.submission.state === 'done' || payload.submission.state === 'aborted'))) {
       delete target.active_submit_id;
       endedActiveSubmission = true;
-    } else if (turnEnded || ['turn-failed', 'limit-hit'].includes(type)) {
+    } else if (isTurnHook) {
       delayedOlderTurn = true;
     }
   }
@@ -1696,15 +1702,6 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   ) {
     delayedOlderTurn = true;
   }
-  const legacyHold = target.legacy_completion_hold;
-  const legacyId = payload.submission?.id || payload.submit_id;
-  const legacySeqFloor = Math.max(legacyHold?.start_seq ?? -Infinity, legacyHold?.prior_seq ?? -Infinity);
-  const legacyCompletion = Boolean(legacyHold && isTurnHook
-    && (!legacyId || legacyId === legacyHold.submit_id)
-    && (!Number.isInteger(payload.turn_end_seq) || payload.turn_end_seq > legacySeqFloor)
-    && (legacyHold.pane_generation == null || payload.pane_generation == null || payload.pane_generation === legacyHold.pane_generation)
-    && !target.active_completion_hold && !target.active_turns);
-  if (legacyHold && isTurnHook && !legacyCompletion) delayedOlderTurn = true;
   const staleTurnEnd = endedActiveSubmission ? false : staleTurnEndRaw;
   const effectiveStaleTurnEnd = staleTurnEnd || delayedOlderTurn || (leadRecovery.isProtectedLead(target) && stalePaneEvent);
   let readingsPromise = null;
@@ -1943,8 +1940,13 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       compact = true;
     }
   }
+  if (legacyCompletion && !effectiveStaleTurnEnd && type === 'limit-hit' && !limit) {
+    target.turn_ended_at = new Date().toISOString();
+    endTurn(target, target.turn_ended_at);
+    target.turn_ended = true;
+  }
   const appliedLimit = Boolean(limit && Number.isFinite(Date.parse(limit)));
-  const appliedTurnEnd = !effectiveStaleTurnEnd && (turnEnded || type === 'turn-failed' || appliedLimit);
+  const appliedTurnEnd = !effectiveStaleTurnEnd && (turnEnded || type === 'turn-failed' || (type === 'limit-hit' && legacyCompletion) || appliedLimit);
   if (Number.isInteger(target.awaiting_turn_end_seq) && appliedTurnEnd && payload.turn_end_seq === target.awaiting_turn_end_seq) {
     delete target.awaiting_turn_end_seq;
     target.min_turn_end_seq = Math.max(Number.isInteger(target.min_turn_end_seq) ? target.min_turn_end_seq : -Infinity, payload.turn_end_seq);
