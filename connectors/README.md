@@ -164,7 +164,7 @@ The service must learn when a turn finishes. A machine half provides exactly one
 a half with `hookEvent` requires the manifest's `hook.payload` (`stdin` or `last-arg`), and a
 `turnPoller` tool must have no `hook` field at all.
 
-The hook path is the same for every hook-driven tool. The tool's own config (or a launch
+The tool's own config (or a launch
 settings file) runs `machine/hook.sh <cli> <session>`. `hook.sh` needs `WHEELCHAIR_SESSION_TOKEN`
 (it exits 0 without one) and execs `machine/lib/hook-in.js` with its arguments. `hook-in.js`
 loads only the manifest and follows the manifest `hook` field:
@@ -178,6 +178,14 @@ loads only the manifest and follows the manifest `hook` field:
 It then posts through `machine/lib/hook-post.js`, which runs the connector's `hookEvent`. `hook.sh` exits 0 without a token before invoking `hook-in.js`. Without a session it exits 0 when `sessionFromEnv` is true and 1 otherwise. A tool without a manifest or without a `hook` field exits 64. A poller tool has no `hook` field. `hook.sh` keeps its path and
 arguments because account folders and tool config files of running sessions point at it, and
 it must stay bash 3.2 compatible.
+
+New supported interactive Codex starts and account-switch resumes have a separate
+structured Stop invocation on the same executable. Codex receives the declaration and
+the exact hook's trust state as launch flags. The bridge reads JSON from stdin, saves
+the observation to a private local spool, and exits successfully without waiting for a
+request. The machine admits the observation and verifies the originating rollout’s
+terminal record before it prepares a completion. Codex retains control of policy and
+trust for other hooks. Legacy Codex notify and other connectors use their existing paths.
 
 ## Hub half (`hub.js`)
 
