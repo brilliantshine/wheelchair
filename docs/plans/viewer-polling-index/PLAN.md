@@ -306,7 +306,7 @@ None.
 | T1 | Implement State polling index, freshness, and scan bounds (tricky) | State, State helpers, snapshot tests | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-4 | Snapshot tests and Check Once Built 1 | done |
 | T2 | Switch polling routes and bound authoritative list updates (tricky) | Hub, route and projection modules, Viewer router | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-2 | Existing route regression suites | in_progress |
 | T3 | Instrument production-shaped fixture and exercise integrated HTTP paths (tricky) | app-polling-index.test.js | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-5 | Scale, payload, full-list and external change checks | in_progress |
-| T4 | Measure shared body admission and list update contention (tricky) | app-polling-admission.test.js | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-6 | Cross-path gate, settings lock and thread locks | in_progress |
+| T4 | Measure shared body admission and list update contention (tricky) | app-polling-admission.test.js | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-6 | Cross-path gate, settings lock and thread locks | done |
 
 ## Log
 
@@ -320,3 +320,5 @@ None.
 - 2026-12-07 — Choice: T1, State loader: reuse the identity-checking cache loader for cold projections and track discovered file names to deduplicate delete observations.
 - 2026-12-07 — Choice: T1, State fixture: inject a small projector to verify State while routes are built separately.
 - 2026-12-07 — Integration: detach mutable startup projections, skip full-cache admission on polling misses, and confirm absence before reporting a delete from a potentially stale enumeration.
+- 2026-12-07 — T4 accepted (band: self): re-ran all three admission fixtures on the integrated scratch candidate. Peak 8 with 1 update, 1 poll and 6 full-scan reads held; the seventh full-scan read entered when the poll released. Twelve updates requested admission with only four authoritative loads until settings unlocked. Fifth thread persisted while four other thread locks were held.
+- 2026-12-07 — Choice: T4, test fault: inject one EIO at actual full-scan read entry after cross-path admission and verify both scan paths recover. Used a legacy migration for the save's previous-body read and real plan status writes for both lock checks.
