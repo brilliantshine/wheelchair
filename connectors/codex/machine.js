@@ -9,10 +9,15 @@ const { run } = require('../../machine/lib/usage-probe');
 const { DUPLICATE_HEADERS, serverLabel } = require('../../machine/lib/project-mcp');
 const { isWindowsProgram } = require('../../machine/lib/project-programs');
 const { PRIVATE_TOOLS_MARKER, PRIVATE_TOOLS_RESERVED } = require('../../machine/lib/private-secret');
+const startupComposerSince = new WeakMap();
+
 function hookReviewOverlay(pane) {
   return /Hooks need review/.test(pane) && /\b\d+ hooks? (?:is|are) new or changed\./.test(pane)
     && /Review hooks/.test(pane) && /Trust all and continue/.test(pane)
     && /Continue without trusting/.test(pane) && /esc skip/i.test(pane);
+}
+function projectTrust(session, worktree) {
+  return `projects={${JSON.stringify(worktree)}={trust_level="${session.project_lead === true ? 'untrusted' : 'trusted'}"}}`;
 }
 function classifyBucket(limitId, limitName) {
   const id = typeof limitId === 'string' ? limitId.trim() : '';
@@ -477,10 +482,15 @@ module.exports = {
     };
   },
   async launchContext(service, input, session) {
-    return { stopLaunch: await require('./stop-launch').prepareStop({ root: c.root, session: session.name, cwd: session.primary_worktree || session.worktree, env: { ...process.env, ...loginEnv(session.account_dir) } }) };
+    const cwd = session.primary_worktree || session.worktree;
+    const stopLaunch = await require('./stop-launch').prepareStop({
+      root: c.root, session: session.name, cwd, trust: projectTrust(session, cwd),
+      env: { ...process.env, ...loginEnv(session.account_dir) },
+    });
+    return { stopLaunch };
   },
   command(input, session, worktree, context) {
-    const trust = `projects={${JSON.stringify(worktree)}={trust_level="${session.project_lead === true ? 'untrusted' : 'trusted'}"}}`;
+    const trust = projectTrust(session, worktree);
     const notify = `notify=[${JSON.stringify(path.join(c.root, 'machine', 'hook.sh'))},"codex",${JSON.stringify(session.name)}]`;
     const access = ['reviewer', 'researcher'].includes(input.role) ? ['-s', 'read-only', '-a', 'never'] : session.codex_mode === 'unrestricted' && !session.project_lead ? ['--dangerously-bypass-approvals-and-sandbox'] : ['-s', 'workspace-write', '-a', 'never', '-c', 'sandbox_workspace_write.network_access=true'];
     // No startup update menu: it waits for a keypress no one sends (the tmux pane is unattended).
@@ -536,8 +546,28 @@ module.exports = {
     return { argv, warnings, redactions, ...(stop?.mode === 'structured-stop' ? { hook_transport: 'structured-stop' } : {}), loaded: [...c.loadedTools(names, context?.mcp, context?.mount, context?.replaceEntries), ...folderNames.map(extra => ({ name: extra.name, windows: !!extra.windows, wrapped: !!extra.wrapped, unity: !!extra.unity }))] };
   },
   firstMessage(input, promptPath) { const first = input.brief || input.first_message || ''; return `[wc:role] Role: ${input.role}\nRead ${promptPath} before responding: it holds your role rules and card rules. Read it again only if it is no longer in your context.\n\n${first}`; },
-  readyText(session, pane) { return !hookReviewOverlay(pane) && pane.includes('Ask Codex to do anything'); },
-  answerPrompts(session, pane) { return hookReviewOverlay(pane) ? { keys: ['Escape'] } : null; },
+  readyText(session, pane) {
+    if (hookReviewOverlay(pane) || !pane.includes('Ask Codex to do anything')) {
+      startupComposerSince.delete(session);
+      return false;
+    }
+    if (session.hook_transport !== 'structured-stop' || !['starting', 'stuck'].includes(session.status)) return true;
+    // Codex paints the composer under its initial splash before it can draw hook review.
+    const loaded = /^\s*permissions:\s+\S/m.test(pane) || /^\s+\S.* · (?:~\/|\/)\S/m.test(pane);
+    if (!loaded) {
+      startupComposerSince.delete(session);
+      return false;
+    }
+    const since = startupComposerSince.get(session);
+    if (since !== undefined) return Date.now() - since >= 400;
+    startupComposerSince.set(session, Date.now());
+    return false;
+  },
+  answerPrompts(session, pane) {
+    if (!hookReviewOverlay(pane)) return null;
+    startupComposerSince.delete(session);
+    return { keys: ['Escape'] };
+  },
   async findTranscript(session, dir) { if (!session.codex_thread_id) return null; const find = async directory => { for (const entry of await fs.promises.readdir(directory, { withFileTypes: true }).catch(() => [])) { const file = path.join(directory, entry.name); if (entry.isDirectory()) { const hit = await find(file); if (hit) return hit; } else if (entry.name.endsWith(`-${session.codex_thread_id}.jsonl`)) return file; } return null; }; return find(path.join(dir || usual(), 'sessions')); },
   hookEvent(raw) { return raw.type === 'agent-turn-complete' ? { ...raw, type: 'turn-ended' } : null; },
   usageFrom(source) { let raw = source; if (typeof raw === 'string') { try { raw = JSON.parse(raw); } catch { return null; } } const limits = raw?.payload?.rate_limits; if (!limits) return null; let five_hour = null, week = null; for (const w of [limits.primary, limits.secondary]) { if (!w || typeof w.used_percent !== 'number') continue; const v = { used: w.used_percent, resets_at: c.iso(w.resets_at) }; if (w.window_minutes === 300) five_hour = v; if (w.window_minutes === 10080) week = v; } if (!five_hour && !week) return null; const quota_bucket = classifyBucket(limits.limit_id, limits.limit_name); return { at: c.iso(raw.timestamp) || new Date().toISOString(), five_hour, week, ...(limits.plan_type ? { plan_type: limits.plan_type } : {}), ...(limits.rate_limit_reached_type != null ? { reached: true } : {}), quota_bucket }; },
