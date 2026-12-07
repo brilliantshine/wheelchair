@@ -760,3 +760,60 @@ test('rate-limit banner clears and composer enables when deadline elapses during
   await expect(page.locator('#lead-wait')).toBeHidden({ timeout: 8000 });
   expect(await page.evaluate(() => window.__chatSigCalls)).toBe(sigCallsAfterLoad);
 });
+
+test('failed Send now POST followed by unchanged 304 restores Send now without recomputing chatSig', async ({ page }) => {
+  const made = await ctx.make({ cli: 'claude' });
+  await ctx.patch(made.id, (t) => {
+    Object.assign(t.sessions[0], {
+      cli: 'claude',
+      ready: true,
+      turn_ended: false,
+      queue: [{ text: 'Queued follow-up', source: 'user', at: '2026-01-01T00:00:05.000Z' }],
+    });
+    t.queues = { [t.sessions[0].name]: t.sessions[0].queue };
+  });
+  await installChatSigCounter(page, 'Send now sentinel');
+
+  let chat304s = 0;
+  await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+    const reqHeaders = route.request().headers();
+    if (reqHeaders['if-none-match'] === '"send-now-v1"') {
+      chat304s += 1;
+      await route.fulfill({ status: 304, headers: { etag: '"send-now-v1"' }, body: '' });
+      return;
+    }
+    const response = await route.fetch();
+    const json = await response.json();
+    json.items = [{ type: 'human', text: 'Send now sentinel', at: '2026-01-01T00:00:00.000Z' }];
+    await route.fulfill({ status: 200, headers: { etag: '"send-now-v1"' }, json });
+  });
+
+  let sendStarted;
+  const sendStartedPromise = new Promise((r) => { sendStarted = r; });
+  let releaseSend;
+  const sendGate = new Promise((r) => { releaseSend = r; });
+  await page.route(`**/api/threads/${made.id}/send-now`, async (route) => {
+    sendStarted();
+    await sendGate;
+    await route.fulfill({ status: 500, json: { error: 'send-now failed' } });
+  });
+
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const sendBtn = page.locator('.send-now');
+  await expect(sendBtn).toHaveText('Send now');
+  await expect(sendBtn).toBeEnabled();
+
+  await sendBtn.click();
+  await sendStartedPromise;
+  await expect(sendBtn).toHaveText('Sending…');
+  await expect(sendBtn).toBeDisabled();
+
+  const sigCallsWhileSending = await page.evaluate(() => window.__chatSigCalls);
+  const chat304sBefore = chat304s;
+  releaseSend();
+
+  await expect.poll(() => chat304s, { timeout: 10000 }).toBeGreaterThan(chat304sBefore);
+  await expect(sendBtn).toHaveText('Send now', { timeout: 5000 });
+  await expect(sendBtn).toBeEnabled();
+  expect(await page.evaluate(() => window.__chatSigCalls)).toBe(sigCallsWhileSending);
+});
