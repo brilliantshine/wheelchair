@@ -9,7 +9,7 @@ created: 2026-12-06
 
 ## What we're building
 
-Use Codex’s structured Stop hook to report finished turns in Wheelchair sessions when the installed CLI can run it under the existing hook policy. Keep Codex’s notification command from returning an error when the Wheelchair bridge fails.
+Use Codex’s structured Stop hook to report finished turns in Wheelchair sessions when the installed CLI can run it under the existing hook policy. Make the new Stop command save its notification locally and exit successfully even when forwarding is unavailable.
 
 ## Why — the problem
 
@@ -23,7 +23,7 @@ A long-running Codex session on hearth sent 112 legacy notifications and then st
 
 ## Not doing
 
-The stalled rollout scanner and a fresh pane that never sends its first hook each have a follow-up.
+The stalled rollout scanner and a fresh pane that never sends its first hook each have a follow-up. Legacy notify delivery for already-running or older CLI panes stays on its existing path.
 
 ## Constraints
 
