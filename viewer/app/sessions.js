@@ -706,13 +706,14 @@ function session(thread, name) {
   return found;
 }
 
-async function enqueue(hub, thread, name, text, source = 'app', first = false, { save = true, deliver: deliverNow = true, quiet: quietTag, about, autoGroup = false, restartContext = false, onEnqueued } = {}) {
+async function enqueue(hub, thread, name, text, source = 'app', first = false, { save = true, deliver: deliverNow = true, quiet: quietTag, about, autoGroup = false, restartContext = false, onEnqueued, followThrough: tracked } = {}) {
   const target = session(thread, name);
   if (require('./handoff.js').frozen(hub, thread)) return target;
   target.queue ||= [];
   thread.queues ||= {};
   const message = { id: crypto.randomUUID(), text, source, at: new Date().toISOString(), ...(quietTag ? { quiet: quietTag } : {}), ...(about ? { about } : {}), ...(autoGroup === true ? { auto_group: true } : {}), ...(restartContext === true ? { restart_context: true } : {}) };
   onEnqueued?.(message);
+  if (tracked) followThrough.prepare(message, { ...tracked, kind: tracked.first ? 'first' : 'card' });
   followThrough.continuation(thread, target, message);
   // The thread list orders threads by when the user last wrote or pressed a card in them (see threads.js press), not by any activity.
   if (source === 'user') thread.user_at = message.at;

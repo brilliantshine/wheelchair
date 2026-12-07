@@ -14,6 +14,7 @@
 
 const crypto = require('node:crypto');
 const { special } = require('./assistant.js');
+const { appError } = require('./state.js');
 
 const MARKER = '[wc:follow-through]';
 const CONTEXT = '[wc:context follow-through]';
@@ -123,6 +124,18 @@ function verifyReceipt(thread, sessionName, { id, proof } = {}) {
   return given.length === saved.length && crypto.timingSafeEqual(given, saved) ? record : null;
 }
 
+// For an operation that names a record: the live owner may act on a confirmed record, and a
+// pending one needs its proof. No mutation, so a refused operation activates nothing.
+function claim(thread, sessionName, { id, proof } = {}) {
+  const lead = liveLead(thread);
+  const record = typeof id === 'string' ? find(thread, id) : null;
+  if (!record || !lead || lead.name !== sessionName || record.lead !== sessionName || !eligible(thread, lead)) {
+    throw appError(409, 'this lead does not hold that request');
+  }
+  if (record.state === 'pending' && !verifyReceipt(thread, sessionName, { id, proof })) throw appError(409, 'delivery is not confirmed yet');
+  return record;
+}
+
 function confirm(hub, thread, record, by = 'receipt') {
   if (record.state !== 'pending') return record;
   record.state = 'confirmed';
@@ -186,6 +199,14 @@ function transfer(thread, name) {
   for (const record of records(thread)) {
     if (!open(record) || record.lead === name) continue;
     if ((thread.sessions || []).some((item) => item.name === record.lead && item.live)) continue;
+    // Its queued continuation goes with the old lead; the guarded path decides again.
+    for (const session of thread.sessions || []) {
+      const entry = session.queue?.find((item) => item.id === record.recovery_id);
+      if (!entry) continue;
+      drop(thread, entry);
+      session.queue = session.queue.filter((item) => item !== entry);
+      if (thread.queues) thread.queues[session.name] = session.queue;
+    }
     record.lead = name;
     record.ended_at ||= new Date().toISOString();
     delete record.proof;
@@ -354,7 +375,7 @@ function busy(thread) {
 }
 
 module.exports = {
-  CONTEXT, MARKER, SOURCE, actionable, addWait, boundary, busy, check, confirm, continuation, delivered, dispose, drop,
-  eligible, find, firstRecord, interrupt, mayDispatch, needsCheck, prepare, reserve, restartContext,
+  CONTEXT, MARKER, SOURCE, actionable, addWait, boundary, busy, check, claim, confirm, continuation, delivered, dispose, drop,
+  eligible, find, firstRecord, interrupt, mayDispatch, needsCheck, prepare, records, reserve, restartContext,
   settle, strip, trailer, transfer, verifyReceipt, waitActive, wake,
 };

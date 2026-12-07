@@ -211,6 +211,36 @@ test('overlapping Send now inputs keep separate records and reconcile read-only'
   assert.match(f.recoveries()[0], /inspect read-only first[\s\S]*Change A/);
 });
 
+test('an operation claim needs proof only while pending and never activates by itself', async () => {
+  const f = await fixture();
+  f.evidence = false;
+  await f.say('Check the log');
+  const proof = receipt(f.submits[0]);
+  await f.change((thread) => {
+    assert.throws(() => follow.claim(thread, LEAD, { id: proof.id }), /not confirmed/);
+    assert.throws(() => follow.claim(thread, `${LEAD}-2`, proof), /does not hold/);
+    const record = follow.claim(thread, LEAD, proof);
+    assert.equal(record.state, 'pending');
+    follow.confirm(f.hub, thread, record);
+    assert.equal(follow.claim(thread, LEAD, { id: proof.id }), record);
+  });
+});
+
+test('transfer withdraws the old lead\'s unattempted continuation and keeps its attempt', async () => {
+  const f = await fixture();
+  await f.say('Tidy the list');
+  await f.end();
+  f.fail = true;
+  await f.tick();
+  await f.change((thread, lead) => {
+    delete lead.queue[0].submit_id;
+    lead.live = false;
+    follow.transfer(thread, `${LEAD}-2`);
+    assert.deepEqual(lead.queue, []);
+    assert.deepEqual([follow.records(thread)[0].budget, follow.records(thread)[0].recovery_id], [1, undefined]);
+  });
+});
+
 test('a replacement lead resumes with the same budget and a stale lead is refused', async () => {
   const f = await fixture();
   await f.say('Finish the guide');
@@ -239,6 +269,10 @@ test('prepared card decisions are tracked and passive or ineligible input is not
   await f.end();
   await enqueue('[card c1] picked: Fix it', 'card', { onEnqueued: (entry) => follow.prepare(entry, { card_id: 'c1', choice: 'Fix it' }) });
   assert.deepEqual((await f.records()).map((item) => [item.kind, item.card_id, item.choice]), [['card', 'c1', 'Fix it']]);
+
+  await f.end();
+  await enqueue('[wc:context stub] Saved idea', 'context', { followThrough: { first: true } });
+  assert.equal(follow.firstRecord(await f.read()).text, '[wc:context stub] Saved idea');
 
   const special = await fixture({ package: { items: [] } });
   await special.say('Coordinate');
