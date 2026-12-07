@@ -164,6 +164,8 @@ Update the Codex recovery entry and index link in `docs/guide/threads.md` and `d
 
 ### Round 7 — 2026-12-06
 
+**Lanes:** Intent, Gemini / gemini-4-neon. Mechanics, GPT / gpt-6.2-sol. Cross-family: yes.
+
 **Changed since the previous round:** The user chose the scanner first. Review the reduced Spec as a whole. The two scanner changes and documentation remain. The structured hook and new delivery design move to a follow-up.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
