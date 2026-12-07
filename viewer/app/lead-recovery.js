@@ -269,8 +269,23 @@ async function handleDowngradeEvent(hub, thread, target, payload, receivedAt) {
       turn_generation: payload.generation ?? null,
       at: receivedAt,
     };
-    // A recovered limit owns reset; absent a verified limit there is no quota action.
-    if (!payload.reading?.limited_until || payload.recovered) return false;
+    const limit = payload.reading?.limited_until;
+    // A recovered limit owns reset. A completed turn can only pause subsequent work.
+    if (!payload.quota_interrupted || !(Date.parse(limit) > Date.now()) || payload.recovered || target.switching) return false;
+    if (target.pane_generation == null) target.pane_generation = evidence.generation;
+    await beginHold(hub, thread, target, {
+      source: evidence.account,
+      since: payload.reading.at,
+      generation: evidence.generation,
+      effort,
+      retryAt: null,
+      reassessDestination: false,
+    });
+    if (!target.recovery.attempt) {
+      target.limited_until = limit;
+      target.limit_resume = true;
+    }
+    return true;
   }
 
   if (target.switching) {
@@ -465,6 +480,7 @@ async function reconcileReady(hub, thread, target, outcome, helpers = {}) {
   const effort = attempt ? attempt.effort : (rec ? rec.effort : (target.effort ?? null));
   const sourceGeneration = attempt?.source_generation ?? target.switching?.source_generation ?? rec?.source_generation ?? null;
   const reassess = Boolean(rec?.reassess_destination);
+  const suppressCarryOn = helpers.suppressCarryOn || target.limit_resume === false;
 
   target.completed_switch_ids = [...target.completed_switch_ids, switchId].slice(-20);
 
@@ -519,6 +535,7 @@ async function reconcileReady(hub, thread, target, outcome, helpers = {}) {
   delete target.managed_turn_guard;
   delete target.managed_turn_generation;
   delete target.limited_until;
+  delete target.limit_resume;
   delete target.recovery;
   delete target.quiet_check_at;
 
@@ -529,7 +546,7 @@ async function reconcileReady(hub, thread, target, outcome, helpers = {}) {
     delete target.pending_submit_reconcile;
   }
 
-  if (helpers.enqueue) {
+  if (helpers.enqueue && !suppressCarryOn) {
     const text = continuationText({ from, to, model: restoredModel, effort: restoredEffort, reassess });
     await helpers.enqueue(hub, thread, target.name, text, 'app', true, { save: false, deliver: false });
   }
