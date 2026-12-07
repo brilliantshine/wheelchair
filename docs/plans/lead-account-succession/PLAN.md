@@ -300,3 +300,4 @@ Show the succession links in order with the current lead on the right and earlie
 - 2026-12-07 The original prerequisite thread was archived. Track Durable lead message delivery (thread `270b86cb6061`) and keep review paused until [PR #344](https://github.com/brilliantshine/wheelchair/pull/344) merges into `main`.
 - 2026-12-07 PR #344 merged as `cee63a8aa`. Resumed review against the landed receipt and completion rules. Review identified a provider scope choice because Pi/OpenRouter uses legacy delivery.
 - 2026-12-07 Collin chose to start with providers that support durable receipts. The remaining launch and delivery checks are listed in Check Once Built.
+- Capped review candidate `993ee358e8d71fd4812ada451a18b129ea99f972`: automatic succession between receipt-capable accounts, same-thread context and queue, and linked leads in Agents. Carry CW1 and CW2 into build verification. Pending **Move to build** or **Pause here** decision.
