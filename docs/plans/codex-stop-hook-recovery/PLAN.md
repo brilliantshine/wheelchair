@@ -376,6 +376,8 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 
 ### Round 19 — 2026-12-06
 
+**Lanes:** Intent, GPT / gpt-6.2-sol. Mechanics, GPT / gpt-6.2-sol. Cross-family: no.
+
 **Changed since the previous round:** Collin narrowed this PR to the structured Stop path. Preserve legacy delivery. Check that terminal error handling distinguishes reserve exhaustion and that a same-ID retry can preserve acceptance without settling a structured non-success turn before Stop.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
