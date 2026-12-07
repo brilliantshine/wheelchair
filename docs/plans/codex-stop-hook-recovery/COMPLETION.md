@@ -105,3 +105,7 @@ The verifier checked `52d3f8ed67a6cabef558df9d50bf12496f95e2ba`. Its prescribed 
 - The API contract describes the ordinary-limit abort exception and guarded startup resume. Guide citations and the committed whitespace check were refreshed.
 
 The targeted machine remediation run passed 65 tests. The targeted hub remediation run passed 67 tests. The installed sandboxed service replay again passed interactive first binding, two same-turn Stop calls delivering one final answer, and account-switch resume. No rare paths were accepted.
+
+### Verification 2
+
+The verifier checked `bf29575cf010cfa3bb5d4eabeeb40a3930a3b523`. Its 327 prescribed and focused tests passed. Two independent reproductions found a pending Stop could be dropped when a different Stop first bound the rollout, and an in-flight receipt lookup could overwrite a terminal acknowledgement. Those reproductions and the 59 machine remediation tests now pass. The receipt and guarded-submit route descriptions document when acknowledgement and scanner enrollment apply. [REMEDIATION-2.md](REMEDIATION-2.md)
