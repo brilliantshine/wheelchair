@@ -567,7 +567,7 @@ created: 2026-12-06
 
 ### Round 38 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 37:** Preserve legacy event application during enrollment, resume Claude prompt observation after restart, release expired private ownership on proven no-effect, and guard compaction writes.
 
