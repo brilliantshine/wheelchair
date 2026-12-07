@@ -113,3 +113,9 @@ The verifier checked `bf29575cf010cfa3bb5d4eabeeb40a3930a3b523`. Its 327 prescri
 ### Verification 3
 
 The verifier checked `25cc2fa7e007102debf4700d95760b75e958d964`. The pending-binding and receipt-acknowledgement probes passed, including a restart with two already-pending Stop observations. The installed CLI checks passed, along with 329 prescribed and focused tests and 92 adjacent launch and switch tests. The existing project-tools argv fixtures expected a legacy hook even without an explicit launch selection. They now exercise the ordinary tool-only command and both approved hook modes, and check argument order and redaction after the change. The targeted run passed 32 tests. [REMEDIATION-3.md](REMEDIATION-3.md)
+
+### Verification 4
+
+The independent verifier checked `e0e8f011607fcbf1de91cf033aaa5b5afa6a5117` and passed S1–S3 and all seven Check Once Built rows. S1 passed 202 tests, S2 passed 84, and the focused Stop checks passed 35. Isolated Codex 0.172.0 confirmed interactive start, resume, and one completion from two Stops on the same turn. [Verifier report](/tmp/wc-stop-build.wjI4G9/verify-4-result.md)
+
+The full suite on that commit found two additional regressions. The stale legacy turn-end event can again clear the existing failure card and wait for a newer turn end before releasing queued work. The version probe is now recorded separately by the project keys test, which checks that it receives none of the selected or held-back fixture keys. The fixed scratch tree passed 185 viewer tests and 35 machine launch tests. The all-diagram Chromium check also timed out during the full run and passed in isolation at both the comparison and reviewed commits. [REMEDIATION-4.md](REMEDIATION-4.md)
