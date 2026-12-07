@@ -769,7 +769,12 @@ async function settleExpiredLimit(hub, thread, target, { deliver: deliverNow = f
   const resume = target.limit_resume !== false;
   delete target.limit_resume;
   if (resume) await enqueue(hub, thread, target.name, 'Continue.', 'app', true, { save: true, deliver: deliverNow });
-  else { await hub.save(thread); if (deliverNow) await deliver(hub, thread, target); }
+  else {
+    // The held turn completed, so no later turn end will look at earlier unfinished requests.
+    if (target.role === 'lead') followThrough.wake(hub, thread);
+    await hub.save(thread);
+    if (deliverNow) await deliver(hub, thread, target);
+  }
   return true;
 }
 
@@ -1362,6 +1367,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     if (releaseCompletedLimit) {
       delete target.limited_until;
       delete target.limit_resume;
+      if (target.role === 'lead') followThrough.wake(hub, thread);
     }
     if (target.switching && (target.switching.protected || target.recovery?.attempt?.id === target.switching.id)) {
       await leadRecovery.reconcileReady(hub, thread, target, payload, { applyProjectTools, enqueue, suppressCarryOn: releaseCompletedLimit });
@@ -1501,6 +1507,9 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
         : payload.interrupted ? 'stopped' : null;
     if (reason) followThrough.interrupt(thread, target, reason);
     else if (!stalePaneEvent) followThrough.boundary(hub, thread, target);
+    // A completed turn whose hold had already lapsed leaves the expiry sweep nothing to clear.
+    if (reason === 'limit' && structured && turnEnded && payload.quota_interrupted !== true && !payload.interrupted
+      && !target.limited_until && !target.recovery) followThrough.wake(hub, thread);
   }
   if (appliedTurnEnd) {
     if ((recovered || target.managed_turn_guard || target.managed_turn_generation || isValidGeneration(payload.generation)) && Number.isInteger(payload.turn_end_seq)) {
