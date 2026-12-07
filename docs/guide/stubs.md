@@ -6,13 +6,13 @@ A stub is a saved starting point for another thread. It waits until you open it.
 
 A follow-up becomes a stub when it needs its own thread, such as a new idea during a build, a split-off feature or a later problem. Its summary carries the request, what the original thread learned, and links to relevant plans and pull requests, proposals to merge changes. The stub's own lead does not start just because the stub was created. When a lead creates a stub in a project with groups, it can place the stub in a fitting group right away. If it is left ungrouped, its own lead tries to place it when opened.
 
-Source: `protocol/app/lead.md:1268`, `protocol/app/lead.md:201`, `protocol/app/lead.md:1248`, `protocol/app/lead.md:1251`, `protocol/app/lead.md:1255`, `viewer/app/threads.js:126-128`
+Source: `protocol/app/lead.md:1272`, `protocol/app/lead.md:201`, `protocol/app/lead.md:1252`, `protocol/app/lead.md:1255`, `protocol/app/lead.md:1259`, `viewer/app/threads.js:126-128`
 
 ### How do I start a thread about something left out?
 
 Press **Start a thread about it** on an item in the done card, the box reporting finished work, then open the resulting stub when you want to start. A follow-up needing its parent thread's unmerged work can wait for the parent, or you can choose to start it now.
 
-Source: `protocol/app/lead.md:727`, `protocol/app/lead.md:1253`, `viewer/app/threads.js:297`, `viewer/pages/thread.js:316`, `viewer/pages/thread.js:1299`
+Source: `protocol/app/lead.md:731`, `protocol/app/lead.md:1257`, `viewer/app/threads.js:297`, `viewer/pages/thread.js:316`, `viewer/pages/thread.js:1299`
 
 ### Can I save an idea without starting work?
 
@@ -34,4 +34,4 @@ Source: `viewer/pages/thread.js:1170`, `viewer/pages/thread.js:1190-1191`, `view
 
 Partly. A two-part plan with deferred items creates a follow-up stub after done. A proof of concept lists deferred items on the done card but creates no automatic follow-up; use **Start a thread about it** if you want one. See [plan modes](plan-modes.md).
 
-Source: `protocol/app/lead.md:732`, `protocol/app/lead.md:738`
+Source: `protocol/app/lead.md:736`, `protocol/app/lead.md:742`

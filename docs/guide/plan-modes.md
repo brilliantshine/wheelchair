@@ -12,13 +12,13 @@ Source: `protocol/app/lead.md:249`, `protocol/app/lead.md:252`, `protocol/app/le
 
 The Deferred list records hardening left out of a lighter-mode build, with evidence and notes for later. A card, a box in the thread with buttons, shows the list as it changes. It is labelled **Saved for the follow-up** in two-part mode and **Skipped for this proof of concept** in proof-of-concept mode; its hint explains that the items go into a new thread or are accepted as risks. Review or verification can add suitable hardening; failed required validation and items you pulled back cannot be deferred.
 
-Source: `viewer/pages/thread.js:2453`, `viewer/pages/thread.js:2455`, `protocol/app/lead.md:350`, `protocol/app/lead.md:353`, `protocol/app/lead.md:453`, `protocol/app/lead.md:706`
+Source: `viewer/pages/thread.js:2453`, `viewer/pages/thread.js:2455`, `protocol/app/lead.md:350`, `protocol/app/lead.md:353`, `protocol/app/lead.md:453`, `protocol/app/lead.md:710`
 
 ### Can I pull a deferred item back into the build?
 
 Yes. Remove it from the Deferred card before **Start building** is accepted and it goes into the specification, the agreed description of the work. During review it takes effect after the current round is assessed; after you press **Start building** and it is accepted, the list is fixed.
 
-Source: `protocol/app/lead.md:358`, `protocol/app/lead.md:359`, `protocol/app/lead.md:363`, `protocol/app/lead.md:377`, `protocol/app/lead.md:675`
+Source: `protocol/app/lead.md:358`, `protocol/app/lead.md:359`, `protocol/app/lead.md:363`, `protocol/app/lead.md:377`, `protocol/app/lead.md:679`
 
 ### Can I change the plan mode?
 
@@ -30,4 +30,4 @@ Source: `protocol/app/lead.md:338`, `protocol/app/lead.md:340`, `protocol/app/le
 
 Two-part creates a follow-up stub, a saved starting point for another thread, if items remain; proof of concept lists them on the done card, the box reporting finished work, without creating a follow-up automatically. You can start a thread about an item yourself. See [stubs](stubs.md).
 
-Source: `protocol/app/lead.md:732`, `protocol/app/lead.md:738`
+Source: `protocol/app/lead.md:736`, `protocol/app/lead.md:742`

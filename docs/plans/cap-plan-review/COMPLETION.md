@@ -11,10 +11,10 @@ verified-by: []
 
 | Spec item | Origin | Implemented at (file:line) | Validated by |
 |-----------|--------|----------------------------|--------------|
-| S1. Eight rounds total | this run | `protocol/app/lead.md:382-408`, `protocol/app/lead.md:558-581`, `protocol/app/lead.md:1432-1493` | Protocol tripwires and interrupted, legacy, and eighth-round walkthroughs. |
+| S1. Eight rounds total | this run | `protocol/app/lead.md:382-408`, `protocol/app/lead.md:562-585`, `protocol/app/lead.md:1443-1514` | Protocol tripwires and interrupted, legacy, and eighth-round walkthroughs. |
 | S2. Review what changed | this run | `protocol/app/lead.md:433-447`, `protocol/app/reviewer.md:39-50`, `protocol/templates/PLAN.md:102-104` | Protocol tripwires and template render with the last-completed input across an abandoned round. |
 | S3. Route implementation checks to build | this run | `protocol/app/realism.md:30-40`, `protocol/app/lead.md:473`, `protocol/app/sub-lead.md:78-89`, `protocol/app/sub-lead.md:279-290`, `protocol/templates/PLAN.md:72-81` | Realism boundary and Skip walkthroughs, render, and protocol tripwires. |
-| S4. Finish review at the cap | this run | `protocol/app/lead.md:492-513`, `protocol/app/lead.md:583-681`, `protocol/app/lead.md:1364-1493` | Normal and capped walkthroughs, isolated Ready and card-replay checks, and protocol tripwires. |
+| S4. Finish review at the cap | this run | `protocol/app/lead.md:492-513`, `protocol/app/lead.md:587-685`, `protocol/app/lead.md:1368-1514` | Normal and capped walkthroughs, isolated Ready and card-replay checks, and protocol tripwires. |
 | S5. Guide and targeted checks | this run | `docs/guide/review-and-verification.md:5`, `docs/guide/README.md:32`, `viewer/test/protocol-rules.test.js:257` | Targeted tests, source citations, and rendered Markdown review. |
 
 ## Deviations from plan
@@ -159,3 +159,18 @@ Keep it here: restart context showed an answered decision before the original re
 ```
 
 Controlled role walkthroughs covered both pending presses, already committed responses, a pending discussion follow-up, and a stale soft check-in at the cap. The protocol tests passed 63 of 63 and whitespace checks passed. The reviewer and lead decisions in these scenarios were not executed live.
+
+## Remediation 3
+
+The third independent check confirmed the repaired paths for newly issued cards. It reproduced gaps with legacy cards that lacked a receipt and with interrupted split or discussion follow-ups.
+
+The lead uses restart card history to recover an applicable legacy review decision. An answered marker still waits for its actual press. For a split, the lead commits the decision and pending handoff before posting the stub. Restart reuses a matching stub and child already shown in context. For a discussion, the Decision Log is the single authority for the committed decision and its unsettled follow-up. Restart restores that follow-up before resuming review.
+
+The isolated app run exited 0. Its final two lines demonstrate the restart context used to recover each side effect.
+
+```text
+Split handoff: restart before posting showed no stub. After posting and before simulated receipt save, the next restart context showed one matching stub with its existing child ID.
+Discussion follow-up: restart context exposed the answered check-in and the one existing follow-up question for receipt recovery.
+```
+
+The legacy decision case used both queued presses from Remediation 2 with no plan receipt. The split and discussion traces simulated crashes on either side of posting. The actual hub supplied existing card identities, and the role decisions were walked through. All 63 protocol tests passed. The renderer and whitespace checks also passed.
