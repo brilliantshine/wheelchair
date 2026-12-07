@@ -2124,3 +2124,60 @@ test('synthetic long thread measures legacy identity, compact identity and actua
   assert.equal((await request(true, 'gzip', compact.headers.etag)).status, 200);
   assert.equal((await request(true, 'identity', legacy.headers.etag)).status, 200);
 });
+
+test('compact assistant discovery and warm notice deltas are independent of the chat window', async () => {
+  const { PassThrough } = require('node:stream');
+  const { handle } = require('../app/routes.js');
+  const { ChatResponseCache, conditionalChat } = require('../app/chat-cache.js');
+  const { createNoticeIndex } = require('../app/assistant-notices.js');
+  const cache = new ChatResponseCache();
+  const index = createNoticeIndex();
+  const thread = deepFreeze({ id: 'asst-notices', assistant: true, machine: 'hub', cards: [], pinned: {}, sessions: [{ name: 'notice-lead', role: 'lead', live: true, cli: 'claude' }] });
+  const original = Array.from({ length: 51 }, (_, n) => ({
+    type: 'notice', id: `notice-${n}`, at: new Date(Date.UTC(2025, 0, 1) + n * 1000).toISOString(), text: `Notice body ${n}`,
+  }));
+  index.seed([{ id: 'source-thread', _assistant_notices: original }]);
+  const line = (text) => JSON.stringify({ type: 'user', timestamp: '2026-01-01T12:00:00.000Z', origin: { kind: 'human' }, message: { content: text } }) + '\n';
+  let raw = Array.from({ length: 60 }, (_, n) => line('Chat body ' + n)).join('');
+  const hub = {
+    assistantNotices: index,
+    state: { settings: async () => ({ assistant: 'on' }) },
+    threadSnapshot: async () => thread,
+    conditionalChat: (id, options) => conditionalChat(hub, id, { ...options, cache }),
+    async call(_machine, route) {
+      const { searchParams } = new URL(route, 'http://127.0.0.1');
+      const known = searchParams.get('known'), end = Buffer.byteLength(raw), gen = 'notice-fixture';
+      if (known === `${gen}:${end}`) return { unchanged: true, gen, end };
+      const start = searchParams.has('tail') ? Number(searchParams.get('offset')) : 0;
+      return { data: Buffer.from(raw).subarray(start).toString(), gen, end, start };
+    },
+  };
+  async function request(query = '') {
+    const req = Object.assign(new PassThrough(), { method: 'GET', headers: {} });
+    req.end();
+    let status, json;
+    const res = { writeHead(code) { status = code; }, end(body) { json = JSON.parse(body); } };
+    await handle(hub, req, res, new URL('http://127.0.0.1/wheelchair/api/threads/asst-notices/chat?compact=1' + query));
+    assert.equal(status, 200);
+    return json;
+  }
+  const first = await request();
+  assert.equal(first.page.rows.length, 50);
+  assert.equal(first.page.rows.some((row) => row.item.type === 'notice'), false);
+  assert.equal(first.notices, undefined);
+  const discovery = await request('&notice_page=start');
+  assert.equal(discovery.notices.length, 50);
+  assert.equal(discovery.notices[0].id, 'notice-0');
+  assert.deepEqual((await request('&notice_page=' + encodeURIComponent(discovery.next))).notices.map((notice) => notice.id), ['notice-50']);
+  const since = '&notice_since=' + encodeURIComponent(first.notice_revision);
+  raw += line('Synthetic warm append');
+  const next = await request();
+  assert.equal(next.page.rows.at(-1).item.text, 'Synthetic warm append');
+  assert.equal(next.notice_revision, first.notice_revision);
+  assert.deepEqual((await request(since)).notices, []);
+  index.onThreadWrite({ id: 'source-thread', _assistant_notices: [...original.slice(1), { ...original[0], id: 'backdated', at: '2024-01-01T00:00:00.000Z' }] });
+  const delta = await request(since);
+  assert.deepEqual(delta.notices.map((notice) => notice.id), ['backdated']);
+  assert.deepEqual(delta.removed, ['notice-0']);
+  assert.equal(delta.reset, false);
+});
