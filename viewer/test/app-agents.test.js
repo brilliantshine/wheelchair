@@ -331,5 +331,6 @@ test('succession positions preserve handoffs, restart attribution and compact pr
   const compact = require('../app/polling.js').projectThread(record);
   assert.deepEqual(buildAgents([compact], {}, accounts)[0].succession, result.succession);
   const fallback = tree([lead({ name: 'live', created_at: '1' }), lead({ name: 'dead', created_at: '2', live: false })]);
-  assert.equal(fallback.session.name, 'live');
+  // Without handoff edges the root stays today's rule: the newest lead, live or not.
+  assert.equal(fallback.session.name, 'dead');
 });
