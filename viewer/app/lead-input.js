@@ -100,13 +100,22 @@ function hasUnresolvedEnrolledReceipt(thread, session) {
   );
 }
 
-// Only a confirmed, persisted stop retires an already accepted legacy turn.
-// Receipts and enrolled turns have their own reconciliation and remain untouched.
+// A confirmed stop settles the accepted legacy hold and proven unsent attempts.
+// Ambiguous reservations and enrolled turns retain their own reconciliation.
 function retireStoppedLegacyHold(session) {
   if (session?.role !== 'lead' || session.live !== false || !session.ended_at
-      || !['stopped', 'ended'].includes(session.status) || !session.legacy_completion_hold) return false;
-  delete session.legacy_completion_hold;
-  return true;
+      || !['stopped', 'ended'].includes(session.status)) return false;
+  let changed = false;
+  if (session.legacy_completion_hold) {
+    delete session.legacy_completion_hold;
+    changed = true;
+  }
+  for (const entry of session.queue || []) {
+    if (entry?._lead_input?.protocol !== 'legacy' || entry._lead_input.state !== 'no_effect') continue;
+    clearEntryReservation(entry, { preservePriority: true });
+    changed = true;
+  }
+  return changed;
 }
 
 function hasUnsettledCompletionHold(thread, session) {
