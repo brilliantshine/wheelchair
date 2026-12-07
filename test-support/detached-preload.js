@@ -115,11 +115,116 @@ if (registryDir && !isWatchdog && !globalThis.__wheelchairDetachedPreloadInstall
     return { opts, argList: Array.isArray(args) ? args : [], hasArgsSlot };
   }
 
+  function probeExecutable(filePath) {
+    let stat;
+    try {
+      stat = fs.statSync(filePath);
+    } catch (err) {
+      const code = err && err.code;
+      if (code === 'ENOENT' || code === 'ENOTDIR') return 'missing';
+      return 'inconclusive';
+    }
+    if (!stat.isFile()) return 'non-executable';
+    try {
+      fs.accessSync(filePath, fs.constants.X_OK);
+      return 'executable';
+    } catch (err) {
+      const code = err && err.code;
+      if (code === 'EACCES' || code === 'ENOENT' || code === 'ENOTDIR') return 'non-executable';
+      return 'inconclusive';
+    }
+  }
+
+  function resolveCwd(opts) {
+    if (opts.cwd === undefined || opts.cwd === null) return { ok: true, cwd: process.cwd() };
+    if (typeof opts.cwd === 'string') return { ok: true, cwd: opts.cwd || process.cwd() };
+    if (Buffer.isBuffer(opts.cwd)) return { ok: true, cwd: opts.cwd.toString() || process.cwd() };
+    if (opts.cwd instanceof URL) {
+      try {
+        return { ok: true, cwd: require('node:url').fileURLToPath(opts.cwd) };
+      } catch {
+        return { ok: false, invalid: true };
+      }
+    }
+    return { ok: false, invalid: true };
+  }
+
+  function resolveRawSearchPath(opts) {
+    try {
+      if (opts.env === undefined || opts.env === null) {
+        return { ok: true, searchPath: process.env.PATH === undefined ? '/bin:/usr/bin' : String(process.env.PATH) };
+      }
+      if (typeof opts.env !== 'object' || Array.isArray(opts.env)) {
+        return { ok: false };
+      }
+      if (!Object.prototype.hasOwnProperty.call(opts.env, 'PATH')) {
+        return { ok: true, searchPath: '/bin:/usr/bin' };
+      }
+      const rawPath = opts.env.PATH;
+      if (rawPath === undefined) {
+        return { ok: true, searchPath: '/bin:/usr/bin' };
+      }
+      if (typeof rawPath !== 'string') {
+        return { ok: false };
+      }
+      return { ok: true, searchPath: rawPath };
+    } catch {
+      return { ok: false };
+    }
+  }
+
+  function classifySpawnTarget(command, opts) {
+    if (typeof command !== 'string' || command.length === 0) return 'native';
+    if (opts.shell !== undefined && opts.shell !== null && typeof opts.shell !== 'boolean' && typeof opts.shell !== 'string') {
+      return 'native';
+    }
+    const cwdInfo = resolveCwd(opts);
+    if (!cwdInfo.ok) {
+      return cwdInfo.invalid ? 'native' : 'gate';
+    }
+    const cwd = cwdInfo.cwd;
+
+    if (opts.uid !== undefined && opts.uid !== null) return 'gate';
+    if (opts.gid !== undefined && opts.gid !== null) return 'gate';
+
+    const pathInfo = resolveRawSearchPath(opts);
+    if (!pathInfo.ok) return 'gate';
+
+    const defaultShell = process.platform === 'android' ? '/system/bin/sh' : '/bin/sh';
+    const target = typeof opts.shell === 'string' && opts.shell.length > 0
+      ? opts.shell
+      : (opts.shell === true ? defaultShell : command);
+
+    if (target.includes('/') || (path.sep !== '/' && target.includes(path.sep))) {
+      const candidate = path.isAbsolute(target) ? target : path.resolve(cwd, target);
+      const probe = probeExecutable(candidate);
+      return (probe === 'missing' || probe === 'non-executable') ? 'native' : 'gate';
+    }
+
+    for (const entry of pathInfo.searchPath.split(path.delimiter)) {
+      const dir = entry === ''
+        ? cwd
+        : (path.isAbsolute(entry) ? entry : path.resolve(cwd, entry));
+      const probe = probeExecutable(path.join(dir, target));
+      if (probe === 'executable' || probe === 'inconclusive') {
+        return 'gate';
+      }
+    }
+    return 'native';
+  }
+
   const origSpawn = cp.spawn;
   cp.spawn = function wrappedSpawn(command, args, options) {
     const resolved = resolveDetachedCall(args, options);
     if (!resolved) {
       return origSpawn.apply(this, arguments);
+    }
+    if (classifySpawnTarget(command, resolved.opts) === 'native') {
+      const child = origSpawn.apply(this, arguments);
+      if (child && Number.isInteger(child.pid) && child.pid > 0) {
+        return registerAndRelease(child, command, 'detached-spawn', null, null);
+      }
+      return child;
     }
     const { opts, argList } = resolved;
     const gateFile = nextGateFile();
