@@ -92,7 +92,9 @@ The role protocol owns this behavior. Use existing card types and fields. No hub
 
 ### Round 2 — 2026-12-06
 
-**Lanes:** pending start.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics), cross-family: yes.
+
+**Input:** `3ba2e6096`.
 
 **Changed since Round 1:** S1 records reservations, round completion and preparation evidence. S2 identifies the completed-round baseline. S3 assigns integrated build checks. S4 adds current-candidate approval handling and an exit for material redesign. S5 adds rendered-output inspection.
 
