@@ -221,3 +221,27 @@ All 82 integrated machine receipt, source bridge, Hub admission, delivery and li
 GPT `gpt-6.2-sol` checked `338a6ba7`. Gemini was unavailable and the duplicate fallback was stopped. The required counted restart and replay checks and the three preceding repairs passed. Independent verification reproduced a receipt-capable machine permission opened against the old Hub and dismissed after Hub upgrade. The upgraded Hub stages the exact clear and keeps the unanswered Needs card. Enrollment returns 409. [Remediation 8](REMEDIATION-8.md)
 
 Two implementation investigations found the old Hub stores a generic delivery ID separately from its unscoped Needs card. The old Hub can also accept a later prompt with no delivery ID. Those histories can leave the same persisted cards and delivered IDs even though a different prompt is current. The proposed acknowledgment passed the positive two-service fixture but could close a newer permission in the indistinguishable history. The implementation keeps the hold. The plan remains in verification and the full-run command has not started. [Provenance investigation](reports/R8-A-2.md)
+
+### Approved resolution after attempt 8
+
+On question `e6820f09-82bc-4e1c-917a-567ffacd61de`, Collin chose **Use confirmed replacement**. The Spec now includes older-Hub permissions whose Needs card has no verifiable link to its opening prompt in the pre-upgrade migration exclusion. This covers a receipt-capable machine with a delayed clear. The old compatibility investigation remains above.
+
+| Spec item | Origin | Implemented at | Validated by |
+|---|---|---|---|
+| Preserve an inherited unlinked permission and current Needs card | this run | `viewer/app/lead-input.js:59-64`, `viewer/app/lead-input.js:1153-1157`, `viewer/app/lead-input.js:1266-1267`, `viewer/app/sessions.js:2010-2035` | Real Hub and MachineService with the original older-Hub persisted format, tracked clear replay after both services restart, delayed open, unscoped clear, ready and completion |
+| Require positive original-pane stop evidence and preserve recovered queue order | this run | `viewer/app/sessions.js:2252-2279`, `viewer/app/threads.js:430-437`, `viewer/app/live-restart.js:1039-1055` | Failed kill, stale stopped state, exact successful stop, replacement context, two preserved queue IDs, another restart between the two queued deliveries |
+| Retain the existing applied and superseded outcomes | pre-existing | `viewer/app/lead-input.js:1061-1118` | R7-C and the real machine legacy clear replay fixtures |
+| Explain user recovery for work-thread, assistant and project leads | this run | `docs/guide/threads.md`, `docs/guide/assistant-and-project-lead.md` | Guide source references trace to the confirmation and replacement paths |
+
+The sub-lead implemented the amendment directly after both worker starts were queued awaiting account capacity. The eligibility rule preserves the existing behavior for a legacy untracked card created by the current Hub by recording that card's ID privately. The older Hub's historical cards remain unlinked. The existing replacement path provides the positive original-pane stop boundary and delivery barriers.
+
+**Focused replacement regression** on `658a88256`:
+
+```text
+node --test --test-name-pattern='unscoped older-Hub permission' viewer/test/app-codex-missed-turn-end.test.js
+ok 1 - an unscoped older-Hub permission holds queued inputs until confirmed replacement
+# pass 1
+# fail 0
+```
+
+The test counts three replacement input submissions and three matching physical pastes and Enters, for restart context and the two existing queue entries. Sent history records each original queue ID once on the replacement in order, with a machine and Hub restart between delivery of the two entries. The existing counted terminal-effect cases and Check Once Built rows 1–3 also passed in the resumed build's 28-case source-bridge, predecessor-limit and isolated two-service restart run. Earlier verification and implementation results remain recorded above.
