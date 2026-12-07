@@ -33,6 +33,7 @@ created: 2026-12-06
 | 15 | Continue reviewing the Send now revision. | Collin chose Keep going after Round 15. | user |
 | 16 | Continue reviewing the receipt revision. | Collin chose Keep going after Round 18. | user |
 | 17 | Split browser-terminal draft submission recovery into a follow-up. | Collin chose to ship queued receipt recovery with a temporary terminal submission guard. | idea-change |
+| 18 | Continue reviewing the composer and permission safeguards. | Collin chose Keep going after Round 24. | user |
 
 ## Spec
 
@@ -394,6 +395,15 @@ created: 2026-12-06
 | Mechanics | Major | Clipped panes cannot prove the whole long draft. | upheld | Require full draft evidence and test a larger-than-visible report. |
 | Mechanics | Major | Antigravity can strand a permission hold over an owned draft. | upheld | Recognize prompt dismissal and use verified draft evidence in the existing completion path. |
 | Mechanics | Minor | Fetched selection can get ahead of displayed selection. | upheld | Capture from the rendered xterm frame and test the display gap. |
+
+### Round 25 — 2026-12-06
+
+**Lanes:** Starts pending.
+
+**Changed since Round 24:** Require focused composer before paste, full draft verification, Antigravity permission and completion handling with an owned draft, and displayed-frame selection binding.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
