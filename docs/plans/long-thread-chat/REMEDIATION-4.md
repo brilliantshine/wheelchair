@@ -23,6 +23,8 @@ The GPT worker owns the popup fixture. Seed a real synthetic source thread and d
 
 The GPT worker owns the package polling fixture. Measure list requests initiated by the package summary in the thread page and leave the sidebar's initial request and later refreshes running. The assertion must still cover two subsequent chat polls.
 
+The package worker's full spec passed 13 tests. The integrated focused retry passed all three previously failing browser cases.
+
 ## Retry commands
 
 ```bash
