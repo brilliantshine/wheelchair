@@ -135,18 +135,30 @@ if (registryDir && !isWatchdog && !globalThis.__wheelchairDetachedPreloadInstall
     }
   }
 
+  function composePath(base, rel) {
+    if (!rel) return base;
+    if (rel.startsWith('/')) return rel;
+    return base.endsWith('/') ? `${base}${rel}` : `${base}/${rel}`;
+  }
+
   function resolveCwd(opts) {
     if (opts.cwd === undefined || opts.cwd === null) return { ok: true, cwd: process.cwd() };
-    if (typeof opts.cwd === 'string') return { ok: true, cwd: opts.cwd || process.cwd() };
-    if (Buffer.isBuffer(opts.cwd)) return { ok: true, cwd: opts.cwd.toString() || process.cwd() };
-    if (opts.cwd instanceof URL) {
+    let rawCwd;
+    if (typeof opts.cwd === 'string') {
+      rawCwd = opts.cwd;
+    } else if (Buffer.isBuffer(opts.cwd)) {
+      rawCwd = opts.cwd.toString();
+    } else if (opts.cwd instanceof URL) {
       try {
-        return { ok: true, cwd: require('node:url').fileURLToPath(opts.cwd) };
+        rawCwd = require('node:url').fileURLToPath(opts.cwd);
       } catch {
         return { ok: false, invalid: true };
       }
+    } else {
+      return { ok: false, invalid: true };
     }
-    return { ok: false, invalid: true };
+    if (!rawCwd) return { ok: true, cwd: process.cwd() };
+    return { ok: true, cwd: rawCwd.startsWith('/') ? rawCwd : composePath(process.cwd(), rawCwd) };
   }
 
   function resolveRawSearchPath(opts) {
@@ -157,17 +169,14 @@ if (registryDir && !isWatchdog && !globalThis.__wheelchairDetachedPreloadInstall
       if (typeof opts.env !== 'object' || Array.isArray(opts.env)) {
         return { ok: false };
       }
-      if (!Object.prototype.hasOwnProperty.call(opts.env, 'PATH')) {
+      if (!('PATH' in opts.env)) {
         return { ok: true, searchPath: '/bin:/usr/bin' };
       }
-      const rawPath = opts.env.PATH;
-      if (rawPath === undefined) {
-        return { ok: true, searchPath: '/bin:/usr/bin' };
-      }
-      if (typeof rawPath !== 'string') {
+      const desc = Object.getOwnPropertyDescriptor(opts.env, 'PATH');
+      if (!desc || !desc.enumerable || typeof desc.get === 'function' || typeof desc.set === 'function' || typeof desc.value !== 'string') {
         return { ok: false };
       }
-      return { ok: true, searchPath: rawPath };
+      return { ok: true, searchPath: desc.value };
     } catch {
       return { ok: false };
     }
@@ -196,16 +205,14 @@ if (registryDir && !isWatchdog && !globalThis.__wheelchairDetachedPreloadInstall
       : (opts.shell === true ? defaultShell : command);
 
     if (target.includes('/') || (path.sep !== '/' && target.includes(path.sep))) {
-      const candidate = path.isAbsolute(target) ? target : path.resolve(cwd, target);
+      const candidate = target.startsWith('/') ? target : composePath(cwd, target);
       const probe = probeExecutable(candidate);
       return (probe === 'missing' || probe === 'non-executable') ? 'native' : 'gate';
     }
 
     for (const entry of pathInfo.searchPath.split(path.delimiter)) {
-      const dir = entry === ''
-        ? cwd
-        : (path.isAbsolute(entry) ? entry : path.resolve(cwd, entry));
-      const probe = probeExecutable(path.join(dir, target));
+      const dir = entry === '' ? cwd : (entry.startsWith('/') ? entry : composePath(cwd, entry));
+      const probe = probeExecutable(composePath(dir, target));
       if (probe === 'executable' || probe === 'inconclusive') {
         return 'gate';
       }

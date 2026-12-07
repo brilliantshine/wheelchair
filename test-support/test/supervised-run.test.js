@@ -1395,6 +1395,14 @@ printf "reg=%s\\n" "$found"
 `;
   const cwdTool = path.join(targetCwd, 'cwd-tool');
   fs.writeFileSync(cwdTool, checkRegPayload, { mode: 0o755 });
+  const callerTool = path.join(callerCwd, 'caller-tool');
+  fs.writeFileSync(callerTool, checkRegPayload, { mode: 0o755 });
+  const symParent = path.join(root, 'sym-parent');
+  const symTarget = path.join(symParent, 'sub');
+  fs.mkdirSync(symTarget, { recursive: true });
+  const symTool = path.join(symParent, 'sym-tool');
+  fs.writeFileSync(symTool, checkRegPayload, { mode: 0o755 });
+  fs.symlinkSync(symTarget, path.join(targetCwd, 'sym'));
   const relTool = path.join(relBin, 'rel-tool');
   fs.writeFileSync(relTool, checkRegPayload, { mode: 0o755 });
   const relShell = path.join(targetCwd, 'rel-sh');
@@ -1446,6 +1454,50 @@ printf "reg=%s\\n" "$found"
         const nonExecShell = await runSpawn('echo', ['hi'], { detached: true, shell: ${JSON.stringify(nonExec)}, stdio: 'pipe' });
 
         const groupsBeforePresent = fs.existsSync(groupsDir) ? fs.readdirSync(groupsDir) : [];
+
+        // Normal cwd-relative command against opts.cwd
+        const relCmdInCwd = await runSpawn('./cwd-tool', [], {
+          detached: true,
+          cwd: ${JSON.stringify(targetCwd)},
+          env: { PATH: '/bin:/usr/bin', WHEELCHAIR_SUPERVISED_REGISTRY: regDir },
+          stdio: 'pipe',
+        });
+        // Normal empty opts.cwd falls back to caller process.cwd()
+        const emptyCwdCmd = await runSpawn('./caller-tool', [], {
+          detached: true,
+          cwd: '',
+          env: { PATH: '/bin:/usr/bin', WHEELCHAIR_SUPERVISED_REGISTRY: regDir },
+          stdio: 'pipe',
+        });
+        // Symlink + .. resolves in the kernel, not lexically
+        const symlinkDotDotCmd = await runSpawn('sym/../sym-tool', [], {
+          detached: true,
+          cwd: ${JSON.stringify(targetCwd)},
+          env: { PATH: '/bin:/usr/bin', WHEELCHAIR_SUPERVISED_REGISTRY: regDir },
+          stdio: 'pipe',
+        });
+        // Inherited, non-enumerable, and accessor PATH stay gated
+        const inheritedPathEnv = Object.create({ PATH: ${JSON.stringify(relBin)} });
+        inheritedPathEnv.WHEELCHAIR_SUPERVISED_REGISTRY = regDir;
+        const inheritedPathOk = await runSpawn('rel-tool', [], {
+          detached: true,
+          env: inheritedPathEnv,
+          stdio: 'pipe',
+        });
+        const nonEnumPathEnv = { WHEELCHAIR_SUPERVISED_REGISTRY: regDir };
+        Object.defineProperty(nonEnumPathEnv, 'PATH', { value: ${JSON.stringify(relBin)}, enumerable: false });
+        const nonEnumPathOk = await runSpawn('true', [], {
+          detached: true,
+          env: nonEnumPathEnv,
+          stdio: 'pipe',
+        });
+        const accessorPathEnv = { WHEELCHAIR_SUPERVISED_REGISTRY: regDir };
+        Object.defineProperty(accessorPathEnv, 'PATH', { get: () => ${JSON.stringify(relBin)}, enumerable: true });
+        const accessorPathOk = await runSpawn('rel-tool', [], {
+          detached: true,
+          env: accessorPathEnv,
+          stdio: 'pipe',
+        });
 
         // Empty PATH includes cwd and registers before payload executes
         const emptyPathInCwd = await runSpawn('cwd-tool', [], {
@@ -1518,6 +1570,7 @@ printf "reg=%s\\n" "$found"
         fs.writeFileSync(${JSON.stringify(outFile)}, JSON.stringify({
           absMissing, pathMissing, nonExecRes, customEnvMissing, missingShell, missingRelShell, nonExecShell,
           groupsBeforePresentCount: groupsBeforePresent.length,
+          relCmdInCwd, emptyCwdCmd, symlinkDotDotCmd, inheritedPathOk, nonEnumPathOk, accessorPathOk,
           emptyPathInCwd, emptySegInCwd, relPathInCwd, relShellOk, relPathShellOk,
           omittedPathOk, nonObjEnvOk, arrayEnvOk, uidGidOk, inconclusiveStatOk,
         }));
@@ -1543,6 +1596,11 @@ printf "reg=%s\\n" "$found"
   assert.equal(obs.groupsBeforePresentCount, 0, 'native error cases must not register groups');
 
   for (const [name, r] of [
+    ['relCmdInCwd', obs.relCmdInCwd],
+    ['emptyCwdCmd', obs.emptyCwdCmd],
+    ['symlinkDotDotCmd', obs.symlinkDotDotCmd],
+    ['inheritedPathOk', obs.inheritedPathOk],
+    ['accessorPathOk', obs.accessorPathOk],
     ['emptyPathInCwd', obs.emptyPathInCwd],
     ['emptySegInCwd', obs.emptySegInCwd],
     ['relPathInCwd', obs.relPathInCwd],
@@ -1557,6 +1615,7 @@ printf "reg=%s\\n" "$found"
   }
   for (const [name, r] of [
     ['omittedPathOk', obs.omittedPathOk],
+    ['nonEnumPathOk', obs.nonEnumPathOk],
     ['nonObjEnvOk', obs.nonObjEnvOk],
     ['arrayEnvOk', obs.arrayEnvOk],
   ]) {

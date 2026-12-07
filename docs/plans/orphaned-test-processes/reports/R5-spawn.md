@@ -5,11 +5,11 @@ Base commit: `97be8323d` (with partial work reused from `b7917c411`)
 
 ## Changes by file
 
-- [test-support/detached-preload.js](file:///home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-5bf2e9f67161-w13/test-support/detached-preload.js#L118-L234):
-  - Added `probeExecutable`, `resolveCwd`, `resolveRawSearchPath`, and `classifySpawnTarget` before `nextGateFile()` in `cp.spawn`.
+- [test-support/detached-preload.js](file:///home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-5bf2e9f67161-w13/test-support/detached-preload.js#L118-L241):
+  - Added `probeExecutable`, `composePath`, `resolveCwd`, `resolveRawSearchPath`, and `classifySpawnTarget` before `nextGateFile()` in `cp.spawn`.
   - Admits raw native `origSpawn` only for definite native invalid shapes (`command` non-string or empty, invalid `opts.shell` type, invalid `opts.cwd` type/URL) and definite missing/non-executable targets (`ENOENT`/`ENOTDIR`, non-regular files, `EACCES` on `X_OK`).
-  - Resolves empty `PATH` (`''`), empty `PATH` segments (`':'`), and relative `PATH` segments against the caller's `cwd` (`opts.cwd || process.cwd()`), including relative configured `opts.shell` paths and shell commands looked up via `PATH`.
-  - Keeps gated: valid launches, inconclusive `statSync`/`accessSync` errors (anything other than `ENOENT`/`ENOTDIR`/`EACCES`), explicit `opts.uid`/`opts.gid` checks, and uncertain `opts.env` shapes (non-object, array, non-string `PATH`, or getter/proxy throw).
+  - Composes paths with `composePath` without lexical `path.resolve`/`path.join` normalization so symlink + `..` segments resolve in the kernel; resolves empty `PATH` (`''`), empty `PATH` segments (`':'`), and relative `PATH` segments against the caller's `cwd` (`opts.cwd || process.cwd()`), including relative configured `opts.shell` paths and shell commands looked up via `PATH`.
+  - Infers default `/bin:/usr/bin` only when no `PATH` exists (`!('PATH' in opts.env)`); routes inherited, non-enumerable, accessor, and non-string `PATH` entries, non-object/array `opts.env`, `opts.uid`/`opts.gid` overrides, and inconclusive `statSync`/`accessSync` errors to `'gate'`.
   - If a native fallback unexpectedly starts a process (`child.pid > 0`), immediately registers the launched group via `registerAndRelease(child, command, 'detached-spawn', null, null)` with verified ownership and retains it for shutdown.
 
 - [machine/test/try.test.js](file:///home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-5bf2e9f67161-w13/machine/test/try.test.js#L107-L122):
@@ -17,8 +17,8 @@ Base commit: `97be8323d` (with partial work reused from `b7917c411`)
   - Updated `first Try allows a slow ignored-files scan beyond the metadata deadline` (`metadataTimeout = 2000` ms, `ls-files -z --others --ignored` shim sleep `3` seconds) to allow more metadata startup time under contention while keeping the scan longer than the metadata deadline.
   - Updated `Status skips optional ancestry check when request budget is below 500ms` ([machine/test/try.test.js](file:///home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-5bf2e9f67161-w13/machine/test/try.test.js#L916-L934)) to resolve real fixture `HEAD` and `wc/0123456789ab` commit IDs before the sub-500ms budget and stub `head`, `folderCheck`, `indexLock`, and `rev-parse` on `f.instance`, while invoking real `status`, recording whether `merge-base` was requested, and asserting `target_available === true`, `state === 'none'`, and `nothing_new === false`.
 
-- [test-support/test/supervised-run.test.js](file:///home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-5bf2e9f67161-w13/test-support/test/supervised-run.test.js#L1376-L1629):
-  - Added `detached spawn preserves native ENOENT/EACCES, invalid input, missing custom shell, and gates empty/relative PATH, uncertain env, uid/gid, and inconclusive stat`, verifying native errors (`ENOENT`/`EACCES`/sync type/value errors) without group registration, and verifying that executables in empty `PATH`, empty `PATH` segments, relative `PATH` against `opts.cwd`, relative `shell` paths, `uid`/`gid` launches, uncertain `opts.env` shapes, and inconclusive `statSync` stay gated and register before payload execution.
+- [test-support/test/supervised-run.test.js](file:///home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-5bf2e9f67161-w13/test-support/test/supervised-run.test.js#L1376-L1688):
+  - Added `detached spawn preserves native ENOENT/EACCES, invalid input, missing custom shell, and gates empty/relative PATH, uncertain env, uid/gid, and inconclusive stat`, verifying native errors (`ENOENT`/`EACCES`/sync type/value errors) without group registration, and verifying that normal cwd-relative commands, empty `opts.cwd`, symlink + `..` paths, inherited/non-enumerable/accessor `PATH` descriptors, empty `PATH`, empty `PATH` segments, relative `PATH` against `opts.cwd`, relative `shell` paths, `uid`/`gid` launches, uncertain `opts.env` shapes, and inconclusive `statSync` stay gated and register before payload execution.
   - Added `detached spawn native fallback that unexpectedly starts registers group immediately and is reaped on shutdown`, verifying immediate verified group registration and watchdog cleanup when a native fallback unexpectedly spawns a live process.
 
 ## Validation
