@@ -93,6 +93,13 @@ async function prepareStructuredCompletion(service, session, evidence, {
       if (matcher(session, turn, session.managed_turn, await service.getManagedTurnKey())) managed = session.managed_turn;
     }
   }
+  if (owns && !managed && evidence.quota_interrupted) {
+    const scan = adapter.structuredStopGuard?.(evidence);
+    if (scan) {
+      managed = { generation: crypto.randomUUID(), scan };
+      session.managed_turn = managed;
+    }
+  }
   const submitId = await matchedSubmission(session, adapter, evidence, managed, owns, samePane);
   const deliveryId = crypto.randomUUID();
   const turnEndSeq = session.turn_end_seq = (session.turn_end_seq || 0) + 1;
