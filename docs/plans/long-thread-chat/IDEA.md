@@ -1,6 +1,6 @@
 ---
 slug: long-thread-chat
-status: draft
+status: confirmed
 mode: thorough
 created: 2026-12-07
 ---
