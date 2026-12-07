@@ -37,6 +37,7 @@ created: 2026-12-06
 | 19 | Keep provider coverage and accept the limits of screen-based prompt observation. | Collin chose to retain Antigravity and Kimi without adding provider instrumentation for unobservable prompt swaps. | user |
 | 20 | Continue checking prompt ordering and startup recovery. | Collin chose Keep going after Round 30. | user |
 | 21 | Split migration of permission holds already open at upgrade. | Collin chose to let existing prompts finish before those leads enroll. | idea-change |
+| 22 | Continue checking the revised surrounding cases. | Collin chose Keep going after Round 36. | user |
 
 ## Spec
 
@@ -550,6 +551,15 @@ created: 2026-12-06
 | Mechanics | Major | A legacy prompt can open while enrollment is pending. | upheld | Wait for its legacy clear to apply before committing enrollment. |
 | Mechanics | Major | Claude notification can precede its visible prompt. | upheld | Continue fresh observations before creating an enrolled hold. |
 | Mechanics | Major | Expiry can leave a private consultation draft unowned. | upheld | Retain private machine ownership, check deadline before Enter, and retire only verified contents. |
+
+### Round 37 — 2026-12-06
+
+**Lanes:** Starts pending.
+
+**Changed since Round 36:** Wait for legacy prompt clearance before enrollment, repeat Claude permission observation after notification, and retain expired consultation drafts under private machine ownership until safe disposal.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
