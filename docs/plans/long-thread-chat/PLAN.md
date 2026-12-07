@@ -116,6 +116,17 @@ None.
 | Mechanics | minor | Unmatched durable sends can still scan the whole timeline to place fallback rows. | upheld | Batch placement and assert work for both matched and unmatched entries. |
 | Mechanics | minor | Inserting a row at a loaded page boundary can affect ordering and scroll. | check-once-built | Carry scenario in Check Once Built. |
 
+### Round 3 — 2026-12-07
+
+**Lanes:** pending dispatch.
+
+**Input:** `f0dd78a8df62b005aa89ae34418c28c4fb105bca`. **State:** reserved.
+
+**Changed since Round 2 (`4d9fa35bc`):** Preserve withdrawn history rows, specify existing interleaving order, send only changed assistant notices on warm polls, cover unmatched durable send placement, and measure compression on the same fixture.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
