@@ -11,7 +11,7 @@ const multi = require('./multi-repo.js');
 const completion = require('./completion-merges.js');
 const status = require('./status.js');
 const { truncateTitle } = require('./card.js');
-const { publicSession, startSession, newSessionName, deliver } = require('./sessions.js');
+const { publicSession, startSession, newSessionName, deliver, confirmOriginalStopped } = require('./sessions.js');
 const { check: readyCheck, same: sameReady } = require('./ready.js');
 
 const SAVED_IDEA = '(saved from the New thread screen)';
@@ -425,6 +425,16 @@ async function restartLead(hub, id, by, options = {}) {
   const liveLead = thread.sessions.some((session) => session.role === 'lead' && session.live);
   if (liveLead) {
     throw appError(409, 'lead is still live');
+  }
+  const leadInput = require('./lead-input.js');
+  const inheritedPermissionHolds = thread.sessions.filter((session) => leadInput.hasInheritedPermissionHold(thread, session));
+  for (const session of inheritedPermissionHolds) {
+    if (!(await confirmOriginalStopped(hub, thread, session))) {
+      throw appError(409, `cannot confirm ${session.name} stopped; try again`);
+    }
+  }
+  for (const session of inheritedPermissionHolds) {
+    require('./live-restart.js').closeSessionHolds(thread, session.name);
   }
   if (thread.checkout_sha && thread.worktree) {
     try {

@@ -28,6 +28,7 @@ const PRIVATE_SESSION_FIELDS = new Set([
   '_highest_prompt_epoch',
   '_legacy_prompt_clear_acked',
   '_legacy_prompt_guard',
+  '_legacy_untracked_prompt_card',
   '_early_legacy_prompt_clears',
   '_retired_legacy_prompt_ids',
   '_applied_prompt_delivery_ids',
@@ -53,6 +54,13 @@ function isEnrollableLead(thread, target) {
   if (manifest.capabilities?.spend === true) return false;
   if (manifest.capabilities?.leadInput === false) return false;
   return true;
+}
+
+function hasInheritedPermissionHold(thread, target) {
+  return Boolean(isEnrollableLead(thread, target)
+    && target.permission_open && target.needs_open
+    && !target._prompt_guard && !target._legacy_prompt_guard
+    && !(target.needs_card && target._legacy_untracked_prompt_card === target.needs_card));
 }
 
 function isPermanentNoEffect(receipt) {
@@ -150,6 +158,7 @@ function hasBufferedDraft(session) {
 
 function hasUnresolvedInputForSwitch(thread, session) {
   if (!session || session.role !== 'lead') return false;
+  if (hasInheritedPermissionHold(thread, session)) return true;
   if (hasUnresolvedSessionReceipt(thread, session)) return true;
   if (hasUnsettledCompletionHold(thread, session)) return true;
   if (hasBufferedDraft(session)) return true;
@@ -1130,6 +1139,7 @@ function applyPromptEvent(hub, thread, target, payload, { addCard } = {}) {
   const tagged = isTaggedPromptEvent(payload);
   const enrollment = target._lead_input_enrollment;
   const endedRestartIdentity = require('./live-restart.js').isEndedRestartIdentity(thread, target.name);
+  const inheritedHold = hasInheritedPermissionHold(thread, target);
 
   if (!tagged) {
     const legacyPromptId = (typeof payload.legacy_prompt_id === 'string' && payload.legacy_prompt_id)
@@ -1141,7 +1151,9 @@ function applyPromptEvent(hub, thread, target, payload, { addCard } = {}) {
       return { handled: true, applied: false, ignored: true };
     }
     if (isPromptOpen) {
-      if (endedRestartIdentity) {
+      // An old Hub did not record which open created its current card.
+      // A replay cannot replace or retroactively identify that card.
+      if (endedRestartIdentity || inheritedHold) {
         return { handled: true, applied: false, ignored: true };
       }
       const observedMs = payload.observed_at ? Date.parse(payload.observed_at) : NaN;
@@ -1207,6 +1219,7 @@ function applyPromptEvent(hub, thread, target, payload, { addCard } = {}) {
       );
       target.needs_card = card.id;
       if (legacyPromptId) {
+        delete target._legacy_untracked_prompt_card;
         target._legacy_prompt_guard = {
           legacy_prompt_id: legacyPromptId,
           card_id: card.id,
@@ -1214,6 +1227,7 @@ function applyPromptEvent(hub, thread, target, payload, { addCard } = {}) {
         };
       } else {
         delete target._legacy_prompt_guard;
+        target._legacy_untracked_prompt_card = card.id;
       }
       recordAppliedPromptDeliveryId(target, payload.delivery_id);
       return { handled: true, applied: true };
@@ -1249,7 +1263,7 @@ function applyPromptEvent(hub, thread, target, payload, { addCard } = {}) {
         };
         return { handled: true, applied: false, staged: true };
       }
-      if (target._legacy_prompt_guard?.legacy_prompt_id) {
+      if (target._legacy_prompt_guard?.legacy_prompt_id || inheritedHold || endedRestartIdentity) {
         return { handled: true, applied: false, ignored: true };
       }
       target.permission_open = false;
@@ -1257,6 +1271,7 @@ function applyPromptEvent(hub, thread, target, payload, { addCard } = {}) {
         target.needs_open = false;
         closePromptCard(thread, target.needs_card);
       }
+      delete target._legacy_untracked_prompt_card;
       target._legacy_prompt_clear_acked = true;
       recordAppliedPromptDeliveryId(target, payload.delivery_id);
       return { handled: true, applied: true };
@@ -1265,6 +1280,7 @@ function applyPromptEvent(hub, thread, target, payload, { addCard } = {}) {
   }
 
   // Tagged T5 prompt event.
+  if (inheritedHold) return { handled: true, applied: false, ignored: true };
   if (enrollment?.state === 'pending') {
     if (payload.enrollment_id && payload.enrollment_id === enrollment.id) {
       // Machine committed this enrollment_id before emitting tagged events; commit idempotently or stage.
@@ -1436,6 +1452,7 @@ module.exports = {
   PRIVATE_THREAD_FIELDS,
   PRIVATE_SESSION_FIELDS,
   isEnrollableLead,
+  hasInheritedPermissionHold,
   isPermanentNoEffect,
   hasUnresolvedEntryReceipt,
   shouldPreserveOnEndedLead,

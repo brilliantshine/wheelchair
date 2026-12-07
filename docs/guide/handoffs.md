@@ -6,7 +6,7 @@ A handoff lets you pick up a thread on another machine or account using a file a
 
 You can export when the thread is idle at a stopping point after the idea is confirmed and mapping is finished, after the plan is approved, or when work is done. A package coordinator can be exported whenever it is quiet and on its branch, even without plan documents. A thread in a package can be handed off on its own. Changes must be committed, meaning saved in Git, and the repository's origin, its source address, must be on GitHub. Multi-repo threads, archived threads, the assistant and project leads cannot be exported. The lead is the agent guiding the thread; other agents include a sub-lead coordinating the build and a mapper examining the project. An aside is a side conversation. Wait if agents or the lead are busy, an aside is open, a root command or cross-project request is waiting, a Run a command card is waiting, starting or running, a file is uploading, a live lead restart or exact-session cleanup is still pending, or a receipt-linked delivery, buffered draft, or turn completion is still unsettled (which can keep export waiting even with a stopped lead and an empty queue). Handoff import advance also waits for the restart to settle. A finished thread's pull request must still be open.
 
-Source: `viewer/app/handoff.js:134`, `viewer/app/handoff-ops.js:27`, `viewer/app/handoff.js:140`, `viewer/app/handoff.js:170`, `viewer/app/handoff.js:192`, `viewer/app/handoff.js:126`, `viewer/app/handoff.js:137`, `viewer/app/handoff.js:138`, `viewer/app/handoff.js:141`, `viewer/app/handoff.js:145`, `viewer/app/handoff.js:146`, `viewer/app/handoff.js:174`, `viewer/app/handoff.js:181`, `viewer/app/handoff.js:185`, `viewer/app/handoff.js:187`, `viewer/app/handoff.js:190`, `viewer/app/handoff.js:201`, `viewer/app/lead-input.js:199`
+Source: `viewer/app/handoff.js:134`, `viewer/app/handoff-ops.js:27`, `viewer/app/handoff.js:140`, `viewer/app/handoff.js:170`, `viewer/app/handoff.js:192`, `viewer/app/handoff.js:126`, `viewer/app/handoff.js:137`, `viewer/app/handoff.js:138`, `viewer/app/handoff.js:141`, `viewer/app/handoff.js:145`, `viewer/app/handoff.js:146`, `viewer/app/handoff.js:174`, `viewer/app/handoff.js:181`, `viewer/app/handoff.js:185`, `viewer/app/handoff.js:187`, `viewer/app/handoff.js:190`, `viewer/app/handoff.js:201`, `viewer/app/lead-input.js:208`
 
 ### What travels in a handoff?
 
@@ -24,7 +24,7 @@ Source: `viewer/pages/new.js:1006`, `viewer/pages/new.js:1012`, `viewer/pages/ne
 
 It means that part is not owned by this app on this machine. Its package link stays visible, but the coordinator cannot act on it here. The hub checks GitHub and counts the part as finished once its pull request merges. Parts on another machine do not prevent you from archiving the coordinator.
 
-Source: `viewer/app/packages.js:44-57`, `viewer/app/packages.js:547-550`, `viewer/pages/threads.js:139-149`, `viewer/app/threads.js:548-576`, `viewer/app/threads.js:1170`, `viewer/app/threads.js:1178`
+Source: `viewer/app/packages.js:44-57`, `viewer/app/packages.js:547-550`, `viewer/pages/threads.js:139-149`, `viewer/app/threads.js:558-586`, `viewer/app/threads.js:1180`, `viewer/app/threads.js:1188`
 
 ### What if I already have the thread?
 

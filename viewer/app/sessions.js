@@ -274,7 +274,7 @@ function publicQueues(queues) {
 }
 
 function publicSession(session) {
-  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, limit_observed_at, ...value } = session;
+  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _legacy_untracked_prompt_card, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, limit_observed_at, ...value } = session;
   if (value.queue) value.queue = value.queue.filter(entry => entry.source !== 'consultation').map(publicQueueEntry);
   if (sign_in_request?.active) value.waiting_for_sign_in = true;
   return value;
@@ -1876,7 +1876,8 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     target.limited_until = limit;
     target.limit_observed_at = observedAt;
     if (!recovered && target.live && !target.restart_hold && !target.switching && connectors.byProvider(target.provider)?.capabilities.liveSwitch) {
-      if (leadInput.hasUnresolvedEnrolledReceipt(thread, target) || leadInput.hasBufferedDraft(target)) {
+      if (leadInput.hasInheritedPermissionHold(thread, target)
+        || leadInput.hasUnresolvedEnrolledReceipt(thread, target) || leadInput.hasBufferedDraft(target)) {
         await leadInput.recordDeferredSwitch(thread, target, 'receipt_unsettled');
       } else {
         const selection = await chooseSwitch(hub, thread, target);
@@ -2006,7 +2007,8 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     target.context_tokens = Number.isInteger(payload.context_tokens) ? payload.context_tokens : null;
   }
   const promptResult = leadInput.applyPromptEvent(hub, thread, target, payload, { addCard });
-  if (type === 'stuck' && !require('./live-restart.js').isEndedRestartIdentity(thread, target.name)) {
+  const inheritedPermissionHold = leadInput.hasInheritedPermissionHold(thread, target);
+  if (type === 'stuck' && !inheritedPermissionHold && !endedRestartIdentity) {
     target.needs_open = true;
     target.permission_open = false;
     const body = `${target.name} needs attention before messages can continue.${payload.note || ''}`;
@@ -2017,7 +2019,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     ).id;
   }
   const enrolledCommitted = target._lead_input_enrollment?.state === 'committed';
-  if (!promptResult.handled) {
+  if (!promptResult.handled && !inheritedPermissionHold) {
     if (type === 'ready' && !enrolledCommitted && !target._prompt_guard && !target._legacy_prompt_guard) {
       target.permission_open = false;
       if (target.needs_open) {
@@ -2247,7 +2249,8 @@ async function stopSession(hub, thread, caller, name) {
 function legacyStopNeedsProof(thread, target) {
   if (target.role !== 'lead') return false;
   const queue = target.queue?.length ? target.queue : (thread.queues?.[target.name] || []);
-  return Boolean(target.legacy_completion_hold || queue.some(entry => entry.submit_id && entry._lead_input?.protocol === 'legacy')
+  return Boolean(leadInput.hasInheritedPermissionHold(thread, target)
+    || target.legacy_completion_hold || queue.some(entry => entry.submit_id && entry._lead_input?.protocol === 'legacy')
     || (leadInput.hasUnresolvedSessionReceipt(thread, target) && !leadInput.hasUnresolvedEnrolledReceipt(thread, target)));
 }
 
@@ -2266,6 +2269,7 @@ async function confirmOriginalStopped(hub, thread, target) {
 // stops its own sessions through the same lifecycle without needing a session caller.
 async function stopManagedSession(hub, thread, target) {
   const wasLive = target.live === true;
+  const inheritedPermissionHold = leadInput.hasInheritedPermissionHold(thread, target);
   let result;
   if (target.status !== 'waiting') {
     result = await hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(target.name)}`, 'DELETE');
@@ -2280,6 +2284,7 @@ async function stopManagedSession(hub, thread, target) {
   target.live = false;
   if (target.internal_agents?.length) require('./internal-agents.js').markRecovered(target, target.ended_at);
   target.status = 'stopped';
+  if (inheritedPermissionHold) require('./live-restart.js').closeSessionHolds(thread, target.name);
   if (result && target.role === 'lead') leadInput.retireStoppedLegacyHold(target, thread);
   target.compacting = false;
   delete target.compacting_since;
@@ -2399,6 +2404,9 @@ async function pollDead(hub) {
           target.live = false;
           if (target.internal_agents?.length) require('./internal-agents.js').markRecovered(target, target.ended_at);
           target.status = 'ended';
+          if (leadInput.hasInheritedPermissionHold(thread, target)) {
+            require('./live-restart.js').closeSessionHolds(thread, target.name);
+          }
           leadInput.retireStoppedLegacyHold(target, thread);
           refreshProjectTools(thread);
           leadRecovery.clearOnStop(thread, target);
@@ -2675,6 +2683,7 @@ module.exports = {
   sessionRequest,
   startSession,
   stopManagedSession,
+  confirmOriginalStopped,
   restoreUnresolvedEntriesToOriginals,
   refreshRestartContextEntry,
 };

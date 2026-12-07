@@ -1671,3 +1671,178 @@ for (const outcome of ['active', 'ended', 'replacement']) {
     }
   });
 }
+
+test('an unscoped older-Hub permission holds queued inputs until confirmed replacement', { timeout: 60_000 }, async () => {
+  const h = await createHarness({ legacyManagedCodex: false, serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } });
+  try {
+    const { threadId, leadName } = await startBoundCodexThread(h);
+    const statePath = path.join(h.hubStateDir, 'threads', `${threadId}.json`);
+    const stored = async () => JSON.parse(await fsp.readFile(statePath, 'utf8'));
+    const original = (state) => state.sessions.find((session) => session.name === leadName);
+    const event = (body) => h.api('/machine/events', {
+      method: 'POST', secret: h.secret, body: { thread_id: threadId, session: leadName, ...body },
+    });
+    const oldOpenId = 'old-hub-open-delivery';
+    const open = await h.machine.hook(leadName, {
+      type: 'prompt', notification_type: 'permission_prompt',
+    }, { spooled: true, deliveryId: oldOpenId });
+    assert.ok(open.event?.legacy_prompt_id, 'receipt-capable machine recorded the opening prompt');
+    const cardId = 'older-hub-current-permission';
+    await h.runWithStoppedHub(async (hub) => {
+      const state = await hub.thread(threadId);
+      Object.assign(original(state), { permission_open: true, needs_open: true, needs_card: cardId });
+      // The older Hub recorded the first delivery but could also open a later
+      // card without a delivery ID or a link back to its originating prompt.
+      state.delivered_ids.push(oldOpenId);
+      state.cards.push(
+        { id: 'older-hub-first-permission', kind: 'needs', reason: 'permission_prompt', system: true, session: leadName, answered: true },
+        { id: cardId, kind: 'needs', reason: 'permission_prompt', system: true, session: leadName, answered: false },
+      );
+      await hub.save(state);
+    });
+
+    const texts = ['First input held by the older Hub', 'Second input held by the older Hub'];
+    const ids = [];
+    for (const message of texts) ids.push((await sendUserMessage(h, threadId, message)).id);
+    const proxy = await h.installProxy(null);
+    assert.equal(await h.machine.checkPrompt(h.machine.sessions[leadName]), true);
+    const [clear] = h.machine.sessions[leadName].lead_input.legacy_clears;
+    assert.equal(clear.legacy_prompt_id, open.event.legacy_prompt_id);
+    await h.machine.drainSpool('events');
+    await h.restart();
+    await h.machine.drainSpool('events');
+    assert.equal(h.machine.sessions[leadName].lead_input.legacy_clears[0].delivery_id, clear.delivery_id);
+    assert.equal((await event(clear)).body.applied, false);
+    assert.equal((await event({ ...open.event, delivery_id: oldOpenId })).body.duplicate, true);
+    assert.equal((await event({ ...open.event, delivery_id: 'late-unproven-open' })).body.applied, false);
+    assert.equal((await event({ type: 'permission-cleared', delivery_id: 'late-unscoped-clear' })).body.applied, false);
+    await event({ type: 'ready', delivery_id: 'late-ready' });
+    await event({ type: 'turn-ended', delivery_id: 'late-completion' });
+
+    const assertHeld = async () => {
+      const state = await stored();
+      assert.equal(original(state).permission_open, true);
+      assert.equal(original(state).needs_open, true);
+      assert.equal(original(state).needs_card, cardId);
+      assert.equal(state.cards.find((card) => card.id === cardId).answered, false);
+      assert.deepEqual(original(state).queue.map((item) => item.id), ids);
+      assert.equal(state.sent.some((row) => ids.includes(row.queue_id)), false);
+      assert.equal(proxy.calls.some(({ method, path: route }) => method === 'POST' && route.includes(leadName) && /\/(enroll|submit)$/.test(route)), false);
+    };
+    await assertHeld();
+
+    // A failing physical kill must never move the queue to a successor.
+    let refuseKill = true;
+    let replacement;
+    let draft;
+    const inputs = [];
+    const pastes = [];
+    const buffers = new Map();
+    const timeline = 'older-hub-permission-replacement';
+    const rollout = rolloutPath(h.accountDir, timeline);
+    h.setTmuxHandler((args, opts) => {
+      const target = args[args.indexOf('-t') + 1];
+      const buffer = args[args.indexOf('-b') + 1];
+      const ok = { ok: true, status: 0, stdout: '', stderr: '' };
+      if (args[0] === 'kill-session' && target.replace(/^=/, '').replace(/:$/, '') === leadName && refuseKill) {
+        return { ...ok, ok: false, status: 1, stderr: 'fixture kill failed' };
+      }
+      if (args[0] === 'load-buffer') buffers.set(buffer, opts?.input);
+      if (!replacement || target !== replacement) return undefined;
+      if (args[0] === 'paste-buffer') {
+        assert.equal(draft, undefined);
+        draft = buffers.get(buffer);
+        assert.equal(typeof draft, 'string');
+        pastes.push(draft);
+        h.panes.set(replacement, draftPane(draft));
+        return ok;
+      }
+      if (args[0] === 'send-keys' && args.at(-1) === 'Enter' && draft !== undefined) {
+        const turn = `replacement-input-${inputs.length}`;
+        inputs.push({ turn, text: draft });
+        appendRollout(rollout, [taskStartedRow(turn), userMessageRow(turn, draft)]);
+        draft = undefined;
+        h.panes.set(replacement, WORKING_PANE);
+        return ok;
+      }
+      return undefined;
+    });
+    const liveRestart = () => h.api(`/threads/${threadId}/restart`, {
+      method: 'POST', body: { expected_lead: leadName, attempt_id: 'permission-replacement' },
+    });
+    await h.runWithStoppedHub(async (hub) => {
+      await hub.withThread(threadId, async () => {
+        const state = await hub.thread(threadId);
+        const lead = original(state);
+        await assert.rejects(sessionsModule.stopManagedSession(hub, state, lead), { status: 409 });
+        assert.equal(lead.live, true);
+        // Check recovery from a stopped label left by an older Hub after a failed kill.
+        lead.live = false;
+        await hub.save(state);
+        try {
+          await assert.rejects(require('../app/threads.js').restartLead(hub, threadId, 'user'), {
+            status: 409, message: `cannot confirm ${leadName} stopped; try again`,
+          });
+        } finally {
+          lead.live = true;
+          await hub.save(state);
+        }
+        assert.deepEqual(lead.queue.map((item) => item.id), ids);
+      });
+    });
+    const status = h.machine.status;
+    h.machine.status = () => ({ ...status(), live_restart: 1 });
+    const pending = await liveRestart();
+    assert.equal(pending.status, 200, JSON.stringify(pending.body));
+    assert.ok(h.tmuxCalls.some(({ args }) => args[0] === 'kill-session' && args.some((arg) => arg.includes(leadName))));
+    assert.equal(h.machine.liveTmux().has(leadName), true);
+    assert.equal((await stored()).sessions.filter((item) => item.role === 'lead').length, 1);
+    await assertHeld();
+
+    refuseKill = false;
+    await liveRestart();
+    replacement = await waitFor(async () => (await stored()).sessions.find((item) => item.role === 'lead' && item.live && item.name !== leadName)?.name,
+      { timeoutMs: 10_000, label: 'replacement after confirmed pane stop' });
+    assert.equal(h.machine.liveTmux().has(leadName), false);
+    assert.equal((await stored()).cards.find((card) => card.id === cardId).answered, true);
+    h.machine.sessions[replacement].account_dir = h.accountDir;
+    appendRollout(rollout, [
+      { type: 'session_meta', payload: { id: timeline } },
+      taskStartedRow('replacement-role-start'),
+      userMessageRow('replacement-role-start', '[wc:role] Role: lead'),
+      taskCompleteRow('replacement-role-start'),
+    ]);
+    h.panes.set(replacement, IDLE_PANE);
+    await h.machine.pollReadiness();
+    await h.machine.hook(replacement, {
+      type: 'turn-ended', 'thread-id': timeline, 'input-messages': ['[wc:role] Role: lead'],
+    });
+    const finish = async ({ turn, text: input }) => {
+      appendRollout(rollout, [taskCompleteRow(turn)]);
+      h.panes.set(replacement, IDLE_PANE);
+      await h.machine.hook(replacement, {
+        type: 'turn-ended', 'thread-id': timeline, 'turn-id': turn, 'input-messages': [input],
+      });
+    };
+    const context = await waitFor(() => inputs[0], { label: 'replacement context' });
+    assert.match(context.text, /^\[wc:context restart\]/);
+    await finish(context);
+    await waitFor(async () => (await stored()).sent.some((row) => row.queue_id === ids[0]), { label: 'first queued input' });
+    assert.equal(inputs.length, 2);
+    await h.restart();
+    assert.equal(inputs.length, 2, 'restart preserves the first turn hold');
+    await finish(inputs[1]);
+    await waitFor(async () => (await stored()).sent.some((row) => row.queue_id === ids[1]), { label: 'second queued input' });
+
+    const state = await stored();
+    const submissions = proxy.calls.filter(({ method, path: route }) => method === 'POST' && route === `/v1/lead-input/${replacement}/submit`);
+    assert.equal(submissions.length, 3, 'one submit per context and queued input');
+    assert.deepEqual(inputs.map((input) => input.text), submissions.map(({ body }) => body.text));
+    assert.deepEqual(pastes, inputs.map((input) => input.text), 'one physical paste per handled Enter');
+    assert.deepEqual(state.sent.filter((row) => ids.includes(row.queue_id)).map(({ queue_id, to }) => [queue_id, to]), ids.map((id) => [id, replacement]));
+    for (const [index, message] of texts.entries()) assert.ok(inputs[index + 1].text.includes(message));
+    assert.deepEqual(original(state).queue, []);
+  } finally {
+    await h.close();
+  }
+});
