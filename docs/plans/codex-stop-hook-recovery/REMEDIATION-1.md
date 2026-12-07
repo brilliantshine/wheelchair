@@ -20,7 +20,9 @@ The submit sequence race also reproduced while the new paste was waiting on its 
 |---|---|---|---|
 | Late first binding | Bind the verified startup rollout independently of whether its completion owns the active turn. | Sub-lead / GPT | First Stop followed by a newer provider turn, preserved activity. |
 | Successor submit ownership | Serialize verification and preparation with the submit that captures the next boundary. | Sub-lead / GPT | Late Stop during in-flight paste, owner remains active. |
-| T7 protected receipt ownership | Preserve applied receipt and generation across completion-first same-ID retry. | GPT hub remediation lane | Regression followed by a direct Stop and the prescribed hub suites. |
-| T7 successful quota release | Preserve successful hold identity through expiry during an independent switch. | GPT hub remediation lane | Expiry sweep, ready event and original queue order. |
-| Guarded Continue | Prepare a source-bound guard even for a startup interruption. T7 applies it in the hub. | Sub-lead / GPT and hub remediation lane | Draft and later-turn refusal before any paste, plus valid guard and hub retry. |
+| T7 protected receipt ownership | Preserve applied receipt and generation across completion-first same-ID retry. | Sub-lead / GPT | Regression followed by a direct Stop and the prescribed hub suites. |
+| T7 successful quota release | Preserve successful hold identity through expiry during an independent switch. | Sub-lead / GPT | Expiry sweep, ready event and original queue order. |
+| Guarded Continue | Prepare a source-bound guard even for a startup interruption. T7 applies it in the hub. | Sub-lead / GPT | Draft and later-turn refusal before any paste, plus valid guard and hub retry. |
 | S3 route description | Describe legacy completion eligibility and the structured ordinary-limit exception accurately. | Sub-lead / GPT | Contract, citation and committed range whitespace checks. |
+
+The GPT worker request entered the queue until 20:00 UTC. The GPT sub-lead completed the hub remediation in the feature worktree. The local probes passed before restarting independent verification.
