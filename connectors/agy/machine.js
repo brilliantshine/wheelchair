@@ -120,6 +120,15 @@ function matchAgyReceiptText(rawText, receipt) {
 function isAgyPasteIndicator(box) {
   return /\[Pasted\b[^\]]*\]/i.test(box) || /\[\+\d+ lines?\]/i.test(box);
 }
+function isTerminalAgyPlannerAtEnd(rows) {
+  const lastPlanner = [...rows].reverse().find(item => item.row?.type === 'PLANNER_RESPONSE');
+  return Boolean(
+    lastPlanner &&
+    lastPlanner.row?.status === 'DONE' &&
+    (!Array.isArray(lastPlanner.row.tool_calls) || lastPlanner.row.tool_calls.length === 0) &&
+    rows.indexOf(lastPlanner) === rows.length - 1
+  );
+}
 function agyPromptDetails(pane) {
   if (typeof pane !== 'string' || !module.exports.promptText(pane)) return null;
   const lines = pane.split('\n');
@@ -471,23 +480,51 @@ module.exports = {
       if (!other || (receipt?.id && other.id === receipt.id)) continue;
       if (Number.isInteger(other.transcript_record?.offset)) claimedOffsets.add(other.transcript_record.offset);
     }
-    const matchIdx = res.rows.findIndex(item =>
+    const matches = res.rows.filter(item =>
       item.row?.type === 'USER_INPUT' &&
       !claimedOffsets.has(item.offset) &&
       matchAgyReceiptText(item.row.content, receipt)
     );
-    if (matchIdx === -1) return { disposition: 'pending' };
-    const matched = res.rows[matchIdx];
+    if (matches.length !== 1) return { disposition: 'pending' };
+    const matched = matches[0];
+    const matchIdx = res.rows.indexOf(matched);
     const nextUserIdx = res.rows.findIndex((item, idx) => idx > matchIdx && item.row?.type === 'USER_INPUT');
     const turnRows = res.rows.slice(matchIdx + 1, nextUserIdx === -1 ? res.rows.length : nextUserIdx);
-    const hasTerminalPlanner = turnRows.some(item => item.row?.type === 'PLANNER_RESPONSE' && item.row?.status === 'DONE' && (!Array.isArray(item.row.tool_calls) || item.row.tool_calls.length === 0));
+    const hasTerminalPlanner = isTerminalAgyPlannerAtEnd(turnRows);
     const extracted = typeof pane === 'string' ? extractInputBox(pane) : null;
     const turnEnded = hasTerminalPlanner && (nextUserIdx !== -1 || (typeof pane === 'string' && isIdleFooter(pane, extracted)));
     const convId = boundary.conversation_id || session?.agy_conversation_id || 'unknown';
+    const rowTurnId = `agy:${convId}:${matched.offset}`;
+    const intendedTurnId = receipt.intended_turn_id || receipt.turn_id || null;
+    let sameTurn = Boolean(intendedTurnId && rowTurnId === intendedTurnId);
+    if (!sameTurn && receipt.intent === 'send_now' && intendedTurnId) {
+      const rowCompat = (!matched.row?.turn_id || matched.row.turn_id === intendedTurnId) &&
+        (!matched.row?.intended_turn_id || matched.row.intended_turn_id === intendedTurnId) &&
+        (!matched.row?.target_turn_id || matched.row.target_turn_id === intendedTurnId);
+      if (rowCompat && (matched.row?.same_turn === true || matched.row?.steering === true)) {
+        sameTurn = true;
+      } else {
+        const fullRes = readJsonlComplete(boundary.file, 0);
+        if (fullRes.ok) {
+          const beforeMatch = fullRes.rows.filter(item => item.offset < matched.offset);
+          const intendedIdx = beforeMatch.findIndex(item => item.row?.type === 'USER_INPUT' && `agy:${convId}:${item.offset}` === intendedTurnId);
+          if (intendedIdx !== -1) {
+            const between = beforeMatch.slice(intendedIdx + 1);
+            const hasNewerUser = between.some(item => item.row?.type === 'USER_INPUT');
+            const endedBeforeMatch = isTerminalAgyPlannerAtEnd(between);
+            if (!hasNewerUser && !endedBeforeMatch) {
+              sameTurn = true;
+            }
+          }
+        }
+      }
+    }
+    const resolvedTurnId = sameTurn ? intendedTurnId : ((receipt.turn_id && receipt.intent !== 'send_now') ? receipt.turn_id : rowTurnId);
     return {
       disposition: 'accepted',
-      turn_id: receipt.turn_id || `agy:${convId}:${matched.offset}`,
+      turn_id: resolvedTurnId,
       turn_state: turnEnded ? 'ended' : 'active',
+      ...(sameTurn ? { same_turn: true } : {}),
       transcript_record: {
         offset: matched.offset,
         end_offset: matched.endOffset,
@@ -498,30 +535,140 @@ module.exports = {
     };
   },
   leadInputTurn(session, pane, state) {
-    const turnId = state?.turn_id || state?.active_turn_id || null;
-    const extracted = typeof pane === 'string' ? extractInputBox(pane) : null;
-    if (session?.source_transcript && session?.agy_conversation_id) {
-      const fromOffset = Number.isInteger(state?.offset) ? state.offset : (Number.isInteger(session.turn_transcript_offset) ? session.turn_transcript_offset : 0);
-      const res = readJsonlComplete(session.source_transcript, fromOffset);
-      if (res.ok) {
-        let lastUserIdx = -1;
-        for (let i = res.rows.length - 1; i >= 0; i--) {
-          if (res.rows[i].row?.type === 'USER_INPUT') { lastUserIdx = i; break; }
-        }
-        if (lastUserIdx !== -1) {
-          const tail = res.rows.slice(lastUserIdx + 1);
-          const lastPlanner = [...tail].reverse().find(item => item.row?.type === 'PLANNER_RESPONSE');
-          const terminalPlanner = lastPlanner && lastPlanner.row?.status === 'DONE' && (!Array.isArray(lastPlanner.row.tool_calls) || lastPlanner.row.tool_calls.length === 0) && tail.indexOf(lastPlanner) === tail.length - 1;
-          if (terminalPlanner && (!extracted || isIdleFooter(pane, extracted))) return { turn_id: turnId, turn_state: 'ended' };
-          return { turn_id: turnId, turn_state: 'active' };
+    const requestedTurnId = state?.turn_id || state?.active_turn_id || null;
+    if (!session?.source_transcript || !session?.agy_conversation_id) {
+      return { turn_id: requestedTurnId, turn_state: 'unknown' };
+    }
+    const convId = session.agy_conversation_id;
+    const fromOffset = Number.isInteger(state?.offset)
+      ? state.offset
+      : (Number.isInteger(session.turn_transcript_offset) ? session.turn_transcript_offset : 0);
+    let res = readJsonlComplete(session.source_transcript, fromOffset);
+    if (!res.ok) {
+      return { turn_id: requestedTurnId, turn_state: 'unknown' };
+    }
+
+    const receipts = Object.values(state?.receipts || session?.lead_input?.receipts || {}).filter(Boolean);
+    const findOriginalIdx = rows => {
+      if (!requestedTurnId) return -1;
+      const byCoord = rows.findIndex(item => item.row?.type === 'USER_INPUT' && `agy:${convId}:${item.offset}` === requestedTurnId);
+      if (byCoord !== -1) return byCoord;
+      const receiptOffsets = new Set(
+        receipts
+          .filter(r => (r.disposition === 'accepted' || r.disposition === undefined) && r.turn_id === requestedTurnId && Number.isInteger(r.transcript_record?.offset))
+          .map(r => r.transcript_record.offset)
+      );
+      if (receiptOffsets.size > 0) {
+        return rows.findIndex(item => item.row?.type === 'USER_INPUT' && receiptOffsets.has(item.offset));
+      }
+      return rows.findIndex(item => item.row?.type === 'USER_INPUT' && item.row?.turn_id === requestedTurnId);
+    };
+
+    let targetIdx = findOriginalIdx(res.rows);
+    if (requestedTurnId && targetIdx === -1 && fromOffset > 0) {
+      const fullRes = readJsonlComplete(session.source_transcript, 0);
+      if (fullRes.ok) {
+        const fullTargetIdx = findOriginalIdx(fullRes.rows);
+        if (fullTargetIdx !== -1) {
+          res = fullRes;
+          targetIdx = fullTargetIdx;
         }
       }
     }
-    if (typeof pane === 'string') {
-      if (isWorkingPane(pane, extracted)) return { turn_id: turnId, turn_state: 'active' };
-      if (isIdleFooter(pane, extracted) && turnId) return { turn_id: turnId, turn_state: 'ended' };
+
+    const extracted = typeof pane === 'string' ? extractInputBox(pane) : null;
+    const working = typeof pane === 'string' && isWorkingPane(pane, extracted);
+    const idleFooter = typeof pane === 'string' && isIdleFooter(pane, extracted);
+
+    if (requestedTurnId) {
+      if (targetIdx === -1) {
+        return { turn_id: requestedTurnId, turn_state: 'unknown' };
+      }
+      let anchorIdx = targetIdx;
+      for (let i = targetIdx + 1; i < res.rows.length; i++) {
+        const item = res.rows[i];
+        if (item.row?.type !== 'USER_INPUT') continue;
+        const between = res.rows.slice(anchorIdx + 1, i);
+        if (isTerminalAgyPlannerAtEnd(between)) {
+          return { turn_id: requestedTurnId, turn_state: 'ended' };
+        }
+        const claimingReceipts = receipts.filter(r =>
+          (r.disposition === 'accepted' || r.disposition === undefined) &&
+          r.transcript_record?.offset === item.offset
+        );
+        const receiptTurnIds = new Set(claimingReceipts.map(r => r.turn_id).filter(Boolean));
+        if (receiptTurnIds.size > 1) {
+          return { turn_id: requestedTurnId, turn_state: 'unknown' };
+        }
+        const claimedTurnId = receiptTurnIds.size === 1 ? [...receiptTurnIds][0] : null;
+        const rowTurnId = typeof item.row.turn_id === 'string' && item.row.turn_id ? item.row.turn_id : null;
+        if (claimedTurnId && rowTurnId && claimedTurnId !== rowTurnId) {
+          return { turn_id: requestedTurnId, turn_state: 'unknown' };
+        }
+        const isDirectSameTurn = Boolean(
+          rowTurnId === requestedTurnId ||
+          ((item.row.same_turn === true || item.row.steering === true) &&
+            (!rowTurnId || rowTurnId === requestedTurnId) &&
+            (!item.row.intended_turn_id || item.row.intended_turn_id === requestedTurnId) &&
+            (!item.row.target_turn_id || item.row.target_turn_id === requestedTurnId))
+        );
+        if (claimedTurnId === requestedTurnId || (!claimedTurnId && isDirectSameTurn)) {
+          anchorIdx = i;
+          continue;
+        }
+        const successorTurnId = (claimedTurnId && claimedTurnId !== requestedTurnId)
+          ? claimedTurnId
+          : ((rowTurnId && rowTurnId !== requestedTurnId) ? rowTurnId : null);
+        if (successorTurnId) {
+          const nextUserIdx = res.rows.findIndex((r, idx) => idx > i && r.row?.type === 'USER_INPUT');
+          const succTail = res.rows.slice(i + 1, nextUserIdx === -1 ? res.rows.length : nextUserIdx);
+          const succEnded = nextUserIdx !== -1 || (isTerminalAgyPlannerAtEnd(succTail) && (typeof pane !== 'string' || !working));
+          return {
+            turn_id: requestedTurnId,
+            turn_state: 'ended',
+            predecessor_terminal: true,
+            successor_turn_id: successorTurnId,
+            successor_state: succEnded ? 'ended' : 'active',
+          };
+        }
+        return { turn_id: requestedTurnId, turn_state: 'unknown' };
+      }
+
+      const tail = res.rows.slice(anchorIdx + 1);
+      const terminalPlanner = isTerminalAgyPlannerAtEnd(tail);
+      if (terminalPlanner && (typeof pane !== 'string' || !working)) {
+        return { turn_id: requestedTurnId, turn_state: 'ended' };
+      }
+      if (idleFooter && !terminalPlanner) {
+        return { turn_id: requestedTurnId, turn_state: 'unknown' };
+      }
+      return { turn_id: requestedTurnId, turn_state: 'active' };
     }
-    return { turn_id: turnId, turn_state: 'unknown' };
+
+    const users = [];
+    for (let i = 0; i < res.rows.length; i++) {
+      if (res.rows[i].row?.type === 'USER_INPUT') users.push(i);
+    }
+    if (users.length === 0) {
+      return { turn_id: null, turn_state: 'unknown' };
+    }
+    const lastUserIdx = users[users.length - 1];
+    const lastUser = res.rows[lastUserIdx];
+    const claimed = receipts.find(r =>
+      (r.disposition === 'accepted' || r.disposition === undefined) &&
+      r.transcript_record?.offset === lastUser.offset &&
+      r.turn_id
+    );
+    const effectiveTurnId = claimed?.turn_id || lastUser.row?.turn_id || `agy:${convId}:${lastUser.offset}`;
+    const tail = res.rows.slice(lastUserIdx + 1);
+    const terminalPlanner = isTerminalAgyPlannerAtEnd(tail);
+    if (terminalPlanner && (typeof pane !== 'string' || !working)) {
+      return { turn_id: effectiveTurnId, turn_state: 'ended' };
+    }
+    if (idleFooter && !terminalPlanner) {
+      return { turn_id: effectiveTurnId, turn_state: 'unknown' };
+    }
+    return { turn_id: effectiveTurnId, turn_state: 'active' };
   },
   leadInputCompletion(session, event, state, pane) {
     const evSrc = event?.source_evidence || null;
@@ -554,6 +701,8 @@ module.exports = {
     const convId = evSrc?.provider_ids?.conversation_id || event?.conversation_id || session?.agy_conversation_id || null;
     let origTurnId = null;
     let hasSuccessor = false;
+    let hasTerminalPlannerInTurn = false;
+    let hasIntermediateToolCall = false;
 
     if (transcriptFile) {
       const res = readJsonlComplete(transcriptFile, 0);
@@ -568,7 +717,6 @@ module.exports = {
         }
         const beforeRows = res.rows.filter(r => r.endOffset <= sourceOffset);
         const afterRows = res.rows.filter(r => r.offset >= sourceOffset);
-        hasSuccessor = afterRows.some(r => r.row?.type === 'USER_INPUT');
         let origUser = null;
         if (Number.isInteger(evSrc.transcript.last_user_offset)) {
           origUser = beforeRows.find(r => r.offset === evSrc.transcript.last_user_offset && r.row?.type === 'USER_INPUT') || null;
@@ -586,6 +734,19 @@ module.exports = {
             break;
           }
         }
+        const sameTurnOffsets = new Set();
+        for (const rec of Object.values(state?.receipts || {})) {
+          if (rec && rec.turn_id === origTurnId && Number.isInteger(rec.transcript_record?.offset)) {
+            sameTurnOffsets.add(rec.transcript_record.offset);
+          }
+        }
+        hasSuccessor = afterRows.some(r => r.row?.type === 'USER_INPUT' && !sameTurnOffsets.has(r.offset));
+        const origUserIdx = res.rows.indexOf(origUser);
+        const nextUserIdx = res.rows.findIndex((r, idx) => idx > origUserIdx && r.row?.type === 'USER_INPUT' && !sameTurnOffsets.has(r.offset));
+        const origTurnRows = res.rows.slice(origUserIdx + 1, nextUserIdx === -1 ? res.rows.length : nextUserIdx);
+        const lastPlanner = [...origTurnRows].reverse().find(item => item.row?.type === 'PLANNER_RESPONSE');
+        hasTerminalPlannerInTurn = isTerminalAgyPlannerAtEnd(origTurnRows);
+        hasIntermediateToolCall = Boolean(lastPlanner && Array.isArray(lastPlanner.row?.tool_calls) && lastPlanner.row.tool_calls.length > 0);
       } else if (event?.synthetic === true) {
         let origUser = null;
         for (let i = res.rows.length - 1; i >= 0; i--) {
@@ -629,7 +790,9 @@ module.exports = {
       };
     }
     const extracted = typeof pane === 'string' ? extractInputBox(pane) : null;
-    if (event?.type === 'turn-ended' && (event.payload?.continuationActive === false || event.synthetic === true || hasSuccessor || (typeof pane === 'string' && isIdleFooter(pane, extracted)))) {
+    const hasDraft = Boolean(extracted && !isEmptyOrPlaceholder(extracted.box));
+    const idleProvesEnd = typeof pane === 'string' && isIdleFooter(pane, extracted) && !hasIntermediateToolCall && !(hasDraft && !hasTerminalPlannerInTurn);
+    if (event?.type === 'turn-ended' && (event.payload?.continuationActive === false || event.synthetic === true || hasSuccessor || idleProvesEnd)) {
       return {
         turn_id: origTurnId,
         disposition: 'terminal',

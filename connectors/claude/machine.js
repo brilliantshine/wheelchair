@@ -81,14 +81,30 @@ function matchClaudeReceiptText(rawText, receipt) {
   }
   return false;
 }
-function isClaudeQueuedDiscardRow(row, receipt) {
+function isClaudeQueuedDiscardRow(row, receipt, queueItem, allRows) {
   const item = row?.type === 'attachment' ? row.attachment : null;
   if (!item) return false;
   const isDiscardType = ['queued_command_removed', 'queued_command_discarded', 'queued_command_cancelled'].includes(item.type) ||
     (item.type === 'queued_command' && (item.removed === true || item.discarded === true));
   if (!isDiscardType) return false;
-  if (item.prompt === undefined) return true;
-  return matchClaudeReceiptText(claudeTextOf(item.prompt), receipt);
+  const qId = queueItem?.row?.attachment?.id || queueItem?.row?.attachment?.queued_command_id || queueItem?.row?.uuid || null;
+  const dId = item.queued_command_id || item.sourceQueuedCommandId || item.attachment_id || item.id || row?.queued_command_id || null;
+  if (qId && dId) {
+    if (qId !== dId) return false;
+    if (item.prompt !== undefined && !matchClaudeReceiptText(claudeTextOf(item.prompt), receipt)) return false;
+    return true;
+  }
+  if (item.prompt === undefined) return false;
+  if (!matchClaudeReceiptText(claudeTextOf(item.prompt), receipt)) return false;
+  if (Array.isArray(allRows) && queueItem) {
+    const competingQueued = allRows.filter(r =>
+      r.offset !== queueItem.offset &&
+      isClaudeQueuedHumanRow(r.row) &&
+      matchClaudeReceiptText(claudeTextOf(r.row.attachment.prompt), receipt)
+    );
+    if (competingQueued.length > 0) return false;
+  }
+  return true;
 }
 function readJsonlComplete(file, fromOffset = 0) {
   let fd;
@@ -216,11 +232,26 @@ function collectClaimedClaudeOffsets(session, selfId) {
   }
   return { userOffsets, queuedOffsets };
 }
-function isLinkedQueuedConsumption(queueItem, candidateRow) {
-  const qId = queueItem?.row?.attachment?.id || queueItem?.row?.uuid || null;
-  const cQId = candidateRow?.queued_command_id || candidateRow?.sourceQueuedCommandId || null;
+function isLinkedQueuedConsumption(queueItem, candidateRow, boundary) {
+  if (candidateRow?.sessionId && boundary?.cli_session_id && candidateRow.sessionId !== boundary.cli_session_id) {
+    return false;
+  }
+  const qId = queueItem?.row?.attachment?.id || queueItem?.row?.attachment?.queued_command_id || queueItem?.row?.uuid || null;
+  const cQId = candidateRow?.queued_command_id || candidateRow?.sourceQueuedCommandId || candidateRow?.origin?.queued_command_id || candidateRow?.attachment_id || null;
   if (qId && cQId) return qId === cQId;
   return true;
+}
+function hasPositiveQueuedLink(queueItem, candidateRow) {
+  const qId = queueItem?.row?.attachment?.id || queueItem?.row?.attachment?.queued_command_id || queueItem?.row?.uuid || null;
+  const cQId = candidateRow?.queued_command_id || candidateRow?.sourceQueuedCommandId || candidateRow?.origin?.queued_command_id || candidateRow?.attachment_id || null;
+  return Boolean(qId && cQId && qId === cQId);
+}
+function isClaudeSameRunSteerRow(row, intendedTurnId) {
+  if (!row || !intendedTurnId) return false;
+  if (row.target_turn_id && row.target_turn_id !== intendedTurnId) return false;
+  if (row.intended_turn_id && row.intended_turn_id !== intendedTurnId) return false;
+  if (row.turn_id && row.turn_id !== intendedTurnId) return false;
+  return row.steering === true || row.same_turn === true || row.parentUuid === intendedTurnId;
 }
 function hasSameRunClaudeContinuation(rows) {
   for (const item of rows) {
@@ -241,14 +272,21 @@ function claudeTurnEndedInRows(rows) {
     if (row.type === 'assistant' && row.message?.role === 'assistant') {
       const content = Array.isArray(row.message.content) ? row.message.content : [];
       const hasToolUse = content.some(p => p?.type === 'tool_use');
-      if (hasToolUse) { pendingToolUse = true; sawAssistantEnd = false; }
-      else if (row.message.stop_reason === 'end_turn' || row.message.stop_reason === 'stop_sequence' || content.some(p => p?.type === 'text')) {
+      if (hasToolUse) {
+        pendingToolUse = true;
+        sawAssistantEnd = false;
+      } else if (row.message.stop_reason === 'end_turn' || row.message.stop_reason === 'stop_sequence') {
         pendingToolUse = false;
         sawAssistantEnd = true;
+      } else {
+        sawAssistantEnd = false;
       }
+    } else if (row.type === 'progress') {
+      sawAssistantEnd = false;
     } else if (row.type === 'user' && Array.isArray(row.message?.content) && row.message.content.some(p => p?.type === 'tool_result')) {
       pendingToolUse = false;
-    } else if (row.type === 'system' && ['stop_hook_summary', 'turn_duration', 'interrupted'].includes(row.subtype)) {
+      sawAssistantEnd = false;
+    } else if (row.type === 'system' && ['turn_duration', 'interrupted'].includes(row.subtype)) {
       return true;
     }
   }
@@ -454,59 +492,71 @@ module.exports = {
     const res = readJsonlComplete(boundary.file, boundary.offset || 0);
     if (!res.ok || res.dev !== boundary.dev || res.ino !== boundary.ino) return { disposition: 'pending' };
     const { userOffsets: claimedUserOffsets, queuedOffsets: claimedQueuedOffsets } = collectClaimedClaudeOffsets(session, receipt?.id);
+    const intendedTurnId = receipt.intended_turn_id || receipt.turn_id || null;
 
     const resolveQueued = (queueIdx) => {
       const item = res.rows[queueIdx];
+      const qId = item.row?.attachment?.id || item.row?.attachment?.queued_command_id || item.row?.uuid || null;
       const tail = res.rows.slice(queueIdx + 1);
-      const discarded = tail.some(r => isClaudeQueuedDiscardRow(r.row, receipt));
-      if (discarded) {
-        return {
-          disposition: 'unsent',
-          reason: 'queued_discarded',
-          transcript_record: { offset: item.offset, end_offset: item.endOffset, type: 'queued_command' },
-          ...(boundaryTransitioned ? { boundary } : {}),
-        };
+      const discardIdx = tail.findIndex(r => isClaudeQueuedDiscardRow(r.row, receipt, item, res.rows));
+      const plausible = [];
+      for (let idx = 0; idx < tail.length; idx++) {
+        const r = tail[idx];
+        if (!isClaudeHumanUserRow(r.row)) continue;
+        if (claimedUserOffsets.has(r.offset)) continue;
+        if (!matchClaudeReceiptText(claudeTextOf(r.row.message?.content), receipt)) continue;
+        if (!isLinkedQueuedConsumption(item, r.row, boundary)) continue;
+        plausible.push({ idx, r });
       }
-      const consumingIdx = tail.findIndex(r =>
-        isClaudeHumanUserRow(r.row) &&
-        !claimedUserOffsets.has(r.offset) &&
-        matchClaudeReceiptText(claudeTextOf(r.row.message?.content), receipt) &&
-        isLinkedQueuedConsumption(item, r.row)
-      );
-      if (consumingIdx !== -1) {
-        const consuming = tail[consumingIdx];
+      let chosen = null;
+      if (plausible.length === 1) {
+        chosen = plausible[0];
+      } else if (plausible.length > 1) {
+        const positivelyLinked = plausible.filter(p => hasPositiveQueuedLink(item, p.r.row));
+        if (positivelyLinked.length === 1) {
+          chosen = positivelyLinked[0];
+        }
+      }
+      if (chosen && (discardIdx === -1 || chosen.idx < discardIdx)) {
+        const consuming = chosen.r;
+        const consumingIdx = chosen.idx;
         const afterConsume = tail.slice(consumingIdx + 1);
-        const nextHumanIdx = afterConsume.findIndex(r => isClaudeHumanUserRow(r.row));
+        const nextHumanIdx = afterConsume.findIndex(r => isClaudeHumanUserRow(r.row) && !isClaudeSameRunSteerRow(r.row, intendedTurnId));
         const turnRows = nextHumanIdx === -1 ? afterConsume : afterConsume.slice(0, nextHumanIdx);
         const ended = nextHumanIdx !== -1 || claudeTurnEndedInRows(turnRows);
-        const isSameRunSteer = receipt.intent === 'send_now' && receipt.turn_id && (
-          consuming.row.steering === true ||
-          consuming.row.same_turn === true ||
-          consuming.row.parentUuid === receipt.turn_id
-        );
+        const isSameRunSteer = receipt.intent === 'send_now' && isClaudeSameRunSteerRow(consuming.row, intendedTurnId);
         const turnId = isSameRunSteer
-          ? receipt.turn_id
+          ? intendedTurnId
           : (consuming.row.uuid || consuming.row.message?.id || `claude:${boundary.cli_session_id}:${consuming.offset}`);
         return {
           disposition: 'accepted',
           turn_id: turnId,
           turn_state: ended ? 'ended' : 'active',
+          ...(isSameRunSteer ? { same_turn: true } : {}),
           queued: true,
-          transcript_record: { offset: consuming.offset, end_offset: consuming.endOffset, queued_offset: item.offset, uuid: consuming.row.uuid || null, type: 'user' },
+          transcript_record: { offset: consuming.offset, end_offset: consuming.endOffset, queued_offset: item.offset, ...(qId ? { queued_id: qId } : {}), uuid: consuming.row.uuid || null, type: 'user' },
           ...(boundaryTransitioned ? { boundary } : {}),
         };
       }
-      if (session?.status === 'stopped' && res.size === res.completeOffset) {
+      if (discardIdx !== -1 && plausible.length === 0) {
+        return {
+          disposition: 'unsent',
+          reason: 'queued_discarded',
+          transcript_record: { offset: item.offset, end_offset: item.endOffset, ...(qId ? { queued_id: qId } : {}), type: 'queued_command' },
+          ...(boundaryTransitioned ? { boundary } : {}),
+        };
+      }
+      if (session?.status === 'stopped' && res.size === res.completeOffset && plausible.length === 0) {
         return {
           disposition: 'unsent',
           reason: 'stopped_unconsumed',
-          transcript_record: { offset: item.offset, end_offset: item.endOffset, type: 'queued_command' },
+          transcript_record: { offset: item.offset, end_offset: item.endOffset, ...(qId ? { queued_id: qId } : {}), type: 'queued_command' },
           ...(boundaryTransitioned ? { boundary } : {}),
         };
       }
       return {
         disposition: 'queued',
-        transcript_record: { offset: item.offset, end_offset: item.endOffset, type: 'queued_command' },
+        transcript_record: { offset: item.offset, end_offset: item.endOffset, ...(qId ? { queued_id: qId } : {}), type: 'queued_command' },
         ...(boundaryTransitioned ? { boundary } : {}),
       };
     };
@@ -515,32 +565,52 @@ module.exports = {
       const targetOffset = receipt.transcript_record.offset;
       const queueIdx = res.rows.findIndex(r => r.offset === targetOffset && isClaudeQueuedHumanRow(r.row));
       if (queueIdx !== -1) return resolveQueued(queueIdx);
+      return {
+        disposition: 'queued',
+        transcript_record: receipt.transcript_record,
+        ...(boundaryTransitioned ? { boundary } : {}),
+      };
     }
 
+    const matchingHumans = [];
+    let firstQueuedIdx = -1;
     for (let i = 0; i < res.rows.length; i++) {
       const item = res.rows[i];
-      if (isClaudeHumanUserRow(item.row) && !claimedUserOffsets.has(item.offset) && matchClaudeReceiptText(claudeTextOf(item.row.message?.content), receipt)) {
-        const tail = res.rows.slice(i + 1);
-        const nextHumanIdx = tail.findIndex(r => isClaudeHumanUserRow(r.row));
-        const turnRows = nextHumanIdx === -1 ? tail : tail.slice(0, nextHumanIdx);
-        const ended = nextHumanIdx !== -1 || claudeTurnEndedInRows(turnRows);
-        const rowTurnId = item.row.uuid || item.row.message?.id || `claude:${boundary.cli_session_id}:${item.offset}`;
-        const isSameRunSteer = receipt.intent === 'send_now' && receipt.turn_id && (
-          item.row.steering === true ||
-          item.row.same_turn === true ||
-          item.row.parentUuid === receipt.turn_id
-        );
-        return {
-          disposition: 'accepted',
-          turn_id: (isSameRunSteer || (receipt.turn_id && receipt.intent !== 'send_now')) ? receipt.turn_id : rowTurnId,
-          turn_state: ended ? 'ended' : 'active',
-          transcript_record: { offset: item.offset, end_offset: item.endOffset, uuid: item.row.uuid || null, type: 'user' },
-          boundary: { ...boundary, offset: res.completeOffset },
-        };
-      }
       if (isClaudeQueuedHumanRow(item.row) && !claimedQueuedOffsets.has(item.offset) && matchClaudeReceiptText(claudeTextOf(item.row.attachment.prompt), receipt)) {
-        return resolveQueued(i);
+        if (firstQueuedIdx === -1) firstQueuedIdx = i;
+      } else if (isClaudeHumanUserRow(item.row) && !claimedUserOffsets.has(item.offset) && matchClaudeReceiptText(claudeTextOf(item.row.message?.content), receipt)) {
+        if (!item.row.sessionId || !boundary.cli_session_id || item.row.sessionId === boundary.cli_session_id) {
+          matchingHumans.push(i);
+        }
       }
+    }
+    if (firstQueuedIdx !== -1 && (matchingHumans.length === 0 || firstQueuedIdx < matchingHumans[0])) {
+      return resolveQueued(firstQueuedIdx);
+    }
+    const preQueueHumans = firstQueuedIdx === -1 ? matchingHumans : matchingHumans.filter(idx => idx < firstQueuedIdx);
+    let chosenHumanIdx = -1;
+    if (preQueueHumans.length === 1) {
+      chosenHumanIdx = preQueueHumans[0];
+    } else if (preQueueHumans.length > 1 && receipt.intent === 'send_now' && intendedTurnId) {
+      const linkedSteers = preQueueHumans.filter(idx => isClaudeSameRunSteerRow(res.rows[idx].row, intendedTurnId));
+      if (linkedSteers.length === 1) chosenHumanIdx = linkedSteers[0];
+    }
+    if (chosenHumanIdx !== -1) {
+      const item = res.rows[chosenHumanIdx];
+      const tail = res.rows.slice(chosenHumanIdx + 1);
+      const nextHumanIdx = tail.findIndex(r => isClaudeHumanUserRow(r.row) && !isClaudeSameRunSteerRow(r.row, intendedTurnId));
+      const turnRows = nextHumanIdx === -1 ? tail : tail.slice(0, nextHumanIdx);
+      const ended = nextHumanIdx !== -1 || claudeTurnEndedInRows(turnRows);
+      const rowTurnId = item.row.uuid || item.row.message?.id || `claude:${boundary.cli_session_id}:${item.offset}`;
+      const isSameRunSteer = receipt.intent === 'send_now' && isClaudeSameRunSteerRow(item.row, intendedTurnId);
+      return {
+        disposition: 'accepted',
+        turn_id: isSameRunSteer ? intendedTurnId : ((receipt.turn_id && receipt.intent !== 'send_now') ? receipt.turn_id : rowTurnId),
+        turn_state: ended ? 'ended' : 'active',
+        ...(isSameRunSteer ? { same_turn: true } : {}),
+        transcript_record: { offset: item.offset, end_offset: item.endOffset, uuid: item.row.uuid || null, type: 'user' },
+        boundary: { ...boundary, offset: res.completeOffset },
+      };
     }
     return { disposition: 'pending', ...(boundaryTransitioned ? { boundary } : {}) };
   },
@@ -549,41 +619,112 @@ module.exports = {
     const file = await findBoundTranscript(session, module.exports.findTranscript);
     if (file) {
       const fromOffset = Number.isInteger(state?.offset) ? state.offset : 0;
-      const res = readJsonlComplete(file, fromOffset);
+      let res = readJsonlComplete(file, fromOffset);
       if (res.ok) {
-        const humans = [];
+        const rowTurnId = r => r.row.uuid || r.row.message?.id || `claude:${session?.cli_session_id || 'unknown'}:${r.offset}`;
+        const matchesTurnId = r => {
+          if (!turnId) return false;
+          if (rowTurnId(r) === turnId) return true;
+          return !r.row.uuid && !r.row.message?.id && `claude:${session?.cli_session_id}:${r.offset}` === turnId;
+        };
+        let humans = [];
         for (let i = 0; i < res.rows.length; i++) {
           if (isClaudeHumanUserRow(res.rows[i].row)) humans.push(i);
         }
+        let targetRowIdx = turnId ? (humans.find(idx => matchesTurnId(res.rows[idx])) ?? -1) : -1;
+        if (turnId && targetRowIdx === -1 && fromOffset > 0) {
+          const fullRes = readJsonlComplete(file, 0);
+          if (fullRes.ok) {
+            const fullHumans = [];
+            for (let i = 0; i < fullRes.rows.length; i++) {
+              if (isClaudeHumanUserRow(fullRes.rows[i].row)) fullHumans.push(i);
+            }
+            const fullTargetIdx = fullHumans.find(idx => matchesTurnId(fullRes.rows[idx])) ?? -1;
+            if (fullTargetIdx !== -1) {
+              res = fullRes;
+              humans = fullHumans;
+              targetRowIdx = fullTargetIdx;
+            }
+          }
+        }
         if (humans.length > 0) {
-          const targetIdx = turnId
-            ? humans.findIndex(idx => {
-                const r = res.rows[idx];
-                const id = r.row.uuid || r.row.message?.id || `claude:${session?.cli_session_id}:${r.offset}`;
-                return id === turnId;
-              })
-            : -1;
+          if (turnId && targetRowIdx === -1) {
+            return { turn_id: turnId, turn_state: 'unknown' };
+          }
+          const receipts = Object.values(state?.receipts || session?.lead_input?.receipts || {}).filter(Boolean);
+          const sameTurnSteerOffsets = new Set();
+          if (turnId) {
+            const targetOffset = res.rows[targetRowIdx].offset;
+            for (const rec of receipts) {
+              if ((rec.disposition === 'accepted' || rec.disposition === undefined) &&
+                  rec.turn_id === turnId &&
+                  (rec.intent === 'send_now' || rec.intended_turn_id === turnId || rec.same_turn === true) &&
+                  Number.isInteger(rec.transcript_record?.offset) &&
+                  rec.transcript_record.offset !== targetOffset) {
+                sameTurnSteerOffsets.add(rec.transcript_record.offset);
+              }
+            }
+          }
+          const isSameRunSteer = item => {
+            if (!turnId) return false;
+            if (sameTurnSteerOffsets.has(item.offset)) return true;
+            return isClaudeSameRunSteerRow(item.row, turnId);
+          };
+
           const lastHumanIdx = humans[humans.length - 1];
           const lastRow = res.rows[lastHumanIdx];
-          const lastTurnId = lastRow.row.uuid || lastRow.row.message?.id || `claude:${session?.cli_session_id}:${lastRow.offset}`;
+          const lastTurnId = rowTurnId(lastRow);
           const tail = res.rows.slice(lastHumanIdx + 1);
-          const ended = claudeTurnEndedInRows(tail);
-          const successorActive = Boolean(turnId && (targetIdx !== -1 ? targetIdx < humans.length - 1 : lastTurnId !== turnId));
-          const attributedQueued = successorActive && res.rows.slice(0, lastHumanIdx).some(r =>
-            isClaudeQueuedHumanRow(r.row) && normalizeClaudeText(claudeTextOf(r.row.attachment.prompt)) === normalizeClaudeText(claudeTextOf(lastRow.row.message?.content))
-          );
-          if (successorActive) {
+          const paneObs = typeof pane === 'string' ? module.exports.observeTerminalState(session, pane) : null;
+          const ended = !paneObs?.run?.active && claudeTurnEndedInRows(tail);
+
+          if (turnId) {
+            const successorHumans = humans.filter(idx =>
+              idx > targetRowIdx &&
+              !isSameRunSteer(res.rows[idx]) &&
+              !matchesTurnId(res.rows[idx])
+            );
+            if (successorHumans.length > 0) {
+              const successorIdx = successorHumans[successorHumans.length - 1];
+              const successorRow = res.rows[successorIdx];
+              const successorTurnId = rowTurnId(successorRow);
+              const attributedQueued = res.rows.slice(targetRowIdx + 1, successorIdx).some(r =>
+                isClaudeQueuedHumanRow(r.row) &&
+                normalizeClaudeText(claudeTextOf(r.row.attachment.prompt)) === normalizeClaudeText(claudeTextOf(successorRow.row.message?.content))
+              );
+              return {
+                turn_id: turnId,
+                turn_state: 'ended',
+                predecessor_terminal: true,
+                successor_turn_id: successorTurnId,
+                successor_state: ended ? 'ended' : 'active',
+                attributed_queued: attributedQueued,
+              };
+            }
             return {
               turn_id: turnId,
-              turn_state: 'ended',
-              predecessor_terminal: true,
-              successor_turn_id: lastTurnId,
-              successor_state: ended ? 'ended' : 'active',
-              attributed_queued: attributedQueued,
+              turn_state: ended ? 'ended' : 'active',
             };
           }
+
+          let effectiveLastTurnId = lastTurnId;
+          if (!turnId && (lastRow.row.steering === true || lastRow.row.same_turn === true)) {
+            const explicitTarget = lastRow.row.target_turn_id || lastRow.row.intended_turn_id || lastRow.row.turn_id || null;
+            if (explicitTarget) {
+              effectiveLastTurnId = explicitTarget;
+            } else {
+              for (let h = humans.length - 1; h >= 0; h--) {
+                const candidate = res.rows[humans[h]];
+                if (candidate.row.steering !== true && candidate.row.same_turn !== true) {
+                  effectiveLastTurnId = rowTurnId(candidate);
+                  break;
+                }
+              }
+            }
+          }
+
           return {
-            turn_id: turnId || lastTurnId,
+            turn_id: effectiveLastTurnId,
             turn_state: ended ? 'ended' : 'active',
           };
         }
@@ -679,7 +820,7 @@ module.exports = {
     }
 
     if (event?.type === 'turn-ended') {
-      const nextHumanIdx = afterRows.findIndex(r => isClaudeHumanUserRow(r.row));
+      const nextHumanIdx = afterRows.findIndex(r => isClaudeHumanUserRow(r.row) && !isClaudeSameRunSteerRow(r.row, origTurnId));
       const sameRunAfter = nextHumanIdx === -1 ? afterRows : afterRows.slice(0, nextHumanIdx);
       const successorHuman = nextHumanIdx !== -1 ? afterRows[nextHumanIdx] : null;
       if (

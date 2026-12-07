@@ -591,6 +591,14 @@ module.exports = {
     if (Number.isInteger(boundary.ino) && stat.ino !== boundary.ino) return { disposition: 'pending' };
     if (stat.size < offset) return { disposition: 'pending' };
     const { records } = await scanRollout(file);
+    const claimedOffsets = new Set();
+    for (const other of Object.values(session?.lead_input?.receipts || {})) {
+      if (!other || (receipt?.id && other.id === receipt.id)) continue;
+      const tr = other.transcript_record;
+      if (tr && Number.isInteger(tr.offset) && (!tr.file || tr.file === file)) {
+        claimedOffsets.add(tr.offset);
+      }
+    }
     const createdMs = boundary.created_at ? Date.parse(boundary.created_at) : NaN;
     const requireAfterCreated = Boolean(boundary.was_unbound || (offset === 0 && Number.isFinite(createdMs)));
     let currentTurnId = null;
@@ -621,7 +629,7 @@ module.exports = {
         if (r && (r.quota_bucket === 'ordinary' || r.quota_bucket === 'unknown')) {
           turnReading.set(currentTurnId, r);
         }
-      } else if (rec.start >= offset) {
+      } else if (rec.start >= offset && !claimedOffsets.has(rec.start)) {
         const rowMs = typeof row?.timestamp === 'string' ? Date.parse(row.timestamp) : NaN;
         const timeOk = !requireAfterCreated || (Number.isFinite(createdMs) && Number.isFinite(rowMs) && rowMs > createdMs);
         if (timeOk) {
@@ -667,7 +675,8 @@ module.exports = {
     const matchedOffset = matches.find(m => m.turnId === matchedTurnId).offset;
     const turnState = turnStates.get(matchedTurnId) || 'active';
     const aborted = turnAborted.has(matchedTurnId);
-    const sameTurn = Boolean(receipt.turn_id && matchedTurnId === receipt.turn_id);
+    const intendedTurnId = receipt.intended_turn_id || receipt.turn_id || null;
+    const sameTurn = Boolean(intendedTurnId && matchedTurnId === intendedTurnId);
     return {
       disposition: 'accepted',
       turn_id: matchedTurnId,
@@ -680,7 +689,7 @@ module.exports = {
     };
   },
   async leadInputTurn(session, pane, state) {
-    const targetTurnId = state?.turn_id || null;
+    const targetTurnId = state?.turn_id || state?.active_turn_id || null;
     const boundary = state?.boundary || null;
     const file = boundary?.file || state?.file || session?.source_transcript || null;
     if (!file || !session?.codex_thread_id) return { turn_id: targetTurnId, turn_state: 'unknown' };
