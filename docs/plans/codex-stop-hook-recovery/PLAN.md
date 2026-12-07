@@ -44,6 +44,8 @@ created: 2026-12-06
 
 | 20 | Use initial-input evidence and fail closed on conflicting representations without an explicit link. | A second message sent during the turn must never claim an unrelated managed submission. | review-round-7 |
 
+| 21 | Resolve ordinary managed input once, at its first eligible complete user row. Use that evidence for receipt settlement as well as recovery and hook correlation. | A later steering row cannot reverse the decision or settle the original submission through another path. | review-round-8 |
+
 ## Spec
 
 ### S1. Run recovery even when the queue is empty
@@ -52,17 +54,17 @@ For an eligible regular Codex lead that is live and ready, has an active managed
 
 ### S2. Match the user record in the reported rollout
 
-Match exact normalized submitted text from a Codex `response_item` user message, alongside existing `item_completed` UserMessage evidence and equivalent `event_msg:user_message` evidence when it can establish the same input. Bind rows without a turn ID only to the single active candidate established by `task_started` after the recorded byte boundary. Exclude environment and instruction records and assistant or tool rows. Only the initial user input can establish the match. Treat exact normalized repeats across row forms as one input. A different rendering is equivalent only when the records themselves establish the same initial input or an observed, reversible formatting difference normalizes to the same text. A genuine earlier mismatch or unresolved conflict leaves the turn unmatched. Later steer or follow-up text cannot supply the original match. Apply this same rule to both recovery and genuine-hook correlation. Preserve wrong-text, wrong-turn, abort, superseding-turn, replaced-file and ambiguous-sequence protections. Require matching `task_complete` and existing idle evidence before recovery. Keep reads incremental and bounded, including partial-line handling.
+Match exact normalized submitted text from a Codex `response_item` user message, alongside existing `item_completed` UserMessage evidence and equivalent `event_msg:user_message` evidence when it can establish the same input. Bind rows without a turn ID only to the single active candidate established by `task_started` after the recorded byte boundary. Exclude environment and instruction records and assistant or tool rows. For a candidate started after the boundary, the first complete eligible user-message row in rollout order fixes the input verdict. Match its normalized text exactly against the managed submission. A mismatch stays unmatched even if a later row repeats the submitted text. An exact first match stays matched when later rows repeat it or add steering text. Apply the same saved verdict in recovery and genuine-hook correlation, regardless of read boundaries. For ordinary managed submissions, hook-based receipt settlement and receipt lookup must also use that initial-input attribution before binding a receipt to a turn. Preserve the existing behavior for explicit mid-turn submissions. Preserve wrong-text, wrong-turn, abort, superseding-turn, replaced-file and ambiguous-sequence protections. Require matching `task_complete` and existing idle evidence before recovery. Keep reads incremental and bounded, including partial-line handling.
 
 Persist a scanner revision. For an unfinished old scan whose cursor may have skipped the newly recognized row, replay the parser once from the recorded boundary, retaining the generation, rollout identity and digest. Preserve prepared completions and genuine-end state. The added user-row forms must work for existing genuine-hook correlation as well as recovery. Keep existing completion identities, suppression, usage and receipt semantics. A genuine and recovered end for the same turn must still settle once and cannot clear a newer turn. Reconcile applicable Durable lead message delivery changes if they land on the base, including owned drafts and retained-turn recovery.
 
 ### S3. Update the documented recovery conditions
 
-Update the Codex recovery entry and index link in `docs/guide/threads.md` and `docs/guide/README.md`, update affected guide source references and correct the managed-turn eligibility in `viewer/app/API.md` and describe the accepted input rows and their ownership checks in `machine/API.md`. Explain that the recovery covers eligible turns in an already-bound session even if the queue is empty.
+Update the Codex recovery entry and index link in `docs/guide/threads.md` and `docs/guide/README.md`, update affected guide source references and correct the managed-turn eligibility in `viewer/app/API.md` and describe the accepted input rows and their ownership checks in `machine/API.md`. Explain that eligible enrolled turns in an already-bound session recover even if the queue is empty, including old scans that replay on upgrade. Keep the distinction for turns that never enrolled.
 
 ### Validation
 
-- Run `node --test machine/test/codex-missed-turn-end.test.js machine/test/codex-lead-recovery.test.js viewer/test/app-codex-missed-turn-end.test.js`. Reproduce the reported start → response-item user → completion with scan offset initially at the starting boundary, an empty queue, no hook and no `user_message` event. Check scan progress, one completion, spinner state and a later guarded ordinary send. Repeat with an old persisted cursor already past the skipped user row. Cover genuine-first and recovered-first completion, a delayed duplicate after a newer turn starts, mismatches, duplicate representations in either order, an original mismatch followed by a matching steer, conflicting initial evidence, and existing hold and limit behavior. Cover initial input attribution through recovery and genuine-hook correlation. Only gate the existing case 3 recovery test after its queued report is staged, so empty-queue polls cannot deadlock the fixture. Run applicable receipt and retained-turn tests from Durable lead message delivery if those changes are on the base.
+- Run `node --test machine/test/codex-missed-turn-end.test.js machine/test/codex-lead-recovery.test.js machine/test/name-guard.test.js viewer/test/app-codex-missed-turn-end.test.js`. Reproduce the reported start → response-item user → completion with scan offset initially at the starting boundary, an empty queue, no hook and no `user_message` event. Check scan progress, one completion, spinner state and a later guarded ordinary send. Repeat with an old persisted cursor already past the skipped user row. Cover genuine-first and recovered-first completion, a delayed duplicate after a newer turn starts, duplicate representations in either order, an initial mismatch followed by a matching steer, an initial match followed by different steering, and existing hold and limit behavior. Put the later row across a read boundary and verify the same verdict in recovery, genuine-hook correlation and managed receipt lookup. Cover genuine receipt delivery and intentional mid-turn receipt behavior. Only gate the existing case 3 recovery test after its queued report is staged, so empty-queue polls cannot deadlock the fixture. Run applicable receipt and retained-turn tests from Durable lead message delivery if those changes are on the base.
 - Verify the guide link and affected source references, and match the API documentation to the updated tests and code.
 
 ## Accepted Risks
@@ -183,6 +185,18 @@ Update the Codex recovery entry and index link in `docs/guide/threads.md` and `d
 **Lanes:** Intent, Gemini / gemini-4-neon. Mechanics, GPT / gpt-6.2-sol. Cross-family: yes.
 
 **Changed since the previous round:** Initial-input matching with explicit duplicate and conflict rules, deterministic empty-queue test gating, changed-state persistence, and the machine recovery contract.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
+| Mechanics | Major | The initial input decision can vary by scan boundary or hook path. | upheld | The first complete eligible user row fixes the verdict, which both paths use. |
+| Mechanics | Major | A matching steer can independently settle an ordinary managed receipt. | upheld | Apply the same initial input attribution in managed receipt settlement and lookup. |
+| Mechanics | Minor | The targeted name guard is absent. | upheld | Add the test to validation. |
+| Mechanics | Minor | The guide can advise restarting an already-enrolled turn that can recover after upgrading. | upheld | Document replay on upgrade for enrolled turns. |
+
+### Round 9 — 2026-12-06
+
+**Changed since the previous round:** Finalize input attribution at the first eligible complete row and apply it to ordinary managed receipts. Cover both orderings across scan boundaries and preserve explicit mid-turn receipts.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
