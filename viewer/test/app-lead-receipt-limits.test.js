@@ -7,7 +7,7 @@ const sessions = require('../app/sessions.js');
 const usage = require('../app/usage.js');
 const { makeDir } = require('./helpers/server.js');
 
-async function assertPredecessorLimit({ oldResetOffset, newerSessionHold }) {
+async function assertPredecessorLimit({ oldResetOffset, newerSessionHold, readingOffset = -60_000 }) {
   const stateDir = await makeDir('receipt-predecessor-limit-');
   const calls = [];
   const openHub = async () => {
@@ -92,7 +92,7 @@ async function assertPredecessorLimit({ oldResetOffset, newerSessionHold }) {
     limited_until: at(oldResetOffset),
     reading: {
       account,
-      at: at(-60_000),
+      at: at(readingOffset),
       five_hour: { used: 100, resets_at: at(oldResetOffset) },
       limited_until: at(oldResetOffset),
     },
@@ -126,6 +126,10 @@ test('first delivery of an expired predecessor limit settles its turn and preser
 
 test('an applicable predecessor limit does not replace a newer account hold', () => {
   return assertPredecessorLimit({ oldResetOffset: 60_000, newerSessionHold: false });
+});
+
+test('a delayed predecessor with a later reading timestamp preserves the newer account hold', () => {
+  return assertPredecessorLimit({ oldResetOffset: -10_000, newerSessionHold: false, readingOffset: -500 });
 });
 
 test('untagged limit-hit defers while enrolled receipt is unresolved, survives Hub restart, and applies once after receipt settles', async () => {
