@@ -844,6 +844,10 @@ test('staged older legacy clear lets newer open and other events progress, and e
     assert.ok(received.some(e => e.type === 'prompt' && e.session === s1.name && e.legacy_prompt_id === prompt2Id));
     assert.ok(received.some(e => e.type === 'turn-ended' && e.session === other.name && e.thread_id === 'other'));
     assert.equal(s1.lead_input.legacy_clears.length, 1);
+    const olderOpen = received.find(e => e.type === 'prompt' && e.legacy_prompt_id === prompt1Id);
+    const newerOpen = received.find(e => e.type === 'prompt' && e.legacy_prompt_id === prompt2Id);
+    assert.ok(Date.parse(newerOpen.observed_at) > Date.parse(olderOpen.observed_at));
+    assert.equal(s1.lead_input.legacy_clears[0].observed_at, olderOpen.observed_at);
 
     // Replaying clear1 as superseded while prompt 2 is still open must NOT advance enrollment
     clear1Reply = { superseded: true, legacy_prompt_id: prompt1Id, delivery_id: clear1Delivery };
