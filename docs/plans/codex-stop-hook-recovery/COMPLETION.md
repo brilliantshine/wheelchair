@@ -109,3 +109,7 @@ The targeted machine remediation run passed 65 tests. The targeted hub remediati
 ### Verification 2
 
 The verifier checked `bf29575cf010cfa3bb5d4eabeeb40a3930a3b523`. Its 327 prescribed and focused tests passed. Two independent reproductions found a pending Stop could be dropped when a different Stop first bound the rollout, and an in-flight receipt lookup could overwrite a terminal acknowledgement. Those reproductions and the 59 machine remediation tests now pass. The receipt and guarded-submit route descriptions document when acknowledgement and scanner enrollment apply. [REMEDIATION-2.md](REMEDIATION-2.md)
+
+### Verification 3
+
+The verifier checked `25cc2fa7e007102debf4700d95760b75e958d964`. The pending-binding and receipt-acknowledgement probes passed, including a restart with two already-pending Stop observations. The installed CLI checks passed, along with 329 prescribed and focused tests and 92 adjacent launch and switch tests. The existing project-tools argv fixtures expected a legacy hook even without an explicit launch selection. They now exercise the ordinary tool-only command and both approved hook modes, and check argument order and redaction after the change. The targeted run passed 32 tests. [REMEDIATION-3.md](REMEDIATION-3.md)
