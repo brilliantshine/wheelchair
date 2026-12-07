@@ -94,7 +94,7 @@ function readExact(fd, length, offset) {
   return buf;
 }
 
-function processCodexRow(scan, row, textDigest, key, usageFrom) {
+function processCodexRow(scan, row, textDigest, key, usageFrom, preserveAbort) {
   if (!row || typeof row !== 'object' || row.type !== 'event_msg' || !row.payload || typeof row.payload !== 'object') return;
   const p = row.payload;
   const turnId = typeof p.turn_id === 'string' && p.turn_id ? p.turn_id : null;
@@ -151,7 +151,7 @@ function processCodexRow(scan, row, textDigest, key, usageFrom) {
     scan.last_ended_turn_id = turnId;
     if (turnId === scan.matched_turn_id) {
       scan.matched_aborted = true;
-      scan.status = 'declined';
+      if (!preserveAbort) scan.status = 'declined';
       scan.reason = 'turn_aborted';
     }
   }
@@ -231,7 +231,7 @@ function advanceManagedScan(scan, textDigest, key, options = {}) {
           return { caughtUp: false };
         }
         scan.next_scan_offset = scan.scan_offset + lineLen;
-        processCodexRow(scan, row, textDigest, key, options.usageFrom);
+        processCodexRow(scan, row, textDigest, key, options.usageFrom, options.preserveAbort);
         delete scan.next_scan_offset;
         scan.scan_offset += lineLen;
         scan.scanned_in_line = 0;
@@ -279,7 +279,10 @@ function createManagedTurnHelpers({ usageFrom }) {
         state.scan.status = 'declined'; state.scan.reason = 'file_changed';
         return { outcome: 'superseded', reason: 'file_changed' };
       }
-      const { caughtUp, transientError, reason } = advanceManagedScan(state.scan, state.text_digest, key, { ...options, usageFrom });
+      const { caughtUp, transientError, reason } = advanceManagedScan(state.scan, state.text_digest, key, { ...options, usageFrom, preserveAbort: session.hook_transport === 'structured-stop' });
+      if (session.hook_transport === 'structured-stop' && state.scan.matched_aborted && !state.scan.superseded && state.scan.status !== 'declined') {
+        return { outcome: 'pending', reason: 'turn_aborted' };
+      }
       if (state.scan.status === 'declined' || state.scan.superseded || state.scan.matched_aborted) {
         return { outcome: 'superseded', reason: state.scan.reason || 'superseded' };
       }
@@ -319,6 +322,11 @@ function createManagedTurnHelpers({ usageFrom }) {
       if (session.codex_thread_id && threadId && threadId !== session.codex_thread_id) return false;
       const turnId = event['turn-id'] || event.turn_id;
       if (typeof turnId !== 'string' || !turnId) return false;
+      // An earlier scan may already have attributed the aborted turn.
+      if (session.hook_transport === 'structured-stop' && state.scan.matched_aborted &&
+          !state.scan.superseded && state.scan.status !== 'declined') {
+        return state.scan.matched_start && state.scan.matched_user && state.scan.matched_turn_id === turnId;
+      }
       // The hook confirms the end. The bound rollout identifies whose turn ended.
       const scan = { ...state.scan };
       const observation = advanceManagedScan(scan, state.text_digest, key, {

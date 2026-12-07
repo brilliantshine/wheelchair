@@ -814,3 +814,48 @@ test('(24) restart mid-record drops buffered pieces, resumes from saved complete
     fs.readSync = origReadSync;
   }
 });
+
+test('structured abort retains the attributed generation for the real Stop', async () => {
+  const e = await setup();
+  try {
+    e.session.hook_transport = 'structured-stop';
+    const sub = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', { text: 'interrupt this', submit_id: 'structured-abort' });
+    assert.equal(sub.body.hook_transport, 'structured-stop');
+    fs.appendFileSync(e.transcript, rowStarted('t1') + rowUser('t1', 'interrupt this') + rowAborted('t1'));
+    assert.deepEqual((await e.postHub('/v1/managed-turns/wc-t1-lead/recover', { generation: sub.body.generation })).body, { completion: null });
+    const mt = e.session.managed_turn;
+    assert.equal(mt.invalidated, false);
+    assert.equal(mt.scan.matched_turn_id, 't1');
+    const adapter = require('../../connectors').machine('codex');
+    const key = await e.service.getManagedTurnKey();
+    assert.equal(adapter.managedTurnMatchHook(e.session, { turn_id: 't1', thread_id: 'thread-1' }, mt, key), true);
+    assert.equal(adapter.managedTurnMatchHook(e.session, { turn_id: 't2', thread_id: 'thread-1' }, mt, key), false);
+    const duplicate = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', { text: 'interrupt this', submit_id: 'structured-abort' });
+    assert.equal(duplicate.body.hook_transport, 'structured-stop');
+    assert.equal(duplicate.body.generation, sub.body.generation);
+  } finally { await e.close(); }
+});
+
+test('structured scanner only prepares verified success or ordinary limit', async () => {
+  const { managedRecover, correlateGenuineHook, recordSuppressedTurnId } = require('../lib/managed-turns');
+  for (const outcome of ['failure', 'interrupted', 'success', 'limited']) {
+    const mt = { generation: 'gen', submit_id: 'sub', scan: {} };
+    const session = { name: 'pane', role: 'lead', cli: 'codex', status: 'ready', hook_transport: 'structured-stop', codex_thread_id: 'thread', managed_turn: mt };
+    const evidence = { status: 'terminal', turn_id: 'turn', session_id: 'thread', outcome, answer: outcome === 'success' ? 'report' : null };
+    let prepared = 0;
+    const service = { sessions: { pane: session }, managed: () => session, pane: () => IDLE_PANE, getManagedTurnKey: async () => 'key', persistSessions: async () => {}, withSessionLock: async (_, fn) => fn(), withHookLock: async (_, fn) => fn(), idleTurnGraceMs: 0,
+      prepareStructuredCompletion: async (pane, verified, options) => { prepared++; assert.equal(pane, session); assert.equal(verified, evidence); assert.deepEqual(options, { recovered: true, managed: mt, ownsTurn: true }); return { generation: 'gen', delivery_id: 'delivery' }; } };
+    const adapter = { managedTurnBaseline() {}, managedTurnScan: () => ({ outcome: 'complete', turn_id: 'turn' }), verifyStructuredStop: async (_, ids) => { assert.deepEqual(ids, { session_id: 'thread', turn_id: 'turn' }); return evidence; } };
+    const response = await managedRecover(service, 'pane', { generation: 'gen' }, { adapters: { codex: adapter } });
+    assert.equal(prepared, ['success', 'limited'].includes(outcome) ? 1 : 0);
+    assert.equal(Boolean(response.completion), prepared === 1);
+    assert.equal(mt.invalidated, undefined);
+    if (prepared) {
+      mt.prepared = { generation: 'gen', delivery_id: 'delivery' };
+      recordSuppressedTurnId(session, 'turn');
+      assert.equal(await correlateGenuineHook(service, session, { turn_id: 'turn' }, adapter), 'gen');
+      assert.equal(mt.invalidated, undefined);
+      assert.equal(mt.prepared.delivery_id, 'delivery');
+    }
+  }
+});
