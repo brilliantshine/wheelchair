@@ -1026,6 +1026,16 @@ test.describe('private_secret card and credential guarding', () => {
     await expect(archCard.getByRole('button', { name: 'Open private entry' })).toHaveCount(0);
     await expect(archCard.getByRole('button', { name: 'Set up private entry' })).toHaveCount(0);
 
+    const cutoff = Date.now();
+    threadExtra = { imported: { at: new Date(cutoff).toISOString() } };
+    cards = [
+      { ...makePrivateCard('c-historical', 'waiting'), at: new Date(cutoff - 1000).toISOString() },
+      { ...makePrivateCard('c-current', 'waiting'), at: new Date(cutoff + 1000).toISOString() },
+    ];
+    await page.reload();
+    await expect(page.locator('#card-c-current').getByRole('button', { name: 'Set up private entry' })).toBeVisible();
+    await expect(page.locator('#card-c-historical')).toHaveCount(0);
+
     // Finite future deadline: open form closes at expiration
     await page.clock.install();
     const now = await page.evaluate(() => Date.now());
@@ -1300,7 +1310,9 @@ test.describe('private_secret card and credential guarding', () => {
 
   test('15 [req 10] capture waiting saved, no-address, setup/edit mobile (390x844) and waiting saved desktop (1280x900) screenshots', async ({ page }, testInfo) => {
     const made = await ctx.make({ cli: 'claude' });
-    await page.emulateMedia({ colorScheme: 'light' });
+    await page.route('**/api/settings/theme', (route) => route.fulfill({
+      json: { mode: 'light', preset: 'default', accent: null, custom: [], revision: 1 },
+    }));
     await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
       const res = await route.fetch();
       const body = await res.json();
@@ -1309,6 +1321,7 @@ test.describe('private_secret card and credential guarding', () => {
     });
 
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await expect(page.locator('html')).toHaveAttribute('data-theme-mode', 'light');
     const box = page.locator('#card-card-shot');
     await expect(box.getByRole('button', { name: 'Set up private entry' })).toBeVisible();
 
@@ -1318,11 +1331,14 @@ test.describe('private_secret card and credential guarding', () => {
 
     await box.getByRole('button', { name: 'Set up private entry' }).click();
     await box.getByLabel('Exact HTTPS address').fill('https://workstation.tail1234.ts.net:8444');
+    await box.getByRole('button', { name: 'Save address' }).click();
+    await box.getByRole('button', { name: 'Edit or remove sign-in address for workstation' }).click();
+    await expect(box.getByRole('button', { name: 'Remove' })).toBeVisible();
     const setupEditPath = path.join(SCREENSHOT_DIR, `private-entry-setup-edit-mobile-${testInfo.project.name}.png`);
     await page.screenshot({ path: setupEditPath });
     expect(fs.existsSync(setupEditPath)).toBe(true);
 
-    await box.getByRole('button', { name: 'Save address' }).click();
+    await box.getByRole('button', { name: 'Cancel' }).click();
     await expect(box.getByRole('button', { name: 'Open private entry' })).toBeVisible();
     const savedMobilePath = path.join(SCREENSHOT_DIR, `private-entry-waiting-saved-mobile-${testInfo.project.name}.png`);
     await page.screenshot({ path: savedMobilePath });
