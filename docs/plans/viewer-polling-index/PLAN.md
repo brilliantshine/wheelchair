@@ -143,6 +143,17 @@ None.
 
 ## Review Rounds
 
+### Round 1 — 2026-12-07
+
+**Lanes:** Intent and mechanics, assigned at dispatch.
+
+**Input:** `6cb74630d6cc2305e79cc975439c91052ea31453`. **State:** reserved.
+
+**Changed since Round N-1:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 None.
