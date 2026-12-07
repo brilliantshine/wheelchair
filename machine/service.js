@@ -2096,13 +2096,20 @@ class MachineService {
           if (isSessionEnrolled(s)) {
             await this.withSessionLock(s.name, () => this.withHookLock(s.name, async () => {
               const cur = this.sessions[s.name];
-              if (!cur || !isSessionEnrolled(cur)) return;
-              await leadInput.revisitPendingCandidates(this, cur);
+              if (!cur || !isSessionEnrolled(cur) || !cur.turn_active) return;
+              const adapter = adapters[cur.cli];
+              const turnId = cur.lead_input?.active_turn_id ?? null;
+              const sourceEvidence = await this.buildImplicitSourceEvidence(cur, turnId, adapter);
+              await this.prepareOfflineHooksForSession(s.name);
+              await leadInput.revisitPendingCandidates(this, cur, { adapter });
+              if (leadInput.hasApplicablePendingCandidate(cur, turnId) || leadInput.preparedGenuineCompletion(cur, turnId)) return;
+              const result = await this.hook(s.name, { ...check.event, turn_id: turnId, source_evidence: sourceEvidence }, { spooled: true, lockHeld: true });
+              if (result?.ok && result.event) await this.spool('events', result.event);
             }));
           } else {
             s.turn_active = false;
+            await this.hook(s.name, check.event);
           }
-          await this.hook(s.name, check.event);
         }
       }),
       ...watched.filter(s => s.status === 'starting' || s.status === 'stuck').map(s => this.checkReady(s)),
@@ -2127,7 +2134,7 @@ class MachineService {
       this.reconcileLostLeadPanes(),
     ]);
   }
-  async buildImplicitSourceEvidence(session, turnId, adapter) {
+  async buildImplicitSourceEvidence(session, turnId, adapter, boundaryOffset = null) {
     const transcriptPath = session.source_transcript
       || (typeof adapter?.findTranscript === 'function' ? await adapter.findTranscript(session, session.account_dir).catch(() => null) : null);
     let transcriptMeta = null;
@@ -2145,7 +2152,7 @@ class MachineService {
             path: transcriptPath,
             dev: stat.dev,
             ino: stat.ino,
-            complete_offset: completeOffset,
+            complete_offset: Number.isInteger(boundaryOffset) && boundaryOffset <= completeOffset ? boundaryOffset : completeOffset,
             ...(Number.isInteger(matchingRec?.transcript_record?.offset) ? { last_user_offset: matchingRec.transcript_record.offset } : {}),
             ...(matchingRec?.transcript_record?.uuid ? { last_user_uuid: matchingRec.transcript_record.uuid } : {}),
           };
@@ -2174,13 +2181,20 @@ class MachineService {
       const intent = current?.lead_terminal?.active_interrupt;
       if (!current || !intent || !['sent', 'persisted'].includes(intent.status)) return;
       const adapter = adapters[current.cli];
+      const sourceEvidence = await this.buildImplicitSourceEvidence(current, intent.turn_id, adapter);
       await this.prepareOfflineHooksForSession(name);
       await leadInput.revisitPendingCandidates(this, current, { adapter });
       if (!['sent', 'persisted'].includes(intent.status)) return;
+      if (leadInput.hasApplicablePendingCandidate(current, intent.turn_id)) return;
+      const genuine = leadInput.preparedGenuineCompletion(current, intent.turn_id);
+      if (genuine) {
+        await this.leadTerminal.reconcileInterruptionLocked(current, { kind: 'provider_interrupted', turn_id: intent.turn_id });
+        return;
+      }
       let pane = null;
       try { pane = this.pane(name); } catch {}
       if (typeof adapter?.leadInputTurn === 'function' && pane !== null) {
-        const turn = await adapter.leadInputTurn(current, pane, leadInput.buildAdapterState(current.lead_input || {}, { turn_id: intent.turn_id }));
+        const turn = await adapter.leadInputTurn(current, pane, { ...leadInput.buildAdapterState(current.lead_input || {}, { turn_id: intent.turn_id }), include_successor_offset: true });
         if (turn?.turn_state === 'ended' && (!intent.turn_id || String(turn.turn_id) === String(intent.turn_id))) {
           const targetTurnId = intent.turn_id || turn.turn_id;
           const sourceId = `interrupt-idle:${intent.intent_id}`;
@@ -2191,7 +2205,7 @@ class MachineService {
             const prepared = current.lead_input?.prepared_completions?.[sourceId];
             if (prepared?.event) prepRes = { ok: true, event: prepared.event };
           } else {
-            const sourceEvidence = await this.buildImplicitSourceEvidence(current, targetTurnId, adapter);
+            if (Number.isInteger(turn.successor_offset) && sourceEvidence.transcript) sourceEvidence.transcript.complete_offset = turn.successor_offset;
             const ev = {
               type: 'turn-ended',
               turn_id: targetTurnId,

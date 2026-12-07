@@ -630,3 +630,112 @@ test('negative cases: unverified source, ordinary Stop without terminal evidence
   assert.equal(agyReplaced.disposition, 'pending');
   assert.equal(agyReplaced.reason, 'transcript_replaced');
 });
+
+test('interrupt reconciliation admits a staged predecessor limit before fallback and preserves the successor', async () => {
+  const { state, env } = makeState(1);
+  const transcript = path.join(state, 'interrupt.jsonl');
+  fs.writeFileSync(transcript, JSON.stringify({ type: 'user', uuid: 'pred', origin: { kind: 'human' }, message: { content: 'work' } }) + '\n');
+  const harness = await makeIntegratedHarness(state, 'wc-interrupt');
+  let svc;
+  try {
+    svc = await harness.start();
+    const session = svc.sessions['wc-interrupt'] = {
+      name: 'wc-interrupt', thread_id: 'thread', cli: 'claude', role: 'lead', status: 'ready',
+      account: 'acct-primary', pane_generation: 3, cli_session_id: 'cli-int', source_transcript: transcript,
+      turn_active: true, lead_terminal: { active_interrupt: { status: 'sent', intent_id: 'int-1', turn_id: 'pred' } },
+      lead_input: { enrolled: true, active_turn_id: 'succ', receipts: {
+        pred: { id: 'pred', disposition: 'accepted', turn_id: 'pred', turn_state: 'active', transcript_record: { offset: 0 } },
+        succ: { id: 'succ', disposition: 'accepted', turn_id: 'succ', turn_state: 'active' },
+      }, pending_candidates: {}, prepared_completions: {}, retired_candidates: {} },
+    };
+    await svc.persistSessions();
+    const result = await runHook('claude', ['wc-interrupt'], env, { hook_event_name: 'StopFailure', session_id: 'cli-int', transcript_path: transcript, error: 'rate_limit' });
+    assert.equal(result.status, 0);
+    assert.equal(readSpool(state).length, 1);
+    fs.appendFileSync(transcript, JSON.stringify({ type: 'user', uuid: 'succ', origin: { kind: 'human' }, message: { content: 'next' } }) + '\n');
+    await svc.reconcileEnrolledInterrupt('wc-interrupt');
+    assert.equal(session.lead_input.receipts.pred.turn_state, 'ended');
+    assert.equal(session.lead_input.receipts.succ.turn_state, 'active');
+    assert.equal(session.lead_input.active_turn_id, 'succ');
+    assert.equal(session.turn_active, true);
+    await svc.drainSpool('events');
+    assert.deepEqual(harness.forwarded.map(x => x.body.type), ['limit-hit']);
+    assert.equal(harness.forwarded[0].body.receipt_turn_id, 'pred');
+  } finally {
+    await harness.stopService(svc);
+    await harness.closeHub();
+  }
+});
+
+test('interrupt fallback recognizes a queued successor and holds an ambiguous genuine hook', async () => {
+  for (const ambiguous of [false, true]) {
+    const { state } = makeState(1);
+    const transcript = path.join(state, 'queued.jsonl');
+    const rows = [
+      { type: 'user', uuid: 'pred', origin: { kind: 'human' }, message: { content: 'work' } },
+      { type: 'attachment', attachment: { type: 'queued_command', commandMode: 'prompt', origin: { kind: 'human' }, prompt: 'next' } },
+      { type: 'user', uuid: 'succ', origin: { kind: 'human' }, message: { content: 'next' } },
+    ];
+    fs.writeFileSync(transcript, rows.map(JSON.stringify).join('\n') + '\n');
+    const harness = await makeIntegratedHarness(state, 'wc-queued');
+    let svc;
+    try {
+      svc = await harness.start();
+      svc.pane = () => 'esc to interrupt\nauto mode on\n❯ \n';
+      const session = svc.sessions['wc-queued'] = {
+        name: 'wc-queued', thread_id: 'thread', cli: 'claude', role: 'lead', status: 'ready',
+        account: 'acct-primary', pane_generation: 3, cli_session_id: 'cli-queued', source_transcript: transcript,
+        turn_active: true, lead_terminal: { active_interrupt: { status: 'sent', intent_id: 'i', turn_id: 'pred' } },
+        lead_input: { enrolled: true, active_turn_id: 'succ', receipts: {
+          pred: { id: 'pred', disposition: 'accepted', turn_id: 'pred', turn_state: 'active', transcript_record: { offset: 0 } },
+          succ: { id: 'succ', disposition: 'accepted', turn_id: 'succ', turn_state: 'active' },
+        }, pending_candidates: {}, prepared_completions: {}, retired_candidates: {} },
+      };
+      if (ambiguous) session.lead_input.pending_candidates.unknown = { event: { type: 'limit-hit', source_id: 'unknown' }, staged_turn_id: null, staged_at: new Date().toISOString() };
+      await svc.reconcileEnrolledInterrupt('wc-queued');
+      assert.equal(session.lead_input.receipts.pred.turn_state, ambiguous ? 'active' : 'ended');
+      assert.equal(session.lead_input.receipts.succ.turn_state, 'active');
+      assert.equal(session.lead_input.active_turn_id, 'succ');
+      assert.equal(session.lead_terminal.active_interrupt.status, ambiguous ? 'sent' : 'settled');
+    } finally {
+      await harness.stopService(svc);
+      await harness.closeHub();
+    }
+  }
+});
+
+test('Antigravity idle reconciliation admits the staged failure before inferring completion', async () => {
+  const { state, env } = makeState(1);
+  const transcript = path.join(state, 'agy-idle.jsonl');
+  const turn = 'agy:conv-idle:0';
+  fs.writeFileSync(transcript, [
+    JSON.stringify({ type: 'USER_INPUT', content: 'work' }),
+    JSON.stringify({ type: 'PLANNER_RESPONSE', status: 'DONE' }),
+  ].join('\n') + '\n');
+  const harness = await makeIntegratedHarness(state, 'wc-bridge');
+  const adapter = connectors.machine('agy');
+  const originalIdle = adapter.idleTurnState;
+  let svc;
+  try {
+    svc = await harness.start();
+    const session = svc.sessions['wc-bridge'] = {
+      name: 'wc-bridge', thread_id: 'thread', cli: 'agy', role: 'lead', status: 'ready', account: 'acct-primary', pane_generation: 3,
+      agy_conversation_id: 'conv-idle', source_transcript: transcript, turn_active: true,
+      lead_input: { enrolled: true, active_turn_id: turn, receipts: { r: { id: 'r', disposition: 'accepted', turn_id: turn, turn_state: 'active', transcript_record: { offset: 0 } } }, pending_candidates: {}, prepared_completions: {}, retired_candidates: {} },
+    };
+    await svc.persistSessions();
+    const result = await runHook('agy', [], env, { hookEventName: 'Stop', conversationId: 'conv-idle', transcriptPath: transcript, lastUserInput: 'work', terminationReason: 'error', error: 'rate_limit_exceeded 429' });
+    assert.equal(result.status, 0);
+    adapter.idleTurnState = () => ({ state: 'idle-finished', event: { type: 'turn-ended', synthetic: true } });
+    svc.idleTurnGraceMs = 0;
+    await svc.pollReadiness();
+    await svc.pollReadiness();
+    assert.equal(session.lead_input.receipts.r.turn_state, 'ended');
+    await svc.drainSpool('events');
+    assert.deepEqual(harness.forwarded.map(x => x.body.type), ['limit-hit']);
+  } finally {
+    adapter.idleTurnState = originalIdle;
+    await harness.stopService(svc);
+    await harness.closeHub();
+  }
+});
