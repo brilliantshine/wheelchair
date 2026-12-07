@@ -189,7 +189,7 @@ None.
 
 **Lanes:** Intent (gpt / gpt-6.2-sol), mechanics (gpt / gpt-6.2-sol). Cross-family: no.
 
-**Input:** `900cd24debce83afa2f18cca03e0c421997f2e71`. **State:** reserved.
+**Input:** `900cd24debce83afa2f18cca03e0c421997f2e71`. **Outcome:** unclean.
 
 **Changed since Round 1:** Public histories and exact fallback fields; batching across
 overlap and writes; popup and project discovery polls; remote refresh no-op; full Threads
@@ -199,6 +199,9 @@ scan reuse and bounded reloads; targeted and at-scale verification.
 |------|----------|---------|--------------|------------|
 | Intent | blocking | Full Threads can join a pass that enumerated before a completed external addition (state.js:548). | upheld | Pending admission cutoff and an external-addition regression. |
 | Intent | minor | A background remote reply could trigger another archive-wide enumeration (routes.js:982, remote-plan.js:35). | upheld | Pending per-thread validation and a remote refresh regression. |
+| Mechanics | blocking | Full Threads may return pre-change history or membership to a caller after an external edit or deletion (routes.js:971–980). | declined | Same active-pass freshness defect as the Intent row. Cover edits and deletes as well as additions. |
+| Mechanics | major | An unlocked remote reply can publish a file list while a permit changes the target (remote-plan.js:35–44, threads.js:868–885). | upheld | Pending locked validation and publication. |
+| Mechanics | blocking | State.save rereads previous bodies in parallel when several slug/status writes are triggered by lists (state.js:337–343). | upheld | Pending shared read limit for persistence and a concurrent status-change regression. |
 
 ## Prior Work
 
