@@ -149,8 +149,8 @@ flowchart TD
 | T2 | tricky. Align reviewer, realism, sub-lead, and PLAN template | `protocol/app/{reviewer,realism,sub-lead}.md`, `protocol/templates/PLAN.md` | Standard (gemini-4-hydrogen) | wc-d133c54fbc52-worker | `git diff --check`, targeted protocol tests, rendered template inspection | done |
 | T3 | tricky. Update the matching guide and add focused protocol tripwires | `docs/guide/{README,review-and-verification}.md`, affected source citations under `docs/guide/`, `viewer/test/protocol-rules.test.js` | Standard (gemini-4-hydrogen) | wc-d133c54fbc52-worker-5 | `node --test viewer/test/protocol-rules.test.js`, `git diff --check` | done |
 
-| T4 | tricky. Repair the four lead restart-route gaps | `protocol/app/lead.md` | Standard (Gemini 4 Hydrogen) | — | Targeted protocol tests, legacy and capped restart traces | pending |
-| T5 | tricky. Require decomposition before a zero-task restart can finish | `protocol/app/sub-lead.md` | Standard (Gemini 4 Hydrogen) | — | Targeted protocol tests and Skip restart traces | pending |
+| T4 | tricky. Repair the four lead restart-route gaps | `protocol/app/lead.md` | Standard (Gemini 4 Hydrogen) | wc-d133c54fbc52-worker-7 | Targeted protocol tests, legacy and capped restart traces | in_progress |
+| T5 | tricky. Require decomposition before a zero-task restart can finish | `protocol/app/sub-lead.md` | Standard (Gemini 4 Hydrogen) | wc-d133c54fbc52-worker-6 | Targeted protocol tests and Skip restart traces | in_progress |
 
 ## Log
 
