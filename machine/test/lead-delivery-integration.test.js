@@ -103,6 +103,26 @@ function seedLead(env, overrides = {}) {
   return session;
 }
 
+test('a protocol probe before enrollment preserves the legacy turn and limit hook path', async () => {
+  const env = await setupService(await makeTemp('lead-integ-legacy-probe-'));
+  try {
+    const session = seedLead(env, { turn_active: true });
+    const status = await api(env, 'GET', '/v1/lead-input/wc-t-lead');
+    assert.equal(status.status, 200);
+    assert.equal(status.body.enrolled, false);
+
+    const result = await env.instance.hook(session.name, { type: 'limit-hit', source_id: 'legacy-failure' }, { spooled: true });
+    assert.equal(result.ok, true);
+    assert.equal(result.event.type, 'limit-hit');
+    assert.equal(result.event.turn_end_seq, 1);
+    assert.ok(Date.parse(result.event.limited_until) > Date.now());
+    assert.equal(session.turn_active, false);
+    assert.deepEqual(session.lead_input.pending_candidates, {});
+  } finally {
+    await env.close();
+  }
+});
+
 test('pane & keys integration: same-pane metadata, GET /v1/sessions redaction, compaction approval, unscoped legacy prompt invalidation, and archive lock', async () => {
   const root = await makeTemp('lead-integ-1-');
   const env = await setupService(root);
