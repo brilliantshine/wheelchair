@@ -41,6 +41,7 @@ created: 2026-12-06
 | 23 | Keep compaction and private-consultation restart and lost-reply recovery out of this release. | Collin chose to keep provider coverage for queued delivery and leave the surrounding workflows on their existing behavior. | idea-change |
 | 24 | Continue checking Claude receipt evidence. | Collin chose Keep going after Round 42. | user |
 | 25 | Preserve existing Send now and interruption controls. | Collin chose to keep the controls in this release and recover their receipt outcomes. | idea-change |
+| 26 | Continue checking interrupt focus and completion ordering. | Collin chose Keep going after Round 48. | user |
 
 ## Spec
 
@@ -710,6 +711,15 @@ created: 2026-12-06
 | Mechanics | Major | A permission dialog can take focus while Claude interrupt intent is saved. | upheld | Reclassify the key immediately before effect and refuse changed focus. |
 | Mechanics | Major | A staged predecessor Stop can be missed by Claude interruption fallback. | upheld | Apply shared genuine-event ordering to all fallback settlement. |
 | Mechanics | Minor | Antigravity validation can omit real bridge capture and the pending limit. | upheld | Require both source capture and withheld delivery before a matching limit applies. |
+
+### Round 49 — 2026-12-06
+
+**Lanes:** Starts pending.
+
+**Changed since Round 48:** Reclassify the interrupt key after the intent save, prioritize already-staged genuine predecessor effects, and exercise the actual Antigravity hook bridge.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
