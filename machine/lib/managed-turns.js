@@ -78,10 +78,19 @@ function safePane(service, name) {
   try { return service.pane(name); } catch { return null; }
 }
 
-function scanOptions(service) {
+function scanOptions(service, session = null) {
+  let ownedDraft = null;
+  if (session?.lead_input?.enrolled) {
+    const ownedId = session.lead_terminal?.owned_draft?.receipt_id;
+    const rec = ownedId ? session.lead_input.receipts?.[ownedId] : null;
+    if (rec && rec.disposition === 'buffered' && !rec.enter_attempted && typeof rec.text === 'string' && !session.lead_terminal?.owned_draft?.possible_enter) {
+      ownedDraft = rec.text;
+    }
+  }
   return {
     ...(Number.isInteger(service.options?.managedScanBudgetBytes) ? { budgetBytes: service.options.managedScanBudgetBytes } : {}),
     ...(Number.isInteger(service.options?.managedMaxRecordBytes) ? { maxRecordBytes: service.options.managedMaxRecordBytes } : {}),
+    ...(ownedDraft !== null ? { ownedDraft } : {}),
   };
 }
 
@@ -266,7 +275,7 @@ async function managedRecover(service, name, input, { adapters, defaultAccount, 
     }
     const key = await service.getManagedTurnKey();
     const pane = safePane(service, name);
-    const result = adapter.managedTurnScan(session, pane, mt, key, scanOptions(service));
+    const result = adapter.managedTurnScan(session, pane, mt, key, scanOptions(service, session));
     if (result.outcome === 'superseded') {
       invalidateManagedTurn(session, result.reason);
       service.idleSince?.delete(name);
@@ -333,6 +342,14 @@ async function managedRecover(service, name, input, { adapters, defaultAccount, 
     };
     mt.prepared_durable = true;
     recordSuppressedTurnId(session, result.turn_id);
+    if (session.lead_input?.receipts && mt.submit_id && session.lead_input.receipts[mt.submit_id]) {
+      const liRec = session.lead_input.receipts[mt.submit_id];
+      liRec.turn_state = 'ended';
+      liRec.completion_applied = true;
+      liRec.completion = buildCompletionEvent(session, mt.prepared);
+      delete liRec.text;
+      if (session.lead_input.active_turn_id === liRec.turn_id) session.lead_input.active_turn_id = null;
+    }
     try {
       await service.persistSessions();
     } catch (error) {
@@ -344,11 +361,11 @@ async function managedRecover(service, name, input, { adapters, defaultAccount, 
   }));
 }
 
-async function correlateGenuineHook(service, session, event, adapter) {
+async function correlateGenuineHook(service, session, event, adapter, { skipInvalidateOnMismatch = false } = {}) {
   if (!hasActiveManagedState(session)) return null;
   if (session.managed_turn.prepared) {
     // Already prepared for this generation; a genuine hook for a different turn invalidates the old guard.
-    invalidateManagedTurn(session, 'genuine_other_turn');
+    if (!skipInvalidateOnMismatch) invalidateManagedTurn(session, 'genuine_other_turn');
     return null;
   }
   const key = await service.getManagedTurnKey();
@@ -362,7 +379,7 @@ async function correlateGenuineHook(service, session, event, adapter) {
     session.managed_turn.reason = 'genuine_ended';
     return generation;
   }
-  invalidateManagedTurn(session, 'untracked_genuine_end');
+  if (!skipInvalidateOnMismatch) invalidateManagedTurn(session, 'untracked_genuine_end');
   return null;
 }
 

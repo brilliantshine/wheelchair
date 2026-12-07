@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const connectors = require('../../connectors');
 
 const PRIVATE_TERMINAL_FIELDS = ['lead_terminal'];
 
@@ -26,9 +27,9 @@ function sha256(text) {
   return crypto.createHash('sha256').update(String(text || ''), 'utf8').digest('hex');
 }
 
-function isSubmissionKey(keys, cli) {
+function isSubmissionKey(keys, cli, adapter = null) {
   if (SUBMISSION_KEYS.has(keys)) return true;
-  if (cli === 'codex' && keys === 'Tab') return true;
+  if (keys === 'Tab' && (typeof adapter?.managedTurnClassifyKey === 'function' || connectors.manifest(cli)?.capabilities?.sandbox)) return true;
   return false;
 }
 
@@ -109,7 +110,7 @@ function ensureLeadTerminal(session) {
 
 function isSessionEnrolled(session, customCheck) {
   if (typeof customCheck === 'function') return Boolean(customCheck(session));
-  return Boolean(session?.lead_terminal?.enrolled || session?.terminal_enrolled);
+  return Boolean(session?.lead_input?.enrolled || session?.lead_terminal?.enrolled || session?.terminal_enrolled);
 }
 
 function retirePromptId(lt, promptId) {
@@ -121,10 +122,50 @@ function retirePromptId(lt, promptId) {
 }
 
 function getOwnedDraftInfo(session, lt) {
+  const receipts = session?.lead_input?.receipts;
+  if (receipts && typeof receipts === 'object') {
+    for (const r of Object.values(receipts)) {
+      if (!r) continue;
+      if (r.disposition === 'buffered' || (r.disposition === 'pending' && (r.paste_possible || r.paste_succeeded || r.enter_attempted))) {
+        const ltMatch = lt?.owned_draft?.receipt_id === r.id ? lt.owned_draft : null;
+        return {
+          receipt_id: r.id,
+          pane_generation: r.pane_generation || session.pane_generation || 1,
+          possible_enter: Boolean(r.enter_attempted || ltMatch?.possible_enter),
+          draft_digest: ltMatch?.draft_digest || (typeof r.text === 'string' ? sha256(r.text) : null),
+        };
+      }
+    }
+    if (lt?.owned_draft?.receipt_id && Object.hasOwn(receipts, lt.owned_draft.receipt_id)) {
+      const rec = receipts[lt.owned_draft.receipt_id];
+      if (rec && ['accepted', 'queued', 'unsent', 'no_effect'].includes(rec.disposition)) {
+        return null;
+      }
+    }
+  }
   if (lt?.owned_draft?.receipt_id) return lt.owned_draft;
   if (session?.owned_draft?.receipt_id) return session.owned_draft;
   if (session?.pending_paste?.receipt_id) return session.pending_paste;
   return null;
+}
+
+function isClaudeRecallProtected(session, lt) {
+  const receipts = session?.lead_input?.receipts;
+  if (receipts && typeof receipts === 'object') {
+    for (const r of Object.values(receipts)) {
+      if (!r) continue;
+      if (r.disposition === 'queued' || (r.disposition === 'pending' && r.enter_attempted && r.intent === 'send_now')) {
+        return true;
+      }
+    }
+    if (lt?.recall_guard?.receipt_id && Object.hasOwn(receipts, lt.recall_guard.receipt_id)) {
+      const rec = receipts[lt.recall_guard.receipt_id];
+      if (rec && ['accepted', 'unsent', 'no_effect'].includes(rec.disposition)) {
+        return false;
+      }
+    }
+  }
+  return Boolean(lt?.recall_guard?.protected);
 }
 
 function hasOwnedDraft(session, lt) {
@@ -150,6 +191,7 @@ function getActiveTurnId(session, evidence) {
     if ('receipt_turn_id' in run || 'turn_id' in run) return null;
   }
   return session?.receipt_turn_id
+    || session?.lead_input?.active_turn_id
     || session?.managed_turn?.scan?.matched_turn_id
     || session?.managed_turn?.scan?.active_turn_id
     || session?.managed_turn?.generation
@@ -161,6 +203,14 @@ function getPendingInputId(session, evidence) {
   const run = evidence?.run;
   if (run && 'pending_input_id' in run) {
     return run.pending_input_id || null;
+  }
+  const receipts = session?.lead_input?.receipts;
+  if (receipts && typeof receipts === 'object') {
+    for (const r of Object.values(receipts)) {
+      if (r && (r.disposition === 'pending' || r.disposition === 'buffered' || r.disposition === 'queued')) {
+        return r.id;
+      }
+    }
   }
   return session?.pending_input_id
     || session?.active_submit_id
@@ -365,7 +415,7 @@ function createLeadTerminalController(deps = {}) {
     // Antigravity: restored exact receipt-owned draft with matched prompt gone clears hold
     // even when the idle footer is hidden.
     if (
-      session.cli === 'agy'
+      (adapter?.asideRequiresFullAccess || composer?.idle_footer === false)
       && evidence.focus === 'composer'
       && composer?.found
       && expectedDraftDigest
@@ -779,207 +829,226 @@ function createLeadTerminalController(deps = {}) {
    * Persists intent/dismissal before sending keys, rechecks fresh pane & run
    * immediately before keypress, and relays any resulting events outside lock.
    */
-  async function handleKey(name, request = {}) {
+  /**
+   * Lock-held key handler. Caller must already hold withSessionLock + withHookLock.
+   * Returns `{ result, relayNeeded }`.
+   */
+  async function handleKeyLocked(session, request = {}, relayState = { needed: false }) {
     const keys = typeof request === 'string' ? request : request.keys;
     if (typeof keys !== 'string' || !keys) {
       throw Object.assign(new Error('keys required'), { status: 400 });
     }
+    if (!session) throw Object.assign(new Error('session not found'), { status: 404 });
+    const name = session.name;
+    if (session.end_reason) throw Object.assign(new Error(session.end_reason), { status: 409 });
+    if (session.status !== 'ready') throw Object.assign(new Error('session is not ready'), { status: 409 });
 
-    let relayNeeded = false;
+    const isCompacting = Boolean(session.compacting && !session.compacting.cancelling);
+    if (isCompacting && !request.permission_prompt) {
+      throw Object.assign(new Error('session is compacting'), { status: 409 });
+    }
+
+    const lt = ensureLeadTerminal(session);
+    const adapter = getAdapter(session.cli);
+    const pane = safePane(name);
+    if (pane === null) throw makeRefusal('pane_unavailable');
+
+    // Synchronize prompt observation before classifying the key.
+    const obs = await observePaneLocked(session, pane, adapter);
+    if (obs.relayNeeded) relayState.needed = true;
+    const evidence = obs.evidence || observeEvidence(session, pane, adapter);
+
+    // 1. Permission response path (allowed even while compaction watcher is paused)
+    if (request.permission_prompt) {
+      const check = validatePermissionResponse(session, lt, evidence, request.permission_prompt, keys, adapter);
+      if (!check.ok) throw makeRefusal(check.reason);
+
+      const active = lt.active_prompt;
+      const savedPromptId = active.id;
+      const savedEpoch = active.epoch;
+      const owned = getOwnedDraftInfo(session, lt);
+      active.pending_dismissal = {
+        key: keys,
+        prompt_id: savedPromptId,
+        epoch: savedEpoch,
+        pane_generation: active.pane_generation,
+        turn_id: active.turn_id,
+        receipt_id: active.receipt_id || owned?.receipt_id || null,
+        draft_digest: owned?.draft_digest || null,
+        at: now(),
+      };
+      await persistSessions();
+
+      // Immediately after durable save and before keypress, capture a fresh pane
+      // and reclassify epoch, selected action, and permitted action for that key.
+      const freshPane = safePane(name);
+      if (freshPane === null) {
+        if (lt.active_prompt?.id === savedPromptId) lt.active_prompt.pending_dismissal = null;
+        lt.last_refusal = { kind: 'permission_response', reason: 'pane_unavailable', prompt_id: savedPromptId, epoch: savedEpoch, at: now() };
+        await persistSessions();
+        throw makeRefusal('pane_unavailable');
+      }
+      const freshObs = await observePaneLocked(session, freshPane, adapter);
+      if (freshObs.relayNeeded) relayState.needed = true;
+      const freshEvidence = freshObs.evidence || observeEvidence(session, freshPane, adapter);
+
+      const recheck = validatePermissionResponse(session, lt, freshEvidence, request.permission_prompt, keys, adapter);
+      const epochChanged = !lt.active_prompt || lt.active_prompt.id !== savedPromptId || lt.active_prompt.epoch !== savedEpoch;
+      if (!recheck.ok || epochChanged) {
+        const refusalReason = !recheck.ok ? recheck.reason : 'prompt_epoch_changed';
+        if (lt.active_prompt?.pending_dismissal?.prompt_id === savedPromptId) {
+          lt.active_prompt.pending_dismissal = null;
+        }
+        lt.last_refusal = { kind: 'permission_response', reason: refusalReason, prompt_id: savedPromptId, epoch: savedEpoch, at: now() };
+        await persistSessions();
+        throw makeRefusal(refusalReason);
+      }
+
+      const sendRes = runTmux(['send-keys', '-t', name, keys]);
+      if (!sendRes.ok) throw Object.assign(new Error('tmux keys failed'), { status: 409 });
+
+      // Re-observe immediately to see if prompt already cleared synchronously.
+      const postPane = safePane(name);
+      if (postPane !== null) {
+        const postObs = await observePaneLocked(session, postPane, adapter);
+        if (postObs.relayNeeded) relayState.needed = true;
+      }
+      return {
+        relayNeeded: relayState.needed,
+        result: {
+          ok: true,
+          kind: 'permission_response',
+          prompt_id: savedPromptId,
+          compacting: Boolean(session.compacting),
+          no_turn_change: true,
+        },
+      };
+    }
+
+    // 2. Runtime interruption path
+    if (request.interrupt || INTERRUPT_KEYS.has(keys)) {
+      if (!request.interrupt && (evidence.focus === 'prompt' || evidence.prompt?.recognized || lt.active_prompt)) {
+        throw makeRefusal('prompt_scope_required');
+      }
+      const existing = lt.active_interrupt;
+      if (existing && (existing.status === 'sent' || existing.status === 'persisted') && isSameInterruptTarget(existing, request.interrupt)) {
+        throw makeRefusal('interrupt_already_pending', {
+          intent_id: existing.intent_id,
+          interrupt_status: existing.status,
+        });
+      }
+
+      const check = validateInterruptRequest(session, lt, evidence, request.interrupt, keys);
+      if (!check.ok) throw makeRefusal(check.reason);
+
+      const intent = {
+        intent_id: randomUUID(),
+        key: keys,
+        pane_generation: request.interrupt.pane_generation,
+        turn_id: request.interrupt.turn_id || null,
+        pending_input_id: request.interrupt.pending_input_id || null,
+        status: 'persisted',
+        outcome: null,
+        created_at: now(),
+        sent_at: null,
+        settled_at: null,
+      };
+      lt.active_interrupt = intent;
+      await persistSessions();
+
+      // Await any fresh provider evidence FIRST, then capture the latest pane
+      // immediately before pre-key classification and keypress.
+      const providerState = typeof checkFreshProviderRun === 'function'
+        ? await checkFreshProviderRun(session, intent)
+        : null;
+
+      const freshPane = safePane(name);
+      if (freshPane === null) {
+        intent.status = 'refused';
+        intent.outcome = 'pane_unavailable';
+        await persistSessions();
+        throw makeRefusal('pane_unavailable');
+      }
+      const freshObs = await observePaneLocked(session, freshPane, adapter);
+      if (freshObs.relayNeeded) relayState.needed = true;
+      let freshEvidence = freshObs.evidence || observeEvidence(session, freshPane, adapter);
+      freshEvidence = mergeProviderRunState(freshEvidence, providerState);
+
+      const recheck = validateInterruptRequest(session, lt, freshEvidence, request.interrupt, keys);
+      if (!recheck.ok) {
+        intent.status = 'refused';
+        intent.outcome = recheck.reason;
+        await persistSessions();
+        throw makeRefusal(recheck.reason);
+      }
+
+      const sendRes = runTmux(['send-keys', '-t', name, keys]);
+      if (!sendRes.ok) throw Object.assign(new Error('tmux keys failed'), { status: 409 });
+
+      intent.status = 'sent';
+      intent.sent_at = now();
+      await persistSessions();
+      return {
+        relayNeeded: relayState.needed,
+        result: {
+          ok: true,
+          kind: 'interrupt',
+          intent_id: intent.intent_id,
+          status: 'sent',
+          compacting: Boolean(session.compacting),
+        },
+      };
+    }
+
+    // 3. Unscoped keys when focus indicates a prompt must fail closed.
+    if (evidence.focus === 'prompt' || evidence.prompt?.recognized || lt.active_prompt) {
+      throw makeRefusal('prompt_scope_required');
+    }
+
+    // 4. Claude immediate recall protection
+    if (RECALL_KEYS.has(keys) && isClaudeRecallProtected(session, lt)) {
+      throw makeRefusal('claude_recall_protected');
+    }
+
+    // 5. Submission-capable keys on enrolled lead
+    if (isSubmissionKey(keys, session.cli, adapter)) {
+      if (evidence.focus !== 'composer' || !evidence.composer?.found || !evidence.composer?.focused) {
+        throw makeRefusal('composer_not_focused');
+      }
+      if (evidence.composer.empty === true && !hasOwnedDraft(session, lt)) {
+        return { relayNeeded: relayState.needed, result: { ok: true, noop: true, compacting: Boolean(session.compacting) } };
+      }
+      const owned = hasOwnedDraft(session, lt);
+      throw makeRefusal(owned ? 'owned_draft_pending' : 'browser_draft_submission_disabled', {
+        guidance: owned ? 'owned_draft_pending' : 'copy_to_chat_and_clear',
+      });
+    }
+
+    // 6. On an owned draft, fail closed for keys not positively safe to navigate.
+    if (hasOwnedDraft(session, lt) && !isSafeNavigationKey(keys)) {
+      throw makeRefusal('owned_draft_protected', { guidance: 'owned_draft_pending' });
+    }
+
+    // 7. Normal terminal editing / navigation outside owned draft
+    const sendRes = runTmux(['send-keys', '-t', name, keys]);
+    if (!sendRes.ok) throw Object.assign(new Error('tmux keys failed'), { status: 409 });
+    return { relayNeeded: relayState.needed, result: { ok: true, compacting: Boolean(session.compacting) } };
+  }
+
+  /**
+   * Guarded key entry point. Enforces admission, captures fresh pane/provider evidence
+   * immediately before keypress, and relays any resulting events outside lock.
+   */
+  async function handleKey(name, request = {}) {
+    const relayState = { needed: false };
     try {
       return await withSessionLock(name, () => withHookLock(name, async () => {
         const session = getSession(name);
-        if (!session) throw Object.assign(new Error('session not found'), { status: 404 });
-        if (session.end_reason) throw Object.assign(new Error(session.end_reason), { status: 409 });
-        if (session.status !== 'ready') throw Object.assign(new Error('session is not ready'), { status: 409 });
-
-        const isCompacting = Boolean(session.compacting && !session.compacting.cancelling);
-        if (isCompacting && !request.permission_prompt) {
-          throw Object.assign(new Error('session is compacting'), { status: 409 });
-        }
-
-        const lt = ensureLeadTerminal(session);
-        const adapter = getAdapter(session.cli);
-        const pane = safePane(name);
-        if (pane === null) throw makeRefusal('pane_unavailable');
-
-        // Synchronize prompt observation before classifying the key.
-        const obs = await observePaneLocked(session, pane, adapter);
-        if (obs.relayNeeded) relayNeeded = true;
-        const evidence = obs.evidence || observeEvidence(session, pane, adapter);
-
-        // 1. Permission response path (allowed even while compaction watcher is paused)
-        if (request.permission_prompt) {
-          const check = validatePermissionResponse(session, lt, evidence, request.permission_prompt, keys, adapter);
-          if (!check.ok) throw makeRefusal(check.reason);
-
-          const active = lt.active_prompt;
-          const savedPromptId = active.id;
-          const savedEpoch = active.epoch;
-          const owned = getOwnedDraftInfo(session, lt);
-          active.pending_dismissal = {
-            key: keys,
-            prompt_id: savedPromptId,
-            epoch: savedEpoch,
-            pane_generation: active.pane_generation,
-            turn_id: active.turn_id,
-            receipt_id: active.receipt_id || owned?.receipt_id || null,
-            draft_digest: owned?.draft_digest || null,
-            at: now(),
-          };
-          await persistSessions();
-
-          // Immediately after durable save and before keypress, capture a fresh pane
-          // and reclassify epoch, selected action, and permitted action for that key.
-          const freshPane = safePane(name);
-          if (freshPane === null) {
-            if (lt.active_prompt?.id === savedPromptId) lt.active_prompt.pending_dismissal = null;
-            lt.last_refusal = { kind: 'permission_response', reason: 'pane_unavailable', prompt_id: savedPromptId, epoch: savedEpoch, at: now() };
-            await persistSessions();
-            throw makeRefusal('pane_unavailable');
-          }
-          const freshObs = await observePaneLocked(session, freshPane, adapter);
-          if (freshObs.relayNeeded) relayNeeded = true;
-          const freshEvidence = freshObs.evidence || observeEvidence(session, freshPane, adapter);
-
-          const recheck = validatePermissionResponse(session, lt, freshEvidence, request.permission_prompt, keys, adapter);
-          const epochChanged = !lt.active_prompt || lt.active_prompt.id !== savedPromptId || lt.active_prompt.epoch !== savedEpoch;
-          if (!recheck.ok || epochChanged) {
-            const refusalReason = !recheck.ok ? recheck.reason : 'prompt_epoch_changed';
-            if (lt.active_prompt?.pending_dismissal?.prompt_id === savedPromptId) {
-              lt.active_prompt.pending_dismissal = null;
-            }
-            lt.last_refusal = { kind: 'permission_response', reason: refusalReason, prompt_id: savedPromptId, epoch: savedEpoch, at: now() };
-            await persistSessions();
-            throw makeRefusal(refusalReason);
-          }
-
-          const sendRes = runTmux(['send-keys', '-t', name, keys]);
-          if (!sendRes.ok) throw Object.assign(new Error('tmux keys failed'), { status: 409 });
-
-          // Re-observe immediately to see if prompt already cleared synchronously.
-          const postPane = safePane(name);
-          if (postPane !== null) {
-            const postObs = await observePaneLocked(session, postPane, adapter);
-            if (postObs.relayNeeded) relayNeeded = true;
-          }
-          return {
-            ok: true,
-            kind: 'permission_response',
-            prompt_id: savedPromptId,
-            compacting: Boolean(session.compacting),
-            no_turn_change: true,
-          };
-        }
-
-        // 2. Runtime interruption path
-        if (request.interrupt || INTERRUPT_KEYS.has(keys)) {
-          if (!request.interrupt && (evidence.focus === 'prompt' || evidence.prompt?.recognized || lt.active_prompt)) {
-            throw makeRefusal('prompt_scope_required');
-          }
-          const existing = lt.active_interrupt;
-          if (existing && (existing.status === 'sent' || existing.status === 'persisted') && isSameInterruptTarget(existing, request.interrupt)) {
-            throw makeRefusal('interrupt_already_pending', {
-              intent_id: existing.intent_id,
-              interrupt_status: existing.status,
-            });
-          }
-
-          const check = validateInterruptRequest(session, lt, evidence, request.interrupt, keys);
-          if (!check.ok) throw makeRefusal(check.reason);
-
-          const intent = {
-            intent_id: randomUUID(),
-            key: keys,
-            pane_generation: request.interrupt.pane_generation,
-            turn_id: request.interrupt.turn_id || null,
-            pending_input_id: request.interrupt.pending_input_id || null,
-            status: 'persisted',
-            outcome: null,
-            created_at: now(),
-            sent_at: null,
-            settled_at: null,
-          };
-          lt.active_interrupt = intent;
-          await persistSessions();
-
-          // Await any fresh provider evidence FIRST, then capture the latest pane
-          // immediately before pre-key classification and keypress.
-          const providerState = typeof checkFreshProviderRun === 'function'
-            ? await checkFreshProviderRun(session, intent)
-            : null;
-
-          const freshPane = safePane(name);
-          if (freshPane === null) {
-            intent.status = 'refused';
-            intent.outcome = 'pane_unavailable';
-            await persistSessions();
-            throw makeRefusal('pane_unavailable');
-          }
-          const freshObs = await observePaneLocked(session, freshPane, adapter);
-          if (freshObs.relayNeeded) relayNeeded = true;
-          let freshEvidence = freshObs.evidence || observeEvidence(session, freshPane, adapter);
-          freshEvidence = mergeProviderRunState(freshEvidence, providerState);
-
-          const recheck = validateInterruptRequest(session, lt, freshEvidence, request.interrupt, keys);
-          if (!recheck.ok) {
-            intent.status = 'refused';
-            intent.outcome = recheck.reason;
-            await persistSessions();
-            throw makeRefusal(recheck.reason);
-          }
-
-          const sendRes = runTmux(['send-keys', '-t', name, keys]);
-          if (!sendRes.ok) throw Object.assign(new Error('tmux keys failed'), { status: 409 });
-
-          intent.status = 'sent';
-          intent.sent_at = now();
-          await persistSessions();
-          return {
-            ok: true,
-            kind: 'interrupt',
-            intent_id: intent.intent_id,
-            status: 'sent',
-            compacting: Boolean(session.compacting),
-          };
-        }
-
-        // 3. Unscoped keys when focus indicates a prompt must fail closed.
-        if (evidence.focus === 'prompt' || evidence.prompt?.recognized || lt.active_prompt) {
-          throw makeRefusal('prompt_scope_required');
-        }
-
-        // 4. Claude immediate recall protection
-        if (session.cli === 'claude' && RECALL_KEYS.has(keys) && lt.recall_guard?.protected) {
-          throw makeRefusal('claude_recall_protected');
-        }
-
-        // 5. Submission-capable keys on enrolled lead
-        if (isSubmissionKey(keys, session.cli)) {
-          if (evidence.focus !== 'composer' || !evidence.composer?.found || !evidence.composer?.focused) {
-            throw makeRefusal('composer_not_focused');
-          }
-          if (evidence.composer.empty === true && !hasOwnedDraft(session, lt)) {
-            return { ok: true, noop: true, compacting: Boolean(session.compacting) };
-          }
-          const owned = hasOwnedDraft(session, lt);
-          throw makeRefusal(owned ? 'owned_draft_pending' : 'browser_draft_submission_disabled', {
-            guidance: owned ? 'owned_draft_pending' : 'copy_to_chat_and_clear',
-          });
-        }
-
-        // 6. On an owned draft, fail closed for keys not positively safe to navigate.
-        if (hasOwnedDraft(session, lt) && !isSafeNavigationKey(keys)) {
-          throw makeRefusal('owned_draft_protected', { guidance: 'owned_draft_pending' });
-        }
-
-        // 7. Normal terminal editing / navigation outside owned draft
-        const sendRes = runTmux(['send-keys', '-t', name, keys]);
-        if (!sendRes.ok) throw Object.assign(new Error('tmux keys failed'), { status: 409 });
-        return { ok: true, compacting: Boolean(session.compacting) };
+        const out = await handleKeyLocked(session, request, relayState);
+        return out.result;
       }));
     } finally {
-      if (relayNeeded) scheduleRelay(name);
+      if (relayState.needed) scheduleRelay(name);
     }
   }
 
@@ -1187,11 +1256,13 @@ function createLeadTerminalController(deps = {}) {
     observePane,
     observePaneLocked,
     relayPendingEvents,
+    scheduleRelay,
     onUnscopedPromptNotification,
     onUnscopedPromptNotificationLocked,
     clearPromptIfOwned,
     clearPromptIfOwnedLocked,
     handleKey,
+    handleKeyLocked,
     reconcileInterruption,
     reconcileInterruptionLocked,
     checkComposerForPaste,
