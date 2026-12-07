@@ -831,7 +831,7 @@ Intent review reported no findings.
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | Exact machine submit evidence | machine/service.js, machine submit tests, connector machine halves and contract docs | Standard | | machine service, name guard, Antigravity and structured Stop suites | pending |
-| T2 | tricky: Persist confirmed work, integrate accepted boundaries and schedule guarded continuations | viewer/app/sessions.js, follow-through.js, thread-work.js, handoff busy guard, dedicated core fixtures | Standard | | app-hub, app-quiet, app-handoff, app-switch, dedicated core fixtures | pending |
+| T2 | tricky: Persist confirmed work, integrate accepted boundaries and schedule guarded continuations | viewer/app/sessions.js, follow-through.js, thread-work.js, handoff busy guard, dedicated core fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker | app-hub, app-quiet, app-handoff, app-switch, dedicated core fixtures | in_progress |
 | T3 | tricky: Preserve public transcript and export visibility | connector hub halves, viewer/app/chat.js, public view and export projections excluding handoff busy guard, dedicated publication tests | Standard | | app-chat, app-handoff, dedicated publication fixtures | pending |
 | T4 | tricky: Consent and ordinary restart, card and lead contract | viewer/app/cards.js, card.js, threads.js, follow-through-consent.js, protocol/app, guide and dedicated consent/restart fixtures | Standard | | app-hub, app-handoff-restart, protocol-rules, dedicated consent/restart fixtures | pending |
 
