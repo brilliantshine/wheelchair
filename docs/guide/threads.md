@@ -6,7 +6,7 @@ A thread is a place to describe work and follow it through to a pull request, a 
 
 A thread has its own worktree, a separate checkout of the project, and branch, a separate line of changes. Choose a project and machine and describe your request. A project with several repositories has a checkout for each; see [multi-repo projects](multi-repo.md). When the project has board groups, choose a **Group** on the New thread screen: **Auto (let lead pick)** is the default, or choose a group or **Ungrouped**.
 
-Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:950`, `viewer/pages/new.html:20`, `viewer/pages/new.html:22`, `viewer/pages/new.html:45`, `protocol/app/repo-law.md:3`
+Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:972`, `viewer/pages/new.html:20`, `viewer/pages/new.html:22`, `viewer/pages/new.html:45`, `protocol/app/repo-law.md:3`
 
 
 ## How do I try a thread in my own copy?
@@ -35,7 +35,7 @@ While a Claude, Codex, or Antigravity lead is busy on a turn, tap **Send now** o
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`, so pressing Enter directly in an Antigravity session's browser terminal while it is busy also joins the running turn, matching Claude and Codex. Antigravity sessions started before this update need a restart to pick up the setting.
 
-Source: `viewer/pages/thread.js:1788`, `viewer/app/sessions.js:745`, `viewer/app/sessions.js:807`, `viewer/app/sessions.js:854`, `viewer/app/sessions.js:857`, `viewer/app/sessions.js:1054`, `viewer/app/sessions.js:1057`, `viewer/app/sessions.js:1078`, `viewer/app/sessions.js:1213`, `machine/service.js:2255-2267`, `connectors/agy/machine.js:169`
+Source: `viewer/pages/thread.js:1788`, `viewer/app/sessions.js:745`, `viewer/app/sessions.js:811`, `viewer/app/sessions.js:861`, `viewer/app/sessions.js:864`, `viewer/app/sessions.js:1064`, `viewer/app/sessions.js:1067`, `viewer/app/sessions.js:1088`, `viewer/app/sessions.js:1243`, `machine/service.js:2299-2311`, `connectors/agy/machine.js:169`
 
 ### Can I take back a queued message?
 
@@ -45,7 +45,7 @@ If the message was already delivered, the app tells you. If delivery already sta
 
 While a live lead restart is in progress (including when no live lead is running yet), you can still write messages and upload attachments into the held queue. Card actions that require a live lead stay unavailable until one is running. If sending a message fails after attachments have uploaded, your thread draft keeps both the text and the uploaded attachment chips across a reload or retry.
 
-Source: `viewer/pages/thread.js:1789`, `viewer/app/sessions.js:1044`, `viewer/app/sessions.js:1049`, `viewer/pages/thread.js:1954`, `viewer/pages/thread.js:1957-1959`, `viewer/pages/thread.js:1964`, `viewer/pages/thread.js:1966`, `viewer/pages/thread.js:3784-3796`, `viewer/pages/thread.js:3871-3885`, `viewer/pages/assistant-popup.js:514`, `viewer/pages/assistant-popup.js:516`, `viewer/pages/thread.js:1989`, `viewer/pages/assistant-popup.js:551`, `viewer/pages/thread.js:1791`, `viewer/pages/assistant-popup.js:293`
+Source: `viewer/pages/thread.js:1789`, `viewer/app/sessions.js:1054`, `viewer/app/sessions.js:1059`, `viewer/pages/thread.js:1954`, `viewer/pages/thread.js:1957-1959`, `viewer/pages/thread.js:1964`, `viewer/pages/thread.js:1966`, `viewer/pages/thread.js:3784-3796`, `viewer/pages/thread.js:3871-3885`, `viewer/pages/assistant-popup.js:514`, `viewer/pages/assistant-popup.js:516`, `viewer/pages/thread.js:1989`, `viewer/pages/assistant-popup.js:551`, `viewer/pages/thread.js:1791`, `viewer/pages/assistant-popup.js:293`
 
 ### How do I copy a code block from chat?
 
@@ -125,12 +125,16 @@ When the lead is no longer live and the thread is eligible, **Restart lead** on 
 
 A package coordinator can archive once every linked part owned here is archived or has merged its current work. A reopened part or a linked part still starting blocks archive. A finished confirmed roadmap also needs its current closing summary card.
 
-Source: `viewer/pages/thread.js:1384`, `viewer/pages/thread.js:1210`, `protocol/app/lead.md:1349`, `viewer/pages/thread.js:776`, `viewer/app/threads.js:511`, `viewer/app/threads.js:513`, `protocol/app/lead.md:1620`, `viewer/app/threads.js:538-560`, `viewer/app/threads.js:580`, `viewer/app/threads.js:593`, `viewer/app/threads.js:610`, `viewer/app/threads.js:617`, `viewer/pages/threads.js:229`, `viewer/app/views.js:40`, `machine/service.js:2446`, `machine/service.js:2448`, `machine/service.js:2451`, `machine/service.js:2634`, `machine/service.js:2656`, `machine/service.js:2659`, `machine/service.js:2663`, `machine/service.js:2668`, `machine/service.js:2671`, `machine/service.js:2674`
+Source: `viewer/pages/thread.js:1384`, `viewer/pages/thread.js:1210`, `protocol/app/lead.md:1349`, `viewer/pages/thread.js:776`, `viewer/app/threads.js:511`, `viewer/app/threads.js:513`, `protocol/app/lead.md:1620`, `viewer/app/threads.js:538-560`, `viewer/app/threads.js:580`, `viewer/app/threads.js:593`, `viewer/app/threads.js:610`, `viewer/app/threads.js:617`, `viewer/pages/threads.js:229`, `viewer/app/views.js:40`, `machine/service.js:2499`, `machine/service.js:2501`, `machine/service.js:2504`, `machine/service.js:2687`, `machine/service.js:2709`, `machine/service.js:2712`, `machine/service.js:2716`, `machine/service.js:2721`, `machine/service.js:2724`, `machine/service.js:2727`
 
-### What if a Codex lead finishes a turn while messages stay queued?
+### How does Wheelchair finish and recover Codex turns?
 
-In a regular project thread with a live, ready Codex lead whose rollout is already bound, if an ordinary app-sent message or saved agent result was accepted and its turn-end notification is missed, wheelchair checks the bound rollout and pane once the lead is idle with an empty input box and resumes queued delivery automatically. If that recovered turn hit a usage limit, wheelchair holds delivery until the limit resets (without starting a live account switch) and sends `Continue.` ahead of queued messages once it expires.
+Supported managed Codex panes use a Stop hook to tell Wheelchair a turn may have ended. Wheelchair saves the notice locally and waits for Codex’s session record to confirm the outcome. If Codex continues working after an initial Stop, the spinner stays on until the turn finishes. A fresh pane can establish its session record from its first verified Stop.
 
-The startup turn, turns started before upgrading, unbound sessions, **Send now**, browser-terminal **Enter**, direct terminal inputs, and other providers stay outside this recovery. For an already stuck pre-upgrade Codex lead, let the old lead exit cleanly and then press **Restart lead** to move its waiting queue to a replacement.
+In a regular project thread with a live, ready Codex lead whose session record is already linked, Wheelchair can also recover a successful turn or a verified ordinary usage limit when Stop is missing. This applies to enrolled messages sent from the app and saved agent results. Other terminal failures and interruptions on structured Stop panes need the Stop notice. Already-running legacy panes keep their existing notification path.
 
-Source: `viewer/app/sessions.js:283`, `viewer/app/sessions.js:784`, `viewer/app/sessions.js:1160`, `viewer/app/sessions.js:1858`, `viewer/app/sessions.js:1859`, `machine/lib/managed-turns.js:4`, `connectors/codex/managed-turn.js:256`, `connectors/codex/managed-turn.js:276`, `viewer/pages/thread.js:1384`
+When a successful turn uses the last of the ordinary quota, waiting messages resume in order after reset or an independent account switch. If an ordinary limit interrupted the turn, Wheelchair queues one `Continue.` ahead of waiting work. A limit recovered from the session record waits for reset. This recovery does not start a live account switch.
+
+Scanner recovery requires an enrolled turn with an existing session record. If a pre-upgrade lead is already stuck, let it exit cleanly and press **Restart lead** to move its waiting queue to a replacement.
+
+Source: `connectors/codex/machine.js:498`, `machine/lib/structured-turns.js:177`, `connectors/codex/stop-evidence.js:158`, `viewer/app/sessions.js:759`, `viewer/app/sessions.js:788`, `machine/lib/managed-turns.js:333`, `viewer/pages/thread.js:1384`

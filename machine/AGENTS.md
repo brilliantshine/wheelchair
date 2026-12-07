@@ -10,7 +10,7 @@ agents own neither tmux nor the machine secret.
 | `update-runner.js` | Detached self-update runner and shared Git safety checks; records update results and scrubs tokens from logs. |
 | `test/update.test.js` | Update endpoints and detached runner tests against isolated repositories. |
 | `../connectors/` (see its [README](../connectors/README.md)) | Every tool's commands, login folders, hook translation and usage parsing live in `connectors/<cli>/machine.js`; the service loads them through `connectors/index.js`. |
-| `hook.sh`, `lib/hook-in.js`, `lib/hook-post.js` | CLI hook bridge: `hook.sh` execs `hook-in.js`, which follows the tool's manifest `hook` field and posts through `hook-post.js`. |
+| `hook.sh`, `lib/hook-in.js`, `lib/hook-post.js` | CLI hook bridge. `hook-in.js` follows the manifest to route legacy events through `hook-post.js` or save a structured Stop observation to local intake. |
 | `statusline.sh`, `lib/statusline.js` | Claude status display and throttled usage delivery. |
 | `lib/harness-recipes.js`, `lib/harness-install.js` | Harness install recipes and detached jobs, persisted state, setup and validation. |
 | `test/harness-install.test.js` | Harness install job and route coverage. |
@@ -65,9 +65,10 @@ agents own neither tmux nor the machine secret.
 | `lib/tmp-cleanup.js` | Isolates session temp directories and safely sweeps dead sessions and stale leftovers. |
 | `lib/limits.js` | Pure exhausted-window reset calculation. |
 | `lib/managed-turns.js` | Managed-turn submission, recovery preparation, guard checks, hook correlation and suppression, and metadata-only diagnostics. |
+| `lib/structured-turns.js` | Private structured Stop intake, deferred provider verification, durable completion preparation, and receipt acknowledgement. |
 | `lib/build-progress.js` | Reads the committed Implementation Tasks table for the build progress card. |
 | `lib/internal-agent-files.js` | Bounded child log discovery and tailing for connector-provided sources, with private cursors and tracking-loss evidence. |
-| `hook.sh` | CLI hook entry point; hands every payload to `lib/hook-in.js`, which follows the tool's manifest `hook` field and turns it into a local event, spooling while the service is down. |
+| `hook.sh` | CLI hook entry point that hands payloads to `lib/hook-in.js` according to the tool's manifest. |
 | `lib/hook-post.js` | Dependency-free HTTP/spool helper used by `lib/hook-in.js`. |
 | `lib/hook-timing.js` | Shared `hook_timing` allowlist/sanitizer, Linux detached `logger` breadcrumb emitter, and bounded deferred async trace logger used by `machine` and `viewer`. |
 | `API.md` | The hub-to-machine and agent-to-machine route contract. |

@@ -94,7 +94,7 @@ function readExact(fd, length, offset) {
   return buf;
 }
 
-function processCodexRow(scan, row, textDigest, key, usageFrom) {
+function processCodexRow(scan, row, textDigest, key, usageFrom, preserveAbort) {
   if (!row || typeof row !== 'object' || row.type !== 'event_msg' || !row.payload || typeof row.payload !== 'object') return;
   const p = row.payload;
   const turnId = typeof p.turn_id === 'string' && p.turn_id ? p.turn_id : null;
@@ -151,7 +151,7 @@ function processCodexRow(scan, row, textDigest, key, usageFrom) {
     scan.last_ended_turn_id = turnId;
     if (turnId === scan.matched_turn_id) {
       scan.matched_aborted = true;
-      scan.status = 'declined';
+      if (!preserveAbort) scan.status = 'declined';
       scan.reason = 'turn_aborted';
     }
   }
@@ -160,7 +160,7 @@ function processCodexRow(scan, row, textDigest, key, usageFrom) {
 function advanceManagedScan(scan, textDigest, key, options = {}) {
   const budgetBytes = Number.isInteger(options.budgetBytes) && options.budgetBytes > 0 ? options.budgetBytes : DEFAULT_SCAN_BUDGET_BYTES;
   const maxRecordBytes = Number.isInteger(options.maxRecordBytes) && options.maxRecordBytes > 0 ? options.maxRecordBytes : DEFAULT_MAX_RECORD_BYTES;
-  if (!scan || scan.status === 'declined' || scan.superseded || scan.matched_aborted) {
+  if (!scan || scan.status === 'declined' || scan.superseded || (scan.matched_aborted && !options.preserveAbort)) {
     if (scan) scanCarry.delete(scan);
     return { caughtUp: false };
   }
@@ -231,12 +231,12 @@ function advanceManagedScan(scan, textDigest, key, options = {}) {
           return { caughtUp: false };
         }
         scan.next_scan_offset = scan.scan_offset + lineLen;
-        processCodexRow(scan, row, textDigest, key, options.usageFrom);
+        processCodexRow(scan, row, textDigest, key, options.usageFrom, options.preserveAbort);
         delete scan.next_scan_offset;
         scan.scan_offset += lineLen;
         scan.scanned_in_line = 0;
         pos = nl + 1;
-        if (scan.status === 'declined' || scan.superseded || scan.matched_aborted) {
+        if (scan.status === 'declined' || scan.superseded || (scan.matched_aborted && !options.preserveAbort)) {
           scanCarry.delete(scan);
           return { caughtUp: false };
         }
@@ -253,6 +253,16 @@ function advanceManagedScan(scan, textDigest, key, options = {}) {
 
 function createManagedTurnHelpers({ usageFrom }) {
   return {
+    structuredStopGuard(evidence) {
+      if (!evidence.file || !Number.isInteger(evidence.dev) || !Number.isInteger(evidence.ino)
+        || !Number.isInteger(evidence.terminal_offset)) return null;
+      return {
+        file: evidence.file, dev: evidence.dev, ino: evidence.ino,
+        boundary_offset: evidence.terminal_offset, scan_offset: evidence.terminal_offset,
+        status: 'scanning', first_candidate_turn_id: evidence.turn_id,
+        matched_turn_id: evidence.turn_id, matched_start: true, matched_user: true, matched_end: true,
+      };
+    },
     managedTurnBaseline(session, pane, text, key) {
       if (!session?.codex_thread_id || !session?.source_transcript) return null;
       if (!isCodexIdleReady(pane)) return null;
@@ -279,14 +289,15 @@ function createManagedTurnHelpers({ usageFrom }) {
         state.scan.status = 'declined'; state.scan.reason = 'file_changed';
         return { outcome: 'superseded', reason: 'file_changed' };
       }
-      const { caughtUp, transientError, reason } = advanceManagedScan(state.scan, state.text_digest, key, { ...options, usageFrom });
-      if (state.scan.status === 'declined' || state.scan.superseded || state.scan.matched_aborted) {
+      const structured = session.hook_transport === 'structured-stop';
+      const { caughtUp, transientError, reason } = advanceManagedScan(state.scan, state.text_digest, key, { ...options, usageFrom, preserveAbort: structured });
+      if (state.scan.status === 'declined' || state.scan.superseded || (!structured && state.scan.matched_aborted)) {
         return { outcome: 'superseded', reason: state.scan.reason || 'superseded' };
       }
       if (transientError) return { outcome: 'pending', reason: reason || 'read_unavailable' };
       if (!caughtUp) return { outcome: 'pending', reason: 'scanning' };
       if (state.scan.active_turn_id) return { outcome: 'pending', reason: 'open_turn' };
-      if (!(state.scan.matched_turn_id && state.scan.matched_start && state.scan.matched_user && state.scan.matched_end)) {
+      if (!(state.scan.matched_turn_id && state.scan.matched_start && state.scan.matched_user && (state.scan.matched_end || (structured && state.scan.matched_aborted)))) {
         return { outcome: 'pending', reason: 'no_match' };
       }
       if (!isCodexIdleReady(pane)) return { outcome: 'pending', reason: 'pane_not_idle' };
@@ -298,8 +309,10 @@ function createManagedTurnHelpers({ usageFrom }) {
         state.scan.status = 'declined'; state.scan.reason = 'file_changed';
         return { status: 'superseded', reason: 'file_changed' };
       }
-      const { caughtUp, transientError, reason } = advanceManagedScan(state.scan, state.text_digest, key, { ...options, usageFrom });
-      if (state.scan.status === 'declined' || state.scan.superseded || state.scan.matched_aborted || state.scan.active_turn_id) {
+      const structured = session.hook_transport === 'structured-stop';
+      const { caughtUp, transientError, reason } = advanceManagedScan(state.scan, state.text_digest, key, { ...options, usageFrom, preserveAbort: structured });
+      const guardedAbort = structured && state.prepared?.provider_turn_id === state.scan.matched_turn_id;
+      if (state.scan.status === 'declined' || state.scan.superseded || (state.scan.matched_aborted && !guardedAbort) || state.scan.active_turn_id) {
         return { status: 'superseded', reason: state.scan.reason || 'superseded_turn' };
       }
       if (transientError) return { status: 'temporarily-blocked', reason: reason || 'read_unavailable' };
@@ -319,6 +332,11 @@ function createManagedTurnHelpers({ usageFrom }) {
       if (session.codex_thread_id && threadId && threadId !== session.codex_thread_id) return false;
       const turnId = event['turn-id'] || event.turn_id;
       if (typeof turnId !== 'string' || !turnId) return false;
+      // An earlier scan may already have attributed the aborted turn.
+      if (session.hook_transport === 'structured-stop' && state.scan.matched_aborted &&
+          !state.scan.superseded && state.scan.status !== 'declined') {
+        return state.scan.matched_start && state.scan.matched_user && state.scan.matched_turn_id === turnId;
+      }
       // The hook confirms the end. The bound rollout identifies whose turn ended.
       const scan = { ...state.scan };
       const observation = advanceManagedScan(scan, state.text_digest, key, {

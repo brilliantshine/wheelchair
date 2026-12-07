@@ -17,7 +17,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Can I resize the sidebars on desktop?](threads.md#can-i-resize-the-sidebars-on-desktop)
 - [What files does a planned feature leave behind?](threads.md#what-files-does-a-planned-feature-leave-behind)
 - [What if the lead stops or I am finished with a thread?](threads.md#what-if-the-lead-stops-or-i-am-finished-with-a-thread) Includes package archive checks and restart archive refusal.
-- [What if a Codex lead finishes a turn while messages stay queued?](threads.md#what-if-a-codex-lead-finishes-a-turn-while-messages-stay-queued) Includes pre-upgrade stuck lead recovery.
+- [How does Wheelchair finish and recover Codex turns?](threads.md#how-does-wheelchair-finish-and-recover-codex-turns) Covers Stop notifications, ordinary usage-limit recovery, and waiting messages.
 
 ## Plan modes
 

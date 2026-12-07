@@ -11,7 +11,7 @@
 // pins (slot -> { model, effort? }), format, efforts, hubPattern, and optional slotAliases,
 // effortError, familyCommand and bareTierSet. placement has workerRank, leadDefault, seenByDefault,
 // addOnMigration and appendWhenRequested. report.useHookText, stopWhenEnded,
-// optional asideParentField, asideRequiresFullAccess, asideSeedContext, hook.payload, hook.sessionFromEnv and hook.timing, recoverRank
+// optional asideParentField, asideRequiresFullAccess, asideSeedContext, hook.payload, hook.structuredStop, hook.sessionFromEnv and hook.timing, recoverRank
 // recoverFallback and usage.showWarning, usage.probeWhileLive and usage.tryEveryMachine and usage.defaultProblem carry the remaining dispatch data. Nullable values mean
 // the option does not apply; omitted fields are optional.
 const REQUIRED = { machine: ['command', 'firstMessage', 'readyText', 'answerPrompts', 'findTranscript', 'loginEnv', 'seed', 'loginCommand', 'parseLogin', 'loginStatus'], hub: ['parseChat', 'readReport'] };
@@ -21,7 +21,7 @@ const CAPABILITIES = Object.fromEntries(Object.entries(members).map(([name, mach
 const PIN_MODEL = /^[a-z0-9][a-z0-9._/:-]*$/;
 // Keep aligned with machine/service.js EFFORTS and viewer/app/sessions.js checkEffort.
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
-const OPTIONAL = { machine: ['submitBaseline', 'submitCheck', 'idleTurnState', 'sandboxWrapTool', 'prepare', 'shellToolsOnly', 'keyedToolsReason', 'keyedToolsByMachine', 'sessionNameEnv', 'promptText', 'retryStartupEnter', 'onTurnEnded', 'loginCwd', 'loginPrompt', 'loginDone', 'codeNeedsPrompt', 'resolveCli', 'redact', 'stepVocabulary', 'bindTranscript', 'spoolWaiting', 'validTranscript', 'disableProjectServers', 'asideNewId', 'asidePrepare', 'asideMessage', 'asideProblem', 'stylePreviewArgv', 'recordLaunch', 'launchPath', 'launchContext', 'failureNote', 'beforeTurnEvent', 'internalAgentHook', 'internalAgentSource', 'loginResult', 'loginState', 'startupCheck', 'tmpEnv', 'versionObservation', 'checkPiVersion', 'piVersionStatus', 'checkKimiVersion', 'kimiLaunchPath', 'kimiVersionStatus', 'managedTurnBaseline', 'managedTurnPreSubmitCheck', 'managedTurnScan', 'managedTurnClassifyKey', 'managedTurnMatchHook'], hub: ['managedTurnRecovery'] };
+const OPTIONAL = { machine: ['submitBaseline', 'submitCheck', 'idleTurnState', 'sandboxWrapTool', 'prepare', 'shellToolsOnly', 'keyedToolsReason', 'keyedToolsByMachine', 'sessionNameEnv', 'promptText', 'retryStartupEnter', 'onTurnEnded', 'loginCwd', 'loginPrompt', 'loginDone', 'codeNeedsPrompt', 'resolveCli', 'redact', 'stepVocabulary', 'bindTranscript', 'spoolWaiting', 'validTranscript', 'disableProjectServers', 'asideNewId', 'asidePrepare', 'asideMessage', 'asideProblem', 'stylePreviewArgv', 'recordLaunch', 'launchPath', 'launchContext', 'failureNote', 'beforeTurnEvent', 'internalAgentHook', 'internalAgentSource', 'loginResult', 'loginState', 'startupCheck', 'tmpEnv', 'versionObservation', 'checkPiVersion', 'piVersionStatus', 'checkKimiVersion', 'kimiLaunchPath', 'kimiVersionStatus', 'managedTurnBaseline', 'managedTurnPreSubmitCheck', 'managedTurnScan', 'managedTurnClassifyKey', 'managedTurnMatchHook', 'structuredStopObservation', 'verifyStructuredStop', 'structuredStopGuard'], hub: ['managedTurnRecovery'] };
 function validate(manifest, half, mod) {
   const fail = member => { throw new Error(`${manifest.cli}: ${member}`); };
   if (half === 'machine' && ('submitBaseline' in mod || 'submitCheck' in mod) && (typeof mod.submitBaseline !== 'function' || typeof mod.submitCheck !== 'function')) fail('submitBaseline/submitCheck');
@@ -29,6 +29,7 @@ function validate(manifest, half, mod) {
   if (half === 'machine' && 'idleTurnState' in mod && typeof mod.idleTurnState !== 'function') fail('idleTurnState');
   const managedMembers = ['managedTurnBaseline', 'managedTurnPreSubmitCheck', 'managedTurnScan', 'managedTurnClassifyKey', 'managedTurnMatchHook'];
   if (half === 'machine' && managedMembers.some(m => m in mod) && managedMembers.some(m => typeof mod[m] !== 'function')) fail('managedTurn');
+  if (half === 'machine' && ['structuredStopObservation', 'verifyStructuredStop', 'structuredStopGuard'].some(m => (typeof mod[m] === 'function') !== (manifest.hook?.structuredStop === true))) fail('structuredStop');
   if (half === 'hub' && 'managedTurnRecovery' in mod && typeof mod.managedTurnRecovery !== 'boolean') fail('managedTurnRecovery');
   if (half === 'machine') for (const member of ['internalAgentHook', 'internalAgentSource']) if (member in mod && typeof mod[member] !== 'function') fail(member);
   if (half === 'machine' && 'provider' in mod) fail('provider');
@@ -90,6 +91,7 @@ function validateManifest(m) {
   }
   check('settings.modelOptions', v => obj(v) && (arr(v.fixed) && v.fixed.every(pair => arr(pair) && pair.length === 2 && pair.every(str)) || str(v.listedKey) && ['strings','objects'].includes(v.listedShape) && typeof v.includePins === 'boolean'), false);
   check('hook.payload',v=>v==='stdin'||v==='last-arg', Boolean(m.hook));
+  check('hook.structuredStop', v => typeof v === 'boolean', false);
   check('hook.timing', v => obj(v) && str(v.eventField) && v.eventField.length > 0 && obj(v.events) && Object.keys(v.events).length > 0 && Object.entries(v.events).every(([label, types]) => str(label) && label.length > 0 && arr(types) && types.length > 0 && types.every(t => str(t) && t.length > 0)), false);
 }
 function validateRegistry(manifests) { manifests.forEach(validateManifest); if (manifests.filter(m=>m.stylePreview).length>1) throw new Error('stylePreview'); if (manifests.filter(m=>m.capabilities.preflight).length>1) throw new Error('capabilities.preflight'); if (manifests.filter(m=>m.capabilities.spend).length>1) throw new Error('capabilities.spend'); if (manifests.filter(m=>m.install.sensitivity).length>2) throw new Error('install.sensitivity'); }

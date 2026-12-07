@@ -251,6 +251,43 @@ async function handleDowngradeEvent(hub, thread, target, payload, receivedAt) {
   const evidence = payload.model_evidence;
   if (!isProtectedLead(target) || !evidence || !isDowngradedModel(target, evidence.model)) return false;
 
+  if (payload.structured_stop) {
+    if (!evidenceMatchesActivePane(target, evidence)) return false;
+    const effort = resolveRecoveryEffort(target, evidence, { allowLastSwitch: true });
+    if (effort) target.source_effort = effort;
+    // Compare the verified original assignment once, independently of quota settlement.
+    // The managed-generation completion fence suppresses subsequent observations.
+    target.structured_model_reassessment = {
+      model: evidence.model,
+      effort: evidence.effort ?? null,
+      expected_model: target.model,
+      expected_effort: effort,
+      model_matches: evidence.model === target.model,
+      effort_matches: effort && evidence.effort ? evidence.effort === effort : null,
+      account: evidence.account,
+      pane_generation: evidence.generation,
+      turn_generation: payload.generation ?? null,
+      at: receivedAt,
+    };
+    const limit = payload.reading?.limited_until;
+    // A recovered limit owns reset. A completed turn can only pause subsequent work.
+    if (!payload.quota_interrupted || !(Date.parse(limit) > Date.now()) || payload.recovered || target.switching) return false;
+    if (target.pane_generation == null) target.pane_generation = evidence.generation;
+    await beginHold(hub, thread, target, {
+      source: evidence.account,
+      since: payload.reading.at,
+      generation: evidence.generation,
+      effort,
+      retryAt: null,
+      reassessDestination: false,
+    });
+    if (!target.recovery.attempt) {
+      target.limited_until = limit;
+      target.limit_resume = true;
+    }
+    return true;
+  }
+
   if (target.switching) {
     if (evidenceMatchesSwitching(target, evidence)) {
       const effort = resolveRecoveryEffort(target, evidence, {
@@ -389,7 +426,8 @@ async function reconcileQueuedSubmits(hub, thread, target) {
     if (sub.state === 'running' || sub.state === 'done' || sub.state === 'aborted') {
       markSubmittedSent(thread, target, entry);
       changed = true;
-      if (sub.state === 'running') {
+      if (target.applied_structured_submit_ids?.includes(entry.submit_id)) continue;
+      if (sub.state === 'running' || target.hook_transport === 'structured-stop') {
         target.active_submit_id = entry.submit_id;
         target.turn_ended = false;
       } else {
@@ -415,6 +453,7 @@ async function refreshActiveSubmit(hub, thread, target) {
   if (!target.active_submit_id) return false;
   const sub = await querySubmission(hub, thread, target, target.active_submit_id);
   if (!sub) return false;
+  if ((sub.state === 'done' || sub.state === 'aborted') && target.hook_transport === 'structured-stop') return false;
   if (sub.state === 'done' || sub.state === 'aborted') {
     delete target.active_submit_id;
     target.turn_ended = true;
@@ -442,6 +481,7 @@ async function reconcileReady(hub, thread, target, outcome, helpers = {}) {
   const effort = attempt ? attempt.effort : (rec ? rec.effort : (target.effort ?? null));
   const sourceGeneration = attempt?.source_generation ?? target.switching?.source_generation ?? rec?.source_generation ?? null;
   const reassess = Boolean(rec?.reassess_destination);
+  const suppressCarryOn = helpers.suppressCarryOn || target.limit_resume === false;
 
   target.completed_switch_ids = [...target.completed_switch_ids, switchId].slice(-20);
 
@@ -496,6 +536,7 @@ async function reconcileReady(hub, thread, target, outcome, helpers = {}) {
   delete target.managed_turn_guard;
   delete target.managed_turn_generation;
   delete target.limited_until;
+  delete target.limit_resume;
   delete target.recovery;
   delete target.quiet_check_at;
 
@@ -506,7 +547,7 @@ async function reconcileReady(hub, thread, target, outcome, helpers = {}) {
     delete target.pending_submit_reconcile;
   }
 
-  if (helpers.enqueue) {
+  if (helpers.enqueue && !suppressCarryOn) {
     const text = continuationText({ from, to, model: restoredModel, effort: restoredEffort, reassess });
     await helpers.enqueue(hub, thread, target.name, text, 'app', true, { save: false, deliver: false });
   }
