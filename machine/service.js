@@ -53,6 +53,7 @@ const { createTmpCleanup, parsePositiveMs } = require('./lib/tmp-cleanup');
 const { buildProgress } = require('./lib/build-progress');
 const { nowIso, sanitizeIsoTimestamp, isTimingConsistent, sanitizeHookTiming, createAsyncTraceLogger } = require('./lib/hook-timing');
 const { isTurnSuppressed, invalidateManagedTurn, hasActiveManagedState, managedSubmit, managedRecover, correlateGenuineHook } = require('./lib/managed-turns');
+const { prepareStructuredCompletion, pollStructuredHooks, acknowledgeStructuredCompletion } = require('./lib/structured-turns');
 const privateSecret = require('./lib/private-secret');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -152,7 +153,7 @@ async function readJson(file, fallback) {
 }
 function publicSession(record) {
   const copy = { ...record };
-  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'managed_turn', 'accepted_submits', 'protected_submit', 'protected_submits', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms']) delete copy[key];
+  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'managed_turn', 'accepted_submits', 'protected_submit', 'protected_submits', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms', 'structured_stops', 'structured_completions', 'startup_role_marker']) delete copy[key];
   return copy;
 }
 function paneSnapshot(record, cli, defaultAcct) {
@@ -168,11 +169,29 @@ function paneSnapshot(record, cli, defaultAcct) {
     ...(record.model ? {} : { command: record.command }),
     effort: record.effort ?? null,
     source_effort: record.source_effort ?? null,
+    hook_transport: record.hook_transport ?? null,
+    startup_role_marker: record.startup_role_marker ?? null,
     cli,
   };
 }
 function isProtectedSubmit(session, adapter) {
   return session?.role === 'lead' && typeof adapter?.submissionBoundary === 'function';
+}
+function consumedStructuredSubmission(session, id, boundary, outcome) {
+  if (session.hook_transport !== 'structured-stop' || outcome?.id !== id) return false;
+  if (!(outcome.consumed || outcome.state === 'done' || outcome.state === 'aborted') || !boundary.turn_id) return false;
+  boundary.state = 'running';
+  const record = session.accepted_submits?.[id];
+  if (record) {
+    record.accepted = true;
+    record.state = 'running';
+    record.provider_turn_id = boundary.turn_id;
+  }
+  if (session.protected_submit?.id === id) {
+    session.protected_submit.turn_id = boundary.turn_id;
+    session.protected_submit.state = 'running';
+  }
+  return true;
 }
 function recordSessionSubmit(session, id, entry) {
   session.accepted_submits ||= {};
@@ -410,6 +429,7 @@ class MachineService {
     // the JavaScript this service is executing.
     this.version = command('git', ['-C', this.root, 'rev-parse', 'HEAD']).stdout.trim();
     this.drains = new Map();
+    this.structuredOffsets = new Map();
     this.threadLocks = new Map();
     this.closingThreads = new Map();
     this.archiveMarkersPath = path.join(this.stateDir, 'archive-markers.json');
@@ -1768,6 +1788,12 @@ class MachineService {
     const redactions = new Set(built.redactions || []);
     session.command = built.argv.map((arg, index) => redactions.has(index) ? `${arg.slice(0, arg.indexOf('=') + 1)}<redacted>` : arg);
     session.pending_initial = resume ? '' : adapter.firstMessage(input, promptPath, name);
+    if (built.hook_transport) session.hook_transport = built.hook_transport;
+    else delete session.hook_transport;
+    if (!resume && session.hook_transport === 'structured-stop') {
+      const prefix = `[wc:role] Role: ${input.role}\nRead ${promptPath} before responding:`;
+      if (session.pending_initial.startsWith(prefix)) session.startup_role_marker = prefix;
+    }
     return { commandText, windowsTools };
   }
   readyText(session, pane) {
@@ -1965,6 +1991,7 @@ class MachineService {
           session: session.name,
           thread_id: session.thread_id,
           pane_generation: session.pane_generation || 1,
+          ...(session.hook_transport ? { hook_transport: session.hook_transport } : {}),
           ...(session.relaunched_at ? { project_tools: session.project_tools, created_at: session.created_at } : {}),
           ...(switchId ? { switch_id: switchId, model: session.model ?? null, effort: session.effort ?? null } : {}),
         });
@@ -2177,6 +2204,12 @@ class MachineService {
   async managedRecover(name, input) {
     return managedRecover(this, name, input, { adapters, defaultAccount, limitedUntil });
   }
+  async prepareStructuredCompletion(session, evidence, options) {
+    return prepareStructuredCompletion(this, session, evidence, { adapter: adapters[session.cli], defaultAccount, ...options });
+  }
+  async pollStructuredHooks() {
+    return pollStructuredHooks(this, adapters, defaultAccount);
+  }
   async runSubmit(name, text, { allowStarting, submitId, midTurn = false, includeTurnEndSeq = false, managedGeneration = null, restartContext = false }) {
     this.submitting ||= new Set();
     this.idleSince ||= new Map();
@@ -2209,7 +2242,11 @@ class MachineService {
       const boundary = session.protected_submits?.[submitId] || (session.protected_submit?.id === submitId ? session.protected_submit : null);
       if (boundary) {
         const outcome = await adapter.submissionOutcome({ ...session, protected_submit: boundary });
-        if (outcome && outcome.id === submitId && (outcome.state === 'done' || outcome.state === 'aborted' || outcome.consumed === true)) {
+        if (consumedStructuredSubmission(session, submitId, boundary, outcome)) {
+          await this.persistSessions();
+          return { ok: true, duplicate: true, ...(keepSeq && Number.isInteger(existingPersisted.turnEndSeq) ? { turn_end_seq: existingPersisted.turnEndSeq } : {}), ...(existingPersisted.generation ? { generation: existingPersisted.generation } : {}), submission: { id: submitId, state: 'running' } };
+        }
+        if (session.hook_transport !== 'structured-stop' && outcome && outcome.id === submitId && (outcome.state === 'done' || outcome.state === 'aborted' || outcome.consumed === true)) {
           existingPersisted.accepted = true;
           existingPersisted.state = outcome.state || 'running';
           if (outcome.state === 'done' || outcome.state === 'aborted') {
@@ -2357,7 +2394,11 @@ class MachineService {
     const boundary = session.protected_submits?.[id] || (session.protected_submit?.id === id ? session.protected_submit : null);
     if (typeof adapter?.submissionOutcome === 'function' && boundary) {
       const outcome = await adapter.submissionOutcome({ ...session, protected_submit: boundary });
-      if (outcome && outcome.id === id && (outcome.state === 'done' || outcome.state === 'aborted')) {
+      if (consumedStructuredSubmission(session, id, boundary, outcome)) {
+        await this.persistSessions();
+        return { submission: { id, state: 'running' } };
+      }
+      if (session.hook_transport !== 'structured-stop' && outcome && outcome.id === id && (outcome.state === 'done' || outcome.state === 'aborted')) {
         record.state = outcome.state;
         record.accepted = true;
         if (session.accepted_submits?.[id]) { session.accepted_submits[id].state = outcome.state; session.accepted_submits[id].accepted = true; }
@@ -2878,7 +2919,12 @@ class MachineService {
       try {
         const { prepared: ignoredPrepared, ...eventBody } = payload;
         const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${kind}`, 'POST', { [HUB_HEADER]: await this.secret() }, kind === 'events' ? eventBody : payload);
-        if (response.status >= 200 && response.status < 300) { if (kind === 'cards') await this.sudo.accepted(payload); await fsp.unlink(path.join(dir, file)); continue; }
+        if (response.status >= 200 && response.status < 300) {
+          if (kind === 'cards') await this.sudo.accepted(payload);
+          if (kind === 'events' && payload.structured_stop === true) await acknowledgeStructuredCompletion(this, payload);
+          await fsp.unlink(path.join(dir, file));
+          continue;
+        }
         if (response.status >= 400 && response.status < 500) {
           let reason = `hub refused (${response.status})`;
           try { reason = JSON.parse(response.body || '{}').error || reason; } catch { /* keep status */ }
@@ -4172,6 +4218,11 @@ class MachineService {
     // Spec "Machine service on the hub": spools are retried until the hub acknowledges them.
     this.spoolTimer = setInterval(() => { for (const kind of ['events', 'cards']) this.drainSpool(kind).catch(error => this.log(error)); }, this.spoolInterval);
     this.spoolTimer.unref();
+    this.structuredHookTimer = setInterval(() => {
+      this.pollStructuredHooks().then(() => this.drainSpool('events')).catch(() => this.log('structured hook intake failed'));
+    }, this.spoolInterval);
+    this.structuredHookTimer.unref();
+    this.server.once('close', () => clearInterval(this.structuredHookTimer));
     this.sudoTimer = setInterval(() => this.sudo.tick().catch(error => this.log(error)), Number(process.env.WHEELCHAIR_SUDO_POLL_MS || 2000));
     this.sudoTimer.unref();
     this.commandTimer = setInterval(() => this.commands.tick().catch(error => this.log(error)), Number(process.env.WHEELCHAIR_COMMAND_POLL_MS || process.env.WHEELCHAIR_SUDO_POLL_MS || 2000));
