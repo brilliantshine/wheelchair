@@ -3252,7 +3252,7 @@ class MachineService {
         this.copyHashes.delete(session.name);
         let copied = '';
         try { copied = await fsp.readFile(target, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-        if (copied && !copied.endsWith('\n')) { copied = copied.slice(0, copied.lastIndexOf('\n') + 1); await fsp.truncate(target, Buffer.byteLength(copied)); }
+        if (copied && !copied.endsWith('\n')) { copied = copied.slice(0, copied.lastIndexOf('\n') + 1); await fsp.truncate(target, Buffer.byteLength(copied)); this.transcriptProofs?.delete(target); keptStat = await fsp.stat(target); }
         kept = { target, ino: keptStat?.ino, size: Buffer.byteLength(copied), hashes: new Set(copied.split('\n').filter(Boolean).map(line => crypto.createHash('sha256').update(line).digest('hex'))) };
       }
       kept.used = now;
@@ -3260,13 +3260,19 @@ class MachineService {
       for (const line of lines) { const hash = crypto.createHash('sha256').update(line).digest('hex'); if (!kept.hashes.has(hash) && !fresh.has(hash)) fresh.set(hash, line); }
       additions = [...fresh.values()];
       if (additions.length) {
+        // Only our serialized append may advance an existing proof. Any other disk
+        // revision (including a repaired fragment) forces a new generation.
+        const proof = keptStat && this.transcriptProof(target, keptStat);
         await mkdir(path.dirname(target));
         // Hashes join the set only once the append succeeded; a failed append may have
         // left part of a write behind, so the next copy rebuilds from the file.
         try { await fsp.appendFile(target, `${additions.join('\n')}\n`, { mode: 0o600 }); }
-        catch (error) { this.copyHashes.delete(session.name); throw error; }
+        catch (error) { this.copyHashes.delete(session.name); this.transcriptProofs?.delete(target); throw error; }
         for (const hash of fresh.keys()) kept.hashes.add(hash);
         const after = await fsp.stat(target); kept.ino = after.ino; kept.size = after.size;
+        if (proof && after.dev === keptStat.dev && after.ino === keptStat.ino && after.size === keptStat.size + Buffer.byteLength(`${additions.join('\n')}\n`)) {
+          this.transcriptProofs.set(target, { gen: proof.gen, revision: this.transcriptRevision(after) });
+        } else this.transcriptProofs?.delete(target);
       }
       if (kept.ino !== undefined) this.copyHashes.set(session.name, kept);
     }
@@ -3279,30 +3285,51 @@ class MachineService {
     }
     return { offset: nextOffset, lines: additions };
   }
-  async readTranscript(file, offset, known) {
-    if (!file) return { offset: 0, data: '' };
+  transcriptRevision(stat) {
+    return `${stat.dev}:${stat.ino}:${stat.birthtimeMs}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+  }
+  transcriptProof(file, stat) {
+    this.transcriptProofs ??= new Map();
+    const revision = this.transcriptRevision(stat);
+    let proof = this.transcriptProofs.get(file);
+    if (!proof || proof.revision !== revision) {
+      proof = { gen: crypto.randomUUID(), revision };
+      this.transcriptProofs.set(file, proof);
+    }
+    return proof;
+  }
+  async readTranscript(file, offset, known, tail = false) {
+    if (!file) return { offset: 0, data: '', ...(tail ? { start: 0 } : {}) };
     let handle;
-    try { handle = await fsp.open(file, 'r'); } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+    try { handle = await fsp.open(file, 'r'); } catch (error) { if (error.code === 'ENOENT') { this.transcriptProofs?.delete(file); return null; } throw error; }
     try {
-      const stat = await handle.stat(); const gen = `${stat.dev}-${stat.ino}-${stat.birthtimeMs}`; const end = stat.size;
+      const stat = await handle.stat(); const { gen } = this.transcriptProof(file, stat); const end = stat.size;
       const split = typeof known === 'string' ? known.lastIndexOf(':') : -1;
-      if (split > 0 && /^(0|[1-9]\d*)$/.test(known.slice(split + 1)) && known === `${gen}:${end}`) return { unchanged: true, gen, end };
-      const buffer = Buffer.alloc(end); let read = 0;
-      while (read < end) { const result = await handle.read(buffer, read, end - read, read); if (!result.bytesRead) throw new Error('transcript truncated during read'); read += result.bytesRead; }
-      return { offset: end, data: buffer.subarray(Number(offset)).toString('utf8'), gen, end };
+      const valid = split > 0 && /^(0|[1-9]\d*)$/.test(known.slice(split + 1));
+      if (valid && known === `${gen}:${end}`) return { unchanged: true, gen, end };
+      const requested = Number(offset);
+      const start = tail && valid && known.slice(0, split) === gen && Number.isSafeInteger(requested) && requested >= 0 && requested <= end && known.slice(split + 1) === String(requested) ? requested : 0;
+      // Legacy clients retain their slicing semantics. Tail clients get a full
+      // replacement whenever their splice cannot be proven.
+      const readStart = tail ? start : 0;
+      const buffer = Buffer.alloc(end - readStart); let read = 0;
+      while (read < buffer.length) { const result = await handle.read(buffer, read, buffer.length - read, readStart + read); if (!result.bytesRead) throw new Error('transcript truncated during read'); read += result.bytesRead; }
+      const after = await handle.stat();
+      if (this.transcriptRevision(after) !== this.transcriptRevision(stat)) { this.transcriptProofs.delete(file); throw new Error('transcript changed during read'); }
+      return { offset: end, data: (tail ? buffer : buffer.subarray(Number(offset))).toString('utf8'), gen, end, ...(tail ? { start } : {}) };
     } finally { await handle.close(); }
   }
-  async transcript(name, offset = 0, known) {
+  async transcript(name, offset = 0, known, tail = false) {
     let session;
     try { session = this.managed(name); } catch (error) {
       // Forgotten archived sessions have no copier, but retain their transcript.
       const thread = /^wc-([A-Za-z0-9]+)-[a-z]/.exec(safeName(name, 'session name'))?.[1];
-      const kept = thread && await this.readTranscript(path.join(this.stateDir, 'transcripts', thread, `${name}.jsonl`), offset, known);
+      const kept = thread && await this.readTranscript(path.join(this.stateDir, 'transcripts', thread, `${name}.jsonl`), offset, known, tail);
       if (!kept) throw error;
       return kept;
     }
     if (!session.source_transcript && !session.end_reason) { if (adapters[session.cli]?.bindTranscript) await this.bindTranscript(session); else session.source_transcript = await adapters[session.cli]?.findTranscript(session, session.account_dir); }
-    return this.copyTranscript(session, session.source_transcript, async () => await this.readTranscript(session.transcript_path, offset, known) || { offset: 0, data: '' });
+    return this.copyTranscript(session, session.source_transcript, async () => await this.readTranscript(session.transcript_path, offset, known, tail) || { offset: 0, data: '', ...(tail ? { start: 0 } : {}) });
   }
   async spool(kind, payload) {
     const dir = path.join(this.stateDir, 'spool', kind);
@@ -4623,7 +4650,7 @@ class MachineService {
           if (relayNeeded) this.leadTerminal.scheduleRelay(name);
           return send(response, 200, payload);
         }
-        if (request.method === 'GET' && pathBits[3] === 'transcript') return send(response, 200, await this.transcript(name, url.searchParams.get('offset') || 0, url.searchParams.get('known')));
+        if (request.method === 'GET' && pathBits[3] === 'transcript') return send(response, 200, await this.transcript(name, url.searchParams.get('offset') || 0, url.searchParams.get('known'), url.searchParams.get('tail') === '1'));
         if (request.method === 'POST' && pathBits[3] === 'switch' && pathBits.length === 4) return send(response, 202, await this.switchSession(name, await bodyOf(request)));
         if (request.method === 'GET' && pathBits[3] === 'switch' && pathBits.length === 5) return send(response, 200, this.getSwitchStatus(name, decodeURIComponent(pathBits[4])));
         if (request.method === 'POST' && pathBits[3] === 'compact' && pathBits.length === 4) return send(response, 200, await this.compact(name));
