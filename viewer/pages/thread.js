@@ -1688,7 +1688,7 @@
       if (p.sent) return true;
       let at = left.findIndex((q) => p.id && q.id && q.id === p.id);
       if (at < 0) at = left.findIndex((q) => (!p.id || !q.id) && p.at && q.at && q.at === p.at);
-      if (at < 0) at = left.findIndex((q) => (!p.id || !q.id) && q.text === p.text);
+      if (at < 0) at = left.findIndex((q) => (!p.id || !q.id) && (!p.at || !q.at) && q.text === p.text);
       if (at < 0) return true;
       left.splice(at, 1);
       return false;
@@ -1821,8 +1821,8 @@
     const seen = item ? humanCount(item.text) : 0;   // counted before sending: the reply may lag the transcript
     let target = item && (
       pending.find((p) => !p.sent && item.id && p.id === item.id)
-      || pending.find((p) => !p.sent && item.at && p.at === item.at)
-      || pending.find((p) => !p.sent && p.text === item.text)
+      || pending.find((p) => !p.sent && (!item.id || !p.id) && item.at && p.at === item.at)
+      || pending.find((p) => !p.sent && (!item.id || !p.id) && (!item.at || !p.at) && p.text === item.text)
     );
     let created = false;
     if (item && !target) {
