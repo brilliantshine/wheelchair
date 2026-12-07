@@ -244,10 +244,16 @@ test('assembled chat and the export file are public without the HTTP serializer'
   assert.deepEqual(file.history.map((e) => e.text), ['Please fix it', 'Fix it?\nFix it\nwithdrawn', 'One', 'Check\nEvidence [private]']);
 });
 
-test('agent activity labels redact tokens', () => {
+test('public session and agent activity omit follow-through steps', () => {
   const { activity } = require('../app/agents.js');
-  const view = activity({ live: true, steps: [{ kind: 'shell', label: `echo ${proof}`, started_at: '1' }] });
-  assert.doesNotMatch(JSON.stringify(view), /wcft-/);
+  const ordinary = { kind: 'shell', label: 'git status', started_at: '1', ended_at: '2' };
+  const session = { live: true, steps: [ordinary,
+    { kind: 'shell', label: `echo ${proof}`, started_at: '3' },
+    { kind: 'shell', label: 'node /app/card.js disposition /tmp/outcome.json', started_at: '4' },
+  ] };
+  assert.deepEqual(pub.publicRecord(session).steps, [ordinary]);
+  assert.deepEqual(activity(session).latest.map((step) => step.label), ['git status']);
+  assert.equal(activity(session).current, null);
 });
 
 // The shape viewer/app/follow-through.js writes: a UUID id, a bare hex proof, after the style block.
