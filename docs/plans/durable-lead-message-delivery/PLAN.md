@@ -554,7 +554,7 @@ created: 2026-12-06
 
 ### Round 37 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 36:** Wait for legacy prompt clearance before enrollment, repeat Claude permission observation after notification, and retain expired consultation drafts under private machine ownership until safe disposal.
 
