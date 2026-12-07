@@ -14,13 +14,13 @@ verified-by: []
 | Preserve the parameter-free chat API and keep the opt-in on the main thread page | this run | `viewer/app/routes.js:1169`, `viewer/app/chat-cache.js:433` | Legacy API, aside API and wire fixture |
 | Page 50 visible entries in existing interleave order after reconciliation, peer folding and import filtering | this run | `viewer/app/compact.js:80`, `viewer/app/chat.js:350` | Projection, boundary, lookup and browser interval tests |
 | Share one card body and retain active, pinned, file, completion, aside and live session state | this run | `viewer/app/compact.js:120`, `viewer/app/chat.js:381`, `viewer/pages/thread.js:85` | Projection and browser decision, pin, aside, command and credential tests |
-| Discover assistant notices independently and deliver revisions, backdated additions and removals | this run | `viewer/app/chat-notices.js:8`, `viewer/app/chat-notices.js:26`, `viewer/pages/thread.js:3724` | API discovery and warm append, browser unseen discovery and removal |
+| Discover assistant notices independently and deliver revisions, backdated additions and removals | this run | `viewer/app/chat-notices.js:8`, `viewer/app/chat-notices.js:26`, `viewer/pages/thread.js:3739` | API discovery and warm append, browser unseen discovery and removal |
 | Negotiate gzip, preserve per-representation validators and bound cached variants | this run | `viewer/app/routes.js:50`, `viewer/app/chat-cache.js:372`, `viewer/app/chat-encoding.js:25` | Actual identity and gzip HTTP responses, 304s, and cache invalidation tests |
 | Bound serialized history and reuse durable sent inputs and receipt indexes | this run | `viewer/app/compact.js:114`, `viewer/app/chat-sent.js:12`, `viewer/app/chat-sent.js:125` | Warm append compared to the legacy reconciliation reference |
-| Load older messages by keyboard and preserve a contiguous interval and scroll anchor | this run | `viewer/pages/thread.html:59`, `viewer/pages/thread.js:142`, `viewer/pages/thread.js:3991` | Bounded DOM, keyboard load, disjoint append and jump tests |
-| Present unanswered cards independently and refresh edited, answered, withdrawn and replaced history | this run | `viewer/pages/thread.js:198`, `viewer/pages/thread.js:3890`, `viewer/pages/thread.js:4202` | Historical seam, two-tab answer, withdrawn history link and existing pin/selection tests |
-| Open loaded or unloaded card and aside targets and retain Find on loaded entries | this run | `viewer/pages/thread.js:165`, `viewer/pages/aside.js:31`, `docs/guide/threads.md:12` | Card/aside browser tests and browser Find before and after an older load |
-| Preserve pending reconciliation, queue actions, import resets and credential replacement association | this run | `viewer/pages/thread.js:1649`, `viewer/app/compact.js:87`, `viewer/pages/thread.js:142` | Delayed import response, same-text legacy send-now, take-back and private entry cases |
+| Load older messages by keyboard and preserve a contiguous interval and scroll anchor | this run | `viewer/pages/thread.html:59`, `viewer/pages/thread.js:144`, `viewer/pages/thread.js:4031` | Bounded DOM, keyboard load, disjoint append and jump tests |
+| Present unanswered cards independently and refresh edited, answered, withdrawn and replaced history | this run | `viewer/pages/thread.js:213`, `viewer/pages/thread.js:3905`, `viewer/pages/thread.js:4219` | Historical seam, two-tab answer, withdrawn history link and existing pin/selection tests |
+| Open loaded or unloaded card and aside targets and retain Find on loaded entries | this run | `viewer/pages/thread.js:168`, `viewer/pages/aside.js:31`, `docs/guide/threads.md:12` | Card/aside browser tests and browser Find before and after an older load |
+| Preserve pending reconciliation, queue actions, import resets and credential replacement association | this run | `viewer/pages/thread.js:1664`, `viewer/app/compact.js:87`, `viewer/pages/thread.js:144` | Delayed import response, same-text legacy send-now, take-back and private entry cases |
 | Read a kept transcript range using a generation and complete-record splice proof | this run | `machine/service.js:3267`, `machine/service.js:3307` | Instrumented kept-file reads, legacy read, unchanged state, bogus boundary, recreation, restart and truncation/regrowth |
 | Cache provider state and preserve parser output, absolute receipts, and fallback during overlapping reads | this run | `viewer/app/chat.js:80`, `connectors/hub-common.js:34`, `connectors/hub-common.js:162` | All five adapters, synthetic scale, fresh parse parity, multi-lead and repeated text regressions, competing generations |
 | Update guide and source references, contracts and area routers | this run | `docs/guide/README.md:8`, `docs/guide/threads.md:12`, `viewer/app/API.md:19`, `machine/API.md:36` | Guide source comparison and `git diff --check` |
@@ -75,3 +75,15 @@ The machine instrumented actual kept-file handle reads and observed zero bytes f
 Window assembly still walks row identities to preserve order and detect historical changes. Provider state and rendered snapshots let a warm append avoid rereading, hashing and parsing the old transcript bytes. Measurements apply to the synthetic fixture.
 
 ## Remediation rounds
+
+### Attempt 1
+
+The independent GPT verifier reproduced three normal-use gaps. The hub could not place the requested different-provider lane. Retest evidence is recorded in `REMEDIATION-1.md`.
+
+| Gap | Fix | Integrated evidence |
+|---|---|---|
+| Files sidebar picked an older duplicate artifact | Compact card positions retain the authoritative order across current metadata and loaded rows. See `viewer/app/compact.js:126` and `viewer/pages/thread.js:85`. | The real-hub browser test chose the newer card with the older copy outside the latest page. |
+| Historical Done lost merged badges | Compact chat includes a summary of PR URLs from merge notices. See `viewer/app/compact.js:127` and `viewer/pages/thread.js:2773`. | Both badges showed Merged while the receipt row was absent from the loaded DOM. |
+| Card lookup raced a historical edit | Explicit navigation retains its request across a latest refresh and retries a changed revision. Import reset and later navigation cancel it. See `viewer/pages/thread.js:168`. | The first lookup was held until a historical insertion changed its revision. A retried lookup focused the target. |
+
+The specified browser suites passed 87 tests after remediation. The focused run passed all 10 Chromium and Firefox cases, covering the three regressions and both Check Once Built rows. The specified Node suites passed 86 tests. In that run, the raw HTTP fixture measured 3,102,954 bytes legacy identity, 13,512 bytes compact identity, and 3,788 bytes compact gzip.
