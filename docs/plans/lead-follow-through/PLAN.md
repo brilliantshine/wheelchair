@@ -841,11 +841,13 @@ Intent review reported no findings.
 | R3 | tricky: Hide private context and activity from all projections | public session steps and projections, step classification and fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-7 | publication, chat, polling, agents, handoff and machine classifier suites | done |
 | R4 | Correct quota expiry and the upstream boundary test | quota expiry, record wake, structured Stop and switch fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-8 | structured Stop, missed turn end, switch and follow-through suites | done |
 
-| R5 | tricky: Bind referential consent and decision-specific PR evidence | consent and workflow evidence, associated fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-10 | consent, hub and protocol suites | in_progress |
+| R5 | tricky: Bind referential consent and decision-specific PR evidence | consent and workflow evidence, associated fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-10 | consent, hub and protocol suites | done |
 | R6 | tricky: Reconcile an outgoing answer before live replacement context | live restart, restart context and evidence fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-11 | live restart, handoff restart and follow-through restart suites | done |
 | R7 | Hide activity for ambiguous Send now output | delivery visibility and publication fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-12 | publication, core, agents, switch and polling suites | done |
 
 ## Log
+
+- 2026-12-07 R5 accepted (band: self). All 253 consent, hub and protocol checks passed on rerun. Affirmative and referential replies bind to the open offer, and a head reserved by another decision cannot settle a second fix. Integration preserves distinct imperatives even when they share a generic action word.
 
 - 2026-12-07 R7 accepted (band: scout). All 126 tests passed independently. Integration restored the special-thread trailer exclusion that the scout flagged. Both the scope fixture and the ambiguous-startup HTTP fixture passed.
 
