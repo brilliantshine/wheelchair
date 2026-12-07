@@ -4279,7 +4279,7 @@ test('kept transcript tail proofs read only appended bytes and reject revisions'
     const prefix = '{"value":"' + 'x'.repeat(100000) + '"}\n'; const suffix = '{"value":"é"}\n';
     await write(source, prefix); await env.instance.copyTranscript(session, source); session.source_transcript = source;
     const route = `/v1/sessions/${session.name}/transcript`; const get = async q => (await api(env, 'GET', route + q, undefined, hubHeader)).body;
-    const first = await get('?tail=1'); assert.equal(first.start, 0); assert.equal(first.data, prefix);
+    const first = await get(''); assert.equal(first.start, undefined); assert.equal(first.data, prefix);
     const proof = value => encodeURIComponent(`${value.gen}:${value.end}`);
     let bytes = 0; const open = fs.open;
     fs.open = async (file, ...args) => { const handle = await open(file, ...args); if (file === session.transcript_path) { const read = handle.read.bind(handle); handle.read = async (...params) => { const result = await read(...params); bytes += result.bytesRead; return result; }; } return handle; };
