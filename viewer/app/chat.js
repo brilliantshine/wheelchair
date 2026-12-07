@@ -81,7 +81,9 @@ async function sessionChatItemsWithProof(hub, thread, session) {
       entry.lastRead = now();
       return { items: entry.parsed, proved: true };
     }
-    const known = entry?.gen && entry.parsedKey === parsedKey ? `?known=${encodeURIComponent(`${entry.gen}:${entry.end}`)}` : '';
+    const adapter = connectors.manifest(session.cli) && connectors.hub(session.cli);
+    const tailSeed = entry?.state && entry.parsedKey === parsedKey && entry.gen && Number.isSafeInteger(entry.end) ? entry : null;
+    const known = entry?.gen && entry.parsedKey === parsedKey ? `?known=${encodeURIComponent(`${entry.gen}:${entry.end}`)}${tailSeed ? `&tail=1&offset=${entry.end}` : ''}` : '';
     let result = await hub.call(thread.machine, route + known, 'GET');
     if (result?.unchanged) {
       const current = store.get(key);
@@ -104,8 +106,18 @@ async function sessionChatItemsWithProof(hub, thread, session) {
       }
       result = await hub.call(thread.machine, route, 'GET');
     }
+    if (typeof result?.data === 'string' && tailSeed && result.start !== 0 && (result.start !== tailSeed.end || result.gen !== tailSeed.gen || store.get(key) !== tailSeed || result.end !== result.start + Buffer.byteLength(result.data) || (result.data && !result.data.endsWith('\n')))) {
+      result = await hub.call(thread.machine, route, 'GET');
+    }
     if (typeof result?.data === 'string') {
       const current = store.get(key);
+      if (tailSeed && current === tailSeed && result.start === tailSeed.end && result.gen === tailSeed.gen && result.end === result.start + Buffer.byteLength(result.data) && (!result.data || result.data.endsWith('\n'))) {
+        const parsed = adapter.appendChat(current.state, result.data, result.start, thread, session.name);
+        const stored = { ...current, end: result.end, hash: null, parsed, lastRead: now() };
+        store.set(key, stored);
+        if (ended) endedCheckedAt.set(stored, now());
+        return { items: parsed, proved: true };
+      }
       if (current && current.parsedKey === parsedKey && current.gen === result.gen && typeof current.end === 'number' && typeof result.end === 'number' && result.end < current.end) {
         current.lastRead = now();
         if (ended) endedCheckedAt.set(current, now());
@@ -122,9 +134,14 @@ async function sessionChatItemsWithProof(hub, thread, session) {
         if (fallback) return { items: fallback.items, proved: false };
       }
       const hash = createHash('sha256').update(result.data).digest('hex');
-      const parsed = current?.hash === hash && current.parsedKey === parsedKey
+      let state;
+      let parsed;
+      if (adapter?.createChatState && result.data.endsWith('\n') && result.end === Buffer.byteLength(result.data) && (result.start === 0 || result.start === undefined)) {
+        state = adapter.createChatState();
+        parsed = adapter.appendChat(state, result.data, 0, thread, session.name);
+      } else parsed = current?.hash === hash && current.parsedKey === parsedKey
         ? current.parsed : module.exports.transcriptItems(session.cli, result.data, thread, session.name);
-      const stored = { gen: result.gen, end: result.end, hash, parsedKey, parsed, lastRead: now(), thread: thread.id };
+      const stored = { gen: result.gen, end: result.end, hash, parsedKey, parsed, ...(state ? { state } : {}), lastRead: now(), thread: thread.id };
       store.set(key, stored);
       if (ended) endedCheckedAt.set(stored, now());
       return { items: parsed, proved: true };
