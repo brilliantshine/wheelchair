@@ -2464,7 +2464,10 @@ test('legacy verdict fields have no visual effect', async ({ page }) => {
     assert.ok(markers.length > 0);
     assert.ok(markers.every(marker => marker === 'url(#arrow)'));
   } finally {
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
-    await ctx.stop();
+    try {
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+    } finally {
+      await ctx.stop();
+    }
   }
 });

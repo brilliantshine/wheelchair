@@ -14,12 +14,14 @@ Base commit: `e135fcae7`
 - [machine/test/service.test.js](file:///home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-5bf2e9f67161-w10/machine/test/service.test.js):
   - In `idle usage timeout kills the child without blocking status`, raised `env.instance.options.usageProbeTimeout` from `200` to `1500` ms.
   - Updated the fake `claude` script to write `pidfile` atomically (`pidfile.tmp` -> `renameSync` to `pidfile`).
-  - Added a bounded poll (1400 ms deadline) to observe the ready child `pid` before asserting `GET /v1/status` returns `200` and `POST /v1/usage` returns `502`.
-  - Replaced the fixed 50 ms `setTimeout` before `process.kill(pid, 0)` with a bounded poll (1500 ms deadline) until `ESRCH` is observed, preserving timeout semantics with no production changes.
+  - Tracked `pendingSettled` on `POST /v1/usage` so any early settlement/rejection breaks the `pidfile` poll promptly.
+  - Added a bounded poll (1400 ms deadline) for `pidfile`, captured portable process identity via `ownership.captureIdentity(pid)` (`test-support/process-ownership.js`), and verified `ownership.verifyIdentity(identity)` while live.
+  - Asserted `GET /v1/status` returns `200` with `pendingSettled === false` (explicitly proving non-blocking status before the usage probe times out), then asserted `POST /v1/usage` returns `502`.
+  - Replaced the fixed 50 ms `setTimeout` + `process.kill(pid, 0)` with `ownership.waitStoppedAsync([identity], 1500)` and `!ownership.verifyIdentity(identity)` (zombie-aware portable liveness), plus `finally` fallback `ownership.signalVerified(identity, 'SIGKILL')`, with no production changes.
 
 - [viewer/test/browser.spec.js](file:///home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-5bf2e9f67161-w10/viewer/test/browser.spec.js):
   - Confirmed root cause of `route.fetch: connect ECONNREFUSED` in `legacy verdict fields have no visual effect`: `finally { await ctx.stop(); }` stopped the isolated server before `test.afterEach` called `page.unrouteAll({ behavior: 'ignoreErrors' })`, allowing a background `/wheelchair/graph?*` poll from the open Firefox page to enter `route.fetch()` after the server closed.
-  - Added `await page.unrouteAll({ behavior: 'ignoreErrors' });` in `finally` before `await ctx.stop();`.
+  - Wrapped `await page.unrouteAll({ behavior: 'ignoreErrors' })` and `await ctx.stop()` in nested `try/finally` inside `finally` so `ctx.stop()` remains unconditional even if `unrouteAll` rejects.
 
 ## Validation
 
@@ -98,7 +100,7 @@ service-alone exit 0
 # Subtest: idle usage timeout kills the child without blocking status
 ok 113 - idle usage timeout kills the child without blocking status
   ---
-  duration_ms: 1938.771794
+  duration_ms: 1625.627619
   type: 'test'
   ...
 1..174
@@ -109,7 +111,7 @@ ok 113 - idle usage timeout kills the child without blocking status
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 208530.95048
+# duration_ms 70600.738793
 ```
 
 ### 4. `machine/test/service.test.js` with switch and tool group
@@ -120,7 +122,7 @@ service-switch-tool exit 0
 # Subtest: idle usage timeout kills the child without blocking status
 ok 138 - idle usage timeout kills the child without blocking status
   ---
-  duration_ms: 1604.555233
+  duration_ms: 1586.027246
   type: 'test'
   ...
 1..241
@@ -131,7 +133,7 @@ ok 138 - idle usage timeout kills the child without blocking status
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 85988.499087
+# duration_ms 67800.464321
 ```
 
 ### 5. Focused Firefox repeats for `legacy verdict fields have no visual effect`
@@ -139,26 +141,24 @@ ok 138 - idle usage timeout kills the child without blocking status
 ```text
 $ npm --prefix viewer run test:browser -- browser.spec.js --project=firefox -g "legacy verdict fields have no visual effect" --repeat-each=5
 browser-firefox-repeats exit 0
-  ✓  1 [firefox] › test/browser.spec.js:2442:1 › legacy verdict fields have no visual effect (4.0s)
-  ✓  2 [firefox] › test/browser.spec.js:2442:1 › legacy verdict fields have no visual effect (4.2s)
-  ✓  3 [firefox] › test/browser.spec.js:2442:1 › legacy verdict fields have no visual effect (3.9s)
-  ✓  4 [firefox] › test/browser.spec.js:2442:1 › legacy verdict fields have no visual effect (3.9s)
-  ✓  5 [firefox] › test/browser.spec.js:2442:1 › legacy verdict fields have no visual effect (3.3s)
+  ✓  1 [firefox] › test/browser.spec.js:2442:1 › legacy verdict fields have no visual effect (1.1s)
+  ✓  2 [firefox] › test/browser.spec.js:2442:1 › legacy verdict fields have no visual effect (1.1s)
+  ✓  3 [firefox] › test/browser.spec.js:2442:1 › legacy verdict fields have no visual effect (1.2s)
+  ✓  4 [firefox] › test/browser.spec.js:2442:1 › legacy verdict fields have no visual effect (1.1s)
+  ✓  5 [firefox] › test/browser.spec.js:2442:1 › legacy verdict fields have no visual effect (1.1s)
 
-  5 passed (22.8s)
+  5 passed (7.0s)
 ```
 
 ### 6. Full `browser.spec.js` suite
 
-Initial concurrent run (while `service-alone` and `test-support` were also running) hit a 30s timeout on `[chromium] › test/browser.spec.js:2158:1 › no drawn arrow's line passes through either box it connects, over every committed graph` (`121 passed`, `[firefox] › test/browser.spec.js:2442:1 › legacy verdict fields have no visual effect` passed in `797ms`). Running `browser.spec.js` standalone passed all 122 tests:
-
 ```text
 $ npm --prefix viewer run test:browser -- browser.spec.js
-browser-full-2 exit 0
-  ✓  121 [firefox] › test/browser.spec.js:2416:1 › a vertically stacked reciprocal pair is drawn on two separate, non-collinear geometries (1.3s)
-  ✓  122 [firefox] › test/browser.spec.js:2442:1 › legacy verdict fields have no visual effect (385ms)
+browser-full exit 0
+  ✓  121 [firefox] › test/browser.spec.js:2416:1 › a vertically stacked reciprocal pair is drawn on two separate, non-collinear geometries (1.2s)
+  ✓  122 [firefox] › test/browser.spec.js:2442:1 › legacy verdict fields have no visual effect (377ms)
 
-  122 passed (1.0m)
+  122 passed (57.5s)
 ```
 
 ## Anything not done
@@ -168,5 +168,5 @@ None.
 ## Choices
 
 - `test-support/test/verifier-pane-cleanup.test.js`: Used `unix:path=<socketDir>/disabled-session-bus` and `unix:path=<socketDir>/disabled-system-bus` in the `tmux` shim, `process.env` (saved/restored in `t.after`), and `t.after`'s `kill-server` `spawnSync` env.
-- `machine/test/service.test.js`: Used `usageProbeTimeout = 1500`, atomic `.tmp` + `renameSync` `pidfile` write, a 1400 ms poll for ready `pid` before `GET /v1/status`, and a 1500 ms poll for `ESRCH` after `502`.
-- `viewer/test/browser.spec.js`: Called `await page.unrouteAll({ behavior: 'ignoreErrors' })` in `finally` before `await ctx.stop()` in `legacy verdict fields have no visual effect`.
+- `machine/test/service.test.js`: Used `usageProbeTimeout = 1500`, atomic `.tmp` + `renameSync` `pidfile` write, a 1400 ms `pendingSettled`-aware poll for ready `pid`, `ownership.captureIdentity`/`verifyIdentity`/`waitStoppedAsync` (1500 ms), and an explicit `pendingSettled === false` check after `GET /v1/status`.
+- `viewer/test/browser.spec.js`: Wrapped `await page.unrouteAll({ behavior: 'ignoreErrors' })` in nested `try/finally` before `await ctx.stop()` in `legacy verdict fields have no visual effect`.

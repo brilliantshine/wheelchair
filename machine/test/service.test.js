@@ -10,6 +10,7 @@ const { spawn, spawnSync } = require('node:child_process');
 const { MachineService } = require('../service.js');
 const { makeTemp, trackChild } = require('../../test-support/run-dir');
 const { closeHttpServer } = require('../../test-support/http-teardown');
+const ownership = require('../../test-support/process-ownership');
 
 function createMockGate(operationName, { timeoutMs = 5000 } = {}) {
   let entered = false;
@@ -1683,14 +1684,17 @@ test('idle usage probes isolate Claude and send only Codex rate-limit RPCs', asy
 });
 test('idle usage timeout kills the child without blocking status', async () => {
   const root = await temp(), env = await service(root);
+  let identity = null;
   try {
     env.instance.options.usageProbeTimeout = 1500;
     const pidfile = path.join(root, 'pid');
     await write(path.join(env.fake.bin, 'claude'), `#!/usr/bin/env node\nif (process.argv[2] !== '-p') process.exit(0); const fs = require('fs'); fs.writeFileSync(${JSON.stringify(pidfile + '.tmp')}, String(process.pid)); fs.renameSync(${JSON.stringify(pidfile + '.tmp')}, ${JSON.stringify(pidfile)}); setInterval(() => {}, 1000);\n`, 0o755);
-    const pending = api(env, 'POST', '/v1/usage', { account: 'default-claude', cli: 'claude', dir: null }, hubHeader);
+    let pendingSettled = false;
+    const pending = api(env, 'POST', '/v1/usage', { account: 'default-claude', cli: 'claude', dir: null }, hubHeader)
+      .then(res => { pendingSettled = true; return res; }, err => { pendingSettled = true; throw err; });
     let pid = 0;
     const readyDeadline = Date.now() + 1400;
-    while (Date.now() < readyDeadline) {
+    while (Date.now() < readyDeadline && !pendingSettled) {
       try {
         const raw = await fs.readFile(pidfile, 'utf8');
         const parsed = Number(raw.trim());
@@ -1699,15 +1703,18 @@ test('idle usage timeout kills the child without blocking status', async () => {
       await new Promise(resolve => setTimeout(resolve, 20));
     }
     assert.ok(pid > 0, 'idle usage child did not write pidfile before timeout');
-    assert.equal((await api(env, 'GET', '/v1/status', undefined, hubHeader)).status, 200);
+    identity = ownership.captureIdentity(pid);
+    assert.ok(identity && ownership.verifyIdentity(identity), 'idle usage child identity must be live before timeout');
+    const statusRes = await api(env, 'GET', '/v1/status', undefined, hubHeader);
+    assert.equal(statusRes.status, 200);
+    assert.equal(pendingSettled, false, 'GET /v1/status must return before usage probe times out');
     assert.equal((await pending).status, 502);
-    const killDeadline = Date.now() + 1500;
-    while (Date.now() < killDeadline) {
-      try { process.kill(pid, 0); } catch (err) { if (err.code === 'ESRCH') break; }
-      await new Promise(resolve => setTimeout(resolve, 20));
-    }
-    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
-  } finally { await env.close(); }
+    const stopped = await ownership.waitStoppedAsync([identity], 1500);
+    assert.ok(stopped && !ownership.verifyIdentity(identity), 'idle usage child must be stopped after timeout');
+  } finally {
+    if (identity) { try { ownership.signalVerified(identity, 'SIGKILL'); } catch {} }
+    await env.close();
+  }
 });
 test('step hooks reach the hub with session and thread unchanged', async () => {
   const hub = await hubServer(); const env = await service(await temp(), { config: { hub_url: hub.url } });
