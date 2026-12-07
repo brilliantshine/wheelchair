@@ -29,3 +29,5 @@ A GPT worker owns lookup state in `viewer/pages/thread.js`. Retain the same targ
 - R1-1 and R1-2 passed the real-hub browser run in Chromium and Firefox, four tests total. The sidebar chooses the newer card for the shared artifact. Two PR badges remain Merged when the historical receipt row is absent from the DOM.
 - The specified viewer Node command passed 86 tests after the metadata changes.
 - R1-3 was dispatched to `wc-373f4059e53f-worker-15` (GPT Standard).
+- R1-3 accepted (band: self). Explicit navigation retries three times at most and keeps its own cancellation token. Chromium and Firefox focused checks passed for the actual raced link.
+- The integrated focused rerun passed 10 tests across all three gaps and both Check Once Built rows. The specified browser suites passed all 87 tests.
