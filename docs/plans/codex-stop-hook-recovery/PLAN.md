@@ -530,11 +530,16 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | S1 launch-scoped trust, clean Stop bridge, and installed interactive CLI proof (tricky) | Codex launch and hook registration, shared hook entrypoint, manifest, bridge and launch tests | Standard / gpt-6.1-terra | wc-40d1cab81cf2-worker | Hook and launch suites, installed CLI loopback fixture | in_progress |
-| T2 | S2 durable intake and verified completion on the machine, including scanner arbitration (tricky) | Machine service and managed-turn recovery, Codex rollout verification and scanner, machine completion tests | Standard / gpt-6.1-terra | wc-40d1cab81cf2-worker-3 | Machine recovery, receipt, restart and Stop tests | in_progress |
-| T3 | S2 hub ownership, validation, reports, ordinary quota, and reset behavior (tricky) | Viewer app completion and protected lead recovery, hub tests | Standard / gpt-6.1-terra | wc-40d1cab81cf2-worker-2 | Hub recovery, switch and structured Stop tests | in_progress |
+| T1 | S1 launch-scoped trust, clean Stop bridge, and installed interactive CLI proof (tricky) | Codex launch and hook registration, shared hook entrypoint, manifest, bridge and launch tests | Standard / gpt-6.1-terra (high retry) | | Hook and launch suites, installed CLI loopback fixture | pending |
+| T2 | S2 Codex identity, rollout evidence, terminal outcome and quota rules (tricky) | Codex rollout verifier and tests, machine connector verification exports and contract | Standard / gpt-6.1-terra (high retry) | | Structured rollout tests and connector contract | pending |
+| T3 | S2 hub ownership, validation, reports, ordinary quota, and reset behavior (tricky) | Viewer app completion and protected lead recovery, hub tests | Standard / gpt-6.1-terra (high retry) | | Hub recovery, switch and structured Stop tests | pending |
 | T4 | S3 contract documentation and final integration checks | Connector, machine, hub and user documentation | Sub-lead / gpt-6.2-sol | wc-40d1cab81cf2-sub-lead | Registry export check, guide source references and integrated acceptance | in_progress |
+| T5 | S2 private Stop intake, per-turn preparation, recovery relay and pane provenance (tricky) | Machine service, structured machine completion library and service tests | Standard | | Structured intake, restart and receipt tests | pending |
+| T6 | S2 scanner and receipt compatibility for structured panes (tricky) | Managed-turn scanner and recovery helpers and scanner tests | Standard | | Codex managed-turn recovery tests | pending |
 
 ## Log
 
 - 2026-12-07. Ready check: hearth’s machine and viewer services are active and started together from the canonical checkout. Session listing reached both services. Codex 0.172.0 is installed and its preflight passed for this account. The app rechecks readiness on Start building.
+
+- 2026-12-07. Merged main at acd6f30b1. The durable lead message delivery branch is not on this base. Main’s new queue index must include the exact structured retry generation when it empties the queue.
+- 2026-12-07. T1, T2 and T3 first attempts reported incomplete. T1 produced passing installed launch and resume smoke proof with remaining policy and integration checks. T2 removed its out-of-scope scanner-matching change and had no in-scope code. T3 left partial hub fences. No first-attempt branch was accepted. Split T2 into rollout evidence, machine persistence, and scanner compatibility, and rewrote the retries around explicit boundaries.
