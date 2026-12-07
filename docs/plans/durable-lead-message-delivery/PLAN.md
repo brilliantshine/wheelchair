@@ -790,7 +790,7 @@ flowchart TD
 
 | T16 | Verify browser Send now on enrolled and older machines | viewer/test/app-send-now.spec.js and viewer/test/helpers/app-machine.js | sub-lead | wc-270b86cb6061-sub-lead | Chromium Send now suite | done |
 
-| T17 | tricky — Make legacy permission clear durable before enrollment | machine/service.js legacy prompt handling and relay, machine/lib/lead-input.js legacy prompt markers, machine/test/lead-delivery-integration.test.js | Standard / gemini-4-hydrogen, high effort | wc-270b86cb6061-worker-21 | machine legacy permission restart, service and source bridge tests | in_progress |
+| T17 | tricky — Make legacy permission clear durable before enrollment | machine/service.js legacy prompt handling and relay, machine/lib/lead-input.js legacy prompt markers, machine/test/lead-delivery-integration.test.js | Standard / gemini-4-hydrogen, high effort | wc-270b86cb6061-worker-21 | machine legacy permission restart, service and source bridge tests | done |
 | T18 | tricky — Require staged genuine evidence before idle and interrupt inference | machine/service.js idle and interrupt reconciliation, machine/lib/lead-input.js completion candidates, Claude/Antigravity machine adapters and source bridge tests | Standard / gpt-6.1-terra | wc-270b86cb6061-worker-20 | machine source bridge, real Send now, and interruption/idle fixtures | done |
 
 ## Log
@@ -856,3 +856,6 @@ flowchart TD
 - 2026-12-06 — T18 accepted (band: self) at `ad969d91e` with integrated follow-up. All 46 source-bridge, provider, interruption and machine fixtures passed together. The idle path rechecks the same turn and pane after resolving staged events. Unresolved raw completions keep their original delivery identity during startup and replay.
 - 2026-12-06 — Choice: T18, fallback admission: keep unattributed genuine evidence applicable until its turn can be independently distinguished.
 - 2026-12-06 — Choice: T18, interrupt successor: request the exact Claude successor offset from the adapter only at the implicit completion boundary, preserving other adapter callers.
+- 2026-12-06 — T17 accepted (band: self) at `3e67df62c`. Independently reran 198 machine tests and eight post-merge targeted legacy tests. A staged clear survives restart without blocking later events. Each terminal response retires the exact envelope, and timeout and rate-limit HTTP replies keep it eligible for replay.
+- 2026-12-06 — Choice: T17, source order: persist the clear in the session registry and spool it under the same admission locks so a newer open cannot overtake it during normal delivery.
+- 2026-12-06 — Choice: T17, acknowledgment: retire only a matching applied or superseded clear. Retain the enrollment fence after definitive rejection and keep retryable responses staged.
