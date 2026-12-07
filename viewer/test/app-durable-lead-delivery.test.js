@@ -2545,13 +2545,13 @@ test('R4-A: legacy pre-effect no_effect permits retry while bare 5xx, transport 
   try {
     const sessionsMod = require('../app/sessions.js');
 
-    // 1. Definite pre-effect 409 ('tmux buffer failed') sets state='no_effect' and allows retry with same submit_id & saved text/style.
+    // 1. Definite pre-effect 409 ('thread is archiving') sets state='no_effect' and allows retry with same submit_id & saved text/style.
     const origCall = h.hub.client.call.bind(h.hub.client);
-    let mode = 'tmux_buffer_failed';
+    let mode = 'thread_is_archiving';
     h.hub.client.call = async (machine, route, method, body, timeout) => {
       if (method === 'POST' && route.endsWith('/submit')) {
-        if (mode === 'tmux_buffer_failed') {
-          const err = new Error('tmux buffer failed');
+        if (mode === 'thread_is_archiving') {
+          const err = new Error('thread is archiving');
           err.status = 409;
           throw err;
         }
@@ -2562,6 +2562,11 @@ test('R4-A: legacy pre-effect no_effect permits retry while bare 5xx, transport 
         }
         if (mode === 'tmux_submit_failed') {
           const err = new Error('tmux submit failed');
+          err.status = 409;
+          throw err;
+        }
+        if (mode === 'tmux_buffer_failed') {
+          const err = new Error('tmux buffer failed');
           err.status = 409;
           throw err;
         }
@@ -2625,6 +2630,29 @@ test('R4-A: legacy pre-effect no_effect permits retry while bare 5xx, transport 
       assert.equal(await sessionsMod.deliver(h.hub, cur, cur.sessions[0]), false, 'tmux submit failed holds in possible_dispatch');
     });
     assert.equal(h.machineState.legacySubmits.length, 1, 'still no second POST after ambiguous 409');
+
+    // Clear for next case
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      cur.sessions[0].queue = [];
+      cur.queues[h.leadName] = [];
+      await h.hub.save(cur);
+    });
+
+    // 4. Ambiguous 409 ('tmux buffer failed', which an older Antigravity machine can return on a second internal load-buffer after paste+Enter) holds in possible_dispatch.
+    mode = 'tmux_buffer_failed';
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(cur, h.leadName, 'Ambiguous tmux buffer failed prompt', 'user');
+    });
+    t = await h.hub.thread(h.threadId);
+    assert.equal(t.sessions[0].queue[0]._lead_input?.state, 'possible_dispatch');
+    mode = 'pass';
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      assert.equal(await sessionsMod.deliver(h.hub, cur, cur.sessions[0]), false, 'tmux buffer failed holds in possible_dispatch');
+    });
+    assert.equal(h.machineState.legacySubmits.length, 1, 'still no second POST after late tmux buffer failed 409');
   } finally {
     await h.close();
   }
