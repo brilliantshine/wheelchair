@@ -819,6 +819,8 @@ flowchart TD
 | R5-C | tricky — Release proven unsent legacy input after a confirmed stop | legacy stop helper and replacement tests | Standard / gpt-6.1-terra | wc-270b86cb6061-worker-41 | original identity migrates after definite pre-effect refusal and confirmed stop | done |
 | R5-D | Preserve Claude offline StopFailure fixture coverage | machine/test/accounts.test.js | sub-lead | wc-270b86cb6061-sub-lead | baseline comparison and offline failure evidence | done |
 | R5-E | Preserve Kimi fatal-stop Archive fixture coverage | viewer/test/app-kimi-archive.test.js | sub-lead | wc-270b86cb6061-sub-lead | baseline comparison and two Archive outcomes | done |
+| R6-A | tricky — Require confirmed physical absence before enrolled stop settlement | machine/service.js and enrolled stop fixture | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-42 | exact failed kill and unknown tmux preserve original receipt | in_progress |
+| R6-B | tricky — Return the durable no-completion-due receipt marker | machine/lib/lead-input.js and Hub stop integration fixture | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-43 | both restarts and one Archive after confirmed original stop | in_progress |
 
 ## Log
 
@@ -938,3 +940,4 @@ flowchart TD
 - 2026-12-06 — R5-B accepted (band: self) at `f62f48a5a`. The actual old Antigravity implementation returned a buffer failure after its first Enter. One POST, one paste and one Enter remained after Hub retry. The previous lost-reply Claude comparison retained the original history row once positive evidence arrived.
 - 2026-12-06 — Choice: R5-B, older errors: match exact documented pre-input conflicts and preserve ambiguity for buffer failure because the legacy runner can report it after an earlier successful Enter.
 - 2026-12-06 — R5-C accepted (band: self) at `af08b84a6` and integrated with startup evidence at `53c8c7a63` and `075d88be3`. Proven unsent entries clear only their private attempt after the exact original stop and deliver with the stable queue identity behind context. A persisted stopped label with a running machine record held through Hub restart.
+- 2026-12-06 — Both verifiers checked `d2d19fd1a`. Gemini passed; GPT confirmed the prior legacy fixes and found two enrolled stop issues, recorded in REMEDIATION-6.md.
