@@ -790,8 +790,8 @@ flowchart TD
 
 | T16 | Verify browser Send now on enrolled and older machines | viewer/test/app-send-now.spec.js and viewer/test/helpers/app-machine.js | sub-lead | wc-270b86cb6061-sub-lead | Chromium Send now suite | done |
 
-| T17 | tricky — Make legacy permission clear durable before enrollment | machine/service.js legacy prompt handling and relay, machine/lib/lead-input.js legacy prompt markers, machine/test/lead-delivery-integration.test.js | Standard / gpt-6.1-terra | wc-270b86cb6061-worker-19 | machine legacy permission restart, service and source bridge tests | in_progress |
-| T18 | tricky — Require staged genuine evidence before idle and interrupt inference | machine/service.js idle and interrupt reconciliation, machine/lib/lead-input.js completion candidates, Claude/Antigravity machine adapters and source bridge tests | Standard / gpt-6.1-terra | wc-270b86cb6061-worker-20 | machine source bridge, real Send now, and interruption/idle fixtures | in_progress |
+| T17 | tricky — Make legacy permission clear durable before enrollment | machine/service.js legacy prompt handling and relay, machine/lib/lead-input.js legacy prompt markers, machine/test/lead-delivery-integration.test.js | Standard / gemini-4-hydrogen, high effort | wc-270b86cb6061-worker-21 | machine legacy permission restart, service and source bridge tests | in_progress |
+| T18 | tricky — Require staged genuine evidence before idle and interrupt inference | machine/service.js idle and interrupt reconciliation, machine/lib/lead-input.js completion candidates, Claude/Antigravity machine adapters and source bridge tests | Standard / gpt-6.1-terra | wc-270b86cb6061-worker-20 | machine source bridge, real Send now, and interruption/idle fixtures | done |
 
 ## Log
 
@@ -852,3 +852,7 @@ flowchart TD
 - 2026-12-06 — Choice: T6, pending permission keys: require the exact confirmed unenrolled reservation and an untagged held legacy prompt, with Archive and receipt ownership still enforced.
 - 2026-12-06 — Choice: T6, browser evidence: retain displayed action-specific metadata and use xterm's wrapped buffer rows to identify whether the action is visible.
 - 2026-12-06 — Choice: T6, pre-cleanup refusal: clear the older-machine hold only on the classified definitive refusal, and retain it for ambiguous responses.
+- 2026-12-06 — T17's initial targeted restart fixture passed, but old fixtures assumed a manual acknowledgment bypass and synchronous relay. Updated them to use an applied HTTP response and restarted the worker on a brief that keeps staged clears from blocking unrelated and newer events. The hub and machine agree on durable applied and superseded outcomes for the exact clear identity.
+- 2026-12-06 — T18 accepted (band: self) at `ad969d91e` with integrated follow-up. All 46 source-bridge, provider, interruption and machine fixtures passed together. The idle path rechecks the same turn and pane after resolving staged events. Unresolved raw completions keep their original delivery identity during startup and replay.
+- 2026-12-06 — Choice: T18, fallback admission: keep unattributed genuine evidence applicable until its turn can be independently distinguished.
+- 2026-12-06 — Choice: T18, interrupt successor: request the exact Claude successor offset from the adapter only at the implicit completion boundary, preserving other adapter callers.
