@@ -8,6 +8,7 @@ const { privateFields: privateCompletionFields } = require('./completion-merges.
 
 const connectors = require('../../connectors');
 const { textOf, unwrap, stripStyleTrailer, cardBubble } = require('../../connectors/hub-common');
+const followThrough = require('./follow-through-publication.js');
 
 function transcriptItems(cli, raw, thread, sessionName) {
   const parser = connectors.manifest(cli) && connectors.hub(cli).parseChat;
@@ -47,7 +48,23 @@ const endedCheckedAt = new WeakMap();
 const ENDED_REVALIDATE_MS = 30_000;
 const EMPTY_HASH = createHash('sha256').update('').digest('hex');
 
-async function readLocalFallback(session, store, key, expectedEntry, thread, parsedKey, now) {
+function parsedKeyOf(session, thread) {
+  return session.cli + JSON.stringify([thread.parent, thread.parent_title, followThrough.publicationKey(thread)]);
+}
+
+// A trailer can reach the transcript after `thread` was read. Its visibility is saved before the
+// submit, so a transcript carrying one is parsed against the newest saved record.
+async function publicationView(hub, thread, raw) {
+  if (!raw.includes('[wc:follow-through]') || typeof hub.readSnapshot !== 'function') return thread;
+  const latest = await hub.readSnapshot(thread.id, { locked: false }).catch(() => null);
+  return latest?.follow_publication ? { ...thread, follow_publication: latest.follow_publication } : thread;
+}
+
+async function parseCurrent(hub, thread, session, raw) {
+  return module.exports.transcriptItems(session.cli, raw, await publicationView(hub, thread, raw), session.name);
+}
+
+async function readLocalFallback(hub, session, store, key, expectedEntry, thread, parsedKey, now) {
   if (!session.transcript_path) return null;
   const text = await fs.readFile(session.transcript_path, 'utf8').catch(() => '');
   const latest = store.get(key);
@@ -56,25 +73,25 @@ async function readLocalFallback(session, store, key, expectedEntry, thread, par
       latest.lastRead = now();
       return { items: latest.parsed };
     }
-    return { items: module.exports.transcriptItems(session.cli, text, thread, session.name) };
+    return { items: await parseCurrent(hub, thread, session, text) };
   }
   if (!text) return null;
   if (expectedEntry?.hash === EMPTY_HASH) store.delete(key);
-  return { items: module.exports.transcriptItems(session.cli, text, thread, session.name) };
+  return { items: await parseCurrent(hub, thread, session, text) };
 }
 
 async function sessionChatItemsWithProof(hub, thread, session) {
   const key = `${thread.machine}/${session.name}`;
   const route = `/v1/sessions/${encodeURIComponent(session.name)}/transcript`;
   const store = hub.transcripts ??= new Map();
-  const parsedKey = session.cli + JSON.stringify([thread.parent, thread.parent_title]);
+  const parsedKey = parsedKeyOf(session, thread);
   const now = () => hub.now ? hub.now() : Date.now();
   const ended = session.live === false && Boolean(session.ended_at);
   try {
     const entry = store.get(key);
     if (ended && entry && entry.parsedKey === parsedKey && endedCheckedAt.has(entry) && now() - endedCheckedAt.get(entry) < ENDED_REVALIDATE_MS) {
       if (entry.hash === EMPTY_HASH) {
-        const fallback = await readLocalFallback(session, store, key, entry, thread, parsedKey, now);
+        const fallback = await readLocalFallback(hub, session, store, key, entry, thread, parsedKey, now);
         if (fallback) return { items: fallback.items, proved: false };
       }
       entry.lastRead = now();
@@ -94,7 +111,7 @@ async function sessionChatItemsWithProof(hub, thread, session) {
         && current.end === result.end
       ) {
         if (current.hash === EMPTY_HASH) {
-          const fallback = await readLocalFallback(session, store, key, current, thread, parsedKey, now);
+          const fallback = await readLocalFallback(hub, session, store, key, current, thread, parsedKey, now);
           if (fallback) return { items: fallback.items, proved: false };
         }
         current.lastRead = now();
@@ -117,13 +134,15 @@ async function sessionChatItemsWithProof(hub, thread, session) {
           current.lastRead = now();
           return { items: current.parsed, proved: false };
         }
-        const fallback = await readLocalFallback(session, store, key, current, thread, parsedKey, now);
+        const fallback = await readLocalFallback(hub, session, store, key, current, thread, parsedKey, now);
         if (fallback) return { items: fallback.items, proved: false };
       }
       const hash = createHash('sha256').update(result.data).digest('hex');
-      const parsed = current?.hash === hash && current.parsedKey === parsedKey
-        ? current.parsed : module.exports.transcriptItems(session.cli, result.data, thread, session.name);
-      const stored = { gen: result.gen, end: result.end, hash, parsedKey, parsed, lastRead: now(), thread: thread.id };
+      const view = await publicationView(hub, thread, result.data);
+      const viewKey = parsedKeyOf(session, view);
+      const parsed = current?.hash === hash && current.parsedKey === viewKey
+        ? current.parsed : module.exports.transcriptItems(session.cli, result.data, view, session.name);
+      const stored = { gen: result.gen, end: result.end, hash, parsedKey: viewKey, parsed, lastRead: now(), thread: thread.id };
       store.set(key, stored);
       if (ended) endedCheckedAt.set(stored, now());
       return { items: parsed, proved: true };
@@ -138,13 +157,13 @@ async function sessionChatItemsWithProof(hub, thread, session) {
         current.lastRead = now();
         return { items: current.parsed, proved: false };
       }
-      return { items: module.exports.transcriptItems(session.cli, text, thread, session.name), proved: false };
+      return { items: await parseCurrent(hub, thread, session, text), proved: false };
     }
   }
   const entry = store.get(key);
   if (entry) { entry.lastRead = now(); return { items: entry.parsed, proved: false }; }
   const text = session.transcript_path ? await fs.readFile(session.transcript_path, 'utf8').catch(() => '') : '';
-  if (text || !connectors.manifest(session.cli)) return { items: module.exports.transcriptItems(session.cli, text, thread, session.name), proved: false };
+  if (text || !connectors.manifest(session.cli)) return { items: await parseCurrent(hub, thread, session, text), proved: false };
   return { items: [], proved: false };
 }
 
@@ -325,24 +344,26 @@ function assembleChatFromDeps(hub, deps, sample) {
       return { ...card, blocking: true };
     }
     return card;
-  });
+  }).map(followThrough.publicRecord);
   const publicThread = {
-    ...thread,
+    ...followThrough.publicRecord(thread),
     ...(!isSpecial ? { board } : {}),
     status: require('./status.js').resolveThreadStatus(thread, planStatus),
     verification: thread.verification || null,
     project_verification: settingsStore.projectVerificationFor(settings, thread.project),
     effective_verification: settingsStore.effectiveVerification(thread, settings),
     verification_locked: Boolean(isSpecial || thread.archived || frozen || planStatus === 'verifying' || (thread.sessions || []).some(s => s.live && s.role === 'verifier')),
-    sessions: thread.sessions.map(publicSession),
+    sessions: thread.sessions.map(publicSession).map(followThrough.publicRecord).map((item) => (item.queue ? { ...item, queue: followThrough.publicEntries(item.queue) } : item)),
     cards,
     pr_url: prOf(thread),
     ...(require('./multi-repo.js').isMultiRepoThread(thread) ? { prs: require('./cards.js').currentDone(thread)?.prs, pr_states: thread.pr_states_head === require('./cards.js').currentDone(thread)?.head ? thread.pr_states : undefined } : {}),
     parent_pr_url: prOf(parent),
     ...(require('./multi-repo.js').isMultiRepoThread(parent) ? { parent_prs: require('./cards.js').currentDone(parent)?.prs } : {}),
   };
-  publicThread.queues = publicQueues(thread.queues || {});
-  publicThread.sent = (thread.sent || []).filter(entry => entry.source !== 'consultation');
+  publicThread.queues = Object.fromEntries(Object.entries(publicQueues(thread.queues || {})).map(([name, queue]) => [name, Array.isArray(queue) ? followThrough.publicEntries(queue) : queue]));
+  publicThread.sent = followThrough.publicEntries((thread.sent || []).filter(entry => entry.source !== 'consultation'));
+  if (publicThread.taken_back) publicThread.taken_back = followThrough.publicEntries(publicThread.taken_back);
+  if (publicThread.pinned) publicThread.pinned = Object.fromEntries(Object.entries(publicThread.pinned).map(([name, card]) => [name, followThrough.publicRecord(card)]));
   delete publicThread._assistant_notices;
   delete publicThread._assistant_notice_episodes;
   delete publicThread.local_run_id;
@@ -355,11 +376,11 @@ function assembleChatFromDeps(hub, deps, sample) {
   const result = {
     thread: { ...publicThread, asides: (thread.asides || []).map(require('./asides.js').brief) },
     asides: (thread.asides || []).map(require('./asides.js').brief),
-    taken_back: thread.taken_back || [],
+    taken_back: followThrough.publicEntries(thread.taken_back || []),
     documents,
     items: shown,
     cards: cards.filter((card) => !card.replaced),
-    pinned: shownPins(thread),
+    pinned: shownPins(thread).map(followThrough.publicRecord),
     // Only messages waiting for a lead count: the note under the composer is about what the
     // user sent. Queues for workers, sub-leads or reviewers (often left behind by stopped ones)
     // are not the user's and never say the lead is busy.

@@ -7,6 +7,7 @@ const {
   parentPrKey,
   sessionChatItemsWithProof,
 } = require('./chat.js');
+const { PRIVATE_KEYS: FOLLOW_THROUGH_KEYS, internalEntry } = require('./follow-through-publication.js');
 
 const PRIVATE_CHAT_KEYS = new Set([
   '_assistant_notices',
@@ -14,14 +15,16 @@ const PRIVATE_CHAT_KEYS = new Set([
   '_live_restart',
   '_live_restart_history',
   '_ended_restart_identities',
+  ...FOLLOW_THROUGH_KEYS,
 ]);
 
 function serializeChatJson(body) {
   const packages = require('./packages.js');
   const { privateFields: privateCompletionFields } = require('./completion-merges.js');
+  const hidden = (value) => value?.source === 'consultation' || internalEntry(value);
   return JSON.stringify(body, (key, value) => {
-    if (privateCompletionFields.has(key) || packages.privateFields.has(key) || PRIVATE_CHAT_KEYS.has(key) || value?.source === 'consultation') return undefined;
-    return Array.isArray(value) ? value.filter((entry) => entry?.source !== 'consultation') : value;
+    if (privateCompletionFields.has(key) || packages.privateFields.has(key) || PRIVATE_CHAT_KEYS.has(key) || hidden(value)) return undefined;
+    return Array.isArray(value) ? value.filter((entry) => !hidden(entry)) : value;
   });
 }
 

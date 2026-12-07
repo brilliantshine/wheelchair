@@ -1,5 +1,51 @@
 'use strict';
 
+const { createHash } = require('node:crypto');
+
+// Lead follow-through publication. The hub appends a trailer to a lead input and records the
+// trailer's hash on the thread; only a recorded trailer changes what chat shows, so one a person
+// typed stays visible. `chat` strips the trailer, `replies` also hides the input, `private` hides
+// the whole turn. Record ids and receipt proofs are tokens that never appear in chat.
+const FOLLOW_MARKER = '\n\n[wc:follow-through]\n';
+const FOLLOW_PROMPT = '[wc:context follow-through]';
+const FOLLOW_TOKEN = /wcft-[0-9a-f]{32}/g;
+const FOLLOW_CALL = /wcft-[0-9a-f]{32}|card\.js\\*["']?\s+disposition\b/;
+
+function splitFollowTrailer(text) {
+  const value = String(text || '').replace(/\r\n/g, '\n');
+  const start = value.lastIndexOf(FOLLOW_MARKER);
+  if (start < 0) return { text: value, trailer: null };
+  const tail = value.slice(start);
+  const style = tail.indexOf('\n\n[wc:style]\n');
+  return {
+    text: value.slice(0, start) + (style < 0 ? '' : tail.slice(style)),
+    trailer: (style < 0 ? tail : tail.slice(0, style)).trimEnd(),
+  };
+}
+
+function followHash(trailer) {
+  return createHash('sha256').update(trailer).digest('hex');
+}
+
+function publication(human, thread) {
+  const split = splitFollowTrailer(human);
+  const show = split.trailer && thread?.follow_publication?.[followHash(split.trailer)];
+  return show ? { text: split.text, show } : { text: String(human || ''), show: null };
+}
+
+function redactTokens(text) {
+  return typeof text === 'string' ? text.replace(FOLLOW_TOKEN, '[private]') : text;
+}
+
+function privateCall(value) {
+  return FOLLOW_CALL.test(typeof value === 'string' ? value : JSON.stringify(value ?? ''));
+}
+
+function publicReplies(replies) {
+  return replies.filter((item) => !item.internal)
+    .map((item) => (item.type === 'assistant' ? { ...item, text: redactTokens(item.text) } : item));
+}
+
 function textOf(content) {
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return '';
@@ -84,6 +130,7 @@ function consultationTool(item) { item.text = 'Project lead consultation'; item.
 function makeTool(name, input, at) {
   const item = { type: 'tool', text: name || 'tool call', at, detail: '' };
   if (consultationCall(input)) consultationTool(item); else item.detail = toolDetail(input);
+  if (privateCall(input)) item.internal = true;
   return item;
 }
 // Folds a result row into the tool item its id names. Returns true when the row was a result.
@@ -91,6 +138,7 @@ function foldResults(calls, found) {
   for (const [id, result] of found) {
     const call = calls.get(id);
     if (call) {
+      if (privateCall(resultText(result))) call.item.internal = true;
       if (call.item.text === 'Project lead consultation' || /consultation_result\\*[\"']\s*:\s*true/.test(resultText(result))) consultationTool(call.item);
       else call.item.detail = toolDetail(call.input, resultText(result));
     }
@@ -101,17 +149,22 @@ function foldResults(calls, found) {
 
 
 function renderTurn(turn, thread) {
-  const humanText = stripStyleTrailer(turn.human);
-  if (humanText.startsWith('[wc:role]') || humanText.startsWith('[wc:from ')) return [];
-  if (humanText.startsWith('[wc:context switch]')) return turn.replies;
+  thread?.collectTurn?.(turn);
+  const published = publication(turn.human, thread);
+  if (published.show === 'private') return [];
+  const replies = publicReplies(turn.replies);
+  if (published.show === 'replies') return replies;
+  const humanText = stripStyleTrailer(published.text);
+  if (humanText.startsWith('[wc:role]') || humanText.startsWith('[wc:from ') || humanText.startsWith(FOLLOW_PROMPT)) return [];
+  if (humanText.startsWith('[wc:context switch]')) return replies;
   if (humanText.startsWith('[wc:context stub]')) {
     return [
       { type: 'context', text: thread.parent ? `Started from ${thread.parent_title || 'parent thread'}` : 'Started from a saved idea', context: 'stub', at: turn.at },
-      ...turn.replies,
+      ...replies,
     ];
   }
   if (humanText.startsWith('[wc:context import]')) {
-    return [{ type: 'context', text: 'Imported from a handoff', context: 'import', at: turn.at }, ...turn.replies];
+    return [{ type: 'context', text: 'Imported from a handoff', context: 'import', at: turn.at }, ...replies];
   }
   if (humanText.startsWith('[wc:context restart]')) {
     let text = 'Lead restarted';
@@ -121,7 +174,7 @@ function renderTurn(turn, thread) {
       else if (state?.project_lead === true) text = 'Project lead restarted · starting fresh';
       else if (state?.by === 'assistant') text = 'Lead restarted by your assistant';
     } catch { /* Older or malformed restart contexts keep the original label. */ }
-    return [{ type: 'context', text, context: 'restart', at: turn.at }, ...turn.replies];
+    return [{ type: 'context', text, context: 'restart', at: turn.at }, ...replies];
   }
   for (const [marker, by, label] of [
     ['[wc:assistant] ', 'assistant', 'Your assistant'],
@@ -133,14 +186,14 @@ function renderTurn(turn, thread) {
       const human = bubble
         ? { type: 'human', text: `${label}: ${bubble}`, card: true, by, at: turn.at }
         : { type: 'human', text, by, at: turn.at };
-      return [human, ...turn.replies];
+      return [human, ...replies];
     }
   }
   const bubble = cardBubble(humanText);
   const human = bubble
     ? { type: 'human', text: bubble, card: true, at: turn.at }
     : { type: 'human', text: humanText, at: turn.at };
-  return [human, ...turn.replies];
+  return [human, ...replies];
 }
 
 
@@ -151,4 +204,4 @@ function renderTurn(turn, thread) {
 
 
 
-module.exports = { textOf, unwrap, stripStyleTrailer, cardBubble, transcriptRows, itemAt, resetAt, toolDetail, resultText, foldResults, renderTurn, makeTool, consultationTool, consultationCall };
+module.exports = { FOLLOW_MARKER, FOLLOW_PROMPT, splitFollowTrailer, followHash, redactTokens, textOf, unwrap, stripStyleTrailer, cardBubble, transcriptRows, itemAt, resetAt, toolDetail, resultText, foldResults, renderTurn, makeTool, consultationTool, consultationCall };
