@@ -7,9 +7,10 @@
   - For enrolled sessions (including when `pre.end_reason` is set), issued `this.tmux(['kill-session', '-t', `=${name}`])` and checked `const live = this.liveTmux()`. When `!live || live.has(name)`, returned `{ pending: true, state: !live ? 'unknown' : 'running', ...(pre.end_reason ? { end_reason: pre.end_reason } : {}) }` immediately (causing `DELETE /v1/sessions/:name` to return HTTP 202), before `turnPoller`, `prepareOfflineHooksForSession`, `reconcileSessionOnStop`, `revisitPendingCandidates`, `finalizeOnStop`, `clearSubmitState`, `abortToolRuns`, `stopFatal`, or any stopped status/cleanup.
   - When positive exact tmux absence is confirmed (`live && !live.has(name)`), continued through `turnPoller` / `prepareOfflineHooksForSession` / `reconcileSessionOnStop` / `revisitPendingCandidates` (preserving matching completion from staged replay) and passed `stopConfirmed: true` explicitly to `leadInput.finalizeOnStop(this, session, { adapter, stopConfirmed: true })`.
   - Left non-enrolled legacy/fatal paths (`else if (!pre.end_reason) this.tmux(['kill-session', '-t', name])`) unchanged.
+  - In `reconcileLostLeadPanes()`, tightened both the outer (`live.has(candidate.name)`) and fresh-under-lock (`!freshLive || freshLive.has(cur.name) || (cur.status !== 'ready' && cur.status !== 'stopped')`) liveness checks across all candidate statuses so a persisted `stopped` label with a still-live pane cannot reach `finalizeOnStop`, and passed `stopConfirmed: true` on confirmed absence. (All `finalizeConfirmedStop` callers in `reconcileLostLeadPanes` and `restartSession` already sit behind `live && !live.has(name)`.)
 - `machine/test/lead-input.test.js`:
   - Updated `setupService` `kill-session` mock to remove the killed target from `liveSet` on success.
-  - Added targeted test `enrolled stop admission: failed/unknown kill and live fatal pane stay 202 pending without cleanup; confirmed stop preserves staged replay`.
+  - Added targeted test `enrolled stop admission: failed/unknown kill and live fatal pane stay 202 pending without cleanup; confirmed stop preserves staged replay`, including `reconcileLostLeadPanes()` with `status: 'stopped'` and a live pane (both outer and fresh liveness checks).
 - `machine/test/lead-delivery-integration.test.js`:
   - Updated `setupService` `kill-session` mock to remove the killed target from `liveSet` on success.
 
@@ -29,7 +30,7 @@ lead-tests exit 0
 # Subtest: enrolled stop admission: failed/unknown kill and live fatal pane stay 202 pending without cleanup; confirmed stop preserves staged replay
 ok 17 - enrolled stop admission: failed/unknown kill and live fatal pane stay 202 pending without cleanup; confirmed stop preserves staged replay
   ---
-  duration_ms: 129.674724
+  duration_ms: 114.330461
   type: 'test'
   ...
 1..17
@@ -40,7 +41,7 @@ ok 17 - enrolled stop admission: failed/unknown kill and live fatal pane stay 20
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 4387.392879
+# duration_ms 4438.081886
 ```
 
 ### 3. `machine/test/service.test.js` (172/172 pass)

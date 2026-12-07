@@ -2255,14 +2255,14 @@ class MachineService {
     const live = this.liveTmux();
     if (!live) return;
     for (const candidate of candidates) {
-      if (candidate.status === 'ready' && live.has(candidate.name)) continue;
+      if (live.has(candidate.name)) continue;
       if (candidate.status === 'stopped' && !leadInput.hasUnsettledLeadInput(candidate)) continue;
       if (candidate.status !== 'ready' && candidate.status !== 'stopped') continue;
       await this.withSessionLock(candidate.name, async () => {
         const cur = this.sessions[candidate.name];
         if (!cur || cur.active_switch) return;
         const freshLive = this.liveTmux();
-        if (!freshLive || (cur.status === 'ready' && freshLive.has(cur.name))) return;
+        if (!freshLive || freshLive.has(cur.name) || (cur.status !== 'ready' && cur.status !== 'stopped')) return;
         const adapter = adapters[cur.cli];
         if (typeof adapter?.reconcileSessionOnStop !== 'function' && typeof adapter?.turnPoller === 'function') {
           await adapter.turnPoller.call(this, cur.cli, { sessionName: cur.name }).catch(error => this.log(error));
@@ -2278,7 +2278,7 @@ class MachineService {
           if (current.status === 'ready') {
             await this.finalizeConfirmedStop(current, { lockHeld: true });
           } else {
-            const changed = await leadInput.finalizeOnStop(this, current, { adapter });
+            const changed = await leadInput.finalizeOnStop(this, current, { adapter, stopConfirmed: true });
             if (changed) await this.persistSessions();
           }
         });

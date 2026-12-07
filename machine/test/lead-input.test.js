@@ -718,6 +718,25 @@ test('enrolled stop admission: failed/unknown kill and live fatal pane stay 202 
     assert.equal(sess.lead_input.receipts['r-buf'].disposition, 'buffered');
     assert.equal(env.instance.pendingPastes.get(name), 'draft-text');
 
+    // 3b. Persisted stopped label with still-live pane must NOT finalize during reconcileLostLeadPanes()
+    sess.status = 'stopped';
+    env.setLive(new Set([name]));
+    await env.instance.reconcileLostLeadPanes();
+    assert.equal(sess.lead_input.receipts['r-active'].turn_state, 'active');
+    assert.equal(sess.lead_input.receipts['r-active'].no_completion_due, undefined);
+    assert.equal(sess.lead_input.receipts['r-buf'].disposition, 'buffered');
+    assert.equal(sess.lead_input.receipts['r-buf'].text, 'draft-text');
+    assert.equal(env.instance.pendingPastes.get(name), 'draft-text');
+    // Also verify fresh liveness guard when outer liveTmux() missed the pane but freshLive sees it
+    let liveCalls = 0;
+    const origLiveTmux = env.instance.liveTmux;
+    env.instance.liveTmux = () => (++liveCalls === 1 ? new Set() : new Set([name]));
+    await env.instance.reconcileLostLeadPanes();
+    env.instance.liveTmux = origLiveTmux;
+    assert.equal(sess.lead_input.receipts['r-active'].turn_state, 'active');
+    assert.equal(sess.lead_input.receipts['r-buf'].disposition, 'buffered');
+    sess.status = 'ready';
+
     // 4. Confirmed stop with staged raw-spooled completion -> preserves matching completion and settles remaining receipt/draft
     const claude = connectors.machine('claude');
     const origComp = claude.leadInputCompletion;
