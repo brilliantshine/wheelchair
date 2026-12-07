@@ -454,7 +454,7 @@ created: 2026-12-06
 
 ### Round 29 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 28:** Propagate observable prompt replacement to the hub, guard non-submit prompt actions, pin Antigravity’s transcript boundary, and relay prompt clears independently.
 
