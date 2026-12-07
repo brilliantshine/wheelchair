@@ -607,7 +607,7 @@ created: 2026-12-06
 
 ### Round 41 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 40:** Fence stale compaction writes, preserve the existing verified consultation retry, and name authoritative Claude and Kimi acceptance evidence.
 
