@@ -305,7 +305,8 @@ None.
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | Implement State polling index, freshness, and scan bounds (tricky) | State, State helpers, snapshot tests | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker | Snapshot tests and Check Once Built 1 | in_progress |
 | T2 | Switch polling routes and bound authoritative list updates (tricky) | Hub, route and projection modules, Viewer router | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-2 | Existing route regression suites | in_progress |
-| T3 | Instrument production-shaped fixture and exercise integrated HTTP paths (tricky) | Polling and route fixtures outside snapshot tests | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-3 | Instrumented body reads, compatibility, and contention | in_progress |
+| T3 | Instrument production-shaped fixture and exercise integrated HTTP paths (tricky) | app-polling-index.test.js | Standard | — | Scale, payload, full-list and external change checks | pending |
+| T4 | Measure shared body admission and list update contention (tricky) | app-polling-admission.test.js | Standard | — | Cross-path gate, settings lock and thread locks | pending |
 
 ## Log
 
@@ -313,3 +314,5 @@ None.
   Review check-in card `fc028d55-26eb-401a-8853-eb09883c1447`.
 - Ready check passed. The hub and machine service answered, the latest review sessions
   started against the matching service, and the thread's Codex CLI and login preflight passed.
+- 2026-12-07 — T1 first attempt was returned for a second startup read, an admission handoff gap, lost ENOENT observation, and an overlap test that let the first poll reload the edited file.
+- 2026-12-07 — T3 first attempt measured the pre-index scale failure and left key integrated scenarios unwritten. Isolated the combined admission and update contention checks as T4 so both fixture lanes can finish independently.
