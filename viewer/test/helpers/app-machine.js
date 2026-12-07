@@ -24,6 +24,7 @@ const UNMANAGED = { name: 'other-shell', managed: false };
 async function startMachine(secret = 'machine-test-secret', options = {}) {
   const port = await freePort();
   const sessions = new Map();
+  const leadInputs = new Map();
   const calls = [];
   const status = {
     // The hub's own commit: this repo, the same checkout the test server runs from.
@@ -146,6 +147,35 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
       if (!sessionsAvailable) return send(response, 503, { error: 'machine unavailable' });
       return send(response, 200, [...sessions.values(), UNMANAGED]);
     }
+    if (url.pathname.startsWith('/v1/lead-input/')) {
+      const [, , , encodedName, action, inputId] = url.pathname.split('/');
+      const name = decodeURIComponent(encodedName);
+      const session = sessions.get(name);
+      const leadInput = leadInputs.get(name);
+      if (!session || !leadInput) return send(response, 404, { error: 'not found' });
+      if (request.method === 'GET' && action === undefined) return send(response, 200, leadInput.status);
+      if (request.method === 'GET' && action === 'receipts') {
+        const receipt = leadInput.receipts.get(decodeURIComponent(inputId));
+        return receipt ? send(response, 200, receipt) : send(response, 404, { error: 'receipt not found' });
+      }
+      if (request.method === 'POST' && action === 'submit') {
+        const prior = leadInput.receipts.get(input.id);
+        if (prior) return send(response, 200, prior);
+        if (!submitOk) return send(response, 503, { error: 'temporarily unavailable' });
+        session.submits ||= [];
+        session.submits.push(input.text);
+        const receipt = {
+          id: input.id,
+          disposition: 'accepted',
+          turn_id: leadInput.status.turn_id,
+          turn_state: 'active',
+          transcript_record: { uuid: `input-${session.submits.length}` },
+        };
+        leadInput.receipts.set(input.id, receipt);
+        return send(response, 200, receipt);
+      }
+      return send(response, 404, { error: 'not found' });
+    }
     if (request.method === 'POST' && /\/submit$/.test(url.pathname)) {
       return submit(response, sessions, url, input, submitOk);
     }
@@ -203,7 +233,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     planReplies,
     get keptUploads() { return keptUploads; },
     set keptUploads(value) { keptUploads = value; },
-    projectToolsReplies, sharedKeysReplies, projectSetupReplies,
+    projectToolsReplies, sharedKeysReplies, projectSetupReplies, leadInputs,
     status,
     get dropNextStart() { return dropNextStart; },
     set dropNextStart(value) { dropNextStart = value === true ? 1 : Number(value) || 0; },
@@ -230,7 +260,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     get preview() { return preview; },
     set preview(value) { preview = { ...preview, ...value }; },
     reset() {
-      sessions.clear(); calls.length = 0; uploads.clear();
+      sessions.clear(); leadInputs.clear(); calls.length = 0; uploads.clear();
       for (const object of [status, handoffReplies, planReplies, projectToolsReplies, sharedKeysReplies, projectSetupReplies]) {
         for (const key of Object.keys(object)) delete object[key];
       }
