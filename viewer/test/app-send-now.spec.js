@@ -12,6 +12,7 @@ let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
 test.afterAll(async () => { await ctx?.close(); });
 test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
+test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 async function open(page, text, copies = 1, source = 'user') {
   const made = await ctx.make({ cli: 'claude' });
   const file = path.join(ctx.state, made.id + '.jsonl');
@@ -106,4 +107,67 @@ test('Enter sends, Shift+Enter starts a new line, and the switch turns Enter-to-
   await msg.fill('no send');
   await msg.press('Enter');
   await expect(msg).toHaveValue('no send\n');
+});
+
+test('two distinct queued IDs with identical text both keep optimistic sent bubbles while overlapping Send now replies await transcript, then reconcile in order', async ({ page }) => {
+  const made = await ctx.make({ cli: 'claude' });
+  const file = path.join(ctx.state, made.id + '.jsonl');
+  await fs.writeFile(file, '');
+  const text = 'Same text from two queued occurrences';
+  const at = [new Date(Date.now() - 1000).toISOString(), new Date().toISOString()];
+  await ctx.patch(made.id, (t) => {
+    Object.assign(t.sessions[0], {
+      transcript_path: file,
+      cli: 'claude',
+      ready: true,
+      turn_ended: false,
+      queue: at.map((time, i) => ({ id: 'queued-' + i, text, source: 'user', at: time })),
+    });
+    t.queues = { [t.sessions[0].name]: t.sessions[0].queue };
+  });
+  const gates = at.map(() => {
+    let reached, release;
+    const upstream = new Promise((resolve) => { reached = resolve; });
+    const gate = new Promise((resolve) => { release = resolve; });
+    return { upstream, reached, gate, release };
+  });
+  await page.route(`**/api/threads/${made.id}/send-now`, async (route) => {
+    const index = at.indexOf(route.request().postDataJSON().at);
+    expect(index).toBeGreaterThanOrEqual(0);
+    const res = await route.fetch();
+    expect(await res.json()).toEqual({ sent: true });
+    gates[index].reached();
+    await gates[index].gate;
+    await route.fulfill({ response: res });
+  });
+
+  try {
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await expect(page.locator('.send-now')).toHaveCount(2);
+    await page.locator('.send-now').first().click();
+    await gates[0].upstream;
+    await page.locator('.send-now:enabled').click();
+    await gates[1].upstream;
+
+    const afterFirst = page.waitForResponse((res) => res.url().endsWith('/send-now') && res.request().postDataJSON().at === at[0]);
+    gates[0].release();
+    await afterFirst;
+    await expect(page.locator('#chat .pending .tag', { hasText: /^sent$/ })).toHaveCount(1);
+
+    const afterSecond = page.waitForResponse((res) => res.url().endsWith('/send-now') && res.request().postDataJSON().at === at[1]);
+    gates[1].release();
+    await afterSecond;
+    expect(ctx.machine.sessions.get(made.sessions[0].name).submits).toEqual([text, text]);
+    await expect(page.locator('#chat .pending .tag', { hasText: /^sent$/ })).toHaveCount(2);
+
+    await fs.appendFile(file, row(text));
+    await expect(page.locator('#chat .human:not(.pending)')).toHaveCount(1, { timeout: 5000 });
+    await expect(page.locator('#chat .pending .tag', { hasText: /^sent$/ })).toHaveCount(1);
+
+    await fs.appendFile(file, row(text));
+    await expect(page.locator('#chat .human:not(.pending)')).toHaveCount(2, { timeout: 5000 });
+    await expect(page.locator('#chat .pending')).toHaveCount(0);
+  } finally {
+    gates.forEach(({ release }) => release());
+  }
 });
