@@ -2,7 +2,10 @@
 slug: cap-plan-review
 date: 2026-12-06
 implemented-by: standard (Gemini 4 Hydrogen)
-verified-by: []
+verified-by:
+  - round: 4
+    lane: GPT 6.2 Sol
+    checks: Gemini 4 Hydrogen and sub-lead integration
 ---
 
 # Completion Report — Cap plan review rounds
@@ -174,3 +177,40 @@ Discussion follow-up: restart context exposed the answered check-in and the one 
 ```
 
 The legacy decision case used both queued presses from Remediation 2 with no plan receipt. The split and discussion traces simulated crashes on either side of posting. The actual hub supplied existing card identities, and the role decisions were walked through. All 63 protocol tests passed. The renderer and whitespace checks also passed.
+
+## Independent verification and full run
+
+Attempt 4 reported `VERDICT: PASS` for `af6bd186b1ebd7ade7bbbc62348e5e4c23e4225e`. The verifier checked S1–S5, both Check Once Built rows, and all remediation. Its targeted run reported 63 passes. The evidence includes an isolated hub, the populated PLAN rendered in Chromium, and controlled role walkthroughs. No rare paths were accepted.
+
+The full run covered the same commit.
+
+```text
+commit af6bd186b1ebd7ade7bbbc62348e5e4c23e4225e
+suite viewer-browser exit 1 seconds 1159
+suite viewer-node exit 0 seconds 413
+suite machine exit 0 seconds 217
+suite test-support exit 0 seconds 59
+suite sensitivity exit 0 seconds 7
+suite codex exit 0 seconds 27
+suite install exit 0 seconds 74
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 40
+```
+
+Playwright reported 2,748 passed, 47 skipped, and 3 failed. All three failures reproduced at the comparison commit. The full verification meets the repository's baseline comparison rule.
+
+The full-run command was relaunched on the same commit after its initial process exited before writing a summary. The completed run used the unchanged repository runner.
+
+The Firefox browser suite returned exit 1 for three waiting-line tests. The same test cases reproduced the same `expect(locator).toHaveText(expected) failed` errors in an isolated checkout of comparison commit `c4fa550ddff82ebe1ac9c07138a3d6183708d784`. Each assertion expects a digit immediately after “about”, and each run produced a weekday prefix because the target time was after midnight. The minute changed with run time. The browser source and the spec file were identical between the two commits.
+
+| Firefox test in `viewer/test/app-accounts.spec.js` | Full run text | Comparison text |
+|---|---|---|
+| :747 — a waiting lead shows when the provider refills | Waiting for GPT to refill, about Mon 12:01 AM | Waiting for GPT to refill, about Mon 12:02 AM |
+| :755 — a waiting lead pinned to a provider names it when the lead has none | Waiting for GPT to refill, about Mon 12:01 AM | Waiting for GPT to refill, about Mon 12:02 AM |
+| :762 — a waiting lead with no provider anywhere says it is waiting for room | Waiting for room, about Mon 12:02 AM | Waiting for room, about Mon 12:03 AM |
+
+Comparison command from the isolated checkout (exit 1, 3 failed and 2 passed).
+
+```bash
+npm --prefix viewer run test:browser -- test/app-accounts.spec.js --project=firefox --grep 'lead waiting line'
+```
