@@ -15,6 +15,9 @@ verified-by:
   - round: 4
     lane: GPT gpt-6.2-sol
     checks: Gemini gemini-4-hydrogen
+  - round: 5
+    lane: GPT gpt-6.2-sol
+    checks: Gemini gemini-4-hydrogen
 ---
 
 # Completion Report — Fix viewer sluggishness
@@ -149,3 +152,12 @@ The verifier's performance fixture reduced 751,509 bytes to 1,773, retained hist
 The original real-HTTP delayed-POST race rendered a single message after two matching 304s with no pending copy or full signature. The failed POST restored its button after an unchanged refresh. The uploaded-draft Guide sources point at storage and rehydration.
 
 - R9 keeps separately identified local pending entries distinct when both sends are in flight. Comparable IDs take precedence over timestamps. Comparable timestamps take precedence over a legacy text-only match. The approved chat and popup pair passed all 100 checks and the focused Send now spec passed all seven. A separate HTTP probe passed both the original delayed-success case and the equal-text overlap case in Chromium and Firefox. It observed two machine submissions and two optimistic copies, then one reconciliation per ordered transcript occurrence. The guide remap found no moved anchors.
+
+
+### Remediation 5
+
+Independent verification 5 checked `df4ced24479d7c54d2211810ab3bb1841dcab7dc` against `43ff7dd6a0daf6193ac13072a083ce24caee880d` using picker base `7cd51b32fb0727d382b2c746df180d04ca4f7d48`. All approved Spec Node groups passed (59, 222 and 284), as did the approved browser pair (100), focused Send now (7), name guard (2), active-start recovery and handoff (61), Agents live restart (32) and uploaded-draft recovery (4). The checked Guide sources reached the associated behaviors.
+
+The five-session fixture shrank from 826,337 to 1,685 bytes with exact brief access, titles, cards and history intact. A second sweep rewrote zero threads. Three scheduled cycles over 128 archived threads made zero listings, archive stats or archive reads and reused the active snapshot. Three matching polls on a 1,000-item chat returned empty 304s without repeat assemblies, serializations or hashes. Each poll revalidated the machine transcript. A late ended transcript returned fresh JSON.
+
+Both browsers passed two overlapping successful sends, a single delayed successful send after transcript rendering, and button recovery after machine rejection and HTTP 409. In a mixed case, the earlier equal-text send failed with its reply held and consumed the later successful send's already rendered transcript occurrence. The current commit showed one transcript bubble, one duplicate sent bubble and one queued bubble. Both browsers showed only the transcript and legitimately queued bubble at the comparison commit. See [REMEDIATION-5.md](REMEDIATION-5.md).
