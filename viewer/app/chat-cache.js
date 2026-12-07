@@ -429,7 +429,7 @@ async function conditionalChat(hub, id, {
     const sample = captureDynamicSample(hub, id, deps.thread, { restartCanQueue });
     const { result, thread, expiresAt } = assembleChatFromDeps(hub, deps, sample);
     if (decorate) await decorate(result, thread, sample, hub);
-    const responseResult = compact ? require('./compact.js').projectChat(result, compact, { revisionIndex: cache?.revisions, sequence, proved: deps.sessionProved?.every(Boolean) === true }) : result;
+    const responseResult = compact ? require('./compact.js').projectChat(result, compact, { revisionIndex: cache?.revisions, sequence }) : result;
     if (compact?.mode === 'latest' && thread.assistant) responseResult.notice_revision = noticeIndex?.revision?.() ?? null;
     const identity = serializeChatResponse(responseResult);
     const { bodyBytes, etag } = encoding === 'gzip'
