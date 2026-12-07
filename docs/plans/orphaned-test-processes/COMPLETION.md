@@ -157,7 +157,7 @@ The fifth verifier checked `9f13947f49712fbb3d28a5e507c76e4a4c30bc4a`. All nine 
 
 An adversarial probe deliberately mixed a JavaScript-mocked `ps` watchdog with a descendant reporting native `/proc` identities. The probe left that fixture descendant live until independent cleanup. PLAN.md records this as an accepted rare path because the two uniform backends passed and the mismatch requires different process-table mocks in different processes.
 
-The first full run on the same commit reported:
+The first full run checked the same commit and recorded these exits.
 
 ```text
 commit 9f13947f49712fbb3d28a5e507c76e4a4c30bc4a
@@ -179,3 +179,8 @@ The browser exit came from Chromium `browser.spec.js:2158`, where `page.waitForF
 The intentional 25,000-row project read now has a two-minute request bound and a rejection observer. Its poll responsiveness assertion remains in place, and teardown aborts and awaits the scan. The worker passed the full 101-test file and the starter's targeted repeat passed in 45.4 seconds.
 
 The standalone machine runner, full runner and picker now use a 20-minute machine deadline. Guarded startup can reuse the verified anchor identity without a process-table scan. The starter passed all 79 supervised runner tests and 14 run-dir tests after those changes.
+
+
+Detached spawn now preserves native startup failures for missing or non-executable commands and custom shells. Launchable and uncertain targets remain gated. The focused regression checked its exact PID's registration before payload execution for test-owned programs reached by empty and relative PATH entries, caller cwd, configured shells and symlink traversal. A separate controlled fallback probe verified registration and cleanup when the native call unexpectedly started.
+
+The Try fixture for optional ancestry now isolates the required Git responses from its 200 ms policy check and asserts the target is available. The two slow-path fixtures use a wider metadata startup allowance while their shims still trigger the intended timing difference. The starter's repeat passed 39 supervised ownership tests, all four focused Try cases and 108 tests in the other four affected machine files. One openbox test skipped because openbox is installed on the host. The whole five-file command remains the independent re-verification gate.

@@ -190,7 +190,7 @@ node test-support/check-browser-cleanup.js
 | R4-fork | Handle native fork overloads and preload ordering (tricky) | Detached fork preload and supervisor tests | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-9 | Filtered fork forms, proc and forced-ps backend and runner tests | done |
 | R4-fixtures | Keep verifier bus and timeout fixtures isolated (tricky) | Verifier pane and affected machine/browser tests | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-10 | Deep TMPDIR pane, service and browser checks | done |
 | R5-read | Bound the intentional large project scan (tricky) | Project lead read fixture | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-11 | Focused and full project-lead test file | done |
-| R5-spawn | Preserve native startup errors and bound Try fixture (tricky) | Detached spawn preload and Try test | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-13 | Native startup and Try fixtures, ownership and five-file verifier gate | in_progress |
+| R5-spawn | Preserve native startup errors and bound Try fixture (tricky) | Detached spawn preload and Try test | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-13 | Native startup and Try fixtures, ownership and five-file verifier gate | done |
 | R5-budget | Reconcile machine deadline with measured full workload | Runner, picker and portable group capture | gpt-6.2-sol integration | — | Ownership and entry-point tests | done |
 
 ## Log
@@ -232,3 +232,6 @@ node test-support/check-browser-cleanup.js
 - 2026-12-06 — R5-budget accepted: 79 supervised runner tests and 14 supervised run-dir tests passed after the deadline and anchored registration changes.
 - 2026-12-06 — Choice: R5-budget, measured deadline: raise only the machine suite to 20 minutes after the first full run exhausted the original 15 while Try was active. Use the verified anchor as the initial member record so guarded startup skips the process-table scan.
 - 2026-12-06 — R5-spawn first worker passed the original six full-run failures and 108 test-support checks. The five-file gate found a separate 200 ms optional-ancestry fixture failure twice. The worker also left the cwd-relative and empty PATH classifications unsafe. Dispatched a new worker to finish both issues before acceptance.
+- 2026-12-06 — R5-spawn accepted (band: self): the starter repeated 39 supervisor tests, four Try cases and the four other affected machine files at d76e85e86. The four files had 108 passes and one host-dependent skip.
+- 2026-12-06 — Choice: R5-spawn, preflight: leave uncertain environment, credential and filesystem checks gated. Preserve native startup errors for unambiguous missing and non-executable targets. Register any verified child returned by the fallback. Probe child-relative paths without lexical normalization and test the exact PID's registry entry before payload.
+- 2026-12-06 — Choice: R5-spawn, Try fixtures: stub required Git responses with real fixture commit IDs for the sub-500 ms Status decision. Use 2 s and 1.2 s metadata limits for the two slow-path tests and 3 s injected stalls.
