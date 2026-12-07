@@ -151,8 +151,9 @@ flowchart TD
 
 | T1 | Prove and serve kept transcript tails (tricky) | machine/ | Standard gpt-6.1-terra | wc-373f4059e53f-worker | machine service and name guard | in_progress |
 | T2 | Consume transcript tails and bound durable sent work (tricky) | viewer chat assembly, hub parser code and tail tests | Standard gpt-6.1-terra | wc-373f4059e53f-worker-2 | app-chat-tail, app-chat and app-asides | in_progress |
-| T3 | Add compact chat pages, metadata and negotiated gzip (tricky) | viewer hub chat routes, cache, projections and API tests | Standard | | app-chat and app-asides, synthetic wire sizes | pending |
-| T4 | Render contiguous windows and live state (tricky) | thread and aside page UI, browser specs and thread guide | Standard | | chat stability, aside and assistant browser specs; Check Once Built 1 and 2 | pending |
+| T3 | Add compact chat pages, metadata and negotiated gzip (tricky) | viewer hub chat routes, cache, projections and API tests | Standard gpt-6.1-terra | wc-373f4059e53f-worker-3 | app-chat and app-asides, synthetic wire sizes | in_progress |
+| T4 | Render contiguous windows and live state (tricky) | thread and aside page UI | Standard | | Existing browser suites and integrated T5 | pending |
+| T5 | Verify paging and live-state scenarios (tricky) | browser specs, Firefox matrix and thread guide | Standard | | chat stability, aside and assistant browser specs; Check Once Built 1 and 2 | pending |
 
 ## Log
 
