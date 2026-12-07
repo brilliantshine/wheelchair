@@ -149,8 +149,13 @@ Intent review complete with no findings. Mechanics review complete.
 
 | T1 | Build the private entry button and address form (tricky) | Thread page scripts, markup and styles | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker | Private card browser, admission and delivery, name guard | in_progress |
 | T2 | Verify private entry on both card views (tricky) | Private secret card browser spec | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker-3 | Private card browser in Chromium and Firefox | in_progress |
-| T3 | Explain how to find and save the private entry address | Private credentials guide and index, admin guide, lead guidance, original plan note | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker-2 | Protocol rules and Markdown checks | in_progress |
+| T3 | Explain how to find and save the private entry address | Private credentials guide and index, admin guide, lead guidance, original plan note | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker-2 | Protocol rules and Markdown checks | done |
 
 ## Log
 
 - Build readiness checked on hearth. The machine and viewer user services are running, the thread session list is reachable, and Codex preflight passed. The approval card rechecks service version and login before accepting Start building.
+
+- 2026-12-06 — Choice: T3, user guide: use a dedicated address-enrollment question and index entry.
+- 2026-12-06 — Choice: T3, lead guidance: preserve line count for existing guide citations.
+- 2026-12-06 — Choice: T3, original plan: place the superseding note after the Decision Log and keep the original decision as history.
+- 2026-12-06 — T3 accepted (band: scout): reviewed the documentation diff and the original-plan note, checked the anchors and citations, and reran all 59 protocol rules tests.
