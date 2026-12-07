@@ -1109,8 +1109,11 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     }
     let completionApplied = false;
     if (res.completion) {
-      await event(hub, { ...res.completion, thread_id: thread.id }, new Date().toISOString(), { deliver: false, thread });
-      completionApplied = true;
+      const matchesReceipt = Boolean(res.turn_id && res.completion.receipt_turn_id === res.turn_id);
+      const applied = await event(hub, { ...res.completion, thread_id: thread.id }, new Date().toISOString(), {
+        deliver: false, thread, skipDefer: matchesReceipt,
+      });
+      completionApplied = applied?.deferred !== true;
     }
     await leadInput.settleAcceptedEntry(hub, thread, target, next, {
       submitted: next._lead_input.text,

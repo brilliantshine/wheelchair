@@ -35,7 +35,7 @@ While a Claude, Codex, or Antigravity lead is busy on a turn, tap **Send now** o
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`. To send a browser-terminal draft to an enrolled lead, copy it to chat, clear the terminal draft, and use **Send now** on the queued message. The terminal shows this guidance if you press Enter on a draft. On an older machine or an unenrolled session, terminal input follows the legacy path. Sessions started before the Antigravity setting need a restart to pick it up.
 
-Source: `viewer/pages/thread.js:1788`, `viewer/app/sessions.js:871`, `viewer/app/sessions.js:1191`, `viewer/app/sessions.js:1312`, `viewer/app/sessions.js:1315`, `viewer/app/sessions.js:1592`, `viewer/app/sessions.js:1595`, `viewer/app/sessions.js:1646`, `viewer/app/sessions.js:1866`, `machine/service.js:2660-2672`, `connectors/agy/machine.js:282`
+Source: `viewer/app/sessions.js:871-910`, `viewer/app/sessions.js:993-1012`, `viewer/app/sessions.js:1598-1652`, `viewer/app/lead-input.js:724-746`, `connectors/agy/machine.js:169`, `machine/lib/lead-terminal.js:1018-1029`
 
 ### Can I take back a queued message?
 
@@ -137,7 +137,7 @@ Supported managed Codex panes use a Stop hook to tell Wheelchair a turn may have
 
 Queued messages, card answers, saved reviewer reports, **Send now**, and restart context use durable receipts on enrolled Claude, Codex, Antigravity, and Kimi Code leads. OpenRouter/Pi uses its existing delivery path.
 
-In a regular project thread with a live, ready Codex lead and a bound session record, a retained turn can recover a missed ending even if the queue is empty or a receipt owns a buffered draft. On structured Stop panes, the scanner can verify success or an ordinary usage limit. Other terminal failures and interruptions require the Stop notice. Already-running legacy panes keep their existing notification path.
+In a regular project thread with a live, ready Codex lead and a bound session record, a retained turn can recover a missed ending even if the queue is empty or a receipt owns a buffered draft. On structured Stop panes, Wheelchair can recover success, an ordinary usage limit, or an interruption tied to an accepted delivery receipt. Other terminal failures require the Stop notice. Already-running legacy panes keep their existing notification path.
 
 When a successful turn uses the last of the ordinary quota, waiting messages resume in order after reset or an independent account switch. If an ordinary limit interrupted the turn, Wheelchair queues one `Continue.` ahead of waiting work. A limit recovered from the session record waits for reset. This recovery does not start a live account switch.
 

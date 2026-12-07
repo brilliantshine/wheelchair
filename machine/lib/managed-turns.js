@@ -341,7 +341,11 @@ async function managedRecover(service, name, input, { adapters, defaultAccount, 
       const evidence = await adapter.verifyStructuredStop(session, { session_id: session.codex_thread_id, turn_id: result.turn_id }, mt.scan.verification_cursor);
       if (evidence?.status === 'pending') mt.scan.verification_cursor = evidence.cursor;
       else delete mt.scan.verification_cursor;
-      if (evidence?.status !== 'terminal' || !['success', 'limited'].includes(evidence.outcome)) {
+      const receipt = session.lead_input?.enrolled && session.lead_input.receipts?.[mt.submit_id];
+      const matchedAbort = evidence?.outcome === 'interrupted' && receipt?.disposition === 'accepted'
+        && receipt.turn_id === evidence.turn_id && receipt.pane_generation === (session.pane_generation || 1)
+        && receipt.account === (session.account || defaultAccount(session.cli));
+      if (evidence?.status !== 'terminal' || (!matchedAbort && !['success', 'limited'].includes(evidence.outcome))) {
         await service.persistSessions();
         return { completion: null };
       }

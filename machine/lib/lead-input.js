@@ -294,6 +294,32 @@ async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcc
       delete rec.text;
       if (li.active_turn_id === rec.turn_id) li.active_turn_id = null;
       changed = true;
+    } else if (rec.turn_state === 'ended' && !rec.no_completion_due && rec.account === (session.account || defaultAcct)
+        && rec.pane_generation === (session.pane_generation || 1) && rec.session_instance === session.session_instance
+        && rec.boundary?.thread_id && rec.boundary.thread_id === session.codex_thread_id
+        && rec.transcript_record?.file && adapter?.verifyStructuredStop && service.prepareStructuredCompletion
+        && !Object.values(session.structured_stops || {}).some(item => item.observation?.turn_id === rec.turn_id)
+        && !(await hasRawStructuredStop(service, session))) {
+      const evidence = await adapter.verifyStructuredStop(session, {
+        session_id: rec.boundary.thread_id,
+        turn_id: rec.turn_id,
+        transcript_path: rec.transcript_record.file,
+      }, rec.structured_recovery_cursor);
+      if (evidence?.status === 'pending') {
+        rec.structured_recovery_cursor = evidence.cursor;
+        changed = true;
+      } else {
+        if (rec.structured_recovery_cursor) {
+          delete rec.structured_recovery_cursor;
+          changed = true;
+        }
+        if (evidence?.status === 'terminal' && ['success', 'limited', 'interrupted'].includes(evidence.outcome)
+            && evidence.dev === rec.transcript_record.dev && evidence.ino === rec.transcript_record.ino
+            && evidence.terminal_offset > rec.transcript_record.offset) {
+          await service.prepareStructuredCompletion(session, evidence, { recovered: true });
+          changed = true;
+        }
+      }
     }
   }
 

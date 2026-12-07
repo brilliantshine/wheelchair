@@ -175,6 +175,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
       if (request.method === 'POST' && action === 'submit') {
         const prior = leadInput.receipts.get(input.id);
         if (prior) return send(response, 200, prior);
+        if (leadInput.refuseBeforeInput) return send(response, 200, { id: input.id, disposition: 'no_effect', reason: 'composer_unfocused' });
         if (!submitOk) return send(response, 503, { error: 'temporarily unavailable' });
         session.submits ||= [];
         session.submits.push(input.text);

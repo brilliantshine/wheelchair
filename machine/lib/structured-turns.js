@@ -109,7 +109,7 @@ async function prepareStructuredCompletion(service, session, evidence, {
   const event = {
     type: evidence.outcome === 'failure' ? 'turn-failed' : 'turn-ended',
     session: session.name, thread_id: session.thread_id, prepared: true, structured_stop: true,
-    provider_turn_id: evidence.turn_id, observed_at: evidence.observed_at, turn_end_seq: turnEndSeq, pane_generation: origin.generation,
+    provider_turn_id: evidence.turn_id, ...(evidence.observed_at ? { observed_at: evidence.observed_at } : {}), turn_end_seq: turnEndSeq, pane_generation: origin.generation,
     account: origin.account, delivery_id: deliveryId,
     verified_answer: evidence.outcome === 'success' ? evidence.answer ?? null : null,
     ...(recovered ? { recovered: true } : {}),
@@ -132,6 +132,7 @@ async function prepareStructuredCompletion(service, session, evidence, {
         receipt.completion = event;
         receipt.completion_applied = true;
         delete receipt.no_completion_due;
+        delete receipt.structured_recovery_cursor;
         delete receipt.text;
       }
     }
