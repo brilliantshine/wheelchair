@@ -1,6 +1,6 @@
 ---
 slug: cap-plan-review
-status: ready-for-review
+status: approved
 created: 2026-12-06
 ---
 
@@ -28,6 +28,20 @@ None.
 ## Spec
 
 The role protocol owns this behavior. Use existing card types and fields. No hub, machine, viewer runtime, card schema, or historical plan migration is required.
+
+```mermaid
+flowchart TD
+  First[Review the whole plan once] --> More{Is another review needed?}
+  More -->|No| Ready[Run the Ready check and ask to start building]
+  More -->|Yes| Limit{Any review rounds left?}
+  Limit -->|Yes| Diff[Review what changed]
+  Diff --> More
+  Limit -->|No| Design{Is the design settled?}
+  Design -->|No| Resolve[Resolve, split, or pause]
+  Design -->|Yes| Carry[Choose whether to move to build with checks]
+  Carry -->|Move to build| Ready
+  Ready -->|Start building| Build[Build and run the recorded checks]
+```
 
 ### S1. Eight rounds total
 
@@ -69,6 +83,8 @@ The role protocol owns this behavior. Use existing card types and fields. No hub
 
 | # | What to check | Round |
 |---|---------------|-------|
+| 1 | Replay a capped approval with a Deferred pull-back queued ahead of Start building and the hub already showing the approval as answered. The lead applies the pull-back and dispatches no build for that approval. A current approval dispatches exactly once even if the lead restarts after committing acceptance. | review-round-3 |
+| 2 | Resume a Skip build of pre-existing work with a carried check and no worker task. The sub-lead runs the check on the integrated build and records its result in COMPLETION.md before reporting completion. | review-round-3 |
 
 ## Review Rounds
 
@@ -110,12 +126,14 @@ The role protocol owns this behavior. Use existing card types and fields. No hub
 
 **Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics), cross-family: yes.
 
-**Input:** `f21144c5d`.
+**Input:** `f21144c5d`. **Outcome:** clean.
 
 **Changed since Round 2:** S2 simplifies the scope until the first completed round. S3 gives unowned checks to the sub-lead. S4 orders pending plan changes before approval and build acceptance.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Mechanics | minor | Exercise restart with an earlier pull-back and an already answered capped approval. | check-once-built | Check Once Built #1. |
+| Mechanics | minor | Exercise a Skip build with a carried check and no worker task. | check-once-built | Check Once Built #2. |
 
 ## Prior Work
 
