@@ -453,6 +453,11 @@ test('assistant notices reveal earlier unseen history and persist when visible',
   await expect.poll(() => page.evaluate(key => localStorage.getItem(key), 'wc-seen-notices:' + id)).toContain('notice-old');
 });
 
+async function announceSourceNotices(source, notices) {
+  await ctx.patch(source.id, (t) => { t._assistant_notices = notices; });
+  await ctx.post(source.id, { kind: 'progress', stage: 'review', pass: 1, phase: 'checking', machines: [], choice_waiting: false });
+}
+
 test('compact assistant discovers an unseen notice after a seen page and applies a backdated replacement', async ({ page }) => {
   await setAssistant(page, ctx, 'on');
   await signIn(page, ctx);
@@ -462,11 +467,7 @@ test('compact assistant discovers an unseen notice after a seen page and applies
     type: 'notice', id: 'discovery-' + n, at: new Date(Date.UTC(2026, 0, 1) + n * 1000).toISOString(),
     text: n === 50 ? 'First unseen beyond the discovery page' : 'Already seen ' + n, title: 'Notice source',
   }));
-  const announce = async (notices) => {
-    await ctx.patch(source.id, (t) => { t._assistant_notices = notices; });
-    await ctx.post(source.id, { kind: 'progress', stage: 'review', pass: 1, phase: 'checking', machines: [], choice_waiting: false });
-  };
-  await announce(originals);
+  await announceSourceNotices(source, originals);
   await ctx.timedTranscript(id, Array.from({ length: 65 }, (_, n) => [
     'human', 'Recent assistant history ' + n, new Date(Date.UTC(2026, 1, 1) + n * 1000).toISOString(),
   ]));
@@ -480,7 +481,34 @@ test('compact assistant discovers an unseen notice after a seen page and applies
   await expect(unseen).toContainText('First unseen beyond the discovery page');
   await expect(unseen.locator('a')).toHaveAttribute('href', '/wheelchair/app/thread?id=' + source.id);
 
-  await announce([...originals.slice(0, 50), { ...originals[0], id: 'backdated-discovery', text: 'Late backdated notice', at: '2025-12-31T00:00:00.000Z' }]);
+  await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), 'wc-seen-notices:' + id)).toContain('discovery-50');
+  await page.reload();
+  await expect(page.locator('#chat')).toContainText('Recent assistant history 64');
+  await page.getByRole('button', { name: 'Load older messages' }).click();
+  await expect(unseen).toContainText('First unseen beyond the discovery page', { timeout: 10000 });
+  await expect(unseen.locator('a')).toHaveAttribute('href', '/wheelchair/app/thread?id=' + source.id);
+
+  await announceSourceNotices(source, [...originals.slice(0, 50), { ...originals[0], id: 'backdated-discovery', text: 'Late backdated notice', at: '2025-12-31T00:00:00.000Z' }]);
   await expect(page.locator('[data-notice-id="backdated-discovery"]')).toContainText('Late backdated notice', { timeout: 10000 });
   await expect(unseen).toHaveCount(0);
+});
+
+test('an assistant with only seen notices can load the earlier notice page', async ({ page }) => {
+  await setAssistant(page, ctx, 'on');
+  await signIn(page, ctx);
+  const id = await assistantId(page, ctx);
+  const source = await ctx.make({ cli: 'claude', title: 'Original source' });
+  const notices = Array.from({ length: 55 }, (_, n) => ({
+    type: 'notice', id: 'seen-history-' + n, at: new Date(Date.UTC(2026, 0, 1) + n * 1000).toISOString(),
+    text: 'Seen history ' + n, title: 'Original source',
+  }));
+  await announceSourceNotices(source, notices);
+  await page.evaluate(({ id, seen }) => localStorage.setItem('wc-seen-notices:' + id, JSON.stringify(seen)), { id, seen: notices.map((notice) => notice.id) });
+  await page.goto(ctx.server.url + '/app/thread?id=' + id);
+  await expect(page.locator('#chat [data-notice-id]')).toHaveCount(50, { timeout: 10000 });
+  const first = page.locator('[data-notice-id="seen-history-0"]');
+  await expect(first).toHaveCount(0);
+  await page.getByRole('button', { name: 'Load older messages' }).click();
+  await expect(page.locator('#chat [data-notice-id]')).toHaveCount(55);
+  await expect(first.locator('a')).toHaveAttribute('href', '/wheelchair/app/thread?id=' + source.id);
 });
