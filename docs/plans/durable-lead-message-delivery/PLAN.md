@@ -824,6 +824,7 @@ flowchart TD
 | R7-A | tricky — Require exact pane evidence in receipt lookup and finalization | machine/lib/lead-input.js and receipt routes | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-44 | stored stopped label cannot finalize active or buffered receipt | done |
 | R7-B | tricky — Settle spontaneous pane loss with the proper stored terminal outcome | machine receipt and confirmed pane loss reconciliation fixtures | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-44 | lookup first, pane-loss sweep, both restarts and one Archive | done |
 | R7-C | tricky — Acknowledge the exact legacy clear already applied by an older Hub | Hub permission duplicate acknowledgment and mixed-version fixture | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-45 | old Hub applied clear, replay under new Hub, one enrollment with scoped hold guards | done |
+| R8-A | tricky — Settle receipt-capable legacy permission opened through an older Hub | machine legacy bridge, Hub clear admission and both upgrade orders | Standard / gpt-6.1-terra | wc-270b86cb6061-worker-47 | exact older Hub open, newer Hub clear, enforce no unrelated current hold changes | in_progress |
 
 ## Log
 
@@ -953,3 +954,5 @@ flowchart TD
 - 2026-12-06 — Choice: R7-A and R7-B, single stop settlement: the receipt lookup and finalize use exact tmux evidence. Leave accepted stop-only settlement to the existing confirmed-loss sweep so genuine prepared events or the durable no-completion marker always accompany settlement. The direct restart diagnostic seeds the accepted registry durably before querying.
 - 2026-12-06 — R7-C accepted (band: self) at `9d667f99d` with test teardown follow-up `bae862264`. The actual old and new Hub reproduction acknowledged the original duplicate clear, drained it from the MachineService registry, and enrolled once. The integrated receipt, permission, admission and limit gate passed all 82 tests.
 - 2026-12-06 — Choice: R7-C, old Hub receipt proof: require the original delivered ID, the exact answered Permission needed card plus explicit closed state, or an observed newer scoped hold. Record the former applied and the latter superseded without changing an active hold. Missing evidence, mismatched generation or untagged old prompts cannot authorize the retirement.
+- 2026-12-06 — GPT checked `338a6ba7`, passed prior fixes, and found the distinct original open processed before Hub upgrade but dismissed after it. REMEDIATION-8.md records it. Gemini was unavailable for independent round 8 and another GPT session was stopped.
+- 2026-12-06 — First R8-A dispatch on Gemini waited for account room through December 12. Stopped the waiting lane and routed the work to GPT, which built the original admission and Hub compatibility guards.
