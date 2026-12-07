@@ -2325,6 +2325,7 @@ class MachineService {
       const event = { type: 'prompt-cleared', session: current.name, thread_id: current.thread_id };
       if (li?.legacy_prompt_id) {
         event.legacy_prompt_id = li.legacy_prompt_id;
+        if (li.legacy_prompt_observed_at) event.observed_at = li.legacy_prompt_observed_at;
         event.delivery_id = crypto.randomUUID();
         event.prepared = true;
         (li.legacy_clears ||= []).push(event);
@@ -3684,9 +3685,15 @@ class MachineService {
       }
       if (event.type === 'prompt') {
         if (!enrolled && !current.prompt_open && leadInput.isLeadInputEligible(current, this.manifestFor(current.cli), adapter)) {
-          leadInput.ensureLeadInputState(current).legacy_prompt_id = crypto.randomUUID();
+          const li = leadInput.ensureLeadInputState(current);
+          li.legacy_prompt_id = crypto.randomUUID();
+          const previous = Date.parse(li.legacy_prompt_observed_at || '');
+          li.legacy_prompt_observed_at = new Date(Math.max(Date.now(), Number.isFinite(previous) ? previous + 1 : 0)).toISOString();
         }
-        if (!enrolled && current.lead_input?.legacy_prompt_id) forwarded.legacy_prompt_id = current.lead_input.legacy_prompt_id;
+        if (!enrolled && current.lead_input?.legacy_prompt_id) {
+          forwarded.legacy_prompt_id = current.lead_input.legacy_prompt_id;
+          if (current.lead_input.legacy_prompt_observed_at) forwarded.observed_at = current.lead_input.legacy_prompt_observed_at;
+        }
         current.prompt_open = true;
         if (!enrolled) leadInput.markLegacyPromptObserved(current);
         await this.persistSessions();
