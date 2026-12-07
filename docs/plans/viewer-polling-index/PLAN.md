@@ -1,6 +1,6 @@
 ---
 slug: viewer-polling-index
-status: ready-for-review
+status: approved
 created: 2026-12-07
 ---
 
@@ -29,6 +29,16 @@ None.
 | 7 | Continue plan review after round 3 (check-in card fc028d55-26eb-401a-8853-eb09883c1447). | Collin chose Keep going. | user |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  Poll[A page asks for an update] --> Check{Check for changed or missing files}
+  Check -- File changed or disappeared --> Update[Refresh or remove that thread's summary]
+  Check -- File unchanged --> Index[Use the compact thread summaries]
+  Update --> Index
+  Writes[Startup and saved changes update summaries] --> Index
+  Index --> Output[Return the current page data]
+```
 
 ### 1. Keep a compact thread index current
 
