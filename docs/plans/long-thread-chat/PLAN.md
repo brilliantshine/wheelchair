@@ -73,6 +73,7 @@ flowchart TD
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| Legacy transcript fallback may retain a stale stamp after a same-length rewrite or show a torn final record. | Both cases require an older machine and an atypical alteration of the kept file. The comparison commit reproduces them, and the current machine rejects both. | verification-4 |
 
 ## Check Once Built
 
@@ -193,3 +194,4 @@ flowchart TD
 - 2026-12-07 — Remediation 2 keeps bottom-following readers current and retains seen notices and source links within loaded history. The integrated browser suite passed 91 tests. No paths were accepted as rare.
 - 2026-12-07 — Verification 3 cleared the five prior regressions and both Check Once Built checks. It found a silent notice-only retry and an incomplete final record on cold reads. Complete kept records are explicit in the approved Spec, so both gaps were fixed.
 - 2026-12-07 — Remediation 3 preserves a retryable label and failure detail and requests the complete kept prefix on cold reads. The final targeted rerun passed 93 browser tests, 87 API tests and 100 expanded Node tests. No paths were accepted as rare.
+- 2026-12-07 — Verification 4 passed the current machine proof, the retested regressions and both Check Once Built rows. It reproduced the accepted legacy fallback risk on the comparison commit. The first full run found two browser fixture failures on the feature commit.
