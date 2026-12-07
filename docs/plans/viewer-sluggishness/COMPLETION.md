@@ -147,3 +147,5 @@ The verifier's performance fixture reduced 751,509 bytes to 1,773, retained hist
 | Name guard | 2 passed |
 
 The original real-HTTP delayed-POST race rendered a single message after two matching 304s with no pending copy or full signature. The failed POST restored its button after an unchanged refresh. The uploaded-draft Guide sources point at storage and rehydration.
+
+- R9 keeps separately identified local pending entries distinct when both sends are in flight. Comparable IDs take precedence over timestamps. Comparable timestamps take precedence over a legacy text-only match. The approved chat and popup pair passed all 100 checks and the focused Send now spec passed all seven. A separate HTTP probe passed both the original delayed-success case and the equal-text overlap case in Chromium and Firefox. It observed two machine submissions and two optimistic copies, then one reconciliation per ordered transcript occurrence. The guide remap found no moved anchors.
