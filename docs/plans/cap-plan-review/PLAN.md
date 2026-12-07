@@ -72,7 +72,7 @@ The role protocol owns this behavior. Use existing card types and fields. No hub
 
 ### Round 1 — 2026-12-06
 
-**Lanes:** intent and mechanics, providers pending.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics), cross-family: yes.
 
 **Changed since the last round:** n/a (first round, whole Spec).
 
