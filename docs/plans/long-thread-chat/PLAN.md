@@ -97,6 +97,17 @@ None.
 | Mechanics | minor | Targeted machine validation omits the name guard. | upheld | Add it to the targeted machine command. |
 | Mechanics | minor | An in-flight older page can arrive across import reset. | check-once-built | Carry scenario in Check Once Built. |
 
+### Round 2 — 2026-12-07
+
+**Lanes:** pending dispatch.
+
+**Input:** `4d9fa35bc0fe28f28998e225f91fb7d6f3d9a0e8`. **State:** reserved.
+
+**Changed since Round 1 (`b9e907c61`):** Contiguous page and live-poll behavior, historical mutation and active-card handling, backdated assistant notices, hub assembly work and added validation. Clarified compact versus legacy ordering and recorded the original gzip decision.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
