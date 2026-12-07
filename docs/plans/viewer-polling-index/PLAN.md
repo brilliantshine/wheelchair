@@ -304,8 +304,8 @@ None.
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | Implement State polling index, freshness, and scan bounds (tricky) | State, State helpers, snapshot tests | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-4 | Snapshot tests and Check Once Built 1 | done |
-| T2 | Switch polling routes and bound authoritative list updates (tricky) | Hub, route and projection modules, Viewer router | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-2 | Existing route regression suites | in_progress |
-| T3 | Instrument production-shaped fixture and exercise integrated HTTP paths (tricky) | app-polling-index.test.js | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-5 | Scale, payload, full-list and external change checks | in_progress |
+| T2 | Switch polling routes and bound authoritative list updates (tricky) | Hub, route and projection modules, Viewer router | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-2 | Existing route regression suites | done |
+| T3 | Instrument production-shaped fixture and exercise integrated HTTP paths (tricky) | app-polling-index.test.js | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-5 | Scale, payload, full-list and external change checks | done |
 | T4 | Measure shared body admission and list update contention (tricky) | app-polling-admission.test.js | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-6 | Cross-path gate, settings lock and thread locks | done |
 
 ## Log
@@ -322,3 +322,8 @@ None.
 - 2026-12-07 — Integration: detach mutable startup projections, skip full-cache admission on polling misses, and confirm absence before reporting a delete from a potentially stale enumeration.
 - 2026-12-07 — T4 accepted (band: self): re-ran all three admission fixtures on the integrated scratch candidate. Peak 8 with 1 update, 1 poll and 6 full-scan reads held; the seventh full-scan read entered when the poll released. Twelve updates requested admission with only four authoritative loads until settings unlocked. Fifth thread persisted while four other thread locks were held.
 - 2026-12-07 — Choice: T4, test fault: inject one EIO at actual full-scan read entry after cross-path admission and verify both scan paths recover. Used a legacy migration for the save's previous-body read and real plan status writes for both lock checks.
+- 2026-12-07 — T2 accepted (band: self): applied its owned commit and the T3 route-test doubles separately because its branch carried the superseded State attempt for local checks. Integrated coverage also retains a hub save that lands after a list has captured its rows.
+- 2026-12-07 — Choice: T2, projection: precompute Agent tree facts and retain account IDs so names and handoff eligibility can be resolved at request time. Slug writes produce the requesting view before releasing the update slot. Remote guards compare the effective repository and default branch.
+- 2026-12-07 — T3 accepted after integration fixes (band: self): settled fixture identities before seeding, used actual Threads dispatch for remote requests, and measured the cold reads in both full passes. Integrated HTTP tests also prove Check Once Built 1 and the three distinct external full-scan cases.
+- 2026-12-07 — Choice: T3, fixture: use the real startup seed sweep with its thread-work and notice callbacks, without unrelated startup work or timers. Measure the 160-record fixture through in-process dispatch and scope the delayed file checks and reply guards to that fixture.
+- 2026-12-07 — Integrated compatibility: records keep an in-memory publication token for later hub commits. Polling facts use a symbol so legacy saved string fields retain their public shape. Authoritative non-list status and slug operations keep their existing lock path.
