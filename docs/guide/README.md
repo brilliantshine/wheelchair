@@ -16,7 +16,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Does the thread list remember collapsed packages?](threads.md#does-the-thread-list-remember-collapsed-packages)
 - [Can I resize the sidebars on desktop?](threads.md#can-i-resize-the-sidebars-on-desktop)
 - [What files does a planned feature leave behind?](threads.md#what-files-does-a-planned-feature-leave-behind)
-- [What if the lead stops or I am finished with a thread?](threads.md#what-if-the-lead-stops-or-i-am-finished-with-a-thread) Includes package archive checks, restart archive refusal, and unsettled delivery or turn-completion holds.
+- [What if the lead stops or I am finished with a thread?](threads.md#what-if-the-lead-stops-or-i-am-finished-with-a-thread) Covers package Archive checks and delivery holds after a restart, a lost reply, or a confirmed stop.
 - [What if a Codex lead finishes a turn while messages stay queued?](threads.md#what-if-a-codex-lead-finishes-a-turn-while-messages-stay-queued) Includes pre-upgrade stuck lead recovery and durable receipt coverage.
 
 ## Plan modes
