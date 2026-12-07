@@ -106,6 +106,23 @@ reason, and continues with later items. Preparing an offline hook event runs the
 rebinding it to its managed session, transcript, prompt state, and `thread_id`.
 Spooled events are enriched once and rewritten before the first delivery, so retries send the identical body.
 
+Supported interactive Codex starts and account-switch resumes register one launch-scoped
+`Stop` command. Only that command receives scoped hook trust. Codex retains control of
+trust for other hooks and enforces administrator policy. The command reads Stop JSON
+from stdin and saves it to a private local intake spool without sending an HTTP request.
+It returns neutral output with exit status zero. Running legacy panes and older supported
+launches use the existing notify bridge where policy permits it.
+
+The service admits structured Stop observations independently of outbound delivery. It
+validates the original pane and account, resolves the matching rollout, and waits for
+the same provider turn’s terminal record in bounded passes. The first verified Stop can
+bind a fresh pane. A verified completion has one stable delivery ID across repeated
+observations and restart. The terminal record supplies the final report text and outcome.
+The existing scanner can still settle enrolled successful turns and verified ordinary
+usage limits on structured panes. Other terminal errors and interruptions settle through
+Stop. Protected receipt acceptance can be recovered while a matching non-success
+completion is still awaiting hub application.
+
 `machine.json` is `{ "hub_url", "secret_file", "host", "port" }` under the configured
 state directory. It defaults to `~/.local/state/wheelchair/`, the machine's Tailscale IPv4,
 and port 7374. Tests and the unit may override host, port and state directory on the command line.
