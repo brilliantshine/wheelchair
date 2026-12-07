@@ -441,7 +441,7 @@ created: 2026-12-06
 
 ### Round 28 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 27:** Keep Antigravity and Kimi enrollment and record accepted limits of screen-based prompt identity. Preserve restart reconciliation for prompt dismissal and require receipt-specific acceptance evidence after interrupted Antigravity input.
 
