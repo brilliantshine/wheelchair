@@ -516,7 +516,7 @@ created: 2026-12-06
 
 ### Round 34 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 33:** Move migration of already-open permission holds into a follow-up. Keep legacy handling for those holds until they settle or the lead is replaced, then require a clean enrollment boundary.
 
