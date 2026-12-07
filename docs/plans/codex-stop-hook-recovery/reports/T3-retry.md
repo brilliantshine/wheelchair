@@ -291,9 +291,9 @@ not ok 1 - recovered ordinary limit with downgrade owns reset and guarded Contin
   failureType: 'testCodeFailure'
   error: |-
     Expected values to be strictly equal:
-    
+
     'low' !== 'high'
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected: 'high'
@@ -329,9 +329,9 @@ not ok 1 - old structured downgrade cannot change successor hold, account, or fa
   failureType: 'testCodeFailure'
   error: |-
     Expected values to be strictly equal:
-    
+
     undefined !== 'new'
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected: 'new'
@@ -366,9 +366,9 @@ not ok 1 - verified successful report is delivered once while quota holds later 
   failureType: 'testCodeFailure'
   error: |-
     Expected values to be strictly equal:
-    
+
     0 !== 1
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected: 1
@@ -405,7 +405,7 @@ not ok 1 - structured downgrade without ordinary evidence compares model and eff
   error: |-
     Expected values to be strictly deep-equal:
     + actual - expected
-    
+
     + undefined
     - {
     -   account: 'default-gpt',
@@ -419,7 +419,7 @@ not ok 1 - structured downgrade without ordinary evidence compares model and eff
     -   pane_generation: 1,
     -   turn_generation: 'new'
     - }
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected:
@@ -464,9 +464,9 @@ not ok 1 - queue retry index retains only the exact running retried generation w
   failureType: 'testCodeFailure'
   error: |-
     Expected values to be strictly equal:
-    
+
     false !== true
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected: true
@@ -505,10 +505,10 @@ not ok 1 - structured reserve reading cannot impose an ordinary hold or placemen
   error: |-
     Expected values to be strictly equal:
     + actual - expected
-    
+
     + '2026-12-07T09:41:33.914Z'
     - undefined
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   actual: '2026-12-07T09:41:33.914Z'
