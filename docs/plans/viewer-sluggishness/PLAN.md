@@ -131,6 +131,7 @@ Keep application changes in the viewer. Update its router and API contract where
 | R9 | Preserve distinct overlapping Send now occurrences | Thread page and focused browser regression | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-20 | Approved browser pair and Send now tests | done |
 | R10 | Reconcile overlapping sends by confirmed outcome | Thread page and focused browser regression | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-21 | Approved browser pair, focused Send now and real HTTP in both browsers | done |
 | R11 | Remap Guide sources after browser reconciliation | Guide Source lines after R10 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-22 | Source check and name guard | done |
+| R12 | Keep held-save browser fixture asserting stale JSON | Verification-options Playwright spec only | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-23 | Affected spec in Chromium and Firefox, plus chat stability | in_progress |
 
 ## Log
 
@@ -200,3 +201,5 @@ Keep application changes in the viewer. Update its router and API contract where
 - 2026-12-06 — Choice: R10, reconciliation: matched server queue entries through a common identity helper, gated transcript claims on outcomes and only advanced earlier baselines.
 - 2026-12-06 — Choice: R10, fixture: kept committed regressions in the focused Send now suite, with a scratch override for Firefox and independent HTTP overlap permutations.
 - 2026-12-06 — R11 accepted (band: scout): Independent check found 52 Source remaps across eight Guides. All source endpoints are in range, 51 source spans are identical and the updated queue-pairing range supports the original claim. Waiting, seen and uploaded-draft anchors verified directly. Both name-guard cases passed.
+
+- 2026-12-06 — Independent verification 6 passed `518b49071`. The full run passed eight suites and failed one legacy fixture in Chromium and Firefox. Both cases passed on the comparison commit. R12 dispatched.
