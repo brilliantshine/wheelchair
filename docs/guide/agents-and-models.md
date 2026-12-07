@@ -12,7 +12,7 @@ Source: `protocol/app/lead.md:3`, `protocol/app/sub-lead.md:4`, `protocol/app/wo
 
 On **Agents**, select an eligible live work-thread lead and press **Restart lead** near **Open terminal**. Eligible leads are live root leads with a launched session and a recorded checkout. Leads waiting for an account slot, assistant and project lead conversations, archived or handed-off threads, and other agent roles do not show **Restart lead**.
 
-**Confirm restart** ends the current turn and starts a fresh lead in the same thread. It keeps the conversation, queued messages, and saved work. **Cancel** leaves the lead running. While the restart is in progress, repeat submission is disabled and **Agents** shows **Restarting lead…**.
+**Confirm restart** ends the current turn and starts a fresh lead in the same thread. It keeps the conversation, queued messages, and saved work. **Cancel** leaves the lead running. While the restart is in progress, repeat submission is disabled and **Agents** shows **Restarting lead…**. If the outgoing lead still has an unresolved delivery or an unsettled accepted turn, the replacement keeps the queued messages and waits for the original machine to settle that delivery and any turn completion or usage limits before sending later messages.
 
 On success, **Agents** refreshes and selects the replacement lead (or shows it waiting for an account slot), keeping any selection change you made while waiting. On refusal or failure, the error stays visible in the tab that started the restart, even after reloading it. If the old lead has already stopped and no replacement started, **Open thread to restart** opens the thread page for the existing stopped-lead recovery.
 
@@ -26,7 +26,7 @@ Source: `connectors/claude/manifest.js:6`, `connectors/codex/manifest.js:7`, `co
 
 ### What happens when an account reaches its usage limit?
 
-The app chooses an available account with room, or waits for a reset when no suitable account has room. Claude supports live switching. The app can move a running session to another available Claude account unless that role is held back by the **Keep for leads (%)** reserve. If no switch happens, the original account stays in place and automatically receives `Continue.` when its limit expires.
+The app chooses an available account with room, or waits for a reset when no suitable account has room. Claude supports live switching. The app can move a running session to another available Claude account unless that role is held back by the **Keep for leads (%)** reserve. While an enrolled session's pane has an unresolved delivery, a buffered draft, or an unsettled turn completion, an automatic same-name live switch is deferred so the original pane can settle first; once delivery settles (if the limit has not expired and the thread has not been handed off), wheelchair re-evaluates the switch. If no switch happens, the original account stays in place and automatically receives `Continue.` when its limit expires.
 
 At a usage limit, Codex can run a GPT lead's turn on Luna. When Wheelchair detects the downgrade, it pauses queued messages and lets any newer input Codex already accepted finish. It resumes the same conversation on the assigned model using another eligible GPT account or waits for ordinary usage to become available on the current account. It restores the original reasoning effort when known. If the first turn fell back to Luna and Wheelchair has no record of the original effort, the continuation says Codex is using its default. The queued messages go through after recovery.
 
@@ -47,6 +47,8 @@ Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pa
 ### Where can I see agents and their terminals?
 
 Open **Agents** to inspect the listed leads and their agents and open a session's terminal, a live text view of the agent. The terminal panel offers **Full screen**, **Pop out** and **Close**. A thread header (**Open in terminal**) and a session needs card (**Open terminal**) also open the terminal page; when opened from a thread, the terminal page's back link reads **← Back to thread** and returns to that thread, while opening it from **Agents** keeps **← Agents**.
+
+On enrolled leads, submitting a draft directly from the browser terminal (**Enter**, `C-m`, or Codex **Tab**) is temporarily guarded: send prompts through thread chat instead. Normal terminal editing works when no queued delivery owns the composer; while a queued delivery has a buffered draft in the composer, editing or submitting it in the terminal is blocked and the terminal shows guidance to copy the draft into chat and clear the composer (or wait for delivery to settle). Confirmed permission prompt replies (matching the displayed prompt and selected action) and runtime interruption keys (**Escape** / **Ctrl-C**, matching the displayed run) remain available; recall keys (such as **Up**) are blocked while Claude holds a provider-queued **Send now** input.
 
 Source: `viewer/pages/agents.js:288`, `viewer/pages/agents.js:361`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:32`, `viewer/pages/thread.js:687`, `viewer/pages/thread.js:2315`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`
 
