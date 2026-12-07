@@ -57,8 +57,8 @@
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 260,
-      "y": 0
+      "x": 249,
+      "y": -98
     },
     {
       "id": "recent",
@@ -118,7 +118,7 @@
       "id": "recent->target",
       "from": "recent",
       "to": "target",
-      "label": "Search or follow a message link",
+      "label": "Follow a message link",
       "kind": "sequence",
       "value": null,
       "inferred": false,

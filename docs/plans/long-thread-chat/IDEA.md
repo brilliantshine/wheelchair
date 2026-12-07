@@ -18,13 +18,13 @@ A long thread on hearth had 14.8 MB across two lead transcripts. Opening a threa
 ## What good looks like
 
 - Recent messages appear without waiting for the entire history. Loading older messages keeps your place on screen.
-- Thread search, message links, quotes, and asides still reach messages outside the first page.
+- Existing message links, quotes, and asides still reach messages outside the first page. Browser find works on messages currently loaded in the page.
 - New messages and cards appear while you read, and pending, queued, and take-back behavior still works.
 - Regression tests show that a long thread starts with a bounded response and rendered history, and that ordinary transcript growth reads only the new bytes.
 
 ## Not doing
 
-Keep the existing chat interactions and stored history. The scope is the cost of opening and updating thread chat.
+Keep the existing chat interactions and stored history. A new full-history search control is separate work. This thread focuses on the cost of opening and updating chat.
 
 ## Constraints
 
