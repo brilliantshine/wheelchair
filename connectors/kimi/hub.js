@@ -1,5 +1,5 @@
 'use strict';
-const { textOf, unwrap, transcriptRows, itemAt, resetAt, toolDetail, resultText, foldResults, renderTurn, makeTool } = require('../hub-common');
+const { textOf, unwrap, transcriptRowRecords, transcriptRows, itemAt, resetAt, toolDetail, resultText, foldResults, renderTurn, makeTool } = require('../hub-common');
 
 function kimiReport(raw, turnId) {
   const turns = [];
@@ -23,14 +23,28 @@ function kimiReport(raw, turnId) {
   return parts ? parts.sort((a, b) => a.block - b.block).map((part) => part.text).join('') : '';
 }
 
+function kimiCoord(rec, row, ordinal) {
+  const turnId = Number.isInteger(row.turnId) ? row.turnId : (row.turnId != null && row.turnId !== '' ? row.turnId : ordinal);
+  return {
+    provider: 'kimi',
+    offset: rec.offset,
+    end: rec.end,
+    ordinal,
+    turn_id: String(turnId),
+  };
+}
+
 function parseKimi(raw, thread, sessionName) {
   const turns = [], calls = new Map(), steps = new Map();
-  let recognised = false;
+  let recognised = false, ordinal = 0;
   const at = (row) => Number.isFinite(row.time) ? new Date(row.time).toISOString() : new Date(0).toISOString();
-  for (const row of transcriptRows(raw)) {
+  for (const rec of transcriptRowRecords(raw)) {
+    const row = rec.row;
     if (row.type === 'turn.prompt' && row.origin?.kind === 'user') {
       recognised = true;
-      turns.push({ human: unwrap(textOf(row.input)), replies: [], at: at(row) });
+      const isMain = row.agentId === undefined || row.agentId === 'main';
+      const coord = isMain ? kimiCoord(rec, row, ordinal++) : null;
+      turns.push({ human: unwrap(textOf(row.input)), replies: [], at: at(row), ...(coord ? { coord } : {}) });
     } else if (row.type === 'context.append_loop_event') {
       const event = row.event || {};
       if (!['content.part', 'tool.call', 'tool.result'].includes(event.type)) continue;

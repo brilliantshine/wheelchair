@@ -31,15 +31,29 @@ function cardBubble(text) {
     .replace(/^talk about:\s*/i, 'Talk about: ');
 }
 
-function transcriptRows(raw) {
-  return raw.split('\n').flatMap((line) => {
-    if (!line) return [];
-    try {
-      return [JSON.parse(line)];
-    } catch {
-      return [];
+function transcriptRowRecords(raw) {
+  const buf = Buffer.from(String(raw || ''), 'utf8');
+  const records = [];
+  let start = 0;
+  while (start < buf.length) {
+    const nl = buf.indexOf(0x0a, start);
+    const end = nl === -1 ? buf.length : nl;
+    const line = buf.toString('utf8', start, end).replace(/\r$/, '');
+    if (line) {
+      try {
+        records.push({ row: JSON.parse(line), offset: start, end: nl === -1 ? buf.length : nl + 1 });
+      } catch {
+        // Ignore malformed JSONL lines, matching transcriptRows behavior.
+      }
     }
-  });
+    if (nl === -1) break;
+    start = nl + 1;
+  }
+  return records;
+}
+
+function transcriptRows(raw) {
+  return transcriptRowRecords(raw).map((rec) => rec.row);
 }
 
 
@@ -100,6 +114,49 @@ function foldResults(calls, found) {
 
 
 
+function attachTranscriptRecord(human, coord) {
+  if (!coord) return human;
+  return { ...human, _transcript_record: coord };
+}
+
+function stripPrivateChatFields(item) {
+  if (!item || typeof item !== 'object' || !Object.hasOwn(item, '_transcript_record')) return item;
+  const { _transcript_record, ...pub } = item;
+  return pub;
+}
+
+function matchTranscriptRecord(item, target) {
+  if (!item || item.type !== 'human') return false;
+  const coord = item._transcript_record;
+  if (!coord || !target || typeof target !== 'object') return false;
+
+  const coordConv = coord.conversation_id ? String(coord.conversation_id) : null;
+  const targetConv = target.conversation_id ? String(target.conversation_id) : (target.session_id ? String(target.session_id) : null);
+  if (coordConv && targetConv && coordConv !== targetConv) return false;
+
+  const coordTurn = coord.turn_id != null && coord.turn_id !== '' ? String(coord.turn_id) : null;
+  const targetTurn = target.turn_id != null && target.turn_id !== '' ? String(target.turn_id) : null;
+  if (coordTurn && targetTurn && coordTurn !== targetTurn) return false;
+
+  const coordUuid = typeof coord.uuid === 'string' && coord.uuid ? coord.uuid : null;
+  const targetUuid = typeof target.uuid === 'string' && target.uuid ? target.uuid : null;
+  if (coordUuid && targetUuid) return coordUuid === targetUuid;
+
+  if (Number.isInteger(target.offset)) {
+    if (coord.offset === target.offset) return true;
+    if (Array.isArray(coord.offsets) && coord.offsets.includes(target.offset)) return true;
+    return false;
+  }
+
+  if (coordTurn && targetTurn) return coordTurn === targetTurn;
+
+  if (Number.isInteger(target.ordinal) && Number.isInteger(coord.ordinal)) {
+    return coord.ordinal === target.ordinal;
+  }
+
+  return false;
+}
+
 function renderTurn(turn, thread) {
   const humanText = stripStyleTrailer(turn.human);
   if (humanText.startsWith('[wc:role]') || humanText.startsWith('[wc:from ')) return [];
@@ -133,14 +190,14 @@ function renderTurn(turn, thread) {
       const human = bubble
         ? { type: 'human', text: `${label}: ${bubble}`, card: true, by, at: turn.at }
         : { type: 'human', text, by, at: turn.at };
-      return [human, ...turn.replies];
+      return [attachTranscriptRecord(human, turn.coord), ...turn.replies];
     }
   }
   const bubble = cardBubble(humanText);
   const human = bubble
     ? { type: 'human', text: bubble, card: true, at: turn.at }
     : { type: 'human', text: humanText, at: turn.at };
-  return [human, ...turn.replies];
+  return [attachTranscriptRecord(human, turn.coord), ...turn.replies];
 }
 
 
@@ -151,4 +208,4 @@ function renderTurn(turn, thread) {
 
 
 
-module.exports = { textOf, unwrap, stripStyleTrailer, cardBubble, transcriptRows, itemAt, resetAt, toolDetail, resultText, foldResults, renderTurn, makeTool, consultationTool, consultationCall };
+module.exports = { textOf, unwrap, stripStyleTrailer, cardBubble, transcriptRowRecords, transcriptRows, itemAt, resetAt, toolDetail, resultText, foldResults, renderTurn, makeTool, consultationTool, consultationCall, stripPrivateChatFields, matchTranscriptRecord };
