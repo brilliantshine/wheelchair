@@ -11,3 +11,8 @@ GAP: Spec §2, mixed-version permission settlement — A permission prompt first
 | Task | Finding | Acceptance |
 |---|---|---|
 | R8-A | Receipt-capable prompt opened through an older Hub pauses its dismissal on the new Hub | Settle the existing original legacy hold following exact original machine and durable old-Hub open evidence. Preserve a newer or unrelated permission, duplicate/early/restart behavior, and the approved exclusion for prompts first observed on an older machine. |
+
+
+## Approved resolution
+
+Collin chose **Use confirmed replacement** on question `e6820f09-82bc-4e1c-917a-567ffacd61de`. PLAN.md decision 28 supersedes the original task acceptance above. The older Hub's unscoped card also falls under the pre-upgrade migration exclusion when its originating prompt cannot be established. A delayed clear from a receipt-capable machine must preserve that hold until positive settlement or confirmed stop and replacement. Positively applied and superseded replays remain supported. Verify the replacement preserves queue order and delivers each entry once across restart.
