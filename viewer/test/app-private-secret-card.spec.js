@@ -1050,6 +1050,16 @@ test.describe('private_secret card and credential guarding', () => {
     await expect(expCard.locator('form')).toBeHidden();
     await expect(expCard.getByRole('button', { name: 'Set up private entry' })).toHaveCount(0);
     await expect(expCard.getByRole('button', { name: 'Open private entry' })).toHaveCount(0);
+
+    const nextDeadline = await page.evaluate(() => Date.now() + 30_000);
+    cards = [makePrivateCard('c-deadline-redraw', 'waiting', { expires_at: nextDeadline })];
+    await page.reload();
+    const redrawAddressAction = page.locator('#card-c-deadline-redraw').getByRole('button', { name: 'Set up private entry' });
+    await expect(redrawAddressAction).toBeVisible();
+    // Move wall time past the deadline without firing the scheduled expiry callback.
+    await page.clock.setSystemTime(nextDeadline + 1);
+    await page.evaluate(() => document.dispatchEvent(new Event('selectionchange')));
+    await expect(redrawAddressAction).toHaveCount(0);
   });
 
   test('12 [req 7] inline replacement warning has same controls, copy and dismiss behavior; warning without eligible request has none; no native links in either renderer', async ({ page }, testInfo) => {
