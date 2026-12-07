@@ -96,7 +96,8 @@ case "$(basename \"$0\"):$1" in
   claude:-p) cat > "$FAKE_LOG.stdin"; echo "lane=\${WHEELCHAIR_LANE:-}" >> "$FAKE_LOG"; [ -z "\${FAKE_PREVIEW_SLEEP:-}" ] || sleep "$FAKE_PREVIEW_SLEEP"; [ -z "\${FAKE_PREVIEW_ERR:-}" ] || printf '%s\\n' "$FAKE_PREVIEW_ERR" >&2; [ -z "\${FAKE_PREVIEW_OUT:-}" ] || printf '%s\\n' "$FAKE_PREVIEW_OUT"; exit "\${FAKE_PREVIEW_EXIT:-0}" ;;
   claude:--version) echo claude-test ;;
   claude:auth) printf '%s\\n' "\${FAKE_CLAUDE_AUTH:-{\\"loggedIn\\":true}}" ;;
-  codex:--version) echo codex-test ;;
+  codex:--version) echo "codex-cli 0.171.0" ;;
+  codex:app-server) exec node -e 'const r=require("node:readline").createInterface({input:process.stdin}); r.on("line",line=>{const m=JSON.parse(line); if(m.id) console.log(JSON.stringify({id:m.id,result:m.id===2?{requirements:null}:m.id===3?{config:{features:{}}}:{}}));});' ;;
 esac
 `;
   for (const name of ['tmux', 'systemd-run', 'systemctl', ...(realGit ? [] : ['git']), 'gh', 'claude', 'codex', 'agy', 'tailscale', 'sh']) await write(path.join(bin, name), script, 0o755);
