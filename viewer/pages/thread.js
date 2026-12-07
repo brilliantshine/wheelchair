@@ -1474,6 +1474,19 @@
     return { text: label + action, by, card: true };
   }
 
+  function reconcilePending(items = data.items.filter((i) => sinceImport(i.at))) {
+    // A pending bubble goes once the transcript has more of its words than just before it was
+    // sent, so an earlier message with the same words never stands in for it. The row that
+    // clears one is its own: later bubbles with the same words count it as already seen.
+    const counts = new Map();
+    for (const i of items) if (i.type === 'human') counts.set(i.text, (counts.get(i.text) || 0) + 1);
+    pending = pending.filter((p, index) => {
+      if ((counts.get(pendingText(p.text).text) || 0) <= (p.seen || 0)) return true;
+      for (const later of pending.slice(index + 1)) if (later.text === p.text) later.seen = (later.seen || 0) + 1;
+      return false;
+    });
+  }
+
   let chatRenderSeq = 0;
   function renderChat() {
     chatRenderSeq += 1;
@@ -1486,16 +1499,7 @@
     if (seenCutoff !== undefined && seenCutoff !== cutoffNow) pending = [];
     if (seenCutoffKey !== undefined && seenCutoffKey !== cutoffKey) chatEl.textContent = '';
     seenCutoff = cutoffNow; seenCutoffKey = cutoffKey;
-    // A pending bubble goes once the transcript has more of its words than just before it was
-    // sent, so an earlier message with the same words never stands in for it. The row that
-    // clears one is its own: later bubbles with the same words count it as already seen.
-    const counts = new Map();
-    for (const i of items) if (i.type === 'human') counts.set(i.text, (counts.get(i.text) || 0) + 1);
-    pending = pending.filter((p, index) => {
-      if ((counts.get(pendingText(p.text).text) || 0) <= (p.seen || 0)) return true;
-      for (const later of pending.slice(index + 1)) if (later.text === p.text) later.seen = (later.seen || 0) + 1;
-      return false;
-    });
+    reconcilePending(items);
     const cards = data.cards.filter((c) => sinceImport(c.created_at || c.at));
     const pinned = pinnedIds();
     const entries = [];
@@ -1683,6 +1687,7 @@
     const delivered = pending.filter((p) => {
       if (p.sent) return true;
       let at = left.findIndex((q) => p.id && q.id && q.id === p.id);
+      if (at < 0) at = left.findIndex((q) => (!p.id || !q.id) && p.at && q.at && q.at === p.at);
       if (at < 0) at = left.findIndex((q) => (!p.id || !q.id) && q.text === p.text);
       if (at < 0) return true;
       left.splice(at, 1);
@@ -1811,24 +1816,40 @@
 
   // Hand one queued message to the lead mid-turn instead of waiting for the turn to end.
   async function sendNow(at) {
-    sendingNow[at] = true; sigs.chat = null; render();
     const lead = leadSession();
     const item = ((lead && lead.queue) || []).find((q) => q.source === 'user' && q.at === at);
     const seen = item ? humanCount(item.text) : 0;   // counted before sending: the reply may lag the transcript
+    let target = item && (
+      pending.find((p) => !p.sent && item.id && p.id === item.id)
+      || pending.find((p) => !p.sent && item.at && p.at === item.at)
+      || pending.find((p) => !p.sent && p.text === item.text)
+    );
+    let created = false;
+    if (item && !target) {
+      target = { text: item.text, seen, id: item.id || null, at: item.at || null, sent: false };
+      pending.push(target);
+      created = true;
+    }
+    sendingNow[at] = true; sigs.chat = null; render();
     try {
       const out = await post(T + '/send-now', { at });
       // Not handed over: it stays first in the queue and goes when the turn ends.
-      if (!out || !out.sent) { showError('Could not send it now; it will go when the lead finishes its turn.'); return; }
-      showError('');
-      // Keep its bubble, marked sent, until the transcript shows it. This tab's own bubble for
-      // it, if any, becomes that bubble; otherwise a new one is added.
-      if (item) {
-        const mine = pending.find((p) => !p.sent && item.id && p.id === item.id) || pending.find((p) => !p.sent && p.text === item.text);
-        if (mine) mine.sent = true;
-        else pending.push({ text: item.text, seen, sent: true });
+      if (!out || !out.sent) {
+        if (created) { const idx = pending.indexOf(target); if (idx >= 0) pending.splice(idx, 1); }
+        showError('Could not send it now; it will go when the lead finishes its turn.');
+        return;
       }
+      showError('');
+      // Keep its bubble, marked sent, until the transcript shows it. If a poll already
+      // applied this message to the transcript while the POST was in flight, target was
+      // reconciled out of pending and must not be re-added.
+      reconcilePending();
+      if (target && pending.includes(target)) target.sent = true;
     }
-    catch (e) { showError('Could not send it now: ' + e.message); }
+    catch (e) {
+      if (created) { const idx = pending.indexOf(target); if (idx >= 0) pending.splice(idx, 1); }
+      showError('Could not send it now: ' + e.message);
+    }
     finally {
       delete sendingNow[at];
       const before = chatRenderSeq;
