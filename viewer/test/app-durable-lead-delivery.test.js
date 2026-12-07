@@ -63,6 +63,7 @@ async function createIsolatedHarness({
     statusBySession: new Map(),
     terminalWrites: [],
     legacySubmits: [],
+    archiveCalls: 0,
     transcriptBySession: new Map(),
     dropNextSubmitReply: false,
     dropNextEnrollReply: false,
@@ -109,6 +110,10 @@ async function createIsolatedHarness({
       const url = new URL(req.url, 'http://127.0.0.1');
       const parts = url.pathname.split('/').filter(Boolean);
 
+      if (req.method === 'POST' && url.pathname === '/v1/archive') {
+        machineState.archiveCalls++;
+        return send(200, { ok: true });
+      }
       if (req.method === 'GET' && url.pathname === '/v1/status') {
         return send(200, { ok: true, live_restart: 1, sessions: [] });
       }
@@ -1720,6 +1725,54 @@ test('mixed-version admission guard: malformed/unversioned 200 and 404/501 with 
   } finally {
     await h.close();
   }
+});
+
+test('R3-D: accepted legacy turn holds Archive through restart until its completion', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 5000 });
+  const routes = require('../app/routes.js');
+  async function archive() {
+    let status = 200;
+    const response = { setHeader() {}, writeHead(code) { status = code; }, end() {} };
+    const request = { method: 'POST', headers: { 'content-type': 'application/json' }, async *[Symbol.asyncIterator]() { yield Buffer.from('{}'); } };
+    try { await routes.handle(h.hub, request, response, new URL(`http://localhost/wheelchair/api/threads/${h.threadId}/archive`), false); }
+    catch (error) { status = error.status || 500; }
+    return status;
+  }
+  try {
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(t, h.leadName, 'Legacy input', 'user');
+    });
+    assert.equal(h.machineState.legacySubmits.length, 1);
+    assert.equal((await h.hub.thread(h.threadId)).sessions[0].queue.length, 0);
+    assert.equal(await archive(), 409);
+    assert.equal(h.machineState.archiveCalls, 0);
+    await h.restartHub();
+    assert.equal(await archive(), 409);
+    assert.equal(h.machineState.archiveCalls, 0);
+    await h.hub.event({ thread_id: h.threadId, session: h.leadName, type: 'turn-ended', submission: { id: 'predecessor', state: 'done' }, delivery_id: 'r3d-stale' });
+    assert.equal(await archive(), 409);
+    assert.equal(h.machineState.archiveCalls, 0);
+    await h.hub.event({ thread_id: h.threadId, session: h.leadName, type: 'turn-ended', delivery_id: 'r3d-end' });
+    assert.equal((await h.hub.thread(h.threadId)).sessions[0].legacy_completion_hold, undefined);
+    assert.equal(await archive(), 200);
+    assert.equal(h.machineState.archiveCalls, 1);
+  } finally { await h.close(); }
+});
+
+test('R3-D: legacy completion advances the ordinary queue', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 5000 });
+  try {
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(t, h.leadName, 'First', 'user');
+      await h.hub.enqueue(t, h.leadName, 'Second', 'user');
+    });
+    assert.equal(h.machineState.legacySubmits.length, 1);
+    await h.hub.event({ thread_id: h.threadId, session: h.leadName, type: 'turn-ended', delivery_id: 'r3d-queue-end' });
+    await waitFor(() => h.machineState.legacySubmits.length === 2, { label: 'next legacy input' });
+    assert.equal((await h.hub.thread(h.threadId)).sessions[0].queue.length, 0);
+  } finally { await h.close(); }
 });
 
 test('R1-B: pending enrollment newer tracked legacy hold rejects older unidentified open & clear across Hub restart', { timeout: 20000 }, async () => {

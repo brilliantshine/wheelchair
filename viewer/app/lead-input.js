@@ -19,6 +19,7 @@ const PRIVATE_THREAD_FIELDS = new Set([
 const PRIVATE_SESSION_FIELDS = new Set([
   '_lead_input_enrollment',
   'active_completion_hold',
+  'legacy_completion_hold',
   'active_turns',
   'deferred_switch',
   '_prompt_guard',
@@ -101,7 +102,7 @@ function hasUnresolvedEnrolledReceipt(thread, session) {
 
 function hasUnsettledCompletionHold(thread, session) {
   if (!session || session.role !== 'lead') return false;
-  if (session.active_completion_hold) return true;
+  if (session.active_completion_hold || session.legacy_completion_hold) return true;
   return Boolean(session.active_turns && Object.keys(session.active_turns).length > 0);
 }
 

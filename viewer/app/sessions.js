@@ -274,7 +274,7 @@ function publicQueues(queues) {
 }
 
 function publicSession(session) {
-  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, limit_observed_at, ...value } = session;
+  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, limit_observed_at, ...value } = session;
   if (value.queue) value.queue = value.queue.filter(entry => entry.source !== 'consultation').map(publicQueueEntry);
   if (sign_in_request?.active) value.waiting_for_sign_in = true;
   return value;
@@ -1317,6 +1317,15 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   } else if (receipt?.id) {
     target.active_submit_id = receipt.id;
   }
+  if (next._lead_input?.protocol === 'legacy' && next._lead_input.intent === 'ordinary'
+      && !terminalReceipt && submitResult?.turn_ended !== true) {
+    target.legacy_completion_hold = {
+      submit_id: next.submit_id,
+      ...(Number.isInteger(submitResult?.turn_start_seq) ? { start_seq: submitResult.turn_start_seq } : {}),
+      ...(Number.isInteger(target.applied_turn_end_seq) ? { prior_seq: target.applied_turn_end_seq } : {}),
+      ...(target.pane_generation != null ? { pane_generation: target.pane_generation } : {}),
+    };
+  }
   if (next.peer) require('./peer-log.js').append(thread, { at: new Date().toISOString(), ...next.peer, direction: 'received', text: next.text.slice(`[wc:from ${next.peer.session}] [thread ${next.peer.thread}: ${next.peer.title}] ${next.peer.question ? `[question ${next.peer.question}] ` : ''}`.length) });
   if (!alreadyHandled && !terminalReceipt && quiet.watched(target)) target.owes_reply = true;
   if (target.role === 'designer' && target.finished && next.source === 'session') {
@@ -1666,7 +1675,12 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   let delayedOlderTurn = false;
   let endedActiveSubmission = false;
   if (target.active_submit_id) {
-    if (matchesActiveSubmission && (payload.submission.state === 'done' || payload.submission.state === 'aborted')) {
+    if ((matchesActiveSubmission && (payload.submission.state === 'done' || payload.submission.state === 'aborted'))
+        || (target.legacy_completion_hold?.submit_id === target.active_submit_id && turnEnded
+          && !payload.submission?.id && !payload.submit_id
+          && !target.active_completion_hold && !target.active_turns
+          && (!Number.isInteger(payload.turn_end_seq) || payload.turn_end_seq > Math.max(target.legacy_completion_hold.start_seq ?? -Infinity, target.legacy_completion_hold.prior_seq ?? -Infinity))
+          && (payload.pane_generation == null || target.legacy_completion_hold.pane_generation == null || payload.pane_generation === target.legacy_completion_hold.pane_generation))) {
       delete target.active_submit_id;
       endedActiveSubmission = true;
     } else if (turnEnded || ['turn-failed', 'limit-hit'].includes(type)) {
@@ -1682,6 +1696,15 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   ) {
     delayedOlderTurn = true;
   }
+  const legacyHold = target.legacy_completion_hold;
+  const legacyId = payload.submission?.id || payload.submit_id;
+  const legacySeqFloor = Math.max(legacyHold?.start_seq ?? -Infinity, legacyHold?.prior_seq ?? -Infinity);
+  const legacyCompletion = Boolean(legacyHold && isTurnHook
+    && (!legacyId || legacyId === legacyHold.submit_id)
+    && (!Number.isInteger(payload.turn_end_seq) || payload.turn_end_seq > legacySeqFloor)
+    && (legacyHold.pane_generation == null || payload.pane_generation == null || payload.pane_generation === legacyHold.pane_generation)
+    && !target.active_completion_hold && !target.active_turns);
+  if (legacyHold && isTurnHook && !legacyCompletion) delayedOlderTurn = true;
   const staleTurnEnd = endedActiveSubmission ? false : staleTurnEndRaw;
   const effectiveStaleTurnEnd = staleTurnEnd || delayedOlderTurn || (leadRecovery.isProtectedLead(target) && stalePaneEvent);
   let readingsPromise = null;
@@ -1944,6 +1967,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     }
   }
   if (!needsRestartEndEvidence(target)) delete target.applied_turn_end_seqs;
+  if (appliedTurnEnd && legacyCompletion) delete target.legacy_completion_hold;
   if (appliedTurnEnd || matchesTrackedTurn) {
     if (appliedTurnEnd || turnEnded || type === 'turn-failed' || appliedLimit) {
       leadInput.clearCompletionHold(target, {
