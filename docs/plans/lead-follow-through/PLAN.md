@@ -834,8 +834,11 @@ Intent review reported no findings.
 | T2 | tricky: Persist confirmed work, integrate accepted boundaries and schedule guarded continuations | viewer/app/sessions.js, follow-through.js, thread-work.js, handoff busy guard, fake-machine submit fixture and related exact-text assertions | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker | app-hub, app-quiet, app-handoff, app-switch, dedicated core fixtures | in_progress |
 | T3 | tricky: Preserve public transcript and export visibility | connector hub halves, viewer/app/chat.js, public view and export projections excluding handoff busy guard, dedicated publication tests | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-3 | app-chat, app-handoff, dedicated publication fixtures | in_progress |
 | T4 | tricky: Consent and ordinary restart, card and lead contract | viewer/app/cards.js, card.js, threads.js, follow-through-consent.js, protocol/app, guide and dedicated consent/restart fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-2 | app-hub, app-handoff-restart, protocol-rules, dedicated consent/restart fixtures | in_progress |
+| T5 | Integrate the lanes and verify private projections and the carried checks | Compact polling projection, worker interface integration, guide citations and integrated validation | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | Spec targeted commands, C1–C3, test picker | in_progress |
 
 ## Log
+
+- 2026-12-07 T3 reported a failing compact projection fixture after delivering the transcript and export code. T5 owns the compact projection and its regression check alongside the merged submit and consent contracts.
 
 - 2026-12-07 — Choice: T2, test fixtures: retain full submitted text for receipt checks and adapt existing tests that compare original input text to account for the appended trailer.
 
