@@ -12,7 +12,7 @@ const { resolvable, retractable, truncateTitle, validate } = require('./card.js'
 const { DESIGNER_FEEDBACK_MARKER, resolveLeadRecipient, isEligibleDesignerFeedback } = require('./lead-recipient.js');
 
 const REPLAY = Symbol('replay');
-const ASSISTANT_REFUSED_CARDS = new Set(['title', 'artifact', 'diagram', 'offer', 'idea', 'deferred', 'approval', 'progress', 'done', 'package_done', 'check', 'stub', 'sudo', 'command', 'reach', 'private_secret']);
+const ASSISTANT_REFUSED_CARDS = new Set(['title', 'artifact', 'diagram', 'offer', 'idea', 'deferred', 'approval', 'progress', 'done', 'package_done', 'check', 'stub', 'sudo', 'command', 'reach', 'private_secret', 'disposition']);
 const PROJECT_LEAD_CARDS = new Set(['question', 'needs', 'resolve', 'retract', 'file', 'image']);
 const SINGLETONS = new Set(['offer', 'idea', 'deferred', 'progress']);
 
@@ -238,11 +238,24 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
 
     if (checked.card.kind === 'resolve') {
       // A resolve is an instruction, never a card: it marks its target and is not stored.
+      // Typed consent: the open-card check and the authorization are one step under the lock.
+      const typed = checked.card.record ? require('./follow-through-consent.js').typedResolve(hub, thread, session, checked.card) : null;
+      if (typed?.refusal) return { refusal: typed.refusal };
       const found = resolvable(thread, checked.card.card, 'lead');
       if (!found.ok) throw appError(422, found.reason);
       resolveCard(found.card, session.name, checked.card.note);
+      typed?.apply();
+      // A card closed while the lead is idle (a queued card arriving late) can release a wait.
+      require('./follow-through.js').wake(hub, thread);
       if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
       return { card: { ok: true, resolved: found.card.id }, targetName: null };
+    }
+
+    if (checked.card.kind === 'disposition') {
+      // Like resolve, an instruction about a record and never a card.
+      await require('./follow-through-consent.js').applyDisposition(hub, thread, session, checked.card);
+      if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
+      return { card: { ok: true }, targetName: null };
     }
 
     if (checked.card.kind === 'retract') {
@@ -268,6 +281,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
         return { card: { ok: true, retracted: target.id }, targetName: null, _privateSecretCancel: admissionId };
       }
       retractCard(target, session.name, checked.card.note);
+      require('./follow-through.js').wake(hub, thread);
       if (thread.pinned[target.kind]?.id === target.id) delete thread.pinned[target.kind];
       if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
       return { card: { ok: true, retracted: target.id }, targetName: null };
@@ -383,6 +397,12 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
       if (!thread._completion_pending.some(p => completions.sameSnapshot(p, previousCompletion))) thread._completion_pending.push(previousCompletion);
     }
     if (checked.card.kind === 'done' && observations) for (const queued of [...completions.pending(thread)]) completions.record(thread, queued, observations);
+    // The proof and record binding stay in follow-through state, never on the card.
+    let linkConsent = null;
+    if (checked.card.consent) {
+      linkConsent = await require('./follow-through-consent.js').prepareConsentCard(hub, thread, session, checked.card);
+      delete checked.card.consent;
+    }
     const stored = ['image', 'file'].includes(checked.card.kind) ? { ...checked.card, file: path.basename(checked.card.path) } : checked.card;
     const card = addCard(thread, ['sudo', 'command'].includes(checked.card.kind) ? { ...stored, state: 'waiting' } : stored, { session: session.name, role: session.role, deliveryId: payload.delivery_id });
     if (crossThread) require('./peer-log.js').append(thread, { at: card.at, thread: crossThread, title: checked.peerTitle, session: card.to, direction: 'sent', text: card.text, ...(card.asks === true ? { question: card.id } : {}) });
@@ -392,6 +412,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
       for (const needs of thread.cards) if (needs.kind === 'needs' && needs.auto_merge === true && !needs.answered && needs.auto_merge_head !== card.head) resolveCard(needs, 'app', 'Replaced by a newer version');
     }
     if (card.kind === 'sudo') thread.sudo_index[card.request_id] = card.id;
+    linkConsent?.(card);
     // A plain status message mid-task is not a reply the starter can act on: only a question or a result
     // clears the debt. A finished agent answering a follow-up has nothing left to do, so any message does.
     if ((card.kind === 'message' && (card.asks === true || session.finished === true)) || card.kind === 'result') { session.owes_reply = false; require('./quiet.js').reset(thread, session); }

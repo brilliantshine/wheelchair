@@ -57,13 +57,13 @@ Source: `viewer/pages/md.js:161`
 
 The lead chooses based on the size and nature of the work. A small fix usually touches a couple of files and has nothing to divide among agents; the lead makes it without plan documents and checks it at the chosen verification level. Bigger work gets a card, a box with buttons, offering **Take it into planning** or **Keep talking first**.
 
-Source: `protocol/app/lead.md:203`, `protocol/app/lead.md:224`
+Source: `protocol/app/lead.md:246`, `protocol/app/lead.md:267`
 
 ### What happens when a feature goes into planning?
 
 You agree on the idea, answer design questions, review the plan and decide when to start building. A mapper, an agent that examines the project, investigates while you discuss the idea; the lead confirms the goal before design questions. Independent reviewers examine the plan, and you can discuss objections before pressing **Start building**. A sub-lead, an agent coordinating the build, directs workers, agents that implement tasks; the result is checked and the lead opens a pull request. See [plan modes](plan-modes.md), [review and verification](review-and-verification.md), and [pull requests](pull-requests.md).
 
-Source: `protocol/app/lead.md:278`, `protocol/app/lead.md:293`, `protocol/app/lead.md:303`, `protocol/app/lead.md:419`, `protocol/app/lead.md:643`, `protocol/app/lead.md:655`, `protocol/app/lead.md:682`, `protocol/app/lead.md:726`
+Source: `protocol/app/lead.md:321`, `protocol/app/lead.md:336`, `protocol/app/lead.md:346`, `protocol/app/lead.md:462`, `protocol/app/lead.md:686`, `protocol/app/lead.md:698`, `protocol/app/lead.md:725`, `protocol/app/lead.md:769`
 
 ### How do I find my way around the app?
 
@@ -117,7 +117,7 @@ The feature's records live under `docs/plans/<slug>/` in the project:
 
 The `status:` in `PLAN.md` tracks `planning → ready-for-review → approved → implementing → verifying → done`. With verification set to skip, it goes directly from `implementing` to `done`.
 
-Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:63`, `protocol/app/mapper.md:64`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:293`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:48`, `protocol/templates/PLAN.md:83`, `protocol/templates/PLAN.md:132`, `protocol/app/lead.md:1558`, `protocol/app/sub-lead.md:307`, `protocol/app/sub-lead.md:313`, `protocol/app/sub-lead.md:413`, `protocol/app/lead.md:298`, `protocol/app/lead.md:320`, `protocol/app/lead.md:636`, `protocol/app/lead.md:685`, `protocol/app/sub-lead.md:290`, `protocol/app/lead.md:726`, `protocol/app/lead.md:176`, `protocol/app/sub-lead.md:286-290`
+Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:63`, `protocol/app/mapper.md:64`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:336`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:48`, `protocol/templates/PLAN.md:83`, `protocol/templates/PLAN.md:132`, `protocol/app/lead.md:1603`, `protocol/app/sub-lead.md:307`, `protocol/app/sub-lead.md:313`, `protocol/app/sub-lead.md:413`, `protocol/app/lead.md:341`, `protocol/app/lead.md:363`, `protocol/app/lead.md:679`, `protocol/app/lead.md:728`, `protocol/app/sub-lead.md:290`, `protocol/app/lead.md:769`, `protocol/app/lead.md:219`, `protocol/app/sub-lead.md:286-290`
 
 ### What if the lead stops or I am finished with a thread?
 
@@ -125,7 +125,15 @@ When the lead is no longer live and the thread is eligible, **Restart lead** on 
 
 A package coordinator can archive once every linked part owned here is archived or has merged its current work. A reopened part or a linked part still starting blocks archive. A finished confirmed roadmap also needs its current closing summary card.
 
-Source: `viewer/pages/thread.js:1384`, `viewer/pages/thread.js:1210`, `protocol/app/lead.md:1349`, `viewer/pages/thread.js:776`, `viewer/app/threads.js:511`, `viewer/app/threads.js:513`, `protocol/app/lead.md:1620`, `viewer/app/threads.js:538-560`, `viewer/app/threads.js:580`, `viewer/app/threads.js:593`, `viewer/app/threads.js:610`, `viewer/app/threads.js:617`, `viewer/pages/threads.js:229`, `viewer/app/views.js:40`, `machine/service.js:2499`, `machine/service.js:2501`, `machine/service.js:2504`, `machine/service.js:2687`, `machine/service.js:2709`, `machine/service.js:2712`, `machine/service.js:2716`, `machine/service.js:2721`, `machine/service.js:2724`, `machine/service.js:2727`
+Source: `viewer/pages/thread.js:1384`, `viewer/pages/thread.js:1210`, `protocol/app/lead.md:1394`, `viewer/pages/thread.js:776`, `viewer/app/threads.js:520`, `viewer/app/threads.js:522`, `protocol/app/lead.md:1665`, `viewer/app/threads.js:547-569`, `viewer/app/threads.js:589`, `viewer/app/threads.js:602`, `viewer/app/threads.js:619`, `viewer/app/threads.js:626`, `viewer/pages/threads.js:229`, `viewer/app/views.js:40`, `machine/service.js:2499`, `machine/service.js:2501`, `machine/service.js:2504`, `machine/service.js:2687`, `machine/service.js:2709`, `machine/service.js:2712`, `machine/service.js:2716`, `machine/service.js:2721`, `machine/service.js:2724`, `machine/service.js:2727`
+
+### What if the lead ends a turn before finishing my request?
+
+In an ordinary thread, when Wheelchair can confirm the lead received your message or card answer and the lead's turn ends with that work still due, it gives the lead one chance to pick it up. Your queued messages go first, so a stop or a correction wins. An answered question, a decision or agent the lead is waiting on, and work you stopped are left alone. A restarted lead gets the same unfinished requests as background, with the same single chance.
+
+A report that something is wrong lets the lead look, not change anything. It asks with a card (**Fix it**, **Plan the fix** or **Open a follow-up**, and **Leave it**). Only a clear yes counts: a question typed into the card gets an answer, and whichever decision reaches the card first is the one followed. If the pull request has since merged or closed, the lead asks again.
+
+Source: `protocol/app/lead.md:61`, `protocol/app/lead.md:68`, `protocol/app/lead.md:75`, `protocol/app/lead.md:85`, `protocol/app/lead.md:93`, `protocol/app/lead.md:97`
 
 ### How does Wheelchair finish and recover Codex turns?
 
