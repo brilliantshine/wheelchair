@@ -1,6 +1,6 @@
 ---
 slug: lead-account-succession
-status: approved
+status: implementing
 created: 2026-12-05
 ---
 
