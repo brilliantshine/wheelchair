@@ -78,7 +78,7 @@
   }
   let data = null;
   // The displayed interval and the most recent server page have independent cursors.
-  let compactView = null, compactLatest = null, compactBehind = false, viewEpoch = 0, olderRequest = null, timelineVersion = 0;
+  let compactView = null, compactLatest = null, compactBehind = false, viewEpoch = 0, navigationToken = 0, olderRequest = null, timelineVersion = 0;
   let sourceNotices = new Map(), sourceNoticeRevision = null, sourceNoticeNext = 'start', sourceNoticeRequest = null, sourceNoticeVersion = 0;
   const olderButton = $('load-older');
   const cutoffOf = (out) => JSON.stringify(out.thread.imported || null);
@@ -165,20 +165,32 @@
     return chatEl.querySelector('[data-message-id="' + CSS.escape(value) + '"]');
   }
   async function focusChatTarget(mode, value) {
+    const token = ++navigationToken;
     let node = chatTarget(mode, value);
     if (!node && compactView) {
-      const cutoff = compactView.cutoff, epoch = supersedeView();
+      const cutoff = compactView.cutoff;
+      supersedeView();
       try {
-        const out = await compactPage(mode, value);
-        if (epoch !== viewEpoch || cutoffOf(out) !== cutoff || out.page.revision !== compactLatest?.page.revision) return null;
-        installView(pageView(out));
-        render({ keepPlace: true });
-        node = chatTarget(mode, value);
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const out = await compactPage(mode, value);
+          if (token !== navigationToken || compactView?.cutoff !== cutoff) return null;
+          if (cutoffOf(out) === cutoff && out.page.revision === compactLatest?.page.revision &&
+              compactView.revision === compactLatest.page.revision) {
+            supersedeView();
+            installView(pageView(out));
+            render({ keepPlace: true });
+            node = chatTarget(mode, value);
+            break;
+          }
+          if (attempt === 2) throw new Error('The thread changed while opening the entry. Please try again.');
+          await poll(true);
+          if (token !== navigationToken || compactView?.cutoff !== cutoff) return null;
+        }
       } catch (e) {
-        if (epoch === viewEpoch) showError('Could not open the chat entry: ' + e.message);
+        if (token === navigationToken) showError('Could not open the chat entry: ' + e.message);
       }
     }
-    if (!node) return null;
+    if (!node || token !== navigationToken) return null;
     node.tabIndex = -1;
     node.focus({ preventScroll: true });
     node.scrollIntoView({ block: 'center' });
@@ -4018,6 +4030,7 @@
         const latest = pageView(out), previous = compactView;
         compactLatest = out;
         if (!previous || previous.cutoff !== latest.cutoff) {
+          if (previous) navigationToken++;
           supersedeView();
           resetCompactNotices();
           noticeOpening = true;
@@ -4039,6 +4052,7 @@
           else installView(previous);
         }
       } else {
+        if (compactView) navigationToken++;
         supersedeView();
         if (compactView) resetCompactNotices();
         compactView = compactLatest = null;
@@ -4213,7 +4227,7 @@
       || Boolean(list && cardInView(pinnedCard, list.top, Math.min(list.bottom, bottom)));
   }
   decisionJump.addEventListener('click', () => { if (decisionId) void focusChatTarget('card', decisionId); });
-  latestJump.addEventListener('click', () => { if (compactLatest && compactView && compactBehind) { supersedeView(); installView(pageView(compactLatest)); render(); } window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }); });
+  latestJump.addEventListener('click', () => { navigationToken++; if (compactLatest && compactView && compactBehind) { supersedeView(); installView(pageView(compactLatest)); render(); } window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }); });
   window.addEventListener('scroll', syncJump, { passive: true });
   window.addEventListener('resize', syncJump);
   pinnedEl.addEventListener('scroll', syncJump, { capture: true, passive: true });
