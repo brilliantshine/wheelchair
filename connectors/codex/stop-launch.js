@@ -1,19 +1,22 @@
 'use strict';
-const { spawn, spawnSync } = require('node:child_process');
+const { execFile, spawn } = require('node:child_process');
 const path = require('node:path');
 const readline = require('node:readline');
+const { promisify } = require('node:util');
 
 const shellQuote = value => `'${String(value).replace(/'/g, `'\\''`)}'`;
+const run = promisify(execFile);
 
-async function prepareStop({ root, session, cwd, env }) {
-  const version = spawnSync('codex', ['--version'], { env, encoding: 'utf8', timeout: 5000 });
+async function prepareStop({ root, session, cwd, trust, env }) {
+  const version = await run('codex', ['--version'], { env, encoding: 'utf8', timeout: 5000 }).catch(() => null);
+  if (!version) return { mode: 'none' };
   const match = /^codex-cli (\d+)\.(\d+)\.(\d+)\s*$/.exec(version.stdout || '');
-  if (version.status !== 0 || !match) return { mode: 'none' };
+  if (!match) return { mode: 'none' };
   const [, major, minor] = match.map(Number);
   const supported = major > 0 || minor >= 172;
   const command = [path.join(root, 'machine', 'hook.sh'), 'codex', session, '--structured-stop'].map(shellQuote).join(' ');
   const registration = `hooks.Stop=[{hooks=[{type="command",command=${JSON.stringify(command)}}]}]`;
-  const args = ['app-server', ...(supported ? ['-c', registration] : [])];
+  const args = ['app-server', ...(trust ? ['-c', trust] : []), ...(supported ? ['-c', registration] : [])];
   const result = await new Promise(resolve => {
     let settled = false;
     let child;
