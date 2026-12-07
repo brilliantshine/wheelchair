@@ -799,13 +799,13 @@ flowchart TD
 | R1-D | tricky — Preserve the required compaction callback test | viewer/app/sessions.js limit and reading lookup | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-22 | machine/test/session-compaction.test.js | done |
 | R1-E | tricky — Verify switch continuation by physical effects | machine/test/switch-http.test.js | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-25 | machine/test/switch-http.test.js | done |
 
-| R2-A | tricky — Persist older-machine package Archive hold before dispatch | viewer/app/threads.js and package Archive fixture | Standard / gpt-6.1-terra | wc-270b86cb6061-worker-26 | package and durable admission checks | in_progress |
+| R2-A | tricky — Persist older-machine package Archive hold before dispatch | viewer/app/threads.js and package Archive fixture | Standard / gpt-6.1-terra | wc-270b86cb6061-worker-26 | package and durable admission checks | done |
 | R2-B | tricky — Reconcile original legacy receipt before existing switch continuation | viewer/app/lead-recovery.js and regression fixture | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-27 | legacy original-session receipt and switch ordering | in_progress |
 | R2-C | tricky — Preserve account-wide usage for worker placement | viewer/app/sessions.js usage recording | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-28 | app-balancer and predecessor limit checks | in_progress |
 | R2-D | tricky — Give compaction fixtures a genuine older-machine reply | viewer/test/app-compaction.test.js | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-29 | existing app-compaction suite | in_progress |
 | R2-E | tricky — Check legacy switch fixtures against guarded delivery | viewer/test/app-switch.test.js | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-29 | existing app-switch suite and R2-B integration | in_progress |
 | R2-F | tricky — Preserve the legacy step flush arguments | machine/service.js step flush call | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-28 | machine/test/steps-turn-end.test.js | in_progress |
-| R2-G | tricky — Explain Antigravity Send now under terminal guards | docs/guide/threads.md | Standard / gpt-6.1-terra | wc-270b86cb6061-worker-26 | guide source check | in_progress |
+| R2-G | tricky — Explain Antigravity Send now under terminal guards | docs/guide/threads.md | Standard / gpt-6.1-terra | wc-270b86cb6061-worker-26 | guide source check | done |
 
 ## Log
 
@@ -891,3 +891,5 @@ flowchart TD
 - 2026-12-06 — R1-C accepted (band: self) at `1e0187e58`. All 198 machine tests passed independently. The fixture observes a 422 refusal, restarts the service, and then checks both the same persisted clear identity and successful matching acknowledgment before enrollment advances.
 - 2026-12-06 — Choice: R1-C, replay: retain the tracked clear in the existing spool and registry across all HTTP refusals while allowing other events to relay. A matching applied or superseded acknowledgment is the retirement boundary.
 - 2026-12-06 — Both verifiers checked `f76431976` and passed all five first-remediation checks as well as the approved Check Once Built and counted restart cases. Wider verification found seven further regressions. REMEDIATION-2.md tracks the distinct findings and their proofs.
+- 2026-12-06 — R2-A and R2-G accepted (band: self) at `df16a8d1f`. The 21 admission and Internal agent cases passed. An older-machine package Archive committed its input hold before one POST and returned 200. The guide points enrolled Antigravity users to queued Send now after clearing the terminal draft.
+- 2026-12-06 — Choice: R2-A, lock order: persist the legacy hold before the package settings lock, check fresh package state within that lock, and clear the hold after a confirmed pre-dispatch failure outside that lock.
