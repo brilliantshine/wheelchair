@@ -151,8 +151,8 @@ Intent review complete with no findings. Mechanics review complete.
 | T2 | Verify private entry on both card views (tricky) | Private secret card browser spec | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker-3 | Private card browser in Chromium and Firefox | done |
 | T3 | Explain how to find and save the private entry address | Private credentials guide and index, admin guide, lead guidance, original plan note | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker-2 | Protocol rules and Markdown checks | done |
 
-| T4 | Keep the private entry controls current and match the approved card appearance (tricky) | Thread page script and styles and the scoped theme hook | Standard | — | Both browsers and the deadline redraw probe | pending |
-| T5 | Stabilize the two-tab check and update the private entry instructions (tricky) | Private card browser spec and lead card guidance | Standard | — | Both browsers and protocol rules | pending |
+| T4 | Keep the private entry controls current and match the approved card appearance (tricky) | Thread page script and styles and the scoped theme hook | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker-5 | Both browsers and the deadline redraw probe | in_progress |
+| T5 | Stabilize the two-tab check and update the private entry instructions (tricky) | Private card browser spec and lead card guidance | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker-4 | Both browsers and protocol rules | in_progress |
 
 ## Log
 
