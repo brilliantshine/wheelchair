@@ -87,21 +87,21 @@ The Threads list and thread sidebar show the priority groups checked on each pro
 
 Search by project name, thread or package title, or displayed status. Natural terms such as `reviewing`, `verifying`, and `needs you` work too. In Archived view, search matches project names, thread or package titles, `archived`, and each row's displayed status.
 
-Use **Sort by** to choose **Last user turn** (the default), **Creation date**, or **Project name**. With the default sort, the main list and thread sidebar move threads with a pulsing Working dot to the top of their project and bring those projects higher in the list. Search and Archived view sort by the selected option alone. Threads stay grouped by project in every mode, and your browser remembers your choice.
+Use **Sort by** to choose **Last user turn** (the default), **Creation date**, or **Project name**. Within each project, started threads and packages appear above unopened stubs. With the default sort, the main list and thread sidebar move threads with a pulsing Working dot to the top of their project and bring those projects higher in the list. Search omits the extra priority for working threads, and Archived view sorts by the selected option alone. Threads stay grouped by project in every mode, and your browser remembers your choice.
 
-Source: `viewer/app/boards.js:15-17`, `viewer/app/boards.js:88-100`, `viewer/app/routes.js:973`, `viewer/pages/threads.js:224-235`, `viewer/pages/threads.js:276-295`, `viewer/pages/threads.html:21`, `viewer/pages/threads.html:25`, `viewer/pages/thread.html:36`, `viewer/pages/thread.html:40`, `viewer/pages/threads.js:17`, `viewer/pages/threads.js:21`, `viewer/pages/threads.js:22`, `viewer/pages/threads.js:35`, `viewer/pages/threads.js:38`, `viewer/pages/threads.js:101`, `viewer/pages/threads.js:136`, `viewer/pages/threads.js:139`, `viewer/pages/threads.js:150`, `viewer/pages/threads.js:154`, `viewer/pages/threads.js:228`, `viewer/pages/threads.js:232-238`, `viewer/pages/threads.js:279`, `viewer/pages/threads.js:312-320`, `viewer/pages/threads.js:318`, `viewer/pages/threads.js:326`, `viewer/pages/threads.js:327`, `viewer/pages/threads.js:330`, `viewer/pages/threads.js:336`, `viewer/pages/threads.js:344`, `viewer/pages/threads.js:353`, `viewer/pages/threads.js:354`, `viewer/pages/threads.js:355`, `viewer/pages/threads.js:358`, `viewer/app/routes.js:978`, `viewer/pages/app.css:389`
+Source: `viewer/app/boards.js:15-17`, `viewer/app/boards.js:88-100`, `viewer/app/routes.js:973`, `viewer/pages/threads.js:225-237`, `viewer/pages/threads.js:279-298`, `viewer/pages/threads.html:21`, `viewer/pages/threads.html:25`, `viewer/pages/thread.html:36`, `viewer/pages/thread.html:40`, `viewer/pages/threads.js:17`, `viewer/pages/threads.js:21`, `viewer/pages/threads.js:22`, `viewer/pages/threads.js:35`, `viewer/pages/threads.js:38`, `viewer/pages/threads.js:101`, `viewer/pages/threads.js:136`, `viewer/pages/threads.js:140`, `viewer/pages/threads.js:151`, `viewer/pages/threads.js:155`, `viewer/pages/threads.js:229`, `viewer/pages/threads.js:233-241`, `viewer/pages/threads.js:282`, `viewer/pages/threads.js:315-323`, `viewer/pages/threads.js:321`, `viewer/pages/threads.js:329`, `viewer/pages/threads.js:330`, `viewer/pages/threads.js:333`, `viewer/pages/threads.js:339`, `viewer/pages/threads.js:347`, `viewer/pages/threads.js:356`, `viewer/pages/threads.js:357`, `viewer/pages/threads.js:358`, `viewer/pages/threads.js:361`, `viewer/app/routes.js:978`, `viewer/pages/app.css:389`
 
 ### Does the thread list remember collapsed packages?
 
 Yes. When you collapse a package group in the thread list, it stays collapsed when you reload in that browser. Each browser remembers its own choices.
 
-Source: `viewer/pages/threads.js:54`, `viewer/pages/threads.js:169`
+Source: `viewer/pages/threads.js:54`, `viewer/pages/threads.js:170`
 
 ### Can I resize the sidebars on desktop?
 
 Yes. On screens 900px and wider, drag the inner edge of the thread list or the right-hand Files sidebar with the mouse to resize it, or focus the divider and use Left/Right arrows. Double-click the divider (or press Home) to reset it to its default width. Each browser remembers your chosen widths.
 
-Source: `viewer/pages/threads.js:481`, `viewer/pages/thread.js:3661`, `viewer/pages/app.css:123`
+Source: `viewer/pages/threads.js:484`, `viewer/pages/thread.js:3661`, `viewer/pages/app.css:123`
 
 ### What files does a planned feature leave behind?
 
@@ -125,7 +125,7 @@ When the lead is no longer live and the thread is eligible, **Restart lead** on 
 
 A package coordinator can archive once every linked part owned here is archived or has merged its current work. A reopened part or a linked part still starting blocks archive. A finished confirmed roadmap also needs its current closing summary card.
 
-Source: `viewer/pages/thread.js:1332`, `viewer/pages/thread.js:1158`, `protocol/app/lead.md:1189`, `viewer/pages/thread.js:724`, `viewer/app/threads.js:511`, `viewer/app/threads.js:513`, `protocol/app/lead.md:1325`, `viewer/app/threads.js:538-560`, `viewer/app/threads.js:580`, `viewer/app/threads.js:593`, `viewer/app/threads.js:610`, `viewer/app/threads.js:617`, `viewer/pages/threads.js:228`, `viewer/app/views.js:40`, `machine/service.js:2446`, `machine/service.js:2448`, `machine/service.js:2451`, `machine/service.js:2634`, `machine/service.js:2656`, `machine/service.js:2659`, `machine/service.js:2663`, `machine/service.js:2668`, `machine/service.js:2671`, `machine/service.js:2674`
+Source: `viewer/pages/thread.js:1332`, `viewer/pages/thread.js:1158`, `protocol/app/lead.md:1189`, `viewer/pages/thread.js:724`, `viewer/app/threads.js:511`, `viewer/app/threads.js:513`, `protocol/app/lead.md:1325`, `viewer/app/threads.js:538-560`, `viewer/app/threads.js:580`, `viewer/app/threads.js:593`, `viewer/app/threads.js:610`, `viewer/app/threads.js:617`, `viewer/pages/threads.js:229`, `viewer/app/views.js:40`, `machine/service.js:2446`, `machine/service.js:2448`, `machine/service.js:2451`, `machine/service.js:2634`, `machine/service.js:2656`, `machine/service.js:2659`, `machine/service.js:2663`, `machine/service.js:2668`, `machine/service.js:2671`, `machine/service.js:2674`
 
 ### What if a Codex lead finishes a turn while messages stay queued?
 
