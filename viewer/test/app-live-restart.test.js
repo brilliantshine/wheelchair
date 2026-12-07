@@ -9,6 +9,8 @@ const { makeTemp } = require('../../test-support/run-dir.js');
 const { withoutAppTrailer } = require('./helpers/app-machine.js');
 const { Hub, handle } = require('../app/hub.js');
 const liveRestart = require('../app/live-restart.js');
+const follow = require('../app/follow-through.js');
+const { appendTrailer } = require('../app/follow-through-publication.js');
 const settingsStore = require('../app/settings.js');
 const handoff = require('../app/handoff.js');
 const { removeProject } = require('../app/routes.js');
@@ -204,6 +206,33 @@ async function api(hub, method, urlPath, body) {
   }
   return { status, body: json };
 }
+
+test('live replacement reconciles the outgoing answer before building context during quiet grace', async () => {
+  const { hub, machine } = await makeFixture();
+  const thread = await seedLiveThread(hub);
+  const old = thread.sessions[0];
+  const input = appendTrailer(thread, 'Why?', { show: 'chat', ref: 's-r1', body: 'id: r1\nproof: wcft-r1' });
+  thread.follow_through = [{ id: 'r1', kind: 'chat', lead: old.name, state: 'confirmed', text: 'Why?', proof: 'wcft-r1', receipts: ['wcft-r1'], budget: 1, waits: [], ended_at: new Date().toISOString(), claim: { reply: 'Because of the index.' } }];
+  old.follow_check_at = new Date(Date.now() + 60000).toISOString();
+  old.queue = [{ id: 'correction', text: 'Actually, check the other index', source: 'user', at: new Date().toISOString() }];
+  await hub.save(thread);
+  const transcript = [
+    { type: 'user', origin: { kind: 'human' }, timestamp: new Date().toISOString(), message: { role: 'user', content: input } },
+    { type: 'assistant', timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text: 'Because of the index.' }] } },
+  ].map((line) => JSON.stringify(line)).join('\n') + '\n';
+  hub.client.passThrough = async () => ({ status: 200, body: { data: transcript } });
+  const response = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: old.name, attempt_id: 'answer-before-grace' });
+  assert.equal(response.body.state, 'succeeded');
+  const saved = await hub.thread(thread.id);
+  const replacement = saved.sessions.find((item) => item.name === response.body.replacement);
+  const context = machine.calls.find((call) => call.route.endsWith('/submit') && call.body.restart_context);
+  const state = JSON.parse(context.body.text.slice(context.body.text.indexOf('\n') + 1));
+  assert.deepEqual(state.follow_through.history.map((item) => [item.id, item.outcome]), [['r1', 'answered']]);
+  assert.deepEqual(state.follow_through.unfinished, []);
+  assert.equal(replacement.queue[0].id, 'correction');
+  assert.equal(replacement.queue.some((entry) => entry.source === follow.SOURCE), false);
+  assert.equal(machine.calls.filter((call) => call.route.endsWith('/restart') && call.body.action === 'stop').length, 1);
+});
 
 test('a confirmed live restart settles protected recovery for the stopped lead', async () => {
   const { hub } = await makeFixture();
