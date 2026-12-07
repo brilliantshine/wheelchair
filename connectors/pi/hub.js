@@ -1,5 +1,5 @@
 'use strict';
-const { textOf, unwrap, transcriptRows, transcriptRowRecords, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, renderTurn, makeTool } = require('../hub-common');
+const { textOf, unwrap, transcriptRows, transcriptRowRecords, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, snapshotTurn, makeTool } = require('../hub-common');
 
 function hasPiEntry(raw, entryId) {
   return transcriptRows(raw).some((row) => row.id === entryId && row.type === 'message' && row.message?.role === 'assistant');
@@ -42,7 +42,7 @@ function appendChat(state, raw, offset, thread, sessionName) {
   }
   state.at = currentAt();
   for (let i = state.rendered.length; i < state.turns.length; i++) dirty.add(i);
-  for (const i of dirty) state.rendered[i] = renderTurn(state.turns[i], thread);
+  for (const i of dirty) state.rendered[i] = snapshotTurn(state.turns[i], thread);
   return state.rendered.flat();
 }
 
