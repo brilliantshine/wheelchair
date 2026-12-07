@@ -30,7 +30,7 @@
     },
     {
       "id": "ended",
-      "label": "Record delivery and let the queue move",
+      "label": "Record delivery and apply the turn's effects before sending again",
       "kind": "step",
       "exclusive": false,
       "ref": null,

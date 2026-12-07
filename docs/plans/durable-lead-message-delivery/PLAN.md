@@ -1,6 +1,6 @@
 ---
 slug: durable-lead-message-delivery
-status: ready-for-review
+status: approved
 created: 2026-12-06
 ---
 
@@ -42,8 +42,18 @@ created: 2026-12-06
 | 24 | Continue checking Claude receipt evidence. | Collin chose Keep going after Round 42. | user |
 | 25 | Preserve existing Send now and interruption controls. | Collin chose to keep the controls in this release and recover their receipt outcomes. | idea-change |
 | 26 | Continue checking interrupt focus and completion ordering. | Collin chose Keep going after Round 48. | user |
+| 27 | Verify in build and proceed to build approval. | Collin approved the revised plan without another prose review. The fixed cases remain required checks. | user |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  reserve["Save the message and give it a receipt ID"] --> check{"Check what happened on the original session"}
+  check -- "accepted, turn active" --> active["Record delivery and wait for the turn to end"]
+  check -- "accepted, turn ended" --> ended["Record delivery and apply the turn's effects before sending again"]
+  check -- "confirmed unsent" --> unsent["Close out the old request and keep the message in order"]
+  check -- "still uncertain" --> unknown["Keep the message in place and check again"]
+```
 
 ### 1. Reserve and dispatch input
 
@@ -97,6 +107,9 @@ created: 2026-12-06
 
 | # | What to check | Round |
 |---|---------------|-------|
+| 1 | Continue a Claude run after its first Stop, then finish it with a rate-limited StopFailure. Replay the continued Stop first after machine restart and verify only the terminal failure releases the turn or changes the limit. | 51 |
+| 2 | First deliver an older failure after its original reset while newer session and account holds are active. Verify the original turn can settle without removing, replacing, or extending either newer hold. | 51 |
+| 3 | Use the actual provider hook bridge and persisted state to verify the source-time evidence survives relay or restart. When a successor is active, only the predecessor completion effects may apply. | 49–51 |
 
 ## Review Rounds
 
@@ -761,3 +774,6 @@ created: 2026-12-06
 |---|-----------|--------------------|------|------------|------------|--------|
 
 ## Log
+
+- Collin chose **Verify in build** on card `be2e1af7-7727-4549-97c1-1827041e67eb`. This accepts the committed revised plan for build approval without another prose review. It retains all acceptance criteria, including the replay checks above, and leaves the previous review record intact.
+- Ready check on 2026-12-06. The hub and machine answered the session list, their services started together from the canonical checkout at `43ff7dd6a`, and Codex preflight passed with a fresh token. The app rechecks readiness before accepting Start building.
