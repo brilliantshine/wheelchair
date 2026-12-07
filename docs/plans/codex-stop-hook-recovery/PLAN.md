@@ -180,6 +180,8 @@ Update the Codex recovery entry and index link in `docs/guide/threads.md` and `d
 
 ### Round 8 — 2026-12-06
 
+**Lanes:** Intent, Gemini / gemini-4-neon. Mechanics, GPT / gpt-6.2-sol. Cross-family: yes.
+
 **Changed since the previous round:** Initial-input matching with explicit duplicate and conflict rules, deterministic empty-queue test gating, changed-state persistence, and the machine recovery contract.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
