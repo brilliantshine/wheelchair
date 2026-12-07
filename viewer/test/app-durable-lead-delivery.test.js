@@ -1860,6 +1860,20 @@ test('R3-D: accepted legacy turn holds Archive through restart until its complet
     await h.hub.event({ thread_id: h.threadId, session: h.leadName, type: 'turn-ended', submission: { id: 'predecessor', state: 'done' }, delivery_id: 'r3d-stale' });
     assert.equal(await archive(), 409);
     assert.equal(h.machineState.archiveCalls, 0);
+    const original = (await h.hub.thread(h.threadId)).sessions[0];
+    for (const payload of [
+      { receipt_turn_id: 'foreign-turn' },
+      { receipt_turn_id: 'older-turn', submission: { id: 'predecessor', state: 'done' } },
+    ]) {
+      await h.hub.event({ thread_id: h.threadId, session: h.leadName, type: 'turn-ended', ...payload });
+      const lead = (await h.hub.thread(h.threadId)).sessions[0];
+      assert.deepEqual(lead.legacy_completion_hold, original.legacy_completion_hold);
+      assert.equal(lead.active_submit_id, original.active_submit_id);
+      assert.equal(lead.turn_ended, original.turn_ended);
+      assert.equal(lead.pane_generation, original.pane_generation);
+      assert.equal(await archive(), 409);
+      assert.equal(h.machineState.archiveCalls, 0);
+    }
     await h.hub.event({ thread_id: h.threadId, session: h.leadName, type: 'turn-ended', delivery_id: 'r3d-end' });
     assert.equal((await h.hub.thread(h.threadId)).sessions[0].legacy_completion_hold, undefined);
     assert.equal(await archive(), 200);
