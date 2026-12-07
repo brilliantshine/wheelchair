@@ -806,6 +806,10 @@ flowchart TD
 | R2-E | tricky — Check legacy switch fixtures against guarded delivery | viewer/test/app-switch.test.js | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-29 | existing app-switch suite and R2-B integration | done |
 | R2-F | tricky — Preserve the legacy step flush arguments | machine/service.js step flush call | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-28 | machine/test/steps-turn-end.test.js | done |
 | R2-G | tricky — Explain Antigravity Send now under terminal guards | docs/guide/threads.md | Standard / gpt-6.1-terra | wc-270b86cb6061-worker-26 | guide source check | done |
+| R3-A | tricky — Keep unpinned private notice replay compatible | viewer/app/lead-recovery.js | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-30 | private notice, legacy switch and recovery gates | in_progress |
+| R3-B | tricky — Stop Send now from skipping an unresolved legacy input | viewer/app/sessions.js Send now admission and Hub fixture | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-31 | exact POST and queue order plus enrolled Send now browser cases | in_progress |
+| R3-C | tricky — Preserve legacy rendered payload and delivered style | viewer/app/sessions.js legacy reservation and Hub restart fixture | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-32 | exact original payload and stable sent row after lost acknowledgment | in_progress |
+| R3-D | tricky — Hold Archive until an acknowledged legacy turn settles | viewer/app/sessions.js, viewer/app/lead-input.js and Archive fixture | Standard / gpt-6.1-terra | wc-270b86cb6061-worker-33 | Archive is refused before effects until matching completion | in_progress |
 
 ## Log
 
@@ -900,3 +904,4 @@ flowchart TD
 - 2026-12-06 — R2-C and R2-F accepted (band: self) at `914482610` with integration follow-ups `b13ff0605` and `54b32ef63`. The 168 integrated tests passed, including worker placement, all four predecessor limit and deferral checks, legacy step flush, package Archive and switch.
 - 2026-12-06 — Choice: R2-C, account provenance: allow usage to update its own account when reported by another session. Apply the original observation ordering against that account independently of the unrelated pane. Retain the existing account, pane and time checks for the reporting session hold.
 - 2026-12-06 — Choice: R2-F, step flush: use the original legacy argument shape and add deferred persistence only for enrolled completion.
+- 2026-12-06 — Both verifiers checked `ea9564ff7`. All seven second-remediation checks and the required counted restart and replay checks passed. REMEDIATION-3.md records the distinct private notice compatibility, mixed-version Send now, history style, and legacy completion admission findings.
