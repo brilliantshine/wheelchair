@@ -217,6 +217,19 @@ scan reuse and bounded reloads; targeted and at-scale verification.
 | Mechanics | major | An unlocked remote reply can publish a file list while a permit changes the target (remote-plan.js:35–44, threads.js:868–885). | upheld | Validate and publish under the existing lock. Test a stale reply that waited for the lock. |
 | Mechanics | blocking | State.save rereads previous bodies in parallel when several slug/status writes are triggered by lists (state.js:337–343). | upheld | Include previous-body reads in the shared limiter and scale test. |
 
+### Round 3 — 2026-12-07
+
+**Lanes:** Intent and mechanics, assigned at dispatch.
+
+**Input:** `18ee8d452bf70f5b7295654ae932afab67da968c`. **State:** reserved.
+
+**Changed since Round 2:** Full scan admission now handles external changes. Remote reply
+validation is per-thread under the existing lock. The read limit covers list-triggered
+persistence reads. Added the corresponding regression scenarios.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 None.
