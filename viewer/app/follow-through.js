@@ -10,7 +10,7 @@
 // Record: { id, kind: 'chat'|'card'|'first', text, card_id?, choice?, input_id, at,
 //   lead, submit_id, proof, state: 'pending'|'confirmed'|'settled', confirmed_by?,
 //   delivered_at?, ended_at?, shared?, budget: 0|1, waits: [{card_id}|{session}],
-//   claim?: {reply}, outcome?, interrupted?, recovery_id?, submits: [] }
+//   claim?: {reply}, outcome?, interrupted?, recovery_id?, receipts: [], recovery_receipt?, looked? }
 
 const crypto = require('node:crypto');
 const { special } = require('./assistant.js');
@@ -71,14 +71,14 @@ function reserve(thread, target, entry, { retrying = false, midTurn = false } = 
     record = add(thread, {
       id: entry.follow_id, kind: meta.kind || 'chat', text: meta.text ?? entry.text,
       ...(meta.card_id ? { card_id: meta.card_id } : {}), ...(meta.choice !== undefined ? { choice: meta.choice } : {}),
-      input_id: entry.id, at: entry.at, state: 'pending', budget: 1, waits: [], submits: [],
+      input_id: entry.id, at: entry.at, state: 'pending', budget: 1, waits: [], receipts: [],
     });
   }
   if (record.submit_id !== entry.submit_id || record.lead !== target.name || !record.proof) {
     record.submit_id = entry.submit_id;
     record.lead = target.name;
     record.proof = newToken();
-    if (!record.submits.includes(entry.submit_id)) record.submits.push(entry.submit_id);
+    record.receipts.push(record.proof);
   }
   if (midTurn) record.shared = true;
   return record;
@@ -120,7 +120,8 @@ function delivered(hub, thread, target, entry, result, { midTurn = false, ended 
   record.delivered_at = new Date().toISOString();
   delete record.ended_at;
   if (midTurn) record.shared = true;
-  if (entry.source === SOURCE) { record.budget = 0; delete record.recovery_id; }
+  delete record.looked;
+  if (entry.source === SOURCE) { record.budget = 0; record.recovery_receipt = record.proof; delete record.recovery_id; }
   const evidence = result?.submit_evidence;
   if (evidence?.id === entry.submit_id && evidence.kind === 'transcript') confirm(hub, thread, record, 'transcript');
   if (ended === 'aborted') interruptRecord(record, 'stopped');
@@ -202,6 +203,8 @@ function waitActive(thread, wait) {
 
 const waiting = (thread, record) => (record.waits || []).some((wait) => waitActive(thread, wait));
 const open = (record) => record.state === 'confirmed';
+// Ended normally with no proof yet: the transcript may still show that it arrived.
+const unproven = (record) => record.state === 'pending' && record.budget > 0 && Boolean(record.ended_at) && !record.looked;
 
 function actionable(thread, record, lead) {
   return open(record) && record.lead === lead.name && record.budget > 0 && Boolean(record.ended_at)
@@ -244,7 +247,7 @@ function restartContext(thread) {
 function wake(hub, thread) {
   const lead = liveLead(thread);
   if (!lead || !lead.turn_ended || !eligible(thread, lead)) return;
-  if (records(thread).some((record) => record.lead === lead.name && record.ended_at && (actionable(thread, record, lead) || (open(record) && record.claim)))) {
+  if (records(thread).some((record) => record.lead === lead.name && record.ended_at && (unproven(record) || actionable(thread, record, lead) || (open(record) && record.claim)))) {
     lead.follow_check_at = new Date(Date.now() + hub.quietGraceMs).toISOString();
   }
 }
@@ -291,7 +294,7 @@ function prompt(record) {
   return [
     `${CONTEXT} Your last turn ended and the app has no outcome recorded for the request below. This is its one automatic follow-up. It is not a new message from the user and authorizes nothing new.`,
     'First check what already happened: your replies, cards, commits and anything you started. Do not repeat completed work, replay a button press or redo an effect. Then take the next step the request already authorizes, or record that it is answered, done, waiting or stopped. A later message that corrected or stopped it wins. If you already answered it, record that without answering again.',
-    ...(record.shared ? ['It shared a turn with another message, so inspect read-only first. If you cannot rule out that a change was already made, do not repeat it: say what you found and ask.'] : []),
+    ...(record.shared ? ['It shared a turn with another message, so inspect read-only first. If you cannot rule out that a change was already made, do not repeat it: say what you found and ask. Output from that shared turn cannot count as its answer: if it was answered there, confirm that in one sentence in this turn and record that sentence as the reply.'] : []),
     `Saved request${record.choice !== undefined ? ` (card ${record.card_id}, chose ${record.choice})` : record.card_id ? ` (card ${record.card_id})` : ''}:`,
     record.text,
   ].join('\n');
@@ -314,19 +317,34 @@ function drop(thread, entry) {
   delete record.recovery_id;
 }
 
-async function answerSeen(hub, thread, session, record) {
-  const reply = String(record.claim.reply || '').replace(/\s+/g, ' ').trim();
-  if (!reply) return false;
-  try {
-    const raw = await require('./chat.js').sessionTranscript(hub, thread, session, { strict: true, timeout: 3000 });
-    const { transcriptEvidence } = require('./follow-through-publication.js');
-    // Only output attributed to one of this record's own submissions counts.
-    return record.submits.some((ref) => {
-      const evidence = transcriptEvidence(session.cli, raw, { ref, thread });
+const transcript = (hub, thread, session) => require('./chat.js').sessionTranscript(hub, thread, session, { strict: true, timeout: 3000 });
+
+// The transcript turn carrying this record's own secret receipt, never a text comparison.
+const evidenceFor = (raw, thread, session, receipt) => require('./follow-through-publication.js')
+  .transcriptEvidence(session.cli, raw, { ref: receipt, thread });
+
+// Confirm what the machine could not, and settle answers, from output attributed to the
+// record's own submissions. Output of a shared turn answers neither input in it.
+async function readEvidence(hub, thread, lead) {
+  const due = records(thread).filter((record) => record.lead === lead.name && record.ended_at
+    && (unproven(record) || (open(record) && record.claim)));
+  if (!due.length) return;
+  let raw = null;
+  try { raw = await transcript(hub, thread, lead); } catch { /* unread: nothing is proven */ }
+  for (const record of due) {
+    if (record.state === 'pending') {
+      if (raw === null) continue;
+      record.looked = true;
+      if (evidenceFor(raw, thread, lead, record.proof).seen) confirm(hub, thread, record, 'transcript');
+      continue;
+    }
+    const reply = String(record.claim.reply || '').replace(/\s+/g, ' ').trim();
+    const receipts = record.shared ? [record.recovery_receipt].filter(Boolean) : record.receipts;
+    const seen = Boolean(raw && reply) && receipts.some((receipt) => {
+      const evidence = evidenceFor(raw, thread, lead, receipt);
       return evidence.public && evidence.replies.some((item) => String(item.text).replace(/\s+/g, ' ').includes(reply));
     });
-  } catch {
-    return false;
+    if (seen) settle(record, 'answered'); else delete record.claim;
   }
 }
 
@@ -361,14 +379,12 @@ async function checkThread(hub, id) {
   for (const lead of thread.sessions || []) {
     if (!lead.follow_check_at || Date.parse(lead.follow_check_at) > Date.now()) continue;
     if (!lead.live || !eligible(thread, lead) || liveLead(thread) !== lead) { delete lead.follow_check_at; await hub.save(thread); continue; }
+    if (!lead.turn_ended) continue;
+    await readEvidence(hub, thread, lead);
+    await hub.save(thread);
     // Queued input goes first, and a held session keeps the check for later.
-    if (!lead.ready || !lead.turn_ended || lead.queue?.length || lead.switching || lead.recovery || lead.restart_hold || lead.retain_queue
+    if (!lead.ready || lead.queue?.length || lead.switching || lead.recovery || lead.restart_hold || lead.retain_queue
       || lead.permission_open || lead.needs_open || isCompacting(lead) || Date.parse(lead.limited_until) > Date.now()) continue;
-    for (const record of records(thread)) {
-      if (!open(record) || record.lead !== lead.name || !record.claim || !record.ended_at) continue;
-      if (await answerSeen(hub, thread, lead, record)) settle(record, 'answered');
-      else delete record.claim;
-    }
     delete lead.follow_check_at;
     const record = records(thread).find((item) => actionable(thread, item, lead));
     if (record) {
@@ -386,8 +402,8 @@ async function checkThread(hub, id) {
 // Whether follow-through can still act on its own, including during the quiet grace.
 function busy(thread) {
   return (thread.sessions || []).some((lead) => lead.live && eligible(thread, lead)
-    && records(thread).some((record) => open(record) && record.lead === lead.name
-      && (record.claim || (record.budget > 0 && !waiting(thread, record)))));
+    && records(thread).some((record) => record.lead === lead.name
+      && ((lead.follow_check_at && unproven(record)) || (open(record) && (record.claim || (record.budget > 0 && !waiting(thread, record)))))));
 }
 
 module.exports = {

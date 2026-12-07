@@ -91,6 +91,39 @@ test('an unconfirmed submit stays out of recovery until the lead proves receipt'
   assert.equal(f.recoveries().length, 1);
 });
 
+test('an input the machine could not prove is confirmed from its own transcript turn at the boundary', async () => {
+  for (const [name, input, recoveries] of [['own receipt', (f) => f.submits[0], 1], ['same words, no receipt', () => 'Rename it', 0]]) {
+    const f = await fixture();
+    f.evidence = false;
+    await f.say('Rename it');
+    f.transcript = answer('On it.', input(f));
+    await f.end();
+    assert.equal((await f.records())[0].state, 'pending', name);
+    assert.equal(await f.exportReason(), 'The lead is busy', name);
+    await f.tick();
+    assert.equal((await f.records())[0].confirmed_by, recoveries ? 'transcript' : undefined, name);
+    assert.equal(f.recoveries().length, recoveries, name);
+  }
+});
+
+test('a shared turn cannot answer; the separate turn can', async () => {
+  const f = await fixture();
+  const claim = (index) => f.change((thread) => follow.dispose(f.hub, thread, follow.verifyReceipt(thread, LEAD, receipt(f.submits[index])), { outcome: 'answered', reply: 'It is blue.' }));
+  await f.say('Why blue?');
+  await f.say('And when?');
+  const at = (await f.lead()).queue[0].at;
+  await f.hub.withThread(ID, async () => sessions.sendNow(f.hub, await f.read(), at));
+  await claim(0);
+  f.transcript = answer('It is blue.', f.submits[0]);
+  await f.end(); await f.tick();
+  assert.equal((await f.records())[0].state, 'confirmed');
+  assert.match(f.recoveries()[0], /Why blue\?/);
+  await claim(2);
+  f.transcript = answer('It is blue.', f.submits[2]);
+  await f.end(); await f.tick();
+  assert.equal((await f.records())[0].state, 'settled');
+});
+
 test('an answered claim settles only when the reply is in the lead output', async () => {
   for (const [said, own, recoveries, state] of [['It is blue because of the theme.', true, 0, 'settled'], ['Let me check.', true, 1, 'confirmed'], ['It is blue because of the theme.', false, 1, 'confirmed']]) {
     const f = await fixture();
