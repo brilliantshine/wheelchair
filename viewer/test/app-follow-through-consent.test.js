@@ -238,7 +238,7 @@ test('a record handed to a replacement lead has no effect without a fresh receip
   assert.equal((await f.records()).r1.outcome, 'stopped');
 }));
 
-test('affirmative and referential replies are tied to the open offer', () => run([record('r1', { text: 'The total looks wrong' })], async (f) => {
+test('affirmative and referential replies are tied to the open offer', () => run([record('r1', { text: 'Could you change the total? It looks wrong.' })], async (f) => {
   const card = await f.post(question('r1'));
   const thread = await f.read();
   const tied = (text, source = 'user', from = thread) => {
@@ -247,7 +247,7 @@ test('affirmative and referential replies are tied to the open offer', () => run
     return entry.follow?.answers;
   };
   for (const text of ['yes', 'Yes, please fix it.', 'go ahead!', "let's do it", 'Fix it', '[wc:assistant] ok do it', 'Yes, please fix the total you just asked me about', 'Please fix what you just asked about', 'Maybe fix it?', 'Fix the total', 'yes, rename the page too']) assert.equal(tied(text), card.id, text);
-  for (const text of ['fix the header', 'leave it', 'why?', 'no', 'what would it change']) assert.equal(tied(text), undefined, text);
+  for (const text of ['fix the header', 'change the sidebar font', 'leave it', 'why?', 'no', 'what would it change']) assert.equal(tied(text), undefined, text);
   assert.equal(tied('yes', 'card'), undefined);
   const closed = structuredClone(thread);
   closed.cards.find((item) => item.id === card.id).answered = true;

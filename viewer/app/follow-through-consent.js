@@ -13,6 +13,7 @@ const cardOpen = (card) => Boolean(card && !card.answered && !card.retracted_at 
 
 // Bind affirmative and referential replies while an offer is open; possible consent must be clarified.
 const GENERIC_YES = /^(?:(?:yes|yeah|yep|yup|y|ok|okay|sure|please|thanks|thank you|go ahead|go for it|do it|do that|do so|fix it|fix that|plan it|plan the fix|open a follow[ -]?up|open the follow[ -]?up|sounds good|looks good|lgtm|proceed|approved|agreed|lets do it|lets do that)(?: |$))+$/;
+const COMMON_REQUEST_WORDS = new Set(['that', 'this', 'with', 'looks', 'please', 'about', 'would', 'could', 'should', 'change', 'plan', 'address', 'resolve', 'issue', 'problem', 'error', 'wrong']);
 const words = (text) => String(text).replace(/^\s*\[wc:(?:assistant|project-lead)\]/, '').toLowerCase()
   .replace(/['\u2019]/g, '').replace(/[.,!;:\s]+/g, ' ').trim();
 
@@ -26,8 +27,9 @@ function associate(thread, target, entry) {
   const { request, offer: { actions } } = entryFor(thread, card.id);
   const affirmative = /^(?:yes|yeah|yep|yup|y|ok|okay|sure|agreed|approved)\b/.test(said);
   const referential = /\b(?:you (?:just )?asked|that (?:one|issue|problem|fix|change)|the (?:one|issue|problem|fix|change) (?:you|we)|(?:fix|change|plan|do) (?:it|that))\b/.test(said);
-  const subject = words(request.text).split(' ').filter((word) => word.length > 3 && !['that', 'this', 'with', 'looks', 'please', 'about', 'would', 'could', 'should'].includes(word));
-  const related = /\b(?:fix|change|plan|address|resolve)\b/.test(said) && subject.some((word) => said.split(' ').includes(word));
+  const subject = words(request.text).split(/[^\p{L}\p{N}-]+/u).filter((word) => word.length > 3 && !COMMON_REQUEST_WORDS.has(word));
+  const saidWords = said.split(/[^\p{L}\p{N}-]+/u);
+  const related = /\b(?:fix|change|plan|address|resolve)\b/.test(said) && subject.some((word) => saidWords.includes(word));
   if (!GENERIC_YES.test(said) && !affirmative && !referential && !related && !card.options.some((option) => actions[option.id] !== 'none' && words(option.label) === said)) return;
   entry.follow = { ...entry.follow, answers: card.id };
 }
