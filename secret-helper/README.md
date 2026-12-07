@@ -38,10 +38,18 @@ Every parent directory up to `/` and every file/directory in the installation ma
 sudo /usr/local/src/wheelchair-secret/secret-helper/install.sh --machine-user <machine-user> [--port 8446]
 ```
 
-On first install, `enroll.py` generates a high-entropy owner sign-in credential and prints it once to your admin terminal. Store it in your password manager and bookmark the exact enrolled HTTPS origin printed/configured:
+On first install, `enroll.py` generates a high-entropy owner sign-in credential and prints it once to your admin terminal. Store it in your password manager and record the exact enrolled HTTPS origin (keep a bookmark as a fallback, and save the same origin in each browser via **Set up private entry** on a private request card):
 
 ```text
 https://<tailscale-dns-name>:8446/
+```
+
+When `--port` is set to a custom port, use `https://<hostname>:<port>/` (or `https://<hostname>/` for port `443`). Existing installs need no broker or installer change to use **Open private entry** on the card. Store no credentials in browser enrollment; the owner still signs in on the private page with the enrolled owner credential.
+
+To recover the exact `hostname` and `port` later on the host, read the root-managed `/etc/wheelchair-secret/config.json` as root:
+
+```bash
+sudo /usr/bin/python3 -c 'import json; c = json.load(open("/etc/wheelchair-secret/config.json")); print(c["hostname"], c["port"])'
 ```
 
 To regenerate the owner credential (invalidating all existing browser sessions):

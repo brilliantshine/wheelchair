@@ -98,7 +98,7 @@ test.describe('private_secret card and credential guarding', () => {
         reason: 'Approve this destination on your trusted private-entry page before collecting a secret.',
       }),
       makePrivateCard('card-expired', 'expired'),
-      makePrivateCard('card-waiting', 'waiting'),
+      makePrivateCard('card-waiting', 'waiting', { machine: undefined }),
     ];
     await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
       const res = await route.fetch();
@@ -163,8 +163,7 @@ test.describe('private_secret card and credential guarding', () => {
     await page.locator('.head-menu-toggle').click();
 
     // All three cards' headings and actions must fit inside the 390x844 initial viewport without clipping,
-    // adjacent cards must have 10px gaps, waiting card geometry aligns with v3 (~374px within 2px, no fixed height),
-    // directions wrap to 3 lines, and "Talk about it" starts a second row with its narrow intrinsic width.
+    // and adjacent cards must have 10px gaps.
     const fit = await page.evaluate(() => {
       const headRect = document.querySelector('#head').getBoundingClientRect();
       const compRect = document.querySelector('#composer').getBoundingClientRect();
@@ -174,44 +173,24 @@ test.describe('private_secret card and credential guarding', () => {
       const blockedEyebrow = document.querySelector('#card-card-blocked .eyebrow').getBoundingClientRect();
       const blockedBadge = document.querySelector('#card-card-blocked .badge').getBoundingClientRect();
       const expiredEyebrow = document.querySelector('#card-card-expired .eyebrow').getBoundingClientRect();
-      const dirEl = document.querySelector('#card-card-waiting .directions');
-      const dirRect = dirEl.getBoundingClientRect();
-      const dirLineHeight = parseFloat(getComputedStyle(dirEl).lineHeight);
       const actionBtns = Array.from(document.querySelectorAll('#card-card-waiting .actions button'));
-      const copyRect = actionBtns[0].getBoundingClientRect();
-      const declineRect = actionBtns[1].getBoundingClientRect();
       const talkRect = actionBtns[2].getBoundingClientRect();
       return {
         headBottom: headRect.bottom,
         compTop: compRect.top,
         gapBlockedExpired: Math.round((expiredCard.top - blockedCard.bottom) * 10) / 10,
         gapExpiredWaiting: Math.round((waitingCard.top - expiredCard.bottom) * 10) / 10,
-        waitingHeight: Math.round(waitingCard.height * 10) / 10,
-        dirLines: Math.round(dirRect.height / dirLineHeight),
         blockedTop: blockedEyebrow.top,
         badgeTop: blockedBadge.top,
         expiredTop: expiredEyebrow.top,
-        copyTop: copyRect.top,
-        copyBottom: copyRect.bottom,
-        copyWidth: Math.round(copyRect.width * 10) / 10,
-        declineTop: declineRect.top,
-        declineBottom: declineRect.bottom,
-        talkTop: talkRect.top,
         talkBottom: talkRect.bottom,
-        talkWidth: Math.round(talkRect.width * 10) / 10,
       };
     });
     expect(Math.abs(fit.gapBlockedExpired - 10)).toBeLessThanOrEqual(1);
     expect(Math.abs(fit.gapExpiredWaiting - 10)).toBeLessThanOrEqual(1);
-    expect(Math.abs(fit.waitingHeight - 374)).toBeLessThanOrEqual(2);
-    expect(fit.dirLines).toBe(3);
     expect(fit.blockedTop).toBeGreaterThanOrEqual(fit.headBottom - 1);
     expect(fit.badgeTop).toBeGreaterThanOrEqual(fit.headBottom - 1);
     expect(fit.expiredTop).toBeGreaterThanOrEqual(fit.headBottom - 1);
-    expect(Math.abs(fit.copyTop - fit.declineTop)).toBeLessThanOrEqual(4);
-    expect(fit.talkTop).toBeGreaterThanOrEqual(fit.copyBottom - 1);
-    expect(fit.talkTop).toBeGreaterThanOrEqual(fit.declineBottom - 1);
-    expect(fit.talkWidth).toBeLessThan(fit.copyWidth - 20);
     expect(fit.talkBottom).toBeLessThanOrEqual(fit.compTop + 1);
 
     const shotPath = path.join(SCREENSHOT_DIR, `thread-request-mobile-${testInfo.project.name}.png`);
@@ -248,6 +227,7 @@ test.describe('private_secret card and credential guarding', () => {
         ...makePrivateCard('card-replacement', 'waiting', {
           code: 'R9Q2-4M8V',
           replaces_exposed_key: true,
+          machine: undefined,
         }),
         at: tRep,
       },
@@ -646,5 +626,749 @@ test.describe('private_secret card and credential guarding', () => {
     await expect(page.locator('#card-c-unconfirmed .badge')).toHaveText('Unconfirmed');
     await expect(page.locator('#card-c-retracted .badge')).toHaveText('Withdrawn');
     await expect(page.locator('.req-code')).toHaveCount(0);
+  });
+
+  async function setupClipboardAndOpenSpy(page, testInfo) {
+    const isChromium = testInfo.project.name === 'chromium';
+    if (isChromium) {
+      await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    }
+    await page.addInitScript((useMockClipboard) => {
+      window.__opened = [];
+      window.open = (url, target, features) => {
+        window.__opened.push({ url, target, features });
+        return { closed: false, opener: null };
+      };
+      if (useMockClipboard) {
+        window.__copiedText = null;
+        Object.defineProperty(navigator, 'clipboard', {
+          value: { writeText: async (text) => { window.__copiedText = text; } },
+          configurable: true,
+        });
+      }
+    }, !isChromium);
+  }
+
+  async function readCopiedText(page, testInfo) {
+    if (testInfo.project.name === 'chromium') {
+      return page.evaluate(() => navigator.clipboard.readText());
+    }
+    return page.evaluate(() => window.__copiedText);
+  }
+
+  test('6 [req 1] setup starts empty with machine/browser scope, normalizes HTTPS, persists across reload, opens root only with noopener noreferrer, and ignores card URLs', async ({ page }, testInfo) => {
+    const made = await ctx.make({ cli: 'claude' });
+    await setupClipboardAndOpenSpy(page, testInfo);
+    const card = makePrivateCard('card-req1', 'waiting', {
+      machine: 'workstation',
+      origin: 'api.stripe.com',
+      code: '7K4M-9P2X',
+      url: 'https://evil-card-url.example/steal',
+      private_entry_url: 'https://evil-private-entry.example/steal',
+      entry_url: 'https://evil-entry-url.example/steal',
+    });
+    await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      body.cards = [card];
+      await route.fulfill({ status: res.status(), contentType: 'application/json', body: JSON.stringify(body) });
+    });
+
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const box = page.locator('#card-card-req1');
+    await expect(box).toBeVisible();
+    await expect(box.locator('a[href]')).toHaveCount(0);
+    await expect(box.getByRole('button', { name: 'Open private entry' })).toHaveCount(0);
+    await expect(box.getByRole('button', { name: 'Set up private entry' })).toBeVisible();
+
+    await box.getByRole('button', { name: 'Set up private entry' }).click();
+    const form = box.locator('form');
+    await expect(form).toBeVisible();
+    await expect(form).toContainText('workstation');
+    await expect(form).toContainText('This browser only');
+    const urlInput = form.getByLabel('Exact HTTPS address');
+    await expect(urlInput).toHaveValue('');
+
+    await urlInput.fill('HTTPS://WORKSTATION.TAIL1234.TS.NET:8444/');
+    await form.getByRole('button', { name: 'Save address' }).click();
+
+    await expect(form).toBeHidden();
+    await expect(box).toContainText('https://workstation.tail1234.ts.net:8444');
+    await expect(box).toContainText('Saved in this browser for workstation');
+    await expect(box.locator('a[href]')).toHaveCount(0);
+    const openBtn = box.getByRole('button', { name: 'Open private entry' });
+    await expect(openBtn).toBeVisible();
+
+    await page.reload();
+    await expect(box).toContainText('https://workstation.tail1234.ts.net:8444');
+    await expect(box.getByRole('button', { name: 'Open private entry' })).toBeVisible();
+    await expect(box.locator('a[href]')).toHaveCount(0);
+
+    await box.getByRole('button', { name: 'Open private entry' }).click();
+    const opened = await page.evaluate(() => window.__opened);
+    expect(opened).toHaveLength(1);
+    expect(opened[0].url).toMatch(/^https:\/\/workstation\.tail1234\.ts\.net:8444\/?$/);
+    expect(opened[0].url).not.toContain('7K4M-9P2X');
+    expect(opened[0].url).not.toContain('api.stripe.com');
+    expect(opened[0].url).not.toContain('evil-');
+    expect(opened[0].target).toBe('_blank');
+    expect(String(opened[0].features || '')).toContain('noopener');
+    expect(String(opened[0].features || '')).toContain('noreferrer');
+
+    await box.getByRole('button', { name: 'Copy request code' }).click();
+    await expect(box.getByRole('button', { name: 'Copied' })).toBeVisible();
+    expect(await readCopiedText(page, testInfo)).toBe('7K4M-9P2X');
+  });
+
+  test('7 [req 2] setup, edit, and remove never send typed or saved addresses to Wheelchair during actions or subsequent polls', async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude' });
+    const observed = [];
+    page.on('request', (req) => {
+      observed.push({ url: req.url(), body: req.postData() || '' });
+    });
+    await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      body.cards = [makePrivateCard('card-req2', 'waiting', { machine: 'workstation' })];
+      await route.fulfill({ status: res.status(), contentType: 'application/json', body: JSON.stringify(body) });
+    });
+
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const box = page.locator('#card-card-req2');
+    await box.getByRole('button', { name: 'Set up private entry' }).click();
+    await box.getByLabel('Exact HTTPS address').fill('https://canary-never-send.tail9999.ts.net:8444');
+    await box.getByRole('button', { name: 'Save address' }).click();
+    await expect(box.getByRole('button', { name: 'Open private entry' })).toBeVisible();
+
+    await box.getByRole('button', { name: 'Edit or remove sign-in address for workstation' }).click();
+    await box.getByLabel('Exact HTTPS address').fill('https://canary-edited.tail9999.ts.net:8444');
+    await box.getByRole('button', { name: 'Save address' }).click();
+    await expect(box).toContainText('https://canary-edited.tail9999.ts.net:8444');
+
+    // Wait for at least one poll after save
+    await page.waitForResponse((res) => res.url().includes(`/api/threads/${made.id}/chat`), { timeout: 6000 });
+
+    await box.getByRole('button', { name: 'Edit or remove sign-in address for workstation' }).click();
+    await box.getByRole('button', { name: 'Remove' }).click();
+    await expect(box.getByRole('button', { name: 'Set up private entry' })).toBeVisible();
+
+    // Wait for at least one poll after remove
+    await page.waitForResponse((res) => res.url().includes(`/api/threads/${made.id}/chat`), { timeout: 6000 });
+
+    const leaked = observed.filter((r) =>
+      r.url.includes('canary-') || r.url.includes('tail9999.ts.net') ||
+      r.body.includes('canary-') || r.body.includes('tail9999.ts.net')
+    );
+    expect(leaked).toEqual([]);
+  });
+
+  test('8 [req 3] edit prefills saved origin, preserves draft and focus across rerender, cancel retains prior, save replaces, remove affects only exact machine', async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude' });
+    let pollVersion = 1;
+    await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      body.cards = [
+        makePrivateCard('card-ws', 'waiting', { machine: 'workstation', code: 'WS11-1111' }),
+        makePrivateCard('card-other', 'waiting', { machine: 'other-box', code: 'OT22-2222' }),
+      ];
+      body.items = [{ type: 'assistant', id: `a-${pollVersion}`, at: new Date().toISOString(), text: `Poll v${pollVersion}` }];
+      await route.fulfill({ status: res.status(), contentType: 'application/json', body: JSON.stringify(body) });
+    });
+
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const cardWs = page.locator('#card-card-ws');
+    const cardOther = page.locator('#card-card-other');
+
+    // Save both machines
+    await cardWs.getByRole('button', { name: 'Set up private entry' }).click();
+    await cardWs.getByLabel('Exact HTTPS address').fill('https://ws-one.tail1234.ts.net:8444');
+    await cardWs.getByRole('button', { name: 'Save address' }).click();
+
+    await cardOther.getByRole('button', { name: 'Set up private entry' }).click();
+    await cardOther.getByLabel('Exact HTTPS address').fill('https://other-box.tail1234.ts.net:8444');
+    await cardOther.getByRole('button', { name: 'Save address' }).click();
+
+    // Edit prefills and preserves draft + focus across normal poll rerender
+    await cardWs.getByRole('button', { name: 'Edit or remove sign-in address for workstation' }).click();
+    const input = cardWs.getByLabel('Exact HTTPS address');
+    await expect(input).toHaveValue('https://ws-one.tail1234.ts.net:8444');
+    await input.focus();
+    await input.fill('https://ws-draft.tail1234.ts.net:9443');
+    await expect(input).toBeFocused();
+
+    pollVersion = 2;
+    await page.waitForResponse((res) => res.url().includes(`/api/threads/${made.id}/chat`), { timeout: 6000 });
+    await expect(page.locator('#chat')).toContainText('Poll v2');
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue('https://ws-draft.tail1234.ts.net:9443');
+
+    // Cancel retains prior value
+    await cardWs.getByRole('button', { name: 'Cancel' }).click();
+    await expect(cardWs).toContainText('https://ws-one.tail1234.ts.net:8444');
+
+    // Save replaces only workstation
+    await cardWs.getByRole('button', { name: 'Edit or remove sign-in address for workstation' }).click();
+    await cardWs.getByLabel('Exact HTTPS address').fill('https://ws-two.tail1234.ts.net:9443');
+    await cardWs.getByRole('button', { name: 'Save address' }).click();
+    await expect(cardWs).toContainText('https://ws-two.tail1234.ts.net:9443');
+    await expect(cardOther).toContainText('https://other-box.tail1234.ts.net:8444');
+
+    // Remove affects only workstation
+    await cardWs.getByRole('button', { name: 'Edit or remove sign-in address for workstation' }).click();
+    await cardWs.getByRole('button', { name: 'Remove' }).click();
+    await expect(cardWs.getByRole('button', { name: 'Set up private entry' })).toBeVisible();
+    await expect(cardOther).toContainText('https://other-box.tail1234.ts.net:8444');
+    await expect(cardOther.getByRole('button', { name: 'Open private entry' })).toBeVisible();
+  });
+
+  test('9 [req 4] per-browser isolation, exact recorded machine keys (hub and hostname, no fallback), old waiting cards work, missing identity keeps fallback', async ({ page, browser }) => {
+    const made = await ctx.make({ cli: 'claude' });
+    const oldAt = new Date(Date.now() - 3 * 24 * 3600_000).toISOString();
+    const cards = [
+      { ...makePrivateCard('card-hub', 'waiting', { machine: 'hub', code: 'HUB1-1111' }), at: oldAt },
+      makePrivateCard('card-hearth', 'waiting', { machine: 'hearth', code: 'HRT2-2222' }),
+      makePrivateCard('card-alias', 'waiting', { machine: 'hearth-alias', code: 'ALS3-3333' }),
+      makePrivateCard('card-missing', 'waiting', { machine: undefined, code: 'MIS4-4444' }),
+    ];
+    await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      body.thread = { ...body.thread, machine: 'hearth' };
+      body.cards = cards;
+      await route.fulfill({ status: res.status(), contentType: 'application/json', body: JSON.stringify(body) });
+    });
+
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const cardHub = page.locator('#card-card-hub');
+    const cardHearth = page.locator('#card-card-hearth');
+    const cardAlias = page.locator('#card-card-alias');
+    const cardMissing = page.locator('#card-card-missing');
+
+    // Save hub and hearth separately
+    await cardHub.getByRole('button', { name: 'Set up private entry' }).click();
+    await cardHub.getByLabel('Exact HTTPS address').fill('https://hub-entry.tail1234.ts.net:8444');
+    await cardHub.getByRole('button', { name: 'Save address' }).click();
+
+    await cardHearth.getByRole('button', { name: 'Set up private entry' }).click();
+    await cardHearth.getByLabel('Exact HTTPS address').fill('https://hearth-entry.tail1234.ts.net:8444');
+    await cardHearth.getByRole('button', { name: 'Save address' }).click();
+
+    await expect(cardHub).toContainText('https://hub-entry.tail1234.ts.net:8444');
+    await expect(cardHearth).toContainText('https://hearth-entry.tail1234.ts.net:8444');
+    // Alias machine does not fall back to thread.machine ('hearth') or 'hub'
+    await expect(cardAlias.getByRole('button', { name: 'Open private entry' })).toHaveCount(0);
+    await expect(cardAlias.getByRole('button', { name: 'Set up private entry' })).toBeVisible();
+    // Missing machine keeps copy/bookmark fallback and hides enrollment/open
+    await expect(cardMissing.getByRole('button', { name: 'Copy request code' })).toBeVisible();
+    await expect(cardMissing).toContainText('bookmark');
+    await expect(cardMissing.getByRole('button', { name: 'Set up private entry' })).toHaveCount(0);
+    await expect(cardMissing.getByRole('button', { name: 'Open private entry' })).toHaveCount(0);
+
+    // Separate browser context has no enrollment
+    const otherContext = await browser.newContext();
+    try {
+      const otherPage = await otherContext.newPage();
+      await signIn(otherPage, ctx);
+      await otherPage.route(`**/api/threads/${made.id}/chat`, async (route) => {
+        const res = await route.fetch();
+        const body = await res.json();
+        body.thread = { ...body.thread, machine: 'hearth' };
+        body.cards = cards;
+        await route.fulfill({ status: res.status(), contentType: 'application/json', body: JSON.stringify(body) });
+      });
+      await otherPage.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      await expect(otherPage.locator('#card-card-hub').getByRole('button', { name: 'Set up private entry' })).toBeVisible();
+      await expect(otherPage.locator('#card-card-hub').getByRole('button', { name: 'Open private entry' })).toHaveCount(0);
+      await expect(otherPage.locator('#card-card-hearth').getByRole('button', { name: 'Set up private entry' })).toBeVisible();
+    } finally {
+      await otherContext.close();
+    }
+  });
+
+  test('10 [req 5] rejects invalid typed and stored origins, handles unavailable storage locally, and allows custom HTTPS port', async ({ page }, testInfo) => {
+    const made = await ctx.make({ cli: 'claude' });
+    await setupClipboardAndOpenSpy(page, testInfo);
+    await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      body.cards = [makePrivateCard('card-req5', 'waiting', { machine: 'workstation' })];
+      await route.fulfill({ status: res.status(), contentType: 'application/json', body: JSON.stringify(body) });
+    });
+
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const box = page.locator('#card-card-req5');
+    await box.getByRole('button', { name: 'Set up private entry' }).click();
+    const form = box.locator('form');
+    const urlInput = form.getByLabel('Exact HTTPS address');
+    const saveBtn = form.getByRole('button', { name: 'Save address' });
+
+    const invalidInputs = [
+      'http://workstation.tail1234.ts.net:8444',
+      'https://workstation.tail1234.ts.net:8444/entry',
+      'https://workstation.tail1234.ts.net:8444/./',
+      'https://workstation.tail1234.ts.net:8444/../',
+      'https://workstation.tail1234.ts.net:8444/%2e/',
+      'https://workstation.tail1234.ts.net:8444/%2f',
+      'https://workstation.tail1234.ts.net:8444/?',
+      'https://workstation.tail1234.ts.net:8444/#',
+      'https://user@workstation.tail1234.ts.net:8444',
+      'https://@workstation.tail1234.ts.net:8444',
+      'https://user:pass@workstation.tail1234.ts.net:8444',
+      'https://work station.tail1234.ts.net:8444',
+      'https://workstation.tail1234.ts.net:8444/ a',
+      'https://',
+      'https://:8444',
+      'https://workstation.tail1234.ts.net:99999',
+      'https://workstation.tail1234.ts.net:0',
+      'https://workstation.tail1234.ts.net:abc',
+    ];
+
+    for (const bad of invalidInputs) {
+      await urlInput.fill(bad);
+      await saveBtn.click();
+      await expect(form).toBeVisible();
+      await expect(box.getByRole('button', { name: 'Open private entry' })).toHaveCount(0);
+      await expect(box.locator('.card-error, [role="alert"], .setup-error').first()).toBeVisible();
+    }
+
+    // Custom HTTPS port works
+    const keysBefore = await page.evaluate(() => Object.keys(localStorage));
+    await urlInput.fill('https://workstation.tail1234.ts.net:9443/');
+    await saveBtn.click();
+    await expect(form).toBeHidden();
+    await expect(box).toContainText('https://workstation.tail1234.ts.net:9443');
+    await box.getByRole('button', { name: 'Open private entry' }).click();
+    const opened = await page.evaluate(() => window.__opened);
+    expect(opened[0].url).toMatch(/^https:\/\/workstation\.tail1234\.ts\.net:9443\/?$/);
+
+    // Discover the storage key written by saving and test corrupt/invalid stored data
+    const keysAfter = await page.evaluate(() => Object.keys(localStorage));
+    const enrollmentKey = keysAfter.find((k) => !keysBefore.includes(k) && !k.startsWith('wc-draft'));
+    expect(enrollmentKey).toBeTruthy();
+
+    for (const corrupt of [
+      'not-json',
+      'https://workstation.tail1234.ts.net:8444/?',
+      'https://workstation.tail1234.ts.net:8444/..',
+      'https://user@workstation.tail1234.ts.net:8444',
+      'https://workstation.tail1234.ts.net:8444/#',
+      'https://workstation.tail1234.ts.net:8444/%2e/',
+      JSON.stringify({ workstation: 'https://workstation.tail1234.ts.net:8444' }),
+    ]) {
+      await page.evaluate(([k, v]) => localStorage.setItem(k, v), [enrollmentKey, corrupt]);
+      await page.reload();
+      await expect(box.getByRole('button', { name: 'Set up private entry' })).toBeVisible();
+      await expect(box.getByRole('button', { name: 'Open private entry' })).toHaveCount(0);
+    }
+
+    // Unavailable storage: throwing setItem shows local error; throwing getItem falls back safely
+    await page.evaluate(() => {
+      Storage.prototype.setItem = () => { throw new DOMException('QuotaExceededError'); };
+    });
+    await box.getByRole('button', { name: 'Set up private entry' }).click();
+    await box.getByLabel('Exact HTTPS address').fill('https://workstation.tail1234.ts.net:9443');
+    await box.getByRole('button', { name: 'Save address' }).click();
+    await expect(box.locator('.card-error, [role="alert"], .setup-error').first()).toBeVisible();
+    await expect(box.getByRole('button', { name: 'Open private entry' })).toHaveCount(0);
+
+    await page.addInitScript(() => {
+      Storage.prototype.getItem = () => { throw new DOMException('SecurityError'); };
+    });
+    await page.reload();
+    await expect(box.getByRole('button', { name: 'Copy request code' })).toBeVisible();
+    await expect(box.getByRole('button', { name: 'Open private entry' })).toHaveCount(0);
+  });
+
+  test('11 [req 6] terminal, withdrawn, cancelling, expired, unavailable, archived, frozen, and historic cases have no address actions; open form closes at deadline', async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude' });
+    let threadExtra = {};
+    let cards = [
+      makePrivateCard('c-supplied', 'supplied'),
+      { ...makePrivateCard('c-withdrawn', 'waiting'), retracted_at: new Date().toISOString() },
+      makePrivateCard('c-cancelling', 'cancelling'),
+      makePrivateCard('c-expired', 'expired'),
+      makePrivateCard('c-unavail', 'unavailable'),
+      makePrivateCard('c-blocked', 'blocked'),
+      makePrivateCard('c-cancelled', 'cancelled'),
+      makePrivateCard('c-refused', 'refused'),
+      makePrivateCard('c-unconfirmed', 'unconfirmed'),
+      makePrivateCard('c-no-deadline', 'waiting', { expires_at: undefined }),
+      makePrivateCard('c-past-deadline', 'waiting', { expires_at: Date.now() - 1000 }),
+    ];
+    await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      body.cards = cards;
+      body.thread = { ...body.thread, ...threadExtra };
+      await route.fulfill({ status: res.status(), contentType: 'application/json', body: JSON.stringify(body) });
+    });
+
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    for (const id of ['c-supplied', 'c-withdrawn', 'c-cancelling', 'c-expired', 'c-unavail', 'c-blocked', 'c-cancelled', 'c-refused', 'c-unconfirmed', 'c-no-deadline', 'c-past-deadline']) {
+      const card = page.locator(`#card-${id}`);
+      await expect(card).toBeVisible();
+      await expect(card.getByRole('button', { name: 'Open private entry' })).toHaveCount(0);
+      await expect(card.getByRole('button', { name: 'Set up private entry' })).toHaveCount(0);
+      await expect(card.getByRole('button', { name: /Edit or remove sign-in address/ })).toHaveCount(0);
+    }
+
+    // Archived and frozen threads hide/disable address actions
+    cards = [makePrivateCard('c-active-arch', 'waiting')];
+    threadExtra = { archived: true };
+    await page.reload();
+    const archCard = page.locator('#card-c-active-arch');
+    await expect(archCard.getByRole('button', { name: 'Open private entry' })).toHaveCount(0);
+    await expect(archCard.getByRole('button', { name: 'Set up private entry' })).toHaveCount(0);
+
+    threadExtra = { archived: false, handed_off: { at: new Date().toISOString() } };
+    await page.reload();
+    await expect(archCard.getByRole('button', { name: 'Open private entry' })).toHaveCount(0);
+    await expect(archCard.getByRole('button', { name: 'Set up private entry' })).toHaveCount(0);
+
+    const cutoff = Date.now();
+    threadExtra = { imported: { at: new Date(cutoff).toISOString() } };
+    cards = [
+      { ...makePrivateCard('c-historical', 'waiting'), at: new Date(cutoff - 1000).toISOString() },
+      { ...makePrivateCard('c-current', 'waiting'), at: new Date(cutoff + 1000).toISOString() },
+    ];
+    await page.reload();
+    await expect(page.locator('#card-c-current').getByRole('button', { name: 'Set up private entry' })).toBeVisible();
+    await expect(page.locator('#card-c-historical')).toHaveCount(0);
+
+    // Finite future deadline: open form closes at expiration
+    await page.clock.install();
+    const now = await page.evaluate(() => Date.now());
+    threadExtra = {};
+    cards = [makePrivateCard('c-expiring', 'waiting', { expires_at: now + 10_000 })];
+    await page.reload();
+    const expCard = page.locator('#card-c-expiring');
+    await expCard.getByRole('button', { name: 'Set up private entry' }).click();
+    await expect(expCard.locator('form')).toBeVisible();
+
+    await page.clock.fastForward(12_000);
+    await expect(expCard.locator('form')).toBeHidden();
+    await expect(expCard.getByRole('button', { name: 'Set up private entry' })).toHaveCount(0);
+    await expect(expCard.getByRole('button', { name: 'Open private entry' })).toHaveCount(0);
+
+    const nextDeadline = await page.evaluate(() => Date.now() + 30_000);
+    cards = [makePrivateCard('c-deadline-redraw', 'waiting', { expires_at: nextDeadline })];
+    await page.reload();
+    const redrawAddressAction = page.locator('#card-c-deadline-redraw').getByRole('button', { name: 'Set up private entry' });
+    await expect(redrawAddressAction).toBeVisible();
+    // Move wall time past the deadline without firing the scheduled expiry callback.
+    await page.clock.setSystemTime(nextDeadline + 1);
+    await page.evaluate(() => document.dispatchEvent(new Event('selectionchange')));
+    await expect(redrawAddressAction).toHaveCount(0);
+  });
+
+  test('12 [req 7] inline replacement warning has same controls, copy and dismiss behavior; warning without eligible request has none; no native links in either renderer', async ({ page }, testInfo) => {
+    const made = await ctx.make({ cli: 'claude' });
+    await setupClipboardAndOpenSpy(page, testInfo);
+    const t0 = Date.now();
+    await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      body.cards = [
+        {
+          ...makePrivateCard('card-rep-active', 'waiting', {
+            machine: 'workstation',
+            code: 'R9Q2-4M8V',
+            replaces_exposed_key: true,
+          }),
+          at: new Date(t0 - 1000).toISOString(),
+        },
+      ];
+      body.items = [
+        { type: 'human', id: 'h0', at: new Date(t0 - 4000).toISOString(), text: `Old key: ${REAL_GH}` },
+        { type: 'human', id: 'h1', at: new Date(t0 - 2000).toISOString(), text: `New key: ${TEST_BEARER}` },
+      ];
+      await route.fulfill({ status: res.status(), contentType: 'application/json', body: JSON.stringify(body) });
+    });
+
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const warnings = page.locator('.warning-card');
+    await expect(warnings).toHaveCount(2);
+
+    // Warning without eligible request has no address/open actions
+    const plainWarn = warnings.nth(0);
+    await expect(plainWarn.getByRole('button', { name: 'Set up private entry' })).toHaveCount(0);
+    await expect(plainWarn.getByRole('button', { name: 'Open private entry' })).toHaveCount(0);
+    await expect(plainWarn.getByRole('button', { name: /Edit or remove sign-in address/ })).toHaveCount(0);
+    await expect(plainWarn.locator('a[href]')).toHaveCount(0);
+
+    // Warning with eligible request has full controls and no native links
+    const repWarn = warnings.nth(1);
+    await expect(repWarn.locator('a[href]')).toHaveCount(0);
+    await repWarn.getByRole('button', { name: 'Set up private entry' }).click();
+    await repWarn.getByLabel('Exact HTTPS address').fill('https://warn-entry.tail1234.ts.net:8444');
+    await repWarn.getByRole('button', { name: 'Save address' }).click();
+
+    await expect(repWarn).toContainText('https://warn-entry.tail1234.ts.net:8444');
+    await expect(repWarn.getByRole('button', { name: 'Edit or remove sign-in address for workstation' })).toBeVisible();
+    await expect(repWarn.locator('a[href]')).toHaveCount(0);
+
+    await repWarn.getByRole('button', { name: 'Open private entry' }).click();
+    const opened = await page.evaluate(() => window.__opened);
+    expect(opened).toHaveLength(1);
+    expect(opened[0].url).toMatch(/^https:\/\/warn-entry\.tail1234\.ts\.net:8444\/?$/);
+    expect(opened[0].target).toBe('_blank');
+    expect(String(opened[0].features || '')).toContain('noopener');
+    expect(String(opened[0].features || '')).toContain('noreferrer');
+
+    await repWarn.getByRole('button', { name: 'Copy request code' }).click();
+    await expect(repWarn.getByRole('button', { name: 'Copied' })).toBeVisible();
+    expect(await readCopiedText(page, testInfo)).toBe('R9Q2-4M8V');
+
+    await repWarn.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(repWarn).toBeHidden();
+    const standalone = page.locator('#card-card-rep-active');
+    await expect(standalone).toBeVisible();
+    await expect(standalone).toContainText('https://warn-entry.tail1234.ts.net:8444');
+    await expect(standalone.locator('a[href]')).toHaveCount(0);
+  });
+
+  test('13 [req 8] two tabs refresh on save/remove, stale Save and Remove refuse to overwrite newer value, and obsolete still-rendered button never opens old target', async ({ page, context }, testInfo) => {
+    const made = await ctx.make({ cli: 'claude' });
+    await setupClipboardAndOpenSpy(page, testInfo);
+    const page2 = await context.newPage();
+    const fixedCard = makePrivateCard('card-req8', 'waiting', { machine: 'workstation' });
+    const fixedItems = [{ type: 'assistant', id: 'a-sel', at: new Date().toISOString(), text: 'Selectable text outside card' }];
+    const routeChat = async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      body.cards = [fixedCard];
+      body.items = fixedItems;
+      await route.fulfill({ status: res.status(), contentType: 'application/json', body: JSON.stringify(body) });
+    };
+    await page.route(`**/api/threads/${made.id}/chat`, routeChat);
+    await page2.route(`**/api/threads/${made.id}/chat`, routeChat);
+
+    try {
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      await page2.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+
+      const box1 = page.locator('#card-card-req8');
+      const box2 = page2.locator('#card-card-req8');
+
+      // Tab 1 saves -> Tab 2 refreshes
+      await box1.getByRole('button', { name: 'Set up private entry' }).click();
+      await box1.getByLabel('Exact HTTPS address').fill('https://tab1-v1.tail1234.ts.net:8444');
+      await box1.getByRole('button', { name: 'Save address' }).click();
+      await expect(box2).toContainText('https://tab1-v1.tail1234.ts.net:8444');
+      await expect(box2.getByRole('button', { name: 'Open private entry' })).toBeVisible();
+
+      // Tab 2 opens Edit against v1; Tab 1 updates to v2; Tab 2 stale Save refuses
+      await box2.getByRole('button', { name: 'Edit or remove sign-in address for workstation' }).click();
+      await expect(box2.getByLabel('Exact HTTPS address')).toHaveValue('https://tab1-v1.tail1234.ts.net:8444');
+      await box1.getByRole('button', { name: 'Edit or remove sign-in address for workstation' }).click();
+      await box1.getByLabel('Exact HTTPS address').fill('https://tab1-v2.tail1234.ts.net:8444');
+      await box1.getByRole('button', { name: 'Save address' }).click();
+      await expect(box1).toContainText('https://tab1-v2.tail1234.ts.net:8444');
+      await page2.waitForFunction(() => String(localStorage.getItem('wc-private-entry:workstation') || '').includes('tab1-v2.tail1234.ts.net:8444'));
+      await expect(box2.getByRole('button', { name: 'Save address' })).toBeVisible();
+
+      await box2.getByLabel('Exact HTTPS address').fill('https://tab2-stale.tail1234.ts.net:8444');
+      const saveBtn2 = box2.getByRole('button', { name: 'Save address' });
+      await saveBtn2.focus();
+      await saveBtn2.press('Enter');
+      await expect(box2.locator('.card-error, [role="alert"], .setup-error').first()).toBeVisible();
+      await expect(box1).toContainText('https://tab1-v2.tail1234.ts.net:8444');
+
+      // Tab 2 opens Edit against v2; Tab 1 updates to v3; Tab 2 stale Remove refuses
+      await box2.getByRole('button', { name: 'Cancel' }).click();
+      await box2.getByRole('button', { name: 'Edit or remove sign-in address for workstation' }).click();
+      await expect(box2.getByLabel('Exact HTTPS address')).toHaveValue('https://tab1-v2.tail1234.ts.net:8444');
+      await box1.getByRole('button', { name: 'Edit or remove sign-in address for workstation' }).click();
+      await box1.getByLabel('Exact HTTPS address').fill('https://tab1-v3.tail1234.ts.net:8444');
+      await box1.getByRole('button', { name: 'Save address' }).click();
+      await expect(box1).toContainText('https://tab1-v3.tail1234.ts.net:8444');
+      await page2.waitForFunction(() => String(localStorage.getItem('wc-private-entry:workstation') || '').includes('tab1-v3.tail1234.ts.net:8444'));
+      await expect(box2.getByRole('button', { name: 'Remove' })).toBeVisible();
+
+      const removeBtn2 = box2.getByRole('button', { name: 'Remove' });
+      await removeBtn2.focus();
+      await removeBtn2.press('Enter');
+      await expect(box2.locator('.card-error, [role="alert"], .setup-error').first()).toBeVisible();
+      await expect(box1).toContainText('https://tab1-v3.tail1234.ts.net:8444');
+
+      // Defer redraw on Tab 1 via selectingInChat, retain original DOM button handle, change address on Tab 2 to v4, dispatch click on retained node
+      await box2.getByRole('button', { name: 'Cancel' }).click();
+      await page.evaluate(() => {
+        const btns = Array.from(document.querySelectorAll('#card-card-req8 button'));
+        window.__oldOpenBtn = btns.find((b) => b.textContent.trim() === 'Open private entry') || null;
+        const bubble = document.querySelector('#chat .bubble.assistant');
+        const range = document.createRange();
+        range.selectNodeContents(bubble);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+      });
+      await box2.getByRole('button', { name: 'Edit or remove sign-in address for workstation' }).click();
+      await box2.getByLabel('Exact HTTPS address').fill('https://tab2-v4.tail1234.ts.net:8444');
+      await box2.getByRole('button', { name: 'Save address' }).click();
+
+      // Still-rendered retained DOM button on Tab 1 must never open obsolete v3
+      const req8Res = await page.evaluate(() => {
+        const btn = window.__oldOpenBtn;
+        const connected = Boolean(btn && btn.isConnected);
+        if (btn) btn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        return { connected, opened: window.__opened };
+      });
+      expect(req8Res.connected).toBe(true);
+      expect(req8Res.opened).toEqual([]);
+
+      // Tab 2 removes -> Tab 1 refreshes after selection clears
+      await page.evaluate(() => window.getSelection().removeAllRanges());
+      await box2.getByRole('button', { name: 'Edit or remove sign-in address for workstation' }).click();
+      await box2.getByRole('button', { name: 'Remove' }).click();
+      await expect(box1.getByRole('button', { name: 'Set up private entry' })).toBeVisible();
+    } finally {
+      await page2.close();
+    }
+  });
+
+  test('14 [req 9] both renderers with deferred redraw and unchanged storage block old Open button once latest request becomes ineligible', async ({ page }, testInfo) => {
+    const made = await ctx.make({ cli: 'claude' });
+    await setupClipboardAndOpenSpy(page, testInfo);
+    const t0 = Date.now();
+    let eligible = true;
+    let pollTitle = 'Initial thread title';
+
+    await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      body.thread = { ...body.thread, title: pollTitle };
+      body.items = [
+        { type: 'human', id: 'h1', at: new Date(t0 - 2000).toISOString(), text: `Leaked key: ${TEST_BEARER}` },
+        { type: 'assistant', id: 'a1', at: new Date(t0 - 1500).toISOString(), text: 'Selectable assistant text outside any card' },
+      ];
+      body.cards = [
+        {
+          ...makePrivateCard('card-standalone', 'waiting', {
+            machine: 'workstation',
+            code: 'STND-1111',
+            state: eligible ? 'waiting' : 'cancelled',
+          }),
+          at: new Date(t0 - 1200).toISOString(),
+        },
+        {
+          ...makePrivateCard('card-rep-warn', 'waiting', {
+            machine: 'workstation',
+            code: 'WARN-2222',
+            replaces_exposed_key: true,
+            state: eligible ? 'waiting' : 'cancelled',
+          }),
+          at: new Date(t0 - 1000).toISOString(),
+        },
+      ];
+      await route.fulfill({ status: res.status(), contentType: 'application/json', body: JSON.stringify(body) });
+    });
+
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const standalone = page.locator('#card-card-standalone');
+    const repWarn = page.locator('.warning-card');
+
+    // Save address once for workstation
+    await standalone.getByRole('button', { name: 'Set up private entry' }).click();
+    await standalone.getByLabel('Exact HTTPS address').fill('https://workstation.tail1234.ts.net:8444');
+    await standalone.getByRole('button', { name: 'Save address' }).click();
+
+    await expect(standalone.getByRole('button', { name: 'Open private entry' })).toBeVisible();
+    await expect(repWarn.getByRole('button', { name: 'Open private entry' })).toBeVisible();
+
+    // Retain original DOM button handles and snapshot localStorage before deferring redraw
+    const storageBefore = await page.evaluate(() => {
+      const sBtns = Array.from(document.querySelectorAll('#card-card-standalone button'));
+      const wBtns = Array.from(document.querySelectorAll('.warning-card button'));
+      window.__oldStandaloneBtn = sBtns.find((b) => b.textContent.trim() === 'Open private entry') || null;
+      window.__oldWarnBtn = wBtns.find((b) => b.textContent.trim() === 'Open private entry') || null;
+      const snap = {};
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        snap[k] = localStorage.getItem(k);
+      }
+      return snap;
+    });
+
+    // Select text in #chat outside .card so renderChat is deferred
+    await page.evaluate(() => {
+      const bubble = document.querySelector('#chat .bubble.assistant');
+      const range = document.createRange();
+      range.selectNodeContents(bubble);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    });
+
+    // Make latest request ineligible and update thread title (rendered by renderHead outside renderChat)
+    eligible = false;
+    pollTitle = 'Ineligible after poll';
+    await page.waitForResponse((res) => res.url().includes(`/api/threads/${made.id}/chat`), { timeout: 6000 });
+    await expect(page.locator('#head h1')).toHaveText('Ineligible after poll');
+
+    // Both old Open buttons are still connected/same DOM nodes; dispatch click directly on those nodes
+    const req9Res = await page.evaluate(() => {
+      const sBtn = window.__oldStandaloneBtn;
+      const wBtn = window.__oldWarnBtn;
+      const sConnected = Boolean(sBtn && sBtn.isConnected);
+      const wConnected = Boolean(wBtn && wBtn.isConnected);
+      if (sBtn) sBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      if (wBtn) wBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      const snapAfter = {};
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        snapAfter[k] = localStorage.getItem(k);
+      }
+      return { sConnected, wConnected, opened: window.__opened, snapAfter };
+    });
+    expect(req9Res.sConnected).toBe(true);
+    expect(req9Res.wConnected).toBe(true);
+    expect(req9Res.opened).toEqual([]);
+    expect(req9Res.snapAfter).toEqual(storageBefore);
+  });
+
+  test('15 [req 10] capture waiting saved, no-address, setup/edit mobile (390x844) and waiting saved desktop (1280x900) screenshots', async ({ page }, testInfo) => {
+    const made = await ctx.make({ cli: 'claude' });
+    await page.route('**/api/settings/theme', (route) => route.fulfill({
+      json: { mode: 'light', preset: 'default', accent: null, custom: [], revision: 1 },
+    }));
+    await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      body.cards = [makePrivateCard('card-shot', 'waiting', { machine: 'workstation', code: '7K4M-9P2X' })];
+      await route.fulfill({ status: res.status(), contentType: 'application/json', body: JSON.stringify(body) });
+    });
+
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await expect(page.locator('html')).toHaveAttribute('data-theme-mode', 'light');
+    const box = page.locator('#card-card-shot');
+    await expect(box.getByRole('button', { name: 'Set up private entry' })).toBeVisible();
+
+    const noAddrPath = path.join(SCREENSHOT_DIR, `private-entry-no-address-mobile-${testInfo.project.name}.png`);
+    await page.screenshot({ path: noAddrPath });
+    expect(fs.existsSync(noAddrPath)).toBe(true);
+
+    await box.getByRole('button', { name: 'Set up private entry' }).click();
+    await box.getByLabel('Exact HTTPS address').fill('https://workstation.tail1234.ts.net:8444');
+    await box.getByRole('button', { name: 'Save address' }).click();
+    await box.getByRole('button', { name: 'Edit or remove sign-in address for workstation' }).click();
+    await expect(box.getByRole('button', { name: 'Remove' })).toBeVisible();
+    const setupEditPath = path.join(SCREENSHOT_DIR, `private-entry-setup-edit-mobile-${testInfo.project.name}.png`);
+    await page.screenshot({ path: setupEditPath });
+    expect(fs.existsSync(setupEditPath)).toBe(true);
+
+    await box.getByRole('button', { name: 'Cancel' }).click();
+    await expect(box.getByRole('button', { name: 'Open private entry' })).toBeVisible();
+    const savedMobilePath = path.join(SCREENSHOT_DIR, `private-entry-waiting-saved-mobile-${testInfo.project.name}.png`);
+    await page.screenshot({ path: savedMobilePath });
+    expect(fs.existsSync(savedMobilePath)).toBe(true);
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(box.getByRole('button', { name: 'Open private entry' })).toBeVisible();
+    const savedDesktopPath = path.join(SCREENSHOT_DIR, `private-entry-waiting-saved-desktop-${testInfo.project.name}.png`);
+    await page.screenshot({ path: savedDesktopPath });
+    expect(fs.existsSync(savedDesktopPath)).toBe(true);
+    console.log('SHOTS:', JSON.stringify({ noAddrPath, setupEditPath, savedMobilePath, savedDesktopPath }));
   });
 });

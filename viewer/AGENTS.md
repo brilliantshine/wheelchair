@@ -37,6 +37,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/theme.js` | Shared theme settings (`mode`, `preset`, `accent`, `custom` themes, `revision`), strict validation, revision-checked updates and `GET`/`PUT /settings/theme` routes through the settings file queue. |
 | `pages/background-format.js` | Pure bounded image-container validation and GIF loop normalization shared by hub and local previews. |
 | `pages/credential-guard.js` | Recognized credential patterns shared by browser draft guards and hub ingress validation. |
+| `pages/private-entry.js` | Pure strict HTTPS origin parser and origin-scoped per-machine browser storage helper for private entry enrollment. |
 | `pages/background.js`, `pages/background.css` | Saved appearance renderer, token-scoped local preview ownership, Settings editor and opaque content surfaces; signed-in top-level pages only. |
 | `pages/theme-palette.js` | Pure dual-environment curated theme presets (dark + light), custom theme surface derivation from five core colors, WCAG 2.1 contrast derivation and checks, and spinner SVG generation. |
 | `pages/theme.js` | Synchronous pre-paint theme bootstrap (built-in and custom themes), monotonic revision gate, `localStorage` cache of the full theme including custom themes, OS `prefers-color-scheme` and hub polling sync, and preview token ownership. |

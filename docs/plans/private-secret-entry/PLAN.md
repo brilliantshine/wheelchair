@@ -45,6 +45,8 @@ created: 2026-12-05
 | 24 | Continue the plan review after the twelfth round. | Collin chose Keep going. | user |
 | 25 | Split smoother handoff into the follow-up “Smoother handoff after private key requests.” | Keep the safety check for open codes. Defer tailored handoff reconnect messages and handing off with a status notice queued for an ended lead. | user |
 
+> **Note:** Decision 14's bookmark-only entry requirement is superseded by [private-entry-button](../private-entry-button/PLAN.md) (Decision 4): each browser can save the administrator-verified HTTPS origin per exact machine key to open the private page from the card, keeping the trusted bookmark as a fallback and still requiring the dedicated owner sign-in.
+
 ## Spec
 
 ```mermaid

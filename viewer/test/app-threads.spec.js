@@ -199,8 +199,8 @@ for (const [label, size] of SIZES) {
       await laneVisibility('/tmp/project', 'backlog', true);
       await page.goto(`${ctx.server.url}/app/threads`);
       const titles = () => page.locator('#list li .title').allTextContents();
-      await expect.poll(titles).toEqual(['Fresh one', 'Waiting stub', 'Ready stub', 'Opened stub',
-        'Parent work with a long name that fills the row', 'Old one']);
+      await expect.poll(titles).toEqual(['Fresh one', 'Opened stub', 'Parent work with a long name that fills the row',
+        'Old one', 'Waiting stub', 'Ready stub']);
       const wl = page.locator('#list li', { hasText: 'Waiting stub' });
       await expect(wl).toContainText('stub');
       await expect(wl).toContainText('waiting for Parent work');
@@ -1517,6 +1517,36 @@ test.describe('board lane visibility in threads', () => {
     await openList(page);
     await expect(page.locator('.group-header, .lead-row, #list li.row')).toHaveCount(0);
     await expect(page.locator('#empty')).toHaveText('No threads in shown priority groups.');
+  });
+
+  test('started threads and packages sort above newer unopened Up next stubs', async ({ page }) => {
+    const working = await make('Working work');
+    const idle = await make('Idle work');
+    const parent = await make('Package work');
+    const member = await make('Package member');
+    const stub = await make('Up next stub');
+    for (const [index, thread] of [working, parent, member, idle, stub].entries()) {
+      await ctx.patch(thread.id, t => {
+        t.user_at = t.created_at = `2026-01-0${index + 1}T00:00:00Z`;
+        Object.assign(t.sessions[0], { live: true, ready: true, turn_ended: thread !== working });
+      });
+    }
+    await ctx.patch(idle.id, t => { t.stub = true; }); // Opened stubs have session history.
+    await ctx.patch(member.id, t => { t.package_of = parent.id; t.package_item = 'a'; });
+    await ctx.patch(parent.id, t => {
+      t.package = { items: [{ id: 'a', title: 'Package member', needs: [], thread: member.id }] };
+    });
+    await ctx.patch(stub.id, t => { t.stub = true; t.sessions = []; });
+    await place(project, stub.id, 'up_next');
+
+    await openList(page);
+    const titles = page.locator('#list :is(.row:not(.package-member), .package-header) .title');
+    await expect(titles).toHaveText(['Working work', 'Idle work', 'Package work', 'Up next stub']);
+    await expect(page.locator('.package-member .title')).toHaveText('Package member');
+    await page.locator('#list-sort').selectOption('created');
+    await expect(titles).toHaveText(['Idle work', 'Package work', 'Working work', 'Up next stub']);
+    await page.locator('#list-sort').selectOption('project');
+    await expect(titles).toHaveText(['Idle work', 'Package work', 'Working work', 'Up next stub']);
   });
 
   test('lane toggles show backlog and someday and hide active', async ({ page }) => {
