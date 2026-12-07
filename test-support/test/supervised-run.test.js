@@ -1694,3 +1694,295 @@ test('detached spawn native fallback that unexpectedly starts registers group im
     }
   }
 });
+
+test('detached spawn matches native control for missing shebang, absent cwd, and undefined own PATH', async () => {
+  const root = sandbox();
+  const binDir = path.join(root, 'bin');
+  const workDir = path.join(root, 'work');
+  fs.mkdirSync(binDir, { recursive: true });
+  fs.mkdirSync(workDir, { recursive: true });
+
+  const missingInterpAbs = path.join(binDir, 'missing-interp-abs');
+  fs.writeFileSync(missingInterpAbs, '#!/nonexistent/wc-interp-xyz\necho should-not-run\n', { mode: 0o755 });
+
+  const missingInterpPath = path.join(binDir, 'missing-interp-path');
+  fs.writeFileSync(missingInterpPath, '#!/nonexistent/wc-interp-xyz\necho should-not-run\n', { mode: 0o755 });
+
+  const validShebang = path.join(binDir, 'valid-shebang');
+  fs.writeFileSync(
+    validShebang,
+    '#!/bin/sh\necho "reg=$( [ -f "$WHEELCHAIR_SUPERVISED_REGISTRY/groups/group-$$.json" ] && echo yes || echo no ) arg=$1"\n',
+    { mode: 0o755 }
+  );
+
+  const fileAsCwd = path.join(root, 'not-a-dir');
+  fs.writeFileSync(fileAsCwd, 'x\n', { mode: 0o644 });
+
+  const longShebang = path.join(binDir, 'long-shebang');
+  fs.writeFileSync(longShebang, `#!/${'a'.repeat(300)}/bin/sh\necho ok\n`, { mode: 0o755 });
+
+  const nonUtf8Shebang = path.join(binDir, 'non-utf8-shebang');
+  fs.writeFileSync(nonUtf8Shebang, Buffer.concat([Buffer.from('#!/nonexistent/'), Buffer.from([0xff, 0x0a]), Buffer.from('echo ok\n')]), { mode: 0o755 });
+
+  const probeScript = `
+    const cp = require('node:child_process');
+    const fs = require('node:fs');
+    const path = require('node:path');
+
+    function runProbe(cmd, args, opts) {
+      return new Promise(resolve => {
+        let syncErr = null;
+        let child;
+        try {
+          child = cp.spawn(cmd, args, opts);
+        } catch (err) {
+          syncErr = { code: err.code };
+          resolve({ syncErr });
+          return;
+        }
+        const pidAssigned = Number.isInteger(child.pid) && child.pid > 0;
+        const spawnfile = child.spawnfile;
+        const spawnargs = child.spawnargs;
+        let stdout = '';
+        let stderr = '';
+        let err = null;
+        if (child.stdout) child.stdout.on('data', d => { stdout += d; });
+        if (child.stderr) child.stderr.on('data', d => { stderr += d; });
+        child.on('error', e => {
+          err = {
+            code: e.code,
+            syscall: e.syscall,
+            path: e.path,
+            spawnargs: e.spawnargs,
+          };
+        });
+        child.on('close', (code, signal) => {
+          resolve({ pidAssigned, spawnfile, spawnargs, err, code, signal, stdout: stdout.trim(), stderr: stderr.trim() });
+        });
+      });
+    }
+
+    (async () => {
+      const regDir = process.env.WHEELCHAIR_SUPERVISED_REGISTRY || '';
+      const groupsDir = regDir ? path.join(regDir, 'groups') : '';
+      const nonEnumUndef = { WHEELCHAIR_SUPERVISED_REGISTRY: regDir };
+      Object.defineProperty(nonEnumUndef, 'PATH', { value: undefined, enumerable: false });
+      const inheritedUndef = Object.create({ PATH: undefined });
+      inheritedUndef.WHEELCHAIR_SUPERVISED_REGISTRY = regDir;
+      const getterUndef = { WHEELCHAIR_SUPERVISED_REGISTRY: regDir };
+      Object.defineProperty(getterUndef, 'PATH', { get: () => undefined, enumerable: true });
+
+      const results = {
+        missingInterpAbs: await runProbe(${JSON.stringify(missingInterpAbs)}, ['one value'], { detached: true, stdio: 'pipe' }),
+        missingInterpPath: await runProbe('missing-interp-path', ['one value'], {
+          detached: true,
+          cwd: ${JSON.stringify(workDir)},
+          env: { PATH: ${JSON.stringify(binDir)} },
+          stdio: 'pipe',
+        }),
+        absentCwd: await runProbe('/bin/true', ['one value'], {
+          detached: true,
+          cwd: '/nonexistent/wc-cwd-xyz',
+          stdio: 'pipe',
+        }),
+        fileAsCwd: await runProbe('/bin/true', ['one value'], {
+          detached: true,
+          cwd: ${JSON.stringify(fileAsCwd)},
+          stdio: 'pipe',
+        }),
+        undefOwnPathMissing: await runProbe('wc-missing-cmd-xyz', ['one value'], {
+          detached: true,
+          env: { PATH: undefined },
+          stdio: 'pipe',
+        }),
+        undefOwnPathTrue: await runProbe('true', [], {
+          detached: true,
+          env: { PATH: undefined },
+          stdio: 'pipe',
+        }),
+        longShebang: await runProbe(${JSON.stringify(longShebang)}, [], { detached: true, stdio: 'pipe' }),
+        nonUtf8Shebang: await runProbe(${JSON.stringify(nonUtf8Shebang)}, [], { detached: true, stdio: 'pipe' }),
+        nonUtf8CwdBuf: await runProbe('/bin/true', [], { detached: true, cwd: Buffer.from([0x2f, 0xff]), stdio: 'pipe' }),
+        groupsAfterErrors: groupsDir && fs.existsSync(groupsDir) ? fs.readdirSync(groupsDir).length : 0,
+        validShebang: await runProbe(${JSON.stringify(validShebang)}, ['ok'], {
+          detached: true,
+          env: { PATH: '/bin:/usr/bin', WHEELCHAIR_SUPERVISED_REGISTRY: regDir },
+          stdio: 'pipe',
+        }),
+        nonEnumUndef: await runProbe('true', [], { detached: true, env: nonEnumUndef, stdio: 'pipe' }),
+        inheritedUndef: await runProbe('true', [], { detached: true, env: inheritedUndef, stdio: 'pipe' }),
+        getterUndef: await runProbe('true', [], { detached: true, env: getterUndef, stdio: 'pipe' }),
+      };
+      fs.writeFileSync(process.argv[1], JSON.stringify(results));
+    })();
+  `;
+
+  const nativeOut = path.join(root, 'native.json');
+  const nativeRes = spawnSync(process.execPath, ['-e', probeScript, nativeOut], {
+    env: cleanEnv(root),
+    encoding: 'utf8',
+  });
+  assert.equal(nativeRes.status, 0, nativeRes.stderr);
+
+  const supOut = path.join(root, 'supervised.json');
+  const supRes = spawnSync(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '20000',
+    '--grace-ms', '300',
+    '--label', 'shebang-cwd-undef-path',
+    '--',
+    process.execPath, '-e', probeScript, supOut,
+  ], { env: cleanEnv(root), encoding: 'utf8' });
+  assert.equal(supRes.status, 0, supRes.stderr);
+
+  const nat = JSON.parse(fs.readFileSync(nativeOut, 'utf8'));
+  const sup = JSON.parse(fs.readFileSync(supOut, 'utf8'));
+
+  for (const key of ['missingInterpAbs', 'missingInterpPath', 'absentCwd', 'undefOwnPathMissing']) {
+    assert.deepEqual(sup[key], nat[key], `${key}: supervised result must match native control`);
+    assert.equal(sup[key].pidAssigned, false, `${key}: pid must not be assigned`);
+    assert.equal(sup[key].err.code, 'ENOENT', `${key}: expected ENOENT`);
+  }
+  assert.deepEqual(sup.fileAsCwd, nat.fileAsCwd, 'fileAsCwd must match native synchronous ENOTDIR');
+  assert.equal(sup.groupsAfterErrors, 0, 'native error cases must not register groups');
+
+  assert.equal(sup.undefOwnPathTrue.pidAssigned, true);
+  assert.equal(sup.undefOwnPathTrue.code, 0);
+  assert.equal(sup.validShebang.pidAssigned, true);
+  assert.equal(sup.validShebang.code, 0);
+  assert.equal(sup.validShebang.stdout, 'reg=yes arg=ok');
+  assert.equal(sup.longShebang.pidAssigned, true, 'overlong shebang exceeds bounded header and stays gated');
+  assert.equal(sup.longShebang.err, null);
+  assert.equal(sup.nonUtf8Shebang.pidAssigned, true, 'non-UTF8 shebang stays gated');
+  assert.equal(sup.nonUtf8Shebang.err, null);
+  assert.equal(sup.nonUtf8CwdBuf.pidAssigned, true, 'non-UTF8 cwd Buffer stays gated');
+  assert.equal(sup.nonUtf8CwdBuf.err, null);
+  assert.equal(sup.nonUtf8CwdBuf.code, 0);
+  for (const key of ['nonEnumUndef', 'inheritedUndef', 'getterUndef']) {
+    assert.equal(sup[key].pidAssigned, true, `${key}: expected pid > 0`);
+    assert.equal(sup[key].code, 0, `${key}: expected exit 0`);
+  }
+});
+
+test('detached spawn preserves valid argv0, skips Bash startup hooks, registers before start, and cleans up', async () => {
+  const root = sandbox();
+  const binDir = path.join(root, 'bin');
+  fs.mkdirSync(binDir, { recursive: true });
+  const dashCmd = path.join(binDir, '-dash-cmd');
+  fs.writeFileSync(dashCmd, `#!/bin/sh\necho "ok:$1"\n`, { mode: 0o755 });
+  const bashEnvTrap = path.join(root, 'bash-env-trap.sh');
+  const trapMarker = path.join(root, 'trap-ran');
+  fs.writeFileSync(bashEnvTrap, `echo trapped > ${JSON.stringify(trapMarker)}\n`, { mode: 0o644 });
+
+  const outFile = path.join(root, 'argv0-out.json');
+  const res = spawnSync(process.execPath, [
+    supervisedRunPath,
+    '--timeout-ms', '20000',
+    '--grace-ms', '300',
+    '--label', 'detached-argv0',
+    '--',
+    process.execPath, '-e', `
+      const assert = require('node:assert/strict');
+      const fs = require('node:fs');
+      const path = require('node:path');
+      const { spawn } = require('node:child_process');
+      const regDir = process.env.WHEELCHAIR_SUPERVISED_REGISTRY;
+      const groupsDir = path.join(regDir, 'groups');
+
+      function runSpawn(cmd, args, opts) {
+        return new Promise(resolve => {
+          const child = spawn(cmd, args, opts);
+          const pid = child.pid;
+          let stdout = '';
+          let stderr = '';
+          if (child.stdout) child.stdout.on('data', d => { stdout += d; });
+          if (child.stderr) child.stderr.on('data', d => { stderr += d; });
+          child.on('close', (code, signal) => resolve({ pid, code, signal, stdout: stdout.trim(), stderr: stderr.trim() }));
+        });
+      }
+
+      (async () => {
+        assert.throws(() => spawn(process.execPath, ['-e', ''], { detached: true, argv0: 123 }), { code: 'ERR_INVALID_ARG_TYPE' });
+        assert.throws(() => spawn(process.execPath, ['-e', ''], { detached: true, argv0: 'bad\\0val' }), { code: 'ERR_INVALID_ARG_VALUE' });
+
+        const nodePayload = "const fs=require('fs'),p=require('path');const g=path.join(process.env.WHEELCHAIR_SUPERVISED_REGISTRY,'groups','group-'+process.pid+'.json');console.log(JSON.stringify({argv0:process.argv0,args:process.argv.slice(1),reg:fs.existsSync(g)}));";
+        const customNode = await runSpawn(process.execPath, ['-e', nodePayload, 'arg one', 'arg$two'], {
+          detached: true,
+          argv0: 'wc-fixture-argv0',
+          env: { ...process.env, BASH_ENV: ${JSON.stringify(bashEnvTrap)} },
+          stdio: 'pipe',
+        });
+        const emptyArgv0 = await runSpawn(process.execPath, ['-e', nodePayload, 'x'], {
+          detached: true,
+          argv0: '',
+          stdio: 'pipe',
+        });
+        const nullArgv0 = await runSpawn(process.execPath, ['-e', nodePayload], {
+          detached: true,
+          argv0: null,
+          stdio: 'pipe',
+        });
+        const shellArgv0 = await runSpawn('echo "$0"', [], {
+          detached: true,
+          shell: true,
+          argv0: 'wc-shell-argv0',
+          env: { ...process.env, BASH_ENV: ${JSON.stringify(bashEnvTrap)} },
+          stdio: 'pipe',
+        });
+        const dashArgv0 = await runSpawn('-dash-cmd', ['val'], {
+          detached: true,
+          argv0: 'wc-dash-argv0',
+          env: { ...process.env, PATH: ${JSON.stringify(`${binDir}:/bin:/usr/bin`)} },
+          stdio: 'pipe',
+        });
+
+        // Wait briefly for exit cleanup to unregister finished groups
+        const deadline = Date.now() + 2000;
+        while (fs.existsSync(groupsDir) && fs.readdirSync(groupsDir).length > 0 && Date.now() < deadline) {
+          await new Promise(r => setTimeout(r, 20));
+        }
+        const remainingGroups = fs.existsSync(groupsDir) ? fs.readdirSync(groupsDir) : [];
+
+        fs.writeFileSync(${JSON.stringify(outFile)}, JSON.stringify({
+          customNode,
+          emptyArgv0,
+          nullArgv0,
+          shellArgv0,
+          dashArgv0,
+          remainingGroups,
+        }));
+      })();
+    `,
+  ], { env: cleanEnv(root), encoding: 'utf8' });
+
+  assert.equal(res.status, 0, res.stderr);
+  const obs = JSON.parse(fs.readFileSync(outFile, 'utf8'));
+
+  assert.equal(obs.customNode.code, 0, obs.customNode.stderr);
+  assert.deepEqual(JSON.parse(obs.customNode.stdout), {
+    argv0: 'wc-fixture-argv0',
+    args: ['arg one', 'arg$two'],
+    reg: true,
+  });
+
+  assert.equal(obs.emptyArgv0.code, 0, obs.emptyArgv0.stderr);
+  assert.deepEqual(JSON.parse(obs.emptyArgv0.stdout), {
+    argv0: '',
+    args: ['x'],
+    reg: true,
+  });
+
+  assert.equal(obs.nullArgv0.code, 0, obs.nullArgv0.stderr);
+  assert.deepEqual(JSON.parse(obs.nullArgv0.stdout), {
+    argv0: process.execPath,
+    args: [],
+    reg: true,
+  });
+
+  assert.equal(obs.shellArgv0.code, 0, obs.shellArgv0.stderr);
+  assert.equal(obs.shellArgv0.stdout, 'wc-shell-argv0');
+  assert.equal(obs.dashArgv0.code, 0, obs.dashArgv0.stderr);
+  assert.equal(obs.dashArgv0.stdout, 'ok:val');
+  assert.equal(fs.existsSync(trapMarker), false, 'BASH_ENV startup hook must not run');
+  assert.deepEqual(obs.remainingGroups, [], 'normal exit cleanup must unregister all groups');
+});
