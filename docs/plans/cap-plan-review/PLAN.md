@@ -147,7 +147,7 @@ flowchart TD
 
 | T1 | tricky. Enforce the round budget, changed scope, triage, and capped approval | `protocol/app/lead.md` | Standard (gemini-4-hydrogen) | wc-d133c54fbc52-worker-4 | `git diff --check`, targeted protocol tests, branch scope inspection | in_progress |
 | T2 | tricky. Align reviewer, realism, sub-lead, and PLAN template | `protocol/app/{reviewer,realism,sub-lead}.md`, `protocol/templates/PLAN.md` | Standard (gemini-4-hydrogen) | wc-d133c54fbc52-worker | `git diff --check`, targeted protocol tests, rendered template inspection | done |
-| T3 | tricky. Update the matching guide and add focused protocol tripwires | `docs/guide/{README,review-and-verification}.md`, affected source citations under `docs/guide/`, `viewer/test/protocol-rules.test.js` | Standard (gemini-4-hydrogen) | wc-d133c54fbc52-worker-3 | `node --test viewer/test/protocol-rules.test.js`, `git diff --check` | in_progress |
+| T3 | tricky. Update the matching guide and add focused protocol tripwires | `docs/guide/{README,review-and-verification}.md`, affected source citations under `docs/guide/`, `viewer/test/protocol-rules.test.js` | Standard (gemini-4-hydrogen) | wc-d133c54fbc52-worker-3 | `node --test viewer/test/protocol-rules.test.js`, `git diff --check` | pending |
 
 ## Log
 
@@ -157,3 +157,4 @@ flowchart TD
 - 2026-12-06 — T2 accepted (band: self): compared c6a725b6d with the brief and S1–S4, and reran the protocol tripwires (59 passed) and whitespace check.
 - 2026-12-06 — Integration clarification: one build-check gate covers every verification level, with row-ID evidence for the current build and Skip-specific handling of failed checks.
 - 2026-12-06 — T1 retry after self review: the restart fallback could enter the cap path after a clean eighth round; stale mockup approval, legacy completion, and accepted-build recovery need explicit ordering.
+- 2026-12-06 — T3 retry after self review: first pass used the earlier lead and sub-lead text. Align the source pointers and tripwires with the final branches and explain normal approval after a clean eighth review.
