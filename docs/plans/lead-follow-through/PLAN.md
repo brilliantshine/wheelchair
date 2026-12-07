@@ -832,11 +832,17 @@ Intent review reported no findings.
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | Exact machine submit evidence | machine/service.js, machine submit tests, connector machine halves and contract docs | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-4 | machine service, name guard, Antigravity and structured Stop suites | done |
 | T2 | tricky: Persist confirmed work, integrate accepted boundaries and schedule guarded continuations | viewer/app/sessions.js, follow-through.js, thread-work.js, handoff busy guard, fake-machine submit fixture and related exact-text assertions | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker | app-hub, app-quiet, app-handoff, app-switch, dedicated core fixtures | in_progress |
-| T3 | tricky: Preserve public transcript and export visibility | connector hub halves, viewer/app/chat.js, public view and export projections excluding handoff busy guard, dedicated publication tests | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-3 | app-chat, app-handoff, dedicated publication fixtures | in_progress |
+| T3 | tricky: Preserve public transcript and export visibility | connector hub halves, viewer/app/chat.js, public view and export projections excluding handoff busy guard, dedicated publication tests | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-3 | app-chat, app-handoff, dedicated publication fixtures | done |
 | T4 | tricky: Consent and ordinary restart, card and lead contract | viewer/app/cards.js, card.js, threads.js, follow-through-consent.js, protocol/app, guide and dedicated consent/restart fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-2 | app-hub, app-handoff-restart, protocol-rules, dedicated consent/restart fixtures | in_progress |
 | T5 | Integrate the lanes and verify private projections and the carried checks | Compact polling projection, worker interface integration, guide citations and integrated validation | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | Spec targeted commands, C1–C3, test picker | in_progress |
 
 ## Log
+
+- 2026-12-07 — T3 accepted (band: self): its committed publication and handoff suites passed 122 checks. T5 filtered the compact projection and independently passed 49 publication and polling checks, including a regression that failed before that change.
+- 2026-12-07 — Choice: T3, publication: record a hash before stripping a trusted trailer and retain those hashes so older private turns do not reopen.
+- 2026-12-07 — Choice: T3, rendering: hide unregistered recovery prompts and follow-through tool steps. Treat unknown Send now and continuation visibility as private.
+- 2026-12-07 — Choice: T3, private fields: align with the core queue and sent fields. Filter activity labels and derived polling data along with chat and export.
+- 2026-12-07 — Choice: T5, compact polling: filter live sessions' queue entries and taken-back metadata with the existing projection helpers. Keep original user text.
 
 - 2026-12-07 T3 reported a failing compact projection fixture after delivering the transcript and export code. T5 owns the compact projection and its regression check alongside the merged submit and consent contracts.
 
