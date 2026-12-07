@@ -166,8 +166,10 @@ None.
   Test addition, edit and deletion separately and check the second response in each case.
   Gate file reads at entry and make more than eight reads eligible for admission at once
   across a full scan, polling reconciliation and list-triggered writes, including a
-  save's previous-body read. Assert one combined peak of at most eight and that the
-  extra ready read waits for a slot. In a separate contention check, hold the settings
+  save's previous-body read. Assert one combined peak of at most eight. Fill all eight
+  slots across the paths with spare demand from a path that still has fewer than eight
+  reads running. With its own reads still held, show that the extra read waits until a
+  slot is released by a different path. In a separate contention check, hold the settings
   lock while list-triggered slug or status saves queue for more than eight threads.
   Assert that at most four updates start loading full records before the settings lock
   is released and all updates then finish. Hold four thread locks in another test and
@@ -273,7 +275,7 @@ read peaks across routes, and require all three external-change cases for full s
 
 **Lanes:** Intent (gpt / gpt-6.2-sol), mechanics (gpt / gpt-6.2-sol). Cross-family: no.
 
-**Input:** `87105d40d69d28c9e08106d9a87f52cbad8dd38f`. **State:** reserved.
+**Input:** `87105d40d69d28c9e08106d9a87f52cbad8dd38f`. **Outcome:** clean.
 
 **Changed since Round 4:** Acquire update slots only after the per-thread lock is held.
 Test independent progress while other thread locks are held. Require more than eight
@@ -281,6 +283,7 @@ eligible body reads in the shared read-limit test.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Mechanics | minor | A path-only limiter could block the extra read even when the other paths still have capacity (Spec 4). | upheld | Require admission in one path to wait for a read from a different path to finish. |
 
 ## Prior Work
 
