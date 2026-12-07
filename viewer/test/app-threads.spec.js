@@ -6,7 +6,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { makeTemp } = require('../../test-support/run-dir');
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 const { api, event } = require('./helpers/app');
 
 const SIZES = [
@@ -764,7 +764,7 @@ for (const [label, size] of SIZES) {
       const settlePress = async (press) => {
         const res = await press.res;
         expect(res.ok()).toBe(true);
-        await page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith(`/threads/${id}/chat`));
+        await page.waitForResponse((r) => r.request().method() === 'GET' && isChatPoll(r.url(), id));
         return press.req;
       };
 
@@ -1278,7 +1278,7 @@ test.describe('sign-in waiting line', () => {
     });
 
     let waitingForSignIn = true;
-    await page.route(`**/api/threads/${made.id}/chat*`, async (route) => {
+    await page.route((url) => isChatPoll(url, made.id), async (route) => {
       const { response, json: body } = await fetchUnconditionalChat(route);
       if (body.thread && Array.isArray(body.thread.sessions)) {
         for (const s of body.thread.sessions) {
@@ -1667,7 +1667,7 @@ test.describe('board lane visibility in threads', () => {
     let restartPending = true;
     let restartCanQueue = true;
     let sendNowBlocked = true;
-    await page.route(`**/api/threads/${t.id}/chat*`, async route => {
+    await page.route((url) => isChatPoll(url, t.id), async route => {
       const { response, json: body } = await fetchUnconditionalChat(route);
       body.thread.restart_pending = restartPending;
       body.thread.restart_can_queue = restartCanQueue;

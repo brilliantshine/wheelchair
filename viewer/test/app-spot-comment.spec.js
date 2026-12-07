@@ -4,7 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn } = require('./helpers/app-threads-world');
 const { makeTemp } = require('../../test-support/run-dir');
 
 let ctx;
@@ -161,7 +161,7 @@ test('a spot comment clears as soon as the hub accepts it, even while the chat r
   await page.locator('.spot-text').fill('Accepted comment');
 
   let release; const gate = new Promise((r) => { release = r; });
-  await page.route('**/chat', async (route) => {
+  await page.route(isChatPoll, async (route) => {
     if (route.request().method() === 'GET') { await gate; await route.continue(); }
     else await route.continue();
   });

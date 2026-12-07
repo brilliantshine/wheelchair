@@ -9,7 +9,7 @@ const path = require('node:path');
 const { makeTemp } = require('../../test-support/run-dir');
 const { test, expect } = require('@playwright/test');
 const { api } = require('./helpers/app.js');
-const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn } = require('./helpers/app-threads-world');
 
 const STARFALL = '/home/fake/Projects/starfall';
 const PLAYGROUND = '/home/fake/Projects/playground';
@@ -185,12 +185,12 @@ test.describe('Thread page', () => {
     let release; const gate = new Promise((resolve) => { release = resolve; });
     await page.route(`**/api/threads/${made.id}/verification`, async (route) => { await gate; await route.continue(); });
     // Force unconditional chat reads during the held save so two real stale JSON polls land.
-    await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+    await page.route((url) => isChatPoll(url, made.id), async (route) => {
       const headers = { ...route.request().headers() };
       delete headers['if-none-match'];
       await route.continue({ headers });
     });
-    const isChat = (r) => r.url().endsWith(`/api/threads/${made.id}/chat`);
+    const isChat = (r) => isChatPoll(r.url(), made.id);
     try {
       await control(page).selectOption('full');
       await expect(control(page)).toBeDisabled();

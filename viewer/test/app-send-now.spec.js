@@ -5,7 +5,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn } = require('./helpers/app-threads-world');
 const { api, event } = require('./helpers/app');
 
 const row = (text, uuid = 'input-1') => JSON.stringify({ type: 'user', uuid, origin: { kind: 'human' }, timestamp: new Date().toISOString(), message: { role: 'user', content: text } }) + '\n';
@@ -60,8 +60,8 @@ test('a later identical send remains visible while only the earlier send is in t
   await expect(humans).toHaveText(['same', 'same']);
   await expect(page.locator('#chat .pending')).toHaveCount(0);
   await fs.appendFile(file, row('same'));
-  const chat = await page.waitForResponse((r) => r.url().endsWith('/chat'));
-  expect((await chat.json()).items.filter((item) => item.type === 'human' && item.text === 'same')).toHaveLength(2);
+  const chat = await page.waitForResponse((r) => isChatPoll(r.url()));
+  expect((await chat.json()).page.rows.filter(({ item }) => item?.type === 'human' && item.text === 'same')).toHaveLength(2);
   await expect(humans).toHaveText(['same', 'same']);
 });
 test('a regular composer send already shown by a poll does not get a queued duplicate', async ({ page }) => {

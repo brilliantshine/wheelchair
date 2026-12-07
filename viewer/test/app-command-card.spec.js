@@ -4,7 +4,7 @@
 // tap before Run, every state, the withdrawn card, the press bubble and phone-width scrolling.
 const { test, expect } = require('@playwright/test');
 const { machinePost } = require('./helpers/app.js');
-const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 
 const command = (extra = {}) => ({
   kind: 'command',
@@ -140,7 +140,7 @@ test.describe('run a command cards', () => {
       await json(route, 502, { error: "Couldn't confirm it started on hub: no answer. Try again." });
     });
     let failChat = true;
-    await page.route('**/chat', async (route) => {
+    await page.route(isChatPoll, async (route) => {
       if (failChat) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'chat unavailable' }) });
       await route.continue();
     });
@@ -176,11 +176,11 @@ test.describe('run a command cards', () => {
       const freshSeen = new Promise((r) => { freshReady = r; });
       const freshHeld = new Promise((r) => { releaseFresh = r; });
       let reads = 0;
-      await page.route('**/chat', async (route) => {
-        const response = await route.fetch();
+      await page.route(isChatPoll, async (route) => {
+        const { response, json: chat } = await fetchUnconditionalChat(route);
         if (++reads === 1) { staleReady(); await staleHeld; }
         else if (reads === 2) { freshReady(); await freshHeld; }
-        await route.fulfill({ response });
+        await fulfillChatJson(route, response, chat);
       });
       await staleSeen;
       await card.getByRole('button', { name: 'Run', exact: true }).click();
@@ -341,7 +341,7 @@ test.describe('run a command cards', () => {
   test('failed Stop and failed refresh show error and permit retry', async ({ page }) => {
     const { card } = await running(page);
     await presses(page, (route) => json(route, 502, { error: 'Stop unavailable' }));
-    await page.route('**/chat', (route) => json(route, 500, { error: 'chat unavailable' }));
+    await page.route(isChatPoll, (route) => json(route, 500, { error: 'chat unavailable' }));
     await buttons(card).click();
     await expect(card.locator('.card-error')).toHaveText('Stop unavailable');
     await expect(buttons(card)).toHaveText(['Stop']);
@@ -363,7 +363,7 @@ test.describe('run a command cards', () => {
     const { card, update } = await running(page);
     await presses(page, (route) => json(route, 200, {}));
     let fail = true;
-    await page.route('**/chat', (route) => fail ? json(route, 500, { error: 'chat unavailable' }) : route.continue());
+    await page.route(isChatPoll, (route) => fail ? json(route, 500, { error: 'chat unavailable' }) : route.continue());
     await buttons(card).click();
     await expect(page.locator('body')).toContainText('chat unavailable');
     await expect(card.locator('.sudo-outcome')).toHaveText('Stopping…');
