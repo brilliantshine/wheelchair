@@ -2954,3 +2954,213 @@ test('R4-A: physical gate with real MachineService restart across upgrade preser
     await new Promise((r) => machine.server.close(r));
   }
 });
+
+test('R6-B: real Hub and MachineService restarts clear completion hold on confirmed enrolled stop with no_completion_due and allow one Archive', { timeout: 20000 }, async () => {
+  const { MachineService } = require('../../machine/service.js');
+  const sessionsMod = require('../app/sessions.js');
+  const threadsMod = require('../app/threads.js');
+  const root = makeTempSync('r6b-enrolled-stop-');
+  const machineStateDir = path.join(root, 'machine-state');
+  const hubStateDir = path.join(root, 'hub-state');
+  const cacheRoot = path.join(root, 'cache');
+  const repoDir = path.join(root, 'repo');
+  const secretFile = path.join(root, 'machine-secret');
+  const transcriptPath = path.join(root, 'bound-claude.jsonl');
+  fs.mkdirSync(machineStateDir, { recursive: true });
+  fs.mkdirSync(hubStateDir, { recursive: true });
+  fs.mkdirSync(cacheRoot, { recursive: true });
+  fs.mkdirSync(repoDir, { recursive: true });
+  initRepo(repoDir);
+  fs.writeFileSync(secretFile, 'test-secret\n', { mode: 0o600 });
+  fs.writeFileSync(transcriptPath, '');
+
+  const threadId = 'r6b-enrolled-stop-thread';
+  const leadName = 'wc-r6b-enrolled-lead';
+  const tmuxActions = [];
+  let running = true;
+  let paneText = 'auto mode on\n❯ \n';
+  let lastPasted = '';
+  let archiveCalls = 0;
+
+  const startRealMachine = async (seedSessions = null) => {
+    const port = await freePort();
+    fs.writeFileSync(
+      path.join(machineStateDir, 'machine.json'),
+      JSON.stringify({ secret_file: secretFile, host: '127.0.0.1', port }),
+    );
+    const service = new MachineService({
+      stateDir: machineStateDir,
+      host: '127.0.0.1',
+      port,
+      pasteSettleMs: 0,
+      submitVerifyTimeoutMs: 20,
+      submitVerifyPollMs: 5,
+    });
+    if (seedSessions) {
+      service.sessions = seedSessions;
+      await service.persistSessions();
+    }
+    service.liveTmux = () => new Set(running ? [leadName] : []);
+    service.pane = () => (running ? paneText : '');
+    service.tmux = (args, opts) => {
+      tmuxActions.push({ args, input: opts?.input });
+      if (args[0] === 'load-buffer' && opts?.input !== undefined) {
+        lastPasted = opts.input;
+      } else if (args[0] === 'paste-buffer') {
+        paneText = 'auto mode on\n❯ [Pasted text #1]\n';
+      } else if (args[0] === 'send-keys' && args.includes('Enter')) {
+        paneText = 'Working…\n';
+        fs.appendFileSync(
+          transcriptPath,
+          `${JSON.stringify({ type: 'user', origin: { kind: 'human' }, uuid: 'r6b-turn-1', message: { content: lastPasted } })}\n`,
+        );
+      } else if (args[0] === 'kill-session') {
+        running = false;
+      }
+      return { ok: true, status: 0, stdout: '', stderr: '' };
+    };
+    const origArchive = service.archive.bind(service);
+    service.archive = async (...args) => {
+      archiveCalls++;
+      return origArchive(...args);
+    };
+    await service.listen();
+    return { service, port };
+  };
+
+  let machine = await startRealMachine({
+    [leadName]: {
+      name: leadName,
+      role: 'lead',
+      cli: 'claude',
+      provider: 'claude',
+      status: 'ready',
+      thread_id: threadId,
+      account: 'default-claude',
+      session_instance: 'inst-r6b-1',
+      pane_generation: 1,
+      worktree: repoDir,
+      source_transcript: transcriptPath,
+      cli_session_id: 'claude-r6b-1',
+      turn_active: false,
+    },
+  });
+
+  const writeMachines = (port) => {
+    fs.writeFileSync(
+      path.join(hubStateDir, 'machines.json'),
+      JSON.stringify({
+        hub: { name: 'hub', address: '127.0.0.1', port, secret: 'test-secret' },
+      }, null, 2),
+    );
+  };
+  writeMachines(machine.port);
+  fs.writeFileSync(
+    path.join(hubStateDir, 'settings.json'),
+    JSON.stringify({
+      default_cli: 'claude',
+      style_version: 1,
+      style: { length: 'short', lists: 'when-helpful', terms: 'build-up', never_say: [], text: 'Initial style' },
+      accounts: { claude: [{ id: 'default-claude', label: 'Default' }] },
+      projects: [{ machine: 'hub', path: repoDir, approved: true }],
+    }, null, 2),
+  );
+
+  let hub = new Hub({ stateDir: hubStateDir, cacheRoot, queueRetryInterval: 60_000 });
+  await hub.init();
+  try {
+    await hub.save({
+      id: threadId,
+      title: 'R6-B enrolled stop thread',
+      machine: 'hub',
+      project: repoDir,
+      worktree: repoDir,
+      repo: repoDir,
+      branch: 'main',
+      cli: 'claude',
+      provider: 'claude',
+      sessions: [{
+        name: leadName,
+        role: 'lead',
+        cli: 'claude',
+        provider: 'claude',
+        account: 'default-claude',
+        session_instance: 'inst-r6b-1',
+        pane_generation: 1,
+        live: true,
+        ready: true,
+        status: 'ready',
+        turn_ended: true,
+        queue: [],
+      }],
+      queues: { [leadName]: [] },
+      sent: [],
+      cards: [],
+    });
+
+    await hub.withThread(threadId, async () => {
+      const t = await hub.thread(threadId);
+      await hub.enqueue(t, leadName, 'Deliver once before stop', 'user');
+    });
+
+    const afterSend = await hub.thread(threadId);
+    assert.equal(tmuxActions.filter((a) => a.args[0] === 'paste-buffer').length, 1);
+    assert.equal(tmuxActions.filter((a) => a.args[0] === 'send-keys' && a.args.includes('Enter')).length, 1);
+    assert.equal((afterSend.sent || []).length, 1);
+    const submitId = afterSend.sent[0].submit_id;
+    const queueId = afterSend.sent[0].queue_id;
+    assert.ok(submitId, 'expected original submit_id');
+    assert.ok(queueId, 'expected original queue_id');
+    assert.equal(afterSend.sessions[0].active_completion_hold?.submit_id, submitId);
+
+    // Archive before confirmed stop must be refused with zero cleanup calls.
+    await assert.rejects(
+      () => hub.withThread(threadId, () => threadsMod.archive(hub, threadId)),
+      (err) => err && err.status === 409,
+    );
+    assert.equal(archiveCalls, 0, 'zero cleanup before confirmed stop');
+
+    // Confirmed physical stop sets durable no_completion_due: true.
+    await hub.withThread(threadId, async () => {
+      const t = await hub.thread(threadId);
+      await sessionsMod.stopManagedSession(hub, t, t.sessions[0]);
+    });
+    assert.equal(running, false);
+    assert.equal(machine.service.sessionList().find((r) => r.name === leadName).running, false);
+
+    // Restart both MachineService and Hub from disk.
+    await new Promise((r) => machine.service.server.close(r));
+    hub.close();
+
+    machine = await startRealMachine();
+    writeMachines(machine.port);
+    hub = new Hub({ stateDir: hubStateDir, cacheRoot, queueRetryInterval: 60_000 });
+    await hub.init();
+
+    const receiptRes = await hub.client.call(
+      'hub',
+      `/v1/lead-input/${encodeURIComponent(leadName)}/receipts/${encodeURIComponent(submitId)}`,
+      'GET',
+    );
+    assert.equal(receiptRes.disposition, 'accepted');
+    assert.equal(receiptRes.turn_state, 'ended');
+    assert.equal(receiptRes.no_completion_due, true);
+
+    await hub.retryQueues();
+    const afterReconcile = await hub.thread(threadId);
+    assert.equal(afterReconcile.sessions[0].active_completion_hold, undefined, 'Hub must retire completion hold after confirmed terminal stop');
+
+    await hub.withThread(threadId, () => threadsMod.archive(hub, threadId));
+    assert.equal(archiveCalls, 1, 'exactly one Archive cleanup call after confirmed stop');
+    const archivedThread = await hub.thread(threadId);
+    assert.ok(archivedThread.archived_at, 'thread marked archived');
+    assert.equal(tmuxActions.filter((a) => a.args[0] === 'paste-buffer').length, 1);
+    assert.equal(tmuxActions.filter((a) => a.args[0] === 'send-keys' && a.args.includes('Enter')).length, 1);
+    assert.equal((archivedThread.sent || []).length, 1);
+    assert.equal(archivedThread.sent[0].submit_id, submitId);
+    assert.equal(archivedThread.sent[0].queue_id, queueId);
+  } finally {
+    hub.close();
+    await new Promise((r) => machine.service.server.close(r));
+  }
+});

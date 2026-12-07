@@ -63,7 +63,7 @@ function isProviderLocalCommand(session, adapter, text) {
 }
 
 function formatReceipt(session, id, rec, defaultAcct) {
-  return {
+  const formatted = {
     protocol: 1,
     id,
     disposition: rec ? rec.disposition : 'absent',
@@ -77,6 +77,15 @@ function formatReceipt(session, id, rec, defaultAcct) {
     reason: rec?.reason ?? null,
     permanent: Boolean(rec?.permanent),
   };
+  if (
+    rec?.disposition === 'accepted'
+    && rec.turn_state === 'ended'
+    && rec.no_completion_due === true
+    && !rec.completion
+  ) {
+    formatted.no_completion_due = true;
+  }
+  return formatted;
 }
 
 function hasUnsettledLeadInput(session) {
