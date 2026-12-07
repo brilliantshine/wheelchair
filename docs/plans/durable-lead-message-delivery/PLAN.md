@@ -807,9 +807,9 @@ flowchart TD
 | R2-F | tricky — Preserve the legacy step flush arguments | machine/service.js step flush call | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-28 | machine/test/steps-turn-end.test.js | done |
 | R2-G | tricky — Explain Antigravity Send now under terminal guards | docs/guide/threads.md | Standard / gpt-6.1-terra | wc-270b86cb6061-worker-26 | guide source check | done |
 | R3-A | tricky — Keep unpinned private notice replay compatible | viewer/app/lead-recovery.js | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-30 | private notice, legacy switch and recovery gates | done |
-| R3-B | tricky — Stop Send now from skipping an unresolved legacy input | viewer/app/sessions.js Send now admission and Hub fixture | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-31 | exact POST and queue order plus enrolled Send now browser cases | in_progress |
-| R3-C | tricky — Preserve legacy rendered payload and delivered style | viewer/app/sessions.js legacy reservation and Hub restart fixture | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-32 | exact original payload and stable sent row after lost acknowledgment | in_progress |
-| R3-D | tricky — Hold Archive until an acknowledged legacy turn settles | viewer/app/sessions.js, viewer/app/lead-input.js and Archive fixture | Standard / gpt-6.1-terra | wc-270b86cb6061-worker-33 | Archive is refused before effects until matching completion | in_progress |
+| R3-B | tricky — Stop Send now from skipping an unresolved legacy input | viewer/app/sessions.js Send now admission and Hub fixture | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-31 | exact POST and queue order plus enrolled Send now browser cases | done |
+| R3-C | tricky — Preserve legacy rendered payload and delivered style | viewer/app/sessions.js legacy reservation and Hub restart fixture | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-32 | exact original payload and stable sent row after lost acknowledgment | done |
+| R3-D | tricky — Hold Archive until an acknowledged legacy turn settles | viewer/app/sessions.js, viewer/app/lead-input.js and Archive fixture | Standard / gpt-6.1-terra | wc-270b86cb6061-worker-33 | Archive is refused before effects until matching completion | done |
 
 ## Log
 
@@ -907,3 +907,9 @@ flowchart TD
 - 2026-12-06 — Both verifiers checked `ea9564ff7`. All seven second-remediation checks and the required counted restart and replay checks passed. REMEDIATION-3.md records the distinct private notice compatibility, mixed-version Send now, history style, and legacy completion admission findings.
 - 2026-12-06 — R3-A accepted (band: self) at `239a86d90`. All 91 private notice, durable Hub delivery, switch and live restart checks passed independently.
 - 2026-12-06 — Choice: R3-A, old preassigned notice: on an explicit unknown original receipt, leave its ID intact and allow existing protected-recovery progress. Scope the exception to that caller so periodic lookup and pinned or ambiguous receipts remain conservative.
+- 2026-12-06 — R3-B accepted (band: self) at `ce0c637cd`. Focused legacy queue cases and all seven browser Send now cases passed. A first insertion stays after the pinned lost-ack entry, and an idle legacy Send now uses ordinary dispatch.
+- 2026-12-06 — Choice: R3-B, same-lead order: treat existing pinned enrolled and legacy entries as the dispatch barrier. Keep the reserved legacy head on its existing intent and preserve guarded enrolled Send now.
+- 2026-12-06 — R3-C accepted (band: self) at `b40dbc939`. Real Hub restart retained one original legacy POST and one exact sent row, with its original rendered text, stable queue ID and delivered style.
+- 2026-12-06 — Choice: R3-C, payload evidence: persist private legacy text and version before writing. Use matching managed retry evidence when available, and await positive original lookup when a legacy pin lacks a saved rendered payload.
+- 2026-12-06 — R3-D accepted (band: self) at `01d734a89` with integration fixture and compaction follow-ups. The 122-case integrated gate, eight focused legacy and restart cases, 74-case compaction/order gate and three existing hub checks passed.
+- 2026-12-06 — Choice: R3-D, accepted legacy completion: retain a private per-lead hold for the positively acknowledged turn. Check available original submit, pane and sequence evidence, hold across Hub restart, and settle before allowing Archive or checking existing runtime compaction. Two private notice fixtures and the old submit-ID fixture now advance via a real completion event.
