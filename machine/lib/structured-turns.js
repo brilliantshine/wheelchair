@@ -115,8 +115,11 @@ async function prepareStructuredCompletion(service, session, evidence, {
     ...(managed ? { generation: managed.generation } : {}),
     ...(submission ? { submission } : {}),
   };
+  if (samePane && session.status !== 'switching' && !session.codex_thread_id) {
+    session.codex_thread_id = evidence.session_id;
+    session.source_transcript = evidence.file || session.source_transcript;
+  }
   if (owns) {
-    if (!session.codex_thread_id) session.codex_thread_id = evidence.session_id;
     session.source_transcript = evidence.file || session.source_transcript;
     session.usage_offset = Math.max(session.usage_offset || 0, evidence.terminal_offset || 0);
     if (reading && (!session.last_reading?.at || Date.parse(reading.at) >= Date.parse(session.last_reading.at))) session.last_reading = reading;
@@ -210,7 +213,9 @@ async function pollStructuredHooks(service, adapters, defaultAccount) {
     await Promise.all(Object.values(service.sessions).map(async session => {
       const adapter = adapters[session.cli];
       if (!adapter?.verifyStructuredStop || (!session.structured_stops && !session.structured_completions)) return;
-      await service.withHookLock(session.name, async () => {
+      // A submit records its transcript boundary before deferred Stop can claim active state.
+      if (service.submitting?.has(session.name) || service.submitQueues?.has(session.name)) return;
+      await service.withSessionLock(session.name, () => service.withHookLock(session.name, async () => {
         const pending = Object.entries(session.structured_stops || {});
         const offset = pending.length ? (service.structuredOffsets.get(session.name) || 0) % pending.length : 0;
         service.structuredOffsets.set(session.name, offset + OBSERVATIONS_PER_PANE);
@@ -242,7 +247,7 @@ async function pollStructuredHooks(service, adapters, defaultAccount) {
           entry.staged = true;
           try { await service.persistSessions(); } catch (error) { entry.staged = false; throw error; }
         }
-      }).catch(() => service.log('structured completion processing failed'));
+      })).catch(() => service.log('structured completion processing failed'));
     }));
   } finally {
     service.structuredHooksPolling = false;
