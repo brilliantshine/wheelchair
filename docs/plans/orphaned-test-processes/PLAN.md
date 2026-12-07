@@ -179,7 +179,6 @@ node test-support/check-browser-cleanup.js
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-
 | T1 | Build supervisor and durable fixture ownership (tricky) | Supervisor core, run-dir, their tests | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker | Supervisor and run-dir raw and supervised tests | done |
 | T2 | Supervise suite entry points and preserve full-run lock (tricky) | Suite wrappers, picker, runner tests, macOS CI, verification docs | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-2 | Full-run, picker, concurrency, standalone machine and viewer | done |
 | T3 | Bound fixture synchronization and HTTP teardown (tricky) | Service and HTTP fixture tests, viewer server helper | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-3 | Reported machine and viewer files singly and in groups | done |
@@ -190,7 +189,7 @@ node test-support/check-browser-cleanup.js
 | R3-entry | Preserve fork registration and short isolated pane paths (tricky) | Fork preload, portable pane fixture and verification pointers | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-8 | Filtered fork, deep TMPDIR and runner checks | done |
 | R4-fork | Handle native fork overloads and preload ordering (tricky) | Detached fork preload and supervisor tests | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-9 | Filtered fork forms, proc and forced-ps backend and runner tests | done |
 | R4-fixtures | Keep verifier bus and timeout fixtures isolated (tricky) | Verifier pane and affected machine/browser tests | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-10 | Deep TMPDIR pane, service and browser checks | done |
-| R5-read | Bound the intentional large project scan (tricky) | Project lead read fixture | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-11 | Focused and full project-lead test file | in_progress |
+| R5-read | Bound the intentional large project scan (tricky) | Project lead read fixture | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-11 | Focused and full project-lead test file | done |
 | R5-spawn | Preserve native startup errors and bound Try fixture (tricky) | Detached spawn preload and Try test | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-12 | Five affected machine files and ownership regressions | in_progress |
 | R5-budget | Reconcile machine deadline with measured full workload | Runner, picker and portable group capture | gpt-6.2-sol integration | — | Ownership and entry-point tests | in_progress |
 
@@ -228,3 +227,5 @@ node test-support/check-browser-cleanup.js
 - 2026-12-06 — Choice: R4-fixtures, test teardown: point tmux at unreachable fixture paths for both D-Bus addresses, use a 1.5 s usage fixture deadline with atomic readiness, and unroute the verdict fixture before closing its server.
 - 2026-12-06 — Verification 5 passed all Spec validation and reported standalone files on 9f13947f4, and the browser and pane probes. Accepted one rare path involving conflicting injected process identity backends.
 - 2026-12-06 — Full run on 9f13947f4 found a viewer large-read timeout, machine spawn-error regressions, a Try fixture timeout classification failure, and the machine suite deadline. The browser arrow timed out at its known comparison-commit case.
+- 2026-12-06 — R5-read accepted (band: self): the worker passed all 101 project-lead tests. The starter independently passed the isolated large project-read case in 45.4 seconds.
+- 2026-12-06 — Choice: R5-read, fixture budget: give this 25,000-row request 120 seconds and observe its early rejection and final cancellation. Keep the short shared deadline and the responsiveness assertion.
