@@ -7,6 +7,7 @@ const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
 const projectLead = require('./project-lead.js');
 const usage = require('./usage.js');
 const balancer = require('./balancer.js');
+const leadInput = require('./lead-input.js');
 
 const FALLBACK_WAIT_MS = 3_600_000;
 const NEEDS_TITLE = 'Model recovery paused';
@@ -414,50 +415,27 @@ async function reconcileQueuedSubmits(hub, thread, target) {
   }
   let changed = false;
   let unresolved = false;
-  const remaining = [];
   for (let i = 0; i < target.queue.length; i++) {
     const entry = target.queue[i];
-    if (!entry.submit_id || entry._lead_input?.protocol === 'enrolled' || entry._lead_input?.protocol === 'legacy') {
-      remaining.push(entry);
+    if (!entry.submit_id || entry.source === 'consultation') {
       continue;
     }
-    const sub = await querySubmission(hub, thread, target, entry.submit_id);
-    if (!sub) {
-      // Transport error: keep entry in queue with its submit_id intact and block launch/release.
+    if (entry._lead_input?.protocol === 'enrolled') {
+      if (leadInput.hasUnresolvedEntryReceipt(entry)) {
+        unresolved = true;
+        break;
+      }
+      continue;
+    }
+    const res = await reconcileLegacySubmit(hub, thread, target, entry, {
+      allowUnknownClear: entry._lead_input?.protocol !== 'legacy',
+    });
+    if (res.changed) changed = true;
+    if (target.queue[i] !== entry) i--;
+    if (res.unresolved) {
       unresolved = true;
-      remaining.push(...target.queue.slice(i));
       break;
     }
-    if (sub.state === 'unknown') {
-      // The machine did not report acceptance. Private notices keep their persisted ID for replay.
-      if (!entry.private_secret_notice) {
-        delete entry.submit_id;
-        changed = true;
-      }
-      remaining.push(entry);
-      continue;
-    }
-    if (sub.state === 'running' || sub.state === 'done' || sub.state === 'aborted') {
-      markSubmittedSent(thread, target, entry);
-      changed = true;
-      if (sub.state === 'running') {
-        target.active_submit_id = entry.submit_id;
-        target.turn_ended = false;
-      } else {
-        if (target.active_submit_id === entry.submit_id) delete target.active_submit_id;
-        target.turn_ended = true;
-        target.turn_ended_at ||= new Date().toISOString();
-      }
-      continue;
-    }
-    unresolved = true;
-    remaining.push(...target.queue.slice(i));
-    break;
-  }
-  if (changed) {
-    target.queue = remaining;
-    thread.queues ||= {};
-    thread.queues[target.name] = remaining;
   }
   return { changed, unresolved };
 }
@@ -683,7 +661,7 @@ async function tick(hub, thread, target, helpers = {}) {
   }
 
   // Wait for any newer running turn or unsettled completion hold to finish before dispatching a new respawn.
-  if (target.active_submit_id || target.active_completion_hold || target.turn_ended === false) {
+  if (target.active_submit_id || leadInput.hasUnsettledCompletionHold(thread, target) || target.turn_ended === false) {
     if (changed) await hub.save(thread);
     return false;
   }
