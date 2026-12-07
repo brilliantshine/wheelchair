@@ -567,6 +567,20 @@ test('Antigravity active same-turn acceptance, unread prior completion before Se
   }
 });
 
+test('Antigravity does not accept a matching input with a conflicting steering target', async () => {
+  const root = await makeTemp('wc-send-now-agy-conflict-');
+  const file = path.join(root, 'conversation.jsonl');
+  fs.writeFileSync(file, `${JSON.stringify({ type: 'USER_INPUT', content: 'Start work' })}\n`);
+  const session = { source_transcript: file, agy_conversation_id: 'bound-conversation', account: 'default-agy' };
+  const boundary = agy.leadInputBoundary(session);
+  fs.appendFileSync(file, `${JSON.stringify({ type: 'USER_INPUT', content: 'Steer', steering: true, target_turn_id: 'another-turn' })}\n`);
+
+  const evidence = agy.leadInputEvidence(session, {
+    id: 'steering-input', intent: 'send_now', intended_turn_id: 'agy:bound-conversation:0', text: 'Steer', boundary,
+  }, agyWorkingPane);
+  assert.equal(evidence.disposition, 'pending');
+});
+
 test('Claude leadInputTurn compares row indices in res.rows space when metadata/assistant precede original and same-run steer follows', async () => {
   const root = await makeTemp('wc-claude-row-coord-');
   const acctDir = path.join(root, 'claude-acct');
