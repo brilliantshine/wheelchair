@@ -2038,3 +2038,89 @@ test('chat cache bounds variants and invalidates all variants for a thread', () 
   assert.equal(cache.isTokenCurrent('t\0pending', pending), false);
   cache.endRead(pending);
 });
+
+test('synthetic long thread measures legacy identity, compact identity and actual gzip transfer', async (t) => {
+  const http = require('node:http');
+  const { gunzipSync } = require('node:zlib');
+  const { startWorld } = require('./helpers/app-threads-world.js');
+  const world = await startWorld();
+  t.after(() => world.close());
+  const thread = await world.make({ cli: 'claude' });
+  const stamp = (second) => new Date(Date.UTC(2026, 0, 1) + second * 1000).toISOString();
+  const oldLead = { ...world.lead(thread.id), name: `wc-${thread.id}-lead-old`, live: false, end_reason: 'stopped' };
+  const history = (start, count) => Array.from({ length: count }, (_, n) => [
+    { type: 'file-history-snapshot', text: 'synthetic kept input, not a displayed transcript row '.repeat(1215) },
+    { type: 'user', origin: { kind: 'human' }, timestamp: stamp(start + 2 * n), message: { content: `Synthetic prompt ${start + n}` } },
+    { type: 'assistant', timestamp: stamp(start + 2 * n + 1), message: { content: [{ type: 'text', text: `Synthetic reply ${start + n} ` + 'Detailed fixture text. '.repeat(42) }] } },
+  ]).flat().map((row) => JSON.stringify(row) + '\n').join('');
+  const oldTranscript = history(1900, 116);
+  const recentTranscript = history(5000, 116);
+  world.machine.sessions.set(oldLead.name, { ...oldLead, transcript: oldTranscript, transcriptGeneration: 'old-fixture' });
+  Object.assign(world.machine.sessions.get(world.lead(thread.id).name), { transcript: recentTranscript, transcriptGeneration: 'recent-fixture' });
+  await world.patch(thread.id, (state) => {
+    state.sessions.unshift(oldLead);
+    for (let n = 0; n < 195; n++) state.sessions.push({ name: `wc-${thread.id}-worker-${n + 1}`, role: 'worker', live: false, status: 'stopped' });
+    state.cards.push(...Array.from({ length: 642 }, (_, n) => ({
+      id: `fixture-card-${n}`, kind: 'progress', at: stamp(n), summary: 'Historical card data. '.repeat(40),
+      stage: 'build', done: 1, total: 1, machines: ['hub'],
+    })));
+    state.sent = Array.from({ length: 345 }, (_, n) => ({
+      submit_id: `fixture-send-${n}`, source: 'user', at: stamp(n + 800),
+      text: 'Durable user history. '.repeat(110) + n,
+    }));
+  });
+  const fixtureBytes = Buffer.byteLength(oldTranscript) + Buffer.byteLength(recentTranscript);
+  assert.ok(fixtureBytes >= 14_800_000 && fixtureBytes < 16_000_000, `unexpected fixture size: ${fixtureBytes}`);
+
+  // Direct fixture writes enter the snapshot cache after the external-writer settle window.
+  await require('node:timers/promises').setTimeout(2100);
+
+  const request = (compact, acceptEncoding, etag) => new Promise((resolve, reject) => {
+    const url = new URL(`${world.server.url}/api/threads/${thread.id}/chat`);
+    url.searchParams.set('token', world.server.token);
+    if (compact) url.searchParams.set('compact', '1');
+    const headers = { 'accept-encoding': acceptEncoding };
+    if (etag) headers['if-none-match'] = etag;
+    const req = http.get(url, { headers }, (response) => {
+      const chunks = [];
+      response.on('data', (chunk) => chunks.push(chunk));
+      response.on('error', reject);
+      response.on('end', () => resolve({ status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks) }));
+    });
+    req.on('error', reject);
+    req.setTimeout(15_000, () => req.destroy(new Error('chat fixture timed out')));
+  });
+  const legacy = await request(false, 'identity');
+  const compact = await request(true, 'gzip;q=0, *;q=1');
+  const gzip = await request(true, 'gzip');
+  t.diagnostic(`Synthetic kept history ${fixtureBytes} B. Legacy identity ${legacy.body.length} B. Compact identity ${compact.body.length} B. Compact gzip on wire ${gzip.body.length} B.`);
+  assert.equal(legacy.status, 200);
+  assert.equal(compact.status, 200);
+  assert.equal(gzip.status, 200);
+  assert.deepEqual(gunzipSync(gzip.body), compact.body);
+  assert.match(gzip.headers.vary, /accept-encoding/i);
+  assert.equal(gzip.headers['content-encoding'], 'gzip');
+  assert.equal(compact.headers['content-encoding'], undefined);
+  assert.equal(new Set([legacy.headers.etag, compact.headers.etag, gzip.headers.etag]).size, 3);
+  const old = JSON.parse(legacy.body), recent = JSON.parse(compact.body);
+  assert.equal(old.thread.cards.length, 642);
+  assert.equal(old.thread.sent.length, 345);
+  assert.equal(old.thread.sessions.length, 197);
+  assert.equal(recent.thread.sessions.length, 2);
+  assert.equal(recent.page.rows.length, 50);
+  assert.equal(recent.thread.sent, undefined);
+  assert.equal(recent.thread.cards, undefined);
+  assert.equal(recent.notice_revision, undefined);
+  assert.ok(compact.body.length < legacy.body.length / 4);
+  assert.ok(gzip.body.length < compact.body.length);
+
+  const gzip304 = await request(true, 'gzip', gzip.headers.etag);
+  const identity304 = await request(true, 'identity', compact.headers.etag);
+  for (const response of [gzip304, identity304]) {
+    assert.equal(response.status, 304);
+    assert.equal(response.body.length, 0);
+    assert.match(response.headers.vary, /accept-encoding/i);
+  }
+  assert.equal((await request(true, 'gzip', compact.headers.etag)).status, 200);
+  assert.equal((await request(true, 'identity', legacy.headers.etag)).status, 200);
+});
