@@ -126,7 +126,7 @@ Keep application changes in the viewer. Update its router and API contract where
 | R4 | Require transcript proof after a failed machine check | Viewer chat and server tests | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-15 | Spec 3 Node suites | done |
 | R5 | Restore Send now controls after an unchanged refresh | Thread page and browser tests | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-16 | Approved browser pair and Send now tests | done |
 | R6 | Reconcile source references after R4 and R5 | Guide Source lines | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-17 | Source check and name guard | done |
-| R7 | Avoid duplicate sent bubble when the transcript arrives first | Thread page and focused browser regression | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-18 | Approved browser pair and Send now tests | in_progress |
+| R7 | Avoid duplicate sent bubble when the transcript arrives first | Thread page and focused browser regression | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-18 | Approved browser pair and Send now tests | done |
 | R8 | Cite attachment recovery and verify final guide anchors | Guide Source lines after R7 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-19 | Source check and name guard | in_progress |
 
 ## Log
@@ -180,3 +180,7 @@ Keep application changes in the viewer. Update its router and API contract where
 - 2026-12-06 — Choice: R5, browser fixture: add the direct failure case to the two-browser chat stability suite and retain the existing optimistic-send coverage.
 - 2026-12-06 — R6 accepted (band: scout): 016ffd693 remapped 55 equivalent Source anchors and checked the relocated queue note at viewer/pages/thread.js:3101–3103. Final authored diff was guide-only. Both independently rerun name-guard checks passed.
 - 2026-12-06 — Verification 3 confirmed both round 2 fixes. It found a separate successful Send now ordering regression and one attachment recovery citation on 5aa39fb49. All approved validation commands passed, with Spec 2 rerun after a fixture port collision. See REMEDIATION-3.md.
+- 2026-12-06 — R7 accepted (band: scout): Final app candidate f4c7d54d5 passed all 100 independently rerun browser cases and six Send now cases. The subsequent fixture-only change 3cecb028d passed both focused browser reruns and preserves the same validator assertions.
+- 2026-12-06 — Choice: R7, Send now: register the queued occurrence before submitting and reconcile with already applied human occurrences before showing an optimistic sent bubble.
+- 2026-12-06 — Choice: R7, queue matching: use queued timestamp when ID is unavailable before the existing text fallback.
+- 2026-12-06 — Choice: R7, popup verification fixture: use sampled payload shapes for deliberately held and synthetic responses, keeping every conditional assertion without repeated upstream fixture requests.
