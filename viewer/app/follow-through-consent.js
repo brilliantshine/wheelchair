@@ -11,7 +11,7 @@ const followThrough = require('./follow-through.js');
 const findCard = (thread, id) => (thread.cards || []).find((item) => item.id === id);
 const cardOpen = (card) => Boolean(card && !card.answered && !card.retracted_at && !card.replaced);
 
-// A whole message that only says yes. Anything naming its own subject is a distinct request.
+// Bind affirmative and referential replies while an offer is open; possible consent must be clarified.
 const GENERIC_YES = /^(?:(?:yes|yeah|yep|yup|y|ok|okay|sure|please|thanks|thank you|go ahead|go for it|do it|do that|do so|fix it|fix that|plan it|plan the fix|open a follow[ -]?up|open the follow[ -]?up|sounds good|looks good|lgtm|proceed|approved|agreed|lets do it|lets do that)(?: |$))+$/;
 const words = (text) => String(text).replace(/^\s*\[wc:(?:assistant|project-lead)\]/, '').toLowerCase()
   .replace(/['\u2019]/g, '').replace(/[.,!;:\s]+/g, ' ').trim();
@@ -23,8 +23,12 @@ function associate(thread, target, entry) {
   const card = [...(thread.cards || [])].reverse().find((item) => cardOpen(item) && entryFor(thread, item.id));
   if (!card) return;
   const said = words(entry.text);
-  const { actions } = entryFor(thread, card.id).offer;
-  if (!GENERIC_YES.test(said) && !card.options.some((option) => actions[option.id] !== 'none' && words(option.label) === said)) return;
+  const { request, offer: { actions } } = entryFor(thread, card.id);
+  const affirmative = /^(?:yes|yeah|yep|yup|y|ok|okay|sure|agreed|approved)\b/.test(said);
+  const referential = /\b(?:you (?:just )?asked|that (?:one|issue|problem|fix|change)|the (?:one|issue|problem|fix|change) (?:you|we)|(?:fix|change|plan|do) (?:it|that))\b/.test(said);
+  const subject = words(request.text).split(' ').filter((word) => word.length > 3 && !['that', 'this', 'with', 'looks', 'please', 'about', 'would', 'could', 'should'].includes(word));
+  const related = /\b(?:fix|change|plan|address|resolve)\b/.test(said) && subject.some((word) => said.split(' ').includes(word));
+  if (!GENERIC_YES.test(said) && !affirmative && !referential && !related && !card.options.some((option) => actions[option.id] !== 'none' && words(option.label) === said)) return;
   entry.follow = { ...entry.follow, answers: card.id };
 }
 
@@ -230,16 +234,31 @@ async function startWorkflow(hub, thread, session, record, action, proof) {
   };
 }
 
+// A head already accepted as evidence, including through a linked Done, belongs to that decision.
+function headClaimed(thread, record, head) {
+  return (thread.follow_through || []).some((other) => other !== record && (other.evidence?.head === head
+    || (other.workflow?.cards || []).some((id) => findCard(thread, id)?.head === head)));
+}
+
 // Evidence that the recorded action was entered, from after its starting state.
 async function enterWorkflow(hub, thread, record, input) {
   const workflow = record.workflow;
-  if (input.card && found(thread, workflow).some((card) => card.id === input.card)) return { card: input.card };
+  if (input.card) {
+    const card = found(thread, workflow).find((item) => item.id === input.card);
+    if (card) {
+      if (workflow.action === 'fix' && card.head && headClaimed(thread, record, card.head)) throw appError(422, 'that head already belongs to another decision');
+      return { card: input.card };
+    }
+  }
   if (workflow.action === 'plan' && !workflow.start.slug) {
     const slug = await planSlug(hub, thread);
     if (slug) return { slug };
   }
   if (workflow.action === 'fix' && input.head) {
     if (workflow.start.prs.some((pr) => pr.head === input.head)) throw appError(422, 'that commit was there before this decision');
+    const shared = (thread.follow_through || []).some((other) => other !== record && other.workflow?.action === 'fix'
+      && other.workflow.start.prs.some((pr) => workflow.start.prs.some((start) => start.url === pr.url && start.head === pr.head)));
+    if (shared || headClaimed(thread, record, input.head)) throw appError(422, 'this head may belong to another decision; use a decision-linked Done card');
     if ((await lookupPrs(thread)).some((pr) => pr.head === input.head)) return { head: input.head };
   }
   throw appError(422, 'no evidence from after this decision shows that step; leave the work open or ask the user');
@@ -310,7 +329,7 @@ function restartState(thread) {
 const CONSENT_POLICY = [
   'Disposition card: {"kind":"disposition","id","proof","outcome": answered (plus "reply") | done (plus "card" or "head") | waiting (plus "card" or "agent") | working | stopped}.',
   'To offer a change, post a question card with "consent": {"record": id, "proof", "actions": {option id: plan|fix|follow-up|none}}, including a Leave it option mapped to none. Only a clear yes authorizes that action; a different action needs a new card.',
-  'An answer typed in chat to such a card: post resolve with "card", "note", "record": this id, "proof" (required) and "choice": option id. You are authorized only if it is accepted; if it is refused, honor the outcome it names and change nothing.',
+  'Treat ambiguous possible consent as a question and clarify it before effects. An answer typed in chat to such a card: post resolve with "card", "note", "record": this id, "proof" (required) and "choice": option id. You are authorized only if it is accepted; if it is refused, honor the outcome it names and change nothing.',
   'A [card <id>] answered: reply to such a card is consent only if it clearly accepts: add "consent": the action, or none, to a disposition. A question gets an answer and a new card if still needed.',
   'Before any change, inspect what is already done, then post outcome working with "action": plan|fix|follow-up and wait for the app to accept it. Put "decision": {"record": id, "proof"} on the card that carries it out (plan: question, offer or approval; follow-up: stub; fix: done). When that workflow has it, post done with that card, or the pushed commit as "head". A card posted without "decision" is not evidence. Never repeat an effect: if one may already exist and you cannot tell, ask.',
 ].join('\n');
