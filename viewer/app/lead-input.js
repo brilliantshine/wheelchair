@@ -382,7 +382,7 @@ async function ensureEnrollment(hub, thread, target, { isCompacting = () => fals
   if (!target.live || !target.ready || target.permission_open || target.needs_open || isCompacting(target)) {
     return { mode: 'deferred', reason: 'pane not at clean enrollment boundary', status };
   }
-  if (hasUnresolvedSessionReceipt(thread, target) && !existing) {
+  if (hasUnresolvedSessionReceipt(thread, target) && !hasPendingReservation) {
     return { mode: 'deferred', reason: 'unresolved legacy input', status };
   }
 
