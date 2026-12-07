@@ -10,21 +10,14 @@ created: 2026-12-06
 
 ## Open Questions
 
-### Q1. Where should the app remember the enrolled address?
+### Agree the mockups
 
-The original design keeps the sign-in address in a bookmark outside the hub. The hub and machine service run under ordinary user accounts, so sending the broker's address through those services does not make it independently trusted. For either option, the owner enters the exact HTTPS address from administrator setup, and a request carries only its machine and code.
-
-- **Save it in each browser.** Confirm the address once per machine on each browser you use. Changing the address stored by the hub or tool machine cannot change the saved value. This assumes the browser can trust the app page it loads.
-- **Save it in Wheelchair settings.** Confirm the address once per machine and use it in every browser signed into that hub. Anyone who can modify the hub's settings files can replace the shared address.
-- **Recommendation.** Save it in each browser. This removes the bookmark and keeps the saved address off the tool machine and the hub.
+Review the waiting card with and without an address, and the form for saving or changing the address in this browser.
 
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| 1 | The original plan forbids login through card links. | Replace that design decision for independently enrolled addresses and update the documentation that describes it. | Yes, Q1 | Open |
-| 2 | Existing cards may predate the button. | Check card rendering and handoff data for stable machine identifiers and fallback behavior. | No | Open |
-
 ## Decision Log
 
 | # | Decision | Rationale | Source |
@@ -32,9 +25,16 @@ The original design keeps the sign-in address in a bookmark outside the hub. The
 | 1 | Thorough planning. | Review both the click and where it leads. | user |
 | 2 | Open the enrolled private entry page from the card. | Remove the need for a separate bookmark. | user |
 
+| 3 | Save the address once per machine in each browser. | The saved address stays on the device used to sign in. | user |
+| 4 | Use browser enrollment to replace the original bookmark-only requirement for the button. | The request remains unable to supply an address. Amend the admin and card guidance. | defaulted |
+| 5 | Keep handoff history informational, and render existing waiting cards from the browser's current enrollment. | Existing waiting cards already carry a machine. Handoff exports private cards as status text. See [MAP.md](MAP.md) and `viewer/app/handoff.js:71`. | defaulted |
+
 ## Spec
 
-The waiting request card opens the enrolled HTTPS origin for the request's machine. The address is supplied by owner enrollment. The code is copied separately, and sign-in and paste are handled by the existing private page. Cards without an enrolled address retain access to the code and show how to reach the verified page or set up the button.
+- For a waiting request with a usable code and machine, look up that machine's private entry HTTPS origin in this browser. Show the saved host and port alongside **Open private entry**. Keep **Copy request code** separate, and open the saved origin without placing the code in the URL. Sign-in and code entry still happen on the existing private page.
+- Provide a browser-only way to save, change, and remove the address. Ask for the exact HTTPS address from administrator setup. Clearly label the machine and browser-only scope. Neither a tool's approved API host nor card text, link targets, or other request fields may prefill the address.
+- Keep the copy action and explain setup or bookmark fallback when no usable address is saved. Missing machine identity must not fall back to an enrollment for another machine. Terminal and imported historical cards have no entry action.
+- The browser saves one address per machine under the current app origin. This assumes the app page delivered to the browser is trusted. Browser storage isolates the saved value from changes to the hub settings file or the tool machine, but it cannot protect the UI if the app page itself is compromised. Document the trusted bookmark as an independent fallback.
 
 ## Accepted Risks
 

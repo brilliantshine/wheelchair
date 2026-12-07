@@ -1,0 +1,96 @@
+{
+  "schema": 1,
+  "title": "How the card opens private entry",
+  "source": "plan-proposal",
+  "source_detail": "private-entry-button/PLAN.md",
+  "explanation": "The browser looks up the address you saved for the machine on the card. Follow the setup branch on a new browser. The picture leaves out sign-in after the page opens.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "open",
+      "label": "Open the saved private entry page",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 420
+    },
+    {
+      "id": "request",
+      "label": "A private entry card arrives",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 0
+    },
+    {
+      "id": "saved",
+      "label": "Address saved in this browser?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 140
+    },
+    {
+      "id": "setup",
+      "label": "Save the address from admin setup",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 280
+    }
+  ],
+  "edges": [
+    {
+      "id": "request->saved",
+      "from": "request",
+      "to": "saved",
+      "label": "look up the machine",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "saved->open",
+      "from": "saved",
+      "to": "open",
+      "label": "yes",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "saved->setup",
+      "from": "saved",
+      "to": "setup",
+      "label": "no",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "setup->open",
+      "from": "setup",
+      "to": "open",
+      "label": "after saving",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}
