@@ -821,6 +821,9 @@ flowchart TD
 | R5-E | Preserve Kimi fatal-stop Archive fixture coverage | viewer/test/app-kimi-archive.test.js | sub-lead | wc-270b86cb6061-sub-lead | baseline comparison and two Archive outcomes | done |
 | R6-A | tricky — Require confirmed physical absence before enrolled stop settlement | machine/service.js and enrolled stop fixture | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-42 | exact failed kill and unknown tmux preserve original receipt | done |
 | R6-B | tricky — Return the durable no-completion-due receipt marker | machine/lib/lead-input.js and Hub stop integration fixture | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-43 | both restarts and one Archive after confirmed original stop | done |
+| R7-A | tricky — Require exact pane evidence in receipt lookup and finalization | machine/lib/lead-input.js and receipt routes | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-44 | stored stopped label cannot finalize active or buffered receipt | in_progress |
+| R7-B | tricky — Settle spontaneous pane loss with the proper stored terminal outcome | machine receipt and confirmed pane loss reconciliation fixtures | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-44 | lookup first, pane-loss sweep, both restarts and one Archive | in_progress |
+| R7-C | tricky — Acknowledge the exact legacy clear already applied by an older Hub | Hub permission duplicate acknowledgment and mixed-version fixture | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-45 | old Hub applied clear, replay under new Hub, one enrollment with scoped hold guards | in_progress |
 
 ## Log
 
@@ -945,3 +948,4 @@ flowchart TD
 - 2026-12-06 — Choice: R6-A, enrolled physical stop: use exact-name kill and require positive absence under the session lock before applying prepared replay or declaring stopped. Keep the current versioned pending lifecycle.
 - 2026-12-06 — R6-B accepted (band: self) at `e39bc9d05`. The durable terminal marker was returned after both service restarts. The Hub hold cleared and Archive issued exactly one cleanup call. The integrated provider, bridge, machine and Hub gate passed all 265 tests.
 - 2026-12-06 — Choice: R6-B, wire compatibility: expose `no_completion_due: true` additively only on a stored accepted ended receipt with no prepared completion. Use the existing Hub reconciliation path.
+- 2026-12-06 — Both verifiers checked `00880d8e`. Gemini passed. GPT passed the previous explicit enrolled stop checks and found separate lookup/finalize, pane-loss order and older Hub acknowledgment issues. REMEDIATION-7.md records the exact evidence.
