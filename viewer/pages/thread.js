@@ -1474,7 +1474,9 @@
     return { text: label + action, by, card: true };
   }
 
+  let chatRenderSeq = 0;
   function renderChat() {
+    chatRenderSeq += 1;
     const items = data.items.filter((i) => sinceImport(i.at));
     // An import that moves the cutoff makes every bubble sent before it moot (Advance needs an
     // empty queue), so this tab's pending bubbles are dropped then, transcript or not; after
@@ -1659,6 +1661,17 @@
       }
     }
     cardsBefore();
+    for (const e of buildPendingEntries(uniq)) add(e.key, e.sig, e.make);
+    return reconcile(entries);
+  }
+
+  // Build pending/queued bubble entries for both full renderChat() and targeted 304 refreshes.
+  function buildPendingEntries(uniq) {
+    if (!uniq) {
+      const used = new Map();
+      uniq = (base) => { const n = (used.get(base) || 0) + 1; used.set(base, n); return base + '#' + n; };
+    }
+    const entries = [];
     // Pair each pending bubble with the user's message still in the lead's queue, so it can be
     // sent now. One queued before this page loaded has no pending bubble and gets its own.
     const lead = leadSession();
@@ -1686,7 +1699,7 @@
       const key = p.queued && (p.queued.id || at);
       const isCardQueue = Boolean(p.queued && p.queued.source === 'card');
       const canTakeBack = Boolean(p.queued && !isCardQueue && !thread().archived && !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(p.queued.text || '')));
-      add(pkey, JSON.stringify([p.sent, Boolean(p.queued), p.queued && p.queued.source, at, canSendNow, at && sendingNow[at], Boolean(key && takingBack[key]), Boolean(p.queued && p.queued.submit_id), Boolean(p.queued && p.queued.fromLiveLead), canTakeBack]), () => {
+      entries.push({ key: pkey, sig: JSON.stringify([p.sent, Boolean(p.queued), p.queued && p.queued.source, at, canSendNow, at && sendingNow[at], Boolean(key && takingBack[key]), Boolean(p.queued && p.queued.submit_id), Boolean(p.queued && p.queued.fromLiveLead), canTakeBack]), make: () => {
         const b = el('div', 'bubble human pending' + (shownText.card ? ' card' : ''), parts.text);
         const agent = agentName(shownText.by);
         if (agent) b.prepend(el('span', 'by-assistant', 'From your ' + agent));
@@ -1698,10 +1711,65 @@
         if (actions.childNodes.length) b.appendChild(actions);
         if (canTakeBack && p.queued.submit_id) b.appendChild(el('span', 'tag', 'may already be sent'));
         return b;
-      });
-      if (parts.files.length) add(pkey + ':files', JSON.stringify([parts.files, thread().archived]), () => attachedRow(parts.files, true));
+      } });
+      if (parts.files.length) entries.push({ key: pkey + ':files', sig: JSON.stringify([parts.files, thread().archived]), make: () => attachedRow(parts.files, true) });
     }
-    return reconcile(entries);
+    return entries;
+  }
+
+  function refreshPendingBubbles() {
+    if (!data) return;
+    const place = chatPlace();
+    const nearBottom = place.near;
+    const entries = buildPendingEntries();
+    const want = new Map(entries.map((e) => [e.key, e]));
+    const kept = new Map();
+    let changed = false;
+    let focusedKey = null;
+    let focusedClass = null;
+    for (const node of [...chatEl.children]) {
+      const k = node.dataset.key || '';
+      if (!k.startsWith('pending:')) continue;
+      const e = want.get(k);
+      if (e && node._sig === e.sig && !kept.has(k)) {
+        kept.set(k, node);
+      } else {
+        if (e && node.contains(document.activeElement)) {
+          focusedKey = k;
+          focusedClass = document.activeElement.className;
+        }
+        node.remove();
+        changed = true;
+      }
+    }
+    let prev = null;
+    for (const node of chatEl.children) {
+      if (!(node.dataset.key || '').startsWith('pending:')) prev = node;
+    }
+    for (const e of entries) {
+      let node = kept.get(e.key);
+      if (!node) {
+        node = e.make();
+        node.dataset.key = e.key;
+        node._sig = e.sig;
+        changed = true;
+        chatEl.insertBefore(node, prev ? prev.nextSibling : chatEl.firstChild);
+        if (focusedKey === e.key && focusedClass) {
+          const btn = [...node.querySelectorAll('button')].find((b) => b.className === focusedClass && !b.disabled);
+          if (btn) btn.focus();
+        }
+      } else if (node !== (prev ? prev.nextSibling : chatEl.firstChild)) {
+        chatEl.insertBefore(node, prev ? prev.nextSibling : chatEl.firstChild);
+      }
+      prev = node;
+    }
+    if (changed) {
+      if (nearBottom) window.scrollTo(0, document.body.scrollHeight);
+      else restorePlace(place);
+      markVisibleNotices();
+      syncJump();
+    }
+    syncQueuedNote();
   }
 
   // A message's trailing `[attached: <path>]` lines become files shown under its bubble.
@@ -1761,7 +1829,12 @@
       }
     }
     catch (e) { showError('Could not send it now: ' + e.message); }
-    finally { delete sendingNow[at]; sigs.chat = null; await poll(); }
+    finally {
+      delete sendingNow[at];
+      const before = chatRenderSeq;
+      await poll();
+      if (chatRenderSeq === before) refreshPendingBubbles();
+    }
   }
 
   function showTakeBackNote(msg) {
@@ -3022,6 +3095,13 @@
     document.querySelector('label[for=msg]').textContent = messageLabel;
     msgEl.placeholder = (canSend && credBlocked) ? 'Draft paused before sending…' : canSend ? (t.restart_pending ? 'Message will queue until the new lead is ready' : messageLabel) : (t.archived ? 'Archived' : t.restart_pending ? 'Restarting lead…' : 'No live lead');
   }
+  function syncQueuedNote() {
+    if (!data) return;
+    const t = thread();
+    const queuedTotal = Math.max(data.queued, pending.filter((p) => !p.sent).length);
+    queuedNote.hidden = queuedTotal === 0;
+    queuedNote.textContent = queuedTotal + (t.restart_pending ? ' queued: waiting for the restarted lead' : t.project_lead && !liveLead() ? ' queued: waiting for the lead to start' : ' queued: waiting for the lead to finish its turn');
+  }
   function refreshLocalDisplays() {
     if (!data) return;
     const place = chatPlace();
@@ -3102,9 +3182,7 @@
     const decision = t.archived || frozen() ? null : data.cards.findLast(isOpenDecision);
     decisionId = decision?.id;
     syncJump();
-    const queuedTotal = Math.max(data.queued, pending.filter((p) => !p.sent).length);
-    queuedNote.hidden = queuedTotal === 0;
-    queuedNote.textContent = queuedTotal + (t.restart_pending ? ' queued: waiting for the restarted lead' : t.project_lead && !liveLead() ? ' queued: waiting for the lead to start' : ' queued: waiting for the lead to finish its turn');
+    syncQueuedNote();
   }
 
   // The newest chat item this page has shown, for the pop-up's unread dot. Only moves forward.
