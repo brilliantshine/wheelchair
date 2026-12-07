@@ -25,6 +25,7 @@ created: 2026-12-06
 | 7 | Use only launch-scoped structured registration and respect managed-hooks-only policy on the legacy path. | Shared account files serve several panes and legacy registration follows a separate Codex code path. | review-round-1 |
 | 8 | Keep an early Stop observation through restart and replay old unmatched cursors once. | The hook can arrive before Codex flushes terminal evidence, and existing cursors may have skipped the input. | review-round-1 |
 | 9 | Bound usage and report pickup to the originating turn. | A newer turn may already have written output by the time older evidence arrives. | review-round-1 |
+| 10 | Use terminal answer text, fence active session effects, and replay prepared completions before rescanning. | An older or provisional event must not take over a later turn’s state or report. | review-round-2 |
 
 ## Spec
 
@@ -90,6 +91,16 @@ Update the Codex recovery entry in `docs/guide/threads.md` and its link in `docs
 **Lanes:** Intent, Gemini / gemini-4-neon. Mechanics, GPT / gpt-6.2-sol. Cross-family: yes.
 
 **Changed since the previous round:** Launch-scoped hook trust and policy-respecting compatibility, persistence for early Stop and original-turn read bounds, one-time replay of old scanner cursors, and the Threads guide.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| Mechanics | Major | A continued turn can have a provisional hook payload and a different terminal answer. | upheld | S1 uses the verified final answer and tests changed text after continuation. |
+| Mechanics | Major | A delayed old limit reading could switch accounts or remove a newer managed generation. | upheld | S3 applies session holds, switching and queue effects only with active ownership. |
+| Mechanics | Major | A new scan can discard an already prepared completion on replay. | upheld | S2 replays the saved identity before rescanning. |
+
+### Round 3 — 2026-12-06
+
+**Changed since the previous round:** Verified terminal report text, ownership for late limit and queue effects, and replay of prepared completions before a new scan.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
