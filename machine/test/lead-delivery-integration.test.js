@@ -926,7 +926,7 @@ test('staged older legacy clear lets newer open and other events progress, and e
   }
 });
 
-test('permanently rejected tracked clear keeps enrollment fence without rematerialization and pre-upgrade untracked clear stays compatible', async () => {
+test('422 refused tracked legacy clear stays durably replayable across restart until identical envelope is applied, and pre-upgrade untracked clear stays compatible', async () => {
   const root = await makeTemp('legacy-clear-reject-and-preupgrade-');
   let env = await setupService(root);
   env.setLive(new Set(['wc-t-lead', 'wc-other-lead', 'wc-pre-lead']));
@@ -944,6 +944,14 @@ test('permanently rejected tracked clear keeps enrollment fence without remateri
       return;
     }
     res.writeHead(200, { 'content-type': 'application/json' });
+    if (event.type === 'prompt-cleared' && event.legacy_prompt_id) {
+      res.end(JSON.stringify({
+        applied: true,
+        legacy_prompt_id: event.legacy_prompt_id,
+        delivery_id: event.delivery_id,
+      }));
+      return;
+    }
     res.end(JSON.stringify({ ok: true }));
   });
   await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
@@ -952,31 +960,54 @@ test('permanently rejected tracked clear keeps enrollment fence without remateri
     const other = seedLead(env, { name: 'wc-other-lead', thread_id: 'other', token: 'tok-other' });
     await env.instance.hook(s1.name, { type: 'prompt', notification_type: 'permission_prompt' });
     assert.equal(await env.instance.checkPrompt(s1), true);
-    const rejectedDelivery = s1.lead_input.legacy_clears[0].delivery_id;
+    const clearEnvelope = structuredClone(s1.lead_input.legacy_clears[0]);
+    const rejectedDelivery = clearEnvelope.delivery_id;
+    const keyCalls = e => e.tmuxCalls.filter(c => c.args[0] === 'send-keys' || c.args[0] === 'paste-buffer');
+    assert.equal(keyCalls(env).length, 0);
 
     env.instance.config.hub_url = `http://127.0.0.1:${hub.address().port}`;
     await env.instance.drainSpool('events');
     assert.equal(received.filter(e => e.delivery_id === rejectedDelivery).length, 1);
-    const rejectedFiles = await fs.readdir(path.join(env.state, 'spool', 'rejected', 'events'));
-    assert.ok(rejectedFiles.some(f => f.endsWith(`-${rejectedDelivery}.json`)));
+    const pendingAfter422 = await fs.readdir(path.join(env.state, 'spool', 'events'));
+    assert.ok(pendingAfter422.some(f => f.endsWith(`-${rejectedDelivery}.json`)));
+    const rejectedDir = await fs.readdir(path.join(env.state, 'spool', 'rejected', 'events')).catch(() => []);
+    assert.equal(rejectedDir.some(f => f.endsWith(`-${rejectedDelivery}.json`)), false);
+    assert.equal(s1.lead_input.legacy_clears.length, 1);
+    assert.equal((await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1', legacy_prompt_acked: true })).status, 409);
 
-    // Subsequent drains and unrelated events must NOT rematerialize the permanently rejected clear
-    rejectClears = false;
+    // Other spool events still proceed while the tracked clear stays queued after 422
     await env.instance.hook(other.name, { type: 'turn-ended' });
     await env.instance.drainSpool('events');
-    await env.instance.drainSpool('events');
-    assert.equal(received.filter(e => e.delivery_id === rejectedDelivery).length, 1);
     assert.ok(received.some(e => e.type === 'turn-ended' && e.session === other.name));
     assert.equal((await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1', legacy_prompt_acked: true })).status, 409);
 
-    // Even after restart, enrollment stays fenced and no rematerialization occurs
+    // Across real service restart, 422 state and enrollment fence persist without unfencing or pressing any physical key
     await env.close();
     env = await setupService(root);
     env.setLive(new Set(['wc-t-lead', 'wc-other-lead', 'wc-pre-lead']));
+    assert.equal((await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1', legacy_prompt_acked: true })).status, 409);
     env.instance.config.hub_url = `http://127.0.0.1:${hub.address().port}`;
     await env.instance.drainSpool('events');
-    assert.equal(received.filter(e => e.delivery_id === rejectedDelivery).length, 1);
     assert.equal((await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1', legacy_prompt_acked: true })).status, 409);
+    assert.equal(env.instance.sessions['wc-t-lead'].lead_input.legacy_clears.length, 1);
+    assert.equal(keyCalls(env).length, 0);
+
+    // Later positive application of the identical envelope retires the event and unlocks enrollment
+    rejectClears = false;
+    const beforeReplayCount = received.length;
+    await env.instance.drainSpool('events');
+    const replayed = received.slice(beforeReplayCount).filter(e => e.delivery_id === rejectedDelivery);
+    assert.equal(replayed.length, 1);
+    const { prepared: ignoredPrepared, ...expectedWireEnvelope } = clearEnvelope;
+    assert.deepEqual(replayed[0], expectedWireEnvelope);
+    const pendingAfterApply = await fs.readdir(path.join(env.state, 'spool', 'events'));
+    assert.equal(pendingAfterApply.some(f => f.endsWith(`-${rejectedDelivery}.json`)), false);
+    assert.deepEqual(env.instance.sessions['wc-t-lead'].lead_input.legacy_clears, []);
+    assert.equal(env.instance.sessions['wc-t-lead'].lead_input.legacy_clear_ack_required, false);
+    assert.equal(keyCalls(env).length, 0);
+    const enrollRes = await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1' });
+    assert.equal(enrollRes.status, 200);
+    assert.equal(enrollRes.body.enrolled, true);
 
     // Pre-upgrade prompt open before upgrade (no legacy_prompt_id):
     // clears untracked, survives restart before drain, and unlocks on generic 200 { ok: true }.
