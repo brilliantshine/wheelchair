@@ -247,6 +247,19 @@ persistence reads. Added the corresponding regression scenarios.
 | Mechanics | minor | Full freshness verification could skip edit and delete cases (Spec 4). | declined | Same omitted scenarios as the Intent test finding. |
 | Mechanics | minor | Independent read limits could pass separate tests and break the shared bound (Spec 3 and 4). | upheld | Overlap all three paths and measure their combined peak. |
 
+### Round 4 — 2026-12-07
+
+**Lanes:** Intent and mechanics, assigned at dispatch.
+
+**Input:** `292658cbf03f9e1d61a6a4b5b1c750504a7623a3`. **State:** reserved.
+
+**Changed since Round 3:** Bound how many list-triggered updates can retain full records
+while waiting on persistence. Test that bound under settings-lock contention, combine the
+read peaks across routes, and require all three external-change cases for full scans.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 None.
