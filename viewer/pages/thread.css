@@ -795,11 +795,13 @@ body.col-resizing .shell.on-thread:has(.col-side-resize:hover) .col-edge-side .c
     margin-top: 10px; grid-template-columns: repeat(4, 1fr); gap: 8px 12px; padding: 9px 12px;
   }
   .card-private_secret .code-entry-row {
-    margin-top: 10px; display: grid; grid-template-columns: minmax(180px, 31%) minmax(0, 1fr); gap: 10px;
+    margin-top: 10px; flex-direction: row; flex-wrap: wrap; gap: 10px;
   }
   .card-private_secret .code-box { padding: 9px 12px; }
-  .card-private_secret .req-code { font-size: 15px; }
+  .card-private_secret .code-entry-row .code-box { flex: 1 1 clamp(198px, 31%, 220px); }
+  .card-private_secret .req-code { font-size: 15px; white-space: nowrap; }
   .card-private_secret .entry-box { padding: 9px 12px; }
+  .card-private_secret .code-entry-row .entry-box { flex: 2 1 330px; }
   .card-private_secret .entry-url { font-size: 12px; }
   .card-private_secret .directions { margin-top: 10px; font-size: 12.5px; line-height: 1.45; }
   .card-private_secret .actions { margin-top: 12px; gap: 8px; }
