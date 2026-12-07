@@ -126,6 +126,8 @@ Keep application changes in the viewer. Update its router and API contract where
 | R4 | Require transcript proof after a failed machine check | Viewer chat and server tests | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-15 | Spec 3 Node suites | done |
 | R5 | Restore Send now controls after an unchanged refresh | Thread page and browser tests | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-16 | Approved browser pair and Send now tests | done |
 | R6 | Reconcile source references after R4 and R5 | Guide Source lines | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-17 | Source check and name guard | done |
+| R7 | Avoid duplicate sent bubble when the transcript arrives first | Thread page and focused browser regression | Standard · Gemini | — | Approved browser pair and Send now tests | pending |
+| R8 | Cite attachment recovery and verify final guide anchors | Guide Source lines after R7 | Standard · Gemini | — | Source check and name guard | pending |
 
 ## Log
 
@@ -177,3 +179,4 @@ Keep application changes in the viewer. Update its router and API contract where
 - 2026-12-06 — Choice: R5, thread page: reuse the pending-entry builder and reconcile only pending bubbles when the poll has not already rendered, maintaining the queued note, focus and scroll.
 - 2026-12-06 — Choice: R5, browser fixture: add the direct failure case to the two-browser chat stability suite and retain the existing optimistic-send coverage.
 - 2026-12-06 — R6 accepted (band: scout): 016ffd693 remapped 55 equivalent Source anchors and checked the relocated queue note at viewer/pages/thread.js:3101–3103. Final authored diff was guide-only. Both independently rerun name-guard checks passed.
+- 2026-12-06 — Verification 3 confirmed both round 2 fixes. It found a separate successful Send now ordering regression and one attachment recovery citation on 5aa39fb49. All approved validation commands passed, with Spec 2 rerun after a fixture port collision. See REMEDIATION-3.md.
