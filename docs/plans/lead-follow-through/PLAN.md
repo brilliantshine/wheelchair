@@ -845,6 +845,10 @@ Intent review reported no findings.
 | R6 | tricky: Reconcile an outgoing answer before live replacement context | live restart, restart context and evidence fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-11 | live restart, handoff restart and follow-through restart suites | done |
 | R7 | Hide activity for ambiguous Send now output | delivery visibility and publication fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-12 | publication, core, agents, switch and polling suites | done |
 
+| U1 | Verify machine receipt compatibility with #344 | legacy machine submit evidence, Antigravity connector and transport tests | — | — | legacy exact proof and durable machine transport fixtures | pending |
+| U2 | tricky: Connect follow-through to durable lead delivery | hub receipt acceptance, dispatch and accepted turn boundaries | — | — | enrolled and legacy delivery, Send now, queue and Codex fixtures | pending |
+| U3 | tricky: Preserve restart behavior and public privacy with durable receipts | restart, chat and public projections | — | — | restart, receipt attribution, polling, chat and export fixtures | pending |
+
 ## Log
 
 - 2026-12-07 R5 accepted (band: self). All 253 consent, hub and protocol checks passed on rerun. Affirmative and referential replies bind to the open offer, and a head reserved by another decision cannot settle a second fix. Integration preserves distinct imperatives even when they share a generic action word.
