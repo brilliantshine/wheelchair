@@ -837,7 +837,7 @@ Intent review reported no findings.
 | T5 | Integrate the lanes and verify private projections and the carried checks | Compact polling projection, worker interface integration, guide citations and integrated validation | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | Spec targeted commands, C1–C3, test picker | done |
 
 | R1 | tricky: Preserve restart authority and settle outgoing replies | threads restart, record transfer and evidence, restart rule and fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-5 | restart, handoff restart and consent suites | in_progress |
-| R2 | tricky: Fence typed consent and bind workflow entry evidence | cards and consent, enqueue and reserve candidate link, card and consent protocol and fixtures | Standard | | consent, hub and protocol suites | pending |
+| R2 | tricky: Fence typed consent and bind workflow entry evidence | cards and consent, enqueue and reserve candidate link, card and consent protocol and fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-6 | consent, hub and protocol suites | in_progress |
 | R3 | tricky: Hide private context and activity from all projections | public session steps and projections, step classification and fixtures | Standard | | publication, chat, polling, agents, handoff and machine classifier suites | pending |
 | R4 | Correct quota expiry and the upstream boundary test | quota expiry, record wake, structured Stop and switch fixtures | Standard | | structured Stop, missed turn end, switch and follow-through suites | pending |
 
