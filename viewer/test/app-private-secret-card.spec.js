@@ -1122,11 +1122,13 @@ test.describe('private_secret card and credential guarding', () => {
     const made = await ctx.make({ cli: 'claude' });
     await setupClipboardAndOpenSpy(page, testInfo);
     const page2 = await context.newPage();
+    const fixedCard = makePrivateCard('card-req8', 'waiting', { machine: 'workstation' });
+    const fixedItems = [{ type: 'assistant', id: 'a-sel', at: new Date().toISOString(), text: 'Selectable text outside card' }];
     const routeChat = async (route) => {
       const res = await route.fetch();
       const body = await res.json();
-      body.cards = [makePrivateCard('card-req8', 'waiting', { machine: 'workstation' })];
-      body.items = [{ type: 'assistant', id: 'a-sel', at: new Date().toISOString(), text: 'Selectable text outside card' }];
+      body.cards = [fixedCard];
+      body.items = fixedItems;
       await route.fulfill({ status: res.status(), contentType: 'application/json', body: JSON.stringify(body) });
     };
     await page.route(`**/api/threads/${made.id}/chat`, routeChat);
@@ -1148,27 +1150,35 @@ test.describe('private_secret card and credential guarding', () => {
 
       // Tab 2 opens Edit against v1; Tab 1 updates to v2; Tab 2 stale Save refuses
       await box2.getByRole('button', { name: 'Edit or remove sign-in address for workstation' }).click();
+      await expect(box2.getByLabel('Exact HTTPS address')).toHaveValue('https://tab1-v1.tail1234.ts.net:8444');
       await box1.getByRole('button', { name: 'Edit or remove sign-in address for workstation' }).click();
       await box1.getByLabel('Exact HTTPS address').fill('https://tab1-v2.tail1234.ts.net:8444');
       await box1.getByRole('button', { name: 'Save address' }).click();
       await expect(box1).toContainText('https://tab1-v2.tail1234.ts.net:8444');
+      await page2.waitForFunction(() => String(localStorage.getItem('wc-private-entry:workstation') || '').includes('tab1-v2.tail1234.ts.net:8444'));
       await expect(box2.getByRole('button', { name: 'Save address' })).toBeVisible();
 
       await box2.getByLabel('Exact HTTPS address').fill('https://tab2-stale.tail1234.ts.net:8444');
-      await box2.getByRole('button', { name: 'Save address' }).click();
+      const saveBtn2 = box2.getByRole('button', { name: 'Save address' });
+      await saveBtn2.focus();
+      await saveBtn2.press('Enter');
       await expect(box2.locator('.card-error, [role="alert"], .setup-error').first()).toBeVisible();
       await expect(box1).toContainText('https://tab1-v2.tail1234.ts.net:8444');
 
       // Tab 2 opens Edit against v2; Tab 1 updates to v3; Tab 2 stale Remove refuses
       await box2.getByRole('button', { name: 'Cancel' }).click();
       await box2.getByRole('button', { name: 'Edit or remove sign-in address for workstation' }).click();
+      await expect(box2.getByLabel('Exact HTTPS address')).toHaveValue('https://tab1-v2.tail1234.ts.net:8444');
       await box1.getByRole('button', { name: 'Edit or remove sign-in address for workstation' }).click();
       await box1.getByLabel('Exact HTTPS address').fill('https://tab1-v3.tail1234.ts.net:8444');
       await box1.getByRole('button', { name: 'Save address' }).click();
       await expect(box1).toContainText('https://tab1-v3.tail1234.ts.net:8444');
+      await page2.waitForFunction(() => String(localStorage.getItem('wc-private-entry:workstation') || '').includes('tab1-v3.tail1234.ts.net:8444'));
       await expect(box2.getByRole('button', { name: 'Remove' })).toBeVisible();
 
-      await box2.getByRole('button', { name: 'Remove' }).click();
+      const removeBtn2 = box2.getByRole('button', { name: 'Remove' });
+      await removeBtn2.focus();
+      await removeBtn2.press('Enter');
       await expect(box2.locator('.card-error, [role="alert"], .setup-error').first()).toBeVisible();
       await expect(box1).toContainText('https://tab1-v3.tail1234.ts.net:8444');
 
