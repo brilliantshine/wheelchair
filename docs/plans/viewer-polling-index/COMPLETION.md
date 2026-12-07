@@ -2,7 +2,10 @@
 slug: viewer-polling-index
 date: 2026-12-07
 implemented-by: "standard (gpt-6.1-terra), integration (gpt-6.2-sol)"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: "gpt / gpt-6.2-sol"
+    checks: "standard gpt-6.1-terra and integration gpt-6.2-sol"
 ---
 
 # Completion Report — Fix viewer polling disk thrash
@@ -24,9 +27,9 @@ verified-by: []
 | 3. Eight actual body reads across scans and persistence | this run | `viewer/app/state.js:206`, `viewer/app/state.js:478`, `viewer/app/state.js:509`, `viewer/app/state.js:652` | Cross-path admission and injected body-read failure/recovery |
 | 3. Four authoritative list updates and lock ordering | this run | `viewer/app/state.js:211`, `viewer/app/hub.js:296`, `viewer/app/views.js:78`, `viewer/app/views.js:181`, `viewer/app/remote-plan.js:45` | Settings lock with 12 requests, and a fifth thread persisting while four others are locked |
 | 3. Full-cache byte and entry bounds and hot entry reuse | this run | `viewer/app/state.js:172`, `viewer/app/state.js:381`, `viewer/app/state.js:668` | Snapshot suite and scale fixture cache limits; direct hot entry remains a hit after both passes |
-| 4. Instrumented startup and representative polling payloads | this run | `viewer/test/app-polling-index.test.js:28`, `viewer/test/app-polling-index.test.js:301` | 160 files, 35,930,705 bytes; steady dispatch and deferred reply counters below |
-| 4. External freshness, malformed recovery and overlap | this run | `viewer/test/app-polling-index.test.js:166`, `viewer/test/app-polling-index.test.js:211`, `viewer/test/app-polling-index.test.js:263`, `viewer/test/app-snapshot.test.js:1514` | External add/edit/delete full cases, compact edit overlap and same-size/mtime body changes |
-| 4. Full scale work, failures and contention | this run | `viewer/test/app-polling-index.test.js:113`, `viewer/test/app-polling-index.test.js:368`, `viewer/test/app-polling-admission.test.js:45` | 255 full body reads across two passes, causal cross-path admission, retained update bounds |
+| 4. Instrumented startup and representative polling payloads | this run | `viewer/test/app-polling-index.test.js:28`, `viewer/test/app-polling-index.test.js:320` | 160 files, 35,930,705 bytes; steady dispatch and deferred reply counters below |
+| 4. External freshness, malformed recovery and overlap | this run | `viewer/test/app-polling-index.test.js:166`, `viewer/test/app-polling-index.test.js:211`, `viewer/test/app-polling-index.test.js:272`, `viewer/test/app-snapshot.test.js:1514` | External add/edit/delete full cases, compact edit overlap and same-size/mtime body changes |
+| 4. Full scale work, failures and contention | this run | `viewer/test/app-polling-index.test.js:113`, `viewer/test/app-polling-index.test.js:387`, `viewer/test/app-polling-admission.test.js:45` | 255 full body reads across two passes, causal cross-path admission, retained update bounds |
 | 4. Targeted checks and ownership documentation | this run | `viewer/AGENTS.md:19`, `viewer/AGENTS.md:24` | Viewer suite, picker-selected machine files and guide source-reference remap |
 
 ## Deviations from plan
@@ -91,4 +94,29 @@ None identified in the approved scope. Measurements are from isolated fixtures.
 
 ## Remediation rounds
 
-None at build handoff.
+### Remediation 1
+
+The first verifier checked `e13fbc2dacc58f38ea57443b3adeb10d9ee370de`.
+The targeted commands passed. An independent comparison against main found that
+the lean Threads response dropped an explicit `asides: null`. The projector
+now preserves a saved null and distinguishes it from an absent property. Public
+aside arrays still omit seed context (`viewer/app/polling.js:13`,
+`viewer/test/app-polling-index.test.js:248`).
+
+The freshness fixture now proves equal device, inode, size and nanosecond mtime
+before checking the edited response. A scratch negative control that removed
+ctime comparison returned the old title (`viewer/test/app-polling-index.test.js:272`).
+A separate scratch control raising body admission to 16 failed the shared
+admission test.
+
+The integrated command
+`npm --prefix viewer test -- test/app-polling-index.test.js test/app-polling-admission.test.js`
+reported:
+
+```text
+# tests 12
+# pass 12
+# fail 0
+# cancelled 0
+# skipped 0
+```
