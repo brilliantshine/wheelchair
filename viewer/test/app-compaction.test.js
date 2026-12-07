@@ -142,10 +142,20 @@ test('terminal Enter during idle gate prevents queued delivery after compact fai
 for (const prior of [false, true]) test(`compaction conflict ${prior ? 'preserves' : 'clears'} prior submit identity`, async () => {
   const original = settings.load; settings.load = async () => ({ style_version: 0 });
   try {
-    const f = fixture(async () => { throw Object.assign(new Error('session is compacting'), { status: 409 }); });
+    let savedEntry;
+    const f = fixture(async (_machine, _path, _method, body) => {
+      assert.ok(savedEntry);
+      assert.equal(savedEntry.submit_id, body.submit_id);
+      assert.equal(savedEntry._lead_input.id, body.submit_id);
+      assert.equal(savedEntry._lead_input.protocol, 'legacy');
+      throw Object.assign(new Error('session is compacting'), { status: 409 });
+    });
+    f.hub.save = async () => { savedEntry = structuredClone(f.target.queue[0]); };
     f.target.turn_ended = true; f.target.queue.push({ id: 'id', at: 'time', text: 'queued', source: 'user', ...(prior ? { submit_id: 'prior' } : {}) });
     await sessions.deliver(f.hub, f.thread, f.target);
+    assert.equal(f.target.compacting, true);
     assert.equal(f.target.queue[0].submit_id, prior ? 'prior' : undefined);
+    assert.equal(f.target.queue[0]._lead_input?.id, prior ? 'prior' : undefined);
     if (prior) await assert.rejects(sessions.takeBack(f.hub, f.thread, { id: 'id' }), { status: 409 });
     else assert.deepEqual(await sessions.takeBack(f.hub, f.thread, { id: 'id' }), { taken_back: true, text: 'queued' });
   } finally { settings.load = original; }
