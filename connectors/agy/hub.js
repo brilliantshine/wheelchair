@@ -1,17 +1,39 @@
 'use strict';
-const { textOf, unwrap, transcriptRows, itemAt, resetAt, toolDetail, resultText, foldResults, renderTurn, makeTool } = require('../hub-common');
+const { textOf, unwrap, transcriptRowRecords, transcriptRows, itemAt, resetAt, toolDetail, resultText, foldResults, renderTurn, makeTool } = require('../hub-common');
+
+function agyCoord(rec, row, ordinal) {
+  const uuid = (typeof row.uuid === 'string' && row.uuid) || (typeof row.id === 'string' && row.id) || null;
+  const conversationId = (typeof row.conversationId === 'string' && row.conversationId) || (typeof row.conversation_id === 'string' && row.conversation_id) || null;
+  const turnId = row.turnId != null ? String(row.turnId) : (row.turn_id != null ? String(row.turn_id) : null);
+  return {
+    provider: 'gemini',
+    offset: rec.offset,
+    end: rec.end,
+    ordinal,
+    ...(uuid ? { uuid } : {}),
+    ...(turnId != null ? { turn_id: turnId } : {}),
+    ...(conversationId ? { conversation_id: conversationId } : {}),
+  };
+}
 
 function parseAgy(raw, thread, sessionName) {
   resetAt();
   const turns = [], calls = [];
-  let recognised = false;
-  for (const row of transcriptRows(raw)) {
+  let recognised = false, ordinal = 0;
+  for (const rec of transcriptRowRecords(raw)) {
+    const row = rec.row;
     if (!row || !['USER_INPUT', 'PLANNER_RESPONSE', 'GENERIC'].includes(row.type)) continue;
     recognised = true;
     if (row.type === 'USER_INPUT') {
       const content = typeof row.content === 'string' ? row.content : '';
       const request = content.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/);
-      turns.push({ human: unwrap((request ? request[1] : content).trim()), silentCompact: !!request && request[1].trim() === '/compact', replies: [], at: itemAt(row) });
+      turns.push({
+        human: unwrap((request ? request[1] : content).trim()),
+        silentCompact: !!request && request[1].trim() === '/compact',
+        replies: [],
+        at: itemAt(row),
+        coord: agyCoord(rec, row, ordinal++),
+      });
     } else if (turns.length && row.type === 'PLANNER_RESPONSE') {
       const text = typeof row.content === 'string' ? unwrap(row.content) : '';
       if (text) turns.at(-1).replies.push({ type: 'assistant', text, at: itemAt(row) });
