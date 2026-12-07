@@ -1885,3 +1885,183 @@ test('R1-B: pending enrollment newer tracked legacy hold rejects older unidentif
     await h.close();
   }
 });
+
+test('R2-B: switch recovery reconciles pinned legacy submit (unknown holds, running preserves active, done settles once before switch/continuation) and holds enrolled pending input', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, provider: 'gpt', cli: 'codex', queueRetryInterval: 5000 });
+  try {
+    const settingsMod = require('../app/settings.js');
+    const leadRecovery = require('../app/lead-recovery.js');
+    await settingsMod.update(h.hub, (s) => {
+      s.accounts.push({ id: 'second-gpt', provider: 'gpt', name: 'Second GPT', plan: 'unknown', weight: 1, paused: false });
+    });
+
+    const events = [];
+    const submitStates = new Map();
+    const switchCalls = [];
+    const origCall = h.hub.client.call.bind(h.hub.client);
+    h.hub.client.call = async (machine, route, method, body, timeout) => {
+      if (route === '/v1/preflight' && method === 'POST') {
+        return { ok: true };
+      }
+      if (route === '/v1/status' && method === 'GET') {
+        return {
+          ok: true,
+          live_restart: 1,
+          codex: { installed: true },
+          accounts: [
+            { id: 'default-gpt', cli: 'codex', logged_in: true },
+            { id: 'second-gpt', cli: 'codex', logged_in: true },
+          ],
+          sessions: [],
+        };
+      }
+      const subMatch = route.match(/^\/v1\/sessions\/([^/]+)\/submit\/([^/]+)$/);
+      if (subMatch && method === 'GET') {
+        const subId = decodeURIComponent(subMatch[2]);
+        events.push({ type: 'lookup', submit_id: subId });
+        const st = submitStates.get(subId);
+        if (!st) {
+          const err = new Error('not found');
+          err.status = 404;
+          throw err;
+        }
+        return { submission: st };
+      }
+      if (route.endsWith('/switch') && method === 'POST') {
+        const cur = await h.hub.thread(h.threadId);
+        events.push({
+          type: 'switch',
+          switch_id: body.switch_id,
+          sent_count: (cur.sent || []).length,
+          sent_ids: (cur.sent || []).map((s) => s.submit_id),
+        });
+        switchCalls.push(body);
+        return { ok: true, state: 'done', switch_id: body.switch_id, pane_generation: 2, model: 'gpt-5.4', effort: null };
+      }
+      if (route.endsWith('/submit') && method === 'POST') {
+        if (String(body.text || '').includes('[wc:context switch]')) {
+          events.push({ type: 'continuation', submit_id: body.submit_id });
+        }
+      }
+      return origCall(machine, route, method, body, timeout);
+    };
+
+    // 1. Seed a pinned legacy entry whose submit reply was lost.
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      cur.sessions[0].account = 'default-gpt';
+      cur.sessions[0].model = 'gpt-5.4';
+      cur.sessions[0].pane_generation = 1;
+      cur.sessions[0].turn_ended = true;
+      await h.hub.save(cur);
+      h.machineState.dropNextSubmitReply = true;
+      await h.hub.enqueue(cur, h.leadName, 'Pinned legacy original prompt', 'user', false, { deliver: true });
+    });
+
+    let t = await h.hub.thread(h.threadId);
+    const origEntry = t.sessions[0].queue[0];
+    const origSubmitId = origEntry.submit_id;
+    assert.ok(origSubmitId, 'pinned legacy entry has submit_id');
+    assert.equal(origEntry._lead_input?.protocol, 'legacy');
+
+    // Trigger downgrade hold.
+    await h.hub.event({
+      thread_id: h.threadId,
+      session: h.leadName,
+      type: 'turn-ended',
+      pane_generation: 1,
+      model_evidence: { model: 'gpt-6-luna', account: 'default-gpt', generation: 1 },
+    });
+
+    // 2. Unknown lookup: must hold dispatch, preserve submit_id, and not fall back.
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      await leadRecovery.tick(h.hub, cur, cur.sessions[0], {});
+    });
+    t = await h.hub.thread(h.threadId);
+    assert.equal(events.filter((e) => e.type === 'lookup' && e.submit_id === origSubmitId).length >= 1, true, 'original lookup counted on unknown');
+    assert.equal(switchCalls.length, 0, 'unknown lookup holds switch dispatch');
+    assert.equal(events.some((e) => e.type === 'continuation'), false, 'unknown lookup holds continuation');
+    assert.equal(t.sessions[0].queue[0]?.submit_id, origSubmitId, 'no fallback clearing submit_id on unknown');
+    assert.equal((t.sent || []).length, 0, 'no sent row on unknown');
+
+    // 3. Running lookup: settles sent row once with exact old recipient and holds switch until turn ends.
+    submitStates.set(origSubmitId, { id: origSubmitId, state: 'running' });
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      await leadRecovery.tick(h.hub, cur, cur.sessions[0], {});
+    });
+    t = await h.hub.thread(h.threadId);
+    assert.equal(t.sent.filter((s) => s.submit_id === origSubmitId && s.to === h.leadName).length, 1, 'running settles original sent row once with exact old recipient');
+    assert.equal(t.sessions[0].active_submit_id, origSubmitId, 'running preserves original active ownership');
+    assert.equal(switchCalls.length, 0, 'running holds switch until turn ends');
+
+    // 4. Enrolled pending input: holds switch admission without calling /submit.
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      delete cur.sessions[0].active_submit_id;
+      cur.sessions[0].turn_ended = true;
+      cur.sessions[0].queue.push({
+        id: 'q-enrolled-pending',
+        text: 'Enrolled pending msg',
+        source: 'user',
+        submit_id: 'sub-enrolled-pending',
+        _lead_input: { id: 'sub-enrolled-pending', protocol: 'enrolled', state: 'possible_dispatch' },
+        at: new Date().toISOString(),
+      });
+      cur.queues[h.leadName] = cur.sessions[0].queue;
+      await h.hub.save(cur);
+    });
+    const lookupsBeforeEnrolled = events.filter((e) => e.type === 'lookup').length;
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      await leadRecovery.tick(h.hub, cur, cur.sessions[0], {});
+    });
+    assert.equal(events.filter((e) => e.type === 'lookup').length, lookupsBeforeEnrolled, 'enrolled pending input does not query legacy /submit');
+    assert.equal(switchCalls.length, 0, 'enrolled pending input holds switch admission');
+
+    // 5. Done lookup on a pinned legacy entry: settles durable history once before switch and continuation.
+    const doneSubmitId = 'sub-pinned-done-2';
+    submitStates.set(doneSubmitId, { id: doneSubmitId, state: 'done' });
+    events.length = 0;
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      cur.sessions[0].queue = [{
+        id: 'q-pinned-done-2',
+        text: 'Pinned legacy done prompt',
+        source: 'user',
+        submit_id: doneSubmitId,
+        _lead_input: {
+          id: doneSubmitId,
+          protocol: 'legacy',
+          machine: 'hub',
+          session: h.leadName,
+          kind: 'user',
+          intent: 'ordinary',
+          entry_id: 'q-pinned-done-2',
+        },
+        at: new Date().toISOString(),
+      }];
+      cur.queues[h.leadName] = cur.sessions[0].queue;
+      await h.hub.save(cur);
+    });
+
+    const sessionsMod = require('../app/sessions.js');
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      await leadRecovery.tick(h.hub, cur, cur.sessions[0], { enqueue: sessionsMod.enqueue, deliver: sessionsMod.deliver });
+    });
+    t = await h.hub.thread(h.threadId);
+    assert.equal(events.filter((e) => e.type === 'lookup' && e.submit_id === doneSubmitId).length, 1, 'original lookup counted once for done');
+    assert.equal(t.sent.filter((s) => s.submit_id === doneSubmitId && s.to === h.leadName).length, 1, 'original sent row settled once with exact old recipient');
+    assert.equal(switchCalls.length, 1, 'switch dispatched after done settlement');
+    const switchEvt = events.find((e) => e.type === 'switch');
+    assert.equal(switchEvt.sent_ids.includes(doneSubmitId), true, 'original sent row committed before switch');
+    const lookupIdx = events.findIndex((e) => e.type === 'lookup' && e.submit_id === doneSubmitId);
+    const switchIdx = events.findIndex((e) => e.type === 'switch');
+    const contIdx = events.findIndex((e) => e.type === 'continuation');
+    assert.equal(lookupIdx >= 0 && switchIdx > lookupIdx && contIdx > switchIdx, true, 'order is lookup -> switch -> continuation');
+  } finally {
+    await h.close();
+  }
+});
