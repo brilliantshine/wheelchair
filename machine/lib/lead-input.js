@@ -1407,4 +1407,5 @@ module.exports = {
   prepareCompletionForHook,
   revisitPendingCandidates,
   finalizeOnStop,
+  buildAdapterState,
 };

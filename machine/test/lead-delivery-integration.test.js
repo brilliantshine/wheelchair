@@ -222,6 +222,7 @@ test('receipt draft/recall source-of-truth, runtime interrupt stale/modal/succes
   const env = await setupService(root);
   const adapter = connectors.machine('claude');
   const origComposer = adapter.leadInputComposer;
+  const origBoundary = adapter.leadInputBoundary;
   const origTurn = adapter.leadInputTurn;
   const origEvidence = adapter.leadInputEvidence;
   const origObserve = adapter.observeTerminalState;
@@ -230,12 +231,17 @@ test('receipt draft/recall source-of-truth, runtime interrupt stale/modal/succes
   let mockObserve = null;
   let mockComposer = { focused: true, empty: true };
   adapter.leadInputComposer = () => mockComposer;
+  adapter.leadInputBoundary = () => ({ kind: 'file', file: path.join(root, 'claude.jsonl'), offset: 0 });
   adapter.leadInputTurn = () => mockTurn;
   adapter.leadInputEvidence = () => mockEvidence;
   adapter.observeTerminalState = (s, p) => mockObserve || { focus: 'composer', composer: { found: true, focused: true, empty: true }, run: { status: mockTurn.turn_state, turn_id: mockTurn.turn_id } };
 
   try {
-    const sess = seedLead(env);
+    const claudeTx = path.join(root, 'claude-tx.jsonl');
+    await write(claudeTx, [
+      JSON.stringify({ type: 'user', uuid: 'turn-2', origin: { kind: 'human' }, message: { role: 'user', content: 'start turn 2' } }),
+    ].join('\n') + '\n');
+    const sess = seedLead(env, { source_transcript: claudeTx, cli_session_id: 'cs-2' });
     const origTmux = env.instance.tmux.bind(env.instance);
     env.instance.tmux = (args, opts) => {
       if (args[0] === 'paste-buffer') mockComposer = { focused: true, empty: false, pasteIndicator: true };
@@ -318,6 +324,7 @@ test('receipt draft/recall source-of-truth, runtime interrupt stale/modal/succes
     assert.equal(okInt.body.status, 'sent');
 
     // Restart service and reconcile interruption on idle
+    await fs.appendFile(claudeTx, `${JSON.stringify({ type: 'system', subtype: 'interrupted' })}\n`);
     await env.close();
     const env2 = await setupService(root);
     mockTurn = { turn_id: 'turn-2', turn_state: 'ended', interrupted: true };
@@ -330,6 +337,7 @@ test('receipt draft/recall source-of-truth, runtime interrupt stale/modal/succes
     }
   } finally {
     adapter.leadInputComposer = origComposer;
+    adapter.leadInputBoundary = origBoundary;
     adapter.leadInputTurn = origTurn;
     adapter.leadInputEvidence = origEvidence;
     adapter.observeTerminalState = origObserve;

@@ -2127,35 +2127,90 @@ class MachineService {
       this.reconcileLostLeadPanes(),
     ]);
   }
+  async buildImplicitSourceEvidence(session, turnId, adapter) {
+    const transcriptPath = session.source_transcript
+      || (typeof adapter?.findTranscript === 'function' ? await adapter.findTranscript(session, session.account_dir).catch(() => null) : null);
+    let transcriptMeta = null;
+    if (transcriptPath) {
+      try {
+        const stat = await fsp.stat(transcriptPath);
+        if (stat.isFile()) {
+          const data = await fsp.readFile(transcriptPath);
+          const lastNl = data.lastIndexOf(0x0a);
+          const completeOffset = lastNl >= 0 ? lastNl + 1 : 0;
+          const matchingRec = Object.values(session.lead_input?.receipts || {}).find(
+            r => r && (turnId ? String(r.turn_id) === String(turnId) : (r.disposition === 'accepted' && r.turn_state !== 'ended'))
+          );
+          transcriptMeta = {
+            path: transcriptPath,
+            dev: stat.dev,
+            ino: stat.ino,
+            complete_offset: completeOffset,
+            ...(Number.isInteger(matchingRec?.transcript_record?.offset) ? { last_user_offset: matchingRec.transcript_record.offset } : {}),
+            ...(matchingRec?.transcript_record?.uuid ? { last_user_uuid: matchingRec.transcript_record.uuid } : {}),
+          };
+        }
+      } catch {}
+    }
+    return {
+      observed_at: new Date().toISOString(),
+      provider: session.cli,
+      session: session.name,
+      session_instance: session.session_instance,
+      account: session.account || defaultAccount(session.cli),
+      pane_generation: session.pane_generation || 1,
+      provider_ids: {
+        ...(session.cli_session_id ? { cli_session_id: session.cli_session_id } : {}),
+        ...(session.agy_conversation_id ? { conversation_id: session.agy_conversation_id } : {}),
+        ...(turnId ? { turn_id: turnId } : {}),
+      },
+      ...(transcriptMeta ? { transcript: transcriptMeta } : {}),
+    };
+  }
   async reconcileEnrolledInterrupt(name) {
     let implicitToEmit = null;
     await this.withSessionLock(name, () => this.withHookLock(name, async () => {
       const current = this.sessions[name];
       const intent = current?.lead_terminal?.active_interrupt;
       if (!current || !intent || !['sent', 'persisted'].includes(intent.status)) return;
-      await this.prepareOfflineHooksForSession(name);
-      await leadInput.revisitPendingCandidates(this, current);
-      if (!['sent', 'persisted'].includes(intent.status)) return;
       const adapter = adapters[current.cli];
+      await this.prepareOfflineHooksForSession(name);
+      await leadInput.revisitPendingCandidates(this, current, { adapter });
+      if (!['sent', 'persisted'].includes(intent.status)) return;
       let pane = null;
       try { pane = this.pane(name); } catch {}
       if (typeof adapter?.leadInputTurn === 'function' && pane !== null) {
-        const turn = await adapter.leadInputTurn(current, pane, current.lead_input || {});
-        if (turn?.turn_state === 'ended' && (!intent.turn_id || turn.turn_id === intent.turn_id)) {
-          const ev = {
-            type: 'turn-ended',
-            turn_id: intent.turn_id || turn.turn_id,
-            source_id: `interrupt-idle:${intent.intent_id}`,
-            implicit: true,
-          };
-          const prepRes = await this.hook(name, ev, { spooled: true, receivedAt: new Date().toISOString(), deliveryId: `interrupt-idle:${intent.intent_id}`, lockHeld: true });
-          if (prepRes?.ok && prepRes.event) implicitToEmit = prepRes.event;
-          await this.leadTerminal.reconcileInterruptionLocked(current, {
-            kind: turn.interrupted ? 'provider_interrupted' : 'idle_confirmed',
-            turn_id: intent.turn_id || turn.turn_id,
-          });
-        } else if (turn?.turn_state === 'active' && turn.turn_id && intent.turn_id && turn.turn_id !== intent.turn_id) {
-          const attributedRec = Object.values(current.lead_input?.receipts || {}).find(r => r && r.turn_id === turn.turn_id);
+        const turn = await adapter.leadInputTurn(current, pane, leadInput.buildAdapterState(current.lead_input || {}, { turn_id: intent.turn_id }));
+        if (turn?.turn_state === 'ended' && (!intent.turn_id || String(turn.turn_id) === String(intent.turn_id))) {
+          const targetTurnId = intent.turn_id || turn.turn_id;
+          const sourceId = `interrupt-idle:${intent.intent_id}`;
+          const alreadyStaged = current.lead_input?.pending_candidates?.[sourceId];
+          let prepRes = null;
+          if (alreadyStaged) {
+            await leadInput.revisitPendingCandidates(this, current, { adapter });
+            const prepared = current.lead_input?.prepared_completions?.[sourceId];
+            if (prepared?.event) prepRes = { ok: true, event: prepared.event };
+          } else {
+            const sourceEvidence = await this.buildImplicitSourceEvidence(current, targetTurnId, adapter);
+            const ev = {
+              type: 'turn-ended',
+              turn_id: targetTurnId,
+              source_id: sourceId,
+              implicit: true,
+              ...(turn.interrupted ? { interrupted: true } : {}),
+              source_evidence: sourceEvidence,
+            };
+            prepRes = await this.hook(name, ev, { spooled: true, receivedAt: new Date().toISOString(), deliveryId: sourceId, lockHeld: true });
+          }
+          if (prepRes?.ok && prepRes.event) {
+            implicitToEmit = prepRes.event;
+            await this.leadTerminal.reconcileInterruptionLocked(current, {
+              kind: turn.interrupted ? 'provider_interrupted' : 'idle_confirmed',
+              turn_id: targetTurnId,
+            });
+          }
+        } else if (turn?.turn_state === 'active' && turn.turn_id && intent.turn_id && String(turn.turn_id) !== String(intent.turn_id)) {
+          const attributedRec = Object.values(current.lead_input?.receipts || {}).find(r => r && String(r.turn_id) === String(turn.turn_id));
           if (attributedRec || turn.queued_input_id) {
             await this.leadTerminal.reconcileInterruptionLocked(current, {
               kind: 'successor_started',
@@ -3478,6 +3533,7 @@ class MachineService {
       const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, hook_timing: ignoredHookTiming, origin: ignoredOrigin, ...rest } = event;
       const forwarded = { ...rest, session, thread_id: current.thread_id, prepared: true, ...(hookTiming ? { hook_timing: hookTiming } : {}), ...(turnEndSeq !== null ? { turn_end_seq: turnEndSeq } : {}), ...(eventGeneration !== null ? { pane_generation: eventGeneration } : {}), ...(matchedGeneration ? { generation: matchedGeneration } : {}), ...(liPrep?.extra || {}) };
       let relayTerminal = false;
+      let cursorCommitted = false;
       if (liPrep?.commitPrepared) {
         liPrep.commitPrepared(forwarded, {
           applyExtra: () => {
@@ -3493,6 +3549,7 @@ class MachineService {
               if (connectorCursor.kimi_log_id) {
                 current.kimi_log_id = connectorCursor.kimi_log_id;
               }
+              cursorCommitted = true;
             }
             const stillHasActiveTurn = Boolean(
               current.lead_input?.active_turn_id ||
@@ -3524,6 +3581,7 @@ class MachineService {
       }
       const pub = await publish(forwarded);
       if (relayTerminal) pub.relayTerminal = true;
+      if (cursorCommitted) pub.cursorCommitted = true;
       return pub;
     };
     const outcome = lockHeld ? await runHook() : await this.withHookLock(session, runHook);
@@ -3539,7 +3597,7 @@ class MachineService {
       await this.spool('events', outcome.emit);
       setImmediate(() => this.drainSpool('events').catch(error => this.log(error)));
     }
-    if (outcome.drainEvents || outcome.emit) return { ok: true };
+    if (outcome.drainEvents || outcome.emit) return { ok: true, ...(outcome.cursorCommitted ? { cursorCommitted: true } : {}) };
     return outcome;
   }
   // Spec "Branches and checkouts": a sub-lead removes a worker's worktree once that worker is done and merged.
