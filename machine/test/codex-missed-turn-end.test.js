@@ -859,3 +859,61 @@ test('structured scanner only prepares verified success or ordinary limit', asyn
     }
   }
 });
+
+for (const first of ['Stop', 'scanner']) {
+  for (const limited of [false, true]) {
+    test(`structured ${first}-first ${limited ? 'ordinary limit' : 'success'} prepares one verified completion`, async () => {
+      const e = await setup();
+      try {
+        const { service, session } = e;
+        const account = path.join(e.root, 'account');
+        const folder = path.join(account, 'sessions', '2026', '12', '06');
+        fs.mkdirSync(folder, { recursive: true });
+        const file = path.join(folder, path.basename(e.transcript));
+        const meta = { type: 'session_meta', payload: { id: session.codex_thread_id, cwd: e.root } };
+        fs.writeFileSync(file, JSON.stringify(meta) + '\n' + fs.readFileSync(e.transcript, 'utf8'));
+        Object.assign(session, { account_dir: account, source_transcript: file, worktree: e.root, hook_transport: 'structured-stop' });
+        const submit = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', { text: 'test original turn', submit_id: 'original' });
+        assert.ok(submit.body.generation);
+        const raw = () => service.spool('structured-hooks', {
+          session: session.name, origin: { account: 'default-gpt', generation: 1 },
+          payload: { hook_event_name: 'Stop', session_id: session.codex_thread_id, turn_id: 't1', last_assistant_message: 'provisional' },
+        });
+        const recover = () => e.postHub('/v1/managed-turns/wc-t1-lead/recover', { generation: submit.body.generation });
+        const quota = (id, used) => JSON.stringify({
+          type: 'event_msg', timestamp: '2026-12-06T00:00:02.000Z',
+          payload: { type: 'token_count', rate_limits: { limit_id: id, primary: { used_percent: used, resets_at: 1796550000, window_minutes: 300 } } },
+        }) + '\n';
+        fs.appendFileSync(file, rowStarted('t1') + rowUser('t1', 'test original turn') + quota('codex', limited ? 100 : 12) + quota('gpt-reserve', 0));
+        if (first === 'Stop') {
+          await raw();
+          await service.pollStructuredHooks();
+          assert.equal(session.turn_active, true);
+        }
+        const complete = { type: 'event_msg', payload: { type: 'task_complete', turn_id: 't1', last_agent_message: 'verified final answer' } };
+        fs.appendFileSync(file, limited ? rowAborted('t1') : JSON.stringify(complete) + '\n');
+        const scanner = first === 'scanner' ? (await recover()).body.completion : null;
+        if (first === 'scanner') assert.ok(scanner);
+        await raw();
+        await service.pollStructuredHooks();
+        const spool = path.join(e.root, 'spool', 'events');
+        const files = fs.readdirSync(spool);
+        assert.equal(files.length, 1);
+        const event = JSON.parse(fs.readFileSync(path.join(spool, files[0]), 'utf8'));
+        assert.equal(event.provider_turn_id, 't1');
+        assert.equal(event.verified_answer, limited ? null : 'verified final answer');
+        assert.equal(event.reading.five_hour.used, limited ? 100 : 12);
+        assert.equal(event.reading.at, '2026-12-06T00:00:02.000Z');
+        assert.equal(event.quota_interrupted === true, limited);
+        assert.equal(session.turn_active, false);
+        if (scanner) {
+          assert.deepEqual(event, scanner);
+          assert.deepEqual((await recover()).body.completion, scanner);
+          assert.equal(session.managed_turn.prepared.delivery_id, scanner.delivery_id);
+        } else {
+          assert.equal((await recover()).body.completion, null);
+        }
+      } finally { await e.close(); }
+    });
+  }
+}
