@@ -557,6 +557,7 @@ module.exports = {
       request_id: null,
       action: null,
       allowed_actions: [],
+      action_keys: {},
       action_visible: false,
       authorized_keys: { confirm: [], cancel: [], amend: [] },
     });
@@ -568,10 +569,14 @@ module.exports = {
       return { focus: 'modal', prompt: emptyPrompt(), composer: { found: false, focused: false, empty: false } };
     }
     if (!/│\s*>/.test(pane)) {
-      const lines = pane.split('\n').filter(line => line.trim()).slice(-15)
-        .map(line => line.trim().replace(/^[│\s]+|[│\s]+$/g, ''));
+      const rawLines = pane.split(/\r?\n/);
+      const nonEmpty = [];
+      for (let idx = 0; idx < rawLines.length; idx++) {
+        if (rawLines[idx].trim()) nonEmpty.push({ index: idx, line: rawLines[idx].trim().replace(/^[│\s]+|[│\s]+$/g, '') });
+      }
+      const lines = nonEmpty.slice(-15);
       for (let i = 0; i < lines.length; i++) {
-        const title = lines[i].replace(/^[▶❯›]\s*/, '');
+        const title = lines[i].line.replace(/^[▶❯›]\s*/, '');
         const plan = title.startsWith('Ready to build with this plan?');
         const perm = /^(?:Run this command\?|Write this file\?|Apply these edits\?|Stop this task\?)/.test(title) || /^Approve [^\n?]+\?$/.test(title);
         if (!plan && !perm) continue;
@@ -579,7 +584,8 @@ module.exports = {
         const block = lines.slice(i);
         const options = [];
         const selected = [];
-        for (const rawLine of block.slice(1)) {
+        for (const entry of block.slice(1)) {
+          const rawLine = entry.line;
           const selMatch = /^[▶❯›]\s*(.+)$/.exec(rawLine);
           const clean = (selMatch ? selMatch[1] : rawLine).replace(/^\d+\.\s*/, '').trim();
           let action = null;
@@ -589,7 +595,7 @@ module.exports = {
           else if (/^Reject\b/i.test(clean)) action = 'reject';
           else if (plan && /^Revise plan\b/i.test(clean)) action = 'revise';
           if (action) options.push(action);
-          if (selMatch) selected.push({ line: rawLine, action });
+          if (selMatch) selected.push({ index: entry.index, line: rawLine, action });
         }
         if (selected.length !== 1 || !selected[0].action) {
           return {
@@ -599,18 +605,26 @@ module.exports = {
             ...(isWorking ? { run: { active: true } } : {}),
           };
         }
+        const allowed_actions = [...new Set(options)];
+        const selectedAction = selected[0].action;
+        const cancelKeys = allowed_actions.includes('reject') ? ['Escape'] : [];
+        const action_keys = { [selectedAction]: ['Enter', 'C-m'] };
+        if (cancelKeys.length) {
+          action_keys.reject = selectedAction === 'reject' ? ['Enter', 'C-m', 'Escape'] : ['Escape'];
+        }
         return {
           focus: 'prompt',
           prompt: {
             recognized: true,
             scope,
             request_id: null,
-            action: selected[0].action,
-            allowed_actions: [...new Set(options)],
+            action: selectedAction,
+            allowed_actions,
+            action_keys,
             action_visible: true,
-            action_line: selected[0].line,
-            content_text: block.join('\n'),
-            authorized_keys: { confirm: ['Enter', 'C-m'], cancel: ['Escape'], amend: [] },
+            action_line: selected[0].index,
+            content_text: block.map(entry => entry.line).join('\n'),
+            authorized_keys: { confirm: ['Enter', 'C-m'], cancel: cancelKeys, amend: [] },
           },
           composer: { found: false, focused: false, empty: false },
           ...(isWorking ? { run: { active: true } } : {}),

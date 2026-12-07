@@ -439,6 +439,8 @@ test('Kimi observeTerminalState provides positive permission evidence and refuse
   assert.equal(obs1.prompt.action, 'approve_once');
   assert.deepEqual(obs1.prompt.allowed_actions, ['approve_once', 'approve_session', 'reject']);
   assert.equal(obs1.prompt.action_visible, true);
+  assert.equal(obs1.prompt.action_line, 3);
+  assert.deepEqual(obs1.prompt.action_keys, { approve_once: ['Enter', 'C-m'], reject: ['Escape'] });
   assert.deepEqual(obs1.prompt.authorized_keys, { confirm: ['Enter', 'C-m'], cancel: ['Escape'], amend: [] });
 
   // Plan prompt
@@ -448,12 +450,16 @@ test('Kimi observeTerminalState provides positive permission evidence and refuse
   assert.equal(obsPlan.prompt.recognized, true);
   assert.equal(obsPlan.prompt.scope, 'plan');
   assert.equal(obsPlan.prompt.action, 'approve');
+  assert.equal(obsPlan.prompt.action_line, 1);
+  assert.deepEqual(obsPlan.prompt.action_keys, { approve: ['Enter', 'C-m'], reject: ['Escape'] });
   assert.deepEqual(obsPlan.prompt.allowed_actions, ['approve', 'reject', 'revise']);
 
   // Replacement / selection change updates content_text and action
   const permPane2 = permPane.replace('▶ 1. Approve once', '  1. Approve once').replace('  3. Reject', '▶ 3. Reject');
   const obs2 = kimi.observeTerminalState({}, permPane2);
   assert.equal(obs2.prompt.action, 'reject');
+  assert.equal(obs2.prompt.action_line, 5);
+  assert.deepEqual(obs2.prompt.action_keys, { reject: ['Enter', 'C-m', 'Escape'] });
   assert.notEqual(obs2.prompt.content_text, obs1.prompt.content_text);
 
   // Ambiguous / missing / unknown selection refuses

@@ -387,6 +387,7 @@ function emptyCodexPrompt(scope = null) {
     request_id: null,
     action: null,
     allowed_actions: [],
+    action_keys: {},
     action_visible: false,
     authorized_keys: { confirm: [], cancel: [], amend: [] },
   };
@@ -401,47 +402,76 @@ function classifyCodexPromptAction(text) {
 }
 
 function observeCodexPrompt(pane) {
-  const lines = pane.split(/\r?\n/).map(line => line.trimEnd()).filter(line => line.trim()).slice(-25);
+  const rawLines = pane.split(/\r?\n/);
+  const lines = [];
+  for (let idx = 0; idx < rawLines.length; idx++) {
+    if (rawLines[idx].trim()) lines.push({ index: idx, text: rawLines[idx].trimEnd() });
+  }
+  const tail = lines.slice(-25);
   const headerRe = /^(?:Requesting permission\b|Would you like to run the following command\?|Would you like to make the following edits\?|Approve\s+[^\n?]+\?|Permission requested\b)/i;
   let headerIdx = -1;
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const trimmed = lines[i].trim().replace(/^[│┃]\s*/, '').replace(/\s*[│┃]$/, '').trim();
+  for (let i = tail.length - 1; i >= 0; i--) {
+    const trimmed = tail[i].text.trim().replace(/^[│┃]\s*/, '').replace(/\s*[│┃]$/, '').trim();
     if (headerRe.test(trimmed)) { headerIdx = i; break; }
   }
   if (headerIdx < 0) return emptyCodexPrompt(null);
-  const block = lines.slice(headerIdx).map(line => line.trim().replace(/^[│┃]\s*/, '').replace(/\s*[│┃]$/, '').trim());
+  const block = tail.slice(headerIdx).map(entry => ({
+    index: entry.index,
+    line: entry.text.trim().replace(/^[│┃]\s*/, '').replace(/\s*[│┃]$/, '').trim(),
+  }));
   const options = [];
   const selected = [];
-  for (const line of block.slice(1)) {
-    if (/^Press enter to confirm\b/i.test(line)) break;
-    const sel = /^[›❯]\s+(.+)$/.exec(line);
+  let hasEscHint = false;
+  let hasTabHint = false;
+  for (const entry of block.slice(1)) {
+    if (/^Press enter to confirm\b/i.test(entry.line)) {
+      if (/\besc\b/i.test(entry.line)) hasEscHint = true;
+      if (/\btab\b/i.test(entry.line)) hasTabHint = true;
+      break;
+    }
+    const sel = /^[›❯]\s+(.+)$/.exec(entry.line);
     if (sel) {
       const action = classifyCodexPromptAction(sel[1]);
-      selected.push({ line, action });
+      if (/\(esc\)/i.test(entry.line)) hasEscHint = true;
+      if (/No,\s*and tell Codex/i.test(sel[1]) || /\(tab\)/i.test(entry.line)) hasTabHint = true;
+      selected.push({ index: entry.index, line: entry.line, action });
       if (action) options.push(action);
       continue;
     }
-    const unsel = /^(\d+\.\s+.+)$/.exec(line);
+    const unsel = /^(\d+\.\s+.+)$/.exec(entry.line);
     if (unsel) {
       const action = classifyCodexPromptAction(unsel[1]);
+      if (/\(esc\)/i.test(entry.line)) hasEscHint = true;
+      if (/No,\s*and tell Codex/i.test(unsel[1]) || /\(tab\)/i.test(entry.line)) hasTabHint = true;
       if (action) options.push(action);
     }
   }
   if (selected.length !== 1 || !selected[0].action) return emptyCodexPrompt('permission');
   const allowed_actions = [...new Set(options)];
+  const selectedAction = selected[0].action;
+  const action_keys = { [selectedAction]: ['Enter', 'C-m'] };
+  const cancelKeys = (hasEscHint || allowed_actions.includes('reject')) ? ['Escape'] : [];
+  const amendKeys = hasTabHint ? ['Tab'] : [];
+  if (cancelKeys.length) {
+    if (selectedAction === 'reject') action_keys.reject = ['Enter', 'C-m', 'Escape'];
+    else if (allowed_actions.includes('reject')) action_keys.reject = ['Escape'];
+    else action_keys.cancel = ['Escape'];
+  }
+  if (amendKeys.length) action_keys.amend = ['Tab'];
   return {
     recognized: true,
     scope: 'permission',
     request_id: null,
-    action: selected[0].action,
+    action: selectedAction,
     allowed_actions,
+    action_keys,
     action_visible: true,
-    action_line: selected[0].line,
-    content_text: block.join('\n'),
+    action_line: selected[0].index,
+    content_text: block.map(entry => entry.line).join('\n'),
     authorized_keys: {
       confirm: ['Enter', 'C-m'],
-      cancel: ['Escape'],
-      amend: ['Tab'],
+      cancel: cancelKeys,
+      amend: amendKeys,
     },
   };
 }

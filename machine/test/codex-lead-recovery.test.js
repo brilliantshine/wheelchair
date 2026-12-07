@@ -461,7 +461,8 @@ test('Codex observeTerminalState provides positive permission evidence and refus
   assert.equal(obs1.prompt.action, 'approve_once');
   assert.deepEqual(obs1.prompt.allowed_actions, ['approve_once', 'approve_session', 'reject']);
   assert.equal(obs1.prompt.action_visible, true);
-  assert.equal(obs1.prompt.action_line, '› 1. Yes, proceed (y)');
+  assert.equal(obs1.prompt.action_line, 2);
+  assert.deepEqual(obs1.prompt.action_keys, { approve_once: ['Enter', 'C-m'], reject: ['Escape'], amend: ['Tab'] });
   assert.deepEqual(obs1.prompt.authorized_keys, { confirm: ['Enter', 'C-m'], cancel: ['Escape'], amend: ['Tab'] });
   assert.equal(obs1.composer.focused, false);
 
@@ -470,6 +471,8 @@ test('Codex observeTerminalState provides positive permission evidence and refus
   const obs2 = codex.observeTerminalState({}, prompt2);
   assert.equal(obs2.prompt.recognized, true);
   assert.equal(obs2.prompt.action, 'reject');
+  assert.equal(obs2.prompt.action_line, 4);
+  assert.deepEqual(obs2.prompt.action_keys, { reject: ['Enter', 'C-m', 'Escape'], amend: ['Tab'] });
   assert.notEqual(obs2.prompt.content_text, obs1.prompt.content_text);
 
   // Unknown scope, missing selection, ambiguous multi-selection, unknown option, and modals refuse
