@@ -149,6 +149,7 @@ flowchart TD
 | T3 | tricky. Update the matching guide and add focused protocol tripwires | `docs/guide/{README,review-and-verification}.md`, affected source citations under `docs/guide/`, `viewer/test/protocol-rules.test.js` | Standard (gemini-4-hydrogen) | wc-d133c54fbc52-worker-5 | `node --test viewer/test/protocol-rules.test.js`, `git diff --check` | done |
 | T4 | tricky. Repair the four lead restart-route gaps | `protocol/app/lead.md` | Standard (Gemini 4 Hydrogen) | wc-d133c54fbc52-worker-7 | Targeted protocol tests, legacy and capped restart traces | done |
 | T5 | tricky. Require decomposition before a zero-task restart can finish | `protocol/app/sub-lead.md` | Standard (Gemini 4 Hydrogen) | wc-d133c54fbc52-worker-6 | Targeted protocol tests and Skip restart traces | done |
+| T6 | tricky. Preserve current review decisions while their press is queued | `protocol/app/lead.md` | Standard (Gemini 4 Hydrogen) | — | Targeted protocol tests and review-decision replay | pending |
 
 ## Log
 
@@ -171,3 +172,4 @@ flowchart TD
 - 2026-12-06 — Choice: T5, restart: placed the decomposition check in reconciliation and named completed decomposition in the Skip completion predicate while retaining guide locations.
 - 2026-12-06 — T5 accepted (band: self): 63 protocol tests pass. Walked through restart before decomposition and the valid zero-task Skip path.
 - 2026-12-06 — T4 accepted (band: self): checked all four restart paths with the app contracts, the preserved soft-check-in and legacy round rules, 63 passing protocol tests, and updated guide source locations.
+- 2026-12-06 — Full verification attempt 2 confirmed four earlier repairs and found that a below-cap review decision could be reissued before an already-answered card press arrived. Recorded the remaining gap in REMEDIATION-2.md.
