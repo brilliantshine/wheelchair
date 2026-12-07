@@ -35,6 +35,7 @@ created: 2026-12-06
 | 17 | Split browser-terminal draft submission recovery into a follow-up. | Collin chose to ship queued receipt recovery with a temporary terminal submission guard. | idea-change |
 | 18 | Continue reviewing the composer and permission safeguards. | Collin chose Keep going after Round 24. | user |
 | 19 | Keep provider coverage and accept the limits of screen-based prompt observation. | Collin chose to retain Antigravity and Kimi without adding provider instrumentation for unobservable prompt swaps. | user |
+| 20 | Continue checking prompt ordering and startup recovery. | Collin chose Keep going after Round 30. | user |
 
 ## Spec
 
@@ -475,6 +476,15 @@ created: 2026-12-06
 | Mechanics | Major | A crash can lose the event for a first open. | upheld | Commit prompt epoch and open event together for first opens and replacements. |
 | Mechanics | Major | A clear can reach the hub before its matching open. | upheld | Save early clears and apply matching open and clear atomically. |
 | Mechanics | Major | A pre-upgrade failed Stop can leave Antigravity without binding evidence. | upheld | Recover from verifiable launch evidence or surface the existing replacement path. |
+
+### Round 31 — 2026-12-06
+
+**Lanes:** Starts pending.
+
+**Changed since Round 30:** Persist the first prompt open with its event, reconcile a clear arriving ahead of its open, and preserve the queue when pre-upgrade Antigravity launch binding cannot be verified.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
