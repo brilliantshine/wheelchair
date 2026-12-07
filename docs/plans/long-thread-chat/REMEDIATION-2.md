@@ -17,3 +17,8 @@ The GPT sub-lead owns the latest polling branch in `viewer/pages/thread.js` and 
 ### R2-2 — Preserve seen source notices and their links in loaded history
 
 A GPT worker owns the notice projection and its older controls in `viewer/pages/thread.js`. Separate seen status from visibility. Retain discovered notice records and show seen notices in the loaded interval, with bounded display and a way to load prior notice history through the existing button. Preserve existing reveal of the first unseen notice even when discovery encounters only seen pages first. Cancel stale import responses and apply warm removals and genuinely backdated notices. The sub-lead owns the reload and older history regression in `viewer/test/app-assistant.spec.js`. Validate with the three specified browser suites.
+
+## Integration evidence
+
+- R2-1 passed a ten-test Chromium and Firefox run. The simultaneous edit and 110-row append kept a bottom follower at the latest page, with omitted rows reachable from the older cursor. The original disjoint, anchored, seam, and import checks also passed in both browsers.
+- R2-2 was dispatched to `wc-373f4059e53f-worker-16` (GPT Standard). The integration test reloads after marking a source notice seen and opens the older page to confirm the existing source link. An assistant conversation containing only seen notices also has a bounded initial display and working older control.
