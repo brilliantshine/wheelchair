@@ -9,6 +9,9 @@ verified-by:
   - round: 2
     lane: "gpt / gpt-6.2-sol"
     checks: "standard gpt-6.1-terra and integration gpt-6.2-sol"
+  - round: 3
+    lane: "gpt / gpt-6.2-sol"
+    checks: "standard gpt-6.1-terra and integration gpt-6.2-sol"
 ---
 
 # Completion Report — Fix viewer polling disk thrash
@@ -139,6 +142,27 @@ suite started.
 ```text
 # tests 16
 # pass 16
+# fail 0
+# cancelled 0
+# skipped 0
+```
+
+### Remediation 3
+
+Verification on `ade043a9141331e58ceb2943fdec5160ddf33428` ran 1,474
+implementation-selected viewer Node tests. The package detail fixture was the
+only failure. It synthesized an export on a second snapshot read that the
+compact list eliminated. An independent probe confirmed a real handoff still
+returns 404 at the remaining authoritative snapshot.
+
+The existing fixture now commits the handoff immediately before that snapshot.
+It also retains its independent late-chat rejection and sibling package state
+checks (`viewer/test/project-lead.test.js:1107`). The starter re-ran
+`npm --prefix viewer test -- test/project-lead.test.js`:
+
+```text
+# tests 101
+# pass 101
 # fail 0
 # cancelled 0
 # skipped 0

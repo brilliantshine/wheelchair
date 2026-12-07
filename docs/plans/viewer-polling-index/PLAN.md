@@ -309,7 +309,7 @@ None.
 | T4 | Measure shared body admission and list update contention (tricky) | app-polling-admission.test.js | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-6 | Cross-path gate, settings lock and thread locks | done |
 | T5 | Preserve legacy aside values after independent verification (tricky) | polling.js, polling index HTTP fixture | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-7 | Polling index tests | done |
 | T6 | Adapt remaining Agents and Features test doubles to polling (tricky) | app-questions.test.js and app-slug.test.js | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-8 | Questions and slug tests | done |
-| T7 | Verify package export at the authoritative snapshot boundary (tricky) | project-lead.test.js | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-9 | Project lead suite | in_progress |
+| T7 | Verify package export at the authoritative snapshot boundary (tricky) | project-lead.test.js | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-9 | Project lead suite | done |
 
 ## Log
 
@@ -335,3 +335,4 @@ None.
 - 2026-12-07 — Verification 2 independently passed. While its pre-push run was queued, a targeted check found two remaining test doubles using the superseded list API. Cancelled the queued run for that commit and recorded Remediation 2.
 - 2026-12-07 — T6 accepted (band: self): both fixtures now pass actual compact projections into the tested route code. The two test files passed all 16 cases on the worker commit and main comparison baseline; the previous build failed their two route cases.
 - 2026-12-07 — Verification 3 found one broader viewer failure in the existing package export fixture. Its separate probe confirmed committed handoff is rejected at the current authoritative boundary. Remediation 3 updates that fixture.
+- 2026-12-07 — T7 accepted (band: self): a one-shot hook commits the actual handoff before the member snapshot. Both snapshot and late-chat rejection assertions still pass, as do all 101 project-lead tests.
