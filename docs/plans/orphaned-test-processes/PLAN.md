@@ -79,6 +79,7 @@ node test-support/check-browser-cleanup.js
 | Risk | Why accepted | Round |
 |---|---|---|
 | Killing both the watchdog and everything that owns its cleanup with SIGKILL can prevent user-space cleanup. | Cover caller SIGKILL with an independent watchdog and keep deadlines and isolated process ownership as separate protections. | planning |
+| A JavaScript test shim exposes different process identity backends to the watchdog and its descendants. | Native Linux and macOS share one backend across the run. The mixed-probe configuration requires injecting a different process table into different fixture processes. Uniform proc and forced-ps rechecks passed. | verification-5 |
 
 ## Check Once Built
 
@@ -189,6 +190,9 @@ node test-support/check-browser-cleanup.js
 | R3-entry | Preserve fork registration and short isolated pane paths (tricky) | Fork preload, portable pane fixture and verification pointers | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-8 | Filtered fork, deep TMPDIR and runner checks | done |
 | R4-fork | Handle native fork overloads and preload ordering (tricky) | Detached fork preload and supervisor tests | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-9 | Filtered fork forms, proc and forced-ps backend and runner tests | done |
 | R4-fixtures | Keep verifier bus and timeout fixtures isolated (tricky) | Verifier pane and affected machine/browser tests | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-10 | Deep TMPDIR pane, service and browser checks | done |
+| R5-read | Bound the intentional large project scan (tricky) | Project lead read fixture | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-11 | Focused and full project-lead test file | in_progress |
+| R5-spawn | Preserve native startup errors and bound Try fixture (tricky) | Detached spawn preload and Try test | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-12 | Five affected machine files and ownership regressions | in_progress |
+| R5-budget | Reconcile machine deadline with measured full workload | Runner, picker and portable group capture | gpt-6.2-sol integration | — | Ownership and entry-point tests | in_progress |
 
 ## Log
 
@@ -222,3 +226,5 @@ node test-support/check-browser-cleanup.js
 - 2026-12-06 — Choice: R4-fork, argument normalization: use the same detached overload selection for fork and spawn, preserve native execArgv processing, prepend the guard before caller preloads, and leave the watchdog's ordering compatible with outer test shims.
 - 2026-12-06 — R4-fixtures accepted (band: self): repeated the deep-TMPDIR pane probe under a connect-only trace without a host bus connection, the idle-usage timeout regression and five Firefox repeats. The worker also passed standalone service, grouped machine and full browser.spec checks.
 - 2026-12-06 — Choice: R4-fixtures, test teardown: point tmux at unreachable fixture paths for both D-Bus addresses, use a 1.5 s usage fixture deadline with atomic readiness, and unroute the verdict fixture before closing its server.
+- 2026-12-06 — Verification 5 passed all Spec validation and reported standalone files on 9f13947f4, and the browser and pane probes. Accepted one rare path involving conflicting injected process identity backends.
+- 2026-12-06 — Full run on 9f13947f4 found a viewer large-read timeout, machine spawn-error regressions, a Try fixture timeout classification failure, and the machine suite deadline. The browser arrow timed out at its known comparison-commit case.
