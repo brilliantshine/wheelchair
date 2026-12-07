@@ -447,6 +447,7 @@ class MachineService {
     // the JavaScript this service is executing.
     this.version = command('git', ['-C', this.root, 'rev-parse', 'HEAD']).stdout.trim();
     this.drains = new Map();
+    this.pendingCardRelays = new Map();
     this.structuredOffsets = new Map();
     this.threadLocks = new Map();
     this.closingThreads = new Map();
@@ -561,6 +562,7 @@ class MachineService {
     await pending;
   }
   assertSuccessionInput(session) {
+    if (session.idle_start && this.successionAttempts?.get(`${session.thread_id}\0${session.restart_attempt}`)?.aborted) throw Object.assign(new Error('succession attempt aborted'), { status: 409 });
     if (session.idle_start && !session.succession_activated && this.successionAttempts?.get(`${session.thread_id}\0${session.restart_attempt}`)?.sessions?.[session.name] !== 'activated') throw Object.assign(new Error('succession candidate not activated'), { status: 409 });
     for (const attempt of this.successionAttempts?.values() || []) {
       if (!attempt.aborted && attempt.thread_id === session.thread_id && attempt.sessions?.[session.name] === 'fenced') {
@@ -580,7 +582,7 @@ class MachineService {
       const starting = this.startingMeta.get(name);
       if ((session && (session.thread_id !== threadId || session.role !== 'lead')) || (starting && (starting.thread_id !== threadId || starting.role !== 'lead'))) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
       const state = record?.aborted ? 'aborted' : record?.sessions?.[name] || 'none';
-      if (input.action === 'status') return { state };
+      if (input.action === 'status' || (record?.aborted && input.action === 'release')) return { state };
       if (record?.aborted && input.action !== 'abort') throw Object.assign(new Error('succession attempt aborted'), { status: 409 });
       if (input.action === 'fence') {
         if (state === 'released' || state === 'activated') throw Object.assign(new Error('succession attempt released'), { status: 409 });
@@ -614,11 +616,15 @@ class MachineService {
       }
     }
     if (input.action === 'fence' && result.state === 'fenced') {
-      await Promise.all([this.drainSpool('cards'), this.drainSpool('events')]);
+      // Do not wait for a hung hub response: the files and in-flight relays below
+      // remain pending until the hub acknowledges them. A later fence retries.
+      Promise.all([this.drainSpool('cards'), this.drainSpool('events')]).catch(error => this.log(error));
       const dir = path.join(this.stateDir, 'spool', 'cards');
       const files = await fsp.readdir(dir).catch(() => []);
       const cards = await Promise.all(files.filter(f => f.endsWith('.json')).map(f => readJson(path.join(dir, f), null)));
-      result.cards_pending = cards.filter(card => card?.session === name && card.thread_id === threadId).length;
+      const pending = new Set(cards.filter(card => card?.session === name && card.thread_id === threadId).map(card => card.delivery_id));
+      for (const relay of this.pendingCardRelays.values()) if (relay.session === name && relay.thread_id === threadId) pending.add(relay.delivery_id);
+      result.cards_pending = pending.size;
     }
     return result;
   }
@@ -1296,7 +1302,7 @@ class MachineService {
     if (restartAttempt !== null && input.role !== 'lead') die('restart_attempt is only valid for lead sessions');
     if (input.idle_start !== undefined && typeof input.idle_start !== 'boolean') die('invalid idle_start');
     if (input.idle_start === true && (input.role !== 'lead' || !restartAttempt)) die('idle_start requires a lead restart_attempt');
-    if (restartAttempt && this.successionAttempts.get(`${input.thread_id}\0${restartAttempt}`)?.aborted) throw Object.assign(new Error('succession attempt aborted'), { status: 409 });
+    if (restartAttempt && this.successionAttempts?.get(`${input.thread_id}\0${restartAttempt}`)?.aborted) throw Object.assign(new Error('succession attempt aborted'), { status: 409 });
     const name = input.name || this.sessionName(input.thread_id, input.role);
     safeName(name, 'session name');
     if (!name.startsWith('wc-') || name.startsWith('wc-login-')) die('invalid session name');
@@ -1396,7 +1402,7 @@ class MachineService {
     // systemd-run scope prevents service restarts killing tmux; installer sets KillMode=process too.
     // Both asynchronous, like the git above: a slow systemd-run must not hold up the service.
     const checkCancelledOrRetired = (kill = false) => {
-      if (this.isRetiredStart(name, input.thread_id, restartAttempt) || this.successionAttempts.get(`${input.thread_id}\0${restartAttempt}`)?.aborted) {
+      if (this.isRetiredStart(name, input.thread_id, restartAttempt) || this.successionAttempts?.get(`${input.thread_id}\0${restartAttempt}`)?.aborted) {
         if (kill) this.tmux(['kill-session', '-t', `=${name}`]);
         throw Object.assign(new Error('replacement start was retired'), { status: 409 });
       }
@@ -2113,7 +2119,7 @@ class MachineService {
     if (this.readyChecks.has(session.name)) return false;
     this.readyChecks.add(session.name);
     try {
-    if (session.restart_attempt && (this.isRetiredStart(session.name, session.thread_id, session.restart_attempt) || this.successionAttempts.get(`${session.thread_id}\0${session.restart_attempt}`)?.aborted)) {
+    if (session.restart_attempt && (this.isRetiredStart(session.name, session.thread_id, session.restart_attempt) || this.successionAttempts?.get(`${session.thread_id}\0${session.restart_attempt}`)?.aborted)) {
       this.tmux(['kill-session', '-t', `=${session.name}`]);
       return false;
     }
@@ -2171,7 +2177,7 @@ class MachineService {
         } finally {
           if (sw?.protected) this.protectedReadiness.delete(session);
         }
-        if (session.restart_attempt && (this.isRetiredStart(session.name, session.thread_id, session.restart_attempt) || this.successionAttempts.get(`${session.thread_id}\0${session.restart_attempt}`)?.aborted)) {
+        if (session.restart_attempt && (this.isRetiredStart(session.name, session.thread_id, session.restart_attempt) || this.successionAttempts?.get(`${session.thread_id}\0${session.restart_attempt}`)?.aborted)) {
           this.tmux(['kill-session', '-t', `=${session.name}`]);
           return false;
         }
@@ -2582,6 +2588,7 @@ class MachineService {
   async compact(name) {
     const session = this.managed(name);
     const check = () => {
+      this.assertSuccessionInput(session);
       const live = this.liveTmux();
       if (session.compacting) throw Object.assign(new Error('session is compacting'), { status: 409 });
       if (leadInput.hasUnsettledLeadInput(session)) throw Object.assign(new Error('lead input or turn completion is unsettled'), { status: 409 });
@@ -2908,7 +2915,7 @@ class MachineService {
     try {
       return await this.withSessionLock(name, () => this.withHookLock(name, async () => {
         const current = this.managed(name);
-        if (current.idle_start || keys === 'Enter' || keys === 'C-m') this.assertSuccessionInput(current);
+        if (current.idle_start || ['Enter', 'C-m', 'KP_Enter', 'C-j'].includes(keys)) this.assertSuccessionInput(current);
         if (this.closingThreads?.has(current.thread_id) || this.archivingThreads?.has(current.thread_id) || this.archivedThreads?.has(current.thread_id)) {
           throw Object.assign(new Error('thread is archiving'), { status: 409 });
         }
@@ -4072,7 +4079,7 @@ class MachineService {
     }
     for (const entry of accounts) delete entry.authenticated;
     for (const entry of accounts) if (statuses[entry.cli].problem && connectors.manifest(entry.cli)?.capabilities.versionCheck) { entry.logged_in = false; delete entry.problem; }
-    return { version: this.version, live_restart: 1, lead_input_protocol: 1, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
+    return { version: this.version, live_restart: 1, lead_input_protocol: 1, lead_succession: 1, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
   }
   async checkStartupExit(session) {
     const reason = adapters[session.cli]?.startupCheck?.(session);
@@ -4786,7 +4793,12 @@ class MachineService {
       }
       if (request.method === 'POST' && url.pathname === '/v1/agent/cards') {
         const agent = await this.authorize(request, 'agent');
+        const relayKey = Symbol('card relay');
+        const relay = { session: agent.name, thread_id: agent.thread_id, delivery_id: crypto.randomUUID() };
+        this.pendingCardRelays.set(relayKey, relay);
+        try {
         let input = await bodyOf(request);
+        if (input.delivery_id) relay.delivery_id = input.delivery_id;
         if (agent.project_lead) {
           if (!['question', 'needs', 'resolve', 'retract', 'file', 'image'].includes(input.kind)) throw Object.assign(new Error("a project lead can't do that"), { status: 403 });
           if (['file', 'image'].includes(input.kind)) {
@@ -4835,6 +4847,7 @@ class MachineService {
           if (agent.role !== 'lead') throw Object.assign(new Error('only a lead may post a private_secret card'), { status: 403 });
           privateSecret.validateCardPayload(input);
         }
+        input.delivery_id ||= relay.delivery_id;
         // Cards keep their order: anything still spooled from a hub outage goes first.
         const waiting = (await fsp.readdir(path.join(this.stateDir, 'spool', 'cards')).catch(() => [])).filter(f => f.endsWith('.json'));
         if (waiting.length && this.config.hub_url) await this.drainSpool('cards');
@@ -4870,6 +4883,7 @@ class MachineService {
         } catch {
           return send(response, 202, { ok: true, spooled: true, id: queued.payload.delivery_id });
         }
+        } finally { this.pendingCardRelays.delete(relayKey); }
       }
       if (request.method === 'POST' && url.pathname === '/v1/agent/hooks') {
         const agent = await this.authorize(request, 'agent');

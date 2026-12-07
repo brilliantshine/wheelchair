@@ -593,8 +593,8 @@ module.exports = {
   observeTerminalState(session, pane) {
     return observeCodexTerminalState(session, pane);
   },
-  async leadInputBoundary(session, pane) {
-    if (!session?.codex_thread_id) return null;
+  async leadInputBoundary(session, pane, options = {}) {
+    if (!session?.codex_thread_id) return options.kind === 'initialize' && session?.idle_start && !session.source_transcript ? (options.unbound_boundary || { unbound: true, was_unbound: true, pane_generation: session.pane_generation ?? null, created_at: new Date().toISOString() }) : null;
     const file = session.source_transcript || await module.exports.findTranscript(session, session.account_dir);
     if (!file) return null;
     const pos = lastCompleteRowOffset(file);
@@ -614,6 +614,9 @@ module.exports = {
       return { disposition: 'pending' };
     }
     const boundary = receipt.boundary;
+    if (boundary?.unbound && session?.codex_thread_id && session.source_transcript && boundary.pane_generation === (session.pane_generation ?? null)) {
+      Object.assign(boundary, { unbound: false, thread_id: session.codex_thread_id, transcript_path: session.source_transcript, offset: 0 });
+    }
     const file = boundary?.file || boundary?.transcript_path || null;
     const offset = Number.isInteger(boundary?.boundary_offset)
       ? boundary.boundary_offset
