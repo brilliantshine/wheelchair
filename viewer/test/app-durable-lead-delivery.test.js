@@ -377,6 +377,20 @@ test('R3-B: Send now refuses reordering when an earlier pinned legacy reservatio
     assert.equal(h.machineState.terminalWrites.length, 1, 'no second terminal write occurred');
     assert.equal(after.sent.length, 0, 'no sent row was recorded');
 
+    // Ordinary/front insert (e.g. enqueue(..., first = true)) cannot bypass the unresolved pinned reservation.
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(t, h.leadName, 'front insert while pinned', 'app', true, { save: true, deliver: false });
+    });
+    const afterFront = await h.hub.thread(h.threadId);
+    assert.equal(
+      afterFront.sessions[0].queue[0].id,
+      original.id,
+      'ordinary/front insert stays behind unresolved pinned legacy reservation',
+    );
+    assert.equal(afterFront.sessions[0].queue[1].text, 'front insert while pinned');
+    assert.equal(afterFront.sessions[0].queue[2].id, next.id);
+
     // Even when targeting the already-pinned legacy queue head directly, busy lead must not receive a mid-turn POST.
     await h.hub.withThread(h.threadId, async () => {
       const t = await h.hub.thread(h.threadId);

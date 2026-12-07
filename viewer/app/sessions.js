@@ -778,6 +778,13 @@ function refreshRestartContextEntry(hub, thread, target, { threads = require('./
   return false;
 }
 
+function isUnresolvedPinnedEntry(entry) {
+  return Boolean(
+    leadInput.hasUnresolvedEntryReceipt(entry)
+    && (entry?._lead_input?.protocol === 'enrolled' || entry?._lead_input?.protocol === 'legacy'),
+  );
+}
+
 async function enqueue(hub, thread, name, text, source = 'app', first = false, { save = true, deliver: deliverNow = true, quiet: quietTag, about, autoGroup = false, restartContext = false, onEnqueued } = {}) {
   const target = session(thread, name);
   if (require('./handoff.js').frozen(hub, thread)) return target;
@@ -788,9 +795,21 @@ async function enqueue(hub, thread, name, text, source = 'app', first = false, {
   // The thread list orders threads by when the user last wrote or pressed a card in them (see threads.js press), not by any activity.
   if (source === 'user') thread.user_at = message.at;
   if (first) {
-    const insertAt = restartContext
-      ? 0
-      : target.queue.findIndex((entry) => entry.restart_context !== true && !(source === 'app' && entry.send_now_priority === true));
+    let lastPinnedIdx = -1;
+    for (let i = target.queue.length - 1; i >= 0; i -= 1) {
+      if (isUnresolvedPinnedEntry(target.queue[i])) {
+        lastPinnedIdx = i;
+        break;
+      }
+    }
+    const minIndex = lastPinnedIdx + 1;
+    let insertAt;
+    if (restartContext) {
+      insertAt = minIndex;
+    } else {
+      const rel = target.queue.slice(minIndex).findIndex((entry) => entry.restart_context !== true && !(source === 'app' && entry.send_now_priority === true));
+      insertAt = rel < 0 ? -1 : minIndex + rel;
+    }
     if (insertAt < 0) target.queue.push(message);
     else target.queue.splice(insertAt, 0, message);
   } else target.queue.push(message);
@@ -1464,12 +1483,10 @@ async function sendNow(hub, thread, at) {
   if (require('./live-restart.js').isSendNowBlocked(thread, lead)) throw appError(409, 'cannot send now while restart is in progress');
   const index = (lead.queue || []).findIndex((item) => item.source === 'user' && item.at === at);
   if (index < 0) throw appError(404, 'message is no longer queued');
-  const hasEarlierUnresolvedPinned = (lead.queue || []).some(
-    (entry, idx) => idx < index
-      && leadInput.hasUnresolvedEntryReceipt(entry)
-      && (entry._lead_input?.protocol === 'enrolled' || entry._lead_input?.protocol === 'legacy'),
+  const hasOtherUnresolvedPinned = (lead.queue || []).some(
+    (entry, idx) => idx !== index && isUnresolvedPinnedEntry(entry),
   );
-  if (hasEarlierUnresolvedPinned) {
+  if (hasOtherUnresolvedPinned) {
     throw appError(409, 'an unresolved message already owns the next dispatch');
   }
   const blockedForSendNow = Boolean(
