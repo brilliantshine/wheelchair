@@ -1,6 +1,6 @@
 ---
 slug: viewer-polling-index
-status: verifying
+status: done
 created: 2026-12-07
 ---
 
