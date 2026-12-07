@@ -18,6 +18,9 @@ async function fixture(provider = 'claude', extra = true) {
   hub.machines = async () => ({ hub: { name: 'hub' } });
   hub.call = async (machine, path, method, body) => {
     calls.push({ path, body });
+    if (method === 'GET' && /^\/v1\/lead-input\/[^/]+$/.test(path)) {
+      throw Object.assign(new Error('not found'), { status: 404 });
+    }
     if (path === '/v1/status') return { claude: { installed: true }, codex: { installed: true }, agy: { installed: true }, accounts: [{ id: `default-${provider}`, cli: provider === 'gpt' ? 'codex' : provider === 'gemini' ? 'agy' : 'claude', logged_in: true }, ...(extra ? [{ id: 'second', cli: provider === 'gpt' ? 'codex' : provider === 'gemini' ? 'agy' : 'claude', logged_in: true }] : [])] };
     if (path.endsWith('/submit')) { submits.push(body.text); return {}; }
     return { accepted: true };
@@ -333,6 +336,9 @@ async function gptProtectedFixture(t, { extra = true, model = 'gpt-6.1-sol', eff
   hub.machines = async () => ({ hub: { name: 'hub' } });
   hub.call = async (_machine, reqPath, method, body) => {
     calls.push({ path: reqPath, method, body });
+    if (method === 'GET' && /^\/v1\/lead-input\/[^/]+$/.test(reqPath)) {
+      throw Object.assign(new Error('not found'), { status: 404 });
+    }
     if (reqPath === '/v1/status') {
       return {
         codex: { installed: true },
@@ -536,6 +542,30 @@ test('ordinary reset timer ignores reserve bucket and retries on ordinary reset'
 
 test('delayed downgrade completion holds queue without interrupting newer accepted Send Now turn or busy 409', async (t) => {
   const c = await gptProtectedFixture(t);
+  const baseCall = c.hub.call;
+  let enrollmentId = 'enroll-1';
+  c.hub.call = async (machine, reqPath, method, body) => {
+    if (reqPath === '/v1/lead-input/agent' && method === 'GET') {
+      return { protocol: 1, enrolled: true, enrollment_id: enrollmentId, pane_generation: 1, account: 'default-gpt', session_instance: 'inst-1', turn_id: 'older-turn-1', idle_boundary: null };
+    }
+    if (reqPath === '/v1/lead-input/agent/enroll' && method === 'POST') {
+      enrollmentId = body.enrollment_id;
+      return { protocol: 1, enrolled: true, enrollment_id: enrollmentId, pane_generation: 1, account: 'default-gpt', session_instance: 'inst-1' };
+    }
+    if (reqPath === '/v1/lead-input/agent/submit' && method === 'POST') {
+      c.calls.push({ path: reqPath, method, body });
+      c.submits.push({ submit_id: body.id, ...body });
+      c.submitStates.set(body.id, { id: body.id, state: 'running' });
+      return { protocol: 1, id: body.id, disposition: 'accepted', pane_generation: 1, account: 'default-gpt', session_instance: 'inst-1', turn_id: 'newer-turn-2', turn_state: 'running' };
+    }
+    if (reqPath.startsWith('/v1/lead-input/agent/receipts/') && method === 'GET') {
+      const id = decodeURIComponent(reqPath.split('/receipts/')[1]);
+      const sub = c.submitStates.get(id);
+      if (!sub) return { protocol: 1, id, disposition: 'absent' };
+      return { protocol: 1, id, disposition: 'accepted', pane_generation: 1, account: 'default-gpt', session_instance: 'inst-1', turn_id: 'newer-turn-2', turn_state: sub.state === 'aborted' ? 'ended' : 'running' };
+    }
+    return baseCall(machine, reqPath, method, body);
+  };
   await sessions.enqueue(c.hub, c.thread, 'agent', 'newer user msg', 'user', false, { deliver: false });
   let thread = await c.hub.thread(c.thread.id);
   await sessions.sendNow(c.hub, thread, thread.sessions[0].queue[0].at);
@@ -548,6 +578,7 @@ test('delayed downgrade completion holds queue without interrupting newer accept
     session: 'agent',
     type: 'turn-ended',
     pane_generation: 1,
+    receipt_turn_id: 'older-turn-1',
     submission: { id: 'older-turn-1', state: 'done' },
     model_evidence: { model: 'gpt-6-luna', account: 'default-gpt', generation: 1 },
   });
@@ -576,6 +607,7 @@ test('delayed downgrade completion holds queue without interrupting newer accept
     session: 'agent',
     type: 'turn-ended',
     pane_generation: 1,
+    receipt_turn_id: 'newer-turn-2',
     submission: { id: newerSubmitId, state: 'aborted' },
   });
   await new Promise((r) => setTimeout(r, 40));
