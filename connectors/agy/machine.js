@@ -501,7 +501,8 @@ module.exports = {
       const rowCompat = (!matched.row?.turn_id || matched.row.turn_id === intendedTurnId) &&
         (!matched.row?.intended_turn_id || matched.row.intended_turn_id === intendedTurnId) &&
         (!matched.row?.target_turn_id || matched.row.target_turn_id === intendedTurnId);
-      if (rowCompat && (matched.row?.same_turn === true || matched.row?.steering === true)) {
+      if (!rowCompat) return { disposition: 'pending' };
+      if (matched.row?.same_turn === true || matched.row?.steering === true) {
         sameTurn = true;
       } else {
         const fullRes = readJsonlComplete(boundary.file, 0);
