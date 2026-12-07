@@ -104,8 +104,8 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
       else positions.at(-1).session = session;
       positionByName.set(session.name, positions.length - 1);
     }
-    const lead = leads.find(s => s.name === thread.active_lead) || [...leads].reverse().find(s => s.live) || leads.at(-1);
-    positions.at(-1).session = lead;
+    // The current lead is the newest non-candidate lead (today's root rule), shown in the last position.
+    const lead = positions.at(-1).session;
     const leadNames = new Set(leads.map(s => s.name));
     const visible = sessions.filter(s => s.role !== 'lead' || positions.some(p => p.session === s));
     const cards = thread.cards || [];
