@@ -541,17 +541,22 @@ and round in `PLAN.md`, and save the issued `<card id>` receipt in `PLAN.md` aft
 (using the shared card recovery rules in **Restarting what died** if a restart occurs
 before the receipt is saved).
 Options: "Split it off" and "Keep it here" (leaning: split). On "Split it off": remove
-that part from the Spec and log the decision with source `user` (naming `<card id>`); if that takes away
-anything IDEA.md's What or What good looks like promises, their press is their agreement to the scope change:
-move it to Not doing with a pointer to the new thread and log it with source
-`idea-change` (naming `<card id>`) instead. Post a `stub` card whose summary names the part and points to this
-plan's path and its Review Rounds table for the open findings, without quoting them
-(`depends_on_parent` true when it builds on the rest). Move Deferred rows that belong
-only to that part into the stub's summary, delete them and repost the `deferred` card.
-Settle any question still open from
-that round, commit the card-linked Decision Log entry and edits in `PLAN.md` before
-allocating any next round, then run the next round on the change (if rounds remain) or enter the cap path
-(at eight rounds). On "Keep it here": commit a card-linked Decision Log entry naming
+that part from the Spec and prepare the `stub` summary in plain language tied to the parent
+plan (`<slug>` / plan path) and split scope, pointing to this plan's path and its Review
+Rounds table for the open findings without quoting them (`depends_on_parent` true when it
+builds on the rest) and including any Deferred rows that belong only to that part. If
+removing that part takes away anything IDEA.md's What or What good looks like promises,
+their press is their agreement to the scope change: move it to Not doing (noting the
+split thread pointer) and log the decision with source `idea-change` (naming `<card id>`);
+otherwise log it with source `user` (naming `<card id>`). Settle any question still open
+from that round, and commit the card-linked Decision Log entry, parent edits (`PLAN.md` /
+`IDEA.md`), and an outstanding stub handoff in `PLAN.md` recording the exact `stub`
+summary and details before removing those Deferred rows from `PLAN.md` and before posting
+the `stub` card. Then delete those Deferred rows, post the `stub` card, repost the
+`deferred` card if Deferred rows were removed, and record the `stub` `<card id>` and
+linked child `thread_id` receipt in `PLAN.md` (marking the handoff complete and updating
+the Not doing pointer if needed) before allocating any next round; then run the next round
+on the change (if rounds remain) or enter the cap path (at eight rounds). On "Keep it here": commit a card-linked Decision Log entry naming
 `<card id>` and the round before allocating any next round, then carry on; the budget resets as for any
 decision of theirs (unless at eight rounds, where the cap path applies).
 
@@ -562,11 +567,11 @@ whose `items` are the recurring objections, and whose body says in a line what e
 will do. "Keep going" means: commit a card-linked Decision Log entry naming `<card id>` and
 the round in `PLAN.md` before allocating the next round, then run another round, with the
 soft check-in interval reset (not the eight-round thread cap), and say so in your reply.
-"Talk about it" means: commit a card-linked Decision Log entry (or durable transition
-record) naming `<card id>` in `PLAN.md`, explain the objections in plain words, and put
-the fork to them as a `question` card (recording its intent and `<card id>` receipt in
-`PLAN.md` as above). The transition record keeps the fork pending until that follow-up
-is settled. A round ended by a
+"Talk about it" means: commit a card-linked Decision Log entry naming `<card id>` in
+`PLAN.md` that records both the transition and its pending follow-up (intent and round),
+explain the objections in plain words, and put the fork to them as a `question` card
+(saving its `<card id>` receipt in `PLAN.md` once issued). That Decision Log entry is the
+sole authority keeping the fork pending until that follow-up is settled. A round ended by a
 dead or `BLOCKED:` reviewer is not triaged (though its reservation counts toward the eight-round
 cap); restart that reviewer under the same number and `**Input:**` (except a missing or
 rejected configured repo law file: do not auto-restart; surface it in a `needs` card per
@@ -1381,7 +1386,14 @@ restart context (`cards`) if the lead stopped before recording a receipt in PLAN
 receipt recovery with the durable intent/round (for a capped candidate: candidate revision,
 scope, expected results, and carried checks; for a below-cap review decision: the pending
 split, soft check-in, or review-question intent and round saved in PLAN.md before posting)
-and the card history; never adopt a stale card or stale answer. Process known earlier pending plan changes (`Pending
+and the card history; never adopt a stale card or stale answer. Before requiring a receipt
+or pending intent for a below-cap split `question`, soft check-in `needs`, or design/review
+`question`, reconcile any legacy card issued before those records existed from the restart
+context `cards` history (newest applicable card for the round, matching kind/content and
+the current outstanding decision, with evidence it was neither superseded nor already
+applied). Adopt and record that current card in PLAN.md even if `answered` is already set
+while actual delivery is still pending; in ambiguous applicable-card cases where an
+original could still be current, do not create another actionable clone. Process known earlier pending plan changes (`Pending
 pull-back:`, `removed:` presses from recent messages on deferred cards identified via
 `card_kinds`, pending mode changes, and user-requested Spec changes) from the plan Log and
 restart context in delivery order before replaying either a `Move to build` answer or a
@@ -1465,32 +1477,48 @@ completion evidence (a bare started marker never implies completion):
   - Otherwise (the latest completed round is `unclean`, an earlier round was abandoned with
     no later clean round matching the current Spec, or no round has completed yet): if eight
     rounds have already been reserved or started (including legacy), apply the cap path
-    (taking precedence over any open or `answered` soft check-in `needs` card to run another
-    round; never open a ninth round). Below the cap (`< 8`), apply the shared card-recovery
-    rules above to any current split `question`, soft check-in `needs`, or design/review
-    `question` (`user-decision` or `Talk about it` follow-up) matching its recorded or
-    receipt-recovered card ID and round:
+    (taking precedence over any open or `answered` soft check-in `needs` card or legacy
+    opt-in to run another round; never open a ninth round). Below the cap (`< 8`), apply the
+    shared card-recovery rules above—including reconciling legacy cards issued without a saved
+    intent or receipt—to any current split `question`, soft check-in `needs`, or design/review
+    `question` (`user-decision` or `Talk about it` follow-up) matching its recorded,
+    receipt-recovered, or legacy-reconciled card ID and round:
     - If that current card is still unanswered—or is already marked `answered` in restart
       context while its durable `[card <id>] ...` press or answer is still behind context in
       the replay queue (absent from `recent_messages` and not yet recorded in `PLAN.md`)—preserve any outstanding split `question`, soft check-in `needs`, or design `question` card and
       wait for that delivered response (with `choice_waiting: true` on any pinned `review`
-      `progress` card). Do not repost a duplicate card, do not skip the decision to allocate
+      `progress` card). Do not repost a duplicate or clone, do not skip the decision to allocate
       another round, and do not reset the soft check-in interval or run a split or follow-up
       from the `answered` flag alone.
     - When the `[card <id>] ...` response is delivered (including on replay after restart),
       check `PLAN.md`'s Decision Log first: if a durable card-linked decision record for
-      `<card id>` is already committed, ignore the replay so it is never consumed twice.
+      `<card id>` is already committed, ignore the replay of the decision itself (even if the
+      original press also appears in context) so it is never consumed twice or reapplies
+      parent edits, and resume any still-pending effect recorded on it below (moving on
+      under existing rules if the original intent or card is already superseded or completed).
       Otherwise, apply the delivered response once and commit its durable card-linked Decision
-      Log entry naming `<card id>` (and any Spec, Deferred, Not doing, or `Talk about it`
-      transition edits) in `PLAN.md` before allocating any next round (where `Keep going`,
+      Log entry naming `<card id>` (for `Split it off`, committing the Decision Log entry,
+      parent edits, and outstanding stub handoff with exact summary/details before removing
+      Deferred rows and before posting the `stub`; for `Talk about it`, committing the
+      Decision Log entry recording the transition and pending follow-up before posting the
+      follow-up `question`) in `PLAN.md` before allocating any next round (where `Keep going`,
       `Keep it here`, or a settled fork resets only the soft check-in interval, never the
-      eight-round thread cap; `Split it off` executes the split and `stub` handoff; and
-      `Talk about it` opens the follow-up `question` card).
-    - Only when no such current card is outstanding (or after its delivered response has been
-      committed) and saved unclean triage meets the criteria, route through the normal
-      split-first (**Offer a split**) and soft check-in (**Budget**) logic before starting
-      another numbered round. If a committed `Talk about it` answer still has an unsettled
-      follow-up, recover or post that question before applying this fallback.
+      eight-round thread cap).
+    - Before allocating another round, resume any recorded pending effect in `PLAN.md`: for
+      an outstanding `Split it off` stub handoff, check restart context `cards` for an
+      existing matching `stub` card and linked child `thread_id` (matching the recorded
+      card/child ID or the stable plain-language summary tied to the parent plan and split
+      scope); if found, record its receipt in `PLAN.md`, finish any remaining cleanup, and
+      mark the handoff complete without creating a second child, else post the `stub` once
+      from the saved summary/details, record its receipt, and mark the handoff complete. For
+      a committed `Talk about it` Decision Log entry whose follow-up is still unsettled,
+      recover any existing matching follow-up `question` from `cards` and save its receipt
+      (waiting if unanswered or awaiting delivery), or post that one follow-up `question` and
+      save its `<card id>` receipt in `PLAN.md`.
+    - Only when no such current card or pending handoff/follow-up is outstanding (or after
+      its delivered response and pending effect have been completed) and saved unclean triage
+      meets the criteria, route through the normal split-first (**Offer a split**) and soft
+      check-in (**Budget**) logic before starting another numbered round.
 
 In a done two-part thread, finish push, PR and done card first; then check for a stub whose
 summary starts with `Two-part follow-up for plan <slug>.` and post it only if rows exist and
