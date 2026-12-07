@@ -2594,6 +2594,38 @@ test('confirmed stop releases proven unsent legacy input after replacement conte
   }
 });
 
+test('Hub restart releases a known unsent legacy pin only after confirming the stopped original', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 60000 });
+  try {
+    const entry = { id: 'known-unsent', source: 'user', text: 'Known unsent after restart', submit_id: 'legacy-refusal', _lead_input: { protocol: 'legacy', state: 'no_effect' } };
+    await h.hub.withThread(h.threadId, async () => {
+      const thread = await h.hub.thread(h.threadId);
+      const preceding = thread.sessions[0];
+      Object.assign(preceding, { queue: [entry], live: false, status: 'stopped', ended_at: new Date().toISOString() });
+      thread.queues[h.leadName] = preceding.queue;
+      thread.sessions.push({ name: 'wc-next', role: 'lead', cli: 'claude', provider: 'claude', account: 'default-claude', live: true, ready: true, status: 'ready', turn_ended: true, queue: [] });
+      await h.hub.save(thread);
+    });
+    h.machineState.statusBySession.set(h.leadName, { running: true, pane_generation: 1 });
+    await h.restartHub();
+    await h.hub.retryQueues();
+    let saved = await h.hub.thread(h.threadId);
+    assert.equal(saved.sessions[0].queue[0].submit_id, entry.submit_id);
+    assert.equal(h.machineState.terminalWrites.length, 0);
+    h.machineState.statusBySession.set(h.leadName, { running: false, pane_generation: 1 });
+    await h.hub.retryQueues();
+    saved = await h.hub.thread(h.threadId);
+    assert.deepEqual(saved.sessions[0].queue, []);
+    assert.equal(h.machineState.terminalWrites.length, 1);
+    assert.equal(saved.sent.length, 1);
+    assert.equal(saved.sent[0].queue_id, entry.id);
+    assert.equal(saved.sent[0].to, 'wc-next');
+    assert.notEqual(saved.sent[0].submit_id, entry.submit_id);
+  } finally {
+    await h.close();
+  }
+});
+
 test('R4-A: lost legacy reply + Hub restart + machine upgrade + GET 404 holds with zero duplicate POSTs, then settles once on positive lookup', { timeout: 20000 }, async () => {
   const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 5000 });
   try {
