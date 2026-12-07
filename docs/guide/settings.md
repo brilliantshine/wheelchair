@@ -54,7 +54,7 @@ Source: `viewer/pages/settings.js:2137`, `viewer/pages/settings.js:2143`, `viewe
 
 Yes. Use the separate **Personal assistant** and **Project leads** switches under **Assistant and project leads**. Turning a switch off starts stopping the running session, but that acknowledgment alone does not confirm the stop has finished. Check the session's state in **Agents** to confirm it has stopped before turning the switch back on and starting a replacement; while the original session remains live, eligible queued messages stay in its queue untouched. See [personal assistant and project lead](assistant-and-project-lead.md) for their scope.
 
-Source: `viewer/pages/settings.js:1358`, `viewer/pages/settings.js:1361`
+Source: `viewer/pages/settings.js:1358`, `viewer/pages/settings.js:1361`, `viewer/app/project-lead.js:369`
 
 ### Why did updating wheelchair stop with "Local uncommitted changes"?
 
