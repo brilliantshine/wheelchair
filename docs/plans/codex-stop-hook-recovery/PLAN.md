@@ -451,6 +451,8 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 
 ### Round 23 — 2026-12-06
 
+**Lanes:** Intent, GPT / gpt-6.2-sol. Mechanics, GPT / gpt-6.2-sol. Cross-family: no.
+
 **Changed since the previous round:** Keep a retried generation eligible while still running, share the ordinary exhaustion predicate, and restrict shared placement evidence to ordinary quota and its supported compatibility case.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
