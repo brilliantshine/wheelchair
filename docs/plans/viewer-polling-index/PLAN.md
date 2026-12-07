@@ -307,7 +307,7 @@ None.
 | T2 | Switch polling routes and bound authoritative list updates (tricky) | Hub, route and projection modules, Viewer router | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-2 | Existing route regression suites | done |
 | T3 | Instrument production-shaped fixture and exercise integrated HTTP paths (tricky) | app-polling-index.test.js | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-5 | Scale, payload, full-list and external change checks | done |
 | T4 | Measure shared body admission and list update contention (tricky) | app-polling-admission.test.js | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-6 | Cross-path gate, settings lock and thread locks | done |
-| T5 | Preserve legacy aside values after independent verification (tricky) | polling.js, polling index HTTP fixture | Standard | — | Polling index tests | pending |
+| T5 | Preserve legacy aside values after independent verification (tricky) | polling.js, polling index HTTP fixture | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-7 | Polling index tests | in_progress |
 
 ## Log
 
