@@ -130,8 +130,31 @@ test('enrollment, Pi/non-lead exclusion, legacy prompt gate, and legacy write fe
     const blockedUnacked = await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1' });
     assert.equal(blockedUnacked.status, 409);
 
-    // Explicit legacy_prompt_acked allows enrollment
-    const enrolled = await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1', legacy_prompt_acked: true });
+    // A stale hub flag cannot stand in for applying this prompt's durable clear.
+    const staleAck = await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1', legacy_prompt_acked: true });
+    assert.equal(staleAck.status, 409);
+    const relayed = [];
+    const hub = http.createServer(async (request, response) => {
+      let body = '';
+      for await (const chunk of request) body += chunk;
+      const event = JSON.parse(body);
+      relayed.push(event);
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ applied: event.type === 'prompt-cleared' }));
+    });
+    await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+    try {
+      env.instance.config.hub_url = `http://127.0.0.1:${hub.address().port}`;
+      await env.instance.drainSpool('events');
+      const open = relayed.find(event => event.type === 'prompt');
+      const clear = relayed.find(event => event.type === 'prompt-cleared');
+      assert.ok(open.legacy_prompt_id);
+      assert.equal(clear.legacy_prompt_id, open.legacy_prompt_id);
+    } finally {
+      delete env.instance.config.hub_url;
+      await new Promise(resolve => hub.close(resolve));
+    }
+    const enrolled = await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1' });
     assert.equal(enrolled.status, 200);
     assert.equal(enrolled.body.enrolled, true);
 
