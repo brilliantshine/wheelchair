@@ -147,9 +147,9 @@ Intent review complete with no findings. Mechanics review complete.
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 
-| T1 | Build the private entry button and address form (tricky) | Thread page scripts, markup and styles | Standard | — | Private card browser, admission and delivery, name guard | pending |
+| T1 | Build the private entry button and address form (tricky) | Thread page scripts, markup and styles | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker | Private card browser, admission and delivery, name guard | in_progress |
 | T2 | Verify private entry on both card views (tricky) | Private secret card browser spec | Standard | — | Private card browser in Chromium and Firefox | pending |
-| T3 | Explain how to find and save the private entry address | Private credentials guide and index, admin guide, lead guidance, original plan note | Standard | — | Protocol rules and Markdown checks | pending |
+| T3 | Explain how to find and save the private entry address | Private credentials guide and index, admin guide, lead guidance, original plan note | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker-2 | Protocol rules and Markdown checks | in_progress |
 
 ## Log
 
