@@ -386,7 +386,7 @@ test('stamped chat polls share parsed items and invalidate them when parser cont
   const raw = lines([{ type: 'user', origin: { kind: 'human' }, message: { content: '[wc:context stub]' } }]);
   const thread = { id: 't', machine: 'm', parent: 'parent-id', parent_title: 'First', sessions: [{ name: 'lead', role: 'lead', cli: 'claude' }], cards: [], pinned: {}, queues: {} };
   const routes = [];
-  const hub = { readSnapshot: async () => thread, state: { settings: async () => null }, call: async (_, route) => { routes.push(route); return route.includes('?') ? { unchanged: true, gen: 'g', end: 4 } : { data: raw, gen: 'g', end: 4 }; } };
+  const hub = { readSnapshot: async () => thread, state: { settings: async () => null }, call: async (_, route) => { routes.push(route); return route.includes('?known=') ? { unchanged: true, gen: 'g', end: 4 } : { data: raw, gen: 'g', end: 4 }; } };
   const original = chat.transcriptItems; let parses = 0;
   chat.transcriptItems = (...args) => { parses++; return original(...args); };
   try {
@@ -394,13 +394,13 @@ test('stamped chat polls share parsed items and invalidate them when parser cont
     const second = await chat.chat(hub, 't');
     assert.deepEqual(second, first);
     assert.equal(parses, 1);
-    assert.equal(routes[1], '/v1/sessions/lead/transcript?known=g%3A4');
+    assert.equal(routes[1], '/v1/sessions/lead/transcript?known=g%3A4&tail=1');
     const entry = hub.transcripts.get('m/lead');
     assert.deepEqual(Object.keys(entry).sort(), ['end', 'gen', 'hash', 'lastRead', 'parsed', 'parsedKey', 'thread'].sort());
     assert.equal(Object.hasOwn(entry, 'text'), false);
     thread.parent_title = 'Second';
     assert.equal((await chat.chat(hub, 't')).items[0].text, 'Started from Second');
-    assert.equal(routes[2], '/v1/sessions/lead/transcript');
+    assert.equal(routes[2], '/v1/sessions/lead/transcript?tail=1');
     assert.equal(parses, 2);
     thread.parent_title = 'Third';
     hub.call = async () => { throw new Error('timeout'); };
@@ -419,12 +419,12 @@ test('old machines, missing entries, empty replies and failures follow transcrip
     const first = await chat.sessionChatItems(hub, thread, session);
     assert.strictEqual(await chat.sessionChatItems(hub, thread, session), first);
     assert.equal(parses, 1);
-    assert.equal(routes[1], '/v1/sessions/lead/transcript');
+    assert.equal(routes[1], '/v1/sessions/lead/transcript?tail=1');
     hub.transcripts.get('m/lead').gen = 'g'; hub.transcripts.get('m/lead').end = 3;
-    hub.call = async (_, route) => { routes.push(route); if (route.includes('?')) { hub.transcripts.delete('m/lead'); return { unchanged: true, gen: 'g', end: 3 }; } return { data: 'whole', gen: 'h', end: 5 }; };
+    hub.call = async (_, route) => { routes.push(route); if (route.includes('?known=')) { hub.transcripts.delete('m/lead'); return { unchanged: true, gen: 'g', end: 3 }; } return { data: 'whole', gen: 'h', end: 5 }; };
     const before = routes.length;
     const whole = await chat.sessionChatItems(hub, thread, session);
-    assert.deepEqual(routes.slice(before), ['/v1/sessions/lead/transcript?known=g%3A3', '/v1/sessions/lead/transcript']);
+    assert.deepEqual(routes.slice(before), ['/v1/sessions/lead/transcript?known=g%3A3&tail=1', '/v1/sessions/lead/transcript?tail=1']);
     assert.equal(parses, 2);
     hub.call = async () => ({ data: '' });
     assert.strictEqual(await chat.sessionChatItems(hub, thread, session), whole);
@@ -614,7 +614,7 @@ test('lead transcripts are fetched concurrently and retain session order', async
 test('ended transcript TTL revalidates on expiry, context change, prune, and failure', async () => {
   const { sessionChatItems } = require('../app/chat.js'); let time = 0, calls = 0, fail = false;
   const raw = lines([{ type: 'user', origin: { kind: 'human' }, message: { content: 'hello' } }]);
-  const hub = { now: () => time, call: async (_, route) => { calls++; if (fail) throw new Error('offline'); return route.includes('?') ? { unchanged: true, gen: 'g', end: 1 } : { data: raw, gen: 'g', end: 1 }; } };
+  const hub = { now: () => time, call: async (_, route) => { calls++; if (fail) throw new Error('offline'); return route.includes('?known=') ? { unchanged: true, gen: 'g', end: 1 } : { data: raw, gen: 'g', end: 1 }; } };
   const thread = { id: 't', machine: 'm' }; const session = { name: 'lead', cli: 'claude', live: false, ended_at: '2026-01-01' };
   const first = await sessionChatItems(hub, thread, session); const entry = hub.transcripts.get('m/lead');
   assert.deepEqual(Object.keys(entry).sort(), ['end', 'gen', 'hash', 'lastRead', 'parsed', 'parsedKey', 'thread'].sort());
@@ -1467,8 +1467,8 @@ test('file-backed empty transcripts send ?known=gen:0, malformed/failed response
   assert.deepEqual(emptyFirst, []);
   assert.strictEqual(emptySecond, emptyFirst);
   assert.deepEqual(routes, [
-    '/v1/sessions/wc-t-empty-lead/transcript',
-    '/v1/sessions/wc-t-empty-lead/transcript?known=g0%3A0',
+    '/v1/sessions/wc-t-empty-lead/transcript?tail=1',
+    '/v1/sessions/wc-t-empty-lead/transcript?known=g0%3A0&tail=1',
   ]);
 
   // 2. Transport failure, missing, and malformed responses are NOT stored as authoritative empty
@@ -1712,7 +1712,7 @@ test('local fallback appearing after cached remote empty invalidates ended TTL a
   const l2 = await conditionalChat(hubLive, 't-local-live', { ifNoneMatch: l1.etag, cache });
   assert.equal(l2.status, 304);
   assert.equal(l2.cacheHit, true);
-  assert.equal(liveRoutes[1], '/v1/sessions/wc-t-local-live-lead/transcript?known=g0%3A0');
+  assert.equal(liveRoutes[1], '/v1/sessions/wc-t-local-live-lead/transcript?known=g0%3A0&tail=1');
 
   await fsPromises.writeFile(liveLocal, lines([{ type: 'user', origin: { kind: 'human' }, message: { content: 'live-local-appeared' } }]));
   const l3 = await conditionalChat(hubLive, 't-local-live', { ifNoneMatch: l1.etag, cache });
@@ -2180,4 +2180,28 @@ test('compact assistant discovery and warm notice deltas are independent of the 
   assert.deepEqual(delta.notices.map((notice) => notice.id), ['backdated']);
   assert.deepEqual(delta.removed, ['notice-0']);
   assert.equal(delta.reset, false);
+});
+
+test('cold kept-transcript chat requests complete records and keeps that boundary when unchanged', async () => {
+  const { sessionChatItemsWithProof } = require('../app/chat.js');
+  const row = (content) => JSON.stringify({ type: 'user', origin: { kind: 'human' }, message: { content } });
+  const complete = row('Complete record') + '\n';
+  const disk = complete + row('Valid JSON without a newline');
+  const end = Buffer.byteLength(complete);
+  const queries = [];
+  const hub = { async call(_machine, route) {
+    const query = new URL(route, 'http://127.0.0.1').searchParams;
+    queries.push(query);
+    if (query.get('known') === `g:${end}`) return { unchanged: true, gen: 'g', end };
+    if (query.get('tail') === '1') return { data: complete, gen: 'g', start: 0, end };
+    return { data: disk, gen: 'g', end: Buffer.byteLength(disk) };
+  } };
+  const thread = { id: 'cold-complete', machine: 'm' };
+  const session = { name: 'wc-cold-complete-lead', cli: 'claude', live: true };
+  const cold = await sessionChatItemsWithProof(hub, thread, session);
+  const again = await sessionChatItemsWithProof(hub, thread, session);
+  assert.equal(queries[0].get('tail'), '1');
+  assert.equal(queries[1].get('known'), `g:${end}`);
+  assert.deepEqual(cold.items.map((item) => item.text), ['Complete record']);
+  assert.strictEqual(again.items, cold.items);
 });
