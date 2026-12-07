@@ -327,6 +327,8 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 
 ### Round 16 — 2026-12-06
 
+**Lanes:** Intent, Gemini / gemini-4-neon. Mechanics, GPT / gpt-6.2-sol. Cross-family: yes.
+
 **Changed since the previous round:** Keep structured Stop authoritative for failures and interruptions. Preserve existing successful recovery and defer recovery alone settling failure outcomes to the scanner follow-up by user choice.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
