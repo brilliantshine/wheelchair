@@ -1,0 +1,551 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { makeTempSync } = require('../../test-support/run-dir');
+const connectors = require('../../connectors');
+
+const hook = path.join(process.cwd(), 'machine/hook.sh');
+
+function makeState(port, extraEnv = {}) {
+  const state = makeTempSync('source-bridge-');
+  fs.writeFileSync(path.join(state, 'machine.json'), JSON.stringify({ host: '127.0.0.1', port }));
+  return {
+    state,
+    env: {
+      ...process.env,
+      WHEELCHAIR_STATE_DIR: state,
+      WHEELCHAIR_SESSION_TOKEN: 'synthetic-token',
+      WHEELCHAIR_SESSION_NAME: 'wc-bridge',
+      WHEELCHAIR_ACCOUNT: 'acct-primary',
+      WHEELCHAIR_PANE_GENERATION: '3',
+      TMUX_PANE: '%42',
+      ...extraEnv,
+    },
+  };
+}
+
+function readSpool(state) {
+  const dir = path.join(state, 'spool', 'events');
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter(f => f.endsWith('.json') && !f.startsWith('.')).sort()
+    .map(file => ({ file, data: JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) }));
+}
+
+function runHook(kind, args, env, payload) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(hook, [kind, ...args], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', d => { stdout += d; });
+    child.stderr.on('data', d => { stderr += d; });
+    child.on('error', reject);
+    child.on('close', status => resolve({ status, stdout, stderr }));
+    child.stdin.end(JSON.stringify(payload));
+  });
+}
+
+test('bridge stages completion durably before POST, captures immutable source_evidence, and unlinks only on non-deferred 2xx or 4xx', async () => {
+  const seen = [];
+  let mode = '200';
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', c => { body += c; });
+    req.on('end', () => {
+      const parsed = JSON.parse(body);
+      const spooledDuringRequest = readSpool(currentState);
+      seen.push({ body: parsed, spooledDuringRequestCount: spooledDuringRequest.length });
+      if (mode === '200') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ ok: true }));
+      } else if (mode === 'deferred') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, deferred: true }));
+      } else if (mode === '400') {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: 'bad' }));
+      } else {
+        res.writeHead(503, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: 'unavailable' }));
+      }
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const { state, env } = makeState(port);
+  const currentState = state;
+  try {
+    const transcript = path.join(state, 'agy-transcript.jsonl');
+    fs.writeFileSync(transcript, [
+      JSON.stringify({ type: 'USER_INPUT', content: 'run bridge test', step_index: 1 }),
+      JSON.stringify({ type: 'PLANNER_RESPONSE', status: 'DONE', input_tokens: 120, output_tokens: 30, cache_read_tokens: 40 }),
+    ].join('\n') + '\n');
+    const stat = fs.statSync(transcript);
+
+    // 1) Normal 200: staged BEFORE POST arrives, then unlinked after 200.
+    mode = '200';
+    const r1 = await runHook('agy', [], env, {
+      hookEventName: 'Stop',
+      conversationId: 'conv-stage',
+      transcriptPath: transcript,
+      lastUserInput: 'run bridge test',
+    });
+    assert.equal(r1.status, 0);
+    assert.equal(seen[0].spooledDuringRequestCount, 1);
+    assert.equal(readSpool(state).length, 0);
+    const ev1 = seen[0].body;
+    assert.ok(ev1.source_id && ev1.source_id.startsWith('agy:wc-bridge:'));
+    assert.ok(ev1.observed_at);
+    assert.equal(ev1.source_evidence.observed_at, ev1.observed_at);
+    assert.equal(ev1.source_evidence.account, 'acct-primary');
+    assert.equal(ev1.source_evidence.pane_generation, 3);
+    assert.equal(ev1.source_evidence.pane_id, '%42');
+    assert.equal(ev1.source_evidence.transcript.dev, stat.dev);
+    assert.equal(ev1.source_evidence.transcript.ino, stat.ino);
+    assert.equal(ev1.source_evidence.transcript.complete_offset, stat.size);
+    assert.equal(ev1.source_evidence.transcript.last_user_type, 'USER_INPUT');
+    assert.equal(ev1.source_evidence.transcript.last_row_type, 'PLANNER_RESPONSE');
+    assert.deepEqual(ev1.source_evidence.usage, { input_tokens: 120, output_tokens: 30, cache_read_tokens: 40 });
+
+    // 2) Deferred 200: spool file stays in place with matching source_id.
+    mode = 'deferred';
+    const r2 = await runHook('agy', [], env, { hookEventName: 'Stop', conversationId: 'conv-stage', transcriptPath: transcript });
+    assert.equal(r2.status, 0);
+    const spooledDeferred = readSpool(state);
+    assert.equal(spooledDeferred.length, 1);
+    assert.equal(spooledDeferred[0].data.source_id, seen[1].body.source_id);
+
+    // 3) 400 definitive rejection: unlinks newly staged file (clear deferred one first).
+    fs.unlinkSync(path.join(state, 'spool', 'events', spooledDeferred[0].file));
+    mode = '400';
+    const r3 = await runHook('agy', [], env, { hookEventName: 'Stop', conversationId: 'conv-stage', transcriptPath: transcript });
+    assert.equal(r3.status, 0);
+    assert.equal(readSpool(state).length, 0);
+
+    // 4) 503 transient failure: spool file remains durably staged.
+    mode = '503';
+    const r4 = await runHook('agy', [], env, { hookEventName: 'Stop', conversationId: 'conv-stage', transcriptPath: transcript });
+    assert.equal(r4.status, 0);
+    assert.equal(readSpool(state).length, 1);
+  } finally {
+    server.close();
+  }
+});
+
+test('bridge stages and replays two identical Antigravity prompts where the first carries a limit', async () => {
+  const { state, env } = makeState(1);
+  const agy = connectors.machine('agy');
+  const transcript = path.join(state, 'agy-identical.jsonl');
+  const prompt = '[wc:role] identical prompt text';
+  fs.writeFileSync(transcript, [
+    JSON.stringify({ type: 'USER_INPUT', content: prompt, step_index: 1 }),
+    JSON.stringify({ type: 'PLANNER_RESPONSE', status: 'DONE', input_tokens: 10 }),
+  ].join('\n') + '\n');
+
+  const r1 = await runHook('agy', [], env, {
+    hookEventName: 'Stop',
+    conversationId: 'conv-ident',
+    transcriptPath: transcript,
+    lastUserInput: prompt,
+    terminationReason: 'error',
+    error: 'rate_limit_exceeded 429',
+  });
+  assert.equal(r1.status, 0);
+
+  fs.appendFileSync(transcript, [
+    JSON.stringify({ type: 'USER_INPUT', content: prompt, step_index: 2 }),
+    JSON.stringify({ type: 'PLANNER_RESPONSE', status: 'DONE', input_tokens: 20 }),
+  ].join('\n') + '\n');
+
+  const r2 = await runHook('agy', [], env, {
+    hookEventName: 'Stop',
+    conversationId: 'conv-ident',
+    transcriptPath: transcript,
+    lastUserInput: prompt,
+    continuationActive: false,
+  });
+  assert.equal(r2.status, 0);
+
+  const spooled = readSpool(state);
+  assert.equal(spooled.length, 2);
+  const [first, second] = spooled.map(s => s.data);
+  assert.notEqual(first.source_id, second.source_id);
+  assert.equal(first.type, 'limit-hit');
+  assert.equal(second.type, 'turn-ended');
+  assert.equal(first.last_user_input, prompt);
+  assert.equal(second.last_user_input, prompt);
+  assert.ok(first.source_evidence.transcript.complete_offset < second.source_evidence.transcript.complete_offset);
+
+  const { MachineService } = require('../service');
+  const session = { name: 'wc-bridge', cli: 'agy', account: 'acct-primary', pane_generation: 3 };
+  const secondOffset = second.source_evidence.transcript.last_user_offset;
+  const c1 = agy.leadInputCompletion(session, first, { receipts: { r1: { id: 'r1', turn_id: 'agy:conv-ident:0', transcript_record: { offset: 0 } } } }, '');
+  const c2 = agy.leadInputCompletion(session, second, { receipts: { r2: { id: 'r2', turn_id: `agy:conv-ident:${secondOffset}`, transcript_record: { offset: secondOffset } } } }, '');
+  assert.equal(c1.disposition, 'terminal');
+  assert.equal(c1.turn_id, 'agy:conv-ident:0');
+  assert.equal(c2.disposition, 'terminal');
+  assert.equal(c2.turn_id, `agy:conv-ident:${secondOffset}`);
+  assert.equal(session.agy_conversation_id, 'conv-ident');
+  assert.equal(session.source_transcript, transcript);
+  assert.equal(typeof MachineService, 'function');
+});
+
+test('bridge stages and replays Claude continued Stop followed by terminal StopFailure', async () => {
+  const { state, env } = makeState(1);
+  const claude = connectors.machine('claude');
+  const transcript = path.join(state, 'claude-seq.jsonl');
+  fs.writeFileSync(transcript, [
+    JSON.stringify({ type: 'user', uuid: 'u-1', origin: { kind: 'human' }, message: { content: 'work on task' } }),
+    JSON.stringify({ type: 'assistant', message: { id: 'm-1', usage: { input_tokens: 55, output_tokens: 12 } } }),
+  ].join('\n') + '\n');
+
+  const r1 = await runHook('claude', ['wc-claude-s'], env, {
+    hook_event_name: 'Stop',
+    session_id: 'cli-1',
+    transcript_path: transcript,
+    stop_hook_active: true,
+  });
+  assert.equal(r1.status, 0);
+
+  const r2 = await runHook('claude', ['wc-claude-s'], env, {
+    hook_event_name: 'StopFailure',
+    session_id: 'cli-1',
+    transcript_path: transcript,
+    error: 'rate_limit',
+  });
+  assert.equal(r2.status, 0);
+
+  const spooled = readSpool(state);
+  assert.equal(spooled.length, 2);
+  const [contEv, failEv] = spooled.map(s => s.data);
+  assert.notEqual(contEv.source_id, failEv.source_id);
+  assert.equal(contEv.type, 'turn-ended');
+  assert.equal(failEv.type, 'limit-hit');
+  assert.deepEqual(failEv.source_evidence.usage, { input_tokens: 55, output_tokens: 12 });
+
+  const session = { name: 'wc-claude-s', cli: 'claude', account: 'acct-primary', pane_generation: 3, cli_session_id: 'cli-1', source_transcript: transcript };
+  const c1 = await claude.leadInputCompletion(session, contEv, { turn_id: 'u-1' }, '');
+  const c2 = await claude.leadInputCompletion(session, failEv, { turn_id: 'u-1' }, '');
+  assert.equal(c1.disposition, 'continued');
+  assert.equal(c2.disposition, 'terminal');
+  assert.equal(c2.turn_id, 'u-1');
+});
+
+test('staged predecessor evidence survives restart with an active successor', async () => {
+  const { state, env } = makeState(1);
+  const claude = connectors.machine('claude');
+  const cfgDir = path.join(state, 'claude-cfg');
+  const projDir = path.join(cfgDir, 'projects', 'p1');
+  fs.mkdirSync(projDir, { recursive: true });
+  const transcript = path.join(projDir, 'cli-restart.jsonl');
+  fs.writeFileSync(transcript, [
+    JSON.stringify({ type: 'user', uuid: 'u-pred', origin: { kind: 'human' }, message: { content: 'predecessor' } }),
+    JSON.stringify({ type: 'assistant', message: { id: 'a-pred', usage: { input_tokens: 70 } } }),
+  ].join('\n') + '\n');
+
+  const rPred = await runHook('claude', ['wc-restart'], env, {
+    hook_event_name: 'Stop',
+    session_id: 'cli-restart',
+    transcript_path: transcript,
+    stop_hook_active: false,
+  });
+  assert.equal(rPred.status, 0);
+
+  // Append an active successor turn while the predecessor spool file waits across a restart.
+  fs.appendFileSync(transcript, [
+    JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command', commandMode: 'prompt', origin: { kind: 'human' }, prompt: 'successor' } }),
+    JSON.stringify({ type: 'user', uuid: 'u-succ', origin: { kind: 'human' }, message: { content: 'successor' } }),
+  ].join('\n') + '\n');
+
+  const spooled = readSpool(state);
+  assert.equal(spooled.length, 1);
+  const predEvent = spooled[0].data;
+  assert.ok(predEvent.source_id);
+  assert.ok(predEvent.source_evidence.observed_at);
+  assert.equal(predEvent.source_evidence.transcript.last_user_offset, 0);
+
+  const session = { name: 'wc-restart', cli: 'claude', cli_session_id: 'cli-restart', account_dir: cfgDir, account: 'acct-primary', pane_generation: 3 };
+  const turnInfo = await claude.leadInputTurn(session, '', { turn_id: 'u-pred', offset: 0 });
+  assert.equal(turnInfo.turn_id, 'u-pred');
+  assert.equal(turnInfo.turn_state, 'ended');
+  assert.equal(turnInfo.predecessor_terminal, true);
+  assert.equal(turnInfo.successor_turn_id, 'u-succ');
+  assert.equal(turnInfo.successor_state, 'active');
+  assert.equal(turnInfo.attributed_queued, true);
+
+  const comp = await claude.leadInputCompletion(session, predEvent, { turn_id: 'u-pred' }, '❯ \nauto mode on');
+  assert.equal(comp.disposition, 'terminal');
+  assert.equal(comp.turn_id, 'u-pred');
+});
+
+async function makeIntegratedService(state, sessionName, sessionData) {
+  const { MachineService } = require('../service');
+  const forwarded = [];
+  const hub = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', c => { body += c; });
+    req.on('end', () => {
+      try { forwarded.push({ url: req.url, body: JSON.parse(body) }); } catch {}
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    });
+  });
+  await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+  const hubPort = hub.address().port;
+  const secretFile = path.join(state, 'hub-secret');
+  fs.writeFileSync(secretFile, 'test-secret\n', { mode: 0o600 });
+  fs.writeFileSync(path.join(state, 'machine.json'), JSON.stringify({
+    host: '127.0.0.1',
+    port: 1,
+    hub_url: `http://127.0.0.1:${hubPort}`,
+    secret_file: secretFile,
+  }));
+  const service = new MachineService({ stateDir: state, hubUrl: `http://127.0.0.1:${hubPort}`, secretFile });
+  service.config.hub_url = `http://127.0.0.1:${hubPort}`;
+  service.tmux = () => ({ ok: true, out: '', err: '' });
+  service.liveTmux = () => new Set([sessionName]);
+  service.pane = () => '';
+  service.sessions = { [sessionName]: sessionData };
+  await service.persistSessions();
+  return {
+    service,
+    forwarded,
+    close: () => new Promise(resolve => hub.close(resolve)),
+  };
+}
+
+test('integrated MachineService replays Claude stop_hook_active=false continued Stop with zero completion/limit until later rate-limited StopFailure', async () => {
+  const { state, env } = makeState(1);
+  const cfgDir = path.join(state, 'claude-cfg');
+  const projDir = path.join(cfgDir, 'projects', 'p1');
+  fs.mkdirSync(projDir, { recursive: true });
+  const transcript = path.join(projDir, 'cli-cont-fail.jsonl');
+  fs.writeFileSync(transcript, [
+    JSON.stringify({ type: 'user', uuid: 'u-run-1', origin: { kind: 'human' }, message: { content: 'start task' } }),
+    JSON.stringify({ type: 'assistant', message: { id: 'a-1', content: [{ type: 'tool_use', id: 'tu-1', name: 'Read', input: {} }] } }),
+  ].join('\n') + '\n');
+
+  const resetIso = '2026-12-06T23:00:00.000Z';
+  const sessionData = {
+    name: 'wc-claude-int',
+    thread_id: 'thread-int-1',
+    cli: 'claude',
+    role: 'lead',
+    status: 'ready',
+    account: 'acct-primary',
+    account_dir: cfgDir,
+    cli_session_id: 'cli-cont-fail',
+    source_transcript: transcript,
+    pane_generation: 3,
+    session_instance: 'inst-1',
+    turn_active: true,
+    lead_input: {
+      enrolled: true,
+      active_turn_id: 'u-run-1',
+      receipts: {
+        rcpt1: { id: 'rcpt1', disposition: 'accepted', turn_id: 'u-run-1', turn_state: 'active', transcript_record: { offset: 0, type: 'user' } },
+      },
+      pending_candidates: {},
+      retired_candidates: {},
+      prepared_completions: {},
+    },
+  };
+  fs.writeFileSync(path.join(state, 'sessions.json'), JSON.stringify({ 'wc-claude-int': sessionData }));
+
+  // 1) Initial Stop with stop_hook_active=false via real hook.sh while machine is offline.
+  const rStop = await runHook('claude', ['wc-claude-int'], env, {
+    hook_event_name: 'Stop',
+    session_id: 'cli-cont-fail',
+    transcript_path: transcript,
+    stop_hook_active: false,
+  });
+  assert.equal(rStop.status, 0);
+
+  // 2) Same-run continuation appended (tool_result + assistant) without a second human input.
+  fs.appendFileSync(transcript, [
+    JSON.stringify({ type: 'user', origin: { kind: 'human' }, message: { content: [{ type: 'tool_result', tool_use_id: 'tu-1', content: 'ok' }] } }),
+    JSON.stringify({ type: 'assistant', message: { id: 'a-2', usage: { input_tokens: 90, output_tokens: 15 }, content: [{ type: 'text', text: 'continuing' }] } }),
+  ].join('\n') + '\n');
+
+  // Replay ONLY the first Stop via actual MachineService BEFORE StopFailure is staged.
+  const { service, forwarded, close } = await makeIntegratedService(state, 'wc-claude-int', sessionData);
+  try {
+    await service.drainSpool('events');
+    assert.equal(forwarded.length, 0, 'continued Stop must emit zero completion/limit events');
+    const retiredIds = Object.keys(service.sessions['wc-claude-int'].lead_input.retired_candidates);
+    assert.equal(retiredIds.length, 1);
+    assert.equal(readSpool(state).length, 0);
+
+    // 3) Later rate-limited StopFailure staged via real hook.sh with original observed reading.
+    const rFail = await runHook('claude', ['wc-claude-int'], env, {
+      hook_event_name: 'StopFailure',
+      session_id: 'cli-cont-fail',
+      transcript_path: transcript,
+      error: 'rate_limit',
+      rate_limits: { five_hour: { used_percentage: 100, resets_at: resetIso } },
+    });
+    assert.equal(rFail.status, 0);
+    const spooledFail = readSpool(state);
+    assert.equal(spooledFail.length, 1);
+    const failEvent = spooledFail[0].data;
+
+    await service.drainSpool('events');
+    assert.equal(forwarded.length, 1);
+    const ev = forwarded[0].body;
+    assert.equal(ev.type, 'limit-hit');
+    assert.equal(ev.receipt_turn_id, 'u-run-1');
+    assert.equal(ev.reading.account, 'acct-primary');
+    assert.equal(ev.reading.at, failEvent.observed_at);
+    assert.equal(ev.reading.five_hour.resets_at, resetIso);
+    assert.ok(ev.limited_until);
+  } finally {
+    await close();
+  }
+});
+
+test('integrated MachineService matches predecessor StopFailure without clearing active successor', async () => {
+  const { state, env } = makeState(1);
+  const cfgDir = path.join(state, 'claude-cfg');
+  const projDir = path.join(cfgDir, 'projects', 'p1');
+  fs.mkdirSync(projDir, { recursive: true });
+  const transcript = path.join(projDir, 'cli-pred-succ.jsonl');
+  fs.writeFileSync(transcript, [
+    JSON.stringify({ type: 'user', uuid: 'u-pred', origin: { kind: 'human' }, message: { content: 'predecessor work' } }),
+    JSON.stringify({ type: 'assistant', message: { id: 'a-pred', usage: { input_tokens: 40 } } }),
+  ].join('\n') + '\n');
+
+  const predSession = {
+    name: 'wc-pred-succ',
+    thread_id: 'thread-int-2',
+    cli: 'claude',
+    role: 'lead',
+    status: 'ready',
+    account: 'acct-primary',
+    account_dir: cfgDir,
+    cli_session_id: 'cli-pred-succ',
+    source_transcript: transcript,
+    pane_generation: 3,
+    last_reading: {
+      at: '2026-12-06T18:00:00.000Z',
+      account: 'acct-primary',
+      five_hour: { used: 100, resets_at: '2026-12-06T22:00:00.000Z' },
+    },
+  };
+  fs.writeFileSync(path.join(state, 'sessions.json'), JSON.stringify({ 'wc-pred-succ': predSession }));
+
+  // Stage predecessor StopFailure via real hook.sh.
+  const rFail = await runHook('claude', ['wc-pred-succ'], env, {
+    hook_event_name: 'StopFailure',
+    session_id: 'cli-pred-succ',
+    transcript_path: transcript,
+    error: 'rate_limit',
+  });
+  assert.equal(rFail.status, 0);
+
+  // Now append an active successor turn before MachineService replays the staged StopFailure.
+  fs.appendFileSync(transcript, [
+    JSON.stringify({ type: 'user', uuid: 'u-succ', origin: { kind: 'human' }, message: { content: 'successor work' } }),
+  ].join('\n') + '\n');
+
+  const activeSession = {
+    ...predSession,
+    turn_active: true,
+    lead_input: {
+      enrolled: true,
+      active_turn_id: 'u-succ',
+      receipts: {
+        rPred: { id: 'rPred', disposition: 'accepted', turn_id: 'u-pred', turn_state: 'active', transcript_record: { offset: 0, type: 'user' } },
+        rSucc: { id: 'rSucc', disposition: 'accepted', turn_id: 'u-succ', turn_state: 'active', transcript_record: { offset: 200, type: 'user' } },
+      },
+      pending_candidates: {},
+      retired_candidates: {},
+      prepared_completions: {},
+    },
+  };
+
+  const { service, forwarded, close } = await makeIntegratedService(state, 'wc-pred-succ', activeSession);
+  try {
+    await service.drainSpool('events');
+    assert.equal(forwarded.length, 1);
+    const ev = forwarded[0].body;
+    assert.equal(ev.type, 'limit-hit');
+    assert.equal(ev.receipt_turn_id, 'u-pred');
+    assert.equal(ev.reading.account, 'acct-primary');
+    assert.equal(ev.reading.at, '2026-12-06T18:00:00.000Z');
+    assert.equal(service.sessions['wc-pred-succ'].lead_input.receipts.rPred.turn_state, 'ended');
+    assert.equal(service.sessions['wc-pred-succ'].lead_input.receipts.rSucc.turn_state, 'active');
+    assert.equal(service.sessions['wc-pred-succ'].lead_input.active_turn_id, 'u-succ');
+  } finally {
+    await close();
+  }
+});
+
+test('negative cases: unverified source, ordinary Stop without terminal evidence, replaced transcript, and wrong-account snapshot remain pending or excluded', async () => {
+  const { state, env } = makeState(1);
+  const claude = connectors.machine('claude');
+  const agy = connectors.machine('agy');
+  const cfgDir = path.join(state, 'claude-cfg');
+  const projDir = path.join(cfgDir, 'projects', 'p1');
+  fs.mkdirSync(projDir, { recursive: true });
+  const transcript = path.join(projDir, 'cli-neg.jsonl');
+  fs.writeFileSync(transcript, [
+    JSON.stringify({ type: 'user', uuid: 'u-1', origin: { kind: 'human' }, message: { content: 'hello' } }),
+    JSON.stringify({ type: 'assistant', message: { id: 'a-1', content: [{ type: 'text', text: 'working' }] } }),
+  ].join('\n') + '\n');
+
+  // Wrong-account last_reading in sessions.json must NOT be captured into source_evidence.reading.
+  fs.writeFileSync(path.join(state, 'sessions.json'), JSON.stringify({
+    'wc-neg': {
+      name: 'wc-neg',
+      cli: 'claude',
+      account: 'acct-other',
+      account_dir: cfgDir,
+      cli_session_id: 'cli-neg',
+      source_transcript: transcript,
+      pane_generation: 99,
+      last_reading: { at: '2026-12-06T10:00:00.000Z', account: 'acct-other', five_hour: { used: 100, resets_at: '2026-12-06T15:00:00.000Z' } },
+    },
+  }));
+
+  const r1 = await runHook('claude', ['wc-neg'], env, {
+    hook_event_name: 'Stop',
+    session_id: 'cli-neg',
+    transcript_path: transcript,
+    stop_hook_active: false,
+  });
+  assert.equal(r1.status, 0);
+  const ev = readSpool(state)[0].data;
+  assert.equal(ev.source_evidence.reading, undefined);
+
+  // Ordinary Stop with stop_hook_active=false and empty pane (no terminal row/successor/idle) stays pending.
+  const session = { name: 'wc-neg', cli: 'claude', account: 'acct-primary', account_dir: cfgDir, cli_session_id: 'cli-neg', source_transcript: transcript, pane_generation: 3 };
+  const cPending = await claude.leadInputCompletion(session, ev, { turn_id: 'u-1' }, '');
+  assert.equal(cPending.disposition, 'pending');
+  assert.equal(cPending.reason, 'awaiting_terminal_evidence');
+
+  // Replaced transcript (new file / new inode) stays pending.
+  const replaced = path.join(projDir, 'cli-neg-replaced.jsonl');
+  fs.copyFileSync(transcript, replaced);
+  fs.unlinkSync(transcript);
+  fs.renameSync(replaced, transcript);
+  const cReplaced = await claude.leadInputCompletion(session, ev, { turn_id: 'u-1' }, '❯ \nauto mode on');
+  assert.equal(cReplaced.disposition, 'pending');
+  assert.equal(cReplaced.reason, 'transcript_replaced');
+
+  // Agy replaced transcript / unverified source stays pending.
+  const agyTx = path.join(state, 'agy-neg.jsonl');
+  fs.writeFileSync(agyTx, JSON.stringify({ type: 'USER_INPUT', content: 'hi' }) + '\n');
+  const agyStat = fs.statSync(agyTx);
+  const agyReplaced = agy.leadInputCompletion(
+    { name: 'wc-agy-neg', cli: 'agy', agy_conversation_id: 'c-1', source_transcript: agyTx },
+    { type: 'turn-ended', conversation_id: 'c-1', agy_transcript: agyTx, source_evidence: { provider: 'agy', transcript: { path: agyTx, dev: agyStat.dev, ino: agyStat.ino + 1, complete_offset: agyStat.size } } },
+    {},
+    ''
+  );
+  assert.equal(agyReplaced.disposition, 'pending');
+  assert.equal(agyReplaced.reason, 'transcript_replaced');
+});
