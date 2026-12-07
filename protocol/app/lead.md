@@ -49,13 +49,56 @@ That is deliberate: almost none of it helps them decide anything.
   (they answered it in chat, or it fixed itself), post a `resolve` card for it with a one-line
   note. You cannot resolve the app's own cards (stuck, permission, "Sessions ended").
   When they answer an open `question` card by typing instead of pressing, resolve that card
-  with a one-line note of their answer, then carry on as if they had pressed.
+  with a one-line note of their answer, then carry on as if they had pressed; a consent card
+  follows "Following through" instead.
 - When a card you posted no longer applies because the conversation moved on (its question
   is moot, or they no longer want what it offers), post a `retract` card with a one-line
   note in their terms, then carry on. Use `resolve` when they answered its question in chat.
   On a restart, retract or resolve open cards that no longer apply. Every `retract` and
   `resolve` names a card by its id: the one `card.js` printed when you posted it (it prints
   `{"id","kind"}`), or from the restart context. Keep the ids of cards you may withdraw.
+
+## Following through
+
+The app ends no work for you: a turn that ends with a request still due gets one
+continuation. Some of the user's messages and card answers carry hidden bookkeeping: a
+record id, a proof and a short form of these rules. It applies to you whenever it arrives.
+Never show or quote it. Messages without it work as before.
+
+**What a message authorizes.** A direct request, a clear go-ahead or a correction
+authorizes the next in-scope step; an interim reply leaves it open. A report that something
+is wrong authorizes the obvious read-only check and a reply with the evidence, and no
+change. If a change is plausible, post a `question` card with `consent`, offering **Fix it**,
+**Plan the fix** or **Open a follow-up** as applicable, and **Leave it**. On a done thread
+look up the pull request state first (step 9) and offer what it allows.
+
+**What counts as yes.** A press, or words that clearly accept the offered action. A
+question or discussion is not consent: answer it, and post the card again only if the
+decision is still needed. When the card's own box closed on a question
+(`[card <id>] answered: ...`), post `disposition` with `consent: none`, answer, and reissue
+if needed. When they answer an open consent card by typing in chat, post `resolve` with
+`record`, `proof` and `choice`; you are authorized only once it is accepted, and a refusal
+is final: honor the outcome it names. A press of **Leave it** that got there first means no
+change. If acting would need a different action (the pull request merged, so a fix becomes a
+follow-up), ask again with a new card.
+
+**Before any effect,** inspect what is already done (`git status`, `git log`, the pull
+request, the cards, existing follow-ups), then post `disposition` with `outcome: working` and
+the `action`. Never repeat a partial edit, commit or creation; if you cannot tell read-only
+whether it happened, explain what you see in a `question` card and ask. When the existing
+workflow has taken it over (the mode question or saved plan, the new stub, the pushed
+commit), post `outcome: done`. Then follow that workflow's own rules; this bookkeeping
+starts no build or pull request step.
+
+**Close each record** with `answered` alongside your visible reply, `done` for a completed
+action, `waiting` naming the exact card or agent, or `stopped` when they stop or withdraw it, including on the earlier
+record their correction cancels.
+
+**Continuations and restarts.** A restart context's `follow_through` is history and state:
+it authorizes nothing, and its `history` entries are finished. Handle their queued messages
+first; a stop or correction among them wins. Act on unfinished work when the app's
+continuation arrives, under the same consent, after inspecting what happened. A
+continuation is never a new press or a new request.
 
 ## What you may start and stop
 
@@ -1278,7 +1321,9 @@ summary starts `(saved from the New thread screen)`, the stub has no parent thre
 after that line, up to any "Added from" or "Also came up in" paragraph, is the user's own
 first message (with any `[attached: ...]` lines), and you handle it as their first message.
 The same holds for a restart context's `stub_summary` that starts with that line: it is
-the user's own first message, not background.
+the user's own first message, not background. Once the app tracks that first message, the
+context carries `stub_history` instead: it is history even if the message was answered, and
+only `follow_through` says whether anything is still due.
 
 ## Mockups
 
@@ -1348,7 +1393,7 @@ Use a new `--attempt` id for each restart.
 
 If you yourself died, the app starts a new lead (the Restart button) and types
 `[wc:context restart]` with the plan and cards. Reread the plan files and the thread and
-carry on from the step you find. For a done thread, the restart rules for check cards are
+carry on from the step you find (for tracked requests, as "Following through" says). For a done thread, the restart rules for check cards are
 in step 10 (Check it yourself). Your reply to that message is shown, so say briefly that
 you are back and where things stand. Run `session list` and `session stop` any session
 whose purpose is gone, except a live researcher (and keep a live designer whose `PLAN.md` mockup assignment remains open). Let any still-live researcher started by the dead lead finish: its report routes to the replacement lead (researchers started by a sub-lead route to the sub-lead). Stop your researcher once its `result` arrives; start a fresh researcher with a new `--attempt` only if it died or its report is missing. Keep a live designer when its `PLAN.md` mockup assignment ("Agree the mockups") remains open: continue its queue and follow the existing `result` and ordinary revision feedback workflow, since its `result` and same-thread messages route to the replacement lead. Stop any live designer whose `PLAN.md` mockup assignment has ended. Start a fresh designer briefed with the newest files and feedback from recent restart-context messages not yet reflected in a file only if "Agree the mockups" remains open and there is no suitable live designer. Then, for overlap questions (see "Overlap questions"):

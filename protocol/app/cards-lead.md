@@ -67,6 +67,7 @@ One decision for the user. Also used to confirm IDEA.md.
 | `passes_on` | string | no | The id of the question message this passes on |
 | `roadmap_rev` | integer | no | Coordinator confirmation: pressing the `confirm` option confirms this revision if current; a typed answer never confirms it |
 | `about_thread` | string | no | For an overlap card: the other thread's id, 12 lowercase hex characters. Stored on the card, never shown |
+| `consent` | `{record, proof?, actions}` | no | Makes this the consent card for one request (lead.md, "Following through"). `record` and `proof` come from the app's hidden bookkeeping on that request. `actions` maps every option id to `plan`, `fix`, `follow-up` or `none`, with at least one `none` (Leave it) and one offered action. Not stored on the card or shown. Refused when it offers `fix` and the pull request is no longer open |
 
 A press comes back as `[card <id>] picked: <option label>`. Under the options the card has
 a box for their own words; sending it closes the card and comes back as
@@ -133,6 +134,14 @@ It is not stored in the thread.
 |---|---|---|---|
 | `card` | string | yes | The id of the `needs`, `question` or `post_verify` card to close (it is in the thread state you were given, or `[card <id>]` on a press) |
 | `note` | string | yes | One line saying how it was resolved, shown on the dimmed card |
+| `record` | string | no | Consent card answered in chat: the record of the chat reply that answered it |
+| `proof` | string | no | That record's proof, with `record` |
+| `choice` | string | with `record` | The option id the reply clearly chose |
+
+With `record` and `choice`, the hub checks the card is still open and saves the decision in
+one step; the reply authorizes nothing until this succeeds. When a press or another answer
+got there first, the refusal (422) says what won: honor that and make no change under the
+chat reply. A `resolve` without `record` closes a consent card without authorizing anything.
 
 Rules: only a lead may post it. The target must be an open `needs` card in your own thread
 that a lead posted, including one a previous lead posted, or an open `question` card in that
@@ -489,6 +498,30 @@ the assistant is pressing it (403), and the action's state: `run`, `decline` and
 `waiting` or `starting` (409 `this command is no longer waiting`), while `stop` requires
 `running` (409 `this command is not running`); only then does the withdrawn 422 check apply.
 Post a fresh card when it is needed again.
+
+### `disposition`
+
+Records where one confirmed request or decision stands (lead.md, "Following through"). It is
+never stored as a card or shown. Only the current lead may post it.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `id` | string | yes | The record id from the app's hidden bookkeeping or the restart context |
+| `proof` | string | no | The proof that came with that input. Send it on your first operation for the record |
+| `outcome` | `answered` \| `done` \| `waiting` \| `working` \| `stopped` | yes | `answered`: your visible reply in this turn answers it. `done`: the action is complete, or the existing workflow has taken it over. `waiting`: blocked on `card` or `agent`. `working`: still yours to finish. `stopped`: the user stopped or withdrew it |
+| `reply` | string | `answered` | A sentence copied from your public answer; the app settles the record only when it finds it there |
+| `card` | string | no | `waiting`: the exact open card. `done`: the card, posted for this request, that shows it |
+| `agent` | string | no | `waiting`: the working agent's name, instead of `card` |
+| `action` | `plan` \| `fix` \| `follow-up` | no | With `working`, before the first change: records the target and its starting state |
+| `consent` | `plan` \| `fix` \| `follow-up` \| `none` | no | Only for a `[card <id>] answered:` reply to a consent card: the offered action the words clearly accept, else `none` |
+| `head` | string | no | With `done` for a fix: the 40-character commit now at the pull request's head |
+
+Refusals: `delivery is not confirmed yet` (409; send the record's `proof`, and keep the
+request); a stale lead (409); an already settled record (409); an `action` the user's
+decision does not allow (422); `already done since this decision` (409; record `done`
+instead of repeating it); a pull request that moved past an in-place fix (422; ask again);
+and `done` with nothing from after the decision to show it (422). A pull request or `done`
+card that already existed is never evidence.
 
 ### `title`
 

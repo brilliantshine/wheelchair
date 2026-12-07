@@ -304,7 +304,7 @@ async function openStub(hub, id, input = {}) {
   const lead = await startSession(hub, thread, { role: 'lead', cli: thread.cli, brief: '', tier: 'top' });
   const commits = stubCommits(thread);
   const context = `[wc:context stub] ${thread.parent ? '' : SAVED_IDEA + '\n'}${thread.context}${commits}`;
-  await hub.enqueue(thread, lead.name, context, 'context', true);
+  await hub.enqueue(thread, lead.name, context, 'context', true, { followThrough: { first: true, text: thread.context } });
   return thread;
 }
 
@@ -316,6 +316,10 @@ function isFirstImport(thread) {
 }
 
 function buildRestartContext(thread, by, queued = []) {
+  const tracked = special(thread) ? {} : require('./follow-through-consent.js').restartState(thread);
+  // A tracked first message is the authority on a saved idea: its summary is history, not a request.
+  const summary = tracked.firstTracked ? { stub_history: thread.context }
+    : (thread.stub && !thread.parent) ? { stub_summary: `${SAVED_IDEA}\n${thread.context}` } : { stub_summary: thread.context };
   const state = special(thread) ? {
     thread: thread.id,
     title: thread.project_lead ? thread.title : 'Personal assistant',
@@ -329,7 +333,8 @@ function buildRestartContext(thread, by, queued = []) {
     }),
     pinned: thread.pinned,
     card_kinds: Object.fromEntries(thread.cards.map((card) => [card.id, card.kind])),
-    ...((thread.stub && !thread.parent) ? { stub_summary: `${SAVED_IDEA}\n${thread.context}` } : thread.context ? { stub_summary: thread.context } : {}),
+    ...(thread.context ? summary : {}),
+    ...(tracked.follow_through ? { follow_through: tracked.follow_through } : {}),
     recent_messages: (thread.sent || [])
       .filter((message) => message.source === 'user' || message.source === 'card')
       .slice(-20),
@@ -376,7 +381,8 @@ function mergeQueuesByHead(queues) {
 }
 
 function filterLeadQueueItems(thread, raw) {
-  return (Array.isArray(raw) ? raw : []).filter((message) => message.restart_context !== true && message.source !== 'context'
+  // An old lead's continuation is not carried over: the guarded path decides again for the new one.
+  return (Array.isArray(raw) ? raw : []).filter((message) => message.restart_context !== true && message.source !== 'context' && message.source !== require('./follow-through.js').SOURCE
     && (!special(thread) || (message.source !== 'card' && message.auto_group !== true)));
 }
 
@@ -389,6 +395,8 @@ function migrateEndedLeadQueues(hub, thread, targetLead, by = null) {
   const endedLeads = thread.sessions.filter((session) => session.role === 'lead' && !session.live && session.name !== targetLead.name);
   const endedLeadNames = new Set(endedLeads.map((session) => session.name));
   const endedQueues = endedLeads.map((session) => endedLeadQueueItems(thread, session));
+  // Unfinished requests move to the replacement with their budgets, behind what the user queued.
+  require('./follow-through.js').transfer(thread, targetLead.name);
   thread.queues ||= {};
   for (const session of endedLeads) {
     session.queue = [];
@@ -484,6 +492,7 @@ async function restartLead(hub, id, by, options = {}) {
   // Move, not copy: each ended lead's waiting messages go to the new lead once, and an older
   // restart's context note is dropped because the fresh one below replaces it.
   const queued = mergeQueuesByHead(endedLeads.map((session) => endedLeadQueueItems(thread, session)));
+  require('./follow-through.js').transfer(thread, lead.name);
   for (const session of endedLeads) {
     session.queue = [];
     delete thread.queues[session.name];
@@ -964,6 +973,8 @@ async function press(hub, id, cardId, input, by) {
     'start-thread': `start thread about: ${input.value}`,
   };
   if (!(input.action in suffixes)) throw appError(400, 'unknown card press');
+  const saveConsent = card.kind === 'question' && ['picked', 'answered'].includes(input.action)
+    ? require('./follow-through-consent.js').pressConsent(thread, card, input) : null;
   if (!(card.kind === 'approval' && input.action === 'talk') && !(card.kind === 'deferred' && input.action === 'removed')) {
     card.answered = true;
     attribute();
@@ -981,7 +992,9 @@ async function press(hub, id, cardId, input, by) {
   }
   // An answered offer leaves the pin; it stays in the conversation.
   if (card.kind === 'offer' && thread.pinned.offer?.id === card.id) delete thread.pinned.offer;
-  await hub.enqueue(thread, lead.name, `${prefix}[card ${card.id}] ${suffixes[input.action]}`, 'card');
+  const notice = `${prefix}[card ${card.id}] ${suffixes[input.action]}`;
+  if (saveConsent) await hub.enqueue(thread, lead.name, notice, 'card', false, { followThrough: { card_id: card.id, choice: input.value }, onEnqueued: saveConsent });
+  else await hub.enqueue(thread, lead.name, notice, 'card');
   if (card.kind === 'question' && card.roadmap_rev !== undefined && thread.package) await require('./packages.js').recompute(hub, thread);
   return { queued: true, text: suffixes[input.action] };
 }

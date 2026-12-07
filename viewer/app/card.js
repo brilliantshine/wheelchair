@@ -61,6 +61,7 @@ const roles = {
   private_secret: ['lead'],
   title: ['lead'],
   resolve: ['lead'],
+  disposition: ['lead'],
   retract: ['lead'],
   message: ['lead', 'sub-lead', 'worker', 'mapper', 'designer'],
   result: ['worker', 'mapper', 'sub-lead', 'designer'],
@@ -107,6 +108,9 @@ const privateSecretFields = {
   replaces_exposed_key: (value) => value === undefined || typeof value === 'boolean',
 };
 
+const consentActions = ['plan', 'fix', 'follow-up', 'none'];
+const optionalText = (value) => value === undefined || text(value);
+
 const fields = {
   post_verify: { head: v => v === undefined || (typeof v === 'string' && /^[0-9a-f]{40}$/.test(v)), commits: v => v === undefined || (object(v) && Object.entries(v).every(([alias, sha]) => text(alias) && typeof sha === 'string' && /^[0-9a-f]{40}$/.test(sha))) },
   lesson: {
@@ -144,6 +148,10 @@ const fields = {
     progress: (value) => value === undefined || text(value),
     passes_on: (value) => value === undefined || text(value),
     doc: (value) => value === undefined || ['MAP.md', 'IDEA.md', 'PLAN.md'].includes(value),
+    consent: (value) => value === undefined || (object(value)
+      && Object.keys(value).every((key) => ['record', 'proof', 'actions'].includes(key))
+      && text(value.record) && optionalText(value.proof) && object(value.actions)
+      && Object.values(value.actions).every((action) => consentActions.includes(action))),
   },
   reach: { thread: text, why: line },
   permit: { pr_url: text, why: line },
@@ -221,7 +229,18 @@ const fields = {
   command: sudoFields,
   private_secret: privateSecretFields,
   title: { title: text },
-  resolve: { card: text, note: text },
+  resolve: { card: text, note: text, record: optionalText, proof: optionalText, choice: optionalText },
+  disposition: {
+    id: text,
+    proof: optionalText,
+    outcome: (value) => ['answered', 'done', 'waiting', 'working', 'stopped'].includes(value),
+    reply: optionalText,
+    card: optionalText,
+    agent: optionalText,
+    action: (value) => value === undefined || ['plan', 'fix', 'follow-up'].includes(value),
+    consent: (value) => value === undefined || consentActions.includes(value),
+    head: (value) => value === undefined || (typeof value === 'string' && /^[0-9a-f]{40}$/.test(value)),
+  },
   retract: { card: text, note: (value) => text(value) && !/[\r\n]/.test(value) },
   message: { to: text, text, asks: (value) => value === undefined || typeof value === 'boolean', passes_on: (value) => value === undefined || text(value) },
   result: {
@@ -273,6 +292,19 @@ function validate(kind, card, role, options = {}) {
   if (kind === 'lesson' && ((card.action !== 'remove' && card.text === undefined) || (card.action !== 'add' && card.lesson === undefined) || (card.action === 'add' && card.lesson !== undefined) || (card.action === 'remove' && (card.text !== undefined || card.only_ai !== undefined || card.only_project !== undefined)))) return { ok: false, reason: 'invalid fields for lesson action' };
   if (kind === 'question' && !card.options.some((option) => option.id === card.leaning)) {
     return { ok: false, reason: 'leaning must name an option' };
+  }
+  if (kind === 'question' && card.consent) {
+    const ids = card.options.map((option) => option.id);
+    const mapped = Object.keys(card.consent.actions);
+    const values = Object.values(card.consent.actions);
+    if (mapped.length !== ids.length || !ids.every((id) => mapped.includes(id))) return { ok: false, reason: 'consent actions must name every option' };
+    if (!values.includes('none') || values.every((action) => action === 'none')) return { ok: false, reason: 'consent needs an offered action and a none option' };
+  }
+  if (kind === 'resolve' && ((card.record === undefined) !== (card.choice === undefined) || (card.proof !== undefined && card.record === undefined))) {
+    return { ok: false, reason: 'record and choice go together' };
+  }
+  if (kind === 'disposition' && ((card.outcome === 'answered' && !card.reply) || (card.outcome === 'waiting' && Boolean(card.card) === Boolean(card.agent)))) {
+    return { ok: false, reason: card.outcome === 'answered' ? 'answered needs reply, copied from your public answer' : 'waiting needs exactly one of card or agent' };
   }
   if (kind === 'progress' && (card.done < 0 || card.total < card.done)) {
     return { ok: false, reason: 'progress counts are invalid' };
@@ -474,7 +506,7 @@ async function main(argv) {
     throw new Error(`machine refused card (${result.status}): ${result.body}`);
   }
   const body = JSON.parse(result.body);
-  const receipt = ['title', 'resolve', 'retract'].includes(kind) ? { ok: true } : { id: body.id, kind };
+  const receipt = ['title', 'resolve', 'retract', 'disposition'].includes(kind) ? { ok: true } : { id: body.id, kind };
   // A lesson's receipt names the lesson, including a repeat the hub saved earlier (no new card id then).
   if (kind === 'done' && typeof body.head === 'string') receipt.head = body.head;
   if (kind === 'lesson' && typeof body.lesson === 'string') receipt.lesson = body.lesson;
