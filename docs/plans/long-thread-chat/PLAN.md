@@ -158,6 +158,7 @@ flowchart TD
 | T7 | Serve bounded assistant notices, negotiate gzip and measure wire sizes (tricky) | independent notice/encoding modules and API evidence | Standard gpt-6.1-terra | wc-373f4059e53f-worker-9 | assistant delta and three actual HTTP body sizes | in_progress |
 | T9 | Preserve Codex parser turn state (tricky) | Codex hub parser and synthetic tests | Standard | | Codex tail and existing chat checks | pending |
 | T10 | Preserve Antigravity, Kimi and OpenRouter parser state (tricky) | respective hub parsers and synthetic tests | Standard | | provider tail and existing chat checks | pending |
+| T11 | Update existing browser fixtures for compact requests | browser fixtures outside T5 | Standard | | changed browser specs | pending |
 
 ## Log
 
