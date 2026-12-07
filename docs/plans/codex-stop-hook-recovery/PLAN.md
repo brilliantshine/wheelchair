@@ -153,6 +153,8 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 | 3 | Set both ordinary windows to 100% with staggered reset times and verify the hold survives the earlier reset. | review-round-24 |
 | 4 | Pause structured Stop relay after preparation. Exercise both protected submission-status lookup and same-ID retry. Confirm acceptance and turn attribution without releasing the next message. | review-round-24 |
 | 5 | Feed both completion paths a verified ordinary snapshot with the exact reached marker and no supported windows. Confirm the marker survives extraction and expiry is inferred from original observation time. | review-round-24 |
+| 6 | Restart the hub while a successful structured turn has paused two queued messages until reset. Both messages drain in their original order with no automatic Continue. | review-round-25 |
+| 7 | Let recovery win for a successful report that exhausts ordinary quota, with a later answer already in the rollout. Replay the delayed Stop and check that the originating report arrives exactly once. | review-round-25 |
 
 ## Review Rounds
 
@@ -506,6 +508,9 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+
+| Intent | Minor | Check successful quota hold and queue order across hub restart. | check-once-built | Check Once Built row 6. |
+| Intent | Minor | Check recovery-first successful report pickup after a later answer is present. | check-once-built | Check Once Built row 7. |
 
 ## Prior Work
 
