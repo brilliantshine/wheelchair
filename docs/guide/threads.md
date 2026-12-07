@@ -35,7 +35,7 @@ While a Claude, Codex, or Antigravity lead is busy on a turn, tap **Send now** o
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`, so pressing Enter directly in an Antigravity session's browser terminal while it is busy also joins the running turn, matching Claude and Codex. Antigravity sessions started before this update need a restart to pick up the setting.
 
-Source: `viewer/pages/thread.js:1709`, `viewer/app/sessions.js:745`, `viewer/app/sessions.js:807`, `viewer/app/sessions.js:854`, `viewer/app/sessions.js:857`, `viewer/app/sessions.js:1054`, `viewer/app/sessions.js:1057`, `viewer/app/sessions.js:1078`, `viewer/app/sessions.js:1213`, `machine/service.js:2255-2267`, `connectors/agy/machine.js:169`
+Source: `viewer/pages/thread.js:1714`, `viewer/app/sessions.js:745`, `viewer/app/sessions.js:807`, `viewer/app/sessions.js:854`, `viewer/app/sessions.js:857`, `viewer/app/sessions.js:1054`, `viewer/app/sessions.js:1057`, `viewer/app/sessions.js:1078`, `viewer/app/sessions.js:1213`, `machine/service.js:2255-2267`, `connectors/agy/machine.js:169`
 
 ### Can I take back a queued message?
 
@@ -45,7 +45,7 @@ If the message was already delivered, the app tells you. If delivery already sta
 
 While a live lead restart is in progress (including when no live lead is running yet), you can still write messages and upload attachments into the held queue. Card actions that require a live lead stay unavailable until one is running. If sending a message fails after attachments have uploaded, your thread draft keeps both the text and the uploaded attachment chips across a reload or retry.
 
-Source: `viewer/pages/thread.js:1710`, `viewer/app/sessions.js:1044`, `viewer/app/sessions.js:1049`, `viewer/pages/thread.js:1852`, `viewer/pages/thread.js:1855-1857`, `viewer/pages/thread.js:1862`, `viewer/pages/thread.js:1864`, `viewer/pages/thread.js:3358`, `viewer/pages/assistant-popup.js:514`, `viewer/pages/assistant-popup.js:516`, `viewer/pages/thread.js:1887`, `viewer/pages/assistant-popup.js:551`, `viewer/pages/thread.js:1712`, `viewer/pages/assistant-popup.js:293`
+Source: `viewer/pages/thread.js:1715`, `viewer/app/sessions.js:1044`, `viewer/app/sessions.js:1049`, `viewer/pages/thread.js:1873`, `viewer/pages/thread.js:1876-1878`, `viewer/pages/thread.js:1883`, `viewer/pages/thread.js:1885`, `viewer/pages/thread.js:3356-3368`, `viewer/pages/thread.js:3443-3455`, `viewer/pages/assistant-popup.js:514`, `viewer/pages/assistant-popup.js:516`, `viewer/pages/thread.js:1908`, `viewer/pages/assistant-popup.js:551`, `viewer/pages/thread.js:1717`, `viewer/pages/assistant-popup.js:293`
 
 ### How do I copy a code block from chat?
 
@@ -101,7 +101,7 @@ Source: `viewer/pages/threads.js:54`, `viewer/pages/threads.js:169`
 
 Yes. On screens 900px and wider, drag the inner edge of the thread list or the right-hand Files sidebar with the mouse to resize it, or focus the divider and use Left/Right arrows. Double-click the divider (or press Home) to reset it to its default width. Each browser remembers your chosen widths.
 
-Source: `viewer/pages/threads.js:481`, `viewer/pages/thread.js:3485`, `viewer/pages/app.css:123`
+Source: `viewer/pages/threads.js:481`, `viewer/pages/thread.js:3506`, `viewer/pages/app.css:123`
 
 ### What files does a planned feature leave behind?
 
