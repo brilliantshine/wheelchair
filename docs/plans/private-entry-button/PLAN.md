@@ -97,6 +97,8 @@ Intent review complete with no findings. Mechanics review complete.
 
 **Changed since Round 1:** Added controls in the inline replacement warning, cross-tab and stale form behavior, deadline guards, exact-key guidance, and recovery of the original HTTPS address. Also made the raw origin grammar explicit.
 
+Intent review complete with no findings. Mechanics review pending.
+
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
 
