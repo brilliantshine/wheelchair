@@ -817,3 +817,52 @@ test('failed Send now POST followed by unchanged 304 restores Send now without r
   await expect(sendBtn).toBeEnabled();
   expect(await page.evaluate(() => window.__chatSigCalls)).toBe(sigCallsWhileSending);
 });
+
+test('successful Send now held until transcript poll renders leaves one human bubble across matching 304s', async ({ page }) => {
+  const made = await ctx.make({ cli: 'claude' });
+  const text = 'Already shown at POST settlement';
+  const at = new Date().toISOString();
+  await installChatSigCounter(page, text);
+  await ctx.patch(made.id, (t) => {
+    Object.assign(t.sessions[0], {
+      cli: 'claude',
+      ready: true,
+      turn_ended: false,
+      queue: [{ text, source: 'user', at }],
+    });
+    t.queues = { [t.sessions[0].name]: t.sessions[0].queue };
+  });
+
+  let afterReply = false;
+  const refreshStatuses = [];
+  let sigCallsBeforeReply = 0;
+  page.on('response', (res) => {
+    if (afterReply && new URL(res.url()).pathname.endsWith('/' + made.id + '/chat')) {
+      refreshStatuses.push(res.status());
+    }
+  });
+  await page.route(`**/api/threads/${made.id}/send-now`, async (route) => {
+    const res = await route.fetch();
+    expect(await res.json()).toEqual({ sent: true });
+    const remote = ctx.machine.sessions.get(made.sessions[0].name);
+    remote.transcript = JSON.stringify({
+      type: 'user',
+      origin: { kind: 'human' },
+      timestamp: at,
+      message: { role: 'user', content: text },
+    }) + '\n';
+    await expect(page.locator('#chat .human:not(.pending)')).toHaveText(text, { timeout: 8000 });
+    sigCallsBeforeReply = await page.evaluate(() => window.__chatSigCalls);
+    afterReply = true;
+    await route.fulfill({ response: res });
+  });
+
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await expect(page.locator('.send-now')).toBeEnabled();
+  await page.locator('.send-now').click();
+
+  await expect.poll(() => refreshStatuses.filter((s) => s === 304).length, { timeout: 10000 }).toBeGreaterThanOrEqual(2);
+  await expect(page.locator('#chat .human')).toHaveCount(1, { timeout: 5000 });
+  await expect(page.locator('#chat .pending')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__chatSigCalls)).toBe(sigCallsBeforeReply);
+});
