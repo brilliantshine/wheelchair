@@ -259,9 +259,9 @@ not ok 1 - archive stays open while a fatal stop is pending, then retries succes
   failureType: 'testCodeFailure'
   error: |-
     Expected values to be strictly equal:
-    
+
     false !== true
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected: true
@@ -298,9 +298,9 @@ not ok 1 - archive stays open while a fatal stop is pending, then retries succes
   failureType: 'testCodeFailure'
   error: |-
     Expected values to be strictly equal:
-    
+
     false !== true
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected: true
@@ -507,9 +507,9 @@ not ok 34 - archive stays open while a fatal stop is pending, then retries succe
   failureType: 'testCodeFailure'
   error: |-
     Expected values to be strictly equal:
-    
+
     false !== true
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected: true
@@ -544,7 +544,7 @@ Failure detail:
 27-  error: |-
 28-    Expected values to be strictly deep-equal:
 29-    + actual - expected
-30-    
+30-
 31-      {
 32-        error: 'broken',
 33-    +   payload: {
@@ -554,7 +554,7 @@ Failure detail:
 37-    +   transcript_path: undefined,
 38-        type: 'turn-failed'
 39-      }
-40-    
+40-
 41-  code: 'ERR_ASSERTION'
 42:  name: 'AssertionError'
 43-  expected:
@@ -647,4 +647,3 @@ Failure detail:
 8513-  type: 'test'
 8514-  ...
 ```
-
