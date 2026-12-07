@@ -140,6 +140,9 @@ test('enrollment, Pi/non-lead exclusion, legacy prompt gate, and legacy write fe
     const reEnroll = await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1' });
     assert.equal(reEnroll.status, 200);
     assert.equal(reEnroll.body.enrolled, true);
+    const stEnrolled = await api(env, 'GET', '/v1/lead-input/wc-t-lead');
+    assert.equal(stEnrolled.body.enrolled, true);
+    assert.equal(stEnrolled.body.enrollment_id, 'e1');
     env.instance.sessions['wc-t-lead'].prompt_open = false;
 
     // Legacy submit routes are fenced after enrollment, while read-only lookup remains available
@@ -235,8 +238,17 @@ test('receipts: command refusal, buffered Enter-only retry, send_now->ordinary r
     assert.equal(badDraft.body.disposition, 'buffered');
     assert.equal(badDraft.body.reason, 'draft_unverified');
 
-    // With verified full draft and retry: true after original turn ended -> Enter-only ordinary retry succeeds
+    // Retry conversion requires confirmed predecessor completion
     composerState = { focused: true, empty: false, draft: 'steer me' };
+    const stillActiveRetry = await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', {
+      id: 'r-steer', text: 'steer me', kind: 'user',
+      pane_generation: 1, session_instance: 'inst-1', account: 'default-claude', intent: 'ordinary', retry: true,
+    });
+    assert.equal(stillActiveRetry.body.disposition, 'buffered');
+    assert.equal(stillActiveRetry.body.reason, 'predecessor_turn_unsettled');
+    assert.equal(env.instance.sessions['wc-t-lead'].lead_input.receipts['r-steer'].intent, 'send_now');
+
+    // With verified full draft and retry: true after original turn ended -> Enter-only ordinary retry succeeds
     turnState = { turn_id: null, turn_state: 'ended' };
     evidenceState = { disposition: 'accepted', turn_id: 'turn-2', turn_state: 'active', transcript_record: { uuid: 'u2' } };
     const pastesBefore = env.tmuxCalls.filter(c => c.args[0] === 'paste-buffer').length;
@@ -259,6 +271,18 @@ test('receipts: command refusal, buffered Enter-only retry, send_now->ordinary r
       pane_generation: 1, session_instance: 'inst-1', account: 'default-claude', intent: 'ordinary',
     });
     assert.equal(lateSubmit.status, 409);
+
+    // 6. Idle boundary equality guard on first POST
+    composerState = { focused: true, empty: true };
+    boundaryState = { file: 'log.jsonl', offset: 200 };
+    const badBoundary = await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', {
+      id: 'r-idle-mismatch', text: 'hello', kind: 'user',
+      pane_generation: 1, session_instance: 'inst-1', account: 'default-claude', intent: 'ordinary',
+      idle_boundary: { file: 'log.jsonl', offset: 100 },
+    });
+    assert.equal(badBoundary.status, 200);
+    assert.equal(badBoundary.body.disposition, 'no_effect');
+    assert.equal(badBoundary.body.reason, 'intended_boundary_changed');
   } finally {
     adapter.leadInputComposer = origComposer;
     adapter.leadInputBoundary = origBoundary;

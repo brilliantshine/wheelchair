@@ -254,6 +254,7 @@ async function getLeadInputStatus(service, name, { adapters, defaultAccount }) {
     return {
       protocol: 1,
       enrolled: Boolean(li.enrolled),
+      enrollment_id: li.enrollment_id || null,
       pane_generation: session.pane_generation || 1,
       account: session.account || defaultAcct,
       session_instance: session.session_instance,
@@ -384,14 +385,11 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
           return formatReceipt(session, input.id, existing, defaultAcct);
         }
       }
+      let allowOrdinaryRetry = false;
       if (existing.disposition === 'buffered') {
-        const allowOrdinaryRetry = input.retry === true && existing.initial_intent === 'send_now' && input.intent === 'ordinary';
+        allowOrdinaryRetry = input.retry === true && existing.initial_intent === 'send_now' && input.intent === 'ordinary';
         if (existing.intent !== input.intent && !allowOrdinaryRetry) {
           throw Object.assign(new Error('receipt intent mismatch'), { status: 409 });
-        }
-        if (allowOrdinaryRetry) {
-          existing.intent = 'ordinary';
-          existing.updated_at = nowIso();
         }
       }
     } else {
@@ -488,6 +486,24 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
         await service.persistSessions();
         return formatReceipt(session, input.id, existing, defaultAcct);
       }
+      if (existing.initial_intent === 'send_now' && input.intent === 'ordinary' && input.retry === true) {
+        const predTurn = await getTurnState(session, adapter, pane, li);
+        const predUnsettledReceipt = existing.intended_turn_id
+          ? Object.values(li.receipts || {}).some(r => r && r.turn_id === existing.intended_turn_id && r.turn_state !== 'ended')
+          : false;
+        const predStillActive = (existing.intended_turn_id && predTurn.turn_id === existing.intended_turn_id && predTurn.turn_state !== 'ended') ||
+          (predTurn.turn_state === 'active' && !existing.intended_turn_id) ||
+          predUnsettledReceipt ||
+          Object.keys(li.pending_candidates || {}).length > 0;
+        if (predStillActive) {
+          existing.reason = 'predecessor_turn_unsettled';
+          existing.updated_at = nowIso();
+          await service.persistSessions();
+          return formatReceipt(session, input.id, existing, defaultAcct);
+        }
+        existing.intent = 'ordinary';
+        existing.updated_at = nowIso();
+      }
     } else {
       if (!composer || !composer.focused) {
         return createOrUpdateNoEffect('composer_unfocused', false);
@@ -497,9 +513,20 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
       }
     }
 
-    if (input.intent === 'send_now') {
+    const boundary = await getBoundary(session, adapter, pane);
+    if (typeof adapter?.leadInputBoundary === 'function' && boundary === null) {
+      if (isRetryBuffered) {
+        existing.reason = 'missing_boundary';
+        existing.updated_at = nowIso();
+        await service.persistSessions();
+        return formatReceipt(session, input.id, existing, defaultAcct);
+      }
+      return createOrUpdateNoEffect('missing_boundary', false);
+    }
+
+    if (input.intent === 'send_now' || (!isRetryBuffered && input.idle_boundary !== undefined)) {
       const turn = await getTurnState(session, adapter, pane, li);
-      if (input.turn_id) {
+      if (input.intent === 'send_now' && input.turn_id) {
         if (turn.turn_state === 'ended' || (turn.turn_id && turn.turn_id !== input.turn_id)) {
           if (isRetryBuffered) {
             existing.reason = 'intended_turn_ended';
@@ -518,26 +545,18 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
           }
           return createOrUpdateNoEffect('turn_uncertain', false);
         }
-      } else if (input.idle_boundary !== undefined && turn.turn_state === 'active') {
-        if (isRetryBuffered) {
-          existing.reason = 'intended_boundary_changed';
-          existing.updated_at = nowIso();
-          await service.persistSessions();
-          return formatReceipt(session, input.id, existing, defaultAcct);
+      } else if (input.idle_boundary !== undefined) {
+        const boundaryMatches = boundary !== null && JSON.stringify(boundary) === JSON.stringify(input.idle_boundary);
+        if (turn.turn_state === 'active' || !boundaryMatches) {
+          if (isRetryBuffered) {
+            existing.reason = 'intended_boundary_changed';
+            existing.updated_at = nowIso();
+            await service.persistSessions();
+            return formatReceipt(session, input.id, existing, defaultAcct);
+          }
+          return createOrUpdateNoEffect('intended_boundary_changed', false);
         }
-        return createOrUpdateNoEffect('intended_boundary_changed', false);
       }
-    }
-
-    const boundary = await getBoundary(session, adapter, pane);
-    if (typeof adapter?.leadInputBoundary === 'function' && boundary === null) {
-      if (isRetryBuffered) {
-        existing.reason = 'missing_boundary';
-        existing.updated_at = nowIso();
-        await service.persistSessions();
-        return formatReceipt(session, input.id, existing, defaultAcct);
-      }
-      return createOrUpdateNoEffect('missing_boundary', false);
     }
 
     const rec = existing || {
