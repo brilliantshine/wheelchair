@@ -2,6 +2,10 @@
 const { test, expect } = require('@playwright/test');
 const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 
+// Match latest chat polls, leaving compact history and notice discovery requests alone.
+const latestChat = (id) => (url) => /\/api\/threads\/[^/]+\/chat$/.test(url.pathname)
+  && (!id || url.pathname.endsWith('/' + id + '/chat'))
+  && [...url.searchParams.keys()].every((key) => key === 'compact' || key === 'pending');
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
 test.beforeEach(async () => { await ctx.reset(); });
@@ -56,7 +60,7 @@ test('assistant thread page: no project controls, labels, seen marker', async ({
     const id = await assistantId(page, ctx);
     const at = '2026-03-04T05:06:07.000Z';
     const cardAt = '2026-03-04T05:07:07.000Z';
-    await page.route('**/api/threads/*/chat', async (route) => {
+    await page.route(latestChat(), async (route) => {
       const { response, json } = await fetchUnconditionalChat(route);
       json.items = [{ type: 'human', text: 'start a thread', at, by: 'assistant' }, { type: 'human', text: 'plain note', at: '2026-03-04T05:00:00.000Z' }, { type: 'assistant', text: 'Done.', at: '2026-03-04T05:06:00.000Z', id: 'm1' }];
       json.cards = [{ id: 'q1', kind: 'question', question: 'Which?', options: [], at: cardAt, answered: true, answered_by: 'assistant' }];
@@ -89,7 +93,7 @@ test('assistant thread page: no project controls, labels, seen marker', async ({
 test('an ordinary thread shows archived_by, and no assistant label without by', async ({ page }) => {
   try {
     const made = await ctx.make({ cli: 'claude' });
-    await page.route('**/api/threads/*/chat', async (route) => {
+    await page.route(latestChat(), async (route) => {
       const { response, json } = await fetchUnconditionalChat(route);
       json.thread.archived = true; json.thread.archived_by = 'assistant';
       json.items = [{ type: 'human', text: 'by you', at: '2026-03-04T05:00:00.000Z' }];
@@ -159,10 +163,10 @@ test('Threads list: assistant row counts its open question, shows the first repl
     await expect(row.locator('.assistant-preview')).toContainText('Waiting on snake_case and #12');
     expect(await row.locator('.assistant-preview').evaluate((el) => { const s = getComputedStyle(el); return s.whiteSpace === 'nowrap' && s.textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth; })).toBe(true);
     // The cached list paints with the cached preview on the next load.
-    await page.route('**/api/threads/*/chat', (route) => route.abort());
+    await page.route(latestChat(), (route) => route.abort());
     await page.reload();
     await expect(row.locator('.assistant-preview')).toContainText('Waiting on snake_case and #12');
-    await page.unroute('**/api/threads/*/chat');
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     await page.reload();
     await expect(row.locator('.assistant-preview')).toContainText('Waiting on snake_case and #12');
     await page.waitForTimeout(11000); // two or more 5 s polls
@@ -389,7 +393,7 @@ test('regular and project-lead threads keep shared 868px/18px conversation geome
   await page.setViewportSize({ width: 1280, height: 800 });
 
   try {
-    await page.route('**/api/threads/*/chat', async (route) => {
+    await page.route(latestChat(), async (route) => {
       const { response, json } = await fetchUnconditionalChat(route);
       if (json.thread.id === lead.id) json.thread.project_lead = true;
       await fulfillChatJson(route, response, json);
@@ -428,7 +432,7 @@ test('assistant notices reveal earlier unseen history and persist when visible',
   const notice = { type: 'notice', id: 'notice-old', at: '2026-01-01T00:00:00.000Z', text: '<b>Done</b>', thread: 'wc-source-1', title: '<img>', project: 'Project' };
   const stoppedNotice = { type: 'notice', id: 'stopped-notice', at: '2026-03-01T00:00:00.000Z', text: 'Stopped update', thread: 'wc-source-1', title: 'Source', project: 'Project' };
   let publish = false, busy = false;
-  await page.route(`**/api/threads/${id}/chat`, async route => {
+  await page.route(latestChat(id), async route => {
     const { response, json } = await fetchUnconditionalChat(route);
     json.thread.sessions = busy ? [{ role: 'lead', name: 'assistant-lead', live: true, ready: true, turn_ended: false, queue: [] }] : [];
     json.items = [...(publish ? [notice] : []), ...Array.from({ length: 60 }, (_, i) => ({ type: 'human', text: 'History ' + i, at: '2026-02-01T00:00:00.000Z' })), stoppedNotice];
