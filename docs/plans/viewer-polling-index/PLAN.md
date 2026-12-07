@@ -185,6 +185,19 @@ None.
 | Intent | blocking | Full scan generations can accumulate across writes (Spec 3). | declined | Same generation defect as the third Mechanics row. |
 | Intent | minor | Targeted coverage omits Features and needs to follow the changed app paths (CONTRIBUTING.md:79, pick-tests.js:88). | upheld | Add Features and run targeted commands from the implementation diff. Name guard overlaps the Mechanics finding. |
 
+### Round 2 — 2026-12-07
+
+**Lanes:** Intent and mechanics, assigned at dispatch.
+
+**Input:** `900cd24debce83afa2f18cca03e0c421997f2e71`. **State:** reserved.
+
+**Changed since Round 1:** Public histories and exact fallback fields; batching across
+overlap and writes; popup and project discovery polls; remote refresh no-op; full Threads
+scan reuse and bounded reloads; targeted and at-scale verification.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 None.
