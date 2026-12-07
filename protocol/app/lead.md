@@ -1058,10 +1058,10 @@ On every path answer the peer at once from what you know; when the question is c
 ## Asking for a private credential
 
 Use a `private_secret` card for a supported HTTPS tool, following the approval and discovery
-steps in `protocol/tools.md`. Direct the user to the bookmark set up by the administrator.
+steps in `protocol/tools.md`. The user can open the private page from the card's saved machine
+address or fall back to the administrator's bookmark; never send or guess a sign-in address.
 Offer a new private card for the appropriate approved tool when the user needs to replace
-an exposed key. Mark that request with `replaces_exposed_key: true` so the chat warning
-can show its confirmed request code beside the warning.
+an exposed key so the chat warning (`replaces_exposed_key: true`) can show its request code.
 
 ## Asking the user to run something as root
 

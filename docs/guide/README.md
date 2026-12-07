@@ -94,6 +94,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 ## Private keys for HTTPS tools
 
 - [How do I enter a private API key?](private-credentials.md#how-do-i-enter-a-private-api-key)
+- [Where do I get and how do I save the private entry address?](private-credentials.md#where-do-i-get-and-how-do-i-save-the-private-entry-address)
 - [How long do codes and keys last?](private-credentials.md#how-long-do-codes-and-keys-last)
 - [What if chat warns me about a key?](private-credentials.md#what-if-chat-warns-me-about-a-key)
 - [Can I archive or hand off a thread with a private request?](private-credentials.md#can-i-archive-or-hand-off-a-thread-with-a-private-request)
