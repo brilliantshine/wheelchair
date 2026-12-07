@@ -123,11 +123,13 @@ None.
 - In addition to the file-read ceiling, allow at most four list-triggered updates to
   retain authoritative full records at a time across all polling and full-list routes,
   including deferred provider migration, slug discovery, plan status persistence and
-  remote plan writeback. Queue the update before taking the thread/settings locks or
-  loading a full record. Keep the update slot until the authoritative read, any save,
-  and release of the operation's full records are complete. Waiting work carries just
-  the ID and compact facts needed to recheck under lock. Preserve existing contention
-  behavior that lets a poll return while its thread is locked. Release slots on failure.
+  remote plan writeback. A task waiting for its thread lock carries only its ID and
+  compact facts and holds no update slot. Acquire the slot inside the existing
+  per-thread lock, before loading a full record or taking the settings lock. Keep the
+  slot through the authoritative read, any save, and release of the operation's full
+  records. While holding a slot, do not wait for another thread lock or update slot.
+  Preserve existing contention behavior that lets a poll return while its thread is
+  locked. Release slots on success and failure.
 - Reuse identity-validated full cache hits. Admit cold misses only if they fit without
   capacity eviction, so scans preserve hot entries and avoid cycling the cache. Keep
   the 64-entry and 32 MiB defaults, configurable limits, direct read/write admission
@@ -162,13 +164,16 @@ None.
   stay within the ceiling. Pause a full pass after enumerating and reading a file,
   apply an external change, then start another full request before releasing the first.
   Test addition, edit and deletion separately and check the second response in each case.
-  Force simultaneous demand for thread-body reads from full scans, polling reconciliation,
-  and list-triggered writes, including previous-body reads. Measure one combined peak
-  across all paths and assert a maximum of eight. In a separate contention check, hold
-  the settings lock while list-triggered slug or status saves queue for more than eight
-  threads. Assert that at most four such updates start loading full records before the
-  lock is released, with the rest waiting, and that all updates then finish. Retain the
-  captured-response and lock-held provider, slug and status behavior checks.
+  Gate file reads at entry and make more than eight reads eligible for admission at once
+  across a full scan, polling reconciliation and list-triggered writes, including a
+  save's previous-body read. Assert one combined peak of at most eight and that the
+  extra ready read waits for a slot. In a separate contention check, hold the settings
+  lock while list-triggered slug or status saves queue for more than eight threads.
+  Assert that at most four updates start loading full records before the settings lock
+  is released and all updates then finish. Hold four thread locks in another test and
+  queue a deferred list update behind each. Before releasing any of those locks, a poll
+  that needs a change on a fifth, unlocked thread must return and persist that change.
+  Retain the captured-response and lock-held provider, slug and status behavior checks.
 - Targeted viewer checks:
   `npm --prefix viewer test -- test/app-snapshot.test.js test/app-thread-list.test.js test/app-agents.test.js test/project-board.test.js test/app-thread-work.test.js test/app-features.test.js test/app-new-thread.test.js`.
   Targeted machine check:
@@ -259,8 +264,8 @@ read peaks across routes, and require all three external-change cases for full s
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
-| Intent | blocking | Four tasks awaiting busy thread locks can fill update slots before they load anything, delaying work on idle threads (hub.js:226–240, views.js:170–179). | upheld | Pending admission after entry to the per-thread lock and a held-lock test. |
-| Intent | minor | The combined peak test does not guarantee demand exceeds the read limit (Spec 4). | upheld | Pending a test gate that makes more than eight reads eligible. |
+| Intent | blocking | Four tasks awaiting busy thread locks can fill update slots before they load anything, delaying work on idle threads (hub.js:226–240, views.js:170–179). | upheld | Take the slot inside the thread lock. Test a fifth thread while four locks remain held. |
+| Intent | minor | The combined peak test does not guarantee demand exceeds the read limit (Spec 4). | upheld | Gate more than eight ready reads and require the excess demand to wait. |
 | Mechanics | blocking | Lock-blocked work can reserve all update slots and stall unrelated polls (hub.js:224–240, views.js:170–179). | declined | Duplicate of the Intent lock-admission finding above. |
 | Mechanics | minor | Combined peak test needs more than eight eligible reads (Spec 4). | declined | Duplicate of the Intent demand finding above. |
 
