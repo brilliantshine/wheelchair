@@ -136,11 +136,13 @@ async function sessionChatItemsWithProof(hub, thread, session) {
       const hash = createHash('sha256').update(result.data).digest('hex');
       let state;
       let parsed;
-      if (adapter?.createChatState && result.data.endsWith('\n') && result.end === Buffer.byteLength(result.data) && (result.start === 0 || result.start === undefined)) {
+      if (current?.hash === hash && current.parsedKey === parsedKey) {
+        state = current.state;
+        parsed = current.parsed;
+      } else if (adapter?.createChatState && result.data.endsWith('\n') && result.end === Buffer.byteLength(result.data) && (result.start === 0 || result.start === undefined)) {
         state = adapter.createChatState();
         parsed = adapter.appendChat(state, result.data, 0, thread, session.name);
-      } else parsed = current?.hash === hash && current.parsedKey === parsedKey
-        ? current.parsed : module.exports.transcriptItems(session.cli, result.data, thread, session.name);
+      } else parsed = module.exports.transcriptItems(session.cli, result.data, thread, session.name);
       const stored = { gen: result.gen, end: result.end, hash, parsedKey, parsed, ...(state ? { state } : {}), lastRead: now(), thread: thread.id };
       store.set(key, stored);
       if (ended) endedCheckedAt.set(stored, now());
@@ -333,7 +335,7 @@ function parentPrKey(parent) {
   return JSON.stringify([prUrl, prs]);
 }
 
-async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices, prefetched } = {}) {
+async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices, prefetched, compact = false } = {}) {
   const prefetchedThread = prefetched?.forThread;
   let thread = prefetchedThread || (hub.readSnapshot ? await hub.readSnapshot(id, { locked: false }) : await hub.threadSnapshot(id));
   const views = require('./views.js');
@@ -371,10 +373,10 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
   let noticesFromIndex = false;
   if (thread.assistant) {
     if (noticeIndex?.isReady()) {
-      notices = noticeIndex.list();
+      if (!compact) notices = noticeIndex.list();
       noticeVersion = noticeIndex.version;
       noticesFromIndex = true;
-    } else {
+    } else if (!compact) {
       const collected = [];
       for (const source of await hub.allThreads()) {
         if (!/^[a-z0-9][a-z0-9-]*$/.test(source.id)) continue;
@@ -408,6 +410,7 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
     notices,
     noticeVersion,
     noticesFromIndex,
+    compact,
     parent,
     isSpecial,
     planStatus,
@@ -425,8 +428,8 @@ function assembleChatFromDeps(hub, deps, sample) {
   // Settings "Tool steps: Hide" drops the lead's tool calls (commands, file reads) entirely.
   const { tool_steps: toolSteps } = settings;
   const shown = withPeerItems(toolSteps === 'hide' ? items.filter((item) => item.type !== 'tool') : items, thread).map(stripPrivateChatFields);
-  if (thread.assistant && notices) {
-    shown.push(...notices);
+  if (thread.assistant && (notices || deps.compact)) {
+    if (notices) shown.push(...notices);
     shown.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')) || String(a.id || '').localeCompare(String(b.id || '')) || String(a.thread || '').localeCompare(String(b.thread || '')));
   }
   // The pull request each thread produced, from its latest done card, so the page can link it
@@ -455,17 +458,22 @@ function assembleChatFromDeps(hub, deps, sample) {
     project_verification: settingsStore.projectVerificationFor(settings, thread.project),
     effective_verification: settingsStore.effectiveVerification(thread, settings),
     verification_locked: Boolean(isSpecial || thread.archived || frozen || planStatus === 'verifying' || (thread.sessions || []).some(s => s.live && s.role === 'verifier')),
-    sessions: thread.sessions.map(publicSession),
+    sessions: thread.sessions.filter((session) => !deps.compact || session.live || session.role === 'lead').map(publicSession),
     cards,
     pr_url: prOf(thread),
     ...(require('./multi-repo.js').isMultiRepoThread(thread) ? { prs: require('./cards.js').currentDone(thread)?.prs, pr_states: thread.pr_states_head === require('./cards.js').currentDone(thread)?.head ? thread.pr_states : undefined } : {}),
     parent_pr_url: prOf(parent),
     ...(require('./multi-repo.js').isMultiRepoThread(parent) ? { parent_prs: require('./cards.js').currentDone(parent)?.prs } : {}),
   };
-  publicThread.queues = publicQueues(thread.queues || {});
-  publicThread.sent = (thread.sent || [])
-    .filter(entry => entry.source !== 'consultation')
-    .map(({ transcript_record, receipt_binding, ...rest }) => rest);
+  if (deps.compact) {
+    delete publicThread.queues;
+    delete publicThread.sent;
+  } else {
+    publicThread.queues = publicQueues(thread.queues || {});
+    publicThread.sent = (thread.sent || [])
+      .filter(entry => entry.source !== 'consultation')
+      .map(({ transcript_record, receipt_binding, ...rest }) => rest);
+  }
   delete publicThread._assistant_notices;
   delete publicThread._assistant_notice_episodes;
   delete publicThread.local_run_id;
