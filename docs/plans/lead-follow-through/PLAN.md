@@ -1,6 +1,6 @@
 ---
 slug: lead-follow-through
-status: ready-for-review
+status: approved
 created: 2026-12-05
 ---
 
@@ -89,6 +89,7 @@ Empty.
 | F41 | Require positive delivery evidence, honor queued corrections on restart, and preserve consent and visibility across ordinary input paths. | Normal delivery and concurrency must not lose user decisions or expose private output. | review-round-28 |
 | F42 | Let the receiving lead acknowledge a trusted input during its turn and keep restart context informational. | Consent cards can appear during normal operation and queued user input takes priority even when it arrives during startup. | review-round-29 |
 | F43 | Use the same receipt proof across connectors, settle typed consent against the open card, and treat a settled saved idea as history. | Ordinary Send now, card presses and restarts must preserve the user's latest decision. | review-round-30 |
+| F44 | Move the capped review candidate `ffbd3bb21` to build approval with Check Once Built C1–C3. | The first release specifies how to confirm the exact message, honor the winning consent decision, and keep settled work from replaying. Check these outcomes in the build. | user, card `5b3e3978-a29e-49e3-9831-586d3a9e7736` |
 
 F40 sets the current first-release boundary. Earlier decisions record the full design for the
 follow-ups where their scope was moved.
@@ -105,6 +106,17 @@ ordinary lead threads, confirmed chat, confirmed consent decisions, and ordinary
 when saved evidence identifies the step still due. It uses existing message delivery, machine
 start and account-limit workflows. Special threads, package coordinators and archived or
 handed-off threads are ineligible. There is no new composer setting or idle-lead card.
+
+```mermaid
+flowchart TD
+  saved[Save one record for each confirmed request or consent decision] --> due{What does the record say is still due?}
+  boundary[The lead ends a turn or is restarted] --> due
+  due -->|The work is settled| settled[Leave the work settled]
+  due -->|A decision or dependency is pending| wait[Wait for the linked answer or result]
+  due -->|A step is still authorized| queue[Give queued user messages priority]
+  queue --> resume[Give the lead one chance to pick up]
+  resume --> next[Check what already happened and take the next authorized step]
+```
 
 ### Authorization
 
