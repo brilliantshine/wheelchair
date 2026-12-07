@@ -5,25 +5,26 @@ mode: thorough
 created: 2026-12-06
 ---
 
-# Fix the stalled Codex rollout scanner
+# Move Codex to structured Stop hooks
 
 ## What we're building
 
-Fix the rollout scanner that Wheelchair uses after a Codex notification goes missing. An already-bound session should clear the working spinner when Codex finishes, even with no follow-up message queued.
+Use Codex’s structured Stop hook to report finished turns in Wheelchair sessions when the installed CLI can run it under the existing hook policy. Keep Codex’s notification command from returning an error when the Wheelchair bridge fails.
 
 ## Why — the problem
 
-A long-running Codex session on hearth stopped sending turn-end notifications after 112 successful deliveries. The fallback recovered 18 missed turns, then stopped advancing on a turn whose rollout recorded the user input and completion. The thread kept showing that Codex was working after it had finished.
+A long-running Codex session on hearth sent 112 legacy notifications and then stopped sending them. Fresh sessions on the same machine still sent notifications. The cause of the silence is unconfirmed. Wheelchair needs a verified structured hook path and a clean exit from its notification bridge.
 
 ## What good looks like
 
-- When a hook is missing after the session is bound to its rollout, the thread still clears the spinner after Codex records a completed turn, including the reported record sequence.
-- The thread settles each finished turn once, even when the hook and fallback both see it.
+- On the installed supported CLI, a new or resumed session reports a completed turn through Stop. A new pane can bind its rollout from its first verified Stop and clear the working spinner.
+- When Wheelchair cannot immediately forward a notification, the hook exits successfully and the saved notification can still be delivered.
+- A Stop fired before Codex continues a turn cannot finish that turn early. The final completion settles once.
 
 ## Not doing
 
-Structured Stop hooks and clean hook exits are a follow-up. Recovery for a fresh pane that never sends its first hook has its own follow-up.
+The stalled rollout scanner and a fresh pane that never sends its first hook each have a follow-up.
 
 ## Constraints
 
-Preserve the existing notification, account and permission behavior. Existing managed sessions must still be able to finish and recover turns.
+Verify the structured hook against the installed Codex CLI on hearth. Preserve existing account settings, hook approvals, machine and project policy, and intake for running panes that still send legacy notifications.

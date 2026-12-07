@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "title": "How the rollout scanner clears a stuck spinner",
+  "title": "How the Codex Stop hook reports a finished turn",
   "source": "plan-proposal",
   "source_detail": "docs/plans/codex-stop-hook-recovery/PLAN.md",
-  "explanation": "Follow the recovery path when a Codex notification is missing, even with an empty queue. The picture leaves out how Codex sends its notification.",
+  "explanation": "Follow the Stop notice from Codex to Wheelchair and look for the check that waits for the actual end of the turn. The picture leaves out initial account setup and the scanner follow-up.",
   "groups": [],
   "nodes": [
     {
       "id": "match",
-      "label": "Match the sent message and its finished turn",
+      "label": "Wait for proof that the same turn finished",
       "kind": "step",
       "exclusive": false,
       "ref": null,
@@ -18,19 +18,8 @@
       "y": 280
     },
     {
-      "id": "missed",
-      "label": "The turn is still showing as working",
-      "kind": "step",
-      "exclusive": false,
-      "ref": null,
-      "note": null,
-      "graph": null,
-      "x": 0,
-      "y": 0
-    },
-    {
-      "id": "scan",
-      "label": "Wheelchair checks the rollout even with an empty queue",
+      "id": "save",
+      "label": "Wheelchair saves the notice locally",
       "kind": "step",
       "exclusive": false,
       "ref": null,
@@ -41,7 +30,7 @@
     },
     {
       "id": "settle",
-      "label": "Record the completion once and clear the spinner",
+      "label": "Deliver one final completion and clear the spinner",
       "kind": "step",
       "exclusive": false,
       "ref": null,
@@ -49,6 +38,17 @@
       "graph": null,
       "x": 0,
       "y": 420
+    },
+    {
+      "id": "stop",
+      "label": "Codex sends a Stop notice",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 0
     }
   ],
   "edges": [
@@ -63,9 +63,9 @@
       "note": null
     },
     {
-      "id": "missed->scan",
-      "from": "missed",
-      "to": "scan",
+      "id": "save->match",
+      "from": "save",
+      "to": "match",
       "label": null,
       "kind": "sequence",
       "value": null,
@@ -73,9 +73,9 @@
       "note": null
     },
     {
-      "id": "scan->match",
-      "from": "scan",
-      "to": "match",
+      "id": "stop->save",
+      "from": "stop",
+      "to": "save",
       "label": null,
       "kind": "sequence",
       "value": null,

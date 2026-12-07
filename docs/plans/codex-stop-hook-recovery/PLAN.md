@@ -4,7 +4,7 @@ status: ready-for-review
 created: 2026-12-06
 ---
 
-# Fix the stalled Codex rollout scanner
+# Move Codex to structured Stop hooks
 
 **Idea:** [IDEA.md](IDEA.md)
 
@@ -48,26 +48,31 @@ created: 2026-12-06
 
 | 22 | Require the legacy hook’s actual provider turn to own a receipt or the active generation. Use the same initial-input verdict in every ordinary managed receipt check, including same-ID retry. | A delayed hook and a retried request must not bypass the scanner’s attribution. | review-round-9 |
 
+| 23 | Fix the hooks here. Move the scanner repair to its own follow-up. Supersede the earlier hook migration stub. | Collin wants this thread to deliver the original hook fix. | idea-change |
+
 ## Spec
 
-### S1. Run recovery even when the queue is empty
+### S1. Configure and run Wheelchair’s Stop hook
 
-For an eligible regular Codex lead that is live and ready, has an active managed generation and has `turn_ended: false`, let the existing hub recovery tick call the machine with an empty queue. Keep its existing hold and frozen-thread checks, ownership checks and active-generation validation. Deliver queued work through the normal queue path. Keep the machine’s input serialization, bounded scans and idle grace. Persist scan and completion changes, and skip registry writes on an idle poll that changed neither. The existing completion path clears the spinner, preserves the recovered generation and delivery ID as the next-submit guard, and applies existing recovered limit behavior. A later ordinary message must still pass the guard after recovery has cleared the spinner and the queue stayed empty in the meantime.
+Use one structured Stop registration for supported interactive Codex starts and account-switch resumes, including the installed `codex-cli 0.172.0`. Register and approve only Wheelchair’s exact hook through the launch-scoped configuration. Preserve user and account files, other hooks and their trust, project trust and administrator policy. Keep the legacy Wheelchair launch for a CLI without support where policy permits that command. If policy excludes the Wheelchair hook, do not use legacy notify to circumvent it. Keep existing legacy intake for live panes and use only one Wheelchair registration on new launches. [Codex hooks](https://developers.openai.com/codex/hooks), [0.172.0 hook discovery](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/engine/discovery.rs), [0.172.0 hook state](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/config_rules.rs).
 
-### S2. Match the user record in the reported rollout
+Accept structured JSON over stdin via an explicit invocation. Legacy invocations retain their existing last-argument transport and do not read stdin. Preserve the hook path and Bash 3.2 compatibility. The Wheelchair Codex hook returns exit 0 with neutral output on either transport, including parsing, bridge, forwarding and spool errors. Save structured input to the existing private event spool before any network wait. Reuse the durable relay and keep sanitized diagnostics on failure. Keep the other connectors’ hook behavior.
 
-Match exact normalized submitted text from a Codex `response_item` user message, alongside existing `item_completed` UserMessage evidence and equivalent `event_msg:user_message` evidence when it can establish the same input. Bind rows without a turn ID only to the single active candidate established by `task_started` after the recorded byte boundary. Exclude environment and instruction records and assistant or tool rows. For a candidate started after the boundary, the first complete eligible user-message row in rollout order fixes the input verdict. Match its normalized text exactly against the managed submission. A mismatch stays unmatched even if a later row repeats the submitted text. An exact first match stays matched when later rows repeat it or add steering text. Apply the same saved verdict in recovery and genuine-hook correlation, regardless of read boundaries. Use that initial-input attribution for all ordinary managed receipt checks, including hook-based settlement, receipt lookup and the same-ID submit retry before paste. Attach a receipt to a legacy hook only when its verified provider turn equals the hook’s provider turn. An older or unverified hook cannot invalidate, end or otherwise mutate a successor’s active scan or guard. Independent bound rollout evidence may still establish supersession under the existing rules. Preserve the existing behavior for explicit mid-turn submissions. Preserve wrong-text, wrong-turn, abort, superseding-turn, replaced-file and ambiguous-sequence protections. Require matching `task_complete` and existing idle evidence before recovery. Keep reads incremental and bounded, including partial-line handling.
+### S2. Finish the correct Codex turn
 
-Persist a scanner revision. For an unfinished old scan whose cursor may have skipped the newly recognized row, replay the parser once from the recorded boundary, retaining the generation, rollout identity and digest. Preserve prepared completions and genuine-end state. The added user-row forms must work for existing genuine-hook correlation as well as recovery. Keep existing completion identities, suppression, usage and receipt semantics. A genuine and recovered end for the same turn must still settle once and cannot clear a newer turn. Reconcile applicable Durable lead message delivery changes if they land on the base, including owned drafts and retained-turn recovery.
+Normalize session and turn IDs. Bind an unbound pane from its first Stop using the corresponding account rollout and verified startup role message. Never read a claimed transcript path before validating it against the account and pane binding. A nullable message or absent path can still describe a completed turn when the bound rollout supplies the evidence.
 
-### S3. Update the documented recovery conditions
+Stop can run before a continuation or before Codex writes `task_complete`. Retain pending Stop evidence under its original pane, account, rollout and turn identity. Poll it in bounded passes through machine restart until the matching terminal row arrives or the original identity is definitively invalidated. Use the matched final answer and original turn’s usage and receipt evidence, including when earlier Stop observations for that turn carried different answers. Apply state changes for a verified completion and its outbound delivery evidence together in durable machine state. A replay reuses its saved identity. Keep current recovery compatible: the hook and fallback can only settle the same turn once, and an older completion cannot clear, confirm a submit for, invalidate, or start a switch on a newer turn. Preserve existing next-submit guards. Scanner scheduling, its input row parser, and recovery for new panes with no first hook remain separate.
 
-Update the Codex recovery entry and index link in `docs/guide/threads.md` and `docs/guide/README.md`, update affected guide source references and correct the managed-turn eligibility in `viewer/app/API.md` and describe the accepted input rows and their ownership checks in `machine/API.md`. Explain that eligible enrolled turns in an already-bound session recover even if the queue is empty, including old scans that replay on upgrade. Keep the distinction for turns that never enrolled.
+### S3. Update the hook contract
+
+Update the connector and API documentation to describe the two supported Codex transports, trust, spool intake and deferred terminal verification where those contracts change. Update manifest exports and routers as needed. Keep affected user-guide source references accurate.
 
 ### Validation
 
-- Run `node --test machine/test/codex-missed-turn-end.test.js machine/test/codex-lead-recovery.test.js machine/test/name-guard.test.js viewer/test/app-codex-missed-turn-end.test.js`. Reproduce the reported start → response-item user → completion with scan offset initially at the starting boundary, an empty queue, no hook and no `user_message` event. Check scan progress, one completion, spinner state and a later guarded ordinary send. Repeat with an old persisted cursor already past the skipped user row. Cover genuine-first and recovered-first completion, a delayed duplicate after a newer turn starts, duplicate representations in either order, an initial mismatch followed by a matching steer, an initial match followed by different steering, and existing hold and limit behavior. Put the later row across a read boundary and verify the same verdict in recovery, genuine-hook correlation and managed receipt lookup. Cover genuine receipt delivery with a successor already enrolled and its terminal row present, and an older hook arriving before successor recovery. Verify neither can settle or invalidate the successor. Retry the same original submit ID after a matching steer and verify that the steer cannot acknowledge it. Preserve intentional mid-turn receipt behavior. Only gate the existing case 3 recovery test after its queued report is staged, so empty-queue polls cannot deadlock the fixture. Run applicable receipt and retained-turn tests from Durable lead message delivery if those changes are on the base.
-- Verify the guide link and affected source references, and match the API documentation to the updated tests and code.
+- Run `node --test machine/test/char-hook.test.js machine/test/char-hook-suppression.test.js machine/test/hook-timing-lookup.test.js machine/test/service.test.js machine/test/adapters-loaded.test.js machine/test/connectors-contract.test.js machine/test/name-guard.test.js` and `node connectors/export.js --check`. Cover fresh and resumed launch, older CLI compatibility, managed-hooks-only policy, an unrelated untrusted hook remaining untrusted, and concurrent panes sharing an account.
+- Prove registration, trust, Stop stdin and clean exit on Codex 0.172.0 in a temporary home using an isolated or mocked endpoint and harmless payloads. Cover a stalled local POST and bridge failure. Exercise first-turn binding, a continuation with different final text, terminal evidence after restart, and verified completion saved before relay resumes. Preserve legacy intake.
+- Run `node --test machine/test/codex-missed-turn-end.test.js machine/test/codex-lead-recovery.test.js viewer/test/app-codex-missed-turn-end.test.js`. Check delayed and duplicate Stop delivery, terminal evidence bounded to its turn, both orders of hook and existing recovery, and that newer turns and their receipt and submit guards stay intact. If Durable lead message delivery lands on the base, rerun applicable receipt and delivery tests.
 
 ## Accepted Risks
 
@@ -207,6 +212,13 @@ Update the Codex recovery entry and index link in `docs/guide/threads.md` and `d
 
 | Mechanics | Major | An older legacy hook can claim a successor’s receipt or invalidate its scan. | upheld | Match the hook’s verified provider turn before attaching a receipt or mutating active state. |
 | Mechanics | Major | The machine checks receipt evidence again during a same-ID retry. | upheld | Apply initial-input attribution to the retry check and cover false acknowledgment by later steering. |
+
+### Round 10 — 2026-12-06
+
+**Changed since the previous round:** Collin chose the structured Stop migration and clean hook exits for this thread. The scanner repair moves to a follow-up. Review the new Spec as a whole and use earlier hook findings to check which issues are already addressed.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
