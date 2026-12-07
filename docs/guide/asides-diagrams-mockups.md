@@ -6,13 +6,13 @@ Use a side conversation to explore an answer, and pictures to see a sequence of 
 
 Ask about part of an answer by selecting text in the lead's message. Select text in a message from the lead, the agent running your thread, and choose Ask about this, Say it simpler or Draw it. Ask about this message is a control on each message for the whole message. An aside is a separate conversation; its messages do not reach the main thread automatically.
 
-Source: `viewer/pages/aside.js:88`, `viewer/pages/aside.js:100`, `protocol/app/aside.md:3`, `protocol/app/aside.md:17`
+Source: `viewer/pages/aside.js:91`, `viewer/pages/aside.js:103`, `protocol/app/aside.md:3`, `protocol/app/aside.md:17`
 
 ### How do I bring an aside back to the thread?
 
 Bring an aside back by sending a draft to the main thread. Choose **This changes my answer** to draft what you settled, edit it and send it to the main thread. Done, back to the thread closes the aside without sending its conversation.
 
-Source: `viewer/pages/aside.js:67`, `viewer/pages/aside.js:72`, `protocol/app/aside.md:56`
+Source: `viewer/pages/aside.js:70`, `viewer/pages/aside.js:75`, `protocol/app/aside.md:56`
 
 ### When will I see a diagram?
 
@@ -26,7 +26,7 @@ The thread's right column lists pictures by title under Project documents and `a
 
 ![The viewer: an explanation panel above a flow](../viewer.png)
 
-Source: `viewer/pages/thread.js:1259`, `viewer/pages/thread.js:1260`, `viewer/pages/thread.js:1263-1276`, `viewer/pages/thread.js:3215`, `viewer/pages/picture.js:13`, `protocol/artifacts.md:16`, `protocol/artifacts.md:101`, `protocol/artifacts.md:102`, `viewer/pages/picture-viewport.js:105`, `viewer/pages/picture-viewport.js:109`, `viewer/pages/picture-viewport.js:110`, `viewer/pages/picture-viewport.js:125`, `viewer/pages/picture-viewport.js:160`, `viewer/pages/picture-viewport.js:180`, `viewer/pages/picture-viewport.js:197`, `viewer/pages/picture-viewport.js:226`
+Source: `viewer/pages/thread.js:1274`, `viewer/pages/thread.js:1275`, `viewer/pages/thread.js:1278-1291`, `viewer/pages/thread.js:3230`, `viewer/pages/picture.js:13`, `protocol/artifacts.md:16`, `protocol/artifacts.md:101`, `protocol/artifacts.md:102`, `viewer/pages/picture-viewport.js:105`, `viewer/pages/picture-viewport.js:109`, `viewer/pages/picture-viewport.js:110`, `viewer/pages/picture-viewport.js:125`, `viewer/pages/picture-viewport.js:160`, `viewer/pages/picture-viewport.js:180`, `viewer/pages/picture-viewport.js:197`, `viewer/pages/picture-viewport.js:226`
 
 ### Can I see a screen before it is built?
 
