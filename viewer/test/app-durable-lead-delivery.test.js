@@ -3344,6 +3344,6 @@ test('R7-C: legacy prompt-cleared duplicate recovery after old Hub upgrade', { t
     const afterUntagged = await h.hub.thread(h.threadId);
     assert.equal(afterUntagged.sessions[0]._legacy_prompt_clear_acked, undefined);
   } finally {
-    h.hub.close();
+    await h.close();
   }
 });
