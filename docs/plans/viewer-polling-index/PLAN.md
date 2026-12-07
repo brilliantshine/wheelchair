@@ -307,6 +307,7 @@ None.
 | T2 | Switch polling routes and bound authoritative list updates (tricky) | Hub, route and projection modules, Viewer router | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-2 | Existing route regression suites | done |
 | T3 | Instrument production-shaped fixture and exercise integrated HTTP paths (tricky) | app-polling-index.test.js | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-5 | Scale, payload, full-list and external change checks | done |
 | T4 | Measure shared body admission and list update contention (tricky) | app-polling-admission.test.js | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-6 | Cross-path gate, settings lock and thread locks | done |
+| T5 | Preserve legacy aside values after independent verification (tricky) | polling.js, polling index HTTP fixture | Standard | — | Polling index tests | pending |
 
 ## Log
 
@@ -327,3 +328,4 @@ None.
 - 2026-12-07 — T3 accepted after integration fixes (band: self): settled fixture identities before seeding, used actual Threads dispatch for remote requests, and measured the cold reads in both full passes. Integrated HTTP tests also prove Check Once Built 1 and the three distinct external full-scan cases.
 - 2026-12-07 — Choice: T3, fixture: use the real startup seed sweep with its thread-work and notice callbacks, without unrelated startup work or timers. Measure the 160-record fixture through in-process dispatch and scope the delayed file checks and reply guards to that fixture.
 - 2026-12-07 — Integrated compatibility: records keep an in-memory publication token for later hub commits. Polling facts use a symbol so legacy saved string fields retain their public shape. Authoritative non-list status and slug operations keep their existing lock path.
+- 2026-12-07 — Verification 1 failed on explicit legacy asides: null in lean Threads. All required targeted commands passed. Remediation 1 records the reproduction and scoped fix.
