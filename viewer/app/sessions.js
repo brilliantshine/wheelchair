@@ -2288,7 +2288,7 @@ async function stopManagedSession(hub, thread, target) {
   target.live = false;
   if (target.internal_agents?.length) require('./internal-agents.js').markRecovered(target, target.ended_at);
   target.status = 'stopped';
-  if (result && target.role === 'lead') leadInput.retireStoppedLegacyHold(target);
+  if (result && target.role === 'lead') leadInput.retireStoppedLegacyHold(target, thread);
   target.compacting = false;
   delete target.compacting_since;
   leadRecovery.clearOnStop(thread, target);
@@ -2407,7 +2407,7 @@ async function pollDead(hub) {
           target.live = false;
           if (target.internal_agents?.length) require('./internal-agents.js').markRecovered(target, target.ended_at);
           target.status = 'ended';
-          leadInput.retireStoppedLegacyHold(target);
+          leadInput.retireStoppedLegacyHold(target, thread);
           refreshProjectTools(thread);
           leadRecovery.clearOnStop(thread, target);
           delete target.managed_turn_generation;
@@ -2540,9 +2540,12 @@ async function reconcileLeadThread(hub, thread) {
 
   for (const target of thread.sessions || []) {
     if (target.role !== 'lead') continue;
-    if (target.legacy_completion_hold && target.live === false
+    const queue = target.queue?.length ? target.queue : (thread.queues?.[target.name] || []);
+    const hasConfirmedStopWork = target.legacy_completion_hold
+      || queue.some(entry => entry?._lead_input?.protocol === 'legacy' && entry._lead_input.state === 'no_effect');
+    if (hasConfirmedStopWork && target.live === false && target.ended_at
         && await confirmOriginalStopped(hub, thread, target)
-        && leadInput.retireStoppedLegacyHold(target)) changed = true;
+        && leadInput.retireStoppedLegacyHold(target, thread)) changed = true;
     const res = await leadInput.reconcileSessionReceipts(hub, thread, target, {
       applyCompletion,
       reconcileLegacyEntry: async (h, t, tgt, entry) => {
