@@ -3367,7 +3367,7 @@ test('restart-context submit ignores connector-discarded events and locks duplic
       ok: true, duplicate: true, turn_start_seq: 0, turn_end_seq: 2,
     });
   } finally {
-    await new Promise(resolve => server.close(resolve));
+    await closeHttpServer(server);
   }
 });
 
