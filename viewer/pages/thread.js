@@ -79,6 +79,7 @@
   let data = null;
   // The displayed interval and the most recent server page have independent cursors.
   let compactView = null, compactLatest = null, compactBehind = false, viewEpoch = 0, navigationToken = 0, olderRequest = null, timelineVersion = 0;
+  let olderError = '';
   let sourceNotices = new Map(), sourceNoticeRevealed = new Set(), sourceNoticeLimit = 50, sourceNoticeRevision = null, sourceNoticeNext = 'start', sourceNoticeRequest = null, sourceNoticeVersion = 0;
   const olderButton = $('load-older');
   const cutoffOf = (out) => JSON.stringify(out.thread.imported || null);
@@ -131,7 +132,8 @@
     return { ...view, rows: [...view.rows.slice(0, overlap), ...latest.rows], newer: latest.newer,
       bodies: { ...view.bodies, ...latest.bodies }, order: { ...view.order, ...latest.order } };
   }
-  function updateOlderButton(error = '') {
+  function updateOlderButton(error = olderError) {
+    olderError = error;
     const moreNotices = data?._moreNotices || (compactLatest?.notice_revision && sourceNoticeNext);
     olderButton.hidden = !compactView || !(compactView.older || moreNotices);
     olderButton.disabled = Boolean(olderRequest || (!compactView?.older && sourceNoticeRequest));
@@ -159,7 +161,7 @@
   }
   function supersedeView() {
     olderRequest = null;
-    updateOlderButton();
+    updateOlderButton('');
     return ++viewEpoch;
   }
   async function loadOlder() {
@@ -167,8 +169,17 @@
     navigationToken++;
     if (!compactView.older) {
       const place = chatPlace(true), epoch = viewEpoch;
+      const previousLimit = sourceNoticeLimit;
       sourceNoticeLimit += 50;
-      await syncCompactNotices(true);
+      updateOlderButton('');
+      try { await syncCompactNotices(true); }
+      catch (e) {
+        if (epoch === viewEpoch) {
+          sourceNoticeLimit = previousLimit;
+          updateOlderButton(e.message);
+        }
+        return;
+      }
       if (!compactView || epoch !== viewEpoch) return;
       sourceNoticeVersion++; installView(compactView);
       sigs.chat = null; render({ keepPlace: true }); restorePlace({ ...place, near: false });
@@ -177,7 +188,7 @@
     const request = { epoch: viewEpoch, before: compactView };
     olderRequest = request;
     let failure = '';
-    updateOlderButton();
+    updateOlderButton('');
     try {
       const out = await compactPage('older', request.before.older);
       const current = compactView;
@@ -3819,8 +3830,9 @@
         if (first && document.visibilityState === 'visible' && !location.hash) first.scrollIntoView({ block: 'center' });
         markVisibleNotices();
       }
-    } catch {
+    } catch (e) {
       // The next poll can retry an interrupted discovery or delta.
+      if (loadHistory && current()) throw e;
     } finally {
       if (sourceNoticeRequest === request) { sourceNoticeRequest = null; updateOlderButton(); }
     }
