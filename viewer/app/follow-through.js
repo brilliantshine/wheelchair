@@ -41,9 +41,11 @@ const liveLead = (thread) => [...(thread.sessions || [])].reverse().find((item) 
 function add(thread, record) {
   const list = thread.follow_through ||= [];
   list.push(record);
-  // A first-message record stays: it is what makes the saved summary history.
+  // Keep the first-message identity and card decisions while their history can still be used.
+  // Spending a recovery budget does not settle work or release its waits.
   for (let i = 0; list.length > KEEP && i < list.length; i++) {
-    if (list[i].kind !== 'first' && (list[i].state === 'settled' || !list[i].budget)) list.splice(i--, 1);
+    const item = list[i];
+    if (item.kind !== 'first' && item.state === 'settled' && !item.offers) list.splice(i--, 1);
   }
   return record;
 }

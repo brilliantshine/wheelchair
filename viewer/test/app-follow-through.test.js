@@ -48,6 +48,19 @@ async function fixture(extra = {}) {
 const receipt = (text) => ({ id: text.match(/\nid: (\S+)/)[1], proof: text.match(/\nproof: (\S+)/)[1] });
 const answer = (text, input = 'Why?') => `${JSON.stringify({ type: 'user', origin: { kind: 'human' }, timestamp: new Date().toISOString(), message: { role: 'user', content: input } })}\n${JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text }] } })}\n`;
 
+test('history trimming preserves unfinished work and saved consent outcomes', async () => {
+  const f = await fixture({ follow_through: [
+    { id: 'spent', state: 'confirmed', budget: 0, lead: LEAD, waits: [{ card_id: 'choose' }] },
+    { id: 'decision', state: 'settled', budget: 0, offers: { leave: { outcome: { action: 'none' } } } },
+    ...Array.from({ length: 198 }, (_, i) => ({ id: `old-${i}`, state: 'settled', budget: 0 })),
+  ] });
+  await f.say('Check the status');
+  const saved = await f.records();
+  assert.equal(saved.length, 200);
+  assert.deepEqual(saved.slice(0, 2).map((record) => record.id), ['spent', 'decision']);
+  assert.ok(!saved.some((record) => record.id === 'old-0'));
+});
+
 test('a confirmed request ended after an interim reply gets exactly one continuation', async () => {
   const f = await fixture();
   await f.say('Fix the header');
