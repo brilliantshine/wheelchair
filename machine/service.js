@@ -2756,12 +2756,12 @@ class MachineService {
       const pre = this.managed(name);
       const adapter = adapters[pre.cli];
       if (!pre.end_reason) this.tmux(['kill-session', '-t', name]);
-      if (pre.lead_input && typeof adapter?.reconcileSessionOnStop !== 'function' && typeof adapter?.turnPoller === 'function') {
+      if (isSessionEnrolled(pre) && typeof adapter?.reconcileSessionOnStop !== 'function' && typeof adapter?.turnPoller === 'function') {
         await adapter.turnPoller.call(this, pre.cli, { sessionName: name }).catch(error => this.log(error));
       }
       return this.withHookLock(name, async () => {
         const session = this.managed(name);
-        if (session.lead_input) {
+        if (isSessionEnrolled(session)) {
           await this.prepareOfflineHooksForSession(name);
           if (typeof adapter?.reconcileSessionOnStop === 'function') {
             await adapter.reconcileSessionOnStop.call(this, session, { lockHeld: true });
@@ -2797,7 +2797,7 @@ class MachineService {
   async finalizeConfirmedStop(session, { retired = false, lockHeld = false } = {}) {
     const name = session.name;
     const adapter = adapters[session.cli];
-    if (session.lead_input) {
+    if (isSessionEnrolled(session)) {
       if (!lockHeld) {
         await this.prepareOfflineHooksForSession(name);
         if (typeof adapter?.reconcileSessionOnStop === 'function') {
@@ -3373,18 +3373,19 @@ class MachineService {
           return publish(forwarded);
         }
       }
-      if (event.type === 'prompt' && isSessionEnrolled(current)) {
+      const enrolled = isSessionEnrolled(current);
+      if (event.type === 'prompt' && enrolled) {
         const obs = await this.leadTerminal.onUnscopedPromptNotificationLocked(current, null, adapter);
         return { ignored: true, relayTerminal: Boolean(obs?.relayNeeded) };
       }
       const isTerminalHook = ['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type);
       const sourceId = typeof event.source_id === 'string' && event.source_id ? event.source_id : null;
-      if (current.lead_input && isTerminalHook && sourceId) {
+      if (enrolled && isTerminalHook && sourceId) {
         if (current.lead_input.retired_candidates?.[sourceId]) return { ignored: true };
         const preparedReplay = current.lead_input.prepared_completions?.[sourceId];
         if (preparedReplay) return publish(preparedReplay.event);
       }
-      if (isTerminalHook && !current.lead_input) {
+      if (isTerminalHook && !enrolled) {
         current.turn_end_seq = (current.turn_end_seq || 0) + 1;
       }
       const priorUsageOffset = current.usage_offset;
@@ -3400,7 +3401,7 @@ class MachineService {
         current.usage_offset = priorUsageOffset;
         return { ignored: true };
       }
-      const liPrep = current.lead_input && isTerminalHook
+      const liPrep = enrolled && isTerminalHook
         ? await leadInput.prepareCompletionForHook(this, current, turnEndedResult ? { ...event, ...(turnEndedResult.reading ? { reading: turnEndedResult.reading } : {}) } : event, adapter, { receivedAt, deliveryId, limitedUntil, defaultAccount, stableIdleTurnId })
         : null;
       if (liPrep?.ignored) {
@@ -3415,7 +3416,7 @@ class MachineService {
         current.usage_offset = priorUsageOffset;
         return publish(liPrep.event);
       }
-      const turnEndSeq = isTerminalHook ? (current.lead_input ? (current.turn_end_seq = (current.turn_end_seq || 0) + 1) : current.turn_end_seq) : null;
+      const turnEndSeq = isTerminalHook ? (enrolled ? (current.turn_end_seq = (current.turn_end_seq || 0) + 1) : current.turn_end_seq) : null;
       if (!isTerminalHook && adapter.beforeTurnEvent) event = await adapter.beforeTurnEvent(this, current, event);
       if (!isTerminalHook && event.transcript_path) { current.source_transcript = event.transcript_path; await this.copyTranscript(current, event.transcript_path); }
       let eventGeneration = null;
@@ -3423,7 +3424,7 @@ class MachineService {
       const compTurnId = liPrep?.compTurnId || null;
       const activeTurnId = current.lead_input?.active_turn_id || null;
       const isDelayedPredecessor = Boolean(
-        current.lead_input?.enrolled &&
+        enrolled &&
         ((activeTurnId && compTurnId && compTurnId !== activeTurnId) ||
          (liPrep?.matchedReceipts?.length === 0 && activeTurnId) ||
          (stampedOrigin && stampedOrigin.generation !== (current.pane_generation || 1)))
@@ -3432,7 +3433,7 @@ class MachineService {
         const result = turnEndedResult || {};
         if (hasActiveManagedState(current)) matchedGeneration = await correlateGenuineHook(this, current, event, adapter, { skipInvalidateOnMismatch: isDelayedPredecessor });
         if (connectors.manifest(current.cli)?.capabilities.steps) {
-          await this.readSteps(current, { spoolOnly: true, flush: true, deferPersist: Boolean(current.lead_input) });
+          await this.readSteps(current, { spoolOnly: true, flush: true, deferPersist: enrolled });
           // The hub closes any still-running steps at the turn boundary.
           current.steps_state = { open: {}, yielded: null };
         }
@@ -3515,7 +3516,7 @@ class MachineService {
       }
       if (['turn-failed', 'limit-hit'].includes(event.type) && !isDelayedPredecessor) invalidateManagedTurn(current, event.type);
       if (['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type)) {
-        if (!current.lead_input) {
+        if (!enrolled) {
           current.forwarded_turn_end_seq = turnEndSeq;
           if (current.restart_submit?.turn_end_seq === null) current.restart_submit.turn_end_seq = turnEndSeq;
           this.idleSince?.delete(session); current.turn_active = false; await this.persistSessions();
@@ -3528,7 +3529,7 @@ class MachineService {
         current.last_reading = reading; await this.persistSessions();
         event = { type: 'usage', reading };
       }
-      if (event.type === 'limit-hit' && !current.lead_input) event = { ...event, limited_until: limitedUntil(current.last_reading) };
+      if (event.type === 'limit-hit' && !enrolled) event = { ...event, limited_until: limitedUntil(current.last_reading) };
       if (event.type === 'prompt' && event.notification_type !== 'permission_prompt') return { ignored: true };
       const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, hook_timing: ignoredHookTiming, origin: ignoredOrigin, ...rest } = event;
       const forwarded = { ...rest, session, thread_id: current.thread_id, prepared: true, ...(hookTiming ? { hook_timing: hookTiming } : {}), ...(turnEndSeq !== null ? { turn_end_seq: turnEndSeq } : {}), ...(eventGeneration !== null ? { pane_generation: eventGeneration } : {}), ...(matchedGeneration ? { generation: matchedGeneration } : {}), ...(liPrep?.extra || {}) };
@@ -3561,7 +3562,7 @@ class MachineService {
             }
           },
         });
-        if (isSessionEnrolled(current) && current.lead_terminal?.active_prompt) {
+        if (current.lead_terminal?.active_prompt) {
           const activePrompt = current.lead_terminal.active_prompt;
           const clearRes = await this.leadTerminal.clearPromptIfOwnedLocked(current, {
             prompt_id: activePrompt.id,
@@ -3576,7 +3577,7 @@ class MachineService {
       }
       if (event.type === 'prompt') {
         current.prompt_open = true;
-        if (!current.lead_input?.enrolled) leadInput.markLegacyPromptObserved(current);
+        if (!enrolled) leadInput.markLegacyPromptObserved(current);
         await this.persistSessions();
       }
       const pub = await publish(forwarded);
