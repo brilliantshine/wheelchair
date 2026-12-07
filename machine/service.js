@@ -16,6 +16,19 @@ const { TOOL_ROLES, readProjectMcp, hasWindowsProgram, serverLabel } = require('
 const { windowsTarget, rewriteUrl } = require('./lib/win-mark');
 const { missingPrograms } = require('./lib/project-programs');
 const { projectIdentity, readKeyStore, launchKeys, keyReferences, usableReason } = require('./lib/project-keys');
+const leadInput = require('./lib/lead-input');
+const {
+  createLeadTerminalController,
+  getPublicMetadata: getTerminalPublicMetadata,
+  PRIVATE_TERMINAL_FIELDS,
+  isSessionEnrolled,
+} = require('./lib/lead-terminal');
+
+function stripAnsi(text) {
+  return typeof text === 'string'
+    ? text.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-_]/g, '')
+    : text;
+}
 
 /*
  * Wheelchair machine service.  The HTTP API is documented in machine/API.md.
@@ -153,7 +166,7 @@ async function readJson(file, fallback) {
 }
 function publicSession(record) {
   const copy = { ...record };
-  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'managed_turn', 'accepted_submits', 'protected_submit', 'protected_submits', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms', 'structured_stops', 'structured_completions', 'startup_role_marker']) delete copy[key];
+  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'managed_turn', 'accepted_submits', 'protected_submit', 'protected_submits', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms', 'structured_stops', 'structured_completions', 'startup_role_marker', 'lead_input', ...PRIVATE_TERMINAL_FIELDS]) delete copy[key];
   return copy;
 }
 function paneSnapshot(record, cli, defaultAcct) {
@@ -448,6 +461,75 @@ class MachineService {
     this.screens = new ScreenManager(this);
     this.win = new WinBridge(this, options.win || {});
     this.traceLogger = options.traceLogger || createAsyncTraceLogger();
+    this.leadTerminal = createLeadTerminalController({
+      getSession: name => this.sessions[name] || null,
+      getSessions: () => Object.values(this.sessions),
+      getAdapter: cli => adapters[cli] || null,
+      withSessionLock: (name, fn) => this.withSessionLock(name, fn),
+      withHookLock: (name, fn) => this.withHookLock(name, fn),
+      persistSessions: () => this.persistSessions(),
+      pane: name => this.pane(name),
+      tmux: args => this.tmux(args),
+      emitEvent: ev => this.emitEvent(ev),
+      hasSpooledEvent: id => this.hasSpooledEvent(id),
+      checkFreshProviderRun: (session, intent) => this.checkFreshProviderRunForTerminal(session, intent),
+      log: error => this.log(error),
+    });
+  }
+
+  async hasSpooledEvent(deliveryId) {
+    if (!deliveryId) return false;
+    const dir = path.join(this.stateDir, 'spool', 'events');
+    const files = await fsp.readdir(dir).catch(() => []);
+    if (files.some(f => f.endsWith(`-${deliveryId}.json`))) return true;
+    for (const file of files) {
+      if (!file.endsWith('.json')) continue;
+      const item = await readJson(path.join(dir, file), null);
+      if (item && item.delivery_id === deliveryId) return true;
+    }
+    return false;
+  }
+
+  async checkFreshProviderRunForTerminal(session, _intent) {
+    if (!session) return null;
+    const adapter = adapters[session.cli];
+    const li = session.lead_input;
+    let pane = null;
+    try { pane = this.pane(session.name); } catch {}
+    let pendingInputId = null;
+    if (li?.receipts) {
+      for (const rec of Object.values(li.receipts)) {
+        if (!rec) continue;
+        if (rec.disposition === 'pending' || rec.disposition === 'buffered' || rec.disposition === 'queued') {
+          if (typeof adapter?.leadInputEvidence === 'function') {
+            try {
+              const ev = await adapter.leadInputEvidence(session, rec, pane);
+              if (ev?.disposition === 'accepted' && ev.turn_state !== 'ended') {
+                return {
+                  status: 'active',
+                  turn_id: ev.turn_id ?? rec.turn_id ?? `turn:${rec.id}`,
+                  pending_input_id: null,
+                };
+              }
+            } catch {}
+          }
+          pendingInputId ||= rec.id;
+        }
+      }
+    }
+    if (typeof adapter?.leadInputTurn === 'function' && pane !== null) {
+      try {
+        const turn = await adapter.leadInputTurn(session, pane, li || {});
+        if (turn) {
+          return {
+            status: turn.turn_state === 'active' ? 'active' : (turn.turn_state === 'ended' ? 'ended' : 'unknown'),
+            turn_id: turn.turn_id ?? null,
+            pending_input_id: pendingInputId,
+          };
+        }
+      } catch {}
+    }
+    return pendingInputId ? { pending_input_id: pendingInputId } : null;
   }
 
   getUnityPrep() {
@@ -617,6 +699,11 @@ class MachineService {
     await this.sudo.load();
     await this.commands.load();
     this.sessions = await readJson(this.sessionsPath, {});
+    let backfilledInstances = false;
+    for (const s of Object.values(this.sessions)) {
+      if (s && !s.session_instance) { s.session_instance = crypto.randomUUID(); backfilledInstances = true; }
+    }
+    if (backfilledInstances) await this.persistSessions();
     const markers = await readJson(this.archiveMarkersPath, { archiving: [], archived: [] });
     const retired = await readJson(this.retiredRestartsPath, []);
     const retiredEntries = (Array.isArray(retired) ? retired : [])
@@ -642,7 +729,14 @@ class MachineService {
     await mkdir(path.join(this.stateDir, 'spool', 'events'));
     this.recoveringCompactions = true;
     await this.prepareOfflineHooks();
+    for (const s of Object.values(this.sessions)) {
+      if (s?.lead_input && Object.keys(s.lead_input.pending_candidates || {}).length > 0) {
+        await this.withSessionLock(s.name, () => this.withHookLock(s.name, () => leadInput.revisitPendingCandidates(this, s))).catch(error => this.log(error));
+      }
+    }
     this.recoveringCompactions = false;
+    await this.reconcileLostLeadPanes();
+    await this.leadTerminal.reconcileStartup();
     await this.recoverCompactions();
     this.pollTimer = setInterval(() => this.pollReadiness().catch(error => this.log(error)), 2000);
     this.pollTimer.unref();
@@ -760,7 +854,7 @@ class MachineService {
       const where = this.tmux(['display-message', '-p', '-t', name, '#{pane_current_path}']);
       const recovered = connectors.list().filter(m => m.capabilities.recover).sort((a, b) => a.recoverRank - b.recoverRank).find(m => pane.ok && adapters[m.cli].recognizePane(pane.stdout)) || connectors.list().find(m => m.recoverFallback);
       this.sessions[name] = { name, thread_id: parsed[1], role: parsed[2], status: 'ready', recovered: true,
-        cli: recovered.cli, pane_generation: 1,
+        cli: recovered.cli, pane_generation: 1, session_instance: crypto.randomUUID(),
         worktree: where.ok ? where.stdout.trim() : '', created_worktree: false, token: '', created_at: new Date().toISOString() };
       if (recovered.capabilities.restartLoss) this.sessions[name].end_reason = adapters[recovered.cli].restartLossReason();
       changed = true;
@@ -1208,7 +1302,7 @@ class MachineService {
   }
   async startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt = null) {
     const worktree = created.worktree;
-    const session = { name, role: input.role, cli: input.cli, account: account.id, account_dir: dir, permission_mode: options.permission_mode, codex_mode: input.project_lead === true ? 'sandboxed' : options.codex_mode, model: input.model || null, effort: options.effort, compaction_limit: options.compaction_limit, thread_id: input.thread_id, token: input.token, pane_generation: 1, pane_started_ms: Date.now(), pane_baseline: { generation: 1, offset: 0 },
+    const session = { name, role: input.role, cli: input.cli, account: account.id, account_dir: dir, permission_mode: options.permission_mode, codex_mode: input.project_lead === true ? 'sandboxed' : options.codex_mode, model: input.model || null, effort: options.effort, compaction_limit: options.compaction_limit, thread_id: input.thread_id, token: input.token, pane_generation: 1, pane_started_ms: Date.now(), pane_baseline: { generation: 1, offset: 0 }, session_instance: crypto.randomUUID(),
       worktree, created_worktree: createdWorktree, attempt_id: input.attempt_id || null, started_by: input.started_by || null,
       ...(restartAttempt ? { restart_attempt: restartAttempt } : {}),
       branch: input.assistant === true || input.project_lead === true ? null : created.branch || input.branch || null, default_branch: input.assistant === true || input.project_lead === true ? null : created.defaultBranch || input.default_branch || input.defaultBranch || null,
@@ -1278,7 +1372,7 @@ class MachineService {
   async assertProtectedIdle(session, adapter) {
     const name = session.name;
     const busy = () => session.compacting || session.prompt_open || session.turn_active ||
-      this.submitting?.has(name) || this.submitQueues?.has(name);
+      this.submitting?.has(name);
     if (busy()) {
       throw Object.assign(new Error('session is busy'), { status: 409 });
     }
@@ -1315,10 +1409,13 @@ class MachineService {
     if (adapter?.idleTurnState && adapter.idleTurnState(session, pane)?.state === 'busy') throw Object.assign(new Error('session is busy'), { status: 409 });
     if (!this.readyText(session, pane) || /\besc to interrupt\b/i.test(pane)) throw Object.assign(new Error('session is busy'), { status: 409 });
   }
+  manifestFor(cli) {
+    return connectors.manifest(cli);
+  }
   async switchSession(name, input) {
     this.switchRequests ||= new Map();
     const previous = this.switchRequests.get(name) || Promise.resolve();
-    const request = previous.catch(() => {}).then(() => this.withHookLock(name, () => this.acceptSwitch(name, input)));
+    const request = previous.catch(() => {}).then(() => this.withSessionLock(name, () => this.withHookLock(name, () => this.acceptSwitch(name, input))));
     this.switchRequests.set(name, request);
     try {
       return await request;
@@ -1348,6 +1445,7 @@ class MachineService {
       }
       return { accepted: true, switch_id: input.switch_id, state: prior.state };
     }
+    if (leadInput.hasUnsettledLeadInput(session)) throw Object.assign(new Error('lead input or turn completion is unsettled'), { status: 409 });
     if (this.protectedReadiness?.has(session) || Object.values(session.switches).some(item => item.state === 'running')) throw Object.assign(new Error('switch already running'), { status: 409 });
     const live = this.liveTmux();
     if (!live || !live.has(name)) throw Object.assign(new Error('session is not running'), { status: 409 });
@@ -1825,7 +1923,7 @@ class MachineService {
   abortToolRuns(name) { for (const controller of this.toolRuns?.get(name) || []) controller.abort(); }
   clearSubmitState(name) {
     this.stopCompactionWatcher(name);
-    for (const state of [this.submitQueues, this.hookLocks, this.submitting, this.idleSince, this.pendingPastes, this.readyChecks, this.acceptedSubmits]) state?.delete(name);
+    for (const state of [this.submitting, this.idleSince, this.pendingPastes, this.readyChecks, this.acceptedSubmits, this.pendingConsultations]) state?.delete(name);
   }
   async stopFatal(session) {
     this.clearSubmitState(session.name);
@@ -1892,7 +1990,7 @@ class MachineService {
       this.internalAgentPolling = false;
     }
   }
-  async readSteps(session, { spoolOnly = false, flush = false } = {}) {
+  async readSteps(session, { spoolOnly = false, flush = false, deferPersist = false } = {}) {
     const previous = this.stepReads.get(session.name) || Promise.resolve();
     const reading = previous.catch(() => {}).then(async () => {
       if (!adapters[session.cli].stepsReady(session)) return;
@@ -1917,14 +2015,14 @@ class MachineService {
           if (end < 0) {
             if (bytesRead === this.codexStepChunkSize) {
               session.steps_offset = start + bytesRead;
-              await this.persistSessions();
+              if (!deferPersist) await this.persistSessions();
             } else break; // Leave an incomplete trailing line for the next read.
           } else {
             const complete = data.subarray(0, end + 1);
             const events = adapters[session.cli].readSteps(state, complete.toString('utf8').split('\n'), { cwd: session.worktree });
             for (const event of events) await this.spool('events', { ...event, session: session.name, thread_id: session.thread_id, prepared: true });
             session.steps_offset = start + end + 1; session.steps_state = state;
-            await this.persistSessions();
+            if (!deferPersist) await this.persistSessions();
           }
           start = session.steps_offset;
           if (!flush) break;
@@ -2026,20 +2124,201 @@ class MachineService {
         let check;
         try { check = adapters[s.cli].idleTurnState(s, this.pane(s.name)); } catch { this.idleSince.delete(s.name); return; }
         if (check?.state !== 'idle-finished' || !check.event) { this.idleSince.delete(s.name); return; }
-        const now = Date.now(), since = this.idleSince.get(s.name);
-        if (since === undefined) this.idleSince.set(s.name, now);
-        else if (now - since >= (this.idleTurnGraceMs ?? 20_000)) {
-          s.turn_active = false; this.idleSince.delete(s.name);
-          await this.hook(s.name, check.event);
+        const enrolled = isSessionEnrolled(s);
+        const turnId = enrolled ? s.lead_input?.active_turn_id ?? null : null;
+        const paneGeneration = s.pane_generation;
+        const now = Date.now();
+        const idle = this.idleSince.get(s.name);
+        if (!idle || idle.enrolled !== enrolled || idle.turnId !== turnId || idle.paneGeneration !== paneGeneration) {
+          this.idleSince.set(s.name, { at: now, enrolled, turnId, paneGeneration });
+        } else if (now - idle.at >= (this.idleTurnGraceMs ?? 20_000)) {
+          this.idleSince.delete(s.name);
+          if (enrolled) {
+            await this.withSessionLock(s.name, () => this.withHookLock(s.name, async () => {
+              const cur = this.sessions[s.name];
+              if (cur !== s || !isSessionEnrolled(cur) || !cur.turn_active || cur.status !== 'ready' || cur.end_reason || cur.compacting || cur.prompt_open || this.submitting?.has(cur.name)) return;
+              if ((cur.lead_input?.active_turn_id ?? null) !== turnId || cur.pane_generation !== paneGeneration) return;
+              const adapter = adapters[cur.cli];
+              await this.prepareOfflineHooksForSession(s.name);
+              await leadInput.revisitPendingCandidates(this, cur, { adapter });
+              if (leadInput.hasApplicablePendingCandidate(cur, turnId) || leadInput.preparedGenuineCompletion(cur, turnId)) return;
+              let fresh;
+              try { fresh = adapter.idleTurnState(cur, this.pane(cur.name)); } catch { return; }
+              if (fresh?.state !== 'idle-finished' || !fresh.event) return;
+              const sourceEvidence = await this.buildImplicitSourceEvidence(cur, turnId, adapter);
+              const result = await this.hook(s.name, { ...fresh.event, turn_id: turnId, source_evidence: sourceEvidence }, { spooled: true, lockHeld: true });
+              if (result?.ok && result.event) await this.spool('events', result.event);
+            }));
+          } else {
+            s.turn_active = false;
+            await this.hook(s.name, check.event);
+          }
         }
       }),
       ...watched.filter(s => s.status === 'starting' || s.status === 'stuck').map(s => this.checkReady(s)),
-      ...watched.filter(s => s.prompt_open && s.status === 'ready').map(s => this.checkPrompt(s)),
-      ...watched.filter(s => s.status === 'ready' && !s.prompt_open && adapters[s.cli]?.promptText).map(async s => {
+      ...watched.filter(s => isSessionEnrolled(s) && s.status === 'ready').map(async s => {
+        await this.leadTerminal.observePane(s.name);
+        if (s.lead_terminal?.active_interrupt && ['sent', 'persisted'].includes(s.lead_terminal.active_interrupt.status)) {
+          await this.reconcileEnrolledInterrupt(s.name);
+        }
+        if (Object.keys(s.lead_input?.pending_candidates || {}).length > 0) {
+          await this.withSessionLock(s.name, () => this.withHookLock(s.name, async () => {
+            const cur = this.sessions[s.name];
+            if (!cur?.lead_input) return;
+            await leadInput.revisitPendingCandidates(this, cur, { adapter: adapters[cur.cli] });
+          }));
+        }
+      }),
+      ...watched.filter(s => !isSessionEnrolled(s) && s.prompt_open && s.status === 'ready').map(s => this.checkPrompt(s)),
+      ...watched.filter(s => !isSessionEnrolled(s) && s.status === 'ready' && !s.prompt_open && adapters[s.cli]?.promptText).map(async s => {
         let pane; try { pane = this.pane(s.name); } catch { return; }
         if (adapters[s.cli].promptText(pane)) await this.hook(s.name, { type: 'prompt', notification_type: 'permission_prompt' });
       }),
+      this.reconcileLostLeadPanes(),
     ]);
+  }
+  async buildImplicitSourceEvidence(session, turnId, adapter) {
+    const transcriptPath = session.source_transcript
+      || (typeof adapter?.findTranscript === 'function' ? await adapter.findTranscript(session, session.account_dir).catch(() => null) : null);
+    let transcriptMeta = null;
+    if (transcriptPath) {
+      try {
+        const stat = await fsp.stat(transcriptPath);
+        if (stat.isFile()) {
+          const data = await fsp.readFile(transcriptPath);
+          const lastNl = data.lastIndexOf(0x0a);
+          const completeOffset = lastNl >= 0 ? lastNl + 1 : 0;
+          const matchingRec = Object.values(session.lead_input?.receipts || {}).find(
+            r => r && (turnId ? String(r.turn_id) === String(turnId) : (r.disposition === 'accepted' && r.turn_state !== 'ended'))
+          );
+          transcriptMeta = {
+            path: transcriptPath,
+            dev: stat.dev,
+            ino: stat.ino,
+            complete_offset: completeOffset,
+            ...(Number.isInteger(matchingRec?.transcript_record?.offset) ? { last_user_offset: matchingRec.transcript_record.offset } : {}),
+            ...(matchingRec?.transcript_record?.uuid ? { last_user_uuid: matchingRec.transcript_record.uuid } : {}),
+          };
+        }
+      } catch {}
+    }
+    return {
+      observed_at: new Date().toISOString(),
+      provider: session.cli,
+      session: session.name,
+      session_instance: session.session_instance,
+      account: session.account || defaultAccount(session.cli),
+      pane_generation: session.pane_generation || 1,
+      provider_ids: {
+        ...(session.cli_session_id ? { cli_session_id: session.cli_session_id } : {}),
+        ...(session.agy_conversation_id ? { conversation_id: session.agy_conversation_id } : {}),
+        ...(turnId ? { turn_id: turnId } : {}),
+      },
+      ...(transcriptMeta ? { transcript: transcriptMeta } : {}),
+    };
+  }
+  async reconcileEnrolledInterrupt(name) {
+    let implicitToEmit = null;
+    await this.withSessionLock(name, () => this.withHookLock(name, async () => {
+      const current = this.sessions[name];
+      const intent = current?.lead_terminal?.active_interrupt;
+      if (!current || !intent || !['sent', 'persisted'].includes(intent.status)) return;
+      const adapter = adapters[current.cli];
+      const sourceEvidence = await this.buildImplicitSourceEvidence(current, intent.turn_id, adapter);
+      await this.prepareOfflineHooksForSession(name);
+      await leadInput.revisitPendingCandidates(this, current, { adapter });
+      if (!['sent', 'persisted'].includes(intent.status)) return;
+      if (leadInput.hasApplicablePendingCandidate(current, intent.turn_id)) return;
+      const genuine = leadInput.preparedGenuineCompletion(current, intent.turn_id);
+      if (genuine) {
+        await this.leadTerminal.reconcileInterruptionLocked(current, { kind: 'provider_interrupted', turn_id: intent.turn_id });
+        return;
+      }
+      let pane = null;
+      try { pane = this.pane(name); } catch {}
+      if (typeof adapter?.leadInputTurn === 'function' && pane !== null) {
+        const turn = await adapter.leadInputTurn(current, pane, { ...leadInput.buildAdapterState(current.lead_input || {}, { turn_id: intent.turn_id }), include_successor_offset: true });
+        if (turn?.turn_state === 'ended' && (!intent.turn_id || String(turn.turn_id) === String(intent.turn_id))) {
+          const targetTurnId = intent.turn_id || turn.turn_id;
+          const sourceId = `interrupt-idle:${intent.intent_id}`;
+          const alreadyStaged = current.lead_input?.pending_candidates?.[sourceId];
+          let prepRes = null;
+          if (alreadyStaged) {
+            await leadInput.revisitPendingCandidates(this, current, { adapter });
+            const prepared = current.lead_input?.prepared_completions?.[sourceId];
+            if (prepared?.event) prepRes = { ok: true, event: prepared.event };
+          } else {
+            if (sourceEvidence.transcript && Number.isInteger(turn.successor_offset) && turn.successor_offset <= sourceEvidence.transcript.complete_offset) {
+              sourceEvidence.transcript.complete_offset = turn.successor_offset;
+            }
+            const ev = {
+              type: 'turn-ended',
+              turn_id: targetTurnId,
+              source_id: sourceId,
+              implicit: true,
+              ...(turn.interrupted ? { interrupted: true } : {}),
+              source_evidence: sourceEvidence,
+            };
+            prepRes = await this.hook(name, ev, { spooled: true, receivedAt: new Date().toISOString(), deliveryId: sourceId, lockHeld: true });
+          }
+          if (prepRes?.ok && prepRes.event) {
+            implicitToEmit = prepRes.event;
+            await this.leadTerminal.reconcileInterruptionLocked(current, {
+              kind: turn.interrupted ? 'provider_interrupted' : 'idle_confirmed',
+              turn_id: targetTurnId,
+            });
+          }
+        } else if (turn?.turn_state === 'active' && turn.turn_id && intent.turn_id && String(turn.turn_id) !== String(intent.turn_id)) {
+          const attributedRec = Object.values(current.lead_input?.receipts || {}).find(r => r && String(r.turn_id) === String(turn.turn_id));
+          if (attributedRec || turn.queued_input_id) {
+            await this.leadTerminal.reconcileInterruptionLocked(current, {
+              kind: 'successor_started',
+              predecessor_turn_id: intent.turn_id,
+              successor_turn_id: turn.turn_id,
+              successor_receipt_id: attributedRec?.id || null,
+              queued_input_id: turn.queued_input_id || null,
+            });
+          }
+        }
+      }
+    }));
+    if (implicitToEmit) await this.emitEvent(implicitToEmit);
+  }
+  async reconcileLostLeadPanes() {
+    const candidates = Object.values(this.sessions).filter(s => s && s.role === 'lead' && !s.active_switch && (s.lead_input?.enrolled || leadInput.hasUnsettledLeadInput(s)));
+    if (!candidates.length) return;
+    const live = this.liveTmux();
+    if (!live) return;
+    for (const candidate of candidates) {
+      if (live.has(candidate.name)) continue;
+      if (candidate.status === 'stopped' && !leadInput.hasUnsettledLeadInput(candidate)) continue;
+      if (candidate.status !== 'ready' && candidate.status !== 'stopped') continue;
+      await this.withSessionLock(candidate.name, async () => {
+        const cur = this.sessions[candidate.name];
+        if (!cur || cur.active_switch) return;
+        const freshLive = this.liveTmux();
+        if (!freshLive || freshLive.has(cur.name) || (cur.status !== 'ready' && cur.status !== 'stopped')) return;
+        const adapter = adapters[cur.cli];
+        if (typeof adapter?.reconcileSessionOnStop !== 'function' && typeof adapter?.turnPoller === 'function') {
+          await adapter.turnPoller.call(this, cur.cli, { sessionName: cur.name }).catch(error => this.log(error));
+        }
+        await this.withHookLock(candidate.name, async () => {
+          const current = this.sessions[candidate.name];
+          if (!current || current.active_switch) return;
+          await this.prepareOfflineHooksForSession(current.name);
+          if (typeof adapter?.reconcileSessionOnStop === 'function') {
+            await adapter.reconcileSessionOnStop.call(this, current, { lockHeld: true });
+          }
+          await leadInput.revisitPendingCandidates(this, current);
+          if (current.status === 'ready') {
+            await this.finalizeConfirmedStop(current, { lockHeld: true });
+          } else {
+            const changed = await leadInput.finalizeOnStop(this, current, { adapter, stopConfirmed: true });
+            if (changed) await this.persistSessions();
+          }
+        });
+      }).catch(error => this.log(error));
+    }
   }
   async pollTrust() {
     const now = Date.now();
@@ -2048,13 +2327,61 @@ class MachineService {
         && now - new Date(session.relaunched_at || session.created_at).getTime() < 30_000)
       .map(session => this.checkReady(session)));
   }
+  async settleUntrackedPromptClear(name) {
+    await this.withSessionLock(name, () => this.withHookLock(name, async () => {
+      const current = this.sessions?.[name];
+      if (!current || current.lead_input?.enrolled) return;
+      const dir = this.stateDir ? path.join(this.stateDir, 'spool', 'events') : null;
+      const files = dir ? await fsp.readdir(dir).catch(() => []) : [];
+      let stillPending = false;
+      for (const file of files) {
+        if (!file.endsWith('.json')) continue;
+        const item = await readJson(path.join(dir, file), null);
+        if (item && item.session === current.name && item.type === 'prompt-cleared') { stillPending = true; break; }
+      }
+      const li = current.lead_input;
+      if (!stillPending && !current.prompt_open && !li?.legacy_prompt_pending && !li?.legacy_prompt_id && !li?.legacy_clears?.length) {
+        leadInput.markLegacyClearAcknowledged(current);
+        await this.persistSessions();
+      }
+    }));
+  }
   // A permission prompt the service relayed is cleared once the pane shows the input screen again.
   async checkPrompt(session) {
-    let pane;
-    try { pane = this.pane(session.name); } catch { const live = this.liveTmux(); if (live && !live.has(session.name)) await this.checkStartupExit(session); return false; }
-    if (!this.readyText(session, pane)) return false;
-    session.prompt_open = false; await this.persistSessions();
-    await this.emitEvent({ type: 'prompt-cleared', session: session.name, thread_id: session.thread_id });
+    const result = await this.withSessionLock(session.name, () => this.withHookLock(session.name, async () => {
+      const current = this.sessions?.[session?.name] || session;
+      if (!current.prompt_open || current.lead_input?.enrolled) return { cleared: false };
+      let pane;
+      try { pane = this.pane(current.name); } catch { const live = this.liveTmux(); if (live && !live.has(current.name)) await this.checkStartupExit(current); return { cleared: false }; }
+      if (!this.readyText(current, pane)) return { cleared: false };
+      current.prompt_open = false;
+      if (!current.lead_input?.enrolled) leadInput.markLegacyPromptCleared(current, false);
+      const li = current.lead_input;
+      const event = { type: 'prompt-cleared', session: current.name, thread_id: current.thread_id };
+      if (li?.legacy_prompt_id) {
+        event.legacy_prompt_id = li.legacy_prompt_id;
+        if (li.legacy_prompt_observed_at) event.observed_at = li.legacy_prompt_observed_at;
+        event.delivery_id = crypto.randomUUID();
+        event.prepared = true;
+        (li.legacy_clears ||= []).push(event);
+        delete li.legacy_prompt_id;
+        await this.persistSessions();
+        await this.spool('events', event);
+        return { cleared: true, drain: true };
+      }
+      await this.persistSessions();
+      if (this.emitEvent === MachineService.prototype.emitEvent) {
+        await this.spool('events', { ...event, prepared: true });
+        return { cleared: true, drain: true };
+      }
+      return { cleared: true, emit: event, sessionName: current.name };
+    }));
+    if (!result.cleared) return false;
+    if (result.drain) setImmediate(() => this.drainSpool('events').catch(error => this.log(error)));
+    else if (result.emit) {
+      await this.emitEvent(result.emit);
+      await this.settleUntrackedPromptClear(result.sessionName);
+    }
     return true;
   }
   retryPiStartupEnter(session) {
@@ -2075,9 +2402,13 @@ class MachineService {
     };
     retry.timer = setTimeout(check, 500); retry.timer.unref();
   }
-  clearCompactionInput(name) {
+  clearCompactionInput(name, expectedStartedAt = null) {
+    const session = this.sessions?.[name];
+    if (expectedStartedAt !== null && session?.compacting?.started_at !== expectedStartedAt) return false;
+    if (session && leadInput.hasUnsettledLeadInput(session)) return false;
     this.tmux(['send-keys', '-t', name, 'Escape']);
     this.tmux(['send-keys', '-t', name, 'C-u']);
+    return true;
   }
   stopCompactionWatcher(name) {
     const watcher = this.compactionWatchers?.get(name);
@@ -2092,6 +2423,23 @@ class MachineService {
     if (wait) await this.emitEvent(event);
     else setImmediate(() => this.emitEvent(event).catch(err => this.log(err)));
   }
+  async prepareOfflineHooksForSession(targetName) {
+    const dir = path.join(this.stateDir, 'spool', 'events');
+    for (const file of (await fsp.readdir(dir).catch(() => [])).filter(f => f.endsWith('.json')).sort()) {
+      const receivedAt = nowIso();
+      const payload = await readJson(path.join(dir, file), null);
+      if (!payload || payload.prepared === true || payload.session !== targetName) continue;
+      const deliveryId = payload.delivery_id || this.deliveryId(file);
+      const spooledMatch = /^(\d{13,15})-/.exec(file);
+      const spooledAt = spooledMatch ? Number(spooledMatch[1]) : null;
+      try {
+        const result = await this.hook(payload.session, payload, { spooled: true, receivedAt, receiptSource: 'raw-spool', deliveryId, spooledAt, lockHeld: true });
+        if (result.deferred) continue;
+        if (result.ignored) await this.rejectSpool('events', file, 'event ignored by the live hook handler');
+        else await atomicWrite(path.join(dir, file), `${json({ ...result.event, delivery_id: deliveryId })}\n`);
+      } catch (error) { await this.rejectSpool('events', file, error.message || String(error)); }
+    }
+  }
   async prepareOfflineHooks() {
     const dir = path.join(this.stateDir, 'spool', 'events');
     for (const file of (await fsp.readdir(dir)).filter(f => f.endsWith('.json')).sort()) {
@@ -2103,6 +2451,7 @@ class MachineService {
       const spooledAt = spooledMatch ? Number(spooledMatch[1]) : null;
       try {
         const result = await this.hook(payload.session, payload, { spooled: true, receivedAt, receiptSource: 'raw-spool', deliveryId, spooledAt });
+        if (result.deferred) continue;
         if (result.ignored) await this.rejectSpool('events', file, 'event ignored by the live hook handler');
         else await atomicWrite(path.join(dir, file), `${json({ ...result.event, delivery_id: deliveryId })}\n`);
       } catch (error) { await this.rejectSpool('events', file, error.message || String(error)); }
@@ -2129,11 +2478,16 @@ class MachineService {
       let pane, ready = false, state = 'running';
       try { pane = this.pane(name); ready = adapter.compactReady(session, pane); state = adapter.compactState(session, pane, { transcriptSize: session.compacting.baseline_size }); } catch { /* keep the guard until the pane can be checked */ }
       if (!session.compacting.cancelling && state === 'done') { await this.finishCompaction(session, true); return; }
+      const startedAt = session.compacting.started_at;
       if (!session.compacting.cancelling && (state === 'failed' || Date.now() - session.compacting.started_at >= (this.compactTimeoutMs ?? 90000))) {
-        session.compacting.cancelling = true;
-        session.compacting.error ||= state === 'failed' ? 'compaction failed' : 'compaction timed out';
-        await this.persistSessions();
-        if (!ready) this.clearCompactionInput(name);
+        await this.withSessionLock(name, async () => {
+          const cur = this.sessions[name];
+          if (!cur?.compacting || cur.compacting.started_at !== startedAt) return;
+          cur.compacting.cancelling = true;
+          cur.compacting.error ||= state === 'failed' ? 'compaction failed' : 'compaction timed out';
+          await this.persistSessions();
+          if (!ready) this.clearCompactionInput(name, startedAt);
+        });
       }
       if (session.compacting.cancelling && ready) { await this.finishCompaction(session, false, session.compacting.error || 'compaction failed'); return; }
       if (this.compactionWatchers.get(name) === watcher) { watcher.timer = setTimeout(() => poll().catch(error => this.log(error)), this.compactPollMs ?? 500); watcher.timer.unref(); }
@@ -2145,6 +2499,7 @@ class MachineService {
     const check = () => {
       const live = this.liveTmux();
       if (session.compacting) throw Object.assign(new Error('session is compacting'), { status: 409 });
+      if (leadInput.hasUnsettledLeadInput(session)) throw Object.assign(new Error('lead input or turn completion is unsettled'), { status: 409 });
       if (this.sessions[name] !== session || !live || !live.has(name) || session.status !== 'ready' || session.end_reason || session.turn_active || !connectors.manifest(session.cli)?.capabilities.runtimeCompact)
         throw Object.assign(new Error('session is not ready for compaction'), { status: 409 });
     };
@@ -2193,6 +2548,12 @@ class MachineService {
     this.managed(name);
     return this.withSessionLock(name, async () => {
       const session = this.managed(name);
+      if (!allowStarting && session.lead_input?.enrolled) {
+        throw Object.assign(new Error('session is enrolled in lead-input'), { status: 409 });
+      }
+      if (this.closingThreads?.has(session.thread_id) || this.archivingThreads?.has(session.thread_id) || this.archivedThreads?.has(session.thread_id)) {
+        throw Object.assign(new Error('thread is archiving'), { status: 409 });
+      }
       if (session.managed_turn) {
         await this.withHookLock(name, async () => {
           if (invalidateManagedTurn(this.managed(name), midTurn ? 'send_now' : 'legacy_submit')) {
@@ -2438,8 +2799,8 @@ class MachineService {
     if (record.accepted === false) return { submission: { id, state: 'pending' } };
     return { submission: { id, state: record.state || 'running' } };
   }
-  raw(name, keys) {
-    const session = this.managed(name);
+  rawLocked(session, keys) {
+    const name = session.name;
     if (session.end_reason) throw Object.assign(new Error(session.end_reason), { status: 409 });
     if (session.compacting && !session.compacting.cancelling) throw Object.assign(new Error('session is compacting'), { status: 409 });
     let pre = null; const adapter = adapters[session.cli];
@@ -2454,69 +2815,128 @@ class MachineService {
     }
     return { ok: true, compacting: Boolean(session.compacting) };
   }
-  async rawKeys(name, keys) {
-    const session = this.managed(name);
-    const adapter = adapters[session.cli];
-    if ((keys === 'Enter' || keys === 'C-m') && hasActiveManagedState(session) && typeof adapter?.managedTurnClassifyKey === 'function') {
-      return this.withSessionLock(name, () => this.withHookLock(name, async () => {
+  raw(name, keys) {
+    return this.rawLocked(this.managed(name), keys);
+  }
+  async rawKeys(name, keysOrRequest) {
+    this.managed(name);
+    const request = typeof keysOrRequest === 'string' ? { keys: keysOrRequest } : (keysOrRequest || {});
+    const keys = String(request.keys || '');
+    const relayState = { needed: false };
+    try {
+      return await this.withSessionLock(name, () => this.withHookLock(name, async () => {
         const current = this.managed(name);
-        if (current.end_reason) throw Object.assign(new Error(current.end_reason), { status: 409 });
-        if (current.compacting && !current.compacting.cancelling) throw Object.assign(new Error('session is compacting'), { status: 409 });
-        let pane = null;
-        try { pane = this.pane(name); } catch {}
-        const classification = pane !== null && !current.compacting && current.status === 'ready'
-          ? adapter.managedTurnClassifyKey(current, pane, keys)
-          : 'unknown';
-        let pre = null;
-        if (classification !== 'noop' && !current.compacting && current.status === 'ready' && adapter?.idleTurnState && adapter?.submitBaseline) {
-          try { pre = adapter.submitBaseline(current, pane ?? this.pane(name)); } catch {}
+        if (this.closingThreads?.has(current.thread_id) || this.archivingThreads?.has(current.thread_id) || this.archivedThreads?.has(current.thread_id)) {
+          throw Object.assign(new Error('thread is archiving'), { status: 409 });
         }
-        const result = this.tmux(['send-keys', '-t', name, keys]);
-        if (!result.ok) throw Object.assign(new Error('tmux keys failed'), { status: 409 });
-        if (classification === 'noop') {
-          return { ok: true, compacting: Boolean(current.compacting), noop: true };
+        if (isSessionEnrolled(current)) {
+          const out = await this.leadTerminal.handleKeyLocked(current, request, relayState);
+          return out.result;
         }
-        let changed = invalidateManagedTurn(current, 'browser_enter');
-        if (pre?.hasPendingText) {
-          current.turn_active = true;
-          current.turn_transcript_offset = pre.transcriptSize ?? 0;
-          this.idleSince?.delete(name);
-          changed = true;
+        const adapter = adapters[current.cli];
+        if ((keys === 'Enter' || keys === 'C-m') && hasActiveManagedState(current) && typeof adapter?.managedTurnClassifyKey === 'function') {
+          if (current.end_reason) throw Object.assign(new Error(current.end_reason), { status: 409 });
+          if (current.compacting && !current.compacting.cancelling) throw Object.assign(new Error('session is compacting'), { status: 409 });
+          let pane = null;
+          try { pane = this.pane(name); } catch {}
+          const classification = pane !== null && !current.compacting && current.status === 'ready'
+            ? adapter.managedTurnClassifyKey(current, pane, keys)
+            : 'unknown';
+          let pre = null;
+          if (classification !== 'noop' && !current.compacting && current.status === 'ready' && adapter?.idleTurnState && adapter?.submitBaseline) {
+            try { pre = adapter.submitBaseline(current, pane ?? this.pane(name)); } catch {}
+          }
+          const result = this.tmux(['send-keys', '-t', name, keys]);
+          if (!result.ok) throw Object.assign(new Error('tmux keys failed'), { status: 409 });
+          if (classification === 'noop') {
+            return { ok: true, compacting: Boolean(current.compacting), noop: true };
+          }
+          let changed = invalidateManagedTurn(current, 'browser_enter');
+          if (pre?.hasPendingText) {
+            current.turn_active = true;
+            current.turn_transcript_offset = pre.transcriptSize ?? 0;
+            this.idleSince?.delete(name);
+            changed = true;
+          }
+          if (changed) await this.persistSessions();
+          return { ok: true, compacting: Boolean(current.compacting) };
         }
-        if (changed) await this.persistSessions();
-        return { ok: true, compacting: Boolean(current.compacting) };
+        return this.rawLocked(current, keys);
       }));
+    } finally {
+      if (relayState.needed) this.leadTerminal.scheduleRelay(name);
     }
-    return this.raw(name, keys);
   }
   async stop(name) {
-    const session = this.managed(name);
-    this.clearSubmitState(name);
-    this.abortToolRuns(name);
-    if (session.end_reason) return this.stopFatal(session);
-    await this.removeMcpConfig(name);
-    this.tmux(['kill-session', '-t', name]);
-    this.copyHashes?.delete(name);
-    session.prompt_open = false;
-    session.status = 'stopped'; session.stopped_at = new Date().toISOString();
-    if (session.compacting) await this.finishCompaction(session, false, 'session ended during compaction', { wait: false });
-    this.screens.killSession(name);
-    this.win?.onStop(session);
-    await this.persistSessions();
-    if (session.role === 'verifier' && session.created_worktree) {
-      if (session.repos) {
-        for (const member of Object.values(session.repos)) command('git', ['-C', member.path, 'worktree', 'remove', '--force', member.worktree]);
-        await fsp.rmdir(session.worktree).catch(() => {});
-      } else {
-        const removed = command('git', ['-C', session.worktree, 'worktree', 'remove', '--force', session.worktree]);
-        if (removed.ok) this.win.onWorktreeRemoved(session, { kind: 'verifier' }).catch(error => this.log(error));
+    this.managed(name);
+    return this.withSessionLock(name, async () => {
+      const pre = this.managed(name);
+      const adapter = adapters[pre.cli];
+      const enrolled = isSessionEnrolled(pre);
+      if (enrolled) {
+        this.tmux(['kill-session', '-t', `=${name}`]);
+        const live = this.liveTmux();
+        if (!live || live.has(name)) {
+          return {
+            pending: true,
+            state: !live ? 'unknown' : 'running',
+            ...(pre.end_reason ? { end_reason: pre.end_reason } : {}),
+          };
+        }
+      } else if (!pre.end_reason) {
+        this.tmux(['kill-session', '-t', name]);
       }
-    }
-    await fsp.rm(path.join(this.stateDir, 'settings', `${name}.mcp.json`), { force: true });
-    this.sweepAgyTools();
+      if (enrolled && typeof adapter?.reconcileSessionOnStop !== 'function' && typeof adapter?.turnPoller === 'function') {
+        await adapter.turnPoller.call(this, pre.cli, { sessionName: name }).catch(error => this.log(error));
+      }
+      return this.withHookLock(name, async () => {
+        const session = this.managed(name);
+        if (isSessionEnrolled(session)) {
+          await this.prepareOfflineHooksForSession(name);
+          if (typeof adapter?.reconcileSessionOnStop === 'function') {
+            await adapter.reconcileSessionOnStop.call(this, session, { lockHeld: true });
+          }
+          await leadInput.revisitPendingCandidates(this, session);
+          await leadInput.finalizeOnStop(this, session, { adapter, stopConfirmed: true });
+        }
+        this.clearSubmitState(name);
+        this.abortToolRuns(name);
+        if (session.end_reason) return this.stopFatal(session);
+        await this.removeMcpConfig(name);
+        this.copyHashes?.delete(name);
+        session.prompt_open = false;
+        session.status = 'stopped'; session.stopped_at = new Date().toISOString();
+        if (session.compacting) await this.finishCompaction(session, false, 'session ended during compaction', { wait: false });
+        this.screens.killSession(name);
+        this.win?.onStop(session);
+        await this.persistSessions();
+        if (session.role === 'verifier' && session.created_worktree) {
+          if (session.repos) {
+            for (const member of Object.values(session.repos)) command('git', ['-C', member.path, 'worktree', 'remove', '--force', member.worktree]);
+            await fsp.rmdir(session.worktree).catch(() => {});
+          } else {
+            const removed = command('git', ['-C', session.worktree, 'worktree', 'remove', '--force', session.worktree]);
+            if (removed.ok) this.win.onWorktreeRemoved(session, { kind: 'verifier' }).catch(error => this.log(error));
+          }
+        }
+        await fsp.rm(path.join(this.stateDir, 'settings', `${name}.mcp.json`), { force: true });
+        this.sweepAgyTools();
+      });
+    });
   }
-  async finalizeConfirmedStop(session, { retired = false } = {}) {
+  async finalizeConfirmedStop(session, { retired = false, lockHeld = false } = {}) {
     const name = session.name;
+    const adapter = adapters[session.cli];
+    if (isSessionEnrolled(session)) {
+      if (!lockHeld) {
+        await this.prepareOfflineHooksForSession(name);
+        if (typeof adapter?.reconcileSessionOnStop === 'function') {
+          await adapter.reconcileSessionOnStop.call(this, session, { lockHeld: true });
+        }
+        await leadInput.revisitPendingCandidates(this, session);
+      }
+      await leadInput.finalizeOnStop(this, session, { adapter });
+    }
     this.clearSubmitState(name);
     this.abortToolRuns(name);
     await this.removeMcpConfig(name);
@@ -2664,6 +3084,16 @@ class MachineService {
     const turnIds = [...new Set((Array.isArray(asideTurnIds) ? asideTurnIds : []).filter(id => typeof id === 'string' && id))];
     if (typeof threadId !== 'string' || !threadId) throw Object.assign(new Error('thread_id required'), { status: 400 });
     threadName(threadId);
+    const threadLeadSessions = Object.values(this.sessions).filter(s => !s.name.startsWith('wc-login-') && s.thread_id === threadId && s.role === 'lead');
+    for (const s of threadLeadSessions) {
+      await this.withSessionLock(s.name, () => this.withHookLock(s.name, async () => {
+        const cur = this.sessions[s.name];
+        if (!cur) return;
+        if (leadInput.hasUnsettledLeadInput(cur) || cur.managed_turn?.in_flight || Object.keys(cur.protected_submits || {}).length > 0) {
+          throw Object.assign(new Error('lead input or turn completion is unsettled'), { status: 409 });
+        }
+      }));
+    }
     await this.commands.beginArchive(threadId);
     for (const request of this.uploadRequests.get(threadId) || []) request.destroy();
     try { return await this.withThreadLock(threadId, async () => {
@@ -2920,6 +3350,15 @@ class MachineService {
   async drainSpoolNow(kind) {
     if (!this.config.hub_url) return;
     const dir = path.join(this.stateDir, 'spool', kind);
+    if (kind === 'events') {
+      const existing = await fsp.readdir(dir).catch(() => []);
+      for (const session of Object.values(this.sessions)) {
+        for (const event of [...(session.lead_input?.legacy_clears || [])]) {
+          if (!event?.delivery_id) continue;
+          if (!existing.some(file => file.endsWith(`-${event.delivery_id}.json`))) await this.spool('events', event);
+        }
+      }
+    }
     const files = (await fsp.readdir(dir).catch(() => [])).filter(f => f.endsWith('.json')).sort();
     for (const file of files) {
       const receivedAt = nowIso();
@@ -2930,6 +3369,7 @@ class MachineService {
         const spooledAt = spooledMatch ? Number(spooledMatch[1]) : null;
         try {
           const prepared = await this.hook(payload.session, payload, { spooled: true, receivedAt, receiptSource: 'raw-spool', deliveryId: payload.delivery_id, spooledAt });
+          if (prepared.deferred) continue;
           if (prepared.ignored) { await this.rejectSpool(kind, file, 'event ignored by the live hook handler'); continue; }
           payload = { ...prepared.event, delivery_id: payload.delivery_id };
         } catch (error) { await this.rejectSpool(kind, file, error.message || String(error)); continue; }
@@ -2938,13 +3378,38 @@ class MachineService {
       try {
         const { prepared: ignoredPrepared, ...eventBody } = payload;
         const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${kind}`, 'POST', { [HUB_HEADER]: await this.secret() }, kind === 'events' ? eventBody : payload);
+        const trackedClear = kind === 'events' && payload.type === 'prompt-cleared' && Boolean(payload.legacy_prompt_id);
         if (response.status >= 200 && response.status < 300) {
+          if (trackedClear) {
+            let answer = null;
+            try { answer = JSON.parse(response.body || 'null'); } catch { answer = null; }
+            const idMatches = Boolean(
+              answer && typeof answer === 'object' && !Array.isArray(answer) &&
+              (answer.legacy_prompt_id === undefined || answer.legacy_prompt_id === payload.legacy_prompt_id) &&
+              (answer.delivery_id === undefined || answer.delivery_id === payload.delivery_id)
+            );
+            if (!idMatches || answer.staged === true || (answer.applied !== true && answer.superseded !== true)) continue;
+            await this.withSessionLock(payload.session, () => this.withHookLock(payload.session, async () => {
+              const sess = this.sessions[payload.session];
+              const li = sess?.lead_input;
+              if (!li?.legacy_clears?.some(e => e.delivery_id === payload.delivery_id && e.legacy_prompt_id === payload.legacy_prompt_id)) return;
+              li.legacy_clears = li.legacy_clears.filter(e => !(e.delivery_id === payload.delivery_id && e.legacy_prompt_id === payload.legacy_prompt_id));
+              if (!li.legacy_clears.length && !sess.prompt_open && !li.legacy_prompt_pending && !li.legacy_prompt_id) {
+                leadInput.markLegacyClearAcknowledged(sess);
+              }
+              await this.persistSessions();
+            }));
+          }
           if (kind === 'cards') await this.sudo.accepted(payload);
           if (kind === 'events' && payload.structured_stop === true) await acknowledgeStructuredCompletion(this, payload);
           await fsp.unlink(path.join(dir, file));
+          if (kind === 'events' && payload.type === 'prompt-cleared' && !payload.legacy_prompt_id) {
+            await this.settleUntrackedPromptClear(payload.session);
+          }
           continue;
         }
         if (response.status >= 400 && response.status < 500) {
+          if (trackedClear) continue;
           let reason = `hub refused (${response.status})`;
           try { reason = JSON.parse(response.body || '{}').error || reason; } catch { /* keep status */ }
           if (kind === 'cards') await this.sudo.dropped(payload);
@@ -2955,7 +3420,7 @@ class MachineService {
       } catch { break; }
     }
   }
-  async hook(session, event, { spooled = false, receivedAt = null, receiptSource = null, deliveryId = null, spooledAt = null } = {}) {
+  async hook(session, event, { spooled = false, receivedAt = null, receiptSource = null, deliveryId = null, spooledAt = null, lockHeld = false, connectorCursor = null, stoppedReconcile = false, stableIdleTurnId = null } = {}) {
     const current = this.managed(session);
     const adapter = adapters[current.cli];
     const rawOrigin = event?.origin;
@@ -2986,7 +3451,7 @@ class MachineService {
         });
       } catch { /* diagnostics must never disrupt hook handling */ }
     }
-    const outcome = await this.withHookLock(session, async () => {
+    const runHook = async () => {
       const current = this.managed(session);
       const adapter = adapters[current.cli];
       if (['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type) && isTurnSuppressed(current, event)) {
@@ -3077,17 +3542,67 @@ class MachineService {
           return publish(forwarded);
         }
       }
-      const turnEndSeq = ['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type) ? (current.turn_end_seq = (current.turn_end_seq || 0) + 1) : null;
-      if (adapter.beforeTurnEvent) event = await adapter.beforeTurnEvent(this, current, event);
-      if (event.transcript_path) { current.source_transcript = event.transcript_path; await this.copyTranscript(current, event.transcript_path); }
+      const enrolled = isSessionEnrolled(current);
+      if (event.type === 'prompt' && enrolled) {
+        const obs = await this.leadTerminal.onUnscopedPromptNotificationLocked(current, null, adapter);
+        return { ignored: true, relayTerminal: Boolean(obs?.relayNeeded) };
+      }
+      const isTerminalHook = ['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type);
+      const sourceId = typeof event.source_id === 'string' && event.source_id ? event.source_id : null;
+      if (enrolled && isTerminalHook && sourceId) {
+        if (current.lead_input.retired_candidates?.[sourceId]) return { ignored: true };
+        const preparedReplay = current.lead_input.prepared_completions?.[sourceId];
+        if (preparedReplay) return publish(preparedReplay.event);
+      }
+      if (isTerminalHook && !enrolled) {
+        current.turn_end_seq = (current.turn_end_seq || 0) + 1;
+      }
+      const priorUsageOffset = current.usage_offset;
+      if (isTerminalHook && adapter.beforeTurnEvent) event = await adapter.beforeTurnEvent(this, current, event);
+      if (isTerminalHook && event.transcript_path) {
+        current.source_transcript = event.transcript_path;
+        await this.copyTranscript(current, event.transcript_path);
+      }
+      const turnEndedResult = (event.type === 'turn-ended' && adapter.onTurnEnded)
+        ? await adapter.onTurnEnded(current, event)
+        : null;
+      if (turnEndedResult?.ignored) {
+        current.usage_offset = priorUsageOffset;
+        return { ignored: true };
+      }
+      const liPrep = enrolled && isTerminalHook
+        ? await leadInput.prepareCompletionForHook(this, current, turnEndedResult ? { ...event, ...(turnEndedResult.reading ? { reading: turnEndedResult.reading } : {}) } : event, adapter, { receivedAt, deliveryId, limitedUntil, defaultAccount, stableIdleTurnId })
+        : null;
+      if (liPrep?.ignored) {
+        current.usage_offset = priorUsageOffset;
+        return { ignored: true };
+      }
+      if (liPrep?.deferred) {
+        current.usage_offset = priorUsageOffset;
+        return { deferred: true };
+      }
+      if (liPrep?.replay) {
+        current.usage_offset = priorUsageOffset;
+        return publish(liPrep.event);
+      }
+      const turnEndSeq = isTerminalHook ? (enrolled ? (current.turn_end_seq = (current.turn_end_seq || 0) + 1) : current.turn_end_seq) : null;
+      if (!isTerminalHook && adapter.beforeTurnEvent) event = await adapter.beforeTurnEvent(this, current, event);
+      if (!isTerminalHook && event.transcript_path) { current.source_transcript = event.transcript_path; await this.copyTranscript(current, event.transcript_path); }
       let eventGeneration = null;
       let matchedGeneration = null;
+      const compTurnId = liPrep?.compTurnId || null;
+      const activeTurnId = current.lead_input?.active_turn_id || null;
+      const isDelayedPredecessor = Boolean(
+        enrolled &&
+        ((activeTurnId && compTurnId && compTurnId !== activeTurnId) ||
+         (liPrep?.matchedReceipts?.length === 0 && activeTurnId) ||
+         (stampedOrigin && stampedOrigin.generation !== (current.pane_generation || 1)))
+      );
       if (event.type === 'turn-ended') {
-        const result = adapter.onTurnEnded ? await adapter.onTurnEnded(current, event) : {};
-        if (result.ignored) return { ignored: true };
-        if (hasActiveManagedState(current)) matchedGeneration = await correlateGenuineHook(this, current, event, adapter);
+        const result = turnEndedResult || {};
+        if (hasActiveManagedState(current)) matchedGeneration = await correlateGenuineHook(this, current, event, adapter, { skipInvalidateOnMismatch: isDelayedPredecessor });
         if (connectors.manifest(current.cli)?.capabilities.steps) {
-          await this.readSteps(current, { spoolOnly: true, flush: true });
+          await this.readSteps(current, enrolled ? { spoolOnly: true, flush: true, deferPersist: true } : { spoolOnly: true, flush: true });
           // The hub closes any still-running steps at the turn boundary.
           current.steps_state = { open: {}, yielded: null };
         }
@@ -3164,15 +3679,17 @@ class MachineService {
           const isCurrentPane = !stampedOrigin || (stampedOrigin.account === (current.account || defaultAccount(current.cli)) && stampedOrigin.generation === (current.pane_generation || 1));
           reading.account = stampedOrigin ? stampedOrigin.account : (current.account || defaultAccount(current.cli));
           if (reached) reading.limited_until = limitedUntil(reading);
-          if (isCurrentPane && (!spooled || provenOrigin)) current.last_reading = reading;
+          if (isCurrentPane && !isDelayedPredecessor && (!spooled || provenOrigin)) current.last_reading = reading;
           event = { ...event, reading };
         }
       }
-      if (['turn-failed', 'limit-hit'].includes(event.type)) invalidateManagedTurn(current, event.type);
+      if (['turn-failed', 'limit-hit'].includes(event.type) && !isDelayedPredecessor) invalidateManagedTurn(current, event.type);
       if (['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type)) {
-        current.forwarded_turn_end_seq = turnEndSeq;
-        if (current.restart_submit?.turn_end_seq === null) current.restart_submit.turn_end_seq = turnEndSeq;
-        this.idleSince?.delete(session); current.turn_active = false; await this.persistSessions();
+        if (!enrolled) {
+          current.forwarded_turn_end_seq = turnEndSeq;
+          if (current.restart_submit?.turn_end_seq === null) current.restart_submit.turn_end_seq = turnEndSeq;
+          this.idleSince?.delete(session); current.turn_active = false; await this.persistSessions();
+        }
       }
       if (event.type === 'usage-source') {
         const reading = connectors.manifest(current.cli).capabilities.usageEvents ? adapter.usageFrom(event.payload) : null;
@@ -3181,20 +3698,86 @@ class MachineService {
         current.last_reading = reading; await this.persistSessions();
         event = { type: 'usage', reading };
       }
-      if (event.type === 'limit-hit') event = { ...event, limited_until: limitedUntil(current.last_reading) };
+      if (event.type === 'limit-hit' && !enrolled) event = { ...event, limited_until: limitedUntil(current.last_reading) };
       if (event.type === 'prompt' && event.notification_type !== 'permission_prompt') return { ignored: true };
-      const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, hook_timing: ignoredHookTiming, origin: ignoredOrigin, ...rest } = event;
-      const forwarded = { ...rest, session, thread_id: current.thread_id, prepared: true, ...(hookTiming ? { hook_timing: hookTiming } : {}), ...(turnEndSeq !== null ? { turn_end_seq: turnEndSeq } : {}), ...(eventGeneration !== null ? { pane_generation: eventGeneration } : {}), ...(matchedGeneration ? { generation: matchedGeneration } : {}) };
-      if (event.type === 'prompt') { current.prompt_open = true; await this.persistSessions(); }
-      return publish(forwarded);
-    });
-    if (outcome.drainEvents) {
+      const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, hook_timing: ignoredHookTiming, origin: ignoredOrigin, legacy_prompt_id: ignoredLegacyPromptId, ...rest } = event;
+      const forwarded = { ...rest, session, thread_id: current.thread_id, prepared: true, ...(hookTiming ? { hook_timing: hookTiming } : {}), ...(turnEndSeq !== null ? { turn_end_seq: turnEndSeq } : {}), ...(eventGeneration !== null ? { pane_generation: eventGeneration } : {}), ...(matchedGeneration ? { generation: matchedGeneration } : {}), ...(liPrep?.extra || {}) };
+      let relayTerminal = false;
+      let cursorCommitted = false;
+      if (liPrep?.commitPrepared) {
+        liPrep.commitPrepared(forwarded, {
+          applyExtra: () => {
+            current.forwarded_turn_end_seq = turnEndSeq;
+            if (current.restart_submit?.turn_end_seq === null) current.restart_submit.turn_end_seq = turnEndSeq;
+            if (connectorCursor && typeof connectorCursor === 'object') {
+              if (connectorCursor.kimi_last_turn !== undefined && (current.kimi_last_turn === undefined || current.kimi_last_turn < connectorCursor.kimi_last_turn)) {
+                current.kimi_last_turn = connectorCursor.kimi_last_turn;
+              }
+              if (Number.isInteger(connectorCursor.kimi_offset) && (current.kimi_offset || 0) < connectorCursor.kimi_offset) {
+                current.kimi_offset = connectorCursor.kimi_offset;
+              }
+              if (connectorCursor.kimi_log_id) {
+                current.kimi_log_id = connectorCursor.kimi_log_id;
+              }
+              cursorCommitted = true;
+            }
+            const stillHasActiveTurn = Boolean(
+              current.lead_input?.active_turn_id ||
+              Object.values(current.lead_input?.receipts || {}).some(r => r && r.disposition === 'accepted' && r.turn_state !== 'ended')
+            );
+            if (!stillHasActiveTurn) {
+              this.idleSince?.delete(session);
+              current.turn_active = false;
+            }
+          },
+        });
+        if (current.lead_terminal?.active_prompt) {
+          const activePrompt = current.lead_terminal.active_prompt;
+          const clearRes = await this.leadTerminal.clearPromptIfOwnedLocked(current, {
+            prompt_id: activePrompt.id,
+            pane_generation: forwarded.pane_generation ?? activePrompt.pane_generation,
+            turn_id: forwarded.receipt_turn_id ?? null,
+            epoch: activePrompt.epoch,
+            reason: event.type,
+          });
+          if (clearRes?.relayNeeded) relayTerminal = true;
+        }
+        await this.persistSessions();
+      }
+      if (event.type === 'prompt') {
+        if (!enrolled && !current.prompt_open && leadInput.isLeadInputEligible(current, this.manifestFor(current.cli), adapter)) {
+          const li = leadInput.ensureLeadInputState(current);
+          li.legacy_prompt_id = crypto.randomUUID();
+          const previous = Date.parse(li.legacy_prompt_observed_at || '');
+          li.legacy_prompt_observed_at = new Date(Math.max(Date.now(), Number.isFinite(previous) ? previous + 1 : 0)).toISOString();
+        }
+        if (!enrolled && current.lead_input?.legacy_prompt_id) {
+          forwarded.legacy_prompt_id = current.lead_input.legacy_prompt_id;
+          if (current.lead_input.legacy_prompt_observed_at) forwarded.observed_at = current.lead_input.legacy_prompt_observed_at;
+        }
+        current.prompt_open = true;
+        if (!enrolled) leadInput.markLegacyPromptObserved(current);
+        await this.persistSessions();
+      }
+      const pub = await publish(forwarded);
+      if (relayTerminal) pub.relayTerminal = true;
+      if (cursorCommitted) pub.cursorCommitted = true;
+      return pub;
+    };
+    const outcome = lockHeld ? await runHook() : await this.withHookLock(session, runHook);
+    if (outcome.relayTerminal) this.leadTerminal.scheduleRelay(session);
+    if (outcome.drainEvents && !lockHeld) {
       if (outcome.waitDrain) await this.drainSpool('events');
       else this.drainSpool('events').catch(error => this.log(error));
-    } else if (outcome.emit) {
+    } else if (outcome.drainEvents && lockHeld) {
+      setImmediate(() => this.drainSpool('events').catch(error => this.log(error)));
+    } else if (outcome.emit && !lockHeld) {
       await this.emitEvent(outcome.emit);
+    } else if (outcome.emit && lockHeld) {
+      await this.spool('events', outcome.emit);
+      setImmediate(() => this.drainSpool('events').catch(error => this.log(error)));
     }
-    if (outcome.drainEvents || outcome.emit) return { ok: true };
+    if (outcome.drainEvents || outcome.emit) return { ok: true, ...(outcome.cursorCommitted ? { cursorCommitted: true } : {}) };
     return outcome;
   }
   // Spec "Branches and checkouts": a sub-lead removes a worker's worktree once that worker is done and merged.
@@ -3398,7 +3981,7 @@ class MachineService {
     }
     for (const entry of accounts) delete entry.authenticated;
     for (const entry of accounts) if (statuses[entry.cli].problem && connectors.manifest(entry.cli)?.capabilities.versionCheck) { entry.logged_in = false; delete entry.problem; }
-    return { version: this.version, live_restart: 1, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
+    return { version: this.version, live_restart: 1, lead_input_protocol: 1, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
   }
   async checkStartupExit(session) {
     const reason = adapters[session.cli]?.startupCheck?.(session);
@@ -4030,7 +4613,22 @@ class MachineService {
             if (!/^\d+$/.test(value) || Number(value) > 2000) throw Object.assign(new Error('history must be 0-2000'), { status: 400 });
             history = Number(value);
           }
-          return send(response, 200, { pane: this.pane(name, true, history) });
+          const session = this.managed(name);
+          if (!isSessionEnrolled(session)) {
+            return send(response, 200, { pane: this.pane(name, true, history) });
+          }
+          let relayNeeded = false;
+          const payload = await this.withSessionLock(name, () => this.withHookLock(name, async () => {
+            const current = this.managed(name);
+            const pane = this.pane(name, true, history);
+            const plainPane = stripAnsi(pane);
+            const obs = await this.leadTerminal.observePaneLocked(current, plainPane, adapters[current.cli]);
+            relayNeeded = Boolean(obs?.relayNeeded);
+            const meta = getTerminalPublicMetadata(current);
+            return { pane, ...meta };
+          }));
+          if (relayNeeded) this.leadTerminal.scheduleRelay(name);
+          return send(response, 200, payload);
         }
         if (request.method === 'GET' && pathBits[3] === 'transcript') return send(response, 200, await this.transcript(name, url.searchParams.get('offset') || 0, url.searchParams.get('known')));
         if (request.method === 'POST' && pathBits[3] === 'switch' && pathBits.length === 4) return send(response, 202, await this.switchSession(name, await bodyOf(request)));
@@ -4039,7 +4637,17 @@ class MachineService {
         if (request.method === 'POST' && pathBits[3] === 'restart' && pathBits.length === 4) return send(response, 200, await this.restartSession(name, await bodyOf(request)));
         if (request.method === 'POST' && pathBits[3] === 'submit' && pathBits.length === 4) { const input = await bodyOf(request); const result = await this.submit(name, String(input.text || ''), { submitId: input.submit_id, midTurn: input.mid_turn === true, restartContext: input.restart_context === true }); return send(response, 200, result); }
         if (request.method === 'GET' && pathBits[3] === 'submit' && pathBits.length === 5) return send(response, 200, await this.getSubmissionStatus(name, decodeURIComponent(pathBits[4])));
-        if (request.method === 'POST' && pathBits[3] === 'keys') { const input = await bodyOf(request); return send(response, 200, await this.rawKeys(name, String(input.keys || ''))); }
+        if (request.method === 'POST' && pathBits[3] === 'keys') {
+          const input = await bodyOf(request);
+          const payload = typeof input === 'string'
+            ? { keys: input }
+            : {
+                keys: String(input?.keys || ''),
+                ...(input?.permission_prompt !== undefined ? { permission_prompt: input.permission_prompt } : {}),
+                ...(input?.interrupt !== undefined ? { interrupt: input.interrupt } : {}),
+              };
+          return send(response, 200, await this.rawKeys(name, payload));
+        }
       }
       if (pathBits[0] === 'v1' && pathBits[1] === 'managed-turns' && pathBits[2] && pathBits.length === 4 && request.method === 'POST') {
         await this.authorize(request, 'hub');
@@ -4047,6 +4655,16 @@ class MachineService {
         const input = await bodyOf(request);
         if (pathBits[3] === 'submit') return send(response, 200, await this.managedSubmit(name, input));
         if (pathBits[3] === 'recover') return send(response, 200, await this.managedRecover(name, input));
+      }
+      if (pathBits[0] === 'v1' && pathBits[1] === 'lead-input' && pathBits[2]) {
+        await this.authorize(request, 'hub');
+        const name = decodeURIComponent(pathBits[2]);
+        if (request.method === 'GET' && pathBits.length === 3) return send(response, 200, await leadInput.getLeadInputStatus(this, name, { adapters, defaultAccount }));
+        if (request.method === 'POST' && pathBits[3] === 'enroll' && pathBits.length === 4) return send(response, 200, await leadInput.enrollLeadInput(this, name, await bodyOf(request), { adapters, defaultAccount }));
+        if (request.method === 'POST' && pathBits[3] === 'submit' && pathBits.length === 4) return send(response, 200, await leadInput.submitLeadInput(this, name, await bodyOf(request), { adapters, defaultAccount }));
+        if (request.method === 'GET' && pathBits[3] === 'receipts' && pathBits.length === 5) return send(response, 200, await leadInput.getLeadInputReceipt(this, name, decodeURIComponent(pathBits[4]), { adapters, defaultAccount }));
+        if (request.method === 'POST' && pathBits[3] === 'receipts' && pathBits[5] === 'finalize' && pathBits.length === 6) return send(response, 200, await leadInput.finalizeLeadInputReceipt(this, name, decodeURIComponent(pathBits[4]), await bodyOf(request), { adapters, defaultAccount }));
+        if (request.method === 'POST' && pathBits[3] === 'consultation' && pathBits.length === 4) return send(response, 200, await leadInput.submitConsultation(this, name, await bodyOf(request), { adapters, defaultAccount }));
       }
       if (request.method === 'POST' && url.pathname === '/v1/commands/start') {
         await this.authorize(request, 'hub');
@@ -4226,7 +4844,19 @@ class MachineService {
       }
       if (request.method === 'POST' && url.pathname === '/v1/agent/session') { const agent = await this.authorize(request, 'agent'); return send(response, 200, await this.forwardSession(agent, await bodyOf(request))); }
       throw Object.assign(new Error('not found'), { status: 404 });
-    } catch (error) { if (!response.destroyed && !response.headersSent) send(response, error.status || 500, { ...(error.handoff ? { result: 'failed' } : {}), error: error.message || String(error) }); }
+    } catch (error) {
+      if (!response.destroyed && !response.headersSent) {
+        send(response, error.status || 500, {
+          ...(error.handoff ? { result: 'failed' } : {}),
+          ...(error.refused ? { refused: true } : {}),
+          ...(error.no_effect ? { no_effect: true } : {}),
+          ...(error.reason ? { reason: error.reason } : {}),
+          ...(error.guidance ? { guidance: error.guidance } : {}),
+          ...(error.disposition ? { disposition: error.disposition } : {}),
+          error: error.message || String(error),
+        });
+      }
+    }
   }
   async listen() {
     await this.init();

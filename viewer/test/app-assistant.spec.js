@@ -269,9 +269,10 @@ test('queued assistant card presses render from server queue, survive reload, tr
   await expect(deliveredCard).toHaveCount(1);
 
   // Ordinary message retains Send now and reconciles cleanly when delivered.
+  ctx.enrollForSendNow(made.sessions[0]);
   await pending.first().locator('.send-now').click();
   await fs.appendFile(file, JSON.stringify({
-    type: 'user',
+    type: 'user', uuid: 'input-1',
     timestamp: new Date(baseAt + 20).toISOString(),
     origin: { kind: 'human' },
     message: { role: 'user', content: 'ordinary user note' },

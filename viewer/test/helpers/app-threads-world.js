@@ -58,6 +58,15 @@ async function startWorld(options = {}) {
   ctx.post = (id, value) => post(ctx, id, value);
   ctx.patch = (id, fn) => patch(ctx, id, fn);
   ctx.close = () => close(ctx);
+  ctx.enrollForSendNow = (lead) => {
+    ctx.machine.leadInputs.set(lead.name, {
+      status: {
+        protocol: 1, enrolled: true, enrollment_id: 'fixture-enrollment',
+        session_instance: 'fixture-session', pane_generation: 1, account: 'default-claude', turn_id: 'fixture-active-turn',
+      },
+      receipts: new Map(),
+    });
+  };
   ctx.transcript = async (id) => {
     const file = path.join(ctx.state, `${id}.jsonl`);
     await fs.writeFile(file, TRANSCRIPT);

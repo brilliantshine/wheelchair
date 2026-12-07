@@ -100,6 +100,12 @@ async function setup(options = {}) {
     });
     return { status: res.status, body: await res.json() };
   };
+  const getHub = async (urlPath) => {
+    const res = await fetch(`${base}${urlPath}`, { headers: { 'x-wheelchair-machine-secret': 'test-secret' } });
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+
   const postAgent = async (urlPath, body, token = 'agent-tok-1') => {
     const res = await fetch(`${base}${urlPath}`, {
       method: 'POST',
@@ -114,7 +120,7 @@ async function setup(options = {}) {
     root, secretFile, transcript, service, session, traces, logs, calls, events,
     pane: v => { pane = v; },
     tmuxHandler: fn => { tmuxHandler = fn; },
-    postHub, postAgent, close,
+    postHub, getHub, postAgent, close,
   };
 }
 
@@ -815,6 +821,35 @@ test('(24) restart mid-record drops buffered pieces, resumes from saved complete
   }
 });
 
+test('(25) managedTurn helpers accept exact ownedDraft when retrying Enter-only and reject mismatched drafts', () => {
+  const codex = require('../../connectors/codex/machine');
+  const root = path.join(path.dirname(require.resolve('./codex-missed-turn-end.test.js')), '.');
+  void root;
+  const { makeTempSync } = require('../../test-support/run-dir');
+  const dir = makeTempSync('wc-codex-owned-draft-');
+  const file = path.join(dir, 'rollout.jsonl');
+  fs.writeFileSync(file, rowStarted('t1') + rowUser('t1', 'prior turn') + rowComplete('t1'));
+  const session = { codex_thread_id: 'th-1', source_transcript: file };
+  const key = 'test-key';
+  const draftPane = '› Ask Codex to do anything\n';
+  const ownedPane = '› owned retry draft\n  ? for shortcuts\n';
+  const wrongPane = '› unrelated user draft\n  ? for shortcuts\n';
+
+  // Baseline without ownedDraft requires empty composer
+  assert.ok(codex.managedTurnBaseline(session, draftPane, 'owned retry draft', key));
+  assert.equal(codex.managedTurnBaseline(session, ownedPane, 'owned retry draft', key), null);
+  // With matching ownedDraft, baseline succeeds; mismatched draft or text fails
+  const base = codex.managedTurnBaseline(session, ownedPane, 'owned retry draft', key, { ownedDraft: 'owned retry draft' });
+  assert.ok(base);
+  assert.equal(codex.managedTurnBaseline(session, wrongPane, 'owned retry draft', key, { ownedDraft: 'owned retry draft' }), null);
+
+  const state = {
+    text_digest: base.text_digest,
+    scan: { ...base, scan_offset: base.boundary_offset, scanned_in_line: 0, status: 'scanning' },
+  };
+  assert.equal(codex.managedTurnPreSubmitCheck(session, wrongPane, state, key, { ownedDraft: 'owned retry draft' }).status, 'temporarily-blocked');
+  assert.equal(codex.managedTurnPreSubmitCheck(session, ownedPane, state, key, { ownedDraft: 'owned retry draft' }).status, 'ok');
+});
 test('structured abort retains the attributed generation for the real Stop', async () => {
   const e = await setup();
   try {
@@ -836,18 +871,26 @@ test('structured abort retains the attributed generation for the real Stop', asy
   } finally { await e.close(); }
 });
 
-test('structured scanner only prepares verified success or ordinary limit', async () => {
+test('structured scanner prepares an interruption only for the matching enrolled receipt', async () => {
   const { managedRecover, correlateGenuineHook, recordSuppressedTurnId } = require('../lib/managed-turns');
-  for (const outcome of ['failure', 'interrupted', 'success', 'limited']) {
+  for (const outcome of ['failure', 'interrupted', 'enrolled-interruption', 'wrong-pane-interruption', 'success', 'limited']) {
     const mt = { generation: 'gen', submit_id: 'sub', scan: {} };
     const session = { name: 'pane', role: 'lead', cli: 'codex', status: 'ready', hook_transport: 'structured-stop', codex_thread_id: 'thread', managed_turn: mt };
-    const evidence = { status: 'terminal', turn_id: 'turn', session_id: 'thread', outcome, answer: outcome === 'success' ? 'report' : null };
+    if (outcome.endsWith('-interruption')) {
+      session.account = 'original-account';
+      session.lead_input = { enrolled: true, receipts: { sub: {
+        disposition: 'accepted', turn_id: 'turn', account: 'original-account',
+        pane_generation: outcome === 'enrolled-interruption' ? 1 : 2,
+      } } };
+    }
+    const evidence = { status: 'terminal', turn_id: 'turn', session_id: 'thread',
+      outcome: outcome.endsWith('-interruption') ? 'interrupted' : outcome, answer: outcome === 'success' ? 'report' : null };
     let prepared = 0;
     const service = { sessions: { pane: session }, managed: () => session, pane: () => IDLE_PANE, getManagedTurnKey: async () => 'key', persistSessions: async () => {}, withSessionLock: async (_, fn) => fn(), withHookLock: async (_, fn) => fn(), idleTurnGraceMs: 0,
       prepareStructuredCompletion: async (pane, verified, options) => { prepared++; assert.equal(pane, session); assert.equal(verified, evidence); assert.deepEqual(options, { recovered: true, managed: mt, ownsTurn: true }); return { generation: 'gen', delivery_id: 'delivery' }; } };
     const adapter = { managedTurnBaseline() {}, managedTurnScan: () => ({ outcome: 'complete', turn_id: 'turn' }), verifyStructuredStop: async (_, ids) => { assert.deepEqual(ids, { session_id: 'thread', turn_id: 'turn' }); return evidence; } };
     const response = await managedRecover(service, 'pane', { generation: 'gen' }, { adapters: { codex: adapter } });
-    assert.equal(prepared, ['success', 'limited'].includes(outcome) ? 1 : 0);
+    assert.equal(prepared, ['success', 'limited', 'enrolled-interruption'].includes(outcome) ? 1 : 0);
     assert.equal(Boolean(response.completion), prepared === 1);
     assert.equal(mt.invalidated, undefined);
     if (prepared) {
@@ -890,6 +933,17 @@ for (const first of ['Stop', 'scanner']) {
           payload: { type: 'token_count', rate_limits: { rate_limit_reached_type: 'rate_limit_reached' } } };
         const readings = bucketless ? JSON.stringify(reached) + '\n' : quota('codex', 100) + quota('gpt-reserve', 0);
         fs.appendFileSync(file, rowStarted('t1') + rowUser('t1', 'test original turn') + readings);
+        const input = require('../lib/lead-input').ensureLeadInputState(session);
+        input.enrolled = true;
+        input.active_turn_id = 't1';
+        input.receipts.enrolled = {
+          id: 'enrolled', disposition: 'accepted', turn_id: 't1', turn_state: 'active',
+          account: 'default-gpt', pane_generation: 1, text: 'test original turn',
+        };
+        input.receipts.predecessor = {
+          id: 'predecessor', disposition: 'accepted', turn_id: 't1', turn_state: 'active',
+          account: 'default-gpt', pane_generation: 0,
+        };
         if (first === 'Stop') {
           await raw();
           await service.pollStructuredHooks();
@@ -911,6 +965,10 @@ for (const first of ['Stop', 'scanner']) {
         assert.equal(files.length, 1);
         const event = JSON.parse(fs.readFileSync(path.join(spool, files[0]), 'utf8'));
         assert.equal(event.provider_turn_id, 't1');
+        assert.equal(event.receipt_turn_id, 't1');
+        assert.equal(input.receipts.enrolled.completion.delivery_id, event.delivery_id);
+        assert.equal(input.receipts.enrolled.turn_state, 'ended');
+        assert.equal(input.receipts.predecessor.turn_state, 'active');
         assert.equal(event.verified_answer, limited ? null : 'verified final answer');
         assert.equal(event.reading.five_hour?.used, bucketless ? undefined : 100);
         assert.equal(event.reading.reached, true);
@@ -968,6 +1026,46 @@ for (const role of ['lead', 'worker']) {
       const retry = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', input);
       assert.equal(retry.body.duplicate, true);
       assert.equal(e.calls.filter(call => call.includes('paste-buffer')).length, 1);
+    } finally { await e.close(); }
+  });
+}
+
+for (const interrupted of [false, true]) {
+  test(`enrolled structured receipt recovers a missed ${interrupted ? 'interrupted' : 'successful'} Stop`, async () => {
+    const e = await setup();
+    try {
+      const { session } = e;
+      const account = path.join(e.root, 'account');
+      const folder = path.join(account, 'sessions', '2026', '12', '06');
+      fs.mkdirSync(folder, { recursive: true });
+      const file = path.join(folder, path.basename(e.transcript));
+      const meta = { type: 'session_meta', payload: { id: session.codex_thread_id, cwd: e.root } };
+      fs.writeFileSync(file, JSON.stringify(meta) + '\n' + fs.readFileSync(e.transcript, 'utf8'));
+      Object.assign(session, { session_instance: 'original-pane', account_dir: account, source_transcript: file,
+        worktree: e.root, hook_transport: 'structured-stop' });
+      const route = '/v1/lead-input/wc-t1-lead';
+      assert.equal((await e.postHub(route + '/enroll', { enrollment_id: 'receipt-enrollment' })).body.enrolled, true);
+      const text = 'Ordinary queued message';
+      e.tmuxHandler(args => {
+        if (args[0] === 'paste-buffer') e.pane('› ' + text + '\n');
+        if (args[0] === 'send-keys' && args.at(-1) === 'Enter') {
+          fs.appendFileSync(file, rowStarted('t1') + rowUser('t1', text));
+          e.pane(BUSY_PANE);
+        }
+        return { ok: true };
+      });
+      const input = { id: 'ordinary', text, kind: 'user', intent: 'ordinary',
+        session_instance: 'original-pane', pane_generation: 1, account: 'default-gpt' };
+      assert.equal((await e.postHub(route + '/submit', input)).body.turn_state, 'active');
+      fs.appendFileSync(file, interrupted ? rowAborted('t1') : rowComplete('t1'));
+      e.pane(IDLE_PANE);
+      const rec = await e.getHub(route + '/receipts/ordinary');
+      assert.equal(rec.turn_state, 'ended');
+      assert.equal(rec.completion?.receipt_turn_id, 't1');
+      assert.equal(Boolean(rec.completion?.interrupted), interrupted);
+      assert.equal((await e.getHub(route + '/receipts/ordinary')).completion?.delivery_id, rec.completion.delivery_id);
+      assert.equal(e.calls.filter(call => call[0] === 'paste-buffer').length, 1);
+      assert.equal(e.calls.filter(call => call[0] === 'send-keys' && call.at(-1) === 'Enter').length, 1);
     } finally { await e.close(); }
   });
 }

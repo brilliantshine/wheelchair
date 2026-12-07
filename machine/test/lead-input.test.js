@@ -1,0 +1,1190 @@
+'use strict';
+const noWsl = { procRoot: __dirname, etcRoot: __dirname, runRoot: __dirname };
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const http = require('node:http');
+const { MachineService } = require('../service.js');
+const connectors = require('../../connectors');
+const { makeTemp } = require('../../test-support/run-dir');
+
+const hubHeader = { 'x-wheelchair-machine-secret': 'correct-secret' };
+const readyClaude = 'auto mode on\n❯ Try anything\n';
+
+async function write(file, data, mode) {
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, data, { mode });
+}
+
+async function port() {
+  const server = http.createServer();
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const value = server.address().port;
+  await new Promise(resolve => server.close(resolve));
+  return value;
+}
+
+async function setupService(root, { paneText = readyClaude, serviceOptions = {} } = {}) {
+  const state = path.join(root, 'state');
+  const secret = path.join(root, 'secret');
+  const listen = await port();
+  await write(secret, 'correct-secret\n', 0o600);
+  await write(path.join(state, 'machine.json'), JSON.stringify({ secret_file: secret, host: '127.0.0.1', port: listen }));
+  const instance = new MachineService({
+    win: noWsl,
+    stateDir: state,
+    host: '127.0.0.1',
+    port: listen,
+    pasteSettleMs: 0,
+    submitVerifyTimeoutMs: 20,
+    submitVerifyPollMs: 5,
+    ...serviceOptions,
+  });
+  let currentPane = paneText;
+  const tmuxCalls = [];
+  let liveSet = new Set(['wc-t-lead']);
+  let enterShouldFail = false;
+  let pasteShouldFail = false;
+  instance.pane = () => currentPane;
+  instance.liveTmux = () => liveSet;
+  instance.tmux = (args, opts) => {
+    tmuxCalls.push({ args, input: opts?.input });
+    if (args[0] === 'paste-buffer' && pasteShouldFail) return { ok: false, status: 1, stdout: '', stderr: 'paste failed' };
+    if (args[0] === 'send-keys' && args.includes('Enter') && enterShouldFail) return { ok: false, status: 1, stdout: '', stderr: 'enter failed' };
+    if (args[0] === 'kill-session') {
+      const idx = args.indexOf('-t');
+      const target = idx >= 0 ? String(args[idx + 1] || '').replace(/^=/, '') : '';
+      if (target) liveSet?.delete(target);
+    }
+    return { ok: true, status: 0, stdout: '', stderr: '' };
+  };
+  await instance.listen();
+  return {
+    instance,
+    state,
+    base: `http://127.0.0.1:${listen}`,
+    tmuxCalls,
+    setPane: v => { currentPane = v; },
+    setLive: s => { liveSet = s; },
+    setEnterFail: v => { enterShouldFail = v; },
+    setPasteFail: v => { pasteShouldFail = v; },
+    async close() {
+      await new Promise(resolve => instance.server.close(resolve));
+    },
+  };
+}
+
+async function api(env, method, endpoint, body, headers = hubHeader) {
+  const response = await fetch(`${env.base}${endpoint}`, {
+    method,
+    headers: { 'content-type': 'application/json', ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return { status: response.status, body: await response.json() };
+}
+
+function seedLead(env, overrides = {}) {
+  const name = overrides.name || 'wc-t-lead';
+  const session = {
+    name,
+    role: 'lead',
+    cli: 'claude',
+    account: 'default-claude',
+    account_dir: null,
+    thread_id: 't',
+    token: 'tok-1',
+    status: 'ready',
+    pane_generation: 1,
+    session_instance: 'inst-1',
+    worktree: path.dirname(env.state),
+    created_at: new Date().toISOString(),
+    ...overrides,
+  };
+  env.instance.sessions[name] = session;
+  return session;
+}
+
+test('enrollment, Pi/non-lead exclusion, legacy prompt gate, and legacy write fencing', async () => {
+  const root = await makeTemp('lead-input-enroll-');
+  const env = await setupService(root);
+  try {
+    seedLead(env);
+    seedLead(env, { name: 'wc-t-pi', cli: 'pi', account: 'default-openrouter' });
+    seedLead(env, { name: 'wc-t-worker', role: 'worker' });
+
+    // Pi and non-lead are excluded with 501
+    assert.equal((await api(env, 'GET', '/v1/lead-input/wc-t-pi')).status, 501);
+    assert.equal((await api(env, 'POST', '/v1/lead-input/wc-t-pi/enroll', { enrollment_id: 'e1' })).status, 501);
+    assert.equal((await api(env, 'GET', '/v1/lead-input/wc-t-worker')).status, 501);
+
+    // Status before enrollment
+    const st0 = await api(env, 'GET', '/v1/lead-input/wc-t-lead');
+    assert.equal(st0.status, 200);
+    assert.equal(st0.body.protocol, 1);
+    assert.equal(st0.body.enrolled, false);
+    assert.equal(st0.body.session_instance, 'inst-1');
+
+    // Legacy prompt open blocks enrollment until cleared & acknowledged
+    await env.instance.hook('wc-t-lead', { type: 'prompt', notification_type: 'permission_prompt' });
+    const blockedOpen = await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1' });
+    assert.equal(blockedOpen.status, 409);
+
+    // Clear prompt without hub delivery (no hub_url configured -> spooled -> unacked)
+    await env.instance.checkPrompt(env.instance.sessions['wc-t-lead']);
+    const blockedUnacked = await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1' });
+    assert.equal(blockedUnacked.status, 409);
+
+    // A stale hub flag cannot stand in for applying this prompt's durable clear.
+    const staleAck = await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1', legacy_prompt_acked: true });
+    assert.equal(staleAck.status, 409);
+    const relayed = [];
+    const hub = http.createServer(async (request, response) => {
+      let body = '';
+      for await (const chunk of request) body += chunk;
+      const event = JSON.parse(body);
+      relayed.push(event);
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ applied: event.type === 'prompt-cleared' }));
+    });
+    await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+    try {
+      env.instance.config.hub_url = `http://127.0.0.1:${hub.address().port}`;
+      await env.instance.drainSpool('events');
+      const open = relayed.find(event => event.type === 'prompt');
+      const clear = relayed.find(event => event.type === 'prompt-cleared');
+      assert.ok(open.legacy_prompt_id);
+      assert.equal(clear.legacy_prompt_id, open.legacy_prompt_id);
+    } finally {
+      delete env.instance.config.hub_url;
+      await new Promise(resolve => hub.close(resolve));
+    }
+    const enrolled = await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1' });
+    assert.equal(enrolled.status, 200);
+    assert.equal(enrolled.body.enrolled, true);
+
+    // Re-querying enrollment with same id succeeds even if prompt_open is true
+    env.instance.sessions['wc-t-lead'].prompt_open = true;
+    const reEnroll = await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1' });
+    assert.equal(reEnroll.status, 200);
+    assert.equal(reEnroll.body.enrolled, true);
+    const stEnrolled = await api(env, 'GET', '/v1/lead-input/wc-t-lead');
+    assert.equal(stEnrolled.body.enrolled, true);
+    assert.equal(stEnrolled.body.enrollment_id, 'e1');
+    env.instance.sessions['wc-t-lead'].prompt_open = false;
+
+    // Legacy submit routes are fenced after enrollment, while read-only lookup remains available
+    const legacySubmit = await api(env, 'POST', '/v1/sessions/wc-t-lead/submit', { text: 'hi', submit_id: 's1' });
+    assert.equal(legacySubmit.status, 409);
+    const managedSubmit = await api(env, 'POST', '/v1/managed-turns/wc-t-lead/submit', { text: 'hi', submit_id: 's1' });
+    assert.equal(managedSubmit.status, 409);
+    env.instance.sessions['wc-t-lead'].accepted_submits = { s0: { id: 's0', state: 'done', accepted: true } };
+    const legacyGet = await api(env, 'GET', '/v1/sessions/wc-t-lead/submit/s0');
+    assert.equal(legacyGet.status, 200);
+    assert.equal(legacyGet.body.submission.state, 'done');
+
+    // Public session listing omits lead_input
+    const listed = await api(env, 'GET', '/v1/sessions');
+    assert.equal(listed.status, 200);
+    const pub = listed.body.find(s => s.name === 'wc-t-lead');
+    assert.equal(Object.hasOwn(pub, 'lead_input'), false);
+    assert.equal(pub.session_instance, 'inst-1');
+  } finally {
+    await env.close();
+  }
+});
+
+test('receipts: command refusal, buffered Enter-only retry, send_now->ordinary retry, and finalize fence', async () => {
+  const root = await makeTemp('lead-input-receipts-');
+  const env = await setupService(root);
+  const adapter = connectors.machine('claude');
+  const origComposer = adapter.leadInputComposer;
+  const origBoundary = adapter.leadInputBoundary;
+  const origEvidence = adapter.leadInputEvidence;
+  const origTurn = adapter.leadInputTurn;
+
+  let composerState = { focused: true, empty: true };
+  let boundaryState = { file: 'log.jsonl', offset: 100 };
+  let evidenceState = { disposition: 'pending' };
+  let turnState = { turn_id: 'turn-active-1', turn_state: 'active' };
+
+  adapter.leadInputComposer = () => composerState;
+  adapter.leadInputBoundary = () => boundaryState;
+  adapter.leadInputEvidence = () => evidenceState;
+  adapter.leadInputTurn = () => turnState;
+
+  try {
+    seedLead(env);
+    await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1' });
+    env.tmuxCalls.length = 0;
+
+    // 1. Absent lookup
+    const abs = await api(env, 'GET', '/v1/lead-input/wc-t-lead/receipts/r-missing');
+    assert.equal(abs.status, 200);
+    assert.equal(abs.body.disposition, 'absent');
+
+    // 2. Permanent provider-local command refusal
+    const cmdRef = await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', {
+      id: 'r-cmd', text: '/compact', kind: 'user',
+      pane_generation: 1, session_instance: 'inst-1', account: 'default-claude', intent: 'ordinary',
+    });
+    assert.equal(cmdRef.status, 200);
+    assert.equal(cmdRef.body.disposition, 'no_effect');
+    assert.equal(cmdRef.body.permanent, true);
+    assert.equal(cmdRef.body.reason, 'provider_local_command');
+    assert.deepEqual(env.tmuxCalls, []);
+
+    // 3. Stale pane_generation rejected before paste
+    const stale = await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', {
+      id: 'r-stale', text: 'hello', kind: 'user',
+      pane_generation: 2, session_instance: 'inst-1', account: 'default-claude', intent: 'ordinary',
+    });
+    assert.equal(stale.status, 409);
+
+    // 4. Send now paste succeeds, Enter fails -> buffered draft
+    env.setEnterFail(true);
+    composerState = { focused: true, empty: true };
+    const origPaste = env.instance.tmux;
+    env.instance.tmux = (args, opts) => {
+      if (args[0] === 'paste-buffer') composerState = { focused: true, empty: false, pasteIndicator: true, draft: 'steer me' };
+      return origPaste(args, opts);
+    };
+    const buf = await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', {
+      id: 'r-steer', text: 'steer me', kind: 'user',
+      pane_generation: 1, session_instance: 'inst-1', account: 'default-claude', intent: 'send_now', turn_id: 'turn-active-1',
+    });
+    assert.equal(buf.status, 200);
+    assert.equal(buf.body.disposition, 'buffered');
+
+    // Without verified full draft (prefix only / missing draft), Enter-only retry refuses to press Enter
+    env.setEnterFail(false);
+    composerState = { focused: true, empty: false, draft: 'steer' };
+    const badDraft = await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', {
+      id: 'r-steer', text: 'steer me', kind: 'user',
+      pane_generation: 1, session_instance: 'inst-1', account: 'default-claude', intent: 'ordinary', retry: true,
+    });
+    assert.equal(badDraft.body.disposition, 'buffered');
+    assert.equal(badDraft.body.reason, 'draft_unverified');
+
+    // Retry conversion requires confirmed predecessor completion
+    composerState = { focused: true, empty: false, draft: 'steer me' };
+    const stillActiveRetry = await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', {
+      id: 'r-steer', text: 'steer me', kind: 'user',
+      pane_generation: 1, session_instance: 'inst-1', account: 'default-claude', intent: 'ordinary', retry: true,
+    });
+    assert.equal(stillActiveRetry.body.disposition, 'buffered');
+    assert.equal(stillActiveRetry.body.reason, 'predecessor_turn_unsettled');
+    assert.equal(env.instance.sessions['wc-t-lead'].lead_input.receipts['r-steer'].intent, 'send_now');
+
+    // With verified full draft and retry: true after original turn ended -> Enter-only ordinary retry succeeds
+    turnState = { turn_id: null, turn_state: 'ended' };
+    evidenceState = { disposition: 'accepted', turn_id: 'turn-2', turn_state: 'active', transcript_record: { uuid: 'u2' } };
+    const pastesBefore = env.tmuxCalls.filter(c => c.args[0] === 'paste-buffer').length;
+    const retried = await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', {
+      id: 'r-steer', text: 'steer me', kind: 'user',
+      pane_generation: 1, session_instance: 'inst-1', account: 'default-claude', intent: 'ordinary', retry: true,
+    });
+    assert.equal(retried.status, 200);
+    assert.equal(retried.body.disposition, 'accepted');
+    assert.equal(retried.body.turn_id, 'turn-2');
+    assert.equal(env.tmuxCalls.filter(c => c.args[0] === 'paste-buffer').length, pastesBefore);
+    assert.equal(env.instance.sessions['wc-t-lead'].lead_input.receipts['r-steer'].initial_intent, 'send_now');
+
+    // 5. Finalize absent ID writes unsent fence and blocks late submit
+    const fin = await api(env, 'POST', '/v1/lead-input/wc-t-lead/receipts/r-late/finalize', {});
+    assert.equal(fin.status, 200);
+    assert.equal(fin.body.disposition, 'unsent');
+    const lateSubmit = await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', {
+      id: 'r-late', text: 'late', kind: 'user',
+      pane_generation: 1, session_instance: 'inst-1', account: 'default-claude', intent: 'ordinary',
+    });
+    assert.equal(lateSubmit.status, 409);
+
+    // 6. Idle boundary equality guard on first POST
+    composerState = { focused: true, empty: true };
+    boundaryState = { file: 'log.jsonl', offset: 200 };
+    const badBoundary = await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', {
+      id: 'r-idle-mismatch', text: 'hello', kind: 'user',
+      pane_generation: 1, session_instance: 'inst-1', account: 'default-claude', intent: 'ordinary',
+      idle_boundary: { file: 'log.jsonl', offset: 100 },
+    });
+    assert.equal(badBoundary.status, 200);
+    assert.equal(badBoundary.body.disposition, 'no_effect');
+    assert.equal(badBoundary.body.reason, 'intended_boundary_changed');
+  } finally {
+    adapter.leadInputComposer = origComposer;
+    adapter.leadInputBoundary = origBoundary;
+    adapter.leadInputEvidence = origEvidence;
+    adapter.leadInputTurn = origTurn;
+    await env.close();
+  }
+});
+
+test('atomic completion prepare, replay, continued-stop retirement, and limit expiry anchor', async () => {
+  const root = await makeTemp('lead-input-comp-');
+  const env = await setupService(root);
+  const adapter = connectors.machine('claude');
+  const origComp = adapter.leadInputCompletion;
+  let compResult = { disposition: 'continued', reason: 'parallel_hook' };
+  adapter.leadInputCompletion = () => compResult;
+
+  try {
+    const s = seedLead(env);
+    await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1' });
+    s.lead_input.receipts['r1'] = {
+      id: 'r1', kind: 'user', initial_intent: 'ordinary', intent: 'ordinary',
+      session_instance: 'inst-1', pane_generation: 1, account: 'default-claude',
+      text_fingerprint: 'fp', disposition: 'accepted', permanent: false,
+      turn_id: 'turn-1', turn_state: 'active', created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+    };
+    s.lead_input.active_turn_id = 'turn-1';
+
+    // 1. Continued Stop is retired and ignored; replay stays ignored
+    const cont = await env.instance.hook('wc-t-lead', { type: 'turn-ended', source_id: 'src-1', turn_id: 'turn-1' });
+    assert.equal(cont.ignored, true);
+    assert.ok(s.lead_input.retired_candidates['src-1']);
+    compResult = { disposition: 'terminal', turn_id: 'turn-1' };
+    const contReplay = await env.instance.hook('wc-t-lead', { type: 'turn-ended', source_id: 'src-1', turn_id: 'turn-1' });
+    assert.equal(contReplay.ignored, true);
+
+    // 2. Terminal limit-hit anchors limited_until to original observation time and replays identically
+    const oldObs = '2026-01-01T00:00:00.000Z';
+    compResult = { disposition: 'terminal', turn_id: 'turn-1', reading: { reached: true, five_hour: { used: 100, resets_at: '2026-01-01T02:00:00.000Z' }, week: null } };
+    await env.instance.hook('wc-t-lead', { type: 'limit-hit', source_id: 'src-2', turn_id: 'turn-1', observed_at: oldObs }, { deliveryId: 'deliv-2', receivedAt: oldObs });
+    const prepared = s.lead_input.prepared_completions['src-2'];
+    assert.ok(prepared);
+    assert.equal(prepared.delivery_id, 'deliv-2');
+    assert.equal(prepared.event.receipt_turn_id, 'turn-1');
+    assert.equal(prepared.event.limited_until, '2026-01-01T02:00:00.000Z');
+    assert.equal(s.lead_input.receipts['r1'].turn_state, 'ended');
+    const seqBefore = s.turn_end_seq;
+
+    // Replay same source_id: must not allocate a new turn_end_seq
+    await env.instance.hook('wc-t-lead', { type: 'limit-hit', source_id: 'src-2', turn_id: 'turn-1' });
+    assert.equal(s.turn_end_seq, seqBefore);
+  } finally {
+    adapter.leadInputCompletion = origComp;
+    await env.close();
+  }
+});
+
+test('archive, switch, compact, and consultation admission guards + discovered stop', async () => {
+  const root = await makeTemp('lead-input-guards-');
+  const env = await setupService(root);
+  try {
+    const s = seedLead(env, { project_lead: true, project_dir: path.dirname(env.state) });
+    await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1' });
+
+    // Place a buffered unsubmitted receipt
+    s.lead_input.receipts['r-buf'] = {
+      id: 'r-buf', kind: 'user', initial_intent: 'ordinary', intent: 'ordinary',
+      session_instance: 'inst-1', pane_generation: 1, account: 'default-claude',
+      text_fingerprint: 'fp', disposition: 'buffered', permanent: false, enter_attempted: false,
+      turn_id: null, turn_state: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+    };
+
+    // Archive, switch, compact, and consultation must all refuse (409) while unsettled
+    const arch = await api(env, 'POST', '/v1/archive', { thread_id: 't' });
+    assert.equal(arch.status, 409);
+    assert.equal(env.instance.closingThreads.has('t'), false);
+
+    const sw = await api(env, 'POST', '/v1/sessions/wc-t-lead/switch', {
+      switch_id: 'sw1', account: { id: 'default-claude', dir: null }, model: null, project: path.basename(path.dirname(env.state)), project_dir: path.dirname(env.state), project_lead: true,
+    });
+    assert.equal(sw.status, 409);
+
+    const cmp = await api(env, 'POST', '/v1/sessions/wc-t-lead/compact', {});
+    assert.equal(cmp.status, 409);
+
+    const consBlocked = await api(env, 'POST', '/v1/lead-input/wc-t-lead/consultation', {
+      request_id: 'c1', text: 'secret question', deadline: Date.now() + 10000, pane_generation: 1, session_instance: 'inst-1',
+    });
+    assert.equal(consBlocked.status, 409);
+
+    // Discovered pane loss finalizes unsubmitted buffered draft as unsent and stops session
+    env.setLive(new Set());
+    await env.instance.reconcileLostLeadPanes();
+    assert.equal(s.status, 'stopped');
+    assert.equal(s.lead_input.receipts['r-buf'].disposition, 'unsent');
+
+    // Re-ready session with no unsettled receipt allows consultation and keeps text out of sessions.json
+    s.status = 'ready';
+    env.setLive(new Set([s.name]));
+    env.setPane('❯\nauto mode on\n');
+    const consOk = await api(env, 'POST', '/v1/lead-input/wc-t-lead/consultation', {
+      request_id: 'c2', text: 'secret question', deadline: Date.now() + 10000, pane_generation: 1, session_instance: 'inst-1',
+    });
+    assert.equal(consOk.status, 200);
+    const savedRaw = await fs.readFile(path.join(env.state, 'sessions.json'), 'utf8');
+    assert.equal(savedRaw.includes('secret question'), false);
+  } finally {
+    await env.close();
+  }
+});
+
+test('stop serialization with in-flight writer, stale compaction fence, archive upload race, and restart recovery', async () => {
+  const root = await makeTemp('lead-input-races-');
+  const env = await setupService(root);
+  try {
+    const s = seedLead(env);
+    await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1' });
+
+    // 1. Archive refuses before destroying an open upload stream when receipt is unsettled
+    s.lead_input.receipts['r-open'] = {
+      id: 'r-open', kind: 'user', initial_intent: 'ordinary', intent: 'ordinary',
+      session_instance: 'inst-1', pane_generation: 1, account: 'default-claude',
+      text_fingerprint: 'fp', disposition: 'pending', permanent: false, enter_attempted: true,
+      turn_id: null, turn_state: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+    };
+    let uploadDestroyed = false;
+    env.instance.uploadRequests.set('t', new Set([{ destroy() { uploadDestroyed = true; } }]));
+    const archBlocked = await api(env, 'POST', '/v1/archive', { thread_id: 't' });
+    assert.equal(archBlocked.status, 409);
+    assert.equal(uploadDestroyed, false);
+    env.instance.uploadRequests.clear();
+
+    // 2. Stale compaction watcher clearCompactionInput cannot write over a queued draft or after compaction ends
+    env.tmuxCalls.length = 0;
+    s.compacting = { started_at: 12345, baseline_size: 0, cancelling: false, error: null };
+    assert.equal(env.instance.clearCompactionInput('wc-t-lead', 12345), false); // blocked by r-open
+    assert.equal(env.instance.clearCompactionInput('wc-t-lead', 99999), false); // stale started_at
+    assert.equal(env.tmuxCalls.length, 0);
+    s.compacting = null;
+
+    // 3. Restart preserves receipts and session_instance from sessions.json
+    await env.instance.persistSessions();
+    const listen2 = await port();
+    const restarted = new MachineService({
+      win: noWsl,
+      stateDir: env.state,
+      host: '127.0.0.1',
+      port: listen2,
+    });
+    restarted.liveTmux = () => new Set(['wc-t-lead']);
+    restarted.pane = () => readyClaude;
+    await restarted.listen();
+    try {
+      const rGet = await api({ base: `http://127.0.0.1:${listen2}` }, 'GET', '/v1/lead-input/wc-t-lead/receipts/r-open');
+      assert.equal(rGet.status, 200);
+      assert.equal(rGet.body.disposition, 'pending');
+      assert.equal(rGet.body.session_instance, 'inst-1');
+    } finally {
+      await new Promise(resolve => restarted.server.close(resolve));
+    }
+
+    // 4. Stop serializes with an in-flight writer and a second writer arriving during stop cleanup
+    let releaseWriter;
+    const writerEntered = new Promise(resolve => {
+      env.instance.withSessionLock('wc-t-lead', async () => {
+        resolve();
+        await new Promise(r => { releaseWriter = r; });
+      });
+    });
+    await writerEntered;
+    const stopPromise = env.instance.stop('wc-t-lead');
+    const secondWriter = api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', {
+      id: 'r-during-stop', text: 'late', kind: 'user',
+      pane_generation: 1, session_instance: 'inst-1', account: 'default-claude', intent: 'ordinary',
+    });
+    releaseWriter();
+    await stopPromise;
+    const secondRes = await secondWriter;
+    assert.equal(secondRes.status, 200);
+    assert.equal(secondRes.body.disposition, 'no_effect');
+    assert.equal(secondRes.body.reason, 'session_not_ready');
+    // pending (enter_attempted: true) stays pending on stop (pane loss alone cannot settle it)
+    assert.equal(s.lead_input.receipts['r-open'].disposition, 'pending');
+  } finally {
+    await env.close();
+  }
+});
+
+test('Codex adapter route acceptance with simulated rollout UserMessage and restart, plus paste_possible and pre-Enter/Enter-failure guards', async () => {
+  const root = await makeTemp('lead-input-codex-guards-');
+  const env = await setupService(root, { paneText: '› Ask Codex to do anything\n' });
+  const codex = connectors.machine('codex');
+  const origComposer = codex.leadInputComposer;
+  const origBoundary = codex.leadInputBoundary;
+  const origEvidence = codex.leadInputEvidence;
+  const origTurn = codex.leadInputTurn;
+
+  const rolloutPath = path.join(root, 'codex-rollout.jsonl');
+  await fs.writeFile(rolloutPath, `${JSON.stringify({ type: 'session_meta', payload: { id: 'thread-1' } })}\n`);
+  let composerState = { focused: true, empty: true };
+  let turnState = { turn_id: null, turn_state: 'ended' };
+
+  codex.leadInputComposer = () => composerState;
+  codex.leadInputBoundary = () => ({ file: rolloutPath, offset: 0 });
+  codex.leadInputEvidence = async (session, receipt) => {
+    const raw = await fs.readFile(rolloutPath, 'utf8');
+    const lines = raw.trim().split('\n').filter(Boolean).map(l => JSON.parse(l));
+    const userMsg = lines.find(l => l.type === 'event_msg' && l.payload?.type === 'user_message' && l.payload?.message === receipt.text);
+    if (!userMsg) return { disposition: 'pending' };
+    return { disposition: 'accepted', turn_id: 'codex-turn-1', turn_state: 'active', transcript_record: userMsg };
+  };
+  codex.leadInputTurn = () => turnState;
+
+  try {
+    const s = seedLead(env, {
+      name: 'wc-t-codex',
+      cli: 'codex',
+      account: 'default-gpt',
+      codex_thread_id: 'thread-1',
+      source_transcript: rolloutPath,
+    });
+    env.setLive(new Set(['wc-t-codex']));
+    await api(env, 'POST', '/v1/lead-input/wc-t-codex/enroll', { enrollment_id: 'e-codex' });
+
+    // 1. Submit via Codex route; rollout UserMessage not written yet -> pending, persists receipt.text
+    const origTmux = env.instance.tmux;
+    env.instance.tmux = (args, opts) => {
+      if (args[0] === 'paste-buffer') composerState = { focused: true, empty: false, pasteIndicator: true, draft: 'codex prompt' };
+      if (args[0] === 'send-keys' && args.includes('Enter')) composerState = { focused: true, empty: true };
+      return origTmux(args, opts);
+    };
+    const sub = await api(env, 'POST', '/v1/lead-input/wc-t-codex/submit', {
+      id: 'r-codex-1', text: 'codex prompt', kind: 'user',
+      pane_generation: 1, session_instance: 'inst-1', account: 'default-gpt', intent: 'ordinary',
+    });
+    assert.equal(sub.status, 200);
+    assert.equal(sub.body.disposition, 'pending');
+    assert.equal(s.lead_input.receipts['r-codex-1'].text, 'codex prompt');
+
+    // Restart machine, write rollout UserMessage, and reconcile via GET /receipts/:id
+    await env.instance.persistSessions();
+    const listen2 = await port();
+    const restarted = new MachineService({ win: noWsl, stateDir: env.state, host: '127.0.0.1', port: listen2 });
+    restarted.liveTmux = () => new Set(['wc-t-codex']);
+    restarted.pane = () => '› Ask Codex to do anything\n';
+    await restarted.listen();
+    try {
+      await fs.appendFile(rolloutPath, `${JSON.stringify({ type: 'event_msg', payload: { type: 'user_message', message: 'codex prompt' } })}\n`);
+      const recRes = await api({ base: `http://127.0.0.1:${listen2}` }, 'GET', '/v1/lead-input/wc-t-codex/receipts/r-codex-1');
+      assert.equal(recRes.status, 200);
+      assert.equal(recRes.body.disposition, 'accepted');
+      assert.equal(recRes.body.turn_id, 'codex-turn-1');
+
+      // Settle turn -> receipt.text is removed once correlation no longer needs it
+      turnState = { turn_id: 'codex-turn-1', turn_state: 'ended' };
+      const endedRes = await api({ base: `http://127.0.0.1:${listen2}` }, 'GET', '/v1/lead-input/wc-t-codex/receipts/r-codex-1');
+      assert.equal(endedRes.body.turn_state, 'ended');
+      assert.equal(Object.hasOwn(restarted.sessions['wc-t-codex'].lead_input.receipts['r-codex-1'], 'text'), false);
+    } finally {
+      await new Promise(resolve => restarted.server.close(resolve));
+    }
+    s.lead_input.receipts['r-codex-1'].disposition = 'accepted';
+    s.lead_input.receipts['r-codex-1'].turn_state = 'ended';
+    delete s.lead_input.receipts['r-codex-1'].text;
+    s.lead_input.receipts['r-codex-1'].disposition = 'accepted';
+    s.lead_input.receipts['r-codex-1'].turn_state = 'ended';
+    delete s.lead_input.receipts['r-codex-1'].text;
+
+    // 2. paste_possible=true with paste_succeeded=false must NOT finalize as unsent
+    s.lead_input.receipts['r-paste-possible'] = {
+      id: 'r-paste-possible', kind: 'user', initial_intent: 'ordinary', intent: 'ordinary',
+      session_instance: 'inst-1', pane_generation: 1, account: 'default-gpt',
+      text_fingerprint: 'fp', text: 'maybe pasted', disposition: 'pending', permanent: false,
+      paste_possible: true, paste_succeeded: false, enter_attempted: false,
+      turn_id: null, turn_state: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+    };
+    const finPossible = await api(env, 'POST', '/v1/lead-input/wc-t-codex/receipts/r-paste-possible/finalize', {});
+    assert.equal(finPossible.body.disposition, 'pending');
+    delete s.lead_input.receipts['r-paste-possible'];
+
+    // 3. Modal appearing during Enter persistence sends ZERO Enter keys
+    composerState = { focused: true, empty: true };
+    env.tmuxCalls.length = 0;
+    const origPersist = env.instance.persistSessions.bind(env.instance);
+    env.instance.persistSessions = async () => {
+      if (s.lead_input.receipts['r-modal-enter']?.enter_attempted) {
+        composerState = { focused: false, empty: false, pasteIndicator: true };
+      }
+      return origPersist();
+    };
+    const modalRes = await api(env, 'POST', '/v1/lead-input/wc-t-codex/submit', {
+      id: 'r-modal-enter', text: 'blocked by modal', kind: 'user',
+      pane_generation: 1, session_instance: 'inst-1', account: 'default-gpt', intent: 'ordinary',
+    });
+    env.instance.persistSessions = origPersist;
+    assert.equal(modalRes.body.disposition, 'buffered');
+    assert.equal(modalRes.body.reason, 'focus_lost_before_enter');
+    assert.equal(env.tmuxCalls.filter(c => c.args[0] === 'send-keys' && c.args.includes('Enter')).length, 0);
+    delete s.lead_input.receipts['r-modal-enter'];
+
+    // 4. Tmux Enter definite failure without positive no-effect evidence (composer empty) keeps pending
+    composerState = { focused: true, empty: true };
+    env.instance.tmux = (args, opts) => {
+      if (args[0] === 'paste-buffer') composerState = { focused: true, empty: false, pasteIndicator: true, draft: 'uncertain enter' };
+      if (args[0] === 'send-keys' && args.includes('Enter')) composerState = { focused: true, empty: true };
+      return origTmux(args, opts);
+    };
+    env.setEnterFail(true);
+    const enterUncertain = await api(env, 'POST', '/v1/lead-input/wc-t-codex/submit', {
+      id: 'r-enter-uncertain', text: 'uncertain enter', kind: 'user',
+      pane_generation: 1, session_instance: 'inst-1', account: 'default-gpt', intent: 'ordinary',
+    });
+    assert.equal(enterUncertain.body.disposition, 'pending');
+    assert.equal(enterUncertain.body.reason, 'tmux_enter_uncertain');
+  } finally {
+    codex.leadInputComposer = origComposer;
+    codex.leadInputBoundary = origBoundary;
+    codex.leadInputEvidence = origEvidence;
+    codex.leadInputTurn = origTurn;
+    await env.close();
+  }
+});
+
+test('enrolled stop admission: failed/unknown kill and live fatal pane stay 202 pending without cleanup; confirmed stop preserves staged replay', async () => {
+  const root = await makeTemp('lead-enrolled-stop-');
+  const env = await setupService(root);
+  try {
+    const name = 'wc-t-enrolled-stop';
+    const mcpPath = path.join(env.state, 'settings', `${name}.mcp.json`);
+    await write(mcpPath, '{}');
+    const sess = seedLead(env, {
+      name,
+      cli: 'claude',
+      account: 'default-claude',
+      turn_active: true,
+      lead_input: {
+        enrolled: true,
+        active_turn_id: 'turn-1',
+        receipts: {
+          'r-active': {
+            id: 'r-active', kind: 'user', initial_intent: 'ordinary', intent: 'ordinary',
+            disposition: 'accepted', turn_id: 'turn-1', turn_state: 'active',
+            session_instance: 'inst-1', pane_generation: 1, account: 'default-claude',
+          },
+          'r-buf': {
+            id: 'r-buf', kind: 'user', initial_intent: 'ordinary', intent: 'ordinary',
+            disposition: 'buffered', enter_attempted: false, text: 'draft-text',
+            session_instance: 'inst-1', pane_generation: 1, account: 'default-claude',
+          },
+        },
+        pending_candidates: {},
+        prepared_completions: {},
+        retired_candidates: {},
+      },
+    });
+    env.instance.pendingPastes.set(name, 'draft-text');
+    await env.instance.persistSessions();
+
+    // 1. Failed kill-session keeps pane live -> 202 pending, zero cleanup, active receipt & buffered draft untouched
+    const origTmux = env.instance.tmux.bind(env.instance);
+    let killShouldFail = true;
+    env.instance.tmux = (args, opts) => {
+      if (args[0] === 'kill-session' && killShouldFail) {
+        env.tmuxCalls.push({ args, input: opts?.input });
+        return { ok: false, status: 1, stdout: '', stderr: 'kill failed' };
+      }
+      return origTmux(args, opts);
+    };
+    env.setLive(new Set([name]));
+    const failedRes = await api(env, 'DELETE', `/v1/sessions/${name}`);
+    assert.equal(failedRes.status, 202);
+    assert.equal(failedRes.body.pending, true);
+    assert.equal(failedRes.body.state, 'running');
+    assert.deepEqual(env.tmuxCalls.filter(c => c.args[0] === 'kill-session').at(-1).args, ['kill-session', '-t', `=${name}`]);
+    assert.equal(sess.status, 'ready');
+    assert.equal(sess.lead_input.active_turn_id, 'turn-1');
+    assert.equal(sess.lead_input.receipts['r-active'].turn_state, 'active');
+    assert.equal(sess.lead_input.receipts['r-active'].no_completion_due, undefined);
+    assert.equal(sess.lead_input.receipts['r-buf'].disposition, 'buffered');
+    assert.equal(sess.lead_input.receipts['r-buf'].text, 'draft-text');
+    assert.equal(env.instance.pendingPastes.get(name), 'draft-text');
+    await fs.stat(mcpPath);
+
+    // 2. Unknown tmux state (liveTmux() === null) -> 202 pending, zero cleanup
+    env.setLive(null);
+    const unknownRes = await api(env, 'DELETE', `/v1/sessions/${name}`);
+    assert.equal(unknownRes.status, 202);
+    assert.equal(unknownRes.body.pending, true);
+    assert.equal(unknownRes.body.state, 'unknown');
+    assert.equal(sess.status, 'ready');
+    assert.equal(sess.lead_input.receipts['r-active'].turn_state, 'active');
+    assert.equal(sess.lead_input.receipts['r-buf'].disposition, 'buffered');
+    assert.equal(env.instance.pendingPastes.get(name), 'draft-text');
+
+    // 3. Fatal enrolled pane (pre.end_reason) still live -> 202 pending without finalizing receipt or clearing submit state
+    sess.end_reason = 'fatal';
+    env.setLive(new Set([name]));
+    const liveFatalRes = await api(env, 'DELETE', `/v1/sessions/${name}`);
+    assert.equal(liveFatalRes.status, 202);
+    assert.equal(liveFatalRes.body.pending, true);
+    assert.equal(liveFatalRes.body.state, 'running');
+    assert.equal(liveFatalRes.body.end_reason, 'fatal');
+    assert.equal(sess.status, 'ready');
+    assert.equal(sess.lead_input.receipts['r-active'].turn_state, 'active');
+    assert.equal(sess.lead_input.receipts['r-buf'].disposition, 'buffered');
+    assert.equal(env.instance.pendingPastes.get(name), 'draft-text');
+
+    // 3b. Persisted stopped label with still-live pane must NOT finalize during reconcileLostLeadPanes()
+    sess.status = 'stopped';
+    env.setLive(new Set([name]));
+    await env.instance.reconcileLostLeadPanes();
+    assert.equal(sess.lead_input.receipts['r-active'].turn_state, 'active');
+    assert.equal(sess.lead_input.receipts['r-active'].no_completion_due, undefined);
+    assert.equal(sess.lead_input.receipts['r-buf'].disposition, 'buffered');
+    assert.equal(sess.lead_input.receipts['r-buf'].text, 'draft-text');
+    assert.equal(env.instance.pendingPastes.get(name), 'draft-text');
+    // Also verify fresh liveness guard when outer liveTmux() missed the pane but freshLive sees it
+    let liveCalls = 0;
+    const origLiveTmux = env.instance.liveTmux;
+    env.instance.liveTmux = () => (++liveCalls === 1 ? new Set() : new Set([name]));
+    await env.instance.reconcileLostLeadPanes();
+    env.instance.liveTmux = origLiveTmux;
+    assert.equal(sess.lead_input.receipts['r-active'].turn_state, 'active');
+    assert.equal(sess.lead_input.receipts['r-buf'].disposition, 'buffered');
+    sess.status = 'ready';
+
+    // 4. Confirmed stop with staged raw-spooled completion -> preserves matching completion and settles remaining receipt/draft
+    const claude = connectors.machine('claude');
+    const origComp = claude.leadInputCompletion;
+    claude.leadInputCompletion = () => ({ disposition: 'complete', turn_id: 'turn-1' });
+    try {
+      await write(
+        path.join(env.state, 'spool', 'events', `${Date.now()}-stop-replay.json`),
+        JSON.stringify({
+          session: name,
+          type: 'turn-ended',
+          turn_id: 'turn-1',
+          last_assistant_message: 'done',
+        }),
+      );
+      sess.lead_input.receipts['r-unmatched'] = {
+        id: 'r-unmatched', kind: 'user', initial_intent: 'ordinary', intent: 'ordinary',
+        disposition: 'accepted', turn_id: 'turn-2', turn_state: 'active',
+        session_instance: 'inst-1', pane_generation: 1, account: 'default-claude',
+      };
+      killShouldFail = false;
+      const confirmedRes = await api(env, 'DELETE', `/v1/sessions/${name}`);
+      assert.equal(confirmedRes.status, 200);
+      assert.equal(confirmedRes.body.ok, true);
+      assert.equal(confirmedRes.body.end_reason, 'fatal');
+      assert.equal(sess.status, 'stopped');
+      assert.equal(sess.lead_input.receipts['r-active'].turn_state, 'ended');
+      assert.equal(sess.lead_input.receipts['r-active'].completion_applied, true);
+      assert.equal(sess.lead_input.receipts['r-active'].no_completion_due, undefined);
+      assert.equal(sess.lead_input.receipts['r-unmatched'].turn_state, 'ended');
+      assert.equal(sess.lead_input.receipts['r-unmatched'].no_completion_due, true);
+      assert.equal(sess.lead_input.receipts['r-buf'].disposition, 'unsent');
+      assert.equal(env.instance.pendingPastes.has(name), false);
+      await assert.rejects(fs.stat(mcpPath), { code: 'ENOENT' });
+    } finally {
+      claude.leadInputCompletion = origComp;
+    }
+  } finally {
+    await env.close();
+  }
+});
+
+test('R6-B: GET /v1/lead-input/:name/receipts/:id exposes no_completion_due only for accepted ended stop evidence without completion', async () => {
+  const root = await makeTemp('lead-input-ncd-');
+  const env = await setupService(root);
+  try {
+    const transcriptPath = path.join(root, 'claude-ncd.jsonl');
+    await write(transcriptPath, `${JSON.stringify({ type: 'user', uuid: 'turn-ncd-1', message: { content: 'Accepted before stop' } })}\n`);
+    const s = seedLead(env, {
+      cli: 'claude',
+      provider: 'claude',
+      source_transcript: transcriptPath,
+      cli_session_id: 'claude-ncd',
+    });
+    s.lead_input = {
+    enrolled: true,
+    enrollment_id: 'enr-ncd',
+    active_turn_id: null,
+    receipts: {
+      'r-accepted-ended-ncd': {
+        id: 'r-accepted-ended-ncd',
+        kind: 'user',
+        disposition: 'accepted',
+        turn_id: 'turn-ncd-1',
+        turn_state: 'ended',
+        no_completion_due: true,
+        completion: null,
+        session_instance: s.session_instance,
+        pane_generation: 1,
+        account: 'default-claude',
+        reason: 'pane_stopped',
+      },
+      'r-accepted-active-ncd': {
+        id: 'r-accepted-active-ncd',
+        kind: 'user',
+        disposition: 'accepted',
+        turn_id: 'turn-ncd-2',
+        turn_state: 'active',
+        no_completion_due: true,
+        completion: null,
+        session_instance: s.session_instance,
+        pane_generation: 1,
+        account: 'default-claude',
+      },
+      'r-accepted-ended-false': {
+        id: 'r-accepted-ended-false',
+        kind: 'user',
+        disposition: 'accepted',
+        turn_id: 'turn-ncd-3',
+        turn_state: 'ended',
+        no_completion_due: false,
+        completion: null,
+        session_instance: s.session_instance,
+        pane_generation: 1,
+        account: 'default-claude',
+      },
+      'r-accepted-ended-with-completion': {
+        id: 'r-accepted-ended-with-completion',
+        kind: 'user',
+        disposition: 'accepted',
+        turn_id: 'turn-ncd-4',
+        turn_state: 'ended',
+        no_completion_due: true,
+        completion: { type: 'turn-end', delivery_id: 'del-4' },
+        session_instance: s.session_instance,
+        pane_generation: 1,
+        account: 'default-claude',
+      },
+      'r-pending-ncd': {
+        id: 'r-pending-ncd',
+        kind: 'user',
+        disposition: 'pending',
+        turn_id: null,
+        turn_state: null,
+        no_completion_due: true,
+        completion: null,
+        session_instance: s.session_instance,
+        pane_generation: 1,
+        account: 'default-claude',
+      },
+    },
+  };
+    await env.instance.persistSessions();
+
+    const pos = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/r-accepted-ended-ncd`);
+    assert.equal(pos.status, 200);
+    assert.equal(pos.body.disposition, 'accepted');
+    assert.equal(pos.body.turn_state, 'ended');
+    assert.equal(pos.body.no_completion_due, true);
+    assert.equal(pos.body.completion, null);
+
+    env.setPane('Working…\n');
+    const active = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/r-accepted-active-ncd`);
+    env.setPane(readyClaude);
+    assert.equal(active.status, 200);
+    assert.equal(active.body.turn_state, 'active');
+    assert.equal(Object.hasOwn(active.body, 'no_completion_due'), false);
+
+    const falsy = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/r-accepted-ended-false`);
+    assert.equal(falsy.status, 200);
+    assert.equal(Object.hasOwn(falsy.body, 'no_completion_due'), false);
+
+    const withComp = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/r-accepted-ended-with-completion`);
+    assert.equal(withComp.status, 200);
+    assert.deepEqual(withComp.body.completion, { type: 'turn-end', delivery_id: 'del-4' });
+    assert.equal(Object.hasOwn(withComp.body, 'no_completion_due'), false);
+
+    const pending = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/r-pending-ncd`);
+    assert.equal(pending.status, 200);
+    assert.equal(Object.hasOwn(pending.body, 'no_completion_due'), false);
+
+    const absent = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/r-does-not-exist`);
+    assert.equal(absent.status, 200);
+    assert.equal(absent.body.disposition, 'absent');
+    assert.equal(Object.hasOwn(absent.body, 'no_completion_due'), false);
+  } finally {
+    await env.close();
+  }
+});
+
+test('R7-A: persisted stopped/end_reason label must not finalize accepted receipt or buffered draft when exact pane is live or unknown', async () => {
+  const root = await makeTemp('lead-input-r7a-');
+  const env = await setupService(root);
+  try {
+    const s = seedLead(env, {
+      cli: 'claude',
+      provider: 'claude',
+      status: 'stopped',
+      end_reason: 'fatal',
+      turn_active: true,
+    });
+    s.lead_input = {
+      enrolled: true,
+      enrollment_id: 'enr-r7a',
+      active_turn_id: 'turn-r7a',
+      receipts: {
+        'r-accepted': {
+          id: 'r-accepted',
+          kind: 'user',
+          initial_intent: 'ordinary',
+          intent: 'ordinary',
+          disposition: 'accepted',
+          turn_id: 'turn-r7a',
+          turn_state: 'active',
+          session_instance: s.session_instance,
+          pane_generation: 1,
+          account: 'default-claude',
+        },
+        'r-buffered': {
+          id: 'r-buffered',
+          kind: 'user',
+          initial_intent: 'ordinary',
+          intent: 'ordinary',
+          disposition: 'buffered',
+          enter_attempted: false,
+          paste_succeeded: true,
+          text: 'draft still buffered',
+          session_instance: s.session_instance,
+          pane_generation: 1,
+          account: 'default-claude',
+        },
+      },
+    };
+    await env.instance.persistSessions();
+
+    // 1. Exact pane still reported live: retains accepted receipt and buffered draft
+    env.setLive(new Set([s.name]));
+    env.setPane('Claude still processing');
+    const liveLookup = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/r-accepted`);
+    assert.equal(liveLookup.status, 200);
+    assert.equal(liveLookup.body.disposition, 'accepted');
+    assert.equal(liveLookup.body.turn_state, 'active');
+    assert.equal(Object.hasOwn(liveLookup.body, 'no_completion_due'), false);
+
+    const liveFinalize = await api(env, 'POST', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/r-buffered/finalize`, {
+      session_instance: s.session_instance,
+      pane_generation: 1,
+    });
+    assert.equal(liveFinalize.status, 200);
+    assert.equal(liveFinalize.body.disposition, 'buffered');
+
+    await env.instance.reconcileLostLeadPanes();
+    assert.equal(s.lead_input.active_turn_id, 'turn-r7a');
+    assert.equal(s.lead_input.receipts['r-accepted'].turn_state, 'active');
+    assert.equal(s.lead_input.receipts['r-buffered'].disposition, 'buffered');
+
+    // 2. Unknown tmux state (liveTmux() === null): retains accepted receipt and buffered draft
+    env.setLive(null);
+    env.instance.pane = () => { throw new Error('tmux unavailable'); };
+    const unknownLookup = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/r-accepted`);
+    assert.equal(unknownLookup.status, 200);
+    assert.equal(unknownLookup.body.turn_state, 'active');
+
+    const unknownFinalize = await api(env, 'POST', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/r-buffered/finalize`, {
+      session_instance: s.session_instance,
+      pane_generation: 1,
+    });
+    assert.equal(unknownFinalize.status, 200);
+    assert.equal(unknownFinalize.body.disposition, 'buffered');
+
+    await env.instance.reconcileLostLeadPanes();
+    assert.equal(s.lead_input.active_turn_id, 'turn-r7a');
+    assert.equal(s.lead_input.receipts['r-accepted'].turn_state, 'active');
+    assert.equal(s.lead_input.receipts['r-buffered'].disposition, 'buffered');
+
+    // 3. Exact pane definitively gone: finalize closes unsubmitted buffered draft; sweep settles accepted stop with no_completion_due
+    env.setLive(new Set());
+    const goneFinalize = await api(env, 'POST', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/r-buffered/finalize`, {
+      session_instance: s.session_instance,
+      pane_generation: 1,
+    });
+    assert.equal(goneFinalize.status, 200);
+    assert.equal(goneFinalize.body.disposition, 'unsent');
+    assert.equal(goneFinalize.body.reason, 'pane_stopped_unsubmitted');
+
+    const beforeSweepLookup = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/r-accepted`);
+    assert.equal(beforeSweepLookup.status, 200);
+    assert.equal(beforeSweepLookup.body.turn_state, 'active');
+
+    await env.instance.reconcileLostLeadPanes();
+    const afterSweepLookup = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/r-accepted`);
+    assert.equal(afterSweepLookup.status, 200);
+    assert.equal(afterSweepLookup.body.turn_state, 'ended');
+    assert.equal(afterSweepLookup.body.no_completion_due, true);
+  } finally {
+    await env.close();
+  }
+});
+
+test('R7-B: lookup before spontaneous pane-loss sweep preserves no_completion_due across MachineService + Hub restart and settles genuine spooled completion', async () => {
+  const root = await makeTemp('lead-input-r7b-');
+  const { Hub } = require('../../viewer/app/hub.js');
+  const threads = require('../../viewer/app/threads.js');
+  const viewerSessions = require('../../viewer/app/sessions.js');
+  let env = await setupService(root);
+  try {
+    const transcriptPath = path.join(root, 'claude-r7b.jsonl');
+    await write(transcriptPath, `${JSON.stringify({ type: 'user', uuid: 'turn-r7b', message: { content: 'Accepted before pane loss.' } })}\n`);
+    const s = seedLead(env, {
+      cli: 'claude',
+      provider: 'claude',
+      source_transcript: transcriptPath,
+      cli_session_id: 'claude-r7b',
+      turn_active: true,
+    });
+    const receiptId = 'r7b-accepted';
+    s.lead_input = {
+      enrolled: true,
+      enrollment_id: 'enr-r7b',
+      active_turn_id: 'turn-r7b',
+      receipts: {
+        [receiptId]: {
+          id: receiptId,
+          kind: 'user',
+          initial_intent: 'ordinary',
+          intent: 'ordinary',
+          disposition: 'accepted',
+          turn_id: 'turn-r7b',
+          turn_state: 'active',
+          session_instance: s.session_instance,
+          pane_generation: 1,
+          account: 'default-claude',
+          transcript_record: { offset: 0, type: 'user' },
+        },
+      },
+    };
+    await env.instance.persistSessions();
+
+    const hubStateDir = path.join(root, 'hub-state');
+    const threadId = 'thread-r7b';
+    const wireHubCall = (hubInstance, targetEnv) => {
+      hubInstance.call = async (_machine, endpoint, method, body) => {
+        const result = await api(targetEnv, method, endpoint, body, hubHeader);
+        if (result.status >= 400) throw Object.assign(new Error(result.body.error || 'machine error'), { status: result.status });
+        return result.body;
+      };
+    };
+
+    let hub = new Hub({ stateDir: hubStateDir });
+    await hub.state.init();
+    wireHubCall(hub, env);
+    await hub.save({
+      id: threadId,
+      machine: 'hub',
+      project: root,
+      sessions: [{
+        name: s.name,
+        role: 'lead',
+        provider: 'claude',
+        cli: 'claude',
+        account: 'default-claude',
+        live: true,
+        ready: true,
+        turn_ended: false,
+        pane_generation: 1,
+        session_instance: s.session_instance,
+        lead_input_enrolled: true,
+        active_completion_hold: {
+          submit_id: receiptId,
+          turn_id: 'turn-r7b',
+          session: s.name,
+          pane_generation: 1,
+          session_instance: s.session_instance,
+        },
+        queue: [],
+      }],
+      cards: [],
+      sent: [{ to: s.name, submit_id: receiptId, queue_id: 'q-r7b', text: 'Accepted before pane loss.' }],
+      queues: {},
+    });
+
+    // Spontaneous pane loss without DELETE, followed by direct receipt lookup BEFORE sweep
+    env.setLive(new Set());
+    env.instance.pane = () => { throw new Error('pane gone'); };
+    const beforeSweep = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/${receiptId}`);
+    assert.equal(beforeSweep.status, 200);
+    assert.equal(beforeSweep.body.turn_state, 'active');
+    assert.equal(Object.hasOwn(beforeSweep.body, 'no_completion_due'), false);
+
+    // Restart both MachineService (init runs reconcileLostLeadPanes) and Hub, then run retryQueues + archive
+    await env.close();
+    const listen2 = await port();
+    const restarted = new MachineService({
+      win: noWsl,
+      stateDir: env.state,
+      host: '127.0.0.1',
+      port: listen2,
+      pasteSettleMs: 0,
+      submitVerifyTimeoutMs: 20,
+      submitVerifyPollMs: 5,
+    });
+    restarted.liveTmux = () => new Set();
+    restarted.pane = () => { throw new Error('pane gone'); };
+    restarted.tmux = () => ({ ok: true, status: 0, stdout: '', stderr: '' });
+    await restarted.listen();
+    env = {
+      instance: restarted,
+      state: env.state,
+      base: `http://127.0.0.1:${listen2}`,
+      close: () => new Promise(resolve => restarted.server.close(resolve)),
+    };
+
+    hub = new Hub({ stateDir: hubStateDir });
+    await hub.state.init();
+    wireHubCall(hub, env);
+    await viewerSessions.retryQueues(hub);
+
+    const afterSweep = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/${receiptId}`);
+    assert.equal(afterSweep.status, 200);
+    assert.equal(afterSweep.body.turn_state, 'ended');
+    assert.equal(afterSweep.body.no_completion_due, true);
+
+    const savedThread = await hub.thread(threadId);
+    assert.equal(savedThread.sessions[0].active_completion_hold, undefined);
+
+    await hub.withThread(threadId, () => threads.archive(hub, threadId));
+    assert.equal((await hub.thread(threadId)).archived, true);
+
+    // Also verify genuine spooled completion on pane loss is prepared instead of inventing no_completion_due
+    const s2 = seedLead(env, {
+      name: 'wc-r7b-spooled',
+      cli: 'claude',
+      provider: 'claude',
+      source_transcript: transcriptPath,
+      cli_session_id: 'claude-r7b-2',
+      turn_active: true,
+    });
+    s2.lead_input = {
+      enrolled: true,
+      enrollment_id: 'enr-r7b-2',
+      active_turn_id: 'turn-spooled',
+      receipts: {
+        'r-spooled': {
+          id: 'r-spooled',
+          kind: 'user',
+          initial_intent: 'ordinary',
+          intent: 'ordinary',
+          disposition: 'accepted',
+          turn_id: 'turn-spooled',
+          turn_state: 'active',
+          session_instance: s2.session_instance,
+          pane_generation: 1,
+          account: 'default-claude',
+        },
+      },
+    };
+    await env.instance.persistSessions();
+    const claude = connectors.machine('claude');
+    const origComp = claude.leadInputCompletion;
+    claude.leadInputCompletion = () => ({ disposition: 'complete', turn_id: 'turn-spooled' });
+    try {
+      await write(
+        path.join(env.state, 'spool', 'events', `${Date.now()}-r7b-spooled.json`),
+        JSON.stringify({ session: s2.name, type: 'turn-ended', turn_id: 'turn-spooled', last_assistant_message: 'done' }),
+      );
+      const beforeSpooledSweep = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s2.name)}/receipts/r-spooled`);
+      assert.equal(beforeSpooledSweep.status, 200);
+      assert.equal(beforeSpooledSweep.body.turn_state, 'active');
+
+      await env.instance.reconcileLostLeadPanes();
+      const afterSpooledSweep = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s2.name)}/receipts/r-spooled`);
+      assert.equal(afterSpooledSweep.status, 200);
+      assert.equal(afterSpooledSweep.body.turn_state, 'ended');
+      assert.equal(afterSpooledSweep.body.completion?.type, 'turn-ended');
+      assert.equal(Object.hasOwn(afterSpooledSweep.body, 'no_completion_due'), false);
+    } finally {
+      claude.leadInputCompletion = origComp;
+    }
+  } finally {
+    await env.close();
+  }
+});

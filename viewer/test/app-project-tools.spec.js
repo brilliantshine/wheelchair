@@ -1085,6 +1085,7 @@ test('cancel discards the form switch choice but keeps the card switch change', 
 test('rename and delete update the saved windows list; marks on hidden entries are kept', async ({ page }) => {
   const calls = await open(page, { read: winRead({ windows: ['loc', 'web', 'gone'] }) });
   await expect(sw(page, 'loc')).toBeChecked();
+  await expect(line(page, 'loc')).toContainText('Reachable on Windows');
   await tool(page, 'loc').getByRole('button', { name: 'Edit loc' }).click();
   await page.getByLabel('Name', { exact: true }).fill('renamed');
   await page.getByRole('button', { name: 'Keep changes' }).click();

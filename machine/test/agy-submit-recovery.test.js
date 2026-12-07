@@ -241,3 +241,107 @@ test('duplicate replays evidence only for the same id and text', async () => {
   fs.appendFileSync(late.transcript, userRow('go ahead'));
   assert.deepEqual(await late.service.submit('wc-test', 'go ahead', { submitId: 'late' }), { ok: true, duplicate: true });
 });
+
+test('agy leadInputComposer and observeTerminalState cover idle, draft, pasteIndicator, and permission prompt', async () => {
+  const connectors = require('../../connectors');
+  const agy = connectors.machine('agy');
+  const permPane = fixture('permission-prompt');
+
+  const idleComp = agy.leadInputComposer({}, idle);
+  assert.deepEqual(idleComp, { focused: true, empty: true });
+  const idleObs = agy.observeTerminalState({}, idle);
+  assert.equal(idleObs.focus, 'composer');
+  assert.equal(idleObs.composer.idle_footer, true);
+
+  const draftComp = agy.leadInputComposer({}, pending);
+  assert.equal(draftComp.focused, true);
+  assert.equal(draftComp.empty, false);
+  assert.equal(typeof draftComp.draft, 'string');
+  assert.ok(draftComp.draft.length > 0);
+
+  const pastedPane = pending.replace('> Reply with the single word ok.', '> [Pasted 12 lines]');
+  const pasteComp = agy.leadInputComposer({}, pastedPane);
+  assert.equal(pasteComp.empty, false);
+  assert.equal(pasteComp.pasteIndicator, true);
+  assert.equal('draft' in pasteComp, false);
+
+  const permObs = agy.observeTerminalState({}, permPane);
+  assert.equal(permObs.focus, 'prompt');
+  assert.equal(permObs.prompt.recognized, true);
+  assert.equal(permObs.prompt.scope, 'permission_prompt');
+  assert.equal(permObs.prompt.action_visible, true);
+  assert.ok(permObs.prompt.action);
+  assert.equal(Number.isInteger(permObs.prompt.action_line) && permObs.prompt.action_line >= 0, true);
+  assert.ok(Array.isArray(permObs.prompt.action_keys) && permObs.prompt.action_keys.includes('Enter'));
+});
+
+test('agy leadInputBoundary, leadInputEvidence (with text_fingerprint), leadInputTurn, and leadInputCompletion', async () => {
+  const crypto = require('node:crypto');
+  const connectors = require('../../connectors');
+  const agy = connectors.machine('agy');
+  const root = await makeTemp('agy-contract-');
+  const transcript = path.join(root, 'agy.jsonl');
+  const promptText = 'implement step 1';
+  const wrapped = `<USER_REQUEST>\n${promptText}\n</USER_REQUEST>`;
+  fs.writeFileSync(transcript, [
+    JSON.stringify({ type: 'USER_INPUT', content: wrapped, step_index: 1, created_at: '2026-12-06T00:00:00Z' }),
+    JSON.stringify({ type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'read_file' }] }),
+  ].join('\n') + '\n');
+
+  const session = { name: 'wc-agy', cli: 'agy', source_transcript: transcript, agy_conversation_id: 'conv-1', account: 'acct-a' };
+  assert.equal(agy.leadInputBoundary({ name: 'wc-agy' }), null);
+  const boundary = agy.leadInputBoundary(session);
+  assert.equal(boundary.cli, 'agy');
+  assert.equal(boundary.conversation_id, 'conv-1');
+
+  const fp = crypto.createHash('sha256').update(promptText).digest('hex');
+  const boundary0 = { ...boundary, offset: 0 };
+  const evActive = agy.leadInputEvidence(session, { text_fingerprint: fp, boundary: boundary0 }, working);
+  assert.equal(evActive.disposition, 'accepted');
+  assert.equal(evActive.turn_state, 'active');
+
+  const turnActive = agy.leadInputTurn(session, working, { turn_id: evActive.turn_id, offset: 0 });
+  assert.equal(turnActive.turn_state, 'active');
+
+  fs.appendFileSync(transcript, JSON.stringify({ type: 'PLANNER_RESPONSE', status: 'DONE', input_tokens: 100, cache_read_tokens: 50 }) + '\n');
+  const evEnded = agy.leadInputEvidence(session, { text: promptText, boundary: boundary0 }, idle);
+  assert.equal(evEnded.disposition, 'accepted');
+  assert.equal(evEnded.turn_state, 'ended');
+  const turnEnded = agy.leadInputTurn(session, idle, { turn_id: evEnded.turn_id, offset: 0 });
+  assert.equal(turnEnded.turn_state, 'ended');
+
+  const stat = fs.statSync(transcript);
+  const srcEvidence = {
+    observed_at: '2026-12-06T00:00:01.000Z',
+    provider: 'agy',
+    session: 'wc-agy',
+    account: 'acct-a',
+    provider_ids: { conversation_id: 'conv-1' },
+    transcript: { path: transcript, dev: stat.dev, ino: stat.ino, size: stat.size, complete_offset: stat.size, last_user_offset: 0 },
+  };
+  const hookCont = {
+    ...agy.hookEvent({ hookEventName: 'Stop', conversationId: 'conv-1', transcriptPath: transcript, lastUserInput: promptText, continuationActive: true }),
+    source_evidence: srcEvidence,
+  };
+  assert.equal(agy.leadInputCompletion(session, hookCont, { turn_id: evEnded.turn_id }, working).disposition, 'continued');
+  assert.equal(agy.leadInputCompletion(session, agy.hookEvent({ hookEventName: 'Stop', conversationId: 'conv-1', transcriptPath: transcript }), { turn_id: evEnded.turn_id }, working).disposition, 'pending');
+
+  const hookLimit = {
+    ...agy.hookEvent({ hookEventName: 'Stop', conversationId: 'conv-2', transcriptPath: transcript, lastUserInput: '[wc:role] Role: worker\n' + promptText, terminationReason: 'error', error: 'rate limit 429' }),
+    source_evidence: { ...srcEvidence, account: undefined, session: 'wc-fresh', provider_ids: { conversation_id: 'conv-2' } },
+  };
+  assert.equal(hookLimit.type, 'limit-hit');
+  assert.equal(hookLimit.conversation_id, 'conv-2');
+  assert.equal(hookLimit.agy_transcript, transcript);
+  const nonRoleStop = {
+    ...agy.hookEvent({ hookEventName: 'Stop', conversationId: 'conv-other', transcriptPath: transcript, lastUserInput: 'unrelated prompt', terminationReason: 'error', error: 'rate limit 429' }),
+    source_evidence: { ...srcEvidence, account: undefined, session: 'wc-fresh', provider_ids: { conversation_id: 'conv-other' } },
+  };
+  const freshSession = { name: 'wc-fresh' };
+  assert.equal(agy.leadInputCompletion(freshSession, nonRoleStop, { turn_id: 't-other' }, idle).disposition, 'pending');
+  assert.equal(freshSession.agy_conversation_id, undefined);
+  const compLimit = agy.leadInputCompletion(freshSession, hookLimit, { turn_id: 't-limit' }, idle);
+  assert.equal(compLimit.disposition, 'terminal');
+  assert.equal(freshSession.agy_conversation_id, 'conv-2');
+  assert.equal(freshSession.source_transcript, transcript);
+});

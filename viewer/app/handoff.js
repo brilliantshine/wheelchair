@@ -143,6 +143,8 @@ function quietReason(hub, thread) {
   if ((thread.cards || []).some((card) => card.kind === 'command' && ['waiting', 'starting', 'running'].includes(card.state))) return 'A command is waiting';
   if ((thread.cards || []).some((card) => card.kind === 'sudo' && ['waiting', 'running'].includes(card.state))) return 'A root command is waiting';
   if (require('./private-secrets.js').hasUnresolvedRequest(thread)) return 'The lead is busy';
+  const deliveryBlock = require('./lead-input.js').handoffBlockReason(thread);
+  if (deliveryBlock) return deliveryBlock;
   if ((thread.cards || []).some((card) => card.kind === 'reach' && !card.answered && !card.retracted_at)) return 'A request to talk to another project is waiting';
   if ((hub.uploadsInFlight?.get(thread.id) || 0) > 0) return 'A file is still uploading';
   return null;

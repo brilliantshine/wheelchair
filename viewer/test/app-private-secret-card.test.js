@@ -11,7 +11,6 @@ const { Hub } = require('../app/hub.js');
 const handoff = require('../app/handoff.js');
 const privateSecrets = require('../app/private-secrets.js');
 const { api, card, close, event, machinePost, setup, thread } = require('./helpers/app.js');
-const { freePort } = require('./helpers/server.js');
 const { makeDir } = require('./helpers/server.js');
 
 const TOOL_ID = '11111111-1111-4111-8111-111111111111';
@@ -185,24 +184,27 @@ async function withPrivateContext(work, opts = {}) {
 
   const server = makeFrontServer('hub');
   const remoteServer = makeFrontServer('tool-box');
-  const port = await freePort();
-  const remotePort = await freePort();
-  await Promise.all([
-    new Promise((resolve) => server.listen(port, '127.0.0.1', resolve)),
-    new Promise((resolve) => remoteServer.listen(remotePort, '127.0.0.1', resolve)),
-  ]);
-  await fs.writeFile(path.join(context.state, 'machines.json'), JSON.stringify({
-    hub: { name: 'hub', address: '127.0.0.1', port, secret: context.machine.secret },
-    'tool-box': { name: 'tool-box', address: '127.0.0.1', port: remotePort, secret: context.machine.secret },
-  }));
-  context.broker = broker;
-  context.frontPort = port;
-  context.remotePort = remotePort;
-  context.hub = new Hub({ stateDir: context.state });
+  const listen = (front) => new Promise((resolve, reject) => {
+    front.once('error', reject);
+    front.listen(0, '127.0.0.1', () => {
+      front.off('error', reject);
+      resolve(front.address().port);
+    });
+  });
   try {
+    const port = await listen(server);
+    const remotePort = await listen(remoteServer);
+    await fs.writeFile(path.join(context.state, 'machines.json'), JSON.stringify({
+      hub: { name: 'hub', address: '127.0.0.1', port, secret: context.machine.secret },
+      'tool-box': { name: 'tool-box', address: '127.0.0.1', port: remotePort, secret: context.machine.secret },
+    }));
+    context.broker = broker;
+    context.frontPort = port;
+    context.remotePort = remotePort;
+    context.hub = new Hub({ stateDir: context.state });
     return await work(context);
   } finally {
-    await context.hub.close();
+    await context.hub?.close();
     server.closeAllConnections?.();
     remoteServer.closeAllConnections?.();
     await Promise.all([
@@ -447,7 +449,7 @@ test('§3.5 original-broker identity check, push endpoint removed, outage past d
     assert.ok(context.broker.deliveries.some((s) => s.text.includes('supply unconfirmed')));
 
     // Delayed definitive outcome from original authenticated broker via bounded re-check
-    await event(context, t.id, lead.name, 'turn_end');
+    await event(context, t.id, lead.name, 'turn-ended');
     await context.hub.withThread(t.id, async () => {
       const th = await context.hub.thread(t.id);
       const l = th.sessions.find((s) => s.name === lead.name);
@@ -787,6 +789,7 @@ test('§3.7 Round 14 + HTTP handoff: older/same-head open, export/advance blocke
       await context.hub.save(th);
     });
     await context.hub.deliver(await context.hub.thread(t.id), newLeadName);
+    await event(context, t.id, newLeadName, 'turn-ended');
     // Simulate crash before queue removal saved -> replay same entry
     await context.hub.withThread(t.id, async () => {
       const th = await context.hub.thread(t.id);

@@ -8,6 +8,7 @@ const { PROVIDERS } = require('./providers.js');
 const connectors = require('../../connectors');
 const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
 const settingsStore = require('./settings.js');
+const leadInput = require('./lead-input.js');
 
 const START_TIMEOUT_MS = 60_000;
 const HISTORY_MAX = 20;
@@ -86,12 +87,19 @@ async function canAcceptHeldInput(hub, thread) {
 }
 
 function isSendNowBlocked(thread, lead) {
+  const leadInput = require('./lead-input.js');
+  const hasRestartContextTurn = Boolean(
+    lead?.active_completion_hold?.is_restart_context === true
+    || Object.values(lead?.active_turns || {}).some((t) => t?.is_restart_context === true),
+  );
   return Boolean(
     isPending(thread)
     || lead?.restart_hold
     || lead?.retain_queue
     || Number.isInteger(lead?.awaiting_turn_end_seq)
-    || (lead?.queue || []).some((entry) => entry.restart_context === true),
+    || hasRestartContextTurn
+    || (lead?.queue || []).some((entry) => entry.restart_context === true)
+    || leadInput.hasUnresolvedOtherLead(thread, lead?.name),
   );
 }
 
@@ -122,13 +130,14 @@ function isEndedRestartIdentity(thread, sessionName) {
   return Boolean(sessionName && thread?._ended_restart_identities?.includes(sessionName));
 }
 
-function closeSessionHolds(thread, sessionName, now = new Date().toISOString()) {
+function closeSessionHolds(thread, sessionName, { replaced = false, now = new Date().toISOString() } = {}) {
   if (!sessionName) return;
   const existing = thread._ended_restart_identities || [];
   if (!existing.includes(sessionName)) {
     thread._ended_restart_identities = [...existing, sessionName].slice(-ENDED_IDENTITIES_MAX);
   }
   const target = (thread.sessions || []).find((s) => s.name === sessionName);
+  if (!replaced && leadInput.hasInheritedPermissionHold(thread, target)) return;
   if (target) {
     target.permission_open = false;
     target.needs_open = false;
@@ -150,6 +159,18 @@ function closeSessionHolds(thread, sessionName, now = new Date().toISOString()) 
       card.resolved_by = 'app';
     }
   }
+}
+
+function settleReplacedPermissionHolds(thread, replacement) {
+  if (!hasLaunchEvidence(replacement) || replacement.restart_hold) return false;
+  let changed = false;
+  for (const session of thread.sessions || []) {
+    if (session.live || session === replacement || !isEndedRestartIdentity(thread, session.name)
+      || !leadInput.hasInheritedPermissionHold(thread, session)) continue;
+    closeSessionHolds(thread, session.name, { replaced: true });
+    changed = true;
+  }
+  return changed;
 }
 
 function settleAttempt(thread, op, { state, error, replacement, recovery }) {
@@ -305,8 +326,30 @@ async function sweepAndReserveReplacement(hub, thread, op) {
   }
   replacement.local_run_id ||= thread.local_run_id;
   await require('./follow-through.js').settleOutgoing(hub, thread);
-  threads.migrateEndedLeadQueues(hub, thread, replacement);
+  migrateWithUnresolvedPreserved(hub, thread, replacement);
   return replacement;
+}
+
+function migrateWithUnresolvedPreserved(hub, thread, replacement) {
+  const leadInput = require('./lead-input.js');
+  const threads = require('./threads.js');
+  const preserved = [];
+  for (const session of thread.sessions || []) {
+    if (session.role !== 'lead' || session.live || session.name === replacement.name
+      || leadInput.hasInheritedPermissionHold(thread, session)) continue;
+    const raw = (session.queue?.length ? session.queue : thread.queues?.[session.name]) || [];
+    const unresolved = raw.filter((entry) => leadInput.shouldPreserveOnEndedLead(entry, session));
+    if (unresolved.length) preserved.push({ session, unresolved });
+  }
+  threads.migrateEndedLeadQueues(hub, thread, replacement);
+  thread.queues ||= {};
+  for (const { session, unresolved } of preserved) {
+    const unresolvedIds = new Set(unresolved.map((e) => e.id || e.submit_id));
+    replacement.queue = (replacement.queue || []).filter((e) => !unresolvedIds.has(e.id || e.submit_id));
+    session.queue = unresolved;
+    thread.queues[session.name] = unresolved;
+  }
+  thread.queues[replacement.name] = replacement.queue;
 }
 
 function hasLaunchEvidenceRecord(op) {
@@ -413,7 +456,8 @@ function applySafeAdoption(hub, thread, op, receipt, sessions) {
     replacement.owes_reply = true;
   }
 
-  require('./threads.js').migrateEndedLeadQueues(hub, thread, replacement);
+  settleReplacedPermissionHolds(thread, replacement);
+  migrateWithUnresolvedPreserved(hub, thread, replacement);
   sessions.adoptLeadReceipt(thread, 'lead', safe);
   sessions.applyProjectTools(thread, safe);
   sessions.refreshProjectTools(thread);
@@ -1018,6 +1062,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
           outgoing.live = false;
           if (outgoing.internal_agents?.length) require('./internal-agents.js').markRecovered(outgoing, outgoing.ended_at);
           outgoing.status = 'stopped';
+          require('./lead-input.js').retireStoppedLegacyHold(outgoing, thread);
           outgoing.compacting = false;
           delete outgoing.compacting_since;
           delete outgoing.restart_hold;
@@ -1639,6 +1684,7 @@ module.exports = {
   isEligibleLead,
   isEndedRestartIdentity,
   closeSessionHolds,
+  settleReplacedPermissionHolds,
   startOrReplay,
   reconcileThread,
   reconcilePending,

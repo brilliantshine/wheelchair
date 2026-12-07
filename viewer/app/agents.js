@@ -3,9 +3,10 @@
 const path = require('node:path');
 const { currentStatus } = require('./views.js');
 const { collectNeeds, resolveThreadStatus } = require('./status.js');
-const { publicSession } = require('./sessions.js');
+const { publicSession, exactStopped } = require('./sessions.js');
 const { publicSteps } = require('./follow-through-publication.js');
 const internalAgents = require('./internal-agents.js');
+const { hasInheritedPermissionHold } = require('./lead-input.js');
 const { briefFallbackTitle, isValidBriefRef } = require('./session-briefs.js');
 const liveRestart = require('./live-restart.js');
 const { POLLING_FACTS } = require('./polling.js');
@@ -174,17 +175,45 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
 }
 
 async function agents(hub) {
-  const threads = await require('./assistant.js').visible(hub, await hub.pollingThreads());
+  const allThreads = await hub.pollingThreads();
+  const threads = await require('./assistant.js').visible(hub, allThreads);
+  const settings = typeof hub.state?.settings === 'function' ? await require('./settings.js').load(hub) : {};
   const stages = Object.fromEntries(await Promise.all(threads.map(async (thread) => [thread.id, resolveThreadStatus(thread, thread.slug ? await currentStatus(hub, thread, { list: true }) : null).key])));
-  const leads = buildAgents(threads, stages, typeof hub.state?.settings === 'function' ? (await require('./settings.js').load(hub)).accounts || [] : [], { hub });
+  const leads = buildAgents(threads, stages, settings.accounts || [], { hub });
   const registry = await hub.machines();
   const hubEntry = await hub.state.resolveMachine(registry, 'hub');
+  const listings = new Map();
   const machines = await Promise.all(Object.entries(registry).map(async ([machine, entry]) => {
     let reachable = true;
-    try { await hub.call(machine, '/v1/sessions', 'GET'); } catch { reachable = false; }
+    try { listings.set(entry, await hub.call(machine, '/v1/sessions', 'GET')); } catch { reachable = false; }
     return { machine, reachable, last_seen: hub.machineSeen(machine), hub: !!hubEntry && entry === hubEntry };
   }));
-  return { leads, machines };
+  const stopChecks = await Promise.all(allThreads.map(async (summary) => {
+    let thread = summary;
+    if (thread.archived || !(thread.assistant && settings.assistant === 'off'
+      || thread.project_lead && settings.project_leads === 'off')) return null;
+    if (summary[require('./polling.js').POLLING_FACTS]) {
+      if (!summary[require('./polling.js').POLLING_FACTS].leadStopCheck) return null;
+      thread = await hub.threadSnapshot(summary.id).catch(() => null);
+      if (!thread || thread.archived) return null;
+    }
+    const leadSessions = (thread.sessions || []).filter((session) => session.role === 'lead');
+    const lead = leadSessions.at(-1);
+    if (!lead) return null;
+    const affected = leadSessions.filter((session) => session === lead || session.live || hasInheritedPermissionHold(thread, session));
+    const hasRecovery = affected.some((session) =>
+      session.queue?.length || thread.queues?.[session.name]?.length
+      || (session._permission_stop_requested && hasInheritedPermissionHold(thread, session)));
+    if (!hasRecovery) return null;
+    const entry = await hub.state.resolveMachine(registry, thread.machine);
+    return {
+      name: thread.assistant ? 'Personal assistant' : `Project lead for ${path.basename(thread.project || '')}`,
+      machine: thread.machine,
+      confirmed: affected.every((session) => session.live === false && exactStopped(listings.get(entry), session.name)),
+    };
+  }));
+  const stop_checks = stopChecks.filter(Boolean);
+  return { leads, machines, ...(stop_checks.length ? { stop_checks } : {}) };
 }
 
 module.exports = { activity, buildAgents, agents, displayTitle };

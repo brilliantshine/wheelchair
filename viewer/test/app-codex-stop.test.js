@@ -271,6 +271,7 @@ for (const [source, show] of [['user', 'replies'], ['result', 'private']]) test(
   await hub.save(thread);
   const texts = [];
   hub.call = async (machine, url, method, body) => {
+    if (url.startsWith('/v1/lead-input/')) throw Object.assign(new Error('not found'), { status: 404 });
     texts.push({ url, body });
     if (texts.length === 1) throw new Error('lost reply after acceptance');
     return { ok: true, duplicate: true, hook_transport: 'structured-stop', generation: 'accepted-turn',
@@ -292,15 +293,17 @@ for (const [source, show] of [['user', 'replies'], ['result', 'private']]) test(
   restarted.call = async (machine, url, method, body) => {
     if (url.endsWith('/recover')) {
       recovering.push(body);
+      if (body.generation === 'next') return { completion: null };
       return { completion: completion({ generation: 'accepted-turn', recovered: true,
         quota_interrupted: true, reading, submission: { id: texts[0].body.submit_id, state: 'aborted' } }) };
     }
+    if (url.startsWith('/v1/lead-input/')) throw Object.assign(new Error('not found'), { status: 404 });
     if (url.endsWith('/submit')) { submitting.push(body); return { ok: true, generation: 'next' }; }
     throw new Error('unexpected machine call ' + url);
   };
   await sessions.retryQueues(restarted);
   await sessions.retryQueues(restarted);
-  assert.deepEqual(recovering, [{ generation: 'accepted-turn' }]);
+  assert.deepEqual(recovering, [{ generation: 'accepted-turn' }, { generation: 'next' }]);
   const continued = submitting.map(item => splitFollowTrailer(item.text));
   assert.deepEqual(continued.map(item => item.text), ['Continue.']);
   // The `Continue.` itself is never shown; its output keeps the interrupted turn's visibility.
@@ -335,6 +338,7 @@ test('a retried receipt already settled by Stop does not block the next direct c
     await hub.save(thread);
     const calls = [];
     hub.call = async (_, route, method, body) => {
+      if (route.startsWith('/v1/lead-input/')) throw Object.assign(new Error('not found'), { status: 404 });
       calls.push(body);
       if (calls.length === 1) throw new Error('reply lost after paste');
       return { ok: true, duplicate: true, hook_transport: 'structured-stop', generation,

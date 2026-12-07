@@ -345,7 +345,7 @@ async function createHarness(options = {}) {
   let server;
   try {
     machine = await spawnMachine();
-    machineProxy = await startProxy(machine.config.port);
+    machineProxy = await startProxy(machine.config.port, null, { legacyLeadInput404: options.legacyManagedCodex !== false });
     await writeMachinesFile(machineProxy.port);
     server = await spawnHub();
   } catch (error) {
@@ -544,7 +544,7 @@ async function sendUserMessage(h, threadId, text) {
   return res.body;
 }
 
-async function startProxy(initialTargetPort, initialIntercept = null) {
+async function startProxy(initialTargetPort, initialIntercept = null, { legacyLeadInput404 = false } = {}) {
   const port = await freePort();
   const calls = [];
   let currentTargetPort = initialTargetPort;
@@ -556,6 +556,12 @@ async function startProxy(initialTargetPort, initialIntercept = null) {
     let parsedBody = null;
     try { parsedBody = rawBody.length ? JSON.parse(rawBody.toString('utf8')) : null; } catch {}
     calls.push({ method: req.method, path: req.url, body: parsedBody });
+
+    if (legacyLeadInput404 && req.url && req.url.startsWith('/v1/lead-input')) {
+      res.writeHead(404, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'not found' }));
+      return;
+    }
 
     const forward = () => new Promise((resolve) => {
       const upstream = http.request({
@@ -929,7 +935,10 @@ test('case 3: recovery progresses while hub thread lock is held and finishes wit
     await sendUserMessage(h, threadId, 'Lock test turn');
     await waitFor(() => Boolean(h.machine.sessions[leadName]?.managed_turn?.generation), { label: 'enrolled' });
 
-    // Queue a report so hub retryQueues holds hub.withThread while calling /v1/managed-turns/:name/recover
+    // Queue the report before arming the /recover gate so its own hook relay does not block on the held thread lock.
+    await saveReviewerResult(h, leadName, 'att-c3', 'C3_QUEUED_REPORT');
+
+    // Now hub retryQueues holds hub.withThread while calling /v1/managed-turns/:name/recover
     let releaseRecover = () => {};
     let recoverIntercepted = false;
     const recoverGate = new Promise((resolve) => { releaseRecover = resolve; });
@@ -951,7 +960,6 @@ test('case 3: recovery progresses while hub thread lock is held and finishes wit
         return false;
       });
 
-      await saveReviewerResult(h, leadName, 'att-c3', 'C3_QUEUED_REPORT');
       await waitFor(() => recoverIntercepted, { label: 'hub holds the thread lock on recovery request' });
 
       const stepId = 'synthetic-step-c3';
@@ -1395,6 +1403,446 @@ test('case 9: rejected pane and rollout observations expose metadata only withou
     const list = await h.api('/threads');
     assertNoMarkers(detail.body, [PANE_MARKER, ROLLOUT_MARKER]);
     assertNoMarkers(list.body, [PANE_MARKER, ROLLOUT_MARKER]);
+  } finally {
+    await h.close();
+  }
+});
+
+
+test('case 10: real MachineService /v1/lead-input wire: enrollment_id, rollout-backed receipt settlement, lost reply, and finalized unsent fence', { timeout: 30000 }, async () => {
+  const h = await createHarness({
+    legacyManagedCodex: false,
+    serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '50' },
+  });
+  try {
+    const { threadId, leadName, rollout } = await startBoundCodexThread(h);
+
+    // Send first user message -> Hub negotiates enrollment with enrollment_id and dispatches via /v1/lead-input/:name/submit
+    await sendUserMessage(h, threadId, 'Real machine enrolled turn 1');
+    await waitFor(() => Boolean(h.machine.sessions[leadName]?.lead_input?.enrolled), { label: 'machine lead_input enrolled' });
+    assert.ok(h.machine.sessions[leadName].lead_input.enrollment_id, 'machine persisted enrollment_id');
+
+    await waitFor(() => pastedPayloads(h, 'Real machine enrolled turn 1').length === 1, { label: 'enrolled paste once' });
+    const receipts = h.machine.sessions[leadName].lead_input.receipts || {};
+    const firstId = Object.keys(receipts)[0];
+    assert.ok(firstId, 'receipt recorded on real machine');
+
+    // Provide rollout evidence so machine settles receipt as accepted + ended
+    appendRollout(rollout, [
+      taskStartedRow('turn-real-1'),
+      userMessageRow('turn-real-1', lastPastedText(h, 'Real machine enrolled turn 1')),
+      taskCompleteRow('turn-real-1'),
+    ]);
+
+    await h.api(`/sessions/${leadName}/hooks`, { method: 'GET' }).catch(() => {});
+    // Trigger receipt reconciliation via machine GET /v1/lead-input/:name/receipts/:id
+    const recRes = await fetch(`http://127.0.0.1:${h.machine.config.port}/v1/lead-input/${leadName}/receipts/${firstId}`, {
+      headers: { 'x-wheelchair-machine-secret': h.secret },
+    });
+    assert.equal(recRes.status, 200);
+    const recBody = await recRes.json();
+    assert.equal(recBody.disposition, 'accepted');
+    assert.equal(recBody.turn_state, 'ended');
+
+    // Verify finalize on an absent receipt returns permanent:true fence, not a payload refusal
+    const absentId = crypto.randomUUID();
+    const finRes = await fetch(`http://127.0.0.1:${h.machine.config.port}/v1/lead-input/${leadName}/receipts/${absentId}/finalize`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': h.secret },
+      body: JSON.stringify({}),
+    });
+    assert.equal(finRes.status, 200);
+    const finBody = await finRes.json();
+    assert.equal(finBody.disposition, 'unsent');
+    assert.equal(finBody.permanent, true);
+    assert.equal(finBody.reason, 'finalized_absent');
+  } finally {
+    await h.close();
+  }
+});
+
+for (const outcome of ['active', 'ended', 'replacement']) {
+  const endBeforeRestart = outcome !== 'active';
+  const replaceLead = outcome === 'replacement';
+  test(`enrolled machine and hub restart after lost initial and report acknowledgments (${outcome})`, { timeout: 60_000 }, async () => {
+    const h = await createHarness({ legacyManagedCodex: false, serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } });
+    try {
+      const { threadId, leadName, codexThreadId, rollout } = await startBoundCodexThread(h);
+      const initial = 'First receipt-backed user input';
+      const reportOne = 'Receipt-backed reviewer report A';
+      const reportTwo = 'Receipt-backed reviewer report B';
+      const actualInputs = [];
+      const actualPastes = [];
+      let recipient = leadName;
+      let recipientRollout = rollout;
+      let recipientThreadId = codexThreadId;
+      const bufferText = new Map();
+      let draft = null;
+      const enterCount = (name) => h.tmuxCalls.filter(({ args }) =>
+        args[0] === 'send-keys' && args[args.indexOf('-t') + 1] === name && args.at(-1) === 'Enter').length;
+      const initialEnterCount = enterCount(leadName);
+      let replacementEnterCount;
+      h.setTmuxHandler((args, opts) => {
+        const buffer = args[args.indexOf('-b') + 1];
+        const target = args[args.indexOf('-t') + 1];
+        const ok = { ok: true, status: 0, stdout: '', stderr: '' };
+        if (args[0] === 'load-buffer') bufferText.set(buffer, opts?.input);
+        if (target !== recipient) return undefined;
+        if (args[0] === 'paste-buffer') {
+          draft = bufferText.get(buffer);
+          assert.equal(typeof draft, 'string');
+          actualPastes.push({ recipient, text: draft });
+          h.panes.set(recipient, draftPane(draft));
+          return ok;
+        }
+        if (args[0] === 'send-keys' && args.at(-1) === 'Enter' && draft !== null) {
+          const turn = `fixture-receipt-turn-${actualInputs.length + 1}`;
+          actualInputs.push({ turn, text: draft, recipient, file: recipientRollout, codexThread: recipientThreadId });
+          appendRollout(recipientRollout, [
+            taskStartedRow(turn),
+            { type: 'turn_context', payload: { turn_id: turn } },
+            { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: draft }] } },
+            userMessageRow(turn, draft),
+          ]);
+          draft = null;
+          h.panes.set(recipient, WORKING_PANE);
+          return ok;
+        }
+        return undefined;
+      });
+
+      const stored = async () => JSON.parse(await fsp.readFile(path.join(h.hubStateDir, 'threads', `${threadId}.json`), 'utf8'));
+      const liveLead = (state) => state.sessions.find((item) => item.name === recipient);
+      const isRestartContext = (text) => text?.startsWith('[wc:context restart]');
+      const matchesInput = (candidate, text) => !isRestartContext(candidate) && candidate?.includes(text);
+      const countHistory = (state, text) => state.sent.filter((item) => matchesInput(item.text, text)).length;
+      const countedPastes = (text) => pastedPayloads(h, text).filter((candidate) => matchesInput(candidate.input, text));
+      const lost = new Map();
+      let allowReceipts = false;
+      let transcriptOffline = true;
+      let loseNext = initial;
+      await h.installProxy(async ({ req, res, body, forward }) => {
+        if (transcriptOffline && req.url.includes(`/v1/sessions/${leadName}/transcript`)) {
+          res.writeHead(503, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ error: 'fixture transcript unavailable' }));
+          return true;
+        }
+        if (req.url.startsWith(`/v1/lead-input/${leadName}/receipts/`) && !allowReceipts) {
+          res.destroy();
+          return true;
+        }
+        if (!allowReceipts && req.url.endsWith('/submit') && body?.id === lost.get(initial)) {
+          res.destroy();
+          return true;
+        }
+        if (loseNext && req.url.endsWith('/submit') && req.url.startsWith('/v1/lead-input/') && matchesInput(body?.text, loseNext)) {
+          const text = loseNext;
+          loseNext = null;
+          const result = await forward();
+          assert.equal(result.status, 200, result.body.toString('utf8'));
+          lost.set(text, body.id);
+          res.destroy();
+          return true;
+        }
+        return false;
+      });
+      const finish = async ({ turn, text, recipient: sessionName, file, codexThread }) => {
+        appendRollout(file, [taskCompleteRow(turn)]);
+        h.panes.set(sessionName, IDLE_PANE);
+        await h.machine.hook(sessionName, {
+          type: 'turn-ended',
+          'thread-id': codexThread,
+          'turn-id': turn,
+          'input-messages': [text],
+          'last-assistant-message': 'Finished the fixture turn.',
+        });
+      };
+
+      const enqueued = await sendUserMessage(h, threadId, initial);
+      await waitFor(() => lost.has(initial), { label: 'real machine executed enrolled input before acknowledgment loss' });
+      await saveReviewerResult(h, leadName, 'durable-report-A', reportOne);
+      await saveReviewerResult(h, leadName, 'durable-report-B', reportTwo);
+      await waitFor(async () => {
+        const queue = liveLead(await stored()).queue;
+        return queue.length === 3 && queue[1].text.includes(reportOne) && queue[2].text.includes(reportTwo);
+      }, { label: 'two durable reports behind the unacknowledged input' });
+      if (endBeforeRestart) await finish(actualInputs[0]);
+      assert.equal(countHistory(await stored(), initial), 0);
+      assert.equal(actualInputs.length, 1);
+
+      await h.restart({ restartHub: true, restartMachine: true });
+      if (replaceLead) {
+        const machineStatus = h.machine.status;
+        h.machine.status = () => ({ ...machineStatus(), live_restart: 1 });
+        const replaced = await h.api(`/threads/${threadId}/restart`, {
+          method: 'POST',
+          body: { expected_lead: leadName, attempt_id: 'receipt-replacement' },
+        });
+        assert.equal(replaced.status, 200, JSON.stringify(replaced.body));
+        recipient = await waitFor(async () => {
+          const state = await stored();
+          return state.sessions.find((item) => item.role === 'lead' && item.live && item.name !== leadName)?.name;
+        }, { timeoutMs: 8_000, label: 'confirmed physical replacement while original receipt remains inaccessible' });
+        assert.equal(h.machine.sessions[leadName].status, 'stopped');
+        assert.equal(countedPastes(reportOne).length, 0);
+        assert.equal(countedPastes(reportTwo).length, 0);
+        assert.equal(countHistory(await stored(), initial), 0);
+
+        const machineLead = h.machine.sessions[recipient];
+        machineLead.account_dir = h.accountDir;
+        recipientThreadId = 'replacement-codex-session';
+        recipientRollout = rolloutPath(h.accountDir, recipientThreadId);
+        appendRollout(recipientRollout, [
+          { type: 'session_meta', payload: { id: recipientThreadId } },
+          taskStartedRow('replacement-role-start'),
+          userMessageRow('replacement-role-start', '[wc:role] Role: lead'),
+          taskCompleteRow('replacement-role-start'),
+        ]);
+        h.panes.set(recipient, IDLE_PANE);
+        await h.machine.pollReadiness();
+        await h.machine.hook(recipient, {
+          type: 'turn-ended',
+          'thread-id': recipientThreadId,
+          'input-messages': ['[wc:role] Role: lead'],
+          'last-assistant-message': 'Replacement ready.',
+        });
+        replacementEnterCount = enterCount(recipient);
+        assert.equal(actualInputs.length, 1, 'replacement has no queue input while predecessor receipt is inaccessible');
+      }
+      loseNext = reportOne;
+      allowReceipts = true;
+      assert.equal((await h.api(`/threads/${threadId}/chat`)).status, 200);
+      await waitFor(async () => countHistory(await stored(), initial) === 1, { label: 'original delivery reconciles after both service restarts' });
+      const chatPath = `/threads/${threadId}/chat`;
+      const initialRows = (result) => result.body.items.filter((row) => row.type === 'human' && row.text === initial);
+      const offlineRows = initialRows(await h.api(chatPath));
+      assert.deepEqual(offlineRows.map((row) => row.id), [enqueued.id]);
+      if (!endBeforeRestart) {
+        const state = await stored();
+        assert.equal(liveLead(state).turn_ended, false);
+        assert.equal(liveLead(state).queue.length, 2);
+        assert.equal(actualInputs.length, 1);
+        await finish(actualInputs[0]);
+      }
+
+      if (replaceLead) {
+        const context = await waitFor(
+          () => actualInputs.find((item) => item.recipient === recipient && isRestartContext(item.text)),
+          { timeoutMs: 8_000, label: 'settled original input allows replacement context ahead of reports' },
+        );
+        assert.equal(countedPastes(reportOne).length, 0);
+        const contextState = JSON.parse(context.text.split('\n')[1]);
+        assert.equal(contextState.recent_messages.filter((item) => item.queue_id === enqueued.id).length, 1);
+        assert.equal(contextState.unacknowledged_messages?.some((item) => item.id === enqueued.id) || false, false);
+        await finish(context);
+      }
+      await waitFor(() => lost.has(reportOne), { label: 'only the first saved report is released' });
+      await waitFor(async () => countHistory(await stored(), reportOne) === 1, { label: 'report reconciles without another paste' });
+      const delivered = replaceLead ? 3 : 2;
+      assert.equal(actualInputs.length, delivered);
+      assert.equal(liveLead(await stored()).queue.length, 1);
+      if (!replaceLead) {
+        await finish(actualInputs[0]);
+        assert.equal(actualInputs.length, delivered, 'replayed predecessor cannot release the next report');
+      }
+      const firstReport = actualInputs.find((item) => matchesInput(item.text, reportOne));
+      await finish(firstReport);
+      await waitFor(async () => countHistory(await stored(), reportTwo) === 1, { label: 'second report follows the first report completion' });
+
+      transcriptOffline = false;
+      const onlineRows = initialRows(await h.api(chatPath));
+      assert.deepEqual(onlineRows.map((row) => row.id), [enqueued.id], 'restored provider record merges without changing the visible message ID');
+      const state = await stored();
+      for (const text of [initial, reportOne, reportTwo]) {
+        assert.equal(actualInputs.filter((item) => matchesInput(item.text, text)).length, 1, text);
+        assert.equal(countedPastes(text).length, 1, text);
+        assert.equal(actualPastes.filter((item) => matchesInput(item.text, text)).length, 1, text);
+        assert.equal(countHistory(state, text), 1, text);
+      }
+      assert.equal(enterCount(leadName) - initialEnterCount, replaceLead ? 1 : 3, 'all original lead Enter keys counted');
+      if (replaceLead) {
+        assert.equal(enterCount(recipient) - replacementEnterCount, 3, 'context and two reports each issue exactly one Enter');
+        assert.equal(actualPastes.filter((item) => item.recipient === recipient && isRestartContext(item.text)).length, 1);
+      }
+      assert.deepEqual(state.sent.filter((item) => item.submit_id === lost.get(initial)).map((item) => item.to), [leadName]);
+      assert.deepEqual(state.sent.filter((item) => item.submit_id === lost.get(reportOne)).map((item) => item.to), [recipient]);
+    } finally {
+      await h.close();
+    }
+  });
+}
+
+test('an unscoped older-Hub permission holds queued inputs until confirmed replacement', { timeout: 60_000 }, async () => {
+  const h = await createHarness({ legacyManagedCodex: false, serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } });
+  try {
+    const { threadId, leadName } = await startBoundCodexThread(h);
+    const statePath = path.join(h.hubStateDir, 'threads', `${threadId}.json`);
+    const stored = async () => JSON.parse(await fsp.readFile(statePath, 'utf8'));
+    const original = (state) => state.sessions.find((session) => session.name === leadName);
+    const event = (body) => h.api('/machine/events', {
+      method: 'POST', secret: h.secret, body: { thread_id: threadId, session: leadName, ...body },
+    });
+    const oldOpenId = 'old-hub-open-delivery';
+    const open = await h.machine.hook(leadName, {
+      type: 'prompt', notification_type: 'permission_prompt',
+    }, { spooled: true, deliveryId: oldOpenId });
+    assert.ok(open.event?.legacy_prompt_id, 'receipt-capable machine recorded the opening prompt');
+    const cardId = 'older-hub-current-permission';
+    await h.runWithStoppedHub(async (hub) => {
+      const state = await hub.thread(threadId);
+      Object.assign(original(state), { permission_open: true, needs_open: true, needs_card: cardId });
+      // The older Hub recorded the first delivery but could also open a later
+      // card without a delivery ID or a link back to its originating prompt.
+      state.delivered_ids.push(oldOpenId);
+      state.cards.push(
+        { id: 'older-hub-first-permission', kind: 'needs', reason: 'permission_prompt', system: true, session: leadName, answered: true },
+        { id: cardId, kind: 'needs', reason: 'permission_prompt', system: true, session: leadName, answered: false },
+      );
+      await hub.save(state);
+    });
+
+    const texts = ['First input held by the older Hub', 'Second input held by the older Hub'];
+    const ids = [];
+    for (const message of texts) ids.push((await sendUserMessage(h, threadId, message)).id);
+    const proxy = await h.installProxy(null);
+    await h.machine.checkPrompt(h.machine.sessions[leadName]);
+    const clear = await waitFor(() => h.machine.sessions[leadName].lead_input.legacy_clears?.[0],
+      { label: 'machine saved dismissal before relay' });
+    assert.equal(clear.legacy_prompt_id, open.event.legacy_prompt_id);
+    await h.machine.drainSpool('events');
+    await h.restart();
+    await h.machine.drainSpool('events');
+    assert.equal(h.machine.sessions[leadName].lead_input.legacy_clears[0].delivery_id, clear.delivery_id);
+    assert.equal((await event(clear)).body.applied, false);
+    assert.equal((await event({ ...open.event, delivery_id: oldOpenId })).body.duplicate, true);
+    assert.equal((await event({ ...open.event, delivery_id: 'late-unproven-open' })).body.applied, false);
+    assert.equal((await event({ type: 'permission-cleared', delivery_id: 'late-unscoped-clear' })).body.applied, false);
+    await event({ type: 'ready', delivery_id: 'late-ready' });
+    await event({ type: 'turn-ended', delivery_id: 'late-completion' });
+
+    const assertHeld = async () => {
+      const state = await stored();
+      assert.equal(original(state).permission_open, true);
+      assert.equal(original(state).needs_open, true);
+      assert.equal(original(state).needs_card, cardId);
+      assert.equal(state.cards.find((card) => card.id === cardId).answered, false);
+      assert.deepEqual(original(state).queue.map((item) => item.id), ids);
+      assert.equal(state.sent.some((row) => ids.includes(row.queue_id)), false);
+      assert.equal(proxy.calls.some(({ method, path: route }) => method === 'POST' && route.includes(leadName) && /\/(enroll|submit)$/.test(route)), false);
+    };
+    await assertHeld();
+
+    // A failing physical kill must never move the queue to a successor.
+    let refuseKill = true;
+    let replacement;
+    let draft;
+    const inputs = [];
+    const pastes = [];
+    const buffers = new Map();
+    const timeline = 'older-hub-permission-replacement';
+    const rollout = rolloutPath(h.accountDir, timeline);
+    h.setTmuxHandler((args, opts) => {
+      const target = args[args.indexOf('-t') + 1];
+      const buffer = args[args.indexOf('-b') + 1];
+      const ok = { ok: true, status: 0, stdout: '', stderr: '' };
+      if (args[0] === 'kill-session' && target.replace(/^=/, '').replace(/:$/, '') === leadName && refuseKill) {
+        return { ...ok, ok: false, status: 1, stderr: 'fixture kill failed' };
+      }
+      if (args[0] === 'load-buffer') buffers.set(buffer, opts?.input);
+      if (!replacement || target !== replacement) return undefined;
+      if (args[0] === 'paste-buffer') {
+        assert.equal(draft, undefined);
+        draft = buffers.get(buffer);
+        assert.equal(typeof draft, 'string');
+        pastes.push(draft);
+        h.panes.set(replacement, draftPane(draft));
+        return ok;
+      }
+      if (args[0] === 'send-keys' && args.at(-1) === 'Enter' && draft !== undefined) {
+        const turn = `replacement-input-${inputs.length}`;
+        inputs.push({ turn, text: draft });
+        appendRollout(rollout, [taskStartedRow(turn), userMessageRow(turn, draft)]);
+        draft = undefined;
+        h.panes.set(replacement, WORKING_PANE);
+        return ok;
+      }
+      return undefined;
+    });
+    const liveRestart = () => h.api(`/threads/${threadId}/restart`, {
+      method: 'POST', body: { expected_lead: leadName, attempt_id: 'permission-replacement' },
+    });
+    await h.runWithStoppedHub(async (hub) => {
+      await hub.withThread(threadId, async () => {
+        const state = await hub.thread(threadId);
+        const lead = original(state);
+        await assert.rejects(sessionsModule.stopManagedSession(hub, state, lead), { status: 409 });
+        assert.equal(lead.live, true);
+        // Check recovery from a stopped label left by an older Hub after a failed kill.
+        lead.live = false;
+        await hub.save(state);
+        try {
+          await assert.rejects(require('../app/threads.js').restartLead(hub, threadId, 'user'), {
+            status: 409, message: `cannot confirm ${leadName} stopped; try again`,
+          });
+        } finally {
+          lead.live = true;
+          await hub.save(state);
+        }
+        assert.deepEqual(lead.queue.map((item) => item.id), ids);
+      });
+    });
+    const status = h.machine.status;
+    h.machine.status = () => ({ ...status(), live_restart: 1 });
+    const pending = await liveRestart();
+    assert.equal(pending.status, 200, JSON.stringify(pending.body));
+    assert.ok(h.tmuxCalls.some(({ args }) => args[0] === 'kill-session' && args.some((arg) => arg.includes(leadName))));
+    assert.equal(h.machine.liveTmux().has(leadName), true);
+    assert.equal((await stored()).sessions.filter((item) => item.role === 'lead').length, 1);
+    await assertHeld();
+
+    refuseKill = false;
+    await liveRestart();
+    replacement = await waitFor(async () => (await stored()).sessions.find((item) => item.role === 'lead' && item.live && item.name !== leadName)?.name,
+      { timeoutMs: 10_000, label: 'replacement after confirmed pane stop' });
+    assert.equal(h.machine.liveTmux().has(leadName), false);
+    assert.equal((await stored()).cards.find((card) => card.id === cardId).answered, true);
+    h.machine.sessions[replacement].account_dir = h.accountDir;
+    appendRollout(rollout, [
+      { type: 'session_meta', payload: { id: timeline } },
+      taskStartedRow('replacement-role-start'),
+      userMessageRow('replacement-role-start', '[wc:role] Role: lead'),
+      taskCompleteRow('replacement-role-start'),
+    ]);
+    h.panes.set(replacement, IDLE_PANE);
+    await h.machine.pollReadiness();
+    await h.machine.hook(replacement, {
+      type: 'turn-ended', 'thread-id': timeline, 'input-messages': ['[wc:role] Role: lead'],
+    });
+    const finish = async ({ turn, text: input }) => {
+      appendRollout(rollout, [taskCompleteRow(turn)]);
+      h.panes.set(replacement, IDLE_PANE);
+      await h.machine.hook(replacement, {
+        type: 'turn-ended', 'thread-id': timeline, 'turn-id': turn, 'input-messages': [input],
+      });
+    };
+    const context = await waitFor(() => inputs[0], { label: 'replacement context' });
+    assert.match(context.text, /^\[wc:context restart\]/);
+    await finish(context);
+    await waitFor(async () => (await stored()).sent.some((row) => row.queue_id === ids[0]), { label: 'first queued input' });
+    assert.equal(inputs.length, 2);
+    await h.restart();
+    assert.equal(inputs.length, 2, 'restart preserves the first turn hold');
+    await finish(inputs[1]);
+    await waitFor(async () => (await stored()).sent.some((row) => row.queue_id === ids[1]), { label: 'second queued input' });
+
+    const state = await stored();
+    const submissions = proxy.calls.filter(({ method, path: route }) => method === 'POST' && route === `/v1/lead-input/${replacement}/submit`);
+    assert.equal(submissions.length, 3, 'one submit per context and queued input');
+    assert.deepEqual(inputs.map((input) => input.text), submissions.map(({ body }) => body.text));
+    assert.deepEqual(pastes, inputs.map((input) => input.text), 'one physical paste per handled Enter');
+    assert.deepEqual(state.sent.filter((row) => ids.includes(row.queue_id)).map(({ queue_id, to }) => [queue_id, to]), ids.map((id) => [id, replacement]));
+    for (const [index, message] of texts.entries()) assert.ok(inputs[index + 1].text.includes(message));
+    assert.deepEqual(original(state).queue, []);
   } finally {
     await h.close();
   }
