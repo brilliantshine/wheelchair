@@ -619,7 +619,7 @@ created: 2026-12-06
 
 ### Round 42 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 41:** Keep ownership through existing synchronous compaction cleanup, verify transcripts before paste, and cover stale and unrelated acceptance evidence.
 
