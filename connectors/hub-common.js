@@ -120,9 +120,12 @@ function attachTranscriptRecord(human, coord) {
   return { ...human, _transcript_record: coord };
 }
 
+const publicRows = new WeakMap();
 function stripPrivateChatFields(item) {
   if (!item || typeof item !== 'object' || !Object.hasOwn(item, '_transcript_record')) return item;
+  if (Object.isFrozen(item) && publicRows.has(item)) return publicRows.get(item);
   const { _transcript_record, ...pub } = item;
+  if (Object.isFrozen(item)) publicRows.set(item, Object.freeze(pub));
   return pub;
 }
 
@@ -154,6 +157,12 @@ function matchTranscriptRecord(item, target) {
   }
 
   return false;
+}
+
+function snapshotTurn(turn, thread) {
+  // A later tool result can change parser-owned replies. Published rows retain
+  // their original content so cache proofs can reuse stable row identities.
+  return renderTurn(turn, thread).map((row) => Object.freeze({ ...row }));
 }
 
 function renderTurn(turn, thread) {
@@ -207,4 +216,4 @@ function renderTurn(turn, thread) {
 
 
 
-module.exports = { textOf, unwrap, stripStyleTrailer, cardBubble, transcriptRowRecords, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, renderTurn, makeTool, consultationTool, consultationCall, stripPrivateChatFields, matchTranscriptRecord };
+module.exports = { textOf, unwrap, stripStyleTrailer, cardBubble, transcriptRowRecords, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, renderTurn, snapshotTurn, makeTool, consultationTool, consultationCall, stripPrivateChatFields, matchTranscriptRecord };
