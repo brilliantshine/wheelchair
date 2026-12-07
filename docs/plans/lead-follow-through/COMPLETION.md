@@ -53,7 +53,7 @@ machine response contract.
 Tested implementation through `716abae26f1f8913c6a97c97c5fcb1705f5c11b7`. The machine relay fixture was corrected at `ff06084d5` and the full targeted machine command was rerun there.
 
 ```text
-$ node --test viewer/test/app-quiet.test.js viewer/test/app-hub.test.js viewer/test/app-handoff-restart.test.js viewer/test/app-follow-through-consent.test.js viewer/test/app-follow-through-publication.test.js viewer/test/app-follow-through.test.js 
+$ node --test viewer/test/app-quiet.test.js viewer/test/app-hub.test.js viewer/test/app-handoff-restart.test.js viewer/test/app-follow-through-consent.test.js viewer/test/app-follow-through-publication.test.js viewer/test/app-follow-through.test.js
 # tests 282
 # pass 282
 # fail 0
@@ -61,7 +61,7 @@ $ node --test viewer/test/app-quiet.test.js viewer/test/app-hub.test.js viewer/t
 ```
 
 ```text
-$ node --test viewer/test/app-chat.test.js viewer/test/protocol-rules.test.js 
+$ node --test viewer/test/app-chat.test.js viewer/test/protocol-rules.test.js
 # tests 116
 # pass 116
 # fail 0
@@ -69,7 +69,7 @@ $ node --test viewer/test/app-chat.test.js viewer/test/protocol-rules.test.js
 ```
 
 ```text
-$ node --test viewer/test/app-switch.test.js viewer/test/app-handoff.test.js 
+$ node --test viewer/test/app-switch.test.js viewer/test/app-handoff.test.js
 # tests 67
 # pass 67
 # fail 0
@@ -77,7 +77,7 @@ $ node --test viewer/test/app-switch.test.js viewer/test/app-handoff.test.js
 ```
 
 ```text
-$ node --test machine/test/service.test.js machine/test/name-guard.test.js machine/test/agy-submit-recovery.test.js machine/test/codex-stop-completion.test.js 
+$ node --test machine/test/service.test.js machine/test/name-guard.test.js machine/test/agy-submit-recovery.test.js machine/test/codex-stop-completion.test.js
 # tests 209
 # pass 209
 # fail 0
@@ -85,7 +85,7 @@ $ node --test machine/test/service.test.js machine/test/name-guard.test.js machi
 ```
 
 ```text
-$ npm --prefix viewer run test:browser -- app-send-now.spec.js app-take-back.spec.js 
+$ npm --prefix viewer run test:browser -- app-send-now.spec.js app-take-back.spec.js
   23 passed (39.4s)
 ```
 
