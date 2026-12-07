@@ -1881,13 +1881,13 @@
     if (!data || !Array.isArray(data.cards) || !cardId) return null;
     const c = data.cards.find((x) => x.id === cardId);
     if (!c || c.kind !== 'private_secret') return null;
-    if (!sinceImport(c.at)) return null;
+    if (!sinceImport(c.created_at || c.at)) return null;
     return c;
   }
   function isEligiblePrivateRequest(card) {
     if (!card || card.kind !== 'private_secret' || card.retracted_at) return false;
     if (!data || !data.thread || thread().archived || frozen()) return false;
-    if (!sinceImport(card.at)) return false;
+    if (!sinceImport(card.created_at || card.at)) return false;
     const d = privateSecretData(card);
     const state = d.state || card.state || 'unavailable';
     if (state !== 'waiting') return false;
@@ -2104,6 +2104,7 @@
     const form = (storedForm && storedForm.machine === machine && storedForm.code === code) ? storedForm : null;
     if (form) {
       const formEl = el('form', 'setup-panel');
+      formEl.noValidate = true;
       formEl.setAttribute('aria-label', 'Private-entry sign-in address for ' + machine);
       const head = el('div', 'setup-head');
       head.append(
@@ -2121,7 +2122,7 @@
       label.setAttribute('for', inputId);
       const input = el('input', 'url-input');
       input.id = inputId;
-      input.type = 'url';
+      input.type = 'text';
       input.inputMode = 'url';
       input.placeholder = 'https://machine.tailnet.ts.net:8444';
       input.autocomplete = 'off';
@@ -3395,6 +3396,7 @@
     // what came before the import has to leave the chat at once.
     const cutoff = JSON.stringify([t.imported && t.imported.at, Boolean(t.handed_off)]);
     if (sigs.chat !== chatSig && (!selectingInChat() || sigs.chatCutoff !== cutoff)) { sigs.chat = chatSig; sigs.chatCutoff = cutoff; changed = renderChat() || changed; }
+    else if (sigs.chat !== chatSig) { syncDeferredPrivateSecretCards(); }
     const workingEl = $('working');
     const working = leadWorking() && !t.archived;
     const workingText = ((t.project_lead ? t.title : t.lead_name) || 'The lead') + ' is working';
