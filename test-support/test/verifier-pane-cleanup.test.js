@@ -50,8 +50,17 @@ test('stopping a verifier pane via MachineService Stop cleans up TERM-resistant 
   const bin = path.join(root, 'bin');
   const stateDir = path.join(root, 'state');
   const secretFile = path.join(root, 'secret');
-  const uid = typeof process.getuid === 'function' ? process.getuid() : 'u';
-  const socketBase = `/tmp/wc-pane-test-${uid}`;
+  const uid = typeof process.getuid === 'function' ? process.getuid() : null;
+  const socketBase = `/tmp/wc-pane-test-${uid ?? 'u'}`;
+  await fsp.mkdir(socketBase, { recursive: true, mode: 0o700 });
+  const baseStat = await fsp.lstat(socketBase);
+  assert.ok(baseStat.isDirectory() && !baseStat.isSymbolicLink(), `socket base ${socketBase} must be a real directory`);
+  if (uid !== null) {
+    assert.equal(baseStat.uid, uid, `socket base ${socketBase} must be owned by uid ${uid}`);
+  }
+  if ((baseStat.mode & 0o777) !== 0o700) {
+    await fsp.chmod(socketBase, 0o700);
+  }
   const socketDir = await makeTemp('vp-', socketBase);
   const tmuxSocket = path.join(socketDir, 'tmux.sock');
   const pidFile = path.join(root, 'detached.json');
@@ -133,7 +142,7 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(supervisedRunPath)} --
 
   // Register cleanup before starting the service or modifying PATH/TMUX.
   t.after(async () => {
-    try { spawnSync(realTmux, ['-S', tmuxSocket, 'kill-server'], { encoding: 'utf8' }); } catch {}
+    try { spawnSync(realTmux, ['-S', tmuxSocket, 'kill-server'], { encoding: 'utf8', timeout: 2000 }); } catch {}
     try { await fsp.rm(socketDir, { recursive: true, force: true }); } catch {}
     if (detachedIdentity) { try { ownership.signalVerified(detachedIdentity, 'SIGKILL'); } catch {} }
     try { ownership.signalVerified(unrelatedIdentity, 'SIGKILL'); } catch {}

@@ -9,7 +9,7 @@ Base commit: `d523e8c1b` (verified `f4b47124a..d523e8c1b` core cleanup baseline 
 - [test-support/supervised-watchdog.js](file:///home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-5bf2e9f67161-w8/test-support/supervised-watchdog.js): Replaced local `buildNodeOptions` with `registry.buildNodeOptions`.
 - [test-support/detached-preload.js](file:///home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-5bf2e9f67161-w8/test-support/detached-preload.js): In `wrappedFork`, preserved `WHEELCHAIR_SUPERVISED_REGISTRY`, `WHEELCHAIR_SUPERVISED_LAUNCH_ID`, `WHEELCHAIR_TEST_RUN_DIR`, `WHEELCHAIR_SUPERVISED_LABEL`, and `NODE_OPTIONS` (via `registry.buildNodeOptions`) even when `opts.env` is caller-filtered, and prepended `['--require', __filename]` to `execArgv` (when not already present) while preserving caller `opts.env` and `opts.execArgv` and keeping `registerAndRelease` before payload execution.
 - [test-support/test/supervised-run.test.js](file:///home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-5bf2e9f67161-w8/test-support/test/supervised-run.test.js): Added filtered detached `fork` regression tests for both `linux /proc` and `forced ps` verifying pre-payload group registration, caller `env`/`execArgv`/`args` preservation, `NODE_OPTIONS` preload propagation, and descendant cleanup on exit 0.
-- [test-support/test/verifier-pane-cleanup.test.js](file:///home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-5bf2e9f67161-w8/test-support/test/verifier-pane-cleanup.test.js): Placed only `tmuxSocket` under `/tmp/wc-pane-test-<uid>` via `makeTemp('vp-', socketBase)` (leaving `root` under `TMPDIR`), and removed `socketDir` after `tmux kill-server` in `t.after` while `run-dir.js` handles normal `wheelchair-test-run-*` teardown without sweeping `/tmp`.
+- [test-support/test/verifier-pane-cleanup.test.js](file:///home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-5bf2e9f67161-w8/test-support/test/verifier-pane-cleanup.test.js): Placed only `tmuxSocket` under `/tmp/wc-pane-test-<uid>` (created with `0o700`, verified via `lstat` as a non-symlink directory owned by the fixture `uid`, and normalized to `0o700`) via `makeTemp('vp-', socketBase)` (leaving `root` under `TMPDIR`), gave `tmux kill-server` a `2000` ms timeout, and removed `socketDir` in `t.after` while `run-dir.js` handles normal `wheelchair-test-run-*` teardown without sweeping `/tmp`.
 - [AGENTS.md](file:///home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-5bf2e9f67161-w8/AGENTS.md): Updated `viewer/test/helpers/server.js:72` to `viewer/test/helpers/server.js:164`.
 - [CONTRIBUTING.md](file:///home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-5bf2e9f67161-w8/CONTRIBUTING.md): Updated `viewer/test/helpers/server.js:72` to `viewer/test/helpers/server.js:164`.
 - [protocol/app/verifier.md](file:///home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-5bf2e9f67161-w8/protocol/app/verifier.md): Updated `viewer/test/helpers/server.js:66-74` to `viewer/test/helpers/server.js:164-165`.
@@ -126,6 +126,29 @@ npm exit 0
 ```text
 $ git diff --check
 (exit 0, no output)
+```
+
+### 7. Socket base hardening & kill-server timeout re-check
+
+```text
+$ node --test test-support/test/verifier-pane-cleanup.test.js
+raw exit 0
+ok 1 - stopping a verifier pane via MachineService Stop cleans up TERM-resistant detached fixture after checkout removal
+# tests 1
+# pass 1
+# fail 0
+# duration_ms 2695.225962
+
+$ TMPDIR="$DEEP_TMP" node test-support/supervised-run.js --timeout-ms 600000 --label pane-deep -- node --test test-support/test/verifier-pane-cleanup.test.js
+deep supervised exit 0
+ok 1 - stopping a verifier pane via MachineService Stop cleans up TERM-resistant detached fixture after checkout removal
+# tests 1
+# pass 1
+# fail 0
+# duration_ms 2711.400335
+
+$ stat -c "%a %u" "/tmp/wc-pane-test-$(id -u)"
+700 1000
 ```
 
 ## Gaps / Could not do
