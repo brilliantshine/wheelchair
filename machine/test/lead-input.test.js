@@ -381,6 +381,8 @@ test('archive, switch, compact, and consultation admission guards + discovered s
 
     // Re-ready session with no unsettled receipt allows consultation and keeps text out of sessions.json
     s.status = 'ready';
+    env.setLive(new Set([s.name]));
+    env.setPane('❯\nauto mode on\n');
     const consOk = await api(env, 'POST', '/v1/lead-input/wc-t-lead/consultation', {
       request_id: 'c2', text: 'secret question', deadline: Date.now() + 10000, pane_generation: 1, session_instance: 'inst-1',
     });
