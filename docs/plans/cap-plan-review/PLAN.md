@@ -150,7 +150,7 @@ flowchart TD
 | T4 | tricky. Repair the four lead restart-route gaps | `protocol/app/lead.md` | Standard (Gemini 4 Hydrogen) | wc-d133c54fbc52-worker-7 | Targeted protocol tests, legacy and capped restart traces | done |
 | T5 | tricky. Require decomposition before a zero-task restart can finish | `protocol/app/sub-lead.md` | Standard (Gemini 4 Hydrogen) | wc-d133c54fbc52-worker-6 | Targeted protocol tests and Skip restart traces | done |
 | T6 | tricky. Preserve current review decisions while their press is queued | `protocol/app/lead.md` | Standard (Gemini 4 Hydrogen) | wc-d133c54fbc52-worker-8 | Targeted protocol tests and review-decision replay | done |
-| T7 | tricky. Recover legacy review cards and committed split or discussion follow-ups | `protocol/app/lead.md` | Standard (Gemini 4 Hydrogen) | — | Protocol tests and controlled legacy, split and discussion traces | pending |
+| T7 | tricky. Recover legacy review cards and committed split or discussion follow-ups | `protocol/app/lead.md` | Standard (Gemini 4 Hydrogen) | wc-d133c54fbc52-worker-9 | Protocol tests and controlled legacy, split and discussion traces | in_progress |
 
 ## Log
 
