@@ -21,7 +21,7 @@ The app can lose the reply that says a lead accepted input. If a service restart
 - If the app confirms that input never reached the original lead, delivery can resume in order. A late request cannot type after the app has closed it out as unsent.
 - If the app still cannot tell what happened, it keeps the input tied to the original session and holds later delivery even after a lead replacement. Receipt checks continue after either service restarts.
 - A draft left by a queued send keeps the text and writing style prepared for that submission. If the app retries Enter, it checks that the original draft is still there.
-- Saved reviewer reports still arrive one per ordinary turn. The receipt also covers the input that started the turn, even if its acknowledgment was lost.
+- Saved reviewer reports still arrive one per ordinary turn. The receipt also covers the input that started the turn, even if its acknowledgment was lost. Send now and terminal interruption remain available on the leads that already support them.
 
 ## Not doing
 
