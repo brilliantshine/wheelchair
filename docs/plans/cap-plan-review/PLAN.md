@@ -146,9 +146,12 @@ flowchart TD
 |---|-----------|--------------------|------|------------|------------|--------|
 
 | T1 | tricky. Enforce the round budget, changed scope, triage, and capped approval | `protocol/app/lead.md` | Standard (gemini-4-hydrogen) | wc-d133c54fbc52-worker-2 | `git diff --check`, targeted protocol tests, branch scope inspection | in_progress |
-| T2 | tricky. Align reviewer, realism, sub-lead, and PLAN template | `protocol/app/{reviewer,realism,sub-lead}.md`, `protocol/templates/PLAN.md` | Standard (gemini-4-hydrogen) | wc-d133c54fbc52-worker | `git diff --check`, targeted protocol tests, rendered template inspection | in_progress |
+| T2 | tricky. Align reviewer, realism, sub-lead, and PLAN template | `protocol/app/{reviewer,realism,sub-lead}.md`, `protocol/templates/PLAN.md` | Standard (gemini-4-hydrogen) | wc-d133c54fbc52-worker | `git diff --check`, targeted protocol tests, rendered template inspection | done |
 | T3 | tricky. Update the matching guide and add focused protocol tripwires | `docs/guide/{README,review-and-verification}.md`, affected source citations under `docs/guide/`, `viewer/test/protocol-rules.test.js` | Standard (gemini-4-hydrogen) | wc-d133c54fbc52-worker-3 | `node --test viewer/test/protocol-rules.test.js`, `git diff --check` | in_progress |
 
 ## Log
 
 - Ready check: the hub and machine answered, the Codex lead is ready, and Codex preflight passed. The app rechecks the service version and login on Start building.
+
+- 2026-12-06 — Choice: T2, PLAN template: placed the fixed Input and State record below Lanes and marked the first round as an initial whole-Spec review.
+- 2026-12-06 — T2 accepted (band: self): compared c6a725b6d with the brief and S1–S4, and reran the protocol tripwires (59 passed) and whitespace check.
