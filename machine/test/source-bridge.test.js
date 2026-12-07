@@ -138,60 +138,91 @@ test('bridge stages completion durably before POST, captures immutable source_ev
 
 test('bridge stages and replays two identical Antigravity prompts where the first carries a limit', async () => {
   const { state, env } = makeState(1);
-  const agy = connectors.machine('agy');
   const transcript = path.join(state, 'agy-identical.jsonl');
   const prompt = '[wc:role] identical prompt text';
+  const name = 'wc-bridge';
+  const conversation = 'conv-ident';
+  const firstTurn = `agy:${conversation}:0`;
+  const observed = new Date().toISOString();
+  const reset = new Date(Date.now() + 2 * 3600 * 1000).toISOString();
   fs.writeFileSync(transcript, [
     JSON.stringify({ type: 'USER_INPUT', content: prompt, step_index: 1 }),
     JSON.stringify({ type: 'PLANNER_RESPONSE', status: 'DONE', input_tokens: 10 }),
   ].join('\n') + '\n');
+  const session = {
+    name, role: 'lead', cli: 'agy', thread_id: 'thread-agy-replay', status: 'ready',
+    agy_conversation_id: conversation, source_transcript: transcript,
+    account: 'acct-primary', pane_generation: 3, session_instance: 'agy-instance', turn_active: true,
+    last_reading: { at: observed, account: 'acct-primary', five_hour: { used: 100, resets_at: reset } },
+  };
+  const saveSession = value => fs.writeFileSync(path.join(state, 'sessions.json'), JSON.stringify({ [name]: value }));
+  saveSession(session);
 
   const r1 = await runHook('agy', [], env, {
     hookEventName: 'Stop',
-    conversationId: 'conv-ident',
+    conversationId: conversation,
     transcriptPath: transcript,
     lastUserInput: prompt,
     terminationReason: 'error',
     error: 'rate_limit_exceeded 429',
   });
   assert.equal(r1.status, 0);
-
-  fs.appendFileSync(transcript, [
-    JSON.stringify({ type: 'USER_INPUT', content: prompt, step_index: 2 }),
-    JSON.stringify({ type: 'PLANNER_RESPONSE', status: 'DONE', input_tokens: 20 }),
-  ].join('\n') + '\n');
-
-  const r2 = await runHook('agy', [], env, {
-    hookEventName: 'Stop',
-    conversationId: 'conv-ident',
-    transcriptPath: transcript,
-    lastUserInput: prompt,
-    continuationActive: false,
-  });
-  assert.equal(r2.status, 0);
-
-  const spooled = readSpool(state);
-  assert.equal(spooled.length, 2);
-  const [first, second] = spooled.map(s => s.data);
-  assert.notEqual(first.source_id, second.source_id);
+  const [staged] = readSpool(state);
+  const first = staged.data;
   assert.equal(first.type, 'limit-hit');
-  assert.equal(second.type, 'turn-ended');
   assert.equal(first.last_user_input, prompt);
-  assert.equal(second.last_user_input, prompt);
-  assert.ok(first.source_evidence.transcript.complete_offset < second.source_evidence.transcript.complete_offset);
+  assert.equal(first.source_evidence.transcript.last_user_offset, 0);
+  const secondOffset = fs.statSync(transcript).size;
+  const secondTurn = `agy:${conversation}:${secondOffset}`;
 
-  const { MachineService } = require('../service');
-  const session = { name: 'wc-bridge', cli: 'agy', account: 'acct-primary', pane_generation: 3 };
-  const secondOffset = second.source_evidence.transcript.last_user_offset;
-  const c1 = agy.leadInputCompletion(session, first, { receipts: { r1: { id: 'r1', turn_id: 'agy:conv-ident:0', transcript_record: { offset: 0 } } } }, '');
-  const c2 = agy.leadInputCompletion(session, second, { receipts: { r2: { id: 'r2', turn_id: `agy:conv-ident:${secondOffset}`, transcript_record: { offset: secondOffset } } } }, '');
-  assert.equal(c1.disposition, 'terminal');
-  assert.equal(c1.turn_id, 'agy:conv-ident:0');
-  assert.equal(c2.disposition, 'terminal');
-  assert.equal(c2.turn_id, `agy:conv-ident:${secondOffset}`);
-  assert.equal(session.agy_conversation_id, 'conv-ident');
-  assert.equal(session.source_transcript, transcript);
-  assert.equal(typeof MachineService, 'function');
+  fs.appendFileSync(transcript, `${JSON.stringify({ type: 'USER_INPUT', content: prompt, step_index: 2 })}\n`);
+  saveSession({
+    ...session,
+    lead_input: {
+      enrolled: true,
+      active_turn_id: secondTurn,
+      receipts: {
+        r1: { id: 'r1', disposition: 'accepted', turn_id: firstTurn, turn_state: 'active', transcript_record: { offset: 0 } },
+        r2: { id: 'r2', disposition: 'accepted', turn_id: secondTurn, turn_state: 'active', transcript_record: { offset: secondOffset } },
+      },
+    },
+  });
+
+  const harness = await makeIntegratedHarness(state, name);
+  let service;
+  try {
+    service = await harness.start();
+    assert.equal(harness.forwarded.length, 1);
+    const completion = harness.forwarded[0].body;
+    assert.equal(completion.source_id, first.source_id);
+    assert.deepEqual(completion.source_evidence, first.source_evidence);
+    assert.equal(completion.receipt_turn_id, firstTurn);
+    assert.equal(completion.type, 'limit-hit');
+    assert.equal(completion.limited_until, reset);
+    assert.equal(completion.reading.at, observed);
+    const persisted = JSON.parse(fs.readFileSync(path.join(state, 'sessions.json'), 'utf8'))[name];
+    assert.equal(persisted.lead_input.receipts.r1.turn_state, 'ended');
+    assert.equal(persisted.lead_input.receipts.r2.turn_state, 'active');
+    assert.equal(persisted.lead_input.active_turn_id, secondTurn);
+    assert.equal(persisted.turn_active, true);
+
+    fs.appendFileSync(transcript, `${JSON.stringify({ type: 'PLANNER_RESPONSE', status: 'DONE', input_tokens: 20 })}\n`);
+    const r2 = await runHook('agy', [], env, {
+      hookEventName: 'Stop', conversationId: conversation, transcriptPath: transcript,
+      lastUserInput: prompt, continuationActive: false,
+    });
+    assert.equal(r2.status, 0);
+    const [{ data: second }] = readSpool(state);
+    assert.notEqual(second.source_id, first.source_id);
+    assert.equal(second.source_evidence.transcript.last_user_offset, secondOffset);
+    await service.drainSpool('events');
+    assert.deepEqual(harness.forwarded.map(({ body }) => [body.receipt_turn_id, body.type]), [
+      [firstTurn, 'limit-hit'], [secondTurn, 'turn-ended'],
+    ]);
+  } finally {
+    await harness.stopService(service);
+    await harness.closeHub();
+  }
 });
 
 test('bridge stages and replays Claude continued Stop followed by terminal StopFailure', async () => {
@@ -511,6 +542,7 @@ test('integrated MachineService matches predecessor StopFailure without clearing
     assert.equal(svc.sessions['wc-pred-succ'].lead_input.receipts.rPred.turn_state, 'ended');
     assert.equal(svc.sessions['wc-pred-succ'].lead_input.receipts.rSucc.turn_state, 'active');
     assert.equal(svc.sessions['wc-pred-succ'].lead_input.active_turn_id, 'u-succ');
+    assert.equal(svc.sessions['wc-pred-succ'].turn_active, true);
   } finally {
     await harness.stopService(svc);
     await harness.closeHub();
