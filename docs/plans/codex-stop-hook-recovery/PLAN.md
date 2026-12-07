@@ -1,6 +1,6 @@
 ---
 slug: codex-stop-hook-recovery
-status: planning
+status: ready-for-review
 created: 2026-12-06
 ---
 
@@ -12,11 +12,6 @@ created: 2026-12-06
 
 ## Watch List
 
-| # | Noticed | What needs looking into | Raised to user? | Outcome |
-|---|---------|-------------------------|-----------------|---------|
-| W1 | 2026-12-06 | Verify how the installed Codex loads and trusts the structured Stop hook for managed launches and resumes. | Yes | Mapping |
-| W2 | 2026-12-06 | Find what kept the scan at the starting offset and how the scanner handles the user record in the stalled turn. | Yes | Mapping |
-
 ## Decision Log
 
 | # | Decision | Rationale | Source |
@@ -25,11 +20,34 @@ created: 2026-12-06
 | 2 | Confirm the scope in IDEA.md. | Fix the hook and scanner together and settle each completed turn once. | user |
 | 3 | Overlap with 270b86cb6061: Keep the hook migration and the reported scanner repair here. Durable lead message delivery was changing the shared rollout evidence and machine recovery path. Check the fix against those changes. (overlap card d76e4ae4-8684-4c2d-bd5f-01e5338ddafa) | This thread owns verifying the exact reported stall. | user |
 
+| 4 | Trust only Wheelchair’s exact Stop hook. Preserve legacy intake and use legacy launch when the installed CLI cannot safely enable the structured hook. | Keep existing sessions and older installations usable while preserving Codex’s hook trust controls. | defaulted |
+| 5 | Recover an outstanding turn even with an empty queue, and match the user record in the reported rollout. | A queued follow-up is independent of whether the active turn finished. | defaulted |
+| 6 | Skip mockups. | The existing spinner clears through its existing state update and the layout stays the same. | defaulted |
+
 ## Spec
 
-Keep the repeatable regression for the reported stalled scan in this PR. Reconcile the fix with the shared rollout evidence and machine recovery changes from Durable lead message delivery that are present on the base before push. Its T4 and T8 work on `wc/270b86cb6061` adds receipt evidence and completion ownership around the existing scanner.
+### S1. Use Codex’s structured Stop hook
 
-Retain legacy notification intake for running sessions. Preserve Stop hook session and rollout identity and any verified turn identity through completion preparation. On a base with durable delivery, preserve receipt-owned drafts, same-turn Send now, and retained-turn recovery with an empty queue. A delayed or duplicate completion must settle only its originating turn, leave any successor active, and produce one report for each ordinary completed turn without bypassing receipt or usage holds.
+For managed interactive Codex starts and account-switch resumes, use one Wheelchair structured `Stop` hook where supported, including the installed `codex-cli 0.172.0`. Treat support as the ability of the actual launch binary to discover and run Wheelchair’s exact hook under the existing policy. Configure it using the supported hooks schema and per-hook trust. The release source supports `hooks.state` in session overrides. Use a launch-scoped hook and trust entry there when supported, or merge into the appropriate account-specific `hooks.json` without overwriting existing user settings. Approve only the exact Wheelchair declaration from the expected source. Preserve the user’s other hooks, their enablement and trust, project trust and administrator policy. Keep the legacy Wheelchair launch for older or policy-constrained installations where the structured registration cannot be enabled safely. Avoid launching both Wheelchair handlers in the same pane. Preserve account and launch behavior across fresh sessions, resume and service upgrade. [Codex hooks](https://developers.openai.com/codex/hooks), [0.172.0 hook discovery](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/engine/discovery.rs), [0.172.0 hook state](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/config_rules.rs).
+
+Keep the existing legacy last-argument transport for already-running sessions and the fallback. Accept structured Stop JSON on stdin via a distinct, explicit invocation that never causes a legacy invocation to read stdin. Preserve the existing hook path and Bash 3.2 compatibility. For either Codex transport, exit 0 on normal return and on bridge, parsing, send or spool errors. Keep the structured hook response neutral and the execution bounded. Preserve existing durable spool delivery when available and sanitized diagnostic evidence when forwarding and spooling fail. Leave other connectors’ transports and results intact. Update the connector contract, registry and routers if their documented ownership or fields change.
+
+Normalize structured Stop evidence using the Codex session and turn IDs. Use the standard account rollout binding and validate any claimed path against that binding before reading it. A fresh session must bind and forward its first completed role turn even though Stop has no input-messages field. Verify the startup message from the corresponding account rollout when binding, preserving the existing protection against adopting another session’s rollout. An absent path or nullable final message can still describe a finished turn. Do not treat Stop invocation alone as terminal when another supported Stop hook continues the turn. Confirm matching terminal evidence after Stop returns, using bounded deferred observation if the rollout has not yet written completion. Apply the ordinary end path for managed and other interactive Codex sessions, preserving usage, transcript/report pickup, existing pane/account fences and replay across transient machine or hub loss. Keep hook payloads, user text and tokens out of diagnostics.
+
+### S2. Read the outstanding rollout without requiring a queued message
+
+Run the existing hub recovery path for an eligible live, ready lead with a valid active managed generation and `turn_ended: false` even with an empty queue. Keep existing hold, ownership and frozen-thread checks, machine input serialization, bounded read and idle-grace rules. Delivery still depends on the normal queue rules. Preserve the managed generation through polling and accept a recovered completion only for the matching active turn. The hub’s existing completion path clears the spinner.
+
+In the bound scan after the submission’s byte boundary, use exact normalized text evidence from the Codex `response_item` user message in the reported sequence, alongside existing `item_completed` UserMessage evidence. Cover the equivalent `event_msg:user_message` form where it can identify the same submission. A record without a turn ID can match only the single active candidate established by `task_started` in the bounded scan. Ignore environment/instruction records, assistant and tool rows, and evidence outside the candidate. Process multiple representations of the same input idempotently. Preserve wrong-text, wrong-turn, abort, superseding-turn, replaced-rollout and ambiguous-sequence protections. Require matching `task_complete` and the existing idle evidence for rollout recovery. Keep bounded incremental progress for partial lines and existing saved scanning state created before the upgrade.
+
+### S3. Settle each originating turn once
+
+Retain turn, session and rollout evidence through existing completion preparation. Exercise both races between genuine and recovered completion, including a delayed duplicate after a newer turn starts. Apply completion, usage and report pickup once to the originating turn. Reconcile the fix with Durable lead message delivery if its T4 and T8 changes are present on the base before push. Preserve receipt-owned drafts, same-turn Send now, retained-turn recovery with an empty queue, and existing receipt and usage holds in that version.
+
+### Validation
+
+- S1: Run `node --test machine/test/char-hook.test.js machine/test/char-hook-suppression.test.js machine/test/hook-timing-lookup.test.js machine/test/adapters-loaded.test.js machine/test/connectors-contract.test.js machine/test/name-guard.test.js` and `node connectors/export.js --check`. Add coverage for supported fresh and resumed launch, old CLI fallback, exact hook trust with an unrelated untrusted hook, first-turn binding, a neutral zero exit when forwarding fails, unchanged legacy delivery, and Stop before actual terminal evidence. Prove the exact registration and trust on Codex 0.172.0 in an isolated home with an isolated or mocked model endpoint and harmless payloads. Record what the actual CLI did. Keep this check off real account homes and the live service.
+- S2 and S3: Run `node --test machine/test/codex-missed-turn-end.test.js machine/test/codex-lead-recovery.test.js viewer/test/app-codex-missed-turn-end.test.js`. Reproduce the reported start → response-item user → completion with the scan initially at the boundary, no legacy hook, no user_message event and no queued message. Assert that the scan advances and the normal thread state settles once. Cover delayed and duplicate completion, a newer turn remaining active, and the changed-row negatives and compatibility cases above. If Durable lead message delivery lands, also rerun its applicable receipt and retained-turn tests from the merged base.
 
 ## Accepted Risks
 
@@ -42,6 +60,13 @@ Retain legacy notification intake for running sessions. Preserve Stop hook sessi
 |---|---------------|-------|
 
 ## Review Rounds
+
+### Round 1 — 2026-12-06
+
+**Changed since the previous round:** First round, whole Spec.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
