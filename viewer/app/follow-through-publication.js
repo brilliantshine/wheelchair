@@ -9,7 +9,7 @@ const crypto = require('node:crypto');
 const connectors = require('../../connectors');
 const { FOLLOW_MARKER, FOLLOW_PROMPT, splitFollowTrailer, followHash, redactTokens, isFollowThroughTool } = require('../../connectors/hub-common');
 
-const PRIVATE_KEYS = ['follow_through', 'follow_publication', 'follow', 'follow_id'];
+const PRIVATE_KEYS = ['follow_through', 'follow_publication', 'follow', 'follow_id', '_lead_input', 'receipt_binding', 'transcript_record', '_receipt_transcript_records'];
 const SHOWS = ['chat', 'replies', 'input', 'private'];
 
 function newToken() {
@@ -116,6 +116,13 @@ function publicContext(entry) {
   return { ...entry, text };
 }
 
+function publicText(text, thread) {
+  if (typeof text !== 'string') return text;
+  const split = splitFollowTrailer(text);
+  return split.trailer && Object.hasOwn(thread?.follow_publication || {}, followHash(split.trailer))
+    ? split.text : text;
+}
+
 function publicRecord(record) {
   if (!record || typeof record !== 'object') return record;
   const hasSteps = Array.isArray(record.steps);
@@ -126,9 +133,14 @@ function publicRecord(record) {
   return copy;
 }
 
-function publicEntries(entries) {
+function publicEntries(entries, thread) {
   return entries.filter((entry) => !internalEntry(entry)).map((entry) => {
-    const record = publicRecord(publicContext(entry));
+    let record = publicRecord(publicContext(entry));
+    if (typeof record?.text === 'string' || typeof record?.visible_text === 'string') {
+      record = { ...record };
+      if (typeof record.text === 'string') record.text = publicText(record.text, thread);
+      if (typeof record.visible_text === 'string') record.visible_text = publicText(record.visible_text, thread);
+    }
     if (typeof record?.private !== 'boolean') return record;
     const { private: _, ...rest } = record;
     return rest;
@@ -137,5 +149,5 @@ function publicEntries(entries) {
 
 module.exports = {
   PRIVATE_KEYS, FOLLOW_MARKER, FOLLOW_PROMPT, appendTrailer, inputShow, internalEntry, newToken, publicContext, publicEntries,
-  publicRecord, publicSteps, publicationKey, recordTrailer, redactTokens, transcriptEvidence, visibilityOf,
+  publicRecord, publicSteps, publicText, publicationKey, recordTrailer, redactTokens, transcriptEvidence, visibilityOf,
 };

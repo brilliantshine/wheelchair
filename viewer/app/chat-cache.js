@@ -7,7 +7,7 @@ const {
   parentPrKey,
   sessionChatItemsWithProof,
 } = require('./chat.js');
-const { PRIVATE_KEYS: FOLLOW_THROUGH_KEYS, internalEntry, publicContext } = require('./follow-through-publication.js');
+const { PRIVATE_KEYS: FOLLOW_THROUGH_KEYS, internalEntry, publicContext, publicText, publicSteps } = require('./follow-through-publication.js');
 
 const PRIVATE_CHAT_KEYS = new Set([
   '_assistant_notices',
@@ -22,9 +22,16 @@ function serializeChatJson(body) {
   const packages = require('./packages.js');
   const { privateFields: privateCompletionFields } = require('./completion-merges.js');
   const hidden = (value) => value?.source === 'consultation' || internalEntry(value);
-  return JSON.stringify(body, (key, value) => {
+  const owners = new WeakMap();
+  return JSON.stringify(body, function (key, value) {
+    const owner = (value && typeof value === 'object' && value.follow_publication) ? value : owners.get(this);
+    if (value && typeof value === 'object' && owner) owners.set(value, owner);
     if (privateCompletionFields.has(key) || packages.privateFields.has(key) || PRIVATE_CHAT_KEYS.has(key) || hidden(value)) return undefined;
-    return Array.isArray(value) ? value.filter((entry) => !hidden(entry)) : publicContext(value);
+    if ((key === 'text' || key === 'visible_text') && owner) return publicText(value, owner);
+    if (key === 'steps' && Array.isArray(value)) return publicSteps(value);
+    const result = Array.isArray(value) ? value.filter((entry) => !hidden(entry)) : publicContext(value);
+    if (result && typeof result === 'object' && owner) owners.set(result, owner);
+    return result;
   });
 }
 

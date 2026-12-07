@@ -558,3 +558,15 @@ test('private visibility covers late steps and an account switch continuation', 
   assert.deepEqual((await shown()).steps.map((item) => item.id), ['public-step']);
   assert.equal(Object.hasOwn(await shown(), 'private_spans'), false);
 });
+
+test('durable sent projections strip trusted trailers and receipt metadata but preserve typed markers', () => {
+  const thread = {};
+  const sent = pub.appendTrailer(thread, 'Original words', { show: 'chat', ref: 'submit', body });
+  const entries = pub.publicEntries([{ text: sent, visible_text: sent, source: 'user', _lead_input: { text: 'private reservation' }, receipt_binding: { secret: 1 }, transcript_record: { offset: 7 } }], thread);
+  assert.deepEqual(entries, [{ text: 'Original words', visible_text: 'Original words', source: 'user' }]);
+  const typed = 'Mine\n\n[wc:follow-through]\nref: typed';
+  assert.equal(pub.publicEntries([{ text: typed }], thread)[0].text, typed);
+  const serialized = require('../app/chat-cache.js').serializeChatJson({ ...thread, sent: [{ text: sent, _lead_input: { text: 'private reservation' }, transcript_record: { offset: 7 } }] });
+  assert.doesNotMatch(serialized, /follow-through|private reservation|transcript_record|wcft-/);
+  assert.match(serialized, /Original words/);
+});
