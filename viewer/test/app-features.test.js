@@ -3,13 +3,13 @@
 require('./helpers/isolate-models.js');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
-const os = require('node:os');
+const { makeTemp } = require('../../test-support/run-dir');
 const path = require('node:path');
 const test = require('node:test');
 const { features } = require('../app/views.js');
 
 async function worktreeWithStatus(status) {
-  const worktree = await fs.mkdtemp(path.join(os.tmpdir(), 'wc-features-'));
+  const worktree = await makeTemp('wc-features-');
   await fs.mkdir(path.join(worktree, 'docs', 'plans', 'example'), { recursive: true });
   await fs.writeFile(path.join(worktree, 'docs', 'plans', 'example', 'PLAN.md'), `status: ${status}\n`);
   return worktree;
@@ -23,6 +23,8 @@ test('answers without waiting on a thread that is busy', async (t) => {
   ] };
   const hub = {
     allThreads: async () => [thread],
+    pollingThreads: async () => [thread],
+    state: { withListUpdate: work => work() },
     withThread: () => new Promise(() => {}), // held for good, as by a slow session start
   };
   const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error('features waited on the lock')), 1000));
@@ -39,6 +41,8 @@ test('saves a changed status under the lock, on a fresh read', async (t) => {
   const saved = [];
   const hub = {
     allThreads: async () => [snapshot],
+    pollingThreads: async () => [snapshot],
+    state: { withListUpdate: work => work() },
     withThread: (id, work) => work(),
     thread: async () => stored,
     save: async (thread) => { saved.push(thread); },
@@ -48,7 +52,7 @@ test('saves a changed status under the lock, on a fresh read', async (t) => {
   assert.equal(saved.length, 1);
   assert.equal(saved[0].last_status, 'verifying');
   assert.deepEqual(saved[0].cards, [{ id: 'new' }]);
-  await features({ ...hub, allThreads: async () => [{ ...snapshot, last_status: 'verifying' }] });
+  await features({ ...hub, allThreads: async () => [{ ...snapshot, last_status: 'verifying' }], pollingThreads: async () => [{ ...snapshot, last_status: 'verifying' }] });
   assert.equal(saved.length, 1, 'an unchanged status is not saved again');
 });
 
@@ -60,6 +64,8 @@ test('records a status from a fresh read under the lock', async (t) => {
   let stored = { ...snapshot, last_status: 'verifying' };
   const hub = {
     allThreads: async () => [snapshot],
+    pollingThreads: async () => [snapshot],
+    state: { withListUpdate: work => work() },
     withThread: (id, work) => work(),
     thread: async () => stored,
     save: async (thread) => { saved.push(thread); },

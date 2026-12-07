@@ -62,10 +62,10 @@ Open **Agents** and select a lead to see its tree. An **Internal** tile appears 
 
 **Working** means a start was observed. **Finished** means the provider reported a completed, failed or cancelled run. **No status reported** means wheelchair knows about the subagent but cannot determine its current state. Use **Show finished agents** to reveal finished Internal tiles. Each child has its own tile. The sidebar includes unknown entries only in the total.
 
-Source: `connectors/claude/machine.js:107`, `connectors/codex/machine.js:163`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:109`, `viewer/pages/agents.js:146`, `viewer/pages/agents.js:160`, `viewer/pages/agents.js:304`
+Source: `connectors/claude/machine.js:107`, `connectors/codex/machine.js:163`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:128`, `viewer/pages/agents.js:146`, `viewer/pages/agents.js:160`, `viewer/pages/agents.js:304`
 
 ### Where can I see archived packages?
 
 On **Agents**, open **Archived packages** in the sidebar to see archived coordinators and their member leads and items. The section starts closed each visit and appears when there are archived packages with a coordinator lead record. These trees are read-only; double-click a coordinator or member to open its thread.
 
-Source: `viewer/app/agents.js:144`, `viewer/pages/agents.js:6`, `viewer/pages/agents.js:291`, `viewer/pages/agents.js:352`, `viewer/pages/agents.js:361`, `viewer/app/agents.js:75`, `viewer/app/agents.js:78`
+Source: `viewer/app/agents.js:163`, `viewer/pages/agents.js:6`, `viewer/pages/agents.js:291`, `viewer/pages/agents.js:352`, `viewer/pages/agents.js:361`, `viewer/app/agents.js:76`, `viewer/app/agents.js:97`

@@ -181,11 +181,14 @@ test('a save finishing during listing appears after joining the thread lock', as
   const hub = await setup();
   let listed; const listingStarted = new Promise(resolve => { listed=resolve; });
   let resume; const gate = new Promise(resolve => { resume=resolve; });
-  const all = hub.allThreads.bind(hub);
-  hub.allThreads = async () => { const result=await all(); listed(); await gate; return result; };
-  const pending=request(hub); await listingStarted;
-  await hub.withThread('alpha', async () => { const thread=await hub.thread('alpha'); thread.title='During listing'; await hub.save(thread); });
-  resume(); assert.equal((await pending).threads.find(t=>t.id==='alpha').title,'During listing');
+  const all = hub.pollingThreads.bind(hub);
+  hub.pollingThreads = async () => { const result=await all(); listed(); await gate; return result; };
+  const pending = request(hub);
+  try {
+    await deadline(listingStarted);
+    await hub.withThread('alpha', async () => { const thread=await hub.thread('alpha'); thread.title='During listing'; await hub.save(thread); });
+  } finally { resume(); }
+  assert.equal((await pending).threads.find(t=>t.id==='alpha').title,'During listing');
 });
 
 test('startup sweep compacts oversized multi-session, archived, and legacy threads without cache admission and is idempotent', async () => {
@@ -1448,4 +1451,155 @@ test('shouldPublish runs after temp handle setup immediately before rename, and 
   }
   assert.deepEqual(deleted, ['cas-t']);
   assert.equal(state.threadCache.has(state.threadPath('cas-t')), false);
+});
+
+test('polling index reconciles overlapping external changes and recovers malformed bodies', async () => {
+  const state = new State(await makeTemp('poll-index-'), Date.now, { projectThread: ({id, title, updated_at}) => ({id, title, updated_at}) });
+  await state.init();
+  const file = state.threadPath('alpha');
+  await state.save({...rows[0]});
+  assert.equal((await state.pollingThread('alpha')).title, 'Alpha');
+  let release, checked;
+  const gate = new Promise(resolve => { release = resolve; });
+  const reached = new Promise(resolve => { checked = resolve; });
+  const stat = fs.stat; let paused = false;
+  fs.stat = async (...args) => {
+    const result = await stat(...args);
+    if (String(args[0]) === file && !paused) { paused = true; checked(); await gate; }
+    return result;
+  };
+  try {
+    const first = state.pollingThreads(); await deadline(reached);
+    await fs.writeFile(file, JSON.stringify({...rows[0], title:'Omega'}));
+    const second = state.pollingThreads(); release();
+    assert.equal((await first)[0].title, 'Alpha');
+    assert.equal((await second)[0].title, 'Omega');
+  } finally { release(); fs.stat = stat; }
+  await fs.writeFile(file, '{');
+  await assert.rejects(state.pollingThreads(), SyntaxError);
+  await fs.writeFile(file, JSON.stringify(rows[0]));
+  const list = await state.pollingThreads();
+  assert.equal(list[0].title, 'Alpha'); assert.ok(Object.isFrozen(list[0])); assert.ok(Object.isFrozen(list));
+  await state.deleteThread('alpha');
+  await assert.rejects(state.pollingThread('alpha'), {status:404});
+  assert.deepEqual(await state.pollingThreads(), []);
+});
+
+test('shared read and list update gates drain on failure and bound admission', async () => {
+  const state = new State(await makeTemp('poll-gates-'), Date.now, {projectThread: record => ({id:record.id})});
+  await state.init();
+  for (let i = 0; i < 12; i++) await fs.writeFile(state.threadPath(`t${i}`), JSON.stringify({id:`t${i}`}));
+  const read = fs.readFile; let active = 0, peak = 0;
+  fs.readFile = async (...args) => {
+    if (!String(args[0]).startsWith(state.threadsDir)) return read(...args);
+    active++; peak = Math.max(peak, active);
+    try { await new Promise(resolve => setTimeout(resolve, 10)); return await read(...args); } finally { active--; }
+  };
+  try { await Promise.all([state.allThreads(), state.pollingThreads(), state.thread('t0')]); assert.ok(peak <= 8); assert.equal(peak, 8); }
+  finally { fs.readFile = read; }
+  let updates = 0, updatePeak = 0;
+  await Promise.all(Array.from({length: 9}, (_, i) => state.withListUpdate(async () => {
+    updates++; updatePeak = Math.max(updatePeak, updates);
+    try { await new Promise(resolve => setTimeout(resolve, 5)); if (i === 0) throw Error('expected'); }
+    finally { updates--; }
+  }).catch(() => {})));
+  assert.equal(updatePeak, 4); assert.equal(updates, 0);
+});
+
+function deadline(promise) {
+  let timer;
+  return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('pause timed out')), 3000); })]).finally(() => clearTimeout(timer));
+}
+
+test('startup seeding uses one body read and serializes concurrent save and delete', async () => {
+  for (const action of ['save', 'delete']) {
+    const state = new State(await makeTemp('poll-seed-'), Date.now, {projectThread: ({id, title, updated_at}) => ({id, title, updated_at})});
+    await state.init(); await fs.writeFile(state.threadPath('alpha'), JSON.stringify(rows[0]));
+    let release, reached, reads = 0;
+    const gate = new Promise(r => { release = r; }); const paused = new Promise(r => { reached = r; });
+    const read = fs.readFile;
+    fs.readFile = async (...args) => {
+      const result = await read(...args);
+      if (String(args[0]) === state.threadPath('alpha') && ++reads === 1) { reached(); await gate; }
+      return result;
+    };
+    try {
+      const seen = [];
+      const sweep = state.sweepSessionBriefs({onThread: thread => seen.push(thread.title)});
+      await deadline(paused);
+      const change = action === 'save' ? state.save({...rows[0], title:'Saved'}) : state.deleteThread('alpha');
+      release(); await sweep; await change;
+      assert.deepEqual(seen, ['Alpha']);
+      assert.equal(reads, action === 'save' ? 2 : 1);
+      if (action === 'save') assert.equal((await state.pollingThread('alpha')).title, 'Saved');
+      else assert.deepEqual(await state.pollingThreads(), []);
+    } finally { release(); fs.readFile = read; }
+  }
+});
+
+test('enumerated disappearance notifies once across scans and failed enumeration preserves entries', async () => {
+  const state = new State(await makeTemp('poll-absence-'), Date.now, {projectThread: ({id}) => ({id})});
+  await state.init(); await state.save({...rows[0]});
+  const deleted = []; state.afterThreadDelete = id => deleted.push(id);
+  const readdir = fs.readdir;
+  fs.readdir = async (...args) => { if (String(args[0]) === state.threadsDir) throw Error('enumeration failed'); return readdir(...args); };
+  try { assert.deepEqual(await state.pollingThreads(), []); assert.equal(state.pollingIndex.size, 1); }
+  finally { fs.readdir = readdir; }
+  const stat = fs.stat; let removed = false;
+  fs.stat = async (...args) => {
+    if (String(args[0]) === state.threadPath('alpha') && !removed) { removed = true; await fs.unlink(args[0]); }
+    return stat(...args);
+  };
+  try { assert.deepEqual(await state.pollingThreads(), []); } finally { fs.stat = stat; }
+  await state.allThreads(); await state.pollingThreads();
+  assert.deepEqual(deleted, ['alpha']);
+});
+
+test('batch callers join before checks and share one pending successor', async () => {
+  const state = new State(await makeTemp('poll-batch-'), Date.now, {projectThread: ({id}) => ({id})});
+  await state.init(); await fs.writeFile(state.threadPath('alpha'), JSON.stringify(rows[0]));
+  const readdir = fs.readdir; let calls = 0, release, reached;
+  const gate = new Promise(r => { release = r; }); const paused = new Promise(r => { reached = r; });
+  fs.readdir = async (...args) => { if (String(args[0]) === state.threadsDir && ++calls === 1) { reached(); await gate; } return readdir(...args); };
+  try {
+    const first = state.pollingThreads(), joined = state.pollingThreads();
+    assert.equal(first, joined); await deadline(paused);
+    const pending = state.pollingThreads(), joinedPending = state.pollingThreads();
+    assert.equal(pending, joinedPending); release();
+    await Promise.all([first, joined, pending, joinedPending]); assert.equal(calls, 2);
+  } finally { release(); fs.readdir = readdir; }
+});
+
+test('failed reconciliation drains scheduled reads before pending pass begins', async () => {
+  const state = new State(await makeTemp('poll-drain-'), Date.now, {projectThread: ({id}) => ({id})});
+  await state.init();
+  for (let i = 0; i < 8; i++) await fs.writeFile(state.threadPath(`t${i}`), JSON.stringify({id:`t${i}`}));
+  const read = fs.readFile; let release, reached, active = 0, settled = false;
+  const gate = new Promise(r => { release = r; }); const paused = new Promise(r => { reached = r; });
+  fs.readFile = async (...args) => {
+    if (!String(args[0]).startsWith(state.threadsDir)) return read(...args);
+    active++;
+    try {
+      if (String(args[0]) === state.threadPath('t0')) { await gate; }
+      if (String(args[0]) === state.threadPath('t1')) { reached(); throw new Error('injected read failure'); }
+      return await read(...args);
+    } finally { active--; }
+  };
+  try {
+    const first = state.pollingThreads().catch(error => { settled = true; throw error; });
+    await deadline(paused); const pending = state.pollingThreads();
+    await new Promise(r => setImmediate(r)); assert.equal(settled, false); assert.ok(active > 0);
+    fs.readFile = read; release(); await assert.rejects(first, /injected read failure/);
+    assert.equal((await pending).length, 8); assert.equal(active, 0);
+  } finally { release(); fs.readFile = read; }
+});
+
+test('single polling read checks identity without enumerating the directory', async () => {
+  const state = new State(await makeTemp('poll-one-'), Date.now, {projectThread: ({id, title}) => ({id, title})});
+  await state.init(); await fs.writeFile(state.threadPath('alpha'), JSON.stringify(rows[0]));
+  assert.equal((await state.pollingThread('alpha')).title, 'Alpha');
+  await fs.writeFile(state.threadPath('alpha'), JSON.stringify({...rows[0], title:'Omega'}));
+  const readdir = fs.readdir; fs.readdir = async () => { throw Error('unexpected enumeration'); };
+  try { assert.equal((await state.pollingThread('alpha')).title, 'Omega'); }
+  finally { fs.readdir = readdir; }
 });

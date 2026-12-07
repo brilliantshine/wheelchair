@@ -6,6 +6,7 @@ const { makeTemp } = require('../../test-support/run-dir');
 const { validate } = require('../app/card');
 const { acceptCard } = require('../app/cards');
 const { buildAgents, agents } = require('../app/agents');
+const { projectThread } = require('../app/polling');
 
 const question = { fits: 'Fits', question: 'Choose?', options: [{ id: 'a', label: 'A', consequence: 'A' }, { id: 'b', label: 'B', consequence: 'B' }], leaning: 'a', why: 'Reason' };
 const sessions = () => [{ name: 'lead', role: 'lead', live: true }, { name: 'sub', role: 'sub-lead', started_by: 'lead', live: true }, { name: 'worker', role: 'worker', started_by: 'sub', live: true }];
@@ -65,7 +66,7 @@ test('agents hides raw activity state', async () => {
   const ss = sessions();
   Object.assign(ss[2], { steps: [{ id: 's', kind: 'shell', key: 'shell:npm test', label: 'Run', started_at: start }], pending_ends: [1], turns: [1], step_counts: { shell: 1 } });
   const thread = { id: 't', title: 'T', project: '/project', sessions: ss, cards: [] };
-  const hub = { stateDir: dir, allThreads: async () => [thread], machines: async () => ({}), state: { resolveMachine: async () => null } };
+  const hub = { stateDir: dir, pollingThreads: async () => [projectThread(thread)], machines: async () => ({}), state: { resolveMachine: async () => null } };
   const result = await agents(hub); const worker = node(result.leads[0].session, 'worker');
   for (const key of ['steps', 'pending_ends', 'turns', 'step_counts']) assert.equal(Object.hasOwn(worker, key), false);
 });

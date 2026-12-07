@@ -127,12 +127,12 @@ test('tree handles old leads, orphans, ordering, exclusions and cycles', () => {
 });
 
 test('agents reads stage from worktree or saved status without one', async () => {
-  const fs = require('node:fs/promises'); const os = require('node:os'); const path = require('node:path');
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'agents-stage-'));
+  const fs = require('node:fs/promises'); const { makeTemp } = require('../../test-support/run-dir'); const path = require('node:path');
+  const dir = await makeTemp('agents-stage-');
   await fs.mkdir(path.join(dir, 'docs/plans/feature'), { recursive: true });
   await fs.writeFile(path.join(dir, 'docs/plans/feature/PLAN.md'), '---\nstatus: implementing\n---\n');
   const threads = [{ id: 'worktree', slug: 'feature', worktree: dir }, { id: 'saved', slug: 'feature', project: dir, last_status: 'verifying' }, { id: 'no-slug', last_status: 'verifying' }].map((t) => ({ ...t, title: t.id, sessions: [lead()] }));
-  const hub = { allThreads: async () => threads, withThread: async (id, fn) => fn(), thread: async id => threads.find(t => t.id === id), save: async () => {}, machines: async () => ({}), state: { resolveMachine: async () => null, settings: async () => null } };
+  const hub = { allThreads: async () => threads, pollingThreads: async () => threads, withThread: async (id, fn) => fn(), thread: async id => threads.find(t => t.id === id), save: async () => {}, machines: async () => ({}), state: { resolveMachine: async () => null, settings: async () => null, withListUpdate: work => work() } };
   const result = await require('../app/agents.js').agents(hub);
   assert.deepEqual(Object.fromEntries(result.leads.map((t) => [t.thread_id, t.stage])), { worktree: 'building', saved: 'verifying', 'no-slug': null });
 });

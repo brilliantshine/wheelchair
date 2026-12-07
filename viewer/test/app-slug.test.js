@@ -11,6 +11,7 @@ const { execFileSync } = require('node:child_process');
 const test = require('node:test');
 
 const { newPlanDirectories, findSlug, features, addNeeds } = require('../app/views.js');
+const { projectThread } = require('../app/polling');
 
 function git(cwd, ...args) { return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }); }
 
@@ -133,7 +134,7 @@ test('target PR threads never discover a local plan', async () => {
   await fs.writeFile(path.join(work, 'docs', 'plans', 'new-thing', 'IDEA.md'), 'idea');
   const thread = { id: 'one', worktree: work, default_branch: branch, target_pr: { url: 'https://github.com/o/r/pull/1' }, cards: [], sessions: [] };
   let saves = 0;
-  const hub = { allThreads: async () => [thread], save: async () => { saves++; }, withThread: async (_id, fn) => fn(), thread: async () => thread };
+  const hub = { pollingThreads: async () => [projectThread(thread)], save: async () => { saves++; }, withThread: async (_id, fn) => fn(), thread: async () => thread };
   await findSlug(hub, thread);
   await features(hub);
   assert.equal(thread.slug, undefined);
