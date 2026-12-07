@@ -24,3 +24,4 @@ GPT sub-lead owns `viewer/app/chat.js` and the API regression in `viewer/test/ap
 
 The expanded Node run, including transcript tails, durable sent work, encoding and cold complete-record coverage, passed 100 tests. `git diff --check` exposed pasted trailing whitespace in worker reports from the build, which was removed without altering the output content.
 The approved API command passed 87 tests, and the focused notice browser run passed six Chromium and Firefox cases. Both browsers displayed the retry detail after HTTP 503 and recovered the source link on the next click.
+The specified browser suites passed 93 tests after both fixes, including the prior remediation cases and both Check Once Built rows. The expanded Node run passed 100 tests. The comparison-range whitespace check is clean.
