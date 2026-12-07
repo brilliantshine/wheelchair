@@ -1070,3 +1070,52 @@ test('the active decision jump and card link find old history and reflect an ans
     await expect(card).toHaveCount(1);
   } finally { await other.close(); }
 });
+
+test('Files selects the latest artifact card when an older copy is outside the window', async ({ page }) => {
+  const { made, start } = await longCardHistory();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await ctx.patch(made.id, (t) => {
+    const artifact = { kind: 'artifact', plan: 'fixture', artifact: 'shared-flow', format: 'html' };
+    t.cards.unshift({ ...artifact, id: 'old-flow', title: 'Old flow', at: new Date(start - 1000).toISOString() });
+    t.cards.push({ ...artifact, id: 'current-flow', title: 'Current flow', at: new Date(start + 140000).toISOString() });
+  });
+  await page.goto(ctx.server.url + '/app/thread?id=' + made.id);
+  await expect(page.locator('#chat #card-old-flow')).toHaveCount(0);
+  await expect(page.locator('#chat #card-current-flow')).toHaveCount(1);
+  const files = page.locator('#files');
+  await expect(files.getByRole('link', { name: 'Current flow' })).toHaveAttribute('href', /card=current-flow/);
+  await expect(files.getByRole('link', { name: 'Old flow' })).toHaveCount(0);
+});
+
+test('a historical Done card keeps merged badges without the merge receipt page', async ({ page }) => {
+  const { made, start } = await longCardHistory(150);
+  const prs = [
+    { repo: 'primary', pr_url: 'https://github.com/example/primary/pull/1' },
+    { repo: 'secondary', pr_url: 'https://github.com/example/secondary/pull/2' },
+  ];
+  await ctx.patch(made.id, (t) => {
+    t.cards.unshift({ kind: 'done', id: 'historic-done', title: 'Completed in both repos', prs, head: 'a'.repeat(40), at: new Date(start - 1000).toISOString() });
+    t.cards.splice(76, 0, { kind: 'merged', id: 'historic-receipt', prs, at: new Date(start + 74500).toISOString() });
+  });
+  await page.goto(ctx.server.url + '/app/thread?id=' + made.id + '#card-historic-done');
+  const card = page.locator('#chat #card-historic-done');
+  await expect(card).toBeFocused();
+  await expect(page.locator('#chat #card-historic-receipt')).toHaveCount(0);
+  await expect(card.locator('.mr-pr .badge')).toHaveText(['1 · Merged', '2 · Merged']);
+});
+
+test('an unloaded card link survives a historical edit between opening and lookup', async ({ page }) => {
+  const { made, start } = await longCardHistory();
+  let lookups = 0;
+  await page.route((url) => url.pathname.endsWith('/threads/' + made.id + '/chat') && url.searchParams.get('card') === 'history-5', async (route) => {
+    if (++lookups === 1) {
+      await ctx.patch(made.id, (t) => t.cards.splice(57, 0, needs('lookup-race-row', 'Inserted during card lookup', new Date(start + 56500).toISOString())));
+    }
+    await route.continue();
+  });
+  await page.goto(ctx.server.url + '/app/thread?id=' + made.id + '#card-history-5');
+  const card = page.locator('#chat #card-history-5');
+  await expect(card).toBeFocused({ timeout: 10000 });
+  expect(lookups).toBeGreaterThanOrEqual(2);
+  await expect(card).toHaveCount(1);
+});
