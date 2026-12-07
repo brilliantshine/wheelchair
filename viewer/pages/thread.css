@@ -721,6 +721,7 @@ body.col-resizing .shell.on-thread:has(.col-side-resize:hover) .col-edge-side .c
 .card-private_secret .code-entry-row .entry-box { margin-top: 0; }
 .card-private_secret .req-code {
   font-family: var(--mono); font-size: 14px; font-weight: 700; letter-spacing: .06em; color: var(--ink);
+  white-space: nowrap;
 }
 .card-private_secret .req-exp { font-size: 11.5px; color: var(--ink-2); white-space: nowrap; }
 .card-private_secret .entry-box,
@@ -798,10 +799,10 @@ body.col-resizing .shell.on-thread:has(.col-side-resize:hover) .col-edge-side .c
     margin-top: 10px; flex-direction: row; flex-wrap: wrap; gap: 10px;
   }
   .card-private_secret .code-box { padding: 9px 12px; }
-  .card-private_secret .code-entry-row .code-box { flex: 1 1 clamp(198px, 31%, 220px); }
+  .card-private_secret .code-entry-row .code-box { flex: 0 1 clamp(184px, 28%, 212px); }
   .card-private_secret .req-code { font-size: 15px; white-space: nowrap; }
   .card-private_secret .entry-box { padding: 9px 12px; }
-  .card-private_secret .code-entry-row .entry-box { flex: 2 1 330px; }
+  .card-private_secret .code-entry-row .entry-box { flex: 1 1 330px; }
   .card-private_secret .entry-url { font-size: 12px; }
   .card-private_secret .directions { margin-top: 10px; font-size: 12.5px; line-height: 1.45; }
   .card-private_secret .actions { margin-top: 12px; gap: 8px; }
@@ -828,6 +829,23 @@ body.col-resizing .shell.on-thread:has(.col-side-resize:hover) .col-edge-side .c
 .warning-card .code-tag { font-weight: 700; color: var(--accent-text); white-space: nowrap; flex: none; }
 .warning-card .directions { margin-top: 6px; font-size: 11.5px; color: var(--dim); line-height: 1.35; }
 .warning-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+html[data-theme-mode="light"][data-theme-preset="default"] .card-private_secret .actions button.primary,
+html[data-theme-mode="light"][data-theme-preset="default"] .card-private_secret .setup-actions button.primary,
+html[data-theme-mode="light"][data-theme-preset="default"] .warning-card .warning-actions button.primary,
+html[data-theme-mode="light"][data-theme-preset="default"] .warning-card .setup-actions button.primary {
+  background: var(--private-entry-primary-bg, var(--accent));
+  border-color: var(--private-entry-primary-bg, var(--accent));
+  color: var(--private-entry-primary-ink, var(--accent-ink));
+  font-weight: 600;
+}
+html[data-theme-mode="light"][data-theme-preset="default"] .card-private_secret .actions button.primary:hover,
+html[data-theme-mode="light"][data-theme-preset="default"] .card-private_secret .setup-actions button.primary:hover,
+html[data-theme-mode="light"][data-theme-preset="default"] .warning-card .warning-actions button.primary:hover,
+html[data-theme-mode="light"][data-theme-preset="default"] .warning-card .setup-actions button.primary:hover {
+  background: var(--private-entry-primary-hover, var(--accent-hover));
+  border-color: var(--private-entry-primary-hover, var(--accent-hover));
+  color: var(--private-entry-primary-hover-ink, var(--accent-hover-ink));
+}
 .warning-actions button.primary {
   background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600;
 }
