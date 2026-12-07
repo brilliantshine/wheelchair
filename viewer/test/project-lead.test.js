@@ -1115,9 +1115,17 @@ test('package scoped detail refreshes referenced sibling states and rejects expo
   const call = () => require('../app/packages.js').dispatch(hub, { calling_session: 'coordinator-lead', action: 'thread', thread: member.id });
   hub.chat = async () => ({ thread: member, items: [] });
   assert.equal((await call()).package.items[0].state, 'archived');
-  const read = hub.readSnapshot.bind(hub); let reads = 0;
-  hub.readSnapshot = async (id, options) => { const snap = await read(id, options); return id === member.id && ++reads >= 2 ? { ...snap, handed_off: { at: 'now' } } : snap; };
+  const read = hub.readSnapshot; let handedOff = false;
+  hub.readSnapshot = async (id, options) => {
+    if (id === member.id && !handedOff) {
+      handedOff = true;
+      await hub.save({ ...member, handed_off: { at: 'now' } });
+    }
+    return read.call(hub, id, options);
+  };
   await assert.rejects(call(), e => e.status === 404);
+  assert.equal(handedOff, true);
+  await hub.save(member);
   hub.readSnapshot = read;
   hub.chat = async () => ({ thread: { ...member, handed_off: { at: 'now' } }, items: [] });
   await assert.rejects(call(), e => e.status === 404);
