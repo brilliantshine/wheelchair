@@ -386,3 +386,95 @@ ok 1 - applied trace covers Claude turn-failed and valid limit-hit, and skips in
 ```
 
 The combined gate failed twice at app-hub.test.js:1408: its fixture marks the accepted legacy turn idle without sending completion. Requested permission from sub-lead to update this out-of-boundary fixture. The first run also exposed a missing model in the new fixture, fixed before the rerun. The rerun also exposed invalid limit tracing while edits were in progress; the limit change was restricted to owned legacy completion and the trace case passed in isolation. The last owned-suite and trace runs cover the final code.
+
+## Authorized Hub fixture correction
+
+`viewer/test/app-hub.test.js`: replace the direct idle mutation after the accepted retry with a real turn-ended event. The original six POST and identity assertions remain unchanged. No other Hub cases failed.
+
+`node --test viewer/test/app-durable-lead-delivery.test.js viewer/test/app-durable-delivery-admission.test.js viewer/test/app-switch.test.js viewer/test/app-hub.test.js`
+
+```
+exit 0
+ok 217 - delayed downgrade completion holds queue without interrupting newer accepted Send Now turn or busy 409
+  ---
+  duration_ms: 134.608062
+  type: 'test'
+  ...
+# Subtest: restart after ambiguous switch response queries GET /switch/:id without starting a new switch
+ok 218 - restart after ambiguous switch response queries GET /switch/:id without starting a new switch
+  ---
+  duration_ms: 121.384017
+  type: 'test'
+  ...
+# Subtest: late evidence after completed switch with unconfirmed effort reassesses destination without capping it
+ok 219 - late evidence after completed switch with unconfirmed effort reassesses destination without capping it
+  ---
+  duration_ms: 83.420982
+  type: 'test'
+  ...
+# Subtest: lost submit response persists submit_id and reconciles accepted message before releasing recovery
+ok 220 - lost submit response persists submit_id and reconciles accepted message before releasing recovery
+  ---
+  duration_ms: 125.25587
+  type: 'test'
+  ...
+# Subtest: failure after earlier switch restores request source, updates one needs card, and resolves on recovery
+ok 221 - failure after earlier switch restores request source, updates one needs card, and resolves on recovery
+  ---
+  duration_ms: 90.758599
+  type: 'test'
+  ...
+# Subtest: protected recovery preserves assistant and project lead scope
+ok 222 - protected recovery preserves assistant and project lead scope
+  ---
+  duration_ms: 98.231798
+  type: 'test'
+  ...
+# Subtest: ordinary switch POST rejection with attached downgrade_evidence establishes protected hold with queue and effort
+ok 223 - ordinary switch POST rejection with attached downgrade_evidence establishes protected hold with queue and effort
+  ---
+  duration_ms: 73.29188
+  type: 'test'
+  ...
+# Subtest: destination reassessment compares against recovered original effort when configured pin is blank
+ok 224 - destination reassessment compares against recovered original effort when configured pin is blank
+  ---
+  duration_ms: 61.109063
+  type: 'test'
+  ...
+# Subtest: ordinary switch rollback uses classified ordinary reset instead of later unclassified general cap
+ok 225 - ordinary switch rollback uses classified ordinary reset instead of later unclassified general cap
+  ---
+  duration_ms: 61.182274
+  type: 'test'
+  ...
+# Subtest: legacy active cap followed by classified ordinary no-window reading uses one-hour fallback
+ok 226 - legacy active cap followed by classified ordinary no-window reading uses one-hour fallback
+  ---
+  duration_ms: 46.531033
+  type: 'test'
+  ...
+# Subtest: durable ready outcome effort overrides null hub request in continuation and saved source_effort
+ok 227 - durable ready outcome effort overrides null hub request in continuation and saved source_effort
+  ---
+  duration_ms: 47.199435
+  type: 'test'
+  ...
+# Subtest: subsequent downgrade after machine-confirmed high launch keeps high effort over copied low context
+ok 228 - subsequent downgrade after machine-confirmed high launch keeps high effort over copied low context
+  ---
+  duration_ms: 153.052293
+  type: 'test'
+  ...
+1..228
+# tests 228
+# suites 0
+# pass 228
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 157057.713465
+```
+
+Choices: none beyond the authorized fixture correction.
