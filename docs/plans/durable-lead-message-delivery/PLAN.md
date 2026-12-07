@@ -398,7 +398,7 @@ created: 2026-12-06
 
 ### Round 25 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 24:** Require focused composer before paste, full draft verification, Antigravity permission and completion handling with an owned draft, and displayed-frame selection binding.
 
