@@ -795,12 +795,12 @@ body.col-resizing .shell.on-thread:has(.col-side-resize:hover) .col-edge-side .c
     margin-top: 10px; grid-template-columns: repeat(4, 1fr); gap: 8px 12px; padding: 9px 12px;
   }
   .card-private_secret .code-entry-row {
-    margin-top: 10px; display: grid; grid-template-columns: 220px 1fr; gap: 10px;
+    margin-top: 10px; display: grid; grid-template-columns: minmax(180px, 31%) minmax(0, 1fr); gap: 10px;
   }
   .card-private_secret .code-box { padding: 9px 12px; }
   .card-private_secret .req-code { font-size: 15px; }
   .card-private_secret .entry-box { padding: 9px 12px; }
-  .card-private_secret .entry-url { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card-private_secret .entry-url { font-size: 12px; }
   .card-private_secret .directions { margin-top: 10px; font-size: 12.5px; line-height: 1.45; }
   .card-private_secret .actions { margin-top: 12px; gap: 8px; }
 }
@@ -840,6 +840,9 @@ body.col-resizing .shell.on-thread:has(.col-side-resize:hover) .col-edge-side .c
     flex-wrap: wrap;
     align-items: center;
     gap: 7px;
+  }
+  .card-private_secret:has(.setup-panel) .actions {
+    display: grid; grid-template-columns: max-content max-content; justify-items: start;
   }
   .card-private_secret .actions button { min-height: 38px; padding: 6px 12px; font-size: 13px; }
   .warning-card { padding-block: 8px; }

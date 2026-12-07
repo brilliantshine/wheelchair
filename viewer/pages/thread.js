@@ -3137,7 +3137,7 @@
           actions.appendChild(openBtn);
           actions.appendChild(button(copyLabel, '', () => copyPrivateSecretCode(live(card), d.code), closed || !d.code));
         } else {
-          actions.appendChild(button(copyLabel, 'primary', () => copyPrivateSecretCode(live(card), d.code), closed || !d.code));
+          actions.appendChild(button(copyLabel, pePanel.formOpen ? '' : 'primary', () => copyPrivateSecretCode(live(card), d.code), closed || !d.code));
           if (pePanel.eligible && !pePanel.formOpen) {
             const setupTarget = { cardId: card.id, machine: d.machine, code: d.code };
             const setupBtn = button('Set up private entry', '', () => openPrivateSecretForm(setupTarget, 'setup'), closed);
