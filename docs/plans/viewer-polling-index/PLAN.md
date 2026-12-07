@@ -197,6 +197,8 @@ scan reuse and bounded reloads; targeted and at-scale verification.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | blocking | Full Threads can join a pass that enumerated before a completed external addition (state.js:548). | upheld | Pending admission cutoff and an external-addition regression. |
+| Intent | minor | A background remote reply could trigger another archive-wide enumeration (routes.js:982, remote-plan.js:35). | upheld | Pending per-thread validation and a remote refresh regression. |
 
 ## Prior Work
 
