@@ -532,3 +532,5 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 |---|-----------|--------------------|------|------------|------------|--------|
 
 ## Log
+
+- 2026-12-07. Ready check: hearth’s machine and viewer services are active and started together from the canonical checkout. Session listing reached both services. Codex 0.172.0 is installed and its preflight passed for this account. The app rechecks readiness on Start building.
