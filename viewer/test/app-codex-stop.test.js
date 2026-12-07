@@ -151,3 +151,170 @@ test('structured reserve reading cannot impose an ordinary hold or placement lim
   assert.equal(lead.switching, undefined);
   assert.deepEqual(await require('../app/usage.js').readings(hub), {});
 });
+
+test('provider turn IDs can run in reverse lexical order', async () => {
+  const { hub, thread } = await fixture();
+  await sessions.event(hub, { ...completion({ provider_turn_id: 'z9' }), thread_id: thread.id }, undefined, { deliver: false });
+  const saved = await hub.thread(thread.id);
+  assert.equal(saved.sessions[0].applied_turn_end_seq, 1);
+  Object.assign(saved.sessions[0], { turn_ended: false, managed_turn_generation: 'later' });
+  await hub.save(saved);
+  const second = completion({ provider_turn_id: 'a1', turn_end_seq: 2, generation: 'later', delivery_id: 'ordered-second' });
+  await sessions.event(hub, { ...second, thread_id: thread.id }, undefined, { deliver: false });
+  const final = await hub.thread(thread.id);
+  assert.deepEqual(final.delivered_ids, ['completion-new', 'ordered-second']);
+  assert.equal(final.sessions[0].applied_turn_end_seq, 2);
+  assert.equal(final.sessions[0].turn_ended, true);
+});
+
+test('relayed recovered limit after reset gets one guarded Continue', async () => {
+  const { hub, thread, target } = await fixture();
+  Object.assign(target, { role: 'lead', model: 'gpt-6.1-sol' });
+  target.queue.push({ text: 'next', source: 'user' });
+  await hub.save(thread);
+  const reading = { ...ordinaryLimit(), at: '2026-01-01T00:00:00.000Z', limited_until: '2026-01-01T01:00:00.000Z' };
+  const event = { ...completion({ recovered: true, quota_interrupted: true, reading }), thread_id: thread.id };
+  await sessions.event(hub, event, undefined, { deliver: false });
+  await sessions.event(hub, event, undefined, { deliver: false });
+  const saved = await hub.thread(thread.id);
+  const lead = saved.sessions[0];
+  assert.deepEqual(lead.queue.map(entry => entry.text), ['Continue.', 'next']);
+  assert.deepEqual(lead.managed_turn_guard, { generation: 'new', delivery_id: 'completion-new' });
+  assert.equal(lead.limited_until, undefined);
+});
+
+test('continued Stop uses the rollout clock for shared-account ordering', async () => {
+  const { hub, thread } = await fixture();
+  const usage = require('../app/usage.js');
+  const reading = ordinaryLimit();
+  const at = new Date().toISOString();
+  const intermediate = new Date(Date.parse(at) + 1000).toISOString();
+  const final = new Date(Date.parse(at) + 2000).toISOString();
+  await usage.record(hub, { ...reading, machine: 'hub', at: intermediate, five_hour: { used: 21, resets_at: reading.limited_until } });
+  const stop = completion({ reading: { ...reading, at: final, five_hour: { used: 100, resets_at: reading.limited_until } }, verified_answer: 'final' });
+  await sessions.event(hub, { ...stop, thread_id: thread.id }, new Date(Date.parse(final) + 10_000).toISOString(), { deliver: false });
+  await sessions.event(hub, { ...stop, thread_id: thread.id }, new Date(Date.parse(final) + 20_000).toISOString(), { deliver: false });
+  const persisted = (await usage.readings(hub))['default-gpt'];
+  assert.equal(persisted.at, final);
+  assert.equal(persisted.five_hour.used, 100);
+});
+
+for (const sweepFirst of [false, true]) {
+  test(`hub restart releases a completed quota hold through ${sweepFirst ? 'expiry sweep' : 'queue retry'} in order`, async () => {
+    const { hub, thread, target } = await fixture();
+    target.queue.push({ text: 'first', source: 'user' }, { text: 'second', source: 'user' });
+    await hub.save(thread);
+    const event = { ...completion({ reading: ordinaryLimit(), verified_answer: 'done' }), thread_id: thread.id };
+    await sessions.event(hub, event, undefined, { deliver: false });
+    const saved = await hub.thread(thread.id);
+    saved.sessions[0].limited_until = new Date(Date.now() - 1000).toISOString();
+    await hub.save(saved);
+    const restarted = new Hub({ stateDir: hub.state.dir });
+    await restarted.state.init();
+    const sent = [];
+    restarted.call = async (machine, url, method, body) => { sent.push(body.text); return { ok: true }; };
+    if (sweepFirst) await sessions.releaseLimits(restarted);
+    await sessions.retryQueues(restarted);
+    await sessions.releaseLimits(restarted);
+    const [busy] = (await restarted.thread(thread.id)).sessions;
+    assert.deepEqual(sent, ['first']);
+    assert.deepEqual(busy.queue.map(entry => entry.text), ['second']);
+    assert.equal(busy.limited_until, undefined);
+    assert.equal(busy.limit_resume, undefined);
+    assert.equal((await restarted.thread(thread.id)).cards.filter(card => card.kind === 'result').length, 0);
+  });
+}
+
+test('independent account switch releases a successful hold without changing the queue', async () => {
+  const { hub, thread, target } = await fixture();
+  target.hook_transport = 'structured-stop';
+  target.queue.push({ text: 'first', source: 'user' }, { text: 'second', source: 'user' });
+  await hub.save(thread);
+  await sessions.event(hub, { ...completion({ reading: ordinaryLimit(), verified_answer: 'done' }), thread_id: thread.id }, undefined, { deliver: false });
+  const saved = await hub.thread(thread.id);
+  saved.sessions[0].account = 'another';
+  saved.sessions[0].switching = { id: 'independent', from: 'default-gpt', to: 'another' };
+  await hub.save(saved);
+  await sessions.event(hub, { thread_id: thread.id, session: 'agent', type: 'ready', pane_generation: 2, hook_transport: 'structured-stop', switch_id: 'independent' }, undefined, { deliver: false });
+  const [after] = (await hub.thread(thread.id)).sessions;
+  assert.equal(after.limited_until, undefined);
+  assert.deepEqual(after.queue.map(entry => entry.text), ['first', 'second']);
+});
+
+test('late successful report uses its verified answer, and empty answers do not read an adjacent turn', async () => {
+  const { hub, thread, target } = await fixture();
+  Object.assign(target, { role: 'reviewer', started_by: 'lead', pane_generation: 2 });
+  thread.sessions.push({ name: 'lead', role: 'lead', live: true, ready: true, turn_ended: false, queue: [] });
+  await hub.save(thread);
+  hub.call = async () => { throw new Error('must not request an unscoped transcript'); };
+  const reading = { ...ordinaryLimit(), at: '2026-01-01T00:00:00.000Z', limited_until: '2026-01-01T01:00:00.000Z' };
+  const prior = { ...completion({ reading, owns_turn: false }), thread_id: thread.id };
+  await sessions.event(hub, { ...prior, delivery_id: 'empty', verified_answer: null, 'last-assistant-message': 'adjacent' }, undefined, { deliver: false });
+  assert.equal((await hub.thread(thread.id)).cards.length, 0);
+  await sessions.event(hub, { ...prior, verified_answer: 'original report', 'last-assistant-message': 'adjacent' }, undefined, { deliver: false });
+  await sessions.event(hub, { ...prior, verified_answer: 'original report' }, undefined, { deliver: false });
+  const saved = await hub.thread(thread.id);
+  assert.equal(saved.sessions[0].turn_ended, false);
+  assert.equal(saved.cards.filter(card => card.kind === 'result').length, 1);
+  assert.deepEqual(saved.sessions[1].queue.map(item => item.text), ['[wc:from agent] result: original report']);
+});
+
+test('same-ID acceptance on an empty queue survives restart and recovers the original ordinary limit', async () => {
+  const { hub, thread, target } = await fixture();
+  Object.assign(target, { role: 'lead', model: 'gpt-6.1-sol', hook_transport: 'structured-stop', turn_ended: true });
+  delete target.managed_turn_generation;
+  target.queue.push({ text: 'original', source: 'user' });
+  await hub.save(thread);
+  const texts = [];
+  hub.call = async (machine, url, method, body) => {
+    texts.push({ url, body });
+    if (texts.length === 1) throw new Error('lost reply after acceptance');
+    return { ok: true, duplicate: true, hook_transport: 'structured-stop', generation: 'accepted-turn',
+      submission: { id: body.submit_id, state: 'running' }, turn_end_seq: 0 };
+  };
+  await sessions.deliver(hub, thread, target);
+  await sessions.deliver(hub, thread, target);
+  assert.equal(texts.length, 2);
+  assert.equal(texts[0].body.submit_id, texts[1].body.submit_id);
+  assert.equal(texts[0].body.text, texts[1].body.text);
+  const saved = await hub.thread(thread.id);
+  assert.equal(saved.sessions[0].queue.length, 0);
+  assert.equal(saved.sessions[0].managed_turn_retry_generation, 'accepted-turn');
+  const restarted = new Hub({ stateDir: hub.state.dir });
+  await restarted.state.init();
+  const reading = { ...ordinaryLimit(), at: '2026-01-01T00:00:00.000Z', limited_until: '2026-01-01T01:00:00.000Z' };
+  const submitting = [];
+  const recovering = [];
+  restarted.call = async (machine, url, method, body) => {
+    if (url.endsWith('/recover')) {
+      recovering.push(body);
+      return { completion: completion({ generation: 'accepted-turn', recovered: true,
+        quota_interrupted: true, reading, submission: { id: texts[0].body.submit_id, state: 'aborted' } }) };
+    }
+    if (url.endsWith('/submit')) { submitting.push(body); return { ok: true, generation: 'next' }; }
+    throw new Error('unexpected machine call ' + url);
+  };
+  await sessions.retryQueues(restarted);
+  await sessions.retryQueues(restarted);
+  assert.deepEqual(recovering, [{ generation: 'accepted-turn' }]);
+  assert.deepEqual(submitting.map(item => item.text), ['Continue.']);
+  assert.deepEqual(submitting[0].guard, { generation: 'accepted-turn', delivery_id: 'completion-new' });
+});
+
+test('a structured ordinary hold survives the earlier of two exhausted resets', async t => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const { hub, thread, target } = await fixture();
+  const early = new Date(now + 60_000).toISOString();
+  const late = new Date(now + 120_000).toISOString();
+  target.queue.push({ text: 'waiting', source: 'user' });
+  await hub.save(thread);
+  const reading = { ...ordinaryLimit(), limited_until: late, five_hour: { used: 100, resets_at: early },
+    week: { used: 100, resets_at: late } };
+  await sessions.event(hub, { ...completion({ reading, verified_answer: 'done' }), thread_id: thread.id }, undefined, { deliver: false });
+  now += 61_000;
+  await sessions.releaseLimits(hub);
+  const [stillHeld] = (await hub.thread(thread.id)).sessions;
+  assert.equal(stillHeld.limited_until, late);
+  assert.deepEqual(stillHeld.queue.map(item => item.text), ['waiting']);
+});
