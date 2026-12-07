@@ -1026,6 +1026,15 @@ test.describe('private_secret card and credential guarding', () => {
     await expect(archCard.getByRole('button', { name: 'Open private entry' })).toHaveCount(0);
     await expect(archCard.getByRole('button', { name: 'Set up private entry' })).toHaveCount(0);
 
+    // Import-cutoff / historical waiting card (at < imported.at) disappears / has no address actions
+    const importCut = Date.now();
+    threadExtra = { imported: { at: new Date(importCut).toISOString() } };
+    cards = [{ ...makePrivateCard('c-imported-hist', 'waiting', { expires_at: importCut + 3600_000 }), at: new Date(importCut - 60_000).toISOString() }];
+    await page.reload();
+    const histCard = page.locator('#card-c-imported-hist');
+    await expect(histCard.getByRole('button', { name: 'Open private entry' })).toHaveCount(0);
+    await expect(histCard.getByRole('button', { name: 'Set up private entry' })).toHaveCount(0);
+
     // Finite future deadline: open form closes at expiration
     await page.clock.install();
     const now = await page.evaluate(() => Date.now());
