@@ -1308,7 +1308,7 @@ test('decorateChatResult and GET /threads/:id/chat route preserve exact wire hea
     conditionalChat: (id, opts) => conditionalChat(hub, id, { ...opts, cache, decorate: decorateChatResult }),
   };
 
-  const invoke = async (headers = {}) => {
+  const invoke = async (headers = {}, query = '') => {
     const req = Object.assign(new PassThrough(), { method: 'GET', headers });
     req.end();
     let status = 0;
@@ -1318,7 +1318,7 @@ test('decorateChatResult and GET /threads/:id/chat route preserve exact wire hea
       writeHead(code, hdrs) { status = code; resHeaders = hdrs; },
       end(chunk) { if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)); },
     };
-    await handleRoute(hub, req, res, new URL('http://127.0.0.1/wheelchair/api/threads/t-route/chat'));
+    await handleRoute(hub, req, res, new URL('http://127.0.0.1/wheelchair/api/threads/t-route/chat' + query));
     return { status, headers: resHeaders, body: Buffer.concat(chunks) };
   };
 
@@ -1344,6 +1344,14 @@ test('decorateChatResult and GET /threads/:id/chat route preserve exact wire hea
   assert.equal(second.headers['cache-control'], 'no-store');
   assert.equal(second.headers.etag, first.headers.etag);
   assert.equal(second.body.length, 0);
+  const compact = await invoke({ 'if-none-match': first.headers.etag }, '?compact=1');
+  assert.equal(compact.status, 200);
+  assert.notEqual(compact.headers.etag, first.headers.etag);
+  const compactBody = JSON.parse(compact.body);
+  assert.ok(Array.isArray(compactBody.page.rows));
+  assert.equal(compactBody.items, undefined);
+  assert.equal((await invoke({ 'if-none-match': compact.headers.etag }, '?compact=1')).status, 304);
+  assert.equal((await invoke({ 'if-none-match': compact.headers.etag })).status, 200);
   assert.equal(serializeChatResponse(undefined), undefined);
 });
 
@@ -1967,4 +1975,66 @@ test('concurrent healthy and failed conditionalChat reads keep freshness proof r
   assert.equal(failedRes.status, 200, 'concurrent healthy read must not certify failed read as 304');
   assert.equal(failedRes.cacheHit, false);
   assert.deepEqual(JSON.parse(failedRes.bodyBytes.toString('utf8')).items.map((i) => i.text), ['concurrent-msg']);
+});
+
+test('compact projection pages visible rows in renderer order and preserves metadata', () => {
+  const { projectChat, normalizeQuery, RevisionIndex } = require('../app/compact.js');
+  const query = (text = '') => normalizeQuery(new URLSearchParams(text));
+  const at = (n) => new Date(1700000000000 + n * 1000).toISOString();
+  const items = Array.from({ length: 75 }, (_, i) => ({ type: i === 0 ? 'human' : 'assistant', id: `m${i}`, queue_id: i === 0 ? 'q0' : undefined, text: `message ${i}`, at: at(i + 1) }));
+  const cards = [{ id: 'hidden', kind: 'message', at: at(10) }, { id: 'tie', kind: 'question', at: at(20), created_at: at(20) }, { id: 'pin', kind: 'progress', at: at(21), created_at: at(21) }];
+  const legacy = { thread: { id: 't', sessions: [], sent: [{ text: 'long' }], cards, pinned: {} }, items, cards, pinned: [cards[2]], asides: [], taken_back: [], documents: [], queued: 0 };
+  const index = new RevisionIndex();
+  const project = (result, q = '') => projectChat(result, query(q), { revisionIndex: index, sequence: index.begin() });
+  const latest = project(legacy, 'pending=q0,q0');
+  assert.equal(latest.page.rows.length, 50);
+  assert.deepEqual(latest.delivered, ['q0']);
+  assert.equal(latest.thread.sent, undefined);
+  assert.equal(latest.thread.cards, undefined);
+  assert.deepEqual(latest.pinned, ['pin']);
+  assert.equal(latest.card_bodies.pin.id, 'pin');
+  const older = project(legacy, `older=${latest.page.older}`);
+  const all = [...older.page.rows, ...latest.page.rows];
+  assert.equal(all.length, 77);
+  assert.equal(older.page.older, null);
+  assert.ok(older.page.newer);
+  assert.equal(all.findIndex((r) => r.item?.id === 'm19') + 1, all.findIndex((r) => r.card_id === 'tie'));
+  assert.equal(all.filter((r) => r.card_id === 'hidden').length, 0);
+  assert.equal(project(legacy, `newer=${older.page.newer}`).page.rows[0].key, latest.page.rows[0].key);
+  assert.ok(project(legacy, 'item=m5').page.rows.some((r) => r.item?.id === 'm5'));
+  assert.ok(project(legacy, 'card=tie').page.rows.some((r) => r.card_id === 'tie'));
+  assert.ok(project(legacy, `row=${encodeURIComponent(older.page.rows[0].key)}`).page.rows.some((r) => r.key === older.page.rows[0].key));
+  assert.throws(() => project(legacy, 'item=missing'), /not found/);
+  assert.throws(() => query('older=a&newer=b'), /exclusive/);
+  const appended = { ...legacy, items: [...items, { type: 'assistant', id: 'new', text: 'new', at: at(90) }] };
+  assert.equal(project(appended).page.revision, latest.page.revision);
+  const edited = { ...appended, items: appended.items.map((item, i) => i === 1 ? { ...item, text: 'changed' } : item) };
+  assert.notEqual(project(edited).page.revision, latest.page.revision);
+  const reset = { ...edited, thread: { ...edited.thread, imported: { at: at(30) } } };
+  const after = project(reset);
+  assert.notEqual(after.page.revision, latest.page.revision);
+  assert.ok(after.page.rows.every((r) => !r.item || Date.parse(r.item.at) >= Date.parse(at(30))));
+});
+
+test('compact revision index rejects stale request publication', () => {
+  const { RevisionIndex } = require('../app/compact.js');
+  const index = new RevisionIndex();
+  const older = index.begin(), newer = index.begin();
+  const row = (text) => [{ key: 'a', item: { text } }];
+  const current = index.revision('t', null, row('new'), newer);
+  index.revision('t', null, row('old'), older);
+  assert.equal(index.revision('t', null, [...row('new'), { key: 'b', item: { text: 'append' } }], index.begin()), current);
+});
+
+test('chat cache bounds variants and invalidates all variants for a thread', () => {
+  const { ChatResponseCache } = require('../app/chat-cache.js');
+  const cache = new ChatResponseCache({ maxEntries: 2 });
+  const put = (key) => { const token = cache.beginRead(key); cache.setIfUnchanged(key, token, { etag: 'x', bodyBytes: Buffer.from('x'), deps: {} }); cache.endRead(token); };
+  put('t'); put('t\0latest'); put('t\0older');
+  assert.equal(cache.stats().entries, 2);
+  const pending = cache.beginRead('t\0pending');
+  cache.invalidate('t');
+  assert.equal(cache.stats().entries, 0);
+  assert.equal(cache.isTokenCurrent('t\0pending', pending), false);
+  cache.endRead(pending);
 });

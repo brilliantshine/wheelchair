@@ -1164,7 +1164,8 @@ async function handleThreads(hub, request, response, url, bits, body) {
   }
   if (request.method === 'GET' && bits[2] === 'chat') {
     if (typeof hub.conditionalChat === 'function') {
-      const chatResponse = await hub.conditionalChat(id, { ifNoneMatch: request.headers?.['if-none-match'] });
+      const compact = url.searchParams.get('compact') === '1' ? require('./compact.js').normalizeQuery(url.searchParams) : undefined;
+      const chatResponse = await hub.conditionalChat(id, { ifNoneMatch: request.headers?.['if-none-match'], compact });
       return sendConditionalChat(response, chatResponse);
     }
     const result = await hub.chat(id);
