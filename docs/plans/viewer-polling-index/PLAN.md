@@ -271,7 +271,7 @@ read peaks across routes, and require all three external-change cases for full s
 
 ### Round 5 — 2026-12-07
 
-**Lanes:** Intent and mechanics, assigned at dispatch.
+**Lanes:** Intent (gpt / gpt-6.2-sol), mechanics (gpt / gpt-6.2-sol). Cross-family: no.
 
 **Input:** `87105d40d69d28c9e08106d9a87f52cbad8dd38f`. **State:** reserved.
 
