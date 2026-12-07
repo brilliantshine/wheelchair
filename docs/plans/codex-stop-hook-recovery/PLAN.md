@@ -468,6 +468,8 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 
 ### Round 24 — 2026-12-06
 
+**Lanes:** Intent, GPT / gpt-6.2-sol. Mechanics, GPT / gpt-6.2-sol. Cross-family: no.
+
 **Changed since the previous round:** Separate successful report pickup from later-work holds, recognize the exact account-level quota marker, and compute expiry from the exhausted windows.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
