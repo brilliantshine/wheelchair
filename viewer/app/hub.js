@@ -291,12 +291,18 @@ class Hub {
     const id = snapshot.id;
     if (snapshot.provider || !snapshot.cli || !snapshot.sessions?.length) return snapshot;
     const provider = require('./providers.js').providerOf(snapshot.cli);
-    const persist = () => this.state.withListUpdate(() => this.thread(id));
+    const { POLLING_FACTS, projectThread } = require('./polling.js');
+    const compact = Boolean(snapshot[POLLING_FACTS]);
+    const persist = capture => this.state.withListUpdate(async () => {
+      const thread = await this.thread(id);
+      if (!capture) return null;
+      return compact ? projectThread(thread) : thread;
+    });
     if (this.isThreadLocked(id)) {
-      this.scheduleBackground(`migrate:${id}`, id, persist);
+      this.scheduleBackground(`migrate:${id}`, id, () => persist(false));
       return { ...snapshot, provider };
     }
-    return this.withThread(id, persist);
+    return this.withThread(id, () => persist(true));
   }
   async readSnapshot(id, { locked = true } = {}) {
     const thread = await this.threadSnapshot(id);

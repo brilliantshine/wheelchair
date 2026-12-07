@@ -181,11 +181,14 @@ test('a save finishing during listing appears after joining the thread lock', as
   const hub = await setup();
   let listed; const listingStarted = new Promise(resolve => { listed=resolve; });
   let resume; const gate = new Promise(resolve => { resume=resolve; });
-  const all = hub.allThreads.bind(hub);
-  hub.allThreads = async () => { const result=await all(); listed(); await gate; return result; };
-  const pending=request(hub); await listingStarted;
-  await hub.withThread('alpha', async () => { const thread=await hub.thread('alpha'); thread.title='During listing'; await hub.save(thread); });
-  resume(); assert.equal((await pending).threads.find(t=>t.id==='alpha').title,'During listing');
+  const all = hub.pollingThreads.bind(hub);
+  hub.pollingThreads = async () => { const result=await all(); listed(); await gate; return result; };
+  const pending = request(hub);
+  try {
+    await deadline(listingStarted);
+    await hub.withThread('alpha', async () => { const thread=await hub.thread('alpha'); thread.title='During listing'; await hub.save(thread); });
+  } finally { resume(); }
+  assert.equal((await pending).threads.find(t=>t.id==='alpha').title,'During listing');
 });
 
 test('startup sweep compacts oversized multi-session, archived, and legacy threads without cache admission and is idempotent', async () => {

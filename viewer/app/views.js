@@ -44,12 +44,12 @@ async function features(hub) {
     if (await remotePlan.isRemote(hub, thread)) remotePlan.refresh(hub, thread);
     if (!special(thread) && !thread.target_pr && !thread.slug && primaryRepo(thread).worktree && !await require('./remote-plan.js').isRemote(hub, thread)) {
       const names = await newPlanDirectories(primaryRepo(thread).worktree, primaryRepo(thread).default_branch || 'main');
-      if (names.length === 1) { thread = structuredClone(thread); await recordSlug(hub, thread, names[0]); }
+      if (names.length === 1) { thread = { ...thread }; await recordSlug(hub, thread, names[0], { list: true }); }
     }
     if (special(thread)) return { needs };
     if (thread.stub && !thread.sessions.length) return { needs };
     if (!thread.slug) return { needs };
-    const planStatus = await currentStatus(hub, thread);
+    const planStatus = await currentStatus(hub, thread, { list: true });
     const resolved = resolveThreadStatus(thread, planStatus);
     const group = resolved.group || 'idea';
     return { needs, group, row: { id: thread.id, project: thread.project, slug: thread.slug, status: resolved.key || 'idea', label: resolved.label || 'Idea', plan_status: planStatus || null } };
@@ -61,26 +61,34 @@ async function features(hub) {
   return output;
 }
 
-async function recordSlug(hub, snapshot, slug, { returnRecord = false, lean = true } = {}) {
+async function recordSlug(hub, snapshot, slug, { returnRecord = false, lean = true, list = returnRecord } = {}) {
   const expectedWorktree = primaryRepo(snapshot).worktree;
   const id = snapshot.id;
-  const persist = async () => hub.state.withListUpdate(async () => {
+  const persist = async (capture) => {
     const thread = await hub.thread(id);
-    if (!thread.target_pr && expectedWorktree && primaryRepo(thread).worktree === expectedWorktree && !thread.slug) {
+    const matches = !thread.target_pr && expectedWorktree && primaryRepo(thread).worktree === expectedWorktree;
+    if (matches && !thread.slug) {
       thread.slug = slug;
       await hub.save(thread);
       if (hub.registerPlan) await hub.registerPlan(path.join(primaryRepo(thread).worktree, 'docs', 'plans', slug));
     }
-    return { slug: thread.slug || null, record: returnRecord ? (lean ? require('./polling.js').projectThread(thread) : thread) : null };
-  });
+    if (!capture) return null;
+    return { slug: matches ? thread.slug || null : null, record: returnRecord ? (lean ? require('./polling.js').projectThread(thread) : thread) : null };
+  };
+  const update = capture => list ? hub.state.withListUpdate(() => persist(capture)) : persist(capture);
+  const publishSlug = saved => {
+    if (saved.slug) snapshot.slug = saved.slug;
+    else delete snapshot.slug;
+  };
   snapshot.slug = slug;
   if (hub.isThreadLocked?.(id)) {
-    if (hub.scheduleBackground) hub.scheduleBackground(`slug:${id}`, id, persist);
-    else hub.withThread(id, persist).catch(() => {});
+    const deferred = list ? () => update(false) : () => update(true).then(publishSlug);
+    if (hub.scheduleBackground) hub.scheduleBackground(`slug:${id}`, id, deferred);
+    else hub.withThread(id, deferred).catch(() => {});
     return returnRecord ? { persisted: false, record: null } : false;
   }
-  const saved = await hub.withThread(id, persist);
-  if (saved.slug) snapshot.slug = saved.slug; else delete snapshot.slug;
+  const saved = await hub.withThread(id, () => update(true));
+  publishSlug(saved);
   return returnRecord ? { persisted: true, record: saved.record } : true;
 }
 
@@ -170,20 +178,20 @@ async function readStatusLocked(hub, thread, { mutable = false } = {}) {
   return fresh || null;
 }
 
-async function currentStatus(hub, snapshot) {
+async function currentStatus(hub, snapshot, { list = false } = {}) {
   const remote = await remotePlan.isRemote(hub, snapshot);
   const status = await readStatus(snapshot, { isRemote: remote });
   if (remote || status === snapshot.last_status) return status || null;
   const id = snapshot.id;
   // A deferred update keeps only the identity and reacquires current data after locking.
-  const persist = () => hub.state.withListUpdate(async () => {
+  const persist = list ? () => hub.state.withListUpdate(async () => {
     const record = await hub.thread(id);
     if (!record.slug) return record.last_status || null;
     const previous = record.last_status;
     const fresh = await readStatusLocked(hub, record, { mutable: true });
     if (record.last_status !== previous) await hub.save(record);
     return fresh;
-  });
+  }) : () => readStatusLocked(hub, snapshot);
   if (hub.isThreadLocked?.(id)) {
     if (hub.scheduleBackground) hub.scheduleBackground(`status:${id}`, id, persist);
     else hub.withThread(id, persist).catch(() => {});

@@ -121,8 +121,8 @@ function normalizeThread(record) {
 }
 
 function freezeSnapshot(value) {
-  if (value && typeof value === 'object') {
-    for (const child of Object.values(value)) freezeSnapshot(child);
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    for (const key of Reflect.ownKeys(value)) freezeSnapshot(value[key]);
     Object.freeze(value);
   }
   return value;
@@ -185,6 +185,8 @@ class State {
     this.cacheBytes = 0;
     this.pollingIndex = new Map();
     this.knownFiles = new Set();
+    this.fileListVersions = new Map();
+    this.recordListVersions = new WeakMap();
     this.projectThread = projectThread;
     this.readGate = { active: 0, waiters: [] };
     this.updateGate = { active: 0, waiters: [] };
@@ -208,15 +210,34 @@ class State {
   }
   withListUpdate(operation) { return this._withGate(this.updateGate, 4, operation); }
 
+  // Captured lists can spot later hub commits without reopening unchanged files.
+  _rememberListVersion(file, record) {
+    let version = this.fileListVersions.get(file);
+    if (!version) this.fileListVersions.set(file, version = { stale: false });
+    this.recordListVersions.set(record, version);
+  }
+
+  _invalidateListVersion(file) {
+    const version = this.fileListVersions.get(file);
+    if (version) version.stale = true;
+    this.fileListVersions.delete(file);
+  }
+
+  listRecordChanged(record) { return this.recordListVersions.get(record)?.stale === true; }
+
   _project(record) {
-    const projection = (this.projectThread || require('./polling.js').projectThread)(record);
-    return freezeSnapshot(Object.isFrozen(record) ? projection : structuredClone(projection));
+    const projection = this.projectThread
+      ? structuredClone(this.projectThread(record))
+      : require('./polling.js').projectThread(record);
+    return freezeSnapshot(projection);
   }
 
   _publishPolling(file, record, identity, checkedAt, hubWritten) {
     if (!identity) { this.pollingIndex.delete(file); return; }
     try {
-      this.pollingIndex.set(file, { ...identity, checkedAt, hubWritten, record: this._project(record) });
+      const projection = this._project(record);
+      this._rememberListVersion(file, projection);
+      this.pollingIndex.set(file, { ...identity, checkedAt, hubWritten, record: projection });
     } catch {
       // A durable write and its observers must not fail because projection failed.
       // The next polling read retries the projection from the committed file.
@@ -259,6 +280,7 @@ class State {
     const listed = this.knownFiles.delete(file);
     const known = listed || this.threadCache.has(file) || this.pollingIndex.has(file);
     this._invalidateFile(file);
+    this.fileListVersions.delete(file);
     this._deleteCacheEntry(file);
     this.pollingIndex.delete(file);
     if (known) {
@@ -369,6 +391,8 @@ class State {
 
   _publishCommittedSnapshot(file, snapshot, byteSize, identity) {
     this._invalidateFile(file);
+    this._invalidateListVersion(file);
+    this._rememberListVersion(file, snapshot);
     this.knownFiles.add(file);
     this._publishPolling(file, snapshot, identity, Date.now(), true);
     if (!identity) {
@@ -518,6 +542,7 @@ class State {
       this.pollingIndex.delete(file);
       this.knownFiles.delete(file);
       await fs.unlink(file).catch((error) => { if (error.code !== 'ENOENT') throw error; });
+      this._invalidateListVersion(file);
       try {
         await fs.unlink(this.sentPath(id)).catch((error) => { if (error.code !== 'ENOENT') throw error; });
         await sessionBriefs.removeThread(this.dir, id);
@@ -568,6 +593,7 @@ class State {
       this._invalidateFile(file);
       this._deleteCacheEntry(file);
       const committed = normalizeThread(record);
+      this._invalidateListVersion(file);
       this._publishPolling(file, committed, result.identity, checkedAt, true);
       this.knownFiles.add(file);
       return { compacted: true, failed, thread: committed };
@@ -638,6 +664,7 @@ class State {
           if (attempt + 1 < maxAttempts) continue;
           return record;
         }
+        this._rememberListVersion(file, record);
         if (admit && (!scan || (this.threadCache.size < this.maxCacheEntries && this.cacheBytes + Buffer.byteLength(raw) <= this.maxCacheBytes))) this._admitCacheEntry(file, {
           ...statIdentity(stat),
           byteSize: Buffer.byteLength(raw),
@@ -723,6 +750,7 @@ class State {
         if (!record) { this.pollingIndex.delete(file); return null; }
         const projection = this._project(record);
         if (token.stale) continue;
+        this._rememberListVersion(file, projection);
         this.pollingIndex.set(file, { ...statIdentity(after), checkedAt, hubWritten: false, record: projection });
         return projection;
       } catch (error) {

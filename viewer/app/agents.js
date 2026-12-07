@@ -7,6 +7,7 @@ const { publicSession } = require('./sessions.js');
 const internalAgents = require('./internal-agents.js');
 const { briefFallbackTitle, isValidBriefRef } = require('./session-briefs.js');
 const liveRestart = require('./live-restart.js');
+const { POLLING_FACTS } = require('./polling.js');
 
 function displayTitle(session, thread) {
   if (session.role === 'lead') return thread.title;
@@ -73,8 +74,9 @@ function accountLabels(session, accounts) {
 function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
   const byId = new Map(threads.map(t => [t.id, t]));
   return threads.filter((thread) => !thread.archived || thread.package).sort((a, b) => String(b.user_at || b.created_at || '').localeCompare(String(a.user_at || a.created_at || ''))).flatMap((thread) => {
-    if (thread._polling) {
-      const facts = thread._polling, row = facts.agent && structuredClone(facts.agent);
+    const facts = thread[POLLING_FACTS];
+    if (facts) {
+      const row = facts.agent && structuredClone(facts.agent);
       if (!row) return [];
       row.stage = stages[thread.id] ?? null;
       row.restart_eligible = Boolean(facts.restartLead?.eligible && !(facts.handoff_op && !hub?.runningHandoffOps?.has(thread.id)));
@@ -172,7 +174,7 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
 
 async function agents(hub) {
   const threads = await require('./assistant.js').visible(hub, await hub.pollingThreads());
-  const stages = Object.fromEntries(await Promise.all(threads.map(async (thread) => [thread.id, resolveThreadStatus(thread, thread.slug ? await currentStatus(hub, thread) : null).key])));
+  const stages = Object.fromEntries(await Promise.all(threads.map(async (thread) => [thread.id, resolveThreadStatus(thread, thread.slug ? await currentStatus(hub, thread, { list: true }) : null).key])));
   const leads = buildAgents(threads, stages, typeof hub.state?.settings === 'function' ? (await require('./settings.js').load(hub)).accounts || [] : [], { hub });
   const registry = await hub.machines();
   const hubEntry = await hub.state.resolveMachine(registry, 'hub');
