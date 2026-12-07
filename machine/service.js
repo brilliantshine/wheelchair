@@ -3323,15 +3323,19 @@ class MachineService {
       while (read < buffer.length) { const result = await handle.read(buffer, read, buffer.length - read, readStart + read); if (!result.bytesRead) throw new Error('transcript truncated during read'); read += result.bytesRead; }
       const after = await handle.stat();
       if (this.transcriptRevision(after) !== this.transcriptRevision(stat)) { this.transcriptProofs.delete(file); throw new Error('transcript changed during read'); }
-      if (!tail) return { offset: end, data: buffer.subarray(Number(offset)).toString('utf8'), gen, end };
       // A forgotten session has no copier to repair an interrupted final record.
       const complete = buffer.length && buffer[buffer.length - 1] !== 10
         ? buffer.subarray(0, buffer.lastIndexOf(10) + 1)
         : buffer;
       const completeEnd = start + complete.length;
-      if (proof.ends.size >= MAX_TRANSCRIPT_ENDS && !proof.ends.has(completeEnd)) proof.ends.delete(proof.ends.values().next().value);
-      proof.ends.add(completeEnd);
       proof.completeEnd = completeEnd;
+      // A complete legacy read may bootstrap a viewer that opts into tails on
+      // the next request. A legacy end pointing inside a fragment cannot.
+      if (tail || completeEnd === end) {
+        if (proof.ends.size >= MAX_TRANSCRIPT_ENDS && !proof.ends.has(completeEnd)) proof.ends.delete(proof.ends.values().next().value);
+        proof.ends.add(completeEnd);
+      }
+      if (!tail) return { offset: end, data: buffer.subarray(Number(offset)).toString('utf8'), gen, end };
       return { offset: completeEnd, data: complete.toString('utf8'), gen, end: completeEnd, start };
     } finally { await handle.close(); }
   }
