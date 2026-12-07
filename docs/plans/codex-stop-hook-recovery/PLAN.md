@@ -27,7 +27,9 @@ created: 2026-12-06
 
 ## Spec
 
-Keep the repeatable regression for the reported stalled scan in this PR. Reconcile the fix with any shared rollout evidence and machine recovery changes from Durable lead message delivery that are present on the base before push.
+Keep the repeatable regression for the reported stalled scan in this PR. Reconcile the fix with the shared rollout evidence and machine recovery changes from Durable lead message delivery that are present on the base before push. Its T4 and T8 work on `wc/270b86cb6061` adds receipt evidence and completion ownership around the existing scanner.
+
+Retain legacy notification intake for running sessions. Preserve Stop hook session and rollout identity and any verified turn identity through completion preparation. On a base with durable delivery, preserve receipt-owned drafts, same-turn Send now, and retained-turn recovery with an empty queue. A delayed or duplicate completion must settle only its originating turn, leave any successor active, and produce one report for each ordinary completed turn without bypassing receipt or usage holds.
 
 ## Accepted Risks
 
