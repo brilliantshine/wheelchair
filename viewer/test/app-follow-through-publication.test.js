@@ -466,6 +466,28 @@ test('a restart or import context publishes only the facts that name it', () => 
   assert.equal(publicSession({ queue: [imported] }).queue[0].text.includes('follow_through'), false);
 });
 
+test('public queues and sent history omit first-delivery restart state', () => {
+  const { publicQueues, publicSession } = require('../app/sessions.js');
+  const { projectThread } = require('../app/polling.js');
+  const { serializeChatJson } = require('../app/chat-cache.js');
+  for (const state of [
+    { uncertain_first_message: { note: 'Check before acting', request: 'The exact saved idea' } },
+    { first_message_unsent: true },
+  ]) {
+    const marker = '[wc:context restart]';
+    const entry = { source: 'context', text: `${marker} Thread state:\n${JSON.stringify(state)}` };
+    const { thread } = seeded();
+    thread.sessions[0].live = true;
+    thread.sessions[0].queue = [entry];
+    const projected = projectThread(thread);
+    assert.equal(publicQueues({ lead: [entry] }).lead[0].text, marker);
+    assert.equal(publicSession(thread.sessions[0]).queue[0].text, marker);
+    assert.equal(projected.sessions[0].queue[0].text, marker);
+    assert.equal(pub.publicEntries([entry])[0].text, marker);
+    assert.deepEqual(JSON.parse(serializeChatJson({ sent: [entry] })).sent, [{ source: 'context', text: marker }]);
+  }
+});
+
 test('private visibility covers late steps and an account switch continuation', async () => {
   const sessions = require('../app/sessions.js');
   const { Hub } = require('../app/hub.js');
