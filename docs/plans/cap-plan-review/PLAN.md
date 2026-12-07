@@ -144,13 +144,11 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-
 | T1 | tricky. Enforce the round budget, changed scope, triage, and capped approval | `protocol/app/lead.md` | Standard (gemini-4-hydrogen) | wc-d133c54fbc52-worker-4 | `git diff --check`, targeted protocol tests, branch scope inspection | done |
 | T2 | tricky. Align reviewer, realism, sub-lead, and PLAN template | `protocol/app/{reviewer,realism,sub-lead}.md`, `protocol/templates/PLAN.md` | Standard (gemini-4-hydrogen) | wc-d133c54fbc52-worker | `git diff --check`, targeted protocol tests, rendered template inspection | done |
 | T3 | tricky. Update the matching guide and add focused protocol tripwires | `docs/guide/{README,review-and-verification}.md`, affected source citations under `docs/guide/`, `viewer/test/protocol-rules.test.js` | Standard (gemini-4-hydrogen) | wc-d133c54fbc52-worker-5 | `node --test viewer/test/protocol-rules.test.js`, `git diff --check` | done |
-
 | T4 | tricky. Repair the four lead restart-route gaps | `protocol/app/lead.md` | Standard (Gemini 4 Hydrogen) | wc-d133c54fbc52-worker-7 | Targeted protocol tests, legacy and capped restart traces | in_progress |
-| T5 | tricky. Require decomposition before a zero-task restart can finish | `protocol/app/sub-lead.md` | Standard (Gemini 4 Hydrogen) | wc-d133c54fbc52-worker-6 | Targeted protocol tests and Skip restart traces | in_progress |
+| T5 | tricky. Require decomposition before a zero-task restart can finish | `protocol/app/sub-lead.md` | Standard (Gemini 4 Hydrogen) | wc-d133c54fbc52-worker-6 | Targeted protocol tests and Skip restart traces | done |
 
 ## Log
 
@@ -170,3 +168,5 @@ flowchart TD
 - 2026-12-06 — Choice: T3, protocol tests: used whitespace-tolerant anchors to keep the regression checks focused on role contracts.
 - 2026-12-06 — T3 accepted (band: self): compared e10a85589 with S5 and the final guide sources, aligned two assertion anchors with the subsequent integration clarification, and reran the combined protocol suite (63 passed) and whitespace checks.
 - 2026-12-06 — Full verification attempt 1 found five reachable restart gaps on 47ed996fc. Recorded evidence and repair tasks in REMEDIATION-1.md.
+- 2026-12-06 — Choice: T5, restart: placed the decomposition check in reconciliation and named completed decomposition in the Skip completion predicate while retaining guide locations.
+- 2026-12-06 — T5 accepted (band: self): 63 protocol tests pass. Walked through restart before decomposition and the valid zero-task Skip path.
