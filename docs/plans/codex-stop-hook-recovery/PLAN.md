@@ -234,6 +234,8 @@ Update the connector and API documentation to describe the two supported Codex t
 
 ### Round 11 — 2026-12-06
 
+**Lanes:** Intent, Gemini / gemini-4-neon. Mechanics, GPT / gpt-6.2-sol. Cross-family: yes.
+
 **Changed since the previous round:** Durable pending intake independently of outbound relay, legacy hook timeout, original usage and report outcome, and preserving existing prepared scanner completions while introducing Stop.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
