@@ -232,9 +232,9 @@ not ok 1 - confirmed stop releases proven unsent legacy input after replacement 
   failureType: 'testCodeFailure'
   error: |-
     Expected values to be strictly equal:
-    
+
     1 !== 0
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected: 0
@@ -255,4 +255,3 @@ not ok 1 - confirmed stop releases proven unsent legacy input after replacement 
 # todo 0
 # duration_ms 182.817554
 ```
-
