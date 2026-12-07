@@ -62,12 +62,12 @@ For multi-repo lighter-mode “Defer them and finish”, persist the target map 
    completion against the tree and the acceptance log. Mark a landed task `done` only
    when acceptance is recorded or you finish its required checks yourself. A row a
    worker claimed but did not land and has no live worker returns to `pending` with its
-   existing ID unless it is blocked. Record accepted work in Prior Work and keep its
-   row in Implementation Tasks. Run `wc.js session list` and keep unfinished rows with live
-   workers under their existing IDs as `in_progress`. Stop any workers still live for
-   accepted tasks. Record the reconciliation in the Log and commit PLAN.md before re-dispatch.
-   When resuming with zero remaining worker tasks (including all `pre-existing` work),
-   go straight to Finishing and verifying. The build checks there still apply.
+   existing ID unless it is blocked. Record accepted work in Prior Work and keep its row
+   in Implementation Tasks. Run `wc.js session list`, keep unfinished rows with live workers
+   under their existing IDs as `in_progress`, and stop any live workers for accepted tasks.
+   Record reconciliation in the Log and commit PLAN.md before re-dispatch. An empty task
+   table is not evidence Spec work is `pre-existing`: confirm or complete decomposition for
+   all approved Spec first; go to Finishing and verifying (and its build checks) only when no work remains because all tasks are `done` or all scope is documented `pre-existing`.
 
 ## Decomposing and briefing
 
@@ -283,7 +283,7 @@ covers the current build. Record each result in `COMPLETION.md` by row ID. Fix a
 required check through a task or follow the existing remediation and escalation rules
 before advancing. Under `skip` handle required failures without starting a verifier.
 
-For `skip`, once tasks finish and the task and integrated build checks pass, write and
+For `skip`, once tasks finish and the task and integrated build checks pass (with no undecomposed Spec), write and
 commit `COMPLETION.md`; leave PLAN.md at `status: implementing`, do not set `status: verifying`, start no verifier and run
 no repo full-run. Immediately send `result` (`task: build`, `outcome: done`, `report:
 COMPLETION.md`, `commit: <HEAD>`) with summary `Verification skipped`. The lead transitions
