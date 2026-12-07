@@ -861,8 +861,10 @@ test('structured scanner only prepares verified success or ordinary limit', asyn
 });
 
 for (const first of ['Stop', 'scanner']) {
-  for (const limited of [false, true]) {
-    test(`structured ${first}-first ${limited ? 'ordinary limit' : 'success'} prepares one verified completion`, async () => {
+  for (const scenario of ['success at quota', 'ordinary limit', 'windowless bucketless limit']) {
+    const limited = scenario !== 'success at quota';
+    const bucketless = scenario === 'windowless bucketless limit';
+    test(`structured ${first}-first ${scenario} prepares one verified completion`, async () => {
       const e = await setup();
       try {
         const { service, session } = e;
@@ -884,16 +886,24 @@ for (const first of ['Stop', 'scanner']) {
           type: 'event_msg', timestamp: '2026-12-06T00:00:02.000Z',
           payload: { type: 'token_count', rate_limits: { limit_id: id, primary: { used_percent: used, resets_at: 1796550000, window_minutes: 300 } } },
         }) + '\n';
-        fs.appendFileSync(file, rowStarted('t1') + rowUser('t1', 'test original turn') + quota('codex', limited ? 100 : 12) + quota('gpt-reserve', 0));
+        const reached = { type: 'event_msg', timestamp: '2026-12-06T00:00:02.000Z',
+          payload: { type: 'token_count', rate_limits: { rate_limit_reached_type: 'rate_limit_reached' } } };
+        const readings = bucketless ? JSON.stringify(reached) + '\n' : quota('codex', 100) + quota('gpt-reserve', 0);
+        fs.appendFileSync(file, rowStarted('t1') + rowUser('t1', 'test original turn') + readings);
         if (first === 'Stop') {
           await raw();
           await service.pollStructuredHooks();
           assert.equal(session.turn_active, true);
         }
-        const complete = { type: 'event_msg', payload: { type: 'task_complete', turn_id: 't1', last_agent_message: 'verified final answer' } };
-        fs.appendFileSync(file, limited ? rowAborted('t1') : JSON.stringify(complete) + '\n');
+        const complete = { type: 'event_msg', payload: { type: 'task_complete', turn_id: 't1',
+          last_agent_message: limited ? null : 'verified final answer' } };
+        fs.appendFileSync(file, limited && !bucketless ? rowAborted('t1') : JSON.stringify(complete) + '\n');
         const scanner = first === 'scanner' ? (await recover()).body.completion : null;
-        if (first === 'scanner') assert.ok(scanner);
+        if (first === 'scanner') {
+          assert.ok(scanner);
+          fs.appendFileSync(file, rowStarted('t2') + JSON.stringify({ type: 'event_msg',
+            payload: { type: 'task_complete', turn_id: 't2', last_agent_message: 'answer from another turn' } }) + '\n');
+        }
         await raw();
         await service.pollStructuredHooks();
         const spool = path.join(e.root, 'spool', 'events');
@@ -902,7 +912,9 @@ for (const first of ['Stop', 'scanner']) {
         const event = JSON.parse(fs.readFileSync(path.join(spool, files[0]), 'utf8'));
         assert.equal(event.provider_turn_id, 't1');
         assert.equal(event.verified_answer, limited ? null : 'verified final answer');
-        assert.equal(event.reading.five_hour.used, limited ? 100 : 12);
+        assert.equal(event.reading.five_hour?.used, bucketless ? undefined : 100);
+        assert.equal(event.reading.reached, true);
+        if (bucketless) assert.equal(event.reading.limited_until, '2026-12-06T01:00:02.000Z');
         assert.equal(event.reading.at, '2026-12-06T00:00:02.000Z');
         assert.equal(event.quota_interrupted === true, limited);
         assert.equal(session.turn_active, false);
