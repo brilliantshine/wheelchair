@@ -127,7 +127,7 @@ Keep application changes in the viewer. Update its router and API contract where
 | R5 | Restore Send now controls after an unchanged refresh | Thread page and browser tests | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-16 | Approved browser pair and Send now tests | done |
 | R6 | Reconcile source references after R4 and R5 | Guide Source lines | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-17 | Source check and name guard | done |
 | R7 | Avoid duplicate sent bubble when the transcript arrives first | Thread page and focused browser regression | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-18 | Approved browser pair and Send now tests | done |
-| R8 | Cite attachment recovery and verify final guide anchors | Guide Source lines after R7 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-19 | Source check and name guard | in_progress |
+| R8 | Cite attachment recovery and verify final guide anchors | Guide Source lines after R7 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-19 | Source check and name guard | done |
 
 ## Log
 
@@ -184,3 +184,5 @@ Keep application changes in the viewer. Update its router and API contract where
 - 2026-12-06 — Choice: R7, Send now: register the queued occurrence before submitting and reconcile with already applied human occurrences before showing an optimistic sent bubble.
 - 2026-12-06 — Choice: R7, queue matching: use queued timestamp when ID is unavailable before the existing text fallback.
 - 2026-12-06 — Choice: R7, popup verification fixture: use sampled payload shapes for deliberately held and synthetic responses, keeping every conditional assertion without repeated upstream fixture requests.
+- 2026-12-06 — R8 accepted (band: scout): a7c1a9e07 remapped 51 Source anchors and directly verified the uploaded-draft and queue sources against final code. Both independent name-guard cases passed.
+- 2026-12-06 — Choice: R8, guide anchors: include the complete save/load draft helper range and cite rememberSeen directly where a remapped range otherwise began at a closing brace.
