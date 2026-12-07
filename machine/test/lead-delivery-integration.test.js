@@ -788,6 +788,7 @@ test('staged older legacy clear lets newer open and other events progress, and e
   const received = [];
   let clear1Reply = { staged: true };
   let clear2Reply = { duplicate: true };
+  let clear2Status = 200;
   let prompt1Id = null;
   let prompt2Id = null;
   let s2Prompt1Id = null;
@@ -801,7 +802,8 @@ test('staged older legacy clear lets newer open and other events progress, and e
     for await (const chunk of req) data += chunk;
     const event = JSON.parse(data);
     received.push(event);
-    res.writeHead(200, { 'content-type': 'application/json' });
+    const status = event.type === 'prompt-cleared' && event.legacy_prompt_id === prompt2Id ? clear2Status : 200;
+    res.writeHead(status, { 'content-type': 'application/json' });
     if (rawBodyOverride !== null && event.type === 'prompt-cleared') {
       res.end(rawBodyOverride);
       return;
@@ -857,6 +859,7 @@ test('staged older legacy clear lets newer open and other events progress, and e
       { duplicate: true },
       { ignored: true },
       { ok: true },
+      { applied: true, staged: true },
       { applied: true, legacy_prompt_id: prompt1Id },
       { applied: true, delivery_id: clear1Delivery },
     ]) {
@@ -868,6 +871,13 @@ test('staged older legacy clear lets newer open and other events progress, and e
     await env.instance.drainSpool('events');
     assert.equal((await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1' })).status, 409);
     rawBodyOverride = null;
+    for (const transientStatus of [408, 429]) {
+      clear2Status = transientStatus;
+      await env.instance.drainSpool('events');
+      assert.equal(s1.lead_input.legacy_clears[0].delivery_id, clear2Delivery);
+      assert.equal(s1.lead_input.legacy_clear_rejected, undefined);
+    }
+    clear2Status = 200;
 
     // Exact newer clear applied -> enrollment succeeds
     clear2Reply = { applied: true, legacy_prompt_id: prompt2Id, delivery_id: clear2Delivery };
