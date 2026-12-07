@@ -20,6 +20,7 @@ const balancer = require('./balancer.js');
 const { chooseSwitch, slotFor, reviewFamilies } = balancer;
 const { PROVIDERS, cliOf, providerOf } = require('./providers.js');
 const leadRecovery = require('./lead-recovery.js');
+const followThrough = require('./follow-through.js');
 const { nowIso, sanitizeHookTiming, createAsyncTraceLogger, resolveHookProvider, isTimingConsistent } = require('../../machine/lib/hook-timing.js');
 
 const execFileAsync = promisify(execFile);
@@ -252,9 +253,11 @@ function refreshProjectTools(thread) {
   stored.card_names = names;
 }
 
+const isPublicEntry = (entry) => entry.source !== 'consultation' && entry.source !== followThrough.SOURCE;
+
 function publicQueueEntry(entry) {
   if (!entry || typeof entry !== 'object') return entry;
-  const { _managed_retry, ...publicEntry } = entry;
+  const { _managed_retry, follow, follow_id, ...publicEntry } = entry;
   return publicEntry;
 }
 
@@ -263,14 +266,14 @@ function publicQueues(queues) {
   return Object.fromEntries(
     Object.entries(queues).map(([name, queue]) => [
       name,
-      Array.isArray(queue) ? queue.filter(entry => entry.source !== 'consultation').map(publicQueueEntry) : queue,
+      Array.isArray(queue) ? queue.filter(isPublicEntry).map(publicQueueEntry) : queue,
     ]),
   );
 }
 
 function publicSession(session) {
-  const { token, brief, brief_ref, brief_title, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, applied_structured_submit_ids, source_effort, pending_submit_reconcile, structured_model_reassessment, managed_turn_generation, managed_turn_retry_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, ...value } = session;
-  if (value.queue) value.queue = value.queue.filter(entry => entry.source !== 'consultation').map(publicQueueEntry);
+  const { token, brief, brief_ref, brief_title, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, applied_structured_submit_ids, source_effort, pending_submit_reconcile, structured_model_reassessment, managed_turn_generation, managed_turn_retry_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, follow_check_at, turn_visibility, ...value } = session;
+  if (value.queue) value.queue = value.queue.filter(isPublicEntry).map(publicQueueEntry);
   if (sign_in_request?.active) value.waiting_for_sign_in = true;
   return value;
 }
@@ -703,13 +706,15 @@ function session(thread, name) {
   return found;
 }
 
-async function enqueue(hub, thread, name, text, source = 'app', first = false, { save = true, deliver: deliverNow = true, quiet: quietTag, about, autoGroup = false, restartContext = false, onEnqueued } = {}) {
+async function enqueue(hub, thread, name, text, source = 'app', first = false, { save = true, deliver: deliverNow = true, quiet: quietTag, about, autoGroup = false, restartContext = false, onEnqueued, followThrough: tracked } = {}) {
   const target = session(thread, name);
   if (require('./handoff.js').frozen(hub, thread)) return target;
   target.queue ||= [];
   thread.queues ||= {};
   const message = { id: crypto.randomUUID(), text, source, at: new Date().toISOString(), ...(quietTag ? { quiet: quietTag } : {}), ...(about ? { about } : {}), ...(autoGroup === true ? { auto_group: true } : {}), ...(restartContext === true ? { restart_context: true } : {}) };
   onEnqueued?.(message);
+  if (tracked) followThrough.prepare(message, { ...tracked, kind: tracked.first ? 'first' : 'card' });
+  followThrough.continuation(thread, target, message);
   // The thread list orders threads by when the user last wrote or pressed a card in them (see threads.js press), not by any activity.
   if (source === 'user') thread.user_at = message.at;
   if (first) {
@@ -822,7 +827,9 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
     const head = target.queue[0];
     const obsoleteGroup = thread.project_lead && head.auto_group === true && require('./project-lead.js').hasPendingUserDecision(thread);
     const invalidConsultation = head.source === 'consultation' && (!hub.consultations.has(head.request_id) || Date.now() >= head.deadline);
-    if (!obsoleteGroup && !invalidConsultation) break;
+    const staleFollow = head.source === followThrough.SOURCE && !followThrough.mayDispatch(thread, target, head, { midTurn });
+    if (!obsoleteGroup && !invalidConsultation && !staleFollow) break;
+    if (staleFollow) followThrough.drop(thread, head);
     target.queue.shift(); thread.queues[target.name] = target.queue; dropped = true;
   }
   if (dropped) { await hub.save(thread); if (!canDeliver(hub, thread, target, midTurn)) return false; }
@@ -852,7 +859,11 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
     delete next._managed_retry;
     next.submit_id = crypto.randomUUID();
   }
-  if (!hadSubmitId && (protectedLead || (!special(thread) && target.role === 'lead') || next.restart_context) && next.source !== 'consultation') await hub.save(thread);
+  const followRecord = followThrough.reserve(thread, target, next, { retrying: hadSubmitId, midTurn });
+  const unmarked = submitted;
+  if (!retryState && next.submit_id) submitted = followThrough.publish(thread, target, next, followRecord, submitted, { midTurn });
+  const marked = Boolean(followRecord) || typeof next.private === 'boolean' || submitted !== unmarked;
+  if ((marked || (!hadSubmitId && (protectedLead || (!special(thread) && target.role === 'lead') || next.restart_context))) && next.source !== 'consultation') await hub.save(thread);
   let submitResult;
   let alreadyHandled = false;
   let usedLegacyFallback = false;
@@ -1017,11 +1028,17 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   delete target.delivery_error;
   thread.queues ||= {};
   thread.queues[target.name] = target.queue;
+  followThrough.delivered(hub, thread, target, next, submitResult, {
+    midTurn,
+    ended: terminalReceipt ? (receipt.state === 'aborted' ? 'aborted' : 'done') : (alreadyHandled || alreadyEndedRestart) ? 'done' : null,
+  });
   thread.sent ||= [];
-  if (next.source !== 'consultation') {
+  if (next.source !== 'consultation' && next.source !== followThrough.SOURCE) {
     thread.sent.push({
       to: target.name,
-      text: submitted,
+      text: marked ? followThrough.strip(submitted) : submitted,
+      ...(followRecord ? { follow_id: followRecord.id } : {}),
+      ...(typeof next.private === 'boolean' ? { private: next.private } : {}),
       source: next.source,
       at: new Date().toISOString(),
       ...(protectedLead ? { submit_id: next.submit_id } : {}),
@@ -1478,6 +1495,13 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     }
   }
   if (!needsRestartEndEvidence(target)) delete target.applied_turn_end_seqs;
+  if (target.role === 'lead' && !endedRestartIdentity && !effectiveStaleTurnEnd && (turnEnded || type === 'turn-failed' || type === 'limit-hit')) {
+    const reason = type === 'turn-failed' ? 'failed'
+      : type === 'limit-hit' || downgradeHandled || target.recovery || (limit && !staleOrMismatchedLimit) ? 'limit'
+        : payload.interrupted ? 'stopped' : null;
+    if (reason) followThrough.interrupt(thread, target, reason);
+    else if (!stalePaneEvent) followThrough.boundary(hub, thread, target);
+  }
   if (appliedTurnEnd) {
     if ((recovered || target.managed_turn_guard || target.managed_turn_generation || isValidGeneration(payload.generation)) && Number.isInteger(payload.turn_end_seq)) {
       target.min_turn_end_seq = Math.max(target.min_turn_end_seq || 0, payload.turn_end_seq);
