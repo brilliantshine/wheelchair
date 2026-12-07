@@ -138,10 +138,10 @@ test('visibility only ever narrows and unknown sources stay private', () => {
   assert.throws(() => pub.appendTrailer(thread, 'x', { show: 'public', ref: 'a' }));
   assert.throws(() => pub.appendTrailer(thread, 'x', { show: 'chat' }));
   for (const entry of [undefined, { source: 'consultation', text: 'q' }, { source: 'session', text: '[wc:from a] hi' }, { source: 'app', text: 'Continue.' },
-    { source: 'app', text: '[wc:context switch] Moved.' }, { source: 'app', text: 'Continue.', follow_through: { show: 'private' } }]) {
+    { source: 'app', text: '[wc:context switch] Moved.' }, { source: 'follow-through', text: `${pub.FOLLOW_PROMPT} Check.` }, { source: 'user', text: 'Hi', private: true }]) {
     assert.equal(pub.visibilityOf(entry), 'private', JSON.stringify(entry));
   }
-  for (const entry of [{ source: 'user', text: 'Hi' }, { source: 'card', text: '[card a] start building' }, { source: 'app', text: 'Continue.', follow_through: { show: 'replies' } }]) {
+  for (const entry of [{ source: 'user', text: 'Hi' }, { source: 'card', text: '[card a] start building' }, { source: 'app', text: 'Continue.', private: false }]) {
     assert.equal(pub.visibilityOf(entry), 'replies', JSON.stringify(entry));
   }
 });
@@ -172,10 +172,10 @@ function seeded() {
   const ordinary = pub.appendTrailer(thread, 'Please fix it', { show: 'chat', ref: 'q1', body });
   const recovery = pub.appendTrailer(thread, `${pub.FOLLOW_PROMPT} Pick up.`, { show: 'replies', ref: 'q2', body });
   const entry = (text, source, extra = {}) => ({ to: 'lead', id: `${source}-${text.length}`, text, source, at: '2026-01-01T00:00:01.000Z', ...extra });
-  const internal = entry(`${pub.FOLLOW_PROMPT} Pick up ${record}.`, 'app', { follow_through: { internal: true, proof } });
-  const queue = [entry('Queued words', 'user', { follow_through: { proof } }), internal, entry(`${pub.FOLLOW_PROMPT} Untagged ${record}`, 'app')];
+  const internal = entry(`Pick up ${record}.`, 'follow-through', { follow: { record_id: record }, private: false });
+  const queue = [entry('Queued words', 'user', { follow: { record_id: record } }), internal, entry(`${pub.FOLLOW_PROMPT} Untagged ${record}`, 'app')];
   thread.queues = { lead: queue };
-  thread.sent = [entry('Please fix it', 'user', { follow_through: { proof } }), internal];
+  thread.sent = [entry('Please fix it', 'user', { follow_id: record }), internal];
   thread.taken_back = [entry('Taken', 'user', { follow_through: { proof } })];
   const question = { id: 'card-q', kind: 'question', question: 'Fix it?', options: [{ label: 'Fix it' }], at: '2026-01-01T00:00:02.000Z', follow_through: { record, proof } };
   thread.cards = [question, { id: 'card-i', kind: 'idea', bullets: [{ text: 'One' }], at: '2026-01-01T00:00:03.000Z', follow_through: { proof } }];
@@ -203,7 +203,7 @@ test('thread, chat, list and session views carry nothing private, before and aft
     for (const route of [`/threads/${thread.id}/chat`, '/threads', '/threads?view=list', '/agents']) {
       const result = await api(c, route);
       assert.equal(result.status, 200, `${label} ${route}`);
-      assert.doesNotMatch(JSON.stringify(result.body), /wcft-|follow_through|follow_publication|wc:follow-through|wc:context follow-through/, `${label} ${route}`);
+      assert.doesNotMatch(JSON.stringify(result.body), /wcft-|follow_through|follow_publication|"follow"|follow_id|wc:follow-through|wc:context follow-through/, `${label} ${route}`);
     }
     const { body: view } = await api(c, `/threads/${thread.id}/chat`);
     assert.deepEqual(view.items.map((i) => `${i.type}:${i.text}`), ['human:Please fix it', 'assistant:Looking', 'assistant:Fixed. ([private])'], label);
@@ -223,7 +223,8 @@ test('assembled chat and the export file are public without the HTTP serializer'
   const { thread, transcript } = seeded();
   const hub = { readSnapshot: async () => thread, state: { settings: async () => null }, call: async () => ({ data: transcript }) };
   const result = await chat(hub, thread.id);
-  assert.doesNotMatch(JSON.stringify(result), /wcft-|follow_through|follow_publication|wc:context follow-through/);
+  assert.doesNotMatch(JSON.stringify(result), /wcft-|follow_through|follow_publication|"follow"|follow_id|wc:context follow-through/);
+  assert.equal(result.queued, 1);
 
   thread.cards.push({ id: 'card-d', kind: 'needs', title: 'Check', body: `Evidence ${record}`, at: '2026-01-01T00:00:04.000Z' });
   const file = buildHandoffFile(thread, { head: 'a'.repeat(40), stage: 'approved', repository: 'github.com/owner/repo' });
