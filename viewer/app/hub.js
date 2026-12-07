@@ -628,10 +628,11 @@ class Hub {
     };
     return (await this._runChatWithHandoff(id, assemble)).result;
   }
-  async conditionalChat(id, { ifNoneMatch } = {}) {
+  async conditionalChat(id, { ifNoneMatch, compact } = {}) {
     const { conditionalChat, decorateChatResult } = require('./chat-cache.js');
     const snapshot = await this._runChatWithHandoff(id, () => conditionalChat(this, id, {
       ifNoneMatch,
+      compact,
       cache: this.chatCache,
       noticeIndex: this.assistantNotices,
       decorate: decorateChatResult,

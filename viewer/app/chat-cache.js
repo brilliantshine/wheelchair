@@ -126,6 +126,7 @@ class ChatResponseCache {
     this.totalBodyBytes = 0;
     this.totalProofBytes = 0;
     this.clearGen = 0;
+    this.revisions = new (require('./compact.js').RevisionIndex)();
   }
 
   get(id) {
@@ -171,9 +172,8 @@ class ChatResponseCache {
   }
 
   invalidate(id) {
-    this._removeEntry(id);
-    const active = this.inFlight.get(id);
-    if (active) active.epoch += 1;
+    for (const key of this.entries.keys()) if (key === id || key.startsWith(id + '\0')) this._removeEntry(key);
+    for (const [key, active] of this.inFlight) if (key === id || key.startsWith(id + '\0')) active.epoch += 1;
   }
 
   delete(id) {
@@ -187,6 +187,7 @@ class ChatResponseCache {
     this.totalBodyBytes = 0;
     this.totalProofBytes = 0;
     this.clearGen += 1;
+    this.revisions = new (require('./compact.js').RevisionIndex)();
   }
 
   setIfUnchanged(id, startToken, entry) {
@@ -364,21 +365,24 @@ async function conditionalChat(hub, id, {
   onDueWork,
   includeResult = false,
   includeThread = false,
+  compact,
 } = {}) {
   const remotePlan = require('./remote-plan.js');
-  let startToken = cache ? cache.beginRead(id) : null;
+  const cacheKey = compact ? id + '\0' + JSON.stringify(compact) : id;
+  const sequence = compact && cache ? cache.revisions.begin() : 0;
+  let startToken = cache ? cache.beginRead(cacheKey) : null;
   let dueWorkRan = false;
   let prefetched;
   try {
-    const cached = cache ? cache.get(id) : undefined;
+    const cached = cache ? cache.get(cacheKey) : undefined;
     if (cached) {
       const check = await validateCachedEntry(hub, id, cached, { noticeIndex });
       if (check.valid) {
         remotePlan.refresh(hub, check.thread);
         if (onDueWork) await onDueWork(check.thread, hub);
         dueWorkRan = true;
-        const stillValidAfterDueWork = cache.isTokenCurrent(id, startToken)
-          && cache.entries.get(id) === cached
+        const stillValidAfterDueWork = cache.isTokenCurrent(cacheKey, startToken)
+          && cache.entries.get(cacheKey) === cached
           && isDynamicProofCurrent(hub, id, check.thread, { ...cached.deps, expiresAt: cached.expiresAt }, noticeIndex);
         if (stillValidAfterDueWork) {
           if (etagMatches(ifNoneMatch, cached.etag)) {
@@ -394,12 +398,12 @@ async function conditionalChat(hub, id, {
           };
         }
         cache.endRead(startToken);
-        startToken = cache.beginRead(id);
-      } else if (cache.isTokenCurrent(id, startToken)) {
+        startToken = cache.beginRead(cacheKey);
+      } else if (cache.isTokenCurrent(cacheKey, startToken)) {
         prefetched = check.prefetched;
       } else {
         cache.endRead(startToken);
-        startToken = cache.beginRead(id);
+        startToken = cache.beginRead(cacheKey);
       }
     }
 
@@ -422,7 +426,8 @@ async function conditionalChat(hub, id, {
     const sample = captureDynamicSample(hub, id, deps.thread, { restartCanQueue });
     const { result, thread, expiresAt } = assembleChatFromDeps(hub, deps, sample);
     if (decorate) await decorate(result, thread, sample, hub);
-    const bodyBytes = serializeChatResponse(result);
+    const responseResult = compact ? require('./compact.js').projectChat(result, compact, { revisionIndex: cache?.revisions, sequence, proved: deps.sessionProved?.every(Boolean) === true }) : result;
+    const bodyBytes = serializeChatResponse(responseResult);
     const etag = computeEtag(bodyBytes);
 
     if (!dueWorkRan) {
@@ -457,9 +462,9 @@ async function conditionalChat(hub, id, {
     let freshAfterDueWork = false;
     if (cache && allTranscriptsProved && sampleConsistent && Object.isFrozen(deps.thread) && deps.slugPersisted && (!thread.assistant || deps.noticesFromIndex)) {
       const latestThread = await (hub.readSnapshot ? hub.readSnapshot(id, { locked: false }) : hub.threadSnapshot(id)).catch(() => null);
-      if (latestThread === deps.thread && cache.isTokenCurrent(id, startToken)) {
+      if (latestThread === deps.thread && cache.isTokenCurrent(cacheKey, startToken)) {
         if (isDynamicProofCurrent(hub, id, deps.thread, { ...proofDeps, expiresAt }, noticeIndex)) {
-          published = cache.setIfUnchanged(id, startToken, {
+          published = cache.setIfUnchanged(cacheKey, startToken, {
             etag,
             bodyBytes,
             expiresAt,
@@ -494,7 +499,7 @@ async function conditionalChat(hub, id, {
       etag,
       bodyBytes,
       cacheHit: false,
-      ...(includeResult ? { result } : {}),
+      ...(includeResult ? { result: responseResult } : {}),
       ...(includeThread ? { thread } : {}),
     };
   } finally {
