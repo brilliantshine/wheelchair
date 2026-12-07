@@ -43,13 +43,12 @@ async function drain(hub) {
 
 // The instrumentation sits inside the State read gate, at actual fs.readFile entry.
 test('full, polling and save previous-body reads share eight slots', { timeout: 30000 }, async t => {
-  const hub = new Hub({ stateDir: await makeTemp('admission-reads-'), updateCheckInterval: 0 });
+  const hub = new Hub({ stateDir: await makeTemp('admission-reads-'), codeVersion: 'polling-fixture', updateCheckInterval: 0 });
   await hub.state.init();
   const legacy = row('legacy', { cli: 'codex', sessions: [{ name: 'legacy-lead', role: 'lead', live: false }] }); delete legacy.provider;
   await fs.writeFile(hub.threadPath('legacy'), JSON.stringify(legacy));
   for (let i = 0; i < 16; i++) await fs.writeFile(hub.threadPath(`scan-${String(i).padStart(2, '0')}`), JSON.stringify(row(`scan-${String(i).padStart(2, '0')}`)));
   await seed(hub);
-  for (const file of [...hub.state.threadCache.keys()]) hub.state._deleteCacheEntry(file);
   const context = new AsyncLocalStorage(), original = fs.readFile, originalBody = hub.state._readThreadBody;
   const gates = { update: deferred(), poll: deferred(), full: deferred() }, active = { update: 0, poll: 0, full: 0 }, entries = { update: 0, poll: 0, full: 0 };
   let peak = 0, legacyReads = 0, fullRequests = 0, total = 0, failFull = true;
@@ -69,13 +68,18 @@ test('full, polling and save previous-body reads share eight slots', { timeout: 
     finally { if (hold) active[phase]--; total--; }
   };
   const work = [];
+  const start = (phase, route) => {
+    const request = context.run(phase, () => dispatch(hub, route));
+    request.catch(() => {});
+    work.push(request);
+  };
   t.after(async () => { Object.values(gates).forEach(g => g.release()); await Promise.allSettled(work); fs.readFile = original; hub.state._readThreadBody = originalBody; await hub.close(); });
-  work.push(context.run('update', () => dispatch(hub, '/threads?view=list')));
+  start('update', '/threads?view=list');
   await until(() => entries.update === 1, 'save previous body entry');
   await fs.writeFile(hub.threadPath('scan-00'), JSON.stringify(row('scan-00', { title: 'changed externally' })));
-  work.push(context.run('poll', () => dispatch(hub, '/threads?view=list')));
+  start('poll', '/threads?view=list');
   await until(() => entries.poll === 1, 'poll body entry');
-  work.push(context.run('full', () => dispatch(hub, '/threads')));
+  start('full', '/threads');
   await until(() => entries.full === 6 && fullRequests > 6, 'six full entries and queued demand');
   assert.equal(total, 8); assert.equal(entries.update, 1); assert.equal(entries.poll, 1); assert.equal(legacyReads, 2);
   await new Promise(r => setTimeout(r, 100));
@@ -90,11 +94,11 @@ test('full, polling and save previous-body reads share eight slots', { timeout: 
   await deadline(dispatch(hub, '/threads'), 'recovery full scan');
   await deadline(dispatch(hub, '/threads?view=list'), 'recovery poll');
   assert.equal(peak, 8); assert.equal(total, 0);
-  t.diagnostic(`peak=${peak}; legacy actual reads=${legacyReads}; held entries update=${entries.update} poll=${entries.poll} full=${entries.full}; full requested=${fullRequests}; active after drain=${total}`);
+  t.diagnostic(`peak=${peak}; saturated at update=1 poll=1 full=6; full admitted after poll release=7; legacy actual reads=${legacyReads}; full requested=${fullRequests}; active after drain=${total}`);
 });
 
 async function statusFixture(count, prefix) {
-  const hub = new Hub({ stateDir: await makeTemp(prefix), updateCheckInterval: 0 }); await hub.state.init();
+  const hub = new Hub({ stateDir: await makeTemp(prefix), codeVersion: 'polling-fixture', updateCheckInterval: 0 }); await hub.state.init();
   const worktree = await makeTemp(`${prefix}worktree-`), plan = path.join(worktree, 'docs/plans/example/PLAN.md');
   await fs.mkdir(path.dirname(plan), { recursive: true }); await fs.writeFile(plan, 'status: planning\n');
   for (let i = 0; i < count; i++) { const id = `status-${i}`; await fs.writeFile(hub.threadPath(id), JSON.stringify(row(id, { worktree, slug: 'example', last_status: 'planning' }))); }
@@ -106,16 +110,23 @@ test('settings lock permits only four authoritative status loads', { timeout: 30
   const gate = deferred(), ready = deferred();
   const lock = hub.state.withSettingsLock(async () => { ready.release(); await gate.promise; }); await deadline(ready.promise, 'settings lock');
   const original = fs.readFile, loaded = new Set();
+  const withListUpdate = hub.state.withListUpdate;
+  let queued = 0;
+  hub.state.withListUpdate = function(operation) {
+    queued += 1;
+    return withListUpdate.call(this, operation);
+  };
   fs.readFile = async (...args) => { const file = String(args[0]); if (path.dirname(file) === hub.threadsDir && path.basename(file).startsWith('status-')) loaded.add(file); return original(...args); };
   let request;
   t.after(async () => { gate.release(); await Promise.allSettled([lock, request]); fs.readFile = original; await hub.close(); });
   request = dispatch(hub, '/threads?view=list');
-  await until(() => loaded.size >= 4, 'four authoritative loads'); await new Promise(r => setTimeout(r, 150));
+  await until(() => queued === 12 && loaded.size >= 4, 'twelve eligible updates and four authoritative loads');
+  await new Promise(r => setTimeout(r, 150));
   const held = loaded.size; assert.equal(held, 4);
   gate.release(); await deadline(lock, 'settings release'); await deadline(request, 'status updates'); await drain(hub);
   for (let i = 0; i < 12; i++) assert.equal(JSON.parse(await original(hub.threadPath(`status-${i}`))).last_status, 'approved');
   await deadline(dispatch(hub, '/threads?view=list'), 'settings recovery');
-  t.diagnostic(`authoritative threads loaded while settings held=${held}; persisted=12; recovery=success`);
+  t.diagnostic(`eligible updates=12; authoritative threads loaded while settings held=${held}; persisted=12; recovery=success`);
 });
 
 test('four deferred thread locks leave an update slot for a fifth', { timeout: 30000 }, async t => {
