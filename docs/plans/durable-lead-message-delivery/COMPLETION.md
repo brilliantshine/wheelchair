@@ -273,3 +273,9 @@ GPT independently checked `777c88a0e` and `92479d0d6`. Gemini was unavailable an
 GPT independently checked `600bd1cb5`. The approval cases, applied and superseded controls, counted terminal effects and Check Once Built rows 1–3 passed. The final Spec commands passed with 305 machine, 306 Hub and 121 browser tests. The six browser skips are the existing layout-specific skips. An earlier machine run hit a bridge timestamp assertion and a repeat hit a fixture port collision. Both tests passed in the final command on the same candidate.
 
 The three remaining gaps and acceptance checks are in [Remediation 11](REMEDIATION-11.md). Project-lead failure recovery now uses the same guarded queue consolidation across its entry points. The Agents status remains available for active recovery or a permission closed by the verified stop, and omits an older answered permission with no queued input. The corrected Agents guide references point to the restart UI. The added failed-successor recovery fixture and the extended Settings Off fixture both passed.
+
+### Attempt 12
+
+GPT checked `62e3d053c`. The three Spec runs passed with 305 machine tests, 307 Hub tests and 121 browser tests with six existing layout skips. The picker commands, counted effects and Check Once Built rows 1–3 passed.
+
+[Remediation 12](REMEDIATION-12.md) records the remaining findings. The original inherited card and queue now outlive confirmed stop and any failed launch. Actual replacement adoption releases the stopped hold and allows the existing migration to move the original entries. The project-lead fixture exercises a still-running original, a confirmed stop with a refused launch, and a successful retry. Its current Off check also confirms a stop with an empty queue and an inherited permission, then verifies a later Off with no fresh stop omits that old status.

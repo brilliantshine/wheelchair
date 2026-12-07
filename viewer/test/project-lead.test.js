@@ -1797,6 +1797,23 @@ test('recovery: failed successor recovery leaves an inherited permission queue o
   const thread = await hub.thread(id);
   assert.deepEqual(thread.sessions.map(userTexts), [['Queued on the original'], []]);
   assert.equal(thread.cards.find((card) => card.id === 'inherited').answered, false);
+
+  kill(c, first.name);
+  c.machine.startOk = false;
+  const failedStart = await hub.withThread(id, async () => projectLead.message(hub, await hub.thread(id), 'Queued on the successor'));
+  assert.match(failedStart.start_error, /start refused/);
+  const afterFailure = await hub.thread(id);
+  assert.deepEqual(userTexts(afterFailure.sessions[0]), ['Queued on the original']);
+  assert.equal(afterFailure.cards.find((card) => card.id === 'inherited').answered, false);
+  assert.equal(afterFailure.sessions[0].permission_open, true);
+  assert.equal(afterFailure.sessions.at(-1).status, 'failed');
+
+  c.machine.startOk = true;
+  await hub.restartLead(id);
+  const afterReplacement = await hub.thread(id);
+  assert.deepEqual(afterReplacement.sessions[0].queue, []);
+  assert.equal(afterReplacement.cards.find((card) => card.id === 'inherited').answered, true);
+  assert.deepEqual(userTexts(afterReplacement.sessions.at(-1)), ['Queued on the original', 'Queued on the successor']);
 });
 
 test('recovery: an outage, an intentional stop, the switch, auto-group alone and no user text are not eligible', async (t) => {
@@ -2399,4 +2416,22 @@ test('settings: actual Settings Off response while stop is pending confirms stop
   assert.equal(stored.stop_pending, undefined);
   assert.equal(stored.sessions[0].queue.length, 1);
   assert.equal(stored.sessions[0].queue[0].text, 'Queued task after stop');
+  const permissionOnly = {
+    ...emptyThread({ machine: 'hub', project: path.join(project, 'permission-only') }),
+    project_lead: true,
+    cards: [{ id: 'permission-only', kind: 'needs', reason: 'permission_prompt', session: 'wc-permission-only', system: true, answered: false }],
+    sessions: [{
+      name: 'wc-permission-only', role: 'lead', cli: 'codex', provider: 'gpt', live: true, status: 'ready',
+      permission_open: true, needs_open: true, needs_card: 'permission-only', queue: [],
+    }],
+  };
+  await hub.save(permissionOnly);
+  machine.sessions.set('wc-permission-only', { name: 'wc-permission-only', running: true });
+  assert.equal((await putSettings({ project_leads: 'off' })).status, 200);
+  assert.deepEqual((await agents()).stop_checks.find((status) => status.name === 'Project lead for permission-only'),
+    { name: 'Project lead for permission-only', machine: 'hub', confirmed: true });
+  assert.equal((await hub.thread(permissionOnly.id)).cards.find((card) => card.id === 'permission-only').answered, false);
+  assert.equal((await putSettings({ project_leads: 'on' })).status, 200);
+  assert.equal((await putSettings({ project_leads: 'off' })).status, 200);
+  assert.equal((await agents()).stop_checks.some((status) => status.name === 'Project lead for permission-only'), false);
 });

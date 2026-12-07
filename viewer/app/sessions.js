@@ -274,7 +274,7 @@ function publicQueues(queues) {
 }
 
 function publicSession(session) {
-  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _legacy_untracked_prompt_card, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, limit_observed_at, ...value } = session;
+  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _legacy_untracked_prompt_card, _permission_stop_requested, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, limit_observed_at, ...value } = session;
   if (value.queue) value.queue = value.queue.filter(entry => entry.source !== 'consultation').map(publicQueueEntry);
   if (sign_in_request?.active) value.waiting_for_sign_in = true;
   return value;
@@ -2533,6 +2533,7 @@ function migrateSettledEndedLeadQueues(hub, thread) {
 }
 
 async function reconcileLeadThread(hub, thread) {
+  const liveRestart = require('./live-restart.js');
   let changed = false;
   const applyCompletion = async (h, t, target, completion) => {
     await event(h, { ...completion, thread_id: t.id }, new Date().toISOString(), { deliver: false, thread: t, skipDefer: true });
@@ -2541,14 +2542,15 @@ async function reconcileLeadThread(hub, thread) {
   for (const target of thread.sessions || []) {
     if (target.role !== 'lead') continue;
     const queue = target.queue?.length ? target.queue : (thread.queues?.[target.name] || []);
-    const inheritedPermissionHold = leadInput.hasInheritedPermissionHold(thread, target);
+    const inheritedPermissionHold = leadInput.hasInheritedPermissionHold(thread, target)
+      && !liveRestart.isEndedRestartIdentity(thread, target.name);
     const hasConfirmedStopWork = target.legacy_completion_hold
       || inheritedPermissionHold
       || queue.some(entry => entry?._lead_input?.protocol === 'legacy' && entry._lead_input.state === 'no_effect');
     if (hasConfirmedStopWork && target.live === false && target.ended_at
         && await confirmOriginalStopped(hub, thread, target)) {
       if (inheritedPermissionHold) {
-        require('./live-restart.js').closeSessionHolds(thread, target.name);
+        liveRestart.closeSessionHolds(thread, target.name);
         changed = true;
       }
       if (leadInput.retireStoppedLegacyHold(target, thread)) changed = true;
@@ -2594,6 +2596,7 @@ async function reconcileLeadThread(hub, thread) {
     else if (thread._deferred_completions) { delete thread._deferred_completions; changed = true; }
   }
 
+  if (liveRestart.settleReplacedPermissionHolds(thread, currentLiveLead(thread))) changed = true;
   if (migrateSettledEndedLeadQueues(hub, thread)) {
     changed = true;
   }

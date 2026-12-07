@@ -176,9 +176,7 @@ async function agents(hub) {
     const affected = leadSessions.filter((session) => session === lead || session.live || hasInheritedPermissionHold(thread, session));
     const hasRecovery = affected.some((session) =>
       session.queue?.length || thread.queues?.[session.name]?.length
-      || (thread.cards || []).some((card) => card.id === session.needs_card
-        && card.session === session.name && card.reason === 'permission_prompt'
-        && (!card.answered || (card.resolved_by === 'app' && liveRestart.isEndedRestartIdentity(thread, session.name)))));
+      || (session._permission_stop_requested && hasInheritedPermissionHold(thread, session)));
     if (!hasRecovery) return null;
     const entry = await hub.state.resolveMachine(registry, thread.machine);
     return {

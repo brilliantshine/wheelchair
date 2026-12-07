@@ -29,6 +29,7 @@ const PRIVATE_SESSION_FIELDS = new Set([
   '_legacy_prompt_clear_acked',
   '_legacy_prompt_guard',
   '_legacy_untracked_prompt_card',
+  '_permission_stop_requested',
   '_early_legacy_prompt_clears',
   '_retired_legacy_prompt_ids',
   '_applied_prompt_delivery_ids',
@@ -61,6 +62,21 @@ function hasInheritedPermissionHold(thread, target) {
     && target.permission_open && target.needs_open
     && !target._prompt_guard && !target._legacy_prompt_guard
     && !(target.needs_card && target._legacy_untracked_prompt_card === target.needs_card));
+}
+
+function trackPermissionStopRequests(thread, stopping) {
+  let changed = false;
+  for (const session of thread.sessions || []) {
+    const requested = stopping && session.live && hasInheritedPermissionHold(thread, session);
+    if (requested) {
+      session._permission_stop_requested = true;
+      changed = true;
+    } else if (session._permission_stop_requested) {
+      delete session._permission_stop_requested;
+      changed = true;
+    }
+  }
+  return changed;
 }
 
 function isPermanentNoEffect(receipt) {
@@ -1453,6 +1469,7 @@ module.exports = {
   PRIVATE_SESSION_FIELDS,
   isEnrollableLead,
   hasInheritedPermissionHold,
+  trackPermissionStopRequests,
   isPermanentNoEffect,
   hasUnresolvedEntryReceipt,
   shouldPreserveOnEndedLead,

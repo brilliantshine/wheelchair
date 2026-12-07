@@ -30,7 +30,7 @@ The app chooses an available account with room, or waits for a reset when no sui
 
 At a usage limit, Codex can run a GPT lead's turn on Luna. When Wheelchair detects the downgrade, it pauses queued messages and lets any newer input Codex already accepted finish. It resumes the same conversation on the assigned model using another eligible GPT account or waits for ordinary usage to become available on the current account. It restores the original reasoning effort when known. If the first turn fell back to Luna and Wheelchair has no record of the original effort, the continuation says Codex is using its default. The queued messages go through after recovery.
 
-Source: `viewer/app/balancer.js:111-128`, `viewer/app/sessions.js:2466-2476`, `connectors/codex/machine.js:427-467`, `viewer/app/lead-recovery.js:125-136`, `viewer/app/lead-recovery.js:251-321`, `viewer/app/lead-recovery.js:580-761`, `viewer/app/lead-input.js:687`
+Source: `viewer/app/balancer.js:111-128`, `viewer/app/sessions.js:2466-2476`, `connectors/codex/machine.js:427-467`, `viewer/app/lead-recovery.js:125-136`, `viewer/app/lead-recovery.js:251-321`, `viewer/app/lead-recovery.js:580-761`, `viewer/app/lead-input.js:703`
 
 ### How do observed usage, the weekly forecast and actual limits differ?
 
@@ -50,7 +50,7 @@ Open **Agents** to inspect the listed leads and their agents and open a session'
 
 On enrolled leads, submitting a draft directly from the browser terminal (**Enter**, `C-m`, or Codex **Tab**) is temporarily guarded: send prompts through thread chat instead. Normal terminal editing works when no queued delivery owns the composer; while a queued delivery has a buffered draft in the composer, editing or submitting it in the terminal is blocked and the terminal shows guidance to copy the draft into chat and clear the composer (or wait for delivery to settle). Confirmed permission prompt replies (matching the displayed prompt and selected action) and runtime interruption keys (**Escape** / **Ctrl-C**, matching the displayed run) remain available; recall keys (such as **Up**) are blocked while Claude holds a provider-queued **Send now** input.
 
-Source: `viewer/pages/agents.js:292`, `viewer/pages/agents.js:365`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:32`, `viewer/pages/thread.js:687`, `viewer/pages/thread.js:2315`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`, `viewer/app/lead-input.js:231`, `machine/lib/lead-terminal.js:1063`
+Source: `viewer/pages/agents.js:292`, `viewer/pages/agents.js:365`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:32`, `viewer/pages/thread.js:687`, `viewer/pages/thread.js:2315`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`, `viewer/app/lead-input.js:247`, `machine/lib/lead-terminal.js:1063`
 
 ### Can I hide the Agents sidebars on desktop?
 

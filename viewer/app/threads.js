@@ -419,7 +419,8 @@ function migrateEndedLeadQueues(hub, thread, targetLead, by = null) {
 
 async function restartLead(hub, id, by, options = {}) {
   const thread = await hub.thread(id);
-  if (require('./live-restart.js').isPending(thread)) throw appError(409, 'A lead restart is already in progress');
+  const liveRestart = require('./live-restart.js');
+  if (liveRestart.isPending(thread)) throw appError(409, 'A lead restart is already in progress');
   if (!thread.assistant) await require('./settings.js').projectAdmission(hub, thread.machine, thread.project);
   if ((by === 'assistant' || thread.package_of) && thread.archived) throw appError(409, 'this thread is archived');
   require('./handoff.js').refuseFrozen(hub, thread);
@@ -429,15 +430,17 @@ async function restartLead(hub, id, by, options = {}) {
     throw appError(409, 'lead is still live');
   }
   const leadInput = require('./lead-input.js');
-  const inheritedPermissionHolds = thread.sessions.filter((session) => leadInput.hasInheritedPermissionHold(thread, session));
+  const inheritedPermissionHolds = thread.sessions.filter((session) => leadInput.hasInheritedPermissionHold(thread, session)
+    && !liveRestart.isEndedRestartIdentity(thread, session.name));
   for (const session of inheritedPermissionHolds) {
     if (!(await confirmOriginalStopped(hub, thread, session))) {
       throw appError(409, `cannot confirm ${session.name} stopped; try again`);
     }
   }
   for (const session of inheritedPermissionHolds) {
-    require('./live-restart.js').closeSessionHolds(thread, session.name);
+    liveRestart.closeSessionHolds(thread, session.name);
   }
+  if (inheritedPermissionHolds.length) await hub.save(thread);
   if (thread.checkout_sha && thread.worktree) {
     try {
       const inspected = await hub.client.handoff(thread.machine, { action: 'inspect', thread_id: thread.id, project: thread.project, branch: `wc/${thread.id}`, head: thread.checkout_sha, slug: thread.slug, worktree: thread.worktree });
@@ -454,7 +457,8 @@ async function restartLead(hub, id, by, options = {}) {
       const killed = await hub.client.handoff(thread.machine, { action: 'kill', thread_id: thread.id, names });
       if ((killed.names || []).some((name) => names.includes(name))) throw appError(409, 'The previous agent is still stopping; try again in a minute');
     }
-    const ended = thread.sessions.filter((session) => session.role === 'lead' && !session.live);
+    const ended = thread.sessions.filter((session) => session.role === 'lead'
+      && !session.live && !leadInput.hasInheritedPermissionHold(thread, session));
     const sessionNames = new Set(thread.sessions.map((session) => session.name));
     const extraQueueNames = [...new Set([...names, ...Object.keys(thread.queues || {})])]
       .filter((name) => isExactLeadName(name) && !sessionNames.has(name));
@@ -493,7 +497,9 @@ async function restartLead(hub, id, by, options = {}) {
     role: 'lead', cli: thread.cli, brief: '', tier: 'top', worktree: thread.worktree, branch: thread.branch,
     ...(!thread.worktree && thread.checkout_sha ? { from_remote_branch: { sha: thread.checkout_sha } } : {}),
   });
-  const endedLeads = thread.sessions.filter((session) => session.role === 'lead' && !session.live);
+  liveRestart.settleReplacedPermissionHolds(thread, lead);
+  const endedLeads = thread.sessions.filter((session) => session.role === 'lead'
+    && !session.live && !leadInput.hasInheritedPermissionHold(thread, session));
   // Move, not copy: each ended lead's waiting messages go to the new lead once, and an older
   // restart's context note is dropped because the fresh one below replaces it.
   const queued = mergeQueuesByHead(endedLeads.map((session) => endedLeadQueueItems(thread, session)));
@@ -504,6 +510,7 @@ async function restartLead(hub, id, by, options = {}) {
   const activeSignInCardId = lead.status === 'waiting' ? lead.sign_in_request?.card_id : null;
   if (special(thread) && !(options.silent === true && thread.project_lead)) for (const card of thread.cards) {
     if (card.id === activeSignInCardId) continue;
+    if (thread.sessions.some((session) => session.needs_card === card.id && leadInput.hasInheritedPermissionHold(thread, session))) continue;
     if (['question', 'needs'].includes(card.kind) && !card.answered && !card.retracted_at && !card.replaced) require('./cards.js').retractCard(card, 'app', thread.project_lead ? 'The project lead restarted' : 'The assistant restarted');
   }
   // The restart is the answer to every "Sessions ended" card the dead leads left open.

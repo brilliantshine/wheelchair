@@ -3,7 +3,7 @@
 const path = require('node:path');
 const settings = require('./settings.js');
 const { special } = require('./assistant.js');
-const { hasInheritedPermissionHold } = require('./lead-input.js');
+const { hasInheritedPermissionHold, trackPermissionStopRequests } = require('./lead-input.js');
 const { appError, normalizeProjectPath } = require('./state.js');
 
 async function isOn(hub) { return (await settings.load(hub)).project_leads === 'on'; }
@@ -370,8 +370,18 @@ function change(hub, on) {
     const threads = (await hub.allThreads()).filter((thread) => thread.project_lead);
     await Promise.all(threads.map((thread) => hub.withThread(thread.id, async () => {
       const current = await hub.thread(thread.id);
-      if (on) { const machine = await settings.canonicalMachine(hub, current.machine); if (!await deleted(hub, current.project) && !settings.isDisconnected(await settings.load(hub), machine, current.project)) { delete current.stop_pending; await hub.save(current); } }
-      else if (!await isOn(hub)) await stop(hub, current);
+      if (on) {
+        const machine = await settings.canonicalMachine(hub, current.machine);
+        let changed = trackPermissionStopRequests(current, false);
+        if (!await deleted(hub, current.project) && !settings.isDisconnected(await settings.load(hub), machine, current.project)) {
+          delete current.stop_pending;
+          changed = true;
+        }
+        if (changed) await hub.save(current);
+      } else if (!await isOn(hub)) {
+        if (trackPermissionStopRequests(current, true)) await hub.save(current);
+        await stop(hub, current);
+      }
     })));
   });
 }

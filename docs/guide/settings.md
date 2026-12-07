@@ -52,9 +52,9 @@ Source: `viewer/pages/settings.js:2137`, `viewer/pages/settings.js:2143`, `viewe
 
 ### Can I turn the assistant and project leads on or off?
 
-Yes. Use the separate **Personal assistant** and **Project leads** switches under **Assistant and project leads**. Turning a switch off starts stopping the running session, but that acknowledgment alone does not confirm the stop has finished. For a session with waiting messages or a permission card, wait for **Stop confirmed** in **Agents** before turning the switch back on and starting a replacement. Eligible queued messages stay with the original session while it remains live. See [personal assistant and project lead](assistant-and-project-lead.md) for their scope.
+Yes. Use the separate **Personal assistant** and **Project leads** switches under **Assistant and project leads**. Turning a switch off starts stopping the running session, but that acknowledgment alone does not confirm the stop has finished. For a session with waiting messages or an inherited permission hold when you turn it off, wait for **Stop confirmed** in **Agents** before turning the switch back on and starting a replacement. Eligible queued messages stay with the original session while it remains live. See [personal assistant and project lead](assistant-and-project-lead.md) for their scope.
 
-Source: `viewer/pages/settings.js:1358`, `viewer/pages/settings.js:1361`, `viewer/app/project-lead.js:356`, `viewer/app/agents.js:170-188`, `viewer/pages/agents.js:267-270`
+Source: `viewer/pages/settings.js:1358`, `viewer/pages/settings.js:1361`, `viewer/app/project-lead.js:356`, `viewer/app/agents.js:170-186`, `viewer/pages/agents.js:267-270`
 
 ### Why did updating wheelchair stop with "Local uncommitted changes"?
 

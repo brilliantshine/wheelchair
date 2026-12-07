@@ -8,6 +8,7 @@ const { PROVIDERS } = require('./providers.js');
 const connectors = require('../../connectors');
 const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
 const settingsStore = require('./settings.js');
+const leadInput = require('./lead-input.js');
 
 const START_TIMEOUT_MS = 60_000;
 const HISTORY_MAX = 20;
@@ -129,13 +130,14 @@ function isEndedRestartIdentity(thread, sessionName) {
   return Boolean(sessionName && thread?._ended_restart_identities?.includes(sessionName));
 }
 
-function closeSessionHolds(thread, sessionName, now = new Date().toISOString()) {
+function closeSessionHolds(thread, sessionName, { replaced = false, now = new Date().toISOString() } = {}) {
   if (!sessionName) return;
   const existing = thread._ended_restart_identities || [];
   if (!existing.includes(sessionName)) {
     thread._ended_restart_identities = [...existing, sessionName].slice(-ENDED_IDENTITIES_MAX);
   }
   const target = (thread.sessions || []).find((s) => s.name === sessionName);
+  if (!replaced && leadInput.hasInheritedPermissionHold(thread, target)) return;
   if (target) {
     target.permission_open = false;
     target.needs_open = false;
@@ -157,6 +159,18 @@ function closeSessionHolds(thread, sessionName, now = new Date().toISOString()) 
       card.resolved_by = 'app';
     }
   }
+}
+
+function settleReplacedPermissionHolds(thread, replacement) {
+  if (!hasLaunchEvidence(replacement) || replacement.restart_hold) return false;
+  let changed = false;
+  for (const session of thread.sessions || []) {
+    if (session.live || session === replacement || !isEndedRestartIdentity(thread, session.name)
+      || !leadInput.hasInheritedPermissionHold(thread, session)) continue;
+    closeSessionHolds(thread, session.name, { replaced: true });
+    changed = true;
+  }
+  return changed;
 }
 
 function settleAttempt(thread, op, { state, error, replacement, recovery }) {
@@ -440,6 +454,7 @@ function applySafeAdoption(hub, thread, op, receipt, sessions) {
     replacement.owes_reply = true;
   }
 
+  settleReplacedPermissionHolds(thread, replacement);
   migrateWithUnresolvedPreserved(hub, thread, replacement);
   sessions.adoptLeadReceipt(thread, 'lead', safe);
   sessions.applyProjectTools(thread, safe);
@@ -1648,6 +1663,7 @@ module.exports = {
   isEligibleLead,
   isEndedRestartIdentity,
   closeSessionHolds,
+  settleReplacedPermissionHolds,
   startOrReplay,
   reconcileThread,
   reconcilePending,
