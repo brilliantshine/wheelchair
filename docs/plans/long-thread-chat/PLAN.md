@@ -152,10 +152,12 @@ flowchart TD
 | T1 | Prove and serve kept transcript tails (tricky) | machine/ | Standard gpt-6.1-terra | wc-373f4059e53f-worker | machine service and name guard | done |
 | T2 | Consume transcript tails (tricky) | viewer chat assembly, hub parser code and tail tests | Standard/high gpt-6.1-terra | wc-373f4059e53f-worker-6 | app-chat-tail, app-chat and app-asides | in_progress |
 | T3 | Add compact chat pages and metadata (tricky) | viewer hub chat routes, cache, projections and API tests | Standard/high gpt-6.1-terra | wc-373f4059e53f-worker-7 | app-chat and app-asides | in_progress |
-| T4 | Render contiguous windows and live state (tricky) | thread and aside page UI | Standard gpt-6.1-terra | wc-373f4059e53f-worker-4 | Existing browser suites and integrated T5 | in_progress |
+| T4 | Render contiguous windows and live state (tricky) | thread and aside page UI | Standard/high gpt-6.1-terra | wc-373f4059e53f-worker-10 | Existing browser suites and integrated T5 | in_progress |
 | T5 | Verify paging and live-state scenarios (tricky) | browser specs, Firefox matrix and thread guide | Standard gpt-6.1-terra | wc-373f4059e53f-worker-5 | chat stability, aside and assistant browser specs; Check Once Built 1 and 2 | in_progress |
 | T6 | Index and reuse durable sent inputs (tricky) | durable sent module and tests | Standard gpt-6.1-terra | wc-373f4059e53f-worker-8 | synthetic warm receipt and spill work | in_progress |
 | T7 | Serve bounded assistant notices, negotiate gzip and measure wire sizes (tricky) | independent notice/encoding modules and API evidence | Standard gpt-6.1-terra | wc-373f4059e53f-worker-9 | assistant delta and three actual HTTP body sizes | in_progress |
+| T9 | Preserve Codex parser turn state (tricky) | Codex hub parser and synthetic tests | Standard | | Codex tail and existing chat checks | pending |
+| T10 | Preserve Antigravity, Kimi and OpenRouter parser state (tricky) | respective hub parsers and synthetic tests | Standard | | provider tail and existing chat checks | pending |
 
 ## Log
 
@@ -165,3 +167,8 @@ flowchart TD
 - 2026-12-07 — Choice: T1, machine proof: process-local random generations matched to file identity and disk revision, with reset on process restart or inconsistent read.
 - 2026-12-07 — Choice: T1, validation: instrumented kept-file reads and simulated generation loss by clearing the process-local map.
 - 2026-12-07 — Choice: T1, machine API: retain `data` and `offset` on tail responses.
+- 2026-12-07 — Landed T2's independently checked Claude parser and viewer cache path as partial. T9 and T10 own remaining adapters; integrated validation still open.
+- 2026-12-07 — T3's compact projection and separate validator tests passed 84 assertions in the independent rerun. It is integrated as partial pending the metadata and warm revision audit.
+- 2026-12-07 — T4 first attempt delivered no code; retry at Standard/high against the landed compact route with paging and pending scoped separately from notice/deep-link work.
+- 2026-12-07 — Landed T7's independently checked notice delta and compression helpers as partial. Wire integration and synthetic byte evidence remain.
+- 2026-12-07 — Machine proof tightened independently to allow only issued complete-record ends and bound the process-local state. The machine and name-guard rerun passed 178 tests.
