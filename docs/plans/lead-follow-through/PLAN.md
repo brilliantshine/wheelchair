@@ -838,7 +838,7 @@ Intent review reported no findings.
 
 | R1 | tricky: Preserve restart authority and settle outgoing replies | threads restart, record transfer and evidence, restart rule and fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-5 | restart, handoff restart and consent suites | in_progress |
 | R2 | tricky: Fence typed consent and bind workflow entry evidence | cards and consent, enqueue and reserve candidate link, card and consent protocol and fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-6 | consent, hub and protocol suites | in_progress |
-| R3 | tricky: Hide private context and activity from all projections | public session steps and projections, step classification and fixtures | Standard | | publication, chat, polling, agents, handoff and machine classifier suites | pending |
+| R3 | tricky: Hide private context and activity from all projections | public session steps and projections, step classification and fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-7 | publication, chat, polling, agents, handoff and machine classifier suites | in_progress |
 | R4 | Correct quota expiry and the upstream boundary test | quota expiry, record wake, structured Stop and switch fixtures | Standard | | structured Stop, missed turn end, switch and follow-through suites | pending |
 
 ## Log
