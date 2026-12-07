@@ -853,11 +853,10 @@ function isDefiniteLegacyPreEffectError(error) {
   if (error.status === 400 || error.status === 404 || error.status === 422) return true;
   if (error.status === 409) {
     const msg = error.message || '';
-    return msg.includes('session is compacting')
-      || msg.includes('session is enrolled in lead-input')
-      || msg.includes('thread is archiving')
-      || msg.includes('tmux buffer failed')
-      || msg.includes('finalized unsent');
+    return msg === 'session is compacting'
+      || msg === 'session is enrolled in lead-input'
+      || msg === 'thread is archiving'
+      || msg === 'receipt finalized unsent';
   }
   return false;
 }

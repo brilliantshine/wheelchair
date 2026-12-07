@@ -1394,7 +1394,7 @@ test('submit IDs survive a failed delivery and differ for the next message', asy
     hub.call = async (...args) => {
       if (args[2] === 'POST') calls.push(args);
       if (args[1] === managedPath) throw Object.assign(new Error('not found'), { status: 404 });
-      if (args[1] === legacyPath && failLegacy) throw Object.assign(new Error('tmux buffer failed'), { status: 409 });
+      if (args[1] === legacyPath && failLegacy) throw Object.assign(new Error('thread is archiving'), { status: 409 });
       return call(...args);
     };
     assert.equal(await hub.deliver(stored, lead.name), false);
