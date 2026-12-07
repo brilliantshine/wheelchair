@@ -48,6 +48,18 @@ async function sessionTranscript(hub, thread, session, { strict = false, timeout
 const endedCheckedAt = new WeakMap();
 const ENDED_REVALIDATE_MS = 30_000;
 const EMPTY_HASH = createHash('sha256').update('').digest('hex');
+const publishedReads = new WeakMap();
+let readSequence = 0;
+const sessionRows = new WeakMap();
+
+function attachSession(row, name) {
+  if (row.session === name) return row;
+  const cached = sessionRows.get(row);
+  if (cached?.session === name) return cached;
+  const value = Object.freeze({ ...row, session: row.session || name });
+  if (Object.isFrozen(row)) sessionRows.set(row, value);
+  return value;
+}
 
 async function readLocalFallback(session, store, key, expectedEntry, thread, parsedKey, now) {
   if (!session.transcript_path) return null;
@@ -72,6 +84,7 @@ async function sessionChatItemsWithProof(hub, thread, session) {
   const parsedKey = session.cli + JSON.stringify([thread.parent, thread.parent_title]);
   const now = () => hub.now ? hub.now() : Date.now();
   const ended = session.live === false && Boolean(session.ended_at);
+  const sequence = ++readSequence;
   try {
     const entry = store.get(key);
     if (ended && entry && entry.parsedKey === parsedKey && endedCheckedAt.has(entry) && now() - endedCheckedAt.get(entry) < ENDED_REVALIDATE_MS) {
@@ -112,9 +125,14 @@ async function sessionChatItemsWithProof(hub, thread, session) {
     }
     if (typeof result?.data === 'string') {
       const current = store.get(key);
+      if (current && publishedReads.get(current) > sequence &&
+          (current.gen !== result.gen || current.parsedKey !== parsedKey)) {
+        return { items: current.parsedKey === parsedKey ? current.parsed : [], proved: false };
+      }
       if (tailSeed && current === tailSeed && result.start === tailSeed.end && result.gen === tailSeed.gen && result.end === result.start + Buffer.byteLength(result.data) && (!result.data || result.data.endsWith('\n'))) {
         const parsed = adapter.appendChat(current.state, result.data, result.start, thread, session.name);
         const stored = { ...current, end: result.end, hash: null, parsed, lastRead: now() };
+        publishedReads.set(stored, sequence);
         store.set(key, stored);
         if (ended) endedCheckedAt.set(stored, now());
         return { items: parsed, proved: true };
@@ -145,6 +163,7 @@ async function sessionChatItemsWithProof(hub, thread, session) {
         parsed = adapter.appendChat(state, result.data, 0, thread, session.name);
       } else parsed = module.exports.transcriptItems(session.cli, result.data, thread, session.name);
       const stored = { gen: result.gen, end: result.end, hash, parsedKey, parsed, ...(state ? { state } : {}), lastRead: now(), thread: thread.id };
+      publishedReads.set(stored, sequence);
       store.set(key, stored);
       if (ended) endedCheckedAt.set(stored, now());
       return { items: parsed, proved: true };
@@ -264,7 +283,7 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
     sessionProved = sessionResults.map((entry) => entry.proved);
   }
   const items = await mergeDurableSentItems(hub, thread, sessionParsed.flatMap((rows, index) =>
-    rows.map(item => ({ ...item, session: item.session || leadSessions[index].name }))));
+    rows.map(item => attachSession(item, leadSessions[index].name))));
   const settingsStore = require('./settings.js');
   const settings = canUsePrefetched && prefetched.settings !== undefined
     ? prefetched.settings
