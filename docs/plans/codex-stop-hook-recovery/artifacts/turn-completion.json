@@ -1,25 +1,36 @@
 {
   "schema": 1,
-  "title": "How a finished Codex turn clears the spinner",
+  "title": "How the rollout scanner clears a stuck spinner",
   "source": "plan-proposal",
   "source_detail": "docs/plans/codex-stop-hook-recovery/PLAN.md",
-  "explanation": "Look at how the Stop notification and the rollout check meet at the same turn, even with an empty queue. The picture leaves out account setup and hook trust.",
+  "explanation": "Follow the recovery path when a Codex notification is missing, even with an empty queue. The picture leaves out how Codex sends its notification.",
   "groups": [],
   "nodes": [
     {
       "id": "match",
-      "label": "Confirm the same turn finished",
+      "label": "Match the sent message and its finished turn",
       "kind": "step",
       "exclusive": false,
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 130,
+      "x": 0,
       "y": 280
     },
     {
+      "id": "missed",
+      "label": "The turn is still showing as working",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 0
+    },
+    {
       "id": "scan",
-      "label": "Wheelchair checks the rollout, even with an empty queue",
+      "label": "Wheelchair checks the rollout even with an empty queue",
       "kind": "step",
       "exclusive": false,
       "ref": null,
@@ -30,36 +41,14 @@
     },
     {
       "id": "settle",
-      "label": "Record the result once and clear the spinner",
+      "label": "Record the completion once and clear the spinner",
       "kind": "step",
       "exclusive": false,
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 130,
+      "x": 0,
       "y": 420
-    },
-    {
-      "id": "stop",
-      "label": "Codex sends a Stop notification",
-      "kind": "step",
-      "exclusive": false,
-      "ref": null,
-      "note": null,
-      "graph": null,
-      "x": 260,
-      "y": 140
-    },
-    {
-      "id": "turn",
-      "label": "Codex runs a turn",
-      "kind": "step",
-      "exclusive": false,
-      "ref": null,
-      "note": null,
-      "graph": null,
-      "x": 130,
-      "y": 0
     }
   ],
   "edges": [
@@ -74,28 +63,8 @@
       "note": null
     },
     {
-      "id": "scan->match",
-      "from": "scan",
-      "to": "match",
-      "label": null,
-      "kind": "sequence",
-      "value": null,
-      "inferred": false,
-      "note": null
-    },
-    {
-      "id": "stop->match",
-      "from": "stop",
-      "to": "match",
-      "label": null,
-      "kind": "sequence",
-      "value": null,
-      "inferred": false,
-      "note": null
-    },
-    {
-      "id": "turn->scan",
-      "from": "turn",
+      "id": "missed->scan",
+      "from": "missed",
       "to": "scan",
       "label": null,
       "kind": "sequence",
@@ -104,9 +73,9 @@
       "note": null
     },
     {
-      "id": "turn->stop",
-      "from": "turn",
-      "to": "stop",
+      "id": "scan->match",
+      "from": "scan",
+      "to": "match",
       "label": null,
       "kind": "sequence",
       "value": null,
