@@ -303,9 +303,9 @@ None.
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | Implement State polling index, freshness, and scan bounds (tricky) | State, State helpers, snapshot tests | Standard | — | Snapshot tests and Check Once Built 1 | pending |
-| T2 | Switch polling routes and bound authoritative list updates (tricky) | Hub, route and projection modules, Viewer router | Standard | — | Existing route regression suites | pending |
-| T3 | Instrument production-shaped fixture and exercise integrated HTTP paths (tricky) | Polling and route fixtures outside snapshot tests | Standard | — | Instrumented body reads, compatibility, and contention | pending |
+| T1 | Implement State polling index, freshness, and scan bounds (tricky) | State, State helpers, snapshot tests | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker | Snapshot tests and Check Once Built 1 | in_progress |
+| T2 | Switch polling routes and bound authoritative list updates (tricky) | Hub, route and projection modules, Viewer router | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-2 | Existing route regression suites | in_progress |
+| T3 | Instrument production-shaped fixture and exercise integrated HTTP paths (tricky) | Polling and route fixtures outside snapshot tests | Standard (gpt-6.1-terra) | wc-6eb0115fd82b-worker-3 | Instrumented body reads, compatibility, and contention | in_progress |
 
 ## Log
 
