@@ -87,6 +87,8 @@ Update the Codex recovery entry in `docs/guide/threads.md` and its link in `docs
 
 ### Round 2 — 2026-12-06
 
+**Lanes:** Intent, Gemini / gemini-4-neon. Mechanics, GPT / gpt-6.2-sol. Cross-family: yes.
+
 **Changed since the previous round:** Launch-scoped hook trust and policy-respecting compatibility, persistence for early Stop and original-turn read bounds, one-time replay of old scanner cursors, and the Threads guide.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
