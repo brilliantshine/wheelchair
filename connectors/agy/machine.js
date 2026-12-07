@@ -59,6 +59,110 @@ function parseAgyJson(out) {
   }
   return null;
 }
+function readJsonlComplete(file, fromOffset = 0) {
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const stat = fs.fstatSync(fd);
+    if (stat.size < fromOffset) return { ok: false, truncated: true, dev: stat.dev, ino: stat.ino, size: stat.size, rows: [], completeOffset: 0 };
+    const length = stat.size - fromOffset;
+    const buffer = Buffer.alloc(length);
+    let read = 0;
+    while (read < length) {
+      const n = fs.readSync(fd, buffer, read, length - read, fromOffset + read);
+      if (!n) throw new Error('short transcript read');
+      read += n;
+    }
+    const rows = [];
+    let pos = 0;
+    let completeOffset = fromOffset;
+    while (pos < buffer.length) {
+      const nl = buffer.indexOf(0x0a, pos);
+      if (nl === -1) break;
+      const line = buffer.subarray(pos, nl).toString('utf8').replace(/\r$/, '');
+      const nextPos = nl + 1;
+      if (!line.trim()) {
+        pos = nextPos;
+        completeOffset = fromOffset + nextPos;
+        continue;
+      }
+      try {
+        const row = JSON.parse(line);
+        rows.push({ row, offset: fromOffset + pos, endOffset: fromOffset + nextPos });
+        completeOffset = fromOffset + nextPos;
+      } catch {
+        break;
+      }
+      pos = nextPos;
+    }
+    return { ok: true, dev: stat.dev, ino: stat.ino, size: stat.size, rows, completeOffset };
+  } catch {
+    return { ok: false, rows: [], completeOffset: fromOffset };
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+function normalizeAgyText(content) {
+  const raw = typeof content === 'string' ? content : '';
+  const match = raw.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/);
+  return (match ? match[1] : raw).trim();
+}
+function matchAgyReceiptText(rawText, receipt) {
+  const norm = normalizeAgyText(rawText);
+  if (typeof receipt?.text === 'string') return norm === normalizeAgyText(receipt.text);
+  const fp = receipt?.text_fingerprint;
+  if (typeof fp === 'string' && fp) {
+    return crypto.createHash('sha256').update(String(rawText || '')).digest('hex') === fp ||
+      crypto.createHash('sha256').update(norm).digest('hex') === fp;
+  }
+  return false;
+}
+function isAgyPasteIndicator(box) {
+  return /\[Pasted\b[^\]]*\]/i.test(box) || /\[\+\d+ lines?\]/i.test(box);
+}
+function agyPromptDetails(pane) {
+  if (typeof pane !== 'string' || !module.exports.promptText(pane)) return null;
+  const lines = pane.split('\n');
+  const startIdx = lines.findIndex(line => line.includes('Requesting permission for:'));
+  const searchStart = startIdx >= 0 ? startIdx : 0;
+  const contentLines = lines.slice(searchStart);
+  const optionRe = /^\s*(>\s*)?(\d+\.\s+.+?)\s*$/;
+  let actionLine = null;
+  let selectedAction = null;
+  for (let i = searchStart; i < lines.length; i++) {
+    const m = optionRe.exec(lines[i]);
+    if (m && m[1]) {
+      actionLine = i;
+      selectedAction = m[2].trim();
+      break;
+    }
+  }
+  const actionVisible = actionLine !== null;
+  return {
+    recognized: true,
+    scope: 'permission_prompt',
+    action: selectedAction,
+    action_visible: actionVisible,
+    ...(actionVisible ? { action_line: actionLine } : {}),
+    content_text: contentLines.join('\n').trim(),
+    action_keys: actionVisible ? ['Enter', 'C-m', 'Up', 'Down', 'Escape', 'Tab'] : ['Up', 'Down', 'Escape', 'Tab'],
+  };
+}
+function bindAgyLaunch(session, event) {
+  if (session.agy_conversation_id) return session.agy_conversation_id === event?.conversation_id;
+  if (!event?.conversation_id || !event?.agy_transcript) return false;
+  let role = typeof event.last_user_input === 'string' && event.last_user_input.startsWith('[wc:role]');
+  if (!role) {
+    try {
+      const row = fs.readFileSync(event.agy_transcript, 'utf8').split('\n').map(line => { try { return JSON.parse(line); } catch { return null; } }).find(item => item?.type === 'USER_INPUT');
+      role = typeof row?.content === 'string' && (row.content.startsWith('[wc:role]') || row.content.startsWith('<USER_REQUEST>\n[wc:role]'));
+    } catch {}
+  }
+  if (!role) return false;
+  session.agy_conversation_id = event.conversation_id;
+  session.source_transcript = event.agy_transcript;
+  return true;
+}
 function compactRows(session, baseline) {
   let fd;
   try {
@@ -176,8 +280,14 @@ module.exports = {
   hookEvent(raw) {
     if (raw.hookEventName !== 'Stop') return null;
     const error = typeof raw.error === 'string' ? raw.error : '';
-    if (raw.terminationReason === 'error' || error) return { type: /quota|rate.?limit|resource.?exhausted|429/i.test(error) ? 'limit-hit' : 'turn-failed', error: error || 'unknown' };
-    return { type: 'turn-ended', conversation_id: raw.conversationId, agy_transcript: raw.transcriptPath, last_user_input: raw.lastUserInput, payload: raw };
+    const base = {
+      conversation_id: raw.conversationId,
+      agy_transcript: raw.transcriptPath,
+      last_user_input: raw.lastUserInput,
+      payload: raw,
+    };
+    if (raw.terminationReason === 'error' || error) return { type: /quota|rate.?limit|resource.?exhausted|429/i.test(error) ? 'limit-hit' : 'turn-failed', error: error || 'unknown', ...base };
+    return { type: 'turn-ended', ...base };
   },
   submitBaseline(session, pane, options = {}) {
     syntheticEndedSize.delete(session.name);
@@ -293,19 +403,7 @@ module.exports = {
     return { state: 'busy' };
   },
   onTurnEnded(session, event) {
-    if (!session.agy_conversation_id) {
-      if (!event.conversation_id || !event.agy_transcript) return { ignored: true };
-      let role = event.last_user_input?.startsWith('[wc:role]');
-      if (!role) {
-        try {
-          const row = fs.readFileSync(event.agy_transcript, 'utf8').split('\n').map(line => { try { return JSON.parse(line); } catch { return null; } }).find(item => item?.type === 'USER_INPUT');
-          role = typeof row?.content === 'string' && (row.content.startsWith('[wc:role]') || row.content.startsWith('<USER_REQUEST>\n[wc:role]'));
-        } catch {}
-      }
-      if (!role) return { ignored: true };
-      session.agy_conversation_id = event.conversation_id; session.source_transcript = event.agy_transcript;
-    }
-    if (session.agy_conversation_id !== event.conversation_id) return { ignored: true };
+    if (!bindAgyLaunch(session, event)) return { ignored: true };
     if (event.synthetic) syntheticEndedSize.set(session.name, statSize(session.source_transcript));
     else if (syntheticEndedSize.has(session.name)) {
       const expected = syntheticEndedSize.get(session.name), current = statSize(session.source_transcript);
@@ -314,6 +412,233 @@ module.exports = {
     }
     const context_tokens = module.exports.contextTokens(session);
     return { ...(context_tokens != null ? { context_tokens } : {}) };
+  },
+  leadInputComposer(session, pane) {
+    if (typeof pane !== 'string') return { focused: false, empty: false };
+    const extracted = extractInputBox(pane);
+    if (onboarding.some(s => pane.includes(s)) || module.exports.promptText(pane)) {
+      return { focused: false, empty: extracted ? isEmptyOrPlaceholder(extracted.box) : false };
+    }
+    if (!extracted) return { focused: false, empty: false };
+    if (isEmptyOrPlaceholder(extracted.box)) return { focused: true, empty: true };
+    if (isAgyPasteIndicator(extracted.box)) return { focused: true, empty: false, pasteIndicator: true };
+    return { focused: true, empty: false, draft: extracted.box };
+  },
+  observeTerminalState(session, pane) {
+    const composerState = module.exports.leadInputComposer(session, pane);
+    const extracted = typeof pane === 'string' ? extractInputBox(pane) : null;
+    const prompt = agyPromptDetails(pane);
+    const hasModal = typeof pane === 'string' && onboarding.some(s => pane.includes(s));
+    const focus = prompt ? 'prompt' : (hasModal ? 'modal' : (composerState.focused ? 'composer' : 'unknown'));
+    const working = typeof pane === 'string' && isWorkingPane(pane, extracted);
+    return {
+      focus,
+      prompt: prompt || { recognized: false, scope: null, action: null, action_visible: false, allowed_keys: [] },
+      composer: {
+        found: Boolean(extracted),
+        focused: composerState.focused,
+        empty: composerState.empty,
+        ...(composerState.draft !== undefined ? { draft_text: composerState.draft } : {}),
+        ...(composerState.pasteIndicator ? { paste_indicator: true } : {}),
+        idle_footer: typeof pane === 'string' && isIdleFooter(pane, extracted),
+      },
+      ...(working ? { run: { active: true } } : {}),
+    };
+  },
+  leadInputBoundary(session) {
+    if (!session?.source_transcript || !session?.agy_conversation_id) return null;
+    const res = readJsonlComplete(session.source_transcript, 0);
+    if (!res.ok) return null;
+    return {
+      cli: 'agy',
+      conversation_id: session.agy_conversation_id,
+      file: session.source_transcript,
+      dev: res.dev,
+      ino: res.ino,
+      offset: res.completeOffset,
+      account: session.account || null,
+    };
+  },
+  leadInputEvidence(session, receipt, pane) {
+    const boundary = receipt?.boundary;
+    if (!boundary?.file) return { disposition: 'pending' };
+    if (boundary.account && session?.account && boundary.account !== session.account) return { disposition: 'pending' };
+    if (boundary.conversation_id && session?.agy_conversation_id && boundary.conversation_id !== session.agy_conversation_id) return { disposition: 'pending' };
+    const res = readJsonlComplete(boundary.file, boundary.offset || 0);
+    if (!res.ok || res.dev !== boundary.dev || res.ino !== boundary.ino) return { disposition: 'pending' };
+    const claimedOffsets = new Set();
+    for (const other of Object.values(session?.lead_input?.receipts || {})) {
+      if (!other || (receipt?.id && other.id === receipt.id)) continue;
+      if (Number.isInteger(other.transcript_record?.offset)) claimedOffsets.add(other.transcript_record.offset);
+    }
+    const matchIdx = res.rows.findIndex(item =>
+      item.row?.type === 'USER_INPUT' &&
+      !claimedOffsets.has(item.offset) &&
+      matchAgyReceiptText(item.row.content, receipt)
+    );
+    if (matchIdx === -1) return { disposition: 'pending' };
+    const matched = res.rows[matchIdx];
+    const nextUserIdx = res.rows.findIndex((item, idx) => idx > matchIdx && item.row?.type === 'USER_INPUT');
+    const turnRows = res.rows.slice(matchIdx + 1, nextUserIdx === -1 ? res.rows.length : nextUserIdx);
+    const hasTerminalPlanner = turnRows.some(item => item.row?.type === 'PLANNER_RESPONSE' && item.row?.status === 'DONE' && (!Array.isArray(item.row.tool_calls) || item.row.tool_calls.length === 0));
+    const extracted = typeof pane === 'string' ? extractInputBox(pane) : null;
+    const turnEnded = hasTerminalPlanner && (nextUserIdx !== -1 || (typeof pane === 'string' && isIdleFooter(pane, extracted)));
+    const convId = boundary.conversation_id || session?.agy_conversation_id || 'unknown';
+    return {
+      disposition: 'accepted',
+      turn_id: receipt.turn_id || `agy:${convId}:${matched.offset}`,
+      turn_state: turnEnded ? 'ended' : 'active',
+      transcript_record: {
+        offset: matched.offset,
+        end_offset: matched.endOffset,
+        step_index: matched.row.step_index ?? null,
+        created_at: matched.row.created_at ?? null,
+      },
+      boundary: { ...boundary, offset: res.completeOffset },
+    };
+  },
+  leadInputTurn(session, pane, state) {
+    const turnId = state?.turn_id || state?.active_turn_id || null;
+    const extracted = typeof pane === 'string' ? extractInputBox(pane) : null;
+    if (session?.source_transcript && session?.agy_conversation_id) {
+      const fromOffset = Number.isInteger(state?.offset) ? state.offset : (Number.isInteger(session.turn_transcript_offset) ? session.turn_transcript_offset : 0);
+      const res = readJsonlComplete(session.source_transcript, fromOffset);
+      if (res.ok) {
+        let lastUserIdx = -1;
+        for (let i = res.rows.length - 1; i >= 0; i--) {
+          if (res.rows[i].row?.type === 'USER_INPUT') { lastUserIdx = i; break; }
+        }
+        if (lastUserIdx !== -1) {
+          const tail = res.rows.slice(lastUserIdx + 1);
+          const lastPlanner = [...tail].reverse().find(item => item.row?.type === 'PLANNER_RESPONSE');
+          const terminalPlanner = lastPlanner && lastPlanner.row?.status === 'DONE' && (!Array.isArray(lastPlanner.row.tool_calls) || lastPlanner.row.tool_calls.length === 0) && tail.indexOf(lastPlanner) === tail.length - 1;
+          if (terminalPlanner && (!extracted || isIdleFooter(pane, extracted))) return { turn_id: turnId, turn_state: 'ended' };
+          return { turn_id: turnId, turn_state: 'active' };
+        }
+      }
+    }
+    if (typeof pane === 'string') {
+      if (isWorkingPane(pane, extracted)) return { turn_id: turnId, turn_state: 'active' };
+      if (isIdleFooter(pane, extracted) && turnId) return { turn_id: turnId, turn_state: 'ended' };
+    }
+    return { turn_id: turnId, turn_state: 'unknown' };
+  },
+  leadInputCompletion(session, event, state, pane) {
+    const evSrc = event?.source_evidence || null;
+    if (!evSrc && event?.synthetic !== true) {
+      return { turn_id: null, disposition: 'pending', reason: 'unverified_source' };
+    }
+    if (evSrc) {
+      if (evSrc.provider && evSrc.provider !== 'agy') return { turn_id: null, disposition: 'pending', reason: 'provider_mismatch' };
+      if (evSrc.session && session?.name && evSrc.session !== session.name) return { turn_id: null, disposition: 'pending', reason: 'session_mismatch' };
+      if (evSrc.session_instance && session?.session_instance && evSrc.session_instance !== session.session_instance) return { turn_id: null, disposition: 'pending', reason: 'session_instance_mismatch' };
+      if (evSrc.account && session?.account && evSrc.account !== session.account) return { turn_id: null, disposition: 'pending', reason: 'account_mismatch' };
+      if (evSrc.pane_generation && session?.pane_generation && evSrc.pane_generation !== session.pane_generation) return { turn_id: null, disposition: 'pending', reason: 'pane_generation_mismatch' };
+      const evConv = evSrc.provider_ids?.conversation_id || event?.conversation_id || null;
+      if (evConv && session?.agy_conversation_id && evConv !== session.agy_conversation_id) {
+        return { turn_id: null, disposition: 'pending', reason: 'conversation_mismatch' };
+      }
+    }
+    if (session && event && !session.agy_conversation_id) {
+      if (!bindAgyLaunch(session, event)) {
+        return { turn_id: null, disposition: 'pending', reason: 'unbound_launch' };
+      }
+    }
+
+    const boundFile = session?.source_transcript || null;
+    const srcFile = evSrc?.transcript?.path || event?.agy_transcript || null;
+    if (boundFile && srcFile && path.resolve(boundFile) !== path.resolve(srcFile)) {
+      return { turn_id: null, disposition: 'pending', reason: 'transcript_mismatch' };
+    }
+    const transcriptFile = boundFile || srcFile;
+    const convId = evSrc?.provider_ids?.conversation_id || event?.conversation_id || session?.agy_conversation_id || null;
+    let origTurnId = null;
+    let hasSuccessor = false;
+
+    if (transcriptFile) {
+      const res = readJsonlComplete(transcriptFile, 0);
+      if (!res.ok) return { turn_id: null, disposition: 'pending', reason: 'transcript_unreadable' };
+      if (evSrc?.transcript) {
+        if (evSrc.transcript.dev !== undefined && (res.dev !== evSrc.transcript.dev || res.ino !== evSrc.transcript.ino)) {
+          return { turn_id: null, disposition: 'pending', reason: 'transcript_replaced' };
+        }
+        const sourceOffset = Number.isInteger(evSrc.transcript.complete_offset) ? evSrc.transcript.complete_offset : res.completeOffset;
+        if (res.completeOffset < sourceOffset) {
+          return { turn_id: null, disposition: 'pending', reason: 'transcript_truncated' };
+        }
+        const beforeRows = res.rows.filter(r => r.endOffset <= sourceOffset);
+        const afterRows = res.rows.filter(r => r.offset >= sourceOffset);
+        hasSuccessor = afterRows.some(r => r.row?.type === 'USER_INPUT');
+        let origUser = null;
+        if (Number.isInteger(evSrc.transcript.last_user_offset)) {
+          origUser = beforeRows.find(r => r.offset === evSrc.transcript.last_user_offset && r.row?.type === 'USER_INPUT') || null;
+        } else {
+          for (let i = beforeRows.length - 1; i >= 0; i--) {
+            if (beforeRows[i].row?.type === 'USER_INPUT') { origUser = beforeRows[i]; break; }
+          }
+        }
+        if (!origUser) return { turn_id: null, disposition: 'pending', reason: 'unmatched_user_coordinate' };
+        origTurnId = `agy:${convId || 'unknown'}:${origUser.offset}`;
+        for (const rec of Object.values(state?.receipts || {})) {
+          if (!rec) continue;
+          if (rec.transcript_record?.offset === origUser.offset || (rec.turn_id && rec.turn_id === origTurnId)) {
+            if (rec.turn_id) origTurnId = rec.turn_id;
+            break;
+          }
+        }
+      } else if (event?.synthetic === true) {
+        let origUser = null;
+        for (let i = res.rows.length - 1; i >= 0; i--) {
+          if (res.rows[i].row?.type === 'USER_INPUT') { origUser = res.rows[i]; break; }
+        }
+        origTurnId = origUser ? `agy:${convId || 'unknown'}:${origUser.offset}` : (state?.turn_id || state?.active_turn_id || null);
+      } else {
+        return { turn_id: null, disposition: 'pending', reason: 'unverified_source_transcript' };
+      }
+    } else if (convId && (event?.type === 'turn-failed' || event?.type === 'limit-hit')) {
+      origTurnId = event.turn_id || `agy:${convId}:startup`;
+    } else {
+      return { turn_id: null, disposition: 'pending', reason: 'no_transcript' };
+    }
+
+    const reading = evSrc?.reading ? {
+      ...(evSrc.reading.at ? { at: evSrc.reading.at } : {}),
+      ...(evSrc.reading.five_hour ? { five_hour: { ...evSrc.reading.five_hour } } : {}),
+      ...(evSrc.reading.week ? { week: { ...evSrc.reading.week } } : {}),
+      ...(evSrc.reading.account ? { account: evSrc.reading.account } : (evSrc.account ? { account: evSrc.account } : {})),
+      ...(evSrc.reading.limited_until ? { limited_until: evSrc.reading.limited_until } : {}),
+    } : null;
+
+    if (event?.payload?.continuationActive === true) {
+      return {
+        turn_id: origTurnId,
+        disposition: 'continued',
+        conversation_id: convId,
+        agy_transcript: transcriptFile,
+      };
+    }
+    if (event?.type === 'turn-failed' || event?.type === 'limit-hit') {
+      return {
+        turn_id: origTurnId,
+        disposition: 'terminal',
+        error: event.error || 'unknown',
+        conversation_id: convId,
+        agy_transcript: transcriptFile,
+        ...(reading ? { reading } : {}),
+        ...(evSrc?.limited_until ? { limited_until: evSrc.limited_until } : {}),
+      };
+    }
+    const extracted = typeof pane === 'string' ? extractInputBox(pane) : null;
+    if (event?.type === 'turn-ended' && (event.payload?.continuationActive === false || event.synthetic === true || hasSuccessor || (typeof pane === 'string' && isIdleFooter(pane, extracted)))) {
+      return {
+        turn_id: origTurnId,
+        disposition: 'terminal',
+        conversation_id: convId,
+        agy_transcript: transcriptFile,
+        ...(reading ? { reading } : {}),
+      };
+    }
+    return { turn_id: origTurnId, disposition: 'pending' };
   },
   loginCommand() { return ['agy']; },
   loginCwd(stateDir) { const dir = path.join(stateDir, 'agy-login'); fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); return dir; },
