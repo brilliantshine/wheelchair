@@ -183,10 +183,8 @@ async function getTurnState(session, adapter, pane, li) {
 }
 
 function isPaneDefinitivelyGone(service, session) {
-  if (session.status === 'stopped' || session.end_reason) return true;
   const live = service.liveTmux();
-  if (live && !live.has(session.name)) return true;
-  return false;
+  return Boolean(live && !live.has(session.name));
 }
 
 function markLegacyPromptObserved(session) {
@@ -279,13 +277,6 @@ async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcc
         if (li.active_turn_id === rec.turn_id) li.active_turn_id = null;
         changed = true;
       }
-    }
-    if (rec.turn_state !== 'ended' && isPaneDefinitivelyGone(service, session) && Object.keys(li.pending_candidates || {}).length === 0) {
-      rec.turn_state = 'ended';
-      rec.reason ||= 'pane_stopped';
-      delete rec.text;
-      if (li.active_turn_id === rec.turn_id) li.active_turn_id = null;
-      changed = true;
     }
   }
 

@@ -895,3 +895,296 @@ test('R6-B: GET /v1/lead-input/:name/receipts/:id exposes no_completion_due only
     await env.close();
   }
 });
+
+test('R7-A: persisted stopped/end_reason label must not finalize accepted receipt or buffered draft when exact pane is live or unknown', async () => {
+  const root = await makeTemp('lead-input-r7a-');
+  const env = await setupService(root);
+  try {
+    const s = seedLead(env, {
+      cli: 'claude',
+      provider: 'claude',
+      status: 'stopped',
+      end_reason: 'fatal',
+      turn_active: true,
+    });
+    s.lead_input = {
+      enrolled: true,
+      enrollment_id: 'enr-r7a',
+      active_turn_id: 'turn-r7a',
+      receipts: {
+        'r-accepted': {
+          id: 'r-accepted',
+          kind: 'user',
+          initial_intent: 'ordinary',
+          intent: 'ordinary',
+          disposition: 'accepted',
+          turn_id: 'turn-r7a',
+          turn_state: 'active',
+          session_instance: s.session_instance,
+          pane_generation: 1,
+          account: 'default-claude',
+        },
+        'r-buffered': {
+          id: 'r-buffered',
+          kind: 'user',
+          initial_intent: 'ordinary',
+          intent: 'ordinary',
+          disposition: 'buffered',
+          enter_attempted: false,
+          paste_succeeded: true,
+          text: 'draft still buffered',
+          session_instance: s.session_instance,
+          pane_generation: 1,
+          account: 'default-claude',
+        },
+      },
+    };
+    await env.instance.persistSessions();
+
+    // 1. Exact pane still reported live: retains accepted receipt and buffered draft
+    env.setLive(new Set([s.name]));
+    env.setPane('Claude still processing');
+    const liveLookup = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/r-accepted`);
+    assert.equal(liveLookup.status, 200);
+    assert.equal(liveLookup.body.disposition, 'accepted');
+    assert.equal(liveLookup.body.turn_state, 'active');
+    assert.equal(Object.hasOwn(liveLookup.body, 'no_completion_due'), false);
+
+    const liveFinalize = await api(env, 'POST', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/r-buffered/finalize`, {
+      session_instance: s.session_instance,
+      pane_generation: 1,
+    });
+    assert.equal(liveFinalize.status, 200);
+    assert.equal(liveFinalize.body.disposition, 'buffered');
+
+    await env.instance.reconcileLostLeadPanes();
+    assert.equal(s.lead_input.active_turn_id, 'turn-r7a');
+    assert.equal(s.lead_input.receipts['r-accepted'].turn_state, 'active');
+    assert.equal(s.lead_input.receipts['r-buffered'].disposition, 'buffered');
+
+    // 2. Unknown tmux state (liveTmux() === null): retains accepted receipt and buffered draft
+    env.setLive(null);
+    env.instance.pane = () => { throw new Error('tmux unavailable'); };
+    const unknownLookup = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/r-accepted`);
+    assert.equal(unknownLookup.status, 200);
+    assert.equal(unknownLookup.body.turn_state, 'active');
+
+    const unknownFinalize = await api(env, 'POST', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/r-buffered/finalize`, {
+      session_instance: s.session_instance,
+      pane_generation: 1,
+    });
+    assert.equal(unknownFinalize.status, 200);
+    assert.equal(unknownFinalize.body.disposition, 'buffered');
+
+    await env.instance.reconcileLostLeadPanes();
+    assert.equal(s.lead_input.active_turn_id, 'turn-r7a');
+    assert.equal(s.lead_input.receipts['r-accepted'].turn_state, 'active');
+    assert.equal(s.lead_input.receipts['r-buffered'].disposition, 'buffered');
+
+    // 3. Exact pane definitively gone: finalize closes unsubmitted buffered draft; sweep settles accepted stop with no_completion_due
+    env.setLive(new Set());
+    const goneFinalize = await api(env, 'POST', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/r-buffered/finalize`, {
+      session_instance: s.session_instance,
+      pane_generation: 1,
+    });
+    assert.equal(goneFinalize.status, 200);
+    assert.equal(goneFinalize.body.disposition, 'unsent');
+    assert.equal(goneFinalize.body.reason, 'pane_stopped_unsubmitted');
+
+    const beforeSweepLookup = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/r-accepted`);
+    assert.equal(beforeSweepLookup.status, 200);
+    assert.equal(beforeSweepLookup.body.turn_state, 'active');
+
+    await env.instance.reconcileLostLeadPanes();
+    const afterSweepLookup = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/r-accepted`);
+    assert.equal(afterSweepLookup.status, 200);
+    assert.equal(afterSweepLookup.body.turn_state, 'ended');
+    assert.equal(afterSweepLookup.body.no_completion_due, true);
+  } finally {
+    await env.close();
+  }
+});
+
+test('R7-B: lookup before spontaneous pane-loss sweep preserves no_completion_due across MachineService + Hub restart and settles genuine spooled completion', async () => {
+  const root = await makeTemp('lead-input-r7b-');
+  const { Hub } = require('../../viewer/app/hub.js');
+  const threads = require('../../viewer/app/threads.js');
+  const viewerSessions = require('../../viewer/app/sessions.js');
+  let env = await setupService(root);
+  try {
+    const transcriptPath = path.join(root, 'claude-r7b.jsonl');
+    await write(transcriptPath, `${JSON.stringify({ type: 'user', uuid: 'turn-r7b', message: { content: 'Accepted before pane loss.' } })}\n`);
+    const s = seedLead(env, {
+      cli: 'claude',
+      provider: 'claude',
+      source_transcript: transcriptPath,
+      cli_session_id: 'claude-r7b',
+      turn_active: true,
+    });
+    const receiptId = 'r7b-accepted';
+    s.lead_input = {
+      enrolled: true,
+      enrollment_id: 'enr-r7b',
+      active_turn_id: 'turn-r7b',
+      receipts: {
+        [receiptId]: {
+          id: receiptId,
+          kind: 'user',
+          initial_intent: 'ordinary',
+          intent: 'ordinary',
+          disposition: 'accepted',
+          turn_id: 'turn-r7b',
+          turn_state: 'active',
+          session_instance: s.session_instance,
+          pane_generation: 1,
+          account: 'default-claude',
+          transcript_record: { offset: 0, type: 'user' },
+        },
+      },
+    };
+    await env.instance.persistSessions();
+
+    const hubStateDir = path.join(root, 'hub-state');
+    const threadId = 'thread-r7b';
+    const wireHubCall = (hubInstance, targetEnv) => {
+      hubInstance.call = async (_machine, endpoint, method, body) => {
+        const result = await api(targetEnv, method, endpoint, body, hubHeader);
+        if (result.status >= 400) throw Object.assign(new Error(result.body.error || 'machine error'), { status: result.status });
+        return result.body;
+      };
+    };
+
+    let hub = new Hub({ stateDir: hubStateDir });
+    await hub.state.init();
+    wireHubCall(hub, env);
+    await hub.save({
+      id: threadId,
+      machine: 'hub',
+      project: root,
+      sessions: [{
+        name: s.name,
+        role: 'lead',
+        provider: 'claude',
+        cli: 'claude',
+        account: 'default-claude',
+        live: true,
+        ready: true,
+        turn_ended: false,
+        pane_generation: 1,
+        session_instance: s.session_instance,
+        lead_input_enrolled: true,
+        active_completion_hold: {
+          submit_id: receiptId,
+          turn_id: 'turn-r7b',
+          session: s.name,
+          pane_generation: 1,
+          session_instance: s.session_instance,
+        },
+        queue: [],
+      }],
+      cards: [],
+      sent: [{ to: s.name, submit_id: receiptId, queue_id: 'q-r7b', text: 'Accepted before pane loss.' }],
+      queues: {},
+    });
+
+    // Spontaneous pane loss without DELETE, followed by direct receipt lookup BEFORE sweep
+    env.setLive(new Set());
+    env.instance.pane = () => { throw new Error('pane gone'); };
+    const beforeSweep = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/${receiptId}`);
+    assert.equal(beforeSweep.status, 200);
+    assert.equal(beforeSweep.body.turn_state, 'active');
+    assert.equal(Object.hasOwn(beforeSweep.body, 'no_completion_due'), false);
+
+    // Restart both MachineService (init runs reconcileLostLeadPanes) and Hub, then run retryQueues + archive
+    await env.close();
+    const listen2 = await port();
+    const restarted = new MachineService({
+      win: noWsl,
+      stateDir: env.state,
+      host: '127.0.0.1',
+      port: listen2,
+      pasteSettleMs: 0,
+      submitVerifyTimeoutMs: 20,
+      submitVerifyPollMs: 5,
+    });
+    restarted.liveTmux = () => new Set();
+    restarted.pane = () => { throw new Error('pane gone'); };
+    restarted.tmux = () => ({ ok: true, status: 0, stdout: '', stderr: '' });
+    await restarted.listen();
+    env = {
+      instance: restarted,
+      state: env.state,
+      base: `http://127.0.0.1:${listen2}`,
+      close: () => new Promise(resolve => restarted.server.close(resolve)),
+    };
+
+    hub = new Hub({ stateDir: hubStateDir });
+    await hub.state.init();
+    wireHubCall(hub, env);
+    await viewerSessions.retryQueues(hub);
+
+    const afterSweep = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s.name)}/receipts/${receiptId}`);
+    assert.equal(afterSweep.status, 200);
+    assert.equal(afterSweep.body.turn_state, 'ended');
+    assert.equal(afterSweep.body.no_completion_due, true);
+
+    const savedThread = await hub.thread(threadId);
+    assert.equal(savedThread.sessions[0].active_completion_hold, undefined);
+
+    await hub.withThread(threadId, () => threads.archive(hub, threadId));
+    assert.equal((await hub.thread(threadId)).archived, true);
+
+    // Also verify genuine spooled completion on pane loss is prepared instead of inventing no_completion_due
+    const s2 = seedLead(env, {
+      name: 'wc-r7b-spooled',
+      cli: 'claude',
+      provider: 'claude',
+      source_transcript: transcriptPath,
+      cli_session_id: 'claude-r7b-2',
+      turn_active: true,
+    });
+    s2.lead_input = {
+      enrolled: true,
+      enrollment_id: 'enr-r7b-2',
+      active_turn_id: 'turn-spooled',
+      receipts: {
+        'r-spooled': {
+          id: 'r-spooled',
+          kind: 'user',
+          initial_intent: 'ordinary',
+          intent: 'ordinary',
+          disposition: 'accepted',
+          turn_id: 'turn-spooled',
+          turn_state: 'active',
+          session_instance: s2.session_instance,
+          pane_generation: 1,
+          account: 'default-claude',
+        },
+      },
+    };
+    await env.instance.persistSessions();
+    const claude = connectors.machine('claude');
+    const origComp = claude.leadInputCompletion;
+    claude.leadInputCompletion = () => ({ disposition: 'complete', turn_id: 'turn-spooled' });
+    try {
+      await write(
+        path.join(env.state, 'spool', 'events', `${Date.now()}-r7b-spooled.json`),
+        JSON.stringify({ session: s2.name, type: 'turn-ended', turn_id: 'turn-spooled', last_assistant_message: 'done' }),
+      );
+      const beforeSpooledSweep = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s2.name)}/receipts/r-spooled`);
+      assert.equal(beforeSpooledSweep.status, 200);
+      assert.equal(beforeSpooledSweep.body.turn_state, 'active');
+
+      await env.instance.reconcileLostLeadPanes();
+      const afterSpooledSweep = await api(env, 'GET', `/v1/lead-input/${encodeURIComponent(s2.name)}/receipts/r-spooled`);
+      assert.equal(afterSpooledSweep.status, 200);
+      assert.equal(afterSpooledSweep.body.turn_state, 'ended');
+      assert.equal(afterSpooledSweep.body.completion?.type, 'turn-ended');
+      assert.equal(Object.hasOwn(afterSpooledSweep.body, 'no_completion_due'), false);
+    } finally {
+      claude.leadInputCompletion = origComp;
+    }
+  } finally {
+    await env.close();
+  }
+});
