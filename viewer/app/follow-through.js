@@ -15,7 +15,7 @@
 const crypto = require('node:crypto');
 const { special } = require('./assistant.js');
 const { appError } = require('./state.js');
-const { appendTrailer, newToken, visibilityOf, FOLLOW_PROMPT: CONTEXT } = require('./follow-through-publication.js');
+const { appendTrailer, newToken, visibilityOf, inputShow, FOLLOW_PROMPT: CONTEXT } = require('./follow-through-publication.js');
 const { splitFollowTrailer } = require('../../connectors/hub-common.js');
 
 const SOURCE = 'follow-through';
@@ -86,11 +86,14 @@ function reserve(thread, target, entry, { retrying = false, midTurn = false } = 
 
 // The text to submit, with its trusted trailer: the receipt for a tracked input, and for a
 // continuation the visibility of what it continues. The thread is saved before dispatch.
-function publish(thread, target, entry, record, text) {
+function publish(thread, target, entry, record, text, { midTurn = false } = {}) {
   const known = typeof entry.private === 'boolean';
-  if (!record && !(known && eligible(thread, target))) return text;
+  // Sent into a turn not known to be public, the input shows and the output after it does not.
+  const shared = !known && target.role === 'lead' && ['user', 'card'].includes(entry.source)
+    && inputShow({ midTurn, turnEnded: target.turn_ended, turnVisibility: target.turn_visibility }) === 'input';
+  if (!record && !shared && !(known && eligible(thread, target))) return text;
   return appendTrailer(thread, text, {
-    show: known ? (entry.private ? 'private' : 'replies') : 'chat',
+    show: known ? (entry.private ? 'private' : 'replies') : shared ? 'input' : 'chat',
     ref: entry.submit_id,
     ...(record ? { body: `id: ${record.id}\nproof: ${record.proof}\n${POLICY}` } : {}),
   });
@@ -317,8 +320,10 @@ async function answerSeen(hub, thread, session, record) {
     const raw = await require('./chat.js').sessionTranscript(hub, thread, session, { strict: true, timeout: 3000 });
     const { transcriptEvidence } = require('./follow-through-publication.js');
     // Only output attributed to one of this record's own submissions counts.
-    return record.submits.some((ref) => transcriptEvidence(session.cli, raw, { ref }).replies
-      .some((item) => String(item.text).replace(/\s+/g, ' ').includes(reply)));
+    return record.submits.some((ref) => {
+      const evidence = transcriptEvidence(session.cli, raw, { ref, thread });
+      return evidence.public && evidence.replies.some((item) => String(item.text).replace(/\s+/g, ' ').includes(reply));
+    });
   } catch {
     return false;
   }

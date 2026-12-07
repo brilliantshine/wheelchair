@@ -245,6 +245,28 @@ test('transfer withdraws the old lead\'s unattempted continuation and keeps its 
   });
 });
 
+test('a Send now into a private turn keeps the output after it private', async () => {
+  const { transcriptItems } = require('../app/chat.js');
+  for (const [first, source] of [['[wc:from w] result: secret', 'result'], ['Hi', 'user']]) {
+    const f = await fixture();
+    await f.hub.withThread(ID, async () => sessions.enqueue(f.hub, await f.hub.thread(ID), LEAD, first, source));
+    await f.change(async (thread, lead) => {
+      lead.queue.push({ id: 'q2', text: 'Status?', source: 'user', at: new Date().toISOString() });
+      thread.queues[LEAD] = lead.queue;
+      await sessions.deliver(f.hub, thread, lead, { midTurn: true });
+    });
+    const row = (value) => JSON.stringify(value);
+    const raw = [
+      row({ type: 'user', origin: { kind: 'human' }, message: { content: f.submits[0] } }),
+      row({ type: 'user', origin: { kind: 'human' }, message: { content: f.submits[1] } }),
+      row({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Output after' }] } }),
+    ].join('\n');
+    const shown = transcriptItems('claude', raw, await f.read()).map((item) => item.text);
+    assert.deepEqual(shown, source === 'result' ? ['Status?'] : ['Hi', 'Status?', 'Output after']);
+    assert.equal((await f.read()).sent.at(-1).text, 'Status?');
+  }
+});
+
 test('a replacement lead resumes with the same budget and a stale lead is refused', async () => {
   const f = await fixture();
   await f.say('Finish the guide');

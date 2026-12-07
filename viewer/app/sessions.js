@@ -860,8 +860,9 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
     next.submit_id = crypto.randomUUID();
   }
   const followRecord = followThrough.reserve(thread, target, next, { retrying: hadSubmitId, midTurn });
-  if (!retryState && next.submit_id) submitted = followThrough.publish(thread, target, next, followRecord, submitted);
-  const marked = Boolean(followRecord) || typeof next.private === 'boolean';
+  const unmarked = submitted;
+  if (!retryState && next.submit_id) submitted = followThrough.publish(thread, target, next, followRecord, submitted, { midTurn });
+  const marked = Boolean(followRecord) || typeof next.private === 'boolean' || submitted !== unmarked;
   if ((marked || (!hadSubmitId && (protectedLead || (!special(thread) && target.role === 'lead') || next.restart_context))) && next.source !== 'consultation') await hub.save(thread);
   let submitResult;
   let alreadyHandled = false;
