@@ -1,14 +1,15 @@
 'use strict';
 
 // What lead follow-through may publish, and what the transcript proves about one submission.
-// Private follow-through data lives only under `follow_through` (thread, queue and sent entries,
-// cards, sessions) and `follow_publication` (thread). The renderer rules are in
+// Private follow-through data lives only under `follow_through` (thread, cards, sessions), `follow`
+// and `follow_id` (queue and sent entries) and `follow_publication` (thread). Recovery entries have
+// source `follow-through`. The renderer rules are in
 // connectors/hub-common.js.
 const crypto = require('node:crypto');
 const connectors = require('../../connectors');
 const { FOLLOW_MARKER, FOLLOW_PROMPT, splitFollowTrailer, followHash, redactTokens } = require('../../connectors/hub-common');
 
-const PRIVATE_KEYS = ['follow_through', 'follow_publication'];
+const PRIVATE_KEYS = ['follow_through', 'follow_publication', 'follow', 'follow_id'];
 const RANK = { chat: 0, replies: 1, private: 2 };
 
 function newToken() {
@@ -29,9 +30,10 @@ function appendTrailer(thread, text, { show, ref, body = '' }) {
 }
 
 // The visibility a continuation of this input must carry. Anything unknown stays private.
+// Continuation and recovery entries record theirs as `private: true|false`.
 function visibilityOf(entry) {
-  if (!entry || typeof entry.text !== 'string' || entry.source === 'consultation') return 'private';
-  if (entry.follow_through?.show) return entry.follow_through.show === 'private' ? 'private' : 'replies';
+  if (!entry || typeof entry.text !== 'string' || entry.source === 'consultation' || entry.private === true) return 'private';
+  if (entry.private === false) return 'replies';
   const text = entry.text;
   if (text.startsWith('[wc:role]') || text.startsWith('[wc:from ') || text.startsWith(FOLLOW_PROMPT)) return 'private';
   // A continuation is only as public as what it continued, which its text does not say.
@@ -66,7 +68,7 @@ function publicationKey(thread) {
 }
 
 function internalEntry(entry) {
-  return Boolean(entry?.follow_through?.internal
+  return Boolean(entry?.source === 'follow-through'
     || (entry?.source === 'app' && typeof entry.text === 'string' && entry.text.startsWith(FOLLOW_PROMPT)));
 }
 
