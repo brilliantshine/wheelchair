@@ -366,9 +366,11 @@ async function conditionalChat(hub, id, {
   includeResult = false,
   includeThread = false,
   compact,
+  encoding = 'identity',
 } = {}) {
   const remotePlan = require('./remote-plan.js');
-  const cacheKey = compact ? id + '\0' + JSON.stringify(compact) : id;
+  const cacheKey = id + (compact ? '\0' + JSON.stringify(compact) : '') + (encoding === 'gzip' ? '\0gzip' : '');
+  const representation = encoding === 'gzip' ? { encoding } : {};
   const sequence = compact && cache ? cache.revisions.begin() : 0;
   let startToken = cache ? cache.beginRead(cacheKey) : null;
   let dueWorkRan = false;
@@ -386,14 +388,15 @@ async function conditionalChat(hub, id, {
           && isDynamicProofCurrent(hub, id, check.thread, { ...cached.deps, expiresAt: cached.expiresAt }, noticeIndex);
         if (stillValidAfterDueWork) {
           if (etagMatches(ifNoneMatch, cached.etag)) {
-            return { status: 304, etag: cached.etag, cacheHit: true, ...(includeThread ? { thread: check.thread } : {}) };
+            return { status: 304, etag: cached.etag, cacheHit: true, ...representation, ...(includeThread ? { thread: check.thread } : {}) };
           }
           return {
             status: 200,
             etag: cached.etag,
             bodyBytes: cached.bodyBytes,
             cacheHit: true,
-            ...(includeResult ? { result: JSON.parse(cached.bodyBytes.toString('utf8')) } : {}),
+            ...representation,
+            ...(includeResult ? { result: JSON.parse(encoding === 'gzip' ? require('node:zlib').gunzipSync(cached.bodyBytes) : cached.bodyBytes) } : {}),
             ...(includeThread ? { thread: check.thread } : {}),
           };
         }
@@ -407,7 +410,7 @@ async function conditionalChat(hub, id, {
       }
     }
 
-    const deps = await gatherDependencies(hub, id, { noticeIndex, prefetched });
+    const deps = await gatherDependencies(hub, id, { noticeIndex, prefetched, compact: Boolean(compact) });
     prefetched = undefined;
 
     const liveRestart = require('./live-restart.js');
@@ -427,8 +430,11 @@ async function conditionalChat(hub, id, {
     const { result, thread, expiresAt } = assembleChatFromDeps(hub, deps, sample);
     if (decorate) await decorate(result, thread, sample, hub);
     const responseResult = compact ? require('./compact.js').projectChat(result, compact, { revisionIndex: cache?.revisions, sequence, proved: deps.sessionProved?.every(Boolean) === true }) : result;
-    const bodyBytes = serializeChatResponse(responseResult);
-    const etag = computeEtag(bodyBytes);
+    if (compact?.mode === 'latest' && thread.assistant) responseResult.notice_revision = noticeIndex?.revision?.() ?? null;
+    const identity = serializeChatResponse(responseResult);
+    const { bodyBytes, etag } = encoding === 'gzip'
+      ? require('./chat-encoding.js').encode(identity, encoding)
+      : { bodyBytes: identity, etag: computeEtag(identity) };
 
     if (!dueWorkRan) {
       remotePlan.refresh(hub, thread);
@@ -492,13 +498,14 @@ async function conditionalChat(hub, id, {
     }
 
     if (canFallback304 && (published || freshAfterDueWork) && etagMatches(ifNoneMatch, etag)) {
-      return { status: 304, etag, cacheHit: false, ...(includeThread ? { thread } : {}) };
+      return { status: 304, etag, cacheHit: false, ...representation, ...(includeThread ? { thread } : {}) };
     }
     return {
       status: 200,
       etag,
       bodyBytes,
       cacheHit: false,
+      ...representation,
       ...(includeResult ? { result: responseResult } : {}),
       ...(includeThread ? { thread } : {}),
     };
