@@ -59,6 +59,16 @@ function parseAgyJson(out) {
   }
   return null;
 }
+// The text one USER_INPUT row recorded. The closing tag is the last one, so input that
+// itself contains the tag is never cut short into a match for something shorter.
+function userInputText(content) {
+  if (typeof content !== 'string') return null;
+  if (!content.startsWith('<USER_REQUEST>')) return content;
+  const end = content.lastIndexOf('</USER_REQUEST>');
+  return end < 0 ? null : content.slice('<USER_REQUEST>'.length, end);
+}
+// A bracketed paste can deliver line breaks as carriage returns.
+function normalizeInput(text) { return text.replace(/\r\n?/g, '\n').trim(); }
 function compactRows(session, baseline) {
   let fd;
   try {
@@ -221,6 +231,14 @@ module.exports = {
     if (!isEmptyOrPlaceholder(extracted.box) && (baseline.hasPendingText || extracted.box !== baseline.inputBox)) return 'pending-enter';
     if (isIdleFooter(pane, extracted) && isEmptyOrPlaceholder(extracted.box) && (!baseline.bound || transcriptReadable)) return 'dropped';
     return 'inconclusive';
+  },
+  submitEvidence(session, baseline, text) {
+    const wanted = typeof text === 'string' ? normalizeInput(text) : '';
+    if (!baseline.bound || !wanted) return false;
+    return compactRows(session, baseline).rows.some(row => {
+      const recorded = row?.type === 'USER_INPUT' ? userInputText(row.content) : null;
+      return recorded !== null && normalizeInput(recorded) === wanted;
+    });
   },
   contextTokens(session) {
     if (!session.source_transcript) return null;

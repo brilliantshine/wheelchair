@@ -195,6 +195,9 @@ function consumedStructuredSubmission(session, id, boundary, outcome) {
   }
   return true;
 }
+function textDigest(text) { return crypto.createHash('sha256').update(text).digest('hex'); }
+// Positive proof that this exact input reached the tool, apart from the delivery verdict.
+function submitEvidence(id) { return { submit_evidence: { id, kind: 'transcript' } }; }
 function recordSessionSubmit(session, id, entry) {
   session.accepted_submits ||= {};
   session.accepted_submits[id] = entry;
@@ -2266,8 +2269,9 @@ class MachineService {
     }
     const persistedSaved = existingPersisted?.accepted ? existingPersisted : null;
     const saved = persistedSaved || (submitId && this.acceptedSubmits.get(name)?.get(submitId));
-    if (saved) return { ok: true, duplicate: true, ...(keepSeq && Number.isInteger(saved.turnEndSeq) ? { turn_end_seq: saved.turnEndSeq } : {}), ...(saved.generation ? { generation: saved.generation } : {}), ...(protectedSubmit ? { submission: { id: submitId, state: saved.state || 'running' } } : {}) };
-    const recordAccepted = turnEndSeq => {
+    const provenDigest = submitId && this.acceptedSubmits.get(name)?.get(submitId)?.provenDigest;
+    if (saved) return { ok: true, duplicate: true, ...(provenDigest && provenDigest === textDigest(text) ? submitEvidence(submitId) : {}), ...(keepSeq && Number.isInteger(saved.turnEndSeq) ? { turn_end_seq: saved.turnEndSeq } : {}), ...(saved.generation ? { generation: saved.generation } : {}), ...(protectedSubmit ? { submission: { id: submitId, state: saved.state || 'running' } } : {}) };
+    const recordAccepted = (turnEndSeq, proven) => {
       if (!trackingId) return;
       if (protectedSubmit || guardedResume) {
         const record = session.accepted_submits?.[trackingId];
@@ -2275,7 +2279,7 @@ class MachineService {
       }
       if (!submitId) return;
       if (!this.acceptedSubmits.has(name)) this.acceptedSubmits.set(name, new Map());
-      const ids = this.acceptedSubmits.get(name); ids.set(submitId, { turnEndSeq: keepSeq ? turnEndSeq : null, ...(managedGeneration ? { generation: managedGeneration } : {}) });
+      const ids = this.acceptedSubmits.get(name); ids.set(submitId, { turnEndSeq: keepSeq ? turnEndSeq : null, ...(managedGeneration ? { generation: managedGeneration } : {}), ...(proven ? { provenDigest: textDigest(text) } : {}) });
       if (ids.size > 20) ids.delete(ids.keys().next().value);
     };
     const captureProtectedBoundary = async () => {
@@ -2321,9 +2325,9 @@ class MachineService {
       attemptEndSeq = session.turn_end_seq || 0;
       try { await enter(); } catch (error) { this.pendingPastes.set(name, text); throw error; }
     };
-    const finishAccepted = async (transcriptOffset = null) => {
+    const finishAccepted = async (transcriptOffset = null, proven = false) => {
       this.pendingPastes.delete(name);
-      recordAccepted(attemptEndSeq);
+      recordAccepted(attemptEndSeq, proven);
       if (restartContext) {
         const currentForwarded = session.forwarded_turn_end_seq || 0;
         const endedDuringSubmit = currentForwarded > attemptForwardedEndSeq;
@@ -2339,6 +2343,7 @@ class MachineService {
         await this.persistSessions();
         return {
           ok: true,
+          ...(proven ? submitEvidence(submitId) : {}),
           turn_start_seq: attemptForwardedEndSeq,
           ...(endedDuringSubmit ? { turn_end_seq: currentForwarded } : {}),
         };
@@ -2350,6 +2355,7 @@ class MachineService {
       if ((session.turn_end_seq || 0) === attemptEndSeq || protectedSubmit || guardedResume) await this.persistSessions();
       return {
         ok: true,
+        ...(proven ? submitEvidence(submitId) : {}),
         ...(keepSeq ? { turn_end_seq: attemptEndSeq } : {}),
         ...(protectedSubmit ? { submission: { id: trackingId, state: session.accepted_submits?.[trackingId]?.state || 'running' } } : {}),
       };
@@ -2381,7 +2387,8 @@ class MachineService {
           if (Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, Math.min(this.submitVerifyPollMs ?? 100, Math.max(0, deadline - Date.now()))));
         } while (Date.now() < deadline);
         if (verdict === 'accepted' || verdict === 'inconclusive') {
-          return await finishAccepted(baseline.transcriptSize ?? 0);
+          const proven = Boolean(submitId) && adapter.submitEvidence?.(session, baseline, text) === true;
+          return await finishAccepted(baseline.transcriptSize ?? 0, proven);
         }
         if (attempt < (this.submitMaxRetries ?? 2)) {
           if (verdict === 'pending-enter') { assertLive(); attemptEndSeq = session.turn_end_seq || 0; attemptForwardedEndSeq = session.forwarded_turn_end_seq || 0; try { await enter(); } catch (error) { this.pendingPastes.set(name, text); throw error; } }
