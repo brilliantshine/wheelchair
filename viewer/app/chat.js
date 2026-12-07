@@ -8,7 +8,8 @@ const { privateFields: privateCompletionFields } = require('./completion-merges.
 const { PRIVATE_THREAD_FIELDS: privateLeadInputFields } = require('./lead-input.js');
 
 const connectors = require('../../connectors');
-const { textOf, unwrap, stripStyleTrailer, cardBubble, renderTurn, matchTranscriptRecord, stripPrivateChatFields } = require('../../connectors/hub-common');
+const { mergeDurableSentItems } = require('./chat-sent.js');
+const { textOf, unwrap, stripStyleTrailer, cardBubble, stripPrivateChatFields } = require('../../connectors/hub-common');
 
 function transcriptItems(cli, raw, thread, sessionName) {
   const parser = connectors.manifest(cli) && connectors.hub(cli).parseChat;
@@ -224,106 +225,6 @@ function withPeerItems(items, thread) {
     if (at < 0) result.push(peer); else result.splice(at, 0, peer);
   }
   return result;
-}
-
-function bindingCompatibleWithSession(entry, origSession) {
-  const b = entry?.receipt_binding;
-  if (!b || !origSession) return true;
-  if (b.pane_generation != null && origSession.pane_generation != null && b.pane_generation !== origSession.pane_generation) return false;
-  if (b.session_instance != null && origSession.session_instance != null && b.session_instance !== origSession.session_instance) return false;
-  if (b.cli_session_id && origSession.cli_session_id && b.cli_session_id !== origSession.cli_session_id) return false;
-  if (b.codex_thread_id && origSession.codex_thread_id && b.codex_thread_id !== origSession.codex_thread_id) return false;
-  if (b.agy_conversation_id && origSession.agy_conversation_id && b.agy_conversation_id !== origSession.agy_conversation_id) return false;
-  return true;
-}
-
-async function mergeDurableSentItems(hub, thread, transcriptItemsList) {
-  const spilled = typeof hub?.state?.readSent === 'function'
-    ? await hub.state.readSent(thread.id).catch(() => [])
-    : [];
-  const combined = [...spilled, ...(thread.sent || [])];
-  if (!combined.length) return transcriptItemsList.map(stripPrivateChatFields);
-
-  const byKey = new Map();
-  for (const entry of combined) {
-    if (!entry || !entry.submit_id) continue;
-    if (entry.source === 'consultation' || entry.source === 'context' || entry.private_secret_notice) continue;
-    const key = entry.submit_id;
-    const prev = byKey.get(key);
-    if (!prev) {
-      byKey.set(key, {
-        ...entry,
-        visible_text: stripStyleTrailer(entry.visible_text || entry.text),
-      });
-    } else {
-      byKey.set(key, {
-        ...prev,
-        ...entry,
-        queue_id: entry.queue_id || prev.queue_id,
-        visible_text: stripStyleTrailer(entry.visible_text || prev.visible_text || entry.text || prev.text),
-        account: entry.account || prev.account,
-        style_version: entry.style_version ?? prev.style_version,
-        transcript_record: entry.transcript_record || prev.transcript_record,
-        receipt_binding: entry.receipt_binding || prev.receipt_binding,
-      });
-    }
-  }
-  const durableEntries = [...byKey.values()];
-  if (!durableEntries.length) return transcriptItemsList.map(stripPrivateChatFields);
-
-  const result = transcriptItemsList.map((item) => ({ ...item }));
-  const originalItems = new Set(result);
-  const coordMap = thread._receipt_transcript_records || {};
-  const sessionByName = new Map((thread.sessions || []).map((s) => [s.name, s]));
-  const usedItems = new Set();
-
-  for (const entry of durableEntries) {
-    const rendered = renderTurn({ human: stripStyleTrailer(entry.visible_text || entry.text), replies: [], at: entry.at }, thread);
-    if (!rendered.length) continue;
-    const row = rendered[0];
-    const stableId = entry.queue_id || entry.submit_id;
-    const coord = entry.transcript_record || coordMap[entry.submit_id] || null;
-    const origSession = entry.to ? sessionByName.get(entry.to) : null;
-    const convFallback = entry.receipt_binding?.cli_session_id
-      || entry.receipt_binding?.agy_conversation_id
-      || origSession?.cli_session_id
-      || origSession?.agy_conversation_id
-      || null;
-    const matchTarget = coord && !coord.conversation_id && !coord.session_id && convFallback
-      ? { ...coord, conversation_id: convFallback }
-      : coord;
-    const matched = matchTarget && bindingCompatibleWithSession(entry, origSession)
-      ? result.find((item) => {
-          if (!originalItems.has(item) || usedItems.has(item)) return false;
-          if (entry.to && item.session && item.session !== entry.to) return false;
-          return matchTranscriptRecord(item, matchTarget);
-        })
-      : null;
-
-    if (matched) {
-      usedItems.add(matched);
-      if (stableId) matched.id = stableId;
-      if (entry.queue_id) matched.queue_id = entry.queue_id;
-      matched.submit_id = entry.submit_id;
-      continue;
-    }
-
-    const durableRow = {
-      ...row,
-      id: stableId,
-      ...(entry.queue_id ? { queue_id: entry.queue_id } : {}),
-      submit_id: entry.submit_id,
-      ...(entry.to ? { to: entry.to } : {}),
-    };
-    const when = Date.parse(durableRow.at);
-    const insertAt = Number.isFinite(when)
-      ? result.findIndex((item) => Date.parse(item.at) > when)
-      : -1;
-    if (insertAt < 0) result.push(durableRow);
-    else result.splice(insertAt, 0, durableRow);
-  }
-
-  return result.map(stripPrivateChatFields);
 }
 
 async function chat(hub, id) { return (await chatWithSnapshot(hub, id)).result; }
