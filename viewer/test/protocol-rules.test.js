@@ -253,3 +253,76 @@ test('package_done, coordinator and lead rules cover finish identity, restart re
   assert.match(lead, /For a package member, also follow\s+the settled-check withdrawal rule in step 10/);
   assert.match(lead, /unbound\s+to any accepted `done`/);
 });
+
+test('lead.md enforces the eight-round review cap, reservation state, and re-entry rules', () => {
+  const lead = read('lead');
+  assert.match(lead, /at\s+most\s+\*\*eight\*\*\s+distinct\s+numbered\s+plan-review\s+rounds\s+\(1\s+through\s+8\)/);
+  assert.match(lead, /Never\s+reset\s+round\s+numbers/);
+  assert.match(lead, /\*\*Input:\*\*\s+<Spec\s+revision>/);
+  assert.match(lead, /\*\*State:\*\*\s+reserved/);
+  assert.match(lead, /\*\*Outcome:\*\*\s+clean/);
+  assert.match(lead, /\*\*Outcome:\*\*\s+unclean/);
+  assert.match(lead, /\*\*State:\*\*\s+abandoned/);
+  assert.match(lead, /Completed\s+or\s+abandoned\s+rounds\s+cannot\s+be\s+reopened/);
+  assert.match(lead, /(?:Check\s+the\s+cap\s+before\s+allocating\s+a\s+round\s+on\s+every\s+path|apply\s+the\s+cap\s+path\s+before\s+any\s+reviewer\s+starts\s+from\s+every\s+path)/);
+  assert.match(lead, /never\s+open\s+a\s+ninth\s+round/);
+  assert.match(lead, /three\s+triaged\s+rounds\s+since\s+the\s+user's\s+last\s+decision/);
+  assert.match(lead, /cap\s+path\s+takes\s+precedence\s+over\s+any\s+soft\s+check-in/);
+  assert.match(lead, /proceed\s+to\s+normal\s+approval\s+\(even\s+at\s+round\s+8\)/);
+  assert.match(lead, /proven started, unfinished legacy round below eight/);
+  assert.match(lead, /preserve any outstanding split `question`, soft check-in `needs`, or design `question`/);
+  assert.match(lead, /from the `answered` flag alone/);
+  assert.match(lead, /durable card-linked decision record for\s+`<card id>` is already committed, ignore the replay/);
+  assert.match(lead, /reconcile any legacy card issued before those records existed/);
+  assert.match(lead, /Reuse its card and linked child if found/);
+});
+
+test('lead.md and reviewer.md scope later rounds to the last completed review without a whole-Spec pass', () => {
+  const lead = read('lead');
+  const reviewer = read('reviewer');
+  for (const text of [lead, reviewer]) {
+    assert.ok(!text.includes('whole-Spec coherence pass'));
+    assert.match(text, /saved\s+before\/after\s+Spec\s+reference\s+or\s+an\s+explicit\s+diff/);
+    assert.match(text, /changes\s+in\s+abandoned\s+briefs\s+and\s+edits\s+made\s+after\s+approval/);
+    assert.match(text, /(?:no\s+pass|do\s+not\s+run\s+a\s+pass)\s+over\s+unrelated\s+settled\s+sections/);
+    assert.match(text, /standing\s+duty\s+to\s+surface[\s\S]*?concrete\s+always-fixed\s+problems/);
+  }
+  assert.match(lead, /If\s+no\s+round\s+has\s+genuinely\s+completed,\s+the\s+next\s+available\s+round\s+is\s+still\s+the\s+initial\s+whole-Spec\s+review/);
+  assert.match(reviewer, /whole\s+Spec\s+\(before\s+any\s+round\s+has\s+completed,\s+including\s+round\s+1\)/);
+});
+
+test('capped approval, Check Once Built handoff, and Skip build checks stay aligned across roles', () => {
+  const lead = read('lead');
+  const realism = read('realism');
+  const sub = read('sub-lead');
+  assert.match(lead, /option\s+to\s+move\s+to\s+build\s+is\s+unavailable/);
+  assert.match(lead, /(?:option\s+label\s+\*\*Move\s+to\s+build\*\*|\*\*Move\s+to\s+build\*\*\s+as\s+one\s+option\s+label)/);
+  assert.match(lead, /open\s+implementation\s+checks\s+go\s+to\s+Check\s+Once\s+Built/);
+  assert.match(lead, /Start\s+building\s+still\s+needs\s+the\s+Ready\s+check\s+and\s+a\s+separate\s+press/);
+  assert.match(lead, /Use\s+this\s+cap\s+choice\s+only\s+for\s+a\s+path\s+that\s+would\s+otherwise\s+require\s+an\s+additional\s+review\s+round/);
+  assert.match(lead, /retire\s+the\s+stale\s+candidate/);
+  assert.match(lead, /Build\s+accepted:\s+approval\s+<card\s+id>/);
+  assert.match(lead, /recover and reuse that current card/);
+  assert.match(lead, /The `answered` marker by itself does not accept/);
+  assert.match(realism, /scenario\s+and\s+observable\s+expected\s+outcome\s+drawn\s+from\s+the\s+Spec/);
+  assert.match(realism, /validated\s+by\s+an\s+assigned\s+task\s+or\s+the\s+sub-lead\s+during\s+the\s+build/);
+  assert.match(sub, /\*\*Task-owned\*\*:/);
+  assert.match(sub, /\*\*Sub-lead-owned\*\*:/);
+  assert.match(sub, /confirm or complete decomposition for\s+all approved Spec first/);
+  assert.match(sub, /confirm\s+task-owned\s+`Check Once Built`\s+evidence\s+and\s+run\s+each\s+applicable\s+check\s+you\s+own\s+on\s+the\s+integrated\s+build/);
+  assert.match(sub, /For\s+`skip`,\s+once\s+tasks\s+finish\s+and\s+the\s+task\s+and\s+integrated\s+build\s+checks\s+pass/);
+  assert.match(sub, /For\s+`quick`,\s+once\s+tasks\s+finish\s+and\s+the\s+task\s+and\s+integrated\s+build\s+checks\s+pass/);
+  assert.match(sub, /When\s+every\s+task\s+is\s+done\s+and\s+the\s+task\s+and\s+integrated\s+build\s+checks\s+have\s+passed/);
+});
+
+test('PLAN.md template aligns review round state, baseline diffing, and Check Once Built ownership', () => {
+  const plan = fs.readFileSync(path.join(root, 'protocol/templates/PLAN.md'), 'utf8');
+  assert.match(plan, /At\s+most\s+eight\s+numbered\s+rounds\s+per\s+thread/);
+  assert.match(plan, /\*\*Input:\*\*\s+`<spec-revision>`\.\s+\*\*State:\*\*\s+reserved\./);
+  assert.match(plan, /\*\*Outcome:\*\*\s+clean/);
+  assert.match(plan, /\*\*Outcome:\*\*\s+unclean/);
+  assert.match(plan, /\*\*State:\*\*\s+abandoned/);
+  assert.match(plan, /list\s+what\s+changed\s+since\s+the\s+last\s+completed\s+round's\s+Input/);
+  assert.match(plan, /\*\*Changed\s+since\s+Round\s+N-1:\*\*\s+n\/a\s+\(initial\s+whole-Spec\s+review\)/);
+  assert.match(plan, /Applicable\s+rows\s+are\s+validated\s+by\s+the\s+assigned\s+task\s+or\s+by\s+the\s+sub-lead\s+on\s+the\s+integrated\s+build/);
+});
