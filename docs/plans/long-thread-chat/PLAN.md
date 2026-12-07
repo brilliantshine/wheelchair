@@ -28,19 +28,25 @@ None.
 | 5 | Split full-history search into its own thread, superseding decision 4. | Collin wants this thread focused on load time and live responsiveness. See the Search within a thread stub card (259bca98-b68a-403e-8bad-70ea2cc2e74b). | idea-change |
 | 6 | Do not require mockup approval for the remaining older-history button. | Use the existing thread page controls and styling. The only added control loads older messages. | defaulted |
 
+| 7 | Keep negotiated gzip for eligible chat JSON. | Reducing uncompressed chat transfer was explicit in the original request. Measure the compact identity body and gzip wire body separately on the same fixture. | review-round-1 |
+| 8 | Use contiguous pages, including a separate history position when opening an unloaded link. | Keeps cursor boundaries understandable and reuses the existing jump-to-latest control. | review-round-1 |
+
 ## Spec
 
 ### Chat responses
 
 - Keep the existing parameter-free chat contract for full-history consumers, including internal assistant history and aside validation. Audit route callers, shared helpers, and `wc.js` before changing shapes. Only the main thread page opts into the compact contract for this work.
-- Start with the most recent 50 combined timeline entries. Use an older cursor with the same page size. Cards interleave in timestamp order with transcript rows, using deterministic tie-breakers and stable entry identities across pages, recurring equal text, and lead restarts. Perform existing sent reconciliation and peer folding before slicing. Apply the current import cutoff before page selection. Preserve existing short-thread ordering and links.
-- Use one copy of each card body in the compact response. Represent timeline rows, pins and active cards by identity when they share a body. Keep active and pinned cards plus the card-backed sidebar, files, completion and aside state available independently of their place in history. Keep all required fields for live session state, live lead queues and ended lead summaries. Keep sent history and unrelated ended sessions server-side. Audit actual page and shared helper reads to verify the projection.
+- Start with the most recent 50 combined timeline entries. Use an older cursor with the same page size. Cards interleave in timestamp order with transcript rows, using the same visible order as the current thread renderer and stable identity tie-breakers. Preserve the existing lead-session order for legacy callers. Give entries stable identities across pages, recurring equal text and lead restarts. Perform existing sent reconciliation and peer folding before slicing. Apply the current import cutoff before page selection.
+- Use one copy of each card body in the compact response. Represent timeline rows, pins and active cards by identity when they share a body. Keep active and pinned cards plus the card-backed sidebar, files, completion and aside state available independently of their place in history. For assistant threads, keep source notices discoverable independently of the recent page through the existing source-notice index. Expose newly arrived or previously unseen notices even when their timestamp predates that page. Merge by notice ID, preserve current reveal and in-viewport read marking, and keep notice metadata out of ordinary thread responses. Keep all required fields for live session state, live lead queues and ended lead summaries. Keep sent history and unrelated ended sessions server-side. Audit actual page and shared helper reads to verify the projection.
 - Compress eligible chat JSON when gzip is accepted. Keep identity responses for clients that do not accept gzip, merge `Vary: Accept-Encoding`, and prevent strong ETag reuse across different encoded representations. Preserve conditional 304 responses with matching validators, including current proofs and write invalidation. Key response variants by thread and normalized request parameters, including cursor or lookup mode, and bound variant storage. A full-chat validator cannot validate a compact response.
+- Bound ordinary compact poll serialization to recent or requested page entries and required metadata. Keep durable sent inputs reusable while their source revision is unchanged. Index receipt identity and coordinates so an update does not search the full transcript for every durable send. Check the work on a warm single-append fixture with many durable sends, including spilled sends. Assert that the unchanged spill is not reread and matching work grows with the inputs rather than multiplying the two counts.
 
 ### Thread page
 
-- Use the existing layout and button styles. Show a keyboard-accessible “Load older messages” button above the oldest loaded entry when older history exists. A recent open stays at the bottom when appropriate. Loading older entries preserves the visible position. Keep loaded views and local pending state stable through live polls, page loads and retryable failures. Bound normal opening and live update work by the window and required metadata. Avoid re-rendering old markdown and re-scanning old credentials on live changes. Show an actionable loading error where the existing page presents retry controls.
-- Preserve existing card links, reply/quote and aside targets by looking up an unloaded entry on demand, subject to the existing import cutoff. An old link must not force the browser to load all intervening messages. Browser find works on loaded content. Full-history search belongs to the separate thread.
+- Use the existing layout and button styles. Show a keyboard-accessible “Load older messages” button above the oldest loaded entry when older history exists. A recent open stays at the bottom when appropriate. Loading older entries preserves the visible position. Keep loaded views and local pending state stable through live polls, page loads and retryable failures. Track the loaded contiguous interval separately from the server's latest position. Merge overlapping latest pages by identity. If a poll returns a disjoint latest page, switch to it when following the bottom, with skipped rows still reachable via its older cursor. If reading history, keep the anchored interval and offer the existing jump-to-latest control, which moves to the fresh page with its own cursor. Never join disjoint intervals as if adjacent.
+- Poll current active and pinned state independently of the displayed interval. Present unanswered cards beyond the displayed interval through the existing pinned area or the decision jump, even when the card is absent from the chat DOM. The jump opens and focuses the current actionable card. If the same card is already rendered, keep its row and avoid adding a second timeline row.
+- Track revisions of loaded pages and refresh affected cached rows on historical edit, removal or insertion. Use current card IDs and state to replace or remove previously active copies, including answers in another tab and cards later replaced or retracted. Do not equate absence from the newest page with removal. Keep the visible anchor while reconciling. Ordinary append polls must not refetch or serialize already loaded unchanged pages. Discard responses from a previous import cutoff or view request that has been superseded. Bound normal opening and live update work by the window and required metadata. Avoid re-rendering old markdown and re-scanning old credentials on live changes. Show an actionable loading error where the existing page presents retry controls.
+- Preserve existing card links, reply/quote and aside targets. Focus an already loaded target in place. An unloaded target opens a contiguous page around it, with cursors for that page and the existing jump-to-latest control. Fresh polls update active state while the older target remains in view. Honor the import cutoff. Browser find works on loaded content. Full-history search belongs to the separate thread.
 - Reconcile pending and queued messages using identities or a history-aware proof that handles repeated equal text. Preserve send-now, take-back, 304 local updates and import resets. When a private replacement request is active, preserve the existing credential warning and its association with the relevant earlier message across a page boundary.
 
 ### Transcript reads
@@ -52,8 +58,8 @@ None.
 ### Validation and guide
 
 - Exercise the API in `npm --prefix viewer test -- test/app-chat.test.js test/app-asides.test.js`, with assertions for unchanged legacy behavior, compact omission and deduplication, negotiated gzip/identity and 304, page boundaries and invalidation, lookup, and incremental transcript behavior.
-- Exercise the kept transcript contract with `node test-support/supervised-run.js --timeout-ms 600000 --label long-thread-transcript -- node --test machine/test/service.test.js`. Add regression coverage for append-only range reads, reset/truncation detection and legacy response behavior.
-- Exercise a long conversation in `npm --prefix viewer run test:browser -- test/app-chat-stability.spec.js test/app-asides.spec.js`. Add coverage for bounded initial DOM, anchor-preserving older loads, updates while reading older messages, deep links to unloaded history, pinned/active updates, pending/queue reconciliation and import cutoffs. Include the scroll spec in `viewer/test/firefox-specs.js`. Use the isolated server helper.
+- Exercise the kept transcript contract with `bash machine/test/run.sh machine/test/service.test.js machine/test/name-guard.test.js`. Add regression coverage for append-only range reads, reset/truncation detection and legacy response behavior.
+- Exercise a long conversation in `npm --prefix viewer run test:browser -- test/app-chat-stability.spec.js test/app-asides.spec.js test/app-assistant.spec.js`. Add coverage for bounded initial DOM, anchor-preserving older loads, a more-than-one-page poll gap, late backdated assistant notices, an old card answered or replaced in another tab, deep links to unloaded history, pending/queue reconciliation and import cutoffs. Include the scroll spec in `viewer/test/firefox-specs.js`. Use the isolated server helper.
 - Update the relevant thread guide entry and its index for loading older messages and the reach of browser find. Update directory routers if ownership or their file-role descriptions change.
 
 ## Accepted Risks
@@ -65,6 +71,7 @@ None.
 
 | # | What to check | Round |
 |---|---------------|-------|
+| 1 | Hold an older-page response across an import reset. When it arrives, the new timeline and pending state remain intact and pre-import rows stay out. | 1 |
 
 ## Review Rounds
 
@@ -72,12 +79,23 @@ None.
 
 **Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `b9e907c6138e17cc66c8dc73519f11a950031fdb`. **State:** reserved.
+**Input:** `b9e907c6138e17cc66c8dc73519f11a950031fdb`. **Outcome:** unclean.
 
 **Changed since prior round:** n/a (initial whole-Spec review).
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | Compression could be removed or recorded. | upheld | Keep gzip because the original request explicitly identified uncompressed transfer. Record the decision and measure wire bytes separately. |
+| Intent | minor | The behavior after opening an unloaded link is unspecified. | upheld | Open a contiguous target page with its own cursors and the existing jump to latest. |
+| Mechanics | major | Disjoint latest polls can leave an inaccessible gap. | upheld | Define bottom-follow and anchored-history behavior with contiguous page cursors. |
+| Mechanics | major | Historical loaded rows can keep stale card state. | upheld | Refresh affected loaded pages and reconcile historical card state by ID. |
+| Mechanics | major | An old unanswered card can be inaccessible. | upheld | Define access independently of a rendered chat row and keep the decision jump. |
+| Mechanics | major | Backdated assistant notices can disappear in a recent-only response. | upheld | Keep notice discovery independent and exercise the existing reveal regression. |
+| Mechanics | minor | A direct lookup can break the older cursor. | upheld | Use cursors of the contiguous target page. |
+| Mechanics | minor | Compact ordering may differ from the existing timeline. | upheld | Use visible renderer order and preserve the legacy API session order. |
+| Mechanics | minor | Changed hub assembly can repeatedly scan durable inputs. | upheld | Reuse stable sent inputs and index receipt matching. Measure work on a warm append. |
+| Mechanics | minor | Targeted machine validation omits the name guard. | upheld | Add it to the targeted machine command. |
+| Mechanics | minor | An in-flight older page can arrive across import reset. | check-once-built | Carry scenario in Check Once Built. |
 
 ## Prior Work
 
