@@ -136,8 +136,8 @@ function delivered(hub, thread, target, entry, result, { midTurn = false, ended 
   else if (!midTurn) target.turn_visibility = 'public';
   // Other input preempts a continuation still waiting to go; the next end looks again.
   if (entry.source !== SOURCE && target.queue.some((item) => item.source === SOURCE)) {
-    for (const item of target.queue) if (item.source === SOURCE) drop(thread, item);
-    target.queue = target.queue.filter((item) => item.source !== SOURCE);
+    for (const item of target.queue) if (item.source === SOURCE && item._lead_input?.protocol !== 'enrolled') drop(thread, item);
+    target.queue = target.queue.filter((item) => item.source !== SOURCE || item._lead_input?.protocol === 'enrolled');
     thread.queues[target.name] = target.queue;
   }
   if (midTurn) for (const item of records(thread)) if (item.lead === target.name && item.delivered_at && !item.ended_at) item.shared = true;
@@ -469,7 +469,7 @@ async function checkThread(hub, id) {
     if (!lead.live || !eligible(thread, lead) || liveLead(thread) !== lead) { delete lead.follow_check_at; await hub.save(thread); continue; }
     // Queued input goes first, and a held session keeps the check for later.
     if (!lead.turn_ended || !lead.ready || lead.queue?.length || lead.switching || lead.recovery || lead.restart_hold || lead.retain_queue
-      || lead.permission_open || lead.needs_open || isCompacting(lead) || Date.parse(lead.limited_until) > Date.now()) continue;
+      || lead.permission_open || lead.needs_open || (require('./lead-input.js').hasUnsettledCompletionHold(thread, lead) || require('./lead-input.js').hasUnresolvedSessionReceipt(thread, lead)) || lead.pending_submit_reconcile || isCompacting(lead) || Date.parse(lead.limited_until) > Date.now()) continue;
     await readEvidence(hub, thread, lead);
     delete lead.follow_check_at;
     const record = records(thread).find((item) => actionable(thread, item, lead));

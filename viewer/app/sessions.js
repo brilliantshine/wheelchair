@@ -1063,7 +1063,11 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     ? (sendOrdinaryBufferedRetry ? 'ordinary' : (next._lead_input.initial_intent || next._lead_input.intent || 'ordinary'))
     : (sendNowMode ? 'send_now' : 'ordinary');
   if (!next._lead_input) {
+    const retrying = Boolean(next.submit_id);
     next.submit_id ||= crypto.randomUUID();
+    const record = followThrough.reserve(thread, target, next, { retrying, midTurn: sendNowMode });
+    const show = followThrough.publication(thread, target, next, { midTurn: sendNowMode });
+    submitted = followThrough.publish(thread, target, next, record, submitted, { show });
     next._lead_input = {
       id: next.submit_id,
       protocol: 'enrolled',
@@ -1075,6 +1079,8 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       kind: next.source,
       initial_intent: submitIntent,
       intent: submitIntent,
+      follow_show: show,
+      follow_mid_turn: sendNowMode,
       text: submitted,
       ...(deliveredStyleVersion !== undefined ? { style_version: deliveredStyleVersion } : {}),
       entry_id: next.id,
@@ -1130,7 +1136,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     return false;
   }
 
-  const disp = res?.disposition || (res?.ok ? 'accepted' : null);
+  const disp = res?.disposition;
   if (sendNowMode && Number.isInteger(res?.turn_end_seq)) {
     target.min_turn_end_seq = Math.max(target.min_turn_end_seq || 0, res.turn_end_seq);
   }
@@ -1144,7 +1150,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       const applied = await event(hub, { ...res.completion, thread_id: thread.id }, new Date().toISOString(), {
         deliver: false, thread, skipDefer: matchesReceipt,
       });
-      completionApplied = applied?.deferred !== true;
+      completionApplied = applied?.accepted_turn_end === true;
     }
     await leadInput.settleAcceptedEntry(hub, thread, target, next, {
       submitted: next._lead_input.text,
@@ -1240,7 +1246,7 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
     const head = target.queue[0];
     const obsoleteGroup = thread.project_lead && head.auto_group === true && require('./project-lead.js').hasPendingUserDecision(thread);
     const invalidConsultation = head.source === 'consultation' && (!hub.consultations.has(head.request_id) || Date.now() >= head.deadline);
-    const staleFollow = head.source === followThrough.SOURCE && !followThrough.mayDispatch(thread, target, head, { midTurn });
+    const staleFollow = head.source === followThrough.SOURCE && head._lead_input?.protocol !== 'enrolled' && !followThrough.mayDispatch(thread, target, head, { midTurn });
     if (!obsoleteGroup && !invalidConsultation && !staleFollow) break;
     if (staleFollow) followThrough.drop(thread, head);
     target.queue.shift(); thread.queues[target.name] = target.queue; dropped = true;
@@ -2235,7 +2241,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   if (compact) {
     const turnEndedAt = target.turn_ended_at;
     setImmediate(() => requestCompact(hub, thread.id, target.name, turnEndedAt, thread.machine).catch(() => {}));
-    return { ok: true };
+    return { ok: true, accepted_turn_end: appliedTurnEnd && !stalePaneEvent };
   }
   if (pendingSwitch) setImmediate(() => requestSwitch(hub, thread.id, target.name, pendingSwitch.id, pendingSwitch.from, pendingSwitch.account, pendingSwitch.request).catch(() => {}));
   else if (target.recovery && !target.restart_hold) setImmediate(() => hub.withThread(thread.id, async () => {
@@ -2256,7 +2262,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       ...(promptResult.stale ? { stale: true } : {}),
     };
   }
-  return { ok: true };
+  return { ok: true, accepted_turn_end: appliedTurnEnd && !stalePaneEvent };
 }
 
 async function sessionRequest(hub, payload) {
@@ -2722,7 +2728,7 @@ async function reconcileLeadThread(hub, thread) {
   const liveRestart = require('./live-restart.js');
   let changed = false;
   const applyCompletion = async (h, t, target, completion) => {
-    await event(h, { ...completion, thread_id: t.id }, new Date().toISOString(), { deliver: false, thread: t, skipDefer: true });
+    return event(h, { ...completion, thread_id: t.id }, new Date().toISOString(), { deliver: false, thread: t, skipDefer: true });
   };
 
   for (const target of thread.sessions || []) {
