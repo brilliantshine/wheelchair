@@ -66,6 +66,8 @@ created: 2026-12-06
 
 | 31 | Leave scanner settlement of failures, limits and interruptions to the scanner follow-up. | Collin chose to ship verified Stop handling here and leave missed-notification recovery to that thread. | user |
 
+| 32 | Deduplicate Stop observations by originating provider turn and preserve scanner evidence while Stop owns non-success outcomes. | Continuation can produce two independent Stop calls for one turn. A scanner that sees an abort or usage limit first must not take away Stop’s matching evidence. | review-round-16 |
+
 ## Spec
 
 ### S1. Configure and run Wheelchair’s Stop hook
@@ -330,6 +332,18 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 **Lanes:** Intent, Gemini / gemini-4-neon. Mechanics, GPT / gpt-6.2-sol. Cross-family: yes.
 
 **Changed since the previous round:** Keep structured Stop authoritative for failures and interruptions. Preserve existing successful recovery and defer recovery alone settling failure outcomes to the scanner follow-up by user choice.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
+| Mechanics | Major | Recovery can claim an exhausted usage reading when the terminal row has no error. | upheld | Stop owns the structured pane’s limit regardless of error text. |
+| Mechanics | Major | An abort can preserve a generation but lose the match required to settle its managed submission. | upheld | Preserve the verified provider-turn attribution as well as the generation. |
+| Mechanics | Major | Separate Stop calls can pass per-intake deduplication and settle one turn twice. | upheld | Share durable pending and completed identity by original pane, rollout and turn. |
+| Mechanics | Minor | The user guide omits the difference in failure recovery between structured and legacy panes. | upheld | Update the Threads guide and index. |
+
+### Round 17 — 2026-12-06
+
+**Changed since the previous round:** Cross-invocation Stop deduplication, preserving provider-turn attribution on scanner-first abort, and Stop ownership of limit evidence with or without error text.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
