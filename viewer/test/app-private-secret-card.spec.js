@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { test, expect } = require('@playwright/test');
 const { thread } = require('./helpers/app.js');
-const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 const { makeTempSync } = require('../../test-support/run-dir');
 const guard = require('../pages/credential-guard.js');
 
@@ -889,11 +889,11 @@ test.describe('private_secret card and credential guarding', () => {
   test('10 [req 5] rejects invalid typed and stored origins, handles unavailable storage locally, and allows custom HTTPS port', async ({ page }, testInfo) => {
     const made = await ctx.make({ cli: 'claude' });
     await setupClipboardAndOpenSpy(page, testInfo);
+    const card = makePrivateCard('card-req5', 'waiting', { machine: 'workstation' });
     await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
-      const res = await route.fetch();
-      const body = await res.json();
-      body.cards = [makePrivateCard('card-req5', 'waiting', { machine: 'workstation' })];
-      await route.fulfill({ status: res.status(), contentType: 'application/json', body: JSON.stringify(body) });
+      const { response, json } = await fetchUnconditionalChat(route);
+      json.cards = [card];
+      await fulfillChatJson(route, response, json);
     });
 
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
