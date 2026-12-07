@@ -697,6 +697,7 @@ module.exports = {
                 turn_state: 'ended',
                 predecessor_terminal: true,
                 successor_turn_id: successorTurnId,
+                ...(state?.include_successor_offset ? { successor_offset: successorRow.offset } : {}),
                 successor_state: ended ? 'ended' : 'active',
                 attributed_queued: attributedQueued,
               };

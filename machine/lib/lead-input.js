@@ -1183,7 +1183,7 @@ async function prepareCompletionForHook(service, session, event, adapter, { rece
           source_id: stageId,
           event,
           staged_at: new Date().toISOString(),
-          staged_turn_id: event.turn_id ?? comp?.turn_id ?? li.active_turn_id ?? null,
+          staged_turn_id: event.turn_id ?? comp?.turn_id ?? null,
           idle_since_ms: null,
           idle_observations: 0,
           stable_idle_turn_id: null,
@@ -1357,6 +1357,23 @@ async function revisitPendingCandidates(service, session, { adapter = null } = {
   return changed;
 }
 
+// An unattributed genuine candidate may belong to this turn; a distinct coordinate cannot.
+function hasApplicablePendingCandidate(session, turnId) {
+  return Object.values(session?.lead_input?.pending_candidates || {}).some(candidate => {
+    if (!candidate?.event || candidate.event.implicit || candidate.event.synthetic) return false;
+    const candidateTurn = candidate.staged_turn_id ?? candidate.event.turn_id ?? null;
+    return candidateTurn === null || turnId === null || turnId === undefined || String(candidateTurn) === String(turnId);
+  });
+}
+
+function preparedGenuineCompletion(session, turnId) {
+  return Object.values(session?.lead_input?.prepared_completions || {}).find(item => {
+    const event = item?.event;
+    return event && !event.implicit && !event.synthetic && turnId != null &&
+      String(event.receipt_turn_id ?? event.turn_id ?? '') === String(turnId);
+  })?.event || null;
+}
+
 async function finalizeOnStop(service, session, { adapter = null, stopConfirmed = true } = {}) {
   if (!session?.lead_input) return false;
   const li = ensureLeadInputState(session);
@@ -1407,6 +1424,8 @@ module.exports = {
   submitConsultation,
   prepareCompletionForHook,
   revisitPendingCandidates,
+  hasApplicablePendingCandidate,
+  preparedGenuineCompletion,
   finalizeOnStop,
   buildAdapterState,
 };
