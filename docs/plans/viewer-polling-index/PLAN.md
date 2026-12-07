@@ -26,6 +26,7 @@ None.
 | 4 | Keep one active and at most one pending pass for each kind of list read. | Batching late arrivals protects freshness and avoids accumulating work during writes. | review-round-1 |
 | 5 | Retain exact public history fields where a poll already exposes them. | Imported history and the unreachable-machine Sessions response stay compatible. | review-round-1 |
 | 6 | Apply the same batch admission cutoff to both list interfaces. | External changes have no hub write generation and must still appear in later requests. | review-round-2 |
+| 7 | Continue plan review after round 3 (check-in card fc028d55-26eb-401a-8853-eb09883c1447). | Collin chose Keep going. | user |
 
 ## Spec
 
@@ -257,5 +258,5 @@ None.
 
 ## Log
 
-- Pending review decision for round 3. Ask whether to continue reviewing the revised plan or discuss the current scope first.
+- Round 3 review check-in settled. Continue review under Decision 7.
   Review check-in card `fc028d55-26eb-401a-8853-eb09883c1447`.
