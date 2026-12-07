@@ -993,7 +993,6 @@ test('pop-up clears stale UI and protects against late responses when thread id 
     if (!res.ok) throw new Error('preferences ' + res.status);
   });
   const asstId = await page.evaluate(async () => (await (await fetch('/wheelchair/api/assistant')).json()).thread);
-  await page.goto('about:blank');
   const lead1 = await ctx.make({ cli: 'claude' });
   const lead2 = await ctx.make({ cli: 'claude' });
   await ctx.patch(lead1.id, (t) => {
@@ -1005,6 +1004,17 @@ test('pop-up clears stale UI and protects against late responses when thread id 
     t.project_lead = true;
     t.sessions = [{ name: 'wc-lead-2', role: 'lead', live: true, ready: true, queue: [] }];
   });
+
+  const [lead1Base, lead2Base] = await page.evaluate(async (ids) => Promise.all(ids.map(async (tid) => {
+    const res = await fetch(`/wheelchair/api/threads/${tid}/chat`);
+    if (!res.ok) throw new Error('chat ' + tid + ' ' + res.status);
+    return res.json();
+  })), [lead1.id, lead2.id]);
+  await page.goto('about:blank');
+  const lead2V2 = {
+    ...structuredClone(lead2Base),
+    items: [{ type: 'assistant', text: 'New lead fresh after mismatch', at: NEW }],
+  };
 
   const projectInfo = { machine: 'hub', path: '/tmp/proj-replace', name: 'proj-replace' };
   let activeLeadId = lead1.id;
@@ -1030,8 +1040,7 @@ test('pop-up clears stale UI and protects against late responses when thread id 
       lead1Held = true;
       lead1HeldStarted();
       await lead1ReleasePromise;
-      const response = await route.fetch();
-      const json = await response.json();
+      const json = structuredClone(lead1Base);
       json.items = [{ type: 'assistant', text: 'Late stale old lead response', at: NEW }];
       await route.fulfill({ status: 200, headers: { etag: '"lead1-late"' }, json });
       return;
@@ -1040,8 +1049,7 @@ test('pop-up clears stale UI and protects against late responses when thread id 
       await route.fulfill({ status: 304, headers: { etag: '"lead1-v1"' }, body: '' });
       return;
     }
-    const response = await route.fetch();
-    const json = await response.json();
+    const json = structuredClone(lead1Base);
     json.items = [
       { type: 'human', text: 'Old lead prompt', at: OLD },
       { type: 'assistant', text: 'Old lead reply', at: NEW },
@@ -1068,8 +1076,7 @@ test('pop-up clears stale UI and protects against late responses when thread id 
       return;
     }
     if (lead2Calls === 2) {
-      const response = await route.fetch();
-      const json = await response.json();
+      const json = structuredClone(lead2Base);
       json.items = [{ type: 'assistant', text: 'New lead reply', at: NEW }];
       await route.fulfill({ status: 200, headers: { etag: '"lead2-v1"' }, json });
       return;
@@ -1083,10 +1090,11 @@ test('pop-up clears stale UI and protects against late responses when thread id 
       await route.fulfill({ status: 304, headers: { etag: '"lead2-wrong"' }, body: '' });
       return;
     }
-    const response = await route.fetch();
-    const json = await response.json();
-    json.items = [{ type: 'assistant', text: 'New lead fresh after mismatch', at: NEW }];
-    await route.fulfill({ status: 200, headers: { etag: '"lead2-v2"' }, json });
+    if (lead2Calls > 5 && inm === '"lead2-v2"') {
+      await route.fulfill({ status: 304, headers: { etag: '"lead2-v2"' }, body: '' });
+      return;
+    }
+    await route.fulfill({ status: 200, headers: { etag: '"lead2-v2"' }, json: structuredClone(lead2V2) });
   });
 
   await page.goto(`${ctx.server.url}/app/projects?machine=hub&project=${encodeURIComponent(projectInfo.path)}`);
