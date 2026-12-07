@@ -233,6 +233,7 @@ function getPublicMetadata(session) {
       id: lt.active_prompt.id,
       action: lt.active_prompt.action ?? null,
       action_visible: Boolean(lt.active_prompt.action_visible),
+      ...(Number.isInteger(lt.active_prompt.action_row) ? { action_row: lt.active_prompt.action_row } : {}),
       pane_generation: lt.active_prompt.pane_generation,
     };
   }
@@ -462,16 +463,19 @@ function createLeadTerminalController(deps = {}) {
       const actionVisible = Boolean(p.action_visible !== false && action);
       const allowedActions = Array.isArray(p.allowed_actions) ? [...p.allowed_actions] : [];
       const actionKeys = p.action_keys && typeof p.action_keys === 'object' ? structuredClone(p.action_keys) : null;
+      const actionRow = Number.isInteger(p.action_line) ? p.action_line : (Number.isInteger(p.action_row) ? p.action_row : null);
 
       if (isSamePrompt(lt.active_prompt, p, paneGen, contentDigest, runTurnId)) {
         if (
           lt.active_prompt.action !== action
           || lt.active_prompt.action_visible !== actionVisible
+          || (lt.active_prompt.action_row ?? null) !== actionRow
           || !lt.active_prompt.focus_confirmed
           || JSON.stringify(lt.active_prompt.action_keys || null) !== JSON.stringify(actionKeys)
         ) {
           lt.active_prompt.action = action;
           lt.active_prompt.action_visible = actionVisible;
+          lt.active_prompt.action_row = actionRow;
           lt.active_prompt.allowed_actions = allowedActions;
           lt.active_prompt.action_keys = actionKeys;
           lt.active_prompt.focus_confirmed = true;
@@ -501,6 +505,7 @@ function createLeadTerminalController(deps = {}) {
           action_keys: actionKeys,
           content_digest: contentDigest,
           action_visible: actionVisible,
+          action_row: actionRow,
           focus_confirmed: true,
           opened_at: now(),
           receipt_id: receiptId,

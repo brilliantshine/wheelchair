@@ -118,6 +118,7 @@ test('pane & keys integration: same-pane metadata, GET /v1/sessions redaction, c
           request_id: 'req-1',
           action: '1. Yes',
           action_visible: true,
+          action_line: 1,
           allowed_actions: ['1. Yes', '2. No'],
           action_keys: { '1. Yes': ['Enter'] },
           content_text: 'Do you want to proceed?',
@@ -155,6 +156,7 @@ test('pane & keys integration: same-pane metadata, GET /v1/sessions redaction, c
     assert.ok(paneRes.body.pane.includes('Do you want to proceed?'));
     assert.ok(paneRes.body.permission_prompt);
     assert.equal(paneRes.body.permission_prompt.pane_generation, 1);
+    assert.equal(paneRes.body.permission_prompt.action_row, 1);
     const capturedPrompt = paneRes.body.permission_prompt;
 
     // 4. Missing or old scoped keys are refused with structured refusal/guidance and send zero keys

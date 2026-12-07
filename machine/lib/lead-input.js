@@ -139,9 +139,28 @@ async function getBoundary(session, adapter, pane) {
   return { turn_end_seq: session.turn_end_seq || 0 };
 }
 
+function buildAdapterState(li, event = null) {
+  const turnId = event?.turn_id ?? event?.turnId ?? li?.active_turn_id ?? null;
+  let boundary = null;
+  const receipts = Object.values(li?.receipts || {}).filter(Boolean);
+  if (turnId !== null && turnId !== undefined) {
+    const match = receipts.find(r => r.turn_id !== null && r.turn_id !== undefined && String(r.turn_id) === String(turnId));
+    if (match?.boundary) boundary = match.boundary;
+  }
+  if (!boundary) {
+    const active = receipts.filter(r => r.disposition === 'accepted' && r.turn_state !== 'ended');
+    if (active.length === 1 && active[0].boundary) boundary = active[0].boundary;
+  }
+  return {
+    ...li,
+    ...(turnId !== null && turnId !== undefined ? { turn_id: turnId } : {}),
+    ...(boundary ? { boundary } : {}),
+  };
+}
+
 async function getTurnState(session, adapter, pane, li) {
   if (typeof adapter?.leadInputTurn === 'function' && pane !== null) {
-    return await adapter.leadInputTurn(session, pane, li);
+    return await adapter.leadInputTurn(session, pane, buildAdapterState(li));
   }
   if (session.turn_active) {
     return {
@@ -238,7 +257,7 @@ async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcc
 
   if (rec.disposition === 'accepted' && rec.turn_state !== 'ended') {
     if (typeof adapter?.leadInputTurn === 'function' && pane !== null) {
-      const turn = await adapter.leadInputTurn(session, pane, li);
+      const turn = await adapter.leadInputTurn(session, pane, buildAdapterState(li, { turn_id: rec.turn_id }));
       if (turn && turn.turn_id === rec.turn_id && turn.turn_state === 'ended') {
         rec.turn_state = 'ended';
         delete rec.text;
@@ -1133,7 +1152,7 @@ async function prepareCompletionForHook(service, session, event, adapter, { rece
   let comp = null;
   if (typeof adapter?.leadInputCompletion === 'function' && TERMINAL_EVENT_TYPES.has(event.type)) {
     const pane = safePane(service, session.name);
-    comp = await adapter.leadInputCompletion(session, event, li, pane);
+    comp = await adapter.leadInputCompletion(session, event, buildAdapterState(li, event), pane);
     if (comp?.disposition === 'continued') {
       if (sourceId) {
         li.retired_candidates[sourceId] = { retired_at: new Date().toISOString(), reason: comp.reason || 'continued' };

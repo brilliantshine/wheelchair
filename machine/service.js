@@ -2179,7 +2179,7 @@ class MachineService {
         if (!freshLive || (cur.status === 'ready' && freshLive.has(cur.name))) return;
         const adapter = adapters[cur.cli];
         if (typeof adapter?.reconcileSessionOnStop !== 'function' && typeof adapter?.turnPoller === 'function') {
-          await adapter.turnPoller.call(this, cur.cli).catch(error => this.log(error));
+          await adapter.turnPoller.call(this, cur.cli, { sessionName: cur.name }).catch(error => this.log(error));
         }
         await this.withHookLock(candidate.name, async () => {
           const current = this.sessions[candidate.name];
@@ -2692,7 +2692,7 @@ class MachineService {
       const adapter = adapters[pre.cli];
       if (!pre.end_reason) this.tmux(['kill-session', '-t', name]);
       if (pre.lead_input && typeof adapter?.reconcileSessionOnStop !== 'function' && typeof adapter?.turnPoller === 'function') {
-        await adapter.turnPoller.call(this, pre.cli).catch(error => this.log(error));
+        await adapter.turnPoller.call(this, pre.cli, { sessionName: name }).catch(error => this.log(error));
       }
       return this.withHookLock(name, async () => {
         const session = this.managed(name);
@@ -3186,7 +3186,7 @@ class MachineService {
       } catch { break; }
     }
   }
-  async hook(session, event, { spooled = false, receivedAt = null, receiptSource = null, deliveryId = null, spooledAt = null, lockHeld = false } = {}) {
+  async hook(session, event, { spooled = false, receivedAt = null, receiptSource = null, deliveryId = null, spooledAt = null, lockHeld = false, connectorCursor = null, stoppedReconcile = false } = {}) {
     const current = this.managed(session);
     const adapter = adapters[current.cli];
     const rawOrigin = event?.origin;
@@ -3322,6 +3322,7 @@ class MachineService {
       if (isTerminalHook && !current.lead_input) {
         current.turn_end_seq = (current.turn_end_seq || 0) + 1;
       }
+      const priorUsageOffset = current.usage_offset;
       if (isTerminalHook && adapter.beforeTurnEvent) event = await adapter.beforeTurnEvent(this, current, event);
       if (isTerminalHook && event.transcript_path) {
         current.source_transcript = event.transcript_path;
@@ -3330,13 +3331,25 @@ class MachineService {
       const turnEndedResult = (event.type === 'turn-ended' && adapter.onTurnEnded)
         ? await adapter.onTurnEnded(current, event)
         : null;
-      if (turnEndedResult?.ignored) return { ignored: true };
+      if (turnEndedResult?.ignored) {
+        current.usage_offset = priorUsageOffset;
+        return { ignored: true };
+      }
       const liPrep = current.lead_input && isTerminalHook
         ? await leadInput.prepareCompletionForHook(this, current, turnEndedResult ? { ...event, ...(turnEndedResult.reading ? { reading: turnEndedResult.reading } : {}) } : event, adapter, { receivedAt, deliveryId, limitedUntil, defaultAccount })
         : null;
-      if (liPrep?.ignored) return { ignored: true };
-      if (liPrep?.deferred) return { deferred: true };
-      if (liPrep?.replay) return publish(liPrep.event);
+      if (liPrep?.ignored) {
+        current.usage_offset = priorUsageOffset;
+        return { ignored: true };
+      }
+      if (liPrep?.deferred) {
+        current.usage_offset = priorUsageOffset;
+        return { deferred: true };
+      }
+      if (liPrep?.replay) {
+        current.usage_offset = priorUsageOffset;
+        return publish(liPrep.event);
+      }
       const turnEndSeq = isTerminalHook ? (current.lead_input ? (current.turn_end_seq = (current.turn_end_seq || 0) + 1) : current.turn_end_seq) : null;
       if (!isTerminalHook && adapter.beforeTurnEvent) event = await adapter.beforeTurnEvent(this, current, event);
       if (!isTerminalHook && event.transcript_path) { current.source_transcript = event.transcript_path; await this.copyTranscript(current, event.transcript_path); }
@@ -3460,6 +3473,17 @@ class MachineService {
           applyExtra: () => {
             current.forwarded_turn_end_seq = turnEndSeq;
             if (current.restart_submit?.turn_end_seq === null) current.restart_submit.turn_end_seq = turnEndSeq;
+            if (connectorCursor && typeof connectorCursor === 'object') {
+              if (connectorCursor.kimi_last_turn !== undefined && (current.kimi_last_turn === undefined || current.kimi_last_turn < connectorCursor.kimi_last_turn)) {
+                current.kimi_last_turn = connectorCursor.kimi_last_turn;
+              }
+              if (Number.isInteger(connectorCursor.kimi_offset) && (current.kimi_offset || 0) < connectorCursor.kimi_offset) {
+                current.kimi_offset = connectorCursor.kimi_offset;
+              }
+              if (connectorCursor.kimi_log_id) {
+                current.kimi_log_id = connectorCursor.kimi_log_id;
+              }
+            }
             const stillHasActiveTurn = Boolean(
               current.lead_input?.active_turn_id ||
               Object.values(current.lead_input?.receipts || {}).some(r => r && r.disposition === 'accepted' && r.turn_state !== 'ended')
