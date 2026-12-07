@@ -1585,16 +1585,22 @@
             if (repCard && repData) {
               const copyLabel = privateSecretCopied[repCard.id] ? 'Copied' : 'Copy request code';
               const copyClosed = thread().archived || frozen();
+              const openTarget = { cardId: repCard.id, machine: repData.machine, code: repData.code, raw: pePanel.savedRaw, origin: pePanel.savedOrigin };
               if (pePanel && pePanel.savedOrigin && !pePanel.formOpen) {
-                const openTarget = { cardId: repCard.id, machine: repData.machine, code: repData.code, raw: pePanel.savedRaw, origin: pePanel.savedOrigin };
-                actions.appendChild(button('Open private entry', 'primary', () => openPrivateEntry(openTarget), copyClosed));
+                const openBtn = button('Open private entry', 'primary', () => openPrivateEntry(openTarget), copyClosed);
+                openBtn.dataset.privateEntryControl = 'open';
+                actions.appendChild(openBtn);
                 actions.appendChild(button(copyLabel, '', () => copyPrivateSecretCode(live(repCard), repData.code), copyClosed));
               } else {
                 actions.appendChild(button(copyLabel, 'primary', () => copyPrivateSecretCode(live(repCard), repData.code), copyClosed));
                 if (pePanel && pePanel.eligible && !pePanel.formOpen) {
-                  actions.appendChild(button('Set up private entry', '', () => openPrivateSecretForm(live(repCard), 'setup'), copyClosed));
+                  const setupTarget = { cardId: repCard.id, machine: repData.machine, code: repData.code };
+                  const setupBtn = button('Set up private entry', '', () => openPrivateSecretForm(setupTarget, 'setup'), copyClosed);
+                  setupBtn.dataset.privateEntryControl = 'setup';
+                  actions.appendChild(setupBtn);
                 }
               }
+              if (pePanel && pePanel.eligible) w.dataset.privateEntryCard = repCard.id;
             }
             actions.appendChild(button('Dismiss', '', () => { dismissedExposedWarnings[base] = true; sigs.chat = null; render(); }));
             w.appendChild(actions);
@@ -1871,9 +1877,17 @@
   function privateSecretData(card) {
     return (card && card.data && typeof card.data === 'object') ? card.data : (card || {});
   }
+  function currentPrivateSecretCard(cardId) {
+    if (!data || !Array.isArray(data.cards) || !cardId) return null;
+    const c = data.cards.find((x) => x.id === cardId);
+    if (!c || c.kind !== 'private_secret') return null;
+    if (!sinceImport(c.at)) return null;
+    return c;
+  }
   function isEligiblePrivateRequest(card) {
     if (!card || card.kind !== 'private_secret' || card.retracted_at) return false;
     if (!data || !data.thread || thread().archived || frozen()) return false;
+    if (!sinceImport(card.at)) return false;
     const d = privateSecretData(card);
     const state = d.state || card.state || 'unavailable';
     if (state !== 'waiting') return false;
@@ -1907,7 +1921,7 @@
     let changed = false;
     for (const cid of Object.keys(privateSecretForms)) {
       const form = privateSecretForms[cid];
-      const current = (data && data.cards) ? data.cards.find((c) => c.id === cid) : null;
+      const current = currentPrivateSecretCard(cid);
       const cd = current ? privateSecretData(current) : null;
       if (!isEligiblePrivateRequest(current) || cd.machine !== form.machine || cd.code !== form.code) {
         delete privateSecretForms[cid];
@@ -1917,21 +1931,23 @@
     return changed;
   }
   function syncDeferredPrivateSecretCards() {
-    if (!data || !data.cards || !chatEl) return;
-    for (const node of [...chatEl.children]) {
-      const id = node.id && node.id.startsWith('card-') ? node.id.slice(5) : null;
-      if (!id) continue;
-      const current = data.cards.find((c) => c.id === id);
-      if (!current || current.kind !== 'private_secret') continue;
-      if (!isEligiblePrivateRequest(current)) {
+    if (!chatEl) return;
+    for (const node of [...chatEl.querySelectorAll('[data-private-entry-card]')]) {
+      const cid = node.dataset.privateEntryCard;
+      const current = currentPrivateSecretCard(cid);
+      if (!current || !isEligiblePrivateRequest(current)) {
         const panel = node.querySelector('.setup-panel');
         if (panel) panel.remove();
-        for (const btn of node.querySelectorAll('button')) {
-          const label = (btn.getAttribute('aria-label') || btn.textContent || '').trim();
-          if (label === 'Open private entry' || label === 'Set up private entry' || label.startsWith('Edit or remove sign-in address for ')) {
-            btn.disabled = true;
-            btn.hidden = true;
-          }
+        for (const btn of node.querySelectorAll('[data-private-entry-control]')) {
+          btn.disabled = true;
+          btn.hidden = true;
+        }
+      } else {
+        const entry = readPrivateEntry(privateSecretData(current).machine);
+        const urlEl = node.querySelector('.entry-url');
+        const openBtn = node.querySelector('[data-private-entry-control="open"]');
+        if (urlEl && openBtn && (!entry.ok || !entry.origin || entry.origin !== urlEl.textContent)) {
+          openBtn.disabled = true;
         }
       }
     }
@@ -1960,14 +1976,20 @@
       render();
     }, delay);
   }
-  function openPrivateSecretForm(card, mode) {
-    const current = live(card);
+  function openPrivateSecretForm(rendered, mode) {
+    if (!rendered || !rendered.cardId) return;
+    const current = currentPrivateSecretCard(rendered.cardId);
     if (!isEligiblePrivateRequest(current)) {
-      delete privateSecretForms[card.id];
+      delete privateSecretForms[rendered.cardId];
       sigs.chat = null; render();
       return;
     }
     const d = privateSecretData(current);
+    if (d.machine !== rendered.machine || d.code !== rendered.code) {
+      delete privateSecretForms[rendered.cardId];
+      sigs.chat = null; render();
+      return;
+    }
     const entry = readPrivateEntry(d.machine);
     const isEdit = mode === 'edit' && Boolean(entry.origin);
     privateSecretForms[current.id] = {
@@ -1988,17 +2010,18 @@
     sigs.chat = null;
     render();
   }
-  function savePrivateSecretForm(card) {
-    const current = live(card);
-    const form = privateSecretForms[card.id];
+  function savePrivateSecretForm(rendered) {
+    if (!rendered || !rendered.cardId) return;
+    const current = currentPrivateSecretCard(rendered.cardId);
+    const form = privateSecretForms[rendered.cardId];
     if (!form || !isEligiblePrivateRequest(current)) {
-      delete privateSecretForms[card.id];
+      delete privateSecretForms[rendered.cardId];
       sigs.chat = null; render();
       return;
     }
     const d = privateSecretData(current);
-    if (d.machine !== form.machine || d.code !== form.code) {
-      delete privateSecretForms[card.id];
+    if (d.machine !== form.machine || d.code !== form.code || d.machine !== rendered.machine || d.code !== rendered.code) {
+      delete privateSecretForms[rendered.cardId];
       sigs.chat = null; render();
       return;
     }
@@ -2010,22 +2033,23 @@
       sigs.chat = null; render();
       return;
     }
-    delete privateSecretForms[card.id];
+    delete privateSecretForms[rendered.cardId];
     privateEntryStorageRev++;
     sigs.chat = null;
     render();
   }
-  function removePrivateSecretForm(card) {
-    const current = live(card);
-    const form = privateSecretForms[card.id];
+  function removePrivateSecretForm(rendered) {
+    if (!rendered || !rendered.cardId) return;
+    const current = currentPrivateSecretCard(rendered.cardId);
+    const form = privateSecretForms[rendered.cardId];
     if (!form || !isEligiblePrivateRequest(current)) {
-      delete privateSecretForms[card.id];
+      delete privateSecretForms[rendered.cardId];
       sigs.chat = null; render();
       return;
     }
     const d = privateSecretData(current);
-    if (d.machine !== form.machine || d.code !== form.code) {
-      delete privateSecretForms[card.id];
+    if (d.machine !== form.machine || d.code !== form.code || d.machine !== rendered.machine || d.code !== rendered.code) {
+      delete privateSecretForms[rendered.cardId];
       sigs.chat = null; render();
       return;
     }
@@ -2037,14 +2061,14 @@
       sigs.chat = null; render();
       return;
     }
-    delete privateSecretForms[card.id];
+    delete privateSecretForms[rendered.cardId];
     privateEntryStorageRev++;
     sigs.chat = null;
     render();
   }
   function openPrivateEntry(rendered) {
     if (!rendered || !rendered.cardId) return;
-    const current = (data && data.cards) ? data.cards.find((c) => c.id === rendered.cardId) : null;
+    const current = currentPrivateSecretCard(rendered.cardId);
     if (!isEligiblePrivateRequest(current)) {
       delete privateSecretForms[rendered.cardId];
       sigs.chat = null; render();
@@ -2073,9 +2097,11 @@
     if (!eligible) return { eligible: false, box: null, savedOrigin: null, savedRaw: null, formOpen: false };
     const d = privateSecretData(card);
     const machine = d.machine;
+    const code = d.code;
     const hostName = d.origin || d.host || '';
+    const renderedRef = { cardId: card.id, machine, code };
     const storedForm = privateSecretForms[card.id];
-    const form = (storedForm && storedForm.machine === machine && storedForm.code === d.code) ? storedForm : null;
+    const form = (storedForm && storedForm.machine === machine && storedForm.code === code) ? storedForm : null;
     if (form) {
       const formEl = el('form', 'setup-panel');
       formEl.setAttribute('aria-label', 'Private-entry sign-in address for ' + machine);
@@ -2118,12 +2144,12 @@
       saveBtn.type = 'submit';
       actions.append(saveBtn, button('Cancel', '', () => closePrivateSecretForm(card.id), false));
       if (form.mode === 'edit') {
-        actions.append(el('span', 'spacer'), button('Remove', 'danger', () => removePrivateSecretForm(live(card)), false));
+        actions.append(el('span', 'spacer'), button('Remove', 'danger', () => removePrivateSecretForm(renderedRef), false));
       }
       formEl.appendChild(actions);
       formEl.addEventListener('submit', (e) => {
         e.preventDefault();
-        savePrivateSecretForm(live(card));
+        savePrivateSecretForm(renderedRef);
       });
       return { eligible: true, box: formEl, savedOrigin: null, savedRaw: null, formOpen: true };
     }
@@ -2136,8 +2162,9 @@
         el('div', 'entry-url', entry.origin),
         el('div', 'entry-scope', 'Saved in this browser for ' + machine)
       );
-      const editBtn = button('Edit', 'small', () => openPrivateSecretForm(live(card), 'edit'), false);
+      const editBtn = button('Edit', 'small', () => openPrivateSecretForm(renderedRef, 'edit'), false);
       editBtn.setAttribute('aria-label', 'Edit or remove sign-in address for ' + machine);
+      editBtn.dataset.privateEntryControl = 'edit';
       entryBox.append(info, editBtn);
       return { eligible: true, box: entryBox, savedOrigin: entry.origin, savedRaw: entry.raw, formOpen: false };
     }
@@ -3104,14 +3131,20 @@
         const copyLabel = privateSecretCopied[card.id] ? 'Copied' : 'Copy request code';
         if (pePanel.savedOrigin && !pePanel.formOpen) {
           const openTarget = { cardId: card.id, machine: d.machine, code: d.code, raw: pePanel.savedRaw, origin: pePanel.savedOrigin };
-          actions.appendChild(button('Open private entry', 'primary', () => openPrivateEntry(openTarget), closed));
+          const openBtn = button('Open private entry', 'primary', () => openPrivateEntry(openTarget), closed);
+          openBtn.dataset.privateEntryControl = 'open';
+          actions.appendChild(openBtn);
           actions.appendChild(button(copyLabel, '', () => copyPrivateSecretCode(live(card), d.code), closed || !d.code));
         } else {
           actions.appendChild(button(copyLabel, 'primary', () => copyPrivateSecretCode(live(card), d.code), closed || !d.code));
           if (pePanel.eligible && !pePanel.formOpen) {
-            actions.appendChild(button('Set up private entry', '', () => openPrivateSecretForm(live(card), 'setup'), closed));
+            const setupTarget = { cardId: card.id, machine: d.machine, code: d.code };
+            const setupBtn = button('Set up private entry', '', () => openPrivateSecretForm(setupTarget, 'setup'), closed);
+            setupBtn.dataset.privateEntryControl = 'setup';
+            actions.appendChild(setupBtn);
           }
         }
+        if (pePanel.eligible) box.dataset.privateEntryCard = card.id;
         actions.appendChild(button(sending === 'decline' ? 'Declining…' : 'Decline', 'danger', () => privateSecretPress(live(card), 'decline'), closed));
         actions.appendChild(button(sending === 'talk' ? 'Sending…' : 'Talk about it', '', () => privateSecretPress(live(card), 'talk'), closed));
         box.appendChild(actions);
