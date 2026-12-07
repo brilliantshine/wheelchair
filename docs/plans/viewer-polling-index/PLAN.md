@@ -145,7 +145,7 @@ None.
 
 ### Round 1 — 2026-12-07
 
-**Lanes:** Intent and mechanics, assigned at dispatch.
+**Lanes:** Intent (gpt / gpt-6.2-sol), mechanics (gpt / gpt-6.2-sol). Cross-family: no.
 
 **Input:** `6cb74630d6cc2305e79cc975439c91052ea31453`. **State:** reserved.
 
