@@ -80,6 +80,8 @@ created: 2026-12-06
 
 | 38 | Let a scanner-won ordinary limit own the reset and keep the last retried submission recoverable. | The queue can become empty after acceptance, and a competing reassessment must not prevent the guarded Continue. | review-round-21 |
 
+| 39 | Continue with the structured Stop plan. | Collin chose to keep going with the existing scope. | user |
+
 ## Spec
 
 ### S1. Configure and run Wheelchair’s Stop hook
@@ -431,6 +433,13 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 | Mechanics | Major | Recovered limit plus downgrade evidence needs one owner for reset. | upheld | Same reset handling and combined test as the intent finding. |
 | Mechanics | Major | A named reserve reading can conflict with the bucketless fallback. | upheld | Same bucket rule and mixed-bucket validation as the intent finding. |
 | Mechanics | Minor | Existing hub switch tests should cover legacy regression. | upheld | Add app-switch.test.js to validation. |
+
+### Round 22 — 2026-12-06
+
+**Changed since the previous round:** Preserve recovery for a retry that empties its queue, define genuinely bucketless quota evidence and let an existing scanner-won usage limit own reset and guarded Continue. Add the legacy switch regression suite.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
