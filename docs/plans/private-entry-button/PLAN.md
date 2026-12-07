@@ -93,7 +93,7 @@ Intent review complete with no findings. Mechanics review complete.
 
 ### Round 2 — 2026-12-06
 
-**Lanes:** Starting intent and mechanics reviewers.
+**Lanes:** gemini / gemini-4-neon (intent), gpt / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 1:** Added controls in the inline replacement warning, cross-tab and stale form behavior, deadline guards, exact-key guidance, and recovery of the original HTTPS address. Also made the raw origin grammar explicit.
 
