@@ -264,7 +264,7 @@ test('lead.md enforces the eight-round review cap, reservation state, and re-ent
   assert.match(lead, /\*\*Outcome:\*\*\s+unclean/);
   assert.match(lead, /\*\*State:\*\*\s+abandoned/);
   assert.match(lead, /Completed\s+or\s+abandoned\s+rounds\s+cannot\s+be\s+reopened/);
-  assert.match(lead, /apply\s+the\s+cap\s+path\s+before\s+any\s+reviewer\s+starts\s+from\s+every\s+path/);
+  assert.match(lead, /(?:Check\s+the\s+cap\s+before\s+allocating\s+a\s+round\s+on\s+every\s+path|apply\s+the\s+cap\s+path\s+before\s+any\s+reviewer\s+starts\s+from\s+every\s+path)/);
   assert.match(lead, /never\s+open\s+a\s+ninth\s+round/);
   assert.match(lead, /three\s+triaged\s+rounds\s+since\s+the\s+user's\s+last\s+decision/);
   assert.match(lead, /cap\s+path\s+takes\s+precedence\s+over\s+any\s+soft\s+check-in/);
@@ -290,7 +290,7 @@ test('capped approval, Check Once Built handoff, and Skip build checks stay alig
   const realism = read('realism');
   const sub = read('sub-lead');
   assert.match(lead, /option\s+to\s+move\s+to\s+build\s+is\s+unavailable/);
-  assert.match(lead, /\*\*Move\s+to\s+build\*\*\s+as\s+one\s+option\s+label/);
+  assert.match(lead, /(?:option\s+label\s+\*\*Move\s+to\s+build\*\*|\*\*Move\s+to\s+build\*\*\s+as\s+one\s+option\s+label)/);
   assert.match(lead, /open\s+implementation\s+checks\s+go\s+to\s+Check\s+Once\s+Built/);
   assert.match(lead, /Start\s+building\s+still\s+needs\s+the\s+Ready\s+check\s+and\s+a\s+separate\s+press/);
   assert.match(lead, /Use\s+this\s+cap\s+choice\s+only\s+for\s+a\s+path\s+that\s+would\s+otherwise\s+require\s+an\s+additional\s+review\s+round/);
