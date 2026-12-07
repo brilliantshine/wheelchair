@@ -63,6 +63,8 @@ Retain turn, session and rollout evidence through existing completion preparatio
 
 ### Round 1 — 2026-12-06
 
+**Lanes:** Intent, Gemini / gemini-4-neon. Mechanics, GPT / gpt-6.2-sol. Cross-family: yes.
+
 **Changed since the previous round:** First round, whole Spec.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
