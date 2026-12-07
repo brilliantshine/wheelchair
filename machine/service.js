@@ -623,6 +623,11 @@ class MachineService {
     await mkdir(path.join(this.stateDir, 'spool', 'events'));
     this.recoveringCompactions = true;
     await this.prepareOfflineHooks();
+    for (const s of Object.values(this.sessions)) {
+      if (s?.lead_input && Object.keys(s.lead_input.pending_candidates || {}).length > 0) {
+        await this.withSessionLock(s.name, () => this.withHookLock(s.name, () => leadInput.revisitPendingCandidates(this, s))).catch(error => this.log(error));
+      }
+    }
     this.recoveringCompactions = false;
     await this.reconcileLostLeadPanes();
     await this.recoverCompactions();
@@ -2031,6 +2036,7 @@ class MachineService {
         const freshLive = this.liveTmux();
         if (!freshLive || freshLive.has(current.name)) return;
         await this.prepareOfflineHooksForSession(current.name);
+        await leadInput.revisitPendingCandidates(this, current);
         await this.finalizeConfirmedStop(current);
       })).catch(error => this.log(error));
     }
@@ -2510,6 +2516,7 @@ class MachineService {
       const session = this.managed(name);
       if (session.lead_input) {
         await this.prepareOfflineHooksForSession(name);
+        await leadInput.revisitPendingCandidates(this, session);
         leadInput.finalizeOnStop(this, session);
       }
       this.clearSubmitState(name);

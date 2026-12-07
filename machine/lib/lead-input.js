@@ -230,7 +230,10 @@ async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcc
     }
   }
 
-  if (changed) rec.updated_at = new Date().toISOString();
+  if (changed) {
+    rec.updated_at = new Date().toISOString();
+    await revisitPendingCandidates(service, session);
+  }
   return changed;
 }
 
@@ -926,7 +929,7 @@ async function prepareCompletionForHook(service, session, event, adapter, { rece
   const anchorParsed = typeof anchorRaw === 'string' ? Date.parse(anchorRaw) : anchorRaw;
   const anchorMs = Number.isFinite(anchorParsed) ? anchorParsed : Date.now();
 
-  let reading = comp?.reading || null;
+  let reading = comp?.reading || event.source_evidence?.reading || event.reading || null;
   if (reading) {
     const { reached, ...rest } = reading;
     rest.account ||= session.account || defaultAccount(session.cli);
@@ -939,19 +942,16 @@ async function prepareCompletionForHook(service, session, event, adapter, { rece
   const extra = {};
   if (matchedReceipt) {
     extra.receipt_turn_id = matchedReceipt.turn_id || compTurnId;
-    matchedReceipt.turn_state = 'ended';
-    if (li.active_turn_id === matchedReceipt.turn_id) li.active_turn_id = null;
   } else if (compTurnId) {
     extra.receipt_turn_id = compTurnId;
   }
   extra.delivery_id = resolvedDeliveryId;
   if (reading) extra.reading = reading;
-  if (comp?.limited_until) {
-    extra.limited_until = comp.limited_until;
+  if (comp?.limited_until || event.source_evidence?.limited_until) {
+    extra.limited_until = comp?.limited_until || event.source_evidence.limited_until;
   } else if (event.type === 'limit-hit') {
-    extra.limited_until = event.limited_until || limitedUntil(reading || session.last_reading || null, anchorMs);
+    extra.limited_until = event.limited_until || limitedUntil(reading || null, anchorMs);
   }
-  if (sourceId) delete li.pending_candidates[sourceId];
 
   return {
     prepared: true,
@@ -959,7 +959,10 @@ async function prepareCompletionForHook(service, session, event, adapter, { rece
     matchedReceipt,
     extra,
     commitPrepared(forwarded) {
+      if (sourceId) delete li.pending_candidates[sourceId];
       if (matchedReceipt) {
+        matchedReceipt.turn_state = 'ended';
+        if (li.active_turn_id === matchedReceipt.turn_id) li.active_turn_id = null;
         matchedReceipt.completion = forwarded;
       }
       if (sourceId) {
@@ -972,6 +975,31 @@ async function prepareCompletionForHook(service, session, event, adapter, { rece
       }
     },
   };
+}
+
+async function revisitPendingCandidates(service, session) {
+  const li = session?.lead_input;
+  if (!li || !li.pending_candidates) return false;
+  const entries = Object.entries(li.pending_candidates);
+  if (!entries.length) return false;
+  let changed = false;
+  for (const [stageId, entry] of entries) {
+    if (!entry?.event) { delete li.pending_candidates[stageId]; changed = true; continue; }
+    const res = await service.hook(session.name, entry.event, {
+      spooled: true,
+      receivedAt: entry.staged_at || null,
+      deliveryId: entry.event.delivery_id || stageId,
+      lockHeld: true,
+    });
+    if (res?.deferred) continue;
+    delete li.pending_candidates[stageId];
+    changed = true;
+    if (res?.ok && res.event) {
+      await service.spool('events', res.event);
+    }
+  }
+  if (changed) await service.persistSessions();
+  return changed;
 }
 
 function finalizeOnStop(service, session) {
@@ -1013,5 +1041,6 @@ module.exports = {
   finalizeLeadInputReceipt,
   submitConsultation,
   prepareCompletionForHook,
+  revisitPendingCandidates,
   finalizeOnStop,
 };
