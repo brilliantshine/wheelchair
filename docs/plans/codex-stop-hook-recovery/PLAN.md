@@ -10,8 +10,6 @@ created: 2026-12-06
 
 ## Open Questions
 
-Overlap with 270b86cb6061 (Durable lead message delivery): Both plans touch managed Codex completion evidence in the rollout connector and machine recovery. Decide whether this plan keeps the reported scanner repair or leaves it out for a later follow-up.
-
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
@@ -25,8 +23,11 @@ Overlap with 270b86cb6061 (Durable lead message delivery): Both plans touch mana
 |---|----------|-----------|--------|
 | 1 | Plan in Thorough mode. | Cover both completion paths and their compatibility and recovery cases together. | user |
 | 2 | Confirm the scope in IDEA.md. | Fix the hook and scanner together and settle each completed turn once. | user |
+| 3 | Overlap with 270b86cb6061: Keep the hook migration and the reported scanner repair here. Durable lead message delivery was changing the shared rollout evidence and machine recovery path. Check the fix against those changes. (overlap card d76e4ae4-8684-4c2d-bd5f-01e5338ddafa) | This thread owns verifying the exact reported stall. | user |
 
 ## Spec
+
+Keep the repeatable regression for the reported stalled scan in this PR. Reconcile the fix with any shared rollout evidence and machine recovery changes from Durable lead message delivery that are present on the base before push.
 
 ## Accepted Risks
 
