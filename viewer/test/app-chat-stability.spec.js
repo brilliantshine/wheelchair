@@ -7,6 +7,10 @@ const { test, expect } = require('@playwright/test');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+// Match latest chat polls, leaving compact history and notice discovery requests alone.
+const latestChat = (id) => (url) => /\/api\/threads\/[^/]+\/chat$/.test(url.pathname)
+  && (!id || url.pathname.endsWith('/' + id + '/chat'))
+  && [...url.searchParams.keys()].every((key) => key === 'compact' || key === 'pending');
 let ctx;
 test.use({ viewport: { width: 390, height: 844 } });
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
@@ -192,10 +196,10 @@ test('conditional ETag/304 polls skip full chat serialization and render changed
   let version = 1;
   let poll304Count = 0;
 
-  await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+  await page.route(latestChat(made.id), async (route) => {
     const reqHeaders = route.request().headers();
     seenIfNoneMatch.push(reqHeaders['if-none-match'] || null);
-    const response = await route.fetch();
+    const response = await route.fetch({ url: route.request().url().split('?')[0] });
     const json = await response.json();
     const tag = `"v${version}"`;
     if (reqHeaders['if-none-match'] === tag) {
@@ -251,7 +255,7 @@ test('304 clears load errors and completes forced command refresh', async ({ pag
   let releaseHeld304 = null;
   const held304StartedPromise = new Promise((r) => { held304Started = r; });
   const held304Gate = new Promise((r) => { releaseHeld304 = r; });
-  await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+  await page.route(latestChat(made.id), async (route) => {
     const reqHeaders = route.request().headers();
     if (mode === 'fail') {
       await route.fulfill({ status: 500, json: { error: 'temporary outage' } });
@@ -266,7 +270,7 @@ test('304 clears load errors and completes forced command refresh', async ({ pag
       await route.fulfill({ status: 304, headers: { etag: '"cmd-v1"' }, body: '' });
       return;
     }
-    const response = await route.fetch();
+    const response = await route.fetch({ url: route.request().url().split('?')[0] });
     const json = await response.json();
     json.items = [{ type: 'human', text: 'Cmd sentinel', at: '2026-01-01T00:00:00.000Z' }];
     await route.fulfill({ status: 200, headers: { etag: '"cmd-v1"' }, json });
@@ -332,11 +336,11 @@ test('out-of-order chat response during verification save does not apply data or
   const heldStartedPromise = new Promise((r) => { heldStarted = r; });
   const seenIfNoneMatch = [];
 
-  await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+  await page.route(latestChat(made.id), async (route) => {
     chatCalls += 1;
     const reqHeaders = route.request().headers();
     seenIfNoneMatch.push(reqHeaders['if-none-match'] || null);
-    const response = await route.fetch();
+    const response = await route.fetch({ url: route.request().url().split('?')[0] });
     const json = await response.json();
     if (chatCalls === 1) {
       await route.fulfill({ status: 200, headers: { etag: '"v1"' }, json });
@@ -397,14 +401,14 @@ test('package polls skip full chat comparison on unchanged and unrelated changes
   let explicitStatus = 'Idea';
   let chat304s = 0;
 
-  await page.route(`**/api/threads/${pkg.id}/chat`, async (route) => {
+  await page.route(latestChat(pkg.id), async (route) => {
     const reqHeaders = route.request().headers();
     if (reqHeaders['if-none-match'] === '"pkg-v1"') {
       chat304s += 1;
       await route.fulfill({ status: 304, headers: { etag: '"pkg-v1"' }, body: '' });
       return;
     }
-    const response = await route.fetch();
+    const response = await route.fetch({ url: route.request().url().split('?')[0] });
     const json = await response.json();
     json.items = [{ type: 'human', text: 'Package sentinel', at: '2026-01-01T00:00:00.000Z' }];
     await route.fulfill({ status: 200, headers: { etag: '"pkg-v1"' }, json });
@@ -506,10 +510,10 @@ test('overlapping command actions with a delayed old poll only clear covered ref
   }
   for (const n of [2, 4, 5, 6, 8, 9]) makeGate(n);
 
-  await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+  await page.route(latestChat(made.id), async (route) => {
     chatCall += 1;
     const callNo = chatCall;
-    const response = await route.fetch();
+    const response = await route.fetch({ url: route.request().url().split('?')[0] });
     const json = await response.json();
     const tag = `"cmd-v${etagVersion}"`;
     json.items = [{ type: 'human', text: 'Overlap cmd sentinel', at: '2026-01-01T00:00:00.000Z' }];
@@ -640,14 +644,14 @@ test('rate-limit banner expiry on 304 shifts geometry and marks newly visible no
 
   const futureIso = new Date(Date.now() + 5000).toISOString();
   let chat304s = 0;
-  await page.route(`**/api/threads/${asstId}/chat`, async (route) => {
+  await page.route(latestChat(asstId), async (route) => {
     const reqHeaders = route.request().headers();
     if (reqHeaders['if-none-match'] === '"asst-rl-v1"') {
       chat304s += 1;
       await route.fulfill({ status: 304, headers: { etag: '"asst-rl-v1"' }, body: '' });
       return;
     }
-    const response = await route.fetch();
+    const response = await route.fetch({ url: route.request().url().split('?')[0] });
     const json = await response.json();
     const fillers = Array.from({ length: 2 }, (_, idx) => ({
       type: 'human',
@@ -727,14 +731,14 @@ test('rate-limit banner clears and composer enables when deadline elapses during
 
   const futureIso = new Date(Date.now() + 5000).toISOString();
   let chat304s = 0;
-  await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+  await page.route(latestChat(made.id), async (route) => {
     const reqHeaders = route.request().headers();
     if (reqHeaders['if-none-match'] === '"rl-v1"') {
       chat304s += 1;
       await route.fulfill({ status: 304, headers: { etag: '"rl-v1"' }, body: '' });
       return;
     }
-    const response = await route.fetch();
+    const response = await route.fetch({ url: route.request().url().split('?')[0] });
     const json = await response.json();
     json.items = [{ type: 'human', text: 'Rate-limit sentinel', at: '2026-01-01T00:00:00.000Z' }];
     json.thread.sessions = [{
@@ -775,14 +779,14 @@ test('failed Send now POST followed by unchanged 304 restores Send now without r
   await installChatSigCounter(page, 'Send now sentinel');
 
   let chat304s = 0;
-  await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+  await page.route(latestChat(made.id), async (route) => {
     const reqHeaders = route.request().headers();
     if (reqHeaders['if-none-match'] === '"send-now-v1"') {
       chat304s += 1;
       await route.fulfill({ status: 304, headers: { etag: '"send-now-v1"' }, body: '' });
       return;
     }
-    const response = await route.fetch();
+    const response = await route.fetch({ url: route.request().url().split('?')[0] });
     const json = await response.json();
     json.items = [{ type: 'human', text: 'Send now sentinel', at: '2026-01-01T00:00:00.000Z' }];
     await route.fulfill({ status: 200, headers: { etag: '"send-now-v1"' }, json });
@@ -1001,4 +1005,19 @@ test('an older response held across import cannot restore old rows or clear the 
     await expect(page.locator('#card-after-import')).toHaveCount(1);
     await expect(page.locator('#chat .pending')).toContainText('Pending after import');
   } finally { release(); }
+});
+
+test('an unloaded question withdrawn elsewhere keeps its historical row and note without actions', async ({ page }) => {
+  const { made, start } = await longCardHistory();
+  const at = new Date(start + 1000).toISOString();
+  await ctx.patch(made.id, (t) => t.cards.push({ id: 'old-question', kind: 'question', question: 'Old question?', options: ['Yes', 'No'], at, created_at: at, answered: false }));
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await expect(page.locator('#chat #card-old-question')).toHaveCount(0);
+  await ctx.patch(made.id, (t) => Object.assign(t.cards.find((c) => c.id === 'old-question'), { answered: true, retracted_at: new Date().toISOString(), retracted_note: 'Changed elsewhere' }));
+  await page.getByRole('button', { name: /load older/i }).click();
+  await page.getByRole('button', { name: /load older/i }).click();
+  const card = page.locator('#chat #card-old-question');
+  await expect(card).toContainText('Withdrawn · Changed elsewhere');
+  await expect(card.locator('button:enabled')).toHaveCount(0);
+  await expect(card).toHaveAttribute('id', 'card-old-question');
 });
