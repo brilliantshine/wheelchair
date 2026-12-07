@@ -60,6 +60,7 @@ function logManagedDiag(service, event, session, details = {}) {
 }
 
 function buildCompletionEvent(session, prepared) {
+  if (prepared.structured_stop) return { ...prepared };
   return {
     type: 'turn-ended',
     session: session.name,
@@ -263,6 +264,14 @@ async function managedRecover(service, name, input, { adapters, defaultAccount, 
     if (session.status !== 'ready' || session.end_reason || session.compacting || session.prompt_open || session.status === 'switching') {
       service.idleSince?.delete(name);
       return { completion: null };
+    }
+    if (session.hook_transport === 'structured-stop' && mt.prepared?.structured_stop) {
+      if (!mt.prepared.recovered) return { completion: null };
+      if (mt.prepared_durable === false) {
+        mt.prepared_durable = true;
+        try { await service.persistSessions(); } catch (error) { mt.prepared_durable = false; throw error; }
+      }
+      return { completion: buildCompletionEvent(session, mt.prepared) };
     }
     const key = await service.getManagedTurnKey();
     const pane = safePane(service, name);
