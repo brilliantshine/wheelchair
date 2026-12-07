@@ -297,7 +297,7 @@
   function cappedMix(accent, base, weight, foregrounds) { for (let w=weight;w>=-0.00001;w-=0.01) { const result=mix(accent,base,Math.max(0,w)); if (foregrounds.every(x=>contrast(x,result)>=4.5)) return result; } return base; }
   function deriveAccent(color, mode, surfaces, presetId) {
     const accent=parseHexColor(color) || '#5b9dd9';
-    if (presetId==='default' && mode==='dark' && accent==='#5b9dd9') return Object.fromEntries(Object.entries({accent:'#5b9dd9','accent-ink':'#0e1114','accent-hover':'#a9cdf0','accent-hover-ink':'#0e1114','accent-vis':'#5b9dd9','accent-soft':'#1a2230','accent-line':'#3a5778','accent-text':'#7fb4e6','accent-hi':'#a9cdf0','accent-chip':'#1f2b3a',human:'#23303f'}).map(([k,v])=>['--'+k,v]));
+    if (presetId==='default' && mode==='dark' && accent==='#5b9dd9') return Object.fromEntries(Object.entries({accent:'#5b9dd9','accent-ink':'#0e1114','accent-hover':'#a9cdf0','accent-hover-ink':'#0e1114','accent-vis':'#5b9dd9','accent-soft':'#1a2230','accent-line':'#3a5778','accent-text':'#7fb4e6','accent-hi':'#a9cdf0','accent-chip':'#1f2b3a',human:'#23303f','private-entry-primary-bg':'#5b9dd9','private-entry-primary-ink':'#0e1114','private-entry-primary-hover':'#a9cdf0','private-entry-primary-hover-ink':'#0e1114'}).map(([k,v])=>['--'+k,v]));
     const dark=mode==='dark', st=Object.fromEntries(statusKeys.map((k,i)=>['--'+k,status[mode][i]]));
     const l=hsl(accent)[2], delta=dark ? (l>=0.92 ? -0.08 : 0.08) : (l<=0.08 ? 0.08 : -0.08), hover=adjust(accent,delta);
     const soft=cappedMix(accent,surfaces['--panel'],dark?0.14:0.10,[surfaces['--ink'],surfaces['--dim'],st['--warn'],st['--good-text'],st['--bad-text']]);
@@ -306,7 +306,11 @@
     const text=accessible(accent,textSurfaces,4.5,mode,surfaces['--ink'],CUSTOM_ID_RE.test(presetId));
     const hi=accessible(adjust(text,dark?0.08:-0.08),textSurfaces,4.5,mode,surfaces['--ink'],CUSTOM_ID_RE.test(presetId));
     const vis=accessible(accent,[surfaces['--bg'],surfaces['--panel'],surfaces['--panel-2'],surfaces['--panel-3'],surfaces['--figure'],surfaces['--line-2'],soft],3,mode,surfaces['--ink'],CUSTOM_ID_RE.test(presetId));
-    return {'--accent':accent,'--accent-ink':pickContrastInk(accent),'--accent-hover':hover,'--accent-hover-ink':pickContrastInk(hover),'--accent-soft':soft,'--accent-line':mix(accent,surfaces['--line'],dark?0.42:0.38),'--accent-chip':chip,'--accent-vis':vis,'--human':human,'--accent-text':text,'--accent-hi':hi};
+    const accentInk=pickContrastInk(accent), hoverInk=pickContrastInk(hover);
+    const base={'--accent':accent,'--accent-ink':accentInk,'--accent-hover':hover,'--accent-hover-ink':hoverInk,'--accent-soft':soft,'--accent-line':mix(accent,surfaces['--line'],dark?0.42:0.38),'--accent-chip':chip,'--accent-vis':vis,'--human':human,'--accent-text':text,'--accent-hi':hi};
+    if (CUSTOM_ID_RE.test(presetId)) return base;
+    const defaultLight=presetId==='default' && mode==='light' && accent==='#5b9dd9';
+    return {...base,'--private-entry-primary-bg':defaultLight?'#2c6fb3':accent,'--private-entry-primary-ink':defaultLight?'#ffffff':accentInk,'--private-entry-primary-hover':defaultLight?'#225a94':hover,'--private-entry-primary-hover-ink':defaultLight?'#ffffff':hoverInk};
   }
   function buildGraphVars(presetId, resolvedMode, effectiveAccent, surfaces, semantic, derived) {
     if (presetId === 'default' && resolvedMode === 'dark' && effectiveAccent === '#5b9dd9') return {
