@@ -1142,7 +1142,7 @@ async function submitConsultation(service, name, input, { adapters, defaultAccou
 async function prepareCompletionForHook(service, session, event, adapter, { receivedAt = null, deliveryId = null, limitedUntil, defaultAccount, stableIdleTurnId = null }) {
   if (!session?.lead_input) return null;
   const li = ensureLeadInputState(session);
-  const sourceId = typeof event.source_id === 'string' && event.source_id ? event.source_id : null;
+  const sourceId = typeof event.source_id === 'string' && event.source_id ? event.source_id : deliveryId;
 
   if (sourceId) {
     if (li.retired_candidates?.[sourceId]) {
@@ -1176,12 +1176,12 @@ async function prepareCompletionForHook(service, session, event, adapter, { rece
       return { ignored: true };
     }
     if (comp?.disposition === 'pending') {
-      const stageId = sourceId || deliveryId || crypto.randomUUID();
+      const stageId = sourceId || crypto.randomUUID();
       const prev = li.pending_candidates[stageId];
       if (!prev) {
         li.pending_candidates[stageId] = {
           source_id: stageId,
-          event: sourceId ? event : { ...event, source_id: stageId },
+          event: event.source_id ? event : { ...event, source_id: stageId },
           staged_at: new Date().toISOString(),
           staged_turn_id: event.turn_id ?? comp?.turn_id ?? null,
           idle_since_ms: null,
