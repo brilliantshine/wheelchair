@@ -728,7 +728,7 @@ created: 2026-12-06
 
 ### Round 50 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 49:** Preserve source-time Claude failure attribution, require bridge replay cases for both providers, and update the project-lead queue guide.
 
