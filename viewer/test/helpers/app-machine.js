@@ -178,7 +178,8 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
         if (leadInput.refuseBeforeInput) return send(response, 200, { id: input.id, disposition: 'no_effect', reason: 'composer_unfocused' });
         if (!submitOk) return send(response, 503, { error: 'temporarily unavailable' });
         session.submits ||= [];
-        session.submits.push(input.text);
+        (session.raw_submits ||= []).push(input.text);
+        session.submits.push(withoutAppTrailer(input.text));
         const receipt = {
           id: input.id,
           disposition: 'accepted',

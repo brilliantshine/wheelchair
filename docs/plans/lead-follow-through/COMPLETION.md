@@ -174,3 +174,15 @@ first submission. The live-restart fixture comparison passed 26/26 on
 input separately from the new trailer. Those cases pass on the repaired tree.
 The repicked checks use `78715ff80` as their base and `fe5973e8b` remains the
 comparison commit. Worker output and choices are in reports/R1.md–R4.md.
+
+### Remediation 2
+
+Collin selected GPT for R5–R7 on card `8aa2dfd5-1fc2-4af9-90c7-f8ff5487600e`. The waiting Claude attempt was stopped first. See [REMEDIATION-2.md](REMEDIATION-2.md) for the four reported gaps and the integration scope.
+
+| Row | Repair | Independent acceptance before the upstream merge |
+|---|---|---|
+| R5 | Bind replies that affirm the offered action to the original consent card. Require evidence specific to the decision when fixes share a starting PR head. | 253 passed across consent, hub and protocol. Also checked the referential-reply and shared-head cases after refining the distinction between affirmative replies and distinct requests. |
+| R6 | Reconcile exact outgoing answers before composing live replacement context. | 53 passed across live restart, handoff restart and follow-through restart. |
+| R7 | Carry the pre-dispatch decision into activity visibility when Send now shares an ambiguous turn. | 126 passed across follow-through, Agents, switch and polling. An additional targeted run checked the HTTP privacy case and preserved the original continuations in special threads. |
+
+The lead approved bringing in PR #344 before re-verification. The integration starts from repaired feature tip `181d72778` and upstream base `cee63a8aa`.
