@@ -847,7 +847,7 @@ Intent review reported no findings.
 
 | U1 | Verify machine receipt compatibility with #344 | legacy machine submit evidence, Antigravity connector and transport tests | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-13 | legacy exact proof and durable machine transport fixtures | in_progress |
 | U2 | tricky: Connect follow-through to durable lead delivery | hub receipt acceptance, dispatch and accepted turn boundaries | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-14 | enrolled and legacy delivery, Send now, queue and Codex fixtures | in_progress |
-| U3 | tricky: Preserve restart behavior and public privacy with durable receipts | restart, chat and public projections | — | — | restart, receipt attribution, polling, chat and export fixtures | pending |
+| U3 | tricky: Preserve restart behavior and public privacy with durable receipts | restart, chat and public projections | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-15 | restart, receipt attribution, polling, chat and export fixtures | in_progress |
 
 ## Log
 
