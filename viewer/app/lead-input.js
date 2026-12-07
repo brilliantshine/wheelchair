@@ -1058,6 +1058,10 @@ function applyPromptEvent(hub, thread, target, payload, { addCard } = {}) {
           }
           return { handled: true, applied: true };
         }
+      } else if (target._legacy_prompt_guard?.legacy_prompt_id) {
+        // An unidentified untagged open cannot retire or replace an active identified legacy hold.
+        recordSupersededPromptDeliveryId(target, payload.delivery_id);
+        return { handled: true, applied: false, superseded: true };
       }
       // Reset legacy ack on a new open so an older clear cannot satisfy the new hold.
       delete target._legacy_prompt_clear_acked;
