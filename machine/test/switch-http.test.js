@@ -465,13 +465,21 @@ test('Check Once Built: machine restart just after tmux respawn before session s
   const f = await setup('codex', 'lead');
   let env2 = null;
   const pidFile = path.join(f.root, 'pane.pid');
+  const bufferFile = path.join(f.root, 'tmux.buffer');
+  const newRollout = path.join(f.root, '.wheelchair', 'accounts', 'other', f.relative);
   await write(pidFile, '1001');
-  // Patch fake tmux to report pane_pid from pidFile and increment it on respawn-pane.
+  // Patch fake tmux to report pane_pid from pidFile, increment it on respawn-pane,
+  // update the focused composer on paste-buffer, and append a bound Codex turn on Enter.
   const tmuxBin = path.join(f.env.fake.bin, 'tmux');
   const origTmux = await fs.readFile(tmuxBin, 'utf8');
   await fs.writeFile(tmuxBin, origTmux
     .replace('  tmux:capture-pane)', `  tmux:display-message) cat '${pidFile}' ;;\n  tmux:capture-pane)`)
-    .replace('  tmux:load-buffer)', `  tmux:respawn-pane) echo '1002' > '${pidFile}' ;;\n  tmux:load-buffer)`));
+    .replace('  tmux:load-buffer) cat >> "$FAKE_LOG" ;;', [
+      `  tmux:respawn-pane) echo '1002' > '${pidFile}' ;;`,
+      `  tmux:load-buffer) tee '${bufferFile}' >> "$FAKE_LOG"; printf '\\n' >> "$FAKE_LOG" ;;`,
+      `  tmux:paste-buffer) node -e "const fs=require('fs');const text=fs.readFileSync('${bufferFile}','utf8').replace(/\\r?\\n$/,'');fs.writeFileSync(process.env.FAKE_PANE,'› '+text+'\\n');" ;;`,
+      `  tmux:send-keys) case " $* " in *" Enter"*) node -e "const fs=require('fs');if(fs.existsSync('${newRollout}')){const text=fs.readFileSync('${bufferFile}','utf8');const now=()=>new Date().toISOString();fs.appendFileSync('${newRollout}',JSON.stringify({timestamp:now(),type:'event_msg',payload:{type:'task_started',turn_id:'turn-cob-1'}})+'\\n'+JSON.stringify({timestamp:now(),type:'event_msg',payload:{type:'user_message',message:text}})+'\\n');}fs.writeFileSync(process.env.FAKE_PANE,'• Working (0s • esc to interrupt)\\n\\n› Ask Codex to do anything\\n');" ;; esac ;;`,
+    ].join('\n')));
 
   t.after(async () => {
     if (env2) await new Promise(resolve => env2.server.close(resolve));
@@ -565,18 +573,31 @@ test('Check Once Built: machine restart just after tmux respawn before session s
   };
   const thread = { id: f.session.thread_id, machine: 'hub', project: f.session.worktree, sessions: [target], cards: [], sent: [], queues: {} };
   await hub.save(thread);
+  const preRetryLog = await log(f.env);
   await viewerSessions.retryQueues(hub);
   await hub.event(readyEv);
   await hub.event(readyEv);
   const completedThread = await hub.thread(thread.id);
+  const fullLog = await log(f.env);
+  const tmuxLines = fullLog.split('\n');
+  const postRetryLines = fullLog.slice(preRetryLog.length).split('\n');
   assert.deepEqual(queryCalls, [{ endpoint: `/v1/sessions/${sessionName}/switch/${recoveryId}`, method: 'GET' }]);
   assert.equal(submitCalls.length, 1);
   assert.match(submitCalls[0].text, /gpt-5\.4/);
   assert.equal(completedThread.sessions[0].account, 'other');
   assert.equal(completedThread.sessions[0].recovery, undefined);
+  assert.equal(completedThread.sessions[0].turn_ended, false);
   assert.deepEqual(completedThread.sessions[0].queue.map(entry => entry.id), ['queued-one']);
   assert.equal(completedThread.sent.length, 1);
-  assert.equal((await log(f.env)).split('\n').filter(l => l.startsWith('tmux respawn-pane')).length, 1);
+  assert.equal(completedThread.sent[0].account, 'other');
+  assert.equal(completedThread.sent[0].transcript_record?.file, newRollout);
+  assert.equal(completedThread.sent[0].transcript_record?.turn_id, 'turn-cob-1');
+  assert.equal(completedThread.sent[0].receipt_binding?.pane_generation, 2);
+  assert.equal(env2.sessions[sessionName].lead_input?.active_turn_id, 'turn-cob-1');
+  assert.equal(env2.sessions[sessionName].turn_active, true);
+  assert.equal(tmuxLines.filter(l => l.startsWith('tmux respawn-pane')).length, 1);
+  assert.equal(postRetryLines.filter(l => l.startsWith('tmux paste-buffer')).length, 1);
+  assert.equal(postRetryLines.filter(l => l.startsWith('tmux send-keys') && l.includes('Enter')).length, 1);
 
 });
 
