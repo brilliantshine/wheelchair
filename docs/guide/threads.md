@@ -35,7 +35,7 @@ While a Claude, Codex, or Antigravity lead is busy on a turn, tap **Send now** o
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`. To send a browser-terminal draft to an enrolled lead, copy it to chat, clear the terminal draft, and use **Send now** on the queued message. The terminal shows this guidance if you press Enter on a draft. On an older machine or an unenrolled session, terminal input follows the legacy path. Sessions started before the Antigravity setting need a restart to pick it up.
 
-Source: `viewer/app/sessions.js:871-910`, `viewer/app/sessions.js:993-1012`, `viewer/app/sessions.js:1598-1652`, `viewer/app/lead-input.js:724-746`, `connectors/agy/machine.js:169`, `machine/lib/lead-terminal.js:1018-1029`
+Source: `viewer/app/sessions.js:811-820`, `viewer/app/sessions.js:871-910`, `viewer/app/sessions.js:993-1016`, `viewer/app/sessions.js:1598-1652`, `connectors/agy/machine.js:282`, `machine/lib/lead-terminal.js:1018-1029`
 
 ### Can I take back a queued message?
 
