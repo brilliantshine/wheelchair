@@ -835,6 +835,7 @@ Intent review reported no findings.
 
 - 2026-12-07 Capped review candidate `ffbd3bb21` (Spec), plus Check Once Built C1–C3. Scope is confirmed chat and consent decisions, including ordinary lead restart. Expect one guarded continuation after a confirmed turn ends early, the winning consent to govern changes, and answered or waiting work to stay quiet. The old review check-in `07d39414-914d-40ad-9c7e-5968f0410c1c` is superseded by the capped review decision.
 - 2026-12-07 Move to build question `5b3e3978-a29e-49e3-9831-586d3a9e7736` issued for candidate `ffbd3bb21` and checks C1–C3.
+- 2026-12-07 Approval candidate `b079419d3` contains the confirmed first-release scope and checks C1–C3. Ready passed on hearth. The hub and machine answered, the service matched the app version, and Codex login and preflight passed.
 - 2026-12-05 Collin selected Thorough and confirmed the split scope.
 - 2026-12-05 Mapper checked the current branch and ran 90 focused tests. The split inherits
   the normal hook-to-hub path. The new follow-through runtime is unbuilt.
