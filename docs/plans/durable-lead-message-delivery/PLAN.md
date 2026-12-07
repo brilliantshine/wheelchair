@@ -817,6 +817,8 @@ flowchart TD
 | R5-A | tricky — Confirm the original pane actually stopped | Hub legacy receipt stop admission, machine stop if needed | Standard / gpt-6.1-terra | wc-270b86cb6061-worker-39 | real failed kill, exact live listing, no Archive effects | in_progress |
 | R5-B | tricky — Preserve ambiguity after an old Antigravity buffer error | legacy classifier and compatibility fixtures | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-40 | real comparison machine reports late buffer error and one paste/Enter | in_progress |
 | R5-C | tricky — Release proven unsent legacy input after a confirmed stop | legacy stop helper and replacement tests | Standard / gpt-6.1-terra | wc-270b86cb6061-worker-41 | original identity migrates after definite pre-effect refusal and confirmed stop | in_progress |
+| R5-D | Preserve Claude offline StopFailure fixture coverage | machine/test/accounts.test.js | sub-lead | wc-270b86cb6061-sub-lead | baseline comparison and offline failure evidence | done |
+| R5-E | Preserve Kimi fatal-stop Archive fixture coverage | viewer/test/app-kimi-archive.test.js | sub-lead | wc-270b86cb6061-sub-lead | baseline comparison and two Archive outcomes | done |
 
 ## Log
 
@@ -930,3 +932,4 @@ flowchart TD
 - 2026-12-06 — Choice: R4-C, confirmed stop: retire only the accepted legacy hold after positive stop or fresh machine listing with durable ended state. Keep unresolved queued reservations and enrolled evidence.
 - 2026-12-06 — R4-D accepted (band: self) at `fc9b365dc`. An early fixture lock blocked its own reviewer relay until the Hub recovery call timed out. Reordering the fixture keeps positive step and completion preparation under the intended still-held lock, with five worker isolated runs, three independent repeats, and the worker full 14-case file passing.
 - 2026-12-06 — GPT and Gemini checked `16f36d854`. Gemini passed. GPT found the three distinct legacy proof gaps recorded in REMEDIATION-5.md. An apparent rare path that repeats a physical delivery is must-fix.
+- 2026-12-06 — R5-D and R5-E accepted. An expanded stop validation found the offline Claude fixture omitted original failure evidence and the old Kimi fixture used one reply for both status and Archive. Both failed on the feature candidate and passed on the true merge-base. The corrected comparison and candidate both pass all 14 cases.
