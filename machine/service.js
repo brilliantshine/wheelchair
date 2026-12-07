@@ -2812,8 +2812,21 @@ class MachineService {
     return this.withSessionLock(name, async () => {
       const pre = this.managed(name);
       const adapter = adapters[pre.cli];
-      if (!pre.end_reason) this.tmux(['kill-session', '-t', name]);
-      if (isSessionEnrolled(pre) && typeof adapter?.reconcileSessionOnStop !== 'function' && typeof adapter?.turnPoller === 'function') {
+      const enrolled = isSessionEnrolled(pre);
+      if (enrolled) {
+        this.tmux(['kill-session', '-t', `=${name}`]);
+        const live = this.liveTmux();
+        if (!live || live.has(name)) {
+          return {
+            pending: true,
+            state: !live ? 'unknown' : 'running',
+            ...(pre.end_reason ? { end_reason: pre.end_reason } : {}),
+          };
+        }
+      } else if (!pre.end_reason) {
+        this.tmux(['kill-session', '-t', name]);
+      }
+      if (enrolled && typeof adapter?.reconcileSessionOnStop !== 'function' && typeof adapter?.turnPoller === 'function') {
         await adapter.turnPoller.call(this, pre.cli, { sessionName: name }).catch(error => this.log(error));
       }
       return this.withHookLock(name, async () => {
@@ -2824,7 +2837,7 @@ class MachineService {
             await adapter.reconcileSessionOnStop.call(this, session, { lockHeld: true });
           }
           await leadInput.revisitPendingCandidates(this, session);
-          await leadInput.finalizeOnStop(this, session, { adapter });
+          await leadInput.finalizeOnStop(this, session, { adapter, stopConfirmed: true });
         }
         this.clearSubmitState(name);
         this.abortToolRuns(name);
