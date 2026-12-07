@@ -929,3 +929,45 @@ for (const first of ['Stop', 'scanner']) {
     });
   }
 }
+
+for (const role of ['lead', 'worker']) {
+  test(`a structured startup limit guards Continue before pasting a ${role}'s draft`, async () => {
+    const e = await setup();
+    try {
+      const { service, session } = e;
+      const account = path.join(e.root, 'account');
+      const folder = path.join(account, 'sessions');
+      fs.mkdirSync(folder, { recursive: true });
+      const file = path.join(folder, 'rollout-thread-1.jsonl');
+      const meta = { type: 'session_meta', payload: { id: 'thread-1', cwd: e.root } };
+      const quota = { type: 'event_msg', payload: { type: 'token_count',
+        rate_limits: { limit_id: 'codex', rate_limit_reached_type: 'rate_limit_reached' } }};
+      const marker = `[wc:role] Role: ${role}`;
+      fs.writeFileSync(file, JSON.stringify(meta) + '\n' + rowStarted('startup') + rowUser('startup', marker)
+        + JSON.stringify(quota) + '\n' + rowComplete('startup'));
+      Object.assign(session, {
+        role, account_dir: account, worktree: e.root, hook_transport: 'structured-stop',
+        startup_role_marker: marker, turn_active: true,
+      });
+      delete session.codex_thread_id;
+      delete session.source_transcript;
+      await service.spool('structured-hooks', { session: session.name, origin: { account: 'default-gpt', generation: 1 },
+        payload: { session_id: 'thread-1', turn_id: 'startup' } });
+      await service.pollStructuredHooks();
+      const prepared = session.managed_turn.prepared;
+      assert.equal(prepared.guarded, true);
+      const guard = { generation: prepared.generation, delivery_id: prepared.delivery_id };
+      const input = { text: 'Continue.', submit_id: 'first-resume', guard };
+      e.pane(DRAFT_PANE);
+      const blocked = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', input);
+      assert.deepEqual(blocked, { status: 409, body: { error: 'managed turn guard temporarily blocked' } });
+      assert.equal(e.calls.some(call => call.includes('paste-buffer')), false);
+      e.pane(IDLE_PANE);
+      const submitted = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', input);
+      assert.equal(submitted.body.ok, true);
+      const retry = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', input);
+      assert.equal(retry.body.duplicate, true);
+      assert.equal(e.calls.filter(call => call.includes('paste-buffer')).length, 1);
+    } finally { await e.close(); }
+  });
+}
