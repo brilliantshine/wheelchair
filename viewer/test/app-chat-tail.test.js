@@ -74,3 +74,37 @@ test('a delayed full generation cannot overwrite a newer transcript reset proof'
   assert.deepEqual(late.items.map((item) => item.text), ['Current reset history']);
   assert.equal(hub.transcripts.get('m/wc-reset-race-lead').gen, 'after');
 });
+
+test('overlapping proved tails apply a shared record once without reading the prefix again', async () => {
+  const { sessionChatItemsWithProof } = require('../app/chat.js');
+  const line = (text) => JSON.stringify({ type: 'user', origin: { kind: 'human' }, message: { content: text } }) + '\n';
+  const prefix = line('Original');
+  const first = line('Shared tail é');
+  const second = line('Only in the longer response');
+  const start = Buffer.byteLength(prefix);
+  const frame = (data, start) => ({ gen: 'g1', data, start, end: start + Buffer.byteLength(data) });
+  const calls = [];
+  let enter, release;
+  const ready = new Promise((resolve) => { enter = resolve; });
+  const gate = new Promise((resolve) => { release = resolve; });
+  const hub = { async call(_machine, route) {
+    calls.push(route);
+    if (calls.length === 1) return frame(prefix, 0);
+    if (calls.length === 2) { enter(); await gate; return frame(first + second, start); }
+    return frame(first, start);
+  } };
+  const thread = { id: 'tail-overlap', machine: 'm' };
+  const session = { name: 'wc-tail-overlap-lead', cli: 'claude', live: true };
+  await sessionChatItemsWithProof(hub, thread, session);
+  const delayed = sessionChatItemsWithProof(hub, thread, session);
+  await ready;
+  const quick = await sessionChatItemsWithProof(hub, thread, session);
+  release();
+  const extended = await delayed;
+  assert.equal(calls.length, 3);
+  assert.ok(calls.slice(1).every((call) => call.includes(`tail=1&offset=${start}`)));
+  assert.deepEqual(quick.items.map((item) => item.text), ['Original', 'Shared tail é']);
+  assert.deepEqual(extended.items.map((item) => item.text), ['Original', 'Shared tail é', 'Only in the longer response']);
+  assert.equal(hub.transcripts.get('m/wc-tail-overlap-lead').end, Buffer.byteLength(prefix + first + second));
+  assert.equal(extended.proved, true);
+});
