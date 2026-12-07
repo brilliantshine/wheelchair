@@ -808,9 +808,10 @@ async function recoverManagedTurn(hub, thread, target) {
 }
 
 async function deliver(hub, thread, target, { midTurn = false } = {}) {
-  if (!midTurn && target.managed_turn_guard) {
+  const maySettleLimit = target.managed_turn_guard || target.limit_resume !== undefined;
+  if (!midTurn && maySettleLimit) {
     await settleExpiredLimit(hub, thread, target, { deliver: false });
-  } else if (target.managed_turn_guard && await settleExpiredLimit(hub, thread, target, { deliver: false })) {
+  } else if (maySettleLimit && await settleExpiredLimit(hub, thread, target, { deliver: false })) {
     return deliver(hub, thread, target, { midTurn: false });
   }
   if (!canDeliver(hub, thread, target, midTurn)) return false;
@@ -1176,6 +1177,8 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   }
   const deliveryTargets = new Set();
   const type = payload.type;
+  const structured = payload.structured_stop === true;
+  recovered ||= structured && payload.recovered === true;
   const turnEnded = ['turn-ended', 'turn_ended', 'turn ended'].includes(type);
   const isTurnHook = ['turn-ended', 'turn_ended', 'turn ended', 'turn-failed', 'limit-hit'].includes(type);
   const alreadyAppliedSeq = needsRestartEndEvidence(target) && Number.isInteger(payload.turn_end_seq) && Array.isArray(target.applied_turn_end_seqs) && target.applied_turn_end_seqs.includes(payload.turn_end_seq);
@@ -1192,8 +1195,10 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     return { ok: true };
   }
   if (type === 'ready' && !target.switching && payload.pane_generation != null && target.pane_generation != null && payload.pane_generation < target.pane_generation) return { ok: true };
-  if (type === 'ready' && payload.hook_transport) target.hook_transport = payload.hook_transport;
-  const structured = payload.structured_stop === true;
+  if (type === 'ready') {
+    if (payload.hook_transport) target.hook_transport = payload.hook_transport;
+    else if (payload.pane_generation !== undefined && payload.pane_generation !== target.pane_generation) delete target.hook_transport;
+  }
   // The verifier sends only ordinary readings or its explicitly reached bucketless
   // compatibility reading. Do not publish other meters as ordinary placement data.
   if (structured && payload.reading && payload.reading.quota_bucket !== 'ordinary'
@@ -1253,7 +1258,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     }
   }
   const downgradeHandled = (!recovered || structured) && (!structured || !effectiveStaleTurnEnd) && !target.restart_hold && !endedRestartIdentity
-    && await leadRecovery.handleDowngradeEvent(hub, thread, target, { ...payload, recovered: recovered || payload.recovered === true }, receivedAt);
+    && await leadRecovery.handleDowngradeEvent(hub, thread, target, structured ? { ...payload, recovered } : payload, receivedAt);
   const limit = structured ? payload.reading?.limited_until : type === 'limit-hit' ? payload.limited_until : payload.reading?.limited_until;
   const limitEnded = structured ? Boolean(limit) : type === 'limit-hit' || Boolean(limit);
   if (downgradeHandled || target.recovery) {
@@ -1291,7 +1296,10 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       target.turn_ended_at = new Date().toISOString();
     }
   } else if (limitEnded && limit && Date.parse(limit) <= Date.now()) {
-    if (!structured || !effectiveStaleTurnEnd) delete target.limited_until;
+    if (!structured || !effectiveStaleTurnEnd) {
+      delete target.limited_until;
+      if (structured) delete target.limit_resume;
+    }
     if (!effectiveStaleTurnEnd) {
       endTurn(target, new Date().toISOString());
       target.turn_ended = true;
@@ -1305,7 +1313,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       target.turn_ended = true;
       target.turn_ended_at = new Date().toISOString();
     }
-    if (!stalePaneEvent && !effectiveStaleTurnEnd) {
+    if (!stalePaneEvent && (!structured || !effectiveStaleTurnEnd)) {
       if (target.started_by) {
         const starter = await enqueue(hub, thread, resolveLeadRecipient(thread, target.started_by), `[wc:from app] your session ${target.name}'s turn failed: ${payload.error}`, 'app', false, { save: false, deliver: false });
         deliveryTargets.add(starter.name);
@@ -1322,8 +1330,13 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     }
   }
   if (type === 'ready' && !endedRestartIdentity) {
+    const releaseCompletedLimit = Boolean(target.switching && target.limit_resume === false);
+    if (releaseCompletedLimit) {
+      delete target.limited_until;
+      delete target.limit_resume;
+    }
     if (target.switching && (target.switching.protected || target.recovery?.attempt?.id === target.switching.id)) {
-      await leadRecovery.reconcileReady(hub, thread, target, payload, { applyProjectTools, enqueue });
+      await leadRecovery.reconcileReady(hub, thread, target, payload, { applyProjectTools, enqueue, suppressCarryOn: releaseCompletedLimit });
     } else {
       applyProjectTools(thread, payload);
       if (target.switching) {
@@ -1343,7 +1356,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
         };
         if (leadRecovery.isProtectedLead(target)) target.last_switch = ls;
         if (target.switching.downgrade_evidence && !ls.confirmed && leadRecovery.isProtectedLead(target)) {
-          ls.needs_carry_on = true;
+          if (!releaseCompletedLimit) ls.needs_carry_on = true;
           await leadRecovery.beginHold(hub, thread, target, {
             source: null,
             since: receivedAt,
@@ -1354,7 +1367,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
           });
           delete target.switching;
         } else {
-          await enqueue(hub, thread, target.name, CARRY_ON, 'app', true, { save: false, deliver: false });
+          if (!releaseCompletedLimit) await enqueue(hub, thread, target.name, CARRY_ON, 'app', true, { save: false, deliver: false });
           delete target.switching;
         }
       }
@@ -1369,7 +1382,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       target.turn_ended = true;
       target.turn_ended_at = new Date().toISOString();
     }
-    if (!stalePaneEvent) {
+    if (!stalePaneEvent && (!structured || !effectiveStaleTurnEnd)) {
       target.context_tokens = Number.isInteger(payload.context_tokens) ? payload.context_tokens : null;
       for (const key of ['cli_session_id', 'codex_thread_id', 'agy_conversation_id']) if (payload[key]) target[key] = payload[key];
       if (target.role === 'lead' && !endedRestartIdentity && !effectiveStaleTurnEnd) {
@@ -1379,6 +1392,8 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
           if (card.session ? card.session === target.name : isCurrentLiveLead) card.answered = true;
         }
       }
+    }
+    if (structured || !stalePaneEvent) {
       const reportTarget = payload.interrupted || (!structured && (limitEnded || Date.parse(target.limited_until) > Date.now())) ? null : await deliverReport(hub, thread, target, payload);
       if (reportTarget) deliveryTargets.add(reportTarget.name);
     }
@@ -1404,7 +1419,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   }
   // Claude says when it asks for permission but not when the prompt goes; a turn that ends
   // means the prompt was answered, so it clears the hold and the card too.
-  if (['ready', 'prompt-cleared', 'permission-cleared'].includes(type) || (turnEnded && !effectiveStaleTurnEnd && target.permission_open)) {
+  if (['ready', 'prompt-cleared', 'permission-cleared'].includes(type) || (turnEnded && (!structured || !effectiveStaleTurnEnd) && target.permission_open)) {
     target.permission_open = false;
     if (target.needs_open) {
       target.needs_open = false;
@@ -1459,7 +1474,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     delete target.managed_turn_generation;
     delete target.managed_turn_retry_generation;
     if (structured && isValidGeneration(payload.generation)) target.handled_managed_generations = [...(target.handled_managed_generations || []).filter(g => g !== payload.generation), payload.generation].slice(-20);
-    if (recovered) {
+    if (recovered || (structured && payload.guarded === true)) {
       if (turnEnded && isValidGeneration(payload.generation) && typeof payload.delivery_id === 'string') {
         target.managed_turn_guard = { generation: payload.generation, delivery_id: payload.delivery_id };
       }
@@ -1671,7 +1686,7 @@ function needsQueueRetry(thread) {
   if (!thread || thread.archived || !Array.isArray(thread.sessions)) return false;
   return thread.sessions.some((target) => {
     if (!target || target.restart_hold) return false;
-    if (target.live && (target.recovery || target.pending_submit_reconcile)) return true;
+    if (target.live && (target.recovery || target.pending_submit_reconcile || target.limit_resume === true)) return true;
     if (target.managed_turn_guard) return true;
     if (target.live && target.turn_ended === false && isValidGeneration(target.managed_turn_generation)
       && target.managed_turn_retry_generation === target.managed_turn_generation) return true;
@@ -1882,7 +1897,7 @@ async function retryQueues(hub) {
               await hub.save(thread);
             }
           }
-          if (target.managed_turn_guard) await settleExpiredLimit(hub, thread, target, { deliver: false });
+          if (target.managed_turn_guard || target.limit_resume !== undefined) await settleExpiredLimit(hub, thread, target, { deliver: false });
           if (canRecover(hub, thread, target)) await recoverManagedTurn(hub, thread, target);
           if (canDeliver(hub, thread, target)) await deliver(hub, thread, target);
         }
