@@ -229,6 +229,8 @@ persistence reads. Added the corresponding regression scenarios.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | blocking | List-triggered updates can retain full current and previous bodies while they wait for the settings lock (views.js:40–52,163–167, state.js:337–359). | upheld | Pending a bound on list-triggered writes across the entire read and save lifetime. |
+| Intent | minor | The overlapping full-scan regression allows just one external change case (Spec 4). | upheld | Pending explicit addition, edit, and deletion cases. |
 
 ## Prior Work
 
