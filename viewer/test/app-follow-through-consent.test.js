@@ -181,6 +181,33 @@ test('a fix is not proved by a Done card posted for other work', () => run([reco
   assert.equal((await f.records()).r1.outcome, 'done');
 }));
 
+
+test('shared starting PR heads require linked Done evidence and cannot settle both decisions', () => run([record('r1'), record('r2')], async (f) => {
+  for (const id of ['r1', 'r2']) await f.post({ kind: 'disposition', id, outcome: 'working', action: 'fix' });
+  await f.pr('OPEN', NEW);
+  for (const id of ['r1', 'r2']) await assert.rejects(f.post({ kind: 'disposition', id, outcome: 'done', head: NEW }), /decision-linked Done/);
+  await push(f, { id: 'done-2', kind: 'done', head: NEW });
+  let thread = structuredClone(await f.read());
+  consent.prepareWorkflowCard(thread, thread.sessions[1], { kind: 'done', ...decision('r1') })({ id: 'done-2' });
+  await f.hub.save(thread);
+  await f.post({ kind: 'disposition', id: 'r1', outcome: 'done', card: 'done-2' });
+  await push(f, { id: 'done-3', kind: 'done', head: NEW });
+  thread = structuredClone(await f.read());
+  consent.prepareWorkflowCard(thread, thread.sessions[1], { kind: 'done', ...decision('r2') })({ id: 'done-3' });
+  await f.hub.save(thread);
+  await assert.rejects(f.post({ kind: 'disposition', id: 'r2', outcome: 'done', card: 'done-3' }), /already belongs/);
+}));
+
+test('a head claimed by a prior decision cannot be reused by a later fix', () => run([record('r1'), record('r2')], async (f) => {
+  await f.post({ kind: 'disposition', id: 'r1', outcome: 'working', action: 'fix' });
+  await f.pr('OPEN', NEW);
+  await f.post({ kind: 'disposition', id: 'r1', outcome: 'done', head: NEW });
+  await f.pr('OPEN', OLD);
+  await f.post({ kind: 'disposition', id: 'r2', outcome: 'working', action: 'fix' });
+  await f.pr('OPEN', NEW);
+  await assert.rejects(f.post({ kind: 'disposition', id: 'r2', outcome: 'done', head: NEW }), /decision-linked Done/);
+}));
+
 test('a typed resolve takes only the exact receipt of an open chat reply', () => run([
   record('r1'), record('pressed', { kind: 'card' }), record('first', { kind: 'first' }),
   record('over', { state: 'settled', outcome: 'stopped' }), record('busy'), record('moved', { awaiting_recovery: true, proof: undefined }),
@@ -211,7 +238,7 @@ test('a record handed to a replacement lead has no effect without a fresh receip
   assert.equal((await f.records()).r1.outcome, 'stopped');
 }));
 
-test('only a bare go-ahead is tied to the open offer', () => run([record('r1')], async (f) => {
+test('affirmative and referential replies are tied to the open offer', () => run([record('r1', { text: 'The total looks wrong' })], async (f) => {
   const card = await f.post(question('r1'));
   const thread = await f.read();
   const tied = (text, source = 'user', from = thread) => {
@@ -219,8 +246,8 @@ test('only a bare go-ahead is tied to the open offer', () => run([record('r1')],
     consent.associate(from, from.sessions[1], entry);
     return entry.follow?.answers;
   };
-  for (const text of ['yes', 'Yes, please fix it.', 'go ahead!', "let's do it", 'Fix it', '[wc:assistant] ok do it']) assert.equal(tied(text), card.id, text);
-  for (const text of ['yes, rename the page too', 'fix the header', 'leave it', 'why?', 'no', 'what would it change']) assert.equal(tied(text), undefined, text);
+  for (const text of ['yes', 'Yes, please fix it.', 'go ahead!', "let's do it", 'Fix it', '[wc:assistant] ok do it', 'Yes, please fix the total you just asked me about', 'Please fix what you just asked about', 'Maybe fix it?', 'Fix the total', 'yes, rename the page too']) assert.equal(tied(text), card.id, text);
+  for (const text of ['fix the header', 'leave it', 'why?', 'no', 'what would it change']) assert.equal(tied(text), undefined, text);
   assert.equal(tied('yes', 'card'), undefined);
   const closed = structuredClone(thread);
   closed.cards.find((item) => item.id === card.id).answered = true;
@@ -360,9 +387,9 @@ async function offered(f) {
 
 test('Leave it that wins over a queued go-ahead holds even when the lead skips resolve', () => live(async (f) => {
   const { lead, press, act } = await offered(f);
-  await f.say('yes go ahead');
+  await f.say('Yes, please fix the total you just asked me about');
   assert.equal((await press('Leave it')).status, 202);
-  const typed = await f.deliver(lead, 'yes go ahead');
+  const typed = await f.deliver(lead, 'Yes, please fix the total you just asked me about');
   assert.equal(followThrough.find(await f.read(), typed.id).kind, 'chat');
   const bypass = await act(typed);
   assert.equal(bypass.status, 422);
@@ -373,8 +400,8 @@ test('Leave it that wins over a queued go-ahead holds even when the lead skips r
 
 test('a go-ahead needs its accepted resolve, which then beats a later press', () => live(async (f) => {
   const { lead, asked, press, act } = await offered(f);
-  await f.say('yes fix it');
-  const typed = await f.deliver(lead, 'yes fix it');
+  await f.say('Yes, please fix the total you just asked me about');
+  const typed = await f.deliver(lead, 'Yes, please fix the total you just asked me about');
   assert.match(f.submits(lead).find((item) => item.includes(typed.proof)), /"decision": \{"record": id, "proof"\}/);
   const early = await act(typed);
   assert.equal(early.status, 422);
