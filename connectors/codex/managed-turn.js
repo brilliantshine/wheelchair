@@ -160,7 +160,7 @@ function processCodexRow(scan, row, textDigest, key, usageFrom, preserveAbort) {
 function advanceManagedScan(scan, textDigest, key, options = {}) {
   const budgetBytes = Number.isInteger(options.budgetBytes) && options.budgetBytes > 0 ? options.budgetBytes : DEFAULT_SCAN_BUDGET_BYTES;
   const maxRecordBytes = Number.isInteger(options.maxRecordBytes) && options.maxRecordBytes > 0 ? options.maxRecordBytes : DEFAULT_MAX_RECORD_BYTES;
-  if (!scan || scan.status === 'declined' || scan.superseded || scan.matched_aborted) {
+  if (!scan || scan.status === 'declined' || scan.superseded || (scan.matched_aborted && !options.preserveAbort)) {
     if (scan) scanCarry.delete(scan);
     return { caughtUp: false };
   }
@@ -236,7 +236,7 @@ function advanceManagedScan(scan, textDigest, key, options = {}) {
         scan.scan_offset += lineLen;
         scan.scanned_in_line = 0;
         pos = nl + 1;
-        if (scan.status === 'declined' || scan.superseded || scan.matched_aborted) {
+        if (scan.status === 'declined' || scan.superseded || (scan.matched_aborted && !options.preserveAbort)) {
           scanCarry.delete(scan);
           return { caughtUp: false };
         }
