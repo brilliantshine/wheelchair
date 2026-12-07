@@ -152,7 +152,7 @@ Intent review complete with no findings. Mechanics review complete.
 | T3 | Explain how to find and save the private entry address | Private credentials guide and index, admin guide, lead guidance, original plan note | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker-2 | Protocol rules and Markdown checks | done |
 
 | T4 | Keep the private entry controls current and match the approved card appearance (tricky) | Thread page script and styles and the scoped theme hook | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker-5 | Both browsers and the deadline redraw probe | in_progress |
-| T5 | Stabilize the two-tab check and update the private entry instructions (tricky) | Private card browser spec and lead card guidance | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker-4 | Both browsers and protocol rules | in_progress |
+| T5 | Stabilize the two-tab check and update the private entry instructions (tricky) | Private card browser spec and lead card guidance | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker-4 | Both browsers and protocol rules | done |
 
 ## Log
 
@@ -170,3 +170,7 @@ Intent review complete with no findings. Mechanics review complete.
 - 2026-12-06 — T1 accepted (band: self): inspected both renderers and current-card and storage checks, captured all four isolated screens, and reran the private card, delivery and name-guard checks and the integrated browser spec.
 - 2026-12-06 — Choice: T2, fixtures: keep the original no-machine fallback checks, check the assembled feature in an isolated source tree, and use the app's light theme for the comparison captures.
 - 2026-12-06 — T2 accepted (band: self): reviewed the browser assertions for stale actions and request boundaries, added an explicit historical cut-off case and matching edit-form capture, and reran all 34 browser tests across Chromium and Firefox.
+
+- 2026-12-06 — Choice: T5, two-tab fixture: wait for the new stored value in the other tab and press Enter on the focused stale form buttons.
+- 2026-12-06 — Choice: T5, card guidance: retain the paragraph's line count for existing guide citations.
+- 2026-12-06 — T5 accepted (band: self): reviewed fixture stability and canonical card guidance. The browser spec passed 34 tests, and I reran five Firefox repetitions and all 59 protocol rule tests.
