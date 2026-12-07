@@ -10,6 +10,8 @@ created: 2026-12-06
 
 ## Open Questions
 
+Overlap with 270b86cb6061 (Durable lead message delivery): Both plans touch managed Codex completion evidence in the rollout connector and machine recovery. Decide whether this plan keeps the reported scanner repair or leaves it out for a later follow-up.
+
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
