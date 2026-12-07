@@ -1390,16 +1390,18 @@ test('submit IDs survive a failed delivery and differ for the next message', asy
     const name = encodeURIComponent(lead.name);
     const managedPath = `/v1/managed-turns/${name}/submit`;
     const legacyPath = `/v1/sessions/${name}/submit`;
+    let failLegacy = true;
     hub.call = async (...args) => {
       if (args[2] === 'POST') calls.push(args);
       if (args[1] === managedPath) throw Object.assign(new Error('not found'), { status: 404 });
+      if (args[1] === legacyPath && failLegacy) throw Object.assign(new Error('tmux buffer failed'), { status: 409 });
       return call(...args);
     };
-    context.machine.submitOk = false;
     assert.equal(await hub.deliver(stored, lead.name), false);
     stored = await hub.thread(made.id);
     assert.equal(stored.sessions[0].queue[0].submit_id, calls[0][3].submit_id);
-    context.machine.submitOk = true;
+    assert.equal(stored.sessions[0].queue[0]._lead_input?.state, 'no_effect');
+    failLegacy = false;
     assert.equal(await hub.deliver(stored, lead.name), true);
     await hub.event({ thread_id: made.id, session: lead.name, type: 'turn-ended' });
     stored = await hub.thread(made.id);

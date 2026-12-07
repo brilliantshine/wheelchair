@@ -2174,6 +2174,7 @@ test('R3-C: pinned legacy retry reuses saved payload, backfills _managed_retry, 
           session: h.leadName,
           kind: 'user',
           intent: 'ordinary',
+          state: 'no_effect',
           text: 'Raw prompt\n\n[wc:style]\nThis replaces any earlier writing style.\nInitial style',
           style_version: 1,
           entry_id: 'q-legacy-retry-exact',
@@ -2217,6 +2218,7 @@ test('R3-C: pinned legacy retry reuses saved payload, backfills _managed_retry, 
           session: h.leadName,
           kind: 'user',
           intent: 'ordinary',
+          state: 'no_effect',
           entry_id: 'q-legacy-backfill',
           reserved_at: new Date().toISOString(),
         },
@@ -2224,7 +2226,6 @@ test('R3-C: pinned legacy retry reuses saved payload, backfills _managed_retry, 
           session: h.leadName,
           text: 'Backfill prompt\n\n[wc:style]\nThis replaces any earlier writing style.\nInitial style',
           style_version: 1,
-          ambiguous: true,
         },
         at: new Date().toISOString(),
       };
@@ -2484,4 +2485,305 @@ test('confirmed stopped legacy hold retires without clearing unresolved delivery
   assert.ok(lead.active_turns.turn);
   assert.ok(lead.active_completion_hold);
   assert.equal(leadInput.hasUnresolvedDelivery(thread), true);
+});
+
+test('R4-A: lost legacy reply + Hub restart + machine upgrade + GET 404 holds with zero duplicate POSTs, then settles once on positive lookup', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 5000 });
+  try {
+    h.machineState.dropNextSubmitReply = true;
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(t, h.leadName, 'Legacy acceptance lost during restart', 'user');
+    });
+
+    assert.equal(h.machineState.legacySubmits.length, 1);
+    assert.equal(h.machineState.terminalWrites.length, 1);
+    const first = h.machineState.legacySubmits[0];
+    const afterLost = await h.hub.thread(h.threadId);
+    const pinned = afterLost.sessions[0].queue[0];
+    assert.equal(pinned._lead_input?.protocol, 'legacy');
+    assert.equal(pinned._lead_input?.state, 'possible_dispatch');
+    assert.equal(h.machineState.legacySubmitStates.has(first.body.submit_id), false, 'older machine has no durable acceptance record after restart');
+
+    // Upgrade machine and restart Hub; GET /v1/sessions/:name/submit/:id returns 404.
+    h.machineState.supportsEnrolledInput = true;
+    await h.restartHub();
+    await h.hub.retryQueues();
+
+    let afterRetry = await h.hub.thread(h.threadId);
+    assert.equal(h.machineState.legacySubmits.length, 1, 'no duplicate legacy POST after Hub restart + upgrade + 404');
+    assert.equal(h.machineState.terminalWrites.length, 1, 'no second terminal write after 404');
+    assert.equal(afterRetry.sessions[0].queue.length, 1, 'pinned legacy entry remains queued on unknown');
+    assert.equal(afterRetry.sessions[0].queue[0].submit_id, first.body.submit_id);
+    assert.equal((afterRetry.sent || []).length, 0, 'no sent row on unknown');
+
+    // Positive fallback evidence settles exact saved text/style_version/recipient/ID into one durable sent row.
+    await h.hub.state.updateSettings((s) => ({
+      ...s,
+      style_version: 2,
+      style: { length: 'thorough', lists: 'when-helpful', terms: 'build-up', never_say: [], text: 'Updated style v2' },
+    }));
+    h.machineState.legacySubmitStates.set(first.body.submit_id, { id: first.body.submit_id, state: 'done' });
+    await h.hub.retryQueues();
+
+    afterRetry = await h.hub.thread(h.threadId);
+    assert.equal(h.machineState.legacySubmits.length, 1, 'still zero duplicate POSTs after positive lookup');
+    assert.equal(afterRetry.sessions[0].queue.length, 0, 'queue settled on positive lookup');
+    assert.equal(afterRetry.sent.length, 1, 'exactly one durable sent row');
+    assert.equal(afterRetry.sent[0].to, h.leadName);
+    assert.equal(afterRetry.sent[0].submit_id, first.body.submit_id);
+    assert.equal(afterRetry.sent[0].queue_id, pinned.id);
+    assert.equal(afterRetry.sent[0].text, first.body.text);
+    assert.equal(afterRetry.sessions[0].style_version, 1);
+  } finally {
+    await h.close();
+  }
+});
+
+test('R4-A: legacy pre-effect no_effect permits retry while bare 5xx, transport error, and ambiguous 409 hold in possible_dispatch', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 5000 });
+  try {
+    const sessionsMod = require('../app/sessions.js');
+
+    // 1. Definite pre-effect 409 ('tmux buffer failed') sets state='no_effect' and allows retry with same submit_id & saved text/style.
+    const origCall = h.hub.client.call.bind(h.hub.client);
+    let mode = 'tmux_buffer_failed';
+    h.hub.client.call = async (machine, route, method, body, timeout) => {
+      if (method === 'POST' && route.endsWith('/submit')) {
+        if (mode === 'tmux_buffer_failed') {
+          const err = new Error('tmux buffer failed');
+          err.status = 409;
+          throw err;
+        }
+        if (mode === 'bare_503') {
+          const err = new Error('temporarily unavailable');
+          err.status = 503;
+          throw err;
+        }
+        if (mode === 'tmux_submit_failed') {
+          const err = new Error('tmux submit failed');
+          err.status = 409;
+          throw err;
+        }
+      }
+      return origCall(machine, route, method, body, timeout);
+    };
+
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(t, h.leadName, 'Pre-effect retryable prompt', 'user');
+    });
+    let t = await h.hub.thread(h.threadId);
+    assert.equal(t.sessions[0].queue.length, 1);
+    const firstSubmitId = t.sessions[0].queue[0].submit_id;
+    assert.ok(firstSubmitId);
+    assert.equal(t.sessions[0].queue[0]._lead_input?.state, 'no_effect');
+
+    mode = 'pass';
+    await h.hub.retryQueues();
+    t = await h.hub.thread(h.threadId);
+    assert.equal(t.sessions[0].queue.length, 0, 'provable no_effect retried and delivered');
+    assert.equal(t.sent.length, 1);
+    assert.equal(t.sent[0].submit_id, firstSubmitId, 'retry reused original submit_id');
+
+    await h.hub.event({ thread_id: h.threadId, session: h.leadName, type: 'turn-ended', delivery_id: 'del-r4a-1' });
+
+    // 2. Bare 503 holds in possible_dispatch and refuses retry.
+    mode = 'bare_503';
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(cur, h.leadName, 'Ambiguous 503 prompt', 'user');
+    });
+    t = await h.hub.thread(h.threadId);
+    assert.equal(t.sessions[0].queue[0]._lead_input?.state, 'possible_dispatch');
+    mode = 'pass';
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      assert.equal(await sessionsMod.deliver(h.hub, cur, cur.sessions[0]), false, 'bare 503 holds in possible_dispatch');
+    });
+    assert.equal(h.machineState.legacySubmits.length, 1, 'no second POST after bare 503');
+
+    // Clear for next case
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      cur.sessions[0].queue = [];
+      cur.queues[h.leadName] = [];
+      await h.hub.save(cur);
+    });
+
+    // 3. Ambiguous 409 ('tmux submit failed', which can occur after paste-buffer) holds in possible_dispatch.
+    mode = 'tmux_submit_failed';
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(cur, h.leadName, 'Ambiguous tmux submit failed prompt', 'user');
+    });
+    t = await h.hub.thread(h.threadId);
+    assert.equal(t.sessions[0].queue[0]._lead_input?.state, 'possible_dispatch');
+    mode = 'pass';
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      assert.equal(await sessionsMod.deliver(h.hub, cur, cur.sessions[0]), false, 'tmux submit failed holds in possible_dispatch');
+    });
+    assert.equal(h.machineState.legacySubmits.length, 1, 'still no second POST after ambiguous 409');
+  } finally {
+    await h.close();
+  }
+});
+
+test('R4-A: physical gate with real MachineService restart across upgrade preserves single paste-buffer and Enter', { timeout: 20000 }, async () => {
+  const { MachineService } = require('../../machine/service.js');
+  const root = makeTempSync('r4a-physical-');
+  const machineStateDir = path.join(root, 'machine-state');
+  const hubStateDir = path.join(root, 'hub-state');
+  const repoDir = path.join(root, 'repo');
+  fs.mkdirSync(machineStateDir, { recursive: true });
+  fs.mkdirSync(hubStateDir, { recursive: true });
+  fs.mkdirSync(repoDir, { recursive: true });
+  initRepo(repoDir);
+
+  const threadId = 'r4a-physical-thread';
+  const leadName = 'wc-r4a-physical-lead';
+  const tmuxActions = [];
+  let dropNextSubmitReply = false;
+  let supportsLeadInput = false;
+
+  const startMachine = async (sessions) => {
+    const service = new MachineService({ stateDir: machineStateDir, pasteSettleMs: 0 });
+    service.sessions = sessions;
+    service.tmux = (args) => {
+      tmuxActions.push(args);
+      return { ok: true, out: '', err: '' };
+    };
+    service.liveTmux = () => new Set([leadName]);
+    const port = await freePort();
+    const server = http.createServer(async (req, res) => {
+      const url = new URL(req.url, `http://127.0.0.1:${port}`);
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const raw = Buffer.concat(chunks).toString('utf8');
+      const body = raw ? JSON.parse(raw) : {};
+      if (!supportsLeadInput && url.pathname.startsWith('/v1/lead-input/')) {
+        res.writeHead(404, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ error: 'not found' }));
+      }
+      if (req.method === 'POST' && url.pathname === `/v1/sessions/${encodeURIComponent(leadName)}/submit`) {
+        try {
+          const result = await service.submit(leadName, String(body.text || ''), {
+            submitId: body.submit_id,
+            midTurn: body.mid_turn === true,
+            restartContext: body.restart_context === true,
+          });
+          if (dropNextSubmitReply) {
+            dropNextSubmitReply = false;
+            return res.socket.destroy();
+          }
+          res.writeHead(200, { 'content-type': 'application/json' });
+          return res.end(JSON.stringify(result));
+        } catch (err) {
+          res.writeHead(err.status || 500, { 'content-type': 'application/json' });
+          return res.end(JSON.stringify({ error: err.message }));
+        }
+      }
+      if (req.method === 'GET' && url.pathname.startsWith(`/v1/sessions/${encodeURIComponent(leadName)}/submit/`)) {
+        const subId = decodeURIComponent(url.pathname.split('/').pop());
+        const st = service.acceptedSubmits?.get(leadName)?.get(subId);
+        if (!st) {
+          res.writeHead(404, { 'content-type': 'application/json' });
+          return res.end(JSON.stringify({ error: 'not found' }));
+        }
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ submission: { id: subId, state: 'done' } }));
+      }
+      res.writeHead(404, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'not found' }));
+    });
+    await new Promise((r) => server.listen(port, '127.0.0.1', r));
+    return { service, server, port };
+  };
+
+  let machine = await startMachine({
+    [leadName]: {
+      name: leadName,
+      role: 'lead',
+      status: 'ready',
+      provider: 'claude',
+      account: 'default-claude',
+      cli: 'claude',
+      thread_id: threadId,
+    },
+  });
+  let hub = new Hub({ stateDir: hubStateDir, queueRetryInterval: 5000 });
+  try {
+    await fsp.writeFile(
+      path.join(hubStateDir, 'machines.json'),
+      JSON.stringify({
+        hub: { name: 'hub', address: '127.0.0.1', port: machine.port, secret: 'test-secret' },
+      }, null, 2),
+    );
+    await fsp.writeFile(
+      path.join(hubStateDir, 'settings.json'),
+      JSON.stringify({
+        default_cli: 'claude',
+        style_version: 1,
+        style: { length: 'short', lists: 'when-helpful', terms: 'build-up', never_say: [], text: 'Initial style' },
+        accounts: {
+          claude: [{ id: 'default-claude', label: 'Default' }],
+        },
+        projects: [{ machine: 'hub', path: repoDir, approved: true }],
+      }, null, 2),
+    );
+    await hub.save({
+      id: threadId,
+      machine: 'hub',
+      repo: repoDir,
+      branch: 'main',
+      sessions: [{
+        name: leadName,
+        role: 'lead',
+        cli: 'claude',
+        provider: 'claude',
+        account: 'default-claude',
+        live: true,
+        ready: true,
+        turn_ended: true,
+        queue: [],
+      }],
+      queues: { [leadName]: [] },
+      sent: [],
+      cards: [],
+    });
+
+    dropNextSubmitReply = true;
+    await hub.withThread(threadId, async () => {
+      const t = await hub.thread(threadId);
+      await hub.enqueue(t, leadName, 'Physical gate legacy prompt', 'user');
+    });
+
+    assert.equal(tmuxActions.filter((a) => a[0] === 'paste-buffer').length, 1);
+    assert.equal(tmuxActions.filter((a) => a[0] === 'send-keys' && a.at(-1) === 'Enter').length, 1);
+
+    // Simulate machine upgrade/restart (process-local acceptedSubmits gone) + Hub restart.
+    await new Promise((r) => machine.server.close(r));
+    hub.close();
+    const savedSessions = JSON.parse(fs.readFileSync(path.join(machineStateDir, 'sessions.json'), 'utf8'));
+    supportsLeadInput = true;
+    machine = await startMachine(savedSessions);
+    await fsp.writeFile(
+      path.join(hubStateDir, 'machines.json'),
+      JSON.stringify({
+        hub: { name: 'hub', address: '127.0.0.1', port: machine.port, secret: 'test-secret' },
+      }, null, 2),
+    );
+    hub = new Hub({ stateDir: hubStateDir, queueRetryInterval: 5000 });
+
+    await hub.retryQueues();
+    const after = await hub.thread(threadId);
+    assert.equal(tmuxActions.filter((a) => a[0] === 'paste-buffer').length, 1, 'no second paste-buffer after restart/upgrade + 404');
+    assert.equal(tmuxActions.filter((a) => a[0] === 'send-keys' && a.at(-1) === 'Enter').length, 1, 'no second Enter after restart/upgrade + 404');
+    assert.equal(after.sessions[0].queue.length, 1);
+    assert.equal((after.sent || []).length, 0);
+  } finally {
+    hub.close();
+    await new Promise((r) => machine.server.close(r));
+  }
 });
