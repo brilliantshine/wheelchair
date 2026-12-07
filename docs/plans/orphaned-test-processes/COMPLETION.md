@@ -9,6 +9,9 @@ verified-by:
   - round: 2
     lane: gpt-6.2-sol
     checks: gemini-4-hydrogen
+  - round: 3
+    lane: gpt-6.2-sol
+    checks: gemini-4-hydrogen
 ---
 
 # Stop orphaned test processes
@@ -127,3 +130,10 @@ The second verifier checked `f4b47124a4bdece816cf92f9f522361faa62c319`. All nine
 The anchor now publishes readiness after setting TERM to be ignored. The watchdog retains the live identity through the forced cleanup, and proceeds immediately if only the anchor remains. It waits for actual group cessation after KILL.
 
 Four isolated probes covered a suite or detached launcher on Linux with a filtered child environment and on the forced-`ps` backend with inherited environment. Every baseline probe returned 143 while its child remained live. After the fix, every probe returned 143 in 460–678 ms with its child gone and no cleanup error. The repeat passed 74 runner tests, 14 run-dir tests, and both real browser cancellation variants.
+
+
+## Remediation round 3
+
+The third independent check on `d523e8c1bb391fa47931f84d3f562111685b0c4c` confirmed the previous repairs, including 16 late-child probes and four quick clean exits. It identified a separate filtered-fork gap, a Unix socket path length failure under deep fixture state and three outdated verification pointers. See [REMEDIATION-3.md](REMEDIATION-3.md).
+
+The fork wrapper passes the specific supervision preload and registry through a filtered environment while preserving caller options. Both Linux and forced-`ps` probes confirmed a recorded group before the payload and no live descendant after exit 0. The Stop fixture places its socket in a private short run-dir base with a bounded cleanup command. The starter reran the supervised ownership and Stop subset under a deliberately deep private TMPDIR, with 49 tests passing. The three setup pointers now locate the port, cache and state flags in the shared helper.
