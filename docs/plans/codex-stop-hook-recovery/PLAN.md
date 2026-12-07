@@ -136,6 +136,8 @@ Update the Codex recovery entry in `docs/guide/threads.md` and its link in `docs
 
 ### Round 5 — 2026-12-06
 
+**Lanes:** Intent, Gemini / gemini-4-neon. Mechanics, GPT / gpt-6.2-sol. Cross-family: yes.
+
 **Changed since the previous round:** Independent relay with the same durable completion identity, retained guarded-submit evidence, original-time limit expiry and report admission based on the originating turn.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
