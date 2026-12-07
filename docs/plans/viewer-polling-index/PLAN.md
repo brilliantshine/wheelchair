@@ -259,6 +259,8 @@ read peaks across routes, and require all three external-change cases for full s
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | blocking | Four tasks awaiting busy thread locks can fill update slots before they load anything, delaying work on idle threads (hub.js:226–240, views.js:170–179). | upheld | Pending admission after entry to the per-thread lock and a held-lock test. |
+| Intent | minor | The combined peak test does not guarantee demand exceeds the read limit (Spec 4). | upheld | Pending a test gate that makes more than eight reads eligible. |
 
 ## Prior Work
 
