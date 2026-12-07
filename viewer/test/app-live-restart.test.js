@@ -124,6 +124,16 @@ async function makeFixture({ codeVersion = 'commit-1', liveRestartCap = 1, accou
         return { state: 'retired' };
       }
     }
+    if (route.startsWith('/v1/lead-input/')) {
+      if (machine.leadInputHandler) return machine.leadInputHandler(route, method, body);
+      const err = new Error('lead input unsupported');
+      err.status = 501;
+      throw err;
+    }
+    const submitStatusMatch = method === 'GET' && route.match(/^\/v1\/sessions\/([^/]+)\/submit\/([^/]+)$/);
+    if (submitStatusMatch && machine.submitLookupHandler) {
+      return machine.submitLookupHandler(decodeURIComponent(submitStatusMatch[1]), decodeURIComponent(submitStatusMatch[2]), route);
+    }
     if (route.endsWith('/submit') && method === 'POST') {
       return machine.submitHandler ? machine.submitHandler(route, body) : { ok: true };
     }
@@ -1078,30 +1088,64 @@ test('stopped retry, restart_context submit reconciliation, take-back, send-now,
     }
   }
 
-  // Stop manually and test stopped retry + restart_context receipt with turn_end_seq (no turn_ended boolean!)
+  // Stop manually and test stopped retry + original legacy lookup gating + restart_context sequence
   await hub.withThread('t-priv', async () => {
     const cur = await hub.thread('t-priv');
     cur.sessions[0].live = false;
     cur.sessions[0].status = 'stopped';
     delete cur.sessions[0].restart_hold;
     delete cur._live_restart;
+    cur.sessions[0].queue.push({ id: 'u-next', text: 'remaining unsent msg', source: 'user', at: '2026-01-01T00:00:03Z' });
+    cur.queues['wc-t1-lead'] = cur.sessions[0].queue;
     await hub.save(cur);
   });
 
-  machine.submitHandler = (_route, body) => {
+  let lookupState = 'unknown';
+  const lookupCalls = [];
+  machine.submitLookupHandler = (sessionName, submitId) => {
+    lookupCalls.push({ sessionName, submitId, state: lookupState });
+    return { submission: { id: submitId, state: lookupState } };
+  };
+  const submitCalls = [];
+  machine.submitHandler = (route, body) => {
+    submitCalls.push({ route, body: structuredClone(body) });
     if (body.restart_context) return { ok: true, turn_start_seq: 0, turn_end_seq: 1 };
     return { ok: true };
   };
   const stoppedRetry = await api(hub, 'POST', '/threads/t-priv/restart', {});
   assert.equal(stoppedRetry.status, 201);
+  // While original legacy submit lookup is unknown, u-sent stays on original and replacement holds without POST.
+  await require('../app/sessions.js').retryQueues(hub);
+  assert.ok(lookupCalls.some((c) => c.sessionName === 'wc-t1-lead' && c.submitId === 'sub-old'));
+  const heldAfterUnknown = await hub.thread('t-priv');
+  const origHeld = heldAfterUnknown.sessions.find((s) => s.name === 'wc-t1-lead');
+  const repHeld = heldAfterUnknown.sessions.find((s) => s.name === stoppedRetry.body.name);
+  assert.deepEqual(origHeld.queue.map((e) => [e.id, e.submit_id]), [['u-sent', 'sub-old']]);
+  assert.equal(repHeld.queue.length, 2);
+  assert.equal(repHeld.queue[0].restart_context, true);
+  assert.equal(repHeld.queue[1].id, 'u-next');
+  assert.equal(repHeld.awaiting_turn_end_seq, undefined);
+  assert.equal(submitCalls.length, 0);
+
+  // Once original legacy submit lookup positively reports done, original settles durably and restart_context dispatches first.
+  lookupState = 'done';
+  await require('../app/sessions.js').retryQueues(hub);
   const afterCtx = await hub.thread('t-priv');
+  const origSettled = afterCtx.sessions.find((s) => s.name === 'wc-t1-lead');
   const rep = afterCtx.sessions.find((s) => s.name === stoppedRetry.body.name);
+  assert.equal(origSettled.queue.length, 0);
+  assert.ok(afterCtx.sent.some((s) => s.to === 'wc-t1-lead' && s.queue_id === 'u-sent' && s.submit_id === 'sub-old'));
+  assert.equal(submitCalls.length, 1);
+  assert.equal(submitCalls[0].body.restart_context, true);
   assert.equal(rep.awaiting_turn_end_seq, 1);
   assert.equal(rep.queue.length, 1);
-  assert.equal(rep.queue[0].id, 'u-sent');
+  assert.equal(rep.queue[0].id, 'u-next');
   await hub.event({ thread_id: 't-priv', session: rep.name, type: 'turn-ended', turn_end_seq: 1, delivery_id: 'ctx-end' });
   const afterEnd = await hub.thread('t-priv');
   assert.equal(afterEnd.sessions.find((s) => s.name === rep.name).queue.length, 0);
+  assert.equal(submitCalls.length, 2);
+  assert.equal(submitCalls[1].body.restart_context, undefined);
+  assert.ok(submitCalls[1].body.text.includes('remaining unsent msg'));
 });
 
 test('permanent eligibility loss retires dispatched replacement and concurrent stub/package lock paths do not deadlock', async () => {

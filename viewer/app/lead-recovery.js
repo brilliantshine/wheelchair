@@ -324,16 +324,22 @@ function markSubmittedSent(thread, target, entry, at = new Date().toISOString())
   target.reconciled_submit_ids ||= [];
   if (entry.submit_id && target.reconciled_submit_ids.includes(entry.submit_id)) return false;
   if (entry.submit_id && (thread.sent || []).some((s) => s.submit_id === entry.submit_id)) {
-    target.reconciled_submit_ids = [...target.reconciled_submit_ids, entry.submit_id].slice(-100);
+    target.reconciled_submit_ids = [...target.reconciled_submit_ids, entry.submit_id].slice(-500);
     return false;
   }
-  if (entry.submit_id) target.reconciled_submit_ids = [...target.reconciled_submit_ids, entry.submit_id].slice(-100);
+  if (entry.submit_id) target.reconciled_submit_ids = [...target.reconciled_submit_ids, entry.submit_id].slice(-500);
   if (entry.source !== 'consultation') {
+    const renderedText = entry._lead_input?.text ?? entry.text;
+    const styleVer = entry._lead_input?.style_version;
+    if (styleVer != null && (target.style_version ?? 0) < styleVer) {
+      target.style_version = styleVer;
+    }
     thread.sent ||= [];
     thread.sent.push({
       to: target.name,
-      text: entry.text,
+      text: renderedText,
       source: entry.source,
+      ...(entry.id ? { queue_id: entry.id } : {}),
       ...(entry.submit_id ? { submit_id: entry.submit_id } : {}),
       ...(entry.private_secret_notice ? { private_secret_notice: true } : {}),
       at,
@@ -357,6 +363,51 @@ async function querySubmission(hub, thread, target, submitId) {
   }
 }
 
+async function reconcileLegacySubmit(hub, thread, target, entry, { allowUnknownClear = false } = {}) {
+  if (!entry?.submit_id || entry._lead_input?.protocol === 'enrolled') {
+    return { changed: false, unresolved: false };
+  }
+  const sub = await querySubmission(hub, thread, target, entry.submit_id);
+  if (!sub) {
+    return { changed: false, unresolved: true };
+  }
+  if (sub.state === 'running' || sub.state === 'done' || sub.state === 'aborted') {
+    markSubmittedSent(thread, target, entry);
+    if (sub.transcript_record) {
+      const recorded = (thread.sent || []).find((s) => s.submit_id === entry.submit_id);
+      if (recorded) recorded.transcript_record = sub.transcript_record;
+    }
+    if (Array.isArray(thread.sent) && thread.sent.length > 500) {
+      const trimmed = thread.sent.splice(0, Math.max(0, thread.sent.length - 500));
+      if (trimmed.length && hub?.appendSent) {
+        thread.sent_spilled = true;
+        await hub.appendSent(thread, trimmed);
+      }
+    }
+    const q = Array.isArray(target.queue) && target.queue.length
+      ? target.queue
+      : (Array.isArray(thread.queues?.[target.name]) ? (target.queue = thread.queues[target.name]) : (target.queue ||= []));
+    const idx = q.findIndex((e) => e === entry || (entry.id && e.id === entry.id) || (entry.submit_id && e.submit_id === entry.submit_id));
+    if (idx >= 0) q.splice(idx, 1);
+    thread.queues ||= {};
+    thread.queues[target.name] = q;
+    if (sub.state === 'running') {
+      target.active_submit_id = entry.submit_id;
+      target.turn_ended = false;
+      return { changed: true, unresolved: !target.live };
+    }
+    if (target.active_submit_id === entry.submit_id) delete target.active_submit_id;
+    target.turn_ended = true;
+    target.turn_ended_at ||= new Date().toISOString();
+    return { changed: true, unresolved: false };
+  }
+  if (sub.state === 'unknown' && allowUnknownClear && !entry.private_secret_notice) {
+    delete entry.submit_id;
+    return { changed: true, unresolved: false };
+  }
+  return { changed: false, unresolved: true };
+}
+
 async function reconcileQueuedSubmits(hub, thread, target) {
   if (!isProtectedLead(target) || !Array.isArray(target.queue) || !target.queue.length) {
     return { changed: false, unresolved: false };
@@ -366,7 +417,7 @@ async function reconcileQueuedSubmits(hub, thread, target) {
   const remaining = [];
   for (let i = 0; i < target.queue.length; i++) {
     const entry = target.queue[i];
-    if (!entry.submit_id) {
+    if (!entry.submit_id || entry._lead_input?.protocol === 'enrolled' || entry._lead_input?.protocol === 'legacy') {
       remaining.push(entry);
       continue;
     }
@@ -631,8 +682,8 @@ async function tick(hub, thread, target, helpers = {}) {
     }
   }
 
-  // Wait for any newer running turn to finish before dispatching a new respawn.
-  if (target.active_submit_id || target.turn_ended === false) {
+  // Wait for any newer running turn or unsettled completion hold to finish before dispatching a new respawn.
+  if (target.active_submit_id || target.active_completion_hold || target.turn_ended === false) {
     if (changed) await hub.save(thread);
     return false;
   }
@@ -781,6 +832,7 @@ module.exports = {
   confirmDestinationFromEvidence,
   beginHold,
   handleDowngradeEvent,
+  reconcileLegacySubmit,
   reconcileQueuedSubmits,
   reconcileReady,
   reconcileFailure,
