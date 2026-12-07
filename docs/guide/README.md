@@ -29,8 +29,8 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 ## Review and verification
 
-- [How is a plan reviewed?](review-and-verification.md#how-is-a-plan-reviewed)
-- [What do full quick and skip verification mean?](review-and-verification.md#what-do-full-quick-and-skip-verification-mean)
+- [How is a plan reviewed?](review-and-verification.md#how-is-a-plan-reviewed) Includes the eight-round limit, change-scoped re-reviews, and moving to build at the cap.
+- [What do full quick and skip verification mean?](review-and-verification.md#what-do-full-quick-and-skip-verification-mean) Includes assigned and integrated build checks under Skip.
 - [What happens when verification finds a gap?](review-and-verification.md#what-happens-when-verification-finds-a-gap)
 - [What is Check it yourself?](review-and-verification.md#what-is-check-it-yourself)
 - [How do I skip post-verification?](review-and-verification.md#how-do-i-skip-post-verification) Includes skipping or withdrawing reopened post-verification.

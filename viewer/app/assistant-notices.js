@@ -117,4 +117,143 @@ function derive(before, after, enabled, now) {
   after._assistant_notices = entries;
   after._assistant_notice_episodes = episode;
 }
-module.exports = { derive };
+
+const VALID_THREAD_ID = /^[a-z0-9][a-z0-9-]*$/;
+
+function normalizeNoticeEntries(threadId, raw) {
+  if (!Array.isArray(raw) || !raw.length) return [];
+  return raw.map((entry) => Object.freeze({ ...entry, thread: threadId }));
+}
+
+function noticeEntriesEqual(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (JSON.stringify(a[i]) !== JSON.stringify(b[i])) return false;
+  }
+  return true;
+}
+
+function compareNotices(a, b) {
+  return String(a.at || '').localeCompare(String(b.at || ''))
+    || String(a.id || '').localeCompare(String(b.id || ''))
+    || String(a.thread || '').localeCompare(String(b.thread || ''));
+}
+
+/** Write-driven index of persisted assistant notices across source threads. */
+class NoticeIndex {
+  constructor() {
+    this.seeded = false;
+    this.version = 0;
+    this.byThread = new Map();
+    this._sorted = null;
+    this._activeSeed = null;
+  }
+
+  isReady() {
+    return this.seeded;
+  }
+
+  beginSeed() {
+    const token = { touched: new Set(), seen: new Set() };
+    this._activeSeed = token;
+    this.seeded = false;
+    this._sorted = null;
+    return token;
+  }
+
+  seedThread(token, thread) {
+    if (!token || this._activeSeed !== token) return false;
+    if (!thread || !VALID_THREAD_ID.test(thread.id)) return false;
+    token.seen.add(thread.id);
+    if (token.touched.has(thread.id)) return false;
+    const entries = normalizeNoticeEntries(thread.id, thread._assistant_notices);
+    if (entries.length) this.byThread.set(thread.id, Object.freeze(entries));
+    else this.byThread.delete(thread.id);
+    return true;
+  }
+
+  finishSeed(token) {
+    if (!token || this._activeSeed !== token) return false;
+    for (const id of [...this.byThread.keys()]) {
+      if (!token.seen.has(id) && !token.touched.has(id)) {
+        this.byThread.delete(id);
+      }
+    }
+    this._activeSeed = null;
+    this.seeded = true;
+    this.version += 1;
+    this._sorted = null;
+    return true;
+  }
+
+  abortSeed(token) {
+    if (token && this._activeSeed === token) {
+      this._activeSeed = null;
+    }
+  }
+
+  async seedFrom(threadsIterable) {
+    const token = this.beginSeed();
+    try {
+      for await (const thread of threadsIterable || []) {
+        this.seedThread(token, thread);
+      }
+      return this.finishSeed(token);
+    } catch (error) {
+      this.abortSeed(token);
+      throw error;
+    }
+  }
+
+  seed(threads) {
+    const token = this.beginSeed();
+    for (const thread of threads || []) {
+      this.seedThread(token, thread);
+    }
+    this.finishSeed(token);
+  }
+
+  onThreadWrite(thread) {
+    if (!thread || !VALID_THREAD_ID.test(thread.id)) return false;
+    if (this._activeSeed) this._activeSeed.touched.add(thread.id);
+    const next = normalizeNoticeEntries(thread.id, thread._assistant_notices);
+    const prev = this.byThread.get(thread.id) || [];
+    if (noticeEntriesEqual(prev, next)) return false;
+    if (next.length) this.byThread.set(thread.id, Object.freeze(next));
+    else this.byThread.delete(thread.id);
+    this.version += 1;
+    this._sorted = null;
+    return true;
+  }
+
+  onThreadDelete(id) {
+    if (this._activeSeed && VALID_THREAD_ID.test(id)) this._activeSeed.touched.add(id);
+    if (!this.byThread.delete(id)) return false;
+    this.version += 1;
+    this._sorted = null;
+    return true;
+  }
+
+  invalidate() {
+    this._activeSeed = null;
+    this.seeded = false;
+    this.byThread.clear();
+    this._sorted = null;
+    this.version += 1;
+  }
+
+  list() {
+    if (this._sorted) return this._sorted;
+    const all = [];
+    for (const entries of this.byThread.values()) all.push(...entries);
+    all.sort(compareNotices);
+    this._sorted = Object.freeze(all);
+    return this._sorted;
+  }
+}
+
+function createNoticeIndex() {
+  return new NoticeIndex();
+}
+
+module.exports = { NoticeIndex, createNoticeIndex, derive };

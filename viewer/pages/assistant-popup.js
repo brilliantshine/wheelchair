@@ -158,23 +158,34 @@
   const activityAt = (i, kind) => (kind === 'assistant' && i.type === 'peer' && i.last_at && i.last_at > i.at ? i.last_at : i.at) || '';
   // The newest thing the user did not write: the lead's text, context and cards. The assistant's dot
   // also counts its tool steps and peer lines; the project lead's does not.
-  function newestAt(d, kind) {
-    let best = '';
+  function computeMarkers(d, kind) {
+    let newest = '', any = '';
+    const noticeIds = [];
     for (const i of d.items || []) {
+      const isNotice = window.WCNotices.isSourceNotice(i);
+      if (isNotice) {
+        if (kind === 'assistant') noticeIds.push(i.id);
+        continue;
+      }
+      const at = activityAt(i, kind);
+      if (at > any) any = at;
       const counts = i.type === 'assistant' || i.type === 'context' || (kind === 'assistant' && (i.type === 'tool' || i.type === 'peer'));
-      const at = counts ? activityAt(i, kind) : '';
-      if (at > best) best = at;
+      if (counts && at > newest) newest = at;
     }
-    for (const c of d.cards || []) { const at = c.at || c.created_at || ''; if (at > best) best = at; }
-    return best;
+    for (const c of d.cards || []) {
+      const at = c.at || c.created_at || '';
+      if (at > newest) newest = at;
+      if (at > any) any = at;
+    }
+    return { newest, newestAny: any, noticeIds };
   }
-  function newestAny(d, kind) {
-    let best = newestAt(d, kind);
-    for (const i of d.items || []) { const at = window.WCNotices.isSourceNotice(i) ? '' : activityAt(i, kind); if (at > best) best = at; }
-    return best;
+  function hasUnreadNotices(c) {
+    if (!c || c.kind !== 'assistant' || !c.noticeIds || !c.noticeIds.length) return false;
+    const seen = window.WCNotices.seen(c.thread);
+    return c.noticeIds.some((nid) => !seen.has(nid));
   }
   function syncDot() {
-    dot.hidden = !(cur.data && ((cur.newest && cur.newest > getSeen(cur)) || (cur.kind === 'assistant' && window.WCNotices.unread(cur.thread, cur.data.items))));
+    dot.hidden = !(cur.data && ((cur.newest && cur.newest > getSeen(cur)) || hasUnreadNotices(cur)));
     button.setAttribute('aria-label', dot.hidden ? nameOf(cur) : nameOf(cur) + ', new message');
   }
 
@@ -204,7 +215,7 @@
     input.value = c.draft; sig = ''; convo.textContent = '';
     showError(c, c.error);
     paintChrome();
-    if (isOpen) { opening = true; if (c.data) setSeen(c, newestAny(c.data, c.kind)); }
+    if (isOpen) { opening = true; if (c.data) setSeen(c, c.newestAny); }
     render();
     poll();
   }
@@ -367,8 +378,12 @@
       if (card.system && !card.answered) {
         if (card.session) { const a = el('a', '', 'Open terminal'); a.href = '/wheelchair/app/terminal?name=' + encodeURIComponent(card.session); box.append(a); }
         if (!card.blocking || card.auto_merge) { const dismiss = el('button', '', 'Dismiss'); dismiss.type = 'button'; dismiss.addEventListener('click', async () => {
+          const targetThread = c.thread;
           dismiss.disabled = true; try { await post(T + '/cards/' + encodeURIComponent(card.id) + '/dismiss', {}); delete cardErrors[card.id]; }
-          catch (e) { cardErrors[card.id] = e.message; } sig = ''; await poll(c);
+          catch (e) { cardErrors[card.id] = e.message; }
+          if (gone || conversations[c.kind] !== c || c.thread !== targetThread) return;
+          if (c === cur) sig = '';
+          await poll(c);
         }); box.append(dismiss); }
       }
       if (!card.answered && !card.system) {
@@ -416,13 +431,16 @@
   }
   async function press(c, card, action, value) {
     if (pressing[card.id]) return;
+    const targetThread = c.thread;
     pressing[card.id] = true;
     const once = card.kind === 'question';
-    if (once) { card.answered = true; sig = ''; render(); }
+    if (once && c === cur) { card.answered = true; sig = ''; render(); }
     try { await post(threadApi(c) + '/cards/' + encodeURIComponent(card.id) + '/press', value === undefined ? { action } : { action, value }); delete cardErrors[card.id]; }
     catch (e) { if (once && !/already answered/.test(e.message)) card.answered = false; cardErrors[card.id] = e.message; }
     finally { delete pressing[card.id]; }
-    sig = ''; await poll(c);
+    if (gone || conversations[c.kind] !== c || c.thread !== targetThread) return;
+    if (c === cur) sig = '';
+    await poll(c);
   }
 
   function render() {
@@ -435,6 +453,7 @@
       dismiss.addEventListener('click', () => { c.takeBackNote = ''; render(); }); noteEl.append(dismiss);
     }
     renderWait(configWait(c.data));
+    syncPopupWarn();
     if (!c.data) { stopped.hidden = true; input.disabled = false; send.disabled = true; return; }
     const live = liveLead(c.data);
     if (live) c.startError = '';
@@ -458,7 +477,6 @@
     const canSend = c.kind === 'lead' || live;
     const credBlocked = hasCredential(input.value);
     input.disabled = !canSend; send.disabled = !canSend || c.sending || credBlocked;
-    syncPopupWarn();
     const next = JSON.stringify([c.data.items, c.data.cards, working(c.data), c.pending, cardErrors, live, leadsOf(c.data), c.takingBack, c.data.taken_back]);
     if (next === sig) return;
     sig = next;
@@ -475,8 +493,8 @@
     c.ensuring = true;
     try {
       const out = await post(API + '/project-leads', { machine: c.project.machine, path: c.project.path });
-      c.thread = out.thread; c.ensuring = false;
-      if (gone || conversations[c.kind] !== c) return;
+      if (gone || conversations[c.kind] !== c) { c.ensuring = false; return; }
+      c.thread = out.thread; c.ensured = true; c.ensuring = false;
       if (c.draft) setDraft(c, c.draft);
       else { c.draft = getDraft(c); if (c === cur && !input.value) input.value = c.draft; }
       showError(c, '');
@@ -535,6 +553,7 @@
     }
     if (c === cur) render();
   }
+  const chatEtags = {};
   async function poll(which, force = false) {
     const c = which && which.kind ? which : cur;
     if (gone || !c) return false;
@@ -544,18 +563,52 @@
       await c.pollInFlight;
       return poll(c, true);
     }
+    const targetThread = c.thread;
     c.pollInFlight = (async () => {
       try {
-        const res = await fetch(threadApi(c) + '/chat');
+        const sentEtag = (c.data && c.etagThread === targetThread && c.appliedEtag && chatEtags[targetThread] === c.appliedEtag)
+          ? c.appliedEtag
+          : null;
+        const headers = {};
+        if (sentEtag) headers['If-None-Match'] = sentEtag;
+        const res = await fetch(threadApi(c) + '/chat', Object.keys(headers).length ? { headers } : undefined);
+        if (res.status === 304) {
+          if (gone || conversations[c.kind] !== c || c.thread !== targetThread) return false;
+          const etag = res.headers.get('etag');
+          if (!sentEtag || !c.data || c.etagThread !== targetThread || c.appliedEtag !== sentEtag || (etag && etag !== sentEtag)) {
+            if (chatEtags[targetThread] === sentEtag) delete chatEtags[targetThread];
+            c.etagThread = null;
+            c.appliedEtag = null;
+            throw new Error('http 304');
+          }
+          showError(c, '');
+          if (isOpen && c === cur) { setSeen(c, c.newestAny); if (!sig) render(); }
+          if (c === cur) syncDot();
+          return true;
+        }
         const out = await res.json().catch(() => ({}));
-        if (gone || conversations[c.kind] !== c) return false;
+        if (gone || conversations[c.kind] !== c || c.thread !== targetThread) return false;
         if (res.status === 404 && (out.detail || out.error) === OFF[c.kind]) { drop(c.kind); return false; }
         if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
-        c.data = out; c.newest = newestAt(out, c.kind); reconcile(c);
-        if (isOpen && c === cur) { setSeen(c, newestAny(out, c.kind)); showError(c, ''); }
+        const etag = res.headers.get('etag');
+        if (etag) {
+          chatEtags[targetThread] = etag;
+          c.etagThread = targetThread;
+          c.appliedEtag = etag;
+        } else {
+          delete chatEtags[targetThread];
+          c.etagThread = null;
+          c.appliedEtag = null;
+        }
+        const markers = computeMarkers(out, c.kind);
+        c.data = out; c.newest = markers.newest; c.newestAny = markers.newestAny; c.noticeIds = markers.noticeIds; reconcile(c);
+        if (isOpen && c === cur) { setSeen(c, c.newestAny); showError(c, ''); }
         if (c === cur) { syncDot(); if (isOpen) render(); }
         return true;
-      } catch (e) { if (isOpen && !gone) showError(c, 'Could not load the ' + (c.kind === 'lead' ? 'project lead' : 'assistant') + ': ' + e.message); return false; }
+      } catch (e) {
+        if (isOpen && !gone && conversations[c.kind] === c && c.thread === targetThread) showError(c, 'Could not load the ' + (c.kind === 'lead' ? 'project lead' : 'assistant') + ': ' + e.message);
+        return false;
+      }
     })();
     try { return await c.pollInFlight; } finally { c.pollInFlight = null; }
   }
@@ -565,7 +618,7 @@
     isOpen = true; panel.hidden = false; button.hidden = true;
     shade.hidden = false;
     opening = true;
-    if (cur.data) { setSeen(cur, newestAny(cur.data, cur.kind)); sig = ''; render(); }
+    if (cur.data) { setSeen(cur, cur.newestAny); sig = ''; render(); }
     poll(); startPolling(); input.focus();
   }
   function shut() {
@@ -611,6 +664,7 @@
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const c = cur;
+    const targetThread = c.thread;
     const draft = input.value;
     if (syncPopupWarn()) return;
     const text = draft.trim();
@@ -626,10 +680,13 @@
       } else if (input.value === draft) {
         input.value = ''; c.draft = ''; if (getDraft(c) === draft) setDraft(c, '');
       }
-      c.pending.push({ text, seen, id: out && out.id || null, at: out && out.at || null }); c.startError = out.start_error || ''; sig = ''; showError(c, '');
+      if (gone || conversations[c.kind] !== c || c.thread !== targetThread) return;
+      c.pending.push({ text, seen, id: out && out.id || null, at: out && out.at || null }); c.startError = out.start_error || ''; if (c === cur) sig = ''; showError(c, '');
       await poll(c);
-    } catch (e) { showError(c, 'Message not sent: ' + e.message); }
-    finally { c.sending = false; if (!gone) render(); }
+    } catch (e) {
+      if (!gone && conversations[c.kind] === c && c.thread === targetThread) showError(c, 'Message not sent: ' + e.message);
+    }
+    finally { c.sending = false; if (!gone && c === cur) render(); }
   });
 
   function destroy() {
@@ -657,17 +714,25 @@
     return Boolean(a && b && a.machine === b.machine && a.path === b.path);
   }
 
+  function makeConversation(kind) {
+    return { kind, thread: null, project: null, data: null, etagThread: null, appliedEtag: null, ensured: false, newest: '', newestAny: '', noticeIds: [], pending: [], draft: '', error: '', startError: '', sending: false, pollInFlight: null, ensuring: false, takingBack: {}, restoredTakeBacks: new Set(), pendingRecoveries: new Map(), takeBackNote: '' };
+  }
+
   // `offered` is nav.js's reading: { lead?: { thread, project }, assistant?: { thread } }.
   function update(offered) {
+    let threadAssignedOnCur = false;
     for (const kind of ['lead', 'assistant']) {
       const next = offered[kind];
       if (!next) { delete conversations[kind]; continue; }
       const prev = conversations[kind];
-      const changed = kind === 'lead' && prev && !sameProject(prev.project, next.project);
+      const threadChanged = Boolean(prev && ((next.thread && prev.thread && prev.thread !== next.thread) || (!next.thread && prev.thread && !prev.ensured)));
+      const changed = (kind === 'lead' && prev && !sameProject(prev.project, next.project)) || threadChanged;
       if (changed && prev === cur && input.value !== prev.draft) setDraft(prev, input.value);
-      const c = (!changed && prev) || (conversations[kind] = { kind, thread: null, project: null, data: null, newest: '', pending: [], draft: '', error: '', startError: '', sending: false, pollInFlight: null, ensuring: false, takingBack: {}, restoredTakeBacks: new Set(), pendingRecoveries: new Map(), takeBackNote: '' });
+      const c = (!changed && prev) || (conversations[kind] = makeConversation(kind));
       c.project = next.project || null;
       if (next.thread) {
+        if (c.thread === next.thread) c.ensured = false;
+        if (!c.thread && c === cur) threadAssignedOnCur = true;
         c.thread = next.thread;
         if (!c.draft) {
           c.draft = getDraft(c);
@@ -678,7 +743,9 @@
     const first = conversations.lead || conversations.assistant;
     if (!first) { destroy(); return; }
     // The project lead is the default; an open panel or the user's own pick is never switched away.
-    if (!cur || conversations[cur.kind] !== cur || (cur !== first && !picked && !isOpen)) show(first);
+    if (!cur || conversations[cur.kind] !== cur) show(cur && conversations[cur.kind] ? conversations[cur.kind] : first);
+    else if (cur !== first && !picked && !isOpen) show(first);
+    else if (threadAssignedOnCur) show(cur);
     else paintChrome();
   }
 

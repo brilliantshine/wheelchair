@@ -5,15 +5,21 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const { spawn, spawnSync } = require('node:child_process');
-const { makeTempSync } = require('../../test-support/run-dir');
+const { makeTempSync, trackChild } = require('../../test-support/run-dir');
 const cli = path.resolve(__dirname, '../app/wc.js');
 const env = { ...process.env }; delete env.WHEELCHAIR_SESSION_TOKEN; delete env.WHEELCHAIR_MACHINE_URL;
 function repo() { const dir = makeTempSync('tool-cli-'); assert.equal(spawnSync('git', ['init', '-q', dir]).status, 0); return dir; }
 function run(dir, args, extra = {}) { return spawnSync(process.execPath, [cli, 'tool', ...args], { cwd: dir, env: { ...env, ...extra }, encoding: 'utf8' }); }
 function tool(root, name, data, files = {}) { const dir = path.join(root, '.wheelchair/tools', name); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'tool.json'), JSON.stringify({ name, description: 'Example', ...data })); for (const [file, content] of Object.entries(files)) fs.writeFileSync(path.join(dir, file), content, { mode: 0o755 }); return dir; }
-function alive(pid) { try { const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8'); return stat.slice(stat.lastIndexOf(')') + 2)[0] !== 'Z'; } catch { return false; } }
+function alive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  if (fs.existsSync('/proc/self/stat')) {
+    try { const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8'); return stat.slice(stat.lastIndexOf(')') + 2)[0] !== 'Z'; } catch { return false; }
+  }
+  try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
+}
 async function until(fn, ms = 5000) { const end = Date.now() + ms; while (Date.now() < end) { if (fn()) return; await new Promise(r => setTimeout(r, 50)); } assert.fail('condition did not become true before deadline'); }
-function child(dir, args, extra = {}) { return spawn(process.execPath, [cli, 'tool', ...args], { cwd: dir, env: { ...env, ...extra }, stdio: ['ignore', 'pipe', 'pipe'] }); }
+function child(dir, args, extra = {}) { const p = spawn(process.execPath, [cli, 'tool', ...args], { cwd: dir, env: { ...env, ...extra }, stdio: ['ignore', 'pipe', 'pipe'] }); trackChild(p); return p; }
 function done(p) { return new Promise(resolve => { let stdout = '', stderr = ''; p.stdout.on('data', x => stdout += x); p.stderr.on('data', x => stderr += x); p.on('close', (code, signal) => resolve({ code, signal, stdout, stderr })); }); }
 
 test('templates work, reject existing folders and names, and use checkout top', () => {
@@ -224,7 +230,7 @@ test('check deadline on a stalled HTTP server reports a timeout and closes its s
 
 test('check skips the live handshake only for Windows HTTP servers on WSL', async () => {
   const dir = repo(), web = await httpTool();
-  const stub = (name, version) => { const file = path.join(dir, `${name}.js`); fs.writeFileSync(file, `const fs = require('fs'), read = fs.readFileSync; fs.readFileSync = (target, ...rest) => target === '/proc/version' ? ${JSON.stringify(version)} : read(target, ...rest);`); return { NODE_OPTIONS: `--require ${JSON.stringify(file)}` }; };
+  const stub = (name, version) => { const file = path.join(dir, `${name}.js`); fs.writeFileSync(file, `const fs = require('fs'), read = fs.readFileSync; fs.readFileSync = (target, ...rest) => target === '/proc/version' ? ${JSON.stringify(version)} : read(target, ...rest);`); return { NODE_OPTIONS: [process.env.NODE_OPTIONS, `--require ${JSON.stringify(file)}`].filter(Boolean).join(' ') }; };
   try {
     tool(dir, 'win', { kind: 'server', url: web.url, windows: true });
     tool(dir, 'plain', { kind: 'server', url: web.url });
@@ -245,6 +251,7 @@ test('bridge reports keys added after the tool was offered', async () => {
   const dir = repo(); const data = { kind: 'script', inputs: {}, run: ['node'] };
   const folder = tool(dir, 'example', data);
   const p = spawn(process.execPath, [path.resolve(__dirname, '../../machine/lib/tool-bridge.js'), '--project-dir', dir, '--tool', folder], { stdio: ['pipe', 'pipe', 'pipe'] });
+  trackChild(p);
   const lines = require('node:readline').createInterface({ input: p.stdout });
   function rpc(id, method, params = {}) { return new Promise((resolve, reject) => { const timer = setTimeout(() => reject(new Error('RPC deadline')), 5000); const onLine = line => { const message = JSON.parse(line); if (message.id === id) { clearTimeout(timer); lines.removeListener('line', onLine); resolve(message); } }; lines.on('line', onLine); p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'); }); }
   try {
@@ -252,7 +259,7 @@ test('bridge reports keys added after the tool was offered', async () => {
     fs.writeFileSync(path.join(folder, 'tool.json'), JSON.stringify({ name: 'example', description: 'Example', ...data, keys: ['TOKEN'] }));
     const result = (await rpc(2, 'tools/call', { name: 'example' })).result;
     assert.equal(result.isError, true); assert.match(result.content[0].text, /keys are used from the next agent start/); assert.match(result.content[0].text, /wc\.js tool run runs it now without keys/);
-  } finally { p.stdin.end(); lines.close(); }
+  } finally { p.stdin.end(); lines.close(); if (p.exitCode === null && p.signalCode === null) { try { p.kill('SIGKILL'); } catch {} } }
 });
 
 test('machine keyed runs handle results, transport failures, and local fallback', async () => {

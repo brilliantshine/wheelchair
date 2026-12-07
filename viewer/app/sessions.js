@@ -269,7 +269,7 @@ function publicQueues(queues) {
 }
 
 function publicSession(session) {
-  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, ...value } = session;
+  const { token, brief, brief_ref, brief_title, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, ...value } = session;
   if (value.queue) value.queue = value.queue.filter(entry => entry.source !== 'consultation').map(publicQueueEntry);
   if (sign_in_request?.active) value.waiting_for_sign_in = true;
   return value;
@@ -318,12 +318,18 @@ function checkEffort(settings, role, cli, effort) {
 // marked failed while it runs and then started a second time by a retried request.
 const START_TIMEOUT_MS = 60_000;
 async function startOnMachine(hub, machine, body) {
+  let started;
   try {
-    return await hub.call(machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS);
+    started = await hub.call(machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS);
   } catch (error) {
     if (error.status) throw error;
-    return hub.call(machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS);
+    started = await hub.call(machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS);
   }
+  if (started && typeof started === 'object' && Object.hasOwn(started, 'pending_initial')) {
+    const { pending_initial: _pendingInitial, ...sanitized } = started;
+    return sanitized;
+  }
+  return started;
 }
 
 // Asked twice and still no answer, the machine may yet bring the session up. Keep what was
@@ -1638,18 +1644,74 @@ async function cancelPostVerifySessions(hub, threadId, cardId) {
   });
 }
 
+function needsQueueRetry(thread) {
+  if (!thread || thread.archived || !Array.isArray(thread.sessions)) return false;
+  return thread.sessions.some((target) => {
+    if (!target || target.restart_hold) return false;
+    if (target.live && (target.recovery || target.pending_submit_reconcile)) return true;
+    if (target.managed_turn_guard) return true;
+    return Boolean(target.live && target.queue?.length);
+  });
+}
+
+function needsPostVerifyCancel(thread) {
+  return Boolean(thread && Array.isArray(thread.sessions) && thread.sessions.some((s) => s.post_verify_cancel_pending));
+}
+
+async function readThreadForWork(hub, id) {
+  const probe = hub.threadWork?.beginProbe?.(id);
+  try {
+    return await hub.thread(id);
+  } catch (error) {
+    if (error?.status === 404) {
+      if (probe) hub.threadWork.removeIfUntouched(id, probe);
+      else hub.threadWork?.remove(id);
+      return null;
+    }
+    throw error;
+  } finally {
+    if (probe) hub.threadWork?.endProbe?.(id, probe);
+  }
+}
+
+async function readSnapshotForWork(hub, id) {
+  const probe = hub.threadWork?.beginProbe?.(id);
+  try {
+    return hub.threadSnapshot ? await hub.threadSnapshot(id) : await hub.thread(id);
+  } catch (error) {
+    if (error?.status === 404) {
+      if (probe) hub.threadWork.removeIfUntouched(id, probe);
+      else hub.threadWork?.remove(id);
+      return null;
+    }
+    throw error;
+  } finally {
+    if (probe) hub.threadWork?.endProbe?.(id, probe);
+  }
+}
+
 async function pollDead(hub) {
   // A thread whose automatic recovery is starting a lead holds its lock for the whole (possibly
   // slow) start. The sweep leaves it for the next one rather than queue behind it and hold up
   // every later thread.
   const recovering = (id) => hub._recoveries?.has(id);
-  for (const thread of await hub.allThreads()) {
-    if (recovering(thread.id)) continue;
-    for (const cardId of new Set(thread.sessions.filter(s => s.post_verify_cancel_pending).map(s => s.post_verify_card))) await cancelPostVerifySessions(hub, thread.id, cardId).catch(() => {});
+  const useIndex = hub.threadWork && hub.initialized !== false;
+  const cancelIds = useIndex
+    ? await hub.threadWork.candidateIds(hub, 'post_verify_cancel')
+    : (await hub.allThreads()).map((t) => t.id);
+  for (const id of cancelIds) {
+    if (recovering(id)) continue;
+    const thread = await readSnapshotForWork(hub, id).catch(() => null);
+    if (!thread) continue;
+    for (const cardId of new Set((thread.sessions || []).filter(s => s.post_verify_cancel_pending).map(s => s.post_verify_card))) await cancelPostVerifySessions(hub, thread.id, cardId).catch(() => {});
   }
+  const activeIds = useIndex
+    ? await hub.threadWork.candidateIds(hub, 'non_archived')
+    : (await hub.allThreads()).filter((t) => !t.archived).map((t) => t.id);
   const byMachine = new Map();
-  for (const thread of await hub.allThreads()) {
-    if (thread.archived) continue;
+  for (const id of activeIds) {
+    const thread = await readSnapshotForWork(hub, id).catch(() => null);
+    if (!thread || thread.archived) continue;
     if (!byMachine.has(thread.machine)) byMachine.set(thread.machine, []);
     byMachine.get(thread.machine).push(thread);
   }
@@ -1667,7 +1729,8 @@ async function pollDead(hub) {
     for (const listedThread of threads) {
       if (recovering(listedThread.id)) continue;
       await hub.withThread(listedThread.id, async () => {
-        const thread = await hub.thread(listedThread.id);
+        const thread = await readThreadForWork(hub, listedThread.id);
+        if (!thread || thread.archived) return;
         let changed = false;
         for (const target of thread.sessions) {
           const remote = listed.find((item) => item.name === target.name);
@@ -1773,11 +1836,14 @@ async function releaseLimits(hub) {
 // Retry only queues that could have accepted a message now. Each thread gets its existing
 // lock, and one bad machine must not stop the timer from reaching another thread.
 async function retryQueues(hub) {
-  const threads = await hub.allThreads();
-  await Promise.all(threads.filter((thread) => !thread.archived).map(async (listedThread) => {
+  const candidateIds = hub.threadWork && hub.initialized !== false
+    ? await hub.threadWork.candidateIds(hub, 'queue_retry')
+    : (await hub.allThreads()).filter((thread) => !thread.archived).map((thread) => thread.id);
+  await Promise.all(candidateIds.map(async (id) => {
     try {
-      await hub.withThread(listedThread.id, async () => {
-        const thread = await hub.thread(listedThread.id);
+      await hub.withThread(id, async () => {
+        const thread = await readThreadForWork(hub, id);
+        if (!thread || thread.archived) return;
         for (const target of thread.sessions) {
           if (target.restart_hold) continue;
           if (target.live && target.recovery) {
@@ -1811,6 +1877,8 @@ module.exports = {
   enqueue,
   event,
   cancelPostVerifySessions,
+  needsPostVerifyCancel,
+  needsQueueRetry,
   pollDead,
   retryQueues,
   retryWaiting,

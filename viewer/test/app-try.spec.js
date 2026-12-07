@@ -1,6 +1,6 @@
 'use strict';
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 
 test.use({ viewport: { width: 390, height: 844 } });
 let ctx;
@@ -35,8 +35,8 @@ async function setup(page, status, extra = {}) {
   });
   if (extra.archived) {
     await page.route('**/api/threads/*/chat', async (route) => {
-      const response = await route.fetch(); const data = await response.json();
-      data.thread.archived = true; await route.fulfill({ response, json: data });
+      const { response, json: data } = await fetchUnconditionalChat(route);
+      data.thread.archived = true; await fulfillChatJson(route, response, data);
     });
   }
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -416,8 +416,8 @@ test('archive closes an open Try confirmation and permits recovery actions', asy
   const fake = await setup(page, S({ state: 'trying-other' }));
   let archived = false;
   await page.route('**/api/threads/*/chat', async route => {
-    const response = await route.fetch(); const data = await response.json();
-    data.thread.archived = archived; await route.fulfill({ response, json: data });
+    const { response, json: data } = await fetchUnconditionalChat(route);
+    data.thread.archived = archived; await fulfillChatJson(route, response, data);
   });
   await panel(page).getByRole('button', { name: 'Try it in my copy' }).click();
   archived = true;
