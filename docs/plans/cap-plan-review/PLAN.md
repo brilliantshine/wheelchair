@@ -147,7 +147,7 @@ flowchart TD
 
 | T1 | tricky. Enforce the round budget, changed scope, triage, and capped approval | `protocol/app/lead.md` | Standard (gemini-4-hydrogen) | wc-d133c54fbc52-worker-4 | `git diff --check`, targeted protocol tests, branch scope inspection | done |
 | T2 | tricky. Align reviewer, realism, sub-lead, and PLAN template | `protocol/app/{reviewer,realism,sub-lead}.md`, `protocol/templates/PLAN.md` | Standard (gemini-4-hydrogen) | wc-d133c54fbc52-worker | `git diff --check`, targeted protocol tests, rendered template inspection | done |
-| T3 | tricky. Update the matching guide and add focused protocol tripwires | `docs/guide/{README,review-and-verification}.md`, affected source citations under `docs/guide/`, `viewer/test/protocol-rules.test.js` | Standard (gemini-4-hydrogen) | wc-d133c54fbc52-worker-5 | `node --test viewer/test/protocol-rules.test.js`, `git diff --check` | in_progress |
+| T3 | tricky. Update the matching guide and add focused protocol tripwires | `docs/guide/{README,review-and-verification}.md`, affected source citations under `docs/guide/`, `viewer/test/protocol-rules.test.js` | Standard (gemini-4-hydrogen) | wc-d133c54fbc52-worker-5 | `node --test viewer/test/protocol-rules.test.js`, `git diff --check` | done |
 
 ## Log
 
@@ -163,3 +163,6 @@ flowchart TD
 - 2026-12-06 — Choice: T1, legacy history: a started marker alone does not show completion. Use durable triage or completion evidence.
 - 2026-12-06 — T1 accepted (band: self): rechecked 790be3830 against the focused retry brief and S1–S4, including retained normal approval after a clean eighth round, stale approval restart ordering and durable build acceptance. Protocol tripwires: 59 passed. Whitespace check passed.
 - 2026-12-06 — Integration clarification: persisted a candidate pause across restart, separated reservation resumption from allocation, and kept Deferred findings and untriaged legacy reports from deciding clean completion.
+- 2026-12-06 — Choice: T3, guide sources: updated shifted sub-lead and template pointers in the guide alongside the lead references.
+- 2026-12-06 — Choice: T3, protocol tests: used whitespace-tolerant anchors to keep the regression checks focused on role contracts.
+- 2026-12-06 — T3 accepted (band: self): compared e10a85589 with S5 and the final guide sources, aligned two assertion anchors with the subsequent integration clarification, and reran the combined protocol suite (63 passed) and whitespace checks.

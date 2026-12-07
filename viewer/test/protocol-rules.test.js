@@ -251,7 +251,7 @@ test('package_done, coordinator and lead rules cover finish identity, restart re
   assert.match(lead, /For a package member,\s+also retract any settled/);
   assert.match(lead, /for a package member, follow the settled-check withdrawal rule in step 10/);
   assert.match(lead, /For a package member, also follow\s+the settled-check withdrawal rule in step 10/);
-  assert.match(lead, /unbound\s+to\s+any\s+accepted\s+`done`/);
+  assert.match(lead, /unbound\s+to any accepted `done`/);
 });
 
 test('lead.md enforces the eight-round review cap, reservation state, and re-entry rules', () => {
