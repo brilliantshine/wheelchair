@@ -148,17 +148,16 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-
 | T1 | Prove and serve kept transcript tails (tricky) | machine/ | Standard gpt-6.1-terra | wc-373f4059e53f-worker | machine service and name guard | done |
-| T2 | Consume transcript tails (tricky) | viewer chat assembly, hub parser code and tail tests | Standard/high gpt-6.1-terra | wc-373f4059e53f-worker-6 | app-chat-tail, app-chat and app-asides | in_progress |
-| T3 | Add compact chat pages and metadata (tricky) | viewer hub chat routes, cache, projections and API tests | Standard/high gpt-6.1-terra | wc-373f4059e53f-worker-7 | app-chat and app-asides | in_progress |
-| T4 | Render contiguous windows and live state (tricky) | thread and aside page UI | Standard/high gpt-6.1-terra | wc-373f4059e53f-worker-10 | Existing browser suites and integrated T5 | in_progress |
-| T5 | Verify paging and live-state scenarios (tricky) | browser specs, Firefox matrix and thread guide | Standard gpt-6.1-terra | wc-373f4059e53f-worker-5 | chat stability, aside and assistant browser specs; Check Once Built 1 and 2 | in_progress |
-| T6 | Index and reuse durable sent inputs (tricky) | durable sent module and tests | Standard gpt-6.1-terra | wc-373f4059e53f-worker-8 | synthetic warm receipt and spill work | in_progress |
-| T7 | Serve bounded assistant notices, negotiate gzip and measure wire sizes (tricky) | independent notice/encoding modules and API evidence | Standard gpt-6.1-terra | wc-373f4059e53f-worker-9 | assistant delta and three actual HTTP body sizes | in_progress |
-| T9 | Preserve Codex parser turn state (tricky) | Codex hub parser and synthetic tests | Standard | | Codex tail and existing chat checks | pending |
-| T10 | Preserve Antigravity, Kimi and OpenRouter parser state (tricky) | respective hub parsers and synthetic tests | Standard | | provider tail and existing chat checks | pending |
-| T11 | Update existing browser fixtures for compact requests | browser fixtures outside T5 | Standard | | changed browser specs | pending |
+| T2 | Consume transcript tails (tricky) | viewer chat assembly, hub parser code and tail tests | Standard/high gpt-6.1-terra | wc-373f4059e53f-worker-6 | app-chat-tail, app-chat and app-asides | done |
+| T3 | Add compact chat pages and metadata (tricky) | viewer hub chat routes, cache, projections and API tests | Standard/high gpt-6.1-terra | wc-373f4059e53f-worker-7 | app-chat and app-asides | done |
+| T4 | Render contiguous windows and live state (tricky) | thread and aside page UI | Standard/high gpt-6.1-terra | wc-373f4059e53f-worker-10 | Existing browser suites and integrated T5 | done |
+| T5 | Verify paging and live-state scenarios (tricky) | browser specs, Firefox matrix and thread guide | Standard/high gpt-6.1-terra | wc-373f4059e53f-worker-13 | chat stability, aside and assistant browser specs; Check Once Built 1 and 2 | done |
+| T6 | Index and reuse durable sent inputs (tricky) | durable sent module and tests | Standard gpt-6.1-terra | wc-373f4059e53f-worker-8 | synthetic warm receipt and spill work | done |
+| T7 | Serve bounded assistant notices, negotiate gzip and measure wire sizes (tricky) | independent notice/encoding modules and API evidence | Standard gpt-6.1-terra | wc-373f4059e53f-worker-9 | assistant delta and three actual HTTP body sizes | done |
+| T9 | Preserve Codex parser turn state (tricky) | Codex hub parser and synthetic tests | Standard gpt-6.1-terra | wc-373f4059e53f-worker-11 | Codex tail and existing chat checks | done |
+| T10 | Preserve Antigravity, Kimi and OpenRouter parser state (tricky) | respective hub parsers and synthetic tests | Standard gpt-6.1-terra | wc-373f4059e53f-worker-12 | provider tail and existing chat checks | done |
+| T11 | Update existing browser fixtures for compact requests | browser fixtures outside T5 | Standard gpt-6.1-terra | wc-373f4059e53f-worker-14 | changed browser specs | in_progress |
 
 ## Log
 
@@ -173,3 +172,15 @@ flowchart TD
 - 2026-12-07 — T4 first attempt delivered no code; retry at Standard/high against the landed compact route with paging and pending scoped separately from notice/deep-link work.
 - 2026-12-07 — Landed T7's independently checked notice delta and compression helpers as partial. Wire integration and synthetic byte evidence remain.
 - 2026-12-07 — Machine proof tightened independently to allow only issued complete-record ends and bound the process-local state. The machine and name-guard rerun passed 178 tests.
+- 2026-12-07 — T2, T6, T9 and T10 accepted (band: self) after the integrated 98-test Node run. The Claude, Codex, Antigravity, Kimi and Pi parser states and hub splice checks preserve fresh output. The overlap regression held an older full response across a new generation.
+- 2026-12-07 — Choice: T2, parser state: inherit provider timestamp and retain mutable parser state separately from immutable published rows. Unsupported machines and contexts reread the file.
+- 2026-12-07 — Choice: T9, Codex receipts: render a copy of the open turn and close the durable receipt event interval when the provider closes it.
+- 2026-12-07 — Choice: T10, provider parsers: preserve Antigravity's unreadable notice, Kimi step ownership and Pi's existing receipt coordinate behavior.
+- 2026-12-07 — Choice: T6, sent work: stat-proof spill reuse, coordinate indexes, prefix timestamp maxima and per-gap insertion trees to preserve unsorted legacy row placement.
+- 2026-12-07 — T3 and T7 accepted (band: self) after integrated API and actual HTTP validation. Identity and gzip share the authoritative dependency checks and their ETags identify their own bytes.
+- 2026-12-07 — Choice: T3, pages: normalized cursor modes, 50 contiguous rows around a lookup, and stable revision for a pure append. Line order wins over timestamp sorting.
+- 2026-12-07 — Choice: T7, notices: a bounded 256-event journal with a restart-scoped epoch, independently paginated discovery, and explicit removal IDs.
+- 2026-12-07 — T4 and T5 accepted (band: self) after integration fixed the initial stale-response, history, pending and fixture gaps. The specified browser run passed 81 tests. Both Check Once Built rows passed in Chromium and Firefox, including the strengthened full interval and post-import local submission assertions.
+- 2026-12-07 — Choice: T4, browser: retain one displayed interval and the separate latest page, keep an anchor by surviving keyed rows, and use submission timestamps for legacy pending rows lacking IDs.
+- 2026-12-07 — Choice: T5, evidence: 130 seeded rows and a 110-row append cross two boundaries. The seam test keeps the newer-side row at the visible edge and checks a three-pixel tolerance.
+- 2026-12-07 — T11 is integrated as a browser fixture compatibility change; the broader rerun is still in progress.
