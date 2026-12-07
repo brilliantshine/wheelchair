@@ -6,6 +6,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { Readable } = require('node:stream');
 const { makeDir } = require('./helpers/server.js');
+const { splitFollowTrailer } = require('../../connectors/hub-common.js');
 const { Hub } = require('../app/hub.js');
 const { handle } = require('../app/routes.js');
 const settings = require('../app/settings.js');
@@ -1110,7 +1111,10 @@ test('(3e) legacy restart context establishes a durable floor and leaves busy Se
   assert.equal(saved.sessions[0].min_turn_end_seq, 5);
   assert.equal(saved.sessions[0].awaiting_restart_context_start_seq, undefined);
   assert.equal(saved.sessions[0].queue.length, 0);
-  assert.equal(machine.calls.filter(call => call.body?.text === 'mid-turn steer').length, 1);
+  const steer = machine.calls.filter(call => typeof call.body?.text === 'string'
+    && splitFollowTrailer(call.body.text).text === 'mid-turn steer');
+  assert.equal(steer.length, 1);
+  assert.ok(splitFollowTrailer(steer[0].body.text).trailer);
   await hub.event({ thread_id: 't-start-only', session: 'lead-1', type: 'turn-ended', turn_end_seq: 6 });
   saved = await hub.thread('t-start-only');
 

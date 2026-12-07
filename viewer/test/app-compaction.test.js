@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { splitFollowTrailer } = require('../../connectors/hub-common.js');
 const sessions = require('../app/sessions.js');
 const settings = require('../app/settings.js');
 
@@ -14,6 +15,7 @@ function fixture(call) {
     return call(machine, path, method, body, timeout);
   };
   const hub = { thread: async () => thread, save: async () => {}, withThread: async (_, fn) => fn(), call: wrappedCall, appendSent: async () => {} };
+  hub.quietGraceMs = 1;
   return { target, thread, hub };
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -26,7 +28,7 @@ test('runtime compaction holds the queue until compact-ended and returns before 
     f.target.turn_ended = true;
     await sessions.enqueue(f.hub, f.thread, f.target.name, 'first input', 'user');
     assert.ok(f.target.legacy_completion_hold);
-    assert.equal(calls.shift().body.text, 'first input');
+    assert.equal(splitFollowTrailer(calls.shift().body.text).text, 'first input');
     assert.deepEqual(await sessions.event(f.hub, { thread_id: 'test', session: f.target.name, type: 'turn-ended', context_tokens: 100, delivery_id: 'one' }), { ok: true });
     assert.equal(f.target.legacy_completion_hold, undefined);
     assert.equal(called, undefined); assert.equal(f.target.compacting, true);
@@ -40,7 +42,7 @@ test('runtime compaction holds the queue until compact-ended and returns before 
     assert.equal(f.target.context_tokens, 12); assert.equal(f.target.compacting, false);
     assert.equal(f.target.quiet_check_at, quietAt); assert.equal(f.target.queue.length, 0);
     assert.equal(calls.filter(c => c.path.endsWith('/compact')).length, 1);
-    assert.equal(calls.at(-1).body.text, 'queued');
+    assert.equal(splitFollowTrailer(calls.at(-1).body.text).text, 'queued');
   } finally { settings.load = original; }
 });
 
