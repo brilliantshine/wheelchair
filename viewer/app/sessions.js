@@ -21,6 +21,7 @@ const { chooseSwitch, slotFor, reviewFamilies } = balancer;
 const { PROVIDERS, cliOf, providerOf } = require('./providers.js');
 const leadRecovery = require('./lead-recovery.js');
 const followThrough = require('./follow-through.js');
+const { publicContext, publicSteps } = require('./follow-through-publication.js');
 const { nowIso, sanitizeHookTiming, createAsyncTraceLogger, resolveHookProvider, isTimingConsistent } = require('../../machine/lib/hook-timing.js');
 
 const execFileAsync = promisify(execFile);
@@ -57,8 +58,9 @@ function counts(s) { s.step_counts ||= {}; for (const k of KINDS) s.step_counts[
 function running(s) { return (s.steps || []).filter(step => !step.ended_at); }
 function trimSteps(s) {
   s.steps.sort((a, b) => a.started_at.localeCompare(b.started_at));
+  // Hidden steps have their own allowance, so they never push public ones out.
   const finished = s.steps.filter(step => step.ended_at);
-  const drop = new Set(finished.slice(0, Math.max(0, finished.length - 30)));
+  const drop = new Set([false, true].flatMap(hidden => finished.filter(step => Boolean(step.internal) === hidden).slice(0, -30)));
   s.steps = s.steps.filter(step => !drop.has(step));
 }
 function thinkingSince(s) {
@@ -82,7 +84,24 @@ function closeSteps(s, at) {
   for (const step of running(s)) if (step.started_at <= at) Object.assign(step, { ended_at: at, failed: null, clean: false });
   if (s.steps) trimSteps(s);
 }
+// When a lead's turn was private, so a step relayed after it is still attributed to it.
+function closePrivateSpan(s, at) {
+  const span = s.private_spans?.at(-1);
+  if (span && !span.to) span.to = at;
+}
+function noteVisibility(s, submittedAt) {
+  if (s.turn_visibility !== 'private') return closePrivateSpan(s, submittedAt);
+  const span = s.private_spans?.at(-1);
+  if (!span || span.to) s.private_spans = [...(s.private_spans || []), { from: submittedAt }].slice(-20);
+  if (s.turn_ended) closePrivateSpan(s, new Date().toISOString());
+}
+function privateStep(s, step) {
+  if (s.role !== 'lead') return false;
+  if (s.turn_visibility === 'private' && !s.turn_ended) return true;
+  return Boolean(s.private_spans?.some(span => step.started_at >= span.from && (!span.to || step.started_at <= span.to)));
+}
 function endTurn(s, at) {
+  closePrivateSpan(s, at);
   countThinking(s, at);
   if (s.turn_started_at) {
     beginTurn(s, s.turn_started_at);
@@ -107,8 +126,8 @@ async function activityEvent(hub, thread, s, payload) {
   let step = s.steps.find(x => x.id === incoming.id);
   if (payload.phase === 'start' && !step) {
     countThinking(s, incoming.started_at);
-    counts(s); if (KINDS.includes(incoming.kind) && incoming.kind !== 'thinking') s.step_counts[incoming.kind]++;
-    step = { ...incoming };
+    step = { ...incoming, ...(incoming.internal || privateStep(s, incoming) ? { internal: true } : {}) };
+    counts(s); if (!step.internal && KINDS.includes(step.kind) && step.kind !== 'thinking') s.step_counts[step.kind]++;
     const pending = s.pending_ends[step.id];
     if (pending) { Object.assign(step, pending.step); delete s.pending_ends[step.id]; }
     else {
@@ -258,7 +277,7 @@ const isPublicEntry = (entry) => entry.source !== 'consultation' && entry.source
 function publicQueueEntry(entry) {
   if (!entry || typeof entry !== 'object') return entry;
   const { _managed_retry, follow, follow_id, ...publicEntry } = entry;
-  return publicEntry;
+  return publicContext(publicEntry);
 }
 
 function publicQueues(queues) {
@@ -272,7 +291,8 @@ function publicQueues(queues) {
 }
 
 function publicSession(session) {
-  const { token, brief, brief_ref, brief_title, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, applied_structured_submit_ids, source_effort, pending_submit_reconcile, structured_model_reassessment, managed_turn_generation, managed_turn_retry_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, follow_check_at, turn_visibility, ...value } = session;
+  const { token, brief, brief_ref, brief_title, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, applied_structured_submit_ids, source_effort, pending_submit_reconcile, structured_model_reassessment, managed_turn_generation, managed_turn_retry_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, follow_check_at, turn_visibility, private_spans, ...value } = session;
+  if (value.steps) value.steps = publicSteps(value.steps);
   if (value.queue) value.queue = value.queue.filter(isPublicEntry).map(publicQueueEntry);
   if (sign_in_request?.active) value.waiting_for_sign_in = true;
   return value;
@@ -869,6 +889,7 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   if (!retryState && next.submit_id) submitted = followThrough.publish(thread, target, next, followRecord, submitted, { midTurn });
   const marked = Boolean(followRecord) || typeof next.private === 'boolean' || submitted !== unmarked;
   if ((marked || (!hadSubmitId && (protectedLead || (!special(thread) && target.role === 'lead') || next.restart_context))) && next.source !== 'consultation') await hub.save(thread);
+  const submittedAt = new Date().toISOString();
   let submitResult;
   let alreadyHandled = false;
   let usedLegacyFallback = false;
@@ -1037,6 +1058,7 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
     midTurn,
     ended: terminalReceipt ? (receipt.state === 'aborted' ? 'aborted' : 'done') : (alreadyHandled || alreadyEndedRestart) ? 'done' : null,
   });
+  if (target.role === 'lead') noteVisibility(target, submittedAt);
   thread.sent ||= [];
   if (next.source !== 'consultation' && next.source !== followThrough.SOURCE) {
     thread.sent.push({

@@ -7,7 +7,7 @@ const {
   parentPrKey,
   sessionChatItemsWithProof,
 } = require('./chat.js');
-const { PRIVATE_KEYS: FOLLOW_THROUGH_KEYS, internalEntry } = require('./follow-through-publication.js');
+const { PRIVATE_KEYS: FOLLOW_THROUGH_KEYS, internalEntry, publicContext } = require('./follow-through-publication.js');
 
 const PRIVATE_CHAT_KEYS = new Set([
   '_assistant_notices',
@@ -24,7 +24,7 @@ function serializeChatJson(body) {
   const hidden = (value) => value?.source === 'consultation' || internalEntry(value);
   return JSON.stringify(body, (key, value) => {
     if (privateCompletionFields.has(key) || packages.privateFields.has(key) || PRIVATE_CHAT_KEYS.has(key) || hidden(value)) return undefined;
-    return Array.isArray(value) ? value.filter((entry) => !hidden(entry)) : value;
+    return Array.isArray(value) ? value.filter((entry) => !hidden(entry)) : publicContext(value);
   });
 }
 

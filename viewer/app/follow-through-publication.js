@@ -93,8 +93,27 @@ function internalEntry(entry) {
     || (entry?.source === 'app' && typeof entry.text === 'string' && entry.text.startsWith(FOLLOW_PROMPT)));
 }
 
+// `internal` is set by the machine for bookkeeping and by the hub for a private turn's activity.
 function publicSteps(steps) {
-  return steps.filter((step) => !isFollowThroughTool(step.label));
+  return steps.filter((step) => !step.internal && !isFollowThroughTool(step.label));
+}
+
+// A restart or import context carries private follow-through state inside its text. Publish only
+// the marker and the few facts that name the restart.
+const LEAD_CONTEXT = /^\[wc:context (?:restart|import)\]/;
+const CONTEXT_FACTS = ['thread', 'title', 'assistant', 'project_lead', 'by'];
+
+function publicContext(entry) {
+  if (entry?.source !== 'context' || typeof entry.text !== 'string') return entry;
+  const marker = LEAD_CONTEXT.exec(entry.text)?.[0];
+  if (!marker) return entry;
+  let text = marker;
+  try {
+    const state = JSON.parse(entry.text.split('\n')[1]);
+    const facts = Object.entries(state).filter(([key]) => CONTEXT_FACTS.includes(key));
+    if (facts.length) text = `${marker} Thread state:\n${JSON.stringify(Object.fromEntries(facts))}`;
+  } catch { /* A context without readable state publishes its marker alone. */ }
+  return { ...entry, text };
 }
 
 function publicRecord(record) {
@@ -109,7 +128,7 @@ function publicRecord(record) {
 
 function publicEntries(entries) {
   return entries.filter((entry) => !internalEntry(entry)).map((entry) => {
-    const record = publicRecord(entry);
+    const record = publicRecord(publicContext(entry));
     if (typeof record?.private !== 'boolean') return record;
     const { private: _, ...rest } = record;
     return rest;
@@ -117,6 +136,6 @@ function publicEntries(entries) {
 }
 
 module.exports = {
-  PRIVATE_KEYS, FOLLOW_MARKER, FOLLOW_PROMPT, appendTrailer, inputShow, internalEntry, newToken, publicEntries,
+  PRIVATE_KEYS, FOLLOW_MARKER, FOLLOW_PROMPT, appendTrailer, inputShow, internalEntry, newToken, publicContext, publicEntries,
   publicRecord, publicSteps, publicationKey, recordTrailer, redactTokens, transcriptEvidence, visibilityOf,
 };
