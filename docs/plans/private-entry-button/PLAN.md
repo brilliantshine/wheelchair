@@ -154,7 +154,7 @@ Intent review complete with no findings. Mechanics review complete.
 | T4 | Keep the private entry controls current and match the approved card appearance (tricky) | Thread page script and styles and the scoped theme hook | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker-5 | Both browsers and the deadline redraw probe | done |
 | T5 | Stabilize the two-tab check and update the private entry instructions (tricky) | Private card browser spec and lead card guidance | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker-4 | Both browsers and protocol rules | done |
 
-| T6 | Match the desktop layout and update the guide references (tricky) | Thread card styles and affected guide citations | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker-6 | Both browsers, desktop geometry and citation checks | in_progress |
+| T6 | Match the desktop layout and update the guide references (tricky) | Thread card styles and affected guide citations | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker-6 | Both browsers, desktop geometry and citation checks | done |
 
 ## Log
 
@@ -180,3 +180,5 @@ Intent review complete with no findings. Mechanics review complete.
 - 2026-12-06 — Choice: T4, card appearance: use the approved primary color only in the default light theme, with a darker hover fill. Set a non-growing code box beside the address on desktop so the full hostname and port fit.
 - 2026-12-06 — Choice: T4, deadline behavior: include current eligibility in the chat signature and exercise a redraw that reaches expiry before the callback runs.
 - 2026-12-06 — T4 accepted (band: self): checked both renderers at the deadline with an independent browser clock probe, reviewed the four corrected screens, and reran the theme tests and the browser regression.
+
+- 2026-12-06 — T6 accepted (band: self): confirmed five HTML citation remaps, 220 px at the approved card width in Chromium and Firefox, readable code and address at default widths, and 34 passing browser tests.
