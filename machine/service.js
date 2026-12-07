@@ -180,16 +180,18 @@ function isProtectedSubmit(session, adapter) {
 function consumedStructuredSubmission(session, id, boundary, outcome) {
   if (session.hook_transport !== 'structured-stop' || outcome?.id !== id) return false;
   if (!(outcome.consumed || outcome.state === 'done' || outcome.state === 'aborted') || !boundary.turn_id) return false;
-  boundary.state = 'running';
   const record = session.accepted_submits?.[id];
+  if (record?.state === 'done' || record?.state === 'aborted') return false;
   if (record) {
     record.accepted = true;
     record.state = 'running';
     record.provider_turn_id = boundary.turn_id;
   }
-  if (session.protected_submit?.id === id) {
-    session.protected_submit.turn_id = boundary.turn_id;
-    session.protected_submit.state = 'running';
+  for (const tracked of [session.protected_submits?.[id], session.protected_submit]) {
+    if (tracked?.id === id && tracked.state !== 'done' && tracked.state !== 'aborted') {
+      tracked.turn_id = boundary.turn_id;
+      tracked.state = 'running';
+    }
   }
   return true;
 }
@@ -2244,8 +2246,9 @@ class MachineService {
     if (existingPersisted && !existingPersisted.accepted && protectedSubmit && typeof adapter?.submissionOutcome === 'function') {
       const boundary = session.protected_submits?.[submitId] || (session.protected_submit?.id === submitId ? session.protected_submit : null);
       if (boundary) {
-        const outcome = await adapter.submissionOutcome({ ...session, protected_submit: boundary });
-        if (consumedStructuredSubmission(session, submitId, boundary, outcome)) {
+        const observed = session.hook_transport === 'structured-stop' ? { ...boundary } : boundary;
+        const outcome = await adapter.submissionOutcome({ ...session, protected_submit: observed });
+        if (consumedStructuredSubmission(session, submitId, observed, outcome)) {
           await this.persistSessions();
           return { ok: true, duplicate: true, ...(keepSeq && Number.isInteger(existingPersisted.turnEndSeq) ? { turn_end_seq: existingPersisted.turnEndSeq } : {}), ...(existingPersisted.generation ? { generation: existingPersisted.generation } : {}), submission: { id: submitId, state: 'running' } };
         }
@@ -2397,12 +2400,17 @@ class MachineService {
     if (record.state === 'done' || record.state === 'aborted') return { submission: { id, state: record.state } };
     const boundary = session.protected_submits?.[id] || (session.protected_submit?.id === id ? session.protected_submit : null);
     if (typeof adapter?.submissionOutcome === 'function' && boundary) {
-      const outcome = await adapter.submissionOutcome({ ...session, protected_submit: boundary });
-      if (consumedStructuredSubmission(session, id, boundary, outcome)) {
+      const structured = session.hook_transport === 'structured-stop';
+      const observed = structured ? { ...boundary } : boundary;
+      const outcome = await adapter.submissionOutcome({ ...session, protected_submit: observed });
+      if (structured && (record.state === 'done' || record.state === 'aborted')) {
+        return { submission: { id, state: record.state } };
+      }
+      if (consumedStructuredSubmission(session, id, observed, outcome)) {
         await this.persistSessions();
         return { submission: { id, state: 'running' } };
       }
-      if (session.hook_transport !== 'structured-stop' && outcome && outcome.id === id && (outcome.state === 'done' || outcome.state === 'aborted')) {
+      if (!structured && outcome && outcome.id === id && (outcome.state === 'done' || outcome.state === 'aborted')) {
         record.state = outcome.state;
         record.accepted = true;
         if (session.accepted_submits?.[id]) { session.accepted_submits[id].state = outcome.state; session.accepted_submits[id].accepted = true; }
@@ -2412,7 +2420,7 @@ class MachineService {
         await this.persistSessions();
         return { submission: { id, state: outcome.state } };
       }
-      if (outcome && outcome.id === id && outcome.consumed === true) {
+      if (!structured && outcome && outcome.id === id && outcome.consumed === true) {
         record.accepted = true;
         record.state = 'running';
         if (session.accepted_submits?.[id]) { session.accepted_submits[id].accepted = true; session.accepted_submits[id].state = 'running'; }
