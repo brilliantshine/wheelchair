@@ -838,10 +838,35 @@ function held(target) {
   return Boolean(isCompacting(target) || target.switching || target.recovery || target.pending_submit_reconcile || target.permission_open || target.needs_open || target.restart_hold || target.retain_queue || leadInput.hasUnsettledCompletionHold(null, target) || Number.isInteger(target.awaiting_turn_end_seq) || (target.limited_until && Date.parse(target.limited_until) > Date.now()));
 }
 
+function isLegacyAmbiguousHead(head) {
+  return Boolean(
+    head?._lead_input?.protocol === 'legacy'
+    && head._lead_input.state !== 'no_effect'
+    && head._lead_input.state !== 'unsent'
+    && !head._managed_retry?.managed_ambiguous,
+  );
+}
+
+function isDefiniteLegacyPreEffectError(error) {
+  if (!error) return false;
+  if (!error.status && (error.code === 'ECONNREFUSED' || error.cause?.code === 'ECONNREFUSED')) return true;
+  if (error.status === 400 || error.status === 404 || error.status === 422) return true;
+  if (error.status === 409) {
+    const msg = error.message || '';
+    return msg.includes('session is compacting')
+      || msg.includes('session is enrolled in lead-input')
+      || msg.includes('thread is archiving')
+      || msg.includes('tmux buffer failed')
+      || msg.includes('finalized unsent');
+  }
+  return false;
+}
+
 // `midTurn` skips only the wait for the turn to end; a held or unready session still waits.
 function canDeliver(hub, thread, target, midTurn = false) {
   const head = target.queue?.[0];
   const hasAmbiguousRetry = Boolean(head?.submit_id && head._managed_retry?.ambiguous && head._managed_retry.session === target.name);
+  const legacyAmbiguousHead = isLegacyAmbiguousHead(head);
   const foreignUnresolvedHead = Boolean(head?._lead_input?.session && head._lead_input.session !== target.name && leadInput.hasUnresolvedEntryReceipt(head));
   const hasRestartContextHold = Boolean(
     target.active_completion_hold?.is_restart_context === true
@@ -875,6 +900,7 @@ function canDeliver(hub, thread, target, midTurn = false) {
     && !heldForOrdinary
     && (midTurn || !target.managed_turn_guard?.superseded || hasAmbiguousRetry)
     && target.queue?.length
+    && !legacyAmbiguousHead
     && !leadInput.isPermanentNoEffect(head._lead_input)
     && head._lead_input?.state !== 'queued'
   );
@@ -1203,6 +1229,9 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   const existingLegacyPin = next._lead_input?.protocol === 'legacy' ? next._lead_input : null;
   const managedEligible = !next.restart_context && !midTurn && isManagedTurnEligibleSession(thread, target);
   const retryState = next._managed_retry && next._managed_retry.session === target.name ? next._managed_retry : null;
+  if (existingLegacyPin && existingLegacyPin.state !== 'no_effect' && existingLegacyPin.state !== 'unsent' && !retryState?.managed_ambiguous) {
+    return false;
+  }
   let backfilledLegacyPin = false;
   if (existingLegacyPin && existingLegacyPin.text === undefined) {
     if (retryState?.text !== undefined) {
@@ -1231,10 +1260,17 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   // Submission is the acknowledgement.  Do not discard a message or mark the session busy
   // until the machine accepted it; a transient service failure must leave it retryable.
   const hadSubmitId = Boolean(next.submit_id) && (!next._managed_retry || next._managed_retry.session === target.name);
+  const wasLegacyNoEffect = existingLegacyPin?.state === 'no_effect';
+  const hadAmbiguous = Boolean(
+    retryState?.ambiguous
+    || (hadSubmitId && !wasLegacyNoEffect),
+  );
   if (!hadSubmitId) {
     delete next._managed_retry;
     next.submit_id = crypto.randomUUID();
   }
+  let legacyTransitionToDispatch = false;
+  const now = new Date().toISOString();
   if (pinLegacy) {
     next._lead_input = {
       id: next.submit_id,
@@ -1246,10 +1282,16 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
       text: submitted,
       ...(deliveredStyleVersion !== undefined ? { style_version: deliveredStyleVersion } : {}),
       entry_id: next.id,
-      reserved_at: new Date().toISOString(),
+      state: 'possible_dispatch',
+      reserved_at: now,
+      dispatched_at: now,
     };
+  } else if (existingLegacyPin) {
+    existingLegacyPin.state = 'possible_dispatch';
+    existingLegacyPin.dispatched_at = now;
+    legacyTransitionToDispatch = true;
   }
-  if (pinLegacy || backfilledLegacyPin || (!hadSubmitId && (protectedLead || (!special(thread) && target.role === 'lead') || next.restart_context) && next.source !== 'consultation')) await hub.save(thread);
+  if (pinLegacy || legacyTransitionToDispatch || backfilledLegacyPin || (!hadSubmitId && (protectedLead || (!special(thread) && target.role === 'lead') || next.restart_context) && next.source !== 'consultation')) await hub.save(thread);
   let submitResult;
   let alreadyHandled = false;
   let usedLegacyFallback = false;
@@ -1300,9 +1342,12 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
     }
   } catch (error) {
     const initialRefusedConn = !error.status && (error.code === 'ECONNREFUSED' || error.cause?.code === 'ECONNREFUSED');
-    const hadAmbiguous = Boolean(retryState?.ambiguous);
     if (error.status === 409 && error.message?.includes('session is compacting')) {
       if (!hadSubmitId && !hadAmbiguous) leadInput.clearEntryReservation(next, { preservePriority: true });
+      else if (!hadAmbiguous && next._lead_input?.protocol === 'legacy') {
+        next._lead_input.state = 'no_effect';
+        next._lead_input.reason = error.message;
+      }
       target.compacting = true;
       target.compacting_since = new Date().toISOString();
       delete target.managed_turn_generation;
@@ -1310,37 +1355,69 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
       await hub.save(thread);
       return false;
     }
-    if (managedEligible) {
-      const guardTempBlocked = error.status === 409 && error.message === 'managed turn guard temporarily blocked';
-      const guardSuperseded = error.status === 409 && error.message === 'managed turn guard superseded';
-      const definiteRefusal = initialRefusedConn
-        || guardTempBlocked
-        || guardSuperseded
-        || error.status === 400
-        || error.status === 404;
-      if (guardSuperseded && target.managed_turn_guard) {
-        target.managed_turn_guard.superseded = true;
-      }
-      if (definiteRefusal) {
-        if (!hadSubmitId && !hadAmbiguous) {
-          leadInput.clearEntryReservation(next, { preservePriority: true });
-        }
-      } else {
-        next._managed_retry = {
-          session: target.name,
-          text: submitted,
-          ...(deliveredStyleVersion !== undefined ? { style_version: deliveredStyleVersion } : {}),
-          ambiguous: true,
-          ...((retryState?.managed_ambiguous || !usedLegacyFallback) ? { managed_ambiguous: true } : {}),
-        };
-      }
-    } else if (next.source !== 'consultation' && !hadSubmitId && (initialRefusedConn || (!next.restart_context && protectedLead && error.status >= 400 && error.status < 500))) {
-      leadInput.clearEntryReservation(next, { preservePriority: true });
-    }
     if (error.status === 409 && error.message?.includes('finalized unsent')) {
       leadInput.clearEntryReservation(next, { preservePriority: Boolean(next.send_now_priority) });
       await hub.save(thread);
       return false;
+    }
+    if (managedEligible) {
+      const guardTempBlocked = error.status === 409 && error.message === 'managed turn guard temporarily blocked';
+      const guardSuperseded = error.status === 409 && error.message === 'managed turn guard superseded';
+      if (guardSuperseded && target.managed_turn_guard) {
+        target.managed_turn_guard.superseded = true;
+      }
+      if (usedLegacyFallback) {
+        if (isDefiniteLegacyPreEffectError(error) && !hadAmbiguous) {
+          if (initialRefusedConn && !hadSubmitId) {
+            leadInput.clearEntryReservation(next, { preservePriority: true });
+          } else if (next._lead_input?.protocol === 'legacy') {
+            next._lead_input.state = 'no_effect';
+            next._lead_input.reason = error.message || 'refused';
+          }
+        } else {
+          next._managed_retry = {
+            session: target.name,
+            text: submitted,
+            ...(deliveredStyleVersion !== undefined ? { style_version: deliveredStyleVersion } : {}),
+            ambiguous: true,
+          };
+        }
+      } else {
+        const definiteRefusal = initialRefusedConn
+          || guardTempBlocked
+          || guardSuperseded
+          || error.status === 400
+          || error.status === 404;
+        if (definiteRefusal) {
+          if (!hadSubmitId && !hadAmbiguous) {
+            leadInput.clearEntryReservation(next, { preservePriority: true });
+          } else if (!hadAmbiguous && next._lead_input?.protocol === 'legacy') {
+            next._lead_input.state = 'no_effect';
+            next._lead_input.reason = error.message || 'refused';
+          }
+        } else {
+          next._managed_retry = {
+            session: target.name,
+            text: submitted,
+            ...(deliveredStyleVersion !== undefined ? { style_version: deliveredStyleVersion } : {}),
+            ambiguous: true,
+            managed_ambiguous: true,
+          };
+        }
+      }
+    } else if (next._lead_input?.protocol === 'legacy') {
+      if (isDefiniteLegacyPreEffectError(error) && !hadAmbiguous) {
+        if (initialRefusedConn && !hadSubmitId) {
+          leadInput.clearEntryReservation(next, { preservePriority: true });
+        } else if (!hadSubmitId && !next.restart_context && protectedLead && error.status >= 400 && error.status < 500) {
+          leadInput.clearEntryReservation(next, { preservePriority: true });
+        } else {
+          next._lead_input.state = 'no_effect';
+          next._lead_input.reason = error.message || 'refused';
+        }
+      }
+    } else if (next.source !== 'consultation' && !hadSubmitId && (initialRefusedConn || (!next.restart_context && protectedLead && error.status >= 400 && error.status < 500))) {
+      leadInput.clearEntryReservation(next, { preservePriority: true });
     }
     target.delivery_error = { text: error.message || String(error), at: new Date().toISOString() };
     await hub.save(thread);
@@ -2441,7 +2518,7 @@ async function reconcileLeadThread(hub, thread) {
     const res = await leadInput.reconcileSessionReceipts(hub, thread, target, {
       applyCompletion,
       reconcileLegacyEntry: async (h, t, tgt, entry) => {
-        if (entry?._managed_retry && !tgt.pending_submit_reconcile && !tgt.recovery && tgt.live) {
+        if (entry?._managed_retry && (entry._lead_input?.protocol !== 'legacy' || entry._managed_retry.managed_ambiguous) && !tgt.pending_submit_reconcile && !tgt.recovery && tgt.live) {
           return { changed: false, unresolved: false };
         }
         return leadRecovery.reconcileLegacySubmit(h, t, tgt, entry, {
