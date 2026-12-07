@@ -1119,3 +1119,21 @@ test('an unloaded card link survives a historical edit between opening and looku
   expect(lookups).toBeGreaterThanOrEqual(2);
   await expect(card).toHaveCount(1);
 });
+
+test('a bottom follower reaches the latest page after a historical edit and disjoint append', async ({ page }) => {
+  const { made, start } = await longCardHistory();
+  await page.goto(ctx.server.url + '/app/thread?id=' + made.id);
+  await expect(page.locator('#card-history-129')).toBeInViewport();
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await ctx.patch(made.id, (t) => {
+    t.cards[100].title = 'A revised earlier row';
+    for (let i = 130; i < 240; i++) {
+      const at = new Date(start + i * 1000).toISOString();
+      t.cards.push(needs(`history-${i}`, `History marker ${i}`, at));
+    }
+  });
+  await expect(page.locator('#card-history-239')).toBeInViewport({ timeout: 10000 });
+  await expect(page.locator('#card-history-129')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Load older messages' }).click();
+  await expect(page.locator('#card-history-189')).toHaveCount(1);
+});
