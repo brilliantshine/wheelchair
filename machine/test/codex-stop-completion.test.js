@@ -148,3 +148,31 @@ test('restart replays the prepared payload before retiring a matching raw item',
   assert.equal(f.files('structured-hooks').length, 0);
   assert.deepEqual(f.events(), [expected]);
 });
+test('a verified first Stop binds the pane even after a newer turn has started', async t => {
+  const f = await fixture(t);
+  const session = f.service.sessions['wc-a'];
+  delete session.codex_thread_id;
+  await f.raw('wc-a', 'thread-a', 'old-turn');
+  f.terminal.set('old-turn', f.evidence('thread-a', 'old-turn', { latest_turn_id: 'new-turn' }));
+  await f.service.pollStructuredHooks();
+  assert.equal(session.codex_thread_id, 'thread-a');
+  assert.equal(session.turn_active, true);
+  assert.equal(f.events()[0].owns_turn, false);
+});
+
+test('an older Stop does not advance submit evidence while the new paste is being checked', async t => {
+  const f = await fixture(t);
+  const session = f.service.sessions['wc-a'];
+  f.service.submitting = new Set(['wc-a']);
+  await f.raw('wc-a', 'thread-a', 'turn-a');
+  f.terminal.set('turn-a', f.evidence('thread-a', 'turn-a'));
+  await f.service.pollStructuredHooks();
+  assert.equal(session.turn_active, true);
+  assert.equal(session.turn_end_seq, undefined);
+  assert.equal(f.events().length, 0);
+  f.service.submitting.delete('wc-a');
+  session.turn_transcript_offset = 100;
+  await f.service.pollStructuredHooks();
+  assert.equal(session.turn_active, true);
+  assert.equal(f.events()[0].owns_turn, false);
+});
