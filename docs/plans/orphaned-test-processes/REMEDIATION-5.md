@@ -26,3 +26,8 @@ Plan orphaned-test-processes, remediation R5-spawn. Lead wc-5bf2e9f67161-lead, s
 ## Integration checks
 
 Use a 20-minute machine budget in standalone, full and picker commands after the observed 900-second timeout. Keep viewer Node at 15 minutes and smaller suites at 10. Preserve the bounded hooks guard and speed up gated registration where an anchor has already provided verified identity. Recheck the runner and ownership regressions before dispatching verification with the failed commit as picker base.
+
+
+## Worker re-check
+
+The first worker's partial commit `b7917c411` passed all six machine regressions targeted from the full run and 108 test-support checks. Its supervised five-file command failed twice at `machine/test/try.test.js:916` on a separate Status test that couples a 200 ms ancestry policy check to actual Git process startup. The second run took 786 seconds, with 220 passing, one failing and one skipped. Its first run also exposed one transient in the longer ignored-file scan fixture. The second worker will isolate the policy assertion from process startup, preserve the slow-scan regression and handle the remaining POSIX PATH cases before integration. The independent verifier repeats the whole five-file command.
