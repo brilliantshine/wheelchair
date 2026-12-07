@@ -10,7 +10,7 @@ function projectThread(record) {
   const omitted = new Set(['cards', 'sent', 'delivered_ids', 'context', 'pinned', 'archive', 'queues', 'sudo_index', 'uploaded_files', 'sessions', 'asides', '_assistant_notices', '_assistant_notice_episodes', '_live_restart', '_live_restart_history', '_ended_restart_identities', 'local_run_id', 'private_secret_admissions', 'private_secret_admissions_by_delivery', 'private_secret_notice_keys', ...require('./completion-merges.js').privateFields, ...require('./packages.js').privateFields]);
   const projection = Object.fromEntries(Object.entries(record).filter(([key]) => !omitted.has(key)));
   projection.sessions = (record.sessions || []).map(s => s.live ? publicSession(s) : ({ name: s.name, role: s.role, live: s.live, ready: s.ready, turn_ended: s.turn_ended, created_at: s.created_at }));
-  if (record.asides) projection.asides = record.asides.map(publicAside);
+  if (Object.hasOwn(record, 'asides')) projection.asides = Array.isArray(record.asides) ? record.asides.map(publicAside) : record.asides;
   const boundary = status.doneBoundary(record);
   const progress = status.progressStage(status.activeProgress(record, boundary));
   const agent = require('./agents.js').buildAgents([record], {}, [], {})[0] || null;
