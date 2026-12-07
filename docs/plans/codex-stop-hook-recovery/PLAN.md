@@ -396,6 +396,8 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 
 ### Round 20 — 2026-12-06
 
+**Lanes:** Intent, GPT / gpt-6.2-sol. Mechanics, GPT / gpt-6.2-sol. Cross-family: no.
+
 **Changed since the previous round:** Keep baseline ordinary-limit recovery on structured panes, carry the originating model and effort through Stop, and test generic quota errors and retries before hub Stop application.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
