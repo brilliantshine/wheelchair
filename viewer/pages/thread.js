@@ -82,7 +82,7 @@
   let sourceNotices = new Map(), sourceNoticeRevealed = new Set(), sourceNoticeLimit = 50, sourceNoticeRevision = null, sourceNoticeNext = 'start', sourceNoticeRequest = null, sourceNoticeVersion = 0;
   const olderButton = $('load-older');
   const cutoffOf = (out) => JSON.stringify(out.thread.imported || null);
-  function projectedNotices(view, out) {
+  function projectedNotices(view) {
     const dates = view.rows.map((row) => row.item?.at || view.bodies[row.card_id]?.at || '').filter(Boolean);
     const first = dates[0], last = dates.at(-1);
     const eligible = [...sourceNotices.values()].filter((item) =>
@@ -97,9 +97,10 @@
   function compactData(out, view) {
     const bodies = { ...view.bodies, ...out.card_bodies };
     const order = { ...view.order, ...out.card_order };
-    let rows = view.rows;
+    let rows = view.rows, moreNotices = false;
     if (out.thread.assistant && sourceNotices.size) {
-      const notices = projectedNotices(view, out).notices;
+      const { notices, remaining } = projectedNotices(view);
+      moreNotices = remaining;
       let next = 0;
       const noticeRow = (item) => ({ key: 'notice:' + item.id, item });
       rows = [];
@@ -120,7 +121,7 @@
     const ids = [...new Set([...timelineCards.map((c) => c.id), ...out.active, ...pins])];
     ids.sort((a, b) => (order[a] ?? Infinity) - (order[b] ?? Infinity));
     return { ...out, items, cards: ids.map((id) => bodies[id]).filter(Boolean), pinned: [...pins].map((id) => bodies[id]).filter(Boolean),
-      _rows: rows, _timelineCards: timelineCards, _activeCards: out.active.map((id) => bodies[id]).filter(Boolean) };
+      _rows: rows, _moreNotices: moreNotices, _timelineCards: timelineCards, _activeCards: out.active.map((id) => bodies[id]).filter(Boolean) };
   }
   function pageView(out) { return { rows: out.page.rows, older: out.page.older, newer: out.page.newer, revision: out.page.revision, cutoff: cutoffOf(out), bodies: out.card_bodies, order: out.card_order }; }
   function joinLatest(view, latest) {
@@ -131,8 +132,9 @@
       bodies: { ...view.bodies, ...latest.bodies }, order: { ...view.order, ...latest.order } };
   }
   function updateOlderButton(error = '') {
-    olderButton.hidden = !compactView || !(compactView.older || (compactLatest?.thread.assistant && (projectedNotices(compactView, compactLatest).remaining || sourceNoticeNext))); 
-    olderButton.disabled = Boolean(olderRequest || sourceNoticeRequest);
+    const moreNotices = data?._moreNotices || (compactLatest?.notice_revision && sourceNoticeNext);
+    olderButton.hidden = !compactView || !(compactView.older || moreNotices);
+    olderButton.disabled = Boolean(olderRequest || (!compactView?.older && sourceNoticeRequest));
     olderButton.textContent = olderRequest ? 'Loading older messages…' : error ? 'Retry loading older messages' : 'Load older messages';
     olderButton.title = error;
   }
@@ -161,7 +163,8 @@
     return ++viewEpoch;
   }
   async function loadOlder() {
-    if (!compactView || olderRequest || sourceNoticeRequest) return;
+    if (!compactView || olderRequest || (!compactView.older && sourceNoticeRequest)) return;
+    navigationToken++;
     if (!compactView.older) {
       const place = chatPlace(true), epoch = viewEpoch;
       sourceNoticeLimit += 50;
@@ -171,7 +174,6 @@
       sigs.chat = null; render({ keepPlace: true }); restorePlace({ ...place, near: false });
       return;
     }
-    navigationToken++;
     const request = { epoch: viewEpoch, before: compactView };
     olderRequest = request;
     let failure = '';
@@ -3771,7 +3773,7 @@
     if (!revision || !compactView || sourceNoticeRequest) return;
     const opening = noticeOpening;
     const seen = window.WCNotices.seen(id);
-    const needsDiscovery = () => sourceNoticeNext && (loadHistory ? !projectedNotices(compactView, compactLatest).remaining : ![...sourceNoticeRevealed].some((key) => !seen.has(key))); 
+    const needsDiscovery = () => sourceNoticeNext && (loadHistory ? !projectedNotices(compactView).remaining : ![...sourceNoticeRevealed].some((key) => !seen.has(key)));
     if (revision === sourceNoticeRevision && !needsDiscovery()) return;
     const request = { cutoff: compactView.cutoff };
     const current = () => sourceNoticeRequest === request && compactView?.cutoff === request.cutoff;
