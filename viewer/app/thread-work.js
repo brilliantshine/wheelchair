@@ -9,12 +9,14 @@ const privateSecrets = require('./private-secrets.js');
 const quiet = require('./quiet.js');
 const liveRestart = require('./live-restart.js');
 const sessions = require('./sessions.js');
+const followThrough = require('./follow-through.js');
 
 const needsAsidePump = asides.needsPump;
 const needsAsideCancel = asides.needsCancel;
 const needsPrivateSecret = privateSecrets.needsReconcile;
 const needsQueueRetry = sessions.needsQueueRetry;
 const needsQuietCheck = quiet.needsCheck;
+const needsFollowThrough = followThrough.needsCheck;
 const needsLiveRestart = liveRestart.isPending;
 const needsPostVerifyCancel = sessions.needsPostVerifyCancel;
 const isNonArchived = (thread) => Boolean(thread && !thread.archived);
@@ -25,6 +27,7 @@ const WORK_PREDICATES = {
   private_secret: needsPrivateSecret,
   queue_retry: needsQueueRetry,
   quiet_check: needsQuietCheck,
+  follow_through: needsFollowThrough,
   live_restart: needsLiveRestart,
   post_verify_cancel: needsPostVerifyCancel,
   non_archived: isNonArchived,
@@ -158,6 +161,7 @@ module.exports = {
   needsPrivateSecret,
   needsQueueRetry,
   needsQuietCheck,
+  needsFollowThrough,
   needsLiveRestart,
   needsPostVerifyCancel,
   isNonArchived,
