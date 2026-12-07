@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const http = require('node:http');
 const { MachineService } = require('../service');
 const adapter = require('../../connectors').machine('codex');
 const { makeTemp } = require('../../test-support/run-dir');
@@ -90,6 +91,7 @@ test('non-success receipt lookup and same-ID retry recover acceptance without an
   await f.service.drainSpool('events');
   assert.deepEqual(await f.service.getSubmissionStatus('wc-a', 'receipt'), { submission: { id: 'receipt', state: 'running' } });
   assert.equal(session.accepted_submits.receipt.accepted, true);
+  assert.equal(session.accepted_submits.receipt.provider_turn_id, 'turn-a');
   assert.equal(session.managed_turn.generation, 'gen-a');
   assert.equal(session.managed_turn.genuine_ended, undefined);
   const retry = await f.service.managedSubmit('wc-a', { submit_id: 'receipt', text: 'original message' });
@@ -97,6 +99,36 @@ test('non-success receipt lookup and same-ID retry recover acceptance without an
   assert.equal(retry.generation, 'gen-a');
   assert.equal(retry.submission.state, 'running');
   assert.deepEqual(f.events(), [completion]);
+});
+
+test('structured intake persists another pane while outbound relay is stalled', { timeout: 10_000 }, async t => {
+  const f = await fixture(t);
+  let entered;
+  const receiving = new Promise(resolve => { entered = resolve; });
+  const sink = http.createServer((request, response) => { request.resume(); entered(response); });
+  await new Promise(resolve => sink.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    sink.closeAllConnections();
+    return new Promise(resolve => sink.close(resolve));
+  });
+  f.service.config.hub_url = `http://127.0.0.1:${sink.address().port}`;
+  f.terminal.set('turn-a', f.evidence('thread-a', 'turn-a'));
+  await f.raw('wc-a', 'thread-a', 'turn-a');
+  await f.service.pollStructuredHooks();
+  const relay = f.service.drainSpool('events');
+  const response = await receiving;
+  try {
+    f.terminal.set('turn-b', f.evidence('thread-b', 'turn-b'));
+    await f.raw('wc-b', 'thread-b', 'turn-b');
+    await f.service.pollStructuredHooks();
+    assert.equal(f.files('structured-hooks').length, 0);
+    assert.equal(f.service.sessions['wc-b'].turn_active, false);
+    assert.equal(f.events().length, 2);
+  } finally {
+    response.end('{}');
+    sink.closeAllConnections();
+    await relay;
+  }
 });
 
 test('restart replays the prepared payload before retiring a matching raw item', async t => {
