@@ -91,7 +91,7 @@ function reserve(thread, target, entry, { retrying = false, midTurn = false } = 
 function publish(thread, target, entry, record, text, { midTurn = false } = {}) {
   const known = typeof entry.private === 'boolean';
   // Sent into a turn not known to be public, the input shows and the output after it does not.
-  const shared = !known && target.role === 'lead' && ['user', 'card'].includes(entry.source)
+  const shared = !known && eligible(thread, target) && ['user', 'card'].includes(entry.source)
     && inputShow({ midTurn, turnEnded: target.turn_ended, turnVisibility: target.turn_visibility }) === 'input';
   if (!record && !shared && !(known && eligible(thread, target))) return text;
   return appendTrailer(thread, text, {

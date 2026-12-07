@@ -6,6 +6,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { Readable } = require('node:stream');
 const { makeTemp } = require('../../test-support/run-dir.js');
+const { withoutAppTrailer } = require('./helpers/app-machine.js');
 const { Hub, handle } = require('../app/hub.js');
 const liveRestart = require('../app/live-restart.js');
 const settingsStore = require('../app/settings.js');
@@ -1531,7 +1532,7 @@ test('R4: re-observes machine capability and commit gate before first stop after
   assert.equal(outgoing.live, true);
   assert.equal(outgoing.status, 'ready');
   assert.equal(outgoing.restart_hold, undefined);
-  assert.equal(machine.calls.some((c) => c.route === '/v1/sessions/wc-t1-lead/submit' && c.body.text === 'after refusal'), true);
+  assert.equal(machine.calls.some((c) => c.route === '/v1/sessions/wc-t1-lead/submit' && withoutAppTrailer(c.body.text) === 'after refusal'), true);
 
   // Existing recovery of an already dispatched stop keeps exact identity even if version changed
   await seedLiveThread(hub, {
@@ -1634,7 +1635,7 @@ test('R5: before-dispatch cancellation holds queue when current lead changed or 
   await liveRestart.reconcileThread(hub, 't-r5b');
   const afterB = await hub.thread('t-r5b');
   assert.equal(afterB._live_restart.state, 'failed');
-  assert.equal(machine.calls.some((c) => c.route.endsWith('/submit') && c.body.text === 'hold on disconnect'), false);
+  assert.equal(machine.calls.some((c) => c.route.endsWith('/submit') && withoutAppTrailer(c.body.text) === 'hold on disconnect'), false);
   assert.equal(afterB.sessions[0].restart_hold, undefined);
   assert.equal(afterB.sessions[0].retain_queue, true);
   assert.equal(afterB.sessions[0].queue.length, 1);
@@ -1671,7 +1672,7 @@ test('R5: before-dispatch cancellation holds queue when current lead changed or 
   const afterC = await hub.thread('t-r5c');
   assert.equal(afterC._live_restart.state, 'failed');
   assert.equal(afterC.sessions[0].restart_hold, undefined);
-  assert.equal(machine.calls.some((c) => c.route === '/v1/sessions/wc-t1-lead/submit' && c.body.text === 'resume original lead'), true);
+  assert.equal(machine.calls.some((c) => c.route === '/v1/sessions/wc-t1-lead/submit' && withoutAppTrailer(c.body.text) === 'resume original lead'), true);
 });
 
 test('R8: before-dispatch cancellation clears restart_hold while retaining queue, preserves Take back, allows absence-based liveness and stopped-lead retry in order', async () => {
@@ -2044,7 +2045,7 @@ test('R10: retry of previously recorded stop keeps reconciliation pending and qu
   const afterB = await hub.thread('t-r10b');
   assert.equal(afterB.sessions[0].restart_hold, undefined);
   assert.equal(
-    machine.calls.some((c) => c.route === '/v1/sessions/wc-t1-lead/submit' && c.body.text === 'resume after direct 401'),
+    machine.calls.some((c) => c.route === '/v1/sessions/wc-t1-lead/submit' && withoutAppTrailer(c.body.text) === 'resume after direct 401'),
     true,
   );
 
@@ -2074,7 +2075,7 @@ test('R10: retry of previously recorded stop keeps reconciliation pending and qu
   const afterC = await hub.thread('t-r10c');
   assert.equal(afterC.sessions[0].restart_hold, undefined);
   assert.equal(
-    machine.calls.some((c) => c.route === '/v1/sessions/wc-t1-lead/submit' && c.body.text === 'resume after direct 409'),
+    machine.calls.some((c) => c.route === '/v1/sessions/wc-t1-lead/submit' && withoutAppTrailer(c.body.text) === 'resume after direct 409'),
     true,
   );
 });
