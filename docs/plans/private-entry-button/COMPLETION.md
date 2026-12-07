@@ -2,7 +2,16 @@
 slug: private-entry-button
 date: 2026-12-06
 implemented-by: "Standard (Gemini gemini-4-hydrogen), integration (GPT gpt-6.2-sol)"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: GPT gpt-6.2-sol
+    checks: initial build cd3748126
+  - round: 2
+    lane: GPT gpt-6.2-sol
+    checks: first remediation 0cfb989d7
+  - round: 3
+    lane: GPT gpt-6.2-sol
+    checks: final build 13ddfb3a7
 ---
 
 # Completion Report — Open private entry from its card
@@ -134,3 +143,26 @@ The second independent check at `0cfb989d70d8174991b4ba25a8f32c92e97ee8d6` passe
 
 - At the approved 712 px card width, the request code box now measures 220 px in Chromium and Firefox. The example code and address each fit on one line at the default rail widths, and longer addresses wrap without horizontal overflow. See `viewer/pages/thread.css:802` and the [T6 measurements](reports/T6.md).
 - The guide's five HTML citations now point to the list toggle, Files toggle, Files sheet, search and sort elements after the script was added. See `docs/guide/threads.md:80` and `docs/guide/threads.md:92`.
+
+## Independent verification
+
+Attempt 3 passed at `13ddfb3a7dcb383407c8e1c0d4fe465bdef228c4`. The verifier compared all four approved screens in Chromium and Firefox, checked browser-local enrollment and the current-request guards in both renderers, and confirmed the five corrected HTML citations. The verifier reported 34 browser tests, 12 admission and delivery tests, 2 name-guard tests, 59 protocol tests, and 13 theme tests passing. The raw origin probe rejected 15 malformed fixtures. The simultaneous-edit risk remains the one accepted risk.
+
+## Full repository run
+
+```text
+commit 13ddfb3a7dcb383407c8e1c0d4fe465bdef228c4
+suite viewer-browser exit 1 seconds 1107
+suite viewer-node exit 0 seconds 297
+suite machine exit 0 seconds 247
+suite test-support exit 0 seconds 58
+suite sensitivity exit 0 seconds 6
+suite codex exit 0 seconds 27
+suite install exit 0 seconds 73
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 41
+```
+
+The browser run completed with 2,748 passes, 47 skips, and one failure. All 34 private entry browser cases passed under the full run.
+
+Chromium’s `background-network.spec.js` test “failed late save cannot affect a new section visit” failed at line 233 because its image-identity assertion expected `true` and received `false`. A detached clone at comparison commit `43ff7dd6a0daf6193ac13072a083ce24caee880d` reproduced the same test name, assertion, line and error twice with `npm --prefix viewer run test:browser -- test/background-network.spec.js --project=chromium --repeat-each=10 --max-failures=3`. The comparison run reported 98 passed and 2 failed. It used the same isolated browser and server fixtures.
