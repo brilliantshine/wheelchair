@@ -595,7 +595,7 @@ created: 2026-12-06
 
 ### Round 40 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 39:** Collin removed compaction and private-consultation restart and lost-reply recovery from this release. Keep their existing behavior and check shared pane admission. Core queued delivery retains the agreed provider coverage.
 
