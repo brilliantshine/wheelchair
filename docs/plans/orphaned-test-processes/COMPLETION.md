@@ -65,7 +65,7 @@ See [T3's per-file audit](reports/T3.md) and [T4's launch-path audit](reports/T4
 
 ## Deviations from plan
 
-The initial browser deadline was 20 minutes. Recent passing full browser runs took 1,024 and 1,493 seconds, and standalone uses two workers while full runs can use six. Both paths use the same 60-minute deadline to cover the measured full runs and the projected standalone runtime. The viewer Node and machine suite deadlines stay at 15 minutes, and smaller suites stay at 10 minutes. A standalone all-spec timing at two workers was estimated from full-run evidence.
+The initial browser deadline was 20 minutes. Recent passing full browser runs took 1,024 and 1,493 seconds, and standalone uses two workers while full runs can use six. Both paths use the same 60-minute deadline to cover the measured full runs and the projected standalone runtime. Viewer Node stays at 15 minutes and the smaller suites stay at 10 minutes. The machine suite now uses 20 minutes after the 15-minute deadline expired with Try still active in the first full run. A standalone all-spec timing at two workers was estimated from full-run evidence.
 
 The ready commit was `c5a38d087`. The branch integrated current `origin/main` at `43ff7dd6a` before verification. The merge required no manual conflict resolution. All change-specific session behavior is in regression fixtures.
 
@@ -149,3 +149,33 @@ The verifier checked `e135fcae73efd9a4a677ef41a7ffcf8aeec586b7`. Explicit-argume
 The detached fork keeps native `execArgv` handling, accepts null or omitted argument arrays, and runs the supervision preload before caller preloads. Both fork and spawn share overload detection. The starter repeated 51 supervised ownership checks. Focused proc and forced-`ps` probes confirmed registration and absence of live descendants on return.
 
 A connect-only trace of the deep-TMPDIR verifier Stop test showed no host D-Bus connection after setting both bus addresses to unreachable private paths. The idle-usage fixture now waits for a child's atomic readiness record within a 1.5-second probe budget and checks that status responds before the probe settles. The affected Firefox fixture removes routes before stopping its server. The focused timeout and five Firefox repetitions passed, along with the worker's standalone service, grouped machine and 122-case browser runs.
+
+
+## Independent check 5 and first full run
+
+The fifth verifier checked `9f13947f49712fbb3d28a5e507c76e4a4c30bc4a`. All nine Spec commands and all named standalone files passed. Both uniform process-identity checks (Linux `/proc` and simulated `ps`) passed native fork argument and preload-order coverage, enforced registration before payload, and returned without live descendants. The deep private TMPDIR Stop check passed. Its connect trace showed the private tmux socket and disabled fixture bus address.
+
+An adversarial probe deliberately mixed a JavaScript-mocked `ps` watchdog with a descendant reporting native `/proc` identities. The probe left that fixture descendant live until independent cleanup. PLAN.md records this as an accepted rare path because the two uniform backends passed and the mismatch requires different process-table mocks in different processes.
+
+The first full run on the same commit reported:
+
+```text
+commit 9f13947f49712fbb3d28a5e507c76e4a4c30bc4a
+suite viewer-browser exit 1 seconds 1212
+suite viewer-node exit 1 seconds 337
+suite machine exit 124 seconds 905
+suite test-support exit 0 seconds 86
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 15
+suite install exit 0 seconds 39
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 34
+```
+
+The browser exit came from Chromium `browser.spec.js:2158`, where `page.waitForFunction` reached the 30-second test timeout. Verifier 4 observed the same failure on the comparison commit. The branch introduced the viewer project-read failure and five machine errors where a missing executable surfaced as a shell exit. Try also exceeded its short metadata fixture deadline before reaching the intended Git operation. The machine watchdog returned status 124 while `machine/test/try.test.js` was still active. See [REMEDIATION-5.md](REMEDIATION-5.md) for the exact retry commands.
+
+## Remediation round 5
+
+The intentional 25,000-row project read now has a two-minute request bound and a rejection observer. Its poll responsiveness assertion remains in place, and teardown aborts and awaits the scan. The worker passed the full 101-test file and the starter's targeted repeat passed in 45.4 seconds.
+
+The standalone machine runner, full runner and picker now use a 20-minute machine deadline. Guarded startup can reuse the verified anchor identity without a process-table scan. The starter passed all 79 supervised runner tests and 14 run-dir tests after those changes.

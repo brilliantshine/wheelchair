@@ -137,7 +137,7 @@ helper_cmd() {
 }
 
 run_suite 1 viewer-node 900000 node --test --test-concurrency="$node_concurrency" viewer/test/*.test.js
-run_suite 2 machine 900000 bash machine/test/run.sh
+run_suite 2 machine 1200000 bash machine/test/run.sh
 run_suite 3 test-support 600000 node --test --test-concurrency="$node_concurrency" test-support/test/*.test.js
 run_suite 4 sensitivity 600000 bash sensitivity/test/run.sh
 run_suite 5 codex 600000 bash codex/test/run.sh

@@ -191,7 +191,7 @@ node test-support/check-browser-cleanup.js
 | R4-fixtures | Keep verifier bus and timeout fixtures isolated (tricky) | Verifier pane and affected machine/browser tests | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-10 | Deep TMPDIR pane, service and browser checks | done |
 | R5-read | Bound the intentional large project scan (tricky) | Project lead read fixture | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-11 | Focused and full project-lead test file | done |
 | R5-spawn | Preserve native startup errors and bound Try fixture (tricky) | Detached spawn preload and Try test | Standard, gemini-4-hydrogen | wc-5bf2e9f67161-worker-12 | Five affected machine files and ownership regressions | in_progress |
-| R5-budget | Reconcile machine deadline with measured full workload | Runner, picker and portable group capture | gpt-6.2-sol integration | — | Ownership and entry-point tests | in_progress |
+| R5-budget | Reconcile machine deadline with measured full workload | Runner, picker and portable group capture | gpt-6.2-sol integration | — | Ownership and entry-point tests | done |
 
 ## Log
 
@@ -229,3 +229,5 @@ node test-support/check-browser-cleanup.js
 - 2026-12-06 — Full run on 9f13947f4 found a viewer large-read timeout, machine spawn-error regressions, a Try fixture timeout classification failure, and the machine suite deadline. The browser arrow timed out at its known comparison-commit case.
 - 2026-12-06 — R5-read accepted (band: self): the worker passed all 101 project-lead tests. The starter independently passed the isolated large project-read case in 45.4 seconds.
 - 2026-12-06 — Choice: R5-read, fixture budget: give this 25,000-row request 120 seconds and observe its early rejection and final cancellation. Keep the short shared deadline and the responsiveness assertion.
+- 2026-12-06 — R5-budget accepted: 79 supervised runner tests and 14 supervised run-dir tests passed after the deadline and anchored registration changes.
+- 2026-12-06 — Choice: R5-budget, measured deadline: raise only the machine suite to 20 minutes after the first full run exhausted the original 15 while Try was active. Use the verified anchor as the initial member record so guarded startup skips the process-table scan.

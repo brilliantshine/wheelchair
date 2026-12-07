@@ -130,7 +130,7 @@ try {
       if (suite === 'viewer-browser') {
         command = `npm --prefix viewer run test:browser -- ${selected.map(p => path.basename(p)).join(' ')}`;
       } else {
-        const timeoutMs = suite === 'test-support' ? 600000 : 900000;
+        const timeoutMs = { machine: 1200000, 'test-support': 600000 }[suite] ?? 900000;
         command = `node test-support/supervised-run.js --timeout-ms ${timeoutMs} --label ${suite} -- node --test ${selected.join(' ')}`;
       }
     }

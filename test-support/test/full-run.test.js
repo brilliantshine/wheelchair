@@ -263,7 +263,7 @@ test('runs without flock', async t => {
 test('hooks finalization runs after machine timeout', async t => {
   const f = fixture(t);
   const fullRunFile = path.join(f.dir, 'test-support/full-run.sh');
-  const updated = fs.readFileSync(fullRunFile, 'utf8').replace('run_suite 2 machine 900000 ', 'run_suite 2 machine 1500 ');
+  const updated = fs.readFileSync(fullRunFile, 'utf8').replace('run_suite 2 machine 1200000 ', 'run_suite 2 machine 1500 ');
   fs.writeFileSync(fullRunFile, updated, { mode: 0o755 });
 
   const finalizeFile = path.join(f.dir, 'test-support/machine-hooks-finalize.sh');

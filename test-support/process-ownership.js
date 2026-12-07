@@ -164,20 +164,11 @@ function captureIdentity(pid, { group = false, launchId = null, anchor = null } 
   const pgid = group ? pid : info.pgid;
   let members;
   if (group) {
-    members = listProcessGroup(pgid)
-      .filter(m => m.pid !== pid)
+    // The gate holds the payload until its anchor has been verified and recorded.
+    // A verified live anchor already proves membership without a process-table scan.
+    const observed = anchor ? [anchor] : listProcessGroup(pgid);
+    members = observed.filter(m => m.pid !== pid)
       .map(m => ({ pid: m.pid, start: m.start, startMs: m.startMs, sid: m.sid }));
-    if (anchor && Number.isInteger(anchor.pid) && anchor.start != null) {
-      const hasAnchor = members.some(m => m.pid === anchor.pid && String(m.start) === String(anchor.start));
-      if (!hasAnchor) {
-        members.push({
-          pid: anchor.pid,
-          start: anchor.start,
-          startMs: anchor.startMs,
-          sid: anchor.sid,
-        });
-      }
-    }
   }
   return {
     pid,
