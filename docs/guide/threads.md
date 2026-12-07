@@ -9,6 +9,12 @@ A thread has its own worktree, a separate checkout of the project, and branch, a
 Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:1066`, `viewer/pages/new.html:20`, `viewer/pages/new.html:22`, `viewer/pages/new.html:45`, `protocol/app/repo-law.md:3`
 
 
+### How do I read older messages in a long thread?
+
+A long thread opens with its recent messages. Press **Load older** to bring earlier messages into view; repeat to read further back. Browser Find searches only messages currently loaded on the page, so load older messages to include them in its search. Use **Jump to latest** to return to recent activity.
+
+Source: `viewer/test/app-chat-stability.spec.js:896`, `viewer/test/app-chat-stability.spec.js:898`, `viewer/test/app-chat-stability.spec.js:899`, `viewer/test/app-chat-stability.spec.js:906`, `viewer/test/app-chat-stability.spec.js:908`, `viewer/test/app-chat-stability.spec.js:958`, `viewer/test/app-chat-stability.spec.js:962`.
+
 ## How do I try a thread in my own copy?
 
 In the thread's **Your copy** panel, press **Try it in my copy** to switch your copy to the thread's merged work so far. Close apps using the folder first. **Get newest** updates it when more work has been merged, and **Switch back** returns to what you had before. Anything changed while trying is backed up automatically as a saved commit before switching.
