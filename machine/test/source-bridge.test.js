@@ -207,7 +207,7 @@ test('bridge stages and replays Claude continued Stop followed by terminal StopF
     hook_event_name: 'Stop',
     session_id: 'cli-1',
     transcript_path: transcript,
-    stop_hook_active: true,
+    continuation_active: true,
   });
   assert.equal(r1.status, 0);
 
@@ -282,8 +282,23 @@ test('staged predecessor evidence survives restart with an active successor', as
   assert.equal(comp.turn_id, 'u-pred');
 });
 
-async function makeIntegratedService(state, sessionName, sessionData) {
+async function startRealService(state, sessionName, hubPort, secretFile) {
   const { MachineService } = require('../service');
+  const service = new MachineService({
+    stateDir: state,
+    host: '127.0.0.1',
+    port: 0,
+    hubUrl: `http://127.0.0.1:${hubPort}`,
+    secretFile,
+  });
+  service.tmux = () => ({ ok: true, out: '', err: '' });
+  service.liveTmux = () => new Set([sessionName]);
+  service.pane = () => '';
+  await service.listen();
+  return service;
+}
+
+async function makeIntegratedHarness(state, sessionName) {
   const forwarded = [];
   const hub = http.createServer((req, res) => {
     let body = '';
@@ -300,21 +315,15 @@ async function makeIntegratedService(state, sessionName, sessionData) {
   fs.writeFileSync(secretFile, 'test-secret\n', { mode: 0o600 });
   fs.writeFileSync(path.join(state, 'machine.json'), JSON.stringify({
     host: '127.0.0.1',
-    port: 1,
+    port: 0,
     hub_url: `http://127.0.0.1:${hubPort}`,
     secret_file: secretFile,
   }));
-  const service = new MachineService({ stateDir: state, hubUrl: `http://127.0.0.1:${hubPort}`, secretFile });
-  service.config.hub_url = `http://127.0.0.1:${hubPort}`;
-  service.tmux = () => ({ ok: true, out: '', err: '' });
-  service.liveTmux = () => new Set([sessionName]);
-  service.pane = () => '';
-  service.sessions = { [sessionName]: sessionData };
-  await service.persistSessions();
   return {
-    service,
     forwarded,
-    close: () => new Promise(resolve => hub.close(resolve)),
+    start: () => startRealService(state, sessionName, hubPort, secretFile),
+    stopService: svc => svc?.server ? new Promise(resolve => svc.server.close(resolve)) : Promise.resolve(),
+    closeHub: () => new Promise(resolve => hub.close(resolve)),
   };
 }
 
@@ -329,7 +338,8 @@ test('integrated MachineService replays Claude stop_hook_active=false continued 
     JSON.stringify({ type: 'assistant', message: { id: 'a-1', content: [{ type: 'tool_use', id: 'tu-1', name: 'Read', input: {} }] } }),
   ].join('\n') + '\n');
 
-  const resetIso = '2026-12-06T23:00:00.000Z';
+  const futureMs = Math.floor((Date.now() + 2 * 3600 * 1000) / 1000) * 1000;
+  const resetIso = new Date(futureMs).toISOString();
   const sessionData = {
     name: 'wc-claude-int',
     thread_id: 'thread-int-1',
@@ -354,6 +364,7 @@ test('integrated MachineService replays Claude stop_hook_active=false continued 
       prepared_completions: {},
     },
   };
+  // Seed sessions.json once on disk; never assign in-memory sessionData on the service.
   fs.writeFileSync(path.join(state, 'sessions.json'), JSON.stringify({ 'wc-claude-int': sessionData }));
 
   // 1) Initial Stop with stop_hook_active=false via real hook.sh while machine is offline.
@@ -364,6 +375,7 @@ test('integrated MachineService replays Claude stop_hook_active=false continued 
     stop_hook_active: false,
   });
   assert.equal(rStop.status, 0);
+  const stopSourceId = readSpool(state)[0].data.source_id;
 
   // 2) Same-run continuation appended (tool_result + assistant) without a second human input.
   fs.appendFileSync(transcript, [
@@ -371,16 +383,29 @@ test('integrated MachineService replays Claude stop_hook_active=false continued 
     JSON.stringify({ type: 'assistant', message: { id: 'a-2', usage: { input_tokens: 90, output_tokens: 15 }, content: [{ type: 'text', text: 'continuing' }] } }),
   ].join('\n') + '\n');
 
-  // Replay ONLY the first Stop via actual MachineService BEFORE StopFailure is staged.
-  const { service, forwarded, close } = await makeIntegratedService(state, 'wc-claude-int', sessionData);
+  const harness = await makeIntegratedHarness(state, 'wc-claude-int');
+  let svc1 = null;
+  let svc2 = null;
   try {
-    await service.drainSpool('events');
-    assert.equal(forwarded.length, 0, 'continued Stop must emit zero completion/limit events');
-    const retiredIds = Object.keys(service.sessions['wc-claude-int'].lead_input.retired_candidates);
-    assert.equal(retiredIds.length, 1);
+    // Start real service1 (loads sessions.json via init(), drains continued Stop).
+    svc1 = await harness.start();
+    assert.equal(harness.forwarded.length, 0, 'continued Stop must emit zero completion/limit events');
     assert.equal(readSpool(state).length, 0);
+    const s1 = svc1.sessions['wc-claude-int'];
+    assert.equal(s1.turn_active, true);
+    assert.equal(s1.last_reading, undefined);
+    assert.equal(s1.lead_input.receipts.rcpt1.turn_state, 'active');
+    assert.ok(s1.lead_input.retired_candidates[stopSourceId]);
 
-    // 3) Later rate-limited StopFailure staged via real hook.sh with original observed reading.
+    // Restart with a fresh MachineService object that reloads persisted state via listen()/init().
+    await harness.stopService(svc1);
+    svc1 = null;
+    svc2 = await harness.start();
+    const s2 = svc2.sessions['wc-claude-int'];
+    assert.ok(s2.lead_input.retired_candidates[stopSourceId], 'retired candidate must survive service reload');
+    assert.equal(s2.lead_input.receipts.rcpt1.turn_state, 'active');
+
+    // 3) Later rate-limited StopFailure staged via real hook.sh with original observed reading and future reset.
     const rFail = await runHook('claude', ['wc-claude-int'], env, {
       hook_event_name: 'StopFailure',
       session_id: 'cli-cont-fail',
@@ -393,17 +418,20 @@ test('integrated MachineService replays Claude stop_hook_active=false continued 
     assert.equal(spooledFail.length, 1);
     const failEvent = spooledFail[0].data;
 
-    await service.drainSpool('events');
-    assert.equal(forwarded.length, 1);
-    const ev = forwarded[0].body;
+    await svc2.drainSpool('events');
+    assert.equal(harness.forwarded.length, 1);
+    const ev = harness.forwarded[0].body;
     assert.equal(ev.type, 'limit-hit');
     assert.equal(ev.receipt_turn_id, 'u-run-1');
     assert.equal(ev.reading.account, 'acct-primary');
     assert.equal(ev.reading.at, failEvent.observed_at);
     assert.equal(ev.reading.five_hour.resets_at, resetIso);
-    assert.ok(ev.limited_until);
+    assert.equal(ev.limited_until, resetIso);
+    assert.equal(svc2.sessions['wc-claude-int'].lead_input.receipts.rcpt1.turn_state, 'ended');
   } finally {
-    await close();
+    await harness.stopService(svc1);
+    await harness.stopService(svc2);
+    await harness.closeHub();
   }
 });
 
@@ -418,6 +446,7 @@ test('integrated MachineService matches predecessor StopFailure without clearing
     JSON.stringify({ type: 'assistant', message: { id: 'a-pred', usage: { input_tokens: 40 } } }),
   ].join('\n') + '\n');
 
+  const futureReset = new Date(Math.floor((Date.now() + 2 * 3600 * 1000) / 1000) * 1000).toISOString();
   const predSession = {
     name: 'wc-pred-succ',
     thread_id: 'thread-int-2',
@@ -432,7 +461,7 @@ test('integrated MachineService matches predecessor StopFailure without clearing
     last_reading: {
       at: '2026-12-06T18:00:00.000Z',
       account: 'acct-primary',
-      five_hour: { used: 100, resets_at: '2026-12-06T22:00:00.000Z' },
+      five_hour: { used: 100, resets_at: futureReset },
     },
   };
   fs.writeFileSync(path.join(state, 'sessions.json'), JSON.stringify({ 'wc-pred-succ': predSession }));
@@ -446,7 +475,7 @@ test('integrated MachineService matches predecessor StopFailure without clearing
   });
   assert.equal(rFail.status, 0);
 
-  // Now append an active successor turn before MachineService replays the staged StopFailure.
+  // Now append an active successor turn and seed persisted sessions.json before MachineService starts.
   fs.appendFileSync(transcript, [
     JSON.stringify({ type: 'user', uuid: 'u-succ', origin: { kind: 'human' }, message: { content: 'successor work' } }),
   ].join('\n') + '\n');
@@ -466,21 +495,25 @@ test('integrated MachineService matches predecessor StopFailure without clearing
       prepared_completions: {},
     },
   };
+  fs.writeFileSync(path.join(state, 'sessions.json'), JSON.stringify({ 'wc-pred-succ': activeSession }));
 
-  const { service, forwarded, close } = await makeIntegratedService(state, 'wc-pred-succ', activeSession);
+  const harness = await makeIntegratedHarness(state, 'wc-pred-succ');
+  let svc = null;
   try {
-    await service.drainSpool('events');
-    assert.equal(forwarded.length, 1);
-    const ev = forwarded[0].body;
+    svc = await harness.start();
+    assert.equal(harness.forwarded.length, 1);
+    const ev = harness.forwarded[0].body;
     assert.equal(ev.type, 'limit-hit');
     assert.equal(ev.receipt_turn_id, 'u-pred');
     assert.equal(ev.reading.account, 'acct-primary');
     assert.equal(ev.reading.at, '2026-12-06T18:00:00.000Z');
-    assert.equal(service.sessions['wc-pred-succ'].lead_input.receipts.rPred.turn_state, 'ended');
-    assert.equal(service.sessions['wc-pred-succ'].lead_input.receipts.rSucc.turn_state, 'active');
-    assert.equal(service.sessions['wc-pred-succ'].lead_input.active_turn_id, 'u-succ');
+    assert.equal(ev.reading.five_hour.resets_at, futureReset);
+    assert.equal(svc.sessions['wc-pred-succ'].lead_input.receipts.rPred.turn_state, 'ended');
+    assert.equal(svc.sessions['wc-pred-succ'].lead_input.receipts.rSucc.turn_state, 'active');
+    assert.equal(svc.sessions['wc-pred-succ'].lead_input.active_turn_id, 'u-succ');
   } finally {
-    await close();
+    await harness.stopService(svc);
+    await harness.closeHub();
   }
 });
 

@@ -548,7 +548,9 @@ test('claude leadInputComposer, observeTerminalState, absent/file boundary, and 
     provider_ids: { cli_session_id: 'sess-456' },
     transcript: { path: logFile2, dev: stat2.dev, ino: stat2.ino, size: stat2.size, complete_offset: stat2.size },
   };
-  const stopCont = { ...claude.hookEvent({ hook_event_name: 'Stop', session_id: 'sess-456', transcript_path: logFile2, stop_hook_active: true }), source_evidence: srcEv2 };
+  const stopActiveFlagOnly = { ...claude.hookEvent({ hook_event_name: 'Stop', session_id: 'sess-456', transcript_path: logFile2, stop_hook_active: true }), source_evidence: srcEv2 };
+  assert.equal((await claude.leadInputCompletion(session2, stopActiveFlagOnly, { turn_id: 'u-2' }, '')).disposition, 'pending');
+  const stopCont = { ...claude.hookEvent({ hook_event_name: 'Stop', session_id: 'sess-456', transcript_path: logFile2, continuation_active: true }), source_evidence: srcEv2 };
   assert.equal((await claude.leadInputCompletion(session2, stopCont, { turn_id: 'u-2' }, idlePane)).disposition, 'continued');
   const stopFail = { ...claude.hookEvent({ hook_event_name: 'StopFailure', session_id: 'sess-456', transcript_path: logFile2, error: 'api_error' }), source_evidence: srcEv2 };
   assert.equal(stopFail.transcript_path, logFile2);

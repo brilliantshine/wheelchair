@@ -683,7 +683,6 @@ module.exports = {
       const sameRunAfter = nextHumanIdx === -1 ? afterRows : afterRows.slice(0, nextHumanIdx);
       const successorHuman = nextHumanIdx !== -1 ? afterRows[nextHumanIdx] : null;
       if (
-        event.payload?.stop_hook_active === true ||
         event.payload?.continuation_active === true ||
         hasSameRunClaudeContinuation(sameRunAfter)
       ) {
