@@ -214,3 +214,30 @@ An isolated held-start probe returned HTTP 200 on a fresh loopback connection af
 Both machine HTTP fixtures now close their listener and dispose active sockets before draining pending starts. They retain the fixture PATH until the drain settles. The context-restart fixture also uses the bounded close helper. Each new regression holds a test start in `createWorktree`, checks that the listener closes immediately, verifies a fresh loopback request is refused while the start is still held, and verifies the original HTTP request settles. Both release the callback on every path and check the environment is restored after startup cleanup.
 
 The starter independently reran both files in one supervised command. All 190 tests passed in 62.8 seconds, including both new regressions. See [R7-http.md](reports/R7-http.md).
+
+
+## Independent check 8
+
+The independent verifier passed `13eb03c4d0ff620104aad932ee741ba1818495ae` on Linux. All nine Spec commands and all seven reported standalone files passed. The runner group passed 83 tests, grouped machine and viewer checks passed 204 and 328, and browser Spec passed 122. Both browser cancellation paths returned 143 with the owned browser groups gone. In the ordinary verifier Stop check, the checkout disappeared while the supervised child was still live, and cleanup stopped it within the fixture deadline. Native launch probes confirmed the startup diagnostics, registration before payload, and the caller-supplied `argv0`. The retained project-lead, five-file machine and Chromium arrow retries all exited 0.
+
+The held-start probes independently recorded `ECONNREFUSED` for fresh loopback connections and `UND_ERR_SOCKET` for requests active at teardown. Before releasing each fixture callback, the verifier confirmed the fake tools remained active. After release, each test start reached fake tmux, drained, and restored the fixture environment. The same probe on `43ff7dd6a0daf6193ac13072a083ce24caee880d` accepted a new connection in both fixtures.
+
+## Full verification for the push
+
+```text
+commit 13eb03c4d0ff620104aad932ee741ba1818495ae
+suite viewer-browser exit 0 seconds 1055
+suite viewer-node exit 0 seconds 278
+suite machine exit 0 seconds 698
+suite test-support exit 0 seconds 79
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 15
+suite install exit 0 seconds 37
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 34
+```
+
+
+The full runner exited 0 on the independently verified commit, with every suite reporting exit 0. The machine suite passed 1,290 tests with two skips. Viewer Node passed 1,770, including the large project-read case in 39.0 seconds. Browser tests passed 2,729 with 47 skips, and the earlier arrow timeout did not recur. The original full-run failures are retained above for audit.
+
+The earlier verification 4 setup reached the host user D-Bus and fetched npm update metadata before its isolation adjustments. Subsequent checks used private bus addresses and offline npm. Destructive process signals exercised identified fixture-owned processes only. Native macOS coverage remains a CI check.
