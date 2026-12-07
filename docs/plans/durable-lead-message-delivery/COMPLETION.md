@@ -2,7 +2,7 @@
 slug: durable-lead-message-delivery
 date: 2026-12-06
 implemented-by: [Gemini gemini-4-hydrogen, GPT gpt-6.1-terra, GPT gpt-6.2-sol]
-verified-by: []
+verified-by: [GPT gpt-6.2-sol]
 ---
 
 # Completion Report — Durable lead message delivery
@@ -317,3 +317,39 @@ GPT `gpt-6.2-sol` passed `95d455eeb434e322fe007ad691c4199508d5c02a`. Gemini plac
 The verifier independently repeated the original permission, restart and counted terminal effects, and Check Once Built rows 1–3. Missing and empty sent-history shards involved zero content reads. The existing saved shard without a spill marker preserved history and merged with its exact provider record. The browser retries exercised enrolled Send now and the older-machine deferral, busy queueing, restart completion before Archive, file-only uploads, and the visible terminal typing notice. The picker selected both whole Viewer suites for the full run. Zero new rare paths were accepted.
 
 The full run on `95d455eeb` passed eight suites. The only failure was the Firefox Project tools rename fixture. It passed eight isolated repetitions. The fixture now waits for the initial Windows reachability status before the existing rename and save actions. All 12 focused repetitions passed. [Remediation 14](REMEDIATION-14.md)
+
+### Attempt 15 — Independent verification passed
+
+GPT `gpt-6.2-sol` passed `837aed2e62fc5bd065c8d50980a84e62b90c868d`. Gemini placement fell back to GPT, and the duplicate was stopped. The picker base was `95d455eeb434e322fe007ad691c4199508d5c02a`. The comparison and repo-law merge-base was `43ff7dd6a0daf6193ac13072a083ce24caee880d`.
+
+| Check | Result |
+|---|---|
+| Firefox rename retry | 12 passed |
+| Picker Project tools browser spec | 240 passed, four screenshot capture skips |
+| Spec machine | 305 passed |
+| Spec Hub | 307 passed |
+| Spec browser | 121 passed, six existing layout skips |
+| Previous full-run repair retries | 49 Node and 25 browser tests passed |
+| Check Once Built | 24 passed |
+| Additional receipt and displayed terminal checks | 61 Node and 10 browser tests passed |
+
+An independent fixture using the actual older Hub confirmed that equivalent stored evidence can belong to either the current Needs card or its predecessor. The candidate staged the ambiguous clear in both histories and preserved the current card across reload. The verifier again passed the applied and superseded controls and counted three submits, pastes, and Enters for the restart context and two queued inputs, with one sent row per input in order across another restart. The original active, ended, and replaced-lead receipt scenarios and all Check Once Built cases passed. Zero new rare paths were accepted.
+
+## Full suite on the verified candidate
+
+The full runner exited zero. It used Node suite concurrency 3 and the repository defaults for all other suites.
+
+```text
+commit 837aed2e62fc5bd065c8d50980a84e62b90c868d
+suite viewer-browser exit 0 seconds 1040
+suite viewer-node exit 0 seconds 401
+suite machine exit 0 seconds 339
+suite test-support exit 0 seconds 57
+suite sensitivity exit 0 seconds 5
+suite codex exit 0 seconds 22
+suite install exit 0 seconds 47
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 35
+```
+
+Viewer Node passed 1,836 tests, the machine suite passed 1,356, test-support passed 55, and the browser suite passed 2,744 with 47 skips. The recovered older-Hub decision, counted effects and all Check Once Built cases remain covered by the evidence above.
