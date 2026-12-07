@@ -1178,7 +1178,7 @@ async function prepareCompletionForHook(service, session, event, adapter, { rece
     matchedReceipts = Object.values(li.receipts || {}).filter(
       r => r && r.turn_id !== null && r.turn_id !== undefined && String(r.turn_id) === String(compTurnId)
     );
-  } else if (comp?.disposition !== 'ambiguous') {
+  } else if (!comp?.predecessor && comp?.disposition !== 'ambiguous' && comp?.disposition !== 'unattributed') {
     const activeReceipts = Object.values(li.receipts || {}).filter(r => r && r.disposition === 'accepted' && r.turn_state !== 'ended');
     if (activeReceipts.length === 1) matchedReceipts = [activeReceipts[0]];
   }

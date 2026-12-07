@@ -416,7 +416,7 @@ function createLeadTerminalController(deps = {}) {
     // Antigravity: restored exact receipt-owned draft with matched prompt gone clears hold
     // even when the idle footer is hidden.
     if (
-      (adapter?.asideRequiresFullAccess || composer?.idle_footer === false)
+      (typeof adapter?.idleTurnState === 'function' || composer?.idle_footer === false)
       && evidence.focus === 'composer'
       && composer?.found
       && expectedDraftDigest
