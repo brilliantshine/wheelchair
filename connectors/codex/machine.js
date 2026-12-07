@@ -190,7 +190,7 @@ function internalAgentSource(session) {
     }
   };
 }
-const { createManagedTurnHelpers, inspectCodexComposer, lastCompleteRowOffset } = require('./managed-turn');
+const { createManagedTurnHelpers, inspectCodexComposer, observeCodexTerminalState, lastCompleteRowOffset } = require('./managed-turn');
 const lastAside = text => text.split('\n').map(x => x.trim()).filter(Boolean).pop();
 const validEffort = value => typeof value === 'string' && value.trim() ? value.trim() : null;
 const normalizeText = value => String(value ?? '').replace(/\r\n/g, '\n').trim();
@@ -549,6 +549,9 @@ module.exports = {
   leadInputComposer(session, pane) {
     return inspectCodexComposer(pane);
   },
+  observeTerminalState(session, pane) {
+    return observeCodexTerminalState(session, pane);
+  },
   async leadInputBoundary(session, pane) {
     if (!session?.codex_thread_id) return null;
     const file = session.source_transcript || await module.exports.findTranscript(session, session.account_dir);
@@ -575,6 +578,13 @@ module.exports = {
       ? boundary.boundary_offset
       : (Number.isInteger(boundary?.offset) ? boundary.offset : null);
     if (!file || offset === null || offset < 0) return { disposition: 'pending' };
+    if (boundary.unbound) return { disposition: 'pending' };
+    if (boundary.thread_id && session?.codex_thread_id && boundary.thread_id !== session.codex_thread_id) {
+      return { disposition: 'pending' };
+    }
+    if (session?.source_transcript && session.source_transcript !== file) {
+      return { disposition: 'pending' };
+    }
     const stat = await fs.promises.stat(file).catch(() => null);
     if (!stat || !stat.isFile()) return { disposition: 'pending' };
     if (Number.isInteger(boundary.dev) && stat.dev !== boundary.dev) return { disposition: 'pending' };
@@ -620,7 +630,7 @@ module.exports = {
           if (texts.length) {
             if (isItemUser) {
               const itemTurn = typeof p.turn_id === 'string' && p.turn_id ? p.turn_id : null;
-              if (itemTurn && (!currentTurnId || itemTurn === currentTurnId) && matchesInput(texts, receipt.text)) {
+              if (itemTurn && turnStates.has(itemTurn) && (!currentTurnId || itemTurn === currentTurnId) && matchesInput(texts, receipt.text)) {
                 matches.push({ turnId: itemTurn, offset: rec.start });
               }
             } else if (matchesInput(texts, receipt.text)) {

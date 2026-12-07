@@ -444,3 +444,111 @@ test('Codex leadInputBoundary, leadInputEvidence, leadInputTurn, and leadInputCo
   );
   assert.deepEqual(await codex.leadInputTurn(session, '', { turn_id: 't2', boundary }), { turn_id: 't2', turn_state: 'unknown' });
 });
+
+test('Codex observeTerminalState provides positive permission evidence and refuses unknown/ambiguous/modal/refocused panes', () => {
+  const prompt1 = [
+    'Would you like to run the following command?',
+    '  ls -la',
+    '› 1. Yes, proceed (y)',
+    '  2. Yes, and don\'t ask again for commands that start with ls',
+    '  3. No, and tell Codex what to do differently (esc)',
+    'Press enter to confirm or esc to cancel',
+  ].join('\n');
+  const obs1 = codex.observeTerminalState({}, prompt1);
+  assert.equal(obs1.focus, 'prompt');
+  assert.equal(obs1.prompt.recognized, true);
+  assert.equal(obs1.prompt.scope, 'permission');
+  assert.equal(obs1.prompt.action, 'approve_once');
+  assert.deepEqual(obs1.prompt.allowed_actions, ['approve_once', 'approve_session', 'reject']);
+  assert.equal(obs1.prompt.action_visible, true);
+  assert.equal(obs1.prompt.action_line, '› 1. Yes, proceed (y)');
+  assert.deepEqual(obs1.prompt.authorized_keys, { confirm: ['Enter', 'C-m'], cancel: ['Escape'], amend: ['Tab'] });
+  assert.equal(obs1.composer.focused, false);
+
+  // Replacement / selection change updates content_text and action
+  const prompt2 = prompt1.replace('› 1. Yes, proceed (y)', '  1. Yes, proceed (y)').replace('  3. No,', '› 3. No,');
+  const obs2 = codex.observeTerminalState({}, prompt2);
+  assert.equal(obs2.prompt.recognized, true);
+  assert.equal(obs2.prompt.action, 'reject');
+  assert.notEqual(obs2.prompt.content_text, obs1.prompt.content_text);
+
+  // Unknown scope, missing selection, ambiguous multi-selection, unknown option, and modals refuse
+  for (const bad of [
+    '› Ask Codex to do anything\nPress enter to confirm\n',
+    'Would you like to run the following command?\n  1. Yes, proceed (y)\nPress enter to confirm\n',
+    'Would you like to run the following command?\n› 1. Yes, proceed (y)\n› 3. No, cancel\nPress enter to confirm\n',
+    'Would you like to run the following command?\n› 1. Something else entirely\nPress enter to confirm\n',
+  ]) {
+    const res = codex.observeTerminalState({}, bad);
+    assert.equal(res.focus, 'prompt');
+    assert.equal(res.prompt.recognized, false);
+    assert.deepEqual(res.prompt.authorized_keys, { confirm: [], cancel: [], amend: [] });
+  }
+  assert.equal(codex.observeTerminalState({}, 'Do you trust the contents of this directory?').focus, 'modal');
+  assert.equal(codex.observeTerminalState({}, 'Select a model').focus, 'modal');
+
+  // Refocus back to composer reuses leadInputComposer
+  const compIdle = codex.observeTerminalState({}, '› Ask Codex to do anything\n  ? for shortcuts\n');
+  assert.equal(compIdle.focus, 'composer');
+  assert.equal(compIdle.composer.found, true);
+  assert.equal(compIdle.composer.focused, true);
+  assert.equal(compIdle.composer.empty, true);
+  assert.equal(compIdle.composer.idle_footer, true);
+
+  const compDraft = codex.observeTerminalState({}, '› exact draft\n  100% context left\n');
+  assert.equal(compDraft.focus, 'composer');
+  assert.equal(compDraft.composer.empty, false);
+  assert.equal(compDraft.composer.draft_text, 'exact draft');
+});
+
+test('Codex leadInputEvidence rejects unbound explicit UserMessage rows, thread/file mismatches, and later unrelated duplicates', async () => {
+  const root = makeTempSync('wc-codex-coord-');
+  const acctDir = path.join(root, 'acct');
+  const file = writeRollout(root, 'acct', 'th-coord', [
+    { timestamp: '2026-12-06T00:00:01Z', type: 'event_msg', payload: { type: 'task_started', turn_id: 't0' } },
+    { timestamp: '2026-12-06T00:00:02Z', type: 'event_msg', payload: { type: 'task_complete', turn_id: 't0' } },
+  ]);
+  const session = { account_dir: acctDir, codex_thread_id: 'th-coord', source_transcript: file, pane_generation: 1 };
+  const boundary = await codex.leadInputBoundary(session, '› Ask Codex to do anything\n');
+
+  // Unbound explicit item_completed UserMessage row (no task_started/turn_context for t-unbound) must be refused
+  fs.appendFileSync(file, JSON.stringify({
+    timestamp: '2026-12-06T00:00:03Z',
+    type: 'event_msg',
+    payload: { type: 'item_completed', turn_id: 't-unbound', item: { type: 'UserMessage', content: [{ type: 'input_text', text: 'unbound msg' }] } },
+  }) + '\n');
+  assert.deepEqual(
+    await codex.leadInputEvidence(session, { text: 'unbound msg', boundary, intent: 'ordinary', pane_generation: 1 }, ''),
+    { disposition: 'pending' }
+  );
+
+  // Thread or transcript mismatch against original bound session must be refused
+  fs.appendFileSync(file, [
+    JSON.stringify({ timestamp: '2026-12-06T00:00:04Z', type: 'event_msg', payload: { type: 'task_started', turn_id: 't1' } }),
+    JSON.stringify({ timestamp: '2026-12-06T00:00:05Z', type: 'event_msg', payload: { type: 'item_completed', turn_id: 't1', item: { type: 'UserMessage', content: [{ type: 'input_text', text: 'bound msg' }] } } }),
+  ].join('\n') + '\n');
+  assert.deepEqual(
+    await codex.leadInputEvidence({ ...session, codex_thread_id: 'th-other' }, { text: 'bound msg', boundary, intent: 'ordinary', pane_generation: 1 }, ''),
+    { disposition: 'pending' }
+  );
+  assert.deepEqual(
+    await codex.leadInputEvidence({ ...session, source_transcript: file + '.other' }, { text: 'bound msg', boundary, intent: 'ordinary', pane_generation: 1 }, ''),
+    { disposition: 'pending' }
+  );
+
+  // Distinct bound post-boundary coordinate succeeds
+  const accepted = await codex.leadInputEvidence(session, { text: 'bound msg', boundary, intent: 'ordinary', pane_generation: 1 }, '');
+  assert.equal(accepted.disposition, 'accepted');
+  assert.equal(accepted.turn_id, 't1');
+
+  // Later unrelated turn with identical text makes attribution non-unique -> pending
+  fs.appendFileSync(file, [
+    JSON.stringify({ timestamp: '2026-12-06T00:00:06Z', type: 'event_msg', payload: { type: 'task_complete', turn_id: 't1' } }),
+    JSON.stringify({ timestamp: '2026-12-06T00:00:07Z', type: 'event_msg', payload: { type: 'task_started', turn_id: 't2' } }),
+    JSON.stringify({ timestamp: '2026-12-06T00:00:08Z', type: 'event_msg', payload: { type: 'user_message', message: 'bound msg' } }),
+  ].join('\n') + '\n');
+  assert.deepEqual(
+    await codex.leadInputEvidence(session, { text: 'bound msg', boundary, intent: 'ordinary', pane_generation: 1 }, ''),
+    { disposition: 'pending' }
+  );
+});
