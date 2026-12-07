@@ -106,25 +106,25 @@ test('an input the machine could not prove is confirmed from its own transcript 
   }
 });
 
-test('a Codex rollout confirms only a registered transcript receipt after turn end', async () => {
-  for (const includeReceipt of [true, false]) {
-    const f = await fixture();
-    await f.change((thread, lead) => {
-      thread.cli = lead.cli = 'codex';
-      thread.provider = lead.provider = 'gpt';
-    });
+test('a Codex bare success is confirmed only by the recorded input in its own transcript', async () => {
+  const rows = (input) => [
+    { type: 'turn_context', payload: {} },
+    { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: input }] } },
+    { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Looking now.' }] } },
+  ].map((row) => JSON.stringify(row)).join('\n');
+  for (const [name, input, recoveries] of [
+    ['exact input', (sent) => sent, 1],
+    ['no trailer', () => 'Fix the footer', 0],
+    ['another proof', (sent) => sent.replace(/\nproof: \S+/, `\nproof: wcft-${'0'.repeat(32)}`), 0],
+    ['a trailer that was never recorded', (sent) => `${sent}\nand more`, 0],
+  ]) {
+    const f = await fixture({ cli: 'codex', provider: 'gpt', sessions: [{ name: LEAD, role: 'lead', cli: 'codex', provider: 'gpt', live: true, ready: true, status: 'ready', turn_ended: true, queue: [] }] });
     f.evidence = false;
-    await f.say('Check the header');
-    const input = includeReceipt ? f.submits[0] : `${f.submits[0]}\nan unregistered trailer change`;
-    f.transcript = [
-      { type: 'turn_context', payload: { turn_id: 'header-read' } },
-      { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: input }] } },
-      { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'I will look.' }] } },
-    ].map(JSON.stringify).join('\n');
-    await f.end();
-    await f.tick();
-    assert.equal((await f.records())[0].state, includeReceipt ? 'confirmed' : 'pending');
-    assert.equal(f.recoveries().length, includeReceipt ? 1 : 0);
+    await f.say('Fix the footer');
+    f.transcript = rows(input(f.submits[0]));
+    await f.end(); await f.tick();
+    assert.equal(f.recoveries().length, recoveries, name);
+    assert.equal((await f.records())[0].state, recoveries ? 'confirmed' : 'pending', name);
   }
 });
 
