@@ -1163,6 +1163,9 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
     if (enrollment.mode !== 'enrolled') return false;
     return deliverEnrolled(hub, thread, target, next, { midTurn, admissionStatus: enrollment.status || null });
   }
+  if (enrollable && next._lead_input?.protocol === 'legacy' && midTurn && !target.turn_ended) {
+    return false;
+  }
   if (enrollable && next._lead_input?.protocol !== 'legacy') {
     const enrollment = await leadInput.ensureEnrollment(hub, thread, target, { isCompacting });
     if (enrollment.mode === 'pending' || enrollment.mode === 'deferred') {
@@ -1461,7 +1464,12 @@ async function sendNow(hub, thread, at) {
   if (require('./live-restart.js').isSendNowBlocked(thread, lead)) throw appError(409, 'cannot send now while restart is in progress');
   const index = (lead.queue || []).findIndex((item) => item.source === 'user' && item.at === at);
   if (index < 0) throw appError(404, 'message is no longer queued');
-  if (leadInput.hasUnresolvedEnrolledReceipt(thread, lead) && index !== 0) {
+  const hasEarlierUnresolvedPinned = (lead.queue || []).some(
+    (entry, idx) => idx < index
+      && leadInput.hasUnresolvedEntryReceipt(entry)
+      && (entry._lead_input?.protocol === 'enrolled' || entry._lead_input?.protocol === 'legacy'),
+  );
+  if (hasEarlierUnresolvedPinned) {
     throw appError(409, 'an unresolved message already owns the next dispatch');
   }
   const blockedForSendNow = Boolean(

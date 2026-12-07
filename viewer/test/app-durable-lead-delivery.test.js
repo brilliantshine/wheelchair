@@ -337,6 +337,60 @@ async function createIsolatedHarness({
   };
 }
 
+test('R3-B: Send now refuses reordering when an earlier pinned legacy reservation is possibly accepted and blocks legacy mid-turn POST while busy', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 60_000 });
+  try {
+    h.machineState.dropNextSubmitReply = true;
+    let original;
+    let next;
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(t, h.leadName, 'original input with lost acknowledgment', 'user', false, { save: true, deliver: true });
+      original = t.sessions[0].queue[0];
+      await h.hub.enqueue(t, h.leadName, 'next ordinary input', 'user', false, { save: true, deliver: false });
+      next = t.sessions[0].queue[1];
+    });
+
+    assert.equal(original._lead_input?.protocol, 'legacy');
+    assert.equal(h.machineState.legacySubmits.length, 1);
+    assert.equal(h.machineState.terminalWrites.length, 1);
+
+    const before = await h.hub.thread(h.threadId);
+    assert.equal(before.sessions[0].turn_ended, true, 'lost original response is not settlement');
+    assert.equal(before.sent.length, 0);
+
+    await assert.rejects(
+      () => h.hub.sendNow(h.threadId, next.at),
+      (err) => err.status === 409 && /unresolved message already owns the next dispatch/.test(err.message),
+      'Send now refuses reordering ahead of an unresolved pinned legacy reservation',
+    );
+
+    const after = await h.hub.thread(h.threadId);
+    assert.deepEqual(
+      after.sessions[0].queue.map((e) => e.id),
+      [original.id, next.id],
+      'later message stays in its original order',
+    );
+    assert.equal(after.sessions[0].queue[1].send_now_priority, undefined, 'later message priority is untouched');
+    assert.equal(after.sessions[0].queue[1].send_now_at, undefined, 'later message send_now_at is untouched');
+    assert.equal(h.machineState.legacySubmits.length, 1, 'no second legacy POST occurred');
+    assert.equal(h.machineState.terminalWrites.length, 1, 'no second terminal write occurred');
+    assert.equal(after.sent.length, 0, 'no sent row was recorded');
+
+    // Even when targeting the already-pinned legacy queue head directly, busy lead must not receive a mid-turn POST.
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      t.sessions[0].turn_ended = false;
+      await h.hub.save(t);
+    });
+    const headBusySent = await h.hub.sendNow(h.threadId, original.at);
+    assert.equal(headBusySent, false, 'pinned legacy head does not send mid-turn while busy');
+    assert.equal(h.machineState.legacySubmits.length, 1, 'still no second legacy POST while busy');
+  } finally {
+    await h.close();
+  }
+});
+
 test('two waiting reports + lost ack + hub restart: active vs ended settlement counts 1 write per turn', { timeout: 20000 }, async () => {
   const h = await createIsolatedHarness({ queueRetryInterval: 5000 });
   try {
