@@ -203,8 +203,9 @@ for (const width of [1280, 390]) {
     await page.getByRole('button', { name: 'View only' }).click();
     await page.getByRole('button', { name: 'Typing' }).focus();
     await expect(page.getByRole('button', { name: 'Typing' })).toBeFocused();
-    await expect(page.locator('.tv-notice')).toBeVisible();
-    expect(await page.locator('.tv-notice').evaluate(e => getComputedStyle(e.closest('.tv-view')).backgroundColor)).toMatch(/^rgb\(/);
+    const notice = page.getByText('Keys and pastes go straight', { exact: false });
+    await expect(notice).toBeVisible();
+    expect(await notice.evaluate(e => getComputedStyle(e.closest('.tv-view')).backgroundColor)).toMatch(/^rgb\(/);
     await screenshot(page, testInfo, 'terminal', width);
     await page.goto(`${ctx.server.url}/app/doc?thread=${thread.id}&file=PLAN.md`);
     await active(page); await solid(page.locator('#content')); await expect(page.locator('#content h1')).toHaveText('Dark mode plan');
@@ -484,6 +485,7 @@ test('the phone Settings root is one panel', async ({ page }) => {
 });
 
 test('thread composer waits for thread data while appearance metadata remains slow', async ({ page }) => {
+  await ctx.patch(thread.id, (t) => { t.sessions[0].turn_ended = false; });
   let releaseChat, releaseAppearance, chatStarted, appearanceStarted;
   const chat = new Promise(resolve => { releaseChat = resolve; });
   const appearance = new Promise(resolve => { releaseAppearance = resolve; });

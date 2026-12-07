@@ -7,6 +7,7 @@ const path = require('node:path');
 const { makeTemp } = require('../../test-support/run-dir');
 const { test, expect } = require('@playwright/test');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { api, event } = require('./helpers/app');
 
 const SIZES = [
   ['phone', { width: 390, height: 844 }],
@@ -25,7 +26,6 @@ async function addLaterMessages(id) {
   ]);
 }
 
-const { api } = require('./helpers/app');
 async function laneVisibility(project, lane, visible) {
   expect((await api(ctx, '/boards/lanes/' + lane, { method: 'PUT', body: { machine: 'hub', project, visible } })).status).toBe(200);
 }
@@ -440,6 +440,7 @@ for (const [label, size] of SIZES) {
 
     test('message box posts and shows queued', async ({ page }) => {
       const made = await ctx.make({ cli: 'claude' });
+      await ctx.patch(made.id, (t) => { t.sessions[0].turn_ended = false; });
       await open(page, made.id);
       await page.locator('#msg').fill('hello there');
       const request = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/threads/${made.id}/messages`));
@@ -481,6 +482,7 @@ for (const [label, size] of SIZES) {
 
     test('send now hands a queued message to a busy lead', async ({ page }) => {
       const made = await ctx.make({ cli: 'claude' });
+      ctx.enrollForSendNow(made.sessions[0]);
       const at = new Date().toISOString();
       await ctx.patch(made.id, (t) => {
         Object.assign(t.sessions[0], { ready: true, turn_ended: false, queue: [{ text: 'do this now', source: 'user', at }] });
@@ -492,17 +494,17 @@ for (const [label, size] of SIZES) {
       const request = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/threads/${made.id}/send-now`));
       await bubble.locator('button.send-now').click();
       expect((await request).postDataJSON()).toEqual({ at });
-      // It left the queue but stays on screen until the lead's transcript shows it.
-      await expect(bubble.locator('button.send-now')).toHaveCount(0);
-      await expect(bubble).toHaveCount(1);
-      await expect(bubble.locator('.tag')).toHaveText('sent');
+      // The accepted receipt displays it as sent before transcript refresh.
+      await expect(bubble).toHaveCount(0);
+      await expect(page.locator('#chat .bubble.human:not(.pending)').filter({ hasText: 'do this now' })).toHaveCount(1);
       await expect(page.locator('#queued-note')).toBeHidden();
       expect(ctx.machine.sessions.get(made.sessions[0].name).submits).toEqual(['do this now']);
       await noSideScroll(page);
     });
 
-    test('send now keeps a repeated message on screen, marked sent, until the transcript shows it again', async ({ page }) => {
+    test('send now keeps a repeated message on screen before and after the transcript shows it', async ({ page }) => {
       const made = await ctx.make({ cli: 'claude' });
+      ctx.enrollForSendNow(made.sessions[0]);
       const file = path.join(ctx.state, `${made.id}-repeat.jsonl`);
       const row = (r) => JSON.stringify(r) + '\n';
       await fs.writeFile(file, row({ type: 'user', origin: { kind: 'human' }, timestamp: '2026-11-14T10:00:00.000Z', message: { role: 'user', content: 'yes' } }));
@@ -517,14 +519,16 @@ for (const [label, size] of SIZES) {
       const pendingYes = page.locator('#chat .bubble.pending', { hasText: 'yes' });
       await expect(pendingYes).toHaveCount(2);
       await pendingYes.first().locator('button.send-now').click();
-      // One left the queue, one is still queued: both stay, and only one counts as queued.
-      await expect(page.locator('#chat .bubble.pending .tag', { hasText: 'sent' })).toHaveCount(1);
-      await expect(page.locator('#chat .bubble.pending .tag', { hasText: 'queued' })).toHaveCount(1);
+      const sentYes = page.locator('#chat .bubble.human:not(.pending)', { hasText: 'yes' });
+      await expect(sentYes).toHaveCount(2);
+      await expect(pendingYes.locator('.tag')).toHaveText(['queued']);
       await expect(page.locator('#queued-note')).toContainText('1 queued');
-      // The lead reads it mid-turn: the sent bubble gives way to the transcript's.
-      await fs.appendFile(file, row({ type: 'attachment', timestamp: '2026-11-14T10:00:05.000Z', attachment: { type: 'queued_command', prompt: 'yes', commandMode: 'prompt', origin: { kind: 'human' } } }));
-      await expect(page.locator('#chat .bubble.pending .tag', { hasText: 'sent' })).toHaveCount(0);
-      await expect(page.locator('#chat .bubble.human:not(.pending)', { hasText: 'yes' })).toHaveCount(2);
+      await fs.appendFile(file, row({ type: 'attachment', uuid: 'input-1', timestamp: new Date().toISOString(), attachment: { type: 'queued_command', prompt: 'yes', commandMode: 'prompt', origin: { kind: 'human' } } }));
+      await expect.poll(async () => {
+        const { body } = await api(ctx, `/threads/${made.id}/chat`);
+        return body.items.filter((item) => item.type === 'human' && item.text === 'yes' && item.session && item.submit_id).length;
+      }).toBe(1);
+      await expect(sentYes).toHaveCount(2);
       await expect(pendingYes).toHaveCount(1);
     });
 
@@ -921,6 +925,9 @@ for (const [label, size] of SIZES) {
       await page.getByRole('button', { name: 'Restart lead' }).click();
       await req;
       await expect(page.locator('#dead')).toBeHidden();
+      const chat = (await api(ctx, `/threads/${made.id}/chat`)).body;
+      const replacement = chat.thread.sessions.find((session) => session.role === 'lead' && session.live);
+      expect((await event(ctx, made.id, replacement.name, 'turn-ended')).status).toBe(202);
 
       if (size.width < 900) await page.locator('#head-menu-toggle').click();
       await page.getByRole('button', { name: 'Archive', exact: true }).click();

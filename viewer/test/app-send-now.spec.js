@@ -16,15 +16,7 @@ async function open(page, text, copies = 1, source = 'user', enrolled = true) {
   const made = await ctx.make({ cli: 'claude' });
   const file = path.join(ctx.state, made.id + '.jsonl');
   await fs.writeFile(file, '');
-  if (enrolled) {
-    ctx.machine.leadInputs.set(made.sessions[0].name, {
-      status: {
-        protocol: 1, enrolled: true, enrollment_id: 'fixture-enrollment',
-        session_instance: 'fixture-session', pane_generation: 1, account: 'default-claude', turn_id: 'fixture-active-turn',
-      },
-      receipts: new Map(),
-    });
-  }
+  if (enrolled) ctx.enrollForSendNow(made.sessions[0]);
   await ctx.patch(made.id, (t) => {
     Object.assign(t.sessions[0], { transcript_path: file, cli: 'claude', ready: true, turn_ended: false, queue: Array.from({ length: copies }, (_, i) => ({ text, source, at: new Date(Date.now() + i).toISOString() })) });
     t.queues = { [t.sessions[0].name]: t.sessions[0].queue };

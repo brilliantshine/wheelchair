@@ -836,6 +836,12 @@ flowchart TD
 | R11-C | Correct Agents guide source positions | Published guide sources | sub-lead / GPT gpt-6.2-sol | wc-270b86cb6061-sub-lead-2 | correct restart, confirmation and error display source lines | done |
 | R12-A | Keep inherited card and queue through a failed launch after positive stop | Hub restart and reconciliation, project-lead recovery regression | sub-lead / GPT gpt-6.2-sol | wc-270b86cb6061-sub-lead-2 | hold through refused launch, then deliver in order after real replacement | done |
 | R12-B | Scope permission-only status to one Off request | Assistant, project-lead and Agents stop status, Settings test | sub-lead / GPT gpt-6.2-sol | wc-270b86cb6061-sub-lead-2 | confirm first stop, suppress old status after re-enable and second Off | done |
+| R13-A | Preserve chat snapshots when no history shard exists | Hub state reader and durable chat fixture | sub-lead / GPT gpt-6.2-sol | wc-270b86cb6061-sub-lead-2 | snapshot and markerless durable history cases | done |
+| R13-B | Exercise enrolled Send now and visible receipt history | Threads, assistant and Send now browser fixtures | sub-lead / GPT gpt-6.2-sol | wc-270b86cb6061-sub-lead-2 | one accepted row before and after transcript refresh | done |
+| R13-C | Complete restart context before Archive | Threads browser fixture | sub-lead / GPT gpt-6.2-sol | wc-270b86cb6061-sub-lead-2 | authenticated completion, Archive succeeds | done |
+| R13-D | Establish a busy lead in composer queue tests | Threads and background browser fixtures | sub-lead / GPT gpt-6.2-sol | wc-270b86cb6061-sub-lead-2 | visible queued state in both browsers | done |
+| R13-E | Check the visible attachment instead of requiring a text bubble | Upload browser fixture | sub-lead / GPT gpt-6.2-sol | wc-270b86cb6061-sub-lead-2 | bytes, image preview, hidden raw marker | done |
+| R13-F | Target the visible terminal typing notice | Background browser fixture | sub-lead / GPT gpt-6.2-sol | wc-270b86cb6061-sub-lead-2 | notice and surface tests across both layouts and browsers | done |
 
 ## Log
 
@@ -977,3 +983,4 @@ flowchart TD
 - 2026-12-07 — Verifiers for attempts 9 and 10 passed the counted terminal effects and all Check Once Built cases. Their remaining gaps and corrections are recorded in REMEDIATION-9.md and REMEDIATION-10.md. Agents now shows a read-only stop status for affected disabled leads, without exposing the conversation. The common live-restart migration excludes inherited queues until exact stop evidence.
 - 2026-12-07 — Attempt 11 confirmed the required replay, stop and replacement cases. Fixed the project-lead failure consolidation, excluded previously resolved historical cards from the stop status, and refreshed shifted guide citations. See REMEDIATION-11.md.
 - 2026-12-07 — Attempt 12 confirmed earlier behavior and found two remaining stop/replacement boundary cases. Confirmation now records stop separately from launch, keeps the original card and queue through a failed start, and limits permission-only status to the relevant Off cycle. See REMEDIATION-12.md.
+- 2026-12-07 — Attempt 13 independently passed on `3ef383a5b`. The full run found a chat snapshot read regression and browser fixture differences. Snapshot and browser tests passed on the comparison. The corrected targeted gates passed 49 Node and 25 browser cases. Retry details and full-run results are in REMEDIATION-13.md.

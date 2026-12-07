@@ -155,7 +155,9 @@ class State {
 
   async readSent(id) {
     try {
-      const raw = await fs.readFile(this.sentPath(id), 'utf8');
+      const file = this.sentPath(id);
+      if ((await fs.stat(file)).size === 0) return [];
+      const raw = await fs.readFile(file, 'utf8');
       const entries = [];
       for (const line of raw.split('\n')) {
         if (!line.trim()) continue;

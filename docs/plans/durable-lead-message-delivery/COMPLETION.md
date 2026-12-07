@@ -279,3 +279,22 @@ The three remaining gaps and acceptance checks are in [Remediation 11](REMEDIATI
 GPT checked `62e3d053c`. The three Spec runs passed with 305 machine tests, 307 Hub tests and 121 browser tests with six existing layout skips. The picker commands, counted effects and Check Once Built rows 1–3 passed.
 
 [Remediation 12](REMEDIATION-12.md) records the remaining findings. The original inherited card and queue now outlive confirmed stop and any failed launch. Actual replacement adoption releases the stopped hold and allows the existing migration to move the original entries. The project-lead fixture exercises a still-running original, a confirmed stop with a refused launch, and a successful retry. Its current Off check also confirms a stop with an empty queue and an inherited permission, then verifies a later Off with no fresh stop omits that old status.
+
+### Attempt 13 — Independent verification passed
+
+GPT `gpt-6.2-sol` passed `3ef383a5b31aa5765cfc73f0a97fe7477790f962`. Gemini placement fell back to GPT, and the duplicate was stopped. The picker base was `62e3d053c54966ac2f74834f13e09d5817b403c1`. The comparison and repo-law merge-base was `43ff7dd6a0daf6193ac13072a083ce24caee880d`.
+
+| Validation | Result |
+|---|---|
+| Spec machine | 305 passed |
+| Spec Hub | 307 passed |
+| Spec browser | 121 passed, six existing layout skips |
+| Picker machine | 38 passed |
+| Picker viewer | 1,036 passed |
+| Connector export and diff check | Passed |
+
+The verifier confirmed that ambiguous replay preserves the inherited card and newer holds, a confirmed stop with a refused or pending launch keeps the original queue, and a confirmed replacement delivers each eligible entry once in order across restart. Applied and superseded controls, all three counted terminal-effect cases, and Check Once Built rows 1–3 passed. The Settings test confirmed the physical stop status for the current Off cycle, with the queue retained. No new rare paths were accepted.
+
+The full run on that independently verified commit found a chat snapshot regression and 22 browser fixture failures. The seven other suites exited zero. An earlier runner invocation using `--help` was stopped when the runner interpreted it as a log directory. [Remediation 13](REMEDIATION-13.md) records the official full-run summary and comparison results.
+
+`viewer/app/state.js:156-160` now skips reading the contents of an empty or missing sent-history shard. A real shard without a spill marker still appears offline and deduplicates against matching provider transcript coordinates. The combined snapshot and durable-delivery gate passed 49 tests. The targeted retry passed all 25 browser cases across Chromium and Firefox, with enrolled Send now and actual restart-context completion in the fixtures. The original counted terminal effects and Check Once Built evidence remain above.

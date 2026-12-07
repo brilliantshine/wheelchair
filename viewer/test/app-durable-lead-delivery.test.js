@@ -742,7 +742,7 @@ test('offline & spilled chat merges only by transcript_record coordinate, not ma
           ...(i === 1 ? { transcript_record: { ordinal: 0 }, receipt_binding: { pane_generation: 0, cli_session_id: 'sess-old' } } : {}),
         });
       }
-      t.sent_spilled = true;
+      // The history file can exist before the thread's spill marker is saved.
       await h.hub.appendSent(t, spilled);
       await h.hub.save(t);
     });
