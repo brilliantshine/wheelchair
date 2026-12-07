@@ -82,10 +82,9 @@ async function service(root, options = {}) {
   try { await instance.listen(); } catch (error) { restoreEnv(prior); throw error; }
   clearInterval(instance.pollTimer); clearInterval(instance.trustTimer);
   return { instance, state, fake, base: `http://127.0.0.1:${listen}`, async close() {
-    // A test that fails mid-start ends with that start still running. Wait for it before PATH
-    // drops the fake tmux, or it launches a real session in the user's own tmux server.
+    // Stop accepting new HTTP connections and dispose active sockets immediately, then drain
+    // pending starts before PATH drops the fake tmux so they cannot launch real sessions.
     try {
-      while (instance.startingNames.size) await Promise.allSettled([...instance.startingNames.values()]);
       await closeHttpServer(instance.server);
       while (instance.startingNames.size) await Promise.allSettled([...instance.startingNames.values()]);
     } finally {
@@ -941,4 +940,63 @@ test('restart from durable acceptance before launch and again after durable read
   assert.equal(done.pane_generation, 2);
   assert.equal((await log(f.env)).split('tmux respawn-pane').length - 1, 1);
   assert.equal(events(f).filter(e => e.type === 'ready' && e.switch_id === 'durable').length, 1);
+});
+
+test('service fixture close stops listener before draining held startup and restores env', async () => {
+  const root = await temp();
+  const env = await service(root);
+  let entered = false;
+  let resolveReady;
+  let rejectRelease;
+  const readyPromise = new Promise((resolve) => { resolveReady = resolve; });
+  const releasePromise = new Promise((_, reject) => { rejectRelease = reject; });
+  releasePromise.catch(() => {});
+  env.instance.createWorktree = () => {
+    entered = true;
+    resolveReady();
+    return releasePromise;
+  };
+  let closePromise;
+  let timer;
+  try {
+    const heldStart = fetch(`${env.base}/v1/sessions`, {
+      method: 'POST',
+      headers: { ...hubHeader, 'content-type': 'application/json' },
+      body: JSON.stringify({ role: 'lead', cli: 'claude', thread_id: 'held-start', token: 'alpha', project: 'project', project_dir: root }),
+    }).catch((error) => error);
+    await Promise.race([
+      readyPromise,
+      heldStart.then((outcome) => {
+        if (!entered) throw new Error(`env.instance.createWorktree: request settled before callback (${outcome?.message || outcome?.status})`);
+      }),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('env.instance.createWorktree: timed out waiting for callback')), 5000);
+      }),
+    ]);
+    clearTimeout(timer);
+    assert.ok(env.instance.startingNames.has('wc-held-start-lead'));
+
+    closePromise = env.close();
+    const deadline = Date.now() + 2000;
+    while (env.instance.server.listening && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(env.instance.server.listening, false, 'listener should stop accepting connections immediately on close');
+
+    const statusOutcome = await fetch(`${env.base}/v1/status`, { headers: hubHeader }).catch((error) => error);
+    assert.ok(statusOutcome instanceof Error, `expected connection error after close, got ${statusOutcome?.status}`);
+
+    const heldOutcome = await Promise.race([
+      heldStart,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('held start HTTP request did not settle on close')), 2000)),
+    ]);
+    assert.ok(heldOutcome instanceof Error, 'held start HTTP request should be disposed on close');
+    assert.ok(process.env.PATH.startsWith(`${env.fake.bin}:`), 'fake PATH should remain active until pending start drains');
+  } finally {
+    clearTimeout(timer);
+    rejectRelease(new Error('fixture intentionally aborts held start'));
+    await (closePromise || env.close()).catch(() => {});
+  }
+  assert.equal(env.instance.startingNames.size, 0);
+  assert.equal(process.env.PATH.startsWith(`${env.fake.bin}:`), false, 'fake PATH should be restored after close settles');
 });

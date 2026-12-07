@@ -144,10 +144,9 @@ async function service(root, options = {}) {
   let instance = new MachineService({ win: noWsl, stateDir: state, host: '127.0.0.1', port: listen, ...(options.serviceOptions || {}) });
   try { await instance.listen(); } catch (error) { restoreEnv(prior); throw error; }
   return { instance, state, fake, base: `http://127.0.0.1:${listen}`, async close() {
-    // A test that fails mid-start ends with that start still running. Wait for it before PATH
-    // drops the fake tmux, or it launches a real session in the user's own tmux server.
+    // Stop accepting new HTTP connections and dispose active sockets immediately, then drain
+    // pending starts before PATH drops the fake tmux so they cannot launch real sessions.
     try {
-      while (instance.startingNames.size) await Promise.allSettled([...instance.startingNames.values()]);
       await closeHttpServer(instance.server);
       while (instance.startingNames.size) await Promise.allSettled([...instance.startingNames.values()]);
     } finally {
@@ -4222,4 +4221,43 @@ test('machine service and hub fixture close disposes a held active HTTP request'
     await env.close().catch(() => {});
     await hub.close().catch(() => {});
   }
+});
+
+test('service fixture close stops listener before draining held startup and restores env', async () => {
+  const root = await temp();
+  const env = await service(root);
+  const gate = createMockGate('env.instance.createWorktree');
+  env.instance.createWorktree = () => gate.hold();
+  let closePromise;
+  try {
+    const heldStart = fetch(`${env.base}/v1/sessions`, {
+      method: 'POST',
+      headers: { ...hubHeader, 'content-type': 'application/json' },
+      body: JSON.stringify({ role: 'lead', cli: 'claude', thread_id: 'held-start', token: 'alpha', project: 'project', project_dir: root }),
+    }).catch((error) => error);
+    await gate.waitForReady(heldStart);
+    assert.ok(env.instance.startingNames.has('wc-held-start-lead'));
+
+    closePromise = env.close();
+    const deadline = Date.now() + 2000;
+    while (env.instance.server.listening && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(env.instance.server.listening, false, 'listener should stop accepting connections immediately on close');
+
+    const statusOutcome = await fetch(`${env.base}/v1/status`, { headers: hubHeader }).catch((error) => error);
+    assert.ok(statusOutcome instanceof Error, `expected connection error after close, got ${statusOutcome?.status}`);
+
+    const heldOutcome = await Promise.race([
+      heldStart,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('held start HTTP request did not settle on close')), 2000)),
+    ]);
+    assert.ok(heldOutcome instanceof Error, 'held start HTTP request should be disposed on close');
+    assert.ok(process.env.PATH.startsWith(`${env.fake.bin}:`), 'fake PATH should remain active until pending start drains');
+  } finally {
+    gate.abort(new Error('fixture intentionally aborts held start'));
+    await (closePromise || env.close()).catch(() => {});
+  }
+  assert.equal(env.instance.startingNames.size, 0);
+  assert.equal(process.env.PATH.startsWith(`${env.fake.bin}:`), false, 'fake PATH should be restored after close settles');
 });
