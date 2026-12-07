@@ -6,7 +6,9 @@ const { execFileSync } = require('node:child_process');
 const procAvailable = fs.existsSync('/proc/self/stat');
 const sleeper = new Int32Array(new SharedArrayBuffer(4));
 const ANCHOR_PROC_SCRIPT = 'trap "" TERM; printf "%s\\n" "$$" > "$1"; exec /bin/sleep "$2"';
-const ANCHOR_GATE_SCRIPT = `anchor_file="$1"; gate_file="$2"; anchor_secs="$3"; shift 3; /bin/sh -c '${ANCHOR_PROC_SCRIPT}' _ "$anchor_file" "$anchor_secs" </dev/null >/dev/null 2>&1 & anchor_pid=$!; i=0; while [ ! -f "$gate_file" ]; do i=$((i+1)); if [ "$i" -ge 250 ]; then kill -9 "$anchor_pid" 2>/dev/null || true; exit 1; fi; /bin/sleep 0.02; done; /bin/rm -f "$gate_file" 2>/dev/null || true; exec "$@"`;
+const ANCHOR_GATE_PREFIX = `anchor_file="$1"; gate_file="$2"; anchor_secs="$3"; shift 3; /bin/sh -c '${ANCHOR_PROC_SCRIPT}' _ "$anchor_file" "$anchor_secs" </dev/null >/dev/null 2>&1 & anchor_pid=$!; i=0; while [ ! -f "$gate_file" ]; do i=$((i+1)); if [ "$i" -ge 250 ]; then kill -9 "$anchor_pid" 2>/dev/null || true; exit 1; fi; /bin/sleep 0.02; done; /bin/rm -f "$gate_file" 2>/dev/null || true`;
+const ANCHOR_GATE_SCRIPT = `${ANCHOR_GATE_PREFIX}; exec "$@"`;
+const ANCHOR_GATE_ARGV0_SCRIPT = `${ANCHOR_GATE_PREFIX}; exec /bin/bash -p -c 'a0="$1"; cmd="$2"; shift 2; exec -a "$a0" "$cmd" "$@"' _ "$@"`;
 
 function isZombieState(state) {
   return typeof state === 'string' && state.startsWith('Z');
@@ -349,19 +351,20 @@ function stopAnchor(record) {
   return waitStoppedSync([record.anchor.pid], 500);
 }
 
-function buildAnchoredSpawn(command, args, { gateFile, anchorFile, anchorSecs = 300, shell = false } = {}) {
+function buildAnchoredSpawn(command, args, { gateFile, anchorFile, anchorSecs = 300, shell = false, argv0 = undefined } = {}) {
   const argList = Array.isArray(args) ? args : [];
-  if (shell) {
-    const shellBin = typeof shell === 'string' ? shell : '/bin/sh';
-    const shellCmd = argList.length ? `${command} ${argList.join(' ')}` : String(command);
+  const targetArgs = shell
+    ? [typeof shell === 'string' ? shell : '/bin/sh', '-c', argList.length ? `${command} ${argList.join(' ')}` : String(command)]
+    : [command, ...argList];
+  if (typeof argv0 === 'string') {
     return {
       command: '/bin/sh',
-      args: ['-c', ANCHOR_GATE_SCRIPT, '_', anchorFile, gateFile, String(anchorSecs), shellBin, '-c', shellCmd],
+      args: ['-c', ANCHOR_GATE_ARGV0_SCRIPT, '_', anchorFile, gateFile, String(anchorSecs), argv0, ...targetArgs],
     };
   }
   return {
     command: '/bin/sh',
-    args: ['-c', ANCHOR_GATE_SCRIPT, '_', anchorFile, gateFile, String(anchorSecs), command, ...argList],
+    args: ['-c', ANCHOR_GATE_SCRIPT, '_', anchorFile, gateFile, String(anchorSecs), ...targetArgs],
   };
 }
 

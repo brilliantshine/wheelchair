@@ -115,7 +115,42 @@ if (registryDir && !isWatchdog && !globalThis.__wheelchairDetachedPreloadInstall
     return { opts, argList: Array.isArray(args) ? args : [], hasArgsSlot };
   }
 
-  function probeExecutable(filePath) {
+  const SHEBANG_READ_BYTES = 256;
+
+  function probeShebangInterpreter(filePath, cwd, depth) {
+    if (depth > 3) return 'inconclusive';
+    let fd = -1;
+    try {
+      fd = fs.openSync(filePath, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+      const st = fs.fstatSync(fd);
+      if (!st.isFile()) return 'inconclusive';
+      const buf = Buffer.allocUnsafe(SHEBANG_READ_BYTES);
+      const bytesRead = fs.readSync(fd, buf, 0, SHEBANG_READ_BYTES, 0);
+      if (bytesRead < 2 || buf[0] !== 0x23 || buf[1] !== 0x21) {
+        return 'executable';
+      }
+      const nl = buf.indexOf(0x0a, 2);
+      if (nl === -1 || nl > bytesRead) {
+        return 'inconclusive';
+      }
+      const line = buf.slice(2, nl).toString('utf8');
+      const trimmed = line.replace(/^[ \t]+/, '');
+      if (!trimmed) return 'inconclusive';
+      const match = trimmed.match(/^([^ \t]+)/);
+      if (!match || !match[1]) return 'inconclusive';
+      const interp = match[1];
+      const interpPath = interp.startsWith('/') ? interp : composePath(cwd, interp);
+      return probeExecutable(interpPath, cwd, depth + 1);
+    } catch {
+      return 'inconclusive';
+    } finally {
+      if (fd !== -1) {
+        try { fs.closeSync(fd); } catch {}
+      }
+    }
+  }
+
+  function probeExecutable(filePath, cwd, depth = 0) {
     let stat;
     try {
       stat = fs.statSync(filePath);
@@ -127,12 +162,12 @@ if (registryDir && !isWatchdog && !globalThis.__wheelchairDetachedPreloadInstall
     if (!stat.isFile()) return 'non-executable';
     try {
       fs.accessSync(filePath, fs.constants.X_OK);
-      return 'executable';
     } catch (err) {
       const code = err && err.code;
       if (code === 'EACCES' || code === 'ENOENT' || code === 'ENOTDIR') return 'non-executable';
       return 'inconclusive';
     }
+    return probeShebangInterpreter(filePath, cwd, depth);
   }
 
   function composePath(base, rel) {
@@ -158,7 +193,17 @@ if (registryDir && !isWatchdog && !globalThis.__wheelchairDetachedPreloadInstall
       return { ok: false, invalid: true };
     }
     if (!rawCwd) return { ok: true, cwd: process.cwd() };
-    return { ok: true, cwd: rawCwd.startsWith('/') ? rawCwd : composePath(process.cwd(), rawCwd) };
+    const cwd = rawCwd.startsWith('/') ? rawCwd : composePath(process.cwd(), rawCwd);
+    let stat;
+    try {
+      stat = fs.statSync(cwd);
+    } catch (err) {
+      const code = err && err.code;
+      if (code === 'ENOENT' || code === 'ENOTDIR') return { ok: false, invalid: true };
+      return { ok: false, invalid: false };
+    }
+    if (!stat.isDirectory()) return { ok: false, invalid: true };
+    return { ok: true, cwd };
   }
 
   function resolveRawSearchPath(opts) {
@@ -173,7 +218,13 @@ if (registryDir && !isWatchdog && !globalThis.__wheelchairDetachedPreloadInstall
         return { ok: true, searchPath: '/bin:/usr/bin' };
       }
       const desc = Object.getOwnPropertyDescriptor(opts.env, 'PATH');
-      if (!desc || !desc.enumerable || typeof desc.get === 'function' || typeof desc.set === 'function' || typeof desc.value !== 'string') {
+      if (!desc || !desc.enumerable || 'get' in desc || 'set' in desc) {
+        return { ok: false };
+      }
+      if (desc.value === undefined) {
+        return { ok: true, searchPath: '/bin:/usr/bin' };
+      }
+      if (typeof desc.value !== 'string') {
         return { ok: false };
       }
       return { ok: true, searchPath: desc.value };
@@ -186,6 +237,11 @@ if (registryDir && !isWatchdog && !globalThis.__wheelchairDetachedPreloadInstall
     if (typeof command !== 'string' || command.length === 0) return 'native';
     if (opts.shell !== undefined && opts.shell !== null && typeof opts.shell !== 'boolean' && typeof opts.shell !== 'string') {
       return 'native';
+    }
+    if (opts.argv0 !== undefined && opts.argv0 !== null) {
+      if (typeof opts.argv0 !== 'string' || opts.argv0.includes('\0')) {
+        return 'native';
+      }
     }
     const cwdInfo = resolveCwd(opts);
     if (!cwdInfo.ok) {
@@ -206,13 +262,13 @@ if (registryDir && !isWatchdog && !globalThis.__wheelchairDetachedPreloadInstall
 
     if (target.includes('/') || (path.sep !== '/' && target.includes(path.sep))) {
       const candidate = target.startsWith('/') ? target : composePath(cwd, target);
-      const probe = probeExecutable(candidate);
+      const probe = probeExecutable(candidate, cwd);
       return (probe === 'missing' || probe === 'non-executable') ? 'native' : 'gate';
     }
 
     for (const entry of pathInfo.searchPath.split(path.delimiter)) {
       const dir = entry === '' ? cwd : (entry.startsWith('/') ? entry : composePath(cwd, entry));
-      const probe = probeExecutable(composePath(dir, target));
+      const probe = probeExecutable(composePath(dir, target), cwd);
       if (probe === 'executable' || probe === 'inconclusive') {
         return 'gate';
       }
@@ -242,13 +298,18 @@ if (registryDir && !isWatchdog && !globalThis.__wheelchairDetachedPreloadInstall
       return registerAndRelease(child, command, 'detached-spawn', gateFile, null);
     }
     const anchorFile = `${gateFile}.anchor`;
+    const argv0 = typeof opts.argv0 === 'string' ? opts.argv0 : undefined;
     const wrapped = ownership.buildAnchoredSpawn(command, argList, {
       gateFile,
       anchorFile,
       anchorSecs: getAnchorSecs(),
       shell: opts.shell,
+      argv0,
     });
-    const child = origSpawn.call(this, wrapped.command, wrapped.args, opts.shell ? { ...opts, shell: false } : opts);
+    const spawnOpts = (opts.shell || argv0 !== undefined)
+      ? { ...opts, shell: false, argv0: undefined }
+      : opts;
+    const child = origSpawn.call(this, wrapped.command, wrapped.args, spawnOpts);
     return registerAndRelease(child, command, 'detached-spawn', gateFile, anchorFile);
   };
 
