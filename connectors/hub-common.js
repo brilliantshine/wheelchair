@@ -148,8 +148,6 @@ function matchTranscriptRecord(item, target) {
     return false;
   }
 
-  if (coordTurn && targetTurn) return coordTurn === targetTurn;
-
   if (Number.isInteger(target.ordinal) && Number.isInteger(coord.ordinal)) {
     return coord.ordinal === target.ordinal;
   }

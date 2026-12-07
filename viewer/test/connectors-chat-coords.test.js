@@ -72,8 +72,9 @@ test('Codex parseChat maps response_item and unique same-turn user_message / ite
   assert.equal(matchTranscriptRecord(humans[1], receiptByResponseItem), true);
   assert.equal(matchTranscriptRecord(humans[2], receiptByResponseItem), false);
 
-  // Negative: wrong turn_id with same offset or text-only never matches
+  // Negative: wrong turn_id with same offset, turn_id-only without occurrence coordinate, or text-only never matches
   assert.equal(matchTranscriptRecord(humans[1], { offset: offsets[14], turn_id: 't99' }), false);
+  assert.equal(matchTranscriptRecord(humans[1], { turn_id: 't2' }), false);
   assert.equal(matchTranscriptRecord(humans[1], { text: 'Deploy now' }), false);
 
   // Assistant replies and stripped items carry no _transcript_record
@@ -120,6 +121,7 @@ test('Claude parseChat exposes uuid, byte offset, and sessionId while excluding 
 
   assert.equal(matchTranscriptRecord(humans[0], { uuid: 'u-1', offset: offsets[3], session_id: 'sess-a' }), false);
   assert.equal(matchTranscriptRecord(humans[1], { uuid: 'u-1', offset: offsets[3], session_id: 'sess-a' }), true);
+  assert.equal(matchTranscriptRecord(humans[1], { uuid: 'u-other', offset: offsets[3], session_id: 'sess-a' }), false);
   assert.equal(matchTranscriptRecord(humans[1], { uuid: 'u-1', session_id: 'sess-other' }), false);
   assert.equal(matchTranscriptRecord(humans[1], { text: 'Check status' }), false);
   assert.equal(matchTranscriptRecord(items[1], { uuid: 'a-0' }), false);
