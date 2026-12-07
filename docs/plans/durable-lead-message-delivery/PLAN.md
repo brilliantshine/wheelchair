@@ -10,6 +10,8 @@ created: 2026-12-06
 
 ## Open Questions
 
+Should migration of permission holds already open at upgrade move to a follow-up? The narrower release would leave existing sessions with pre-upgrade holds on their existing permission path until the hold settles or a replacement starts. New enrolled sessions would use the durable prompt and receipt contract.
+
 ## Watch List
 
 ## Decision Log
