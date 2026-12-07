@@ -63,6 +63,8 @@ test('stopping a verifier pane via MachineService Stop cleans up TERM-resistant 
   }
   const socketDir = await makeTemp('vp-', socketBase);
   const tmuxSocket = path.join(socketDir, 'tmux.sock');
+  const privateSessionBus = `unix:path=${path.join(socketDir, 'disabled-session-bus')}`;
+  const privateSystemBus = `unix:path=${path.join(socketDir, 'disabled-system-bus')}`;
   const pidFile = path.join(root, 'detached.json');
   const readyFile = path.join(root, 'fixture.ready');
   const fixtureScript = path.join(root, 'fixture.js');
@@ -100,8 +102,9 @@ setInterval(() => {}, 1000);
     await fsp.writeFile(file, content, { mode: 0o755 });
   };
 
-  // Explicit tmux isolation shim using a dedicated test socket so nothing touches the user's tmux server.
-  await writeExe('tmux', `#!/bin/sh\nexec ${JSON.stringify(realTmux)} -S ${JSON.stringify(tmuxSocket)} "$@"\n`);
+  // Explicit tmux isolation shim using a dedicated test socket and unreachable private D-Bus
+  // addresses so nothing touches the user's tmux server or host D-Bus.
+  await writeExe('tmux', `#!/bin/sh\nexec env DBUS_SESSION_BUS_ADDRESS=${JSON.stringify(privateSessionBus)} DBUS_SYSTEM_BUS_ADDRESS=${JSON.stringify(privateSystemBus)} ${JSON.stringify(realTmux)} -S ${JSON.stringify(tmuxSocket)} "$@"\n`);
   // Fake systemd-run / systemctl so MachineService uses isolated tmux directly without touching systemd --user.
   await writeExe('systemd-run', '#!/bin/sh\nexit 1\n');
   await writeExe('systemctl', '#!/bin/sh\nexit 0\n');
@@ -135,6 +138,8 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(supervisedRunPath)} --
   const priorEnv = {
     PATH: process.env.PATH,
     TMUX: process.env.TMUX,
+    DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS,
+    DBUS_SYSTEM_BUS_ADDRESS: process.env.DBUS_SYSTEM_BUS_ADDRESS,
   };
 
   let instance = null;
@@ -142,7 +147,17 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(supervisedRunPath)} --
 
   // Register cleanup before starting the service or modifying PATH/TMUX.
   t.after(async () => {
-    try { spawnSync(realTmux, ['-S', tmuxSocket, 'kill-server'], { encoding: 'utf8', timeout: 2000 }); } catch {}
+    try {
+      spawnSync(realTmux, ['-S', tmuxSocket, 'kill-server'], {
+        encoding: 'utf8',
+        timeout: 2000,
+        env: {
+          ...process.env,
+          DBUS_SESSION_BUS_ADDRESS: privateSessionBus,
+          DBUS_SYSTEM_BUS_ADDRESS: privateSystemBus,
+        },
+      });
+    } catch {}
     try { await fsp.rm(socketDir, { recursive: true, force: true }); } catch {}
     if (detachedIdentity) { try { ownership.signalVerified(detachedIdentity, 'SIGKILL'); } catch {} }
     try { ownership.signalVerified(unrelatedIdentity, 'SIGKILL'); } catch {}
@@ -153,9 +168,13 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(supervisedRunPath)} --
     }
     if (priorEnv.PATH === undefined) delete process.env.PATH; else process.env.PATH = priorEnv.PATH;
     if (priorEnv.TMUX === undefined) delete process.env.TMUX; else process.env.TMUX = priorEnv.TMUX;
+    if (priorEnv.DBUS_SESSION_BUS_ADDRESS === undefined) delete process.env.DBUS_SESSION_BUS_ADDRESS; else process.env.DBUS_SESSION_BUS_ADDRESS = priorEnv.DBUS_SESSION_BUS_ADDRESS;
+    if (priorEnv.DBUS_SYSTEM_BUS_ADDRESS === undefined) delete process.env.DBUS_SYSTEM_BUS_ADDRESS; else process.env.DBUS_SYSTEM_BUS_ADDRESS = priorEnv.DBUS_SYSTEM_BUS_ADDRESS;
   });
 
   process.env.PATH = `${bin}:${priorEnv.PATH}`;
+  process.env.DBUS_SESSION_BUS_ADDRESS = privateSessionBus;
+  process.env.DBUS_SYSTEM_BUS_ADDRESS = privateSystemBus;
   delete process.env.TMUX;
 
   await fsp.mkdir(stateDir, { recursive: true });
