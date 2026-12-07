@@ -196,6 +196,8 @@ Update the Codex recovery entry and index link in `docs/guide/threads.md` and `d
 
 ### Round 9 — 2026-12-06
 
+**Lanes:** Intent, Gemini / gemini-4-neon. Mechanics, GPT / gpt-6.2-sol. Cross-family: yes.
+
 **Changed since the previous round:** Finalize input attribution at the first eligible complete row and apply it to ordinary managed receipts. Cover both orderings across scan boundaries and preserve explicit mid-turn receipts.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
