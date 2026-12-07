@@ -3391,3 +3391,82 @@ test('R7-C: legacy prompt-cleared duplicate recovery after old Hub upgrade', { t
     await h.close();
   }
 });
+
+test('follow-through proof survives an enrolled lost reply and receipt reconciliation', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
+  try {
+    h.machineState.dropNextSubmitReply = true;
+    await h.hub.withThread(h.threadId, async () => {
+      const thread = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(thread, h.leadName, 'Check this request', 'user');
+    });
+    let thread = await h.hub.thread(h.threadId);
+    const entry = thread.sessions[0].queue[0];
+    assert.match(entry._lead_input.text, /\[wc:follow-through\]/);
+    assert.equal(entry._lead_input.text, h.machineState.terminalWrites[0].text);
+    assert.equal(thread.follow_through[0].state, 'pending');
+    await h.restartHub();
+    thread = await h.hub.thread(h.threadId);
+    assert.equal(thread.sessions[0].queue.length, 0);
+    assert.equal(thread.follow_through[0].state, 'confirmed');
+    assert.equal(thread.follow_through[0].confirmed_by, 'receipt');
+    assert.equal(thread.sent.length, 1);
+    assert.equal(h.machineState.terminalWrites.length, 1);
+  } finally { await h.close(); }
+});
+
+test('enrolled bare success and queued receipts do not confirm follow-through', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
+  try {
+    h.machineState.onSubmitHook = async ({ send }) => { send(200, { ok: true }); return true; };
+    await h.hub.withThread(h.threadId, async () => {
+      const thread = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(thread, h.leadName, 'A request awaiting a receipt', 'user');
+    });
+    let thread = await h.hub.thread(h.threadId);
+    assert.equal(thread.follow_through[0].state, 'pending');
+    assert.equal(thread.sessions[0].queue.length, 1);
+    assert.equal(thread.sent.length, 0);
+    const id = thread.sessions[0].queue[0].submit_id;
+    h.machineState.receiptsBySession.get(h.leadName).set(id, { disposition: 'queued' });
+    await h.restartHub();
+    thread = await h.hub.thread(h.threadId);
+    assert.equal(thread.follow_through[0].state, 'pending');
+    assert.equal(thread.sessions[0].queue[0].submit_id, id);
+    assert.equal(thread.sent.length, 0);
+  } finally { await h.close(); }
+});
+
+test('enrolled overlapping Send now keeps distinct accepted proofs and the original turn hold', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
+  try {
+    let at;
+    await h.hub.withThread(h.threadId, async () => {
+      const thread = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(thread, h.leadName, 'First request', 'user');
+      await h.hub.enqueue(thread, h.leadName, 'Correct the first request', 'user', false, { deliver: false, onEnqueued: (entry) => { at = entry.at; } });
+    });
+    assert.equal(await h.hub.sendNow(h.threadId, at), true);
+    const thread = await h.hub.thread(h.threadId);
+    assert.equal(thread.follow_through.length, 2);
+    assert.deepEqual(thread.follow_through.map((item) => item.state), ['confirmed', 'confirmed']);
+    assert.notEqual(thread.follow_through[0].proof, thread.follow_through[1].proof);
+    assert.ok(thread.follow_through.every((item) => item.shared));
+    assert.equal(h.machineState.terminalWrites.length, 2);
+    assert.ok(thread.sessions[0].active_completion_hold);
+  } finally { await h.close(); }
+});
+
+test('legacy fallback retains exact transcript evidence requirement', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 60000 });
+  try {
+    await h.hub.withThread(h.threadId, async () => {
+      const thread = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(thread, h.leadName, 'Legacy request', 'user');
+    });
+    const thread = await h.hub.thread(h.threadId);
+    assert.match(h.machineState.legacySubmits[0].body.text, /\[wc:follow-through\]/);
+    assert.equal(thread.follow_through[0].state, 'pending');
+    assert.equal(thread.sent.length, 1);
+  } finally { await h.close(); }
+});
