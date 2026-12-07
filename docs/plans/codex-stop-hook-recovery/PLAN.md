@@ -19,10 +19,12 @@ created: 2026-12-06
 | 1 | Plan in Thorough mode. | Cover both completion paths and their compatibility and recovery cases together. | user |
 | 2 | Confirm the scope in IDEA.md. | Fix the hook and scanner together and settle each completed turn once. | user |
 | 3 | Overlap with 270b86cb6061: Keep the hook migration and the reported scanner repair here. Durable lead message delivery was changing the shared rollout evidence and machine recovery path. Check the fix against those changes. (overlap card d76e4ae4-8684-4c2d-bd5f-01e5338ddafa) | This thread owns verifying the exact reported stall. | user |
-
 | 4 | Trust only Wheelchair’s exact Stop hook. Preserve legacy intake and use legacy launch when the installed CLI cannot safely enable the structured hook. | Keep existing sessions and older installations usable while preserving Codex’s hook trust controls. | defaulted |
 | 5 | Recover an outstanding turn even with an empty queue, and match the user record in the reported rollout. | A queued follow-up is independent of whether the active turn finished. | defaulted |
-| 6 | Skip mockups. | The existing spinner clears through its existing state update and the layout stays the same. | defaulted |
+| 6 | Skip mockups. | The existing spinner clears through its existing state update. | defaulted |
+| 7 | Use only launch-scoped structured registration and respect managed-hooks-only policy on the legacy path. | Shared account files serve several panes and legacy registration follows a separate Codex code path. | review-round-1 |
+| 8 | Keep an early Stop observation through restart and replay old unmatched cursors once. | The hook can arrive before Codex flushes terminal evidence, and existing cursors may have skipped the input. | review-round-1 |
+| 9 | Bound usage and report pickup to the originating turn. | A newer turn may already have written output by the time older evidence arrives. | review-round-1 |
 
 ## Spec
 
@@ -44,10 +46,15 @@ In the bound scan after the submission’s byte boundary, use exact normalized t
 
 Retain turn, session and rollout evidence through existing completion preparation. Exercise both races between genuine and recovered completion, including a delayed duplicate after a newer turn starts. Apply completion, usage and report pickup once to the originating turn. Bound usage and report reads to that turn’s verified rollout window, including when the hook text is absent and a later turn has already written output. Keep the saved usage cursor monotonic. Reconcile the fix with Durable lead message delivery if its T4 and T8 changes are present on the base before push. Preserve receipt-owned drafts, same-turn Send now, retained-turn recovery with an empty queue, and existing receipt and usage holds in that version.
 
+### S4. Update the Threads guide
+
+Update the Codex recovery entry in `docs/guide/threads.md` and its link in `docs/guide/README.md`. Describe when a finished lead turn clears the spinner with or without queued work. Distinguish the startup Stop path from rollout recovery for enrolled turns, and update affected `Source:` references in the guide.
+
 ### Validation
 
 - S1: Run `node --test machine/test/char-hook.test.js machine/test/char-hook-suppression.test.js machine/test/hook-timing-lookup.test.js machine/test/service.test.js machine/test/adapters-loaded.test.js machine/test/connectors-contract.test.js machine/test/name-guard.test.js` and `node connectors/export.js --check`. Add coverage for supported fresh and resumed launch, old CLI fallback, launch under managed-hooks-only policy, exact hook trust with an unrelated untrusted hook, two concurrent panes sharing an account, a neutral zero exit when forwarding fails, unchanged legacy delivery, and first-turn binding after continuation, deferred completion and machine restart. Prove the exact registration and trust on Codex 0.172.0 in an isolated home with an isolated or mocked model endpoint and harmless payloads. Record what the actual CLI did. Keep this check off real account homes and the live service.
 - S2 and S3: Run `node --test machine/test/codex-missed-turn-end.test.js machine/test/codex-lead-recovery.test.js viewer/test/app-codex-missed-turn-end.test.js`. Reproduce the reported start → response-item user → completion with the scan initially at the boundary, no legacy hook, no user_message event and no queued message. Assert that the scan advances and the normal thread state settles once. Repeat from a persisted old scan already past the skipped user record. Cover delayed first delivery after a newer turn writes usage and a report, late duplicate completion, a newer turn remaining active, and the changed-row negatives and compatibility cases above. If Durable lead message delivery lands, also rerun its applicable receipt and retained-turn tests from the merged base.
+- S4: Check the guide index link and reconcile source references against the built code.
 
 ## Accepted Risks
 
@@ -66,6 +73,21 @@ Retain turn, session and rollout evidence through existing completion preparatio
 **Lanes:** Intent, Gemini / gemini-4-neon. Mechanics, GPT / gpt-6.2-sol. Cross-family: yes.
 
 **Changed since the previous round:** First round, whole Spec.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| Mechanics | Blocking | Legacy fallback could bypass managed-hooks-only policy. | upheld | S1 uses legacy only where policy permits the command, and preserves eligible rollout recovery when a hook is disallowed. |
+| Mechanics | Major | A pane-specific hook in a shared account file can run for a different pane and spool against the wrong session. | upheld | S1 requires launch-scoped registration and a shared-account concurrency check. |
+| Mechanics | Major | A short Stop retry window could lose a slow first-turn report after continuation or compaction. | upheld | S1 persists early Stop observations and continues bounded observation through restart. |
+| Mechanics | Major | Existing scan cursors can be past skipped user evidence. | upheld | S2 replays unfinished old scan state once and preserves prepared completions. |
+| Mechanics | Major | Older completion could consume newer usage or report text. | upheld | S3 bounds both reads and tests delayed first delivery. |
+| Mechanics | Minor | Machine launch coverage omitted. | upheld | Add the service tests to S1. |
+| Intent | Major | The Threads guide still documents recovery as requiring queued work. | upheld | S4 updates the guide, index and affected source references. |
+| Intent | Minor | Shared account file changes are unnecessary with session flag registration. | upheld | Same launch-scoped S1 change. |
+
+### Round 2 — 2026-12-06
+
+**Changed since the previous round:** Launch-scoped hook trust and policy-respecting compatibility, persistence for early Stop and original-turn read bounds, one-time replay of old scanner cursors, and the Threads guide.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
