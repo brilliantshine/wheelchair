@@ -102,15 +102,27 @@ if (registryDir && !isWatchdog && !globalThis.__wheelchairDetachedPreloadInstall
     return child;
   }
 
+  function resolveDetachedCall(args, options) {
+    let opts;
+    let hasArgsSlot = false;
+    if (args == null || Array.isArray(args)) {
+      hasArgsSlot = true;
+      opts = options && typeof options === 'object' && !Array.isArray(options) ? options : undefined;
+    } else if (typeof args === 'object') {
+      opts = args;
+    }
+    if (!opts || opts.detached !== true) return null;
+    return { opts, argList: Array.isArray(args) ? args : [], hasArgsSlot };
+  }
+
   const origSpawn = cp.spawn;
   cp.spawn = function wrappedSpawn(command, args, options) {
-    const hasArgs = Array.isArray(args);
-    const opts = hasArgs ? options : (args && typeof args === 'object' ? args : undefined);
-    if (!opts || opts.detached !== true) {
+    const resolved = resolveDetachedCall(args, options);
+    if (!resolved) {
       return origSpawn.apply(this, arguments);
     }
+    const { opts, argList } = resolved;
     const gateFile = nextGateFile();
-    const argList = hasArgs ? args : [];
     const isChildWatchdog = Boolean(opts.env && opts.env[registry.WATCHDOG_ROLE_ENV] === '1');
     if (isChildWatchdog) {
       const gatedArgs = ['-c', GATE_SCRIPT, '_', gateFile, command, ...argList];
@@ -130,19 +142,11 @@ if (registryDir && !isWatchdog && !globalThis.__wheelchairDetachedPreloadInstall
 
   const origFork = cp.fork;
   cp.fork = function wrappedFork(modulePath, args, options) {
-    let opts;
-    let passArgs = false;
-    if (args == null || Array.isArray(args)) {
-      passArgs = true;
-      opts = options && typeof options === 'object' && !Array.isArray(options) ? options : undefined;
-    } else if (typeof args === 'object') {
-      opts = args;
-    } else {
+    const resolved = resolveDetachedCall(args, options);
+    if (!resolved) {
       return origFork.apply(this, arguments);
     }
-    if (!opts || opts.detached !== true) {
-      return origFork.apply(this, arguments);
-    }
+    const { opts, hasArgsSlot } = resolved;
     const gateFile = nextGateFile();
     const anchorFile = `${gateFile}.anchor`;
     const forkEnv = {
@@ -163,7 +167,7 @@ if (registryDir && !isWatchdog && !globalThis.__wheelchairDetachedPreloadInstall
     }
     forkEnv.NODE_OPTIONS = registry.buildNodeOptions(forkEnv.NODE_OPTIONS, __filename, { prepend: true });
     const forkOpts = { ...opts, env: forkEnv };
-    const child = passArgs
+    const child = hasArgsSlot
       ? origFork.call(this, modulePath, args, forkOpts)
       : origFork.call(this, modulePath, forkOpts);
     return registerAndRelease(child, modulePath, 'detached-fork', gateFile, anchorFile);

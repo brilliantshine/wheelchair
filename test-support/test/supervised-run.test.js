@@ -1319,3 +1319,56 @@ for (const mode of [
     }
   });
 }
+
+test('detached spawn preserves null, undefined, and object options overloads and native errors', async () => {
+  const root = sandbox();
+  const hangScript = path.join(root, 'hang.sh');
+  fs.writeFileSync(hangScript, '#!/bin/sh\n/bin/sleep 10\n');
+  fs.chmodSync(hangScript, 0o755);
+  const observedFile = path.join(root, 'spawn-overloads.json');
+  const sleepIds = [];
+
+  try {
+    const res = spawnSync(process.execPath, [
+      supervisedRunPath,
+      '--timeout-ms', '15000',
+      '--grace-ms', '300',
+      '--label', 'spawn-overloads',
+      '--',
+      process.execPath, '-e', `
+        const assert = require('node:assert/strict');
+        const fs = require('node:fs');
+        const path = require('node:path');
+        const { spawn } = require('node:child_process');
+        const ownership = require(${JSON.stringify(require.resolve('../process-ownership.js'))});
+        const regDir = process.env.WHEELCHAIR_SUPERVISED_REGISTRY;
+        assert.throws(() => spawn(${JSON.stringify(hangScript)}, 123, { detached: true }), { code: 'ERR_INVALID_ARG_TYPE' });
+        assert.throws(() => spawn(${JSON.stringify(hangScript)}, [], ['bad-options']), { code: 'ERR_INVALID_ARG_TYPE' });
+
+        const sNull = spawn(${JSON.stringify(hangScript)}, null, { detached: true, stdio: 'ignore' });
+        const sUndef = spawn(${JSON.stringify(hangScript)}, undefined, { detached: true, stdio: 'ignore' });
+        const sObj = spawn(${JSON.stringify(hangScript)}, { detached: true, stdio: 'ignore' });
+        const records = [
+          { name: 'null', pid: sNull.pid, group: JSON.parse(fs.readFileSync(path.join(regDir, 'groups', 'group-' + sNull.pid + '.json'), 'utf8')), id: ownership.captureIdentity(sNull.pid, { group: true }) },
+          { name: 'undefined', pid: sUndef.pid, group: JSON.parse(fs.readFileSync(path.join(regDir, 'groups', 'group-' + sUndef.pid + '.json'), 'utf8')), id: ownership.captureIdentity(sUndef.pid, { group: true }) },
+          { name: 'object', pid: sObj.pid, group: JSON.parse(fs.readFileSync(path.join(regDir, 'groups', 'group-' + sObj.pid + '.json'), 'utf8')), id: ownership.captureIdentity(sObj.pid, { group: true }) },
+        ];
+        fs.writeFileSync(${JSON.stringify(observedFile)}, JSON.stringify(records));
+        process.exit(0);
+      `,
+    ], { env: cleanEnv(root), encoding: 'utf8' });
+
+    assert.equal(res.status, 0, res.stderr);
+    const records = JSON.parse(fs.readFileSync(observedFile, 'utf8'));
+    for (const r of records) {
+      assert.equal(r.group.kind, 'detached-spawn', `${r.name}: must register as detached-spawn`);
+      assert.ok(r.id && r.id.pid > 0);
+      sleepIds.push(r.id);
+      assert.equal(await waitStopped(r.id.pid, 3000), true, `${r.name}: detached spawn must be cleaned up on exit 0`);
+    }
+  } finally {
+    for (const id of sleepIds) {
+      try { ownership.signalVerified(id, 'SIGKILL'); } catch {}
+    }
+  }
+});
