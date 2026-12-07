@@ -701,7 +701,7 @@ created: 2026-12-06
 
 ### Round 48 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 47:** Give matching genuine Stop effects priority over idle inference and recheck the Claude interruption target after persistence. Add bridge coverage and the Handoffs guide entry.
 
