@@ -4,13 +4,10 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn } = require('./helpers/app-threads-world');
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
-// Match latest chat polls, leaving compact history and notice discovery requests alone.
-const latestChat = (id) => (url) => /\/api\/threads\/[^/]+\/chat$/.test(url.pathname)
-  && (!id || url.pathname.endsWith('/' + id + '/chat'))
-  && [...url.searchParams.keys()].every((key) => key === 'compact' || key === 'pending');
+const latestChat = (id) => (url) => isChatPoll(url, id);
 let ctx;
 test.use({ viewport: { width: 390, height: 844 } });
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
@@ -918,14 +915,27 @@ test('a historical insertion at the loaded page seam preserves order and anchor'
   await expect(page.locator('#card-history-80')).toHaveCount(1);
   await page.getByRole('button', { name: /load older/i }).click();
   await expect(page.locator('#card-history-79')).toHaveCount(1);
+  const originals = await page.locator('#chat [data-card]').evaluateAll((nodes) => nodes.map((n) => n.dataset.card));
+  expect(originals).toHaveLength(100);
   const anchor = page.locator('#card-history-80');
-  await anchor.scrollIntoViewIfNeeded();
+  // Make the row on the newer side of the seam the first visible entry.
+  await anchor.evaluate((node) => {
+    const covered = Math.max(...['head', 'dead', 'pinned'].map((id) => {
+      const above = document.getElementById(id);
+      const rect = above.getBoundingClientRect();
+      return above.hidden || !rect.height ? 0 : rect.bottom;
+    }));
+    window.scrollBy(0, node.getBoundingClientRect().top - covered - 2);
+  });
   const before = await anchor.evaluate((el) => el.getBoundingClientRect().top);
   const at = new Date(start + 79500).toISOString();
   await ctx.patch(made.id, (t) => t.cards.splice(80, 0, needs('seam-insert', 'Inserted at the seam', at)));
   await expect(page.locator('#card-seam-insert')).toHaveCount(1, { timeout: 10000 });
   const ids = await page.locator('#chat [data-card]').evaluateAll((nodes) => nodes.map((n) => n.dataset.card));
-  expect(ids.filter((id) => ['history-79', 'seam-insert', 'history-80'].includes(id))).toEqual(['history-79', 'seam-insert', 'history-80']);
+  const expected = [...originals];
+  expected.splice(expected.indexOf('history-80'), 0, 'seam-insert');
+  const expectedIds = new Set(expected);
+  expect(ids.filter((id) => expectedIds.has(id))).toEqual(expected);
   expect(Math.abs((await anchor.evaluate((el) => el.getBoundingClientRect().top)) - before)).toBeLessThanOrEqual(3);
 });
 
@@ -942,6 +952,11 @@ test('following a multi-page append keeps every new row reachable', async ({ pag
     }
   });
   await expect(page.locator('#card-history-239')).toHaveCount(1, { timeout: 10000 });
+  await expect(page.locator('#card-history-130')).toHaveCount(0);
+  for (const boundary of [140, 90]) {
+    await page.getByRole('button', { name: /load older/i }).click();
+    await expect(page.locator(`#card-history-${boundary}`)).toHaveCount(1);
+  }
   for (let i = 130; i < 240; i++) await expect(page.locator(`#card-history-${i}`)).toHaveCount(1);
 });
 
@@ -959,7 +974,7 @@ test('an anchored reader can jump to latest after a multi-page append', async ({
       t.cards.push(needs(`history-${i}`, `History marker ${i}`, at));
     }
   });
-  const latest = page.getByRole('button', { name: /jump to latest/i });
+  const latest = page.getByRole('button', { name: /jump to the latest message/i });
   await expect(latest).toBeVisible({ timeout: 10000 });
   expect(Math.abs((await anchor.evaluate((el) => el.getBoundingClientRect().top)) - before)).toBeLessThanOrEqual(3);
   await latest.click();
@@ -993,14 +1008,17 @@ test('an older response held across import cannot restore old rows or clear the 
     await ctx.patch(made.id, (t) => {
       t.imported = { at: cutoff, history: [] };
       t.cards.push(needs('after-import', 'After import', new Date(Date.now() + 1000).toISOString()));
-      const queue = [{ id: 'new-queue', text: 'Pending after import', source: 'user', at: new Date(Date.now() + 2000).toISOString() }];
+      const queue = [];
       Object.assign(t.sessions[0], { queue, live: true, ready: true, turn_ended: false });
       t.queues = { [t.sessions[0].name]: queue };
     });
     await expect(page.locator('#card-after-import')).toHaveCount(1, { timeout: 10000 });
+    await page.locator('#msg').fill('Pending after import');
+    await page.locator('#send').click();
     await expect(page.locator('#chat .pending')).toContainText('Pending after import');
     release();
     await expect.poll(() => released, { timeout: 5000 }).toBe(true);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await expect(page.locator('#card-history-79')).toHaveCount(0);
     await expect(page.locator('#card-after-import')).toHaveCount(1);
     await expect(page.locator('#chat .pending')).toContainText('Pending after import');
@@ -1020,4 +1038,35 @@ test('an unloaded question withdrawn elsewhere keeps its historical row and note
   await expect(card).toContainText('Withdrawn · Changed elsewhere');
   await expect(card.locator('button:enabled')).toHaveCount(0);
   await expect(card).toHaveAttribute('id', 'card-old-question');
+  await page.goto(ctx.server.url + '/app/thread?id=' + made.id + '#card-old-question');
+  await expect(card).toBeFocused();
+  await expect(card).toContainText('Withdrawn · Changed elsewhere');
+});
+
+test('the active decision jump and card link find old history and reflect an answer from another tab', async ({ page }) => {
+  const { made, start } = await longCardHistory();
+  const at = new Date(start + 500).toISOString();
+  await ctx.patch(made.id, (t) => {
+    for (const entry of t.cards) entry.answered = true;
+    t.cards.splice(1, 0, {
+      id: 'historic-decision', kind: 'question', question: 'Earlier decision', at, answered: false,
+      options: [{ id: 'go', label: 'Pick this answer', consequence: 'Record the choice' }],
+    });
+  });
+  const url = ctx.server.url + '/app/thread?id=' + made.id;
+  await page.goto(url);
+  const card = page.locator('#card-historic-decision');
+  await expect(card).toHaveCount(0);
+  await page.locator('#jump-decision').click();
+  await expect(card).toBeFocused();
+  await expect(card.getByRole('button', { name: /Pick this answer/ })).toBeEnabled();
+  const other = await page.context().newPage();
+  try {
+    await other.goto(url + '#card-historic-decision');
+    await other.locator('#card-historic-decision').getByRole('button', { name: /Pick this answer/ }).click();
+    await expect(card).toHaveClass(/is-answered/, { timeout: 10000 });
+    await expect(card.getByRole('button', { name: /Pick this answer/ })).toBeDisabled();
+    await expect(page.locator('#jump-decision')).toBeHidden();
+    await expect(card).toHaveCount(1);
+  } finally { await other.close(); }
 });
