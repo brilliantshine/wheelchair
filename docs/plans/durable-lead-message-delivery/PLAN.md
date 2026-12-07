@@ -502,7 +502,7 @@ created: 2026-12-06
 
 ### Round 33 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 32:** Fence stale untagged prompt replay after legacy retirement and require confirmed project-lead stop before recovery.
 
