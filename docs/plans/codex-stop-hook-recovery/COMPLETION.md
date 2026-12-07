@@ -9,6 +9,8 @@ verified-by: []
 
 ## Spec coverage
 
+Source references in the initial coverage table are relative to verification target `52d3f8ed67a6cabef558df9d50bf12496f95e2ba`. Later changes are described under Remediation.
+
 | Spec item | Origin | Implemented at | Validated by |
 |---|---|---|---|
 | S1 launch-scoped registration and policy-aware compatibility | this run | `connectors/codex/stop-launch.js:10`, `connectors/codex/machine.js:498` | Installed interactive start and resume, unrelated saved trust and concurrent shared account fixture. Effective managed-only, disabled, older and unreadable policy fixtures. |
@@ -92,3 +94,14 @@ Older CLI selection was exercised through an effective-policy fixture. Only Code
 
 ## Remediation rounds
 
+### Verification 1
+
+The verifier checked `52d3f8ed67a6cabef558df9d50bf12496f95e2ba`. Its prescribed S1, S2 and focused checks passed, including installed CLI, but four edge probes failed and the recovery route description was incomplete. We reproduced an additional first-binding ownership case. [REMEDIATION-1.md](REMEDIATION-1.md)
+
+- A verified first Stop can bind the originating pane even when a later provider turn now owns activity. Stop verification waits for the existing pane submission lock so a delayed completion cannot change the sequence observed by a newer paste.
+- The hub records structured receipt settlements at application. A later same-ID reply or reconciliation cannot restore an already settled active receipt. The regression also exercises completion without a managed generation.
+- Successful quota hold metadata survives an independent account switch that overlaps reset. Ready then releases the original queue without adding a carry-on prompt.
+- Quota-interrupted startup completes with a guard stamped from the verified terminal rollout boundary. Eligible leads use the ordinary guard path. Other structured roles can submit the single guarded Continue without scanner enrollment. A nonempty composer blocks the guarded paste.
+- The API contract describes the ordinary-limit abort exception and guarded startup resume. Guide citations and the committed whitespace check were refreshed.
+
+The targeted machine remediation run passed 65 tests. The installed sandboxed service replay again passed interactive first binding, two same-turn Stop calls delivering one final answer, and account-switch resume. No rare paths were accepted.
