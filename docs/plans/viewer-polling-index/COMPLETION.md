@@ -1,0 +1,94 @@
+---
+slug: viewer-polling-index
+date: 2026-12-07
+implemented-by: "standard (gpt-6.1-terra), integration (gpt-6.2-sol)"
+verified-by: []
+---
+
+# Completion Report — Fix viewer polling disk thrash
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at (file:line) | Validated by |
+|-----------|--------|----------------------------|--------------|
+| 1. Compact, read-only projection in existing order | this run | `viewer/app/polling.js:6`, `viewer/app/hub.js:287`, `viewer/app/state.js:777` | Scale and legacy-payload dispatches; nine-route baseline comparison |
+| 1. Startup seed and durable-write, delete, and invalidation boundaries | this run | `viewer/app/state.js:392`, `viewer/app/state.js:541`, `viewer/app/state.js:567` | Snapshot suite, including one seed read and concurrent save/delete; seeded at-scale fixture |
+| 1. Closed-admission reconciliation and per-file identity | this run | `viewer/app/state.js:248`, `viewer/app/state.js:734` | Snapshot batch tests and Check Once Built 1 in both State and HTTP dispatch |
+| 1. Missing or malformed input, failed enumeration and stale work | this run | `viewer/app/state.js:279`, `viewer/app/state.js:292`, `viewer/app/state.js:745` | Snapshot absence and failure drain tests; dispatch change matrix |
+| 2. Threads, Agents, Features, Boards and ancillary polling | this run | `viewer/app/routes.js:432`, `viewer/app/routes.js:957`, `viewer/app/agents.js:176`, `viewer/app/views.js:40`, `viewer/app/boards.js:55`, `viewer/app/views.js:213`, `viewer/app/assistant.js:28`, `viewer/app/project-lead.js:136` | All eight dispatches in one scale fixture; route suites |
+| 2. Status, progress, Agents, session fallback and joins | this run | `viewer/app/status.js:91`, `viewer/app/agents.js:77`, `viewer/app/views.js:234`, `viewer/app/routes.js:993` | Agents, Features, Board and captured response checks; scale package, Needs, public steps and hidden-session assertions |
+| 2. Lean legacy fields, public history, provider, slug and status persistence | this run | `viewer/app/routes.js:972`, `viewer/app/routes.js:1014`, `viewer/app/hub.js:290`, `viewer/app/views.js:64`, `viewer/app/views.js:192` | Snapshots, imported history, legacy public field and lock-held route cases |
+| 2. Remote reply validation and publication under the thread lock | this run | `viewer/app/remote-plan.js:39` | Six replies through Threads dispatch across the throttle; stale guarded reply discarded |
+| 2. Full-list payload and scoped authoritative reloads | this run | `viewer/app/routes.js:957`, `viewer/app/routes.js:972`, `viewer/app/routes.js:1011` | Full scale dispatch, all three external overlap cases, and captured-list save |
+| 3. Coalesced ordered full snapshots and bounded pending work | this run | `viewer/app/state.js:248`, `viewer/app/state.js:710` | Two enumerations for overlapping requests and intervening writes, plus failure drain |
+| 3. Eight actual body reads across scans and persistence | this run | `viewer/app/state.js:206`, `viewer/app/state.js:478`, `viewer/app/state.js:510`, `viewer/app/state.js:652` | Cross-path admission and injected body-read failure/recovery |
+| 3. Four authoritative list updates and lock ordering | this run | `viewer/app/state.js:211`, `viewer/app/hub.js:296`, `viewer/app/views.js:78`, `viewer/app/views.js:181`, `viewer/app/remote-plan.js:45` | Settings lock with 12 requests, and a fifth thread persisting while four others are locked |
+| 3. Full-cache byte and entry bounds and hot entry reuse | this run | `viewer/app/state.js:178`, `viewer/app/state.js:385`, `viewer/app/state.js:667` | Snapshot suite and scale fixture cache limits; direct hot entry remains a hit after both passes |
+| 4. Instrumented startup and representative polling payloads | this run | `viewer/test/app-polling-index.test.js:28`, `viewer/test/app-polling-index.test.js:301` | 160 files, 35,930,705 bytes; steady dispatch and deferred reply counters below |
+| 4. External freshness, malformed recovery and overlap | this run | `viewer/test/app-polling-index.test.js:166`, `viewer/test/app-polling-index.test.js:211`, `viewer/test/app-polling-index.test.js:263`, `viewer/test/app-snapshot.test.js:1514` | External add/edit/delete full cases, compact edit overlap and same-size/mtime body changes |
+| 4. Full scale work, failures and contention | this run | `viewer/test/app-polling-index.test.js:113`, `viewer/test/app-polling-index.test.js:368`, `viewer/test/app-polling-admission.test.js:45` | 255 full body reads across two passes, causal cross-path admission, retained update bounds |
+| 4. Targeted checks and ownership documentation | this run | `viewer/AGENTS.md:19`, `viewer/AGENTS.md:24` | Viewer suite, picker-selected machine files and guide source-reference remap |
+
+## Deviations from plan
+
+None. The scale test runs the actual session-brief startup sweep with its thread-work
+and notice seed callbacks. Its isolated fixture skips unrelated startup chores and timers.
+
+## Routers
+
+`viewer/AGENTS.md` documents the State polling interface, the update bound and the
+projector. Shifted source references in the guide now point to their current lines.
+
+## Validation evidence
+
+The integrated viewer command included the seven named viewer files plus
+`test/app-polling-index.test.js` and `test/app-polling-admission.test.js`.
+
+```text
+# peak=8; saturated at update=1 poll=1 full=6; full admitted after poll release=7; legacy actual reads=2; full requested=8; active after drain=0
+# eligible updates=12; authoritative threads loaded while settings held=4; persisted=12; recovery=success
+# locked=4; fifth persisted before release=1; deferred persisted after release=4
+# fixture bytes=35930705; unchanged body reads=0; directory reads=2; stat calls=321; cache entries=1; cache bytes=224803
+# full passes=2; cold bodies first=159 pending=96; measured body reads=255
+# reply rounds=2; replies=6; background directory reads=0; background body reads=0; guard write body reads=2
+# tests 111
+# pass 111
+# fail 0
+# cancelled 0
+# skipped 0
+```
+
+The named machine guard passed on its own. The picker added
+`machine/test/switch-http.test.js`. The supervised run of both files reported:
+
+```text
+1..17
+# tests 17
+# suites 0
+# pass 17
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 7233.873433
+```
+
+The picker also selected the viewer Node and browser suites through its fallback.
+The pre-push full run covers both after independent verification. An isolated
+before/after dispatch comparison matched all eight polling payloads and unqualified
+Threads, including a legacy saved field named `_polling`.
+
+**Check Once Built 1 — passed.** The test pauses an active reconciliation after
+the affected file has been checked, completes an external edit, and starts another
+request before releasing the first. The first response contains the old title, and
+the later response contains the edited title. Both the direct State test
+(`viewer/test/app-snapshot.test.js:1456`) and the HTTP test
+(`viewer/test/app-polling-index.test.js:211`) passed.
+
+## Known gaps / residual risks
+
+None identified in the approved scope. Measurements are from isolated fixtures.
+
+## Remediation rounds
+
+None at build handoff.
