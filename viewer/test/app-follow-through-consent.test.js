@@ -145,10 +145,16 @@ test('plan entry needs a mode question from after the decision', () => run([reco
   assert.equal((await f.records()).r1.outcome, 'done');
 }, { cards: [{ id: 'q-old', kind: 'question', question: 'Earlier', options: OPTIONS, answered: true }] }));
 
-test('withdrawing the linked card releases the wait and authorizes nothing', () => run([record('r1')], async (f) => {
+test('withdrawing the linked card releases the wait and authorizes nothing', () => run([record('r1', { ended_at: '2026-01-02T00:00:01.000Z' })], async (f) => {
   const card = await f.post(question('r1'));
+  // A queued retract can arrive after the lead's turn ended: the released request is looked at again.
+  const idle = structuredClone(await f.read());
+  idle.sessions[1].turn_ended = true;
+  delete idle.sessions[1].follow_check_at;
+  await f.hub.save(idle);
   await f.post({ kind: 'retract', card: card.id, note: 'Moot' });
   const thread = await f.read();
+  assert.ok(thread.sessions[1].follow_check_at);
   const request = thread.follow_through[0];
   assert.equal(followThrough.waitActive(thread, request.waits[0]), false);
   assert.equal(request.state, 'confirmed');

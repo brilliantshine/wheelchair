@@ -245,6 +245,8 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
       if (!found.ok) throw appError(422, found.reason);
       resolveCard(found.card, session.name, checked.card.note);
       typed?.apply();
+      // A card closed while the lead is idle (a queued card arriving late) can release a wait.
+      require('./follow-through.js').wake(hub, thread);
       if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
       return { card: { ok: true, resolved: found.card.id }, targetName: null };
     }
@@ -279,6 +281,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
         return { card: { ok: true, retracted: target.id }, targetName: null, _privateSecretCancel: admissionId };
       }
       retractCard(target, session.name, checked.card.note);
+      require('./follow-through.js').wake(hub, thread);
       if (thread.pinned[target.kind]?.id === target.id) delete thread.pinned[target.kind];
       if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
       return { card: { ok: true, retracted: target.id }, targetName: null };
