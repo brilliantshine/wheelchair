@@ -22,7 +22,7 @@ if (forkGateFile) {
     const rawSecs = Number(process.env.WHEELCHAIR_SUPERVISED_ANCHOR_SECS);
     const anchorSecs = Number.isInteger(rawSecs) && rawSecs >= 30 ? rawSecs : 300;
     try {
-      anchorChild = cp.spawn('/bin/sh', ['-c', ownership.ANCHOR_PROC_SCRIPT, '_', forkAnchorFile, String(anchorSecs)], {
+      anchorChild = cp.spawn('/bin/sh', ['-p', '-c', ownership.ANCHOR_PROC_SCRIPT, '_', forkAnchorFile, String(anchorSecs)], {
         detached: false,
         stdio: 'ignore',
       });
@@ -300,7 +300,7 @@ if (registryDir && !isWatchdog && !globalThis.__wheelchairDetachedPreloadInstall
     const gateFile = nextGateFile();
     const isChildWatchdog = Boolean(opts.env && opts.env[registry.WATCHDOG_ROLE_ENV] === '1');
     if (isChildWatchdog) {
-      const gatedArgs = ['-c', GATE_SCRIPT, '_', gateFile, command, ...argList];
+      const gatedArgs = ['-p', '-c', GATE_SCRIPT, '_', gateFile, command, ...argList];
       const child = origSpawn.call(this, '/bin/sh', gatedArgs, opts);
       return registerAndRelease(child, command, 'detached-spawn', gateFile, null);
     }

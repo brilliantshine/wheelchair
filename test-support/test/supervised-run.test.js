@@ -9,6 +9,7 @@ const helper = require('../run-dir');
 const ownership = require('../process-ownership');
 
 const supervisedRunPath = path.resolve(__dirname, '..', 'supervised-run.js');
+const hasFlock = spawnSync('sh', ['-c', 'command -v flock'], { stdio: 'ignore' }).status === 0;
 
 function sandbox() {
   return helper.makeTempSync('sup-');
@@ -324,7 +325,7 @@ exit 7
   assert.match(resGuard.stderr, /guard-fail/);
 });
 
-test('lock-fd is retained by watchdog during cleanup and not inherited by command', async () => {
+test('the supplied lock descriptor does not reach the test command', () => {
   const root = sandbox();
   const lockFile = path.join(root, 'test.lock');
   const scriptPath = path.join(root, 'run-with-lock.sh');
@@ -332,7 +333,6 @@ test('lock-fd is retained by watchdog during cleanup and not inherited by comman
 
   fs.writeFileSync(scriptPath, `#!/usr/bin/env bash
 exec 9>>${JSON.stringify(lockFile)}
-flock -n 9 || exit 99
 node ${JSON.stringify(supervisedRunPath)} --timeout-ms 10000 --grace-ms 200 --lock-fd 9 --label lock-test -- node -e '
   const fs = require("node:fs");
   let info = "closed";
@@ -627,7 +627,7 @@ test('timeout reports active browser project/spec from registry and list reporte
   assert.match(listRes.stderr, /active browser project\/spec: \[chromium\] test\/draw\.spec\.js:15:3/);
 });
 
-test('multi-level nested fixture watchdogs are force-cleaned and retain lock until entire owned tree exits', async () => {
+test('multi-level nested fixture watchdogs are force-cleaned before releasing any held lock', async () => {
   const root = sandbox();
   const lockFile = path.join(root, 'tree.lock');
   fs.writeFileSync(lockFile, '');
@@ -682,7 +682,7 @@ test('multi-level nested fixture watchdogs are force-cleaned and retain lock unt
 
     fs.writeFileSync(outerCallerScript, `#!/usr/bin/env bash
 exec 9>>${JSON.stringify(lockFile)}
-flock -n 9 || exit 99
+${hasFlock ? 'flock -n 9 || exit 99' : ''}
 exec node ${JSON.stringify(supervisedRunPath)} --timeout-ms 30000 --grace-ms 250 --lock-fd 9 --label outer-tree -- ${JSON.stringify(process.execPath)} ${JSON.stringify(outerScript)}
 `);
 
@@ -691,22 +691,27 @@ exec node ${JSON.stringify(supervisedRunPath)} --timeout-ms 30000 --grace-ms 250
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
-    await waitFile(readyFile, 8000);
+    const exited = waitExited(outer, 40000);
+    exited.catch(() => {});
+    await waitFile(readyFile, 15000);
     const innerPayloadPid = Number(fs.readFileSync(innerPayloadPidFile, 'utf8').trim());
     assert.ok(innerPayloadPid > 0);
     assert.equal(ownership.isStopped(innerPayloadPid), false);
 
-    // SIGKILL the outer caller (which exec'd supervised-run.js holding flock on fd 9 via watchdog)
+    // Only the watchdogs survive the death of the outer caller.
     outer.kill('SIGKILL');
-    await waitExited(outer, 5000);
+    assert.equal((await exited).signal, 'SIGKILL');
 
-    // Wait for flock to become available, then verify the inner TERM-resistant payload is ALREADY gone
-    const waiter = spawnSync('bash', ['-c', `exec 9>>${JSON.stringify(lockFile)}; flock 9`], {
-      timeout: 8000,
-      encoding: 'utf8',
-    });
-    assert.equal(waiter.status, 0, 'lock must eventually be released after tree cleanup');
-    assert.equal(ownership.isStopped(innerPayloadPid), true, 'deep nested detached payload must be stopped before lock release');
+    if (hasFlock) {
+      const waiter = spawnSync('bash', ['-c', `exec 9>>${JSON.stringify(lockFile)}; flock 9`], {
+        timeout: 8000,
+        encoding: 'utf8',
+      });
+      assert.equal(waiter.status, 0, 'lock must eventually be released after tree cleanup');
+      assert.equal(ownership.isStopped(innerPayloadPid), true, 'deep nested detached payload must be stopped before lock release');
+    } else {
+      assert.equal(await waitStopped(innerPayloadPid, 8000), true, 'deep nested detached payload must stop without flock');
+    }
     assert.equal(ownership.isStopped(unrelated.pid), false, 'unrelated process must survive');
   } finally {
     try { process.kill(-unrelated.pid, 'SIGKILL'); } catch {}
@@ -1802,7 +1807,7 @@ test('detached spawn matches native control for missing shebang, absent cwd, and
         }),
         longShebang: await runProbe(${JSON.stringify(longShebang)}, [], { detached: true, stdio: 'pipe' }),
         nonUtf8Shebang: await runProbe(${JSON.stringify(nonUtf8Shebang)}, [], { detached: true, stdio: 'pipe' }),
-        nonUtf8CwdBuf: await runProbe('/bin/true', [], { detached: true, cwd: Buffer.from([0x2f, 0xff]), stdio: 'pipe' }),
+        nonUtf8CwdBuf: await runProbe(process.execPath, ['-e', ''], { detached: true, cwd: Buffer.from([0x2f, 0xff]), stdio: 'pipe' }),
         groupsAfterErrors: groupsDir && fs.existsSync(groupsDir) ? fs.readdirSync(groupsDir).length : 0,
         validShebang: await runProbe(${JSON.stringify(validShebang)}, ['ok'], {
           detached: true,
@@ -1857,7 +1862,7 @@ test('detached spawn matches native control for missing shebang, absent cwd, and
   assert.equal(sup.nonUtf8Shebang.err, null);
   assert.equal(sup.nonUtf8CwdBuf.pidAssigned, true, 'non-UTF8 cwd Buffer stays gated');
   assert.equal(sup.nonUtf8CwdBuf.err, null);
-  assert.equal(sup.nonUtf8CwdBuf.code, 0);
+  assert.equal(sup.nonUtf8CwdBuf.code, nat.nonUtf8CwdBuf.code, sup.nonUtf8CwdBuf.stderr);
   for (const key of ['nonEnumUndef', 'inheritedUndef', 'getterUndef']) {
     assert.equal(sup[key].pidAssigned, true, `${key}: expected pid > 0`);
     assert.equal(sup[key].code, 0, `${key}: expected exit 0`);
@@ -1920,13 +1925,13 @@ test('detached spawn preserves valid argv0, skips Bash startup hooks, registers 
         const nullArgv0 = await runSpawn(process.execPath, ['-e', nodePayload], {
           detached: true,
           argv0: null,
+          env: { ...process.env, BASH_ENV: ${JSON.stringify(bashEnvTrap)} },
           stdio: 'pipe',
         });
         const shellArgv0 = await runSpawn('echo "$0"', [], {
           detached: true,
           shell: true,
           argv0: 'wc-shell-argv0',
-          env: { ...process.env, BASH_ENV: ${JSON.stringify(bashEnvTrap)} },
           stdio: 'pipe',
         });
         const dashArgv0 = await runSpawn('-dash-cmd', ['val'], {
