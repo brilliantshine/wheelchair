@@ -1995,10 +1995,16 @@ test('R3-C: pinned legacy retry reuses saved payload, backfills _managed_retry, 
     let t = await h.hub.thread(h.threadId);
     assert.equal(t.sessions[0].style_version, 1, 'retry preserves pinned style_version 1');
 
+    await h.hub.event({
+      thread_id: h.threadId,
+      session: h.leadName,
+      type: 'turn-ended',
+      delivery_id: 'del-r3c-turn-1',
+    });
+
     // 2. Pre-fix legacy pin without text but with _managed_retry backfills from _managed_retry evidence.
     await h.hub.withThread(h.threadId, async () => {
       const cur = await h.hub.thread(h.threadId);
-      cur.sessions[0].turn_ended = true;
       delete cur.sessions[0].style_version;
       const entry = {
         id: 'q-legacy-backfill',
@@ -2036,11 +2042,17 @@ test('R3-C: pinned legacy retry reuses saved payload, backfills _managed_retry, 
     t = await h.hub.thread(h.threadId);
     assert.equal(t.sessions[0].style_version, 1, 'backfilled style_version 1 applied');
 
+    await h.hub.event({
+      thread_id: h.threadId,
+      session: h.leadName,
+      type: 'turn-ended',
+      delivery_id: 'del-r3c-turn-2',
+    });
+
     // 3. Pre-fix legacy pin without text and without _managed_retry keeps waiting on lookup without posting or inferring style.
     let unrecordedDelivered;
     await h.hub.withThread(h.threadId, async () => {
       const cur = await h.hub.thread(h.threadId);
-      cur.sessions[0].turn_ended = true;
       delete cur.sessions[0].style_version;
       const entry = {
         id: 'q-legacy-no-infer',

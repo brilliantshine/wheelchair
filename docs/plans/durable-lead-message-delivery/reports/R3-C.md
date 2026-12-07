@@ -15,7 +15,7 @@
   - Added `legacySubmitStates` and `GET /v1/sessions/:name/submit/:id` handling in `createIsolatedHarness` so real `Hub` restarts query the machine stub over HTTP.
   - Added two `R3-C` regression tests immediately before the `R2-B` test:
     1. Real Hub restart + lost acknowledgment + settings style change between original POST and positive original lookup, asserting one POST, one accepted/sent row, exact rendered sent text, preserved original queue ID and submit ID, matching `style_version` (`1`), and private `_lead_input` exclusion from `publicSession`.
-    2. Legacy retry payload reuse across settings changes, `_managed_retry` backfill, and holding an unrecorded legacy pin (`protocol: 'legacy'` without `text` or `_managed_retry`) without posting, while preserving the reservation and not inferring style.
+    2. Legacy retry payload reuse across settings changes, `_managed_retry` backfill, and holding an unrecorded legacy pin (`protocol: 'legacy'` without `text` or `_managed_retry`) without posting, while preserving the reservation and not inferring style, with real `h.hub.event({ type: 'turn-ended' })` transitions after each accepted ACK.
 
 ## Validation
 
@@ -23,45 +23,40 @@
 
 ```text
 exit 0
-ok 17 - T17 legacy_prompt_id seam: open/clear matching, ack reset, replay after newer open & restart, stale/untagged guards, and staged delivery_id retention
-  ---
-  duration_ms: 213.35204
-  type: 'test'
-  ...
 # Subtest: pinned legacy fallback keeps submit_id on 404/unknown lookup without converting to safe retry
 ok 18 - pinned legacy fallback keeps submit_id on 404/unknown lookup without converting to safe retry
   ---
-  duration_ms: 81.887108
+  duration_ms: 100.036349
   type: 'test'
   ...
 # Subtest: mixed-version admission guard: malformed/unversioned 200 and 404/501 with pending or enrolled retry never fall back to legacy
 ok 19 - mixed-version admission guard: malformed/unversioned 200 and 404/501 with pending or enrolled retry never fall back to legacy
   ---
-  duration_ms: 92.127033
+  duration_ms: 104.493054
   type: 'test'
   ...
 # Subtest: R1-B: pending enrollment newer tracked legacy hold rejects older unidentified open & clear across Hub restart
 ok 20 - R1-B: pending enrollment newer tracked legacy hold rejects older unidentified open & clear across Hub restart
   ---
-  duration_ms: 174.336068
+  duration_ms: 139.074707
   type: 'test'
   ...
 # Subtest: R3-C: pinned legacy fallback preserves rendered style across settings change, lost ack, and Hub restart
 ok 21 - R3-C: pinned legacy fallback preserves rendered style across settings change, lost ack, and Hub restart
   ---
-  duration_ms: 109.271778
+  duration_ms: 194.192224
   type: 'test'
   ...
 # Subtest: R3-C: pinned legacy retry reuses saved payload, backfills _managed_retry, and never infers unrecorded legacy style
 ok 22 - R3-C: pinned legacy retry reuses saved payload, backfills _managed_retry, and never infers unrecorded legacy style
   ---
-  duration_ms: 111.387154
+  duration_ms: 181.293293
   type: 'test'
   ...
 # Subtest: R2-B: switch recovery reconciles pinned legacy submit (unknown holds, running preserves active, done settles once before switch/continuation) and holds enrolled pending input
 ok 23 - R2-B: switch recovery reconciles pinned legacy submit (unknown holds, running preserves active, done settles once before switch/continuation) and holds enrolled pending input
   ---
-  duration_ms: 190.528446
+  duration_ms: 168.266587
   type: 'test'
   ...
 1..23
@@ -72,7 +67,7 @@ ok 23 - R2-B: switch recovery reconciles pinned legacy submit (unknown holds, ru
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 3636.409989
+# duration_ms 4418.590561
 ```
 
 ### `node --test viewer/test/app-durable-lead-delivery.test.js viewer/test/app-durable-delivery-admission.test.js viewer/test/app-lead-messages.test.js viewer/test/app-lead-receipt-limits.test.js viewer/test/app-restart-queue.test.js viewer/test/app-settings.test.js viewer/test/app-switch.test.js`
