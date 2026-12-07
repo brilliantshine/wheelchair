@@ -843,9 +843,11 @@ Intent review reported no findings.
 
 | R5 | tricky: Bind referential consent and decision-specific PR evidence | consent and workflow evidence, associated fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-10 | consent, hub and protocol suites | in_progress |
 | R6 | tricky: Reconcile an outgoing answer before live replacement context | live restart, restart context and evidence fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-11 | live restart, handoff restart and follow-through restart suites | done |
-| R7 | Hide activity for ambiguous Send now output | delivery visibility and publication fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-12 | publication, core, agents, switch and polling suites | in_progress |
+| R7 | Hide activity for ambiguous Send now output | delivery visibility and publication fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-12 | publication, core, agents, switch and polling suites | done |
 
 ## Log
+
+- 2026-12-07 R7 accepted (band: scout). All 126 tests passed independently. Integration restored the special-thread trailer exclusion that the scout flagged. Both the scope fixture and the ambiguous-startup HTTP fixture passed.
 
 - 2026-12-07 R6 accepted (band: self). All 53 restart fixtures passed independently. The live restart HTTP fixture captures the outgoing answer, replacement context and queued correction.
 
