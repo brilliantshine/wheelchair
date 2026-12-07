@@ -1,5 +1,5 @@
 'use strict';
-const { textOf, unwrap, transcriptRowRecords, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, renderTurn, makeTool } = require('../hub-common');
+const { textOf, unwrap, transcriptRowRecords, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, snapshotTurn, makeTool } = require('../hub-common');
 
 function agyCoord(rec, row, ordinal) {
   const uuid = (typeof row.uuid === 'string' && row.uuid) || (typeof row.id === 'string' && row.id) || null;
@@ -54,7 +54,7 @@ function appendChat(state, raw, offset, thread, sessionName) {
   for (let i = state.rendered.length; i < state.turns.length; i++) dirty.add(i);
   for (const i of dirty) {
     const turn = state.turns[i];
-    state.rendered[i] = turn.silentCompact && !turn.replies.length ? [] : renderTurn(turn, thread);
+    state.rendered[i] = turn.silentCompact && !turn.replies.length ? [] : snapshotTurn(turn, thread);
   }
   if (!state.recognised && state.nonempty) return [{ type: 'notice', text: "Couldn't read this Antigravity transcript", at: new Date(0).toISOString() }];
   return state.rendered.flat();
