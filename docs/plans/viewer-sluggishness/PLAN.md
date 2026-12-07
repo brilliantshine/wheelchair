@@ -130,7 +130,7 @@ Keep application changes in the viewer. Update its router and API contract where
 | R8 | Cite attachment recovery and verify final guide anchors | Guide Source lines after R7 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-19 | Source check and name guard | done |
 | R9 | Preserve distinct overlapping Send now occurrences | Thread page and focused browser regression | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-20 | Approved browser pair and Send now tests | done |
 | R10 | Reconcile overlapping sends by confirmed outcome | Thread page and focused browser regression | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-21 | Approved browser pair, focused Send now and real HTTP in both browsers | done |
-| R11 | Remap Guide sources after browser reconciliation | Guide Source lines after R10 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-22 | Source check and name guard | in_progress |
+| R11 | Remap Guide sources after browser reconciliation | Guide Source lines after R10 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-22 | Source check and name guard | done |
 
 ## Log
 
@@ -199,3 +199,4 @@ Keep application changes in the viewer. Update its router and API contract where
 - 2026-12-06 — R10 accepted (band: bigger-scout): Final 11dfe894a passed 100 browser pair checks, 11 Send now checks and 22 real-HTTP checks across Chromium and Firefox. Independent probes confirmed both mixed reply orders and staggered observed-count behavior, explicit retry and natural delivery. The earlier worker commit failed the staggered probe in both browsers.
 - 2026-12-06 — Choice: R10, reconciliation: matched server queue entries through a common identity helper, gated transcript claims on outcomes and only advanced earlier baselines.
 - 2026-12-06 — Choice: R10, fixture: kept committed regressions in the focused Send now suite, with a scratch override for Firefox and independent HTTP overlap permutations.
+- 2026-12-06 — R11 accepted (band: scout): Independent check found 52 Source remaps across eight Guides. All source endpoints are in range, 51 source spans are identical and the updated queue-pairing range supports the original claim. Waiting, seen and uploaded-draft anchors verified directly. Both name-guard cases passed.
