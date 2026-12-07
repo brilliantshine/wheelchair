@@ -127,3 +127,10 @@ Protocol rules: 59 passed
 ```
 
 The eligibility regression test was also checked by removing the activation guard in a scratch clone. It observed both stale buttons trying to open the dummy URL and failed at the expected assertion. The integrated code retains the guard.
+
+## Remediation 2
+
+The second independent check at `0cfb989d70d8174991b4ba25a8f32c92e97ee8d6` passed the behavior checks and found two remaining differences.
+
+- At the approved 712 px card width, the request code box now measures 220 px in Chromium and Firefox. The example code and address each fit on one line at the default rail widths, and longer addresses wrap without horizontal overflow. See `viewer/pages/thread.css:802` and the [T6 measurements](reports/T6.md).
+- The guide's five HTML citations now point to the list toggle, Files toggle, Files sheet, search and sort elements after the script was added. See `docs/guide/threads.md:80` and `docs/guide/threads.md:92`.
