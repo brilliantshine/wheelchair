@@ -6,8 +6,8 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 - [What is a thread?](threads.md#what-is-a-thread)
 - [How do I try a thread in my own copy?](threads.md#how-do-i-try-a-thread-in-my-own-copy)
-- [What does Send now do?](threads.md#what-does-send-now-do)
-- [Can I take back a queued message?](threads.md#can-i-take-back-a-queued-message) Includes held messages and attachment draft recovery during a restart.
+- [What does Send now do?](threads.md#what-does-send-now-do) Includes unresolved-delivery and turn-boundary holds.
+- [Can I take back a queued message?](threads.md#can-i-take-back-a-queued-message) Includes held messages, attachment draft recovery during a restart, settlement-gated Take back, and offline sent history.
 - [How do I copy a code block from chat?](threads.md#how-do-i-copy-a-code-block-from-chat)
 - [How does the lead choose between a small fix and a planned feature?](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature)
 - [What happens when a feature goes into planning?](threads.md#what-happens-when-a-feature-goes-into-planning)
@@ -16,8 +16,8 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Does the thread list remember collapsed packages?](threads.md#does-the-thread-list-remember-collapsed-packages)
 - [Can I resize the sidebars on desktop?](threads.md#can-i-resize-the-sidebars-on-desktop)
 - [What files does a planned feature leave behind?](threads.md#what-files-does-a-planned-feature-leave-behind)
-- [What if the lead stops or I am finished with a thread?](threads.md#what-if-the-lead-stops-or-i-am-finished-with-a-thread) Includes package archive checks and restart archive refusal.
-- [What if a Codex lead finishes a turn while messages stay queued?](threads.md#what-if-a-codex-lead-finishes-a-turn-while-messages-stay-queued) Includes pre-upgrade stuck lead recovery.
+- [What if the lead stops or I am finished with a thread?](threads.md#what-if-the-lead-stops-or-i-am-finished-with-a-thread) Includes package archive checks, restart archive refusal, and unsettled delivery or turn-completion holds.
+- [What if a Codex lead finishes a turn while messages stay queued?](threads.md#what-if-a-codex-lead-finishes-a-turn-while-messages-stay-queued) Includes pre-upgrade stuck lead recovery and durable receipt coverage.
 
 ## Plan modes
 
@@ -50,13 +50,13 @@ This guide explains what wheelchair can do and how to approach things in plain w
 ## Agents and models
 
 - [What do the different agents do?](agents-and-models.md#what-do-the-different-agents-do)
-- [How do I restart a live lead?](agents-and-models.md#how-do-i-restart-a-live-lead)
+- [How do I restart a live lead?](agents-and-models.md#how-do-i-restart-a-live-lead) Includes delivery-settlement waits.
 - [Which AI providers can I use?](agents-and-models.md#which-ai-providers-can-i-use)
-- [What happens at an account usage limit, including GPT lead recovery after a Luna fallback?](agents-and-models.md#what-happens-when-an-account-reaches-its-usage-limit)
+- [What happens at an account usage limit, including GPT lead recovery after a Luna fallback?](agents-and-models.md#what-happens-when-an-account-reaches-its-usage-limit) Includes deferred live switches while delivery settles.
 - [How do observed usage, the weekly forecast and actual limits differ?](agents-and-models.md#how-do-observed-usage-the-weekly-forecast-and-actual-limits-differ)
 - [How are models chosen?](agents-and-models.md#how-are-models-chosen)
 - [Where can I see archived packages?](agents-and-models.md#where-can-i-see-archived-packages)
-- [Where can I see agents and their terminals?](agents-and-models.md#where-can-i-see-agents-and-their-terminals)
+- [Where can I see agents and their terminals?](agents-and-models.md#where-can-i-see-agents-and-their-terminals) Includes enrolled browser-terminal submission and draft guards.
 - [Can I hide the Agents sidebars on desktop?](agents-and-models.md#can-i-hide-the-agents-sidebars-on-desktop)
 - [What are Internal agents on the Agents tree?](agents-and-models.md#what-are-internal-agents-on-the-agents-tree)
 
@@ -74,8 +74,8 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Can a project lead manage the Board?](assistant-and-project-lead.md#can-a-project-lead-manage-the-board)
 - [What can a project lead not do?](assistant-and-project-lead.md#what-can-a-project-lead-not-do)
 - [How do I tell a message from my project lead from one I typed?](assistant-and-project-lead.md#how-do-i-tell-a-message-from-my-project-lead-from-one-i-typed)
-- [What happens to my message while the project lead is not running?](assistant-and-project-lead.md#what-happens-to-my-message-while-the-project-lead-is-not-running)
-- [What happens if a project lead stops unexpectedly?](assistant-and-project-lead.md#what-happens-if-a-project-lead-stops-unexpectedly) Includes waiting project leads needing sign-in.
+- [What happens to my message while the project lead is not running?](assistant-and-project-lead.md#what-happens-to-my-message-while-the-project-lead-is-not-running) Includes unresolved-delivery Take back delays.
+- [What happens if a project lead stops unexpectedly?](assistant-and-project-lead.md#what-happens-if-a-project-lead-stops-unexpectedly) Includes waiting project leads needing sign-in, replacement delivery waits, and Settings Off stop confirmation.
 - [Where do I see a failed start, and how do I restart?](assistant-and-project-lead.md#where-do-i-see-a-failed-start-and-how-do-i-restart)
 
 ## Projects and tools
@@ -125,7 +125,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 ## Handoffs
 
-- [When can I export a thread?](handoffs.md#when-can-i-export-a-thread)
+- [When can I export a thread?](handoffs.md#when-can-i-export-a-thread) Includes unsettled receipt and completion holds.
 - [What travels in a handoff?](handoffs.md#what-travels-in-a-handoff)
 - [How do I import a handoff?](handoffs.md#how-do-i-import-a-handoff)
 - [What does “On another machine” mean in a package?](handoffs.md#what-does-on-another-machine-mean-in-a-package)
@@ -172,7 +172,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How often will agents draw diagrams?](settings.md#how-often-will-agents-draw-diagrams)
 - [Can I change lessons and behavior templates?](settings.md#can-i-change-lessons-and-behavior-templates)
 - [Can I change the writing style and appearance?](settings.md#can-i-change-the-writing-style-and-appearance)
-- [Can I turn the assistant and project leads on or off?](settings.md#can-i-turn-the-assistant-and-project-leads-on-or-off)
+- [Can I turn the assistant and project leads on or off?](settings.md#can-i-turn-the-assistant-and-project-leads-on-or-off) Includes confirming stop in Agents before re-enabling.
 - [Why did updating wheelchair stop with "Local uncommitted changes"?](settings.md#why-did-updating-wheelchair-stop-with-local-uncommitted-changes)
 
 ## How do I approach…
