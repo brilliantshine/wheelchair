@@ -269,6 +269,8 @@ test('lead.md enforces the eight-round review cap, reservation state, and re-ent
   assert.match(lead, /three\s+triaged\s+rounds\s+since\s+the\s+user's\s+last\s+decision/);
   assert.match(lead, /cap\s+path\s+takes\s+precedence\s+over\s+any\s+soft\s+check-in/);
   assert.match(lead, /proceed\s+to\s+normal\s+approval\s+\(even\s+at\s+round\s+8\)/);
+  assert.match(lead, /proven started, unfinished legacy round below eight/);
+  assert.match(lead, /preserve any outstanding split `question`, soft check-in `needs`, or design `question`/);
 });
 
 test('lead.md and reviewer.md scope later rounds to the last completed review without a whole-Spec pass', () => {
@@ -296,10 +298,13 @@ test('capped approval, Check Once Built handoff, and Skip build checks stay alig
   assert.match(lead, /Use\s+this\s+cap\s+choice\s+only\s+for\s+a\s+path\s+that\s+would\s+otherwise\s+require\s+an\s+additional\s+review\s+round/);
   assert.match(lead, /retire\s+the\s+stale\s+candidate/);
   assert.match(lead, /Build\s+accepted:\s+approval\s+<card\s+id>/);
+  assert.match(lead, /recover and reuse that current card/);
+  assert.match(lead, /The `answered` marker by itself does not accept/);
   assert.match(realism, /scenario\s+and\s+observable\s+expected\s+outcome\s+drawn\s+from\s+the\s+Spec/);
   assert.match(realism, /validated\s+by\s+an\s+assigned\s+task\s+or\s+the\s+sub-lead\s+during\s+the\s+build/);
   assert.match(sub, /\*\*Task-owned\*\*:/);
   assert.match(sub, /\*\*Sub-lead-owned\*\*:/);
+  assert.match(sub, /confirm or complete decomposition for\s+all approved Spec first/);
   assert.match(sub, /confirm\s+task-owned\s+`Check Once Built`\s+evidence\s+and\s+run\s+each\s+applicable\s+check\s+you\s+own\s+on\s+the\s+integrated\s+build/);
   assert.match(sub, /For\s+`skip`,\s+once\s+tasks\s+finish\s+and\s+the\s+task\s+and\s+integrated\s+build\s+checks\s+pass/);
   assert.match(sub, /For\s+`quick`,\s+once\s+tasks\s+finish\s+and\s+the\s+task\s+and\s+integrated\s+build\s+checks\s+pass/);

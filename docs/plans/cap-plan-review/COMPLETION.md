@@ -11,10 +11,10 @@ verified-by: []
 
 | Spec item | Origin | Implemented at (file:line) | Validated by |
 |-----------|--------|----------------------------|--------------|
-| S1. Eight rounds total | this run | `protocol/app/lead.md:382-408`, `protocol/app/lead.md:540-558`, `protocol/app/lead.md:1389-1416` | Protocol tripwires and interrupted, legacy, and eighth-round walkthroughs. |
-| S2. Review what changed | this run | `protocol/app/lead.md:426-440`, `protocol/app/reviewer.md:39-50`, `protocol/templates/PLAN.md:102-104` | Protocol tripwires and template render with the last-completed input across an abandoned round. |
-| S3. Route implementation checks to build | this run | `protocol/app/realism.md:30-40`, `protocol/app/lead.md:467`, `protocol/app/sub-lead.md:78-89`, `protocol/app/sub-lead.md:279-290`, `protocol/templates/PLAN.md:72-81` | Realism boundary and Skip walkthroughs, render, and protocol tripwires. |
-| S4. Finish review at the cap | this run | `protocol/app/lead.md:485-506`, `protocol/app/lead.md:560-652`, `protocol/app/lead.md:1337-1416` | Normal and capped walkthroughs, isolated Ready and card-replay checks, and protocol tripwires. |
+| S1. Eight rounds total | this run | `protocol/app/lead.md:382-408`, `protocol/app/lead.md:547-565`, `protocol/app/lead.md:1415-1458` | Protocol tripwires and interrupted, legacy, and eighth-round walkthroughs. |
+| S2. Review what changed | this run | `protocol/app/lead.md:433-447`, `protocol/app/reviewer.md:39-50`, `protocol/templates/PLAN.md:102-104` | Protocol tripwires and template render with the last-completed input across an abandoned round. |
+| S3. Route implementation checks to build | this run | `protocol/app/realism.md:30-40`, `protocol/app/lead.md:473`, `protocol/app/sub-lead.md:78-89`, `protocol/app/sub-lead.md:279-290`, `protocol/templates/PLAN.md:72-81` | Realism boundary and Skip walkthroughs, render, and protocol tripwires. |
+| S4. Finish review at the cap | this run | `protocol/app/lead.md:492-513`, `protocol/app/lead.md:567-665`, `protocol/app/lead.md:1348-1458` | Normal and capped walkthroughs, isolated Ready and card-replay checks, and protocol tripwires. |
 | S5. Guide and targeted checks | this run | `docs/guide/review-and-verification.md:5`, `docs/guide/README.md:32`, `viewer/test/protocol-rules.test.js:257` | Targeted tests, source citations, and rendered Markdown review. |
 
 ## Deviations from plan
@@ -107,3 +107,42 @@ The following are controlled role-protocol walkthroughs. The app-side evidence c
 ## Known gaps / residual risks
 
 The cap, scope and handoff are enforced by the role instructions. The existing hub validates cards and session starts. The changed role decisions were walked through in controlled scenarios without a live end-to-end eight-round or Skip agent run.
+
+## Remediation 1
+
+The first independent verification reported five restart gaps at `47ed996fc`. [REMEDIATION-1.md](REMEDIATION-1.md) records the findings and worker boundaries. The integrated repair retains the split or soft check-in on restart, recovers unfinished legacy rounds at their original number and input, and waits for current candidate messages to arrive after restart context. Skip confirms or completes task decomposition before finishing. The guide source locations follow the repaired protocol.
+
+| Case | Controlled result |
+|------|-------------------|
+| Three saved unclean outcomes below the cap | Restart preserves an open decision. With no open card it applies split precedence, then the soft check-in if due, before allocating another number. |
+| Proven unfinished legacy round five | Restart persists its existing number and recovered fixed input, uses the last completed baseline, and resumes five when the Spec is unchanged. |
+| Skip restart before decomposition | Empty task table sends remaining approved Spec to decomposition. A documented pre-existing build with no tasks still runs its applicable integrated build checks. |
+| Current approval marked answered ahead of delivery | Restart retains the current approval and waits for the actual press. Earlier plan changes still apply before acceptance and can retire the approval. |
+| Current cap question still open across restart | The existing question is reused. An unanswered stale question is retracted before replacement. |
+
+Isolated hub and fake machine output after the repair (exit 0).
+
+```text
+Question records the choice without starting a build.
+Ready failed closed, then passed. Restart context preceded pull-back and already-answered approval replay; pull-back preceded press; answered-card retraction returned 422.
+Unanswered cap question survived restart and remained actionable under its original ID.
+Current approval was already answered in context but its press was still queued behind context. The protocol walkthrough retained the card for normal acceptance.
+Current approval after simulated accepted-record restart: one sub-lead; same-caller retry reused it; next lead could see it and hub rejected a second live start.
+Normal approval closure: clean eighth-round progress and Ready approval accepted without a cap question. The separate Start building press queued.
+```
+
+Targeted protocol tests after the repair (exit 0).
+
+```text
+1..63
+# tests 63
+# suites 0
+# pass 63
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 101.124102
+```
+
+The final render of all changed role documents and populated PLAN examples also passed. The role decisions in these scenarios were walked through without live agent sessions.
