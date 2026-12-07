@@ -466,7 +466,7 @@ created: 2026-12-06
 
 ### Round 30 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 29:** Establish Antigravity binding on failed startup, persist prompt replacement with its open event, and exercise independent permission-key acknowledgment.
 
