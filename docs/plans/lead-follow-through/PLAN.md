@@ -835,21 +835,20 @@ Intent review reported no findings.
 | T3 | tricky: Preserve public transcript and export visibility | connector hub halves, viewer/app/chat.js, public view and export projections excluding handoff busy guard, dedicated publication tests | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-3 | app-chat, app-handoff, dedicated publication fixtures | done |
 | T4 | tricky: Consent and ordinary restart, card and lead contract | viewer/app/cards.js, card.js, threads.js, follow-through-consent.js, protocol/app, guide and dedicated consent/restart fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-2 | app-hub, app-handoff-restart, protocol-rules, dedicated consent/restart fixtures | done |
 | T5 | Integrate the lanes and verify private projections and the carried checks | Compact polling projection, worker interface integration, guide citations and integrated validation | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | Spec targeted commands, C1–C3, test picker | done |
-
 | R1 | tricky: Preserve restart authority and settle outgoing replies | threads restart, record transfer and evidence, restart rule and fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-5 | restart, handoff restart and consent suites | done |
 | R2 | tricky: Fence typed consent and bind workflow entry evidence | cards and consent, enqueue and reserve candidate link, card and consent protocol and fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-6 | consent, hub and protocol suites | done |
 | R3 | tricky: Hide private context and activity from all projections | public session steps and projections, step classification and fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-7 | publication, chat, polling, agents, handoff and machine classifier suites | done |
 | R4 | Correct quota expiry and the upstream boundary test | quota expiry, record wake, structured Stop and switch fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-8 | structured Stop, missed turn end, switch and follow-through suites | done |
-
 | R5 | tricky: Bind referential consent and decision-specific PR evidence | consent and workflow evidence, associated fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-10 | consent, hub and protocol suites | done |
 | R6 | tricky: Reconcile an outgoing answer before live replacement context | live restart, restart context and evidence fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-11 | live restart, handoff restart and follow-through restart suites | done |
 | R7 | Hide activity for ambiguous Send now output | delivery visibility and publication fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-12 | publication, core, agents, switch and polling suites | done |
-
-| U1 | Verify machine receipt compatibility with #344 | legacy machine submit evidence, Antigravity connector and transport tests | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-13 | legacy exact proof and durable machine transport fixtures | in_progress |
+| U1 | Verify machine receipt compatibility with #344 | legacy machine submit evidence, Antigravity connector and transport tests | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-13 | legacy exact proof and durable machine transport fixtures | done |
 | U2 | tricky: Connect follow-through to durable lead delivery | hub receipt acceptance, dispatch and accepted turn boundaries | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-14 | enrolled and legacy delivery, Send now, queue and Codex fixtures | in_progress |
 | U3 | tricky: Preserve restart behavior and public privacy with durable receipts | restart, chat and public projections | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-15 | restart, receipt attribution, polling, chat and export fixtures | in_progress |
 
 ## Log
+
+- 2026-12-07 — U1 accepted (band: scout). All 248 requested machine and connector tests passed independently. The regression covers exact legacy evidence before enrollment and refusal of both new and repeated legacy IDs after enrollment.
 
 - 2026-12-07 R5 accepted (band: self). All 253 consent, hub and protocol checks passed on rerun. Affirmative and referential replies bind to the open offer, and a head reserved by another decision cannot settle a second fix. Integration preserves distinct imperatives even when they share a generic action word.
 
