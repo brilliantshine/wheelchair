@@ -304,6 +304,10 @@ None.
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 
+| T1 | Implement State polling index, freshness, and scan bounds (tricky) | State, State helpers, snapshot tests | Standard | — | Snapshot tests and Check Once Built 1 | pending |
+| T2 | Switch polling routes and bound authoritative list updates (tricky) | Hub, route and projection modules, Viewer router | Standard | — | Existing route regression suites | pending |
+| T3 | Instrument production-shaped fixture and exercise integrated HTTP paths (tricky) | Polling and route fixtures outside snapshot tests | Standard | — | Instrumented body reads, compatibility, and contention | pending |
+
 ## Log
 
 - Round 3 review check-in settled. Continue review under Decision 7.
