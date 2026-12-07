@@ -234,7 +234,10 @@ test('independent account switch releases a successful hold without changing the
   const saved = await hub.thread(thread.id);
   saved.sessions[0].account = 'another';
   saved.sessions[0].switching = { id: 'independent', from: 'default-gpt', to: 'another' };
+  saved.sessions[0].limited_until = new Date(Date.now() - 1000).toISOString();
   await hub.save(saved);
+  await sessions.releaseLimits(hub);
+  assert.equal((await hub.thread(thread.id)).sessions[0].limit_resume, false);
   await sessions.event(hub, { thread_id: thread.id, session: 'agent', type: 'ready', pane_generation: 2, hook_transport: 'structured-stop', switch_id: 'independent' }, undefined, { deliver: false });
   const [after] = (await hub.thread(thread.id)).sessions;
   assert.equal(after.limited_until, undefined);
@@ -317,4 +320,61 @@ test('a structured ordinary hold survives the earlier of two exhausted resets', 
   const [stillHeld] = (await hub.thread(thread.id)).sessions;
   assert.equal(stillHeld.limited_until, late);
   assert.deepEqual(stillHeld.queue.map(item => item.text), ['waiting']);
+});
+
+test('a retried receipt already settled by Stop does not block the next direct completion', async () => {
+  for (const generation of ['first-gen', undefined]) {
+    const { hub, thread, target } = await fixture();
+    Object.assign(target, { role: 'lead', model: 'gpt-6.1-sol', turn_ended: true, hook_transport: 'structured-stop' });
+    delete target.managed_turn_generation;
+    target.queue.push({ text: 'original', source: 'user' });
+    await hub.save(thread);
+    const calls = [];
+    hub.call = async (_, route, method, body) => {
+      calls.push(body);
+      if (calls.length === 1) throw new Error('reply lost after paste');
+      return { ok: true, duplicate: true, hook_transport: 'structured-stop', generation,
+        submission: { id: body.submit_id, state: 'done' } };
+    };
+    await sessions.deliver(hub, thread, target);
+    const end = { ...completion({ generation, submission: { id: calls[0].submit_id, state: 'done' } }), thread_id: thread.id };
+    await sessions.event(hub, end, undefined, { deliver: false });
+    const saved = await hub.thread(thread.id);
+    await sessions.deliver(hub, saved, saved.sessions[0]);
+    const [afterRetry] = (await hub.thread(thread.id)).sessions;
+    assert.equal(afterRetry.active_submit_id, undefined);
+    assert.equal(afterRetry.turn_ended, true);
+    await sessions.event(hub, { ...end, delivery_id: 'direct-stop', provider_turn_id: 'direct',
+      generation: undefined, submission: undefined, turn_end_seq: 2 }, undefined, { deliver: false });
+    assert.equal((await hub.thread(thread.id)).sessions[0].applied_turn_end_seq, 2);
+  }
+});
+
+test('a startup Stop uses its own verified guard when queuing Continue for an expired limit', async () => {
+  const { hub, thread, target } = await fixture();
+  delete target.managed_turn_generation;
+  await hub.save(thread);
+  const calls = [];
+  hub.call = async (_, route, method, body) => { calls.push({ route, body }); return { ok: true }; };
+  const reading = { ...ordinaryLimit(), at: '2026-01-01T00:00:00.000Z', limited_until: '2026-01-01T01:00:00.000Z' };
+  await sessions.event(hub, {
+    ...completion({ generation: 'startup-guard', quota_interrupted: true, guarded: true, reading }),
+    thread_id: thread.id,
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].route, '/v1/managed-turns/agent/submit');
+  assert.equal(calls[0].body.text, 'Continue.');
+  assert.deepEqual(calls[0].body.guard, { generation: 'startup-guard', delivery_id: 'completion-new' });
+});
+
+test('a structured interruption without a verified guard cannot auto-submit Continue', async () => {
+  const { hub, thread, target } = await fixture();
+  delete target.managed_turn_generation;
+  await hub.save(thread);
+  let calls = 0;
+  hub.call = async () => { calls++; return { ok: true }; };
+  const reading = { ...ordinaryLimit(), at: '2026-01-01T00:00:00.000Z', limited_until: '2026-01-01T01:00:00.000Z' };
+  await sessions.event(hub, { ...completion({ generation: undefined, quota_interrupted: true, reading }), thread_id: thread.id });
+  assert.equal(calls, 0);
+  assert.deepEqual((await hub.thread(thread.id)).sessions[0].queue, []);
 });
