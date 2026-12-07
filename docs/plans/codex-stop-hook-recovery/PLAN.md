@@ -100,6 +100,8 @@ Update the Codex recovery entry in `docs/guide/threads.md` and its link in `docs
 
 ### Round 3 — 2026-12-06
 
+**Lanes:** Intent, Gemini / gemini-4-neon. Mechanics, GPT / gpt-6.2-sol. Cross-family: yes.
+
 **Changed since the previous round:** Verified terminal report text, ownership for late limit and queue effects, and replay of prepared completions before a new scan.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
