@@ -402,7 +402,10 @@ async function reconcileLegacySubmit(hub, thread, target, entry, { allowUnknownC
     target.turn_ended_at ||= new Date().toISOString();
     return { changed: true, unresolved: false };
   }
-  if (sub.state === 'unknown' && allowUnknownClear && !entry.private_secret_notice) {
+  if (sub.state === 'unknown' && allowUnknownClear) {
+    if (entry.private_secret_notice) {
+      return { changed: false, unresolved: false };
+    }
     delete entry.submit_id;
     return { changed: true, unresolved: false };
   }
