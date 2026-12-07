@@ -425,7 +425,7 @@ created: 2026-12-06
 
 ### Round 27 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 26:** Clear Antigravity permission after a confirmed ordinary buffered draft is restored, make every permission clear ownership-aware, and bind same-text prompt replacements.
 
