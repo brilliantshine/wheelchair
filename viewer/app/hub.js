@@ -5,6 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { DEFAULT_STATE, State, appError } = require('./state.js');
+const { ThreadWork } = require('./thread-work.js');
 const { validate } = require('./card.js');
 const { special } = require('./assistant.js');
 const { MachineClient } = require('./machine-client.js');
@@ -19,7 +20,7 @@ const { handle } = require('./routes.js');
 const { createAsyncTraceLogger } = require('../../machine/lib/hook-timing.js');
 
 class Hub {
-  constructor({ stateDir = DEFAULT_STATE, root, codeVersion, registerPlan = null, registerGraph = null, graphCacheRoot = null, saveGraph = null, queueRetryInterval, quietGraceMs, quietEscalateMs, usagePollInterval, updateCheckInterval, now = Date.now, traceLogger = null } = {}) {
+  constructor({ stateDir = DEFAULT_STATE, root, codeVersion, registerPlan = null, registerGraph = null, graphCacheRoot = null, saveGraph = null, queueRetryInterval, quietGraceMs, quietEscalateMs, usagePollInterval, updateCheckInterval, now = Date.now, traceLogger = null, maxCacheEntries, maxCacheBytes } = {}) {
     this.settingsBootId = crypto.randomBytes(6).toString('hex');
     this.settingsRevs = { settings: 0, diagram: 0, shared_keys: 0, updates: 0 };
     this.usagePollInterval = usagePollInterval;
@@ -43,7 +44,10 @@ class Hub {
     this.registerGraph = registerGraph;
     this.graphCacheRoot = graphCacheRoot;
     this.saveGraph = saveGraph;
-    this.state = new State(stateDir, now);
+    this.state = new State(stateDir, now, { ...(maxCacheEntries !== undefined ? { maxCacheEntries } : {}), ...(maxCacheBytes !== undefined ? { maxCacheBytes } : {}) });
+    this.threadWork = new ThreadWork();
+    this.chatCache = require('./chat-cache.js').createChatCache();
+    this.assistantNotices = require('./assistant-notices.js').createNoticeIndex();
     this.client = new MachineClient(this.state);
     this.consultations = new Map();
     this.reconcileScheduled = new Set();
@@ -51,8 +55,16 @@ class Hub {
     this.reconcilePromises = new Set();
     this.state.afterSettingsWrite = value => require('./consultation.js').settingsChanged(this, value);
     this.state.afterThreadWrite = thread => {
+      this.threadWork.apply(thread);
+      this.assistantNotices.onThreadWrite(thread);
+      this.chatCache.invalidate(thread.id);
       require('./consultation.js').threadChanged(this, thread);
       require('./packages.js').afterThreadWrite(this, thread);
+    };
+    this.state.afterThreadDelete = id => {
+      this.threadWork.remove(id);
+      this.assistantNotices.onThreadDelete(id);
+      this.chatCache.delete(id);
     };
     this.stateDir = this.state.dir;
     this.threadsDir = this.state.threadsDir;
@@ -69,6 +81,7 @@ class Hub {
     this.handoffStatusAt = new Map();
     this.handoffInspect = new Map();
     this.nameQueue = Promise.resolve();
+    this.initialized = false;
     this.closed = false;
     this.remotePlanPromises = new Set();
     const configuredRetry = Number(queueRetryInterval ?? process.env.WHEELCHAIR_QUEUE_RETRY_MS ?? 5_000);
@@ -90,6 +103,24 @@ class Hub {
 
   async init() {
     await this.state.init();
+    this.threadWork.beginSeed();
+    const noticeSeedToken = this.assistantNotices.beginSeed();
+    try {
+      await this.state.sweepSessionBriefs({
+        onThread: (thread) => {
+          if (!this.threadWork.touchedDuringSeed.has(thread.id)) this.threadWork._applyRaw(thread);
+          this.assistantNotices.seedThread(noticeSeedToken, thread);
+        },
+        shouldStop: () => this.closed,
+      });
+      if (!this.closed) this.assistantNotices.finishSeed(noticeSeedToken);
+      else this.assistantNotices.abortSeed(noticeSeedToken);
+    } finally {
+      this.assistantNotices.abortSeed(noticeSeedToken);
+      this.threadWork.finishSeed([]);
+    }
+    this.initialized = true;
+    if (this.closed) return;
     await require('./background.js').sweep(this);
     await handoff.sweepFiles(this);
     for (const listed of await this.allThreads()) {
@@ -127,17 +158,23 @@ class Hub {
       const promise = Promise.resolve().then(work).catch(() => {}).finally(() => { if (this[field] === promise) this[field] = null; });
       this[field] = promise;
     };
-    this.asideTimer = setInterval(() => { if (this.closed) return; launch('asidePromise', () => this.allThreads().then((threads) => Promise.all([...threads.filter(require('./asides.js').needsPump).map((t) => require('./asides.js').pump(this, t.id, { fromTimer: true })), ...threads.filter((t) => t.pending_cancels?.length).map((t) => require('./asides.js').sweepCancels(this, t.id))]))); }, 2000);
+    this.asideTimer = setInterval(() => {
+      if (this.closed) return;
+      launch('asidePromise', () => Promise.allSettled([
+        ...this.threadWork.ids('aside_pump').map((id) => require('./asides.js').pump(this, id, { fromTimer: true })),
+        ...this.threadWork.ids('aside_cancel').map((id) => require('./asides.js').sweepCancels(this, id)),
+      ]));
+    }, 2000);
     this.pollTimer = setInterval(() => { if (this.closed) return; launch('pollPromise', () => this.pollDead()); }, 10_000);
     this.queueRetryTimer = setInterval(() => { if (this.closed) return; launch('queueRetryPromise', () => this.retryQueues().then(() => require('./quiet.js').checkQuiet(this))); }, this.queueRetryInterval);
-    this.waitTimer = setInterval(() => { if (this.closed) return; launch('waitPromise', () => Promise.all([this.pollWaiting(), this.expireCommands(), this.pollMerged(), require('./packages.js').reconcileAll(this), sessions.retryWaiting(this), sessions.releaseLimits(this), autoUpdate.flushPending(this)])); }, 60_000);
+    this.waitTimer = setInterval(() => { if (this.closed) return; launch('waitPromise', () => Promise.allSettled([this.pollWaiting(), this.expireCommands(), this.pollMerged(), require('./packages.js').reconcileAll(this), sessions.retryWaiting(this), sessions.releaseLimits(this), autoUpdate.flushPending(this)])); }, 60_000);
     this.privateSecretTimer = setInterval(() => { if (this.closed) return; launch('privateSecretPromise', () => require('./private-secrets.js').reconcileAll(this)); }, this.privateSecretInterval ?? 3000);
     this.updateTimer = setInterval(() => { if (this.closed) return; launch('updatePromise', () => autoUpdate.periodicTick(this)); }, this.updateCheckInterval);
     this.transcriptTimer = setInterval(() => { if (this.closed) return; launch('transcriptPromise', () => this.pruneTranscripts()); }, 60_000);
     this.usageTimer = setInterval(() => { if (this.closed) return; launch('usagePollPromise', () => this.pollIdle()); }, this.usagePollInterval ?? 60_000);
     this.usageStartTimer = setTimeout(() => { if (this.closed) return; launch('usagePollPromise', () => this.pollIdle()); }, 30_000);
     for (const timer of [this.asideTimer, this.pollTimer, this.queueRetryTimer, this.waitTimer, this.privateSecretTimer, this.transcriptTimer, this.usageTimer, this.usageStartTimer, this.updateTimer]) timer.unref();
-    await this.allThreads().then((threads) => Promise.all(threads.filter((t) => t.pending_cancels?.length).map((t) => require('./asides.js').sweepCancels(this, t.id)))).catch(() => {});
+    await Promise.allSettled(this.threadWork.ids('aside_cancel').map((id) => require('./asides.js').sweepCancels(this, id)));
     if (this.closed) return;
     launch('mergePollPromise', () => this.pollMerged());
     launch('privateSecretPromise', () => require('./private-secrets.js').reconcileAll(this));
@@ -159,6 +196,8 @@ class Hub {
     await Promise.allSettled([this.updatePromise, this.nameQueue, this.projectLeadChange, this.pollPromise, this.usagePollPromise, this.mergePollPromise, this.asidePromise, this.transcriptPromise, this.waitPromise, this.privateSecretPromise, this.queueRetryPromise, this.handoffSweepPromise, ...this.reconcilePromises, ...this.remotePlanPromises, ...this.state.writes.values(), ...this.threadLocks.values()].filter(Boolean));
     await require('./auto-merge.js').settled(this);
     if (this.mergePolling) await Promise.allSettled([this.mergePolling]);
+    this.chatCache.clear();
+    this.assistantNotices.invalidate();
     require('./documents.js').clearCache();
   }
 
@@ -246,7 +285,26 @@ class Hub {
     return work;
   }
   allThreads() { return this.state.allThreads(); }
+  pollingThreads() { return this.state.pollingThreads(); }
+  pollingThread(id) { return this.state.pollingThread(id); }
   threadSnapshot(id) { return this.state.threadSnapshot(id); }
+  async migrateListSnapshot(snapshot) {
+    const id = snapshot.id;
+    if (snapshot.provider || !snapshot.cli || !snapshot.sessions?.length) return snapshot;
+    const provider = require('./providers.js').providerOf(snapshot.cli);
+    const { POLLING_FACTS, projectThread } = require('./polling.js');
+    const compact = Boolean(snapshot[POLLING_FACTS]);
+    const persist = capture => this.state.withListUpdate(async () => {
+      const thread = await this.thread(id);
+      if (!capture) return null;
+      return compact ? projectThread(thread) : thread;
+    });
+    if (this.isThreadLocked(id)) {
+      this.scheduleBackground(`migrate:${id}`, id, () => persist(false));
+      return { ...snapshot, provider };
+    }
+    return this.withThread(id, () => persist(true));
+  }
   async readSnapshot(id, { locked = true } = {}) {
     const thread = await this.threadSnapshot(id);
     if (!thread.provider && thread.cli && thread.sessions?.length) {
@@ -534,6 +592,23 @@ class Hub {
       });
     } catch { /* Keep the last successful status until the next refresh. */ }
   }
+  async _runChatWithHandoff(id, assemble) {
+    let snapshot = this.runningHandoffOps.has(id) ? await this.withChatThread(id, assemble) : await this.withTranscriptRead(id, assemble);
+    if (this.runningHandoffOps.has(id)) {
+      snapshot = await this.withChatThread(id, assemble);
+    } else if (snapshot.thread.handoff_op) {
+      const latest = await this.threadSnapshot(id);
+      if (this.runningHandoffOps.has(id)) snapshot = await this.withChatThread(id, assemble);
+      else if (!latest.handoff_op || latest.handoff_op.last_error !== snapshot.thread.handoff_op.last_error || latest.handoff_op.claim_landed !== snapshot.thread.handoff_op.claim_landed) snapshot = await this.withTranscriptRead(id, assemble);
+    }
+    const thread = snapshot.thread;
+    const last = this.handoffStatusAt.get(id);
+    const refresh = !thread.archived && !thread.handed_off && thread.worktree && (thread.slug || thread.package) && (last === undefined || Date.now() - last >= 60_000);
+    if (refresh) this.handoffStatusAt.set(id, Date.now());
+    require('./remote-plan.js').refresh(this, thread);
+    if (refresh) this.refreshHandoffStatus(thread).catch(() => {});
+    return snapshot;
+  }
   async chat(id) {
     const assemble = async () => {
       const { result, thread } = await chat.chatWithSnapshot(this, id);
@@ -551,21 +626,19 @@ class Hub {
       delete result.thread._ended_restart_identities;
       return { result, thread };
     };
-    let snapshot = this.runningHandoffOps.has(id) ? await this.withChatThread(id, assemble) : await this.withTranscriptRead(id, assemble);
-    if (this.runningHandoffOps.has(id)) {
-      snapshot = await this.withChatThread(id, assemble);
-    } else if (snapshot.thread.handoff_op) {
-      const latest = await this.threadSnapshot(id);
-      if (this.runningHandoffOps.has(id)) snapshot = await this.withChatThread(id, assemble);
-      else if (!latest.handoff_op || latest.handoff_op.last_error !== snapshot.thread.handoff_op.last_error || latest.handoff_op.claim_landed !== snapshot.thread.handoff_op.claim_landed) snapshot = await this.withTranscriptRead(id, assemble);
-    }
-    const thread = snapshot.thread;
-    const last = this.handoffStatusAt.get(id);
-    const refresh = !thread.archived && !thread.handed_off && thread.worktree && (thread.slug || thread.package) && (last === undefined || Date.now() - last >= 60_000);
-    if (refresh) this.handoffStatusAt.set(id, Date.now());
-    require('./remote-plan.js').refresh(this, thread);
-    if (refresh) this.refreshHandoffStatus(thread).catch(() => {});
-    return snapshot.result;
+    return (await this._runChatWithHandoff(id, assemble)).result;
+  }
+  async conditionalChat(id, { ifNoneMatch } = {}) {
+    const { conditionalChat, decorateChatResult } = require('./chat-cache.js');
+    const snapshot = await this._runChatWithHandoff(id, () => conditionalChat(this, id, {
+      ifNoneMatch,
+      cache: this.chatCache,
+      noticeIndex: this.assistantNotices,
+      decorate: decorateChatResult,
+      includeThread: true,
+    }));
+    const { thread, ...response } = snapshot;
+    return response;
   }
   features() { return views.features(this); }
   sessions() { return views.sessions(this); }

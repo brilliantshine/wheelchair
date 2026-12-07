@@ -46,7 +46,7 @@ async function firstPreclaim(hub, thread, parent) {
   catch (error) { throw appError(409, error.message); }
 }
 async function abandon(hub, thread) {
-  if (thread.handoff_op.kind === 'create') { await fs.unlink(hub.threadPath(thread.id)).catch((error) => { if (error.code !== 'ENOENT') throw error; }); delete thread.handoff_op; }
+  if (thread.handoff_op.kind === 'create') { await hub.state.deleteThread(thread.id); delete thread.handoff_op; }
   else { delete thread.handoff_op; await hub.save(thread); }
 }
 async function claim(hub, thread, reimport, prechecked = false) {

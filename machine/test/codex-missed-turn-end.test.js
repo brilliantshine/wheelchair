@@ -844,3 +844,174 @@ test('(25) managedTurn helpers accept exact ownedDraft when retrying Enter-only 
   assert.equal(codex.managedTurnPreSubmitCheck(session, wrongPane, state, key, { ownedDraft: 'owned retry draft' }).status, 'temporarily-blocked');
   assert.equal(codex.managedTurnPreSubmitCheck(session, ownedPane, state, key, { ownedDraft: 'owned retry draft' }).status, 'ok');
 });
+test('structured abort retains the attributed generation for the real Stop', async () => {
+  const e = await setup();
+  try {
+    e.session.hook_transport = 'structured-stop';
+    const sub = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', { text: 'interrupt this', submit_id: 'structured-abort' });
+    assert.equal(sub.body.hook_transport, 'structured-stop');
+    fs.appendFileSync(e.transcript, rowStarted('t1') + rowUser('t1', 'interrupt this') + rowAborted('t1'));
+    assert.deepEqual((await e.postHub('/v1/managed-turns/wc-t1-lead/recover', { generation: sub.body.generation })).body, { completion: null });
+    const mt = e.session.managed_turn;
+    assert.equal(mt.invalidated, false);
+    assert.equal(mt.scan.matched_turn_id, 't1');
+    const adapter = require('../../connectors').machine('codex');
+    const key = await e.service.getManagedTurnKey();
+    assert.equal(adapter.managedTurnMatchHook(e.session, { turn_id: 't1', thread_id: 'thread-1' }, mt, key), true);
+    assert.equal(adapter.managedTurnMatchHook(e.session, { turn_id: 't2', thread_id: 'thread-1' }, mt, key), false);
+    const duplicate = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', { text: 'interrupt this', submit_id: 'structured-abort' });
+    assert.equal(duplicate.body.hook_transport, 'structured-stop');
+    assert.equal(duplicate.body.generation, sub.body.generation);
+  } finally { await e.close(); }
+});
+
+test('structured scanner only prepares verified success or ordinary limit', async () => {
+  const { managedRecover, correlateGenuineHook, recordSuppressedTurnId } = require('../lib/managed-turns');
+  for (const outcome of ['failure', 'interrupted', 'success', 'limited']) {
+    const mt = { generation: 'gen', submit_id: 'sub', scan: {} };
+    const session = { name: 'pane', role: 'lead', cli: 'codex', status: 'ready', hook_transport: 'structured-stop', codex_thread_id: 'thread', managed_turn: mt };
+    const evidence = { status: 'terminal', turn_id: 'turn', session_id: 'thread', outcome, answer: outcome === 'success' ? 'report' : null };
+    let prepared = 0;
+    const service = { sessions: { pane: session }, managed: () => session, pane: () => IDLE_PANE, getManagedTurnKey: async () => 'key', persistSessions: async () => {}, withSessionLock: async (_, fn) => fn(), withHookLock: async (_, fn) => fn(), idleTurnGraceMs: 0,
+      prepareStructuredCompletion: async (pane, verified, options) => { prepared++; assert.equal(pane, session); assert.equal(verified, evidence); assert.deepEqual(options, { recovered: true, managed: mt, ownsTurn: true }); return { generation: 'gen', delivery_id: 'delivery' }; } };
+    const adapter = { managedTurnBaseline() {}, managedTurnScan: () => ({ outcome: 'complete', turn_id: 'turn' }), verifyStructuredStop: async (_, ids) => { assert.deepEqual(ids, { session_id: 'thread', turn_id: 'turn' }); return evidence; } };
+    const response = await managedRecover(service, 'pane', { generation: 'gen' }, { adapters: { codex: adapter } });
+    assert.equal(prepared, ['success', 'limited'].includes(outcome) ? 1 : 0);
+    assert.equal(Boolean(response.completion), prepared === 1);
+    assert.equal(mt.invalidated, undefined);
+    if (prepared) {
+      mt.prepared = { generation: 'gen', delivery_id: 'delivery' };
+      recordSuppressedTurnId(session, 'turn');
+      assert.equal(await correlateGenuineHook(service, session, { turn_id: 'turn' }, adapter), 'gen');
+      assert.equal(mt.invalidated, undefined);
+      assert.equal(mt.prepared.delivery_id, 'delivery');
+    }
+  }
+});
+
+for (const first of ['Stop', 'scanner']) {
+  for (const scenario of ['success at quota', 'ordinary limit', 'windowless bucketless limit']) {
+    const limited = scenario !== 'success at quota';
+    const bucketless = scenario === 'windowless bucketless limit';
+    test(`structured ${first}-first ${scenario} prepares one verified completion`, async () => {
+      const e = await setup();
+      try {
+        const { service, session } = e;
+        const account = path.join(e.root, 'account');
+        const folder = path.join(account, 'sessions', '2026', '12', '06');
+        fs.mkdirSync(folder, { recursive: true });
+        const file = path.join(folder, path.basename(e.transcript));
+        const meta = { type: 'session_meta', payload: { id: session.codex_thread_id, cwd: e.root } };
+        fs.writeFileSync(file, JSON.stringify(meta) + '\n' + fs.readFileSync(e.transcript, 'utf8'));
+        Object.assign(session, { account_dir: account, source_transcript: file, worktree: e.root, hook_transport: 'structured-stop' });
+        const submit = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', { text: 'test original turn', submit_id: 'original' });
+        assert.ok(submit.body.generation);
+        const raw = () => service.spool('structured-hooks', {
+          session: session.name, origin: { account: 'default-gpt', generation: 1 },
+          payload: { hook_event_name: 'Stop', session_id: session.codex_thread_id, turn_id: 't1', last_assistant_message: 'provisional' },
+        });
+        const recover = () => e.postHub('/v1/managed-turns/wc-t1-lead/recover', { generation: submit.body.generation });
+        const quota = (id, used) => JSON.stringify({
+          type: 'event_msg', timestamp: '2026-12-06T00:00:02.000Z',
+          payload: { type: 'token_count', rate_limits: { limit_id: id, primary: { used_percent: used, resets_at: 1796550000, window_minutes: 300 } } },
+        }) + '\n';
+        const reached = { type: 'event_msg', timestamp: '2026-12-06T00:00:02.000Z',
+          payload: { type: 'token_count', rate_limits: { rate_limit_reached_type: 'rate_limit_reached' } } };
+        const readings = bucketless ? JSON.stringify(reached) + '\n' : quota('codex', 100) + quota('gpt-reserve', 0);
+        fs.appendFileSync(file, rowStarted('t1') + rowUser('t1', 'test original turn') + readings);
+        const input = require('../lib/lead-input').ensureLeadInputState(session);
+        input.enrolled = true;
+        input.active_turn_id = 't1';
+        input.receipts.enrolled = {
+          id: 'enrolled', disposition: 'accepted', turn_id: 't1', turn_state: 'active',
+          account: 'default-gpt', pane_generation: 1, text: 'test original turn',
+        };
+        input.receipts.predecessor = {
+          id: 'predecessor', disposition: 'accepted', turn_id: 't1', turn_state: 'active',
+          account: 'default-gpt', pane_generation: 0,
+        };
+        if (first === 'Stop') {
+          await raw();
+          await service.pollStructuredHooks();
+          assert.equal(session.turn_active, true);
+        }
+        const complete = { type: 'event_msg', payload: { type: 'task_complete', turn_id: 't1',
+          last_agent_message: limited ? null : 'verified final answer' } };
+        fs.appendFileSync(file, limited && !bucketless ? rowAborted('t1') : JSON.stringify(complete) + '\n');
+        const scanner = first === 'scanner' ? (await recover()).body.completion : null;
+        if (first === 'scanner') {
+          assert.ok(scanner);
+          fs.appendFileSync(file, rowStarted('t2') + JSON.stringify({ type: 'event_msg',
+            payload: { type: 'task_complete', turn_id: 't2', last_agent_message: 'answer from another turn' } }) + '\n');
+        }
+        await raw();
+        await service.pollStructuredHooks();
+        const spool = path.join(e.root, 'spool', 'events');
+        const files = fs.readdirSync(spool);
+        assert.equal(files.length, 1);
+        const event = JSON.parse(fs.readFileSync(path.join(spool, files[0]), 'utf8'));
+        assert.equal(event.provider_turn_id, 't1');
+        assert.equal(event.receipt_turn_id, 't1');
+        assert.equal(input.receipts.enrolled.completion.delivery_id, event.delivery_id);
+        assert.equal(input.receipts.enrolled.turn_state, 'ended');
+        assert.equal(input.receipts.predecessor.turn_state, 'active');
+        assert.equal(event.verified_answer, limited ? null : 'verified final answer');
+        assert.equal(event.reading.five_hour?.used, bucketless ? undefined : 100);
+        assert.equal(event.reading.reached, true);
+        if (bucketless) assert.equal(event.reading.limited_until, '2026-12-06T01:00:02.000Z');
+        assert.equal(event.reading.at, '2026-12-06T00:00:02.000Z');
+        assert.equal(event.quota_interrupted === true, limited);
+        assert.equal(session.turn_active, false);
+        if (scanner) {
+          assert.deepEqual(event, scanner);
+          assert.deepEqual((await recover()).body.completion, scanner);
+          assert.equal(session.managed_turn.prepared.delivery_id, scanner.delivery_id);
+        } else {
+          assert.equal((await recover()).body.completion, null);
+        }
+      } finally { await e.close(); }
+    });
+  }
+}
+
+for (const role of ['lead', 'worker']) {
+  test(`a structured startup limit guards Continue before pasting a ${role}'s draft`, async () => {
+    const e = await setup();
+    try {
+      const { service, session } = e;
+      const account = path.join(e.root, 'account');
+      const folder = path.join(account, 'sessions');
+      fs.mkdirSync(folder, { recursive: true });
+      const file = path.join(folder, 'rollout-thread-1.jsonl');
+      const meta = { type: 'session_meta', payload: { id: 'thread-1', cwd: e.root } };
+      const quota = { type: 'event_msg', payload: { type: 'token_count',
+        rate_limits: { limit_id: 'codex', rate_limit_reached_type: 'rate_limit_reached' } }};
+      const marker = `[wc:role] Role: ${role}`;
+      fs.writeFileSync(file, JSON.stringify(meta) + '\n' + rowStarted('startup') + rowUser('startup', marker)
+        + JSON.stringify(quota) + '\n' + rowComplete('startup'));
+      Object.assign(session, {
+        role, account_dir: account, worktree: e.root, hook_transport: 'structured-stop',
+        startup_role_marker: marker, turn_active: true,
+      });
+      delete session.codex_thread_id;
+      delete session.source_transcript;
+      await service.spool('structured-hooks', { session: session.name, origin: { account: 'default-gpt', generation: 1 },
+        payload: { session_id: 'thread-1', turn_id: 'startup' } });
+      await service.pollStructuredHooks();
+      const prepared = session.managed_turn.prepared;
+      assert.equal(prepared.guarded, true);
+      const guard = { generation: prepared.generation, delivery_id: prepared.delivery_id };
+      const input = { text: 'Continue.', submit_id: 'first-resume', guard };
+      e.pane(DRAFT_PANE);
+      const blocked = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', input);
+      assert.deepEqual(blocked, { status: 409, body: { error: 'managed turn guard temporarily blocked' } });
+      assert.equal(e.calls.some(call => call.includes('paste-buffer')), false);
+      e.pane(IDLE_PANE);
+      const submitted = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', input);
+      assert.equal(submitted.body.ok, true);
+      const retry = await e.postHub('/v1/managed-turns/wc-t1-lead/submit', input);
+      assert.equal(retry.body.duplicate, true);
+      assert.equal(e.calls.filter(call => call.includes('paste-buffer')).length, 1);
+    } finally { await e.close(); }
+  });
+}

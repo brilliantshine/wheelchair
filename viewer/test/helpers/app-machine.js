@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { freePort } = require('./server.js');
+const { closeHttpServer, trackHttpConnections } = require('../../../test-support/http-teardown.js');
 
 async function readBody(request) {
   const chunks = [];
@@ -16,6 +17,16 @@ async function readBody(request) {
 function send(response, status, value) {
   response.writeHead(status, { 'content-type': 'application/json' });
   response.end(JSON.stringify(value));
+}
+
+function waitDelay(ms, response) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => { cleanup(); resolve(); }, ms);
+    if (typeof timer.unref === 'function') timer.unref();
+    const cleanup = () => { clearTimeout(timer); response.removeListener('close', onClose); };
+    const onClose = () => { cleanup(); resolve(); };
+    response.once('close', onClose);
+  });
 }
 
 // Another tmux session on the machine, which the real service lists as unmanaged.
@@ -106,7 +117,8 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     }
     if (request.method === 'POST' && /^\/v1\/project-tools\/(read|save|remove-key|key-status)$/.test(url.pathname)) {
       const reply = projectToolsReplies[url.pathname.split('/').pop()] || { status: 200, body: {} };
-      if (reply.delay) await new Promise((resolve) => setTimeout(resolve, reply.delay));
+      if (reply.delay) await waitDelay(reply.delay, response);
+      if (response.destroyed || response.writableEnded) return;
       if (reply.raw !== undefined) { response.writeHead(reply.status || 200); return response.end(reply.raw); }
       return send(response, reply.status || 200, reply.body);
     }
@@ -124,11 +136,13 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     }
     if (request.method === 'POST' && url.pathname === '/v1/usage') {
       const reply = typeof usageReply === 'function' ? await usageReply(input) : usageReply;
-      if (reply.delay) await new Promise((resolve) => setTimeout(resolve, reply.delay));
+      if (reply.delay) await waitDelay(reply.delay, response);
+      if (response.destroyed || response.writableEnded) return;
       return send(response, reply.status || 200, reply.status && reply.status !== 200 ? { error: reply.error || 'usage failed' } : { reading: reply.reading || { account: input.account, five_hour: null, week: null } });
     }
     if (request.method === 'POST' && url.pathname === '/v1/project-lead/refresh') {
-      if (refreshDelay) await new Promise((resolve) => setTimeout(resolve, refreshDelay));
+      if (refreshDelay) await waitDelay(refreshDelay, response);
+      if (response.destroyed || response.writableEnded) return;
       return send(response, 200, { ok: true, commit: 'a'.repeat(40) });
     }
     if (request.method === 'POST' && url.pathname === '/v1/sessions') {
@@ -214,6 +228,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     }
     return send(response, 404, { error: 'not found' });
   });
+  trackHttpConnections(server);
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, '127.0.0.1', resolve);
@@ -273,7 +288,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
       preview = { ok: true, text: 'Previewed message.' };
     },
     async stop() {
-      await new Promise((resolve) => server.close(resolve));
+      await closeHttpServer(server);
     },
   };
 }

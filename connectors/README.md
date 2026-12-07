@@ -91,6 +91,7 @@ These are called only when present; they need no flag in the manifest.
 | `submissionBoundary` | `async submissionBoundary(session, text, id)` returns boundary object | Captures and stores `session.protected_submit` (rollout identity, pane generation, and last complete record offset, or an unbound boundary before first-turn binding) immediately before managed submission. |
 | `submissionOutcome` | `async submissionOutcome(session)` returns `{ id, state } \| null` | Checks `session.protected_submit` against the tool's rollout to report `'running'`, `'done'`, or `'aborted'` when a terminal record is observed. |
 | `beforeTurnEvent` | `async beforeTurnEvent(service, session, event)` returns the event | Runs before a turn event is handled; may copy the transcript or rewrite the event (Pi). |
+| `structuredStopObservation`, `verifyStructuredStop`, `structuredStopGuard` | `structuredStopObservation(raw)` returns normalized observation identity or null. `async verifyStructuredStop(pane, observation, cursor?)` returns pending with a cursor, discard, or verified terminal evidence. `structuredStopGuard(evidence)` produces a next-submit scan baseline when a verified interruption has no enrolled generation. | Required together when the manifest declares structured Stop. The connector verifies account rollout containment, pane and turn identity, outcome, and original answer, model and quota evidence. Structured managed recovery uses the same verifier. |
 | `internalAgentHook` | `internalAgentHook(payload)` returns a sanitized payload or null | Validates provider-native child lifecycle evidence received through the agent hook bridge. |
 | `internalAgentSource` | `internalAgentSource(session)` returns a source descriptor or null | Reads child evidence under an existing parent binding. The descriptor gives the directory `root`, account `scope`, binding `key`, maximum `depth`, and optionally a bound main file `anchor` with device and inode. `candidate(parts)` selects file paths, and optional `descend(parts)` prunes directories. `identify(firstRow, parts)` returns minimal identity or null. `evidence(row, child)` returns minimal lifecycle evidence or null. The shared reader bounds directory and file work, checks containment, persists a private cursor and spools authenticated events. |
 | `loginCwd` | `loginCwd(stateDir)` returns a folder | Where the login pane starts. |
@@ -166,7 +167,7 @@ The service must learn when a turn finishes. A machine half provides exactly one
 a half with `hookEvent` requires the manifest's `hook.payload` (`stdin` or `last-arg`), and a
 `turnPoller` tool must have no `hook` field at all.
 
-The hook path is the same for every hook-driven tool. The tool's own config (or a launch
+The tool's own config (or a launch
 settings file) runs `machine/hook.sh <cli> <session>`. `hook.sh` needs `WHEELCHAIR_SESSION_TOKEN`
 (it exits 0 without one) and execs `machine/lib/hook-in.js` with its arguments. `hook-in.js`
 loads only the manifest and follows the manifest `hook` field:
@@ -174,12 +175,21 @@ loads only the manifest and follows the manifest `hook` field:
 | Field | Meaning |
 |---|---|
 | `hook.payload` | `stdin` reads stdin to the end; `last-arg` takes the last argument and never reads stdin (a Codex-style notify). Required for a hook-driven tool. |
+| `hook.structuredStop` | Enables `machine/hook.sh <cli> <session> --structured-stop` as a distinct stdin and local-spool invocation. Defaults to false. |
 | `hook.sessionFromEnv` | If true, a missing session argument falls back to `WHEELCHAIR_SESSION_NAME`, and with neither the hook exits 0. Defaults to false. |
 | `hook.timing` | Optional `{ eventField, events }` for hook timing diagnostics: `eventField` names the raw payload field holding the native event label, and `events` maps each instrumented native event label to the array of valid translated event types. |
 
 It then posts through `machine/lib/hook-post.js`, which runs the connector's `hookEvent`. `hook.sh` exits 0 without a token before invoking `hook-in.js`. Without a session it exits 0 when `sessionFromEnv` is true and 1 otherwise. A tool without a manifest or without a `hook` field exits 64. A poller tool has no `hook` field. `hook.sh` keeps its path and
 arguments because account folders and tool config files of running sessions point at it, and
 it must stay bash 3.2 compatible.
+
+New supported interactive Codex starts and account-switch resumes have a separate
+structured Stop invocation on the same executable. Codex receives the declaration and
+the exact hook's trust state as launch flags. The bridge reads JSON from stdin, saves
+the observation to a private local spool, and exits successfully without waiting for a
+request. The machine admits the observation and verifies the originating rollout’s
+terminal record before it prepares a completion. Codex retains control of policy and
+trust for other hooks. Legacy Codex notify and other connectors use their existing paths.
 
 ## Hub half (`hub.js`)
 
@@ -305,7 +315,7 @@ general fallback.
 | `asideParentField` | string | Required with the `aside` capability; forbidden without it. |
 | `asideRequiresFullAccess` | boolean, default false | Requires Full access for aside turns; allowed only with the `aside` capability. |
 | `asideSeedContext` | boolean, default false | Seeds fresh asides with main-thread context; allowed only with the `aside` capability. |
-| `hook.payload`, `hook.sessionFromEnv`, `hook.timing` | see "How a turn ends" | |
+| `hook.payload`, `hook.structuredStop`, `hook.sessionFromEnv`, `hook.timing` | see "How a turn ends" | |
 | `login.killTarget` | `pane`, `session` or `name` | What the service kills to end a login. |
 | `login.isolatedNamedCredentials` | boolean | Whether managed named account folders isolate credentials for that connector; forbidden when `singleAccount` is true. |
 | `recoverRank` | number | Match order for the `recover` capability. Required (a number) when `capabilities.recover` is true, because the restart-recovery sort in `machine/service.js` uses it; otherwise optional (a number or `null`). |

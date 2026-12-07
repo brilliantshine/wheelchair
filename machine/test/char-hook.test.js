@@ -558,3 +558,49 @@ test('claude leadInputComposer, observeTerminalState, absent/file boundary, and 
   // Unverified source without source_evidence remains pending.
   assert.equal((await claude.leadInputCompletion(session2, claude.hookEvent({ hook_event_name: 'StopFailure', transcript_path: logFile2, error: 'api_error' }), { turn_id: 'u-2' }, idlePane)).disposition, 'pending');
 });
+
+test('structured Stop spools raw input privately without forwarding', async () => {
+  const { state, env } = setup();
+  const raw = { hook_event_name: 'Stop', session_id: 'provider-session', last_assistant_message: 'private answer' };
+  let posts = 0;
+  const server = http.createServer(() => { posts++; });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  fs.writeFileSync(path.join(state, 'machine.json'), JSON.stringify({ host: '127.0.0.1', port: server.address().port }));
+  const child = spawn(hook, ['codex', 'wc-codex', '--structured-stop'], {
+    env: { ...env, WHEELCHAIR_ACCOUNT: 'account-a', WHEELCHAIR_PANE_GENERATION: '3' },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  let stdout = '', stderr = '';
+  child.stdout.on('data', chunk => { stdout += chunk; });
+  child.stderr.on('data', chunk => { stderr += chunk; });
+  child.stdin.end(JSON.stringify(raw));
+  const status = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { child.kill('SIGKILL'); reject(Error('Stop waited on HTTP')); }, 5000);
+    child.on('error', reject);
+    child.on('close', code => { clearTimeout(timer); resolve(code); });
+  });
+  await new Promise(resolve => server.close(resolve));
+  assert.equal(status, 0);
+  assert.equal(stdout, '');
+  assert.equal(stderr, '');
+  assert.equal(posts, 0);
+  const dir = path.join(state, 'spool', 'structured-hooks');
+  const files = fs.readdirSync(dir);
+  assert.equal(files.length, 1);
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  assert.equal(fs.statSync(path.join(dir, files[0])).mode & 0o777, 0o600);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, files[0]))), { session: 'wc-codex', origin: { account: 'account-a', generation: 3 }, payload: raw });
+  assert.deepEqual(events(state), []);
+});
+
+test('structured Stop failure exits cleanly and records a sanitized diagnostic', () => {
+  const { state, env } = setup();
+  const result = spawnSync(hook, ['codex', 'wc-codex', '--structured-stop'], {
+    env, input: 'private invalid JSON', timeout: 5000, encoding: 'utf8',
+  });
+  assert.equal(result.status, 0);
+  assert.equal(result.stdout, ''); assert.equal(result.stderr, '');
+  const diagnostic = fs.readFileSync(path.join(state, 'spool/structured-hook-errors.log'), 'utf8');
+  assert.equal(diagnostic, 'structured Stop intake failed\n');
+  assert.doesNotMatch(diagnostic, /private|synthetic/);
+});

@@ -12,12 +12,12 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How does the lead choose between a small fix and a planned feature?](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature)
 - [What happens when a feature goes into planning?](threads.md#what-happens-when-a-feature-goes-into-planning)
 - [How do I find my way around the app?](threads.md#how-do-i-find-my-way-around-the-app)
-- [How do I show priority groups, find working threads, collapse projects, search, or sort the thread list?](threads.md#how-do-i-collapse-projects-search-or-sort-the-thread-list)
+- [How do I show priority groups, see where working threads and stubs appear, collapse projects, search, or sort the thread list?](threads.md#how-do-i-collapse-projects-search-or-sort-the-thread-list)
 - [Does the thread list remember collapsed packages?](threads.md#does-the-thread-list-remember-collapsed-packages)
 - [Can I resize the sidebars on desktop?](threads.md#can-i-resize-the-sidebars-on-desktop)
 - [What files does a planned feature leave behind?](threads.md#what-files-does-a-planned-feature-leave-behind)
 - [What if the lead stops or I am finished with a thread?](threads.md#what-if-the-lead-stops-or-i-am-finished-with-a-thread) Covers package Archive checks and delivery holds after a restart, a lost reply, or a confirmed stop.
-- [What if a Codex lead finishes a turn while messages stay queued?](threads.md#what-if-a-codex-lead-finishes-a-turn-while-messages-stay-queued) Includes pre-upgrade stuck lead recovery and durable receipt coverage.
+- [How does Wheelchair finish and recover Codex turns?](threads.md#how-does-wheelchair-finish-and-recover-codex-turns) Covers Stop notifications, ordinary usage-limit recovery, and waiting messages.
 
 ## Plan modes
 
@@ -29,8 +29,8 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 ## Review and verification
 
-- [How is a plan reviewed?](review-and-verification.md#how-is-a-plan-reviewed)
-- [What do full quick and skip verification mean?](review-and-verification.md#what-do-full-quick-and-skip-verification-mean)
+- [How is a plan reviewed?](review-and-verification.md#how-is-a-plan-reviewed) Includes the eight-round limit, change-scoped re-reviews, and moving to build at the cap.
+- [What do full quick and skip verification mean?](review-and-verification.md#what-do-full-quick-and-skip-verification-mean) Includes assigned and integrated build checks under Skip.
 - [What happens when verification finds a gap?](review-and-verification.md#what-happens-when-verification-finds-a-gap)
 - [What is Check it yourself?](review-and-verification.md#what-is-check-it-yourself)
 - [How do I skip post-verification?](review-and-verification.md#how-do-i-skip-post-verification) Includes skipping or withdrawing reopened post-verification.
@@ -94,6 +94,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 ## Private keys for HTTPS tools
 
 - [How do I enter a private API key?](private-credentials.md#how-do-i-enter-a-private-api-key)
+- [Where do I get and how do I save the private entry address?](private-credentials.md#where-do-i-get-and-how-do-i-save-the-private-entry-address)
 - [How long do codes and keys last?](private-credentials.md#how-long-do-codes-and-keys-last)
 - [What if chat warns me about a key?](private-credentials.md#what-if-chat-warns-me-about-a-key)
 - [Can I archive or hand off a thread with a private request?](private-credentials.md#can-i-archive-or-hand-off-a-thread-with-a-private-request)

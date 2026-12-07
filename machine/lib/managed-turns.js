@@ -60,6 +60,7 @@ function logManagedDiag(service, event, session, details = {}) {
 }
 
 function buildCompletionEvent(session, prepared) {
+  if (prepared.structured_stop) return { ...prepared };
   return {
     type: 'turn-ended',
     session: session.name,
@@ -121,7 +122,11 @@ async function managedSubmit(service, name, input, { adapters, runSubmitLocked }
         throw Object.assign(new Error('thread is archiving'), { status: 409 });
       }
       const adapter = adapters[session.cli];
-      if (!isManagedEligible(session, adapter)) {
+      const eligible = isManagedEligible(session, adapter);
+      const guardedResume = session.hook_transport === 'structured-stop' && input.guard
+        && (input.text === 'Continue.' || input.text.startsWith('Continue.\n\n[wc:style]\n'))
+        && typeof adapter?.structuredStopGuard === 'function';
+      if (!eligible && !guardedResume) {
         throw Object.assign(new Error('managed turns unsupported'), { status: 501 });
       }
       if (service.sessions[name] !== session) throw Object.assign(new Error('session is not ready'), { status: 409 });
@@ -139,6 +144,7 @@ async function managedSubmit(service, name, input, { adapters, runSubmitLocked }
           duplicate: {
             ok: true,
             duplicate: true,
+            ...(session.hook_transport === 'structured-stop' ? { hook_transport: session.hook_transport } : {}),
             ...(Number.isInteger(saved.turnEndSeq) ? { turn_end_seq: saved.turnEndSeq } : {}),
             ...(saved.generation ? { generation: saved.generation } : {}),
             ...(persisted?.accepted ? { submission: { id: input.submit_id, state: persisted.state } } : {}),
@@ -168,6 +174,7 @@ async function managedSubmit(service, name, input, { adapters, runSubmitLocked }
           logManagedDiag(service, 'guard_blocked', session, { generation: input.guard.generation, reason: check.reason });
           throw Object.assign(new Error('managed turn guard temporarily blocked'), { status: 409 });
         }
+        if (!eligible) return { generation: null, guardedResume: true };
       }
 
       const pane = safePane(service, name);
@@ -222,7 +229,17 @@ async function managedSubmit(service, name, input, { adapters, runSubmitLocked }
 
     if (prep.duplicate) return prep.duplicate;
     if (!prep.generation) {
-      return runSubmitLocked(name, input.text, { allowStarting: false, submitId: input.submit_id, midTurn: false, includeTurnEndSeq: true });
+      const result = await runSubmitLocked(name, input.text, { allowStarting: false, submitId: input.submit_id, midTurn: false, includeTurnEndSeq: true, guardedResume: prep.guardedResume });
+      if (prep.guardedResume) {
+        await service.withHookLock(name, async () => {
+          const session = service.sessions[name];
+          if (session?.managed_turn?.generation === input.guard.generation) {
+            invalidateManagedTurn(session, 'guarded_resume');
+            await service.persistSessions();
+          }
+        });
+      }
+      return service.sessions[name]?.hook_transport === 'structured-stop' ? { ...result, hook_transport: 'structured-stop' } : result;
     }
 
     const generation = prep.generation;
@@ -256,7 +273,8 @@ async function managedSubmit(service, name, input, { adapters, runSubmitLocked }
         await service.persistSessions();
       }
     });
-    return result.duplicate ? result : { ...result, generation };
+    const response = result.duplicate ? result : { ...result, generation };
+    return service.sessions[name]?.hook_transport === 'structured-stop' ? { ...response, hook_transport: 'structured-stop' } : response;
   });
 }
 
@@ -275,6 +293,14 @@ async function managedRecover(service, name, input, { adapters, defaultAccount, 
     if (session.status !== 'ready' || session.end_reason || session.compacting || session.prompt_open || session.status === 'switching') {
       service.idleSince?.delete(name);
       return { completion: null };
+    }
+    if (session.hook_transport === 'structured-stop' && mt.prepared?.structured_stop) {
+      if (!mt.prepared.recovered) return { completion: null };
+      if (mt.prepared_durable === false) {
+        mt.prepared_durable = true;
+        try { await service.persistSessions(); } catch (error) { mt.prepared_durable = false; throw error; }
+      }
+      return { completion: buildCompletionEvent(session, mt.prepared) };
     }
     const key = await service.getManagedTurnKey();
     const pane = safePane(service, name);
@@ -309,6 +335,19 @@ async function managedRecover(service, name, input, { adapters, defaultAccount, 
     if (now - since < grace) {
       await service.persistSessions();
       return { completion: null };
+    }
+    if (session.hook_transport === 'structured-stop') {
+      if (typeof adapter.verifyStructuredStop !== 'function' || typeof service.prepareStructuredCompletion !== 'function') return { completion: null };
+      const evidence = await adapter.verifyStructuredStop(session, { session_id: session.codex_thread_id, turn_id: result.turn_id }, mt.scan.verification_cursor);
+      if (evidence?.status === 'pending') mt.scan.verification_cursor = evidence.cursor;
+      else delete mt.scan.verification_cursor;
+      if (evidence?.status !== 'terminal' || !['success', 'limited'].includes(evidence.outcome)) {
+        await service.persistSessions();
+        return { completion: null };
+      }
+      service.idleSince.delete(name);
+      const completion = await service.prepareStructuredCompletion(session, evidence, { recovered: true, managed: mt, ownsTurn: true });
+      return { completion };
     }
     service.idleSince.delete(name);
     session.turn_active = false;
@@ -367,6 +406,7 @@ async function managedRecover(service, name, input, { adapters, defaultAccount, 
 async function correlateGenuineHook(service, session, event, adapter, { skipInvalidateOnMismatch = false } = {}) {
   if (!hasActiveManagedState(session)) return null;
   if (session.managed_turn.prepared) {
+    if (session.hook_transport === 'structured-stop' && isTurnSuppressed(session, event)) return session.managed_turn.generation;
     // Already prepared for this generation; a genuine hook for a different turn invalidates the old guard.
     if (!skipInvalidateOnMismatch) invalidateManagedTurn(session, 'genuine_other_turn');
     return null;

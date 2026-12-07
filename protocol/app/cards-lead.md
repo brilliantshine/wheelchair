@@ -356,11 +356,11 @@ can post the card. List approved tools first and use the exact revision from tha
 | `operation_id` | string | no | The approved operation that prompted the request |
 | `replaces_exposed_key` | boolean | no | Set to `true` for a replacement request after recognizing an exposed credential in this thread |
 
-The card displays a request code once registration is confirmed. Ask the user to open their
-enrolled bookmark on a trusted device and copy the code into the private page. The page shows
-the whole grant scope before entry. Use the card to receive submission or closure status.
-Decline or retract starts cancellation. A dispatched code can block archive and handoff
-advance until the service confirms closure, even past the displayed deadline.
+The card displays a request code once registration is confirmed. Ask the user to use **Open
+private entry** for an enrolled address or their trusted bookmark, then copy the code to the
+private page. The page shows the whole grant scope before entry. Decline or retract starts
+cancellation, and the card reports submission or closure. A dispatched code can block archive
+and handoff advance until the service confirms closure, even past the deadline.
 
 ### `command`
 

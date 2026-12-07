@@ -134,7 +134,7 @@ async function status(hub, query) {
   const hasThread = opts.thread != null;
   const hasProject = opts.machine != null || opts.project != null;
   if (!hasThread && !hasProject) return { on: true };
-  const [registry, threads] = await Promise.all([hub.machines(), hub.allThreads()]);
+  const [registry, threads] = await Promise.all([hub.machines(), hub.pollingThreads()]);
   let machine = opts.machine;
   let projectPath = opts.project;
   if (hasThread) {

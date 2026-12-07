@@ -25,7 +25,7 @@ async function guard(hub, id) {
 }
 async function status(hub) {
   if ((await settings.load(hub)).assistant !== 'on') return { on: false };
-  const thread = (await hub.allThreads()).find((item) => item.assistant);
+  const thread = (await hub.pollingThreads()).find((item) => item.assistant);
   return { on: true, thread: thread?.id || null, lead_live: !!thread?.sessions.some((s) => s.role === 'lead' && s.live) };
 }
 async function change(hub, on) {

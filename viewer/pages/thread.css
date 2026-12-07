@@ -698,28 +698,115 @@ body.col-resizing .shell.on-thread:has(.col-side-resize:hover) .col-edge-side .c
 #chat > .card.card-private_secret.card-secret { border-color: var(--warn-line); padding: 11px 13px; }
 .card-private_secret.card-secret h3 { margin-top: 4px; font-size: 14.5px; font-weight: 600; line-height: 1.3; }
 .card-private_secret .facts-grid {
-  margin-top: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px;
+  margin-top: 9px; display: grid; grid-template-columns: 1fr 1fr; gap: 7px 10px;
   padding: 8px 10px; border-radius: 8px; background: var(--panel-3, var(--bg)); border: 1px solid var(--line);
 }
-.card-private_secret .fact-label {
+.card-private_secret .fact-label,
+.warning-card .fact-label {
   font-size: 10px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--dim);
 }
 .card-private_secret .fact-val {
   font-family: var(--mono); font-size: 12px; color: var(--ink);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.card-private_secret .code-entry-row {
+  margin-top: 9px; display: flex; flex-direction: column; gap: 9px;
+}
 .card-private_secret .code-box {
-  margin-top: 8px; padding: 8px 10px; border-radius: 8px;
+  margin-top: 9px; padding: 8px 10px; border-radius: 8px;
   background: var(--accent-soft); border: 1px solid var(--accent-line);
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
 }
+.card-private_secret .code-entry-row .code-box,
+.card-private_secret .code-entry-row .entry-box { margin-top: 0; }
 .card-private_secret .req-code {
   font-family: var(--mono); font-size: 14px; font-weight: 700; letter-spacing: .06em; color: var(--ink);
+  white-space: nowrap;
 }
 .card-private_secret .req-exp { font-size: 11.5px; color: var(--ink-2); white-space: nowrap; }
-.card-private_secret .directions { margin-top: 7px; font-size: 12px; color: var(--ink-2); line-height: 1.38; }
-.card-private_secret .actions { margin-top: 9px; gap: 7px; }
+.card-private_secret .entry-box,
+.warning-card .entry-box {
+  margin-top: 9px; padding: 8px 10px; border-radius: 8px;
+  background: var(--panel-3, var(--bg)); border: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0;
+}
+.card-private_secret .entry-info,
+.warning-card .entry-info { min-width: 0; flex: 1; }
+.card-private_secret .entry-url,
+.warning-card .entry-url {
+  margin-top: 2px; font-family: var(--mono); font-size: 11.5px; color: var(--ink);
+  line-height: 1.35; overflow-wrap: anywhere;
+}
+.card-private_secret .entry-scope,
+.warning-card .entry-scope { margin-top: 2px; font-size: 11px; color: var(--dim); }
+.card-private_secret .entry-missing,
+.warning-card .entry-missing {
+  margin-top: 9px; padding: 9px 10px; border-radius: 8px;
+  background: var(--panel-3, var(--bg)); border: 1px dashed var(--line-2);
+}
+.card-private_secret .entry-missing-title,
+.warning-card .entry-missing-title { font-size: 12px; font-weight: 600; color: var(--ink); }
+.card-private_secret .entry-missing-note,
+.warning-card .entry-missing-note { margin-top: 3px; font-size: 12px; color: var(--ink-2); line-height: 1.4; }
+.card-private_secret .setup-panel,
+.warning-card .setup-panel {
+  margin-top: 9px; padding: 10px; border-radius: 8px;
+  background: var(--panel-3, var(--bg)); border: 1px solid var(--accent-line);
+}
+.card-private_secret .setup-head,
+.warning-card .setup-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.card-private_secret .setup-title,
+.warning-card .setup-title { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.card-private_secret .scope-chip,
+.warning-card .scope-chip {
+  font-size: 10.5px; padding: 1px 7px; border-radius: 999px;
+  background: var(--accent-chip); border: 1px solid var(--accent-line); color: var(--accent-text);
+  white-space: nowrap;
+}
+.card-private_secret .setup-help,
+.warning-card .setup-help { margin: 5px 0 0; font-size: 12px; color: var(--ink-2); line-height: 1.4; }
+.card-private_secret .setup-help code,
+.warning-card .setup-help code {
+  font-family: var(--mono); font-size: 11.5px; background: var(--code-bg, var(--bg));
+  padding: 1px 4px; border-radius: 4px;
+}
+.card-private_secret .field-label,
+.warning-card .field-label { display: block; margin-top: 8px; font-size: 11px; font-weight: 600; color: var(--ink-2); }
+.card-private_secret .url-input,
+.warning-card .url-input {
+  margin-top: 4px; width: 100%; min-height: 38px; padding: 7px 10px;
+  border-radius: 8px; border: 1px solid var(--line-2);
+  background: var(--bg); color: var(--ink); font-family: var(--mono); font-size: 12px;
+}
+.card-private_secret .setup-fallback,
+.warning-card .setup-fallback { margin: 6px 0 0; font-size: 11.5px; color: var(--dim); line-height: 1.38; }
+.card-private_secret .setup-actions,
+.warning-card .setup-actions { margin-top: 9px; display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+.card-private_secret .setup-actions button,
+.warning-card .setup-actions button { min-height: 36px; font-size: 12.5px; }
+.card-private_secret .setup-actions .spacer,
+.warning-card .setup-actions .spacer { flex: 1; }
+.card-private_secret .setup-panel .card-error,
+.warning-card .setup-panel .card-error { margin-top: 6px; }
+.card-private_secret .directions { margin-top: 8px; font-size: 12px; color: var(--ink-2); line-height: 1.4; }
+.card-private_secret .actions { margin-top: 10px; gap: 7px; }
 .card-private_secret .actions button { min-height: 38px; padding: 6px 12px; font-size: 13px; }
+@media (min-width: 900px) {
+  .card-private_secret .facts-grid {
+    margin-top: 10px; grid-template-columns: repeat(4, 1fr); gap: 8px 12px; padding: 9px 12px;
+  }
+  .card-private_secret .code-entry-row {
+    margin-top: 10px; flex-direction: row; flex-wrap: wrap; gap: 10px;
+  }
+  .card-private_secret .code-box { padding: 9px 12px; }
+  .card-private_secret .code-entry-row .code-box { flex: 0 1 clamp(184px, calc(33% - 5px), 220px); }
+  .card-private_secret .req-code { font-size: 15px; white-space: nowrap; }
+  .card-private_secret .entry-box { padding: 9px 12px; }
+  .card-private_secret .code-entry-row .entry-box { flex: 1 1 330px; }
+  .card-private_secret .entry-url { font-size: 12px; }
+  .card-private_secret .directions { margin-top: 10px; font-size: 12.5px; line-height: 1.45; }
+  .card-private_secret .actions { margin-top: 12px; gap: 8px; }
+}
 #chat > .card.card-private_secret.card-after { border-color: var(--good-line); padding: 9px 12px; }
 .card-private_secret .after-title { margin-top: 3px; font-size: 14px; font-weight: 600; }
 .card-private_secret .after-sub { margin-top: 2px; font-size: 12px; color: var(--ink-2); line-height: 1.38; overflow-wrap: anywhere; }
@@ -742,6 +829,23 @@ body.col-resizing .shell.on-thread:has(.col-side-resize:hover) .col-edge-side .c
 .warning-card .code-tag { font-weight: 700; color: var(--accent-text); white-space: nowrap; flex: none; }
 .warning-card .directions { margin-top: 6px; font-size: 11.5px; color: var(--dim); line-height: 1.35; }
 .warning-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+html[data-theme-mode="light"][data-theme-preset="default"] .card-private_secret .actions button.primary,
+html[data-theme-mode="light"][data-theme-preset="default"] .card-private_secret .setup-actions button.primary,
+html[data-theme-mode="light"][data-theme-preset="default"] .warning-card .warning-actions button.primary,
+html[data-theme-mode="light"][data-theme-preset="default"] .warning-card .setup-actions button.primary {
+  background: var(--private-entry-primary-bg, var(--accent));
+  border-color: var(--private-entry-primary-bg, var(--accent));
+  color: var(--private-entry-primary-ink, var(--accent-ink));
+  font-weight: 600;
+}
+html[data-theme-mode="light"][data-theme-preset="default"] .card-private_secret .actions button.primary:hover,
+html[data-theme-mode="light"][data-theme-preset="default"] .card-private_secret .setup-actions button.primary:hover,
+html[data-theme-mode="light"][data-theme-preset="default"] .warning-card .warning-actions button.primary:hover,
+html[data-theme-mode="light"][data-theme-preset="default"] .warning-card .setup-actions button.primary:hover {
+  background: var(--private-entry-primary-hover, var(--accent-hover));
+  border-color: var(--private-entry-primary-hover, var(--accent-hover));
+  color: var(--private-entry-primary-hover-ink, var(--accent-hover-ink));
+}
 .warning-actions button.primary {
   background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600;
 }
@@ -751,13 +855,14 @@ body.col-resizing .shell.on-thread:has(.col-side-resize:hover) .col-edge-side .c
   #chat:has(.card-private_secret) { gap: 10px; }
   #chat > .lead-by:has(+ .card-private_secret) { display: none; }
   #chat > .lead-by + .card-private_secret { margin-top: 0; }
-  .card-private_secret .directions { max-width: 270px; }
   .card-private_secret .actions {
-    display: grid;
-    grid-template-columns: max-content max-content;
-    justify-content: start;
-    justify-items: start;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 7px;
+  }
+  .card-private_secret:has(.setup-panel) .actions {
+    display: grid; grid-template-columns: max-content max-content; justify-items: start;
   }
   .card-private_secret .actions button { min-height: 38px; padding: 6px 12px; font-size: 13px; }
   .warning-card { padding-block: 8px; }

@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "title": "How a test run cleans up its processes",
+  "source": "plan-proposal",
+  "source_detail": "Runner lifecycle in docs/plans/orphaned-test-processes/PLAN.md",
+  "explanation": "Every exit goes through cleanup, even if the caller dies or the test runner exits before its children. The picture leaves out how individual tests close their servers and sockets.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "cleanup",
+      "label": "Ask owned processes to exit, then stop any that remain",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 420
+    },
+    {
+      "id": "finish",
+      "label": "The suite exits, times out, or is interrupted",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "report",
+      "label": "Return the test result or report what stopped the run",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 560
+    },
+    {
+      "id": "run",
+      "label": "Run tests and track their child processes",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 140
+    },
+    {
+      "id": "start",
+      "label": "Start the suite under a watchdog",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 0
+    }
+  ],
+  "edges": [
+    {
+      "id": "cleanup-report",
+      "from": "cleanup",
+      "to": "report",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "finish-cleanup",
+      "from": "finish",
+      "to": "cleanup",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "run-finish",
+      "from": "run",
+      "to": "finish",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "start-run",
+      "from": "start",
+      "to": "run",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

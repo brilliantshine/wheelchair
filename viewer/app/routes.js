@@ -21,6 +21,7 @@ const { guard, special, visible } = require('./assistant.js');
 const projectLead = require('./project-lead.js');
 const multiRepo = require('./multi-repo.js');
 const { privateFields: privateCompletionFields } = require('./completion-merges.js');
+const { serializeChatJson } = require('./chat-cache.js');
 const UPLOAD_LIMIT = 25 * 1024 * 1024;
 const HTML_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox";
 const HTML_HEADERS = { 'content-type': 'text/html; charset=utf-8', 'x-content-type-options': 'nosniff', 'content-security-policy': HTML_CSP };
@@ -38,15 +39,27 @@ async function readBody(request) {
 }
 
 function send(response, status, body) {
-  const packages = require('./packages.js');
   response.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
   });
-  response.end(JSON.stringify(body, (key, value) => {
-    if (privateCompletionFields.has(key) || packages.privateFields.has(key) || ['_assistant_notices', '_assistant_notice_episodes', '_live_restart', '_live_restart_history', '_ended_restart_identities'].includes(key) || value?.source === 'consultation') return undefined;
-    return Array.isArray(value) ? value.filter(entry => entry?.source !== 'consultation') : value;
-  }));
+  response.end(serializeChatJson(body));
+}
+
+function sendConditionalChat(response, chatResponse) {
+  if (chatResponse.status === 304) {
+    response.writeHead(304, {
+      etag: chatResponse.etag,
+      'cache-control': 'no-store',
+    });
+    return response.end();
+  }
+  response.writeHead(200, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    etag: chatResponse.etag,
+  });
+  return response.end(chatResponse.bodyBytes);
 }
 
 async function handle(hub, request, response, url, machineAuthenticated) {
@@ -416,7 +429,7 @@ async function newThread(hub, machine) {
     }
   }
   const matching = [];
-  for (const thread of await hub.allThreads()) {
+  for (const thread of await hub.pollingThreads()) {
     const entry = thread.machine === machine ? known : await hub.state.resolveMachine(machines, thread.machine);
     if (!special(thread) && entry === known) matching.push(thread);
   }
@@ -940,7 +953,8 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
 
 
 async function listThreads(hub, lean = true, options = {}) {
-    const rawVisible = await visible(hub, await hub.allThreads());
+    const { POLLING_FACTS } = require('./polling.js');
+    const rawVisible = await visible(hub, lean ? await hub.pollingThreads() : await hub.allThreads());
     const rawById = new Map(rawVisible.map((thread) => [thread.id, thread]));
     const allVisible = rawVisible.filter((thread) => !threadsModule.isUnlinkedPackageStub(thread, rawById));
     const selected = typeof options.include === 'function' ? allVisible.filter(options.include) : allVisible;
@@ -956,24 +970,30 @@ async function listThreads(hub, lean = true, options = {}) {
       machineKeys.set(machine, await projectLead.machineKey(hub, registry, machine) || machine);
     }
     const all = await Promise.all(toRefresh.map(async (thread) => {
-      let current = await hub.readSnapshot(thread.id, { locked: false });
+      let current = thread;
+      if (hub.state.listRecordChanged(thread)) {
+        try { current = await (lean ? hub.pollingThread(thread.id) : hub.threadSnapshot(thread.id)); }
+        catch (error) { if (error.status === 404) return null; throw error; }
+      }
+      if (!current.provider && current.cli && current.sessions?.length) current = await hub.migrateListSnapshot(current);
       const slug = await discoverSlug(current, hub);
       if (slug) {
-        const persisted = await require('./views.js').recordSlug(hub, structuredClone(current), slug);
-        if (persisted) current = await hub.readSnapshot(thread.id, { locked: false });
-        else current = { ...current, slug };
+        const candidate = { id: current.id, worktree: multiRepo.primaryRepo(current).worktree };
+        const result = await require('./views.js').recordSlug(hub, candidate, slug, { returnRecord: true, lean });
+        current = result.persisted ? result.record : { ...current, slug };
       }
-      const planStatus = current.slug ? await require('./views.js').currentStatus(hub, current) : null;
+      const planStatus = current.slug ? await require('./views.js').currentStatus(hub, current, { list: true }) : null;
       return { ...thread, ...current, _planStatus: planStatus };
     }));
-    for (const thread of all) require('./remote-plan.js').refresh(hub, thread);
+    const refreshed = all.filter(Boolean);
+    for (const thread of refreshed) require('./remote-plan.js').refresh(hub, thread);
     // `?view=list` is what the pages poll: each thread's summary without its history
     // (cards, sent messages, briefs), which is most of the bytes and none of the list.
 
-    const visibility = await require('./boards.js').threadListVisibility(hub, registry, all);
-    const byId = new Map(all.map(t => [t.id, t]));
+    const visibility = await require('./boards.js').threadListVisibility(hub, registry, refreshed);
+    const byId = new Map(refreshed.map(t => [t.id, t]));
     const packages = require('./packages.js');
-    return selected.map(({ id }) => byId.get(id)).map((record) => {
+    return selected.map(({ id }) => byId.get(id)).filter(Boolean).map((record) => {
       const thread = { ...record, ...visibility.get(record.id), ...(record.asides ? { asides: record.asides.map(require('./asides.js').publicAside) } : {}), machine_key: machineKeys.get(record.machine) };
       const status = require('./status.js').resolveThreadStatus(thread, thread._planStatus);
       delete thread._planStatus;
@@ -992,7 +1012,9 @@ async function listThreads(hub, lean = true, options = {}) {
       if (thread.package) thread.package = { title: thread.title, stopped_at: thread.package.stopped_at || null, items: packages.itemStates(thread, byId).map(i => ({ ...i, id: i.item_id, thread: i.thread_id })) };
       const { cards, sent, delivered_ids, context, pinned, archive, queues, sudo_index, uploaded_files, ...summary } = thread;
       const { activeProgress, doneBoundary, progressStage: stageOf } = require('./status.js');
-      const pStage = stageOf(activeProgress(thread, doneBoundary(thread)));
+      const facts = thread[POLLING_FACTS];
+      const pStage = facts ? facts.progress : stageOf(activeProgress(thread, doneBoundary(thread)));
+      delete summary[POLLING_FACTS];
       const progressStage = !summary.slug && pStage && ['building', 'verifying', 'verified'].includes(pStage.key) ? pStage.key : null;
       return { ...summary, status, handed_off: thread.handed_off || null, done_card: status.done, progress_stage: progressStage, sessions: thread.sessions.map(({ name, role, live, ready, turn_ended, created_at }) => ({ name, role, live, ready, turn_ended, created_at })) };
     });
@@ -1141,6 +1163,10 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return;
   }
   if (request.method === 'GET' && bits[2] === 'chat') {
+    if (typeof hub.conditionalChat === 'function') {
+      const chatResponse = await hub.conditionalChat(id, { ifNoneMatch: request.headers?.['if-none-match'] });
+      return sendConditionalChat(response, chatResponse);
+    }
     const result = await hub.chat(id);
     if (result.thread.stub) {
       const parts = threadsModule.stubParts(result.thread);
@@ -1303,8 +1329,12 @@ async function handleSessions(hub, request, response, bits, body) {
     if (!bits[1].startsWith('wc-')) throw appError(404, 'session not found');
     const thread = await hub.threadBySession(bits[1]);
     const target = hub.session(thread, bits[1]);
-    if (typeof target.brief !== 'string' || !target.brief) throw appError(404, 'brief not found');
-    return send(response, 200, { brief: target.brief });
+    let brief = typeof target.brief === 'string' && target.brief ? target.brief : null;
+    if (!brief && typeof target.brief_ref === 'string' && target.brief_ref) {
+      brief = await hub.state.readSessionBrief(thread.id, target.brief_ref);
+    }
+    if (!brief) throw appError(404, 'brief not found');
+    return send(response, 200, { brief });
   }
   if (bits[2] === 'pane' && request.method === 'GET') {
     const query = new URL(request.url, 'http://localhost').searchParams;

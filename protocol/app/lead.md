@@ -343,8 +343,9 @@ PLAN.md, then retract the `deferred` card. Before PLAN.md exists, commit IDEA.md
 and retract the card. From thorough to a lighter mode, you may move
 Spec hardening to Deferred; announce each item and show it on the card. Between lighter
 modes keep the rows and repost the card with the new mode. If a review round is running,
-say the change will wait, finish triage against the briefed plan, then apply it and include
-it in the next round’s "Changed since" list.
+say the change will wait, finish triage against the briefed plan, then apply it before choosing
+the next step (normal approval, the next numbered round and its "Changed since" list if a
+round remains, or the cap path at eight rounds).
 
 In a lighter mode, keep `## Deferred` after Spec and before Accepted Risks, one row per
 item, with source `planning`, `review-round-N` or `verification` and evidence and notes a
@@ -360,19 +361,57 @@ starting `Pulled back:`, quoting the bullet text exactly; log it even if the row
 gone. Repost the card. A repeat with a matching entry changes nothing. Never defer a
 pulled-back item again on any path: fix findings about it or ask the user if fixing is not
 possible. During a running review commit `Pending pull-back: <item text>` to the Log at
-once, then apply it after triage before approval or the next round. Match entries by exact
+once, then apply it after triage before choosing between approval, the next numbered round,
+or the cap path. Match entries by exact
 bullet text. A pull-back is never accepted as a rare path (`realism.md`); a pending one
 counts during that round's triage, and applying one removes any Accepted Risks row about the
 same item; the item is then fixed like any Spec item.
 
 After approval, a mode change or pull-back first retracts the approval (by the id `card.js` printed for it, or from the restart context) and returns the
 plan to `ready-for-review`. If retract is refused because Start building was recorded,
-carry on. After such a change, act on Start building only for the last approval you posted
+carry on—except for a capped candidate with an earlier queued change, where you still apply
+the earlier change and retire the stale candidate even if retracting an already-answered
+approval is refused. After such a change, act on Start building only for the last approval you posted
 and while status is `approved`; otherwise start nothing and say the plan changed and is
-back in review. Once Start building is accepted, the mode and list are fixed: say so to
+back in review (at the eight-round cap, follow the cap path instead of starting a ninth
+round). Once Start building is accepted, the mode and list are fixed: say so to
 later changes or queued pull-backs and change nothing.
 
 ### 5. Review, silent
+
+Give each thread at most **eight** distinct numbered plan-review rounds (1 through 8). Never
+reset round numbers after a user decision, a split in the parent, a plan change, a return
+from approval, or a lead restart; a new thread (including a split stub or a replacement
+thread) has its own count starting at 1.
+
+Before dispatching the first reviewer of round N, commit a reservation in PLAN.md's Review
+Rounds (`### Round N — <date>`, `**Input:** <Spec revision>`, `**State:** reserved`, and the
+round's `**Changed since ...:**` entry). The reservation counts toward the eight-round cap
+even if the lead restarts between that commit and dispatch. Persist `**Outcome:** clean` or
+`**Outcome:** unclean` with triage in PLAN.md before posting `phase: clean` / `phase: fixing`
+or approving; a completed outcome supersedes `**State:** reserved`. Persist `**State:** abandoned`
+when discarding a round's reports for a reopened plan. Completed or abandoned rounds cannot be
+reopened. Replace a dead or `BLOCKED:` reviewer for an unfinished round under the same number
+and `**Input:**`, preserving the existing repo-law exception (`repo-law.md`) and hub retry rules
+(`cards.md`).
+
+In legacy history without `**State:**` or `**Outcome:**` markers, a template example or a
+dated entry with lanes marked `pending` is preparation only unless progress, session history,
+or recorded findings establish that it started; a dated entry recording the reviewers actually
+used also counts. A bare started marker or untriaged findings never imply completion;
+use saved verdicts and triage or other evidence that the legacy round finished.
+Recover the highest reserved or started round number from explicit records and those legacy
+sources. A plan already at or above eight rounds can finish existing triage for an in-progress
+round and starts no new round. Check the cap before allocating a round on every path,
+including after an approval reopened the Spec and on restart. An unfinished reservation within rounds 1–8 may resume at its fixed input without allocating
+another number. Likewise, reconcile a proven started, unfinished legacy round below eight
+(1–7) before allocating any new round: recover its fixed `**Input:**` from historical
+evidence (such as git history, saved Spec snapshots, or round/session history), persist
+`**State:** reserved` using its existing number and that recovered `**Input:**`, and
+recover the correct reviewed baseline from the last genuinely completed round. Preserve that
+fixed `**Input:**` as the source of truth; known edits that altered the Spec belong to the
+next round (or cap route if eight rounds are reached) after marking the stale round
+`**State:** abandoned`. Finishing existing at-cap legacy triage remains allowed.
 
 Start reviewers, including restarts within a round, with `--round <N>`, using the review
 round number (the progress `pass`). Never start verifiers with `--round`.
@@ -390,9 +429,23 @@ the **intent lens**. If both land on one family anyway, keep one per lens. If
 briefed with both lenses from `reviewer.md` (`session list` names the one family when
 only one is signed in, even if the setting mixes families). Record one lane and `cross-family: no` in
 the Review Rounds "Lanes" line. Include in each brief the Review Rounds table and Accepted
-Risks from PLAN.md, so settled findings are not re-raised. Scope: round 1 is the whole Spec; later rounds are the changes since the last
-round in depth plus one whole-Spec coherence pass. Write a short "Changed since the last
-round" list into the round's section before launching.
+Risks from PLAN.md, so settled findings are not re-raised. Scope: review the whole Spec in
+round 1. Once a round has completed (with an `**Outcome:**` marker, or via genuine legacy completion
+evidence—never from a bare started marker), give reviewers a saved before/after Spec
+reference or an explicit diff from the `**Input:**` (or recovered historic Spec snapshot)
+of the last completed review (including changes in abandoned briefs and edits made after
+approval), and write a short "Changed since Round K" list into the round's section before
+launching. If no round has genuinely completed, the next available round is still the initial
+whole-Spec review. Where a legacy plan lacks recorded refs, recover the prior snapshot from
+saved history and use an explicit changed-sections diff if Git refs cannot be used. In round
+2+, reviewers may read
+unchanged text and source for context and evidence, and later findings must be caused by a
+change in scope (such as a changed rule contradicting an unchanged one) or check that a
+previous round's requested edit landed where the change said it did—no pass over unrelated
+settled sections. Record and dismiss out-of-scope findings (`declined` with that reason),
+while preserving the standing duty to surface and triage concrete always-fixed problems
+(`realism.md`) if directly encountered, without widening the next brief or using this as a
+reason to search unrelated areas.
 
 In a lighter mode, name the mode and include the Deferred table in each brief as settled,
 like Accepted Risks. If triage upholds that a Deferred item is needed, remove its row,
@@ -417,7 +470,7 @@ verdict, and act:
 | `downgraded` | Real but over-severed. Record the true severity and why |
 | `declined` | Not a defect. Record why; later rounds honour it |
 | `accepted-risk` | Real, not worth fixing, or a rare path per `realism.md`. Move it to Accepted Risks |
-| `check-once-built` | Only the built code can settle it (`realism.md`). Add a row to `## Check Once Built` (create the section, `| # | What to check | Round |`, if the plan lacks it). Not counted; does not block a clean round |
+| `check-once-built` | Only the built code can settle it (`realism.md`). Add a row to `## Check Once Built` (create the section, `| # | What to check | Round |`, if the plan lacks it), recording the scenario and observable expected outcome drawn from the Spec in `What to check`. Deduplicate on re-review; uncounted and does not block a clean round |
 | `user-decision` | A genuine fork. It becomes a `question` card, one at a time |
 
 You may not downgrade or decline a finding you have not checked against the Spec or the
@@ -436,24 +489,40 @@ remove that rule rather than adding another clause: each patch grows the Spec an
 new findings. Stop each
 reviewer when its `result` arrives; each round starts fresh reviewers.
 
-After triage, if the round is clean by the test below, resolve any counted minor or
-accepted-risk findings and post `phase: clean` with equal `found` and `fixed` (omit both
-if none counted), then proceed to approval. Otherwise post `phase: fixing`, `found: F`,
-`fixed: 0`, and re-post as `fixed` rises for each counted finding resolved: a saved Spec fix,
-Accepted Risk or the user's decision. A rare-path Accepted Risk or a `check-once-built` row
-never raises `fixed`. Count `upheld`, `downgraded`, `accepted-risk` and `user-decision`
-findings as
+After triage:
+
+- If the round is **unclean** by the test under Budget,
+  post `phase: fixing`, `found: F`, `fixed: 0` (`F >= 1`), and re-post as `fixed` rises for
+  each counted finding resolved: a saved Spec fix, Accepted Risk or the user's decision. A
+  rare-path Accepted Risk or a `check-once-built` row never raises `fixed`. After resolving
+  or triaging the round's findings, apply any pending plan changes (such as `Pending
+  pull-back:`, pending mode changes, or user-requested edits) before choosing the next route
+  (the next numbered round if `< 8`, or the cap path at eight rounds).
+- If the round is **clean**, resolve any counted `minor` or normal-use `accepted-risk`
+  findings. Never post `phase: fixing` when zero counted findings exist. Post
+  `phase: clean` with equal
+  `found` and `fixed` (omit both if none counted). Then apply any pending plan changes before
+  choosing the next route: if the candidate still preserves the reviewed scope and expected
+  results, proceed to normal approval (even at round 8); if a pending or subsequent change
+  altered scope, expected results, or unreviewed Spec behavior, route it to the next numbered
+  round if one remains (`< 8`) or to the cap path at eight rounds.
+
+Count `upheld`, `downgraded`, `accepted-risk` and `user-decision` findings as
 found, never `declined`, `check-once-built` or a rare-path `accepted-risk`; a finding is
 resolved when its Spec fix is saved, its risk moved to Accepted Risks, or the user's decision
 logged. While a `question` or the review budget's
 `needs` card waits on the user, re-post the current line with `choice_waiting: true`, then
 `false` once answered.
 
-A finding you judge a rare path (whether or not it starts `Rare path:`) gets `accepted-risk`.
+A finding you judge a rare path (whether or not it starts `Rare path:`) gets `accepted-risk`
+(including unlikely chained races under `realism.md`).
 A `Rare path:` finding you judge normal use is triaged as usual, and so is a pulled-back or
 always-fixed one. Never make a rare path a `user-decision`; ask the user only when you cannot
-tell whether it is normal use. A finding you judge check-once-built gets that verdict, with
-or without the prefix.
+tell whether it is normal use. When the Spec gives an implementable expected behavior,
+plausible timing, event-ordering, and provider interactions whose outcome depends on the
+implementation get `check-once-built` (with or without the prefix), while a real missing or
+contradictory design rule stays a Spec finding and concrete issues with small outcomes are
+`minor`.
 
 Recurring objections are sorted: a real choice for the user becomes a `question` card, a
 vague part is rewritten, a repeat is rejected with the reason recorded.
@@ -466,41 +535,116 @@ the Spec (not ones moved to Deferred), and only rounds after their last answer t
 offer for that part. Post the offer as a `question` card before any other question from
 that round (a split may make them moot), and in place of the budget's `needs` card if
 both would fire. Name the part in their words and say what the rest does without it.
+Before posting a split `question`, soft check-in `needs`, or review `question`
+(`user-decision` or `Talk about it` follow-up), record the pending review decision intent
+and round in `PLAN.md`, and save the issued `<card id>` receipt in `PLAN.md` after posting
+(using the shared card recovery rules in **Restarting what died** if a restart occurs
+before the receipt is saved).
 Options: "Split it off" and "Keep it here" (leaning: split). On "Split it off": remove
-that part from the Spec and log the decision with source `user`; if that takes away
-anything IDEA.md's What or What good looks like promises, their press is their agreement to the scope change:
-move it to Not doing with a pointer to the new thread and log it with source
-`idea-change` instead. Post a `stub` card whose summary names the part and points to this
-plan's path and its Review Rounds table for the open findings, without quoting them
-(`depends_on_parent` true when it builds on the rest). Move Deferred rows that belong
-only to that part into the stub's summary, delete them and repost the `deferred` card.
-Settle any question still open from
-that round, then run the next round on the change. On "Keep it here": carry on; the budget resets as for any
-decision of theirs.
+that part from the Spec and prepare the `stub` summary in plain language tied to the parent
+plan (`<slug>` / plan path) and split scope, pointing to this plan's path and its Review
+Rounds table for the open findings without quoting them (`depends_on_parent` true when it
+builds on the rest) and including any Deferred rows that belong only to that part. If
+removing that part takes away anything IDEA.md's What or What good looks like promises,
+their press is their agreement to the scope change: move it to Not doing (noting the
+split thread pointer) and log the decision with source `idea-change` (naming `<card id>`);
+otherwise log it with source `user` (naming `<card id>`). Settle any question still open
+from that round, and commit the card-linked Decision Log entry, parent edits (`PLAN.md` /
+`IDEA.md`), and an outstanding stub handoff in `PLAN.md` with the exact `stub` summary
+and details before removing those Deferred rows or posting the card. Then delete those
+rows, post the `stub` and refresh the `deferred` card if needed. Record the issued
+`stub` card ID in `PLAN.md` and mark its handoff complete. Use that card as the
+Not doing pointer if needed, or the linked child ID when available. Do this before allocating any next round; then run the next round
+on the change (if rounds remain) or enter the cap path (at eight rounds). On "Keep it here": commit a card-linked Decision Log entry naming
+`<card id>` and the round before allocating any next round, then carry on; the budget resets as for any
+decision of theirs (unless at eight rounds, where the cap path applies).
 
-**Budget.** A round is clean when your triage upholds no blocking and no major finding and
-no `user-decision` is open. Three triaged rounds since the user's last decision without a
-clean one: stop, and post a `needs` card whose `items` are the recurring objections, and
-whose body says in a line what each button will do. "Keep going" means: run another round,
-with the budget reset, and say so in your reply. "Talk about it" means: explain the
-objections in plain words and put the fork to them as a `question` card. A
-round ended by a dead or `BLOCKED:` reviewer does not count and is not triaged; restart that reviewer (except a missing or rejected configured repo law file: do not auto-restart; surface it in a `needs` card per `repo-law.md`).
-Once they settle the fork, the budget resets. No finding, summary or reviewer detail reaches
-the thread; the progress line's pass number and counts are the only review state shown.
+**Budget.** A round is clean when triage leaves no upheld blocking or major finding in
+the Spec and no open `user-decision`. While another numbered round is available (< 8), three triaged
+rounds since the user's last decision without a clean one stop review: post a `needs` card
+whose `items` are the recurring objections, and whose body says in a line what each button
+will do. "Keep going" means: commit a card-linked Decision Log entry naming `<card id>` and
+the round in `PLAN.md` before allocating the next round, then run another round, with the
+soft check-in interval reset (not the eight-round thread cap), and say so in your reply.
+"Talk about it" means: commit a card-linked Decision Log entry naming `<card id>` in
+`PLAN.md` that records both the transition and its pending follow-up (intent and round),
+explain the objections in plain words, and put the fork to them as a `question` card
+(saving its `<card id>` receipt in `PLAN.md` once issued). That Decision Log entry is the
+sole authority keeping the fork pending until that follow-up is settled. A round ended by a
+dead or `BLOCKED:` reviewer is not triaged (though its reservation counts toward the eight-round
+cap); restart that reviewer under the same number and `**Input:**` (except a missing or
+rejected configured repo law file: do not auto-restart; surface it in a `needs` card per
+`repo-law.md`). Once they settle the fork (committing its card-linked Decision Log entry
+naming the follow-up `<card id>` before allocating any next round), the soft check-in interval resets.
+Apply any delivered review decision at most once (skipping any `<card id>` already
+committed in the Decision Log on replay). At the
+eight-round cap (eight rounds reserved/started, or legacy at or above eight), the cap path
+takes precedence over any soft check-in. Retire an earlier review-budget `needs` card,
+retract it if unanswered, and ignore late presses on it. No finding, summary or reviewer
+detail reaches the thread; the progress
+line's pass number and counts are the only review state shown.
+
+**At the cap (no rounds left).** When eight distinct rounds have been reserved or started
+(or legacy shows eight or more) and the path would otherwise require another review round,
+never open a ninth round—closing a card, typing to keep going, or returning from approval
+cannot open one. Triage any available findings and resolve concrete Spec defects with
+focused edits; settled behavior and explicit acceptance criteria are required. Get one user
+decision at a time for true design forks (`question` card). While any blocking or major
+defect, mandatory/always-fixed defect (`realism.md` / `repo-law.md`), or open
+`user-decision` remains unresolved, the option to move to build is unavailable: offer a
+concrete resolution, a narrower split where applicable, or pausing. A settled resolution can
+then take the capped approval path below. If the only viable resolution materially redesigns
+the plan and needs a fresh design review, offer a narrower split or, with the user's
+agreement (`question` card), a replacement thread for the redesigned scope: post a `stub`
+card, record the replacement in PLAN.md, and stop review in this thread.
+
+Once the final Spec can be implemented safely (no unresolved blocking/major defect or
+mandatory fix remains), commit the intended candidate revision (tied to the current scope,
+expected results, and carried checks) in PLAN.md before posting. Before posting a new
+cap-choice `question` card, retract any unanswered stale `question` cards so only one
+actionable **Move to build** card is open; if a current `question` card already exists for
+the unchanged candidate, reuse it instead of posting a duplicate. Use a `question` card
+with `doc: "PLAN.md"`, the option label **Move to build**, and a pause option.
+The consequence of moving to build says that open implementation
+checks go to Check Once Built and Start building still needs the Ready check and a separate
+press; list the remaining checks plainly with the PLAN.md link (if none remain after resolving
+the design, state that the choice proceeds with none carried). Use this cap choice only for a
+path that would otherwise require an additional review round. Save the `question` card's ID
+with that candidate revision in PLAN.md (and recover issued card IDs from restart context if
+the lead stopped before recording a receipt, correlating with the saved candidate intent and
+card history). On pause, log the pause for that candidate, keep `status: ready-for-review`,
+and set `choice_waiting: false` on any pinned review progress. On **Move to build**, first apply any
+earlier pending plan changes in delivery order; if a change affects scope, expected results,
+or carried checks, or if the answer targets a retired or stale `question` card or older
+candidate revision, ignore the stale answer, retire any stale candidate, and return to the
+cap path. Only on a current, explicit answer to proceed (**Move to build**) for the latest
+current `question` card and candidate while `status:` is `ready-for-review`:
+
+1. Save a Decision Log entry recording capped review, the final target Spec revision, and any
+   carried Check Once Built row IDs.
+2. Commit any new carry rows and the Decision Log entry with the final PLAN.md.
+3. Run step 6 (Approval and the Ready check) with the closing record, committing the intended
+   approval candidate revision in PLAN.md before posting and saving the `approval` card ID
+   with it after posting. Retract any still-pinned `review` `progress` card on capped
+   approval and leave the round's recorded `**Outcome:**` intact.
 
 ### 6. Approval and the Ready check
 
-When a round is clean:
+When a round is clean (or capped review chose **Move to build**):
 
 1. Draw or refresh the Spec's Mermaid diagram (see Diagrams below), then set
-   `status: approved`, and commit IDEA.md, PLAN.md and the artifacts.
+   `status: approved` (and for a capped candidate, include the intended approval candidate
+   revision tied to the current scope, expected results, and carried checks), and commit
+   IDEA.md, PLAN.md and the artifacts.
 2. Run the Ready check: the machine service is reachable and runs the same version as the
    app, the CLIs the build needs are installed and logged in, and the Codex preflight
    passes (`<root>/codex/preflight.sh`, when Codex will be used). `wc.js session list`
    tells you whether the hub and service answer. Record what you found.
 3. Post one `approval` card: every finding a reviewer rated blocking or major that you
    declined or downgraded, each with your reason, and the Ready result with exactly what
-   is missing if it is not ready. Nothing builds until they press Start building; the app
+   is missing if it is not ready. For a capped candidate, record the `approval` card ID with
+   the saved candidate revision in PLAN.md (using existing card fields with no second
+   workflow gate). Nothing builds until they press Start building; the app
    enables it only when the result is Ready, and reruns the check when they press it.
    If `card.js` refuses it with a message containing `unknown field: warnings`, post a
    `needs` card saying the app's hub is older than this machine and needs updating before
@@ -510,7 +654,8 @@ When a round is clean:
 
 A `[card <id>] talk about: <finding>` press means they want to discuss that finding. Talk
 about it in your reply. If they change the Spec, that returns the plan to review: set
-`status: ready-for-review` and go back to step 5. If they want to talk instead of building,
+`status: ready-for-review` and go back to step 5 (at the eight-round cap, enter the cap path
+without starting a ninth round). If they want to talk instead of building,
 retract the approval card (by its id); status stays `approved`. When they are ready, post a fresh approval
 card with a fresh Ready check.
 
@@ -520,13 +665,22 @@ See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rul
 
 On `[card <id>] start building`:
 
-In a lighter mode, or after a mode change or pull-back, first commit PLAN.md with the Log
-line `Build accepted: approval <card id>`, then repost the `deferred` card with
-`locked: true` if one is pinned, and only then start the sub-lead (step 1). The mode and
-list stay fixed from that commit, even if the start fails.
+For a capped candidate, first apply any earlier pending plan changes in delivery order; if a
+change affects scope, expected results, or carried checks, retire the stale candidate,
+withdraw (`retract`) any unanswered stale card (applying the earlier change even if the hub
+refuses to retract an approval it already marked answered), and return to the cap path
+without dispatching. Only accept the latest `approval` for the current candidate while
+PLAN.md remains `approved` for that candidate. Use this same acceptance step (after
+applying any known earlier pending changes) for both replayed and new presses.
 
-1. Write the sub-lead's brief (the slug, anything you
-   know that the plan does not say) and start it: `--role sub-lead`, top tier, with a
+In a lighter mode, after a mode change or pull-back, or for a capped candidate, first commit
+PLAN.md with the Log line `Build accepted: approval <card id>`, then repost the `deferred`
+card with `locked: true` if one is pinned, and only then start the sub-lead (step 1). The
+acceptance and (in a lighter mode) the mode and list stay fixed from that commit, even if
+the start fails; changes received after the accepted press follow the after-acceptance rules.
+
+1. Write the sub-lead's brief (the slug, any carried or open `## Check Once Built` rows, and
+   anything you know that the plan does not say) and start it: `--role sub-lead`, top tier, with a
    `--title`. Run
    `session list` first. Do not set `status` yourself: the sub-lead writes `implementing`
    as its first act.
@@ -1058,10 +1212,10 @@ On every path answer the peer at once from what you know; when the question is c
 ## Asking for a private credential
 
 Use a `private_secret` card for a supported HTTPS tool, following the approval and discovery
-steps in `protocol/tools.md`. Direct the user to the bookmark set up by the administrator.
+steps in `protocol/tools.md`. The user can open the private page from the card's saved machine
+address or fall back to the administrator's bookmark; never send or guess a sign-in address.
 Offer a new private card for the appropriate approved tool when the user needs to replace
-an exposed key. Mark that request with `replaces_exposed_key: true` so the chat warning
-can show its confirmed request code beside the warning.
+an exposed key so the chat warning (`replaces_exposed_key: true`) can show its request code.
 
 ## Asking the user to run something as root
 
@@ -1146,13 +1300,19 @@ for a point or `at x=<x1>..<x2>, y=<y1>..<y2>` for a rectangle. Handle it by the
 for the stage the thread is in; whatever you pass it on to keeps its location line verbatim.
 
 If the user requests a design change during review or after approval, before Start building
-is accepted, retract any open approval card and any open `review` `progress` card first. In one commit set `status: planning` and
-re-add "Agree the mockups", stop any live reviewers of the current round and discard their
-reports (that round does not count), then start a fresh designer briefed with the current
+is accepted (checking whether `Build accepted:` was committed or the build started—not merely
+whether the hub recorded a press—for a capped candidate), retract any open approval card and
+any open `review` `progress` card first (still applying the change and retiring any stale
+capped candidate even if the hub refuses to retract an approval it already marked answered).
+In one commit set `status: planning`,
+re-add "Agree the mockups", and mark any unfinished round `**State:** abandoned` (an abandoned
+round still counts toward the eight-round cap), stop any live reviewers of the current round
+and discard their reports, then start a fresh designer briefed with the current
 files and the user's words. Planning rules apply: no approval card exists or is posted while
 planning.
 Once agreed, the new files are a Spec change: set `status: ready-for-review` and list the
-change in the next round's "Changed since". If Start building was already recorded when the
+change in the next round's "Changed since" (or, at the eight-round cap, enter the cap path
+without starting a ninth round). If Start building was already accepted when the
 user asks for a change, it is a change after Start building.
 
 After Start building is accepted, including after done, post a `stub` at once for a design
@@ -1205,27 +1365,162 @@ use a mode only if exactly one is named, otherwise thorough. If open, a later re
 message clearly choosing exactly one mode answers it (resolve it); a question, objection
 or doubt leaves it open. If never posted, post it.
 
-Before `Build accepted:`, reconcile the pin with IDEA.md: retract it for thorough; in a
-lighter mode repost it from Deferred rows, empty if PLAN.md or rows do not exist. In a
-lighter mode or after a change, if approved and the Log has `Build accepted:` after the
-last plan change, lock the pin and start the sub-lead if none is live. Otherwise retract any
-open approval and ignore presses on approvals you did not post; if `status:` is `approved`,
-post a fresh approval with a fresh Ready check, and while it is `planning` or `ready-for-review`
-(as after a design change reopened it) post none. A thorough thread with no change or pull-back
-restarts as before;
-if a sub-lead is live, a mode change is too late, otherwise use retract-and-review.
+First recognize durable `Build accepted:` and existing build ownership: if `status:` is
+`implementing` or `verifying`, a sub-lead was already started, or `Build accepted: approval <card id>`
+is already in the Log after the last plan change, build ownership is already established. Do
+not replay earlier pending plan changes or `Move to build` / `start building` presses;
+changes received after `Build accepted:` follow the after-acceptance rules. Lock the
+`deferred` pin with `locked: true` if in a lighter mode and the pin needs locking. Check `session list`
+and restart context for an existing sub-lead: if one is live, do not start a duplicate
+sub-lead; if one already finished with an unprocessed `result` in the restart context,
+consume its `result` normally rather than starting a second build; if the previously
+started sub-lead died without finishing, use normal dead-sub-lead recovery rather than
+starting a second build; if `Build accepted:` was committed pre-dispatch and no sub-lead was
+started yet, start the sub-lead once.
 
-On restart, replay unmatched `Pending pull-back:` lines and `removed:` presses from
-recent messages on deferred cards, identified using `card_kinds` (id to kind, including
-replaced cards), unless `Build accepted:` came first. If reviewers are still running in
-any mode, stop them, apply pending pull-backs and any requested mode change not yet in
-IDEA.md, then restart the round under the same number with fresh reviewers. Discard old
-reports; triage only the new sessions, and do not count the interrupted round. If `status:` is
-`planning` (a design change reopened it), stop them and discard their reports, but do not
-restart the round; review starts again once the mockups are agreed. Otherwise apply pending
-changes before approval or briefing a round. In a done two-part thread,
-finish push, PR and done card first; then check for a stub whose summary starts with
-`Two-part follow-up for plan <slug>.` and post it only if rows exist and no such stub does.
+Otherwise (before `Build accepted:` and with no existing build ownership), reconcile the pin
+with IDEA.md: retract it for thorough; in a lighter mode repost it from Deferred rows, empty
+if PLAN.md or rows do not exist. Recover issued `question`, `approval`, or soft check-in `needs` card IDs from
+restart context (`cards`) if the lead stopped before recording a receipt in PLAN.md, correlating
+receipt recovery with the durable intent/round (for a capped candidate: candidate revision,
+scope, expected results, and carried checks; for a below-cap review decision: the pending
+split, soft check-in, or review-question intent and round saved in PLAN.md before posting)
+and the card history; never adopt a stale card or stale answer. Before requiring a receipt
+or pending intent for a below-cap split `question`, soft check-in `needs`, or design/review
+`question`, reconcile any legacy card issued before those records existed from the restart
+context `cards` history (newest applicable card for the round, matching kind/content and
+the current outstanding decision, with evidence it was neither superseded nor already
+applied). Adopt and record that current card in PLAN.md even if `answered` is already set
+while actual delivery is still pending; in ambiguous applicable-card cases where an
+original could still be current, do not create another actionable clone. Process known earlier pending plan changes (`Pending
+pull-back:`, `removed:` presses from recent messages on deferred cards identified via
+`card_kinds`, pending mode changes, and user-requested Spec changes) from the plan Log and
+restart context in delivery order before replaying either a `Move to build` answer or a
+`start building` press from that context.
+
+If an earlier change applied on restart affects scope, expected results, or carried checks
+of a capped candidate, retire the stale candidate, retract any unanswered stale `question` or
+`approval` card (applying the change even if the hub refuses to retract a card it already
+marked answered), and preserve the cap route (return to the cap path without replaying any
+`Move to build` or `start building` press for the retired candidate). Otherwise:
+
+- If a `Move to build` answer in the restart context targets the current cap-choice
+  `question` card (matching the recorded or receipt-recovered `question` card ID and current
+  candidate revision/intent in PLAN.md, with `status:` still `ready-for-review` and no
+  earlier unapplied change), replay it: save the capped-review Decision Log entry, commit
+  any carry rows and the Decision Log entry with PLAN.md, retract any still-pinned `review`
+  `progress` card, and run step 6 (Approval and the Ready check) with the closing record.
+  (If the answer is a pause choice on that current card, record it as above and keep review
+  paused.) Preserve a recorded pause through restart until the user resumes.
+- If a current cap-choice `question` card (matching the recorded or receipt-recovered ID
+  and unchanged candidate in PLAN.md with `status:` still `ready-for-review`) is still
+  unanswered—or is already marked `answered` in restart context while its durable press or
+  answer is still behind context in the replay queue—recover and reuse that current card and
+  preserve the candidate while waiting for the actual answer (with `choice_waiting: true` on
+  any pinned `review` `progress` card). Do not accept `Move to build` from the `answered`
+  marker alone, and do not post a duplicate `question` card.
+- If a `start building` press in the restart context targets a current capped `approval`
+  whose card ID and candidate revision match PLAN.md with `status:` still `approved` and no
+  earlier unapplied change, accept it using the same acceptance step as a new press
+  (committing `Build accepted: approval <card id>` before dispatching).
+- If a current capped `approval` (matching the recorded or receipt-recovered `approval` card
+  ID and current candidate revision in PLAN.md with `status:` still `approved` and no
+  earlier unapplied change) is already issued—whether unanswered or already marked `answered`
+  in restart context while the durable `start building` event is still behind context in the
+  replay queue—preserve that candidate and `approval` card while waiting for the actual
+  press. The `answered` marker by itself does not accept; do not retract it or reissue a
+  fresh approval just because the current press has not yet arrived.
+- Only when ready to post (where `status:` is `approved` and no current issued `approval`
+  is already waiting on its press, as in a normal non-capped approval or an unposted capped
+  candidate), retract any stale open approval, ignore presses on approvals you did not post,
+  and post a fresh approval with a fresh Ready check (committing the intended candidate
+  revision first and updating the recorded `approval` card ID for a capped candidate). If
+  `status:` is `planning` or `ready-for-review` (as after a design change reopened it), post
+  no approval. A thorough thread with no change, pull-back, or capped candidate restarts as
+  before; if a sub-lead is live, a mode change is too late, otherwise use retract-and-review
+  (entering the cap path if eight rounds were already used).
+
+On restart during unpaused review (when not already paused or waiting on a current cap
+`question` or `approval` card above), use saved `**Outcome:**` markers and reconciled legacy
+completion evidence (a bare started marker never implies completion):
+
+- If `status:` is `planning` (a design change reopened it), stop any running reviewers, mark
+  any unfinished round `**State:** abandoned`, and discard their reports; review starts again
+  once mockups are agreed (or enters the cap path at eight rounds).
+- Before resuming or allocating a round or entering the cap path, finish pending follow-ups
+  of decisions already committed for this review. For a split, match a saved stub card ID
+  or a stub with the exact saved summary, parent plan and scope in restart context
+  `cards`. Reuse its card and linked child if found. If no matching stub was issued,
+  post it using the saved details. Record the card ID and complete any remaining parent
+  cleanup, including the Deferred rows and Not doing pointer, before clearing the
+  handoff. For a committed `Talk about it` choice with an unsettled follow-up, recover and
+  retain its existing question (including when its answer is awaiting delivery) or post
+  it if it was never issued. Save its receipt and wait for the answer. Do not apply the
+  committed decision again.
+- If an unfinished round exists (`**State:** reserved` within the cap, including a reserved
+  eighth round, a proven started, unfinished legacy round below eight, or a legacy started
+  round at or above eight with in-flight triage): for a proven started, unfinished legacy
+  round below eight (`1`–`7`), first reconcile it by recovering its fixed `**Input:**` from
+  historical evidence, persisting `**State:** reserved` using its existing number and that
+  fixed `**Input:**`, and recovering the correct reviewed baseline from the last genuinely
+  completed round, preserving fixed `**Input:**` as the source of truth. If a known or
+  pending change altered the Spec during the interrupted round, stop any running reviewers,
+  mark that round `**State:** abandoned` (it still counts toward the cap), discard old
+  reports, and route the known edits to the next numbered round if one remains (`< 8`) or
+  enter the cap path at eight rounds. Otherwise, if it is a reserved (or newly reconciled)
+  round within the cap (`1`–`8`), resume that reservation under the same number and its
+  fixed `**Input:**` (stopping any still-running reviewers and starting fresh ones,
+  discarding partial reports); if it is a legacy round already at or above eight with
+  available in-flight triage, finishing existing at-cap legacy triage remains allowed
+  (applying pending changes after triage) and never starts a new round (if no reports or
+  triage exist, enter the cap path).
+- If no unfinished round remains, apply any pending plan changes first, then check the latest
+  completed round's saved outcome (or reconciled legacy completion evidence):
+  - If the latest completed round is `clean` (including a completed clean round 8) and the
+    candidate still preserves the reviewed scope and expected results (no pending or
+    subsequent change altered them), proceed to normal approval (step 6).
+  - If the latest completed round is `clean` but a pending or earlier change altered scope,
+    expected results, or unreviewed Spec behavior, start the next numbered round if one
+    remains (`< 8`) or enter the cap path if eight rounds have already been reserved or
+    started (including legacy).
+  - Otherwise (the latest completed round is `unclean`, an earlier round was abandoned with
+    no later clean round matching the current Spec, or no round has completed yet): if eight
+    rounds have already been reserved or started (including legacy), apply the cap path
+    (taking precedence over any open or `answered` soft check-in `needs` card or legacy
+    opt-in to run another round; never open a ninth round). Below the cap (`< 8`), apply the
+    shared card-recovery rules above—including reconciling legacy cards issued without a saved
+    intent or receipt—to any current split `question`, soft check-in `needs`, or design/review
+    `question` (`user-decision` or `Talk about it` follow-up) matching its recorded,
+    receipt-recovered, or legacy-reconciled card ID and round:
+    - If that current card is still unanswered—or is already marked `answered` in restart
+      context while its durable `[card <id>] ...` press or answer is still behind context in
+      the replay queue (absent from `recent_messages` and not yet recorded in `PLAN.md`)—preserve any outstanding split `question`, soft check-in `needs`, or design `question` card and
+      wait for that delivered response (with `choice_waiting: true` on any pinned `review`
+      `progress` card). Do not repost a duplicate or clone, do not skip the decision to allocate
+      another round, and do not reset the soft check-in interval or run a split or follow-up
+      from the `answered` flag alone.
+    - When the `[card <id>] ...` response is delivered (including on replay after restart),
+      check `PLAN.md`'s Decision Log first: if a durable card-linked decision record for
+      `<card id>` is already committed, ignore the replay of the decision itself (even if the
+      original press also appears in context) so it is never consumed twice or reapplies
+      parent edits, and resume any still-pending effect recorded on it as above (moving on
+      under existing rules if the original intent or card is already superseded or completed).
+      Otherwise, apply the delivered response once and commit its durable card-linked Decision
+      Log entry naming `<card id>` (for `Split it off`, committing the Decision Log entry,
+      parent edits, and outstanding stub handoff with exact summary/details before removing
+      Deferred rows and before posting the `stub`; for `Talk about it`, committing the
+      Decision Log entry recording the transition and pending follow-up before posting the
+      follow-up `question`) in `PLAN.md` before allocating any next round (where `Keep going`,
+      `Keep it here`, or a settled fork resets only the soft check-in interval, never the
+      eight-round thread cap).
+    - Only when no such current card or pending handoff/follow-up is outstanding (or after
+      its delivered response and pending effect have been completed) and saved unclean triage
+      meets the criteria, route through the normal split-first (**Offer a split**) and soft
+      check-in (**Budget**) logic before starting another numbered round.
+
+In a done two-part thread, finish push, PR and done card first; then check for a stub whose
+summary starts with `Two-part follow-up for plan <slug>.` and post it only if rows exist and
+no such stub does.
 
 ### Imported threads
 
@@ -1292,7 +1587,7 @@ It is the state machine, not a label. You write these, at these moments, and no 
 | Value | When |
 |---|---|
 | `planning` | IDEA.md is confirmed and you create PLAN.md; or return from `ready-for-review` or `approved` only for a mockup change before Start building |
-| `ready-for-review` | the last planning question is settled |
+| `ready-for-review` | the last planning question is settled; or an approved plan is reopened for review (by a Spec change or pull-back before Start building is accepted) or cap review is paused |
 | `approved` | the approval card is shown |
 | `done` | the verifier passed, or verification was skipped, and the sub-lead stopped; committed before the push that opens the pull request |
 

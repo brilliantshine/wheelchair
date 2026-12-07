@@ -1,6 +1,6 @@
 'use strict';
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
@@ -57,10 +57,10 @@ test('assistant thread page: no project controls, labels, seen marker', async ({
     const at = '2026-03-04T05:06:07.000Z';
     const cardAt = '2026-03-04T05:07:07.000Z';
     await page.route('**/api/threads/*/chat', async (route) => {
-      const response = await route.fetch(); const json = await response.json();
+      const { response, json } = await fetchUnconditionalChat(route);
       json.items = [{ type: 'human', text: 'start a thread', at, by: 'assistant' }, { type: 'human', text: 'plain note', at: '2026-03-04T05:00:00.000Z' }, { type: 'assistant', text: 'Done.', at: '2026-03-04T05:06:00.000Z', id: 'm1' }];
       json.cards = [{ id: 'q1', kind: 'question', question: 'Which?', options: [], at: cardAt, answered: true, answered_by: 'assistant' }];
-      await route.fulfill({ response, json });
+      await fulfillChatJson(route, response, json);
     });
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`${ctx.server.url}/app/thread?id=${id}`);
@@ -90,10 +90,10 @@ test('an ordinary thread shows archived_by, and no assistant label without by', 
   try {
     const made = await ctx.make({ cli: 'claude' });
     await page.route('**/api/threads/*/chat', async (route) => {
-      const response = await route.fetch(); const json = await response.json();
+      const { response, json } = await fetchUnconditionalChat(route);
       json.thread.archived = true; json.thread.archived_by = 'assistant';
       json.items = [{ type: 'human', text: 'by you', at: '2026-03-04T05:00:00.000Z' }];
-      await route.fulfill({ response, json });
+      await fulfillChatJson(route, response, json);
     });
     await signIn(page, ctx); await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     await expect(page.locator('#head')).toContainText('Archived by your assistant');
@@ -390,10 +390,9 @@ test('regular and project-lead threads keep shared 868px/18px conversation geome
 
   try {
     await page.route('**/api/threads/*/chat', async (route) => {
-      const response = await route.fetch();
-      const json = await response.json();
+      const { response, json } = await fetchUnconditionalChat(route);
       if (json.thread.id === lead.id) json.thread.project_lead = true;
-      await route.fulfill({ response, json });
+      await fulfillChatJson(route, response, json);
     });
 
     for (const [target, isLead] of [[regular, false], [lead, true]]) {
@@ -430,10 +429,10 @@ test('assistant notices reveal earlier unseen history and persist when visible',
   const stoppedNotice = { type: 'notice', id: 'stopped-notice', at: '2026-03-01T00:00:00.000Z', text: 'Stopped update', thread: 'wc-source-1', title: 'Source', project: 'Project' };
   let publish = false, busy = false;
   await page.route(`**/api/threads/${id}/chat`, async route => {
-    const response = await route.fetch(); const json = await response.json();
+    const { response, json } = await fetchUnconditionalChat(route);
     json.thread.sessions = busy ? [{ role: 'lead', name: 'assistant-lead', live: true, ready: true, turn_ended: false, queue: [] }] : [];
     json.items = [...(publish ? [notice] : []), ...Array.from({ length: 60 }, (_, i) => ({ type: 'human', text: 'History ' + i, at: '2026-02-01T00:00:00.000Z' })), stoppedNotice];
-    await route.fulfill({ response, json });
+    await fulfillChatJson(route, response, json);
   });
   await page.goto(`${ctx.server.url}/app/thread?id=${id}`);
   await expect(page.locator('#chat')).toContainText('History 59');

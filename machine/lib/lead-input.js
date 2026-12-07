@@ -1,5 +1,7 @@
 'use strict';
 const crypto = require('node:crypto');
+const fs = require('node:fs/promises');
+const path = require('node:path');
 
 const VALID_INTENTS = new Set(['ordinary', 'send_now']);
 const TERMINAL_EVENT_TYPES = new Set(['turn-ended', 'turn-failed', 'limit-hit']);
@@ -277,6 +279,21 @@ async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcc
         if (li.active_turn_id === rec.turn_id) li.active_turn_id = null;
         changed = true;
       }
+    }
+  }
+
+  if (rec.disposition === 'accepted' && !rec.completion && session.hook_transport === 'structured-stop') {
+    const prepared = Object.values(session.structured_completions || {}).find(({ event, durable }) =>
+      durable && event.receipt_turn_id === rec.turn_id
+        && event.account === rec.account && event.pane_generation === rec.pane_generation);
+    if (prepared) {
+      rec.turn_state = 'ended';
+      rec.completion = prepared.event;
+      rec.completion_applied = true;
+      delete rec.no_completion_due;
+      delete rec.text;
+      if (li.active_turn_id === rec.turn_id) li.active_turn_id = null;
+      changed = true;
     }
   }
 
@@ -1381,12 +1398,33 @@ function preparedGenuineCompletion(session, turnId) {
   })?.event || null;
 }
 
+async function hasRawStructuredStop(service, session) {
+  const dir = path.join(service.stateDir, 'spool', 'structured-hooks');
+  try {
+    for (const file of await fs.readdir(dir)) {
+      if (!file.endsWith('.json')) continue;
+      const body = await fs.readFile(path.join(dir, file), 'utf8').catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+        return null;
+      });
+      if (body && JSON.parse(body).session === session.name) return true;
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') return true;
+  }
+  return false;
+}
+
 async function finalizeOnStop(service, session, { adapter = null, stopConfirmed = true } = {}) {
   if (!session?.lead_input) return false;
   const li = ensureLeadInputState(session);
   let changed = false;
   const now = new Date().toISOString();
-  const hasPendingCandidates = Object.keys(li.pending_candidates || {}).length > 0;
+  let hasPendingCandidates = Object.keys(li.pending_candidates || {}).length > 0
+    || Object.keys(session.structured_stops || {}).length > 0;
+  if (!hasPendingCandidates && session.hook_transport === 'structured-stop') {
+    hasPendingCandidates = await hasRawStructuredStop(service, session);
+  }
   for (const rec of Object.values(li.receipts || {})) {
     if (!rec) continue;
     if (rec.disposition === 'buffered' && !rec.enter_attempted) {

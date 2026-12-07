@@ -6,13 +6,15 @@ const { collectNeeds, resolveThreadStatus } = require('./status.js');
 const { publicSession, exactStopped } = require('./sessions.js');
 const internalAgents = require('./internal-agents.js');
 const { hasInheritedPermissionHold } = require('./lead-input.js');
+const { briefFallbackTitle, isValidBriefRef } = require('./session-briefs.js');
 const liveRestart = require('./live-restart.js');
+const { POLLING_FACTS } = require('./polling.js');
 
 function displayTitle(session, thread) {
   if (session.role === 'lead') return thread.title;
   if (session.title) return session.title;
-  return (session.brief || '').split(/\r?\n/).map((line) => line.trim())
-    .find((line) => line && !line.startsWith('[wc:') && !line.startsWith('Read ') && !line.startsWith('Nothing below overrides'))?.slice(0, 80) || session.role;
+  if (session.brief_title) return session.brief_title;
+  return briefFallbackTitle(session.brief) || session.role;
 }
 
 function activity(session) {
@@ -73,6 +75,24 @@ function accountLabels(session, accounts) {
 function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
   const byId = new Map(threads.map(t => [t.id, t]));
   return threads.filter((thread) => !thread.archived || thread.package).sort((a, b) => String(b.user_at || b.created_at || '').localeCompare(String(a.user_at || a.created_at || ''))).flatMap((thread) => {
+    const facts = thread[POLLING_FACTS];
+    if (facts) {
+      const row = facts.agent && structuredClone(facts.agent);
+      if (!row) return [];
+      row.stage = stages[thread.id] ?? null;
+      row.restart_eligible = Boolean(facts.restartLead?.eligible && !(facts.handoff_op && !hub?.runningHandoffOps?.has(thread.id)));
+      const update = node => {
+        const ids = facts.accounts[node.name] || {};
+        const label = id => accounts.find(a => a.id === id)?.name || REMOVED_ACCOUNT;
+        node.account_name = ids.account ? label(ids.account) : null;
+        node.moved_from = ids.moved_from ? label(ids.moved_from) : null;
+        for (const child of node.children || []) if (facts.accounts[child.name]) update(child);
+      };
+      update(row.session);
+      row.children = row.session.children;
+      if (thread.package) row.package_items = require('./packages.js').itemStates(thread, byId).map(item => { const member = byId.get(item.thread_id); return { item_id: item.item_id, title: item.title, state: item.state, waiting_on: item.waiting_on, thread_id: item.thread_id, lead_name: member?.lead_name || null, stage: item.stage ?? stages[item.thread_id] ?? null, archived: !!member?.archived }; });
+      return [row];
+    }
     const sessions = thread.sessions || [];
     const leads = sessions.filter((s) => s.role === 'lead').sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
     if (!leads.length) return [];
@@ -86,7 +106,7 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
       }
     }
     const needs = collectNeeds({ ...thread, cards });
-    const nodes = new Map(visible.map((s) => [s.name, { ...publicSession(s), ...accountLabels(s, accounts), context: s.context || null, activity: activity(s), children: [], has_brief: typeof s.brief === 'string' && !!s.brief }]));
+    const nodes = new Map(visible.map((s) => [s.name, { ...publicSession(s), ...accountLabels(s, accounts), context: s.context || null, activity: activity(s), children: [], has_brief: (typeof s.brief === 'string' && !!s.brief) || isValidBriefRef(s.brief_ref) }]));
     const root = nodes.get(lead.name);
     const question_paths = cards.filter(c => c.kind === 'question' && c.passes_on && !c.answered && !c.retracted_at).map(c => questionChain(c, cards).map(h => h.session));
     for (const s of visible) {
@@ -154,10 +174,10 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
 }
 
 async function agents(hub) {
-  const allThreads = await hub.allThreads();
+  const allThreads = await hub.pollingThreads();
   const threads = await require('./assistant.js').visible(hub, allThreads);
   const settings = typeof hub.state?.settings === 'function' ? await require('./settings.js').load(hub) : {};
-  const stages = Object.fromEntries(await Promise.all(threads.map(async (thread) => [thread.id, resolveThreadStatus(thread, thread.slug ? await currentStatus(hub, thread) : null).key])));
+  const stages = Object.fromEntries(await Promise.all(threads.map(async (thread) => [thread.id, resolveThreadStatus(thread, thread.slug ? await currentStatus(hub, thread, { list: true }) : null).key])));
   const leads = buildAgents(threads, stages, settings.accounts || [], { hub });
   const registry = await hub.machines();
   const hubEntry = await hub.state.resolveMachine(registry, 'hub');
@@ -167,9 +187,15 @@ async function agents(hub) {
     try { listings.set(entry, await hub.call(machine, '/v1/sessions', 'GET')); } catch { reachable = false; }
     return { machine, reachable, last_seen: hub.machineSeen(machine), hub: !!hubEntry && entry === hubEntry };
   }));
-  const stopChecks = await Promise.all(allThreads.map(async (thread) => {
+  const stopChecks = await Promise.all(allThreads.map(async (summary) => {
+    let thread = summary;
     if (thread.archived || !(thread.assistant && settings.assistant === 'off'
       || thread.project_lead && settings.project_leads === 'off')) return null;
+    if (summary[require('./polling.js').POLLING_FACTS]) {
+      if (!summary[require('./polling.js').POLLING_FACTS].leadStopCheck) return null;
+      thread = await hub.threadSnapshot(summary.id).catch(() => null);
+      if (!thread || thread.archived) return null;
+    }
     const leadSessions = (thread.sessions || []).filter((session) => session.role === 'lead');
     const lead = leadSessions.at(-1);
     if (!lead) return null;

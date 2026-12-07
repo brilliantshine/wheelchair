@@ -52,7 +52,7 @@ function uniqueName(board, name, except) {
 async function getBoard(hub, { machine, project }) {
   const resolved = await resolveProject(hub, machine, project);
   const board = boardOf(await load(hub), resolved.identityKey);
-  const allThreads = await hub.allThreads();
+  const allThreads = await hub.pollingThreads();
   const byId = new Map(allThreads.map(t => [t.id, t]));
   const { isUnlinkedPackageStub } = require('./threads.js');
   const items = [];

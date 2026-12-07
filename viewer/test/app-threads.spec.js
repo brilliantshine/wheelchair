@@ -6,7 +6,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { makeTemp } = require('../../test-support/run-dir');
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 const { api, event } = require('./helpers/app');
 
 const SIZES = [
@@ -199,8 +199,8 @@ for (const [label, size] of SIZES) {
       await laneVisibility('/tmp/project', 'backlog', true);
       await page.goto(`${ctx.server.url}/app/threads`);
       const titles = () => page.locator('#list li .title').allTextContents();
-      await expect.poll(titles).toEqual(['Fresh one', 'Waiting stub', 'Ready stub', 'Opened stub',
-        'Parent work with a long name that fills the row', 'Old one']);
+      await expect.poll(titles).toEqual(['Fresh one', 'Opened stub', 'Parent work with a long name that fills the row',
+        'Old one', 'Waiting stub', 'Ready stub']);
       const wl = page.locator('#list li', { hasText: 'Waiting stub' });
       await expect(wl).toContainText('stub');
       await expect(wl).toContainText('waiting for Parent work');
@@ -1279,14 +1279,13 @@ test.describe('sign-in waiting line', () => {
 
     let waitingForSignIn = true;
     await page.route(`**/api/threads/${made.id}/chat*`, async (route) => {
-      const response = await route.fetch();
-      const body = await response.json();
+      const { response, json: body } = await fetchUnconditionalChat(route);
       if (body.thread && Array.isArray(body.thread.sessions)) {
         for (const s of body.thread.sessions) {
           if (s.role === 'lead' && s.status === 'waiting') s.waiting_for_sign_in = waitingForSignIn;
         }
       }
-      await route.fulfill({ response, json: body });
+      await fulfillChatJson(route, response, body);
     });
 
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -1527,6 +1526,36 @@ test.describe('board lane visibility in threads', () => {
     await expect(page.locator('#empty')).toHaveText('No threads in shown priority groups.');
   });
 
+  test('started threads and packages sort above newer unopened Up next stubs', async ({ page }) => {
+    const working = await make('Working work');
+    const idle = await make('Idle work');
+    const parent = await make('Package work');
+    const member = await make('Package member');
+    const stub = await make('Up next stub');
+    for (const [index, thread] of [working, parent, member, idle, stub].entries()) {
+      await ctx.patch(thread.id, t => {
+        t.user_at = t.created_at = `2026-01-0${index + 1}T00:00:00Z`;
+        Object.assign(t.sessions[0], { live: true, ready: true, turn_ended: thread !== working });
+      });
+    }
+    await ctx.patch(idle.id, t => { t.stub = true; }); // Opened stubs have session history.
+    await ctx.patch(member.id, t => { t.package_of = parent.id; t.package_item = 'a'; });
+    await ctx.patch(parent.id, t => {
+      t.package = { items: [{ id: 'a', title: 'Package member', needs: [], thread: member.id }] };
+    });
+    await ctx.patch(stub.id, t => { t.stub = true; t.sessions = []; });
+    await place(project, stub.id, 'up_next');
+
+    await openList(page);
+    const titles = page.locator('#list :is(.row:not(.package-member), .package-header) .title');
+    await expect(titles).toHaveText(['Working work', 'Idle work', 'Package work', 'Up next stub']);
+    await expect(page.locator('.package-member .title')).toHaveText('Package member');
+    await page.locator('#list-sort').selectOption('created');
+    await expect(titles).toHaveText(['Idle work', 'Package work', 'Working work', 'Up next stub']);
+    await page.locator('#list-sort').selectOption('project');
+    await expect(titles).toHaveText(['Idle work', 'Package work', 'Working work', 'Up next stub']);
+  });
+
   test('lane toggles show backlog and someday and hide active', async ({ page }) => {
     const a = await make('Active'); const b = await make('Backlog'); const c = await make('Someday');
     await place(project, b.id, 'backlog'); await place(project, c.id, 'someday');
@@ -1639,13 +1668,12 @@ test.describe('board lane visibility in threads', () => {
     let restartCanQueue = true;
     let sendNowBlocked = true;
     await page.route(`**/api/threads/${t.id}/chat*`, async route => {
-      const response = await route.fetch();
-      const body = await response.json();
+      const { response, json: body } = await fetchUnconditionalChat(route);
       body.thread.restart_pending = restartPending;
       body.thread.restart_can_queue = restartCanQueue;
       body.thread.restart_send_now_blocked = sendNowBlocked;
       if (restartPending) body.queued = 1;
-      await route.fulfill({ status: response.status(), headers: response.headers(), json: body });
+      await fulfillChatJson(route, response, body);
     });
 
     await page.goto(`${ctx.server.url}/app/thread?id=${t.id}`);

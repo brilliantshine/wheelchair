@@ -25,7 +25,7 @@ The administrator installs system services from protected copies agents cannot e
 | `protocol/` | [AGENTS.md](protocol/AGENTS.md) | stages, writing and diagram rules, templates |
 | `sensitivity/` | [AGENTS.md](sensitivity/AGENTS.md) | dial block writer |
 | `install/` | — | `bootstrap.sh` one-command dependency, clone, sign-in, and install bootstrapper; `guard.sh` canonical-clone guard; `unseen.py` old hook removal; `test/run.sh` installer fixtures; `test/bootstrap-test.sh` bootstrap fixtures. Temp homes and command shims only; real harness and machine state stay untouched |
-| `test-support/` | — | `run-dir.js`: every temp folder a machine or viewer test makes lives in one per-process folder, removed at exit and swept when its owner is gone; `pick-tests.js` with `test-map.json` (test picker), `full-run.sh` (full run), `browser-workers.js` (worker count), `node-concurrency.js` (Node test concurrency); smoke and Mac CI checks |
+| `test-support/` | — | `run-dir.js`: every temp folder a machine or viewer test makes lives in one per-process folder, removed at exit and swept when its owner is gone; `supervised-run.js` (test command supervisor), `viewer-node-run.js` and `viewer-browser-run.js` (viewer npm wrappers), `machine-hooks-setup.sh` and `machine-hooks-finalize.sh` (Gemini hooks guard), `pick-tests.js` with `test-map.json` (test picker), `full-run.sh` (full run), `browser-workers.js` (worker count), `node-concurrency.js` (Node test concurrency); smoke and Mac CI checks |
 | `.github/workflows/macos.yml` | — | Mac CI job |
 | `connectors/` | [README.md](connectors/README.md) | per-tool connectors: manifests, machine and hub halves, registry |
 | `codex/` | [AGENTS.md](codex/AGENTS.md) | `preflight.sh` login check and model heads-up; `model.sh` GPT model pins; fixtures |
@@ -62,17 +62,17 @@ python3 -m unittest discover -s sudo-helper/test   # the root sudo helper, with 
 bash sudo-helper/test/install-test.sh              # the helper's installer, against a temp root
 python3 -m unittest discover -s secret-helper/test  # isolated private broker and HTTPS fixtures
 bash secret-helper/test/install-test.sh            # administrator setup fixture, against a temp root
-node --test test-support/test/*.test.js     # the shared test run folder
+node test-support/supervised-run.js --timeout-ms 600000 --label test-support -- node --test test-support/test/*.test.js     # the shared test run folder and runner tests (unquoted glob)
 bash test-support/smoke/run.sh        # hearth only
 bash test-support/smoke/live.sh       # hearth only, costs model turns
 ./install.sh && ./install.sh          # canonical clone only: refused from a worktree; elsewhere, install/test/run.sh
-node --test viewer/test/*.test.js     # unquoted glob; works on Node 20 and 26
-npm --prefix viewer run test:browser  # fails loudly if either browser is missing
+npm --prefix viewer test              # supervised viewer Node tests; pass `-- <file>` for targeted runs
+npm --prefix viewer run test:browser  # supervised Playwright tests; fails loudly if either browser is missing
 ```
 
-Run `./install.sh` only from the canonical clone; it and its two writers refuse linked worktrees and paths under `~/.local/state/wheelchair/worktrees` (exit 3 unless `WHEELCHAIR_ALLOW_WORKTREE=1`). From a worktree use `bash install/test/run.sh` instead. Leave the `node --test viewer/test/*.test.js` glob unquoted.
+Run `./install.sh` only from the canonical clone; it and its two writers refuse linked worktrees and paths under `~/.local/state/wheelchair/worktrees` (exit 3 unless `WHEELCHAIR_ALLOW_WORKTREE=1`). From a worktree use `bash install/test/run.sh` instead. Leave the `node --test` globs unquoted when invoking `node --test` directly.
 
-**Never check the viewer by starting a server by hand.** Start your own isolated server with `--port` and `--cache-root` as in `viewer/test/helpers/server.js:72`. There is no cache-root environment variable.
+**Never check the viewer by starting a server by hand.** Start your own isolated server with `--port` and `--cache-root` as in `viewer/test/helpers/server.js:164`. There is no cache-root environment variable.
 
 There is no protocol document test suite; stages enforce their order and each stage's output is the next stage's input.
 
