@@ -11,3 +11,7 @@ Checked commit `df4ced24479d7c54d2211810ab3bb1841dcab7dc` against `43ff7dd6a0daf
 | Task | Ownership | Deliverable | Validation |
 |---|---|---|---|
 | R10 | Thread browser and focused Send now tests | Associate transcript occurrences with confirmed outcomes when equal-text Send now requests overlap | Controlled real-HTTP mixed outcomes, prior real-HTTP ordering probes, existing focused Send now spec and approved browser pair |
+
+## Source references after reconciliation
+
+R10 moved 52 Guide anchors. R11 remaps the affected references against the final browser commit, checks the grouped queue, seen and draft-recovery citations and runs the name guard.
