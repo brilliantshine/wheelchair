@@ -1,6 +1,6 @@
 ---
 slug: codex-stop-hook-recovery
-status: ready-for-review
+status: approved
 created: 2026-12-06
 ---
 
@@ -92,6 +92,13 @@ created: 2026-12-06
 
 ## Spec
 
+```mermaid
+flowchart TD
+  A["Codex sends a Stop notice"] --> B["Wheelchair saves the notice locally"]
+  B --> C["Wait for proof that the same turn finished"]
+  C --> D["Deliver one final completion and clear the spinner"]
+```
+
 ### S1. Configure and run Wheelchair’s Stop hook
 
 Use one structured Stop registration for supported interactive Codex starts and account-switch resumes, including the installed `codex-cli 0.172.0`. Register and approve only Wheelchair’s exact hook through launch-scoped configuration. On 0.172.0 use the version-proven inline `hooks.Stop` declaration and a `hooks.state` table containing only its exact source key and trust hash. Keep unrelated hook approvals under Codex control. Handle only the exact Codex hook review overlay during start and resume, before readiness or first input. Use the tested Esc action to continue without granting unrelated trust. Preserve user and account files, other hooks and their trust, project trust and administrator policy. Keep the legacy Wheelchair launch for a CLI without support where policy permits that command. If policy excludes the Wheelchair hook, do not use legacy notify to circumvent it. Keep existing legacy intake for live panes and use only one Wheelchair registration on new launches. [Codex hooks](https://developers.openai.com/codex/hooks), [0.172.0 hook discovery](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/engine/discovery.rs), [0.172.0 hook state](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/config_rules.rs).
@@ -153,7 +160,7 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 | 3 | Set both ordinary windows to 100% with staggered reset times and verify the hold survives the earlier reset. | review-round-24 |
 | 4 | Pause structured Stop relay after preparation. Exercise both protected submission-status lookup and same-ID retry. Confirm acceptance and turn attribution without releasing the next message. | review-round-24 |
 | 5 | Feed both completion paths a verified ordinary snapshot with the exact reached marker and no supported windows. Confirm the marker survives extraction and expiry is inferred from original observation time. | review-round-24 |
-| 6 | Restart the hub while a successful structured turn has paused two queued messages until reset. Both messages drain in their original order with no automatic Continue. | review-round-25 |
+| 6 | Restart the hub while a successful structured turn has paused two queued messages until reset. Exercise both queue retry and the alternating expiry sweep. The original first message sends once and stays first. No automatic Continue or duplicate report appears. | review-round-25 |
 | 7 | For a scanner-eligible lead, verify recovery-first completion stays bounded to its original turn even after a later answer. For a report-writing role, replay the verified Stop that exhausts ordinary quota after a later answer appears and verify its original report arrives exactly once. | review-round-25 |
 
 ## Review Rounds
@@ -511,6 +518,8 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 
 | Intent | Minor | Check successful quota hold and queue order across hub restart. | check-once-built | Check Once Built row 6. |
 | Intent | Minor | Check recovery-first successful report pickup after a later answer is present. | check-once-built | Check Once Built row 7. |
+
+| Mechanics | Minor | Exercise both reset processing paths after a hub restart. | check-once-built | Included in Check Once Built row 6. |
 
 ## Prior Work
 
