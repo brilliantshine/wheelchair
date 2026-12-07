@@ -221,7 +221,7 @@ scan reuse and bounded reloads; targeted and at-scale verification.
 
 **Lanes:** Intent (gpt / gpt-6.2-sol), mechanics (gpt / gpt-6.2-sol). Cross-family: no.
 
-**Input:** `18ee8d452bf70f5b7295654ae932afab67da968c`. **State:** reserved.
+**Input:** `18ee8d452bf70f5b7295654ae932afab67da968c`. **Outcome:** unclean.
 
 **Changed since Round 2:** Full scan admission now handles external changes. Remote reply
 validation is per-thread under the existing lock. The read limit covers list-triggered
@@ -231,6 +231,8 @@ persistence reads. Added the corresponding regression scenarios.
 |------|----------|---------|--------------|------------|
 | Intent | blocking | List-triggered updates can retain full current and previous bodies while they wait for the settings lock (views.js:40–52,163–167, state.js:337–359). | upheld | Pending a bound on list-triggered writes across the entire read and save lifetime. |
 | Intent | minor | The overlapping full-scan regression allows just one external change case (Spec 4). | upheld | Pending explicit addition, edit, and deletion cases. |
+| Mechanics | minor | Full freshness verification could skip edit and delete cases (Spec 4). | declined | Same omitted scenarios as the Intent test finding. |
+| Mechanics | minor | Independent read limits could pass separate tests and break the shared bound (Spec 3 and 4). | upheld | Pending a combined read peak test across all three paths. |
 
 ## Prior Work
 
