@@ -96,3 +96,9 @@ The independent recheck cleared all three first-attempt gaps and reproduced two 
 - Seen status controls automatic reveal. Previously revealed source records and links remain available in the loaded date range after reload. The older control also adds seen notice-only pages in bounded batches. Chromium and Firefox reopened a previously read notice through older history and verified the source link. A separate test opened 55 seen notices, began with 50, and loaded the five earlier ones. Both passed the backdated addition and notice removal assertions. See `viewer/pages/thread.js:85`, `viewer/pages/thread.js:165` and `viewer/pages/thread.js:3771`.
 
 The specified browser command exited 0 with 91 passes. Both mandatory scenarios passed again, along with the first three remediation cases.
+
+### Attempt 3
+
+The independent recheck passed the previous five regressions and both mandatory scenarios. A 503 on an explicitly requested notice-only page now leaves a visible Retry loading older messages button with the failure detail. The retry test recovers the missing source link in Chromium and Firefox. The cold viewer read now opts into the same complete-record contract as its warm read. The API regression checks a valid final JSON object without a newline and confirms the initial and unchanged reads both omit it.
+
+The prescribed Node commands passed 87 API tests and 100 tests with the supplemental transcript, sent and wire suites. The prescribed browser command passed 93 tests. The same synthetic HTTP fixture measured 3,102,953 bytes legacy identity, 13,511 bytes compact identity and 3,788 bytes compact gzip in the expanded Node run. The earlier warm-work measurements were unchanged.
