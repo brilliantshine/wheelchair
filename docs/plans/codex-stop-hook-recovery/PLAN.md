@@ -1,6 +1,6 @@
 ---
 slug: codex-stop-hook-recovery
-status: implementing
+status: verifying
 created: 2026-12-06
 ---
 
@@ -530,10 +530,10 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | S1 launch-scoped trust, clean Stop bridge, and installed interactive CLI proof (tricky) | Codex launch and hook registration, shared hook entrypoint, manifest, bridge and launch tests | Standard / gpt-6.1-terra (xhigh retry) | wc-40d1cab81cf2-worker-11 | Hook and launch suites, installed CLI loopback fixture | in_progress |
+| T1 | S1 launch-scoped trust, clean Stop bridge, and installed interactive CLI proof (tricky) | Codex launch and hook registration, shared hook entrypoint, manifest, bridge and launch tests | Standard / gpt-6.1-terra (xhigh retry) | wc-40d1cab81cf2-worker-11 | Hook and launch suites, installed CLI loopback fixture | done |
 | T2 | S2 Codex identity, rollout evidence, terminal outcome and quota rules (tricky) | Codex rollout verifier and tests, machine connector verification exports and contract | Standard / gpt-6.1-terra (high retry) | wc-40d1cab81cf2-worker-6 | Structured rollout tests and connector contract | done |
-| T3 | S2 hub ownership, validation, reports, ordinary quota, and reset behavior (tricky) | Viewer app completion and protected lead recovery, hub tests | Standard / gpt-6.1-terra (xhigh retry) | wc-40d1cab81cf2-worker-10 | Hub recovery, switch, thread index and structured Stop tests | in_progress |
-| T4 | S3 contract documentation and final integration checks | Connector, machine, hub and user documentation | Sub-lead / gpt-6.2-sol | wc-40d1cab81cf2-sub-lead | Registry export check, guide source references and integrated acceptance | in_progress |
+| T3 | S2 hub ownership, validation, reports, ordinary quota, and reset behavior (tricky) | Viewer app completion and protected lead recovery, hub tests | Standard / gpt-6.1-terra (xhigh retry) | wc-40d1cab81cf2-worker-10 | Hub recovery, switch, thread index and structured Stop tests | done |
+| T4 | S3 contract documentation and final integration checks | Connector, machine, hub and user documentation | Sub-lead / gpt-6.2-sol | wc-40d1cab81cf2-sub-lead | Registry export check, guide source references and integrated acceptance | done |
 | T5 | S2 private Stop intake, per-turn preparation, recovery relay and pane provenance (tricky) | Sub-lead implements machine integration, worker owns service tests | Sub-lead / gpt-6.2-sol and Standard / gpt-6.1-terra (high retry) | wc-40d1cab81cf2-worker-9 | Structured intake, restart and receipt tests | done |
 | T6 | S2 scanner and receipt compatibility for structured panes (tricky) | Managed-turn scanner and recovery helpers and scanner tests | Standard / gpt-6.1-terra | wc-40d1cab81cf2-worker-8 | Codex managed-turn recovery tests | done |
 
@@ -550,3 +550,8 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 - 2026-12-07. Choice: T2, verification reads rollout chunks of 256 KiB, caps an individual row at 4 MiB, and binds transcript evidence to the original account and pane. The integrated selector uses the rollout reading time when present, with admission time as fallback. A completed empty turn with window-only evidence holds the queue without a resume prompt. Discovery uses repeatable bounded passes.
 - 2026-12-07. Choice: T5, keep pending and prepared events on the private session record. Stage durable completions into the existing event spool and expose non-success receipt settlement only after relay application. Preserve the same preparation when the scanner wins.
 - 2026-12-07. T1 and T3 second attempts were incomplete. The T1 retry owns policy and installed startup validation. The T3 retry owns protected reassessment and verified successful reporting at quota. Both moved to GPT Standard xhigh after their high-effort attempts.
+- 2026-12-07. T1 accepted (band: self). Independently repeated the required 204-test lane and installed shared-account fixture. Integrated the real-service splash readiness correction and verified normal interactive start, continuation and account-switch resume on Codex 0.172.0.
+- 2026-12-07. Choice: T1, read effective launch policy through Codex and fail closed when policy is unavailable. Use the same project-trust context for discovery and launch. Confirm the loaded composer before typing initial input.
+- 2026-12-07. T3 accepted (band: self). Independently repeated 55 lane checks and ran 64 integrated hub tests. Integrated relay-first recovered guard parity, live interrupted-limit guard, expired/switch release and stale-pane report handling.
+- 2026-12-07. Choice: T3, persist owner-matched model and effort comparison independently of quota. Continue to use the original account quota timestamp and the recovered-limit reset path.
+- 2026-12-07. T4 accepted. Updated API and guide contracts and remapped affected citations. Installed CLI and isolated machine/hub integration and all seven build checks are documented in COMPLETION.md.
