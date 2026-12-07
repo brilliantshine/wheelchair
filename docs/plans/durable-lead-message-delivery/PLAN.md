@@ -674,7 +674,7 @@ created: 2026-12-06
 
 ### Round 46 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 45:** Bind interrupts at key capture, protect Claude’s provider-queued input, reconcile a successor that starts without an idle gap, correlate Antigravity Stop across restart, and cover spilled offline history.
 
