@@ -66,6 +66,7 @@ agents own neither tmux nor the machine secret.
 | `lib/limits.js` | Pure exhausted-window reset calculation. |
 | `lib/managed-turns.js` | Managed-turn submission, recovery preparation, guard checks, hook correlation and suppression, and metadata-only diagnostics. |
 | `lib/lead-input.js` | Durable lead-input enrollment, receipt persistence and finalization, safe paste/Enter and buffered draft retry, private consultation admission, stop/loss settlement, and atomic completion preparation/replay. |
+| `lib/lead-terminal.js` | Guarded terminal controller for enrolled lead sessions: prompt epoch observation and durable open/clear replay, scoped permission-response and runtime-interrupt validation, owned-draft and Claude recall protection, and compaction approval gating. |
 | `lib/build-progress.js` | Reads the committed Implementation Tasks table for the build progress card. |
 | `lib/internal-agent-files.js` | Bounded child log discovery and tailing for connector-provided sources, with private cursors and tracking-loss evidence. |
 | `hook.sh` | CLI hook entry point; hands every payload to `lib/hook-in.js`, which follows the tool's manifest `hook` field and turns it into a local event, spooling while the service is down. |
