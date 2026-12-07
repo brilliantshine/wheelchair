@@ -1,6 +1,6 @@
 ---
 slug: viewer-polling-index
-status: approved
+status: implementing
 created: 2026-12-07
 ---
 
