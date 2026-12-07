@@ -12,6 +12,9 @@ verified-by:
   - round: 3
     lane: GPT gpt-6.2-sol
     checks: Gemini gemini-4-hydrogen
+  - round: 4
+    lane: GPT gpt-6.2-sol
+    checks: Gemini gemini-4-hydrogen
 ---
 
 # Completion Report — Fix viewer sluggishness
@@ -127,3 +130,20 @@ The first Spec 2 run hit a loopback port collision. The exact retry passed all 2
 
 - R7 tracks the queued occurrence before Send now is submitted and reconciles it against the already applied transcript before showing an optimistic sent bubble. The original real-HTTP race now yields one bubble and zero pending copies across two empty 304s in both browsers. All 100 cases in the independent browser rerun and all six Send now checks passed. The subsequently isolated popup fixture passed in both browsers without depending on repeated upstream GETs for synthetic payloads.
 - R8 updated the uploaded-draft Guide sources to persistence and rehydration at `viewer/pages/thread.js:3356-3368` and `viewer/pages/thread.js:3443-3455`, and checked the shifted queue and seen-marker references. Both name-guard cases and diff check passed.
+
+### Remediation 4
+
+Independent verification 4 checked `7cd51b32fb0727d382b2c746df180d04ca4f7d48` against comparison commit `43ff7dd6a0daf6193ac13072a083ce24caee880d`. The picker used `5aa39fb49421d2fc708dfaa0b34ebfc15672c83a`. All approved suites passed. The probe for two equal-text, distinct-identity sends overlapping before either reply found one missing optimistic bubble. Both sends reached the machine. The same isolated test showed two pending bubbles on the comparison commit in Chromium and Firefox. The gap is recorded in [REMEDIATION-4.md](REMEDIATION-4.md).
+
+The verifier's performance fixture reduced 751,509 bytes to 1,773, retained history and exact brief access, and rewrote no thread on a second sweep. Three scheduled cycles over 128 archived threads made zero archive listings, stats or reads and reused the active snapshot. Three matching polls on a 1,000-item chat skipped reassembly and serialization while revalidating the machine transcript, and a late write returned fresh JSON.
+
+| Check | Result |
+|---|---|
+| Approved Spec Node groups | 59, 222 and 284 passed |
+| Approved Chromium and Firefox suites | 100 passed |
+| Recovery, restart queue and handoff | 61 passed |
+| Agents live restart in Chromium and Firefox | 32 passed |
+| Existing Send now and uploaded-draft recovery | 6 and 4 passed |
+| Name guard | 2 passed |
+
+The original real-HTTP delayed-POST race rendered a single message after two matching 304s with no pending copy or full signature. The failed POST restored its button after an unchanged refresh. The uploaded-draft Guide sources point at storage and rehydration.
