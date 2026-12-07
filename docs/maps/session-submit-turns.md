@@ -1,23 +1,27 @@
 # Map: session submission and turn completion
 
-Checked against: `17a9e42406a84b07f1c40a4f223c8900349fcbba` (origin/main; covered source matches worktree HEAD).
-Files covered: `machine/service.js`, `machine/lib/hook-in.js`, `machine/lib/hook-post.js`, `connectors/agy/machine.js`, `connectors/agy/manifest.js`, `viewer/app/sessions.js`, `viewer/app/hub.js`, `machine/test/service.test.js`, `viewer/test/app-hub.test.js`, `viewer/test/app-send-now.spec.js`.
+Checked against: `c909bb11d2a4a0ffa326f36cbfccf1c68badc3ff` (origin/main; `viewer/` pointers checked against worktree `HEAD` `c4fa550ddff82ebe1ac9c07138a3d6183708d784`).
+Files covered: `machine/service.js`, `machine/lib/managed-turns.js`, `machine/lib/hook-in.js`, `machine/lib/hook-post.js`, `connectors/codex/machine.js`, `connectors/codex/managed-turn.js`, `viewer/app/sessions.js`, `viewer/app/hub.js`, `viewer/app/routes.js`, `viewer/pages/thread.js`.
 
 ```text
-message -> hub queue -> ready and idle -> machine submit -> tmux paste and Enter
-                           | failure                  | success
-                           -> queue timer retries     -> mark busy, record sent
-CLI Stop hook -> translate -> machine event spool -> hub closes turn -> queue delivery
+message -> hub queue -> canDeliver() -> machine submit or managedSubmit -> tmux paste + Enter
+                           | failure                                          | success
+                           -> queue timer retries (5 s)                       -> turn_ended = false
+                                                                                     |
+CLI hook -> hook.sh -> hook-in.js -> hook-post.js -> /v1/agent/hooks                 |
+                                        | (offline)                                  |
+                                        -> spool/events -> drainSpool('events')      |
+                                                                |                    |
+                                                                v                    |
+                                              hub event() -> turn_ended = true       |
+                                                                ^                    |
+managed-turn fallback: retryQueues -> canRecover() -> /v1/managed-turns/:name/recover+
 ```
 
-`enqueue` persists a per-session queue mirrored in `thread.queues`; `deliver` requires a live, ready, idle session with no hold, and `sendNow` moves a chosen user message to the front and skips only the idle requirement (`viewer/app/sessions.js:542`, `viewer/app/sessions.js:558`, `viewer/app/sessions.js:614`). A fresh ready session with no first message is marked idle; first-message sessions start a turn at creation (`viewer/app/sessions.js:290`, `viewer/app/sessions.js:527`, `viewer/app/sessions.js:720`). On submit error the queue stays intact and `delivery_error` is saved. Success shifts the queue, sets `turn_ended` false and `turn_started_at`, records a bounded turn and sent history, and saves (`viewer/app/sessions.js:38`, `viewer/app/sessions.js:580`). The default five-second timer retries only queues that still pass the same delivery gate (`viewer/app/hub.js:55`, `viewer/app/hub.js:105`, `viewer/app/sessions.js:1009`).
+`enqueue` persists a per-session queue; `canDeliver` requires a live, ready, non-held session with `turn_ended` (unless `midTurn`) and no superseded `managed_turn_guard` (`viewer/app/sessions.js:740-751`). On submit error, `delivery_error` is saved and the queue remains intact; on success, `deliver` shifts `queue[0]`, sets `turn_ended = false`, records `managed_turn_generation` when returned by `/v1/managed-turns/:name/submit`, and saves (`viewer/app/sessions.js:853-884,891-935,990-1015`).
 
-The machine rejects ended or unready sessions, loads a uniquely named tmux buffer, pastes bracketed text and sends Enter; it reports success from tmux command results, without checking that the CLI accepted the message (`machine/service.js:1334`, `machine/service.js:2357`). Enter is attempted even if paste failed, so a failed response does not prove no input reached the pane (`machine/service.js:1341`). Login-code submission uses a separate short-circuit chain and deletes the pasted buffer (`machine/service.js:2289`). The optional Pi startup retry sends further Enters only while its startup warning is visible, stopping on working, invalid session or 60 seconds (`machine/service.js:1316`, `machine/service.js:1344`).
+The 5-second `queueRetryTimer` runs `retryQueues` (`viewer/app/hub.js:132`), which runs `recoverManagedTurn` when `canRecover` passes and then `deliver` when `canDeliver` passes (`viewer/app/sessions.js:1775-1797`). `canRecover` requires `isManagedTurnEligibleSession`, `live`, `ready`, `turn_ended === false`, `managed_turn_generation`, `!held(target)`, and `target.queue?.length` (`viewer/app/sessions.js:765-776`).
 
-Readiness runs every two seconds; startup/trust checks also run every 500 ms for the first 30 seconds, and ready panes are checked for permission prompts (`machine/service.js:476`, `machine/service.js:1253`, `machine/service.js:1289`, `machine/service.js:1300`). At readiness the machine clears and persists `pending_initial` before calling submit; a submit error therefore leaves that initial message cleared (`machine/service.js:1265`). The one-second turn loop calls connector `turnPoller` implementations, not all connectors (`machine/service.js:480`, `machine/service.js:1201`).
+Hook-driven CLIs invoke `machine/hook.sh` -> `machine/lib/hook-in.js` -> `machine/lib/hook-post.js`, which translates via `adapter.hookEvent`, attaches `origin` and `hook_timing`, and posts to `/v1/agent/hooks`, spooling to `spool/events` on failure (`machine/hook.sh:1-8`, `machine/lib/hook-in.js:7-19`, `machine/lib/hook-post.js:26-66`). `MachineService.hook` checks `isTurnSuppressed`, increments `turn_end_seq`, runs `onTurnEnded` and `correlateGenuineHook`, sets `turn_active = false`, spools `prepared: true`, and drains `spool/events` to the hub (`machine/service.js:2893-3134`). Hub `event()` deduplicates by `thread.delivered_ids`, checks `turn_end_seq` / `last_turn_id`, sets `turn_ended = true` (which clears `leadWorking()` in `viewer/pages/thread.js:488`), and triggers `deliver` (`viewer/app/sessions.js:1144-1190,1339-1460`).
 
-Hooks translate before posting; failed posts spool locally, and the machine processes spooled events (`machine/lib/hook-in.js:7`, `machine/lib/hook-post.js:13`, `machine/service.js:1636`). `hook` runs optional `beforeTurnEvent`, copies an explicit `transcript_path`, then calls optional `onTurnEnded`, persists and emits unless ignored (`machine/service.js:1657`). Copies serialize per session, retain complete newline-terminated records, and deduplicate kept lines (`machine/service.js:1503`, `machine/service.js:1518`). The hub closes the current turn and running steps for `turn-ended` or `turn-failed`; failures notify the starter or open a lead needs card, and event state is saved before delivery (`viewer/app/sessions.js:51`, `viewer/app/sessions.js:702`, `viewer/app/sessions.js:730`, `viewer/app/sessions.js:763`). A missing end event leaves `turn_ended` false, so the ordinary retry timer cannot release the queue (`viewer/app/sessions.js:563`, `viewer/app/sessions.js:1009`).
-
-Tests cover tmux paste and Enter (`machine/test/service.test.js:230`), failed event submits and retained delivery errors plus timer retry (`viewer/test/app-hub.test.js:1262`, `viewer/test/app-hub.test.js:1283`, `viewer/test/app-hub.test.js:1342`), and Send now (`viewer/test/app-send-now.spec.js:28`).
-
-Not checked: live tmux or CLI behavior, every event producer and spool failure, and all delivery callers.
+Not checked: non-Codex connectors (`claude`, `agy`, `kimi`, `pi`), `leadRecovery` switchover internals, and live test execution.
