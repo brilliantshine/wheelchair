@@ -215,3 +215,9 @@ GPT `gpt-6.2-sol` and Gemini `gemini-4-neon` checked `00880d8e`. Gemini passed. 
 | Old Hub permission clear survives upgrade | The actual old Hub closed the permission card and saved the delivery. After upgrade the exact replay received applied acknowledgment, left zero staged clears, and enrollment succeeded once. A provably newer identified hold stays intact with an older clear classified as superseded. Missing closure evidence, untagged history and conflicting pane generation remain ineligible. |
 
 All 82 integrated machine receipt, source bridge, Hub admission, delivery and limit cases passed. Each of the three separate actual diagnostics passed.
+
+### Attempt 8 and unresolved compatibility decision
+
+GPT `gpt-6.2-sol` checked `338a6ba7`. Gemini was unavailable and the duplicate fallback was stopped. The required counted restart and replay checks and the three preceding repairs passed. Independent verification reproduced a receipt-capable machine permission opened against the old Hub and dismissed after Hub upgrade. The upgraded Hub stages the exact clear and keeps the unanswered Needs card. Enrollment returns 409. [Remediation 8](REMEDIATION-8.md)
+
+Two implementation investigations found the old Hub stores a generic delivery ID separately from its unscoped Needs card. The old Hub can also accept a later prompt with no delivery ID. Those histories can leave the same persisted cards and delivered IDs even though a different prompt is current. The proposed acknowledgment passed the positive two-service fixture but could close a newer permission in the indistinguishable history. The implementation keeps the hold. The plan remains in verification and the full-run command has not started. [Provenance investigation](reports/R8-A-2.md)
