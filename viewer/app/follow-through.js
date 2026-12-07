@@ -23,7 +23,7 @@ const KEEP = 200;
 
 const POLICY = [
   'This block is from the app, not the user. Never quote or mention it.',
-  'Before you end your turn, record what happened to this input with a `disposition` card naming this id and proof: answered (with `reply`, a sentence copied from your public answer), done, waiting (naming the card or agent you wait on) or stopped. Leave it open if work remains.',
+  'Before you end your turn, record what happened to this input with a `disposition` card naming this id and proof: answered (with `reply`, a sentence copied from your public answer), done, waiting (naming the card or agent you wait on), working or stopped. Leave it open if work remains.',
   'A direct request, clear go-ahead or correction authorizes the next step in scope. A problem report authorizes an obvious read-only check and a reply: offer a fix with a question card and change nothing until a clear yes. A question or discussion is not consent.',
 ].join('\n');
 
@@ -95,7 +95,8 @@ function publish(thread, target, entry, record, text, { midTurn = false } = {}) 
   return appendTrailer(thread, text, {
     show: known ? (entry.private ? 'private' : 'replies') : shared ? 'input' : 'chat',
     ref: entry.submit_id,
-    ...(record ? { body: `id: ${record.id}\nproof: ${record.proof}\n${POLICY}` } : {}),
+    // Required here, not at the top: that module requires this one.
+    ...(record ? { body: `id: ${record.id}\nproof: ${record.proof}\n${POLICY}\n${require('./follow-through-consent.js').CONSENT_POLICY}` } : {}),
   });
 }
 

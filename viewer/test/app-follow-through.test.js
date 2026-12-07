@@ -54,6 +54,7 @@ test('a confirmed request ended after an interim reply gets exactly one continua
   assert.match(f.submits[0], /^Fix the header\n\n\[wc:follow-through\]\nref: [\w-]+\nid: wcft-/);
   assert.equal((await f.read()).sent[0].text, 'Fix the header');
   assert.equal((await f.records())[0].state, 'confirmed');
+  assert.match(f.submits[0], /\nDisposition card: /);
   f.transcript = answer('Looking now.');
   await f.end();
   assert.equal(await f.exportReason(), 'The lead is busy');
