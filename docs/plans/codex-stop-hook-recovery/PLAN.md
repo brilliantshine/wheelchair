@@ -42,25 +42,27 @@ created: 2026-12-06
 
 | 19 | Ship the scanner fix first. Move structured Stop registration, clean hook exits and the hook-specific durable delivery design to their own follow-up. | The already-bound scanner can recover from a missing legacy notification independently of changing the hook. | idea-change |
 
+| 20 | Use initial-input evidence and fail closed on conflicting representations without an explicit link. | A second message sent during the turn must never claim an unrelated managed submission. | review-round-7 |
+
 ## Spec
 
 ### S1. Run recovery even when the queue is empty
 
-For an eligible regular Codex lead that is live and ready, has an active managed generation and has `turn_ended: false`, let the existing hub recovery tick call the machine with an empty queue. Keep its existing hold and frozen-thread checks, ownership checks and active-generation validation. Deliver queued work through the normal queue path. Keep the machine’s input serialization, bounded scans and idle grace. The existing completion path clears the spinner, preserves the recovered generation and delivery ID as the next-submit guard, and applies existing recovered limit behavior. A later ordinary message must still pass the guard after recovery has cleared the spinner and the queue stayed empty in the meantime.
+For an eligible regular Codex lead that is live and ready, has an active managed generation and has `turn_ended: false`, let the existing hub recovery tick call the machine with an empty queue. Keep its existing hold and frozen-thread checks, ownership checks and active-generation validation. Deliver queued work through the normal queue path. Keep the machine’s input serialization, bounded scans and idle grace. Persist scan and completion changes, and skip registry writes on an idle poll that changed neither. The existing completion path clears the spinner, preserves the recovered generation and delivery ID as the next-submit guard, and applies existing recovered limit behavior. A later ordinary message must still pass the guard after recovery has cleared the spinner and the queue stayed empty in the meantime.
 
 ### S2. Match the user record in the reported rollout
 
-Match exact normalized submitted text from a Codex `response_item` user message, alongside existing `item_completed` UserMessage evidence and equivalent `event_msg:user_message` evidence when it can establish the same input. Bind rows without a turn ID only to the single active candidate established by `task_started` after the recorded byte boundary. Exclude environment and instruction records and assistant or tool rows. Multiple representations of the same input are idempotent. Preserve wrong-text, wrong-turn, abort, superseding-turn, replaced-file and ambiguous-sequence protections. Require matching `task_complete` and existing idle evidence before recovery. Keep reads incremental and bounded, including partial-line handling.
+Match exact normalized submitted text from a Codex `response_item` user message, alongside existing `item_completed` UserMessage evidence and equivalent `event_msg:user_message` evidence when it can establish the same input. Bind rows without a turn ID only to the single active candidate established by `task_started` after the recorded byte boundary. Exclude environment and instruction records and assistant or tool rows. Only the initial user input can establish the match. Treat exact normalized repeats across row forms as one input. A different rendering is equivalent only when the records themselves establish the same initial input or an observed, reversible formatting difference normalizes to the same text. A genuine earlier mismatch or unresolved conflict leaves the turn unmatched. Later steer or follow-up text cannot supply the original match. Apply this same rule to both recovery and genuine-hook correlation. Preserve wrong-text, wrong-turn, abort, superseding-turn, replaced-file and ambiguous-sequence protections. Require matching `task_complete` and existing idle evidence before recovery. Keep reads incremental and bounded, including partial-line handling.
 
 Persist a scanner revision. For an unfinished old scan whose cursor may have skipped the newly recognized row, replay the parser once from the recorded boundary, retaining the generation, rollout identity and digest. Preserve prepared completions and genuine-end state. The added user-row forms must work for existing genuine-hook correlation as well as recovery. Keep existing completion identities, suppression, usage and receipt semantics. A genuine and recovered end for the same turn must still settle once and cannot clear a newer turn. Reconcile applicable Durable lead message delivery changes if they land on the base, including owned drafts and retained-turn recovery.
 
 ### S3. Update the documented recovery conditions
 
-Update the Codex recovery entry and index link in `docs/guide/threads.md` and `docs/guide/README.md`, update affected guide source references and correct the managed-turn eligibility in `viewer/app/API.md`. Explain that the recovery covers eligible turns in an already-bound session even if the queue is empty.
+Update the Codex recovery entry and index link in `docs/guide/threads.md` and `docs/guide/README.md`, update affected guide source references and correct the managed-turn eligibility in `viewer/app/API.md` and describe the accepted input rows and their ownership checks in `machine/API.md`. Explain that the recovery covers eligible turns in an already-bound session even if the queue is empty.
 
 ### Validation
 
-- Run `node --test machine/test/codex-missed-turn-end.test.js machine/test/codex-lead-recovery.test.js viewer/test/app-codex-missed-turn-end.test.js`. Reproduce the reported start → response-item user → completion with scan offset initially at the starting boundary, an empty queue, no hook and no `user_message` event. Check scan progress, one completion, spinner state and a later guarded ordinary send. Repeat with an old persisted cursor already past the skipped user row. Cover genuine-first and recovered-first completion, a delayed duplicate after a newer turn starts, mismatches, duplicate input records, and existing hold and limit behavior. Run applicable receipt and retained-turn tests from Durable lead message delivery if those changes are on the base.
+- Run `node --test machine/test/codex-missed-turn-end.test.js machine/test/codex-lead-recovery.test.js viewer/test/app-codex-missed-turn-end.test.js`. Reproduce the reported start → response-item user → completion with scan offset initially at the starting boundary, an empty queue, no hook and no `user_message` event. Check scan progress, one completion, spinner state and a later guarded ordinary send. Repeat with an old persisted cursor already past the skipped user row. Cover genuine-first and recovered-first completion, a delayed duplicate after a newer turn starts, mismatches, duplicate representations in either order, an original mismatch followed by a matching steer, conflicting initial evidence, and existing hold and limit behavior. Cover initial input attribution through recovery and genuine-hook correlation. Only gate the existing case 3 recovery test after its queued report is staged, so empty-queue polls cannot deadlock the fixture. Run applicable receipt and retained-turn tests from Durable lead message delivery if those changes are on the base.
 - Verify the guide link and affected source references, and match the API documentation to the updated tests and code.
 
 ## Accepted Risks
@@ -167,6 +169,18 @@ Update the Codex recovery entry and index link in `docs/guide/threads.md` and `d
 **Lanes:** Intent, Gemini / gemini-4-neon. Mechanics, GPT / gpt-6.2-sol. Cross-family: yes.
 
 **Changed since the previous round:** The user chose the scanner first. Review the reduced Spec as a whole. The two scanner changes and documentation remain. The structured hook and new delivery design move to a follow-up.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
+| Mechanics | Major | Conflicting rows can either discard a valid match or let later steering claim the original turn. | upheld | Match only initial input, collapse proven duplicates and decline unresolved conflicts. |
+| Mechanics | Minor | The case 3 gated fixture can block its own queued report now that recovery polls an empty queue. | upheld | Arm the test gate after the report is staged. |
+| Mechanics | Minor | An unchanged empty-queue poll can rewrite the registry. | upheld | Persist when scan or completion state changes. |
+| Mechanics | Minor | The machine recovery contract names only the old input row form. | upheld | Update the machine API contract. |
+
+### Round 8 — 2026-12-06
+
+**Changed since the previous round:** Initial-input matching with explicit duplicate and conflict rules, deterministic empty-queue test gating, changed-state persistence, and the machine recovery contract.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
