@@ -107,7 +107,11 @@ async function managedSubmit(service, name, input, { adapters, runSubmitLocked }
     const prep = await service.withHookLock(name, async () => {
       const session = service.managed(name);
       const adapter = adapters[session.cli];
-      if (!isManagedEligible(session, adapter)) {
+      const eligible = isManagedEligible(session, adapter);
+      const guardedResume = session.hook_transport === 'structured-stop' && input.guard
+        && (input.text === 'Continue.' || input.text.startsWith('Continue.\n\n[wc:style]\n'))
+        && typeof adapter?.structuredStopGuard === 'function';
+      if (!eligible && !guardedResume) {
         throw Object.assign(new Error('managed turns unsupported'), { status: 501 });
       }
       if (service.sessions[name] !== session) throw Object.assign(new Error('session is not ready'), { status: 409 });
@@ -155,6 +159,7 @@ async function managedSubmit(service, name, input, { adapters, runSubmitLocked }
           logManagedDiag(service, 'guard_blocked', session, { generation: input.guard.generation, reason: check.reason });
           throw Object.assign(new Error('managed turn guard temporarily blocked'), { status: 409 });
         }
+        if (!eligible) return { generation: null, guardedResume: true };
       }
 
       const pane = safePane(service, name);
@@ -209,7 +214,16 @@ async function managedSubmit(service, name, input, { adapters, runSubmitLocked }
 
     if (prep.duplicate) return prep.duplicate;
     if (!prep.generation) {
-      const result = await runSubmitLocked(name, input.text, { allowStarting: false, submitId: input.submit_id, midTurn: false, includeTurnEndSeq: true });
+      const result = await runSubmitLocked(name, input.text, { allowStarting: false, submitId: input.submit_id, midTurn: false, includeTurnEndSeq: true, guardedResume: prep.guardedResume });
+      if (prep.guardedResume) {
+        await service.withHookLock(name, async () => {
+          const session = service.sessions[name];
+          if (session?.managed_turn?.generation === input.guard.generation) {
+            invalidateManagedTurn(session, 'guarded_resume');
+            await service.persistSessions();
+          }
+        });
+      }
       return service.sessions[name]?.hook_transport === 'structured-stop' ? { ...result, hook_transport: 'structured-stop' } : result;
     }
 
