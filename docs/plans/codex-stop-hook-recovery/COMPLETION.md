@@ -2,7 +2,7 @@
 slug: codex-stop-hook-recovery
 date: 2026-12-07
 implemented-by: GPT Standard / gpt-6.1-terra and GPT sub-lead / gpt-6.2-sol
-verified-by: []
+verified-by: [GPT verifier attempt 5]
 ---
 
 # Completion Report — Move Codex to structured Stop hooks
@@ -119,3 +119,24 @@ The verifier checked `25cc2fa7e007102debf4700d95760b75e958d964`. The pending-bin
 The independent verifier checked `e0e8f011607fcbf1de91cf033aaa5b5afa6a5117` and passed S1–S3 and all seven Check Once Built rows. S1 passed 202 tests, S2 passed 84, and the focused Stop checks passed 35. Isolated Codex 0.172.0 confirmed interactive start, resume, and one completion from two Stops on the same turn. [Verifier report](/tmp/wc-stop-build.wjI4G9/verify-4-result.md)
 
 The full suite on that commit found two additional regressions. The stale legacy turn-end event can again clear the existing failure card and wait for a newer turn end before releasing queued work. The version probe is now recorded separately by the project keys test, which checks that it receives none of the selected or held-back fixture keys. The fixed scratch tree passed 185 viewer tests and 35 machine launch tests. The all-diagram Chromium check also timed out during the full run and passed in isolation at both the comparison and reviewed commits. [REMEDIATION-4.md](REMEDIATION-4.md)
+
+### Verification 5
+
+The independent verifier passed `f899713b677b316efda6db2736d2e23ba90b3397`. The remediation checks passed 185 hub tests, 35 launch tests, and the Chromium all-diagram test. The picker passed 749 viewer tests and 40 machine tests. The prescribed suites, focused probes, and isolated installed Codex 0.172.0 acceptance again covered S1–S3 and all seven Check Once Built rows. The installed machine fixture verified one final completion from two Stops on the same provider turn, followed by a successful account-switch resume. [Verifier report](/tmp/wc-stop-build.wjI4G9/verify-5-result.md) · [Installed CLI](/tmp/wc-stop-build.wjI4G9/retry-exact-installed.log) · [Machine service](/tmp/wc-stop-build.wjI4G9/retry-exact-service.log)
+
+## Full repository run
+
+The full command ran with `WHEELCHAIR_BROWSER_WORKERS=4` to reduce contention after the first run's browser timeout. The browser diagram check completed in 22.6 seconds in Chromium. No failures were accepted as baseline and no rare paths were accepted.
+
+```text
+commit f899713b677b316efda6db2736d2e23ba90b3397
+suite viewer-browser exit 0 seconds 1326
+suite viewer-node exit 0 seconds 201
+suite machine exit 0 seconds 628
+suite test-support exit 0 seconds 82
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 19
+suite install exit 0 seconds 44
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 35
+```
