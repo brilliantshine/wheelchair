@@ -1200,11 +1200,23 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
       return deliverEnrolled(hub, thread, target, next, { midTurn, admissionStatus: enrollment.status || null });
     }
   }
+  const existingLegacyPin = next._lead_input?.protocol === 'legacy' ? next._lead_input : null;
   const managedEligible = !next.restart_context && !midTurn && isManagedTurnEligibleSession(thread, target);
   const retryState = next._managed_retry && next._managed_retry.session === target.name ? next._managed_retry : null;
-  let submitted = retryState ? retryState.text : next.text;
-  let deliveredStyleVersion = retryState ? retryState.style_version : undefined;
-  if (!retryState && next.source !== 'consultation' && target.role === 'lead' && target.live) {
+  let backfilledLegacyPin = false;
+  if (existingLegacyPin && existingLegacyPin.text === undefined) {
+    if (retryState?.text !== undefined) {
+      existingLegacyPin.text = retryState.text;
+      if (retryState.style_version !== undefined) existingLegacyPin.style_version = retryState.style_version;
+      backfilledLegacyPin = true;
+    } else {
+      return false;
+    }
+  }
+  const savedPayload = existingLegacyPin ?? retryState;
+  let submitted = savedPayload ? savedPayload.text : next.text;
+  let deliveredStyleVersion = savedPayload ? savedPayload.style_version : undefined;
+  if (!savedPayload && next.source !== 'consultation' && target.role === 'lead' && target.live) {
     const settings = await settingsStore.load(hub);
     const version = target.style_version ?? 0;
     if (version < settings.style_version) {
@@ -1231,11 +1243,13 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
       session: target.name,
       kind: next.source,
       intent: (midTurn || next.send_now_priority) ? 'send_now' : 'ordinary',
+      text: submitted,
+      ...(deliveredStyleVersion !== undefined ? { style_version: deliveredStyleVersion } : {}),
       entry_id: next.id,
       reserved_at: new Date().toISOString(),
     };
   }
-  if (pinLegacy || (!hadSubmitId && (protectedLead || (!special(thread) && target.role === 'lead') || next.restart_context) && next.source !== 'consultation')) await hub.save(thread);
+  if (pinLegacy || backfilledLegacyPin || (!hadSubmitId && (protectedLead || (!special(thread) && target.role === 'lead') || next.restart_context) && next.source !== 'consultation')) await hub.save(thread);
   let submitResult;
   let alreadyHandled = false;
   let usedLegacyFallback = false;

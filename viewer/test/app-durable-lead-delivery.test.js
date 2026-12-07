@@ -63,6 +63,7 @@ async function createIsolatedHarness({
     statusBySession: new Map(),
     terminalWrites: [],
     legacySubmits: [],
+    legacySubmitStates: new Map(),
     transcriptBySession: new Map(),
     dropNextSubmitReply: false,
     dropNextEnrollReply: false,
@@ -125,6 +126,13 @@ async function createIsolatedHarness({
         const name = decodeURIComponent(parts[2]);
         const data = machineState.transcriptBySession.get(name) || '';
         return send(200, { data, gen: 1, end: data.length });
+      }
+
+      if (parts[0] === 'v1' && parts[1] === 'sessions' && parts[3] === 'submit' && parts[4] && parts.length === 5 && req.method === 'GET') {
+        const subId = decodeURIComponent(parts[4]);
+        const st = machineState.legacySubmitStates.get(subId);
+        if (!st) return send(404, { error: 'not found' });
+        return send(200, { submission: st });
       }
 
       if (parts[0] === 'v1' && parts[1] === 'sessions' && parts[3] === 'submit' && req.method === 'POST') {
@@ -1977,6 +1985,202 @@ test('R1-B: pending enrollment newer tracked legacy hold rejects older unidentif
     assert.equal(s._legacy_prompt_clear_acked, true);
     assert.equal((s._retired_legacy_prompt_ids || []).some((r) => r.legacy_prompt_id === 'lp-new-r1b'), true);
     assert.equal(t.cards.find((c) => c.id === newerCardId).answered, true);
+  } finally {
+    await h.close();
+  }
+});
+
+test('R3-C: pinned legacy fallback preserves rendered style across settings change, lost ack, and Hub restart', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 5000 });
+  try {
+    h.machineState.dropNextSubmitReply = true;
+
+    let origEntryId;
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(cur, h.leadName, 'Pinned legacy style prompt', 'user', false, { deliver: true });
+    });
+
+    assert.equal(h.machineState.legacySubmits.length, 1, 'exactly one legacy POST dispatched');
+    const origPost = h.machineState.legacySubmits[0];
+    assert.ok(origPost.body.text.includes('Pinned legacy style prompt'));
+    assert.ok(origPost.body.text.includes('[wc:style]'));
+    assert.ok(origPost.body.text.includes('Initial style'));
+
+    const afterLostAck = await h.hub.thread(h.threadId);
+    assert.equal(afterLostAck.sessions[0].queue.length, 1);
+    const pinnedEntry = afterLostAck.sessions[0].queue[0];
+    origEntryId = pinnedEntry.id;
+    assert.equal(pinnedEntry.submit_id, origPost.body.submit_id);
+    assert.equal(pinnedEntry._lead_input?.protocol, 'legacy');
+    assert.equal(pinnedEntry._lead_input?.text, origPost.body.text);
+    assert.equal(pinnedEntry._lead_input?.style_version, 1);
+    assert.equal(afterLostAck.sessions[0].style_version, undefined, 'style_version not advanced before acceptance');
+
+    const { publicSession } = require('../app/sessions.js');
+    const pubSession = publicSession(afterLostAck.sessions[0]);
+    assert.equal(pubSession.queue[0]._lead_input, undefined, 'private _lead_input omitted from public projection');
+    assert.equal(pubSession.queue[0].text, 'Pinned legacy style prompt', 'public queue text stays unrendered');
+
+    // Change settings style between original POST and positive lookup across Hub restart.
+    await h.hub.state.updateSettings((s) => ({
+      ...s,
+      style_version: 2,
+      style: { length: 'thorough', lists: 'when-helpful', terms: 'build-up', never_say: [], text: 'Updated style v2' },
+    }));
+
+    h.machineState.legacySubmitStates.set(origPost.body.submit_id, { id: origPost.body.submit_id, state: 'done' });
+    await h.restartHub();
+    await h.hub.retryQueues();
+
+    const afterRestart = await h.hub.thread(h.threadId);
+    assert.equal(h.machineState.legacySubmits.length, 1, 'no duplicate legacy POST after Hub restart');
+    assert.equal(afterRestart.sessions[0].queue.length, 0, 'queue entry settled after positive lookup');
+    assert.equal(afterRestart.sent.length, 1, 'exactly one sent row recorded');
+    assert.equal(afterRestart.sent[0].text, origPost.body.text, 'sent text matches original rendered payload');
+    assert.equal(afterRestart.sent[0].queue_id, origEntryId, 'original queue ID preserved');
+    assert.equal(afterRestart.sent[0].submit_id, origPost.body.submit_id, 'original submit ID preserved');
+    assert.equal(afterRestart.sessions[0].style_version, 1, 'delivered style_version matches original POST');
+  } finally {
+    await h.close();
+  }
+});
+
+test('R3-C: pinned legacy retry reuses saved payload, backfills _managed_retry, and never infers unrecorded legacy style', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ supportsEnrolledInput: false, queueRetryInterval: 5000 });
+  try {
+    const sessionsMod = require('../app/sessions.js');
+
+    // 1. Pinned legacy entry with saved text + style_version reuses exact payload on retry after settings change.
+    await h.hub.state.updateSettings((s) => ({
+      ...s,
+      style_version: 2,
+      style: { length: 'thorough', lists: 'when-helpful', terms: 'build-up', never_say: [], text: 'Updated style v2' },
+    }));
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      const entry = {
+        id: 'q-legacy-retry-exact',
+        text: 'Raw prompt',
+        source: 'user',
+        submit_id: 'sub-legacy-retry-exact',
+        _lead_input: {
+          id: 'sub-legacy-retry-exact',
+          protocol: 'legacy',
+          machine: 'hub',
+          session: h.leadName,
+          kind: 'user',
+          intent: 'ordinary',
+          text: 'Raw prompt\n\n[wc:style]\nThis replaces any earlier writing style.\nInitial style',
+          style_version: 1,
+          entry_id: 'q-legacy-retry-exact',
+          reserved_at: new Date().toISOString(),
+        },
+        at: new Date().toISOString(),
+      };
+      cur.sessions[0].queue = [entry];
+      cur.queues[h.leadName] = cur.sessions[0].queue;
+      await h.hub.save(cur);
+      await sessionsMod.deliver(h.hub, cur, cur.sessions[0]);
+    });
+    assert.equal(h.machineState.legacySubmits.length, 1);
+    assert.equal(
+      h.machineState.legacySubmits[0].body.text,
+      'Raw prompt\n\n[wc:style]\nThis replaces any earlier writing style.\nInitial style',
+    );
+    let t = await h.hub.thread(h.threadId);
+    assert.equal(t.sessions[0].style_version, 1, 'retry preserves pinned style_version 1');
+
+    await h.hub.event({
+      thread_id: h.threadId,
+      session: h.leadName,
+      type: 'turn-ended',
+      delivery_id: 'del-r3c-turn-1',
+    });
+
+    // 2. Pre-fix legacy pin without text but with _managed_retry backfills from _managed_retry evidence.
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      delete cur.sessions[0].style_version;
+      const entry = {
+        id: 'q-legacy-backfill',
+        text: 'Backfill prompt',
+        source: 'user',
+        submit_id: 'sub-legacy-backfill',
+        _lead_input: {
+          id: 'sub-legacy-backfill',
+          protocol: 'legacy',
+          machine: 'hub',
+          session: h.leadName,
+          kind: 'user',
+          intent: 'ordinary',
+          entry_id: 'q-legacy-backfill',
+          reserved_at: new Date().toISOString(),
+        },
+        _managed_retry: {
+          session: h.leadName,
+          text: 'Backfill prompt\n\n[wc:style]\nThis replaces any earlier writing style.\nInitial style',
+          style_version: 1,
+          ambiguous: true,
+        },
+        at: new Date().toISOString(),
+      };
+      cur.sessions[0].queue = [entry];
+      cur.queues[h.leadName] = cur.sessions[0].queue;
+      await h.hub.save(cur);
+      await sessionsMod.deliver(h.hub, cur, cur.sessions[0]);
+    });
+    assert.equal(h.machineState.legacySubmits.length, 2);
+    assert.equal(
+      h.machineState.legacySubmits[1].body.text,
+      'Backfill prompt\n\n[wc:style]\nThis replaces any earlier writing style.\nInitial style',
+    );
+    t = await h.hub.thread(h.threadId);
+    assert.equal(t.sessions[0].style_version, 1, 'backfilled style_version 1 applied');
+
+    await h.hub.event({
+      thread_id: h.threadId,
+      session: h.leadName,
+      type: 'turn-ended',
+      delivery_id: 'del-r3c-turn-2',
+    });
+
+    // 3. Pre-fix legacy pin without text and without _managed_retry keeps waiting on lookup without posting or inferring style.
+    let unrecordedDelivered;
+    await h.hub.withThread(h.threadId, async () => {
+      const cur = await h.hub.thread(h.threadId);
+      delete cur.sessions[0].style_version;
+      const entry = {
+        id: 'q-legacy-no-infer',
+        text: 'Unrecorded legacy prompt',
+        source: 'user',
+        submit_id: 'sub-legacy-no-infer',
+        _lead_input: {
+          id: 'sub-legacy-no-infer',
+          protocol: 'legacy',
+          machine: 'hub',
+          session: h.leadName,
+          kind: 'user',
+          intent: 'ordinary',
+          entry_id: 'q-legacy-no-infer',
+          reserved_at: new Date().toISOString(),
+        },
+        at: new Date().toISOString(),
+      };
+      cur.sessions[0].queue = [entry];
+      cur.queues[h.leadName] = cur.sessions[0].queue;
+      await h.hub.save(cur);
+      unrecordedDelivered = await sessionsMod.deliver(h.hub, cur, cur.sessions[0]);
+    });
+    assert.equal(unrecordedDelivered, false, 'unrecorded legacy pin waits on lookup without dispatching');
+    assert.equal(h.machineState.legacySubmits.length, 2, 'no additional POST sent for unrecorded legacy pin');
+    t = await h.hub.thread(h.threadId);
+    assert.equal(t.sessions[0].queue.length, 1, 'queue entry preserved');
+    assert.equal(t.sessions[0].queue[0].submit_id, 'sub-legacy-no-infer', 'submit_id preserved');
+    assert.equal(t.sessions[0].queue[0]._lead_input?.protocol, 'legacy', 'legacy reservation preserved');
+    assert.equal(t.sessions[0].queue[0]._lead_input?.text, undefined, 'no payload text inferred');
+    assert.equal(t.sessions[0].queue[0]._lead_input?.style_version, undefined, 'no reservation style_version inferred');
+    assert.equal(t.sessions[0].style_version, undefined, 'no retroactive style_version inferred');
   } finally {
     await h.close();
   }
