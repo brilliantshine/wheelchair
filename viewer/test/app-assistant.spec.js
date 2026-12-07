@@ -512,3 +512,35 @@ test('an assistant with only seen notices can load the earlier notice page', asy
   await expect(page.locator('#chat [data-notice-id]')).toHaveCount(55);
   await expect(first.locator('a')).toHaveAttribute('href', '/wheelchair/app/thread?id=' + source.id);
 });
+
+test('a failed older notice request offers a retry and recovers the source link', async ({ page }) => {
+  try {
+    await setAssistant(page, ctx, 'on');
+    await signIn(page, ctx);
+    const id = await assistantId(page, ctx);
+    const source = await ctx.make({ cli: 'claude', title: 'Retry source' });
+    const notices = Array.from({ length: 55 }, (_, n) => ({
+      type: 'notice', id: 'retry-notice-' + n, at: new Date(Date.UTC(2026, 0, 1) + n * 1000).toISOString(),
+      text: 'Retry history ' + n, title: 'Retry source',
+    }));
+    await announceSourceNotices(source, notices);
+    let requests = 0;
+    await page.route((url) => {
+      const cursor = url.searchParams.get('notice_page');
+      return url.pathname.endsWith('/threads/' + id + '/chat') && cursor && cursor !== 'start';
+    }, async (route) => {
+      if (++requests === 1) return route.fulfill({ status: 503, json: { error: 'Notice history is temporarily unavailable' } });
+      await route.continue();
+    });
+    await page.goto(ctx.server.url + '/app/thread?id=' + id);
+    const missing = page.locator('[data-notice-id="retry-notice-54"]');
+    await expect(page.locator('#chat [data-notice-id]')).toHaveCount(50);
+    await expect(missing).toHaveCount(0);
+    await page.getByRole('button', { name: 'Load older messages' }).click();
+    const retry = page.getByRole('button', { name: 'Retry loading older messages' });
+    await expect(retry).toHaveAttribute('title', 'Notice history is temporarily unavailable');
+    await retry.click();
+    await expect(missing.locator('a')).toHaveAttribute('href', '/wheelchair/app/thread?id=' + source.id);
+    expect(requests).toBe(2);
+  } finally { await page.unrouteAll({ behavior: 'ignoreErrors' }); }
+});
