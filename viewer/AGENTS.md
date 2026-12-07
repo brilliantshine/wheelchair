@@ -16,11 +16,12 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `server.js` | The whole server, with no runtime dependencies: routes, token and remember-cookie auth, graph validation, the layout pass, the app-hub glue, the agent-write contract, the lock and registry kept under the cache root. Its header comment is the route and error-code list |
 | `app/tool-cli.js` | Agent CLI commands to create, list, check and run folder tools. |
 | `app/multi-repo.js` | Shared multi-repo identities, validation and primary-repo helpers. |
-| `app/state.js` | Hub-state paths, atomic JSON writes, per-file transaction queues, thread persistence, and session-brief compaction (`compactThread`, `sweepSessionBriefs`, `readSessionBrief`, `deleteThread`). `allThreads()` and `threadSnapshot(id)` serve shared, deep-frozen records from a bounded, stat-checked cache (with verified identity fast path for committed hub writes); code that mutates or saves reads with `thread(id)` (or clones the one record). |
+| `app/state.js` | Hub-state paths, atomic JSON writes, per-file transaction queues, thread persistence, and session-brief compaction (`compactThread`, `sweepSessionBriefs`, `readSessionBrief`, `deleteThread`). `allThreads()` and `threadSnapshot(id)` serve shared, deep-frozen records from a bounded, stat-checked cache; `pollingThreads()` and `pollingThread(id)` serve compact identity-checked projections, and `withListUpdate()` bounds list-triggered authoritative updates. Code that mutates or saves reads with `thread(id)` (or clones the one record). |
 | `app/session-briefs.js` | Private content-addressed session brief storage outside `threads/`, fallback titles, and compaction of finished, non-recoverable session payloads. |
 | `app/thread-work.js` | Write-driven per-work-kind thread ID index for frequent scheduled hub ticks (`aside_pump`, `aside_cancel`, `private_secret`, `queue_retry`, `quiet_check`, `live_restart`, `post_verify_cancel`, `non_archived`). |
 | `app/machine-client.js` | The authenticated client for machine-service routes, including JSON status and body pass-through. |
 | `app/completion-merges.js` | Completion snapshots and attribution of merge evidence. |
+| `app/polling.js` | Pure compact thread projections for read-only polling routes; ordered history is reduced to public output and derived facts. |
 | `app/status.js` | Canonical thread status, action needs, working state and finished boundaries. |
 | `app/cards.js`, `card.js` | Hub card handling, including hidden `resolve` and `retract` cards, and the agent-side card validator/CLI. |
 | `app/lead-recipient.js` | Same-thread delivery to a replacement lead and designer feedback eligibility. |

@@ -47,6 +47,7 @@ function isReopenedForDone(thread, postVerifyCardId) {
 }
 
 function memberCompletion(thread) {
+  if (thread._polling) return thread._polling.memberCompletion;
   const boundary = doneBoundary(thread);
   const snap = canonical(thread);
   const signature = completionSignature(snap);

@@ -284,7 +284,20 @@ class Hub {
     return work;
   }
   allThreads() { return this.state.allThreads(); }
+  pollingThreads() { return this.state.pollingThreads(); }
+  pollingThread(id) { return this.state.pollingThread(id); }
   threadSnapshot(id) { return this.state.threadSnapshot(id); }
+  async migrateListSnapshot(snapshot) {
+    const id = snapshot.id;
+    if (snapshot.provider || !snapshot.cli || !snapshot.sessions?.length) return snapshot;
+    const provider = require('./providers.js').providerOf(snapshot.cli);
+    const persist = () => this.state.withListUpdate(() => this.thread(id));
+    if (this.isThreadLocked(id)) {
+      this.scheduleBackground(`migrate:${id}`, id, persist);
+      return { ...snapshot, provider };
+    }
+    return this.withThread(id, persist);
+  }
   async readSnapshot(id, { locked = true } = {}) {
     const thread = await this.threadSnapshot(id);
     if (!thread.provider && thread.cli && thread.sessions?.length) {

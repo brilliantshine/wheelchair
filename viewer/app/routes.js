@@ -429,7 +429,7 @@ async function newThread(hub, machine) {
     }
   }
   const matching = [];
-  for (const thread of await hub.allThreads()) {
+  for (const thread of await hub.pollingThreads()) {
     const entry = thread.machine === machine ? known : await hub.state.resolveMachine(machines, thread.machine);
     if (!special(thread) && entry === known) matching.push(thread);
   }
@@ -953,7 +953,7 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
 
 
 async function listThreads(hub, lean = true, options = {}) {
-    const rawVisible = await visible(hub, await hub.allThreads());
+    const rawVisible = await visible(hub, lean ? await hub.pollingThreads() : await hub.allThreads());
     const rawById = new Map(rawVisible.map((thread) => [thread.id, thread]));
     const allVisible = rawVisible.filter((thread) => !threadsModule.isUnlinkedPackageStub(thread, rawById));
     const selected = typeof options.include === 'function' ? allVisible.filter(options.include) : allVisible;
@@ -969,12 +969,13 @@ async function listThreads(hub, lean = true, options = {}) {
       machineKeys.set(machine, await projectLead.machineKey(hub, registry, machine) || machine);
     }
     const all = await Promise.all(toRefresh.map(async (thread) => {
-      let current = await hub.readSnapshot(thread.id, { locked: false });
+      let current = thread;
+      if (!current.provider && current.cli && current.sessions?.length) current = await hub.migrateListSnapshot(current);
       const slug = await discoverSlug(current, hub);
       if (slug) {
-        const persisted = await require('./views.js').recordSlug(hub, structuredClone(current), slug);
-        if (persisted) current = await hub.readSnapshot(thread.id, { locked: false });
-        else current = { ...current, slug };
+        const candidate = { id: current.id, worktree: multiRepo.primaryRepo(current).worktree };
+        const result = await require('./views.js').recordSlug(hub, candidate, slug, { returnRecord: true, lean });
+        current = result.persisted ? result.record : { ...current, slug };
       }
       const planStatus = current.slug ? await require('./views.js').currentStatus(hub, current) : null;
       return { ...thread, ...current, _planStatus: planStatus };
@@ -1005,7 +1006,8 @@ async function listThreads(hub, lean = true, options = {}) {
       if (thread.package) thread.package = { title: thread.title, stopped_at: thread.package.stopped_at || null, items: packages.itemStates(thread, byId).map(i => ({ ...i, id: i.item_id, thread: i.thread_id })) };
       const { cards, sent, delivered_ids, context, pinned, archive, queues, sudo_index, uploaded_files, ...summary } = thread;
       const { activeProgress, doneBoundary, progressStage: stageOf } = require('./status.js');
-      const pStage = stageOf(activeProgress(thread, doneBoundary(thread)));
+      const pStage = thread._polling ? thread._polling.progress : stageOf(activeProgress(thread, doneBoundary(thread)));
+      delete summary._polling;
       const progressStage = !summary.slug && pStage && ['building', 'verifying', 'verified'].includes(pStage.key) ? pStage.key : null;
       return { ...summary, status, handed_off: thread.handed_off || null, done_card: status.done, progress_stage: progressStage, sessions: thread.sessions.map(({ name, role, live, ready, turn_ended, created_at }) => ({ name, role, live, ready, turn_ended, created_at })) };
     });

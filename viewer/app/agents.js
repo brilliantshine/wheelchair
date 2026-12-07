@@ -73,6 +73,23 @@ function accountLabels(session, accounts) {
 function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
   const byId = new Map(threads.map(t => [t.id, t]));
   return threads.filter((thread) => !thread.archived || thread.package).sort((a, b) => String(b.user_at || b.created_at || '').localeCompare(String(a.user_at || a.created_at || ''))).flatMap((thread) => {
+    if (thread._polling) {
+      const facts = thread._polling, row = facts.agent && structuredClone(facts.agent);
+      if (!row) return [];
+      row.stage = stages[thread.id] ?? null;
+      row.restart_eligible = Boolean(facts.restartLead?.eligible && !(facts.handoff_op && !hub?.runningHandoffOps?.has(thread.id)));
+      const update = node => {
+        const ids = facts.accounts[node.name] || {};
+        const label = id => accounts.find(a => a.id === id)?.name || REMOVED_ACCOUNT;
+        node.account_name = ids.account ? label(ids.account) : null;
+        node.moved_from = ids.moved_from ? label(ids.moved_from) : null;
+        for (const child of node.children || []) if (facts.accounts[child.name]) update(child);
+      };
+      update(row.session);
+      row.children = row.session.children;
+      if (thread.package) row.package_items = require('./packages.js').itemStates(thread, byId).map(item => { const member = byId.get(item.thread_id); return { item_id: item.item_id, title: item.title, state: item.state, waiting_on: item.waiting_on, thread_id: item.thread_id, lead_name: member?.lead_name || null, stage: item.stage ?? stages[item.thread_id] ?? null, archived: !!member?.archived }; });
+      return [row];
+    }
     const sessions = thread.sessions || [];
     const leads = sessions.filter((s) => s.role === 'lead').sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
     if (!leads.length) return [];
@@ -154,7 +171,7 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
 }
 
 async function agents(hub) {
-  const threads = await require('./assistant.js').visible(hub, await hub.allThreads());
+  const threads = await require('./assistant.js').visible(hub, await hub.pollingThreads());
   const stages = Object.fromEntries(await Promise.all(threads.map(async (thread) => [thread.id, resolveThreadStatus(thread, thread.slug ? await currentStatus(hub, thread) : null).key])));
   const leads = buildAgents(threads, stages, typeof hub.state?.settings === 'function' ? (await require('./settings.js').load(hub)).accounts || [] : [], { hub });
   const registry = await hub.machines();
