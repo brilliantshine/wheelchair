@@ -178,20 +178,24 @@ async function readStatusLocked(hub, thread, { mutable = false } = {}) {
   return fresh || null;
 }
 
-async function currentStatus(hub, snapshot, { list = false } = {}) {
-  const remote = await remotePlan.isRemote(hub, snapshot);
-  const status = await readStatus(snapshot, { isRemote: remote });
-  if (remote || status === snapshot.last_status) return status || null;
-  const id = snapshot.id;
-  // A deferred update keeps only the identity and reacquires current data after locking.
-  const persist = list ? () => hub.state.withListUpdate(async () => {
+function persistListStatus(hub, id) {
+  return hub.state.withListUpdate(async () => {
     const record = await hub.thread(id);
     if (!record.slug) return record.last_status || null;
     const previous = record.last_status;
     const fresh = await readStatusLocked(hub, record, { mutable: true });
     if (record.last_status !== previous) await hub.save(record);
     return fresh;
-  }) : () => readStatusLocked(hub, snapshot);
+  });
+}
+
+async function currentStatus(hub, snapshot, { list = false } = {}) {
+  const remote = await remotePlan.isRemote(hub, snapshot);
+  const status = await readStatus(snapshot, { isRemote: remote });
+  if (remote || status === snapshot.last_status) return status || null;
+  const id = snapshot.id;
+  // A deferred list update keeps only the ID and loads current data after locking.
+  const persist = list ? persistListStatus.bind(null, hub, id) : readStatusLocked.bind(null, hub, snapshot);
   if (hub.isThreadLocked?.(id)) {
     if (hub.scheduleBackground) hub.scheduleBackground(`status:${id}`, id, persist);
     else hub.withThread(id, persist).catch(() => {});
