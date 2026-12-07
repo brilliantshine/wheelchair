@@ -31,11 +31,11 @@ Source: `viewer/pages/thread.js:855`, `viewer/pages/thread.js:862`, `viewer/page
 
 ### What does Send now do?
 
-While a Claude, Codex, or Antigravity lead is busy on a turn, tap **Send now** on a queued message to send it into the running turn at the next step instead of waiting for the turn to end. Other queued messages stay queued until the turn finishes. **Send now** is unavailable while a live lead restart is in progress, until the replacement lead receives its restart context, or when an earlier unresolved delivery already owns the next dispatch. If the intended turn ends before **Send now** is sent, or if the machine cannot confirm a shared turn boundary, the message keeps its priority behind any required restart context (and ahead of automatic `Continue.`) and waits for ordinary delivery once turn completion and usage holds settle.
+While a Claude, Codex, or Antigravity lead is working, tap **Send now** to try sending a queued message during the current turn. Claude can take the message during that turn or queue it for the next one. The other messages keep their place in the queue. **Send now** is unavailable while a live lead restart is in progress, until the replacement lead receives its restart context, or when an earlier unresolved delivery already owns the next dispatch. If the intended turn ends before **Send now** is sent, or if the machine cannot confirm a shared turn boundary, the message keeps its priority behind any required restart context (and ahead of automatic `Continue.`) and waits for ordinary delivery once turn completion and usage holds settle.
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`. To send a browser-terminal draft to an enrolled lead, copy it to chat, clear the terminal draft, and use **Send now** on the queued message. The terminal shows this guidance if you press Enter on a draft. On an older machine or an unenrolled session, terminal input follows the legacy path. Sessions started before the Antigravity setting need a restart to pick it up.
 
-Source: `viewer/app/sessions.js:811-820`, `viewer/app/sessions.js:871-910`, `viewer/app/sessions.js:993-1016`, `viewer/app/sessions.js:1598-1652`, `connectors/agy/machine.js:282`, `machine/lib/lead-terminal.js:1018-1029`, `viewer/pages/term-view.js:5-8`, `viewer/pages/term-view.js:94-100`
+Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:811-820`, `viewer/app/sessions.js:871-910`, `viewer/app/sessions.js:993-1016`, `viewer/app/sessions.js:1598-1652`, `connectors/agy/machine.js:282`, `machine/lib/lead-terminal.js:1018-1029`, `viewer/pages/term-view.js:5-8`, `viewer/pages/term-view.js:94-100`
 
 ### Can I take back a queued message?
 
