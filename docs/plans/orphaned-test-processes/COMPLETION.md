@@ -12,6 +12,9 @@ verified-by:
   - round: 3
     lane: gpt-6.2-sol
     checks: gemini-4-hydrogen
+  - round: 4
+    lane: gpt-6.2-sol
+    checks: gemini-4-hydrogen
 ---
 
 # Stop orphaned test processes
@@ -137,3 +140,12 @@ Four isolated probes covered a suite or detached launcher on Linux with a filter
 The third independent check on `d523e8c1bb391fa47931f84d3f562111685b0c4c` confirmed the previous repairs, including 16 late-child probes and four quick clean exits. It identified a separate filtered-fork gap, a Unix socket path length failure under deep fixture state and three outdated verification pointers. See [REMEDIATION-3.md](REMEDIATION-3.md).
 
 The fork wrapper passes the specific supervision preload and registry through a filtered environment while preserving caller options. Both Linux and forced-`ps` probes confirmed a recorded group before the payload and no live descendant after exit 0. The Stop fixture places its socket in a private short run-dir base with a bounded cleanup command. The starter reran the supervised ownership and Stop subset under a deliberately deep private TMPDIR, with 49 tests passing. The three setup pointers now locate the port, cache and state flags in the shared helper.
+
+
+## Remediation round 4
+
+The verifier checked `e135fcae73efd9a4a677ef41a7ffcf8aeec586b7`. Explicit-argument filtered fork, short socket paths and corrected pointers passed. See [REMEDIATION-4.md](REMEDIATION-4.md) for the remaining native fork cases and fixture failures.
+
+The detached fork keeps native `execArgv` handling, accepts null or omitted argument arrays, and runs the supervision preload before caller preloads. Both fork and spawn share overload detection. The starter repeated 51 supervised ownership checks. Focused proc and forced-`ps` probes confirmed registration and absence of live descendants on return.
+
+A connect-only trace of the deep-TMPDIR verifier Stop test showed no host D-Bus connection after setting both bus addresses to unreachable private paths. The idle-usage fixture now waits for a child's atomic readiness record within a 1.5-second probe budget and checks that status responds before the probe settles. The affected Firefox fixture removes routes before stopping its server. The focused timeout and five Firefox repetitions passed, along with the worker's standalone service, grouped machine and 122-case browser runs.
