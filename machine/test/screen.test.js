@@ -438,7 +438,20 @@ test('openbox starts with isolated click-only config and drives windows', async 
   } finally { f.service.screens.killSession(f.a.name); await f.close(); }
 });
 for (const wmPath of ['missing','wrong']) test(`openbox falls back when config path is ${wmPath}`, async () => {
-  const f = await fixture(); try { await enableWm(f); await f.configure({wmPath}); const start = Date.now(); assert.equal((await f.call('start')).status, 200); assert(Date.now()-start < 7000); assert.equal((await f.call('status')).body.window_manager, null); assert((await f.calls()).some(c => c.name === 'systemctl' && c.args.some(a => /-wm\.scope$/.test(a)))); } finally { f.service.screens.killSession(f.a.name); await f.close(); }
+  const f = await fixture();
+  try {
+    await enableWm(f);
+    await f.configure({ wmPath });
+    const start = Date.now();
+    assert.equal((await f.call('start')).status, 200);
+    // The five-second window manager deadline begins after the fake display tools start.
+    assert(Date.now() - start < 12000, 'screen start must finish after the window manager fallback');
+    assert.equal((await f.call('status')).body.window_manager, null);
+    assert((await f.calls()).some(c => c.name === 'systemctl' && c.args.some(a => /-wm\.scope$/.test(a))));
+  } finally {
+    f.service.screens.killSession(f.a.name);
+    await f.close();
+  }
 });
 test('exited openbox leaves screen running', async () => { const f = await fixture(); try { await enableWm(f); await f.configure({wmExit:true}); assert.equal((await f.call('start')).status,200); assert.equal((await f.call('status')).body.window_manager,null); } finally { f.service.screens.killSession(f.a.name); await f.close(); } });
 test('stopping session during openbox readiness fences the save', async () => { const f = await fixture(); try { await enableWm(f); await f.configure({wmPath:'missing'}); const start = f.call('start'); await waitForCall(f,c=>c.name==='xprop'); f.a.status='stopped'; f.service.screens.killSession(f.a.name); assert.equal((await start).status,409); assert.notEqual(JSON.parse(await fsp.readFile(path.join(f.service.screens.dir(f.a),'state.json'),'utf8')).status,'running'); } finally { await f.close(); } });

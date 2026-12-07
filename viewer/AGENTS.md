@@ -119,8 +119,8 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 ## Tests
 
 ```bash
-node --test viewer/test/*.test.js     # unquoted glob, as the root router explains
-npm --prefix viewer run test:browser  # every spec in Chromium; listed specs also in Firefox
+npm --prefix viewer test              # supervised viewer Node tests; pass `-- <file>` for targeted runs
+npm --prefix viewer run test:browser  # supervised Playwright tests; every spec in Chromium, listed specs also in Firefox
 ```
 
 Every spec runs in Chromium; the specs in `viewer/test/firefox-specs.js` also run in Firefox. A spec testing drawing, touch, pixels or scroll belongs on that list.

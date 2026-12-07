@@ -1202,12 +1202,31 @@ test('HTTP list poll can finish while a large project read is scanning', async (
   const history = Array.from({ length: 25000 }, (_, i) => ({ text: `history ${i} ${'x'.repeat(80)}` }));
   await seed(c, { peer_log: history.map(item => ({ ...item, thread: 'local' })), imported: { history }, handoff_op: { carried: { history } } });
   for (let i = 0; i < 40; i++) await seed(c, { project: `/outside/project-${i}`, sessions: [{ name: `outside-session-${i}`, role: 'lead' }] });
+  const scanController = new AbortController();
   let finished = false;
-  const scan = machinePost(c, '/machine/project-lead', { calling_session: 'project-lead-session', action: 'threads' }).then(r => { finished = true; return r; });
-  await new Promise(resolve => setTimeout(resolve, 20));
-  const poll = await api(c, '/threads?view=list');
-  assert.equal(poll.status, 200); assert.equal(finished, false);
-  assert.equal((await scan).status, 200);
+  let scanError = null;
+  const scan = api(c, '/machine/project-lead', {
+    method: 'POST',
+    secret: c.machine.secret,
+    body: { calling_session: 'project-lead-session', action: 'threads' },
+    signal: scanController.signal,
+    timeoutMs: 120_000,
+  }).then(
+    (r) => { finished = true; return r; },
+    (err) => { scanError = err; return null; },
+  );
+  try {
+    await new Promise(resolve => setTimeout(resolve, 20));
+    const poll = await api(c, '/threads?view=list');
+    assert.equal(poll.status, 200); assert.equal(finished, false);
+    if (scanError) throw scanError;
+    const scanResult = await scan;
+    if (scanError) throw scanError;
+    assert.equal(scanResult.status, 200);
+  } finally {
+    if (!finished && !scanError) scanController.abort(new Error('test teardown'));
+    await scan;
+  }
 });
 
 test('read-only existing lead discovery uses exact project identity and current eligibility', async () => {

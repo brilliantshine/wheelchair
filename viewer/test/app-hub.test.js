@@ -23,6 +23,19 @@ async function withContext(work, options = {}) {
   }
 }
 
+async function createThread(context, input = {}) {
+  const balancing = await api(context, '/settings/balancing', { method: 'PUT', body: { lead_order: [input.cli === 'claude' ? 'claude' : 'gpt'] } });
+  assert.equal(balancing.status, 200, `PUT /settings/balancing failed (${balancing.status}): ${JSON.stringify(balancing.body)}`);
+  const result = await api(context, '/threads', {
+    method: 'POST',
+    body: { project: '/tmp/project', cli: 'codex', ...input },
+  });
+  assert.equal(result.status, 201, `POST /threads failed (${result.status}): ${JSON.stringify(result.body)}`);
+  assert.ok(result.body?.id && Array.isArray(result.body.sessions) && result.body.sessions.length > 0,
+    `POST /threads returned incomplete thread (${result.status}): id=${result.body?.id}, sessions=${Array.isArray(result.body?.sessions) ? result.body.sessions.length : typeof result.body?.sessions}`);
+  return result.body;
+}
+
 test('accepts a valid card for its own lead', async () => {
   await withContext(async (context) => {
     const made = await thread(context);
@@ -186,8 +199,12 @@ test('keeps initialized hub state on disk across a new Hub instance', async () =
     assert.ok(await fs.readFile(path.join(context.state, 'machines.json'), 'utf8'));
     assert.equal(await fs.readFile(path.join(context.state, 'projects.json'), 'utf8'), '[\n  "/tmp/project"\n]\n');
     const restarted = new Hub({ stateDir: context.state });
-    await restarted.init();
-    assert.equal((await restarted.thread(made.id)).id, made.id);
+    try {
+      await restarted.init();
+      assert.equal((await restarted.thread(made.id)).id, made.id);
+    } finally {
+      await restarted.close();
+    }
   });
 });
 
@@ -689,21 +706,23 @@ test('starts a replacement lead after the old lead ends', async () => {
     context.machine.sessions.get(oldLead.name).running = false;
     const hub = new Hub({ stateDir: context.state });
     await hub.init();
-    await hub.pollDead();
-    const restarted = await api(context, `/threads/${made.id}/restart`, { method: 'POST', body: {} });
-    assert.equal(restarted.status, 201);
-    assert.notEqual(restarted.body.name, oldLead.name);
-    // The replacement works in the thread's existing worktree and branch, not a new one.
-    const started = context.machine.sessions.get(restarted.body.name);
-    assert.equal(started.worktree, `/tmp/${oldLead.name}`);
-    assert.equal(started.branch, `wc/${made.id}`);
-    const after = await hub.thread(made.id);
-    assert.equal(after.lead_name, made.lead_name);
-    assert.ok(after.cards.filter((item) => item.title === 'Sessions ended').every((item) => item.answered));
-    // The queued message moves once; the old lead keeps no copy.
-    const lead = after.sessions.find((item) => item.name === restarted.body.name);
-    assert.equal(lead.queue.filter((item) => item.text === 'Queued before death.').length, 1);
-    assert.equal(after.sessions.find((item) => item.name === oldLead.name).queue.length, 0);
+    try {
+      await hub.pollDead();
+      const restarted = await api(context, `/threads/${made.id}/restart`, { method: 'POST', body: {} });
+      assert.equal(restarted.status, 201);
+      assert.notEqual(restarted.body.name, oldLead.name);
+      // The replacement works in the thread's existing worktree and branch, not a new one.
+      const started = context.machine.sessions.get(restarted.body.name);
+      assert.equal(started.worktree, `/tmp/${oldLead.name}`);
+      assert.equal(started.branch, `wc/${made.id}`);
+      const after = await hub.thread(made.id);
+      assert.equal(after.lead_name, made.lead_name);
+      assert.ok(after.cards.filter((item) => item.title === 'Sessions ended').every((item) => item.answered));
+      // The queued message moves once; the old lead keeps no copy.
+      const lead = after.sessions.find((item) => item.name === restarted.body.name);
+      assert.equal(lead.queue.filter((item) => item.text === 'Queued before death.').length, 1);
+      assert.equal(after.sessions.find((item) => item.name === oldLead.name).queue.length, 0);
+    } finally { await hub.close(); }
   });
 });
 
@@ -722,11 +741,13 @@ test('puts restart context ahead of transferred queued messages', async () => {
     context.machine.sessions.get(oldLead.name).running = false;
     const hub = new Hub({ stateDir: context.state });
     await hub.init();
-    await hub.pollDead();
-    const restarted = await api(context, `/threads/${made.id}/restart`, { method: 'POST', body: {} });
-    await event(context, made.id, restarted.body.name, 'turn-ended');
-    const submits = context.machine.sessions.get(restarted.body.name).submits;
-    assert.match(submits[0], /^\[wc:context restart]/);
+    try {
+      await hub.pollDead();
+      const restarted = await api(context, `/threads/${made.id}/restart`, { method: 'POST', body: {} });
+      await event(context, made.id, restarted.body.name, 'turn-ended');
+      const submits = context.machine.sessions.get(restarted.body.name).submits;
+      assert.match(submits[0], /^\[wc:context restart]/);
+    } finally { await hub.close(); }
   });
 });
 
@@ -738,9 +759,11 @@ test('reports a dead worker to its starter', async () => {
     context.machine.sessions.get(sublead.name).running = false;
     const hub = new Hub({ stateDir: context.state });
     await hub.init();
-    await hub.pollDead();
-    await event(context, made.id, lead.name, 'turn-ended');
-    assert.match(context.machine.sessions.get(lead.name).submits[0], /session .* ended/);
+    try {
+      await hub.pollDead();
+      await event(context, made.id, lead.name, 'turn-ended');
+      assert.match(context.machine.sessions.get(lead.name).submits[0], /session .* ended/);
+    } finally { await hub.close(); }
   });
 });
 
@@ -750,9 +773,11 @@ test('raises Sessions ended when the lead dies', async () => {
     context.machine.sessions.get(made.sessions[0].name).running = false;
     const hub = new Hub({ stateDir: context.state });
     await hub.init();
-    await hub.pollDead();
-    const chat = await api(context, `/threads/${made.id}/chat`);
-    assert.equal(chat.body.cards.find((item) => item.title === 'Sessions ended').reason, 'sessions_ended');
+    try {
+      await hub.pollDead();
+      const chat = await api(context, `/threads/${made.id}/chat`);
+      assert.equal(chat.body.cards.find((item) => item.title === 'Sessions ended').reason, 'sessions_ended');
+    } finally { await hub.close(); }
   });
 });
 
@@ -843,11 +868,12 @@ test('opens a waiting stub after the 10-minute check finds its parent merged', a
     await fs.writeFile(stubFile, `${JSON.stringify(stubState)}\n`);
     const previousPath = process.env.PATH;
     process.env.PATH = `${bin}:${previousPath}`;
+    const hub = new Hub({ stateDir: context.state });
     try {
-      const hub = new Hub({ stateDir: context.state });
       await hub.init();
       await hub.pollWaiting();
     } finally {
+      await hub.close();
       process.env.PATH = previousPath;
     }
     const stored = JSON.parse(
@@ -1148,11 +1174,13 @@ test('a verifier report from its transcript reaches the lead as its result', asy
     await event(context, made.id, verifier.name, 'turn-ended');
     const hub = new Hub({ stateDir: context.state });
     await hub.init();
-    const after = await hub.thread(made.id);
-    const result = after.cards.find((item) => item.kind === 'result');
-    assert.equal(result.commit, 'cbd916f');
-    assert.equal(result.session, verifier.name);
-    assert.deepEqual(context.machine.sessions.get(lead.name).submits.at(-1), `[wc:from ${verifier.name}] result: COMMIT: cbd916f\nVERDICT: PASS`);
+    try {
+      const after = await hub.thread(made.id);
+      const result = after.cards.find((item) => item.kind === 'result');
+      assert.equal(result.commit, 'cbd916f');
+      assert.equal(result.session, verifier.name);
+      assert.deepEqual(context.machine.sessions.get(lead.name).submits.at(-1), `[wc:from ${verifier.name}] result: COMMIT: cbd916f\nVERDICT: PASS`);
+    } finally { await hub.close(); }
   });
 });
 
@@ -1164,9 +1192,11 @@ test('a Codex verifier report comes from the notify payload when present, once',
     await event(context, made.id, verifier.name, 'turn-ended', { 'last-assistant-message': 'later chatter' });
     const hub = new Hub({ stateDir: context.state });
     await hub.init();
-    const results = (await hub.thread(made.id)).cards.filter((item) => item.kind === 'result');
-    assert.equal(results.length, 1);
-    assert.match(results[0].summary, /VERDICT: FAIL/);
+    try {
+      const results = (await hub.thread(made.id)).cards.filter((item) => item.kind === 'result');
+      assert.equal(results.length, 1);
+      assert.match(results[0].summary, /VERDICT: FAIL/);
+    } finally { await hub.close(); }
   });
 });
 
@@ -1579,14 +1609,16 @@ test('restart context includes the latest twenty the user and card messages', as
     context.machine.sessions.get(oldLead.name).running = false;
     const hub = new Hub({ stateDir: context.state });
     await hub.init();
-    await hub.pollDead();
-    const restarted = await api(context, `/threads/${made.id}/restart`, { method: 'POST', body: {} });
-    const after = await hub.thread(made.id);
-    const replacement = after.sessions.find((session) => session.name === restarted.body.name);
-    const contextMessage = replacement.queue.find((message) => message.source === 'context');
-    const state = JSON.parse(contextMessage.text.replace(/^\[wc:context restart] Thread state:\n/, ''));
-    const expected = before.sent.filter((message) => ['user', 'card'].includes(message.source)).slice(-20).map((message) => ({ ...message, source: message.source === 'user' ? 'user' : message.source }));
-    assert.deepEqual(state.recent_messages, expected);
+    try {
+      await hub.pollDead();
+      const restarted = await api(context, `/threads/${made.id}/restart`, { method: 'POST', body: {} });
+      const after = await hub.thread(made.id);
+      const replacement = after.sessions.find((session) => session.name === restarted.body.name);
+      const contextMessage = replacement.queue.find((message) => message.source === 'context');
+      const state = JSON.parse(contextMessage.text.replace(/^\[wc:context restart] Thread state:\n/, ''));
+      const expected = before.sent.filter((message) => ['user', 'card'].includes(message.source)).slice(-20).map((message) => ({ ...message, source: message.source === 'user' ? 'user' : message.source }));
+      assert.deepEqual(state.recent_messages, expected);
+    } finally { await hub.close(); }
   });
 });
 
@@ -1727,10 +1759,12 @@ test('registers a diagram plan before persisting its card', async () => {
       observed = { plan, thread: await hub.thread(made.id) };
     } });
     await hub.init();
-    await hub.acceptCard({ thread_id: made.id, session: made.sessions[0].name, kind: 'diagram', plan: 'demo', graph: 'flow', title: 'Flow' });
-    assert.equal(observed.plan, '/tmp/diagram-worktree/docs/plans/demo');
-    assert.equal(observed.thread.cards.some((card) => card.kind === 'diagram'), false);
-    assert.equal((await hub.thread(made.id)).cards.some((card) => card.kind === 'diagram'), true);
+    try {
+      await hub.acceptCard({ thread_id: made.id, session: made.sessions[0].name, kind: 'diagram', plan: 'demo', graph: 'flow', title: 'Flow' });
+      assert.equal(observed.plan, '/tmp/diagram-worktree/docs/plans/demo');
+      assert.equal(observed.thread.cards.some((card) => card.kind === 'diagram'), false);
+      assert.equal((await hub.thread(made.id)).cards.some((card) => card.kind === 'diagram'), true);
+    } finally { await hub.close(); }
   });
 });
 
@@ -2111,9 +2145,11 @@ test('hub startup backfills existing unnamed leads with distinct names', async (
     }
     const hub = new Hub({ stateDir: context.state });
     await hub.init();
-    const names = [(await hub.thread(first.id)).lead_name, (await hub.thread(second.id)).lead_name];
-    for (const name of names) assert.ok(GREEK.includes(name), name);
-    assert.notEqual(names[0], names[1]);
+    try {
+      const names = [(await hub.thread(first.id)).lead_name, (await hub.thread(second.id)).lead_name];
+      for (const name of names) assert.ok(GREEK.includes(name), name);
+      assert.notEqual(names[0], names[1]);
+    } finally { await hub.close(); }
   });
 });
 
@@ -2129,12 +2165,14 @@ test('diagram formats and lead-only image cards validate and persist', async () 
     const made = await thread(context); const graphs = [];
     const hub = new Hub({ stateDir: context.state, registerPlan: async () => {}, registerGraph: async (graph) => graphs.push(graph) });
     await hub.init();
-    for (const format of ['form', 'html']) await hub.acceptCard({ thread_id: made.id, session: made.sessions[0].name, kind: 'diagram', ...diagram, format });
-    assert.deepEqual(graphs, []);
-    await hub.acceptCard({ thread_id: made.id, session: made.sessions[0].name, kind: 'image', path: '/uploads/1-a.png', title: 'Image' });
-    const saved = await hub.thread(made.id);
-    assert.equal(saved.cards.find((item) => item.kind === 'image').file, '1-a.png');
-    assert.deepEqual(saved.cards.filter((item) => item.kind === 'diagram').map((item) => item.format), ['form', 'html']);
+    try {
+      for (const format of ['form', 'html']) await hub.acceptCard({ thread_id: made.id, session: made.sessions[0].name, kind: 'diagram', ...diagram, format });
+      assert.deepEqual(graphs, []);
+      await hub.acceptCard({ thread_id: made.id, session: made.sessions[0].name, kind: 'image', path: '/uploads/1-a.png', title: 'Image' });
+      const saved = await hub.thread(made.id);
+      assert.equal(saved.cards.find((item) => item.kind === 'image').file, '1-a.png');
+      assert.deepEqual(saved.cards.filter((item) => item.kind === 'diagram').map((item) => item.format), ['form', 'html']);
+    } finally { await hub.close(); }
   });
 });
 
@@ -2380,13 +2418,16 @@ test('restart context preserves stub summary and all card kinds', async () => {
     const b = (await card(context, made.id, oldLead.name, { kind: 'deferred', mode: 'two-part', bullets: [] })).body;
     const hub = new Hub({ stateDir: context.state });
     context.machine.sessions.get(oldLead.name).running = false;
-    await hub.init(); await hub.pollDead();
-    const restarted = await api(context, `/threads/${made.id}/restart`, { method: 'POST', body: {} });
-    const after = await hub.thread(made.id);
-    const message = after.sessions.find((s) => s.name === restarted.body.name).queue.find((m) => m.source === 'context').text;
-    const state = JSON.parse(message.replace(/^\[wc:context restart] Thread state:\n/, ''));
-    assert.equal(state.stub_summary, 'Summary only'); assert.equal(state.card_kinds[a.id], 'deferred'); assert.equal(state.card_kinds[b.id], 'deferred');
-    assert.doesNotMatch(message, /commits|cherry-pick/i);
+    await hub.init();
+    try {
+      await hub.pollDead();
+      const restarted = await api(context, `/threads/${made.id}/restart`, { method: 'POST', body: {} });
+      const after = await hub.thread(made.id);
+      const message = after.sessions.find((s) => s.name === restarted.body.name).queue.find((m) => m.source === 'context').text;
+      const state = JSON.parse(message.replace(/^\[wc:context restart] Thread state:\n/, ''));
+      assert.equal(state.stub_summary, 'Summary only'); assert.equal(state.card_kinds[a.id], 'deferred'); assert.equal(state.card_kinds[b.id], 'deferred');
+      assert.doesNotMatch(message, /commits|cherry-pick/i);
+    } finally { await hub.close(); }
   });
 });
 
@@ -2498,7 +2539,7 @@ test('researcher lifecycle, shared workspace and transcript report', async () =>
 test('stopped lead reports route to current lead while stopped sub-lead routes only researcher', async () => {
   for (const starterRole of ['lead', 'sub-lead']) for (const role of ['researcher', 'reviewer', 'verifier']) {
     await withContext(async context => {
-      const made = await thread(context);
+      const made = await createThread(context);
       const lead = made.sessions[0];
       const live = starterRole === 'lead' ? lead : await startSublead(context, made, lead, 'replacement-sub');
       const starter = role === 'reviewer' ? lead : live;
@@ -2602,7 +2643,7 @@ test('verification on remote thread uses cached status instead of local plan', a
 
 test('shownPins hides stale progress and keeps newer progress on merged threads', async () => {
   await withContext(async context => {
-    const made = await thread(context), file = path.join(context.state, 'threads', `${made.id}.json`);
+    const made = await createThread(context), file = path.join(context.state, 'threads', `${made.id}.json`);
     const t = JSON.parse(await fs.readFile(file, 'utf8'));
     const stale = { kind: 'progress', id: 'stale', stage: 'build', created_at: '2026-01-01' };
     const newer = { ...stale, id: 'newer', created_at: '2026-01-04' };
