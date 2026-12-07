@@ -21,6 +21,7 @@ async function fixture(t) {
   const makeService = () => {
     const service = new MachineService({ stateDir: root, pasteSettleMs: 0, submitVerifyTimeoutMs: 0 });
     service.log = () => {};
+    service.config = {};
     service.pane = () => '› Ask Codex to do anything\n';
     service.tmux = () => { throw new Error('unexpected paste'); };
     return service;
@@ -62,8 +63,8 @@ test('duplicate raw Stop after preparation and restart reuses original identity 
   const [original] = f.events();
   assert.ok(original.delivery_id);
   assert.equal(original.provider_turn_id, 'turn-a');
-  assert.deepEqual(original.reading, reading);
-  assert.equal(original.answer, 'original final');
+  assert.deepEqual(original.reading, { ...reading, account: 'codex-default' });
+  assert.equal(original.verified_answer, 'original final');
   const restarted = f.restart();
   f.terminal.set('turn-a', f.evidence('thread-a', 'turn-a', { answer: 'later text', reading: { ...reading, five_hour: { ...reading.five_hour, used: 99 } } }));
   await f.raw('wc-a', 'thread-a', 'turn-a', { last_assistant_message: 'different provisional' });
@@ -75,8 +76,9 @@ test('non-success receipt lookup and same-ID retry recover acceptance without an
   const f = await fixture(t);
   const session = f.service.sessions['wc-a'];
   session.accepted_submits = { receipt: { id: 'receipt', state: 'running', accepted: false, generation: 'gen-a' } };
-  session.protected_submit = { id: 'receipt', state: 'running' };
-  session.protected_submits = { receipt: { id: 'receipt', state: 'running' } };
+  session.source_transcript = path.join(f.service.stateDir, 'thread-a.jsonl');
+  session.protected_submit = { id: 'receipt', state: 'running', pane_generation: 1, turn_id: 'turn-a', thread_id: 'thread-a', transcript_path: session.source_transcript };
+  session.protected_submits = { receipt: { ...session.protected_submit } };
   session.managed_turn = { generation: 'gen-a', submit_id: 'receipt', in_flight: true, scan: { turn_id: 'turn-a' } };
   adapter.submissionOutcome = async () => ({ id: 'receipt', state: 'aborted', consumed: true, turn_id: 'turn-a' });
   await f.service.persistSessions();
@@ -86,12 +88,13 @@ test('non-success receipt lookup and same-ID retry recover acceptance without an
   const [completion] = f.events();
   assert.equal(completion.provider_turn_id, 'turn-a');
   await f.service.drainSpool('events');
-  await f.service.getSubmissionStatus('wc-a', 'receipt');
+  assert.deepEqual(await f.service.getSubmissionStatus('wc-a', 'receipt'), { submission: { id: 'receipt', state: 'running' } });
   assert.equal(session.accepted_submits.receipt.accepted, true);
   assert.equal(session.managed_turn.generation, 'gen-a');
   assert.equal(session.managed_turn.genuine_ended, undefined);
   const retry = await f.service.managedSubmit('wc-a', { submit_id: 'receipt', text: 'original message' });
   assert.equal(retry.duplicate, true);
   assert.equal(retry.generation, 'gen-a');
+  assert.equal(retry.submission.state, 'running');
   assert.deepEqual(f.events(), [completion]);
 });
