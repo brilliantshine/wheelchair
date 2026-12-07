@@ -814,6 +814,9 @@ flowchart TD
 | R4-B | tricky — Preserve legacy completion through a foreign enrolled receipt event | viewer/app/sessions.js matcher and Archive fixture | Standard / gpt-6.1-terra | wc-270b86cb6061-worker-35 | zero Archive cleanup from foreign completion, one from the applicable legacy completion | done |
 | R4-C | tricky — Release accepted legacy completion on confirmed original stop | Hub stop and reconciliation helpers, project-lead and live restart | Standard / gpt-6.1-terra, high effort after fixture gate | wc-270b86cb6061-worker-38 | original stopped confirmation and both project lead replacement regressions | done |
 | R4-D | tricky — Verify Codex step flush and completion while relay is blocked | viewer/test/app-codex-missed-turn-end.test.js and exact production evidence if required | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-37 | repeat isolated case 3, full real-service suite and bridge if needed | done |
+| R5-A | tricky — Confirm the original pane actually stopped | Hub legacy receipt stop admission, machine stop if needed | Standard / gpt-6.1-terra | wc-270b86cb6061-worker-39 | real failed kill, exact live listing, no Archive effects | in_progress |
+| R5-B | tricky — Preserve ambiguity after an old Antigravity buffer error | legacy classifier and compatibility fixtures | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-40 | real comparison machine reports late buffer error and one paste/Enter | in_progress |
+| R5-C | tricky — Release proven unsent legacy input after a confirmed stop | legacy stop helper and replacement tests | Standard / gpt-6.1-terra | wc-270b86cb6061-worker-41 | original identity migrates after definite pre-effect refusal and confirmed stop | in_progress |
 
 ## Log
 
@@ -926,3 +929,4 @@ flowchart TD
 - 2026-12-06 — R4-C accepted (band: self) at `1eef5b9ab` with `6cc33e3ad`. All 130 project-lead and live-restart tests passed independently. The auto-group fixture uses actual machine stop and persisted confirmation. The existing poll-dead path proves replacement posts context and user messages.
 - 2026-12-06 — Choice: R4-C, confirmed stop: retire only the accepted legacy hold after positive stop or fresh machine listing with durable ended state. Keep unresolved queued reservations and enrolled evidence.
 - 2026-12-06 — R4-D accepted (band: self) at `fc9b365dc`. An early fixture lock blocked its own reviewer relay until the Hub recovery call timed out. Reordering the fixture keeps positive step and completion preparation under the intended still-held lock, with five worker isolated runs, three independent repeats, and the worker full 14-case file passing.
+- 2026-12-06 — GPT and Gemini checked `16f36d854`. Gemini passed. GPT found the three distinct legacy proof gaps recorded in REMEDIATION-5.md. An apparent rare path that repeats a physical delivery is must-fix.
