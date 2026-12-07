@@ -554,11 +554,27 @@ test('negative cases: unverified source, ordinary Stop without terminal evidence
   const ev = readSpool(state)[0].data;
   assert.equal(ev.source_evidence.reading, undefined);
 
-  // Ordinary Stop with stop_hook_active=false and empty pane (no terminal row/successor/idle) stays pending.
+  // Ordinary Stop with stop_hook_active=false and immediately idle-looking pane (even with stop_hook_summary) stays pending without durable stable_idle_turn_id or terminal turn marker.
+  const idlePane = '❯ \n────────────────\nauto mode on';
   const session = { name: 'wc-neg', cli: 'claude', account: 'acct-primary', account_dir: cfgDir, cli_session_id: 'cli-neg', source_transcript: transcript, pane_generation: 3 };
-  const cPending = await claude.leadInputCompletion(session, ev, { turn_id: 'u-1' }, '');
-  assert.equal(cPending.disposition, 'pending');
-  assert.equal(cPending.reason, 'awaiting_terminal_evidence');
+  const cPendingEmpty = await claude.leadInputCompletion(session, ev, { turn_id: 'u-1' }, '');
+  assert.equal(cPendingEmpty.disposition, 'pending');
+  assert.equal(cPendingEmpty.reason, 'awaiting_terminal_evidence');
+
+  fs.appendFileSync(transcript, JSON.stringify({ type: 'system', subtype: 'stop_hook_summary' }) + '\n');
+  const cPendingIdlePane = await claude.leadInputCompletion(session, ev, { turn_id: 'u-1' }, idlePane);
+  assert.equal(cPendingIdlePane.disposition, 'pending');
+  assert.equal(cPendingIdlePane.reason, 'awaiting_terminal_evidence');
+
+  // Durable candidate-specific stable_idle_turn_id from machine settles when no continuation occurred.
+  const cDurableIdle = await claude.leadInputCompletion(session, ev, { turn_id: 'u-1', stable_idle_turn_id: 'u-1' }, idlePane);
+  assert.equal(cDurableIdle.disposition, 'terminal');
+  assert.equal(cDurableIdle.turn_id, 'u-1');
+
+  // Same-run continuation invalidates stable_idle_turn_id and retires as continued.
+  fs.appendFileSync(transcript, JSON.stringify({ type: 'assistant', message: { id: 'a-cont', content: [{ type: 'text', text: 'continued' }] } }) + '\n');
+  const cContAfterIdle = await claude.leadInputCompletion(session, ev, { turn_id: 'u-1', stable_idle_turn_id: 'u-1' }, idlePane);
+  assert.equal(cContAfterIdle.disposition, 'continued');
 
   // Replaced transcript (new file / new inode) stays pending.
   const replaced = path.join(projDir, 'cli-neg-replaced.jsonl');

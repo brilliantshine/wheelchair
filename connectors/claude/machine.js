@@ -692,10 +692,9 @@ module.exports = {
       const origHumanIdx = beforeRows.lastIndexOf(origHuman);
       const sameRunBefore = origHumanIdx >= 0 ? beforeRows.slice(origHumanIdx + 1) : [];
       const hasSystemTerminal = [...sameRunBefore, ...sameRunAfter].some(
-        r => r.row?.type === 'system' && ['stop_hook_summary', 'turn_duration', 'interrupted'].includes(r.row.subtype)
+        r => r.row?.type === 'system' && ['turn_duration', 'interrupted'].includes(r.row.subtype)
       );
-      const obs = typeof pane === 'string' && pane.trim() ? module.exports.observeTerminalState(session, pane) : null;
-      const verifiedStableIdle = Boolean(obs?.composer?.idle_footer && !obs?.run?.active);
+      const verifiedStableIdle = Boolean(state?.stable_idle_turn_id && state.stable_idle_turn_id === origTurnId);
       if (hasSystemTerminal || successorHuman !== null || verifiedStableIdle || event.synthetic === true) {
         return {
           turn_id: origTurnId,
