@@ -318,3 +318,184 @@ test('the compact list keeps original user text and drops private follow-through
   assert.deepEqual(projection.taken_back.map((entry) => entry.text), ['Taken']);
   assert.doesNotMatch(JSON.stringify(projection), /wcft-|follow_through|follow_publication|follow_id/);
 });
+
+async function eventually(read, timeout = 8000) {
+  const end = Date.now() + timeout;
+  let value = await read();
+  while (!value && Date.now() < end) {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    value = await read();
+  }
+  assert.ok(value, 'timed out waiting for condition');
+  return value;
+}
+
+// A real hub server with a fake machine; the second Hub only reads and notices a dead lead.
+async function liveLead(t) {
+  const helpers = require('./helpers/app.js');
+  const { Hub } = require('../app/hub.js');
+  const { classify } = require('../../machine/lib/steps');
+  const context = await helpers.setup({ env: { WHEELCHAIR_QUIET_GRACE_MS: '60000', WHEELCHAIR_QUEUE_RETRY_MS: '25' } });
+  const hub = new Hub({ stateDir: context.state });
+  t.after(async () => { await hub.close(); await helpers.close(context); });
+  const made = await helpers.thread(context);
+  const f = { context, hub, id: made.id, lead: made.sessions[0].name };
+  const api = (route, options) => helpers.api(context, route, options);
+  f.api = api;
+  f.read = () => hub.thread(f.id);
+  f.submits = (name = f.lead) => context.machine.sessions.get(name)?.raw_submits || [];
+  f.end = (extra, name = f.lead) => helpers.event(context, f.id, name, 'turn-ended', extra);
+  f.post = (value, name = f.lead) => helpers.card(context, f.id, name, value);
+  f.say = (text) => api(`/threads/${f.id}/messages`, { method: 'POST', body: { text } });
+  f.sent = (marker, name = f.lead) => eventually(() => f.submits(name).find((item) => item.includes(marker)));
+  // The step a machine would relay for this command.
+  let steps = 0;
+  f.run = (command, name = f.lead) => helpers.event(context, f.id, name, 'step', {
+    phase: 'start', step: { id: `step-${++steps}`, ...classify('claude', 'Bash', { command }), started_at: new Date().toISOString() },
+  });
+  // Every public route that carries the thread, with the full list narrowed to this thread.
+  f.views = async () => {
+    const views = {};
+    for (const [key, route] of [['full', '/threads'], ['list', '/threads?view=list'], ['agents', '/agents'], ['chat', `/threads/${f.id}/chat`]]) {
+      const result = await api(route);
+      assert.equal(result.status, 200, route);
+      views[key] = result.body;
+    }
+    views.thread = views.full.threads.find((item) => item.id === f.id);
+    views.text = JSON.stringify([views.full, views.list, views.agents, views.chat]);
+    return views;
+  };
+  return f;
+}
+
+test('real HTTP: a private lead turn keeps its activity private through Send now and a limit refill', async (t) => {
+  const f = await liveLead(t);
+  await f.say('Check the totals');
+  await f.end();
+  await f.sent('Check the totals');
+  await f.run('echo public-before');
+  const worktree = '/home/someone/.local/state/wheelchair/worktrees/wheelchair/wc-0123456789ab-w1';
+  await f.run(`node ${worktree}/viewer/app/card.js disposition /tmp/outcome.json`);
+  let view = await f.views();
+  assert.match(view.text, /public-before/);
+  assert.doesNotMatch(view.text, /card\.js|App bookkeeping|private_spans/);
+  const lead = () => view.thread.sessions.find((item) => item.name === f.lead);
+  assert.deepEqual(lead().steps.map((step) => step.label), ['Ran echo public-before']);
+  assert.equal((await f.read()).sessions[0].step_counts.shell, 1);
+
+  // An app notice is a private input.
+  await f.api(`/threads/${f.id}/verification`, { method: 'PUT', body: { verification: 'quick' } });
+  await f.end();
+  await f.sent('Verification level changed');
+  await f.run('echo secret-first');
+  await f.say('How is it going?');
+  const queued = (await f.read()).sessions[0].queue.find((item) => item.source === 'user');
+  assert.equal((await f.api(`/threads/${f.id}/send-now`, { method: 'POST', body: { at: queued.at } })).status, 202);
+  await f.sent('How is it going?');
+  await f.run('echo secret-after-send-now');
+  view = await f.views();
+  assert.doesNotMatch(view.text, /secret-/);
+  assert.match(view.text, /public-before/);
+
+  await f.end({ reading: { limited_until: new Date(Date.now() - 1000).toISOString() } });
+  await f.sent('Continue.');
+  await f.run('echo secret-after-refill');
+  view = await f.views();
+  assert.doesNotMatch(view.text, /secret-/);
+  assert.equal((await f.read()).sessions[0].step_counts.shell, 1);
+
+  await f.end();
+  await f.say('Now the next thing');
+  await f.sent('Now the next thing');
+  await f.run('echo public-after');
+  view = await f.views();
+  assert.deepEqual(lead().steps.map((step) => step.label), ['Ran echo public-before', 'Ran echo public-after']);
+  assert.match(JSON.stringify(view.agents), /public-after/);
+});
+
+test('real HTTP: restart context stays private while held and after it is sent', async (t) => {
+  const f = await liveLead(t);
+  await f.say('Rename the page');
+  await f.end();
+  const text = await f.sent('Rename the page');
+  const receipt = { id: /\nid: (\S+)/.exec(text)[1], proof: /\nproof: (\S+)/.exec(text)[1] };
+  assert.equal((await f.post({ kind: 'disposition', ...receipt, outcome: 'working' })).status, 202);
+  f.context.machine.sessions.get(f.lead).running = false;
+  await f.hub.init();
+  await f.hub.pollDead();
+  f.context.machine.submitOk = false;
+  const next = (await f.api(`/threads/${f.id}/restart`, { method: 'POST', body: {} })).body.name;
+  const replacement = async () => (await f.read()).sessions.find((item) => item.name === next);
+  const held = await eventually(async () => (await replacement())?.queue.find((item) => item.source === 'context'));
+  assert.match(held.text, /follow_through[\s\S]*automatic_attempts_left/);
+  const PRIVATE = /follow_through|automatic_attempts_left|unfinished|stub_history|recent_messages|follow_id|card_kinds|wcft-/;
+  const marker = '[wc:context restart]';
+
+  let view = await f.views();
+  assert.doesNotMatch(view.text, PRIVATE);
+  assert.ok(!view.text.includes(receipt.id));
+  assert.deepEqual(view.thread.queues[next].map((item) => item.text), [marker]);
+  assert.deepEqual(view.thread.sessions.find((item) => item.name === next).queue.map((item) => item.text), [marker]);
+  assert.deepEqual(view.chat.thread.queues[next].map((item) => item.text), [marker]);
+
+  f.context.machine.submitOk = true;
+  await f.end(undefined, next);
+  await eventually(async () => (await f.read()).sent.find((item) => item.source === 'context'));
+  view = await f.views();
+  assert.doesNotMatch(view.text, PRIVATE);
+  assert.ok(!view.text.includes(receipt.id));
+  for (const sent of [view.thread.sent, view.chat.thread.sent]) {
+    assert.deepEqual(sent.map((item) => item.text), ['Rename the page', marker]);
+  }
+  const file = buildHandoffFile(await f.read(), { head: 'a'.repeat(40), stage: 'approved', repository: 'github.com/owner/repo' });
+  assert.doesNotMatch(JSON.stringify(file), PRIVATE);
+  assert.ok(file.history.some((item) => item.text === 'Rename the page'));
+});
+
+test('a restart or import context publishes only the facts that name it', () => {
+  const state = { thread: 't', title: 'Personal assistant', assistant: true };
+  const plain = { source: 'context', text: `[wc:context restart] Thread state:\n${JSON.stringify(state)}` };
+  assert.equal(pub.publicContext(plain).text, plain.text);
+  const imported = { source: 'context', text: `[wc:context import] Thread state:\n${JSON.stringify({ slug: 's', follow_through: { unfinished: [] }, by: 'assistant' })}\nPart of package P` };
+  assert.equal(pub.publicContext(imported).text, '[wc:context import] Thread state:\n{"by":"assistant"}');
+  const typed = { source: 'user', text: '[wc:context restart] I typed this' };
+  assert.equal(pub.publicContext(typed), typed);
+  // The queue projections are safe without the HTTP serializer.
+  const { publicQueues, publicSession } = require('../app/sessions.js');
+  assert.equal(publicQueues({ lead: [imported] }).lead[0].text, '[wc:context import] Thread state:\n{"by":"assistant"}');
+  assert.equal(publicSession({ queue: [imported] }).queue[0].text.includes('follow_through'), false);
+});
+
+test('private visibility covers late steps and an account switch continuation', async () => {
+  const sessions = require('../app/sessions.js');
+  const { Hub } = require('../app/hub.js');
+  const { makeDir } = require('./helpers/server.js');
+  const hub = new Hub({ stateDir: await makeDir('app-follow-steps-') });
+  await hub.state.init();
+  hub.call = async () => ({ ok: true });
+  await hub.save({
+    id: 'steps', machine: 'hub', project: '/tmp/project', cli: 'claude', provider: 'claude', title: 'Steps', cards: [], pinned: {}, queues: {}, sent: [], delivered_ids: [], asides: [],
+    sessions: [{ name: 'lead', role: 'lead', cli: 'claude', provider: 'claude', live: true, ready: true, status: 'ready', turn_ended: true, queue: [] }],
+  });
+  const locked = (operation) => hub.withThread('steps', async () => operation(await hub.thread('steps')));
+  const event = (type, payload = {}) => locked((thread) => sessions.event(hub, { thread_id: thread.id, session: 'lead', type, ...payload }));
+  const send = (text, source) => locked((thread) => sessions.enqueue(hub, thread, 'lead', text, source));
+  const step = (id, startedAt = new Date().toISOString()) => event('step', { phase: 'start', step: { id, kind: 'shell', label: id, key: 'shell:x', started_at: startedAt } });
+  const shown = async () => sessions.publicSession((await hub.thread('steps')).sessions[0]);
+
+  await send('[wc:from wc-x-worker] result: private', 'result');
+  const during = new Date().toISOString();
+  // A machine clock behind the hub stamps a running private step before its turn.
+  await step('secret-skewed-clock', new Date(Date.now() - 3600000).toISOString());
+  await locked(async (thread) => { thread.sessions[0].switching = { id: 's1', to: 'default-claude', from: 'default-claude' }; await hub.save(thread); });
+  await event('ready', { switch_id: 's1' });
+  await event('turn-ended');
+  assert.ok((await hub.thread('steps')).sent.some((item) => item.text.startsWith('[wc:context switch]')));
+  await step('secret-after-switch');
+  await event('turn-ended');
+  await send('Public question', 'user');
+  await step('secret-relayed-late', during);
+  await step('public-step');
+  assert.deepEqual((await shown()).steps.map((item) => item.id), ['public-step']);
+  assert.equal(Object.hasOwn(await shown(), 'private_spans'), false);
+});

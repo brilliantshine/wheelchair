@@ -61,3 +61,23 @@ test('empty commands, command arrays and empty patches have useful labels and ke
   assert.equal(classify('codex', 'shell', {command:['echo','hello']}).label, 'Ran echo hello');
   assert.deepEqual(classify('codex', 'apply_patch', 'no file'), {kind:'files',label:'Edited files',key:'files:Edited'});
 });
+
+test('follow-through bookkeeping is marked before a long label can cut it off', () => {
+  const command = `node /home/someone/.local/state/wheelchair/worktrees/wheelchair/wc-0123456789ab-w1/viewer/app/card.js disposition /tmp/outcome.json`;
+  const marked = { kind: 'shell', label: 'App bookkeeping', key: 'shell:follow-through', internal: true };
+  assert.ok(command.indexOf('disposition') > 80);
+  for (const [cli, name, input] of [
+    ['claude', 'Bash', { command }],
+    ['claude', 'Bash', { command, description: 'Record the outcome' }],
+    ['claude', 'Bash', { command: command.replace(/(\/home\S+card\.js)/, '"$1"') }],
+    ['claude', 'Write', { file_path: '/tmp/d.json', content: `{"proof":"wcft-${'a'.repeat(32)}"}` }],
+    ['codex', 'exec_command', { cmd: command }],
+  ]) assert.deepEqual(classify(cli, name, input), marked, `${cli} ${name}`);
+  const { readLines } = require('../../connectors/codex/steps');
+  const script = `await tools.exec_command({cmd: "git status"}); await tools.exec_command({cmd: ${JSON.stringify(command)}});`;
+  const [event] = readLines({}, [{ type: 'response_item', timestamp: '2026-01-01T00:00:00Z', payload: { type: 'custom_tool_call', call_id: 'c', name: 'exec', input: script } }]);
+  assert.deepEqual(event.step, { id: 'c', ...marked, started_at: '2026-01-01T00:00:00Z' });
+  const ordinary = classify('claude', 'Bash', { command: 'node viewer/app/card.js progress /tmp/p.json' });
+  assert.equal(ordinary.internal, undefined);
+  assert.match(ordinary.label, /^Ran node viewer\/app\/card\.js progress/);
+});

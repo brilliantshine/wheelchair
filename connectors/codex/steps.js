@@ -1,5 +1,6 @@
 'use strict';
-const { classify, truncate } = require('../../machine/lib/steps');
+const { INTERNAL, classify, truncate } = require('../../machine/lib/steps');
+const { isFollowThroughTool } = require('../hub-common');
 
 // Read only literal arguments; never execute a rollout's script.
 function literal(raw) {
@@ -17,6 +18,7 @@ function scriptInfo(source, ctx) {
   const calls = [...source.matchAll(/\btools\.([\w]+)\s*\(/g)];
   if (!calls.length) return { poll: false, info: { kind: 'shell', label: 'Ran a script', key: 'shell:script' } };
   const poll = calls.every(m => ['wait', 'write_stdin'].includes(m[1]));
+  if (isFollowThroughTool(source)) return { poll, info: { ...INTERNAL } };
   const first = calls[0], rest = source.slice(first.index + first[0].length).trimStart();
   let target = literal(new RegExp(`^(${stringPattern})`).exec(rest)?.[1]);
   let field = null;
