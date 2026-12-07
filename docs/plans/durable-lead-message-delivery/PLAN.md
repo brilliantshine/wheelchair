@@ -795,7 +795,7 @@ flowchart TD
 
 | R1-A | tricky — Defer completion while its enrolled input remains unresolved | viewer/app/sessions.js and deferral regression | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-22 | hub receipt deferral and predecessor limit checks | done |
 | R1-B | tricky — Retain the newer identified legacy permission hold | viewer/app/lead-input.js, app-durable-lead-delivery.test.js | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-23 | durable hub and legacy browser admission tests | done |
-| R1-C | tricky — Keep refused tracked clears replayable | machine/service.js legacy relay, machine/lib/lead-input.js legacy markers, machine/test/lead-delivery-integration.test.js | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-24 | machine prompt restart, relay and service checks | in_progress |
+| R1-C | tricky — Keep refused tracked clears replayable | machine/service.js legacy relay, machine/lib/lead-input.js legacy markers, machine/test/lead-delivery-integration.test.js | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-24 | machine prompt restart, relay and service checks | done |
 | R1-D | tricky — Preserve the required compaction callback test | viewer/app/sessions.js limit and reading lookup | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-22 | machine/test/session-compaction.test.js | done |
 | R1-E | tricky — Verify switch continuation by physical effects | machine/test/switch-http.test.js | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-25 | machine/test/switch-http.test.js | done |
 
@@ -880,3 +880,5 @@ flowchart TD
 - 2026-12-06 — Choice: R1-E, terminal accounting: count switch recovery writes after the baseline startup log so startup input is not counted as the continuation.
 - 2026-12-06 — R1-A and R1-D accepted (band: self) at `fc2abae3e`. Independently reran all 194 hub, predecessor-limit and compaction cases. The deferral fixture proves a limit without submit IDs has no early effects across a hub restart. The unchanged compaction callback test releases the lock before the callback.
 - 2026-12-06 — Choice: R1-A, deferral evidence: put the missing-identities case beside the existing predecessor limit fixture so it can share the persisted hub setup.
+- 2026-12-06 — R1-C accepted (band: self) at `1e0187e58`. All 198 machine tests passed independently. The fixture observes a 422 refusal, restarts the service, and then checks both the same persisted clear identity and successful matching acknowledgment before enrollment advances.
+- 2026-12-06 — Choice: R1-C, replay: retain the tracked clear in the existing spool and registry across all HTTP refusals while allowing other events to relay. A matching applied or superseded acknowledgment is the retirement boundary.
