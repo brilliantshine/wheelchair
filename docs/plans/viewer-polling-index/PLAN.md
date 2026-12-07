@@ -219,7 +219,7 @@ scan reuse and bounded reloads; targeted and at-scale verification.
 
 ### Round 3 — 2026-12-07
 
-**Lanes:** Intent and mechanics, assigned at dispatch.
+**Lanes:** Intent (gpt / gpt-6.2-sol), mechanics (gpt / gpt-6.2-sol). Cross-family: no.
 
 **Input:** `18ee8d452bf70f5b7295654ae932afab67da968c`. **State:** reserved.
 
