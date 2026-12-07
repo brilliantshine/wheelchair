@@ -330,9 +330,6 @@ async function ensureEnrollment(hub, thread, target, { isCompacting = () => fals
   if (existing?.state === 'committed') {
     return { mode: 'enrolled', enrollment: existing };
   }
-  if (existing?.state === 'unsupported') {
-    return { mode: 'legacy', reason: 'unsupported' };
-  }
   const hasPendingReservation = Boolean(existing?.state === 'pending');
   const hasEnrolledPinnedOp = hasUnresolvedEnrolledReceipt(thread, target);
 
@@ -341,13 +338,15 @@ async function ensureEnrollment(hub, thread, target, { isCompacting = () => fals
     status = await fetchAdmissionStatus(hub, thread, target);
   } catch (error) {
     if (!hasPendingReservation && !hasEnrolledPinnedOp && isUnsupportedStatus(error)) {
-      target._lead_input_enrollment = {
-        id: existing?.id || crypto.randomUUID(),
-        session: target.name,
-        state: 'unsupported',
-        at: new Date().toISOString(),
-      };
-      await hub.save(thread);
+      if (existing?.state !== 'unsupported') {
+        target._lead_input_enrollment = {
+          id: existing?.id || crypto.randomUUID(),
+          session: target.name,
+          state: 'unsupported',
+          at: new Date().toISOString(),
+        };
+        await hub.save(thread);
+      }
       return { mode: 'legacy', reason: 'unsupported' };
     }
     return { mode: 'pending', reason: error.message || 'machine unreachable' };
