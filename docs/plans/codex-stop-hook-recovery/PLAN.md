@@ -536,6 +536,7 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 | T4 | S3 contract documentation and final integration checks | Connector, machine, hub and user documentation | Sub-lead / gpt-6.2-sol | wc-40d1cab81cf2-sub-lead | Registry export check, guide source references and integrated acceptance | done |
 | T5 | S2 private Stop intake, per-turn preparation, recovery relay and pane provenance (tricky) | Sub-lead implements machine integration, worker owns service tests | Sub-lead / gpt-6.2-sol and Standard / gpt-6.1-terra (high retry) | wc-40d1cab81cf2-worker-9 | Structured intake, restart and receipt tests | done |
 | T6 | S2 scanner and receipt compatibility for structured panes (tricky) | Managed-turn scanner and recovery helpers and scanner tests | Standard / gpt-6.1-terra | wc-40d1cab81cf2-worker-8 | Codex managed-turn recovery tests | done |
+| T7 | Verification 1 receipt replay, independent switch expiry and startup guard | Hub lifecycle, receipt and queue tests | Sub-lead / gpt-6.2-sol | wc-40d1cab81cf2-sub-lead | Focused machine and hub regressions | done |
 
 ## Log
 
@@ -555,3 +556,4 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 - 2026-12-07. T3 accepted (band: self). Independently repeated 55 lane checks and ran 64 integrated hub tests. Integrated relay-first recovered guard parity, live interrupted-limit guard, expired/switch release and stale-pane report handling.
 - 2026-12-07. Choice: T3, persist owner-matched model and effort comparison independently of quota. Continue to use the original account quota timestamp and the recovered-limit reset path.
 - 2026-12-07. T4 accepted. Updated API and guide contracts and remapped affected citations. Installed CLI and isolated machine/hub integration and all seven build checks are documented in COMPLETION.md.
+- 2026-12-07. Verification 1 found five gaps on 52d3f8ed. The sub-lead also reproduced late first binding losing immutable pane identity. All six are addressed by REMEDIATION-1.md. The same-family worker entered the queue until 20:00 UTC. The GPT sub-lead implemented the hub fixes and rechecked receipt replay, independent switch expiry and guarded startup resume.
