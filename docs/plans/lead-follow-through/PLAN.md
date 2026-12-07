@@ -267,6 +267,9 @@ a Leave it press, and a settled saved idea in ordinary restart context.
 
 | # | What to check | Round |
 |---|---------------|-------|
+| C1 | An Antigravity submit check that sees unrelated activity leaves the exact input unconfirmed. The receiving lead can activate that input with its own trusted proof and post its linked consent card during the same turn. | 30 |
+| C2 | If Leave it wins before a typed go-ahead resolves the same card, the lead honors Leave it and makes no change under that go-ahead. | 30 |
+| C3 | Restart shows an already settled saved idea as history and gives any queued correction priority over resuming unfinished work. | 30 |
 
 ## Review Rounds
 
@@ -790,6 +793,8 @@ Intent review reported no findings.
 
 ### Round 30 — 2026-12-06
 
+**Input:** `a98e525ec`. **Outcome:** unclean. The three upheld findings were resolved in `ffbd3bb21`; the revised behavior is carried into Check Once Built (C1–C3).
+
 **Lanes:** Intent (Gemini, gemini-4-neon) and mechanics (GPT, gpt-6.2-sol). Cross-family: yes.
 
 **Changed since Round 29:** Allow an authenticated receipt acknowledgement during the original turn
@@ -807,6 +812,7 @@ Intent review reported no findings.
 
 | Spec item | State | Evidence (file:line) | Confidence |
 |-----------|-------|----------------------|------------|
+| Recover missed Codex turn ends | Merged upstream. Follow-through consumes the existing accepted boundary. | PR #335 (`3723db81a`); structured Stop hook in PR #342 (`b5a18f17a`). The build branch predates both, so check the current hooks and queue paths against main before implementation. | Confirmed on main |
 
 ## Implementation Tasks
 
@@ -815,6 +821,7 @@ Intent review reported no findings.
 
 ## Log
 
+- 2026-12-07 Capped review candidate `ffbd3bb21` (Spec), plus Check Once Built C1–C3. Scope is confirmed chat and consent decisions, including ordinary lead restart. Expect one guarded continuation after a confirmed turn ends early, the winning consent to govern changes, and answered or waiting work to stay quiet. The old review check-in `07d39414-914d-40ad-9c7e-5968f0410c1c` is superseded by the capped review decision.
 - 2026-12-05 Collin selected Thorough and confirmed the split scope.
 - 2026-12-05 Mapper checked the current branch and ran 90 focused tests. The split inherits
   the normal hook-to-hub path. The new follow-through runtime is unbuilt.
