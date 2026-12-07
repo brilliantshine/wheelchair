@@ -1396,7 +1396,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     if (!stalePaneEvent && (!structured || !effectiveStaleTurnEnd)) {
       target.context_tokens = Number.isInteger(payload.context_tokens) ? payload.context_tokens : null;
       for (const key of ['cli_session_id', 'codex_thread_id', 'agy_conversation_id']) if (payload[key]) target[key] = payload[key];
-      if (target.role === 'lead' && !endedRestartIdentity && !effectiveStaleTurnEnd) {
+      if (target.role === 'lead' && !endedRestartIdentity) {
         const isCurrentLiveLead = currentLiveLead(thread)?.name === target.name && !target.restart_hold;
         for (const card of thread.cards) {
           if (card.kind !== 'needs' || card.title !== "The lead's turn failed" || card.answered) continue;
