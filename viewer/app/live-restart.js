@@ -1044,6 +1044,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
           outgoing.live = false;
           if (outgoing.internal_agents?.length) require('./internal-agents.js').markRecovered(outgoing, outgoing.ended_at);
           outgoing.status = 'stopped';
+          require('./lead-input.js').retireStoppedLegacyHold(outgoing);
           outgoing.compacting = false;
           delete outgoing.compacting_since;
           delete outgoing.restart_hold;
