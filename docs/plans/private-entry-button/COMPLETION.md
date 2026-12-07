@@ -25,7 +25,7 @@ verified-by: []
 
 ## Deviations from plan
 
-None. The card uses the app's active theme and existing thread rails. The desktop address wraps if it needs more room, so the displayed address includes the port. The inline form uses the URL keyboard and app validation, with a text input that can restore the caret on redraw.
+None. The card uses the app's active theme and existing thread rails. The desktop address fits the approved example on one line and wraps longer values, so the displayed address includes the port. The inline form uses the URL keyboard and app validation, with a text input that can restore the caret on redraw.
 
 ## Routers
 
@@ -108,3 +108,22 @@ Exit 0
 ## Known gaps and residual risks
 
 Two tabs can both compare the same old value before either writes. The last of those overlapping writes can win. The plan accepts that narrow race. Opening a page still compares the exact stored value against the rendered entry.
+
+## Remediation 1
+
+The first independent check at `cd3748126a490cd16e1bdeb9a2865fc9d25eb9d1` found an intermittent Firefox stale Remove check, an expired-button redraw race, two mockup discrepancies, and older bookmark wording. The narrow simultaneous-write risk remains as agreed in the Spec.
+
+- The two-tab test uses stable polled cards, waits for the new value in the second tab, and activates Save and Remove with the keyboard. The second tab still starts from the previous address and must reject both actions. [T5 report](reports/T5.md)
+- Current eligibility changes the chat signature if a render crosses the deadline before the timer callback. The saved buttons are cleared in both renderers. [T4 report](reports/T4.md)
+- The default light card uses the approved primary color and the desktop row makes room for the complete address beside the code. [T4 report](reports/T4.md)
+- The canonical lead card instructions name **Open private entry** and the trusted bookmark fallback. See `protocol/app/cards-lead.md:359`.
+
+```text
+Firefox two-tab repetitions: 5 passed
+Chromium and Firefox deadline redraw regression: 2 passed
+Standalone clock probe: both obsolete Open buttons cleared in Chromium and Firefox
+Theme tests: 13 passed
+Protocol rules: 59 passed
+```
+
+The eligibility regression test was also checked by removing the activation guard in a scratch clone. It observed both stale buttons trying to open the dummy URL and failed at the expected assertion. The integrated code retains the guard.

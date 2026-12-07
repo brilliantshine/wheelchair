@@ -151,7 +151,7 @@ Intent review complete with no findings. Mechanics review complete.
 | T2 | Verify private entry on both card views (tricky) | Private secret card browser spec | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker-3 | Private card browser in Chromium and Firefox | done |
 | T3 | Explain how to find and save the private entry address | Private credentials guide and index, admin guide, lead guidance, original plan note | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker-2 | Protocol rules and Markdown checks | done |
 
-| T4 | Keep the private entry controls current and match the approved card appearance (tricky) | Thread page script and styles and the scoped theme hook | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker-5 | Both browsers and the deadline redraw probe | in_progress |
+| T4 | Keep the private entry controls current and match the approved card appearance (tricky) | Thread page script and styles and the scoped theme hook | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker-5 | Both browsers and the deadline redraw probe | done |
 | T5 | Stabilize the two-tab check and update the private entry instructions (tricky) | Private card browser spec and lead card guidance | Standard · gemini-4-hydrogen | wc-74e64e036bed-worker-4 | Both browsers and protocol rules | done |
 
 ## Log
@@ -174,3 +174,7 @@ Intent review complete with no findings. Mechanics review complete.
 - 2026-12-06 — Choice: T5, two-tab fixture: wait for the new stored value in the other tab and press Enter on the focused stale form buttons.
 - 2026-12-06 — Choice: T5, card guidance: retain the paragraph's line count for existing guide citations.
 - 2026-12-06 — T5 accepted (band: self): reviewed fixture stability and canonical card guidance. The browser spec passed 34 tests, and I reran five Firefox repetitions and all 59 protocol rule tests.
+
+- 2026-12-06 — Choice: T4, card appearance: use the approved primary color only in the default light theme, with a darker hover fill. Set a non-growing code box beside the address on desktop so the full hostname and port fit.
+- 2026-12-06 — Choice: T4, deadline behavior: include current eligibility in the chat signature and exercise a redraw that reaches expiry before the callback runs.
+- 2026-12-06 — T4 accepted (band: self): checked both renderers at the deadline with an independent browser clock probe, reviewed the four corrected screens, and reran the theme tests and the browser regression.
