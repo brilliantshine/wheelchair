@@ -1625,8 +1625,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   );
   const matchesActiveSubmission = Boolean(
     target.active_submit_id
-    && payload.submission?.id
-    && payload.submission.id === target.active_submit_id,
+    && payload.submission?.id === target.active_submit_id,
   );
   if (
     isTurnHook
@@ -1666,11 +1665,11 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   }
   const stalePaneEvent = type !== 'ready' && payload.pane_generation != null && target.pane_generation != null && payload.pane_generation !== target.pane_generation;
   let delayedOlderTurn = false;
-  let matchedActiveSubmission = false;
+  let endedActiveSubmission = false;
   if (target.active_submit_id) {
-    if (payload.submission?.id === target.active_submit_id && (payload.submission.state === 'done' || payload.submission.state === 'aborted')) {
+    if (matchesActiveSubmission && (payload.submission.state === 'done' || payload.submission.state === 'aborted')) {
       delete target.active_submit_id;
-      matchedActiveSubmission = true;
+      endedActiveSubmission = true;
     } else if (turnEnded || ['turn-failed', 'limit-hit'].includes(type)) {
       delayedOlderTurn = true;
     }
@@ -1684,13 +1683,14 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   ) {
     delayedOlderTurn = true;
   }
-  const staleTurnEnd = matchedActiveSubmission ? false : staleTurnEndRaw;
+  const staleTurnEnd = endedActiveSubmission ? false : staleTurnEndRaw;
   const effectiveStaleTurnEnd = staleTurnEnd || delayedOlderTurn || (leadRecovery.isProtectedLead(target) && stalePaneEvent);
   let readingsPromise = null;
   const loadReadings = () => (readingsPromise ||= usage.readings(hub));
   const observedAtForLimit = leadInput.eventObservedAt(payload);
   const hasObservedAccountLimit = Boolean(
-    observedAtForLimit
+    (payload.reading || type === 'limit-hit')
+    && observedAtForLimit
     && Number.isFinite(Date.parse(observedAtForLimit))
     && (payload.reading?.account || target.account),
   );
