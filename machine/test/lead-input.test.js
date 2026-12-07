@@ -468,3 +468,138 @@ test('stop serialization with in-flight writer, stale compaction fence, archive 
     await env.close();
   }
 });
+
+test('Codex adapter route acceptance with simulated rollout UserMessage and restart, plus paste_possible and pre-Enter/Enter-failure guards', async () => {
+  const root = await makeTemp('lead-input-codex-guards-');
+  const env = await setupService(root, { paneText: '› Ask Codex to do anything\n' });
+  const codex = connectors.machine('codex');
+  const origComposer = codex.leadInputComposer;
+  const origBoundary = codex.leadInputBoundary;
+  const origEvidence = codex.leadInputEvidence;
+  const origTurn = codex.leadInputTurn;
+
+  const rolloutPath = path.join(root, 'codex-rollout.jsonl');
+  await fs.writeFile(rolloutPath, `${JSON.stringify({ type: 'session_meta', payload: { id: 'thread-1' } })}\n`);
+  let composerState = { focused: true, empty: true };
+  let turnState = { turn_id: null, turn_state: 'ended' };
+
+  codex.leadInputComposer = () => composerState;
+  codex.leadInputBoundary = () => ({ file: rolloutPath, offset: 0 });
+  codex.leadInputEvidence = async (session, receipt) => {
+    const raw = await fs.readFile(rolloutPath, 'utf8');
+    const lines = raw.trim().split('\n').filter(Boolean).map(l => JSON.parse(l));
+    const userMsg = lines.find(l => l.type === 'event_msg' && l.payload?.type === 'user_message' && l.payload?.message === receipt.text);
+    if (!userMsg) return { disposition: 'pending' };
+    return { disposition: 'accepted', turn_id: 'codex-turn-1', turn_state: 'active', transcript_record: userMsg };
+  };
+  codex.leadInputTurn = () => turnState;
+
+  try {
+    const s = seedLead(env, {
+      name: 'wc-t-codex',
+      cli: 'codex',
+      account: 'default-gpt',
+      codex_thread_id: 'thread-1',
+      source_transcript: rolloutPath,
+    });
+    env.setLive(new Set(['wc-t-codex']));
+    await api(env, 'POST', '/v1/lead-input/wc-t-codex/enroll', { enrollment_id: 'e-codex' });
+
+    // 1. Submit via Codex route; rollout UserMessage not written yet -> pending, persists receipt.text
+    const origTmux = env.instance.tmux;
+    env.instance.tmux = (args, opts) => {
+      if (args[0] === 'paste-buffer') composerState = { focused: true, empty: false, pasteIndicator: true, draft: 'codex prompt' };
+      if (args[0] === 'send-keys' && args.includes('Enter')) composerState = { focused: true, empty: true };
+      return origTmux(args, opts);
+    };
+    const sub = await api(env, 'POST', '/v1/lead-input/wc-t-codex/submit', {
+      id: 'r-codex-1', text: 'codex prompt', kind: 'user',
+      pane_generation: 1, session_instance: 'inst-1', account: 'default-gpt', intent: 'ordinary',
+    });
+    assert.equal(sub.status, 200);
+    assert.equal(sub.body.disposition, 'pending');
+    assert.equal(s.lead_input.receipts['r-codex-1'].text, 'codex prompt');
+
+    // Restart machine, write rollout UserMessage, and reconcile via GET /receipts/:id
+    await env.instance.persistSessions();
+    const listen2 = await port();
+    const restarted = new MachineService({ win: noWsl, stateDir: env.state, host: '127.0.0.1', port: listen2 });
+    restarted.liveTmux = () => new Set(['wc-t-codex']);
+    restarted.pane = () => '› Ask Codex to do anything\n';
+    await restarted.listen();
+    try {
+      await fs.appendFile(rolloutPath, `${JSON.stringify({ type: 'event_msg', payload: { type: 'user_message', message: 'codex prompt' } })}\n`);
+      const recRes = await api({ base: `http://127.0.0.1:${listen2}` }, 'GET', '/v1/lead-input/wc-t-codex/receipts/r-codex-1');
+      assert.equal(recRes.status, 200);
+      assert.equal(recRes.body.disposition, 'accepted');
+      assert.equal(recRes.body.turn_id, 'codex-turn-1');
+
+      // Settle turn -> receipt.text is removed once correlation no longer needs it
+      turnState = { turn_id: 'codex-turn-1', turn_state: 'ended' };
+      const endedRes = await api({ base: `http://127.0.0.1:${listen2}` }, 'GET', '/v1/lead-input/wc-t-codex/receipts/r-codex-1');
+      assert.equal(endedRes.body.turn_state, 'ended');
+      assert.equal(Object.hasOwn(restarted.sessions['wc-t-codex'].lead_input.receipts['r-codex-1'], 'text'), false);
+    } finally {
+      await new Promise(resolve => restarted.server.close(resolve));
+    }
+    s.lead_input.receipts['r-codex-1'].disposition = 'accepted';
+    s.lead_input.receipts['r-codex-1'].turn_state = 'ended';
+    delete s.lead_input.receipts['r-codex-1'].text;
+    s.lead_input.receipts['r-codex-1'].disposition = 'accepted';
+    s.lead_input.receipts['r-codex-1'].turn_state = 'ended';
+    delete s.lead_input.receipts['r-codex-1'].text;
+
+    // 2. paste_possible=true with paste_succeeded=false must NOT finalize as unsent
+    s.lead_input.receipts['r-paste-possible'] = {
+      id: 'r-paste-possible', kind: 'user', initial_intent: 'ordinary', intent: 'ordinary',
+      session_instance: 'inst-1', pane_generation: 1, account: 'default-gpt',
+      text_fingerprint: 'fp', text: 'maybe pasted', disposition: 'pending', permanent: false,
+      paste_possible: true, paste_succeeded: false, enter_attempted: false,
+      turn_id: null, turn_state: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+    };
+    const finPossible = await api(env, 'POST', '/v1/lead-input/wc-t-codex/receipts/r-paste-possible/finalize', {});
+    assert.equal(finPossible.body.disposition, 'pending');
+    delete s.lead_input.receipts['r-paste-possible'];
+
+    // 3. Modal appearing during Enter persistence sends ZERO Enter keys
+    composerState = { focused: true, empty: true };
+    env.tmuxCalls.length = 0;
+    const origPersist = env.instance.persistSessions.bind(env.instance);
+    env.instance.persistSessions = async () => {
+      if (s.lead_input.receipts['r-modal-enter']?.enter_attempted) {
+        composerState = { focused: false, empty: false, pasteIndicator: true };
+      }
+      return origPersist();
+    };
+    const modalRes = await api(env, 'POST', '/v1/lead-input/wc-t-codex/submit', {
+      id: 'r-modal-enter', text: 'blocked by modal', kind: 'user',
+      pane_generation: 1, session_instance: 'inst-1', account: 'default-gpt', intent: 'ordinary',
+    });
+    env.instance.persistSessions = origPersist;
+    assert.equal(modalRes.body.disposition, 'buffered');
+    assert.equal(modalRes.body.reason, 'focus_lost_before_enter');
+    assert.equal(env.tmuxCalls.filter(c => c.args[0] === 'send-keys' && c.args.includes('Enter')).length, 0);
+    delete s.lead_input.receipts['r-modal-enter'];
+
+    // 4. Tmux Enter definite failure without positive no-effect evidence (composer empty) keeps pending
+    composerState = { focused: true, empty: true };
+    env.instance.tmux = (args, opts) => {
+      if (args[0] === 'paste-buffer') composerState = { focused: true, empty: false, pasteIndicator: true, draft: 'uncertain enter' };
+      if (args[0] === 'send-keys' && args.includes('Enter')) composerState = { focused: true, empty: true };
+      return origTmux(args, opts);
+    };
+    env.setEnterFail(true);
+    const enterUncertain = await api(env, 'POST', '/v1/lead-input/wc-t-codex/submit', {
+      id: 'r-enter-uncertain', text: 'uncertain enter', kind: 'user',
+      pane_generation: 1, session_instance: 'inst-1', account: 'default-gpt', intent: 'ordinary',
+    });
+    assert.equal(enterUncertain.body.disposition, 'pending');
+    assert.equal(enterUncertain.body.reason, 'tmux_enter_uncertain');
+  } finally {
+    codex.leadInputComposer = origComposer;
+    codex.leadInputBoundary = origBoundary;
+    codex.leadInputEvidence = origEvidence;
+    codex.leadInputTurn = origTurn;
+    await env.close();
+  }
+});

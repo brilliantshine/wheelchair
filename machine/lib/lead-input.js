@@ -199,10 +199,11 @@ async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcc
           if (ev.boundary !== undefined) rec.boundary = ev.boundary;
           rec.reason = null;
           changed = true;
-        } else if (ev.disposition === 'unsent' && rec.disposition === 'pending' && !rec.enter_attempted) {
+        } else if (ev.disposition === 'unsent' && rec.disposition === 'pending' && !rec.enter_attempted && !rec.paste_possible) {
           rec.disposition = 'unsent';
           rec.permanent = true;
           rec.reason = ev.reason || 'confirmed_unsent';
+          delete rec.text;
           changed = true;
         }
       } else if (ev?.disposition === 'accepted' && ev.turn_state && ev.turn_state !== rec.turn_state) {
@@ -218,6 +219,7 @@ async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcc
       const turn = await adapter.leadInputTurn(session, pane, li);
       if (turn && turn.turn_id === rec.turn_id && turn.turn_state === 'ended') {
         rec.turn_state = 'ended';
+        delete rec.text;
         if (li.active_turn_id === rec.turn_id) li.active_turn_id = null;
         changed = true;
       }
@@ -225,6 +227,7 @@ async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcc
     if (rec.turn_state !== 'ended' && isPaneDefinitivelyGone(service, session) && Object.keys(li.pending_candidates || {}).length === 0) {
       rec.turn_state = 'ended';
       rec.reason ||= 'pane_stopped';
+      delete rec.text;
       if (li.active_turn_id === rec.turn_id) li.active_turn_id = null;
       changed = true;
     }
@@ -425,6 +428,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
       rec.disposition = 'no_effect';
       rec.permanent = permanent;
       rec.reason = reason;
+      delete rec.text;
       rec.updated_at = nowIso();
       li.receipts[input.id] = rec;
       await service.persistSessions();
@@ -568,9 +572,11 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
       pane_generation: input.pane_generation,
       account: input.account,
       text_fingerprint: fp,
+      text: input.text,
       intended_turn_id: input.turn_id ?? null,
       intended_idle_boundary: input.idle_boundary ?? null,
       boundary,
+      paste_possible: false,
       enter_attempted: false,
       paste_succeeded: false,
       turn_id: null,
@@ -580,7 +586,9 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
       completion_applied: false,
       created_at: nowIso(),
     };
+    rec.text ||= input.text;
     rec.boundary = boundary;
+    if (!isRetryBuffered) rec.paste_possible = true;
     rec.disposition = isRetryBuffered ? 'buffered' : 'pending';
     rec.reason = null;
     rec.permanent = false;
@@ -595,16 +603,20 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
       if (!isRetryBuffered) {
         const buffer = `wc-${crypto.randomUUID()}`;
         if (!service.tmux(['load-buffer', '-b', buffer, '-'], { input: input.text }).ok) {
+          rec.paste_possible = false;
           rec.disposition = 'no_effect';
           rec.reason = 'tmux_buffer_failed';
+          delete rec.text;
           rec.updated_at = nowIso();
           await service.persistSessions();
           return formatReceipt(session, input.id, rec, defaultAcct);
         }
         if (!service.tmux(['paste-buffer', '-p', '-d', '-b', buffer, '-t', name]).ok) {
           service.tmux(['delete-buffer', '-b', buffer]);
+          rec.paste_possible = false;
           rec.disposition = 'no_effect';
           rec.reason = 'tmux_paste_failed';
+          delete rec.text;
           rec.updated_at = nowIso();
           await service.persistSessions();
           return formatReceipt(session, input.id, rec, defaultAcct);
@@ -625,30 +637,60 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
         rec.disposition = 'buffered';
         rec.updated_at = nowIso();
         await service.persistSessions();
-
-        if (input.intent === 'send_now') {
-          const turnAfterPaste = await getTurnState(session, adapter, postPastePane, li);
-          if (input.turn_id && (turnAfterPaste.turn_state !== 'active' || turnAfterPaste.turn_id !== input.turn_id)) {
-            rec.reason = turnAfterPaste.turn_state === 'ended' ? 'intended_turn_ended' : 'turn_uncertain';
-            rec.updated_at = nowIso();
-            await service.persistSessions();
-            return formatReceipt(session, input.id, rec, defaultAcct);
-          }
-        }
       }
 
-      // Recapture boundary immediately before Enter if provider supports it
-      const preEnterPane = safePane(service, name);
-      const enterBoundary = await getBoundary(session, adapter, preEnterPane);
+      // Persist Enter intent before rechecking fresh focus/turn immediately prior to keypress.
+      const preEnterBoundaryPane = safePane(service, name);
+      const enterBoundary = await getBoundary(session, adapter, preEnterBoundaryPane);
       if (enterBoundary !== null) rec.boundary = enterBoundary;
       rec.enter_attempted = true;
       rec.disposition = 'pending';
       rec.updated_at = nowIso();
       await service.persistSessions();
 
-      if (!service.tmux(['send-keys', '-t', name, 'Enter']).ok) {
+      // Recheck focused composer and active turn immediately after persisting Enter intent and before sending Enter.
+      const preEnterPane = safePane(service, name);
+      const preEnterComposer = preEnterPane !== null ? await getComposer(session, adapter, preEnterPane, service) : null;
+      const composerOkForEnter = isRetryBuffered
+        ? Boolean(preEnterComposer?.focused && typeof preEnterComposer.draft === 'string' && preEnterComposer.draft === input.text)
+        : Boolean(preEnterComposer?.focused && (!preEnterComposer.empty || preEnterComposer.pasteIndicator));
+      if (session.end_reason || session.status !== 'ready' || session.prompt_open || session.compacting || !composerOkForEnter) {
+        rec.enter_attempted = false;
         rec.disposition = 'buffered';
-        rec.reason = 'tmux_enter_failed';
+        rec.reason = session.prompt_open ? 'prompt_open_before_enter' : (!preEnterComposer?.focused ? 'focus_lost_before_enter' : 'draft_unverified_before_enter');
+        rec.updated_at = nowIso();
+        await service.persistSessions();
+        return formatReceipt(session, input.id, rec, defaultAcct);
+      }
+      if (input.intent === 'send_now') {
+        const turnBeforeEnter = await getTurnState(session, adapter, preEnterPane, li);
+        if (input.turn_id && (turnBeforeEnter.turn_state !== 'active' || turnBeforeEnter.turn_id !== input.turn_id)) {
+          rec.enter_attempted = false;
+          rec.disposition = 'buffered';
+          rec.reason = turnBeforeEnter.turn_state === 'ended' ? 'intended_turn_ended' : 'turn_uncertain';
+          rec.updated_at = nowIso();
+          await service.persistSessions();
+          return formatReceipt(session, input.id, rec, defaultAcct);
+        }
+      }
+
+      if (!service.tmux(['send-keys', '-t', name, 'Enter']).ok) {
+        const postFailPane = safePane(service, name);
+        const postFailComposer = postFailPane !== null ? await getComposer(session, adapter, postFailPane, service) : null;
+        const stillBuffered = Boolean(
+          postFailComposer && (
+            (isRetryBuffered && postFailComposer.draft === input.text) ||
+            (!isRetryBuffered && (!postFailComposer.empty || postFailComposer.pasteIndicator))
+          )
+        );
+        if (stillBuffered) {
+          rec.enter_attempted = false;
+          rec.disposition = 'buffered';
+          rec.reason = 'tmux_enter_failed';
+        } else {
+          rec.disposition = 'pending';
+          rec.reason = 'tmux_enter_uncertain';
+        }
         rec.updated_at = nowIso();
         await service.persistSessions();
         return formatReceipt(session, input.id, rec, defaultAcct);
@@ -785,6 +827,7 @@ async function finalizeLeadInputReceipt(service, name, id, input, { adapters, de
       rec.disposition = 'unsent';
       rec.permanent = true;
       rec.reason ||= 'finalized_no_effect';
+      delete rec.text;
       rec.updated_at = now;
       await service.persistSessions();
       return formatReceipt(session, id, rec, defaultAcct);
@@ -801,6 +844,7 @@ async function finalizeLeadInputReceipt(service, name, id, input, { adapters, de
           rec.disposition = 'unsent';
           rec.permanent = true;
           rec.reason = gone ? 'pane_stopped_unsubmitted' : 'draft_absent_unsubmitted';
+          delete rec.text;
           rec.updated_at = now;
         }
       }
@@ -810,10 +854,11 @@ async function finalizeLeadInputReceipt(service, name, id, input, { adapters, de
 
     // rec.disposition === 'pending'
     await reconcileReceiptLocked(service, session, rec, adapter, defaultAcct);
-    if (rec.disposition === 'pending' && !rec.enter_attempted && !rec.paste_succeeded) {
+    if (rec.disposition === 'pending' && !rec.enter_attempted && !rec.paste_succeeded && !rec.paste_possible) {
       rec.disposition = 'unsent';
       rec.permanent = true;
       rec.reason = 'finalized_before_paste';
+      delete rec.text;
       rec.updated_at = now;
     }
     await service.persistSessions();
@@ -981,6 +1026,7 @@ async function prepareCompletionForHook(service, session, event, adapter, { rece
       if (sourceId) delete li.pending_candidates[sourceId];
       if (matchedReceipt) {
         matchedReceipt.turn_state = 'ended';
+        delete matchedReceipt.text;
         if (li.active_turn_id === matchedReceipt.turn_id) li.active_turn_id = null;
         matchedReceipt.completion = forwarded;
       }
@@ -1032,11 +1078,13 @@ function finalizeOnStop(service, session) {
       rec.disposition = 'unsent';
       rec.permanent = true;
       rec.reason = 'pane_stopped_unsubmitted';
+      delete rec.text;
       rec.updated_at = now;
       changed = true;
     } else if (rec.disposition === 'accepted' && rec.turn_state !== 'ended' && Object.keys(li.pending_candidates || {}).length === 0) {
       rec.turn_state = 'ended';
       rec.reason ||= 'pane_stopped';
+      delete rec.text;
       rec.updated_at = now;
       if (li.active_turn_id === rec.turn_id) li.active_turn_id = null;
       changed = true;
