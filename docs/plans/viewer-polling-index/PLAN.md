@@ -269,6 +269,19 @@ read peaks across routes, and require all three external-change cases for full s
 | Mechanics | blocking | Lock-blocked work can reserve all update slots and stall unrelated polls (hub.js:224–240, views.js:170–179). | declined | Duplicate of the Intent lock-admission finding above. |
 | Mechanics | minor | Combined peak test needs more than eight eligible reads (Spec 4). | declined | Duplicate of the Intent demand finding above. |
 
+### Round 5 — 2026-12-07
+
+**Lanes:** Intent and mechanics, assigned at dispatch.
+
+**Input:** `87105d40d69d28c9e08106d9a87f52cbad8dd38f`. **State:** reserved.
+
+**Changed since Round 4:** Acquire update slots only after the per-thread lock is held.
+Test independent progress while other thread locks are held. Require more than eight
+eligible body reads in the shared read-limit test.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 None.
