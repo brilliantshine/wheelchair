@@ -72,7 +72,7 @@ npm --prefix viewer run test:browser  # supervised Playwright tests; fails loudl
 
 Run `./install.sh` only from the canonical clone; it and its two writers refuse linked worktrees and paths under `~/.local/state/wheelchair/worktrees` (exit 3 unless `WHEELCHAIR_ALLOW_WORKTREE=1`). From a worktree use `bash install/test/run.sh` instead. Leave the `node --test` globs unquoted when invoking `node --test` directly.
 
-**Never check the viewer by starting a server by hand.** Start your own isolated server with `--port` and `--cache-root` as in `viewer/test/helpers/server.js:72`. There is no cache-root environment variable.
+**Never check the viewer by starting a server by hand.** Start your own isolated server with `--port` and `--cache-root` as in `viewer/test/helpers/server.js:164`. There is no cache-root environment variable.
 
 There is no protocol document test suite; stages enforce their order and each stage's output is the next stage's input.
 

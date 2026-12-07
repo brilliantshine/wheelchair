@@ -49,14 +49,6 @@ function buildChildStdio(lockFd) {
   return stdio;
 }
 
-function buildNodeOptions(existing, preloadPath) {
-  const escaped = String(preloadPath).replace(/(["\\])/g, '\\$1');
-  const flag = `--require "${escaped}"`;
-  if (!existing || !String(existing).trim()) return flag;
-  if (String(existing).includes(preloadPath)) return String(existing);
-  return `${String(existing).trim()} ${flag}`;
-}
-
 async function runBoundedScript(scriptPath, env, cwd, childStdio, timeoutMs, launchId, registryDir, onRecord) {
   let gateSeq = 0;
   const anchorSecs = Math.max(30, Math.ceil(timeoutMs / 1000) + 30);
@@ -212,7 +204,7 @@ async function main() {
   childEnv.WHEELCHAIR_SUPERVISED_LABEL = label;
   childEnv.WHEELCHAIR_SUPERVISED_LAUNCH_ID = launchId;
   childEnv.WHEELCHAIR_SUPERVISED_ANCHOR_SECS = String(anchorSecs);
-  childEnv.NODE_OPTIONS = buildNodeOptions(childEnv.NODE_OPTIONS, preloadPath);
+  childEnv.NODE_OPTIONS = registry.buildNodeOptions(childEnv.NODE_OPTIONS, preloadPath);
 
   function isTargetStopped(t) {
     if (!t || !Number.isInteger(t.pid)) return true;
