@@ -4291,9 +4291,16 @@ test('kept transcript tail proofs read only appended bytes and reject revisions'
       await fs.truncate(session.transcript_path, 0); await fs.appendFile(session.transcript_path, '{"changed":true}\n' + prefix + suffix);
       bytes = 0; const reset = await get(`?tail=1&offset=${tail.end}&known=${proof(tail)}`); assert.equal(reset.start, 0); assert.notEqual(reset.gen, tail.gen); assert.equal(bytes, reset.end);
       const mismatch = await get(`?tail=1&offset=3&known=${encodeURIComponent(`${reset.gen}:1`)}`); assert.equal(mismatch.start, 0); assert.equal(mismatch.data, reset.data);
+      const unissued = await get(`?tail=1&offset=3&known=${encodeURIComponent(`${reset.gen}:3`)}`);
+      assert.equal(unissued.start, 0);
+      assert.equal(unissued.data, reset.data);
       env.instance.transcriptProofs.clear(); const restart = await get(`?tail=1&offset=${reset.end}&known=${proof(reset)}`); assert.equal(restart.start, 0); assert.notEqual(restart.gen, reset.gen);
       await fs.unlink(session.transcript_path); await write(session.transcript_path, prefix + suffix);
       const recreated = await get(`?tail=1&offset=${restart.end}&known=${proof(restart)}`); assert.equal(recreated.start, 0); assert.notEqual(recreated.gen, restart.gen);
+      await fs.appendFile(session.transcript_path, '{"partial":');
+      const complete = await env.instance.readTranscript(session.transcript_path, 0, null, true);
+      assert.equal(complete.data, prefix + suffix);
+      assert.equal(complete.end, Buffer.byteLength(prefix + suffix));
     } finally { fs.open = open; }
   } finally { await env.close(); }
 });
