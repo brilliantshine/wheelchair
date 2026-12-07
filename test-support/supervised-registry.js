@@ -9,6 +9,14 @@ const REGISTRY_ENV = 'WHEELCHAIR_SUPERVISED_REGISTRY';
 const WATCHDOG_ROLE_ENV = 'WHEELCHAIR_SUPERVISED_WATCHDOG';
 const TEST_RUN_DIR_ENV = 'WHEELCHAIR_TEST_RUN_DIR';
 
+function buildNodeOptions(existing, preloadPath) {
+  const escaped = String(preloadPath).replace(/(["\\])/g, '\\$1');
+  const flag = `--require "${escaped}"`;
+  if (!existing || !String(existing).trim()) return flag;
+  if (String(existing).includes(preloadPath) || String(existing).includes(escaped)) return String(existing);
+  return `${String(existing).trim()} ${flag}`;
+}
+
 function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
 }
@@ -243,4 +251,5 @@ module.exports = {
   pauseRegisteredGroup,
   resumeRegisteredGroup,
   removeRegistry,
+  buildNodeOptions,
 };

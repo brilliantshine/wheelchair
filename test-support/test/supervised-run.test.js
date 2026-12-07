@@ -1108,3 +1108,75 @@ test('clean exit and prompt TERM exit do not incur default 2-second grace delay'
   assert.equal(code, 143);
   assert.ok(termElapsed < 1500, `prompt TERM exit took ${termElapsed}ms (expected < 1500ms without 2s grace delay)`);
 });
+
+for (const mode of [
+  { name: 'linux /proc', hideProc: false },
+  { name: 'forced ps', hideProc: true },
+]) {
+  test(`filtered detached fork gates before payload, preserves caller opts, and cleans descendant on exit 0 (${mode.name})`, async () => {
+    const root = sandbox();
+    const env = cleanEnv(root);
+    if (mode.hideProc) {
+      const preload = writeHideProcPreload(root);
+      env.NODE_OPTIONS = `--require ${preload}`;
+    }
+    const observedFile = path.join(root, 'filtered-fork-observed.json');
+    const forkScript = path.join(root, 'filtered-fork-child.js');
+    fs.writeFileSync(forkScript, `
+      const fs = require('node:fs');
+      const path = require('node:path');
+      const { spawn } = require('node:child_process');
+      const ownership = require(${JSON.stringify(require.resolve('../process-ownership.js'))});
+      const regDir = process.env.WHEELCHAIR_SUPERVISED_REGISTRY;
+      const registeredBeforePayload = Boolean(
+        regDir && fs.existsSync(path.join(regDir, 'groups', 'group-' + process.pid + '.json'))
+      );
+      const descendant = spawn('/bin/sleep', ['10'], { env: {}, stdio: 'ignore' });
+      const descendantIdentity = ownership.captureIdentity(descendant.pid);
+      fs.writeFileSync(${JSON.stringify(observedFile)}, JSON.stringify({
+        registeredBeforePayload,
+        callerMarker: process.env.CALLER_MARKER || null,
+        hasExecArg: process.execArgv.includes('--no-warnings'),
+        arg1: process.argv[2] || null,
+        hasNodeOptionsPreload: typeof process.env.NODE_OPTIONS === 'string' && process.env.NODE_OPTIONS.includes('detached-preload.js'),
+        descendantIdentity,
+      }));
+      process.exit(0);
+    `);
+
+    let observed = null;
+    try {
+      const res = spawnSync(process.execPath, [
+        supervisedRunPath,
+        '--timeout-ms', '15000',
+        '--grace-ms', '300',
+        '--label', `filtered-fork-${mode.hideProc ? 'ps' : 'proc'}`,
+        '--',
+        process.execPath, '-e', `
+          const { fork } = require('node:child_process');
+          const child = fork(${JSON.stringify(forkScript)}, ['arg1'], {
+            detached: true,
+            stdio: 'ignore',
+            env: { PATH: process.env.PATH, CALLER_MARKER: 'kept' },
+            execArgv: ['--no-warnings'],
+          });
+          child.once('exit', code => process.exit(code ?? 0));
+        `,
+      ], { env, encoding: 'utf8' });
+
+      assert.equal(res.status, 0, res.stderr);
+      observed = JSON.parse(fs.readFileSync(observedFile, 'utf8'));
+      assert.equal(observed.registeredBeforePayload, true, 'detached fork group must register before payload');
+      assert.equal(observed.callerMarker, 'kept', 'caller explicit env must be preserved');
+      assert.equal(observed.hasExecArg, true, 'caller explicit execArgv must be preserved');
+      assert.equal(observed.arg1, 'arg1', 'fork args must be preserved');
+      assert.equal(observed.hasNodeOptionsPreload, true, 'NODE_OPTIONS must retain detached-preload.js for further child Node launches');
+      assert.ok(observed.descendantIdentity && observed.descendantIdentity.pid > 0, 'descendant identity must be captured');
+      assert.equal(await waitStopped(observed.descendantIdentity.pid, 3000), true, 'descendant of filtered detached fork must be cleaned up on exit 0');
+    } finally {
+      if (observed && observed.descendantIdentity) {
+        try { ownership.signalVerified(observed.descendantIdentity, 'SIGKILL'); } catch {}
+      }
+    }
+  });
+}

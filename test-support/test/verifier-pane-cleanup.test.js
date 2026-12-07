@@ -50,7 +50,10 @@ test('stopping a verifier pane via MachineService Stop cleans up TERM-resistant 
   const bin = path.join(root, 'bin');
   const stateDir = path.join(root, 'state');
   const secretFile = path.join(root, 'secret');
-  const tmuxSocket = path.join(root, 'tmux.sock');
+  const uid = typeof process.getuid === 'function' ? process.getuid() : 'u';
+  const socketBase = `/tmp/wc-pane-test-${uid}`;
+  const socketDir = await makeTemp('vp-', socketBase);
+  const tmuxSocket = path.join(socketDir, 'tmux.sock');
   const pidFile = path.join(root, 'detached.json');
   const readyFile = path.join(root, 'fixture.ready');
   const fixtureScript = path.join(root, 'fixture.js');
@@ -131,6 +134,7 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(supervisedRunPath)} --
   // Register cleanup before starting the service or modifying PATH/TMUX.
   t.after(async () => {
     try { spawnSync(realTmux, ['-S', tmuxSocket, 'kill-server'], { encoding: 'utf8' }); } catch {}
+    try { await fsp.rm(socketDir, { recursive: true, force: true }); } catch {}
     if (detachedIdentity) { try { ownership.signalVerified(detachedIdentity, 'SIGKILL'); } catch {} }
     try { ownership.signalVerified(unrelatedIdentity, 'SIGKILL'); } catch {}
     if (instance) {

@@ -128,6 +128,15 @@ if (registryDir && !isWatchdog && !globalThis.__wheelchairDetachedPreloadInstall
     return registerAndRelease(child, command, 'detached-spawn', gateFile, anchorFile);
   };
 
+  function hasPreloadArg(execArgv, preloadPath) {
+    for (let i = 0; i < execArgv.length; i++) {
+      const arg = execArgv[i];
+      if ((arg === '--require' || arg === '-r') && execArgv[i + 1] === preloadPath) return true;
+      if (arg === `--require=${preloadPath}` || arg === `-r=${preloadPath}`) return true;
+    }
+    return false;
+  }
+
   const origFork = cp.fork;
   cp.fork = function wrappedFork(modulePath, args, options) {
     const hasArgs = Array.isArray(args);
@@ -139,11 +148,26 @@ if (registryDir && !isWatchdog && !globalThis.__wheelchairDetachedPreloadInstall
     const anchorFile = `${gateFile}.anchor`;
     const forkEnv = {
       ...(opts.env || process.env),
+      [registry.REGISTRY_ENV]: registryDir,
       WHEELCHAIR_DETACHED_GATE_FILE: gateFile,
       WHEELCHAIR_DETACHED_ANCHOR_FILE: anchorFile,
       WHEELCHAIR_SUPERVISED_ANCHOR_SECS: String(getAnchorSecs()),
     };
-    const forkOpts = { ...opts, env: forkEnv };
+    if (process.env.WHEELCHAIR_SUPERVISED_LAUNCH_ID && forkEnv.WHEELCHAIR_SUPERVISED_LAUNCH_ID === undefined) {
+      forkEnv.WHEELCHAIR_SUPERVISED_LAUNCH_ID = process.env.WHEELCHAIR_SUPERVISED_LAUNCH_ID;
+    }
+    if (process.env[registry.TEST_RUN_DIR_ENV] && forkEnv[registry.TEST_RUN_DIR_ENV] === undefined) {
+      forkEnv[registry.TEST_RUN_DIR_ENV] = process.env[registry.TEST_RUN_DIR_ENV];
+    }
+    if (process.env.WHEELCHAIR_SUPERVISED_LABEL && forkEnv.WHEELCHAIR_SUPERVISED_LABEL === undefined) {
+      forkEnv.WHEELCHAIR_SUPERVISED_LABEL = process.env.WHEELCHAIR_SUPERVISED_LABEL;
+    }
+    forkEnv.NODE_OPTIONS = registry.buildNodeOptions(forkEnv.NODE_OPTIONS, __filename);
+    const baseExecArgv = Array.isArray(opts.execArgv) ? opts.execArgv : process.execArgv;
+    const forkExecArgv = hasPreloadArg(baseExecArgv, __filename)
+      ? baseExecArgv
+      : ['--require', __filename, ...baseExecArgv];
+    const forkOpts = { ...opts, env: forkEnv, execArgv: forkExecArgv };
     const child = hasArgs
       ? origFork.call(this, modulePath, args, forkOpts)
       : origFork.call(this, modulePath, forkOpts);
