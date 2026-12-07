@@ -793,10 +793,10 @@ flowchart TD
 | T17 | tricky — Make legacy permission clear durable before enrollment | machine/service.js legacy prompt handling and relay, machine/lib/lead-input.js legacy prompt markers, machine/test/lead-delivery-integration.test.js | Standard / gemini-4-hydrogen, high effort | wc-270b86cb6061-worker-21 | machine legacy permission restart, service and source bridge tests | done |
 | T18 | tricky — Require staged genuine evidence before idle and interrupt inference | machine/service.js idle and interrupt reconciliation, machine/lib/lead-input.js completion candidates, Claude/Antigravity machine adapters and source bridge tests | Standard / gpt-6.1-terra | wc-270b86cb6061-worker-20 | machine source bridge, real Send now, and interruption/idle fixtures | done |
 
-| R1-A | tricky — Defer completion while its enrolled input remains unresolved | viewer/app/sessions.js and deferral regression | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-22 | hub receipt deferral and predecessor limit checks | in_progress |
+| R1-A | tricky — Defer completion while its enrolled input remains unresolved | viewer/app/sessions.js and deferral regression | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-22 | hub receipt deferral and predecessor limit checks | done |
 | R1-B | tricky — Retain the newer identified legacy permission hold | viewer/app/lead-input.js, app-durable-lead-delivery.test.js | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-23 | durable hub and legacy browser admission tests | done |
 | R1-C | tricky — Keep refused tracked clears replayable | machine/service.js legacy relay, machine/lib/lead-input.js legacy markers, machine/test/lead-delivery-integration.test.js | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-24 | machine prompt restart, relay and service checks | in_progress |
-| R1-D | tricky — Preserve the required compaction callback test | viewer/app/sessions.js limit and reading lookup | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-22 | machine/test/session-compaction.test.js | in_progress |
+| R1-D | tricky — Preserve the required compaction callback test | viewer/app/sessions.js limit and reading lookup | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-22 | machine/test/session-compaction.test.js | done |
 | R1-E | tricky — Verify switch continuation by physical effects | machine/test/switch-http.test.js | Standard / gemini-4-hydrogen | wc-270b86cb6061-worker-25 | machine/test/switch-http.test.js | done |
 
 ## Log
@@ -878,3 +878,5 @@ flowchart TD
 - 2026-12-06 — Choice: R1-B, stale legacy open: record its delivery as superseded while an identified hold is active so delayed duplicate opens cannot restore it after that newer hold clears.
 - 2026-12-06 — R1-E accepted (band: self) at `42333851a`. All 14 switch HTTP tests passed. The focused fixture passed again with the readable fake composer script. It verifies exactly one physical respawn, continuation paste and Enter, and one sent row on the resumed pane, while the next message stays queued.
 - 2026-12-06 — Choice: R1-E, terminal accounting: count switch recovery writes after the baseline startup log so startup input is not counted as the continuation.
+- 2026-12-06 — R1-A and R1-D accepted (band: self) at `fc2abae3e`. Independently reran all 194 hub, predecessor-limit and compaction cases. The deferral fixture proves a limit without submit IDs has no early effects across a hub restart. The unchanged compaction callback test releases the lock before the callback.
+- 2026-12-06 — Choice: R1-A, deferral evidence: put the missing-identities case beside the existing predecessor limit fixture so it can share the persisted hub setup.
