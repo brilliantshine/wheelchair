@@ -6,13 +6,13 @@ These starting points help you choose a workflow for a goal.
 
 Start a thread and describe the fix; the lead, the agent guiding the thread, makes a small fix directly, with no plan. Pick the machine and project on New thread. The fix is checked at the thread's verification level, which defaults to the project's setting unless you override it on New thread. See [small fixes](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature).
 
-Source: `viewer/pages/new.html:20`, `viewer/pages/new.html:22`, `viewer/pages/new.html:37`, `viewer/app/settings.js:90`, `protocol/app/lead.md:203`, `protocol/app/lead.md:157`
+Source: `viewer/pages/new.html:20`, `viewer/pages/new.html:22`, `viewer/pages/new.html:37`, `viewer/app/settings.js:90`, `protocol/app/lead.md:246`, `protocol/app/lead.md:200`
 
 ### How do I turn a big idea into a feature?
 
 Start a thread, describe the idea, and take it into planning. Choose **Take it into planning**, confirm the goal and answer design questions; after review, decide when to start building. See [feature planning](threads.md#what-happens-when-a-feature-goes-into-planning).
 
-Source: `protocol/app/lead.md:224`, `protocol/app/cards-lead.md:16`, `protocol/app/lead.md:293`, `protocol/app/lead.md:303`, `protocol/app/lead.md:647`
+Source: `protocol/app/lead.md:267`, `protocol/app/cards-lead.md:16`, `protocol/app/lead.md:336`, `protocol/app/lead.md:346`, `protocol/app/lead.md:690`
 
 ### How do I work on two things at once in the same project?
 
@@ -54,4 +54,4 @@ Source: `viewer/pages/settings.js:1243`, `viewer/pages/settings.js:1244`
 
 Approve it through a sudo card. Tell the lead what needs doing. The lead can present a sudo card with the exact command and why it is needed; read it and choose **Open to run**, **Decline**, or **Talk about it**. The separate root helper must be installed first. See [root command requests](sudo.md#how-does-an-agent-ask-to-run-a-root-command) and [sudo cards](sudo.md#what-can-i-do-with-a-sudo-card).
 
-Source: `protocol/app/lead.md:1222`, `protocol/app/cards-lead.md:311`, `protocol/app/cards-lead.md:324`, `protocol/app/cards-lead.md:330`
+Source: `protocol/app/lead.md:1265`, `protocol/app/cards-lead.md:320`, `protocol/app/cards-lead.md:333`, `protocol/app/cards-lead.md:339`
