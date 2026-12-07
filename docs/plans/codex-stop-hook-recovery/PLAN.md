@@ -500,6 +500,8 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 
 ### Round 25 — 2026-12-07
 
+**Lanes:** Intent, GPT / gpt-6.2-sol. Mechanics, GPT / gpt-6.2-sol. Cross-family: no.
+
 **Changed since the previous round:** Release the existing queue without a resume prompt after a successful turn. Resume only interrupted work. Added build checks for staggered exhausted windows, protected receipt lookup and windowless reached evidence.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
