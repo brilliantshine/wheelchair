@@ -1,11 +1,8 @@
 'use strict';
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 
-// Match latest chat polls, leaving compact history and notice discovery requests alone.
-const latestChat = (id) => (url) => /\/api\/threads\/[^/]+\/chat$/.test(url.pathname)
-  && (!id || url.pathname.endsWith('/' + id + '/chat'))
-  && [...url.searchParams.keys()].every((key) => key === 'compact' || key === 'pending');
+const latestChat = (id) => (url) => isChatPoll(url, id);
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
 test.beforeEach(async () => { await ctx.reset(); });
@@ -131,4 +128,31 @@ test('one copy of a pinned card holds its ids when the pins fold or open with ch
     expect(await targets()).toEqual([1, 1]);
     await expect(page.locator(`#pinned #card-${ap.id}`)).toHaveCount(1);
   } finally { await page.evaluate(() => { try { localStorage.removeItem('wheelchair.pinsFolded'); } catch (e) {} }).catch(() => {}); await page.unrouteAll({ behavior: 'ignoreErrors' }); }
+});
+
+test('opening an aside loads and marks its quote outside the recent window', async ({ page }) => {
+  const made = await ctx.make({ cli: 'claude' });
+  const entries = Array.from({ length: 65 }, (_, n) => {
+    const at = new Date(Date.UTC(2026, 0, 1) + n * 1000).toISOString();
+    return [['human', 'Prompt ' + n, at], ['assistant', n === 0 ? 'Earlier quoted words' : 'Later reply ' + n, at]];
+  }).flat();
+  await ctx.timedTranscript(made.id, entries);
+  const id = made.sessions[0].name + '#1';
+  await ctx.patch(made.id, (t) => {
+    t.asides.push({
+      id: 'historic-aside', number: 1, anchor: { message_id: id, start: 8, end: 20, quote: 'quoted words' },
+      status: 'closed', outcome: 'done', action: 'ask', created_at: entries[0][2], history: [],
+    });
+  });
+  await signIn(page, ctx);
+  await page.goto(ctx.server.url + '/app/thread?id=' + made.id);
+  const message = page.locator('[data-message-id="' + id + '"]');
+  await expect(message).toHaveCount(0);
+  await expect(page.locator('#chat')).toContainText('Later reply 64');
+  await page.getByRole('button', { name: /1 asides/ }).click();
+  await page.getByRole('button', { name: /Aside 1 · quoted words/ }).click();
+  await expect(page.locator('#aside-panel blockquote')).toHaveText('quoted words');
+  await expect(message.locator('.aside-mark')).toHaveText('quoted words');
+  await expect(page.locator('#chat')).not.toContainText('Later reply 64');
+  await expect(page.getByRole('button', { name: 'Jump to the latest message' })).toBeVisible();
 });
