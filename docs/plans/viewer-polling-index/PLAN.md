@@ -140,6 +140,7 @@ None.
 
 | # | What to check | Round |
 |---|---------------|-------|
+| 1 | Pause a reconciliation after it checks a file, apply an external edit or deletion, and start a second poll before releasing the first. The second poll observes the change without a hub write notification. | 1 |
 
 ## Review Rounds
 
@@ -153,6 +154,12 @@ None.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Mechanics | blocking | Public import history and Sessions fallback steps are part of existing output (routes.js:1006, views.js:209, sessions.js:271). | upheld | Pending Spec clarification. |
+| Mechanics | blocking | Unchanged successful remote plan replies reopen the full thread (remote-plan.js:25–46). | upheld | Pending compact recheck and test. |
+| Mechanics | blocking | A shared read limit still lets full scan generations accumulate partial lists (Spec 3). | upheld | Pending bound on queued and active passes. |
+| Mechanics | major | Assistant and project lead status popup polls still scan full records (nav.js:285–299,331, assistant.js:26, project-lead.js:130). | upheld | Pending migration and scale coverage. |
+| Mechanics | minor | The targeted checks omit the app-path name guard (test-map.json:160–165). | upheld | Pending targeted command. |
+| Mechanics | minor | A second poll during a paused pass must see a completed external edit or deletion (Spec 1). | check-once-built | Recorded above. |
 
 ## Prior Work
 
