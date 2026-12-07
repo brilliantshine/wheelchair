@@ -123,6 +123,9 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
   const pinned = result.pinned.map((c) => c.id).filter((id) => byId.has(id));
   const ids = new Set([...pageRows.map((r) => r.card_id).filter(Boolean), ...active.map((c) => c.id), ...pinned]);
   const card_bodies = Object.fromEntries([...ids].filter((id) => byId.has(id)).map((id) => [id, byId.get(id)]));
+  const card_order = Object.fromEntries(cards.flatMap((card, index) => ids.has(card.id) ? [[card.id, index]] : []));
+  const merged_pr_urls = [...new Set(cards.filter((card) => card.kind === 'merged')
+    .flatMap((card) => (card.prs || []).map((pr) => pr.pr_url)))];
   const thread = { ...result.thread }; delete thread.cards; delete thread.pinned; delete thread.sent; delete thread.peer_log; delete thread.asides; delete thread.taken_back;
   const delivered = new Set(), deliveredTimes = new Set();
   if (query.pending.length || query.pendingAt?.length) {
@@ -136,6 +139,7 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
   }
   return { thread, asides: result.asides, taken_back: result.taken_back, documents: result.documents, queued: result.queued,
     page: { rows: pageRows.map(({ key, item, card_id }) => item ? { key, item } : { key, card_id }), older: start > 0 && pageRows.length ? cursor(pageRows[0].key) : null, newer: end < rows.length && pageRows.length ? cursor(pageRows.at(-1).key) : null, revision },
-    card_bodies, active: active.map((c) => c.id), pinned, delivered: [...delivered], delivered_at: [...deliveredTimes], replacement_targets: replacementTargets };
+    card_bodies, card_order, merged_pr_urls, active: active.map((c) => c.id), pinned,
+    delivered: [...delivered], delivered_at: [...deliveredTimes], replacement_targets: replacementTargets };
 }
 module.exports = { normalizeQuery, projectChat, RevisionIndex };
