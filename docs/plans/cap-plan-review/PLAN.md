@@ -162,3 +162,4 @@ flowchart TD
 - 2026-12-06 — Choice: T1, restart: a change that reopens an unfinished fixed-input round abandons its reservation and retains the spent number.
 - 2026-12-06 — Choice: T1, legacy history: a started marker alone does not show completion. Use durable triage or completion evidence.
 - 2026-12-06 — T1 accepted (band: self): rechecked 790be3830 against the focused retry brief and S1–S4, including retained normal approval after a clean eighth round, stale approval restart ordering and durable build acceptance. Protocol tripwires: 59 passed. Whitespace check passed.
+- 2026-12-06 — Integration clarification: persisted a candidate pause across restart, separated reservation resumption from allocation, and kept Deferred findings and untriaged legacy reports from deciding clean completion.

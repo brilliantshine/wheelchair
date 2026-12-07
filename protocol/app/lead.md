@@ -398,13 +398,13 @@ and `**Input:**`, preserving the existing repo-law exception (`repo-law.md`) and
 In legacy history without `**State:**` or `**Outcome:**` markers, a template example or a
 dated entry with lanes marked `pending` is preparation only unless progress, session history,
 or recorded findings establish that it started; a dated entry recording the reviewers actually
-used also counts. A bare started marker never implies completion; genuine legacy completion
-requires recorded findings, verdicts, or triage/completion evidence in the plan or Log.
+used also counts. A bare started marker or untriaged findings never imply completion;
+use saved verdicts and triage or other evidence that the legacy round finished.
 Recover the highest reserved or started round number from explicit records and those legacy
 sources. A plan already at or above eight rounds can finish existing triage for an in-progress
-round and starts no new round: apply the cap path before any reviewer starts from every path,
-including after an approval reopened the Spec and on restart. Preserve pending changes for
-the next numbered round or, at the cap, the cap path.
+round and starts no new round. Check the cap before allocating a round on every path,
+including after an approval reopened the Spec and on restart. An unfinished reservation
+within rounds 1–8 may resume at its fixed input without allocating another number.
 
 Start reviewers, including restarts within a round, with `--round <N>`, using the review
 round number (the progress `pass`). Never start verifiers with `--round`.
@@ -484,16 +484,16 @@ reviewer when its `result` arrives; each round starts fresh reviewers.
 
 After triage:
 
-- If the round is **unclean** (upheld blocking or major finding, or open `user-decision`),
+- If the round is **unclean** by the test under Budget,
   post `phase: fixing`, `found: F`, `fixed: 0` (`F >= 1`), and re-post as `fixed` rises for
   each counted finding resolved: a saved Spec fix, Accepted Risk or the user's decision. A
   rare-path Accepted Risk or a `check-once-built` row never raises `fixed`. After resolving
   or triaging the round's findings, apply any pending plan changes (such as `Pending
   pull-back:`, pending mode changes, or user-requested edits) before choosing the next route
   (the next numbered round if `< 8`, or the cap path at eight rounds).
-- If the round is **clean** (no upheld blocking or major finding and no open
-  `user-decision`), resolve any counted `minor` or normal-use `accepted-risk` findings (never
-  post `phase: fixing` when zero counted findings exist) and post `phase: clean` with equal
+- If the round is **clean**, resolve any counted `minor` or normal-use `accepted-risk`
+  findings. Never post `phase: fixing` when zero counted findings exist. Post
+  `phase: clean` with equal
   `found` and `fixed` (omit both if none counted). Then apply any pending plan changes before
   choosing the next route: if the candidate still preserves the reviewed scope and expected
   results, proceed to normal approval (even at round 8); if a pending or subsequent change
@@ -541,8 +541,8 @@ that round, then run the next round on the change (if rounds remain) or enter th
 (at eight rounds). On "Keep it here": carry on; the budget resets as for any
 decision of theirs (unless at eight rounds, where the cap path applies).
 
-**Budget.** A round is clean when your triage upholds no blocking and no major finding and
-no `user-decision` is open. While another numbered round is available (< 8), three triaged
+**Budget.** A round is clean when triage leaves no upheld blocking or major finding in
+the Spec and no open `user-decision`. While another numbered round is available (< 8), three triaged
 rounds since the user's last decision without a clean one stop review: post a `needs` card
 whose `items` are the recurring objections, and whose body says in a line what each button
 will do. "Keep going" means: run another round, with the soft check-in interval reset (not
@@ -573,17 +573,17 @@ card, record the replacement in PLAN.md, and stop review in this thread.
 
 Once the final Spec can be implemented safely (no unresolved blocking/major defect or
 mandatory fix remains), commit the intended candidate revision (tied to the current scope,
-expected results, and carried checks) in PLAN.md before posting, then post a `question` card
-(`doc: "PLAN.md"`, using existing card fields with no second workflow gate) with **Move to
-build** as one option label and a pause option. Its consequence says that open implementation
+expected results, and carried checks) in PLAN.md before posting. Use a `question` card
+with `doc: "PLAN.md"`, the option label **Move to build**, and a pause option.
+The consequence of moving to build says that open implementation
 checks go to Check Once Built and Start building still needs the Ready check and a separate
 press; list the remaining checks plainly with the PLAN.md link (if none remain after resolving
 the design, state that the choice proceeds with none carried). Use this cap choice only for a
 path that would otherwise require an additional review round. Save the `question` card's ID
 with that candidate revision in PLAN.md (and recover issued card IDs from restart context if
 the lead stopped before recording a receipt, correlating with the saved candidate intent and
-card history). On pause, keep `status: ready-for-review` and clear `choice_waiting: false` on
-any pinned `review` `progress` card. On a live **Move to build** answer, first apply any
+card history). On pause, log the pause for that candidate, keep `status: ready-for-review`,
+and set `choice_waiting: false` on any pinned review progress. On **Move to build**, first apply any
 earlier pending plan changes in delivery order; if a change affects scope, expected results,
 or carried checks, or if the answer targets a retired or stale `question` card or older
 candidate revision, ignore the stale answer, retire any stale candidate, and return to the
@@ -1339,7 +1339,7 @@ First recognize durable `Build accepted:` and existing build ownership: if `stat
 is already in the Log after the last plan change, build ownership is already established. Do
 not replay earlier pending plan changes or `Move to build` / `start building` presses;
 changes received after `Build accepted:` follow the after-acceptance rules. Lock the
-`deferred` pin with `locked: true` if in a lighter mode and unpinned. Check `session list`
+`deferred` pin with `locked: true` if in a lighter mode and the pin needs locking. Check `session list`
 and restart context for an existing sub-lead: if one is live, do not start a duplicate
 sub-lead; if one already finished with an unprocessed `result` in the restart context,
 consume its `result` normally rather than starting a second build; if the previously
@@ -1371,8 +1371,8 @@ or `start building` press for the retired candidate. Otherwise:
   earlier unapplied change), replay it: save the capped-review Decision Log entry, commit
   any carry rows and the Decision Log entry with PLAN.md, retract any still-pinned `review`
   `progress` card, and run step 6 (Approval and the Ready check) with the closing record.
-  (If the answer is a pause choice on that current card, keep `status: ready-for-review` and
-  clear `choice_waiting: false`.)
+  (If the answer is a pause choice on that current card, record it as above and keep review
+  paused.) Preserve a recorded pause through restart until the user resumes.
 - If a `start building` press in the restart context targets a current capped `approval`
   whose card ID and candidate revision match PLAN.md with `status:` still `approved` and no
   earlier unapplied change, accept it and record `Build accepted: approval <card id>` before
@@ -1386,7 +1386,7 @@ or `start building` press for the retired candidate. Otherwise:
   change is too late, otherwise use retract-and-review (entering the cap path if eight rounds
   were already used).
 
-On restart during review, use saved `**Outcome:**` markers and reconciled legacy completion
+On restart during unpaused review, use saved `**Outcome:**` markers and reconciled legacy completion
 evidence (a bare started marker never implies completion):
 
 - If `status:` is `planning` (a design change reopened it), stop any running reviewers, mark
