@@ -1180,33 +1180,25 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
   const existingLegacyPin = next._lead_input?.protocol === 'legacy' ? next._lead_input : null;
   const managedEligible = !next.restart_context && !midTurn && isManagedTurnEligibleSession(thread, target);
   const retryState = next._managed_retry && next._managed_retry.session === target.name ? next._managed_retry : null;
-  let submitted;
-  let deliveredStyleVersion;
   let backfilledLegacyPin = false;
-  if (existingLegacyPin) {
-    if (existingLegacyPin.text !== undefined) {
-      submitted = existingLegacyPin.text;
-      deliveredStyleVersion = existingLegacyPin.style_version;
-    } else if (retryState) {
-      submitted = retryState.text;
-      deliveredStyleVersion = retryState.style_version;
-      existingLegacyPin.text = submitted;
-      if (deliveredStyleVersion !== undefined) existingLegacyPin.style_version = deliveredStyleVersion;
+  if (existingLegacyPin && existingLegacyPin.text === undefined) {
+    if (retryState?.text !== undefined) {
+      existingLegacyPin.text = retryState.text;
+      if (retryState.style_version !== undefined) existingLegacyPin.style_version = retryState.style_version;
       backfilledLegacyPin = true;
     } else {
-      submitted = next.text;
-      deliveredStyleVersion = undefined;
+      return false;
     }
-  } else {
-    submitted = retryState ? retryState.text : next.text;
-    deliveredStyleVersion = retryState ? retryState.style_version : undefined;
-    if (!retryState && next.source !== 'consultation' && target.role === 'lead' && target.live) {
-      const settings = await settingsStore.load(hub);
-      const version = target.style_version ?? 0;
-      if (version < settings.style_version) {
-        submitted += `\n\n[wc:style]\nThis replaces any earlier writing style.\n${settingsStore.renderStyle(settings.style)}`;
-        deliveredStyleVersion = settings.style_version;
-      }
+  }
+  const savedPayload = existingLegacyPin ?? retryState;
+  let submitted = savedPayload ? savedPayload.text : next.text;
+  let deliveredStyleVersion = savedPayload ? savedPayload.style_version : undefined;
+  if (!savedPayload && next.source !== 'consultation' && target.role === 'lead' && target.live) {
+    const settings = await settingsStore.load(hub);
+    const version = target.style_version ?? 0;
+    if (version < settings.style_version) {
+      submitted += `\n\n[wc:style]\nThis replaces any earlier writing style.\n${settingsStore.renderStyle(settings.style)}`;
+      deliveredStyleVersion = settings.style_version;
     }
   }
   if (midTurn && target.managed_turn_generation !== undefined) {

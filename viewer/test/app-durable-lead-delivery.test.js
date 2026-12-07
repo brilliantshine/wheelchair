@@ -2036,7 +2036,8 @@ test('R3-C: pinned legacy retry reuses saved payload, backfills _managed_retry, 
     t = await h.hub.thread(h.threadId);
     assert.equal(t.sessions[0].style_version, 1, 'backfilled style_version 1 applied');
 
-    // 3. Pre-fix legacy pin without text and without _managed_retry must NOT retroactively infer current style v2.
+    // 3. Pre-fix legacy pin without text and without _managed_retry keeps waiting on lookup without posting or inferring style.
+    let unrecordedDelivered;
     await h.hub.withThread(h.threadId, async () => {
       const cur = await h.hub.thread(h.threadId);
       cur.sessions[0].turn_ended = true;
@@ -2061,11 +2062,16 @@ test('R3-C: pinned legacy retry reuses saved payload, backfills _managed_retry, 
       cur.sessions[0].queue = [entry];
       cur.queues[h.leadName] = cur.sessions[0].queue;
       await h.hub.save(cur);
-      await sessionsMod.deliver(h.hub, cur, cur.sessions[0]);
+      unrecordedDelivered = await sessionsMod.deliver(h.hub, cur, cur.sessions[0]);
     });
-    assert.equal(h.machineState.legacySubmits.length, 3);
-    assert.equal(h.machineState.legacySubmits[2].body.text, 'Unrecorded legacy prompt');
+    assert.equal(unrecordedDelivered, false, 'unrecorded legacy pin waits on lookup without dispatching');
+    assert.equal(h.machineState.legacySubmits.length, 2, 'no additional POST sent for unrecorded legacy pin');
     t = await h.hub.thread(h.threadId);
+    assert.equal(t.sessions[0].queue.length, 1, 'queue entry preserved');
+    assert.equal(t.sessions[0].queue[0].submit_id, 'sub-legacy-no-infer', 'submit_id preserved');
+    assert.equal(t.sessions[0].queue[0]._lead_input?.protocol, 'legacy', 'legacy reservation preserved');
+    assert.equal(t.sessions[0].queue[0]._lead_input?.text, undefined, 'no payload text inferred');
+    assert.equal(t.sessions[0].queue[0]._lead_input?.style_version, undefined, 'no reservation style_version inferred');
     assert.equal(t.sessions[0].style_version, undefined, 'no retroactive style_version inferred');
   } finally {
     await h.close();
