@@ -301,3 +301,14 @@ test('only a mid-turn input into a turn not known to be public hides its replies
   assert.deepEqual(Object.values(thread.follow_publication), ['private']);
   assert.deepEqual(transcriptItems('claude', lines([claudeUser(both), claudeRow('no')]), thread), []);
 });
+
+test('the compact list keeps original user text and drops private follow-through state', () => {
+  const { projectThread } = require('../app/polling.js');
+  const { thread } = seeded();
+  thread.sessions[0].live = true;
+  const projection = projectThread(thread);
+  assert.equal(projection.title, 'Seeded');
+  assert.deepEqual(projection.sessions[0].queue.map((entry) => entry.text), ['Queued words']);
+  assert.deepEqual(projection.taken_back.map((entry) => entry.text), ['Taken']);
+  assert.doesNotMatch(JSON.stringify(projection), /wcft-|follow_through|follow_publication|follow_id/);
+});
