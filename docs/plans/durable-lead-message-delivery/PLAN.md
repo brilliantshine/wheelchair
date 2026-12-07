@@ -714,7 +714,7 @@ created: 2026-12-06
 
 ### Round 49 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 48:** Reclassify the interrupt key after the intent save, prioritize already-staged genuine predecessor effects, and exercise the actual Antigravity hook bridge.
 
