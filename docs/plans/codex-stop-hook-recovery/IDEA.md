@@ -9,7 +9,7 @@ created: 2026-12-06
 
 ## What we're building
 
-Use Codex's structured Stop hook for Wheelchair sessions when the installed CLI supports it. Keep the hook command from failing the Codex turn if Wheelchair has trouble recording or forwarding the event. Fix the rollout scanner so it can recognize a finished turn and clear the working spinner when the hook is missing.
+Use Codex's structured Stop hook for Wheelchair sessions when the installed CLI supports it. Keep the hook command from failing the Codex turn if Wheelchair has trouble recording or forwarding the event. Fix the rollout scanner so an already-bound Codex session can clear the working spinner when a later hook is missing.
 
 ## Why — the problem
 
@@ -18,12 +18,12 @@ A long-running Codex session on hearth stopped sending turn-end notifications af
 ## What good looks like
 
 - A managed session on a supported Codex version clears the spinner when its Stop hook arrives. A temporary delivery problem leaves Codex free to keep working.
-- When the hook never arrives, the thread still clears the spinner after Codex records a completed turn, including the reported record sequence.
+- When a hook is missing after the session is bound to its rollout, the thread still clears the spinner after Codex records a completed turn, including the reported record sequence.
 - The thread settles each finished turn once, even when the hook and fallback both see it.
 
 ## Not doing
 
-The scope is Codex turn-end detection and recovery in Wheelchair. Changes to other CLIs' turn-end behavior or Codex itself belong to separate work.
+The scope is Codex turn-end detection and recovery in Wheelchair. Recovery for a fresh pane that never sends its first hook belongs to a follow-up. Changes to other CLIs' turn-end behavior or Codex itself belong to separate work.
 
 ## Constraints
 
