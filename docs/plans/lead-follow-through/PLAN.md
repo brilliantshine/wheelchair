@@ -839,9 +839,14 @@ Intent review reported no findings.
 | R1 | tricky: Preserve restart authority and settle outgoing replies | threads restart, record transfer and evidence, restart rule and fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-5 | restart, handoff restart and consent suites | in_progress |
 | R2 | tricky: Fence typed consent and bind workflow entry evidence | cards and consent, enqueue and reserve candidate link, card and consent protocol and fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-6 | consent, hub and protocol suites | in_progress |
 | R3 | tricky: Hide private context and activity from all projections | public session steps and projections, step classification and fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-7 | publication, chat, polling, agents, handoff and machine classifier suites | in_progress |
-| R4 | Correct quota expiry and the upstream boundary test | quota expiry, record wake, structured Stop and switch fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-8 | structured Stop, missed turn end, switch and follow-through suites | in_progress |
+| R4 | Correct quota expiry and the upstream boundary test | quota expiry, record wake, structured Stop and switch fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-8 | structured Stop, missed turn end, switch and follow-through suites | done |
 
 ## Log
+
+- 2026-12-07 R4 accepted (band: scout): all 87 structured Stop, missed turn end, switch and follow-through cases passed on rerun. Gaps 9 and 10 close.
+- 2026-12-07 — Choice: R4, quota expiry: wake older work on timer expiry, ready-switch release and an already lapsed hold at accepted turn end.
+- 2026-12-07 — Choice: R4, boundary: an explicitly interrupted turn does not rearm on arrival.
+- 2026-12-07 — Choice: R4, visibility fixture: test both private result and public user origins independently of the Continue payload.
 
 - 2026-12-07 Verification 1 failed on `78715ff80`. The lead approved fixes for all ten gaps in REMEDIATION-1.md, with no new deferrals. An unconfirmed saved idea with possible delivery stays informational and has an explicit user decision path when read-only evidence cannot settle it.
 
