@@ -79,15 +79,27 @@
   let data = null;
   // The displayed interval and the most recent server page have independent cursors.
   let compactView = null, compactLatest = null, compactBehind = false, viewEpoch = 0, navigationToken = 0, olderRequest = null, timelineVersion = 0;
-  let sourceNotices = new Map(), sourceNoticeRevision = null, sourceNoticeNext = 'start', sourceNoticeRequest = null, sourceNoticeVersion = 0;
+  let sourceNotices = new Map(), sourceNoticeRevealed = new Set(), sourceNoticeLimit = 50, sourceNoticeRevision = null, sourceNoticeNext = 'start', sourceNoticeRequest = null, sourceNoticeVersion = 0;
   const olderButton = $('load-older');
   const cutoffOf = (out) => JSON.stringify(out.thread.imported || null);
+  function projectedNotices(view, out) {
+    const dates = view.rows.map((row) => row.item?.at || view.bodies[row.card_id]?.at || '').filter(Boolean);
+    const first = dates[0], last = dates.at(-1);
+    const eligible = [...sourceNotices.values()].filter((item) =>
+      (!view.older || !first || item.at >= first) &&
+      (!view.newer && !compactBehind || !last || item.at <= last));
+    eligible.sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
+    const history = eligible.filter((item) => !sourceNoticeRevealed.has(item.id));
+    const visible = new Set(history.slice(-sourceNoticeLimit).map((item) => item.id));
+    return { notices: [...sourceNotices.values()].filter((item) => sourceNoticeRevealed.has(item.id) || visible.has(item.id))
+      .sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)), remaining: history.length > sourceNoticeLimit };
+  }
   function compactData(out, view) {
     const bodies = { ...view.bodies, ...out.card_bodies };
     const order = { ...view.order, ...out.card_order };
     let rows = view.rows;
     if (out.thread.assistant && sourceNotices.size) {
-      const notices = [...sourceNotices.values()].sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
+      const notices = projectedNotices(view, out).notices;
       let next = 0;
       const noticeRow = (item) => ({ key: 'notice:' + item.id, item });
       rows = [];
@@ -119,8 +131,8 @@
       bodies: { ...view.bodies, ...latest.bodies }, order: { ...view.order, ...latest.order } };
   }
   function updateOlderButton(error = '') {
-    olderButton.hidden = !compactView || !compactView.older;
-    olderButton.disabled = Boolean(olderRequest);
+    olderButton.hidden = !compactView || !(compactView.older || (compactLatest?.thread.assistant && (projectedNotices(compactView, compactLatest).remaining || sourceNoticeNext))); 
+    olderButton.disabled = Boolean(olderRequest || sourceNoticeRequest);
     olderButton.textContent = olderRequest ? 'Loading older messages…' : error ? 'Retry loading older messages' : 'Load older messages';
     olderButton.title = error;
   }
@@ -149,7 +161,16 @@
     return ++viewEpoch;
   }
   async function loadOlder() {
-    if (!compactView || !compactView.older || olderRequest) return;
+    if (!compactView || olderRequest || sourceNoticeRequest) return;
+    if (!compactView.older) {
+      const place = chatPlace(true), epoch = viewEpoch;
+      sourceNoticeLimit += 50;
+      await syncCompactNotices(true);
+      if (!compactView || epoch !== viewEpoch) return;
+      sourceNoticeVersion++; installView(compactView);
+      sigs.chat = null; render({ keepPlace: true }); restorePlace({ ...place, near: false });
+      return;
+    }
     navigationToken++;
     const request = { epoch: viewEpoch, before: compactView };
     olderRequest = request;
@@ -3738,21 +3759,24 @@
   let noticeOpening = true;
   function resetCompactNotices() {
     sourceNotices = new Map();
+    sourceNoticeRevealed = new Set();
+    sourceNoticeLimit = 50;
     sourceNoticeRevision = null;
     sourceNoticeNext = 'start';
     sourceNoticeRequest = null;
     sourceNoticeVersion++;
   }
-  async function syncCompactNotices() {
+  async function syncCompactNotices(loadHistory = false) {
     const revision = compactLatest?.notice_revision;
     if (!revision || !compactView || sourceNoticeRequest) return;
     const opening = noticeOpening;
     const seen = window.WCNotices.seen(id);
-    const needsDiscovery = () => sourceNoticeNext && ![...sourceNotices.keys()].some((key) => !seen.has(key));
+    const needsDiscovery = () => sourceNoticeNext && (loadHistory ? !projectedNotices(compactView, compactLatest).remaining : ![...sourceNoticeRevealed].some((key) => !seen.has(key))); 
     if (revision === sourceNoticeRevision && !needsDiscovery()) return;
     const request = { cutoff: compactView.cutoff };
     const current = () => sourceNoticeRequest === request && compactView?.cutoff === request.cutoff;
     sourceNoticeRequest = request;
+    updateOlderButton();
     let changed = false;
     try {
       if (sourceNoticeRevision && sourceNoticeRevision !== revision) {
@@ -3760,11 +3784,12 @@
         if (!current()) return;
         if (out.reset) {
           sourceNotices.clear();
+          sourceNoticeRevealed.clear();
           sourceNoticeNext = 'start';
           changed = true;
         } else {
-          for (const key of out.removed) changed = sourceNotices.delete(key) || changed;
-          for (const item of out.notices) { sourceNotices.set(item.id, item); changed = true; }
+          for (const key of out.removed) { changed = sourceNotices.delete(key) || changed; sourceNoticeRevealed.delete(key); }
+          for (const item of out.notices) { sourceNotices.set(item.id, item); if (!seen.has(item.id)) sourceNoticeRevealed.add(item.id); changed = true; }
           if (sourceNoticeNext) sourceNoticeNext = 'start';
         }
         sourceNoticeRevision = out.notice_revision;
@@ -3776,8 +3801,8 @@
         sourceNoticeNext = out.next;
         sourceNoticeRevision = out.notice_revision;
         for (const item of out.notices) {
-          if (seen.has(item.id)) continue;
           sourceNotices.set(item.id, item);
+          if (!seen.has(item.id)) sourceNoticeRevealed.add(item.id);
           changed = true;
         }
       }
@@ -3795,7 +3820,7 @@
     } catch {
       // The next poll can retry an interrupted discovery or delta.
     } finally {
-      if (sourceNoticeRequest === request) sourceNoticeRequest = null;
+      if (sourceNoticeRequest === request) { sourceNoticeRequest = null; updateOlderButton(); }
     }
   }
   function noticeViewportTop() {
