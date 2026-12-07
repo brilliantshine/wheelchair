@@ -516,6 +516,15 @@ test('public queues and sent history omit first-delivery restart state', () => {
   }
 });
 
+test('a special thread keeps its existing continuation payload', () => {
+  const follow = require('../app/follow-through.js');
+  const thread = { project_lead: true };
+  const lead = { role: 'lead' };
+  const entry = { source: 'app', private: true, submit_id: 'legacy' };
+  assert.equal(follow.publish(thread, lead, entry, null, 'Continue.'), 'Continue.');
+  assert.equal(thread.follow_publication, undefined);
+});
+
 test('private visibility covers late steps and an account switch continuation', async () => {
   const sessions = require('../app/sessions.js');
   const { Hub } = require('../app/hub.js');

@@ -117,7 +117,7 @@ function publication(thread, target, entry, { midTurn = false } = {}) {
 }
 
 function publish(thread, target, entry, record, text, { show = publication(thread, target, entry) } = {}) {
-  if (!record && show === 'chat' && !(typeof entry.private === 'boolean' && eligible(thread, target))) return text;
+  if (!eligible(thread, target) || (!record && show === 'chat')) return text;
   return appendTrailer(thread, text, {
     show,
     ref: entry.submit_id,
