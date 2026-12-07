@@ -875,3 +875,130 @@ test('successful Send now held until transcript poll renders leaves one human bu
   await expect(page.locator('#chat .pending')).toHaveCount(0);
   expect(await page.evaluate(() => window.__chatSigCalls)).toBe(sigCallsBeforeReply);
 });
+
+// Synthetic history exercises the real hub and browser paging together.
+async function longCardHistory(count = 130) {
+  const made = await ctx.make({ cli: 'claude' });
+  const start = Date.now() - 1000000;
+  await ctx.patch(made.id, (t) => {
+    for (let i = 0; i < count; i++) {
+      const at = new Date(start + i * 1000).toISOString();
+      t.cards.push(needs(`history-${i}`, `History marker ${i}`, at));
+    }
+  });
+  return { made, start };
+}
+
+test('long history loads older by keyboard and keeps the visible anchor', async ({ page }) => {
+  const { made } = await longCardHistory();
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await expect(page.locator('#card-history-129')).toBeVisible();
+  await expect(page.locator('#card-history-0')).toHaveCount(0);
+  expect(await page.locator('#chat [data-card]').count()).toBeLessThanOrEqual(50);
+  expect(await page.evaluate(() => window.find('History marker 0'))).toBe(false);
+  const older = page.getByRole('button', { name: /load older/i });
+  await older.focus();
+  const anchor = page.locator('#card-history-80');
+  await anchor.scrollIntoViewIfNeeded();
+  const before = await anchor.evaluate((el) => el.getBoundingClientRect().top);
+  await older.focus({ preventScroll: true });
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#card-history-79')).toHaveCount(1);
+  expect(Math.abs((await anchor.evaluate((el) => el.getBoundingClientRect().top)) - before)).toBeLessThanOrEqual(3);
+  expect(await page.evaluate(() => window.find('History marker 79'))).toBe(true);
+});
+
+test('a historical insertion at the loaded page seam preserves order and anchor', async ({ page }) => {
+  const { made, start } = await longCardHistory();
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await expect(page.locator('#card-history-80')).toHaveCount(1);
+  await page.getByRole('button', { name: /load older/i }).click();
+  await expect(page.locator('#card-history-79')).toHaveCount(1);
+  const anchor = page.locator('#card-history-80');
+  await anchor.scrollIntoViewIfNeeded();
+  const before = await anchor.evaluate((el) => el.getBoundingClientRect().top);
+  const at = new Date(start + 79500).toISOString();
+  await ctx.patch(made.id, (t) => t.cards.splice(80, 0, needs('seam-insert', 'Inserted at the seam', at)));
+  await expect(page.locator('#card-seam-insert')).toHaveCount(1, { timeout: 10000 });
+  const ids = await page.locator('#chat [data-card]').evaluateAll((nodes) => nodes.map((n) => n.dataset.card));
+  expect(ids.filter((id) => ['history-79', 'seam-insert', 'history-80'].includes(id))).toEqual(['history-79', 'seam-insert', 'history-80']);
+  expect(Math.abs((await anchor.evaluate((el) => el.getBoundingClientRect().top)) - before)).toBeLessThanOrEqual(3);
+});
+
+test('following a multi-page append keeps every new row reachable', async ({ page }) => {
+  const { made, start } = await longCardHistory();
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await expect(page.locator('#card-history-129')).toHaveCount(1);
+  await expect(page.locator('#card-history-0')).toHaveCount(0);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await ctx.patch(made.id, (t) => {
+    for (let i = 130; i < 240; i++) {
+      const at = new Date(start + i * 1000).toISOString();
+      t.cards.push(needs(`history-${i}`, `History marker ${i}`, at));
+    }
+  });
+  await expect(page.locator('#card-history-239')).toHaveCount(1, { timeout: 10000 });
+  for (let i = 130; i < 240; i++) await expect(page.locator(`#card-history-${i}`)).toHaveCount(1);
+});
+
+test('an anchored reader can jump to latest after a multi-page append', async ({ page }) => {
+  const { made, start } = await longCardHistory();
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await page.getByRole('button', { name: /load older/i }).click();
+  const anchor = page.locator('#card-history-79');
+  await expect(anchor).toHaveCount(1);
+  await anchor.scrollIntoViewIfNeeded();
+  const before = await anchor.evaluate((el) => el.getBoundingClientRect().top);
+  await ctx.patch(made.id, (t) => {
+    for (let i = 130; i < 240; i++) {
+      const at = new Date(start + i * 1000).toISOString();
+      t.cards.push(needs(`history-${i}`, `History marker ${i}`, at));
+    }
+  });
+  const latest = page.getByRole('button', { name: /jump to latest/i });
+  await expect(latest).toBeVisible({ timeout: 10000 });
+  expect(Math.abs((await anchor.evaluate((el) => el.getBoundingClientRect().top)) - before)).toBeLessThanOrEqual(3);
+  await latest.click();
+  await expect(page.locator('#card-history-239')).toBeVisible();
+  await expect(page.locator('#card-history-190')).toHaveCount(1);
+  await page.getByRole('button', { name: /load older/i }).click();
+  await expect(page.locator('#card-history-189')).toHaveCount(1);
+});
+
+test('an older response held across import cannot restore old rows or clear the new queue', async ({ page }) => {
+  const { made } = await longCardHistory();
+  let release;
+  let held = false;
+  let released = false;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route(`**/api/threads/${made.id}/chat?**`, async (route) => {
+    if (!held && new URL(route.request().url()).searchParams.has('older')) {
+      held = true;
+      const response = await route.fetch();
+      await gate;
+      await route.fulfill({ response });
+      released = true;
+    } else await route.continue();
+  });
+  try {
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await expect(page.locator('#card-history-129')).toHaveCount(1);
+    await page.getByRole('button', { name: /load older/i }).click();
+    await expect.poll(() => held, { timeout: 5000 }).toBe(true);
+    const cutoff = new Date().toISOString();
+    await ctx.patch(made.id, (t) => {
+      t.imported = { at: cutoff, history: [] };
+      t.cards.push(needs('after-import', 'After import', new Date(Date.now() + 1000).toISOString()));
+      const queue = [{ id: 'new-queue', text: 'Pending after import', source: 'user', at: new Date(Date.now() + 2000).toISOString() }];
+      Object.assign(t.sessions[0], { queue, live: true, ready: true, turn_ended: false });
+      t.queues = { [t.sessions[0].name]: queue };
+    });
+    await expect(page.locator('#card-after-import')).toHaveCount(1, { timeout: 10000 });
+    await expect(page.locator('#chat .pending')).toContainText('Pending after import');
+    release();
+    await expect.poll(() => released, { timeout: 5000 }).toBe(true);
+    await expect(page.locator('#card-history-79')).toHaveCount(0);
+    await expect(page.locator('#card-after-import')).toHaveCount(1);
+    await expect(page.locator('#chat .pending')).toContainText('Pending after import');
+  } finally { release(); }
+});
