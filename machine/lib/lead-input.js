@@ -199,7 +199,11 @@ function markLegacyPromptCleared(session, acked = false) {
 
 function markLegacyClearAcknowledged(session) {
   if (!session?.lead_input) return;
-  session.lead_input.legacy_clear_ack_required = false;
+  const li = session.lead_input;
+  if (session.prompt_open || li.legacy_prompt_pending || li.legacy_prompt_id || li.legacy_clears?.length || li.legacy_clear_rejected) {
+    return;
+  }
+  li.legacy_clear_ack_required = false;
 }
 
 async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcct) {
@@ -346,8 +350,14 @@ async function enrollLeadInput(service, name, input, { adapters, defaultAccount 
         service.submitting?.has(name) || service.pendingPastes?.get(name)) {
       throw Object.assign(new Error('session is not at a clean enrollment boundary'), { status: 409 });
     }
-    if (session.prompt_open || li.legacy_prompt_pending) {
+    if (session.prompt_open || li.legacy_prompt_pending || li.legacy_prompt_id) {
       throw Object.assign(new Error('legacy prompt is still open'), { status: 409 });
+    }
+    if (li.legacy_clear_rejected) {
+      throw Object.assign(new Error('legacy prompt clear rejected'), { status: 409 });
+    }
+    if (li.legacy_clears?.length) {
+      throw Object.assign(new Error('legacy prompt clear not acknowledged'), { status: 409 });
     }
     if (li.legacy_clear_ack_required) {
       if (input.legacy_prompt_acked === true) {

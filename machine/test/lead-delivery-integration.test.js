@@ -723,3 +723,275 @@ test('consultation retry matches exact numeric deadline and never persists consu
     await env.close();
   }
 });
+
+test('new legacy clear survives restart and enrollment waits for applied acknowledgement', async () => {
+  const root = await makeTemp('legacy-clear-replay-');
+  let env = await setupService(root);
+  let mode = 'staged';
+  const received = [];
+  const hub = http.createServer(async (req, res) => {
+    let data = '';
+    for await (const chunk of req) data += chunk;
+    const event = JSON.parse(data);
+    received.push(event);
+    if (mode === 'unavailable' && event.type === 'prompt-cleared') {
+      res.writeHead(503, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'hub down' }));
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    if (mode === 'applied') res.end(JSON.stringify({ applied: true }));
+    else if (mode === 'duplicate') res.end(JSON.stringify({ duplicate: true }));
+    else if (mode === 'ignored') res.end(JSON.stringify({ ignored: true }));
+    else res.end(JSON.stringify({ staged: true }));
+  });
+  await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+  try {
+    const session = seedLead(env);
+    await env.instance.hook(session.name, { type: 'prompt', notification_type: 'permission_prompt' });
+    const promptId = session.lead_input.legacy_prompt_id;
+    assert.ok(promptId);
+    assert.equal((await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'pending' })).status, 409);
+    assert.equal(await env.instance.checkPrompt(session), true);
+    const saved = JSON.parse(await fs.readFile(path.join(env.state, 'sessions.json'), 'utf8'));
+    const persisted = Object.values(saved).find(s => s?.name === session.name);
+    assert.equal(persisted.lead_input.legacy_clears[0].legacy_prompt_id, promptId);
+    const delivery = persisted.lead_input.legacy_clears[0].delivery_id;
+    await env.close();
+    env = await setupService(root);
+    env.instance.config.hub_url = `http://127.0.0.1:${hub.address().port}`;
+    await env.instance.drainSpool('events');
+    assert.ok(received.some(e => e.delivery_id === delivery));
+    assert.equal((await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'pending', legacy_prompt_acked: true })).status, 409);
+    for (const nonApplied of ['duplicate', 'ignored', 'unavailable']) {
+      mode = nonApplied;
+      await env.instance.drainSpool('events');
+      assert.equal((await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'pending', legacy_prompt_acked: true })).status, 409);
+    }
+    mode = 'applied';
+    await env.instance.drainSpool('events');
+    assert.equal((await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'pending' })).status, 200);
+    await env.close();
+    env = await setupService(root);
+    assert.equal(env.instance.sessions['wc-t-lead'].lead_input.enrolled, true);
+    assert.deepEqual(env.instance.sessions['wc-t-lead'].lead_input.legacy_clears, []);
+  } finally {
+    await env.close();
+    await new Promise(resolve => hub.close(resolve));
+  }
+});
+
+test('staged older legacy clear lets newer open and other events progress, and enrollment waits for superseded replay and exact newer clear apply', async () => {
+  const root = await makeTemp('legacy-clear-supersede-');
+  const env = await setupService(root);
+  env.setLive(new Set(['wc-t-lead', 'wc-t2-lead', 'wc-other-lead']));
+  const received = [];
+  let clear1Reply = { staged: true };
+  let clear2Reply = { duplicate: true };
+  let prompt1Id = null;
+  let prompt2Id = null;
+  let s2Prompt1Id = null;
+  let s2Prompt2Id = null;
+  let s2Clear1Reply = { staged: true };
+  let s2Clear2Reply = { applied: true };
+  let rawBodyOverride = null;
+
+  const hub = http.createServer(async (req, res) => {
+    let data = '';
+    for await (const chunk of req) data += chunk;
+    const event = JSON.parse(data);
+    received.push(event);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    if (rawBodyOverride !== null && event.type === 'prompt-cleared') {
+      res.end(rawBodyOverride);
+      return;
+    }
+    if (event.type === 'prompt-cleared') {
+      if (event.legacy_prompt_id === prompt1Id) { res.end(JSON.stringify(clear1Reply)); return; }
+      if (event.legacy_prompt_id === prompt2Id) { res.end(JSON.stringify(clear2Reply)); return; }
+      if (event.legacy_prompt_id === s2Prompt1Id) { res.end(JSON.stringify(s2Clear1Reply)); return; }
+      if (event.legacy_prompt_id === s2Prompt2Id) { res.end(JSON.stringify(s2Clear2Reply)); return; }
+    }
+    res.end(JSON.stringify({ ok: true }));
+  });
+  await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+  try {
+    const s1 = seedLead(env, { name: 'wc-t-lead', thread_id: 't1' });
+    const other = seedLead(env, { name: 'wc-other-lead', thread_id: 'other', token: 'tok-other' });
+    env.instance.config.hub_url = `http://127.0.0.1:${hub.address().port}`;
+
+    // Open prompt 1 and clear it -> clear1 staged on hub
+    await env.instance.hook(s1.name, { type: 'prompt', notification_type: 'permission_prompt' });
+    prompt1Id = s1.lead_input.legacy_prompt_id;
+    assert.ok(prompt1Id);
+    assert.equal(await env.instance.checkPrompt(s1), true);
+    const clear1Delivery = s1.lead_input.legacy_clears[0].delivery_id;
+    assert.ok(clear1Delivery);
+    await env.instance.drainSpool('events');
+    assert.equal(s1.lead_input.legacy_clears.length, 1);
+
+    // While clear1 is still staged, open prompt 2 and queue an unrelated event on another thread
+    env.setPane('Do you want to proceed?\n❯ 1. Yes\n');
+    await env.instance.hook(s1.name, { type: 'prompt', notification_type: 'permission_prompt' });
+    prompt2Id = s1.lead_input.legacy_prompt_id;
+    assert.ok(prompt2Id);
+    assert.notEqual(prompt2Id, prompt1Id);
+    await env.instance.hook(other.name, { type: 'turn-ended' });
+    await env.instance.drainSpool('events');
+
+    assert.ok(received.some(e => e.type === 'prompt' && e.session === s1.name && e.legacy_prompt_id === prompt2Id));
+    assert.ok(received.some(e => e.type === 'turn-ended' && e.session === other.name && e.thread_id === 'other'));
+    assert.equal(s1.lead_input.legacy_clears.length, 1);
+
+    // Replaying clear1 as superseded while prompt 2 is still open must NOT advance enrollment
+    clear1Reply = { superseded: true, legacy_prompt_id: prompt1Id, delivery_id: clear1Delivery };
+    await env.instance.drainSpool('events');
+    assert.deepEqual(s1.lead_input.legacy_clears, []);
+    assert.equal((await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1', legacy_prompt_acked: true })).status, 409);
+
+    // Clear prompt 2; non-applied / mismatched / invalid responses must NOT allow enrollment
+    env.setPane(readyClaude);
+    assert.equal(await env.instance.checkPrompt(s1), true);
+    const clear2Delivery = s1.lead_input.legacy_clears[0].delivery_id;
+    for (const bad of [
+      { duplicate: true },
+      { ignored: true },
+      { ok: true },
+      { applied: true, legacy_prompt_id: prompt1Id },
+      { applied: true, delivery_id: clear1Delivery },
+    ]) {
+      clear2Reply = bad;
+      await env.instance.drainSpool('events');
+      assert.equal((await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1', legacy_prompt_acked: true })).status, 409);
+    }
+    rawBodyOverride = '{not-json';
+    await env.instance.drainSpool('events');
+    assert.equal((await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1' })).status, 409);
+    rawBodyOverride = null;
+
+    // Exact newer clear applied -> enrollment succeeds
+    clear2Reply = { applied: true, legacy_prompt_id: prompt2Id, delivery_id: clear2Delivery };
+    await env.instance.drainSpool('events');
+    assert.equal((await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1' })).status, 200);
+
+    // Second session: queue open1 -> clear1 -> open2 -> clear2 while offline, then drain once:
+    // strict source order is preserved, clear2 applies while clear1 stays staged, and enrollment
+    // still waits until clear1 receives { superseded: true }.
+    const s2 = seedLead(env, { name: 'wc-t2-lead', thread_id: 't2', token: 'tok-2' });
+    const hubUrl = env.instance.config.hub_url;
+    delete env.instance.config.hub_url;
+    await env.instance.hook(s2.name, { type: 'prompt', notification_type: 'permission_prompt' });
+    s2Prompt1Id = s2.lead_input.legacy_prompt_id;
+    assert.equal(await env.instance.checkPrompt(s2), true);
+    await env.instance.hook(s2.name, { type: 'prompt', notification_type: 'permission_prompt' });
+    s2Prompt2Id = s2.lead_input.legacy_prompt_id;
+    assert.equal(await env.instance.checkPrompt(s2), true);
+    assert.equal(s2.lead_input.legacy_clears.length, 2);
+
+    env.instance.config.hub_url = hubUrl;
+    await env.instance.drainSpool('events');
+    // Source order preserved: open1 -> clear1 -> open2 -> clear2
+    const s2Sequence = received.filter(e => e.session === s2.name).map(e => `${e.type}:${e.legacy_prompt_id}`);
+    assert.deepEqual(s2Sequence, [
+      `prompt:${s2Prompt1Id}`,
+      `prompt-cleared:${s2Prompt1Id}`,
+      `prompt:${s2Prompt2Id}`,
+      `prompt-cleared:${s2Prompt2Id}`,
+    ]);
+    assert.equal(s2.lead_input.legacy_clears.length, 1);
+    assert.equal(s2.lead_input.legacy_clears[0].legacy_prompt_id, s2Prompt1Id);
+    assert.equal((await api(env, 'POST', '/v1/lead-input/wc-t2-lead/enroll', { enrollment_id: 'e2', legacy_prompt_acked: true })).status, 409);
+
+    s2Clear1Reply = { superseded: true };
+    await env.instance.drainSpool('events');
+    assert.deepEqual(s2.lead_input.legacy_clears, []);
+    assert.equal((await api(env, 'POST', '/v1/lead-input/wc-t2-lead/enroll', { enrollment_id: 'e2' })).status, 200);
+  } finally {
+    await env.close();
+    await new Promise(resolve => hub.close(resolve));
+  }
+});
+
+test('permanently rejected tracked clear keeps enrollment fence without rematerialization and pre-upgrade untracked clear stays compatible', async () => {
+  const root = await makeTemp('legacy-clear-reject-and-preupgrade-');
+  let env = await setupService(root);
+  env.setLive(new Set(['wc-t-lead', 'wc-other-lead', 'wc-pre-lead']));
+  const received = [];
+  let rejectClears = true;
+
+  const hub = http.createServer(async (req, res) => {
+    let data = '';
+    for await (const chunk of req) data += chunk;
+    const event = JSON.parse(data);
+    received.push(event);
+    if (rejectClears && event.type === 'prompt-cleared' && event.legacy_prompt_id) {
+      res.writeHead(422, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'invalid prompt clear' }));
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ ok: true }));
+  });
+  await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+  try {
+    const s1 = seedLead(env, { name: 'wc-t-lead', thread_id: 't1' });
+    const other = seedLead(env, { name: 'wc-other-lead', thread_id: 'other', token: 'tok-other' });
+    await env.instance.hook(s1.name, { type: 'prompt', notification_type: 'permission_prompt' });
+    assert.equal(await env.instance.checkPrompt(s1), true);
+    const rejectedDelivery = s1.lead_input.legacy_clears[0].delivery_id;
+
+    env.instance.config.hub_url = `http://127.0.0.1:${hub.address().port}`;
+    await env.instance.drainSpool('events');
+    assert.equal(received.filter(e => e.delivery_id === rejectedDelivery).length, 1);
+    const rejectedFiles = await fs.readdir(path.join(env.state, 'spool', 'rejected', 'events'));
+    assert.ok(rejectedFiles.some(f => f.endsWith(`-${rejectedDelivery}.json`)));
+
+    // Subsequent drains and unrelated events must NOT rematerialize the permanently rejected clear
+    rejectClears = false;
+    await env.instance.hook(other.name, { type: 'turn-ended' });
+    await env.instance.drainSpool('events');
+    await env.instance.drainSpool('events');
+    assert.equal(received.filter(e => e.delivery_id === rejectedDelivery).length, 1);
+    assert.ok(received.some(e => e.type === 'turn-ended' && e.session === other.name));
+    assert.equal((await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1', legacy_prompt_acked: true })).status, 409);
+
+    // Even after restart, enrollment stays fenced and no rematerialization occurs
+    await env.close();
+    env = await setupService(root);
+    env.setLive(new Set(['wc-t-lead', 'wc-other-lead', 'wc-pre-lead']));
+    env.instance.config.hub_url = `http://127.0.0.1:${hub.address().port}`;
+    await env.instance.drainSpool('events');
+    assert.equal(received.filter(e => e.delivery_id === rejectedDelivery).length, 1);
+    assert.equal((await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1', legacy_prompt_acked: true })).status, 409);
+
+    // Pre-upgrade prompt open before upgrade (no legacy_prompt_id):
+    // clears untracked, survives restart before drain, and unlocks on generic 200 { ok: true }.
+    const pre = seedLead(env, {
+      name: 'wc-pre-lead',
+      thread_id: 'pre',
+      token: 'tok-pre',
+      prompt_open: true,
+    });
+    await env.instance.persistSessions();
+    assert.equal((await api(env, 'POST', '/v1/lead-input/wc-pre-lead/enroll', { enrollment_id: 'e-pre' })).status, 409);
+
+    delete env.instance.config.hub_url;
+    assert.equal(await env.instance.checkPrompt(pre), true);
+    assert.equal(pre.prompt_open, false);
+    assert.equal(pre.lead_input.legacy_clear_ack_required, true);
+    assert.equal(pre.lead_input.legacy_clears, undefined);
+    assert.equal((await api(env, 'POST', '/v1/lead-input/wc-pre-lead/enroll', { enrollment_id: 'e-pre' })).status, 409);
+
+    await env.close();
+    env = await setupService(root);
+    env.setLive(new Set(['wc-t-lead', 'wc-other-lead', 'wc-pre-lead']));
+    env.instance.config.hub_url = `http://127.0.0.1:${hub.address().port}`;
+    await env.instance.drainSpool('events');
+    assert.ok(received.some(e => e.type === 'prompt-cleared' && e.session === 'wc-pre-lead' && !e.legacy_prompt_id));
+    assert.equal(env.instance.sessions['wc-pre-lead'].lead_input.legacy_clear_ack_required, false);
+    assert.equal((await api(env, 'POST', '/v1/lead-input/wc-pre-lead/enroll', { enrollment_id: 'e-pre' })).status, 200);
+  } finally {
+    await env.close();
+    await new Promise(resolve => hub.close(resolve));
+  }
+});

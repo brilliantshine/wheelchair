@@ -2292,28 +2292,59 @@ class MachineService {
         && now - new Date(session.relaunched_at || session.created_at).getTime() < 30_000)
       .map(session => this.checkReady(session)));
   }
-  // A permission prompt the service relayed is cleared once the pane shows the input screen again.
-  async checkPrompt(session) {
-    let pane;
-    try { pane = this.pane(session.name); } catch { const live = this.liveTmux(); if (live && !live.has(session.name)) await this.checkStartupExit(session); return false; }
-    if (!this.readyText(session, pane)) return false;
-    session.prompt_open = false;
-    if (!session.lead_input?.enrolled) leadInput.markLegacyPromptCleared(session, false);
-    await this.persistSessions();
-    await this.emitEvent({ type: 'prompt-cleared', session: session.name, thread_id: session.thread_id });
-    if (!session.lead_input?.enrolled) {
-      const dir = path.join(this.stateDir, 'spool', 'events');
-      const files = await fsp.readdir(dir).catch(() => []);
+  async settleUntrackedPromptClear(name) {
+    await this.withSessionLock(name, () => this.withHookLock(name, async () => {
+      const current = this.sessions?.[name];
+      if (!current || current.lead_input?.enrolled) return;
+      const dir = this.stateDir ? path.join(this.stateDir, 'spool', 'events') : null;
+      const files = dir ? await fsp.readdir(dir).catch(() => []) : [];
       let stillPending = false;
       for (const file of files) {
         if (!file.endsWith('.json')) continue;
         const item = await readJson(path.join(dir, file), null);
-        if (item && item.session === session.name && item.type === 'prompt-cleared') { stillPending = true; break; }
+        if (item && item.session === current.name && item.type === 'prompt-cleared') { stillPending = true; break; }
       }
-      if (!stillPending) {
-        leadInput.markLegacyClearAcknowledged(session);
+      const li = current.lead_input;
+      if (!stillPending && !current.prompt_open && !li?.legacy_prompt_pending && !li?.legacy_prompt_id && !li?.legacy_clears?.length && !li?.legacy_clear_rejected) {
+        leadInput.markLegacyClearAcknowledged(current);
         await this.persistSessions();
       }
+    }));
+  }
+  // A permission prompt the service relayed is cleared once the pane shows the input screen again.
+  async checkPrompt(session) {
+    const result = await this.withSessionLock(session.name, () => this.withHookLock(session.name, async () => {
+      const current = this.sessions?.[session?.name] || session;
+      if (!current.prompt_open || current.lead_input?.enrolled) return { cleared: false };
+      let pane;
+      try { pane = this.pane(current.name); } catch { const live = this.liveTmux(); if (live && !live.has(current.name)) await this.checkStartupExit(current); return { cleared: false }; }
+      if (!this.readyText(current, pane)) return { cleared: false };
+      current.prompt_open = false;
+      if (!current.lead_input?.enrolled) leadInput.markLegacyPromptCleared(current, false);
+      const li = current.lead_input;
+      const event = { type: 'prompt-cleared', session: current.name, thread_id: current.thread_id };
+      if (li?.legacy_prompt_id) {
+        event.legacy_prompt_id = li.legacy_prompt_id;
+        event.delivery_id = crypto.randomUUID();
+        event.prepared = true;
+        (li.legacy_clears ||= []).push(event);
+        delete li.legacy_prompt_id;
+        await this.persistSessions();
+        await this.spool('events', event);
+        return { cleared: true, drain: true };
+      }
+      await this.persistSessions();
+      if (this.emitEvent === MachineService.prototype.emitEvent) {
+        await this.spool('events', { ...event, prepared: true });
+        return { cleared: true, drain: true };
+      }
+      return { cleared: true, emit: event, sessionName: current.name };
+    }));
+    if (!result.cleared) return false;
+    if (result.drain) setImmediate(() => this.drainSpool('events').catch(error => this.log(error)));
+    else if (result.emit) {
+      await this.emitEvent(result.emit);
+      await this.settleUntrackedPromptClear(result.sessionName);
     }
     return true;
   }
@@ -3245,6 +3276,15 @@ class MachineService {
   async drainSpoolNow(kind) {
     if (!this.config.hub_url) return;
     const dir = path.join(this.stateDir, 'spool', kind);
+    if (kind === 'events') {
+      const existing = await fsp.readdir(dir).catch(() => []);
+      for (const session of Object.values(this.sessions)) {
+        for (const event of [...(session.lead_input?.legacy_clears || [])]) {
+          if (!event?.delivery_id) continue;
+          if (!existing.some(file => file.endsWith(`-${event.delivery_id}.json`))) await this.spool('events', event);
+        }
+      }
+    }
     const files = (await fsp.readdir(dir).catch(() => [])).filter(f => f.endsWith('.json')).sort();
     for (const file of files) {
       const receivedAt = nowIso();
@@ -3264,11 +3304,52 @@ class MachineService {
       try {
         const { prepared: ignoredPrepared, ...eventBody } = payload;
         const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${kind}`, 'POST', { [HUB_HEADER]: await this.secret() }, kind === 'events' ? eventBody : payload);
-        if (response.status >= 200 && response.status < 300) { if (kind === 'cards') await this.sudo.accepted(payload); await fsp.unlink(path.join(dir, file)); continue; }
+        if (response.status >= 200 && response.status < 300) {
+          const tracked = kind === 'events' && payload.type === 'prompt-cleared' && Boolean(payload.legacy_prompt_id);
+          if (tracked) {
+            let answer = null;
+            try { answer = JSON.parse(response.body || 'null'); } catch { answer = null; }
+            const idMatches = Boolean(
+              answer && typeof answer === 'object' && !Array.isArray(answer) &&
+              (answer.legacy_prompt_id === undefined || answer.legacy_prompt_id === payload.legacy_prompt_id) &&
+              (answer.delivery_id === undefined || answer.delivery_id === payload.delivery_id)
+            );
+            if (!idMatches || (answer.applied !== true && answer.superseded !== true)) continue;
+            await this.withSessionLock(payload.session, () => this.withHookLock(payload.session, async () => {
+              const sess = this.sessions[payload.session];
+              const li = sess?.lead_input;
+              if (!li?.legacy_clears?.some(e => e.delivery_id === payload.delivery_id && e.legacy_prompt_id === payload.legacy_prompt_id)) return;
+              li.legacy_clears = li.legacy_clears.filter(e => !(e.delivery_id === payload.delivery_id && e.legacy_prompt_id === payload.legacy_prompt_id));
+              if (!li.legacy_clears.length && !li.legacy_clear_rejected && !sess.prompt_open && !li.legacy_prompt_pending && !li.legacy_prompt_id) {
+                leadInput.markLegacyClearAcknowledged(sess);
+              }
+              await this.persistSessions();
+            }));
+          }
+          if (kind === 'cards') await this.sudo.accepted(payload);
+          await fsp.unlink(path.join(dir, file));
+          if (kind === 'events' && payload.type === 'prompt-cleared' && !payload.legacy_prompt_id) {
+            await this.settleUntrackedPromptClear(payload.session);
+          }
+          continue;
+        }
         if (response.status >= 400 && response.status < 500) {
           let reason = `hub refused (${response.status})`;
           try { reason = JSON.parse(response.body || '{}').error || reason; } catch { /* keep status */ }
           if (kind === 'cards') await this.sudo.dropped(payload);
+          if (kind === 'events' && payload.type === 'prompt-cleared' && payload.legacy_prompt_id) {
+            await this.withSessionLock(payload.session, () => this.withHookLock(payload.session, async () => {
+              const sess = this.sessions[payload.session];
+              const li = sess?.lead_input;
+              if (!li) return;
+              if (Array.isArray(li.legacy_clears)) {
+                li.legacy_clears = li.legacy_clears.filter(e => !(e.delivery_id === payload.delivery_id && e.legacy_prompt_id === payload.legacy_prompt_id));
+              }
+              li.legacy_clear_rejected = true;
+              li.legacy_clear_ack_required = true;
+              await this.persistSessions();
+            }));
+          }
           await this.rejectSpool(kind, file, reason);
           continue;
         }
@@ -3556,7 +3637,7 @@ class MachineService {
       }
       if (event.type === 'limit-hit' && !enrolled) event = { ...event, limited_until: limitedUntil(current.last_reading) };
       if (event.type === 'prompt' && event.notification_type !== 'permission_prompt') return { ignored: true };
-      const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, hook_timing: ignoredHookTiming, origin: ignoredOrigin, ...rest } = event;
+      const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, hook_timing: ignoredHookTiming, origin: ignoredOrigin, legacy_prompt_id: ignoredLegacyPromptId, ...rest } = event;
       const forwarded = { ...rest, session, thread_id: current.thread_id, prepared: true, ...(hookTiming ? { hook_timing: hookTiming } : {}), ...(turnEndSeq !== null ? { turn_end_seq: turnEndSeq } : {}), ...(eventGeneration !== null ? { pane_generation: eventGeneration } : {}), ...(matchedGeneration ? { generation: matchedGeneration } : {}), ...(liPrep?.extra || {}) };
       let relayTerminal = false;
       let cursorCommitted = false;
@@ -3601,6 +3682,10 @@ class MachineService {
         await this.persistSessions();
       }
       if (event.type === 'prompt') {
+        if (!enrolled && !current.prompt_open && leadInput.isLeadInputEligible(current, this.manifestFor(current.cli), adapter)) {
+          leadInput.ensureLeadInputState(current).legacy_prompt_id = crypto.randomUUID();
+        }
+        if (!enrolled && current.lead_input?.legacy_prompt_id) forwarded.legacy_prompt_id = current.lead_input.legacy_prompt_id;
         current.prompt_open = true;
         if (!enrolled) leadInput.markLegacyPromptObserved(current);
         await this.persistSessions();
