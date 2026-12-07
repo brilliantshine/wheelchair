@@ -843,10 +843,16 @@ Intent review reported no findings.
 | R6 | tricky: Reconcile an outgoing answer before live replacement context | live restart, restart context and evidence fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-11 | live restart, handoff restart and follow-through restart suites | done |
 | R7 | Hide activity for ambiguous Send now output | delivery visibility and publication fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-12 | publication, core, agents, switch and polling suites | done |
 | U1 | Verify machine receipt compatibility with #344 | legacy machine submit evidence, Antigravity connector and transport tests | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-13 | legacy exact proof and durable machine transport fixtures | done |
-| U2 | tricky: Connect follow-through to durable lead delivery | hub receipt acceptance, dispatch and accepted turn boundaries | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-14 | enrolled and legacy delivery, Send now, queue and Codex fixtures | in_progress |
-| U3 | tricky: Preserve restart behavior and public privacy with durable receipts | restart, chat and public projections | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-15 | restart, receipt attribution, polling, chat and export fixtures | in_progress |
+| U2 | tricky: Connect follow-through to durable lead delivery | hub receipt acceptance, dispatch and accepted turn boundaries | Standard xhigh / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-16 | enrolled and legacy delivery, Send now, queue and Codex fixtures | in_progress |
+| U3 | tricky: Preserve restart behavior and public privacy with durable receipts | restart, chat and public projections | Standard xhigh / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-16 | restart, receipt attribution, polling, chat and export fixtures | in_progress |
 
 ## Log
+
+- 2026-12-07 — U2 and U3 partial attempts stopped at their failed gates. A shared retry on GPT Standard xhigh owns both paths so receipt, restart and publication tests run against the same implementation. The partial commits remain available as `dc5f6a042` and `8e00e5a8b`.
+- 2026-12-07 — Choice: U2, acceptance: return an explicit accepted completion boundary signal and hold attempted durable continuations for receipt reconciliation.
+- 2026-12-07 — Choice: U2, validation: exercise lost-response reconciliation by restarting the isolated HTTP hub.
+- 2026-12-07 — Choice: U3, publication: strip a trailer only when its hash is recorded, preserving a user-typed lookalike.
+- 2026-12-07 — Choice: U3, restart: keep entries with unresolved reservations on their original lead during queue migration, while using the existing path for older unreserved entries.
 
 - 2026-12-07 — U1 accepted (band: scout). All 248 requested machine and connector tests passed independently. The regression covers exact legacy evidence before enrollment and refusal of both new and repeated legacy IDs after enrollment.
 
