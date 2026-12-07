@@ -12,6 +12,7 @@ The "Take it into planning?" question.
 |---|---|---|---|
 | `summary` | string | yes | One or two sentences: what you understood they want, in their words |
 | `package` | boolean | no | Offer to take the work on as a package |
+| `decision` | `{record, proof}` | no | The recorded action this card carries out (see `disposition`). Not stored on the card or shown |
 
 Buttons: "Take it into planning" and "Keep talking first". Their presses come back as
 `[card <id>] picked: take it into planning` and `[card <id>] picked: keep talking first`.
@@ -68,6 +69,7 @@ One decision for the user. Also used to confirm IDEA.md.
 | `roadmap_rev` | integer | no | Coordinator confirmation: pressing the `confirm` option confirms this revision if current; a typed answer never confirms it |
 | `about_thread` | string | no | For an overlap card: the other thread's id, 12 lowercase hex characters. Stored on the card, never shown |
 | `consent` | `{record, proof?, actions}` | no | Makes this the consent card for one request (lead.md, "Following through"). `record` and `proof` come from the app's hidden bookkeeping on that request. `actions` maps every option id to `plan`, `fix`, `follow-up` or `none`, with at least one `none` (Leave it) and one offered action. Not stored on the card or shown. Refused when it offers `fix` and the pull request is no longer open |
+| `decision` | `{record, proof}` | no | The recorded action this card carries out (see `disposition`). Not stored on the card or shown |
 
 A press comes back as `[card <id>] picked: <option label>`. Under the options the card has
 a box for their own words; sending it closes the card and comes back as
@@ -86,6 +88,7 @@ in-app page.
 | `objections` | array of `{id, finding, severity, reason}` | yes | Every finding a reviewer rated `blocking` or `major` that you declined or downgraded. `severity` is the reviewer's, `blocking` or `major`; `reason` is yours. May be empty. N on the card is the length of this list |
 | `ready` | object `{ok, missing}` | yes | `ok` is true or false; `missing` is an array of plain-language strings naming exactly what is missing (empty when `ok` is true) |
 | `warnings` | array of strings | no | Added by the machine, never by the lead: such as missing screen tools. Shown as information; never affects Start building. |
+| `decision` | `{record, proof}` | no | The recorded action this card carries out (see `disposition`). Not stored on the card or shown |
 
 Each objection has a "Talk about this" button; a press comes back as
 `[card <id>] talk about: <finding>`. Start building is enabled only when `ready.ok` is
@@ -135,13 +138,14 @@ It is not stored in the thread.
 | `card` | string | yes | The id of the `needs`, `question` or `post_verify` card to close (it is in the thread state you were given, or `[card <id>]` on a press) |
 | `note` | string | yes | One line saying how it was resolved, shown on the dimmed card |
 | `record` | string | no | Consent card answered in chat: the record of the chat reply that answered it |
-| `proof` | string | no | That record's proof, with `record` |
+| `proof` | string | with `record` | That record's current proof |
 | `choice` | string | with `record` | The option id the reply clearly chose |
 
 With `record` and `choice`, the hub checks the card is still open and saves the decision in
 one step; the reply authorizes nothing until this succeeds. When a press or another answer
 got there first, the refusal (422) says what won: honor that and make no change under the
-chat reply. A `resolve` without `record` closes a consent card without authorizing anything.
+chat reply. The record must be an unsettled chat message with no other decision on it; a card
+press, a box answer or a first message is refused. A `resolve` without `record` closes a consent card without authorizing anything.
 
 Rules: only a lead may post it. The target must be an open `needs` card in your own thread
 that a lead posted, including one a previous lead posted, or an open `question` card in that
@@ -191,6 +195,7 @@ the current finish.
 | `note` | string | no | Anything they must know, such as "this fix failed its check and was pushed at your request" |
 | `verification` | `quick` \| `skip` | no | `quick` only when Quick verification passed for the exact `done` head (lead.md, Verification levels); `skip` whenever verification was skipped, including after a PR readiness fast-forward. Omit for Full verification. Cannot be combined with `verified: true` |
 | `verified` | boolean | no | `true` only when the lead holds a passing check of this exact change (lead.md, Making the pull request mergeable); omitted otherwise. The app auto-merges only when every done card in the thread has it |
+| `decision` | `{record, proof}` | no | The recorded action this card carries out (see `disposition`). Not stored on the card or shown |
 
 The app refuses `done` while a `post_verify` card is running. When the latest non-retracted settled card in this cycle covers the PR heads, the hub stamps `post_verify_card` and `post_verify_state` on the stored `done`.
 
@@ -307,6 +312,7 @@ New work that belongs in its own thread.
 | `group` | string | no | Existing group on the project’s board; trimmed length 1–60, not `none` or `ungrouped` (case-insensitive) |
 | `adds_to` | string | no | Target stub thread id, 12 lowercase hex characters |
 | `duplicate` | boolean | no | Marks a duplicate note; allowed only with `adds_to` |
+| `decision` | `{record, proof}` | no | The recorded action this card carries out (see `disposition`). Not stored on the card or shown |
 
 Without `adds_to`, the app adds a stub thread to the list (same project and machine) and shows the card
 in this thread with a "Go to it" button. No session starts until the user opens it.
@@ -511,11 +517,22 @@ synchronously and returns 503 when the app cannot confirm it.
 | `proof` | string | no | The proof that came with that input. Send it on your first operation for the record |
 | `outcome` | `answered` \| `done` \| `waiting` \| `working` \| `stopped` | yes | `answered`: your visible reply in this turn answers it. `done`: the action is complete, or the existing workflow has taken it over. `waiting`: blocked on `card` or `agent`. `working`: still yours to finish. `stopped`: the user stopped or withdrew it |
 | `reply` | string | `answered` | A sentence copied from your public answer; the app settles the record only when it finds it there |
-| `card` | string | no | `waiting`: the exact open card. `done`: the card, posted for this request, that shows it |
+| `card` | string | no | `waiting`: the exact open card. `done`: the card, posted for this request, that shows it; after an `action`, one posted with this record's `decision` |
 | `agent` | string | no | `waiting`: the working agent's name, instead of `card` |
 | `action` | `plan` \| `fix` \| `follow-up` | no | With `working`, before the first change: records the target and its starting state |
 | `consent` | `plan` \| `fix` \| `follow-up` \| `none` | no | Only for a `[card <id>] answered:` reply to a consent card: the offered action the words clearly accept, else `none` |
 | `head` | string | no | With `done` for a fix: the 40-character commit now at the pull request's head |
+
+**Cards that carry out a decision.** `question`, `offer`, `approval`, `stub` and `done` take an
+optional `decision: {record, proof}`, both strings, naming the record whose accepted `working`
+action the card carries out: `plan` takes `question`, `offer` or `approval`; `follow-up` takes
+`stub`; `fix` takes `done`. It is kept with the record, not stored on the card or shown. A card
+without it is posted as usual and is not evidence of that action. The card is refused when the
+proof is not current (409), the action does not match (422) or the follow-up already has its
+stub (409). A `question` cannot carry both `consent` and `decision`.
+
+A `working` disposition with an `action` is also refused (422) for a bare yes typed while a
+consent card was open, until a `resolve` for that card is accepted.
 
 Refusals: `delivery is not confirmed yet` (409; send the record's `proof`, and keep the
 request); a stale lead (409); an already settled record (409); an `action` the user's

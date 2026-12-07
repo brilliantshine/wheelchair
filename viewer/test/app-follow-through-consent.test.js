@@ -78,7 +78,7 @@ test('a pressed choice saves with its notification and moves the effort off the 
 test('a typed go-ahead that wins authorizes once and a repeat does not revoke it', () => run([record('r1')], async (f) => {
   const card = await f.post(question('r1'));
   await f.add(record('r2'));
-  const resolve = { kind: 'resolve', card: card.id, note: 'yes please', record: 'r2', choice: 'fix' };
+  const resolve = { kind: 'resolve', card: card.id, note: 'yes please', record: 'r2', proof: 'proof-r2', choice: 'fix' };
   await f.post(resolve);
   await assert.rejects(f.press(card.id, 'picked', 'Leave it'), /already answered/);
   await assert.rejects(f.post(resolve), /already answered that card/);
@@ -125,25 +125,107 @@ test('an earlier Done and pull request are only the starting state of a fix', ()
   await assert.rejects(f.post({ kind: 'disposition', id: 'r1', outcome: 'working' }), /already done/);
 }));
 
-test('a follow-up already created is found rather than created again', () => run([record('r1')], async (f) => {
-  await f.post({ kind: 'disposition', id: 'r1', outcome: 'working', action: 'follow-up' });
+const mode = (extra = {}) => ({ kind: 'question', fits: 'Plan', question: 'Which mode?', options: OPTIONS, leaning: 'fix', why: 'Fits', ...extra });
+const decision = (id) => ({ decision: { record: id, proof: `proof-${id}` } });
+const stub = (id, extra = {}) => ({ id, kind: 'stub', title: 'Follow-up', summary: 'More', answered: false, ...extra });
+const push = async (f, card) => { const thread = structuredClone(await f.read()); thread.cards.push(card); await f.hub.save(thread); };
+
+test('an unrelated newer stub neither blocks the follow-up nor proves it', () => run([record('r1')], async (f) => {
+  const working = { kind: 'disposition', id: 'r1', outcome: 'working', action: 'follow-up' };
+  await f.post(working);
+  await push(f, stub('unrelated'));
+  await f.post(working);
+  await assert.rejects(f.post({ kind: 'disposition', id: 'r1', outcome: 'done', card: 'unrelated' }), /no evidence/);
+  const view = consent.restartState(await f.read()).follow_through.unfinished[0].workflow;
+  assert.deepEqual([view.already_there, view.possibly_there], [[], ['unrelated']]);
+  // The accepted card of this decision counts; its binding stays off the card.
+  await push(f, stub('mine'));
   const thread = structuredClone(await f.read());
-  thread.cards.push({ id: 'stub-1', kind: 'stub', title: 'Follow-up', answered: false });
+  consent.prepareWorkflowCard(thread, thread.sessions[1], { kind: 'stub', ...decision('r1') })({ id: 'mine' });
   await f.hub.save(thread);
-  const view = consent.restartState(await f.read()).follow_through;
-  assert.deepEqual(view.unfinished[0].workflow.already_there, ['stub-1']);
-  await assert.rejects(f.post({ kind: 'disposition', id: 'r1', outcome: 'working', action: 'follow-up' }), /already done.*stub-1/);
-  await f.post({ kind: 'disposition', id: 'r1', outcome: 'done', card: 'stub-1' });
-  assert.deepEqual((await f.records()).r1.evidence, { card: 'stub-1' });
+  await assert.rejects(f.post(working), /already done.*mine/);
+  await assert.rejects(f.post({ kind: 'stub', title: 'Again', summary: 'More', depends_on_parent: false, ...decision('r1') }), /already done.*mine/);
+  assert.equal((await f.read()).cards.filter((card) => card.kind === 'stub').length, 2);
+  await f.post({ kind: 'disposition', id: 'r1', outcome: 'done', card: 'mine' });
+  assert.deepEqual((await f.records()).r1.evidence, { card: 'mine' });
 }));
 
-test('plan entry needs a mode question from after the decision', () => run([record('r1')], async (f) => {
-  await f.post({ kind: 'disposition', id: 'r1', outcome: 'working', action: 'plan' });
-  await assert.rejects(f.post({ kind: 'disposition', id: 'r1', outcome: 'done', card: 'q-old' }), /no evidence/);
-  const mode = await f.post({ kind: 'question', fits: 'Plan', question: 'Which mode?', options: OPTIONS, leaning: 'fix', why: 'Fits' });
-  await f.post({ kind: 'disposition', id: 'r1', outcome: 'done', card: mode.id });
+test('plan entry needs the mode question posted for this exact decision', () => run([record('r1'), record('r2')], async (f) => {
+  const working = { kind: 'disposition', id: 'r1', outcome: 'working', action: 'plan' };
+  await assert.rejects(f.post(mode(decision('r1'))), /post outcome working/);
+  await f.post(working);
+  await f.post({ ...working, id: 'r2' });
+  const unrelated = await f.post(mode());
+  const other = await f.post(mode(decision('r2')));
+  for (const card of ['q-old', unrelated.id, other.id]) {
+    await assert.rejects(f.post({ kind: 'disposition', id: 'r1', outcome: 'done', card }), /no evidence/);
+  }
+  await f.post(working);
+  await assert.rejects(f.post(mode({ decision: { record: 'r1', proof: 'proof-r2' } })), /send the proof/);
+  const mine = await f.post(mode(decision('r1')));
+  const stored = (await f.read()).cards.find((card) => card.id === mine.id);
+  assert.equal(stored.decision, undefined);
+  assert.ok(!JSON.stringify((await f.read()).cards).includes('proof-r1'));
+  await f.post({ kind: 'disposition', id: 'r1', outcome: 'done', card: mine.id });
   assert.equal((await f.records()).r1.outcome, 'done');
 }, { cards: [{ id: 'q-old', kind: 'question', question: 'Earlier', options: OPTIONS, answered: true }] }));
+
+test('a fix is not proved by a Done card posted for other work', () => run([record('r1')], async (f) => {
+  await f.post({ kind: 'disposition', id: 'r1', outcome: 'working', action: 'fix' });
+  await push(f, { id: 'done-2', kind: 'done', title: 'Other', pr_url: PR, head: NEW, answered: false });
+  await assert.rejects(f.post({ kind: 'disposition', id: 'r1', outcome: 'done', card: 'done-2' }), /no evidence/);
+  const thread = structuredClone(await f.read());
+  consent.prepareWorkflowCard(thread, thread.sessions[1], { kind: 'done', ...decision('r1') })({ id: 'done-2' });
+  await f.hub.save(thread);
+  await f.post({ kind: 'disposition', id: 'r1', outcome: 'done', card: 'done-2' });
+  assert.equal((await f.records()).r1.outcome, 'done');
+}));
+
+test('a typed resolve takes only the exact receipt of an open chat reply', () => run([
+  record('r1'), record('pressed', { kind: 'card' }), record('first', { kind: 'first' }),
+  record('over', { state: 'settled', outcome: 'stopped' }), record('busy'), record('moved', { awaiting_recovery: true, proof: undefined }),
+  record('elsewhere', { answers: 'another-card' }), record('yes'),
+], async (f) => {
+  const card = await f.post(question('r1'));
+  await f.post({ kind: 'disposition', id: 'busy', outcome: 'working', action: 'fix' });
+  const resolve = (id, extra = {}) => f.post({ kind: 'resolve', card: card.id, note: 'yes', record: id, proof: `proof-${id}`, choice: 'fix', ...extra });
+  await assert.rejects(resolve('pressed'), /typed in chat/);
+  await assert.rejects(resolve('first'), /typed in chat/);
+  await assert.rejects(resolve('over'), /already stopped/);
+  await assert.rejects(resolve('busy'), /another decision/);
+  await assert.rejects(resolve('moved'), { status: 409 });
+  await assert.rejects(resolve('elsewhere'), /another-card/);
+  await assert.rejects(resolve('yes', { proof: 'proof-r1' }), /proof/);
+  await assert.rejects(resolve('yes', { proof: undefined }), /go together/);
+  const records = await f.records();
+  assert.ok(['pressed', 'first', 'over', 'busy', 'moved', 'elsewhere', 'yes'].every((id) => !records[id].consent));
+  assert.equal((await f.read()).cards.find((item) => item.id === card.id).answered, false);
+  await resolve('yes');
+}));
+
+test('a record handed to a replacement lead has no effect without a fresh receipt', () => run([record('r1', { awaiting_recovery: true, proof: undefined })], async (f) => {
+  await assert.rejects(f.post({ kind: 'disposition', id: 'r1', outcome: 'working', action: 'fix' }), { status: 409 });
+  await assert.rejects(f.post(question('r1')), { status: 409 });
+  assert.equal((await f.records()).r1.workflow, undefined);
+  await f.post({ kind: 'disposition', id: 'r1', outcome: 'stopped' });
+  assert.equal((await f.records()).r1.outcome, 'stopped');
+}));
+
+test('only a bare go-ahead is tied to the open offer', () => run([record('r1')], async (f) => {
+  const card = await f.post(question('r1'));
+  const thread = await f.read();
+  const tied = (text, source = 'user', from = thread) => {
+    const entry = { source, text };
+    consent.associate(from, from.sessions[1], entry);
+    return entry.follow?.answers;
+  };
+  for (const text of ['yes', 'Yes, please fix it.', 'go ahead!', "let's do it", 'Fix it', '[wc:assistant] ok do it']) assert.equal(tied(text), card.id, text);
+  for (const text of ['yes, rename the page too', 'fix the header', 'leave it', 'why?', 'no', 'what would it change']) assert.equal(tied(text), undefined, text);
+  assert.equal(tied('yes', 'card'), undefined);
+  const closed = structuredClone(thread);
+  closed.cards.find((item) => item.id === card.id).answered = true;
+  assert.equal(tied('yes', 'user', closed), undefined);
+}));
 
 test('withdrawing the linked card releases the wait and authorizes nothing', () => run([record('r1', { ended_at: '2026-01-02T00:00:01.000Z' })], async (f) => {
   const card = await f.post(question('r1'));
@@ -170,6 +252,11 @@ test('consent fields must offer an action and a way to decline', () => {
   assert.equal(check(question('r1', {}, { fix: 'fix', leave: 'plan' })), false);
   assert.equal(check(question('r1', {}, { fix: 'none', leave: 'none' })), false);
   assert.equal(validate('resolve', { kind: 'resolve', card: 'c', note: 'n', record: 'r' }, 'lead').ok, false);
+  assert.equal(validate('resolve', { kind: 'resolve', card: 'c', note: 'n', record: 'r', choice: 'fix' }, 'lead').ok, false);
+  const linked = { record: 'r', proof: 'p' };
+  assert.equal(check({ ...question('r1'), decision: linked }), false);
+  assert.equal(validate('stub', { kind: 'stub', title: 't', summary: 's', depends_on_parent: false, decision: linked }, 'lead').ok, true);
+  assert.equal(validate('stub', { kind: 'stub', title: 't', summary: 's', depends_on_parent: false, decision: { record: 'r' } }, 'lead').ok, false);
   assert.equal(validate('disposition', { kind: 'disposition', id: 'r', outcome: 'answered', reply: 'x' }, 'lead').ok, true);
   assert.equal(validate('disposition', { kind: 'disposition', id: 'r', outcome: 'answered', reply: 'x' }, 'sub-lead').ok, false);
   assert.equal(validate('disposition', { kind: 'disposition', id: 'r', outcome: 'answered' }, 'lead').ok, false);
@@ -257,6 +344,52 @@ test('C2: Leave it pressed before a typed go-ahead resolves is what the lead mus
   assert.equal(followThrough.find(thread, press.id).kind, 'card');
   assert.equal(followThrough.find(thread, typed.id).workflow, undefined);
   assert.equal((await f.post(lead, { kind: 'disposition', id: press.id, proof: press.proof, outcome: 'working', action: 'fix' })).status, 422);
+}));
+
+async function offered(f) {
+  const made = await makeThread(f.context);
+  f.id = made.id;
+  const lead = made.sessions[0].name;
+  await f.say('The total looks wrong');
+  const report = await f.deliver(lead, 'The total looks wrong');
+  const asked = (await f.post(lead, question(report.id, { proof: report.proof }))).body.id;
+  const press = (value) => api(f.context, `/threads/${f.id}/cards/${asked}/press`, { method: 'POST', body: { action: 'picked', value } });
+  const act = ({ id, proof }, action = 'fix') => f.post(lead, { kind: 'disposition', id, proof, outcome: 'working', action });
+  return { lead, asked, press, act };
+}
+
+test('Leave it that wins over a queued go-ahead holds even when the lead skips resolve', () => live(async (f) => {
+  const { lead, press, act } = await offered(f);
+  await f.say('yes go ahead');
+  assert.equal((await press('Leave it')).status, 202);
+  const typed = await f.deliver(lead, 'yes go ahead');
+  assert.equal(followThrough.find(await f.read(), typed.id).kind, 'chat');
+  const bypass = await act(typed);
+  assert.equal(bypass.status, 422);
+  assert.match(bypass.body.detail, /picked "Leave it".*Make no change/);
+  assert.equal((await act(typed, 'plan')).status, 422);
+  assert.equal(followThrough.find(await f.read(), typed.id).workflow, undefined);
+}));
+
+test('a go-ahead needs its accepted resolve, which then beats a later press', () => live(async (f) => {
+  const { lead, asked, press, act } = await offered(f);
+  await f.say('yes fix it');
+  const typed = await f.deliver(lead, 'yes fix it');
+  assert.match(f.submits(lead).find((item) => item.includes(typed.proof)), /"decision": \{"record": id, "proof"\}/);
+  const early = await act(typed);
+  assert.equal(early.status, 422);
+  assert.match(early.body.detail, /post resolve/);
+  assert.equal((await f.post(lead, { kind: 'resolve', card: asked, note: 'yes', record: typed.id, proof: typed.proof, choice: 'fix' })).status, 202);
+  assert.notEqual((await press('Leave it')).status, 202);
+  assert.equal((await act(typed)).status, 202);
+}));
+
+test('a distinct request proceeds while an offer waits', () => live(async (f) => {
+  const { lead, asked, act } = await offered(f);
+  await f.say('Please rename the page');
+  const other = await f.deliver(lead, 'Please rename the page');
+  assert.equal((await act(other)).status, 202);
+  assert.equal((await f.read()).cards.find((card) => card.id === asked).answered, false);
 }));
 
 test('C3: a settled saved idea is history, and a correction queued during restart goes first', () => live(async (f) => {

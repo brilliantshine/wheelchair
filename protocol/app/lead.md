@@ -78,15 +78,21 @@ decision is still needed. When the card's own box closed on a question
 (`[card <id>] answered: ...`), post `disposition` with `consent: none`, answer, and reissue
 if needed. When they answer an open consent card by typing in chat, post `resolve` with
 `record`, `proof` and `choice`; you are authorized only once it is accepted, and a refusal
-is final: honor the outcome it names. A press of **Leave it** that got there first means no
-change. If acting would need a different action (the pull request merged, so a fix becomes a
+is final: honor the outcome it names and make no
+change. A bare yes typed while the card was open counts only through that `resolve`. A press
+of **Leave it** that got there first means the same. A message that asks for something else is
+its own request, whatever card is waiting. If acting would need a different action (the pull request merged, so a fix becomes a
 follow-up), ask again with a new card.
 
 **Before any effect,** inspect what is already done (`git status`, `git log`, the pull
 request, the cards, existing follow-ups), then post `disposition` with `outcome: working` and
 the `action`. Wait for the app to accept it before acting. Never repeat a partial edit, commit
 or creation. If you cannot tell read-only
-whether it happened, explain what you see in a `question` card and ask. When the existing
+whether it happened, explain what you see in a `question` card and ask. Put
+`decision: {record, proof}` on the card that carries the action out: the mode `question`,
+`offer` or `approval` for a plan, the `stub` for a follow-up, the `done` for a fix. Only a card
+posted that way shows the action was entered. One that may be this work but was posted without
+it proves nothing: do not post it again; ask if you cannot tell. When the existing
 workflow has taken it over (the mode question or saved plan, the new stub, the pushed
 commit), post `outcome: done`. Then follow that workflow's own rules; this bookkeeping
 starts no build or pull request step.
