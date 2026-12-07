@@ -125,7 +125,7 @@ Keep application changes in the viewer. Update its router and API contract where
 | R3 | Cite queue text and remap remaining guide anchors | Guide Source lines after R2 | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-14 | Source check and name guard | done |
 | R4 | Require transcript proof after a failed machine check | Viewer chat and server tests | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-15 | Spec 3 Node suites | done |
 | R5 | Restore Send now controls after an unchanged refresh | Thread page and browser tests | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-16 | Approved browser pair and Send now tests | in_progress |
-| R6 | Reconcile source references after R4 and R5 | Guide Source lines | Standard · Gemini | — | Source check and name guard | pending |
+| R6 | Reconcile source references after R4 and R5 | Guide Source lines | Standard · Gemini gemini-4-hydrogen | wc-115b92458eb3-worker-17 | Source check and name guard | in_progress |
 
 ## Log
 
