@@ -1972,17 +1972,6 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   if (payload.delivery_id && (!promptResult.handled || promptResult.applied || promptResult.superseded)) {
     thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
   }
-  let compact = false;
-  if (!effectiveStaleTurnEnd && turnEnded && target.live && target.ready && target.turn_ended && !held(target) && !target.finished && connectors.byProvider(target.provider)?.capabilities.runtimeCompact === true) {
-    const settings = await settingsStore.load(hub);
-    const limit = settings.compaction_limits?.[target.provider] ?? null;
-    if (Number.isInteger(limit) && limit > 0 && Number.isInteger(target.context_tokens) && target.context_tokens >= limit && target.last_compacted_turn_at !== target.turn_ended_at) {
-      target.compacting = true;
-      target.compacting_since = new Date().toISOString();
-      delete target.managed_turn_generation;
-      compact = true;
-    }
-  }
   if (legacyCompletion && !effectiveStaleTurnEnd && type === 'limit-hit' && !limit) {
     target.turn_ended_at = new Date().toISOString();
     endTurn(target, target.turn_ended_at);
@@ -2019,6 +2008,17 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
         turnId: payload.receipt_turn_id || payload.turn_id || null,
         submitId: payload.submission?.id || null,
       });
+    }
+  }
+  let compact = false;
+  if (!effectiveStaleTurnEnd && turnEnded && target.live && target.ready && target.turn_ended && !held(target) && !target.finished && connectors.byProvider(target.provider)?.capabilities.runtimeCompact === true) {
+    const settings = await settingsStore.load(hub);
+    const limit = settings.compaction_limits?.[target.provider] ?? null;
+    if (Number.isInteger(limit) && limit > 0 && Number.isInteger(target.context_tokens) && target.context_tokens >= limit && target.last_compacted_turn_at !== target.turn_ended_at) {
+      target.compacting = true;
+      target.compacting_since = new Date().toISOString();
+      delete target.managed_turn_generation;
+      compact = true;
     }
   }
   if (appliedTurnEnd) {
