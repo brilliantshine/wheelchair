@@ -10,7 +10,7 @@ created: 2026-12-05
 
 ## Open Questions
 
-- Should automatic succession require durable delivery receipts on both leads, or should this feature also add durable delivery support for Pi/OpenRouter?
+- Should automatic succession require durable delivery receipts on both leads, or should this feature also add durable delivery support for Pi/OpenRouter? (question card `ae68abe6-195f-4a09-8007-5b21e1abac1a`)
 
 ## Watch List
 
