@@ -198,11 +198,19 @@ test('pane & keys integration: same-pane metadata, GET /v1/sessions redaction, c
     assert.equal(afterClear.status, 200);
     assert.equal(afterClear.body.permission_prompt, null);
 
-    // 7. Archive admission blocks legacy keys too
+    // 7. GET /v1/status advertises lead_input_protocol: 1 and Archive admission blocks legacy keys & submits
+    const statusRes = await api(env, 'GET', '/v1/status');
+    assert.equal(statusRes.status, 200);
+    assert.equal(statusRes.body.lead_input_protocol, 1);
+
     const legacy = seedLead(env, { name: 'wc-t-legacy', thread_id: 't-arch' });
     env.instance.archivingThreads.add('t-arch');
     const archKey = await api(env, 'POST', '/v1/sessions/wc-t-legacy/keys', { keys: 'Enter' });
     assert.equal(archKey.status, 409);
+    const archLegacySub = await api(env, 'POST', '/v1/sessions/wc-t-legacy/submit', { text: 'hi' });
+    assert.equal(archLegacySub.status, 409);
+    const archManagedSub = await api(env, 'POST', '/v1/managed-turns/wc-t-legacy/submit', { text: 'hi', submit_id: 's1' });
+    assert.equal(archManagedSub.status, 409);
   } finally {
     adapter.observeTerminalState = origObserve;
     await env.close();

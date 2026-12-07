@@ -1081,6 +1081,9 @@ async function submitConsultation(service, name, input, { adapters, defaultAccou
     if (Date.now() >= input.deadline) {
       throw Object.assign(new Error('consultation deadline expired'), { status: 409 });
     }
+    if (service.closingThreads?.has(session.thread_id) || service.archivingThreads?.has(session.thread_id) || service.archivedThreads?.has(session.thread_id)) {
+      throw Object.assign(new Error('thread is archiving'), { status: 409 });
+    }
     if (session.end_reason || session.status !== 'ready' || session.compacting || session.prompt_open || session.active_switch) {
       throw Object.assign(new Error('session is not ready for consultation'), { status: 409 });
     }

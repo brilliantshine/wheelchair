@@ -117,6 +117,9 @@ async function managedSubmit(service, name, input, { adapters, runSubmitLocked }
       if (session.lead_input?.enrolled) {
         throw Object.assign(new Error('session is enrolled in lead-input'), { status: 409 });
       }
+      if (service.closingThreads?.has(session.thread_id) || service.archivingThreads?.has(session.thread_id) || service.archivedThreads?.has(session.thread_id)) {
+        throw Object.assign(new Error('thread is archiving'), { status: 409 });
+      }
       const adapter = adapters[session.cli];
       if (!isManagedEligible(session, adapter)) {
         throw Object.assign(new Error('managed turns unsupported'), { status: 501 });
