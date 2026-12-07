@@ -279,17 +279,15 @@ function createManagedTurnHelpers({ usageFrom }) {
         state.scan.status = 'declined'; state.scan.reason = 'file_changed';
         return { outcome: 'superseded', reason: 'file_changed' };
       }
-      const { caughtUp, transientError, reason } = advanceManagedScan(state.scan, state.text_digest, key, { ...options, usageFrom, preserveAbort: session.hook_transport === 'structured-stop' });
-      if (session.hook_transport === 'structured-stop' && state.scan.matched_aborted && !state.scan.superseded && state.scan.status !== 'declined') {
-        return { outcome: 'pending', reason: 'turn_aborted' };
-      }
-      if (state.scan.status === 'declined' || state.scan.superseded || state.scan.matched_aborted) {
+      const structured = session.hook_transport === 'structured-stop';
+      const { caughtUp, transientError, reason } = advanceManagedScan(state.scan, state.text_digest, key, { ...options, usageFrom, preserveAbort: structured });
+      if (state.scan.status === 'declined' || state.scan.superseded || (!structured && state.scan.matched_aborted)) {
         return { outcome: 'superseded', reason: state.scan.reason || 'superseded' };
       }
       if (transientError) return { outcome: 'pending', reason: reason || 'read_unavailable' };
       if (!caughtUp) return { outcome: 'pending', reason: 'scanning' };
       if (state.scan.active_turn_id) return { outcome: 'pending', reason: 'open_turn' };
-      if (!(state.scan.matched_turn_id && state.scan.matched_start && state.scan.matched_user && state.scan.matched_end)) {
+      if (!(state.scan.matched_turn_id && state.scan.matched_start && state.scan.matched_user && (state.scan.matched_end || (structured && state.scan.matched_aborted)))) {
         return { outcome: 'pending', reason: 'no_match' };
       }
       if (!isCodexIdleReady(pane)) return { outcome: 'pending', reason: 'pane_not_idle' };
@@ -301,8 +299,10 @@ function createManagedTurnHelpers({ usageFrom }) {
         state.scan.status = 'declined'; state.scan.reason = 'file_changed';
         return { status: 'superseded', reason: 'file_changed' };
       }
-      const { caughtUp, transientError, reason } = advanceManagedScan(state.scan, state.text_digest, key, { ...options, usageFrom });
-      if (state.scan.status === 'declined' || state.scan.superseded || state.scan.matched_aborted || state.scan.active_turn_id) {
+      const structured = session.hook_transport === 'structured-stop';
+      const { caughtUp, transientError, reason } = advanceManagedScan(state.scan, state.text_digest, key, { ...options, usageFrom, preserveAbort: structured });
+      const guardedAbort = structured && state.prepared?.provider_turn_id === state.scan.matched_turn_id;
+      if (state.scan.status === 'declined' || state.scan.superseded || (state.scan.matched_aborted && !guardedAbort) || state.scan.active_turn_id) {
         return { status: 'superseded', reason: state.scan.reason || 'superseded_turn' };
       }
       if (transientError) return { status: 'temporarily-blocked', reason: reason || 'read_unavailable' };
