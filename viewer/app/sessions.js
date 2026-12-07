@@ -1623,11 +1623,16 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       && target.active_completion_hold.turn_id === payload.receipt_turn_id)
     || matchesTrackedTurn,
   );
+  const matchesActiveSubmission = Boolean(
+    target.active_submit_id
+    && payload.submission?.id
+    && payload.submission.id === target.active_submit_id,
+  );
   if (
     isTurnHook
     && !skipDefer
     && leadInput.hasUnresolvedEnrolledReceipt(thread, target)
-    && payload.submission?.id !== target.active_submit_id
+    && !matchesActiveSubmission
     && !matchesHoldTurn
   ) {
     leadInput.deferCompletionEvent(thread, payload, receivedAt);
@@ -1681,10 +1686,21 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   }
   const staleTurnEnd = matchedActiveSubmission ? false : staleTurnEndRaw;
   const effectiveStaleTurnEnd = staleTurnEnd || delayedOlderTurn || (leadRecovery.isProtectedLead(target) && stalePaneEvent);
-  const readings = await usage.readings(hub);
+  let readingsPromise = null;
+  const loadReadings = () => (readingsPromise ||= usage.readings(hub));
+  const observedAtForLimit = leadInput.eventObservedAt(payload);
+  const hasObservedAccountLimit = Boolean(
+    observedAtForLimit
+    && Number.isFinite(Date.parse(observedAtForLimit))
+    && (payload.reading?.account || target.account),
+  );
   const mismatchedReadingAccount = Boolean(payload.reading?.account && target.account && payload.reading.account !== target.account);
   const unstampedPostSwitch = Boolean(leadRecovery.isProtectedLead(target) && (target.last_switch || target.switching) && payload.reading && (!payload.reading.account || payload.pane_generation == null));
-  const olderThanCurrentLimit = leadInput.matchesNewerLimit(target, payload, readings);
+  const olderThanCurrentLimit = leadInput.matchesNewerLimit(
+    target,
+    payload,
+    hasObservedAccountLimit ? await loadReadings() : null,
+  );
   const staleOrMismatchedLimit = stalePaneEvent || mismatchedReadingAccount || unstampedPostSwitch || olderThanCurrentLimit;
   if (payload.reading && !staleOrMismatchedLimit) {
     await usage.record(hub, { ...payload.reading, machine: thread.machine }, { receivedAt });
@@ -1723,6 +1739,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   } else if (limit && Date.parse(limit) > Date.now()) {
     if (!effectiveStaleTurnEnd) endTurn(target, new Date().toISOString());
     const observedAt = leadInput.eventObservedAt(payload) || receivedAt;
+    const readings = await loadReadings();
     const prior = readings[target.account] || { account: target.account, machine: thread.machine, five_hour: null, week: null };
     await usage.record(hub, { ...prior, at: observedAt, limited_until: limit }, { receivedAt, limitOnly: true });
     target.limited_until = limit;
@@ -1747,10 +1764,11 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       target.turn_ended_at = new Date().toISOString();
     }
   } else if (limitEnded && limit && Date.parse(limit) <= Date.now()) {
-    const hasNewerHold = Boolean(
-      (target.limited_until && Date.parse(target.limited_until) > Date.now())
-      || (target.account && readings[target.account]?.limited_until && Date.parse(readings[target.account].limited_until) > Date.now()),
-    );
+    let hasNewerHold = Boolean(target.limited_until && Date.parse(target.limited_until) > Date.now());
+    if (!hasNewerHold && target.account) {
+      const readings = await loadReadings();
+      hasNewerHold = Boolean(readings[target.account]?.limited_until && Date.parse(readings[target.account].limited_until) > Date.now());
+    }
     if (!hasNewerHold && !olderThanCurrentLimit) {
       delete target.limited_until;
       if (!effectiveStaleTurnEnd) {
