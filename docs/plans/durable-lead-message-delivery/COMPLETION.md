@@ -1,0 +1,113 @@
+---
+slug: durable-lead-message-delivery
+date: 2026-12-06
+implemented-by: [Gemini gemini-4-hydrogen, GPT gpt-6.1-terra, GPT gpt-6.2-sol]
+verified-by: []
+---
+
+# Completion Report — Durable lead message delivery
+
+The implementation follows approval `1e485bcf-4b04-4b6d-82a2-465518e1ad9e` at plan commit `b44dc5abf`. The selected verification level is Full.
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at | Validated by |
+|---|---|---|---|
+| Queue inputs, supported connectors, fenced generic writes, and separate consultations | this run | `viewer/app/sessions.js:925`, `machine/lib/lead-input.js:1069` | Provider Send now and bridge fixtures, Pi exclusion, consultation and admission tests |
+| Durable reservation with a pinned recipient, input and dispatch intent | this run | `viewer/app/sessions.js:925`, `machine/lib/lead-input.js:392` | Core lost-acknowledgment cases and same-ID draft retry |
+| Versioned enrollment and pinned fallback across upgrades | this run | `viewer/app/lead-input.js:325`, `machine/lib/lead-input.js:317` | Legacy submit fence, pending enrollment, browser older-machine Send now, real machine wire case |
+| Shared machine input serialization and provider evidence before acceptance | this run | `machine/lib/lead-input.js:392`, `machine/service.js:2761` | Paste/Enter guards, modal and focus checks, and pre-Enter turn change |
+| Disposition, stable original provider identity, stopped and discovered panes | this run | `machine/lib/lead-input.js:1387`, `machine/service.js:2252` | Machine receipt integration, stopped Kimi logs, real bridge and successor evidence |
+| Read-only receipt lookup and finalization fence | this run | `machine/lib/lead-input.js:968`, `viewer/app/sessions.js:1408` | Machine absent receipt fence and Hub Take back race |
+| No repeated paste, exact owned draft and scoped Enter-only retry | this run | `machine/lib/lead-input.js:392`, `machine/lib/lead-terminal.js:1192` | Pending paste and Enter fixtures, retained Codex guarded recovery |
+| Displayed terminal action identity, Claude interrupt and refusal-key guidance | this run | `viewer/app/routes.js:1295`, `machine/lib/lead-terminal.js:1063` | Chromium and Firefox captured-frame, selection and scrolling fixtures, machine guards |
+| Prompt lifecycle, legacy enrollment transition, compaction and consultation fences | this run | `machine/service.js:2315`, `viewer/app/lead-input.js:452` | Legacy dismissal persistence, pending lookup, guarded replay, compaction and private consultation integration |
+| Existing Codex rollout and managed-turn recovery | pre-existing | `connectors/codex/managed-turn.js:300`, `viewer/app/lead-recovery.js:481` | Legacy recovery, protected path and missed genuine turn-end arbitration |
+| Recovery through startup, ordinary queue retries, and retained original completion hold | this run | `viewer/app/sessions.js:2346`, `viewer/app/lead-input.js:509` | Real hub and machine restart with active and ended original turns |
+| Same-name switch blocking and source-time limit ordering | this run | `viewer/app/lead-input.js:659`, `machine/lib/lead-input.js:1152` | Delayed expired and applicable predecessor limit, deferred switch, existing account-switch guards |
+| Replacement ordering, source-bound Send now and original settled context | this run | `viewer/app/sessions.js:757`, `viewer/app/sessions.js:1459` | Real replacement and all three provider Send now fixtures with counted terminal effects |
+| Archive and Handoff check before effects, including older machines | this run | `viewer/app/lead-input.js:141`, `viewer/app/threads.js:512`, `viewer/app/handoff-ops.js:26` | Unknown Archive response holds, still-owned transport and Handoff refusal |
+| Durable completion preparation, source observation, and predecessor-safe replay | this run | `machine/lib/lead-input.js:1152`, `machine/service.js:2391` | Actual hook bridge through restart and inferred-completion ordering |
+| Durable sent history, spill, and exact rendered transcript linkage | this run | `viewer/app/chat.js:150`, `connectors/hub-common.js:128` | Lost acknowledgment through restart, equal inputs, spill, and offline then restored transcripts |
+| Published boundaries for future lead succession and mixed versions | this run | `viewer/app/API.md:232`, `machine/API.md:29` | Guides and API source checks |
+
+## Deviations from plan
+
+None. Existing consultation and compaction limits and the exclusions in the approved plan remain the release boundary.
+
+## Routers
+
+- `machine/AGENTS.md` registers the machine receipt and terminal guard modules and their ownership of preparation, replay and browser input admission.
+- `viewer/AGENTS.md` records hub receipt reservations, visibility and legacy arbitration ownership.
+- `connectors/README.md` records which connector evidence the machine and hub consume. `machine/API.md` and `viewer/app/API.md` document the matching wire and mixed-version requirements.
+- User guide sources were updated in the affected sections and where referenced code moved. The source check validated 926 references in 13 guide files.
+
+## Check Once Built
+
+1. The real Claude hook bridge wrote the first Stop while the service was unavailable. The resumed run wrote continuation evidence on the same transcript. A fresh MachineService replayed and durably retired the Stop with zero completion or limit effects. A later rate-limited StopFailure settled the same original run, using the captured observation and reset.
+2. Two hub registry starts exercised first application of an already expired failure with both newer holds present. The predecessor settled, both newer holds kept their original timestamps and expiries, and the successor's active turn and pending report remained unchanged. Replaying the failure was idempotent. A still-applicable older failure also preserved the newer account hold.
+3. Real source-bridge fixtures replayed Claude and Antigravity source records through persisted machine state. Two identical Antigravity inputs used different source coordinates. The first limit affected only the predecessor. The original running successor remained active in persisted state. Separate fixtures verified the same order when idle or interruption fallback ran before ordinary raw-spool drain.
+
+The real isolated Hub and MachineService fixture dropped the original and first-report acknowledgment. It restarted both services and checked the original active, original ended and replaced-lead paths. Every expected input reached tmux through one paste and one Enter, and retained a single sent row. It restored the actual parsed provider transcript after an offline read and verified that the visible input retained its original queue ID. On replacement, refreshed context reached the successor ahead of the saved reports, and the original delivery remained attributed to the original lead.
+
+## Validation evidence
+
+Machine receipt, prompt, bridge and service suites on the integrated machine candidate:
+
+```text
+node --test --test-concurrency=2 machine/test/lead-delivery-integration.test.js machine/test/lead-input.test.js machine/test/source-bridge.test.js machine/test/service.test.js
+# tests 198
+# pass 198
+# fail 0
+```
+
+Staged completion and provider Send now checks, including exact Claude successor and Antigravity ownership:
+
+```text
+node --test --test-concurrency=2 machine/test/source-bridge.test.js machine/test/lead-send-now-evidence.test.js machine/test/agy-submit-recovery.test.js machine/test/lead-delivery-integration.test.js machine/test/name-guard.test.js
+# tests 46
+# pass 46
+# fail 0
+```
+
+Subsequent focused machine checks passed eight legacy paths and the exact older/newer observation case. They tested an applied clear, pending and transient replies, confirmation of the original ID on replay, and the older clear's original timestamp.
+
+The final combined viewer command included the real Hub and MachineService restart paths, the two predecessor-limit cases and the legacy concurrency test:
+
+```text
+node --test --test-concurrency=2 viewer/test/app-hub.test.js viewer/test/app-codex-missed-turn-end.test.js viewer/test/app-live-restart.test.js viewer/test/project-lead.test.js viewer/test/app-durable-lead-delivery.test.js viewer/test/app-durable-delivery-admission.test.js viewer/test/app-lead-receipt-limits.test.js viewer/test/app-restart-queue.test.js
+ok 4 - case 3: recovery progresses while hub thread lock is held and finishes without waiting for blocked hook relay
+ok 12 - enrolled machine and hub restart after lost initial and report acknowledgments (active)
+ok 13 - enrolled machine and hub restart after lost initial and report acknowledgments (ended)
+ok 14 - enrolled machine and hub restart after lost initial and report acknowledgments (replacement)
+ok 204 - first delivery of an expired predecessor limit settles its turn and preserves newer holds
+# pass 347
+# fail 2
+```
+
+The two combined-run failures were test doubles for capability probes. One counted a read as a submission. The other replied with a generic success to an unknown protocol route. After adjusting those doubles, the exact cases passed:
+
+```text
+node --test --test-name-pattern='submit IDs survive a failed delivery|applied trace persists turn end' viewer/test/app-hub.test.js
+# tests 2
+# pass 2
+# fail 0
+```
+
+The restart queue, durable delivery and predecessor-limit run passed 35 cases following the same-session upgrade change. The stopped legacy restart fixture verifies that only positive original-session lookup allows context and later delivery.
+
+```text
+npm --prefix viewer run test:browser -- test/app-take-back.spec.js test/app-send-now.spec.js test/app-agents-decks.spec.js test/app-terminal-controls.spec.js
+6 skipped
+127 passed
+```
+
+The browser run included ten displayed-terminal scenarios in Chromium and Firefox. The skips were the existing viewport-specific skips in the Agents deck suite. All changed JavaScript files passed `node --check`; `git diff --check` and `node connectors/export.js --check` passed.
+
+
+## Known gaps / residual risks
+
+The four accepted risks in the plan govern out-of-scope consultation and compaction recovery and the limits of visual permission evidence. The implementation exercises the acceptance paths through real hub and machine processes, real hook bridges, isolated provider logs and a recorded fake tmux. Provider account login and interactive live traffic are outside these fixtures.
+
+## Remediation rounds
+
