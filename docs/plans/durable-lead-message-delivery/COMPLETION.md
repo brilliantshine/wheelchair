@@ -267,3 +267,9 @@ GPT independently checked `777c88a0e` and `92479d0d6`. Gemini was unavailable an
 | Mixed-version API behavior | The Machine enrollment and Hub durable delivery API sections describe an inherited unlinked card, staged acknowledgment, and the confirmed replacement path while keeping applied and superseded acknowledgments valid. |
 | Restarting the recorded successor | `viewer/app/threads.js:389-395` and `viewer/app/live-restart.js:318-328` preserve the original's queue even while its successor is being restarted. The new regression sees zero submits and no movement while the original still runs, then restores the original entry ahead of the successor's entry after confirmation. |
 | Threads guide citations | The guide points to `viewer/app/sessions.js:2646-2647` for recovery and delivery. |
+
+### Attempt 11
+
+GPT independently checked `600bd1cb5`. The approval cases, applied and superseded controls, counted terminal effects and Check Once Built rows 1–3 passed. The final Spec commands passed with 305 machine, 306 Hub and 121 browser tests. The six browser skips are the existing layout-specific skips. An earlier machine run hit a bridge timestamp assertion and a repeat hit a fixture port collision. Both tests passed in the final command on the same candidate.
+
+The three remaining gaps and acceptance checks are in [Remediation 11](REMEDIATION-11.md). Project-lead failure recovery now uses the same guarded queue consolidation across its entry points. The Agents status remains available for active recovery or a permission closed by the verified stop, and omits an older answered permission with no queued input. The corrected Agents guide references point to the restart UI. The added failed-successor recovery fixture and the extended Settings Off fixture both passed.

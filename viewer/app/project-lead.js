@@ -3,6 +3,7 @@
 const path = require('node:path');
 const settings = require('./settings.js');
 const { special } = require('./assistant.js');
+const { hasInheritedPermissionHold } = require('./lead-input.js');
 const { appError, normalizeProjectPath } = require('./state.js');
 
 async function isOn(hub) { return (await settings.load(hub)).project_leads === 'on'; }
@@ -176,18 +177,8 @@ async function message(hub, thread, text) {
     await recordStart(hub, thread.id, null);
     return { queued: true, id: queuedMessage.id, at: queuedMessage.at };
   } catch (error) {
-    // A failed restart may have appended a new failed session before carrying queues.
-    // Keep every waiting message on the latest lead so the thread page can show it.
     const current = await hub.thread(thread.id);
-    const ended = current.sessions.filter((item) => item.role === 'lead' && !item.live);
-    const latest = ended.at(-1);
-    if (latest) {
-      const queued = ended.flatMap((item) => item.queue || []);
-      for (const item of ended) { item.queue = []; delete current.queues[item.name]; }
-      latest.queue = queued;
-      current.queues[latest.name] = latest.queue;
-      await hub.save(current);
-    }
+    if (consolidateQueues(current)) await hub.save(current);
     await recordStart(hub, thread.id, error);
     return { queued: true, id: queuedMessage.id, at: queuedMessage.at, start_error: error.message };
   }
@@ -228,16 +219,19 @@ async function waitingStart(hub, threadId, name, error) {
   await recordStart(hub, threadId, error, { publish: automatic });
 }
 
-// Keep every waiting message on the latest ended lead after a failed start.
-function consolidateQueues(thread) {
+// Keep movable messages visible on the latest ended lead after a failed start.
+function consolidateQueues(thread, { discardAutoGroup = false } = {}) {
   const ended = thread.sessions.filter((item) => item.role === 'lead' && !item.live);
   const latest = ended.at(-1);
-  if (!latest) return;
-  const queued = ended.flatMap((item) => item.queue || []);
-  for (const item of ended) { item.queue = []; delete thread.queues?.[item.name]; }
+  if (!latest || hasInheritedPermissionHold(thread, latest)) return false;
+  const movable = ended.filter((item) => !hasInheritedPermissionHold(thread, item));
+  const queued = movable.flatMap((item) => item.queue || [])
+    .filter((item) => !discardAutoGroup || item.auto_group !== true);
+  for (const item of movable) { item.queue = []; delete thread.queues?.[item.name]; }
   latest.queue = queued;
   thread.queues ||= {};
   thread.queues[latest.name] = latest.queue;
+  return true;
 }
 
 // Called by the session poll after the hub confirmed a project lead ended unexpectedly.
@@ -352,14 +346,7 @@ async function requestAutoGroup(hub, stubThread) {
       return { requested: true, mode: first ? 'started' : 'restarted' };
     } catch (error) {
       const failed = await hub.thread(current.id);
-      const ended = failed.sessions.filter((item) => item.role === 'lead' && !item.live);
-      const latest = ended.at(-1);
-      if (latest) {
-        const queued = ended.flatMap((item) => item.queue || []).filter((item) => item.auto_group !== true);
-        for (const item of ended) { item.queue = []; delete failed.queues[item.name]; }
-        latest.queue = queued;
-        failed.queues[latest.name] = latest.queue;
-      }
+      consolidateQueues(failed, { discardAutoGroup: true });
       await hub.save(failed);
       return { requested: false, reason: 'start-failed', error: error.message };
     }

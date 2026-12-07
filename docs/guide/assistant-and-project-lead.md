@@ -6,7 +6,7 @@ These optional helpers answer in their own threads, conversations for working wi
 
 Turn these helpers on in **Settings → Assistant and project leads**. Turn on **Personal assistant** or **Project leads**. A project lead starts when you first message it, or in the background to group a saved idea.
 
-Source: `viewer/app/project-lead.js:306-353`, `viewer/pages/settings.js:1358`, `viewer/pages/settings.js:1360`
+Source: `viewer/app/project-lead.js:300-347`, `viewer/pages/settings.js:1358`, `viewer/pages/settings.js:1360`
 
 ### Where do I open a project lead?
 
@@ -54,7 +54,7 @@ For a project-specific question or project advice, the assistant consults the re
 
 Consultation is information only. It does not create or restart a project lead or authorize actions. If the lead is unavailable or does not reply in time, the assistant answers from threads and says when that fallback matters. After updating, restart each already-open assistant and project lead once through the normal restart so they load consultation instructions. Immediate notices do not need those restarts.
 
-Source: `protocol/app/assistant.md:102`, `protocol/app/assistant.md:115`, `protocol/app/project-lead.md:92-94`, `viewer/app/project-lead.js:58-96`
+Source: `protocol/app/assistant.md:102`, `protocol/app/assistant.md:115`, `protocol/app/project-lead.md:92-94`, `viewer/app/project-lead.js:59-97`
 
 ### What happens when a card press from the assistant is queued?
 
@@ -82,7 +82,7 @@ Source: `protocol/app/project-lead.md:6`, `protocol/app/project-lead.md:75`, `pr
 
 Yes, when asked. It can inspect the project's Board with `wc.js project-lead board`, save an idea as an unopened stub with `save-idea` (in `backlog` by default, or with `--lane` and `--group`), move items with `board-move`, and create, rename or delete groups with `board-group create|rename|delete`. When you save an idea with Group on **Auto**, the project lead can also place it in a fitting existing group in the background. Threads it starts land in `up_next`. Unopened stubs saved in Backlog by default are hidden from the Threads list until opened or until you check Backlog on the Projects Board; you can find and open them from that board.
 
-Source: `viewer/app/project-lead.js:306-353`, `protocol/app/project-lead.md:47`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:96-99`, `viewer/pages/threads.js:230-235`, `viewer/pages/project-board.js:195-200`, `viewer/pages/project-board.js:213-214`, `protocol/app/project-lead.md:44`, `protocol/app/project-lead.md:56`, `protocol/app/project-lead.md:75`, `protocol/app/project-lead.md:76`, `protocol/app/project-lead.md:77`, `protocol/app/project-lead.md:78`, `protocol/app/project-lead.md:79`, `protocol/app/project-lead.md:80`, `protocol/app/project-lead.md:82`
+Source: `viewer/app/project-lead.js:300-347`, `protocol/app/project-lead.md:47`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:96-99`, `viewer/pages/threads.js:230-235`, `viewer/pages/project-board.js:195-200`, `viewer/pages/project-board.js:213-214`, `protocol/app/project-lead.md:44`, `protocol/app/project-lead.md:56`, `protocol/app/project-lead.md:75`, `protocol/app/project-lead.md:76`, `protocol/app/project-lead.md:77`, `protocol/app/project-lead.md:78`, `protocol/app/project-lead.md:79`, `protocol/app/project-lead.md:80`, `protocol/app/project-lead.md:82`
 
 ### What can a project lead not do?
 
@@ -110,10 +110,10 @@ If **Permission needed** stays open after an update and the prompt has disappear
 
 A project lead that needs sign-in shows **Waiting for sign-in** and posts its request in the project-lead thread. Use the provider, account, and machine named there in **Settings → AI providers → Accounts → Sign in**. The personal assistant records sign-in notices for ordinary threads.
 
-Source: `viewer/app/sessions.js:2420`, `viewer/app/project-lead.js:245-256`, `viewer/app/project-lead.js:259-280`, `viewer/app/threads.js:494-510`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:2899`, `viewer/pages/settings.js:2478`, `viewer/app/sessions.js:2535`, `viewer/app/project-lead.js:369`, `viewer/app/lead-input.js:59-64`, `viewer/app/sessions.js:2278-2287`, `viewer/app/agents.js:170-186`, `viewer/pages/agents.js:267-270`
+Source: `viewer/app/sessions.js:2420`, `viewer/app/project-lead.js:239-250`, `viewer/app/project-lead.js:253-274`, `viewer/app/threads.js:494-510`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:2899`, `viewer/pages/settings.js:2478`, `viewer/app/sessions.js:2535`, `viewer/app/project-lead.js:356`, `viewer/app/lead-input.js:59-64`, `viewer/app/sessions.js:2278-2287`, `viewer/app/agents.js:170-188`, `viewer/pages/agents.js:267-270`
 
 ### Where do I see a failed start, and how do I restart?
 
 If the automatic start fails, the queue stays intact and the thread and the pop-up show **Could not start the lead** with the reason, still there after a reload. A newer failure from a message or Restart replaces the reason, and a successful start clears it. Press **Restart lead** in the thread, or **Restart** in the pop-up.
 
-Source: `viewer/app/project-lead.js:200-207`, `viewer/app/hub.js:419`, `viewer/app/hub.js:424`, `viewer/pages/thread.js:1319`, `viewer/pages/thread.js:1328`, `viewer/pages/assistant-popup.js:444`, `viewer/pages/assistant-popup.js:451`
+Source: `viewer/app/project-lead.js:191-198`, `viewer/app/hub.js:419`, `viewer/app/hub.js:424`, `viewer/pages/thread.js:1319`, `viewer/pages/thread.js:1328`, `viewer/pages/assistant-popup.js:444`, `viewer/pages/assistant-popup.js:451`

@@ -831,6 +831,9 @@ flowchart TD
 | R9-B | Document inherited permission behavior and visible recovery | Machine and Hub APIs, guide and Spec | sub-lead / GPT gpt-6.2-sol | wc-270b86cb6061-sub-lead-2 | check scope, controls and source links | done |
 | R10-A | Preserve inherited queue during live restart of its recorded successor | Hub restart queue migration and integration fixture | sub-lead / GPT gpt-6.2-sol | wc-270b86cb6061-sub-lead-2 | original retains queue and zero submits until exact stop, then moves in order | done |
 | R10-B | Correct missed-turn source references | Threads guide | sub-lead / GPT gpt-6.2-sol | wc-270b86cb6061-sub-lead-2 | both cited lines show recovery and delivery | done |
+| R11-A | Protect inherited queues when a project-lead restart fails | Project-lead queue consolidation and recovery test | sub-lead / GPT gpt-6.2-sol | wc-270b86cb6061-sub-lead-2 | failed restart preserves the original held queue and card | done |
+| R11-B | Restrict stop status to current recovery | Agents status filter and Settings Off fixture | sub-lead / GPT gpt-6.2-sol | wc-270b86cb6061-sub-lead-2 | omit old answered permissions without waiting messages | done |
+| R11-C | Correct Agents guide source positions | Published guide sources | sub-lead / GPT gpt-6.2-sol | wc-270b86cb6061-sub-lead-2 | correct restart, confirmation and error display source lines | done |
 
 ## Log
 
@@ -970,3 +973,4 @@ flowchart TD
 - 2026-12-07 — Both worker launches were queued for account capacity until 20:00 UTC. Canceled the unstarted reservations and integrated the amended R8-A directly. The Hub now distinguishes an untracked permission card created by the current Hub from an inherited unlinked card. Exact confirmed stop continues to authorize queue migration.
 - 2026-12-07 — Extended the same confirmation rule to startup with an already recorded successor and a stale stopped label. Before the amendment, that startup moved the original entry while the original pane was live. The new regression verifies both queues remain held until exact machine confirmation, then delivers the original entry first.
 - 2026-12-07 — Verifiers for attempts 9 and 10 passed the counted terminal effects and all Check Once Built cases. Their remaining gaps and corrections are recorded in REMEDIATION-9.md and REMEDIATION-10.md. Agents now shows a read-only stop status for affected disabled leads, without exposing the conversation. The common live-restart migration excludes inherited queues until exact stop evidence.
+- 2026-12-07 — Attempt 11 confirmed the required replay, stop and replacement cases. Fixed the project-lead failure consolidation, excluded previously resolved historical cards from the stop status, and refreshed shifted guide citations. See REMEDIATION-11.md.

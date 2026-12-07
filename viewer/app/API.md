@@ -241,7 +241,7 @@ A guarded submit's `409 "managed turn guard temporarily blocked"` keeps the guar
 
 ### Agent activity and context
 
-`GET /agents` can include `stop_checks: [{ name, machine, confirmed }]` for disabled assistant or project-lead sessions with waiting messages or a permission card. The conversation stays out of the agent tree. `confirmed` requires a stopped Hub session and an exact machine listing with `running: false`.
+`GET /agents` can include `stop_checks: [{ name, machine, confirmed }]` for disabled assistant or project-lead sessions with waiting messages or a permission hold still open or resolved by the confirmed stop. The conversation stays out of the agent tree. `confirmed` requires a stopped Hub session and an exact machine listing with `running: false`.
 
 Each Agents API session node includes `context` (`{percent, at}` or null) and `activity`: `counts` for files, shell, helpers, web, starter and thinking; `trail`, the last five step kinds with adjacent repeats collapsed; `current` (`{kind, label, since, id}` for a running step, or Thinking without an id) or null; and `latest`, up to four `{label, at, state}` entries newest first. Failed labels begin with `Failed: `.
 

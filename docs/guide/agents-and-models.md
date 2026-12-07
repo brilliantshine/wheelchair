@@ -16,7 +16,7 @@ On **Agents**, select an eligible live work-thread lead and press **Restart lead
 
 On success, **Agents** refreshes and selects the replacement lead (or shows it waiting for an account slot), keeping any selection change you made while waiting. On refusal or failure, the error stays visible in the tab that started the restart, even after reloading it. If the old lead has already stopped and no replacement started, **Open thread to restart** opens the thread page for the existing stopped-lead recovery.
 
-Source: `viewer/pages/agents.js:423`, `viewer/pages/agents.js:458`, `viewer/pages/agents.js:471`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:40`, `viewer/app/API.md:200`, `protocol/app/lead.md:1190`, `protocol/app/cards.md:204`, `protocol/app/cards.md:212`, `viewer/app/sessions.js:757`, `viewer/app/sessions.js:2535`
+Source: `viewer/pages/agents.js:427`, `viewer/pages/agents.js:462`, `viewer/pages/agents.js:475`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:40`, `viewer/app/API.md:200`, `protocol/app/lead.md:1190`, `protocol/app/cards.md:204`, `protocol/app/cards.md:212`, `viewer/app/sessions.js:757`, `viewer/app/sessions.js:2535`
 
 ### Which AI providers can I use?
 
@@ -50,7 +50,7 @@ Open **Agents** to inspect the listed leads and their agents and open a session'
 
 On enrolled leads, submitting a draft directly from the browser terminal (**Enter**, `C-m`, or Codex **Tab**) is temporarily guarded: send prompts through thread chat instead. Normal terminal editing works when no queued delivery owns the composer; while a queued delivery has a buffered draft in the composer, editing or submitting it in the terminal is blocked and the terminal shows guidance to copy the draft into chat and clear the composer (or wait for delivery to settle). Confirmed permission prompt replies (matching the displayed prompt and selected action) and runtime interruption keys (**Escape** / **Ctrl-C**, matching the displayed run) remain available; recall keys (such as **Up**) are blocked while Claude holds a provider-queued **Send now** input.
 
-Source: `viewer/pages/agents.js:288`, `viewer/pages/agents.js:361`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:32`, `viewer/pages/thread.js:687`, `viewer/pages/thread.js:2315`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`, `viewer/app/lead-input.js:231`, `machine/lib/lead-terminal.js:1063`
+Source: `viewer/pages/agents.js:292`, `viewer/pages/agents.js:365`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:32`, `viewer/pages/thread.js:687`, `viewer/pages/thread.js:2315`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`, `viewer/app/lead-input.js:231`, `machine/lib/lead-terminal.js:1063`
 
 ### Can I hide the Agents sidebars on desktop?
 
@@ -64,10 +64,10 @@ Open **Agents** and select a lead to see its tree. An **Internal** tile appears 
 
 **Working** means a start was observed. **Finished** means the provider reported a completed, failed or cancelled run. **No status reported** means wheelchair knows about the subagent but cannot determine its current state. Use **Show finished agents** to reveal finished Internal tiles. Each child has its own tile. The sidebar includes unknown entries only in the total.
 
-Source: `connectors/claude/machine.js:355`, `connectors/codex/machine.js:153`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:108`, `viewer/pages/agents.js:146`, `viewer/pages/agents.js:160`, `viewer/pages/agents.js:304`
+Source: `connectors/claude/machine.js:355`, `connectors/codex/machine.js:153`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:109`, `viewer/pages/agents.js:146`, `viewer/pages/agents.js:160`, `viewer/pages/agents.js:308`
 
 ### Where can I see archived packages?
 
 On **Agents**, open **Archived packages** in the sidebar to see archived coordinators and their member leads and items. The section starts closed each visit and appears when there are archived packages with a coordinator lead record. These trees are read-only; double-click a coordinator or member to open its thread.
 
-Source: `viewer/app/agents.js:143`, `viewer/pages/agents.js:6`, `viewer/pages/agents.js:291`, `viewer/pages/agents.js:352`, `viewer/pages/agents.js:361`, `viewer/app/agents.js:74`, `viewer/app/agents.js:77`
+Source: `viewer/app/agents.js:144`, `viewer/pages/agents.js:6`, `viewer/pages/agents.js:295`, `viewer/pages/agents.js:356`, `viewer/pages/agents.js:365`, `viewer/app/agents.js:75`, `viewer/app/agents.js:78`

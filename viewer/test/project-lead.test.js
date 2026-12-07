@@ -1768,6 +1768,37 @@ test('recovery: a confirmed dead lead with queued user text starts a replacement
   assert.ok(submitted.indexOf('one') >= 0 && submitted.indexOf('two') > submitted.indexOf('one'), JSON.stringify(submitted));
 });
 
+test('recovery: failed successor recovery leaves an inherited permission queue on its live original', async (t) => {
+  const { c, id, hub } = await fixture(t);
+  const first = await leadWithQueue(c, id, ['Queued on the original']);
+  await hub.withThread(id, async () => {
+    const thread = await hub.thread(id);
+    const original = thread.sessions[0];
+    Object.assign(original, {
+      live: false, status: 'stopped', ended_at: new Date().toISOString(),
+      permission_open: true, needs_open: true, needs_card: 'inherited',
+    });
+    thread.cards.push({
+      id: 'inherited', kind: 'needs', reason: 'permission_prompt',
+      system: true, session: original.name, answered: false,
+    });
+    thread.sessions.push({
+      ...original, name: `${original.name}-2`, status: 'ended',
+      permission_open: false, needs_open: false, queue: [],
+    });
+    await hub.save(thread);
+  });
+
+  assert.equal(c.machine.sessions.get(first.name).running, true);
+  const outcome = await projectLead.recover(hub, id);
+  assert.equal(outcome.started, false);
+  assert.match(outcome.error, /cannot confirm .* stopped/);
+  assert.equal(starts(c, id).length, 1);
+  const thread = await hub.thread(id);
+  assert.deepEqual(thread.sessions.map(userTexts), [['Queued on the original'], []]);
+  assert.equal(thread.cards.find((card) => card.id === 'inherited').answered, false);
+});
+
 test('recovery: an outage, an intentional stop, the switch, auto-group alone and no user text are not eligible', async (t) => {
   const { c, id, hub } = await fixture(t);
   const lead = await leadWithQueue(c, id, ['queued']);
@@ -2294,6 +2325,14 @@ test('settings: actual Settings Off response while stop is pending confirms stop
   };
   await hub.save(leadThread);
   machine.sessions.set('wc-pl-stop-lead', { name: 'wc-pl-stop-lead', running: true });
+  const historical = {
+    ...emptyThread({ machine: 'hub', project: path.join(project, 'historical') }),
+    project_lead: true,
+    cards: [{ id: 'answered-permission', kind: 'needs', reason: 'permission_prompt', session: 'wc-historical-lead', answered: true }],
+    sessions: [{ name: 'wc-historical-lead', role: 'lead', live: false, status: 'stopped', needs_card: 'answered-permission', queue: [] }],
+  };
+  await hub.save(historical);
+  machine.sessions.set('wc-historical-lead', { name: 'wc-historical-lead', running: false });
 
   machine.stopOk = false;
 
