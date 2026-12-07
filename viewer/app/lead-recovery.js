@@ -426,6 +426,7 @@ async function reconcileQueuedSubmits(hub, thread, target) {
     if (sub.state === 'running' || sub.state === 'done' || sub.state === 'aborted') {
       markSubmittedSent(thread, target, entry);
       changed = true;
+      if (target.applied_structured_submit_ids?.includes(entry.submit_id)) continue;
       if (sub.state === 'running' || target.hook_transport === 'structured-stop') {
         target.active_submit_id = entry.submit_id;
         target.turn_ended = false;
