@@ -150,11 +150,14 @@ flowchart TD
 |---|-----------|--------------------|------|------------|------------|--------|
 
 | T1 | Prove and serve kept transcript tails (tricky) | machine/ | Standard gpt-6.1-terra | wc-373f4059e53f-worker | machine service and name guard | in_progress |
-| T2 | Consume transcript tails and bound durable sent work (tricky) | viewer chat assembly, hub parser code and tail tests | Standard gpt-6.1-terra | wc-373f4059e53f-worker-2 | app-chat-tail, app-chat and app-asides | in_progress |
-| T3 | Add compact chat pages, metadata and negotiated gzip (tricky) | viewer hub chat routes, cache, projections and API tests | Standard gpt-6.1-terra | wc-373f4059e53f-worker-3 | app-chat and app-asides, synthetic wire sizes | in_progress |
+| T2 | Consume transcript tails (tricky) | viewer chat assembly, hub parser code and tail tests | Standard gpt-6.1-terra | wc-373f4059e53f-worker-2 | app-chat-tail, app-chat and app-asides | pending |
+| T3 | Add compact chat pages and metadata (tricky) | viewer hub chat routes, cache, projections and API tests | Standard gpt-6.1-terra | wc-373f4059e53f-worker-3 | app-chat and app-asides | pending |
 | T4 | Render contiguous windows and live state (tricky) | thread and aside page UI | Standard gpt-6.1-terra | wc-373f4059e53f-worker-4 | Existing browser suites and integrated T5 | in_progress |
 | T5 | Verify paging and live-state scenarios (tricky) | browser specs, Firefox matrix and thread guide | Standard gpt-6.1-terra | wc-373f4059e53f-worker-5 | chat stability, aside and assistant browser specs; Check Once Built 1 and 2 | in_progress |
+| T6 | Index and reuse durable sent inputs (tricky) | durable sent module and tests | Standard | | synthetic warm receipt and spill work | pending |
+| T7 | Serve bounded assistant notices, negotiate gzip and measure wire sizes (tricky) | independent notice/encoding modules and API evidence | Standard | | assistant delta and three actual HTTP body sizes | pending |
 
 ## Log
 
 - Ready check before approval. Hub session listing responded. The hub and machine services are active and started together from the same canonical checkout. Both configured reviewer CLIs recently ran there, and Codex preflight passed. The app reruns its service version and login checks on Start building.
+- 2026-12-07 — T2 and T3 first attempts reported incomplete with no implementation. Narrowed both briefs around explicit parser and timeline designs. T2 no longer owns durable sent optimization. T3 no longer owns notice changes, gzip and wire measurement. Both retry at Standard/high after Standard/medium.
