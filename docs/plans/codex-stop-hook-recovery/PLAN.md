@@ -416,6 +416,8 @@ The continuation test produced two stdin Stop payloads with the same turn ID and
 
 ### Round 21 — 2026-12-06
 
+**Lanes:** Intent, GPT / gpt-6.2-sol. Mechanics, GPT / gpt-6.2-sol. Cross-family: no.
+
 **Changed since the previous round:** Receipt acceptance stays independent of ordinary limit settlement, explicitly reached bucketless readings retain legacy limit recovery, and both winning paths carry verified downgrade evidence with active-owner and quota guards.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
