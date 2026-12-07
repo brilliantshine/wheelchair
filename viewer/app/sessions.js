@@ -1696,12 +1696,13 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   const mismatchedReadingAccount = Boolean(payload.reading?.account && target.account && payload.reading.account !== target.account);
   const unstampedPostSwitch = Boolean(leadRecovery.isProtectedLead(target) && (target.last_switch || target.switching) && payload.reading && (!payload.reading.account || payload.pane_generation == null));
   const olderThanCurrentLimit = leadInput.matchesNewerLimit(
-    target,
+    mismatchedReadingAccount ? null : target,
     payload,
     hasObservedAccountLimit ? await loadReadings() : null,
   );
   const staleOrMismatchedLimit = stalePaneEvent || mismatchedReadingAccount || unstampedPostSwitch || olderThanCurrentLimit;
-  if (payload.reading && !stalePaneEvent && !unstampedPostSwitch) {
+  // A reported account can update its own usage, but cannot change the emitting pane's limit.
+  if (payload.reading && !stalePaneEvent && !unstampedPostSwitch && !olderThanCurrentLimit) {
     await usage.record(hub, { ...payload.reading, machine: thread.machine }, { receivedAt });
   }
   if (payload.model_evidence && leadRecovery.isProtectedLead(target) && !leadRecovery.isDowngradedModel(target, payload.model_evidence.model)) {
