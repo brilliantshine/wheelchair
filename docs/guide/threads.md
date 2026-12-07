@@ -35,7 +35,7 @@ While a Claude, Codex, or Antigravity lead is busy on a turn, tap **Send now** o
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`, so pressing Enter directly in an Antigravity session's browser terminal while it is busy also joins the running turn, matching Claude and Codex. Antigravity sessions started before this update need a restart to pick up the setting.
 
-Source: `viewer/pages/thread.js:1788`, `viewer/app/sessions.js:750`, `viewer/app/sessions.js:816`, `viewer/app/sessions.js:872`, `viewer/app/sessions.js:875`, `viewer/app/sessions.js:1081`, `viewer/app/sessions.js:1084`, `viewer/app/sessions.js:1105`, `viewer/app/sessions.js:1260`, `machine/service.js:2303-2315`, `connectors/agy/machine.js:179`
+Source: `viewer/pages/thread.js:1788`, `viewer/app/sessions.js:771`, `viewer/app/sessions.js:842`, `viewer/app/sessions.js:903`, `viewer/app/sessions.js:906`, `viewer/app/sessions.js:1113`, `viewer/app/sessions.js:1116`, `viewer/app/sessions.js:1137`, `viewer/app/sessions.js:1292`, `machine/service.js:2303-2315`, `connectors/agy/machine.js:179`
 
 ### Can I take back a queued message?
 
@@ -45,7 +45,7 @@ If the message was already delivered, the app tells you. If delivery already sta
 
 While a live lead restart is in progress (including when no live lead is running yet), you can still write messages and upload attachments into the held queue. Card actions that require a live lead stay unavailable until one is running. If sending a message fails after attachments have uploaded, your thread draft keeps both the text and the uploaded attachment chips across a reload or retry.
 
-Source: `viewer/pages/thread.js:1789`, `viewer/app/sessions.js:1071`, `viewer/app/sessions.js:1076`, `viewer/pages/thread.js:1954`, `viewer/pages/thread.js:1957-1959`, `viewer/pages/thread.js:1964`, `viewer/pages/thread.js:1966`, `viewer/pages/thread.js:3784-3796`, `viewer/pages/thread.js:3871-3885`, `viewer/pages/assistant-popup.js:514`, `viewer/pages/assistant-popup.js:516`, `viewer/pages/thread.js:1989`, `viewer/pages/assistant-popup.js:551`, `viewer/pages/thread.js:1791`, `viewer/pages/assistant-popup.js:293`
+Source: `viewer/pages/thread.js:1789`, `viewer/app/sessions.js:1103`, `viewer/app/sessions.js:1108`, `viewer/pages/thread.js:1954`, `viewer/pages/thread.js:1957-1959`, `viewer/pages/thread.js:1964`, `viewer/pages/thread.js:1966`, `viewer/pages/thread.js:3784-3796`, `viewer/pages/thread.js:3871-3885`, `viewer/pages/assistant-popup.js:514`, `viewer/pages/assistant-popup.js:516`, `viewer/pages/thread.js:1989`, `viewer/pages/assistant-popup.js:551`, `viewer/pages/thread.js:1791`, `viewer/pages/assistant-popup.js:293`
 
 ### How do I copy a code block from chat?
 
@@ -57,13 +57,13 @@ Source: `viewer/pages/md.js:161`
 
 The lead chooses based on the size and nature of the work. A small fix usually touches a couple of files and has nothing to divide among agents; the lead makes it without plan documents and checks it at the chosen verification level. Bigger work gets a card, a box with buttons, offering **Take it into planning** or **Keep talking first**.
 
-Source: `protocol/app/lead.md:247`, `protocol/app/lead.md:268`
+Source: `protocol/app/lead.md:260`, `protocol/app/lead.md:281`
 
 ### What happens when a feature goes into planning?
 
 You agree on the idea, answer design questions, review the plan and decide when to start building. A mapper, an agent that examines the project, investigates while you discuss the idea; the lead confirms the goal before design questions. Independent reviewers examine the plan, and you can discuss objections before pressing **Start building**. A sub-lead, an agent coordinating the build, directs workers, agents that implement tasks; the result is checked and the lead opens a pull request. See [plan modes](plan-modes.md), [review and verification](review-and-verification.md), and [pull requests](pull-requests.md).
 
-Source: `protocol/app/lead.md:322`, `protocol/app/lead.md:337`, `protocol/app/lead.md:347`, `protocol/app/lead.md:463`, `protocol/app/lead.md:687`, `protocol/app/lead.md:699`, `protocol/app/lead.md:726`, `protocol/app/lead.md:770`
+Source: `protocol/app/lead.md:335`, `protocol/app/lead.md:350`, `protocol/app/lead.md:360`, `protocol/app/lead.md:476`, `protocol/app/lead.md:700`, `protocol/app/lead.md:712`, `protocol/app/lead.md:739`, `protocol/app/lead.md:783`
 
 ### How do I find my way around the app?
 
@@ -117,7 +117,7 @@ The feature's records live under `docs/plans/<slug>/` in the project:
 
 The `status:` in `PLAN.md` tracks `planning → ready-for-review → approved → implementing → verifying → done`. With verification set to skip, it goes directly from `implementing` to `done`.
 
-Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:63`, `protocol/app/mapper.md:64`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:337`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:48`, `protocol/templates/PLAN.md:83`, `protocol/templates/PLAN.md:132`, `protocol/app/lead.md:1604`, `protocol/app/sub-lead.md:307`, `protocol/app/sub-lead.md:313`, `protocol/app/sub-lead.md:413`, `protocol/app/lead.md:342`, `protocol/app/lead.md:364`, `protocol/app/lead.md:680`, `protocol/app/lead.md:729`, `protocol/app/sub-lead.md:290`, `protocol/app/lead.md:770`, `protocol/app/lead.md:220`, `protocol/app/sub-lead.md:286-290`
+Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:63`, `protocol/app/mapper.md:64`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:350`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:48`, `protocol/templates/PLAN.md:83`, `protocol/templates/PLAN.md:132`, `protocol/app/lead.md:1619`, `protocol/app/sub-lead.md:307`, `protocol/app/sub-lead.md:313`, `protocol/app/sub-lead.md:413`, `protocol/app/lead.md:355`, `protocol/app/lead.md:377`, `protocol/app/lead.md:693`, `protocol/app/lead.md:742`, `protocol/app/sub-lead.md:290`, `protocol/app/lead.md:783`, `protocol/app/lead.md:233`, `protocol/app/sub-lead.md:286-290`
 
 ### What if the lead stops or I am finished with a thread?
 
@@ -125,15 +125,17 @@ When the lead is no longer live and the thread is eligible, **Restart lead** on 
 
 A package coordinator can archive once every linked part owned here is archived or has merged its current work. A reopened part or a linked part still starting blocks archive. A finished confirmed roadmap also needs its current closing summary card.
 
-Source: `viewer/pages/thread.js:1384`, `viewer/pages/thread.js:1210`, `protocol/app/lead.md:1395`, `viewer/pages/thread.js:776`, `viewer/app/threads.js:520`, `viewer/app/threads.js:522`, `protocol/app/lead.md:1666`, `viewer/app/threads.js:547-569`, `viewer/app/threads.js:589`, `viewer/app/threads.js:602`, `viewer/app/threads.js:619`, `viewer/app/threads.js:626`, `viewer/pages/threads.js:229`, `viewer/app/views.js:40`, `machine/service.js:2506`, `machine/service.js:2508`, `machine/service.js:2511`, `machine/service.js:2694`, `machine/service.js:2716`, `machine/service.js:2719`, `machine/service.js:2723`, `machine/service.js:2728`, `machine/service.js:2731`, `machine/service.js:2734`
+Source: `viewer/pages/thread.js:1384`, `viewer/pages/thread.js:1210`, `protocol/app/lead.md:1410`, `viewer/pages/thread.js:776`, `viewer/app/threads.js:530`, `viewer/app/threads.js:532`, `protocol/app/lead.md:1681`, `viewer/app/threads.js:557-579`, `viewer/app/threads.js:599`, `viewer/app/threads.js:612`, `viewer/app/threads.js:629`, `viewer/app/threads.js:636`, `viewer/pages/threads.js:229`, `viewer/app/views.js:40`, `machine/service.js:2506`, `machine/service.js:2508`, `machine/service.js:2511`, `machine/service.js:2694`, `machine/service.js:2716`, `machine/service.js:2719`, `machine/service.js:2723`, `machine/service.js:2728`, `machine/service.js:2731`, `machine/service.js:2734`
 
 ### What if the lead ends a turn before finishing my request?
 
 In an ordinary thread, when Wheelchair can confirm the lead received your message or card answer and the lead's turn ends with that work still due, it gives the lead one chance to pick it up. Your queued messages go first, so a stop or a correction wins. An answered question, a decision or agent the lead is waiting on, and work you stopped are left alone. A restarted lead gets the same unfinished requests as background, with the same single chance.
 
+If the app cannot tell whether a saved idea reached the previous lead, the replacement keeps the idea in view and checks what already happened. It can ask whether to continue when those checks leave the next step unclear.
+
 A report that something is wrong lets the lead look, not change anything. It asks with a card (**Fix it**, **Plan the fix** or **Open a follow-up**, and **Leave it**). Only a clear yes counts: a question typed into the card gets an answer, and whichever decision reaches the card first is the one followed. If the pull request has since merged or closed, the lead asks again.
 
-Source: `protocol/app/lead.md:61`, `protocol/app/lead.md:68`, `protocol/app/lead.md:75`, `protocol/app/lead.md:85`, `protocol/app/lead.md:94`, `protocol/app/lead.md:98`
+Source: `protocol/app/lead.md:61`, `protocol/app/lead.md:68`, `protocol/app/lead.md:75`, `protocol/app/lead.md:87`, `protocol/app/lead.md:100`, `protocol/app/lead.md:104`
 
 ### How does Wheelchair finish and recover Codex turns?
 
@@ -145,4 +147,4 @@ When a successful turn uses the last of the ordinary quota, waiting messages res
 
 Scanner recovery requires an enrolled turn with an existing session record. If a pre-upgrade lead is already stuck, let it exit cleanly and press **Restart lead** to move its waiting queue to a replacement.
 
-Source: `connectors/codex/machine.js:498`, `machine/lib/structured-turns.js:177`, `connectors/codex/stop-evidence.js:158`, `viewer/app/sessions.js:764`, `viewer/app/sessions.js:793`, `machine/lib/managed-turns.js:333`, `viewer/pages/thread.js:1384`
+Source: `connectors/codex/machine.js:498`, `machine/lib/structured-turns.js:177`, `connectors/codex/stop-evidence.js:158`, `viewer/app/sessions.js:785`, `viewer/app/sessions.js:819`, `machine/lib/managed-turns.js:333`, `viewer/pages/thread.js:1384`

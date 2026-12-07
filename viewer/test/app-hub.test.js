@@ -2406,7 +2406,7 @@ test('deferred validates, stays pinned and accepts only valid pull-backs', async
   });
 });
 
-test('restart context preserves stub summary and all card kinds', async () => {
+test('restart preserves the queued stub input and all card kinds', async () => {
   await withContext(async (context) => {
     const parent = await thread(context);
     const stub = (await card(context, parent.id, parent.sessions[0].name, {
@@ -2423,9 +2423,15 @@ test('restart context preserves stub summary and all card kinds', async () => {
       await hub.pollDead();
       const restarted = await api(context, `/threads/${made.id}/restart`, { method: 'POST', body: {} });
       const after = await hub.thread(made.id);
-      const message = after.sessions.find((s) => s.name === restarted.body.name).queue.find((m) => m.source === 'context').text;
+      const queue = after.sessions.find((s) => s.name === restarted.body.name).queue;
+      const message = queue.find((m) => m.restart_context).text;
       const state = JSON.parse(message.replace(/^\[wc:context restart] Thread state:\n/, ''));
-      assert.equal(state.stub_summary, 'Summary only'); assert.equal(state.card_kinds[a.id], 'deferred'); assert.equal(state.card_kinds[b.id], 'deferred');
+      assert.equal(state.stub_history, 'Summary only');
+      assert.equal(state.first_message_unsent, true);
+      assert.equal(state.stub_summary, undefined);
+      assert.equal(queue.find((entry) => entry.follow?.kind === 'first').follow.text, 'Summary only');
+      assert.equal(state.card_kinds[a.id], 'deferred');
+      assert.equal(state.card_kinds[b.id], 'deferred');
       assert.doesNotMatch(message, /commits|cherry-pick/i);
     } finally { await hub.close(); }
   });
