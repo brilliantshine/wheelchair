@@ -1,0 +1,131 @@
+---
+slug: lead-follow-through
+date: 2026-12-07
+implemented-by: Claude Sonnet 5.5 Standard workers and GPT 6.2 Sol sub-lead
+verified-by: []
+---
+
+# Completion Report — Automatic lead follow-through
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at | Validated by |
+|---|---|---|---|
+| Accepted ordinary turn end, managed Codex recovery and structured Stop | Pre-existing upstream boundary | `viewer/app/sessions.js:1177`, `machine/lib/managed-turns.js:102`, upstream `3723db81a` and `b5a18f17a` | Existing hub and structured Stop suites |
+| Ordinary lead eligibility and existing holds | This run | `viewer/app/follow-through.js:34`, `viewer/app/follow-through.js:368` | Special lead and permission-hold fixtures |
+| Direct requests, corrections and investigation-only authority | This run | `protocol/app/lead.md:61`, `viewer/app/follow-through-consent.js:250` | Direct request, correction, consent-card fixtures and machine-composed prompt |
+| Linked buttons, card-box answers and ordinary typed consent | This run | `viewer/app/follow-through-consent.js:71`, `viewer/app/follow-through-consent.js:89`, `viewer/app/follow-through-consent.js:106` | C1, C2, typed yes, typed question and winning reply cases |
+| Workflow intent, current PR state and later entry evidence | This run | `viewer/app/follow-through-consent.js:142`, `viewer/app/follow-through-consent.js:199` | Changed PR state, pre-existing Done, plan entry and follow-up already created |
+| Stable identity before submit, exact connector evidence and receiving-lead proof | This run | `viewer/app/sessions.js:864`, `viewer/app/follow-through.js:135`, `viewer/app/follow-through.js:330`, `connectors/agy/machine.js:235` | Antigravity exact and unmatched transcripts, Codex rollout with and without registered proof, C1 and stale lead |
+| Dispositions, attributable public replies, stops and exact waits | This run | `viewer/app/follow-through-consent.js:199`, `viewer/app/follow-through.js:330` | Answered, interim, failed, stopped, linked wait and stale receipt fixtures |
+| Quiet grace, user-queue priority, one attempt and bounded retry work | This run | `viewer/app/sessions.js:1502`, `viewer/app/follow-through.js:306`, `viewer/app/follow-through.js:359` | Interim, budget, priority, thread-work and quiet tests |
+| Send now and shared or ambiguous output | This run | `viewer/app/follow-through.js:89`, `viewer/app/follow-through.js:330`, `connectors/hub-common.js:151` | Public and private overlap, separate attributable recovery, and browser Send now tests |
+| Ordinary restart, first-message history and queued corrections | This run | `viewer/app/follow-through-consent.js:225`, `viewer/app/follow-through.js:237` | C3, unsettled first-message history guard, stale lead and handoff restart |
+| Existing limit continuations and export busy guard | This run | `viewer/app/follow-through.js:274`, `viewer/app/follow-through.js:403`, `viewer/app/handoff.js:142` | Both continuation visibility paths, interrupted budget and export during grace |
+| Private transcript data, tool steps, thread, polling and export | This run | `connectors/hub-common.js:151`, `viewer/app/follow-through-publication.js:66`, `viewer/app/follow-through-publication.js:96`, `viewer/app/polling.js:6` | All connector fixture formats, app restart projections, export and compact list |
+| Lead, card and guide contracts | This run | `protocol/app/lead.md:61`, `protocol/app/cards-lead.md:502`, `docs/guide/threads.md:130`, `docs/guide/README.md` | Protocol suite, real machine prompt fixture and 1,105 guide citations checked for bounds |
+
+## Deviations from plan
+
+The first release follows the Two-part Spec. The existing queue delivers the receipt
+rules to already-running leads. A disposition requires a synchronous acknowledgement
+like a typed consent resolve. The polling check performs evidence reads after the
+existing queue and hold checks to avoid recurring State writes while delivery is held.
+
+## Routers
+
+`viewer/AGENTS.md` names the request, consent and publication modules.
+`connectors/README.md` and `machine/API.md` describe exact submit evidence and the
+machine response contract.
+
+## Validation evidence
+
+### Check Once Built
+
+| Check | Evidence | Result |
+|---|---|---|
+| C1 | `machine/test/agy-submit-recovery.test.js:208` returns success without exact evidence for unrelated activity. `viewer/test/app-follow-through-consent.test.js:217` shows pending state, refuses missing or wrong proof, and accepts the exact proof with the linked card in the same turn. | Passed |
+| C2 | `viewer/test/app-follow-through-consent.test.js:239` saves Leave it first, refuses typed resolve and refuses the action under both the typed reply and the winning press. | Passed |
+| C3 | `viewer/test/app-follow-through-consent.test.js:262` shows the settled first message as history and gives a correction sent during startup priority. The stopped prior request does not resume. | Passed |
+
+### Targeted checks
+
+Tested implementation through `716abae26f1f8913c6a97c97c5fcb1705f5c11b7`. The machine relay fixture was corrected at `ff06084d5` and the full targeted machine command was rerun there.
+
+```text
+$ node --test viewer/test/app-quiet.test.js viewer/test/app-hub.test.js viewer/test/app-handoff-restart.test.js viewer/test/app-follow-through-consent.test.js viewer/test/app-follow-through-publication.test.js viewer/test/app-follow-through.test.js 
+# tests 282
+# pass 282
+# fail 0
+# skipped 0
+```
+
+```text
+$ node --test viewer/test/app-chat.test.js viewer/test/protocol-rules.test.js 
+# tests 116
+# pass 116
+# fail 0
+# skipped 0
+```
+
+```text
+$ node --test viewer/test/app-switch.test.js viewer/test/app-handoff.test.js 
+# tests 67
+# pass 67
+# fail 0
+# skipped 0
+```
+
+```text
+$ node --test machine/test/service.test.js machine/test/name-guard.test.js machine/test/agy-submit-recovery.test.js machine/test/codex-stop-completion.test.js 
+# tests 209
+# pass 209
+# fail 0
+# skipped 0
+```
+
+```text
+$ npm --prefix viewer run test:browser -- app-send-now.spec.js app-take-back.spec.js 
+  23 passed (39.4s)
+```
+
+The retention follow-up passed all 21 core tests in `viewer/test/app-follow-through.test.js`.
+The machine fixture originally refused its new lead-only card because the fake hub allowlist lacked `disposition`. The corrected targeted run passed.
+
+```text
+1105 guide citations resolve within current source bounds.
+Found in composed lead prompt: Following through
+Found in composed lead prompt: proof
+Found in composed lead prompt: Wait for the app to accept it
+Found in composed lead prompt: Leave it
+Found in composed lead prompt: stub_history
+Found in composed lead prompt: ### `disposition`
+Found in composed lead prompt: The machine relays it
+```
+
+### Repository checks selected by the picker
+
+Comparison and picker base `fe5973e8ba26e38620f62d05521fd61f471afe31`. The starter runs the required full suite after independent verification.
+
+```text
+node test-support/supervised-run.js --timeout-ms 900000 --label viewer-node -- node --test viewer/test/*.test.js
+npm --prefix viewer run test:browser
+bash machine/test/run.sh
+node test-support/supervised-run.js --timeout-ms 600000 --label test-support -- node --test test-support/test/*.test.js
+bash sensitivity/test/run.sh
+bash codex/test/run.sh
+bash install/test/run.sh
+python3 -m unittest discover -s sudo-helper/test
+bash sudo-helper/test/install-test.sh
+python3 -m unittest discover -s secret-helper/test
+bash secret-helper/test/install-test.sh
+```
+
+## Known gaps and residual risks
+
+The first-release tests use isolated services and recorded or scripted connector
+transcripts. The build did not rely on a live Antigravity session or a live GitHub
+change. The deferred cases and the separate build, PR and usage-limit follow-ups
+remain as listed in PLAN.md.
+
+## Remediation rounds

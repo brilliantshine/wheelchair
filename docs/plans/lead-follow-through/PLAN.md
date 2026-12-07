@@ -1,6 +1,6 @@
 ---
 slug: lead-follow-through
-status: implementing
+status: verifying
 created: 2026-12-05
 ---
 
@@ -834,9 +834,11 @@ Intent review reported no findings.
 | T2 | tricky: Persist confirmed work, integrate accepted boundaries and schedule guarded continuations | viewer/app/sessions.js, follow-through.js, thread-work.js, handoff busy guard, fake-machine submit fixture and related exact-text assertions | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker | app-hub, app-quiet, app-handoff, app-switch, dedicated core fixtures | done |
 | T3 | tricky: Preserve public transcript and export visibility | connector hub halves, viewer/app/chat.js, public view and export projections excluding handoff busy guard, dedicated publication tests | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-3 | app-chat, app-handoff, dedicated publication fixtures | done |
 | T4 | tricky: Consent and ordinary restart, card and lead contract | viewer/app/cards.js, card.js, threads.js, follow-through-consent.js, protocol/app, guide and dedicated consent/restart fixtures | Standard / claude / claude-sonnet-5-5 | wc-bb4dfa1a4674-worker-2 | app-hub, app-handoff-restart, protocol-rules, dedicated consent/restart fixtures | done |
-| T5 | Integrate the lanes and verify private projections and the carried checks | Compact polling projection, worker interface integration, guide citations and integrated validation | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | Spec targeted commands, C1–C3, test picker | in_progress |
+| T5 | Integrate the lanes and verify private projections and the carried checks | Compact polling projection, worker interface integration, guide citations and integrated validation | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | Spec targeted commands, C1–C3, test picker | done |
 
 ## Log
+
+- 2026-12-07 T5 integrated and checked C1–C3, bounded polling and public activity, same-input Codex transcript proof, machine relay acknowledgement and retained consent history. The five required targeted groups passed after correcting the new machine relay case's fake hub allowlist. The retention change passed 21 focused tests. Begin full verification.
 
 - 2026-12-07 T2 and T4 accepted (band: self) on the integrated build. The five Spec command groups passed and the hub fixtures verified C1–C3. T5 added Codex rollout proof, synchronous disposition acknowledgement, and polling and activity projection checks.
 - 2026-12-07 — Choice: T2, interruption: an interrupted turn exhausts its records' recovery budget so the existing resumption remains the only automated continuation.
