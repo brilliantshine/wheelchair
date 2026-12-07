@@ -345,7 +345,7 @@ async function createHarness(options = {}) {
   let server;
   try {
     machine = await spawnMachine();
-    machineProxy = await startProxy(machine.config.port);
+    machineProxy = await startProxy(machine.config.port, null, { legacyLeadInput404: options.legacyManagedCodex !== false });
     await writeMachinesFile(machineProxy.port);
     server = await spawnHub();
   } catch (error) {
@@ -544,7 +544,7 @@ async function sendUserMessage(h, threadId, text) {
   return res.body;
 }
 
-async function startProxy(initialTargetPort, initialIntercept = null) {
+async function startProxy(initialTargetPort, initialIntercept = null, { legacyLeadInput404 = false } = {}) {
   const port = await freePort();
   const calls = [];
   let currentTargetPort = initialTargetPort;
@@ -556,6 +556,12 @@ async function startProxy(initialTargetPort, initialIntercept = null) {
     let parsedBody = null;
     try { parsedBody = rawBody.length ? JSON.parse(rawBody.toString('utf8')) : null; } catch {}
     calls.push({ method: req.method, path: req.url, body: parsedBody });
+
+    if (legacyLeadInput404 && req.url && req.url.startsWith('/v1/lead-input')) {
+      res.writeHead(404, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'not found' }));
+      return;
+    }
 
     const forward = () => new Promise((resolve) => {
       const upstream = http.request({
@@ -1395,6 +1401,59 @@ test('case 9: rejected pane and rollout observations expose metadata only withou
     const list = await h.api('/threads');
     assertNoMarkers(detail.body, [PANE_MARKER, ROLLOUT_MARKER]);
     assertNoMarkers(list.body, [PANE_MARKER, ROLLOUT_MARKER]);
+  } finally {
+    await h.close();
+  }
+});
+
+
+test('case 10: real MachineService /v1/lead-input wire: enrollment_id, rollout-backed receipt settlement, lost reply, and finalized unsent fence', { timeout: 30000 }, async () => {
+  const h = await createHarness({
+    legacyManagedCodex: false,
+    serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '50' },
+  });
+  try {
+    const { threadId, leadName, rollout } = await startBoundCodexThread(h);
+
+    // Send first user message -> Hub negotiates enrollment with enrollment_id and dispatches via /v1/lead-input/:name/submit
+    await sendUserMessage(h, threadId, 'Real machine enrolled turn 1');
+    await waitFor(() => Boolean(h.machine.sessions[leadName]?.lead_input?.enrolled), { label: 'machine lead_input enrolled' });
+    assert.ok(h.machine.sessions[leadName].lead_input.enrollment_id, 'machine persisted enrollment_id');
+
+    await waitFor(() => pastedPayloads(h, 'Real machine enrolled turn 1').length === 1, { label: 'enrolled paste once' });
+    const receipts = h.machine.sessions[leadName].lead_input.receipts || {};
+    const firstId = Object.keys(receipts)[0];
+    assert.ok(firstId, 'receipt recorded on real machine');
+
+    // Provide rollout evidence so machine settles receipt as accepted + ended
+    appendRollout(rollout, [
+      taskStartedRow('turn-real-1'),
+      userMessageRow('turn-real-1', lastPastedText(h, 'Real machine enrolled turn 1')),
+      taskCompleteRow('turn-real-1'),
+    ]);
+
+    await h.api(`/sessions/${leadName}/hooks`, { method: 'GET' }).catch(() => {});
+    // Trigger receipt reconciliation via machine GET /v1/lead-input/:name/receipts/:id
+    const recRes = await fetch(`http://127.0.0.1:${h.machine.config.port}/v1/lead-input/${leadName}/receipts/${firstId}`, {
+      headers: { 'x-wheelchair-machine-secret': h.secret },
+    });
+    assert.equal(recRes.status, 200);
+    const recBody = await recRes.json();
+    assert.equal(recBody.disposition, 'accepted');
+    assert.equal(recBody.turn_state, 'ended');
+
+    // Verify finalize on an absent receipt returns permanent:true fence, not a payload refusal
+    const absentId = crypto.randomUUID();
+    const finRes = await fetch(`http://127.0.0.1:${h.machine.config.port}/v1/lead-input/${leadName}/receipts/${absentId}/finalize`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': h.secret },
+      body: JSON.stringify({}),
+    });
+    assert.equal(finRes.status, 200);
+    const finBody = await finRes.json();
+    assert.equal(finBody.disposition, 'unsent');
+    assert.equal(finBody.permanent, true);
+    assert.equal(finBody.reason, 'finalized_absent');
   } finally {
     await h.close();
   }

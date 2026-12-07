@@ -86,12 +86,19 @@ async function canAcceptHeldInput(hub, thread) {
 }
 
 function isSendNowBlocked(thread, lead) {
+  const leadInput = require('./lead-input.js');
+  const hasRestartContextTurn = Boolean(
+    lead?.active_completion_hold?.is_restart_context === true
+    || Object.values(lead?.active_turns || {}).some((t) => t?.is_restart_context === true),
+  );
   return Boolean(
     isPending(thread)
     || lead?.restart_hold
     || lead?.retain_queue
     || Number.isInteger(lead?.awaiting_turn_end_seq)
-    || (lead?.queue || []).some((entry) => entry.restart_context === true),
+    || hasRestartContextTurn
+    || (lead?.queue || []).some((entry) => entry.restart_context === true)
+    || leadInput.hasUnresolvedOtherLead(thread, lead?.name),
   );
 }
 
@@ -304,8 +311,29 @@ async function sweepAndReserveReplacement(hub, thread, op) {
     replacement.restart_attempt = op.attempt_id;
   }
   replacement.local_run_id ||= thread.local_run_id;
-  threads.migrateEndedLeadQueues(hub, thread, replacement);
+  migrateWithUnresolvedPreserved(hub, thread, replacement);
   return replacement;
+}
+
+function migrateWithUnresolvedPreserved(hub, thread, replacement) {
+  const leadInput = require('./lead-input.js');
+  const threads = require('./threads.js');
+  const preserved = [];
+  for (const session of thread.sessions || []) {
+    if (session.role !== 'lead' || session.live || session.name === replacement.name) continue;
+    const raw = (session.queue?.length ? session.queue : thread.queues?.[session.name]) || [];
+    const unresolved = raw.filter((entry) => leadInput.shouldPreserveOnEndedLead(entry, session));
+    if (unresolved.length) preserved.push({ session, unresolved });
+  }
+  threads.migrateEndedLeadQueues(hub, thread, replacement);
+  thread.queues ||= {};
+  for (const { session, unresolved } of preserved) {
+    const unresolvedIds = new Set(unresolved.map((e) => e.id || e.submit_id));
+    replacement.queue = (replacement.queue || []).filter((e) => !unresolvedIds.has(e.id || e.submit_id));
+    session.queue = unresolved;
+    thread.queues[session.name] = unresolved;
+  }
+  thread.queues[replacement.name] = replacement.queue;
 }
 
 function hasLaunchEvidenceRecord(op) {
@@ -411,7 +439,7 @@ function applySafeAdoption(hub, thread, op, receipt, sessions) {
     replacement.owes_reply = true;
   }
 
-  require('./threads.js').migrateEndedLeadQueues(hub, thread, replacement);
+  migrateWithUnresolvedPreserved(hub, thread, replacement);
   sessions.adoptLeadReceipt(thread, 'lead', safe);
   sessions.applyProjectTools(thread, safe);
   sessions.refreshProjectTools(thread);

@@ -1383,6 +1383,7 @@ test('submit IDs survive a failed delivery and differ for the next message', asy
     const hub = new Hub({ stateDir: context.state });
     let stored = await hub.thread(made.id);
     stored.sessions[0].turn_ended = true;
+    stored.sessions[0]._lead_input_enrollment = { state: 'unsupported' };
     await hub.save(stored);
     const calls = [];
     const call = hub.call.bind(hub);
@@ -1765,6 +1766,7 @@ test('the real viewer keeps its boot commit when its clone moves before the firs
   await fs.copyFile(path.join(ROOT, 'viewer', 'server.js'), path.join(clone, 'viewer', 'server.js'));
   await fs.copyFile(path.join(ROOT, 'viewer', 'app', 'hub.js'), path.join(clone, 'viewer', 'app', 'hub.js'));
   await fs.copyFile(path.join(ROOT, 'viewer', 'app', 'sessions.js'), path.join(clone, 'viewer', 'app', 'sessions.js'));
+  await fs.copyFile(path.join(ROOT, 'viewer', 'app', 'lead-input.js'), path.join(clone, 'viewer', 'app', 'lead-input.js'));
   await fs.mkdir(path.join(clone, 'machine', 'lib'), { recursive: true });
   await fs.copyFile(path.join(ROOT, 'machine', 'lib', 'hook-timing.js'), path.join(clone, 'machine', 'lib', 'hook-timing.js'));
   const machine = await startMachine();
@@ -2215,7 +2217,18 @@ test('archived HTML route sends the static sandbox headers', async () => {
 
 test('send now hands a queued message to the lead mid-turn', async () => {
   await withContext(async (context) => {
-    const made = await thread(context);
+    const existingSettings = await fs.readFile(path.join(context.state, 'settings.json'), 'utf8').then(JSON.parse).catch(() => ({}));
+    await fs.writeFile(path.join(context.state, 'settings.json'), JSON.stringify({
+      ...existingSettings,
+      accounts: { ...(existingSettings.accounts || {}), openrouter: [{ id: 'default-openrouter', label: 'Default' }] },
+    }));
+    context.machine.status.pi = { installed: true, logged_in: true };
+    context.machine.status.accounts = [
+      ...(context.machine.status.accounts || []),
+      { id: 'default-openrouter', cli: 'pi', logged_in: true },
+    ];
+    await api(context, '/settings/balancing', { method: 'PUT', body: { lead_order: ['openrouter'] } });
+    const made = (await api(context, '/threads', { method: 'POST', body: { project: '/tmp/project', cli: 'pi' } })).body;
     const lead = made.sessions[0];
     await event(context, made.id, lead.name, 'turn-ended');
     await api(context, `/threads/${made.id}/messages`, { method: 'POST', body: { text: 'Start.' } });
@@ -2651,11 +2664,22 @@ async function midTurnFixture(context, response = { ok: true, turn_end_seq: 7 })
   const stored = await hub.thread(made.id);
   const lead = stored.sessions[0];
   lead.ready = true; lead.turn_ended = false;
+  lead._lead_input_enrollment = { id: 'e1', session: lead.name, state: 'committed', protocol: 1 };
   lead.queue = [{ text: 'Steer.', source: 'user', at: 'first' }, { text: 'Later.', source: 'user', at: 'second' }];
   stored.queues[lead.name] = lead.queue;
   await hub.save(stored);
   const calls = [];
-  hub.call = async (...args) => { calls.push(args); return typeof response === 'function' ? response(...args) : response; };
+  hub.call = async (...args) => {
+    if (args[1].startsWith('/v1/lead-input/') && args[2] === 'GET') {
+      return { protocol: 1, enrolled: true, pane_generation: 1, session_instance: 'inst-1', account: lead.account, turn_id: 'turn-1' };
+    }
+    calls.push(args);
+    if (args[1].endsWith('/lead-input/' + encodeURIComponent(lead.name) + '/submit')) {
+      const custom = typeof response === 'function' ? response(...args) : response;
+      return { disposition: 'accepted', turn_id: 'turn-1', turn_state: 'active', ...custom };
+    }
+    return typeof response === 'function' ? response(...args) : response;
+  };
   return { hub, made, lead, calls };
 }
 
@@ -2663,10 +2687,10 @@ test('mid-turn submit carries its flag and normal delivery omits it', async () =
   await withContext(async (context) => {
     const { hub, made, lead, calls } = await midTurnFixture(context);
     assert.equal(await hub.sendNow(made.id, 'first'), true);
-    assert.equal(calls[0][3].mid_turn, true);
+    assert.equal(calls[0][3].intent, 'send_now');
     await hub.event({ thread_id: made.id, session: lead.name, type: 'turn-ended', turn_end_seq: 8 });
     assert.equal(calls.length, 2);
-    assert.equal(Object.hasOwn(calls[1][3], 'mid_turn'), false);
+    assert.equal(calls[1][3].intent, 'ordinary');
   });
 });
 
@@ -2960,6 +2984,7 @@ test('applied trace persists turn end and delivery before next submit even when 
       const lead = stored.sessions[0];
       lead.ready = true;
       lead.turn_ended = false;
+      lead._lead_input_enrollment = { state: 'unsupported' };
       lead.queue = [{ text: 'Queued after end.', source: 'user', at: 'q1' }];
       stored.queues[lead.name] = lead.queue;
       await hub.save(stored);
