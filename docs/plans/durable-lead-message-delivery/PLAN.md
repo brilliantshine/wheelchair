@@ -413,7 +413,7 @@ created: 2026-12-06
 
 ### Round 26 — 2026-12-06
 
-**Lanes:** Starts pending.
+**Lanes:** Gemini / gemini-4-neon (intent), GPT / gpt-6.2-sol (mechanics). Cross-family: yes.
 
 **Changed since Round 25:** Use tracked first paste for long reports, defer Antigravity mid-turn dispatch when its evidence cannot support it, make permission clear durable, and require selected actions to be visible.
 
