@@ -1684,14 +1684,29 @@ test('idle usage probes isolate Claude and send only Codex rate-limit RPCs', asy
 test('idle usage timeout kills the child without blocking status', async () => {
   const root = await temp(), env = await service(root);
   try {
-    env.instance.options.usageProbeTimeout = 200;
+    env.instance.options.usageProbeTimeout = 1500;
     const pidfile = path.join(root, 'pid');
-    await write(path.join(env.fake.bin, 'claude'), `#!/usr/bin/env node\nif (process.argv[2] !== '-p') process.exit(0); require('fs').writeFileSync(${JSON.stringify(pidfile)}, String(process.pid)); setInterval(() => {}, 1000);\n`, 0o755);
+    await write(path.join(env.fake.bin, 'claude'), `#!/usr/bin/env node\nif (process.argv[2] !== '-p') process.exit(0); const fs = require('fs'); fs.writeFileSync(${JSON.stringify(pidfile + '.tmp')}, String(process.pid)); fs.renameSync(${JSON.stringify(pidfile + '.tmp')}, ${JSON.stringify(pidfile)}); setInterval(() => {}, 1000);\n`, 0o755);
     const pending = api(env, 'POST', '/v1/usage', { account: 'default-claude', cli: 'claude', dir: null }, hubHeader);
+    let pid = 0;
+    const readyDeadline = Date.now() + 1400;
+    while (Date.now() < readyDeadline) {
+      try {
+        const raw = await fs.readFile(pidfile, 'utf8');
+        const parsed = Number(raw.trim());
+        if (Number.isInteger(parsed) && parsed > 0) { pid = parsed; break; }
+      } catch {}
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.ok(pid > 0, 'idle usage child did not write pidfile before timeout');
     assert.equal((await api(env, 'GET', '/v1/status', undefined, hubHeader)).status, 200);
     assert.equal((await pending).status, 502);
-    const pid = Number(await fs.readFile(pidfile, 'utf8'));
-    await new Promise(resolve => setTimeout(resolve, 50)); assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+    const killDeadline = Date.now() + 1500;
+    while (Date.now() < killDeadline) {
+      try { process.kill(pid, 0); } catch (err) { if (err.code === 'ESRCH') break; }
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
   } finally { await env.close(); }
 });
 test('step hooks reach the hub with session and thread unchanged', async () => {

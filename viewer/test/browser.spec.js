@@ -2463,5 +2463,8 @@ test('legacy verdict fields have no visual effect', async ({ page }) => {
     const markers = await page.locator('.edge-line').evaluateAll(els => els.map(el => el.getAttribute('marker-end')));
     assert.ok(markers.length > 0);
     assert.ok(markers.every(marker => marker === 'url(#arrow)'));
-  } finally { await ctx.stop(); }
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await ctx.stop();
+  }
 });
