@@ -391,6 +391,14 @@
     if (kept.toggle) toggle?.focus({ preventScroll: true });
     syncTreeMode = (redraw = true) => {
       if (!tree.isConnected) return;
+      if (content.classList.contains('agents-succession-content')) {
+        content.style.paddingLeft = '';
+        if (!phone()) {
+          const row = content.querySelector('.agents-succession'), lastBranch = row.lastElementChild;
+          const children = lastBranch.querySelector(':scope > .agents-children');
+          if (children) content.style.paddingLeft = `${Math.max(0, children.scrollWidth - (lastBranch.offsetLeft + lastBranch.offsetWidth - row.offsetLeft))}px`;
+        }
+      }
       if (phone()) { sizer.style.width = ''; sizer.style.height = ''; content.style.transform = ''; }
       else if (!controls) controls = treeView(tree, main, lead.thread_id, content, sizer, label);
       else controls.restore();
