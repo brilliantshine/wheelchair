@@ -186,3 +186,18 @@ Collin selected GPT for R5–R7 on card `8aa2dfd5-1fc2-4af9-90c7-f8ff5487600e`. 
 | R7 | Carry the pre-dispatch decision into activity visibility when Send now shares an ambiguous turn. | 126 passed across follow-through, Agents, switch and polling. An additional targeted run checked the HTTP privacy case and preserved the original continuations in special threads. |
 
 The lead approved bringing in PR #344 before re-verification. The integration starts from repaired feature tip `181d72778` and upstream base `cee63a8aa`.
+
+### Durable delivery integration
+
+Comparison base `cee63a8aa6dd8a54e6ae0f47c17f3859c10ece22` includes PR #344. The release uses its original-session reservations, acceptance and completion holds. Older machines keep the existing legacy guard, including a queued Send now until the lead is idle and an unresolved first submit held on the original lead. A possibly delivered saved idea stays informational when restart context reaches the replacement.
+
+| Evidence | Result |
+|---|---|
+| Independent machine and connector acceptance for U1 | 248 passed |
+| Independent receipt, restart and follow-through acceptance for U2 and U3 | 265 passed |
+| Independent hub, quiet, switch, chat, role, Agents, polling and export acceptance for U2 and U3 | 414 passed |
+| Final merged receipt, consent, publication, restart, compaction and structured Stop checks | 236 passed |
+| Final affected machine, Antigravity, structured Stop and transport checks | 255 passed |
+| Final Send now and Take back browser specs, including raw trailer and exact route assertions | 24 passed |
+
+The pending-receipt HTTP regression exposed private tool activity before acceptance. It passed once activity used the saved pre-dispatch visibility during the hold. The machine-composed lead prompt includes the disposition, receipt, consent and informational restart rules. The picker selected the full repo suite set, including its viewer Node, browser and machine jobs. Full verification is pending.
