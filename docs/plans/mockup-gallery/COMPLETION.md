@@ -183,3 +183,34 @@ Break check: removing the `::after` rules fails "closed version history looks li
 caret". Screenshot: `/tmp/wc-1000/0b7a45a5d0fe/wc-scratch-47eRtw/version-history-closed.png` (phone
 mockup).
 
+### Remediation 3 (verification attempt 3 → 4)
+
+Attempt 3's verifier `wc-790005cdb228-verifier-4` ran on gpt-6.2-sol: the hub fell back from the
+`--not-provider gpt` request, and the lead accepted it. Attempts 1 and 2 ran on claude-opus-5-5.
+At `6a723d53b` it found five gaps (`REMEDIATION-3.md`). Two parallel tasks fixed them (standard,
+gpt-6.1-terra):
+
+- **R3-1** (`b4f6fc80a`), `viewer/app/gallery.js` (`recoverAt`, `matchingVersion`):
+  - with a claimed commit, every agreed file is checked in one call before any write, including files that already have cards;
+  - the newest saved version whose ordered cards match the set's file keys, titles and dimensions is reused, not duplicated.
+  - Tests: `app-gallery-recovery.test.js` "existing card does not skip the claimed-commit file check", "matching published version is reused, not duplicated", "published version with a different order is not reused".
+- **R3-2** (`f692ea905`), `viewer/pages/thread.js` and `thread.css`:
+  - Return to latest keeps focus when a new version arrives (Check Once Built row 1);
+  - the preview has equal 14 px side insets;
+  - the open history shows the compact heading `Version history · <screen>`;
+  - row dates read `Updated today, …` / `Today, …`.
+  - Tests: `app-mockups.spec.js` "Return to latest keeps focus when a new version arrives", "open history shows a compact heading naming the screen", and the extended history-rows test.
+
+The workers' break checks failed each new test.
+
+```
+$ npm --prefix viewer test -- test/protocol-rules.test.js test/app-gallery.test.js test/app-gallery-recovery.test.js test/app-handoff-ops.test.js test/app-handoff-import.test.js test/app-chat.test.js
+# pass 243
+# fail 0
+$ npm --prefix viewer run test:browser -- app-mockups.spec.js app-chat-stability.spec.js app-files.spec.js app-pictures.spec.js app-spot-comment.spec.js app-picture-zoom.spec.js app-handoff.spec.js
+  2 skipped
+  293 passed (3.6m)
+```
+
+Screenshots, posted beside the mockups: `/tmp/wc-r3-2-shots/gallery-desktop.png` and `/tmp/wc-r3-2-shots/gallery-phone.png`.
+
