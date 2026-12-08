@@ -91,7 +91,7 @@ const storedName = name => typeof name === 'string' && /^[0-9]+-[A-Za-z0-9._-]+$
 const ARCHIVED_ARTIFACT = /^(artifacts|graphs)\/[A-Za-z0-9][A-Za-z0-9._-]*\.(json|html)$/;
 async function planFiles(input) {
   const { thread_id, project, default_branch, slug, action, file } = input;
-  const validReadFile = PLAN_FILES.includes(file) || (typeof file === 'string' && ARCHIVED_ARTIFACT.test(file) && !file.includes('..'));
+  const validReadFile = PLAN_FILES.includes(file) || file === 'COMPLETION.md' || (typeof file === 'string' && ARCHIVED_ARTIFACT.test(file) && !file.includes('..'));
   if (typeof thread_id !== 'string' || !/^[0-9a-f]{12}$/.test(thread_id) || typeof project !== 'string' || !path.isAbsolute(project) || !['discover', 'list', 'read'].includes(action)) die('invalid plan request');
   if (action === 'discover' && (typeof default_branch !== 'string' || !default_branch || default_branch.startsWith('-') || default_branch.includes('\0'))) die('invalid plan request');
   if (default_branch !== undefined && default_branch !== null && (typeof default_branch !== 'string' || !default_branch || default_branch.startsWith('-') || default_branch.includes('\0'))) die('invalid plan request');

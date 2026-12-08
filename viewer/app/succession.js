@@ -312,7 +312,7 @@ async function planContext(hub, thread) {
     ? remote.read(hub, thread, file) : documents.readLive(thread, file)).catch(() => null);
   const [idea, plan, map, completion, snapshot] = await Promise.all([
     read('IDEA.md'), read('PLAN.md'), read('MAP.md'),
-    !remotePlan && worktree ? fs.lstat(path.join(worktree, dir, 'COMPLETION.md')).then(stat => stat.isFile()).catch(() => false) : false,
+    remotePlan ? read('COMPLETION.md').then(content => content != null) : worktree ? fs.lstat(path.join(worktree, dir, 'COMPLETION.md')).then(stat => stat.isFile()).catch(() => false) : false,
     planStatus(hub, thread),
   ]);
   const files = [

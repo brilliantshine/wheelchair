@@ -77,7 +77,7 @@ async function change(hub, thread, aside, action, input) {
     if (!['done', 'changed'].includes(input.outcome)) throw appError(400, 'invalid outcome');
     if (input.outcome === 'changed') {
       if (typeof input.line !== 'string' || !input.line.trim()) throw appError(400, 'line is required');
-      const lead = [...thread.sessions].reverse().find((s) => s.role === 'lead' && s.live);
+      const lead = require('./lead-recipient.js').currentLiveLead(thread);
       if (!lead) throw appError(409, 'no live lead');
       const quote = aside.anchor.quote.length > 80 ? `${aside.anchor.quote.slice(0, 80)}…` : aside.anchor.quote;
       await hub.enqueue(thread, lead.name, `${input.line}\n\n(from aside ${aside.number} on: "${quote}")`, 'user');

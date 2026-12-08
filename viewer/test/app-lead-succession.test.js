@@ -1095,3 +1095,28 @@ test('handoff prompt carries current plan files, answers, children, recent excha
   assert.deepEqual(state.recent_messages.map(message => message.text), ['earlier user message', 'visible lead reply']);
   assert.deepEqual(state.history, { command: `node ${f.hub.root}/viewer/app/wc.js session history`, before: `${at}|m:16c039564842938d` });
 });
+
+test('remote handoff context includes readable completion', async t => {
+  const f = await fixture(t);
+  const thread = await f.saved();
+  const registry = JSON.parse(await fs.readFile(path.join(thread.project, 'machines.json'), 'utf8'));
+  registry.remote = { ...registry.hub, name: 'remote' };
+  await fs.writeFile(path.join(thread.project, 'machines.json'), JSON.stringify(registry));
+  await f.change(current => { current.slug = 'remote-plan'; current.machine = 'remote'; });
+  t.mock.method(require('../app/remote-plan.js'), 'read', async (_hub, _thread, file) => file === 'COMPLETION.md' ? '# Done' : null);
+  const op = await preparing(f);
+  await f.change(async current => {
+    current.cards.push({ id: 'command', kind: 'command', session: leadName, state: 'running' }, { id: 'sudo', kind: 'sudo', session: leadName, state: 'running' });
+    current.sudo_index = { request: 'sudo' };
+    const cards = require('../app/cards.js');
+    await cards.applyCommandState(f.hub, current, 'command', { state: 'ran', exit_code: 0, output: 'command done' });
+    await cards.applySudoState(f.hub, current, 'request', { state: 'ran', exit_code: 0, output: 'sudo done' });
+  });
+  await finishPromotion(f, op);
+  await f.message('later user message');
+  const state = JSON.parse(f.inputs[0].text.split('\n')[2]);
+  assert.deepEqual(state.plan_files, ['docs/plans/remote-plan/COMPLETION.md']);
+  const expected = ['queued work', '[card command] ran: exit 0', '[card sudo] sudo ran: exit 0', 'later user message'];
+  for (const _ of expected) await f.complete(op.candidate);
+  assert.deepEqual(f.inputs.slice(1).map(input => input.text.split('\n')[0]), expected);
+});
