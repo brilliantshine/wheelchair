@@ -358,6 +358,140 @@ async function makeIntegratedHarness(state, sessionName) {
   };
 }
 
+test('Claude Stop accepts final transcript rows flushed after the hook snapshot', async () => {
+  const { state, env } = makeState(1);
+  const name = 'wc-claude-flush';
+  const transcript = path.join(state, 'claude-flush.jsonl');
+  const prefix = [
+    { type: 'user', uuid: 'u-flush', origin: { kind: 'human' }, message: { content: 'finish work' } },
+    { type: 'api-request' },
+  ].map(row => JSON.stringify(row)).join('\n') + '\n';
+  fs.writeFileSync(transcript, prefix);
+  const session = {
+    name, thread_id: 'thread-flush', cli: 'claude', role: 'lead', status: 'ready',
+    account: 'acct-primary', pane_generation: 3, session_instance: 'inst-flush',
+    cli_session_id: 'claude-flush', source_transcript: transcript, turn_active: true,
+    lead_input: {
+      enrolled: true, active_turn_id: 'u-flush',
+      receipts: { r: { id: 'r', disposition: 'accepted', turn_id: 'u-flush', turn_state: 'active', transcript_record: { offset: 0 } } },
+    },
+  };
+  fs.writeFileSync(path.join(state, 'sessions.json'), JSON.stringify({ [name]: session }));
+  assert.equal((await runHook('claude', [name], env, {
+    hook_event_name: 'Stop', session_id: 'claude-flush', transcript_path: transcript,
+  })).status, 0);
+  const { data: event } = readSpool(state)[0];
+  assert.equal(event.source_evidence.transcript.complete_offset, Buffer.byteLength(prefix));
+  assert.equal(event.source_evidence.transcript.last_row_type, 'api-request');
+  const finalAssistant = stop_reason => ({
+    type: 'assistant', message: { role: 'assistant', stop_reason, content: [{ type: 'text', text: 'Finished' }] },
+  });
+  const summary = { type: 'system', subtype: 'stop_hook_summary' };
+  const duration = { type: 'system', subtype: 'turn_duration' };
+  const flushed = [
+    { type: 'data-flow-records' }, { type: 'system', subtype: 'local_command' },
+    finalAssistant('end_turn'), finalAssistant('stop_sequence'), summary, duration,
+  ];
+  const adapter = connectors.machine('claude');
+  for (const rows of [
+    [{ type: 'assistant', message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'tool_use' }] } }],
+    [{ type: 'user', message: { content: [{ type: 'tool_result' }] } }],
+    [{ type: 'progress' }],
+    [summary, finalAssistant('end_turn')],
+    [duration, finalAssistant('end_turn')],
+    [{ type: 'system', subtype: 'interrupted' }, finalAssistant('end_turn')],
+  ]) {
+    fs.writeFileSync(transcript, prefix + [...rows, ...flushed].map(row => JSON.stringify(row)).join('\n') + '\n');
+    const result = await adapter.leadInputCompletion(session, event, session.lead_input, '');
+    assert.equal(result.reason, 'same_run_continuation', JSON.stringify(rows));
+  }
+  fs.writeFileSync(transcript, prefix + flushed.map(row => JSON.stringify(row)).join('\n') + '\n');
+  assert.equal((await adapter.leadInputCompletion(session, event, session.lead_input, '')).disposition, 'terminal');
+
+  const harness = await makeIntegratedHarness(state, name);
+  let svc;
+  try {
+    svc = await harness.start();
+    const lead = svc.sessions[name];
+    assert.equal(lead.lead_input.retired_candidates[event.source_id], undefined);
+    assert.equal(lead.turn_active, false);
+    assert.equal(lead.lead_input.receipts.r.completion_applied, true);
+    assert.deepEqual(harness.forwarded.map(({ body }) => [body.type, body.receipt_turn_id]), [['turn-ended', 'u-flush']]);
+  } finally {
+    await harness.stopService(svc);
+    await harness.closeHub();
+  }
+});
+
+for (const rejected of [false, true]) {
+  test(`Claude recovers an ended receipt after a ${rejected ? 'rejected' : 'missed'} Stop`, async () => {
+    const { state, env } = makeState(1);
+    const name = 'wc-claude-recover';
+    const accountDir = path.join(state, 'claude-cfg');
+    const transcript = path.join(accountDir, 'projects', 'p1', 'claude-recover.jsonl');
+    fs.mkdirSync(path.dirname(transcript), { recursive: true });
+    const prefix = JSON.stringify({ type: 'user', uuid: 'u-recover', origin: { kind: 'human' }, message: { content: 'finish work' } }) + '\n';
+    fs.writeFileSync(transcript, prefix);
+    const { dev, ino } = fs.statSync(transcript);
+    const stop = { hook_event_name: 'Stop', session_id: 'claude-recover', transcript_path: transcript };
+    const session = {
+      name, thread_id: 'thread-recover', cli: 'claude', role: 'lead', status: 'ready',
+      account: 'acct-primary', account_dir: accountDir, pane_generation: 3, session_instance: 'inst-recover',
+      cli_session_id: 'claude-recover', turn_active: rejected,
+      lead_input: {
+        enrolled: true, active_turn_id: null,
+        receipts: { r: {
+          id: 'r', disposition: 'accepted', turn_id: 'u-recover', turn_state: 'ended',
+          completion: null, completion_applied: false, account: 'acct-primary', pane_generation: 3, session_instance: 'inst-recover',
+          transcript_record: { offset: 0, uuid: 'u-recover' },
+          boundary: { file: transcript, dev, ino },
+        } },
+      },
+    };
+    fs.writeFileSync(path.join(state, 'sessions.json'), JSON.stringify({ [name]: session }));
+    let rejectedId;
+    if (rejected) {
+      assert.equal((await runHook('claude', [name], env, { ...stop, continuation_active: true })).status, 0);
+      rejectedId = readSpool(state)[0].data.source_id;
+    }
+    const harness = await makeIntegratedHarness(state, name);
+    let svc;
+    try {
+      svc = await harness.start();
+      const lead = svc.sessions[name];
+      if (rejected) assert.equal(lead.lead_input.retired_candidates[rejectedId]?.reason, 'same_run_continuation');
+      svc.idleTurnGraceMs = 0;
+      svc.pane = () => '❯ \nauto mode on';
+      const append = row => fs.appendFileSync(transcript, JSON.stringify(row) + '\n');
+      const final = { type: 'assistant', message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'Finished' }] } };
+      append(final);
+      append({ type: 'system', subtype: 'turn_duration' });
+      append({ type: 'progress' });
+      await svc.pollReadiness();
+      await svc.pollReadiness();
+      assert.equal(lead.lead_input.receipts.r.completion, null);
+      append(final);
+      append({ type: 'system', subtype: 'turn_duration' });
+      await svc.pollReadiness();
+      assert.equal(lead.lead_input.receipts.r.completion, null);
+      await svc.pollReadiness();
+      await svc.drainSpool('events');
+      assert.deepEqual(harness.forwarded.map(({ body }) => [body.type, body.receipt_turn_id]), [['turn-ended', 'u-recover']]);
+      assert.equal(lead.turn_active, false);
+      const persisted = JSON.parse(fs.readFileSync(path.join(state, 'sessions.json')))[name];
+      assert.equal(persisted.lead_input.receipts.r.completion_applied, true);
+      assert.equal(persisted.lead_input.receipts.r.completion.delivery_id, harness.forwarded[0].body.delivery_id);
+
+      assert.equal((await runHook('claude', [name], env, stop)).status, 0);
+      await svc.drainSpool('events');
+      assert.equal(harness.forwarded.length, 1, 'a late Stop for the recovered turn must not emit another completion');
+    } finally {
+      await harness.stopService(svc);
+      await harness.closeHub();
+    }
+  });
+}
+
 test('integrated MachineService replays Claude stop_hook_active=false continued Stop with zero completion/limit until later rate-limited StopFailure', async () => {
   const { state, env } = makeState(1);
   const cfgDir = path.join(state, 'claude-cfg');
