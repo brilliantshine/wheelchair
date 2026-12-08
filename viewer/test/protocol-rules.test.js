@@ -340,3 +340,25 @@ test('lead consent policy covers refusal, the card box, inspection and workflow 
   assert.ok(paragraphHas(section, 'Before any effect', 'inspect', 'outcome: working', 'outcome: done'));
   assert.ok(paragraphHas(section, 'authorizes nothing', 'queued messages'));
 });
+
+
+test('mockup manifest and publication rules agree across role and card contracts', () => {
+  const designer = read('designer');
+  const lead = read('lead');
+  const cards = read('cards');
+  const cardsLead = read('cards-lead');
+  for (const text of [designer, cards]) {
+    assert.match(text, /manifest/);
+    assert.match(text, /\{artifact, title, width, height\}/);
+    assert.match(text, /\{card\}/);
+  }
+  for (const text of [lead, cardsLead]) {
+    assert.match(text, /publish-mockups <result-card-id>/);
+    assert.match(text, /recover-mockups <json-file>/);
+    assert.match(text, /could not confirm acceptance/);
+  }
+  assert.match(cards, /1–50 ordered entries/);
+  assert.match(lead, /unpublished_mockup_results/);
+  assert.match(lead, /accepted_publications/);
+  assert.match(cardsLead, /Earlier mockups/);
+});

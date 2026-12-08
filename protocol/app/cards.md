@@ -221,6 +221,7 @@ ending never does.
 | `report` | string | no | Path of the report file in the repository, when you wrote one |
 | `commit` | string | no | The commit the result is about, when there is one |
 | `commits` | object | no | Multi-repo result: `{ [alias]: sha }` for the commits the result is about |
+| `manifest` | array | no | Designer result with task `mockups`: 1–50 ordered entries, each exactly `{artifact, title, width, height}` for a new `artifacts/<artifact>.html` file (title one line, dimensions 200–2560), or `{card}` with an existing gallery mockup card id to reuse its stored file and metadata |
 
 Reviewers, verifiers and researchers never run `card.js`. Their report is the last assistant message of
 their turn; the app reads it from the transcript when the turn ends and delivers it to the
