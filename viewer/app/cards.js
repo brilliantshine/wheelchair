@@ -108,6 +108,7 @@ function addCard(thread, card, meta = {}) {
 
 function resolveCard(card, by, note) {
   card.answered = true;
+  card.answered_at = new Date().toISOString();
   if (card.kind === 'post_verify') card.state = 'finished';
   card.resolved_by = by;
   card.resolved_note = note || null;
@@ -116,6 +117,7 @@ function resolveCard(card, by, note) {
 
 function retractCard(card, by, note) {
   card.answered = true;
+  card.answered_at = new Date().toISOString();
   card.retracted_by = by;
   card.retracted_note = note;
   card.retracted_at = new Date().toISOString();

@@ -2287,6 +2287,10 @@ async function sessionRequest(hub, payload) {
   const thread = await hub.threadBySession(payload.calling_session);
   if (thread.project_lead) throw appError(403, "a project lead can't do that");
   const caller = session(thread, payload.calling_session);
+  if (payload.action === 'history') {
+    if (caller.role !== 'lead' || (payload.thread && payload.thread !== thread.id)) throw appError(403, 'history is for the thread lead');
+    return require('./history.js').threadHistory(hub, thread, { before: payload.before, limit: payload.limit });
+  }
   if (payload.action === 'leads') {
     if (caller.role !== 'lead') throw appError(403, 'only a lead may list other leads');
     return require('./peers.js').listLeads(hub, thread, { allProjects: payload.all_projects === true });

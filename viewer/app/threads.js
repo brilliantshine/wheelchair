@@ -893,7 +893,7 @@ async function press(hub, id, cardId, input, by) {
     if (input.action !== 'skip') throw appError(400, 'a post_verify card takes skip');
     if (card.retracted_at) throw appError(422, 'this card was withdrawn');
     if (card.answered || card.state !== 'running') throw appError(422, 'card is already answered');
-    Object.assign(card, { answered: true, state: 'skipped', answered_action: 'skip', answered_value: 'skip' });
+    Object.assign(card, { answered: true, answered_at: new Date().toISOString(), state: 'skipped', answered_action: 'skip', answered_value: 'skip' });
     attribute();
     for (const s of thread.sessions.filter(s => s.post_verify_card === card.id)) {
       if (s.status === 'waiting') { Object.assign(s, { live: false, status: 'stopped', ended_at: new Date().toISOString() }); delete s.pending_start; }
@@ -946,6 +946,7 @@ async function press(hub, id, cardId, input, by) {
       }
     }
     card.answered = true;
+    card.answered_at = new Date().toISOString();
     attribute();
     card.answered_action = 'picked';
     card.answered_value = input.value;
@@ -966,6 +967,7 @@ async function press(hub, id, cardId, input, by) {
       else thread.target_pr = { url: card.pr_url, number: card.pr_number, head_branch: card.head_branch, title: card.pr_title, author: card.pr_author, card: card.id, allowed_at: new Date().toISOString() };
     }
     card.answered = true;
+    card.answered_at = new Date().toISOString();
     attribute();
     card.answered_action = 'picked';
     card.answered_value = input.value;
@@ -990,6 +992,7 @@ async function press(hub, id, cardId, input, by) {
     if (card.answered) throw appError(422, 'card is already answered');
     const lead = requireLiveLead(thread, currentLiveLead(thread));
     card.answered = true;
+    card.answered_at = new Date().toISOString();
     attribute();
     card.answered_action = input.action;
     card.answered_value = input.value ?? null;
@@ -1054,6 +1057,7 @@ async function press(hub, id, cardId, input, by) {
   if (!(input.action in suffixes)) throw appError(400, 'unknown card press');
   if (!(card.kind === 'approval' && input.action === 'talk') && !(card.kind === 'deferred' && input.action === 'removed')) {
     card.answered = true;
+    card.answered_at = new Date().toISOString();
     attribute();
     card.answered_action = input.action;
     card.answered_value = input.value ?? null;
