@@ -1036,6 +1036,14 @@ async function handleThreads(hub, request, response, url, bits, body) {
   }
   if (!bits[1]) throw appError(404, 'route not found');
   const id = bits[1];
+  if (request.method === 'GET' && bits[2] === 'mockups' && bits.length === 5 && ['html', 'download'].includes(bits[4])) {
+    const thread = await hub.threadSnapshot(id);
+    const member = await require('./mockup-files.js').resolveMember(hub, thread, bits[3]);
+    const download = bits[4] === 'download';
+    response.writeHead(200, download ? { ...HTML_HEADERS, 'content-disposition': `attachment; filename="${member.name}.html"` } : HTML_HEADERS);
+    response.end(download ? require('./html-download.js').htmlDownload(member.content) : member.content);
+    return;
+  }
   if (bits[2] === 'verification' && bits.length === 3 && request.method === 'PUT') {
     const verification = body?.verification;
     if (verification !== null && verification !== '' && !settings.VERIFICATION_LEVELS.includes(verification)) throw appError(400, 'invalid verification level');
