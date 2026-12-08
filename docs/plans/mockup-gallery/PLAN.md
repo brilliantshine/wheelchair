@@ -39,7 +39,12 @@ Publish each new designer result as an ordered, complete set. The lead must be a
 
 ### Mockups
 
-Design agreement is open.
+Design agreement is open for these drafts.
+
+| Path | Screen and state | Size |
+|------|------------------|------|
+| `artifacts/mockup-phone.html` | Phone thread with the inline gallery and Mockups shortcut | 390 × 844 |
+| `artifacts/mockup-desktop.html` | Desktop thread with version history open | 1280 × 900 |
 
 ## Accepted Risks
 
