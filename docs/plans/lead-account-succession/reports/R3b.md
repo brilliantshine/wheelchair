@@ -22,7 +22,7 @@ Screenshots at the specified sizes, captured using `SUCCESSION_SCREENSHOTS` with
 
 ## Follow-up: finished Mapper overlap
 
-The lead confirmed that Show finished must keep the Mapper and Sub-lead separately readable and clickable. On desktop, `viewer/pages/agents.js:392` detects intersections between earlier-position children and the current subtree, then lowers the current subtree just enough to clear the earlier children. `viewer/pages/views.css:665` shortens connector gaps only when that adjustment is needed, keeping the specified fixture inside the tree at 100%. The current row's connector stretches with the offset. The screenshot shows the resulting layout.
+**Lead decision:** Show finished must keep the Mapper and Sub-lead separately visible, readable and clickable; the earlier instruction to accept their overlap is replaced. On desktop, `viewer/pages/agents.js:392` detects intersections between earlier-position children and the current subtree, then lowers the current subtree just enough to clear the earlier children. `viewer/pages/views.css:665` shortens connector gaps only when that adjustment is needed, keeping the specified fixture inside the tree at 100%. The current row's connector stretches with the offset. The screenshot shows the resulting layout.
 
 The existing desktop succession test now checks pairwise non-intersection and center-point hit testing for every visible child (`viewer/test/app-views.spec.js:304`). With the overlap adjustment deliberately disabled, the non-intersection assertion failed (exit 1); with child pointer events deliberately disabled, the hit test failed (exit 1). Both mutations were restored before validation.
 
