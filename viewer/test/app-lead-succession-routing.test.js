@@ -122,3 +122,24 @@ test('side conversation reply goes to predecessor during preparation', async () 
   assert.match(find(thread, 'lead-1').queue[0].text, /^reply/);
   assert.equal(find(thread, 'lead-2').queue.length, 0);
 });
+
+test('credential outcomes stay with predecessor through promotion or abort', async () => {
+  for (const promote of [true, false]) {
+    const { hub, thread } = await fixture();
+    thread.local_run_id = 'run';
+    for (const lead of thread.sessions.filter(s => s.role === 'lead')) lead.local_run_id = 'run';
+    const adm = { admission_id: 'admission', local_run_id: 'run', state: 'waiting', dispatch: { instance: 'broker' }, card_id: 'credential' };
+    thread.cards.push({ id: 'credential', kind: 'private_secret', session: 'lead-1' });
+    const result = require('../app/private-secrets.js').applyBrokerOutcomeLocked(hub, thread, adm, { ok: true, instance: 'broker', state: 'cancelled' });
+    assert.equal(result.deliverTo, 'lead-1');
+    const old = find(thread, 'lead-1'), candidate = find(thread, 'lead-2');
+    assert.equal(candidate.queue.length, 0);
+    if (promote) { candidate.queue = old.queue.splice(0); old.live = false; delete candidate.succession_candidate; thread.active_lead = candidate.name; }
+    else { candidate.live = false; candidate.succession_failed = true; }
+    const target = promote ? candidate : old;
+    await hub.enqueue(thread, target.name, 'later user message', 'user');
+    assert.equal(target.queue[0].text, '[card credential] declined');
+    assert.equal(target.queue[1].text, 'later user message');
+    if (!promote) assert.equal(candidate.queue.length, 0);
+  }
+});

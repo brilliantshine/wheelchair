@@ -121,3 +121,15 @@ test('handoff history cursor points before the oldest recent message', async t =
   const beyond = await copy.exports.testHandoffContext(hub, record, record.sessions[0]);
   assert.equal(beyond.history.before, null);
 });
+
+test('credential decline sorts after an earlier message', async t => {
+  const record = thread();
+  const card = { id: 'credential', kind: 'private_secret', created_at: at(1) };
+  record.cards.push(card);
+  record.private_secret_admissions = { a: { card_id: card.id, state: 'waiting' } };
+  mockChat(t, [message('before', 'new', 'human', 2)]);
+  require('../app/private-secrets.js').markCancelIntentLocked({}, record, card);
+  const items = (await threadHistory({}, record)).items;
+  assert.deepEqual(items.map(item => item.id), ['before', 'card:credential']);
+  assert.equal(items[1].at, card.answered_at);
+});

@@ -268,7 +268,7 @@ async function upload(hub, request, response, url, id) {
     const current = await hub.thread(id);
     require('./handoff.js').refuseFrozen(hub, current);
     if (!current.assistant) await settings.projectAdmission(hub, current.machine, current.project);
-    const lead = current.sessions.find((session) => session.role === 'lead' && session.live);
+    const lead = require('./lead-recipient.js').currentLiveLead(current);
     if (current.archived || (!lead && !require('./threads.js').isUnopenedStub(hub, current) && !(await require('./live-restart.js').canAcceptHeldInput(hub, current)))) throw appError(409, 'no live lead or thread is archived');
     hub.uploadsInFlight.set(id, (hub.uploadsInFlight.get(id) || 0) + 1);
     return current;

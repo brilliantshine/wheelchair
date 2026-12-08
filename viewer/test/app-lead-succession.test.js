@@ -1120,3 +1120,19 @@ test('remote handoff context includes readable completion', async t => {
   for (const _ of expected) await f.complete(op.candidate);
   assert.deepEqual(f.inputs.slice(1).map(input => input.text.split('\n')[0]), expected);
 });
+
+test('promoted lead exposes its initialization context as a brief', async t => {
+  const f = await fixture(t);
+  const op = await preparing(f);
+  await finishPromotion(f, op);
+  const saved = await f.saved();
+  const [agents] = require('../app/agents.js').buildAgents([saved]);
+  assert.equal(agents.succession.find(position => position.session.name === op.candidate).session.has_brief, true);
+  const url = new URL(`http://localhost/wheelchair/api/sessions/${op.candidate}/brief`);
+  const request = Object.assign(Readable.from([]), { method: 'GET', url: url.pathname, headers: {} });
+  let body;
+  const response = { setHeader() {}, writeHead(status) { this.status = status; }, end(data) { body = JSON.parse(data); } };
+  await handle(f.hub, request, response, url);
+  assert.equal(response.status, 200);
+  assert.match(body.brief, /^\[wc:init\]/);
+});

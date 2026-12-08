@@ -416,3 +416,15 @@ test('(13) Freeze retires an unregistered gated launch and prevents its delayed 
   await until(() => f.refusedLateStart);
   assert.deepEqual(f.submits, []);
 });
+
+test('gated lead cannot post messages or start helpers until initialization opens', async t => {
+  const f = await fixture(t);
+  const card = { thread_id: threadId, session: successor, kind: 'message', to: successor, text: 'hello' };
+  const start = { calling_session: successor, action: 'start', role: 'reviewer', attempt_id: 'gate-test', brief: 'Review' };
+  await assert.rejects(f.hub.acceptCard(card), e => e.status === 409 && /initialization is still gated/.test(e.message));
+  await assert.rejects(sessions.sessionRequest(f.hub, start), e => e.status === 409 && /initialization is still gated/.test(e.message));
+  await f.change((thread, lead) => { lead.init_gate.state = 'open'; });
+  await f.hub.acceptCard(card);
+  const started = await sessions.sessionRequest(f.hub, start);
+  assert.equal(started.session.role, 'reviewer');
+});

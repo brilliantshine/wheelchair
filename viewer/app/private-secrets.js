@@ -129,10 +129,11 @@ function enqueueNotice(hub, thread, adm, state, dedupKey) {
   if (thread.archived || require('./handoff.js').frozen(hub, thread)) return null;
   thread.private_secret_notice_keys ||= [];
   if (thread.private_secret_notice_keys.includes(dedupKey)) return null;
-  const leads = (thread.sessions || []).filter((s) => s.role === 'lead');
+  const leads = (thread.sessions || []).filter((s) => s.role === 'lead' && !s.succession_candidate && !s.succession_failed);
   const sameRunLeads = leads.filter((s) => s.local_run_id === adm.local_run_id);
   const pool = sameRunLeads.length ? sameRunLeads : leads;
-  const lead = [...pool].reverse().find((s) => s.live) || pool[pool.length - 1];
+  const current = require('./lead-recipient.js').currentLiveLead(thread);
+  const lead = (pool.includes(current) && current) || [...pool].reverse().find((s) => s.live) || pool[pool.length - 1];
   if (!lead) return null;
   thread.private_secret_notice_keys.push(dedupKey);
   lead.queue ||= [];
@@ -548,6 +549,7 @@ function markCancelIntentLocked(hub, thread, card, { retract = false, by = null,
   } else {
     card.answered = true;
     card.answered_action = 'decline';
+    card.answered_at = new Date().toISOString();
     card.answered_value = null;
     thread.user_at = new Date().toISOString();
   }

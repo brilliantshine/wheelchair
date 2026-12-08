@@ -149,6 +149,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
     if (payload.delivery_id && (thread.delivered_ids.includes(payload.delivery_id) || thread.cards.some((card) => card.id === payload.delivery_id))) {
       return { replay: { ok: true, duplicate: true, id: payload.delivery_id } };
     }
+    if (payload.kind !== 'lesson' && require('./succession.js').gateClosed(session)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
     const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, ...input } = payload;
     if (payload.kind === 'lesson' && typeof input.for === 'string' && !['lead', 'sub-lead', 'worker', 'mapper'].includes(session.role)) {
       throw appError(422, `a ${session.role} may not save lessons for ${input.for}s`);

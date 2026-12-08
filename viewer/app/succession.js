@@ -427,6 +427,7 @@ async function promote(hub, threadId, attemptId) {
         thread._succession_history = [...(thread._succession_history || []), { ...op }].slice(-20);
         context.predecessor.account = edge.from_account.name;
         initialization.text = '[wc:init]\n[wc:context succession]\n' + JSON.stringify(context);
+        successor.brief = initialization.text;
       },
     });
     if (!saved) {
@@ -975,6 +976,7 @@ async function gatedReady(hub, thread, op, lead, info) {
       gate.deadline_at = new Date(now + INITIALIZATION_MS).toISOString();
       const entry = { id: gate.submit_id, source: 'initialize', at: new Date(now).toISOString(),
         text: '[wc:init]\n[wc:context restart]\n' + JSON.stringify(context) };
+      lead.brief = entry.text;
       lead.queue.unshift(entry);
       thread.queues[lead.name] = lead.queue;
       op.phase = 'initializing';
