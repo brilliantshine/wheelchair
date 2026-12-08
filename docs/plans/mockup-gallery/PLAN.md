@@ -1,6 +1,6 @@
 ---
 slug: mockup-gallery
-status: planning
+status: ready-for-review
 created: 2026-12-07
 ---
 
@@ -9,12 +9,6 @@ created: 2026-12-07
 **Idea:** `IDEA.md`
 
 ## Open Questions
-
-### Q1. Agree the mockups
-
-- **Context:** Review how the gallery fits into the phone thread and how the version history works on desktop.
-- **Options:** Use the proposed screens or revise them with feedback.
-- **Recommendation:** Review the actual screens together when they are ready.
 
 ## Watch List
 
@@ -28,23 +22,39 @@ created: 2026-12-07
 | 1 | Use Thorough planning. | Cover browsing, finding mockups, revisions, and spot feedback in one feature. | user |
 | 2 | Preserve each mockup's identity when presenting it in the gallery. | Existing full-size links and spot feedback refer to the individual card and versioned file. | defaulted |
 | 3 | Use the designer's publication as the boundary for new versions. | A set has an explicit order and version even when chat messages arrive in between. Existing records do not identify designer result boundaries. | defaulted |
+| 4 | Use `artifacts/mockup-phone.html` and `artifacts/mockup-desktop.html`, both first versions. Show Mockups only after a mockup is published. | “looks good. make sure the mockups button doesn't show until there are actual mockups” | user |
+| 5 | Keep the gallery at the first mockup's position in chat. Offer earlier publications within the same gallery. | A revision can be found immediately without moving or adding a chat message. | defaulted |
 
 ## Spec
 
 ### Compatibility and publication
 
-The gallery's position and contents must be consistent across short and paginated threads. Opening the gallery by its shortcut must work when its message falls outside the loaded chat page. Its selection is tied to a screen within a version and survives routine polling and publication of newer work. Opening a full-size link or sending a spot comment still targets the exact individual artifact. Earlier card URLs and artifact paths remain resolvable, including from archived threads. Standalone diagrams, files, and screenshots keep their existing behavior.
+- Update the lead role and card contract so each designer result is published as one ordered version. The publication request carries a stable per-thread publication ID and a nonempty ordered list of the existing mockup artifact fields. Validate each file with the current mockup path, size and dimension rules and reject duplicate artifact paths in the same request. Store the entire set in a single thread state update. Repeating an identical request with the same publication ID returns the existing result, including after retry or restart. The same ID with different content is an error. Assign version order at acceptance. An invalid request leaves the gallery and version history untouched.
+- Retain an individual artifact card ID and body for every file, using the existing full-size and spot-comment routes. Persist explicit publication membership and item order with those records. Treat existing standalone mockup artifacts as one unversioned history entry, in their existing chat order, labeled “Earlier mockups” once explicit versions exist. A later old-format post joins that entry. Never guess boundaries from filenames or timestamps. Keep individual cards addressable by ID for old picture links, Files, archived threads, and direct card navigation. Keep paired image cards, diagrams, forms and other artifacts in their existing presentation.
+- Project one gallery row in the ordered timeline before slicing chat pages. Anchor it to the first mockup row's position and give it that card's stable row key. Suppress other mockup artifact rows in the display only. Include bounded-page-independent gallery membership, order and item references in the thread chat projection using the mockup bodies already returned across pages. A direct card target for any gallery member maps to the gallery row and selects that member. Apply this to the thread's compact and fallback rendering paths so both show one message. Cover late arrivals against existing cursor and revision behavior. Legacy records and handoff or archive flows that carry artifact cards must preserve their usable identities and explicit membership where present.
 
-Publish each new designer result as an ordered, complete set. The lead must be able to publish that set with one operation. Retrying the same publication must not duplicate it, and an invalid item must not leave part of the set visible. Preserve existing individual mockups, but do not infer past version boundaries from names, chat adjacency, or timestamps.
+### Browsing and access
+
+- The app shows no gallery placeholder or Mockups shortcut on a thread with zero published mockup artifacts. As soon as the first published mockup is present, show the gallery message and the Mockups shortcut in the thread header on desktop and phone. Publication means a saved standalone mockup artifact or an accepted batch, never an HTML file alone. Both surfaces use the same eligibility condition.
+- The header shortcut opens the same gallery, even when its row is outside the current chat page. Reuse card-targeted paging and focus the gallery heading once it is in view. Opening the shortcut intentionally starts at the latest version. Regular chat updates leave the current screen and version selected, retain focus, and do not shift the gallery down the chat. If a later version is available, expose it through version history without auto-switching.
+- On initial view show the first screen in the latest version, or the first earlier mockup when legacy cards are all that exist. Render only the selected preview. Show the screen title and position, with Previous and Next controls for the current set. Controls stop at either end. The history menu lists saved versions newest first and offers a way back to the latest from an earlier one. Switching versions starts on the first screen in that set. Direct links may select a particular screen instead.
+- Use named native buttons, visible keyboard focus and touch targets at least 44 CSS pixels across each dimension. Announce the new screen title and position to screen readers after navigation. The order and labels work without swiping. Keep controls outside the preview iframe and keep the gallery usable on narrow phones and desktop. Use the current preview sizing and sandbox.
+- Open full size and Comment on a spot operate on the selected artifact. Preserve the current per-file draft if the user switches screens or versions, including the exact file, dimensions and point or area on submission. Preserve full-size zoom, pan, downloads and the archive restriction on leaving feedback. Keep Files links useful for direct access to individual mockups.
 
 ### Mockups
 
-Design agreement is open for these drafts.
+Agreed by Collin. The header shortcut is conditional on the presence of a published mockup.
 
 | Path | Screen and state | Size |
 |------|------------------|------|
 | `artifacts/mockup-phone.html` | Phone thread with the inline gallery and Mockups shortcut | 390 × 844 |
 | `artifacts/mockup-desktop.html` | Desktop thread with version history open | 1280 × 900 |
+
+### Validation
+
+- Extend hub and card coverage for complete, idempotent publication, legacy records, one row across pagination, access to individual members, and a thread with no published mockups. Run `npm --prefix viewer test -- test/app-mockup-cards.test.js test/app-chat.test.js test/protocol-rules.test.js`.
+- Extend browser coverage for empty-to-published state, the old gallery outside the loaded chat page, keyboard and phone controls, revision arrival without a selection or focus reset, legacy links and spot drafts across screen switches. Run `npm --prefix viewer run test:browser -- app-mockups.spec.js app-chat-stability.spec.js app-files.spec.js app-pictures.spec.js app-spot-comment.spec.js app-picture-zoom.spec.js`. Phone and scrolling coverage belongs in the Firefox allowlist.
+- Update the lead protocol, the card contract and the relevant guide entries and index links together. Check that the documented operation and browser controls match the exercised paths.
 
 ## Accepted Risks
 
