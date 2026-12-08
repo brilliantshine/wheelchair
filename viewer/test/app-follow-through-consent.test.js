@@ -42,7 +42,7 @@ async function fixture(records, { cards = [] } = {}) {
     follow_through: records,
   });
   const read = () => hub.thread('one');
-  const post = (value, session = 'lead') => hub.acceptCard({ thread_id: 'one', session, ...value });
+  const post = (value, session = 'lead') => hub.acceptCard({ thread_id: 'one', session, ...(value.kind === 'disposition' && value.id && !value.proof ? { proof: `proof-${value.id}` } : {}), ...value });
   const records_ = async () => Object.fromEntries((await read()).follow_through.map((item) => [item.id, item]));
   const press = (cardId, action, value) => hub.press('one', cardId, { action, value });
   const add = async (item) => { const thread = await read(); const copy = structuredClone(thread); copy.follow_through.push(item); await hub.save(copy); };
@@ -57,6 +57,18 @@ async function fixture(records, { cards = [] } = {}) {
 async function run(records, body, options) {
   const f = await fixture(records, options);
   try { await body(f); } finally { f.restore(); }
+}
+
+// Use an actual affirmative card notification for workflow evidence fixtures.
+async function authorize(f, id, action) {
+  const source = `source-${id}`;
+  await f.add(record(source));
+  const card = await f.post(question(source, {}, { fix: action, leave: 'none' }));
+  await f.press(card.id, 'picked', 'Fix it');
+  const thread = structuredClone(await f.read());
+  const message = thread.sessions[1].queue.at(-1);
+  Object.assign(thread.follow_through.find((item) => item.id === id), { kind: 'card', card_id: card.id, input_id: message.id });
+  await f.hub.save(thread);
 }
 
 test('a pressed choice saves with its notification and moves the effort off the request', () => run([record('r1')], async (f) => {
@@ -109,7 +121,8 @@ test('a pull request that merged since the offer needs a new decision', () => ru
 }));
 
 test('an earlier Done and pull request are only the starting state of a fix', () => run([record('r1')], async (f) => {
-  await assert.rejects(f.post({ kind: 'disposition', id: 'r1', outcome: 'done', head: OLD }), /done needs a card/);
+  await authorize(f, 'r1', 'fix');
+  await assert.rejects(f.post({ kind: 'disposition', id: 'r1', outcome: 'done', head: OLD }), /record outcome working/);
   await f.post({ kind: 'disposition', id: 'r1', outcome: 'working', action: 'fix' });
   await assert.rejects(f.post({ kind: 'disposition', id: 'r1', outcome: 'done' }), /no evidence/);
   await assert.rejects(f.post({ kind: 'disposition', id: 'r1', outcome: 'done', card: 'done-1' }), /no evidence/);
@@ -127,6 +140,7 @@ const stub = (id, extra = {}) => ({ id, kind: 'stub', title: 'Follow-up', summar
 const push = async (f, card) => { const thread = structuredClone(await f.read()); thread.cards.push(card); await f.hub.save(thread); };
 
 test('an unrelated newer stub neither blocks the follow-up nor proves it', () => run([record('r1')], async (f) => {
+  await authorize(f, 'r1', 'follow-up');
   const working = { kind: 'disposition', id: 'r1', outcome: 'working', action: 'follow-up' };
   await f.post(working);
   await push(f, stub('unrelated'));
@@ -147,6 +161,7 @@ test('an unrelated newer stub neither blocks the follow-up nor proves it', () =>
 }));
 
 test('plan entry needs the mode question posted for this exact decision', () => run([record('r1'), record('r2')], async (f) => {
+  await authorize(f, 'r1', 'plan'); await authorize(f, 'r2', 'plan');
   const working = { kind: 'disposition', id: 'r1', outcome: 'working', action: 'plan' };
   await assert.rejects(f.post(mode(decision('r1'))), /post outcome working/);
   await f.post(working);
@@ -167,6 +182,7 @@ test('plan entry needs the mode question posted for this exact decision', () => 
 }, { cards: [{ id: 'q-old', kind: 'question', question: 'Earlier', options: OPTIONS, answered: true }] }));
 
 test('R8 plan slug attribution distinguishes concurrent and sequential decisions', () => run([record('r1'), record('r2'), record('r3')], async (f) => {
+  for (const id of ['r1', 'r2', 'r3']) await authorize(f, id, 'plan');
   const work = (id) => f.post({ kind: 'disposition', id, outcome: 'working', action: 'plan' });
   const done = (id, card) => f.post({ kind: 'disposition', id, outcome: 'done', ...(card ? { card } : {}) });
   await work('r1');
@@ -194,6 +210,7 @@ test('R8 plan slug attribution distinguishes concurrent and sequential decisions
 }));
 
 test('R8 lone newly visible plan slug is valid evidence', () => run([record('r1')], async (f) => {
+  await authorize(f, 'r1', 'plan');
   await f.post({ kind: 'disposition', id: 'r1', outcome: 'working', action: 'plan' });
   const thread = structuredClone(await f.read());
   thread.slug = 'new-plan';
@@ -203,6 +220,7 @@ test('R8 lone newly visible plan slug is valid evidence', () => run([record('r1'
 }));
 
 test('a fix is not proved by a Done card posted for other work', () => run([record('r1')], async (f) => {
+  await authorize(f, 'r1', 'fix');
   await f.post({ kind: 'disposition', id: 'r1', outcome: 'working', action: 'fix' });
   await push(f, { id: 'done-2', kind: 'done', title: 'Other', pr_url: PR, head: NEW, answered: false });
   await assert.rejects(f.post({ kind: 'disposition', id: 'r1', outcome: 'done', card: 'done-2' }), /no evidence/);
@@ -215,6 +233,7 @@ test('a fix is not proved by a Done card posted for other work', () => run([reco
 
 
 test('shared starting PR heads require linked Done evidence and cannot settle both decisions', () => run([record('r1'), record('r2')], async (f) => {
+  await authorize(f, 'r1', 'fix'); await authorize(f, 'r2', 'fix');
   for (const id of ['r1', 'r2']) await f.post({ kind: 'disposition', id, outcome: 'working', action: 'fix' });
   await f.pr('OPEN', NEW);
   for (const id of ['r1', 'r2']) await assert.rejects(f.post({ kind: 'disposition', id, outcome: 'done', head: NEW }), /decision-linked Done/);
@@ -231,6 +250,7 @@ test('shared starting PR heads require linked Done evidence and cannot settle bo
 }));
 
 test('a head claimed by a prior decision cannot be reused by a later fix', () => run([record('r1'), record('r2')], async (f) => {
+  await authorize(f, 'r1', 'fix'); await authorize(f, 'r2', 'fix');
   await f.post({ kind: 'disposition', id: 'r1', outcome: 'working', action: 'fix' });
   await f.pr('OPEN', NEW);
   await f.post({ kind: 'disposition', id: 'r1', outcome: 'done', head: NEW });
@@ -238,6 +258,21 @@ test('a head claimed by a prior decision cannot be reused by a later fix', () =>
   await f.post({ kind: 'disposition', id: 'r2', outcome: 'working', action: 'fix' });
   await f.pr('OPEN', NEW);
   await assert.rejects(f.post({ kind: 'disposition', id: 'r2', outcome: 'done', head: NEW }), /decision-linked Done/);
+}));
+
+test('R12 regular chat never starts or continues a workflow, regardless of association', () => run([
+  ...['Could you fix it?', 'Please fix the total.', 'Please fix what you found.', 'Add avatar resizing on Android'].map((text, i) => record(`chat-${i}`, { text })),
+  record('legacy', { workflow: { action: 'fix', start: { cards: 0, prs: [], slug: null }, cards: ['done-1'] } }),
+], async (f) => {
+  for (const id of ['chat-0', 'chat-1', 'chat-2', 'chat-3', 'legacy']) {
+    for (const action of ['fix', 'plan', 'follow-up']) {
+      await assert.rejects(f.post({ kind: 'disposition', id, outcome: 'working', action }), /cannot authorize/);
+    }
+  }
+  await assert.rejects(f.post({ kind: 'disposition', id: 'legacy', outcome: 'done', card: 'done-1' }), /cannot authorize/);
+  const thread = structuredClone(await f.read());
+  assert.throws(() => consent.prepareWorkflowCard(thread, thread.sessions[1], { kind: 'done', ...decision('legacy') }), /cannot authorize/);
+  assert.deepEqual((await f.records()).legacy.workflow.cards, ['done-1']);
 }));
 
 test('legacy chat consent cannot revive workflow after recovery', () => run([
@@ -307,7 +342,7 @@ test('withdrawing the linked card releases the wait and authorizes nothing', () 
   assert.equal(followThrough.waitActive(thread, request.waits[0]), false);
   assert.equal(request.state, 'confirmed');
   assert.equal(request.offers[card.id].outcome, null);
-  await assert.rejects(f.post({ kind: 'disposition', id: 'r1', outcome: 'working', action: 'fix' }), /asked the user first/);
+  await assert.rejects(f.post({ kind: 'disposition', id: 'r1', outcome: 'working', action: 'fix' }), /cannot authorize/);
   await assert.rejects(f.post({ kind: 'disposition', id: 'r1', outcome: 'waiting', card: card.id }), /open card/);
 }));
 
@@ -497,11 +532,15 @@ test('C2: multiple offers keep exact chat references and card decisions separate
   assert.equal((await act(closed)).status, 422);
 }));
 
-test('a distinct request proceeds while an offer waits', () => live(async (f) => {
+test('a distinct request requires its own confirmation while an offer waits', () => live(async (f) => {
   const { lead, asked, act } = await offered(f);
   await f.say('Add avatar resizing so it works on Android');
   const other = await f.deliver(lead, 'Add avatar resizing so it works on Android');
-  assert.equal((await act(other)).status, 202);
+  assert.equal((await act(other)).status, 422);
+  const own = (await f.post(lead, question(other.id, { proof: other.proof }))).body.id;
+  assert.equal((await api(f.context, `/threads/${f.id}/cards/${own}/press`, { method: 'POST', body: { action: 'picked', value: 'Fix it' } })).status, 202);
+  const decision = await f.deliver(lead, 'picked: Fix it');
+  assert.equal((await act(decision)).status, 202);
   assert.equal((await f.read()).cards.find((card) => card.id === asked).answered, false);
 }));
 
@@ -535,8 +574,8 @@ test('C2: closed offer provenance survives replacement and later chat', () => li
     const refused = await act(early);
     assert.equal(refused.status, 422);
     assert.match(refused.body.detail, new RegExp(asked));
-    await f.say('Please fix.');
-    const later = await f.deliver(next, 'Please fix.');
+    await f.say('Could you go ahead and fix it?');
+    const later = await f.deliver(next, 'Could you go ahead and fix it?');
     assert.equal((await act(later)).status, 422);
     await f.say('Please do that');
     const referential = await f.deliver(next, 'Please do that');
@@ -544,7 +583,7 @@ test('C2: closed offer provenance survives replacement and later chat', () => li
     const state = await f.read();
     for (const receipt of [early, later, referential]) {
       assert.equal(followThrough.find(state, receipt.id).workflow, undefined);
-      assert.deepEqual(followThrough.find(state, receipt.id).offer_candidates, [asked]);
+      if (receipt !== later) assert.deepEqual(followThrough.find(state, receipt.id).offer_candidates, [asked]);
     }
   } finally { await f.hub.close(); }
 }));

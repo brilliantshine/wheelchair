@@ -143,9 +143,11 @@ function prepareWorkflowCard(thread, session, card) {
   if (record.state === 'settled') throw appError(409, `that request is already ${record.outcome}`);
   followThrough.assertCurrentReceipt(thread, session.name, record, proof);
   if (!followThrough.verifyReceipt(thread, session.name, { id, proof })) throw appError(409, 'send the proof that came with that decision');
-  if (followThrough.chatOfferReply(record)) throw appError(422, 'chat cannot authorize an offered action');
+  if (record.kind === 'chat') throw appError(422, followThrough.chatOfferInstruction(record));
   const workflow = record.workflow;
   if (!workflow || !EVIDENCE[workflow.action].includes(card.kind)) throw appError(422, `post outcome working with the action a ${card.kind} card carries out before naming this decision`);
+  const consent = consentOf(thread, record);
+  if (record.card_id && entryFor(thread, record.card_id) && (!consent || consent.action !== workflow.action)) throw appError(422, 'the exact card decision does not authorize this action');
   const existing = found(thread, workflow);
   // A follow-up is created once. A plan takes several cards and a fix may need a newer Done.
   if (workflow.action === 'follow-up' && existing.length) throw appError(409, `already done since this decision (card ${existing[0].id}); record outcome done instead of repeating it`);
@@ -154,10 +156,11 @@ function prepareWorkflowCard(thread, session, card) {
 
 async function startWorkflow(hub, thread, session, record, action, proof) {
   followThrough.assertCurrentReceipt(thread, session.name, record, proof);
+  if (!followThrough.verifyReceipt(thread, session.name, { id: record.id, proof })) throw appError(409, 'send the proof that came with that decision');
+  if (record.kind === 'chat') throw appError(422, followThrough.chatOfferInstruction(record));
   // A request that was put to the user is only authorized through the decision's own input.
   if (record.offers) throw appError(422, 'this request asked the user first; act under the input that carries their decision');
   const consent = consentOf(thread, record);
-  if (followThrough.chatOfferReply(record)) throw appError(422, followThrough.chatOfferInstruction(record));
   if (record.card_id && entryFor(thread, record.card_id) && !consent) throw appError(409, 'that card answer does not belong to this input');
   if (consent && consent.action !== action) {
     throw appError(422, consent.action === null
@@ -232,7 +235,7 @@ async function enterWorkflow(hub, thread, record, input) {
 async function completed(hub, thread, record, input) {
   // A decision carried by a card or a chat reply is only complete through its recorded action.
   const consent = consentOf(thread, record);
-  if (followThrough.chatOfferReply(record)) throw appError(422, 'chat cannot authorize an offered action');
+  if (followThrough.chatOfferReply(record) || (record.kind === 'chat' && record.workflow)) throw appError(422, 'chat cannot authorize an offered action');
   if (record.workflow) return enterWorkflow(hub, thread, record, input);
   if (consent && consent.action !== 'none') throw appError(422, 'record outcome working with the action before the first change');
   const card = findCard(thread, input.card);
@@ -296,7 +299,7 @@ function restartState(thread) {
 const CONSENT_POLICY = [
   'Disposition card: {"kind":"disposition","id","proof","outcome": answered (plus "reply") | done (plus "card" or "head") | waiting (plus "card" or "agent") | working | stopped}.',
   'To offer a change, post a question card with "consent": {"record": id, "proof", "actions": {option id: plan|fix|follow-up|none}}, including a Leave it option mapped to none. Only a clear yes authorizes that action; a different action needs a new card.',
-  'Chat replies cannot authorize an offered action. Direct the user to the exact card when known; otherwise ask which offer they mean. Only an accepted affirmative button or an affirmative answer in that card’s text box authorizes it.',
+  'Regular chat cannot authorize a fix, plan or follow-up, including a separate direct request. Ask on a new consent card for that action. Chat replies cannot authorize an offered action. Direct the user to the exact card when known; otherwise ask which offer they mean. Only an accepted affirmative button or an affirmative answer in that card’s text box authorizes it.',
   'A [card <id>] answered: reply to such a card is consent only if it clearly accepts: add "consent": the action, or none, to a disposition. A question gets an answer and a new card if still needed.',
   'Before any change, inspect what is already done, then post outcome working with "action": plan|fix|follow-up and wait for the app to accept it. Put "decision": {"record": id, "proof"} on the card that carries it out (plan: question, offer or approval; follow-up: stub; fix: done). When that workflow has it, post done with that card, or the pushed commit as "head". A card posted without "decision" is not evidence. Never repeat an effect: if one may already exist and you cannot tell, ask.',
 ].join('\n');

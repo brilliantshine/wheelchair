@@ -110,7 +110,7 @@ test('a first message that may have reached the old lead stays as information an
   assert.ok(!text.includes('proof: wcft-'));
   await f.say('Yes, carry on with it');
   const said = await f.deliver(next, 'Yes, carry on with it');
-  assert.equal((await f.post(next, { kind: 'disposition', ...f.receipt(said), outcome: 'working', action: 'plan' })).status, 202);
+  assert.equal((await f.post(next, { kind: 'disposition', ...f.receipt(said), outcome: 'working', action: 'plan' })).status, 422);
   await f.end(next);
   await delay(GRACE + 500);
   assert.ok(!f.submits(next).slice(1).some((item) => item.includes('Build the idea')), 'the idea is never sent again');
@@ -177,8 +177,9 @@ test('a handed-over request takes no effect until its continuation brings a new 
   assert.notEqual(fresh.proof, ids[1].proof);
   await allowed(fresh.id, fresh.proof);
   await assert.rejects(allowed(fresh.id, ids[1].proof), { status: 409 });
-  assert.equal((await f.post(next, { kind: 'disposition', ...fresh, outcome: 'working', action: 'plan' })).status, 202);
-  assert.equal((await f.record(fresh.id)).workflow.action, 'plan');
+  assert.equal((await f.post(next, { kind: 'disposition', ...fresh, outcome: 'working', action: 'plan' })).status, 422);
+  assert.equal((await f.record(fresh.id)).workflow, undefined);
+  assert.equal((await f.post(next, { kind: 'disposition', ...fresh, outcome: 'working' })).status, 202);
 }));
 
 // The synchronous queue move used by a live restart, and the checks it leaves for later.
