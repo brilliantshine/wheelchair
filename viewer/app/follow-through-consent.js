@@ -45,6 +45,10 @@ function claim(thread, session, id, proof) {
 // Authority comes from the notification tied to the exact card's accepted outcome.
 function consentOf(thread, record) {
   if (record.kind !== 'card') return null;
+  const review = findCard(thread, record.card_id);
+  if (review?.review_stub && review._review_answer?.notification === record.input_id && review._review_answer.option === review.review_stub.option) {
+    return record.consent?.card === record.card_id ? record.consent : { card: record.card_id, action: null, via: 'box' };
+  }
   const outcome = record.card_id && entryFor(thread, record.card_id)?.offer.outcome;
   if (!outcome || outcome.notification !== record.input_id || !['press', 'box'].includes(outcome.via)) return null;
   if (outcome.via === 'box' && record.consent?.via === 'box' && record.consent.card === record.card_id) return record.consent;
@@ -202,6 +206,8 @@ function prepareWorkflowCard(thread, session, card) {
   followThrough.assertCurrentReceipt(thread, session.name, record, proof);
   if (!followThrough.verifyReceipt(thread, session.name, { id, proof })) throw appError(409, 'send the proof that came with that decision');
   const workflow = record.workflow;
+  const review = findCard(thread, record.card_id);
+  if (review?.review_stub && (card.kind !== 'stub' || card.review_approval !== review.id)) throw appError(422, 'this review decision only authorizes its saved child');
   if (!workflow || !EVIDENCE[workflow.action].includes(card.kind)) throw appError(422, `post outcome working with the action a ${card.kind} card carries out before naming this decision`);
   if (!record.check_done) assertWorkflowConsent(thread, record, workflow.action);
   const finish = () => {
@@ -316,11 +322,19 @@ async function applyDisposition(hub, thread, session, input) {
   const record = claim(thread, session, input.id, input.proof);
   if (record.state === 'settled') throw appError(409, `that request is already ${record.outcome}`);
   if (input.consent !== undefined) {
+    const review = findCard(thread, record.card_id);
+    const reviewAnswer = review?.review_stub && review._review_answer?.notification === record.input_id && review._review_answer.option === review.review_stub.option;
+    if (reviewAnswer) {
+      if (!followThrough.verifyReceipt(thread, session.name, { id: input.id, proof: input.proof })) throw appError(409, 'send the proof that came with that decision');
+      if (record.consent || !['follow-up', 'none'].includes(input.consent)) throw appError(422, 'classify this review answer once as follow-up or none');
+      record.consent = { card: record.card_id, option: review.review_stub.option, action: input.consent, via: 'box' };
+    } else {
     const entry = record.card_id && entryFor(thread, record.card_id);
     const outcome = entry?.offer.outcome;
     if (!outcome || outcome.via !== 'box' || outcome.notification !== record.input_id || record.consent) throw appError(422, 'consent classifies only a card-box answer, once');
     if (input.consent !== 'none' && !Object.values(entry.offer.actions).includes(input.consent)) throw appError(422, 'that action was not offered on the card');
     record.consent = { card: record.card_id, action: input.consent, via: 'box' };
+    }
   }
   delete record.claim;
   if (input.outcome === 'waiting') {
@@ -369,6 +383,7 @@ const CONSENT_POLICY = [
   'Disposition card: {"kind":"disposition","id","proof","outcome": answered (plus "reply") | done (plus "card" or "head") | waiting (plus "card" or "agent") | working | stopped}.',
   'To offer a change, post a question card with "consent": {"record": id, "proof", "actions": {option id: plan|fix|follow-up|none}}, including a Leave it option mapped to none. Only a clear yes authorizes that action; a different action needs a new card.',
   'Regular chat cannot authorize a fix, plan or follow-up, including a separate direct request. Ask on a new consent card for that action. Chat replies cannot authorize an offered action. Direct the user to the exact card when known; otherwise ask which offer they mean. Only an accepted affirmative button or an affirmative answer in that card’s text box authorizes it.',
+  'For a review_stub text-box answer, classify follow-up only for a clear unconditional acceptance of the exact displayed child; classify questions, conditions, changed target or scope, and declines as none. Use the delivered notification id and proof. Start working with action follow-up, then post the exact saved child with both review_approval and decision bound to that receipt.',
   'A [card <id>] answered: reply to such a card is consent only if it clearly accepts: add "consent": the action, or none, to a disposition. A question gets an answer and a new card if still needed.',
   'Before any change, inspect what is already done, then post outcome working with "action": plan|fix|follow-up and wait for the app to accept it. Put "decision": {"record": id, "proof"} on the card that carries it out (plan: question, offer or approval; follow-up: stub; fix: done). When that workflow has it, post done with that card, or the pushed commit as "head". A card posted without "decision" is not evidence. Never repeat an effect: if one may already exist and you cannot tell, ask.',
 ].join('\n');

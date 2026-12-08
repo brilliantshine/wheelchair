@@ -385,6 +385,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
     }
 
     // A card that carries out a recorded decision is checked before it has any effect.
+    const workflowDecision = checked.card.decision;
     let linkWorkflow = null;
     if (checked.card.decision) {
       linkWorkflow = await require('./follow-through-consent.js').prepareWorkflowCard(thread, session, checked.card);
@@ -523,11 +524,17 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
       const press = question?._review_press;
       const details = reviewStubDetails(checked.card);
       const author = thread.sessions.find(item => item.name === question?.session);
-      const option = question?.options?.find(item => item.label === question.answered_value);
+      const option = question?.options?.find(item => question.answered_action === 'answered' ? item.id === approval?.option : item.label === question.answered_value);
+      const decision = workflowDecision;
       const picked = question?.answered === true && question.answered_action === 'picked';
       const visibleScope = approval && reviewOptionMatches(approval.type, option, approval.stub);
       const recorded = picked && visibleScope && details === reviewStubDetails(approval.stub)
         && press?.notification && press.option === approval.option && option?.id === press.option;
+      const typedRecord = decision && require('./follow-through.js').find(thread, decision.record);
+      const typedConsent = typedRecord && require('./follow-through-consent.js').consentOf(thread, typedRecord);
+      const typed = question?.answered_action === 'answered' && approval && visibleScope && details === reviewStubDetails(approval.stub)
+        && question._review_answer?.option === approval.option && typedRecord?.card_id === question.id
+        && typedConsent?.action === 'follow-up' && typedConsent.option === approval.option && Boolean(linkWorkflow);
       // An old question has no private press record. Its saved answer and visible option
       // can establish the same exact scope, but only when every child detail is explicit.
       const legacy = !approval && picked
@@ -536,7 +543,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
       const priorChild = question && thread.cards.slice(thread.cards.indexOf(question) + 1).some(item =>
         item.kind === 'stub' && item.thread_id && !item.adds_to && reviewStubDetails(item) === details);
       if (thread.sessions.findLast(item => item.live && item.role === 'lead') !== session || author?.role !== 'lead'
-        || question?.retracted_at || question?.replaced || question?._review_child || priorChild || !(legacy || recorded)) {
+        || question?.retracted_at || question?.replaced || question?._review_child || priorChild || !(legacy || recorded || typed)) {
         throw appError(422, picked && (!approval || !visibleScope)
           ? 'The saved choice does not establish an unused exact follow-up. Preserve the pending work and clarify its title, summary, dependency, commits and group before proceeding.'
           : 'that review approval has no unused matching press and stub');

@@ -69,7 +69,7 @@ One decision for the user. Also used to confirm IDEA.md.
 | `roadmap_rev` | integer | no | Coordinator confirmation: pressing the `confirm` option confirms this revision if current; a typed answer never confirms it |
 | `about_thread` | string | no | For an overlap card: the other thread's id, 12 lowercase hex characters. Stored on the card, never shown |
 | `consent` | `{record, proof?, actions}` | no | Makes this the consent card for one request (lead.md, "Following through"). `record` and `proof` come from the app's hidden bookkeeping on that request. `actions` maps every option id to `plan`, `fix`, `follow-up` or `none`, with at least one `none` (Leave it) and one offered action. Not stored on the card or shown. Refused when it offers `fix` and the pull request is no longer open |
-| `review_stub` | `{type, option, stub}` | no | Binds an exact proposed child to its affirmative button. Use `split` with **Split it off**, `replacement` with **Open a replacement thread**, or `proposal` with **Open a follow-up** |
+| `review_stub` | `{type, option, stub}` | no | Binds an exact proposed child to its affirmative choice or classified text-box answer. Use `split` with **Split it off**, `replacement` with **Open a replacement thread**, or `proposal` with **Open a follow-up** |
 | `decision` | `{record, proof}` | no | The recorded action this card carries out (see `disposition`). Not stored on the card or shown |
 
 A press comes back as `[card <id>] picked: <option label>`. Under the options the card has
@@ -92,7 +92,7 @@ Commits: null
 Group: null
 ```
 
-Use the same fields in the resulting stub and pass the question id as `review_approval`.
+Use the same fields in the resulting stub and pass the question id as `review_approval`. For a text-box answer, use its delivered notification id and proof to classify `consent: "follow-up"` only if it clearly and unconditionally accepts that exact child. Classify a question, condition, changed target or scope, or decline as `none`. Start `working` with action `follow-up`, then include `decision: {record, proof}` from that same notification on the stub. Raw chat and unclassified text do not authorize a child.
 On legacy recovery, use the original accepted question when its saved evidence establishes
 those details. If a field remains ambiguous, preserve the pending work and explain which
 detail needs clarification.
@@ -330,7 +330,7 @@ New work that belongs in its own thread.
 | `decision` | `{record, proof}` | no | The recorded action this card carries out (see `disposition`). Not stored on the card or shown |
 | `done_row` | `{card, text}` | no | The accepted **Start a thread about it** press for this exact Done card id and row. Authorizes one child, excludes `adds_to` and `decision`, and stays private |
 | `build_handoff` | `{approval, result}` | no | Accepted Start building card id and matching sub-lead build result card id. Authorizes one missed-merge child with its complete verified commit set, dependent in a single repo. Excludes `adds_to`, `decision` and `done_row`. Kept private |
-| `review_approval` | string | no | The question card id for the exact affirmative `review_stub` choice. Creates one child with the saved details. Excludes `adds_to` and other approval fields |
+| `review_approval` | string | no | The question card id for the exact affirmative `review_stub` choice or classified text-box answer. Creates one child with the saved details. Excludes `adds_to` and other approval fields |
 
 For a follow-up requested in ordinary chat at any stage, wait for the affirmative
 outcome on the exact consent card. Post a matching accepted `working`
