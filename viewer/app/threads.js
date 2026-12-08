@@ -980,7 +980,7 @@ async function press(hub, id, cardId, input, by) {
     card.answered_action = input.action;
     card.answered_value = input.value ?? null;
     const text = input.action === 'fix' ? 'fix what the check found' : 'leave it';
-    await hub.enqueue(thread, lead.name, `${prefix}[card ${card.id}] ${text}`, 'card');
+    await hub.enqueue(thread, lead.name, `${prefix}[card ${card.id}] ${text}`, 'card', false, input.action === 'fix' ? { followThrough: { card_id: card.id, choice: 'fix', check_done: require('./cards.js').currentDone(thread).id } } : {});
     return { queued: true, text };
   }
   if (input.action === 'removed') {

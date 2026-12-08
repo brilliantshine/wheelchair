@@ -53,8 +53,8 @@ function add(thread, record) {
 
 // Mark a queue entry that is not typed chat (a consent press, a card-box answer, a first
 // message) as one to track. Pass through enqueue's `onEnqueued`.
-function prepare(entry, { kind = 'card', card_id, choice, text } = {}) {
-  entry.follow = { kind, ...(card_id ? { card_id } : {}), ...(choice !== undefined ? { choice } : {}), ...(text !== undefined ? { text } : {}) };
+function prepare(entry, { kind = 'card', card_id, choice, text, check_done } = {}) {
+  entry.follow = { kind, ...(card_id ? { card_id } : {}), ...(choice !== undefined ? { choice } : {}), ...(text !== undefined ? { text } : {}), ...(check_done ? { check_done } : {}) };
   entry.follow_id ||= newToken();
   return entry;
 }
@@ -92,6 +92,7 @@ function reserve(thread, target, entry, { retrying = false, midTurn = false } = 
     record = add(thread, {
       id: entry.follow_id, kind: meta.kind || 'chat', text: meta.text ?? entry.text,
       ...(meta.card_id ? { card_id: meta.card_id } : {}), ...(meta.choice !== undefined ? { choice: meta.choice } : {}),
+      ...(meta.check_done ? { check_done: meta.check_done } : {}),
       ...(meta.answers ? { answers: meta.answers } : {}), ...(meta.offer_candidates ? { offer_candidates: meta.offer_candidates } : {}),
       input_id: entry.id, at: entry.at, state: 'pending', budget: 1, waits: [], receipts: [],
     });
@@ -131,7 +132,7 @@ function publish(thread, target, entry, record, text, { show = publication(threa
     show,
     ref: entry.submit_id,
     // Required here, not at the top: that module requires this one.
-    ...(record ? { body: `id: ${record.id}\nproof: ${record.proof}\n${chatOfferReply(record) ? chatOfferInstruction(record) : ''}\n${POLICY}\n${require('./follow-through-consent.js').CONSENT_POLICY}` } : {}),
+    ...(record ? { body: `id: ${record.id}\nproof: ${record.proof}\n${chatOfferReply(record) ? chatOfferInstruction(record) : ''}\n${record.check_done ? 'This exact Check press authorizes a current in-place fix. If the PR is merged, offer Open a follow-up on a new consent card using this receipt; wait for its affirmative decision and use that decision for the linked follow-up. A stale Check authorizes neither.' : ''}\n${POLICY}\n${require('./follow-through-consent.js').CONSENT_POLICY}` } : {}),
   });
 }
 
