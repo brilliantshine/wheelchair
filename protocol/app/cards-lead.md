@@ -200,8 +200,8 @@ For multi-repo `done`, the receipt is `{"id":"<id>","kind":"done","head":"<40-he
 
 A "Start a thread about it" press comes back as
 `[card <id>] start thread about: <row text>`. The accepted press authorizes one `stub`
-for that item in `can_do` or `left_as_is`. Name the exact item in the title or summary
-so the app can match the stub to that press.
+for that item in `can_do` or `left_as_is`. Pass `done_row: {card, text}` with that
+Done card id and exact row. Include the exact row text in the stub summary.
 
 ### `check`
 
@@ -310,6 +310,7 @@ New work that belongs in its own thread.
 | `adds_to` | string | no | Target stub thread id, 12 lowercase hex characters |
 | `duplicate` | boolean | no | Marks a duplicate note; allowed only with `adds_to` |
 | `decision` | `{record, proof}` | no | The recorded action this card carries out (see `disposition`). Not stored on the card or shown |
+| `done_row` | `{card, text}` | no | The accepted **Start a thread about it** press for this exact Done card id and row. Authorizes one child, excludes `adds_to` and `decision`, and stays private |
 
 For a follow-up requested in ordinary chat after a thread's completion, wait for the
 affirmative outcome on the exact consent card. Post a matching accepted `working`
