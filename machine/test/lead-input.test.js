@@ -1188,3 +1188,110 @@ test('R7-B: lookup before spontaneous pane-loss sweep preserves no_completion_du
     await env.close();
   }
 });
+
+test('historical stopped lead holds settle from receipts before a restarted lead can drain its queue', async t => {
+  for (const outcome of ['no completion', 'missing receipt', 'spooled completion']) {
+    await t.test(outcome, async () => {
+      const root = await makeTemp('lead-input-historical-stop-');
+      const env = await setupService(root);
+      try {
+        const { Hub } = require('../../viewer/app/hub.js');
+        const leadInput = require('../../viewer/app/lead-input.js');
+        const sessions = require('../../viewer/app/sessions.js');
+        const threads = require('../../viewer/app/threads.js');
+        const lead = seedLead(env);
+        const successor = `${lead.name}-2`;
+        const submitId = 'old-message';
+        const turnId = 'old-turn';
+        const receiptPath = `/v1/lead-input/${lead.name}/receipts/${submitId}`;
+        lead.lead_input = {
+          enrolled: true,
+          receipts: outcome === 'missing receipt' ? {} : {
+            [submitId]: {
+              id: submitId, disposition: 'accepted', turn_id: turnId, turn_state: 'ended',
+              session_instance: lead.session_instance, pane_generation: 1, account: lead.account,
+              completion: null, completion_applied: false,
+            },
+          },
+        };
+        const liveReceipt = await api(env, 'GET', receiptPath);
+        assert.equal(liveReceipt.status, 200);
+        assert.equal(liveReceipt.body.no_completion_due, undefined);
+        assert.equal(liveReceipt.body.completion_due, undefined);
+
+        lead.status = 'stopped';
+        env.setLive(new Set([successor]));
+        const hub = new Hub({ stateDir: path.join(root, 'hub') });
+        await hub.state.init();
+        const sent = [];
+        hub.call = async (_machine, endpoint, method, body) => {
+          if (endpoint === `/v1/sessions/${successor}/submit`) {
+            sent.push(body.text);
+            return { ok: true };
+          }
+          const result = await api(env, method, endpoint, body);
+          if (result.status >= 400) throw Object.assign(new Error(result.body.error), { status: result.status });
+          return result.body;
+        };
+        const hold = { submit_id: submitId, turn_id: turnId, ended_awaiting_completion: false };
+        const queue = [
+          { id: 'context', text: '[wc:context restart]', source: 'context', restart_context: true },
+          { id: 'queued', text: 'Carry on with the work.', source: 'user' },
+        ];
+        const id = lead.thread_id;
+        await hub.save({
+          id, machine: 'hub', project: root, active_lead: successor,
+          sessions: [
+            {
+              name: lead.name, role: 'lead', cli: 'claude', live: false, status: 'stopped',
+              ended_at: new Date().toISOString(), turn_ended: false, queue: [],
+              active_completion_hold: hold, active_turns: { [turnId]: hold },
+            },
+            { name: successor, role: 'lead', cli: 'pi', live: true, ready: true, turn_ended: true, queue },
+          ],
+          cards: [], sent: [], queues: { [successor]: queue },
+        });
+        const before = await hub.thread(id);
+        assert.equal(leadInput.hasUnresolvedOtherLead(before, successor), true);
+        assert.match(leadInput.archiveBlockReason(before), /completion is still settling/);
+        assert.match(leadInput.handoffBlockReason(before), /completion is still settling/);
+        await assert.rejects(hub.withThread(id, () => threads.archive(hub, id)), /completion is still settling/);
+
+        if (outcome === 'spooled completion') {
+          const event = { session: lead.name, type: 'turn-ended', receipt_turn_id: turnId, last_assistant_message: 'finished' };
+          await env.instance.spool('events', { ...event, prepared: true });
+          await sessions.retryQueues(hub);
+          const pending = await hub.thread(id);
+          assert.equal(leadInput.hasUnresolvedOtherLead(pending, successor), true);
+          assert.match(leadInput.archiveBlockReason(pending), /completion is still settling/);
+          assert.deepEqual(sent, []);
+          await hub.withThread(id, () => sessions.event(hub, { ...event, thread_id: id }, new Date().toISOString(), { deliver: false }));
+        }
+
+        await sessions.retryQueues(hub);
+        const after = await hub.thread(id);
+        assert.equal(after.sessions[0].active_completion_hold, undefined);
+        assert.equal(after.sessions[0].active_turns, undefined);
+        assert.equal(leadInput.hasUnresolvedOtherLead(after, successor), false);
+        assert.equal(leadInput.handoffBlockReason(after), null);
+        assert.equal(sent.length, 1);
+        assert.match(sent[0], /^\[wc:context restart\]/);
+        assert.deepEqual(after.sessions[1].queue.map(item => item.id), ['queued']);
+        await hub.withThread(id, () => sessions.event(hub, { type: 'turn-ended', session: successor, thread_id: id }, new Date().toISOString()));
+        await sessions.retryQueues(hub);
+        assert.equal(sent.length, 2);
+        assert.match(sent[1], /^Carry on with the work\./);
+        assert.deepEqual((await hub.thread(id)).sessions[1].queue, []);
+        if (outcome === 'no completion') {
+          const saved = JSON.parse(await fs.readFile(path.join(env.state, 'sessions.json'), 'utf8'));
+          assert.equal(saved[lead.name].lead_input.receipts[submitId].no_completion_due, true);
+        }
+        env.setLive(new Set());
+        await hub.withThread(id, () => threads.archive(hub, id));
+        assert.equal((await hub.thread(id)).archived, true);
+      } finally {
+        await env.close();
+      }
+    });
+  }
+});
