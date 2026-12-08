@@ -2,7 +2,7 @@
 slug: long-thread-chat
 date: 2026-12-07
 implemented-by: GPT workers (gpt-6.1-terra Standard and Standard/high) and GPT sub-lead (gpt-6.2-sol)
-verified-by: []
+verified-by: [gpt-6.2-sol]
 ---
 
 # Completion Report — Speed up long threads
@@ -46,13 +46,13 @@ The machine router describes the kept range proof. The viewer router identifies 
 
 ### Actual HTTP body bytes
 
-The same isolated HTTP fixture used 15,233,584 bytes of synthetic kept transcripts across two leads, 197 session records, 642 cards and 345 sent records. Node HTTP counted the body bytes before decoding. The gzip body decompressed to the same compact identity bytes. Separate validators produced matching empty 304s and rejected cross-encoding and legacy-to-compact validators.
+The final independent rerun used 15,233,584 bytes of synthetic kept transcripts across two leads, 197 session records, 642 cards and 345 sent records. Node HTTP counted the body bytes before decoding. The gzip body decompressed to the same compact identity bytes. Separate validators produced matching empty 304s and rejected cross-encoding and legacy-to-compact validators.
 
 | Representation | Body bytes |
 |---|---:|
-| Legacy identity | 3,102,958 |
-| Compact identity | 13,480 |
-| Compact gzip on wire | 3,781 |
+| Legacy identity | 3,102,954 |
+| Compact identity | 13,512 |
+| Compact gzip on wire | 3,792 |
 
 ### Warm work
 
@@ -110,3 +110,28 @@ The independent recheck passed both Check Once Built rows and the previous fixes
 The full run at `5519bef74c1d39226b45ba8e8534f351757ff67a` passed every non-browser suite. The browser suite exposed a popup test that populated only the bare chat response and a package test that counted legitimate sidebar refreshes as package requests. The popup fixture now seeds a real synthetic source link and notice, and reveals it through older history in the compact thread page. The package fixture attributes list requests to the thread page. Their full isolated specs passed 70 and 13 tests respectively. The integrated focused retry passed all three cases that failed the full run. See `REMEDIATION-4.md` for the failure record and exact retry commands.
 
 The independent wire recheck on the same synthetic fixture measured 3,102,954 bytes legacy identity, 13,512 bytes compact identity and 3,795 bytes compact gzip. The compressed response decoded byte-for-byte to the compact identity response, and each representation returned its own matching 304. Warm Claude transferred and parsed 300 suffix bytes after a 17,197,226-byte cold load. Warm Codex used 380 suffix bytes after a 20,488,500-byte cold load. The spill was read once across cold and warm loads, with zero warm rereads. The 503-send, 701-row check used 300 candidate checks and 2,394 placement steps. All transcripts used for this work were synthetic.
+
+### Attempt 5
+
+Independent GPT verification at `9084c5fb6c36b6d5d402bb53f27351dcf49336e4` passed. The different-provider lane was unavailable, so the hub placed the verifier on GPT. The 83-test popup and package rerun passed. The verifier separately confirmed that the full-page notice appeared once and its link opened the source, and that the package request counter detected traffic on a coordinator page while remaining at zero through two ordinary thread polls. The prescribed browser, API and machine commands passed 93, 87 and 178 tests, respectively. The supplemental Node run passed 13 tests and the independent browser probes passed eight.
+
+The delayed response contained 50 pre-import rows before release. Chromium and Firefox kept the new row and pending message and excluded the released pre-import rows. In both browsers, the inserted row appeared exactly once between the two former page boundaries. All 100 original loaded rows remained in order and the scroll anchor stayed within 3 pixels.
+
+The independent HTTP rerun produced the body sizes shown above on the same synthetic fixture, verified decoded equality and matching empty 304s, and reproduced the warm Claude and Codex byte counts. The 503-send fixture recorded zero warm spill rereads, 300 receipt candidate checks and 2,394 placement steps.
+
+## Full repository run
+
+Every suite passed on hearth. The browser suite finished with 2,824 passes and 47 skips, the viewer Node suite with 1,955 passes, and the machine suite with 1,395 passes and two skips.
+
+```text
+commit 9084c5fb6c36b6d5d402bb53f27351dcf49336e4
+suite viewer-browser exit 0 seconds 1206
+suite viewer-node exit 0 seconds 388
+suite machine exit 0 seconds 720
+suite test-support exit 0 seconds 78
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 14
+suite install exit 0 seconds 36
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 34
+```
