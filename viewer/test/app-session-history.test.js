@@ -133,3 +133,15 @@ test('credential decline sorts after an earlier message', async t => {
   assert.deepEqual(items.map(item => item.id), ['before', 'card:credential']);
   assert.equal(items[1].at, card.answered_at);
 });
+
+test('credential retraction sorts at its retraction time', async t => {
+  const record = thread();
+  const card = { id: 'credential', kind: 'private_secret', created_at: at(1) };
+  record.cards.push(card);
+  record.private_secret_admissions = { a: { card_id: card.id, state: 'waiting' } };
+  mockChat(t, [message('before', 'new', 'human', 2)]);
+  require('../app/private-secrets.js').markCancelIntentLocked({}, record, card, { retract: true, by: 'new' });
+  const items = (await threadHistory({}, record)).items;
+  assert.deepEqual(items.map(item => item.id), ['before', 'card:credential']);
+  assert.equal(items[1].at, card.retracted_at);
+});

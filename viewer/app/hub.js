@@ -359,6 +359,11 @@ class Hub {
   }
   retryQueues() { return sessions.retryQueues(this); }
   async acceptCard(payload) {
+    if (payload?.kind !== 'lesson') {
+      const thread = await this.state.thread(payload.thread_id);
+      const session = this.session(thread, payload.session);
+      if (require('./succession.js').gateClosed(session)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
+    }
     if (payload?.kind === 'private_secret') {
       return require('./private-secrets.js').acceptCard(this, payload);
     }

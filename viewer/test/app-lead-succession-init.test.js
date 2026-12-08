@@ -428,3 +428,33 @@ test('gated lead cannot post messages or start helpers until initialization open
   const started = await sessions.sessionRequest(f.hub, start);
   assert.equal(started.session.role, 'reviewer');
 });
+
+for (const recovery of [false, true]) test(`gated ${recovery ? 'recovery ' : ''}lead refuses card side effects and stop while reads remain available`, async t => {
+  const f = await fixture(t);
+  let name = successor;
+  if (recovery) {
+    await f.complete(successor, { interrupted: true });
+    await f.click(notice(await f.saved()));
+    const op = await f.waitLaunch(); await f.ready(op); name = op.name;
+    const saved = await f.saved();
+    const [agent] = require('../app/agents.js').buildAgents([saved]);
+    assert.equal(agent.succession.find(position => position.session.name === name).session.has_brief, true);
+    const url = new URL(`http://localhost/wheelchair/api/sessions/${name}/brief`);
+    const request = Object.assign(Readable.from([]), { method: 'GET', url: url.pathname, headers: {} });
+    let body;
+    const response = { setHeader() {}, writeHead(status) { this.status = status; }, end(data) { body = JSON.parse(data); } };
+    await handle(f.hub, request, response, url);
+    assert.equal(response.status, 200); assert.match(body.brief, /^\[wc:init\]/);
+  }
+  let admitted = 0, ci = 0, checked = 0;
+  t.mock.method(require('../app/private-secrets.js'), 'acceptCard', async () => { admitted++; });
+  t.mock.method(require('../app/settings.js'), 'recordProjectCiSeen', async () => { ci++; });
+  t.mock.method(require('../app/pr-gate.js'), 'checkPr', async () => { checked++; return { ok: false, has_checks: true }; });
+  for (const card of [{ kind: 'private_secret' }, { kind: 'done', pr_url: 'https://github.com/a/b/pull/1', summary: 'done' }]) {
+    await assert.rejects(f.hub.acceptCard({ thread_id: threadId, session: name, ...card }), e => e.status === 409 && /initialization is still gated/.test(e.message));
+  }
+  assert.equal(admitted, 0); assert.equal(checked, 0); assert.equal(ci, 0);
+  const saved = await f.saved(); assert.equal(Object.keys(saved.private_secret_admissions || {}).length, 0);
+  await assert.rejects(sessions.sessionRequest(f.hub, { calling_session: name, action: 'stop', name: original }), e => e.status === 409 && /initialization is still gated/.test(e.message));
+  for (const action of ['list', 'leads', 'history']) assert.ok(await sessions.sessionRequest(f.hub, { calling_session: name, action }));
+});
