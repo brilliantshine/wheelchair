@@ -183,6 +183,43 @@ function doneRowPress(thread, done, text) {
   return { card: done.id, text, legacy: true };
 }
 
+// A build result is the sub-lead's saved verified-build claim. Bind the exact
+// transferred commits to it, and require the approval notice to have reached
+// the lead before that lead started the sub-lead.
+function buildHandoff(thread, session, stub) {
+  const binding = stub.build_handoff;
+  const cards = thread.cards || [];
+  const approval = cards.find(c => c.id === binding.approval && c.kind === 'approval'
+    && c.answered === true && c.answered_action === 'start-building' && !c.answered_by && !c.retracted_at && !c.replaced);
+  const result = cards.find(c => c.id === binding.result && c.kind === 'result' && c.task === 'build' && c.outcome === 'done');
+  const builder = result && (thread.sessions || []).find(s => s.name === result.session && s.role === 'sub-lead');
+  const starter = builder && (thread.sessions || []).find(s => s.name === builder.started_by && s.role === 'lead');
+  const notice = approval && starter && (thread.sent || []).find(item => item.to === starter.name && item.source === 'card'
+    && item.text?.endsWith(`[card ${approval.id}] start building`));
+  const noticeAt = Date.parse(notice?.at), startAt = Date.parse(builder?.created_at), resultAt = Date.parse(result?.created_at || result?.at);
+  if (!approval || !result || !builder || !starter || !notice || !Number.isFinite(noticeAt) || !Number.isFinite(startAt)
+    || !Number.isFinite(resultAt) || noticeAt > startAt || startAt > resultAt || cards.indexOf(approval) >= cards.indexOf(result)
+    || currentDone(thread) || thread.imported?.stage === 'done'
+    || thread.sessions.findLast(s => s.live && s.role === 'lead') !== session
+    || (thread._build_handoffs || []).some(item => item.approval === approval.id || item.result === result.id)) return false;
+  // Do not attach an old approval to a build started under a newer accepted one.
+  if (cards.some(c => c.kind === 'approval' && c.id !== approval.id && c.answered === true && c.answered_action === 'start-building'
+    && (thread.sent || []).some(item => item.to === starter.name && item.source === 'card'
+      && item.text?.endsWith(`[card ${c.id}] start building`) && Date.parse(item.at) > noticeAt && Date.parse(item.at) <= startAt))) return false;
+  const sha = value => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value);
+  let expected;
+  if (require('./multi-repo.js').isMultiRepoThread(thread)) {
+    const members = new Set(thread.multi_repo.repos.map(repo => repo.alias));
+    const aliases = result.commits && Object.keys(result.commits).sort();
+    if (result.commit !== undefined || !aliases?.length || !aliases.every(alias => members.has(alias) && sha(result.commits[alias]))) return false;
+    expected = aliases.map(alias => `${alias}:${result.commits[alias]}`).sort();
+  } else {
+    if (result.commits !== undefined || !sha(result.commit)) return false;
+    expected = [result.commit];
+  }
+  return Array.isArray(stub.commits) && JSON.stringify([...stub.commits].sort()) === JSON.stringify(expected);
+}
+
 async function artifactFallback(plan, name, ext) {
   try { await fs.stat(path.join(plan, 'graphs', `${name}${ext}`)); return false; }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -422,7 +459,15 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
       checked.peerTitle = peers.threadName(target);
     }
 
-    if (checked.card.kind === 'stub' && !linkWorkflow && require('./follow-through.js').eligible(thread, session)) {
+    let handoff = null;
+    if (checked.card.kind === 'stub' && checked.card.build_handoff) {
+      if (!require('./follow-through.js').eligible(thread, session) || !buildHandoff(thread, session, checked.card)) {
+        throw appError(422, 'that build handoff has no unused matching build evidence');
+      }
+      handoff = checked.card.build_handoff;
+      delete checked.card.build_handoff;
+    }
+    if (checked.card.kind === 'stub' && !linkWorkflow && !handoff && require('./follow-through.js').eligible(thread, session)) {
       const stub = checked.card;
       const row = stub.done_row;
       let press = null;
@@ -453,36 +498,17 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
         const done = currentDone(thread);
         const deferred = deferredForStub(thread, done, stub);
         const slug = deferred && (thread.slug || await require('./views.js').discoverSlug(thread, hub).catch(() => null));
-        // A real Start building approval predating no later tracked chat keeps the
-        // existing build handoff path. An old approval cannot authorize new chat.
-        const approval = [...thread.cards].reverse().find(card => card.kind === 'approval'
-          && card.answered === true && card.answered_action === 'start-building' && !card.answered_by && !card.retracted_at && !card.replaced);
-        const matchesNotice = item => item.source === 'card'
-          && item.text?.endsWith(`[card ${approval.id}] start building`);
         const sent = thread.sent || [];
-        const noticeIndex = approval ? sent.findIndex(matchesNotice) : -1;
         const queued = Object.values(thread.queues || {}).flat();
-        const queuedNotice = approval && queued.find(matchesNotice);
-        const approvalAt = queuedNotice?.at || (noticeIndex >= 0 && sent[noticeIndex].at) || approval?.created_at;
         const tracked = thread.follow_through || [];
-        const chat = tracked.some(record => {
-          if (record.kind !== 'chat') return false;
-          const chatIndex = sent.findIndex(item => item.queue_id === record.input_id);
-          if (!queuedNotice && noticeIndex >= 0 && chatIndex >= 0) return chatIndex > noticeIndex;
-          return !approvalAt || !record.at || record.at >= approvalAt;
-        }) || sent.some((item, index) => {
+        const chat = tracked.some(record => record.kind === 'chat') || sent.some(item => {
           if (item.source !== 'user' || item.restart_context || item.auto_group) return false;
           const record = tracked.find(r => r.input_id && r.input_id === item.queue_id);
-          if (record && record.kind !== 'chat') return false;
-          if (!queuedNotice && noticeIndex >= 0) return index > noticeIndex;
-          return !approvalAt || !item.at || item.at >= approvalAt;
+          return !record || record.kind === 'chat';
         }) || queued.some(item => {
           if (item.source !== 'user' || item.restart_context || item.auto_group || item.follow?.kind === 'first') return false;
           const record = tracked.find(r => r.input_id && r.input_id === item.id);
-          if (record && record.kind !== 'chat') return false;
-          // Delivery time cannot prove when a still-queued message was typed.
-          if (!queuedNotice && noticeIndex >= 0) return true;
-          return !approvalAt || !item.at || item.at >= approvalAt;
+          return !record || record.kind === 'chat';
         });
         if ((done || thread.imported?.stage === 'done' || chat) && !ownsDeferredStub(thread, done, stub, deferred, slug)) {
           throw appError(422, 'a follow-up needs the linked affirmative decision for this request');
@@ -580,6 +606,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
     if (card.kind === 'stub' && !card.adds_to) {
       const child = await hub.createStub(thread, card);
       card.thread_id = child.id;
+      if (handoff) (thread._build_handoffs ||= []).push({ ...handoff, card: card.id });
     }
     if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
     // The card, queue and durable delivery id commit together. Delivery happens afterwards:

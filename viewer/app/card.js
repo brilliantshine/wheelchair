@@ -225,6 +225,7 @@ const fields = {
   stub: {
     decision,
     done_row: (value) => value === undefined || (object(value) && Object.keys(value).length === 2 && text(value.card) && text(value.text)),
+    build_handoff: (value) => value === undefined || (object(value) && Object.keys(value).length === 2 && text(value.approval) && text(value.result)),
     title: text,
     summary: text,
     depends_on_parent: (value) => typeof value === 'boolean',
@@ -296,6 +297,7 @@ function validate(kind, card, role, options = {}) {
   if (['artifact', 'diagram'].includes(kind) && (card.format === 'mockup' ? !dimension(card.width) || !dimension(card.height) : card.width !== undefined || card.height !== undefined)) return { ok: false, reason: 'width and height are required only for mockup diagrams' };
   if (kind === 'stub' && card.group !== undefined && card.adds_to !== undefined) return { ok: false, reason: 'group cannot be used with adds_to' };
   if (kind === 'stub' && card.duplicate !== undefined && card.adds_to === undefined) return { ok: false, reason: 'duplicate requires adds_to' };
+  if (kind === 'stub' && card.build_handoff && (!card.depends_on_parent || card.adds_to !== undefined || card.decision !== undefined || card.done_row !== undefined)) return { ok: false, reason: 'build_handoff requires its own dependent child' };
   if (kind === 'stub' && card.adds_to !== undefined && (card.depends_on_parent || card.commits !== undefined)) return { ok: false, reason: "an addition can't depend on this thread's unmerged work; post your own stub" };
   if (kind === 'lesson' && ((card.action !== 'remove' && card.text === undefined) || (card.action !== 'add' && card.lesson === undefined) || (card.action === 'add' && card.lesson !== undefined) || (card.action === 'remove' && (card.text !== undefined || card.only_ai !== undefined || card.only_project !== undefined)))) return { ok: false, reason: 'invalid fields for lesson action' };
   if (kind === 'question' && !card.options.some((option) => option.id === card.leaning)) {
