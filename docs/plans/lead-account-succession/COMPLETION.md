@@ -353,3 +353,38 @@ Verification attempt 3 checked `e878f73c9` on a GPT verifier. The hub placed it 
   - Machine plan-files and service: 185/185.
   - Routing, succession and related suites on the R3a branch: 239/239.
   - app-agents 20/20 and app-views.spec 172 passed, 28 skipped, on the R3b branch.
+
+### Remediation 4 (after verification attempt 4, 2026-12-07)
+
+Verification attempt 4 checked `4a30ebe0b` on a GPT verifier (the same placement fallback as attempt 3, kept under the lead's ruling). It failed with 8 gaps (`REMEDIATION-4.md`). CW1, CW2 and every Spec command passed. No rare paths were accepted.
+
+- **Gap 1, work from a gated lead:** while a lead's initialization gate is closed, the hub refuses every card kind except `lesson`.
+  - `private_secret` cards are checked before admission (`viewer/app/hub.js`) and again under the credential lock (`viewer/app/private-secrets.js`); `done` cards are checked before the PR checks; every other kind is refused inside the locked card write (`viewer/app/cards.js`).
+  - The `start` and `stop` session actions are refused too (`viewer/app/sessions.js`).
+  - Tests are in `viewer/test/app-lead-succession-init.test.js`.
+  - Not gated: `wc.js git` writes go straight to the machine service, so they stay ungated during initialization (see residual risks).
+- **Gap 2, recipient picks:**
+  - Credential outcomes (`private-secrets.js`), asides, upload admission and the session `list` lead entry never pick a candidate or a failed candidate.
+  - The sudo and command outcome fallbacks exclude failed candidates.
+  - A credential outcome queued during preparation makes the predecessor's delivery unsettled, so the attempt aborts. The outcome is then delivered once, before later user messages, and succession retries on the next deliverable turn. This is tested through the real readiness and startup-abort flows in `viewer/test/app-lead-succession-routing.test.js`.
+- **Gap 3, credential decline time:** the decline sets `answered_at`, and a retraction sorts at `retracted_at`. Tested in `viewer/test/app-session-history.test.js`.
+- **Gap 7, Read its brief:** promoted and gated recovery leads store their initialization context as their brief (`viewer/app/succession.js`), so the Agents panel offers Read its brief.
+- **Gap 4, superseded lead's panel:** the details panel of a superseded lead shows the account name saved at handoff (`viewer/pages/agents.js`).
+- **Gap 8, phone connector:** the line from the current lead now reaches the child rail.
+- **Gap 5, child rows:** applying the lead's option B, collisions are resolved across all displayed positions, left to right, including finished children.
+  - A colliding later subtree moves below the content it intersects, 8 px clear, or 28 px when its connector has to detour around blocking cards.
+  - `viewer/test/app-views.spec.js` checks the dense two-handoff fixture for pairwise non-intersection, hit testing after scrolling into view, and connector clearance. It keeps the standard fixture's 1280 × 800 bounds check with its limit unchanged.
+- **Gap 6, deviation from the desktop mockup (recorded at the lead's decision):**
+  - The mockup puts Mapper, Sub-lead and Reviewer on one row, with the workers in the same columns as Sub-lead and Reviewer.
+  - The build keeps the existing centred tree layout. When the current lead's child row would overlap an earlier lead's children, it moves down, and the workers sit centred under their Sub-lead.
+  - Every card is fully visible, readable and clickable, and ownership connectors are drawn to each parent.
+  - Screenshots: `reports/R4b-desktop-standard.png` (against `artifacts/mockup-agents-desktop-v2.html`), `reports/R4b-desktop-dense.png` (the two-handoff fixture) and `reports/R4b-phone.png` (against `artifacts/mockup-agents-phone-v2.html`).
+- **Built by:**
+  - R4a: gpt-6.1-terra at Standard, then Standard xhigh, then gpt-6.2-sol at Heavy, after two attempts hit their guardrails.
+  - R4b: gpt-6.1-terra at Standard, then Standard xhigh, then gpt-6.2-sol at Heavy.
+- **Validation:**
+  - R4a branch, re-run by the sub-lead: app-post-verify passed twice with no failures; the succession, history, chat, lead-messages, private, aside and agents suites passed 226/226; the worker's whole viewer run passed 2048/2048.
+  - R4b branch, re-run by the sub-lead: app-agents passed 20/20; app-views.spec gave 174 passed and 30 skipped.
+- **R4c (an intermittent test failure found in the integrated suite):** the second-handoff test aborted once with `candidate no longer ready`. The cause was the fake machine's launch reply overwriting the pane's `ready` status, a harness race (`viewer/test/app-lead-succession.test.js`). It passes 20/20 runs alone. Separately, `resolveCard` and `retractCard` now take one timestamp (`viewer/app/cards.js`).
+- **Integrated validation at this commit:** the whole viewer Node suite passed 2048/2048 twice and 2047/2048 once. The one failure was the unchanged `app-codex-missed-turn-end.test.js` older-Hub permission test (409), which passed 5/5 alone.
+- **Residual risk:** `wc.js git` writes go straight to the machine service, so the hub's initialization gate cannot refuse them while a lead is on its setup turn. A gated lead is instructed not to write, and session start/stop and every card side effect are refused.
