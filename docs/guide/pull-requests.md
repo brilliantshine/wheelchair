@@ -6,7 +6,7 @@ A pull request proposes the thread's changes for merging into the project. The d
 
 A thread normally makes one pull request; in a multi-repository project it makes one per changed repository and none for untouched repositories. The lead, the agent running the thread and talking to you, waits until GitHub reports the pull request ready to merge before posting done. The lead considers a blocked pull request ready if no check has failed or is pending, even if a review is still needed. Its readiness wait has a 30-minute window; the lead never merges the pull request. When no checks have appeared, each project’s **PR checks wait** setting controls the extra wait: **Auto** waits five minutes if the repository has files in `.github/workflows` or CI was previously seen on it. On the Projects page you can choose **Wait 5 min** or **No wait** instead.
 
-Source: `protocol/app/lead.md:790`, `protocol/app/lead.md:792`, `protocol/app/lead.md:1030`, `protocol/app/lead.md:1034`, `protocol/app/lead.md:1052`, `protocol/app/lead.md:1067`, `protocol/app/lead.md:1071`, `protocol/app/lead.md:1072`, `viewer/pages/projects.html:134-136`
+Source: `protocol/app/lead.md:790`, `protocol/app/lead.md:792`, `protocol/app/lead.md:1032`, `protocol/app/lead.md:1036`, `protocol/app/lead.md:1054`, `protocol/app/lead.md:1069`, `protocol/app/lead.md:1073`, `protocol/app/lead.md:1074`, `viewer/pages/projects.html:134-136`
 
 ### How do I turn on automatic merging?
 
@@ -54,4 +54,4 @@ If an in-place fix misses the merge, the lead saves the fix's commits and offers
 With several repositories, the lead checks which affected pull requests are open, merged
 or closed. See [stubs](stubs.md).
 
-Source: `protocol/app/lead.md:811-819`, `protocol/app/lead.md:823-830`, `protocol/app/lead.md:1096-1104`
+Source: `protocol/app/lead.md:811-819`, `protocol/app/lead.md:823-830`, `protocol/app/lead.md:1098-1106`

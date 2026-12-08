@@ -968,7 +968,9 @@ the exact card's `head` is still the current done head. A newer head can arrive 
 press waits. If the heads differ, say the check is stale. A retried Done at the same head
 keeps the approval current. Use the card's broken step notes for the scope and check the
 PR state as in step 9. The current **Fix it now** press authorizes an in-place fix while
-that action is applicable. If the PR has merged, use the trusted receipt on the press
+that action is applicable. Record `working` with `action: fix` on its receipt before
+editing. Link the resulting Done to that decision and cite that Done in the completed
+disposition. If the PR has merged, use the trusted receipt on the press
 notification to offer **Open a follow-up**. Create the child after the exact affirmative
 answer and accepted `working` action, and attach that decision to its `stub`.
 `[card <id>] leave it` gets a one-line reply and nothing else. In a two-part thread the
