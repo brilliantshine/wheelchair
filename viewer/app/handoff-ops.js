@@ -23,12 +23,13 @@ async function checked(hub, thread, action, fields) {
   if (result.result === 'failed') throw new Error(result.error || `Couldn't ${action}`);
   return result;
 }
-async function preclaim(hub, thread, parent) {
+async function preclaim(hub, thread, parent, seen = {}) {
   if (require('./live-restart.js').isPending(thread)) throw new Error('A lead restart is in progress');
   const deliveryBlock = require('./lead-input.js').handoffBlockReason(thread);
   if (deliveryBlock) throw new Error(deliveryBlock);
   const branch = `wc/${thread.id}`;
   const inspect = await checked(hub, thread, 'inspect', { branch, head: parent, ...(thread.slug ? { slug: thread.slug } : {}), ...(thread.worktree ? { worktree: thread.worktree } : {}) });
+  seen.local_head = /^[0-9a-f]{40}$/.test(inspect.local_head || '') ? inspect.local_head : null;
   if (inspect.worktree_exists) {
     const status = await checked(hub, thread, 'status', { worktree: thread.worktree, ...(thread.slug ? { slug: thread.slug } : {}) });
     if (status.branch !== branch) throw new Error("The thread here isn't on its branch");
@@ -41,8 +42,8 @@ async function preclaim(hub, thread, parent) {
   }
   return inspect.repository || null;
 }
-async function firstPreclaim(hub, thread, parent) {
-  try { return await preclaim(hub, thread, parent); }
+async function firstPreclaim(hub, thread, parent, seen) {
+  try { return await preclaim(hub, thread, parent, seen); }
   catch (error) { throw appError(409, error.message); }
 }
 async function abandon(hub, thread) {
@@ -199,10 +200,12 @@ async function createLocked(hub, { file, machine, project, lessons }) {
 }
 async function advanceLocked(hub, thread, file, { lessons, targetProject } = {}) {
   if (file.gallery) require('./gallery.js').mergeIncoming(structuredClone(thread), file.gallery);
-  await firstPreclaim(hub, thread, file.head);
+  const seen = {};
+  await firstPreclaim(hub, thread, file.head, seen);
   if (lessons) await require('./settings.js').mergeIncoming(hub, lessons, { source: 'handoff', targetProject });
   thread.handoff_op = operation('advance', file.head, file);
-  thread.handoff_op.pre_advance_sha = thread.checkout_sha || null;
+  // The machine's inspected local head, before the checkout moves; the recorded checkout is the fallback.
+  thread.handoff_op.pre_advance_sha = seen.local_head || thread.checkout_sha || null;
   await hub.save(thread);
   return runLocked(hub, thread, false, true);
 }
