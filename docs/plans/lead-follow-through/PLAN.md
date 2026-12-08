@@ -874,10 +874,12 @@ Intent review reported no findings.
 | R16 | tricky: Preserve existing approved after-Done handoffs and exact completion evidence | cold slug, Done row, completion evidence and HTTP tests | Standard / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-24 | follow-through, hub, restart, package and protocol fixture gates | done |
 | R17 | Align the role and guide with changed after-Done actions | role, card contract, guide and validation | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | machine-composed role, guide references and targeted checks | done |
 | R18 | tricky: Gate pre-Done chat handoffs and preserve legacy Done-row replay | stub effects, add-to and legacy child identity | Standard / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-25 | pre-Done refusal or exact action, authorized build, legacy migration and viewer suites | in_progress |
-| R19 | tricky: Preserve exact current Check presses | check press tracking, consent evidence and stale checks | Standard / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-26 | merged and open PR, separate follow-up approval and stale check HTTP fixtures | in_progress |
+| R19 | tricky: Preserve exact current Check presses | check press tracking, consent evidence and stale checks | Standard xhigh / GPT | pending retry dispatch | merged and open PR, separate follow-up approval and stale check HTTP fixtures | pending |
 | R20 | Align composed role and saved-idea validation | lead/card contracts, guide, restart fixture and integration | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | saved-idea, role, targeted and verification gates | in_progress |
 
 ## Log
+
+- 2026-12-07 — R19 GPT Standard worker stopped at its gate limit after a fake OPEN PR failed its initial Done fixture. Its partial `d452f8b75` is carried forward without acceptance. The Standard xhigh retry must complete linked Done, per-PR heads, stale linked effect validation and real HTTP coverage.
 
 - 2026-12-07 — Attempt 8 verified the latest after-Done repairs and reported pre-Done chat effects, replay of an old Done-row child, merged-PR Check press compatibility, the Done-row overlap instruction and the old saved-idea restart assertion. The lead confirmed exact approved behavior for each in REMEDIATION-8.md.
 
