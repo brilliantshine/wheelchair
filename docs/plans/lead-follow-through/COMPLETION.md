@@ -428,3 +428,9 @@ suite secret-helper exit 0 seconds 34
 ```
 
 All nine suites exited 0. The full run recorded 2,119 viewer Node passes, 2,796 browser passes and 1,401 machine passes. The runner reported 47 browser skips and two machine skips.
+
+### Verification after merging long-thread chat
+
+Independent verification passed on `3844926d37c54308fe63589e959543be2a813101`. A tracked append fetched 227 new bytes, and a delayed full read could not restore an older transcript generation. The verifier also checked private turns and durable history in the combined chat implementation, plus C1–C3.
+
+The full repository run on that commit passed eight suites. Chromium and Firefox each reported the same three existing `app-accounts.spec.js` failures at lines 747, 755, and 762. The fixtures expect a digit after `about`, and a refill past local midnight includes a weekday before the time. All six failures reproduced on the comparison commit `ae70e4aae9abf3e01c05e15f343a8bb08b30635b`. The browser run recorded 2,819 passes and 47 skips. There were no branch-only failures.
