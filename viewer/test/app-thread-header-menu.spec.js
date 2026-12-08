@@ -387,6 +387,11 @@ async function expectOnSecondLine(page, locator) {
   expect(box.y).toBeGreaterThanOrEqual(h1.y + h1.height - 1);
   expect(box.y + box.height).toBeLessThanOrEqual(block.y + block.height + 1);
 }
+// State badges come ahead of the details on the second line.
+async function expectBeforeMeta(page, badge) {
+  const [box, meta] = await Promise.all([badge.boundingBox(), page.locator('#head .meta').boundingBox()]);
+  expect(box.x + box.width).toBeLessThanOrEqual(meta.x + 1);
+}
 const measureHead = page => page.evaluate(() => ({
   head: document.querySelector('#head').offsetHeight,
   headVar: getComputedStyle(document.documentElement).getPropertyValue('--head-h'),
@@ -738,6 +743,7 @@ test('wide stub and archived badges sit on the second line and the menu follows 
   await openWide(page, made.id);
   const block = page.locator('#head .title-block');
   await expectOnSecondLine(page, block.getByText('stub', { exact: true }));
+  await expectBeforeMeta(page, block.getByText('stub', { exact: true }));
   await openMenu(page);
   await expect(inMenu(page).terminal).toHaveCount(0);
   await inMenu(page).archive.click();
@@ -746,6 +752,7 @@ test('wide stub and archived badges sit on the second line and the menu follows 
   await ctx.patch(made.id, t => { t.archived = true; });
   await expect(block.getByText('archived', { exact: true })).toBeVisible({ timeout: 10000 });
   await expectOnSecondLine(page, block.getByText('archived', { exact: true }));
+  await expectBeforeMeta(page, block.getByText('archived', { exact: true }));
   await expect(inMenu(page).pr).toBeVisible();
   await expect(inMenu(page).verification).toBeDisabled();
   await expect(inMenu(page).agents).toBeVisible();
