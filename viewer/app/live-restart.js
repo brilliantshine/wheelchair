@@ -226,7 +226,7 @@ async function findMachineLiveLead(hub, machineName, threadId, leadName, status)
 
 function latestRootLead(thread) {
   return [...(thread.sessions || [])]
-    .filter((s) => s.role === 'lead')
+    .filter((s) => s.role === 'lead' && !s.succession_candidate && !s.succession_failed)
     .reverse()
     .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0] || null;
 }
