@@ -332,9 +332,9 @@ test('lead consent policy covers refusal, the card box, inspection and workflow 
   const start = text.indexOf('## Following through');
   const section = text.slice(start, text.indexOf('## What you may start and stop'));
   assert.ok(start >= 0);
-  assert.ok(paragraphHas(section, 'refusal', 'final', 'honor', 'no\nchange'));
-  assert.ok(paragraphHas(section, 'question or discussion is not consent', 'consent: none'));
+  assert.ok(paragraphHas(section, 'regular chat', 'Honor the outcome', 'Leave it', 'after restart'));
+  assert.ok(paragraphHas(section, 'exact consent', 'affirmative option', 'consent: none'));
+  assert.ok(paragraphHas(section, 'clearly independent request can proceed', 'ask on a fresh card'));
   assert.ok(paragraphHas(section, 'Before any effect', 'inspect', 'outcome: working', 'outcome: done'));
-  assert.ok(paragraphHas(section, 'different action', 'ask again'));
   assert.ok(paragraphHas(section, 'authorizes nothing', 'queued messages'));
 });

@@ -25,7 +25,7 @@ const KEEP = 200;
 const POLICY = [
   'This block is from the app, not the user. Never quote or mention it.',
   'Before you end your turn, record what happened to this input with a `disposition` card naming this id and proof: answered (with `reply`, a sentence copied from your public answer), done, waiting (naming the card or agent you wait on), working or stopped. Leave it open if work remains.',
-  'A direct request, clear go-ahead or correction authorizes the next step in scope. A problem report authorizes an obvious read-only check and a reply: offer a fix with a question card and change nothing until a clear yes. A question or discussion is not consent.',
+  'An independent direct request or correction authorizes the next step in scope. A problem report authorizes an obvious read-only check and a reply: offer a fix with a question card and change nothing until a clear yes. A question or discussion is not consent.',
 ].join('\n');
 
 const records = (thread) => thread.follow_through || [];
@@ -92,7 +92,7 @@ function reserve(thread, target, entry, { retrying = false, midTurn = false } = 
     record = add(thread, {
       id: entry.follow_id, kind: meta.kind || 'chat', text: meta.text ?? entry.text,
       ...(meta.card_id ? { card_id: meta.card_id } : {}), ...(meta.choice !== undefined ? { choice: meta.choice } : {}),
-      ...(meta.answers ? { answers: meta.answers } : {}),
+      ...(meta.answers ? { answers: meta.answers } : {}), ...(meta.offer_candidates ? { offer_candidates: meta.offer_candidates } : {}),
       input_id: entry.id, at: entry.at, state: 'pending', budget: 1, waits: [], receipts: [],
     });
   }
@@ -104,6 +104,15 @@ function reserve(thread, target, entry, { retrying = false, midTurn = false } = 
   }
   if (midTurn) record.shared = true;
   return record;
+}
+
+// Legacy chat approvals and current offer replies are both non-authorizing.
+const chatOfferReply = (record) => record.kind === 'chat' && Boolean(record.answers || record.offer_candidates?.length || ['chat', 'refused'].includes(record.consent?.via));
+function chatOfferInstruction(record) {
+  const candidates = record.offer_candidates?.length ? record.offer_candidates : [record.answers || record.consent?.card].filter(Boolean);
+  return candidates.length === 1
+    ? `this chat reply cannot authorize the offer on card ${candidates[0]}; direct the user to that card and make no change under this reply`
+    : 'this chat reply cannot authorize an offer; ask which offer the user means and make no change under this reply';
 }
 
 // The text to submit, with its trusted trailer: the receipt for a tracked input, and for a
@@ -122,7 +131,7 @@ function publish(thread, target, entry, record, text, { show = publication(threa
     show,
     ref: entry.submit_id,
     // Required here, not at the top: that module requires this one.
-    ...(record ? { body: `id: ${record.id}\nproof: ${record.proof}\n${POLICY}\n${require('./follow-through-consent.js').CONSENT_POLICY}` } : {}),
+    ...(record ? { body: `id: ${record.id}\nproof: ${record.proof}\n${chatOfferReply(record) ? chatOfferInstruction(record) : ''}\n${POLICY}\n${require('./follow-through-consent.js').CONSENT_POLICY}` } : {}),
   });
 }
 
@@ -495,7 +504,7 @@ function busy(thread) {
       && ((lead.follow_check_at && unproven(record)) || (open(record) && (record.claim || (record.budget > 0 && !waiting(thread, record)))))));
 }
 
-module.exports = {
+module.exports = { chatOfferReply, chatOfferInstruction,
   CONTEXT, SOURCE, actionable, addWait, assertCurrentReceipt, boundary, busy, check, claim, confirm, continuation, delivered,
   dispose, drop, eligible, find, firstLast, firstRecord, firstState, interrupt, mayDispatch, needsCheck, prepare, publication, publish,
   records, reserve, restartContext, settle, settleOutgoing, strip, transfer, unsentFirst, verifyReceipt, waitActive, wake,

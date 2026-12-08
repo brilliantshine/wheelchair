@@ -236,7 +236,7 @@ const fields = {
   command: sudoFields,
   private_secret: privateSecretFields,
   title: { title: text },
-  resolve: { card: text, note: text, record: optionalText, proof: optionalText, choice: optionalText },
+  resolve: { card: text, note: text },
   disposition: {
     id: text,
     proof: optionalText,
@@ -308,9 +308,6 @@ function validate(kind, card, role, options = {}) {
     if (!values.includes('none') || values.every((action) => action === 'none')) return { ok: false, reason: 'consent needs an offered action and a none option' };
   }
   if (kind === 'question' && card.consent && card.decision) return { ok: false, reason: 'a consent card cannot carry out a decision; post them separately' };
-  if (kind === 'resolve' && new Set([card.record, card.choice, card.proof].map((value) => value === undefined)).size > 1) {
-    return { ok: false, reason: 'record, proof and choice go together' };
-  }
   if (kind === 'disposition' && ((card.outcome === 'answered' && !card.reply) || (card.outcome === 'waiting' && Boolean(card.card) === Boolean(card.agent)))) {
     return { ok: false, reason: card.outcome === 'answered' ? 'answered needs reply, copied from your public answer' : 'waiting needs exactly one of card or agent' };
   }
