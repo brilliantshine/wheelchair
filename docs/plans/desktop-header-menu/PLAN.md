@@ -140,9 +140,9 @@ npm --prefix viewer test -- test/protocol-rules.test.js
 
 ### Round 1 — 2026-12-08
 
-**Lanes:** pending.
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** Spec as committed in the round-1 reservation commit. **State:** reserved.
+**Input:** `2dfca60d7`. **State:** reserved.
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
 
