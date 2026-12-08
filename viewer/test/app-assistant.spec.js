@@ -99,6 +99,7 @@ test('an ordinary thread shows archived_by, and no assistant label without by', 
     await signIn(page, ctx); await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     await expect(page.locator('#head')).toContainText('Archived by your assistant');
     await expect(page.locator('.by-assistant')).toHaveCount(0);
+    await page.locator('#head-menu-toggle').click();
     await expect(page.locator('#head').getByText('Agents', { exact: true })).toBeVisible();
   } finally { await page.unrouteAll({ behavior: 'ignoreErrors' }); }
 });
@@ -186,6 +187,7 @@ test('assistant and lead composers keep their labels without a plan hint', async
   await expect(page.locator('#composer .hint')).toHaveCount(0);
   await expect(page.locator('#attach')).toBeVisible();
   await expect(page.locator('.col-side')).toBeVisible();
+  await page.locator('#head-menu-toggle').click();
   await expect(page.locator('#head').getByText('Open in terminal')).toBeVisible();
   await expect(page.locator('#msg')).toHaveAccessibleName('Message the lead');
 });

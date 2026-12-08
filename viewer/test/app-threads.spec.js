@@ -694,7 +694,7 @@ for (const [label, size] of SIZES) {
       await ctx.patch(made.id, t => { t.branch = 't5-branch'; t.default_branch = 'main'; });
       await ctx.post(made.id, { kind: 'done', head: 'a'.repeat(40), title: 'Built', can_do: ['Use it'], left_as_is: [], pr_url: 'https://github.com/o/r/pull/1' });
       await expect(page.locator('#pinned .card-progress')).toHaveCount(0);
-      await expect(page.locator('.thread-title-line .status-badge')).toHaveText('Done');
+      await expect(page.locator('#head .status-badge')).toHaveText('Done');
     });
 
     test('cards: every kind renders and presses call the press route', async ({ page }) => {
@@ -930,7 +930,7 @@ for (const [label, size] of SIZES) {
       const replacement = chat.thread.sessions.find((session) => session.role === 'lead' && session.live);
       expect((await event(ctx, made.id, replacement.name, 'turn-ended')).status).toBe(202);
 
-      if (size.width < 900) await page.locator('#head-menu-toggle').click();
+      await page.locator('#head-menu-toggle').click();
       await page.getByRole('button', { name: 'Archive', exact: true }).click();
       const archive = page.waitForRequest((r) => r.url().endsWith(`/threads/${made.id}/archive`));
       await page.getByRole('button', { name: 'Confirm archive' }).click();

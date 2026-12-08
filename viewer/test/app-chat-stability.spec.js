@@ -370,6 +370,7 @@ test('out-of-order chat response during verification save does not apply data or
   });
 
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await page.locator('#head-menu-toggle').click();
   await expect(page.locator('#verification')).toBeVisible();
 
   await heldStartedPromise;
