@@ -185,7 +185,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
         leadInput.status.idle_boundary = null;
         const receipt = {
           id: input.id,
-          disposition: 'accepted',
+          disposition: leadInput.pendingContinue && input.text.startsWith('Continue.') ? 'pending' : 'accepted',
           turn_id: turnId,
           turn_state: 'active',
           transcript_record: { uuid: `input-${session.submits.length}` },

@@ -99,10 +99,10 @@ function noteVisibility(s, submittedAt) {
 function privateStep(s, step) {
   if (s.role !== 'lead') return false;
   if (s.turn_visibility === 'private' && !s.turn_ended) return true;
-  // An ambiguous Send now can produce activity before its receipt makes it back.
+  // Private submissions can produce activity before their receipt makes it back.
   if (s.queue?.some((entry) => {
     const receipt = entry._lead_input;
-    return receipt?.follow_show === 'input' && receipt.state !== 'no_effect'
+    return ['input', 'private'].includes(receipt?.follow_show) && receipt.state !== 'no_effect'
       && leadInput.hasUnresolvedEntryReceipt(entry) && step.started_at >= receipt.dispatched_at;
   })) return true;
   return Boolean(s.private_spans?.some(span => step.started_at >= span.from && (!span.to || step.started_at <= span.to)));

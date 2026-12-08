@@ -468,6 +468,34 @@ test('real HTTP: a private lead turn keeps its activity private through Send now
   assert.match(JSON.stringify(view.agents), /public-after/);
 });
 
+test('real HTTP: private refill activity remains private while its receipt settles', async (t) => {
+  const f = await liveLead(t);
+  await f.end();
+  await f.say('Public question');
+  await f.sent('Public question');
+  await f.run('echo public-before-pending-refill');
+  await f.api(`/threads/${f.id}/verification`, { method: 'PUT', body: { verification: 'quick' } });
+  await f.end();
+  await f.sent('Verification level changed');
+  const input = f.context.machine.leadInputs.get(f.lead);
+  input.pendingContinue = true;
+  await f.end({ reading: { limited_until: new Date(Date.now() - 1000).toISOString() } });
+  await f.sent('Continue.');
+  const pending = await eventually(async () => (await f.read()).sessions[0].queue.find((item) => item._lead_input?.follow_show === 'private'));
+  const receipt = input.receipts.get(pending.submit_id);
+  assert.equal(receipt.disposition, 'pending');
+  await f.run('echo private-pending-refill');
+  let view = await f.views();
+  for (const key of ['full', 'list', 'agents', 'chat']) assert.doesNotMatch(JSON.stringify(view[key]), /private-pending-refill/, key);
+  assert.match(view.text, /public-before-pending-refill/);
+  receipt.disposition = 'accepted';
+  await eventually(async () => !(await f.read()).sessions[0].queue.some((item) => item.submit_id === pending.submit_id));
+  await f.run('echo private-settled-refill');
+  view = await f.views();
+  for (const key of ['full', 'list', 'agents', 'chat']) assert.doesNotMatch(JSON.stringify(view[key]), /private-(pending|settled)-refill/, key);
+  assert.equal(f.submits().filter((text) => text.startsWith('Continue.')).length, 1);
+});
+
 test('real HTTP: restart context stays private while held and after it is sent', async (t) => {
   const f = await liveLead(t);
   await f.say('Rename the page');
