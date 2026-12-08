@@ -1039,15 +1039,15 @@ async function reconcileCompletionHold(hub, thread, target, helpers = {}) {
     if (lookup?.transcript_record) {
       recordTranscriptCoordinate(thread, hold.submit_id, lookup.transcript_record);
     }
-    if (lookup?.completion && helpers.applyCompletion) {
+    if (lookup?.completion) {
+      if (!helpers.applyCompletion) continue;
       await helpers.applyCompletion(hub, thread, target, lookup.completion, hold.submit_id === target.init_gate?.submit_id ? hold.submit_id : null);
       clearCompletionHold(target, { turnId: hold.turn_id || lookup.turn_id || null, submitId: hold.submit_id });
       changed = true;
       continue;
     }
     if (lookup?.no_completion_due === true || (target.live === false && lookup?.completion_due === false)) {
-      clearCompletionHold(target, { turnId: hold.turn_id || lookup.turn_id || null, submitId: hold.submit_id });
-      changed = true;
+      if (clearCompletionHold(target, { turnId: hold.turn_id || lookup.turn_id || null, submitId: hold.submit_id })) changed = true;
     }
   }
   return changed;
