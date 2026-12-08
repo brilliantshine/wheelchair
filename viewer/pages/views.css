@@ -641,6 +641,7 @@ html[data-theme-mode="light"] .activity-trail { stroke-opacity: .75; }
  .agents-succession-link { flex-basis: 24px; }
 }
 .agents-succession > .agents-branch > .agents-box { width: 166px; min-height: 108px; box-sizing: border-box; }
+.agents-succession > .agents-branch > .agents-current { border-color: var(--accent-vis); background: var(--accent-soft); }
 .agents-succession-head { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 5px; }
 .agents-succession .state-superseded { border-style: dashed; }
 .agents-succession-steps { display: flex; align-items: center; gap: 4px; }
@@ -655,10 +656,21 @@ html[data-theme-mode="light"] .activity-trail { stroke-opacity: .75; }
 @media not all and (min-width: 900px) { .agents-succession > .agents-branch { min-width: 0; } }
 @media (min-width: 900px) { .agents-succession > .agents-branch { flex: 0 0 166px; width: 166px; } }
 @media (min-width: 900px) {
+ .agents-succession-content, .agents-succession { overflow: visible; }
+ .agents-succession > .agents-branch:last-child { align-items: flex-end; }
+ .agents-succession > .agents-branch:last-child > .agents-children { margin-right: 4px; }
+ .agents-succession > .agents-branch:last-child > .agents-children:before { left: calc(100% - 79px); }
  .agents-succession-content .agents-children .agents-branch { min-width: 158px; }
  .agents-succession-content .agents-children .agents-box { width: 158px; min-height: 98px !important; box-sizing: border-box; }
+ .agents-overlap-adjusted .agents-children { margin-top: 20px; padding-top: 20px; }
+ .agents-overlap-adjusted .agents-children:before, .agents-overlap-adjusted .agents-children > .agents-branch:before { height: 20px; top: -20px; }
+ .agents-overlap-adjusted .agents-children > .agents-branch:after { top: -20px; }
+ .agents-overlap-adjusted .agents-succession > .agents-branch:last-child > .agents-children { margin-top: calc(20px + var(--agents-child-offset, 0px)); }
+ .agents-overlap-adjusted .agents-succession > .agents-branch:last-child > .agents-children:before { height: calc(20px + var(--agents-child-offset, 0px)); top: calc(-20px - var(--agents-child-offset, 0px)); }
 }
 @media not all and (min-width: 900px) {
+ .agents-succession-children .agents-box { min-height: 0 !important; padding: 8px 10px !important; gap: 4px; box-sizing: border-box; }
+ .agents-succession-children .agents-children > .agents-branch { margin-bottom: 6px; }
  .agents-succession-children:not(:empty)::before { content: ''; display: block; height: 10px; margin-left: 12px; width: calc(75% - 12px); border-top: 1px solid var(--line-2); border-right: 1px solid var(--line-2); }
 }
 @media (min-width: 900px) { .agents-layout:has(.agents-succession) { grid-template-columns: 270px minmax(0, 1fr) 360px; } }
