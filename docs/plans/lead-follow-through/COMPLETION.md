@@ -14,11 +14,11 @@ verified-by: []
 | Accepted ordinary turn end, managed Codex recovery and structured Stop | Pre-existing upstream boundary | `viewer/app/sessions.js:2179`, `viewer/app/lead-input.js:553`, `3723db81a`, `b5a18f17a` and `cee63a8aa` | Existing hub and structured Stop suites |
 | Ordinary lead eligibility and existing holds | This run | `viewer/app/follow-through.js:35`, `viewer/app/follow-through.js:467` | Special lead and permission-hold fixtures |
 | Direct requests, corrections and investigation-only authority | This run | `protocol/app/lead.md:61`, `viewer/app/follow-through-consent.js:321` | Direct request, correction, consent-card fixtures and machine-composed prompt |
-| Exact-card buttons and affirmative box answers | This run | `viewer/app/follow-through-consent.js:163`, `viewer/app/follow-through-consent.js:17` | C1, revised C2, affirmative card input, referential chat and winning Leave it cases |
+| Exact-card buttons and affirmative box answers | This run | `viewer/app/follow-through-consent.js:46`, `viewer/app/follow-through-consent.js:321` | C1, revised C2, affirmative card input, referential chat and winning Leave it cases |
 | Workflow intent, current PR state and later entry evidence | This run | `viewer/app/follow-through-consent.js:225`, `viewer/app/follow-through-consent.js:321` | Changed PR state, pre-existing Done, plan entry and follow-up already created |
 | Follow-up after Done and existing workflow-owned stubs | This run | `viewer/app/cards.js:129`, `viewer/app/cards.js:171`, `viewer/app/threads.js:1026`, `viewer/app/follow-through-consent.js:249`, `protocol/app/lead.md:809` | Prior merged-PR HTTP repro, adds-to and completion refusal, exact linked child once, real Deferred evidence, legacy child, package and system fixtures |
-| Trusted Check press and missed-merge build handoff | This run | `viewer/app/follow-through-consent.js:95`, `viewer/app/cards.js:188` | Real HTTP Check offer, action and stale effects; independent build approval with status chat and full Git commit range |
-| Exact split, replacement and protocol proposal approvals | This run | `viewer/app/card.js:279`, `viewer/app/cards.js:520` | Real accepted question and replacement lead, exact saved older scope, ambiguous legacy refusal, one child and public scope visibility |
+| Trusted Check press and missed-merge build handoff | This run | `viewer/app/follow-through-consent.js:95`, `viewer/app/cards.js:188` | Real browser and HTTP Check actions and stale effects; independent build approval with status chat and full Git commit range |
+| Exact split, replacement and protocol proposal approvals | This run | `viewer/app/card.js:279`, `viewer/app/cards.js:520` | Real accepted button and typed choice, replacement receipt, exact saved older scope, ambiguous legacy refusal, one child and public scope visibility |
 | Stable identity before submit, exact connector evidence and receiving-lead proof | This run | `viewer/app/sessions.js:1016`, `viewer/app/follow-through.js:170`, `connectors/agy/machine.js:355` | Antigravity exact and unmatched transcripts, Codex rollout with and without registered proof, C1 and stale lead |
 | Dispositions, attributable public replies, stops and exact waits | This run | `viewer/app/follow-through.js:221`, `viewer/app/follow-through.js:385`, `viewer/app/follow-through.js:239` | Answered, interim, failed, stopped, linked wait and stale receipt fixtures |
 | Quiet grace, user-queue priority, one attempt and bounded retry work | This run | `viewer/app/follow-through.js:299`, `viewer/app/follow-through.js:361`, `viewer/app/follow-through.js:467` | Interim, budget, priority, thread-work and quiet tests |
@@ -47,9 +47,9 @@ machine response contract.
 
 | Check | Evidence | Result |
 |---|---|---|
-| C1 | `machine/test/agy-submit-recovery.test.js:208` returns success without exact evidence for unrelated activity. `viewer/test/app-follow-through-consent.test.js:331` shows pending state, refuses missing or wrong proof, and accepts the exact proof with the linked card in the same turn. | Passed |
-| C2 | `viewer/test/app-follow-through-consent.test.js:353` saves Leave it first, refuses typed resolve and refuses the action under both the typed reply and the winning press. | Passed |
-| C3 | `viewer/test/app-follow-through-consent.test.js:422` shows the settled first message as history and gives a correction sent during startup priority. The stopped prior request does not resume. | Passed |
+| C1 | `machine/test/agy-submit-recovery.test.js:208` returns success without exact evidence for unrelated activity. `viewer/test/app-follow-through-consent.test.js:429` shows pending state, refuses missing or wrong proof, and accepts the exact proof with the linked card in the same turn. | Passed |
+| C2 | `viewer/test/app-follow-through-consent.test.js:451` saves Leave it first, refuses typed resolve and refuses the action under both the typed reply and the winning press. | Passed |
+| C3 | `viewer/test/app-follow-through-consent.test.js:615` shows the settled first message as history and gives a correction sent during startup priority. The stopped prior request does not resume. | Passed |
 
 ### Targeted checks
 
@@ -322,3 +322,14 @@ $ node --test viewer/test/app-follow-through*.test.js viewer/test/app-hub.test.j
 # pass 567
 # fail 0
 ```
+
+### Remediation 10
+
+Attempt 10 checked `a0ff591be206e908147341b6d4a6365454de8ac7` and passed all 797 targeted checks. Independent HTTP and browser probes exposed a proposal approval bypass, missing typed approval for a bound review question, and a UI mismatch when equivalent PR evidence was reordered. The lead approved the three repairs recorded in [REMEDIATION-10.md](REMEDIATION-10.md).
+
+| Check | Evidence |
+|---|---|
+| Unlinked proposal | 25 focused tests passed. HTTP refuses altered title or summary and unlinked additions before a choice and after decline. Exact review approval and independent saved authorities still work. |
+| Typed review approval | Six focused HTTP tests cover the current proof and one exact child, wrong or absent proof, declines and ambiguous or changed scope, saved consent with a new receipt after replacement, replay and linked completion. |
+| Current Check | The Chromium fixture and 67 Node checks passed. The same PR and head evidence in a different order preserves both actions. Changed evidence hides the actions and refuses the old press. An older payload uses the existing composite-head display until it supplies the new field. |
+| Composed role and guide | The actual machine composer includes all five visible scope fields, the exact card-box proof and disposition, and linked child creation. Source references were remapped and inspected against the changed code. |
