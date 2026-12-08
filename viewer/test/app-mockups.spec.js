@@ -190,3 +190,89 @@ test.describe('stacking threshold', () => {
     expect(narrow.sideBySide).toBe(false);
   });
 });
+
+async function galleryCards(made, count) {
+  const dir = path.join(ctx.state, 'worktree/docs/plans/dark/graphs');
+  const cards = [];
+  for (let i = 1; i <= count; i++) {
+    await fs.writeFile(path.join(dir, `screen${i}.html`), `<h1 id="screen">Screen ${i}</h1>`);
+    cards.push(await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: `screen${i}`, title: `Screen ${i}`, format: 'mockup', width: 390, height: 260 }));
+  }
+  return cards;
+}
+async function setVersions(made, versions, current) {
+  await ctx.patch(made.id, (t) => {
+    t.gallery = { versions: versions.map((members, i) => ({ id: `v${i + 1}`, label: null, origin: 'publication', result_id: `r${i + 1}`, created_at: new Date(Date.now() + i).toISOString(), members: members.map((c) => c.id) })), current: `v${current}`, publications: {}, recoveries: {}, warning: null };
+  });
+}
+
+test('gallery appears by polling after the first mockup is posted', async ({ page }) => {
+  const made = await seed();
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await expect(page.locator('.gallery')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '▣ Mockups' })).toHaveCount(0);
+  await galleryCards(made, 1);
+  await expect(page.locator('.gallery')).toHaveCount(1, { timeout: 10000 });
+  await expect(page.getByRole('button', { name: '▣ Mockups' })).toBeVisible();
+});
+
+test('gallery navigates one preview through three screens', async ({ page }) => {
+  const made = await seed(); await galleryCards(made, 3);
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const gallery = page.locator('.gallery');
+  await expect(gallery.locator('iframe')).toHaveCount(1);
+  await expect(gallery.locator('.gallery-count')).toHaveText('1 of 3');
+  await expect(gallery.getByRole('button', { name: '‹ Previous' })).toBeDisabled();
+  await gallery.getByRole('button', { name: 'Next ›' }).click();
+  await expect(gallery.locator('.gallery-count')).toHaveText('2 of 3');
+  await expect(page.frameLocator('.gallery iframe').locator('#screen')).toHaveText('Screen 2');
+  await gallery.getByRole('button', { name: 'Next ›' }).click();
+  await expect(gallery.getByRole('button', { name: 'Next ›' })).toBeDisabled();
+});
+
+test('version history opens an earlier set and returns to latest', async ({ page }, testInfo) => {
+  const made = await seed(); const cards = await galleryCards(made, 3);
+  await setVersions(made, [cards.slice(0, 2), cards.slice(2)], 2);
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const gallery = page.locator('.gallery');
+  await expect(gallery.locator('.gallery-title')).toHaveText('Screen 3');
+  await gallery.locator('summary').click();
+  if (SHOTS && testInfo.project.name === 'chromium') {
+    await expect(page.frameLocator('.gallery iframe').locator('#screen')).toHaveText('Screen 3');
+    await page.setViewportSize({ width: 1280, height: 900 }); await page.evaluate(() => window.scrollTo(0, 0)); await shot(page, 'gallery-desktop');
+    await page.setViewportSize({ width: 390, height: 844 }); await page.evaluate(() => window.scrollTo(0, 0)); await shot(page, 'gallery-phone');
+  }
+  await gallery.getByRole('button', { name: 'Version 1', exact: true }).click();
+  await expect(gallery.locator('.gallery-title')).toHaveText('Screen 1');
+  await expect(gallery.getByRole('button', { name: 'Return to latest' })).toBeVisible();
+});
+
+test('a new version by poll preserves selection focus and iframe', async ({ page }) => {
+  const made = await seed(); const cards = await galleryCards(made, 4);
+  await setVersions(made, [cards.slice(0, 3)], 1);
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const gallery = page.locator('.gallery');
+  await gallery.locator('summary').click();
+  const next = gallery.getByRole('button', { name: 'Next ›' });
+  await next.click(); await next.focus();
+  const frame = await gallery.locator('iframe').elementHandle();
+  await setVersions(made, [cards.slice(0, 3), cards.slice(3)], 2);
+  await expect(gallery.getByRole('button', { name: /Version 2 · Latest/ })).toBeVisible({ timeout: 10000 });
+  await expect(gallery.locator('.gallery-title')).toHaveText('Screen 2');
+  await expect(next).toBeFocused();
+  expect(await gallery.locator('iframe').evaluate((node, old) => node === old, frame)).toBe(true);
+});
+
+test('Mockups shortcut loads the old gallery and focuses its heading', async ({ page }) => {
+  const made = await seed(); const cards = await galleryCards(made, 2);
+  await setVersions(made, [[cards[1]]], 1);
+  await ctx.patch(made.id, (t) => {
+    const start = Date.now() + 10000;
+    for (let i = 0; i < 60; i++) t.cards.push({ id: `later-${i}`, kind: 'needs', text: `Later ${i}`, at: new Date(start + i * 1000).toISOString() });
+  });
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await expect(page.locator('.gallery')).toHaveCount(0);
+  await page.getByRole('button', { name: '▣ Mockups' }).click();
+  await expect(page.locator('.gallery-title')).toHaveText('Screen 2');
+  await expect(page.locator('.gallery-heading')).toBeFocused();
+});
