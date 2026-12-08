@@ -26,7 +26,8 @@ function associate(thread, target, entry) {
   const { offer: { actions } } = entryFor(thread, card.id);
   const affirmative = /^(?:yes|yeah|yep|yup|y|ok|okay|sure|agreed|approved)\b/.test(said);
   const referential = /\b(?:you (?:just )?asked|that (?:one|issue|problem|fix|change)|the (?:one|issue|problem|fix|change) (?:you|we)|(?:fix|change|plan|do) (?:it|that))\b/.test(said);
-  if (!GENERIC_YES.test(said) && !affirmative && !referential && !card.options.some((option) => actions[option.id] !== 'none' && words(option.label) === said)) return;
+  const elliptical = /^(?:please )?(?:fix|repair|change|update|implement|plan|build)(?: please)?$/.test(said);
+  if (!GENERIC_YES.test(said) && !affirmative && !referential && !elliptical && !card.options.some((option) => actions[option.id] !== 'none' && words(option.label) === said)) return;
   entry.follow = { ...entry.follow, answers: card.id };
 }
 
@@ -249,7 +250,7 @@ async function enterWorkflow(hub, thread, record, input) {
         const slug = await planSlug(hub, thread);
         if (slug && (thread.follow_through || []).some((other) => other !== record
           && (other.workflow?.plan_slug === slug || other.evidence?.slug === slug))) {
-          throw appError(422, 'that plan already belongs to another decision');
+          return { card: input.card };
         }
         workflow.plan_slug = slug;
       }

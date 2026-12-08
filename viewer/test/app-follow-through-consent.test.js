@@ -182,8 +182,11 @@ test('R8 plan slug attribution distinguishes concurrent and sequential decisions
   const card = await f.post(mode(decision('r2')));
   await done('r2', card.id);
   await assert.rejects(done('r1'), /decision-linked/);
+  await assert.rejects(done('r1', card.id), /decision-linked|no evidence/);
   const otherCard = await f.post(mode(decision('r1')));
-  await assert.rejects(done('r1', otherCard.id), /already belongs/);
+  await done('r1', otherCard.id);
+  assert.deepEqual((await f.records()).r1.evidence, { card: otherCard.id });
+  assert.equal((await f.records()).r1.workflow.plan_slug, undefined);
   thread = structuredClone(await f.read());
   delete thread.slug;
   await f.hub.save(thread);
@@ -279,7 +282,7 @@ test('affirmative and referential replies are tied to the open offer', () => run
     consent.associate(from, from.sessions[1], entry);
     return entry.follow?.answers;
   };
-  for (const text of ['yes', 'Yes, please fix it.', 'go ahead!', "let's do it", 'Fix it', '[wc:assistant] ok do it', 'Yes, please fix the total you just asked me about', 'Please fix what you just asked about', 'Maybe fix it?', 'yes fix the total', 'yes, rename the page too']) assert.equal(tied(text), card.id, text);
+  for (const text of ['yes', 'Yes, please fix it.', 'go ahead!', "let's do it", 'Fix it', 'Please fix.', 'fix', 'change please', '[wc:assistant] ok do it', 'Yes, please fix the total you just asked me about', 'Please fix what you just asked about', 'Maybe fix it?', 'yes fix the total', 'yes, rename the page too']) assert.equal(tied(text), card.id, text);
   for (const text of ['Fix avatar cropping when uploading', 'Fix the total', 'fix the header', 'change the sidebar font', 'leave it', 'why?', 'no', 'what would it change']) assert.equal(tied(text), undefined, text);
   assert.equal(tied('yes', 'card'), undefined);
   const closed = structuredClone(thread);
@@ -450,6 +453,19 @@ test('Leave it that wins over a queued go-ahead holds even when the lead skips r
   assert.equal(bypass.status, 422);
   assert.match(bypass.body.detail, /picked "Leave it".*Make no change/);
   assert.equal((await act(typed, 'plan')).status, 422);
+  assert.equal(followThrough.find(await f.read(), typed.id).workflow, undefined);
+}));
+
+test('R8 C2 elliptical action cannot start a fix after Leave it wins', () => live(async (f) => {
+  const { lead, asked, press, act } = await offered(f);
+  await f.say('Please fix.');
+  assert.equal((await press('Leave it')).status, 202);
+  const typed = await f.deliver(lead, 'Please fix.');
+  const bypass = await act(typed);
+  assert.equal(bypass.status, 422);
+  assert.match(bypass.body.detail, /picked "Leave it".*Make no change/);
+  const resolved = await f.post(lead, { kind: 'resolve', card: asked, note: 'fix', record: typed.id, proof: typed.proof, choice: 'fix' });
+  assert.equal(resolved.status, 422);
   assert.equal(followThrough.find(await f.read(), typed.id).workflow, undefined);
 }));
 
