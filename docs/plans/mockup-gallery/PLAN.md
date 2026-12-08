@@ -161,6 +161,8 @@ Agreed by Collin. The header shortcut is conditional on the presence of a publis
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | Major | Real older plans separate agreement from the table of bare filenames. | Upheld, major. `docs/plans/easy-tools/PLAN.md:54,273–282` records agreement in a decision and lists files under a shared path. | Specify that format and use it in the import fixture. |
+| Intent | Minor | Local recovery can duplicate an agreed file in Earlier mockups. | Upheld, minor. The existing standalone IDs used to form the agreed set also qualify for Earlier mockups. | Apply file-key exclusion whenever forming the earlier browsing entry, keeping the IDs resolvable. |
 
 ## Prior Work
 
