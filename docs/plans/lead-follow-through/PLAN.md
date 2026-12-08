@@ -874,10 +874,14 @@ Intent review reported no findings.
 | R16 | tricky: Preserve existing approved after-Done handoffs and exact completion evidence | cold slug, Done row, completion evidence and HTTP tests | Standard / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-24 | follow-through, hub, restart, package and protocol fixture gates | done |
 | R17 | Align the role and guide with changed after-Done actions | role, card contract, guide and validation | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | machine-composed role, guide references and targeted checks | done |
 | R18 | tricky: Gate pre-Done chat handoffs and preserve legacy Done-row replay | stub effects, add-to and legacy child identity | Standard xhigh / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-28 | pre-Done refusal or exact action, authorized build, legacy migration and viewer suites | in_progress |
-| R19 | tricky: Preserve exact current Check presses | check press tracking, consent evidence and stale checks | Standard xhigh / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-27 | merged and open PR, separate follow-up approval and stale check HTTP fixtures | in_progress |
+| R19 | tricky: Preserve exact current Check presses | check press tracking, consent evidence and stale checks | Standard xhigh / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-27 | merged and open PR, separate follow-up approval and stale check HTTP fixtures | done |
 | R20 | Align composed role and saved-idea validation | lead/card contracts, guide, restart fixture and integration | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | saved-idea, role, targeted and verification gates | in_progress |
 
 ## Log
+
+- 2026-12-07 — R19 accepted (band: self). The GPT Standard xhigh retry passed 516 tests independently. Real HTTP covers the open PR's linked newer Done, a merged PR's new consent, one child, and older Check authority refused at offer, working and card acceptance.
+- 2026-12-07 — Choice: R19, routing: preserve the original accepted Check notification and its Done identity through consent, and compare each PR with its saved head. The in-place workflow requires the exact decision-linked newer Done as completion evidence.
+- 2026-12-07 — Choice: R19, validation: recover valid persisted cards in the isolated hub, then use the actual HTTP Check and consent presses and normal Done validation. Verify independent repo heads, wrong or stale effect and Leave it.
 
 - 2026-12-07 — R18 carried forward `257487caf` and its exact legacy and pending chat checks. The lead confirmed an intervening unrelated question must preserve the independently approved build handoff. The GPT Standard xhigh retry binds that handoff to its actual saved build evidence. Acceptance will cover both paths in the same thread state.
 
