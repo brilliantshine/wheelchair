@@ -57,4 +57,3 @@ test('missed-merge stub after an approved in-place fix', async () => {
 
   } finally { process.env.PATH = old; await close(context); }
 });
-
