@@ -124,6 +124,9 @@ Agreed by Collin. The header shortcut is conditional on the presence of a publis
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | Major | A newly imported thread can have a gallery and no worktree. | Upheld, major. An import can install only the branch; a later lead receipt adopts the worktree (`viewer/app/handoff-ops.js:96–105`, `viewer/app/sessions.js:373–377,570–581`). | Read the accepted import commit on the destination while its worktree is absent. |
+| Intent | Major | An incoming gallery can omit old members already present on the destination. | Upheld, major. A hub that received an old export has no record of those earlier IDs, and replacing the destination list loses them on a subsequent return handoff. | Merge by member and version identity while keeping the incoming current set. |
+| Intent | Minor | A known agreed legacy set is mixed with all standalone history. | Upheld, minor. The revised plan explicitly reconstructs the approved set; keeping it as a version makes the approved combination reproducible. | Save the exact agreed baseline before publishing its first revision. |
 
 ## Prior Work
 
