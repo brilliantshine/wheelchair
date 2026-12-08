@@ -224,6 +224,7 @@ const fields = {
   file: { path: (value) => text(value) && path.isAbsolute(value), title: text },
   stub: {
     decision,
+    done_row: (value) => value === undefined || (object(value) && Object.keys(value).length === 2 && text(value.card) && text(value.text)),
     title: text,
     summary: text,
     depends_on_parent: (value) => typeof value === 'boolean',

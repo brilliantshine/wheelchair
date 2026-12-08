@@ -771,3 +771,84 @@ test('R14 package coordinator retains its ordinary stub path', () => run([], asy
   const child = await f.post({ kind: 'stub', title: 'Package work', summary: 'Work', depends_on_parent: true });
   assert.ok(child.thread_id);
 }));
+
+test('R16 Done row presses bind one child to the current card and exact row over HTTP', () => live(async f => {
+  const made = await makeThread(f.context); f.id = made.id;
+  const lead = made.sessions[0].name;
+  const thread = structuredClone(await f.read());
+  thread.cards.push({ id: 'done-row', kind: 'done', title: 'Done', can_do: ['First', 'Second'], left_as_is: ['Offline mode', 'Later'], created_at: new Date().toISOString() });
+  thread.cards.push({ id: 'newer-done', kind: 'done', title: 'Newer', can_do: ['New'], left_as_is: [], created_at: new Date().toISOString() });
+  await f.hub.save(thread);
+  const press = value => api(f.context, `/threads/${f.id}/cards/done-row/press`, { method: 'POST', body: { action: 'start-thread', value } });
+  const stub = { kind: 'stub', title: 'Offline', summary: 'Follow up Offline mode', depends_on_parent: true, done_row: { card: 'done-row', text: 'Offline mode' } };
+  assert.equal((await press('Bad row')).status, 400);
+  assert.equal((await f.post(lead, stub)).status, 422);
+  assert.equal((await f.post(lead, { ...stub, title: 'Offline mode', done_row: undefined })).status, 422);
+  assert.equal((await press('Offline mode')).status, 202);
+  assert.ok((await f.read())._done_row_presses.length);
+  for (const route of ['/threads', '/threads?view=list', `/threads/${f.id}/chat`]) {
+    const response = await api(f.context, route);
+    assert.equal(response.status, 200);
+    assert.ok(!JSON.stringify(response.body).includes('_done_row_presses'));
+  }
+  assert.equal(Object.hasOwn(await f.hub.state.pollingThread(f.id), '_done_row_presses'), false);
+  assert.equal((await f.post(lead, { ...stub, done_row: { card: 'wrong', text: 'Offline mode' } })).status, 422);
+  assert.equal((await f.post(lead, { ...stub, summary: 'Different text' })).status, 422);
+  assert.equal((await f.post(lead, { ...stub, adds_to: '0123456789ab' })).status, 422);
+  assert.equal((await f.post(lead, stub)).status, 202);
+  assert.equal((await f.post(lead, stub)).status, 422);
+  assert.equal((await press('Second')).status, 202);
+  assert.equal((await f.post(lead, { ...stub, title: 'Second', summary: 'Second', done_row: undefined })).status, 202);
+  assert.equal((await press('First')).status, 202);
+  const legacy = structuredClone(await f.read());
+  legacy._done_row_presses = legacy._done_row_presses.filter(p => p.text !== 'First');
+  await f.hub.save(legacy);
+  const oldStub = { kind: 'stub', title: 'First', summary: 'Follow up First', depends_on_parent: true };
+  assert.equal((await f.post(lead, oldStub)).status, 202);
+  assert.equal((await f.post(lead, oldStub)).status, 422);
+  assert.equal((await f.hub.state.allThreads()).filter(t => t.parent === f.id).length, 3);
+}));
+
+test('R16 unlinked approval cannot settle a regular chat plan over HTTP', () => live(async f => {
+  const made = await makeThread(f.context); f.id = made.id;
+  const lead = made.sessions[0].name;
+  await f.say('Please plan a new feature');
+  const request = await f.deliver(lead, 'Please plan a new feature');
+  const approval = await f.post(lead, { kind: 'approval', objections: [], ready: { ok: true, missing: [] } });
+  assert.equal(approval.status, 202);
+  assert.equal((await f.post(lead, { kind: 'disposition', ...request, outcome: 'done', card: approval.body.id })).status, 422);
+  assert.notEqual(followThrough.find(await f.read(), request.id).outcome, 'done');
+}));
+
+test('R16 locked Deferred handoff discovers committed plan cold and cached over HTTP', async () => {
+  const { execFileSync } = require('node:child_process');
+  const dir = await makeTemp('r16-plan-');
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { stdio: 'ignore' });
+  git('init', '-b', 'main'); git('config', 'user.email', 'test@example.com'); git('config', 'user.name', 'Test');
+  await fs.writeFile(path.join(dir, 'base'), 'base'); git('add', 'base'); git('commit', '-m', 'base');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  await fs.mkdir(path.join(dir, 'docs/plans/total'), { recursive: true });
+  await fs.writeFile(path.join(dir, 'docs/plans/total/PLAN.md'), 'status: done\n');
+  git('add', 'docs/plans/total/PLAN.md'); git('commit', '-m', 'plan');
+  const bin = await makeTemp('r16-gh-');
+  await fs.writeFile(path.join(bin, 'gh'), `#!/bin/sh\ncat '${bin}/view.json'\n`, { mode: 0o755 });
+  const old = process.env.PATH; process.env.PATH = `${bin}:${old}`;
+  try {
+    for (const cached of [false, true]) await live(async f => {
+      const made = await makeThread(f.context); f.id = made.id; const lead = made.sessions[0].name;
+      await fs.writeFile(path.join(bin, 'view.json'), JSON.stringify({ state: 'MERGED', headRefOid: OLD, headRefName: `wc/${f.id}`, baseRefName: 'main' }));
+      const state = structuredClone(await f.read()); state.worktree = dir; state.default_branch = 'main';
+      if (cached) state.slug = 'total'; else delete state.slug;
+      await f.hub.save(state);
+      assert.equal((await f.post(lead, { kind: 'deferred', mode: 'two-part', locked: true, bullets: [{ id: 'a', text: 'Harden total' }] })).status, 202);
+      const done = await f.post(lead, { kind: 'done', title: 'Done', can_do: [], left_as_is: [], pr_url: PR, head: OLD, verification: 'quick' });
+      assert.equal(done.status, 202, JSON.stringify(done.body));
+      const value = { kind: 'stub', title: 'Harden', summary: `Two-part follow-up for plan total. docs/plans/total/PLAN.md wc/${f.id} Harden total`, depends_on_parent: true };
+      assert.equal((await f.post(lead, { ...value, summary: value.summary.replace('Harden total', 'other') })).status, 422);
+      assert.equal((await f.post(lead, value)).status, 202);
+      if (!cached) assert.equal((await f.read()).slug, undefined);
+      assert.equal((await f.post(lead, value)).status, 422);
+      assert.equal((await f.hub.state.allThreads()).filter(t => t.parent === f.id).length, 1);
+    });
+  } finally { process.env.PATH = old; }
+});

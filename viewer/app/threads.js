@@ -1020,7 +1020,19 @@ async function press(hub, id, cardId, input, by) {
     input = { ...input, value: typeof input.value === 'string' ? input.value.trim() : '' };
     if (!input.value) throw appError(400, 'a typed answer needs text');
   }
+  if (input.action === 'start-thread') {
+    if (by || card.kind !== 'done' || card.replaced
+      || typeof input.value !== 'string' || ![...(card.can_do || []), ...(card.left_as_is || [])].includes(input.value)) {
+      throw appError(400, 'start thread requires a row on a visible done card');
+    }
+  }
   const lead = requireLiveLead(thread, [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live));
+  if (input.action === 'start-thread') {
+    thread._done_row_presses ||= [];
+    if (!thread._done_row_presses.some(item => item.card === card.id && item.text === input.value)) {
+      thread._done_row_presses.push({ card: card.id, text: input.value });
+    }
+  }
   if (card.kind === 'offer' && card.package && input.action === 'picked' && input.value === 'take it on as a package') {
     if (!require('./packages.js').canConvert(thread)) throw appError(422, 'this thread cannot become a package');
     thread.package = { created_at: new Date().toISOString(), rev: 0, confirmed_rev: null, items: [], finished_at: null };
