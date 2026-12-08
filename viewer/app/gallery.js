@@ -52,17 +52,29 @@ function recoveryEntries(t, set) {
       return {key:k,title:e.title,width:e.width,height:e.height,...(card ? {card} : {newCard:{kind:match[2] === 'graphs' ? 'diagram' : 'artifact',plan:t.slug,[match[2] === 'graphs' ? 'graph' : 'artifact']:match[3],title:e.title,format:'mockup',width:e.width,height:e.height}})};
     });
 }
+function matchingVersion(t, entries) {
+  const cards = new Map((t.cards || []).map(c => [c.id, c]));
+  return [...(t.gallery?.versions || [])].reverse().find(v => v.members.length === entries.length && v.members.every((id, i) => {
+    const card = cards.get(id), entry = entries[i];
+    return fileKey(card) === entry.key && card.title === entry.title && card.width === entry.width && card.height === entry.height;
+  }));
+}
 async function recoverAt(hub, t, set, {commit, makeCurrent}) {
   const entries = recoveryEntries(t, set);
   if (new Set(entries.map(e => e.key)).size !== entries.length) throw appError(422, 'duplicate mockup file');
   const key = setKey(entries);
-  const saved = t.gallery?.versions?.find(v => v.set_key === key);
+  if (commit) {
+    const check = await require('./remote-plan.js').call(hub, t, 'check-mockups', {slug:t.slug, commit, files:entries.map(e => e.key.slice(t.slug.length + 1))});
+    if (!check?.ok) throw appError(400, 'mockup file check failed');
+  }
+  const saved = matchingVersion(t, entries) || t.gallery?.versions?.find(v => v.set_key === key);
   const replay = receipt(t, 'recoveries', key) || (saved && {version_id:saved.id, members:[...saved.members], replay:true});
-  if (!replay) for (const entry of entries.filter(e => e.newCard)) {
+  if (!commit && !replay) for (const entry of entries.filter(e => e.newCard)) {
     const check = await require('./remote-plan.js').call(hub, t, 'check-mockups', {slug:t.slug, commit, files:[entry.key.slice(t.slug.length + 1)]});
     if (!check?.ok) throw appError(400, 'mockup file check failed');
   }
   const current = t.gallery?.current || null;
+  if (replay) t.gallery.recoveries[key] = replay.version_id;
   const result = replay || recover(t, {set:entries, cards:entries}, new Date().toISOString());
   t.gallery.current = makeCurrent ? result.version_id : current;
   t.gallery.warning = null;

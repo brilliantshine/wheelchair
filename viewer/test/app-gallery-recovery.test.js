@@ -12,7 +12,7 @@ async function fixture({slug='demo', previous=incoming, failure, current=false, 
   const hub = new Hub({stateDir:await makeTemp('recovery-')}); await hub.state.init();
   const calls = []; let fail = failure;
   hub.client.handoff = async (_, input) => ({inspect:{worktree_exists:false,...(localHead?{local_head:localHead}:{})},known:{checked_out:[]},'claim-commit':{sha},'claim-push':{result:'landed'},running:{names:[]},'set-branch':{result:'ok'},reopen:{ok:true}})[input.action];
-  hub.client.call = async (_, _path, _method, input) => { calls.push(input); if (fail && input.action === 'check-mockups') { const e = new Error('injected'); e.status=fail; fail=null; throw e; } if (input.action === 'read') { if (input.commit === before && previous instanceof Error) throw previous; return {content:input.commit === before ? previous : incoming}; } return {ok:true}; };
+  hub.client.call = async (_, _path, _method, input) => { calls.push(input); if (fail && input.action === 'check-mockups' && (typeof fail !== 'object' || input.files.includes(fail.file))) { const e = new Error('injected'); e.status=typeof fail === 'object' ? fail.status : fail; fail=null; throw e; } if (input.action === 'read') { if (input.commit === before && previous instanceof Error) throw previous; return {content:input.commit === before ? previous : incoming}; } return {ok:true}; };
   hub.restartLead = async () => {};
   const thread = {id,machine:'hub',project:'/repo',slug,sessions:[],cards,pinned:{},checkout_sha:before,archived:true};
   if (current) thread.gallery={versions:[{id:'existing',label:null,origin:'publication',members:cards.map(c=>c.id),created_at:'2000'}],current:'existing',publications:{},recoveries:{},warning:null};
@@ -73,4 +73,39 @@ test('advance compares against the machine-inspected local head, not the recorde
   await advance(f); const t=await f.hub.thread(id);
   assert.ok(reads.includes(local)); assert.ok(!reads.includes(before));
   assert.equal(t.gallery.current,'existing'); assert.equal(t.gallery.versions.length,2);
+});
+
+test('existing card does not skip the claimed-commit file check',async()=>{
+  const f=await fixture({current:true,cards:[oldCard()],failure:{status:400,file:'graphs/one.html'}});
+  await advance(f);
+  const t=await f.hub.thread(id);
+  assert.equal(t.gallery.versions.length,1);
+  assert.equal(t.gallery.current,'existing');
+  assert.ok(t.gallery.warning.text);
+  assert.deepEqual(f.calls.filter(c=>c.action==='check-mockups')[0].files,['graphs/one.html','artifacts/two.html']);
+});
+function matchingCards() { return [
+  {...oldCard(),title:'graphs/one.html'},
+  {id:'two',kind:'artifact',format:'mockup',plan:'demo',artifact:'two',title:'artifacts/two.html',width:800,height:600,at:'2000'}
+]; }
+test('matching published version is reused, not duplicated',async()=>{
+  const f=await fixture({current:true,cards:matchingCards()});
+  await advance(f);
+  let t=await f.hub.thread(id);
+  const set=require('../app/agreed-mockups.js').parseAgreed(incoming,'demo').set;
+  const key=require('node:crypto').createHash('sha256').update(JSON.stringify(set.map(e=>[e.path.replace('docs/plans/',''),e.title,e.width,e.height]))).digest('hex');
+  assert.equal(t.gallery.versions.length,1);
+  assert.equal(t.gallery.recoveries[key],'existing');
+  await advance(f);
+  t=await f.hub.thread(id);
+  assert.equal(t.gallery.recoveries[key],'existing');
+  assert.equal(t.gallery.versions.length,1);
+});
+test('published version with a different order is not reused',async()=>{
+  const f=await fixture({current:true,cards:matchingCards()});
+  f.thread.gallery.versions[0].members.reverse();
+  await advance(f);
+  const t=await f.hub.thread(id);
+  assert.equal(t.gallery.versions.length,2);
+  assert.deepEqual(t.gallery.versions[1].members,['old','two']);
 });
