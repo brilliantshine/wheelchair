@@ -310,13 +310,13 @@ async function importLegacy(page, file = legacyExport(), transient = false) {
 }
 test('legacy import shows recovery warning after automatic redirect', async ({ page }) => {
   scriptImport(); await importLegacy(page);
-  await expect(page.locator('#gallery-warning')).toHaveText(recoveryWarning);
+  await expect(page.locator('#gallery-warning')).toBeVisible(); await expect(page.locator('#gallery-warning')).toHaveText(recoveryWarning);
 });
 test('legacy import shows recovery warning after Retry', async ({ page }) => {
   scriptImport({ transient: true }); await importLegacy(page, legacyExport(), true);
   await expect(page.locator('#handoff-retry')).toBeVisible();
   await page.getByRole('button', { name: 'Retry', exact: true }).click();
-  await expect(page.locator('#gallery-warning')).toHaveText(recoveryWarning);
+  await expect(page.locator('#gallery-warning')).toBeVisible(); await expect(page.locator('#gallery-warning')).toHaveText(recoveryWarning);
 });
 test('slugless coordinator import has no warning or gallery', async ({ page }) => {
   scriptImport(); await importLegacy(page, { ...legacyExport(null), version: 4, stage: 'package', package: { created_at: '2026-01-01T00:00:00Z', rev: 0, confirmed_rev: null, items: [], finished_at: null } });
@@ -337,7 +337,7 @@ async function advanceFromPage(page, file) {
 
 async function warningDestination(page) {
   scriptImport(); await importLegacy(page);
-  await expect(page.locator('#gallery-warning')).toHaveText(recoveryWarning);
+  await expect(page.locator('#gallery-warning')).toBeVisible(); await expect(page.locator('#gallery-warning')).toHaveText(recoveryWarning);
   await ctx.patch('0123456789ab', t => { t.sessions = []; t.checkout_sha = 'c'.repeat(40); });
 }
 
