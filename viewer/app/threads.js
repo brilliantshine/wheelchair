@@ -409,7 +409,7 @@ function recordRestartLead(thread, lead) {
   thread.active_lead = lead.name;
 }
 
-function migrateEndedLeadQueues(hub, thread, targetLead, by = null) {
+function migrateEndedLeadQueues(hub, thread, targetLead, by = null, { contextEntry: includeContext = true } = {}) {
   const { hasInheritedPermissionHold } = require('./lead-input.js');
   const endedLeads = thread.sessions.filter((session) => session.role === 'lead'
     && !session.live && session.name !== targetLead.name && !hasInheritedPermissionHold(thread, session));
@@ -434,7 +434,7 @@ function migrateEndedLeadQueues(hub, thread, targetLead, by = null) {
   const allQueued = mergeQueuesByHead([...endedQueues, existingWithoutContext]);
   const context = buildRestartContext(thread, by, allQueued);
   const contextEntry = { id: crypto.randomUUID(), text: context, source: 'context', ...(isFirstImport(thread) ? {} : { restart_context: true }), at: new Date().toISOString() };
-  targetLead.queue = [contextEntry, ...allQueued];
+  targetLead.queue = includeContext ? [contextEntry, ...allQueued] : allQueued;
   thread.queues[targetLead.name] = targetLead.queue;
   return { context, queued: allQueued };
 }
@@ -442,13 +442,19 @@ function migrateEndedLeadQueues(hub, thread, targetLead, by = null) {
 async function restartLead(hub, id, by, options = {}) {
   const thread = await hub.thread(id);
   const liveRestart = require('./live-restart.js');
-  if (liveRestart.isPending(thread)) throw appError(409, 'A lead restart is already in progress');
+  const succession = require('./succession.js');
+  if (liveRestart.isPending(thread) || succession.gatedPending(thread)) throw appError(409, 'A lead restart is already in progress');
   if (require('./succession.js').pending(thread)) throw appError(409, 'Lead succession is settling');
   if (thread.sessions.some(session => session.role === 'lead' && session.live && session.switching)) throw appError(409, 'A lead account switch is in progress');
   if (!thread.assistant) await require('./settings.js').projectAdmission(hub, thread.machine, thread.project);
   if ((by === 'assistant' || thread.package_of) && thread.archived) throw appError(409, 'this thread is archived');
   require('./handoff.js').refuseFrozen(hub, thread);
   await assertPackageMemberStartAllowed(hub, thread);
+  const previous = thread.sessions.find(session => session.name === thread.active_lead);
+  if (!options.preparationCancelled && !previous?.live && succession.inSuccessionLineage(thread, previous)) {
+    await succession.requestGatedRestart(hub, thread, previous, { by });
+    return previous;
+  }
   const liveLead = thread.sessions.some((session) => session.role === 'lead' && session.live);
   if (liveLead) {
     throw appError(409, 'lead is still live');
@@ -688,6 +694,7 @@ async function archive(hub, id, by) {
   }
   for (const card of thread.cards) if (card.kind === 'post_verify' && card.state === 'running' && !card.answered && !card.retracted_at) require('./cards.js').retractCard(card, 'app', 'Thread archived');
   thread.archived = true;
+  if (cancelAttempts.length) require('./succession.js').finishArchiveCancellation(thread, cancelAttempts);
   thread.archived_at = new Date().toISOString();
   if (by === 'assistant') thread.archived_by = by; else delete thread.archived_by;
   thread.kept_files = Array.isArray(result.kept_uploads) ? result.kept_uploads.filter((name) => typeof name === 'string') : [];
@@ -877,6 +884,10 @@ async function press(hub, id, cardId, input, by) {
   const attribution = by === 'assistant' ? (input?.attribution === 'project-lead' ? 'project-lead' : 'assistant') : null;
   const attribute = () => { if (attribution) card.answered_by = attribution; else delete card.answered_by; };
   const prefix = attribution === 'project-lead' ? '[wc:project-lead] ' : attribution === 'assistant' ? '[wc:assistant] ' : '';
+  if (input.action === 'stop-and-restart') {
+    if (by === 'assistant') throw appError(403, 'Restart needs you');
+    return require('./succession.js').pressRecovery(hub, thread, card);
+  }
   if (card.kind === 'post_verify') {
     if (thread.archived) throw appError(409, 'thread is archived');
     if (input.action !== 'skip') throw appError(400, 'a post_verify card takes skip');
@@ -1069,6 +1080,7 @@ async function dismiss(hub, id, cardId) {
   const card = thread.cards.find((item) => item.id === cardId);
   if (card?.kind === 'needs' && card.system) {
     if (card.answered || card.replaced) throw appError(422, 'card is already answered');
+    if (card.reason === 'initialization_recovery' || card.init_submit_id) throw appError(422, 'Initialization recovery closes when the attempt settles');
     if (require('./card.js').blockingNeeds(thread, cardId)) throw appError(422, 'a session is waiting on this; it closes itself');
     require('./cards.js').resolveCard(card, 'user', 'Dismissed');
     thread.user_at = new Date().toISOString();

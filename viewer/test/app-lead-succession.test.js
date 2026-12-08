@@ -49,7 +49,7 @@ async function fixture(t, { provider = 'claude', capability = 1, alternate = tru
 
   const dir = await makeTemp('succession-engine-');
   const f = {
-    get machine() { return machine; }, starts: [], inspections: [], switches: [], fences: [], fenced: new Set(),
+    get machine() { return machine; }, starts: [], inspections: [], switches: [], fences: [], fenceHubs: [], fenced: new Set(),
     aborted: new Set(), retired: new Set(), retireCount: 0, abortCalls: 0, releases: 0,
     activated: new Set(), stopped: [], enrolled: [], inputs: [],
   };
@@ -95,6 +95,12 @@ async function fixture(t, { provider = 'claude', capability = 1, alternate = tru
           return { state: 'stopped' };
         }
         if (f.retired.has(id)) return { state: 'retired' };
+        if (body.action === 'retire') {
+          assert.equal(pane?.restart_attempt, id);
+          f.retired.add(id);
+          pane.running = false;
+          return { state: 'retired' };
+        }
         if (!pane) return { state: 'absent' };
         assert.equal(pane.restart_attempt, id);
         return { state: pane.running ? 'running' : 'stopped', session: { ...pane, account: pane.account?.id || pane.account } };
@@ -112,6 +118,7 @@ async function fixture(t, { provider = 'claude', capability = 1, alternate = tru
           const saved = await f.saved();
           assert.match(route, new RegExp(`/${saved._succession.predecessor}/succession$`));
           f.fences.push(id);
+          f.fenceHubs.push(hub);
           await f.beforeFence?.(id);
           if (f.aborted.has(id)) throw appError(409, 'succession attempt aborted');
           if (f.busyFence) throw appError(409, 'lead input or turn unsettled');
@@ -710,7 +717,8 @@ test('hub restart resumes the same pending fence and a lost abort response relea
   await until(() => f.fenced.has(op.attempt_id));
   await f.restart();
   await f.hub.retryQueues();
-  assert.deepEqual(f.fences, [op.attempt_id, op.attempt_id]);
+  assert.ok(f.fenceHubs.includes(f.hub), 'the restarted hub retries the fence');
+  assert.deepEqual([...new Set(f.fences)], [op.attempt_id]);
   assert.equal((await f.op()).phase, 'fencing');
   f.loseAbortReply = true;
   await f.change(thread => { thread._succession.deadline_at = new Date(0).toISOString(); });
@@ -812,7 +820,7 @@ test('a message on an empty low-usage thread is delivered once after the success
   assert.match(f.inputs[1].text, /^work after a quiet window/);
 });
 
-test('ladder fallback changes the thread provider and pins the next ordinary lead start', async t => {
+test('ladder fallback changes the thread provider and keeps the next gated recovery on that provider', async t => {
   const f = await fixture(t, { alternate: false, fallback: true });
   const op = await preparing(f);
   assert.equal(op.provider, 'gpt');
@@ -823,7 +831,8 @@ test('ladder fallback changes the thread provider and pins the next ordinary lea
   await f.complete(op.candidate);
   f.machine.sessions.get(op.candidate).running = false;
   await f.hub.pollDead();
-  await until(async () => (await f.saved()).active_lead !== op.candidate);
+  await until(() => f.starts[1]);
+  assert.equal(f.starts[1].idle_start, true);
   assert.equal(f.starts[1].cli, 'codex');
   assert.equal(f.starts[1].account.id, 'default-gpt');
 });
@@ -1009,11 +1018,16 @@ test('confirmed successor exit reconciles receipts and carries inherited assignm
     return thread.active_lead !== op.candidate && thread;
   });
   const restarted = inSession(saved, saved.active_lead);
-  const remote = f.machine.sessions.get(restarted.name);
-  const context = remote.submits?.[0] || restarted.queue[0].text;
-  const state = JSON.parse(context.split('\n')[1]);
+  await until(() => f.machine.sessions.has(restarted.name));
+  await f.ready({ candidate: restarted.name, attempt_id: restarted.restart_attempt });
+  const input = await until(async () => {
+    await f.hub.retryQueues();
+    return f.inputs.find(item => item.name === restarted.name && item.kind === 'initialize');
+  });
+  assert.match(input.text, /^\[wc:init\]\n\[wc:context restart\]/);
+  const state = JSON.parse(input.text.split('\n')[2]);
   assert.deepEqual(state.children.map(item => [item.name, item.started_by, item.result_summary]), [[child, leadName, 'Preserved design']]);
-  assert.deepEqual(inSession(saved, op.candidate).queue, []);
+  assert.deepEqual(inSession(await f.saved(), op.candidate).queue, []);
   assert.ok(restarted.queue.some(entry => entry.text === 'still waiting'));
   assert.ok(!restarted.queue.some(entry => entry.text === 'already accepted'));
   assert.equal(saved.lead_succession.length, 1);
