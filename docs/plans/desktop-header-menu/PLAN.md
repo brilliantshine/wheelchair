@@ -56,7 +56,7 @@ Code areas: `viewer/pages/thread.js` (`renderHead`, `menuToggle`, `setMenuOpen`,
 
 ### 2. Wide bar layout (closed)
 
-Match `mockup-c-1280-closed-v2` and `mockup-c-900-closed`.
+Match `mockup-c-1280-closed-v2` and `mockup-c-900-closed` for the look. Where the mockups' CSS differs from the rules written here (they cut the meta text instead of scrolling it), the written rules win.
 
 - One row: title block on the left (grows, `min-width: 0`), then on the right, not shrinking: Mockups (only when `data.gallery`), ⋯, then the asides chip when `aside.js` adds one. Back stays hidden on wide as today.
 - Title block line 1: the `h1` alone, one line, `overflow: hidden; text-overflow: ellipsis; white-space: nowrap`, with `title` set to the full title so hovering shows it.
@@ -67,21 +67,22 @@ Match `mockup-c-1280-closed-v2` and `mockup-c-900-closed`.
 
 ### 3. ⋯ on wide
 
-Match `mockup-c-1280-menu-open`, `mockup-c-1280-archive-confirm` and `mockup-c-900-menu-open`.
+Match `mockup-c-1280-menu-open`, `mockup-c-1280-archive-confirm` and `mockup-c-900-menu-open` for the look. The written height cap and scrolling below win over the mockups' CSS (they drop the cap).
 
 - ⋯ (`#head-menu-toggle`) shows on wide whenever the menu has at least one control, as on phones. It keeps its accessible name, `aria-controls="head-menu"`, `aria-expanded`, and the amber dot plus "Thread actions · Verification: Quick/Skip" label when the effective level is Quick or Skip. On wide it is at least 32px tall (mouse sizing, matching the mockups); phones keep 44px.
 - Menu (`#head-menu`), in order: Group picker (when shown today: not archived, project has groups) with its label and any `group-error`; `Pull request #N` link (single-repo with `pr_url`); Open in terminal; Verification (label, select, helper line, any `verify-error`); Agents; Export (with its disabled reason line); Archive (or its confirmation). Separators as on phone.
 - It floats below ⋯, right-aligned to the header's right edge, above the chat, with the phone menu's look (panel, border, shadow, full-width rows). Width 300px, never wider than the header column minus 24px; height capped like the phone menu with its own scrolling. Opening or closing it never changes `#head`'s height or moves the chat.
-- Links (PR, Open in terminal, Agents) open as today; clicking terminal or Agents closes the menu after the click, as on phones. The PR link also closes it.
+- Links (PR, Open in terminal, Agents) open as today; clicking terminal or Agents closes the menu after the click, as on phones. The PR link also closes it, and gets a `data-head-focus` key (via `headControl`) so a redraw keeps focus on it like the other menu controls.
 - Behaviour shared with phones, now on every width: Escape closes and returns focus to ⋯; a click outside `#head-menu` and ⋯ closes it; closing clears pending Export/Archive confirmations; Export and Archive confirmations, and Verification and Group changes, keep it open; focus and menu scroll survive redraws; a failed Verification save reopens it and shows the error inside; the picker-focused and pointer-down redraw deferral applies.
 - Group on wide: changing it keeps the menu open; a failed save reopens the menu with the `Group not changed: …` error inside, focus returns to the picker if it had focus. Phones keep Group in its own row (no change).
 - Archive confirm: Confirm archive / Cancel inside the menu as on phones; a failed archive closes the menu and shows the page error, as phones do today (`thread.js:1436` gate removed). Export failure likewise uses the phone path.
 - Verification save on wide parks focus on `#head-menu` while saving (the phone's menu-open path), then returns to the select.
+- Opening ⋯ closes the asides list if it is open, and opening the asides list closes ⋯, so the two dropdowns never overlap (both widths).
 - Crossing 900px either way closes the menu (existing handler) and redraws; nothing stays open in the wrong form.
 
 ### 4. Verification label
 
-- The select's options read `Full (default)`, `Full`, `Quick`, `Skip` (no `Verification: ` prefix) on every width (only wide changes; phones already read this way), since the menu shows its own `Verification` label. The `.menu-only` label, helper line and export reason show on wide inside the menu (the `display: none` at ≥900px rule no longer applies to them inside `#head-menu`).
+- The select's options read `<project level> (default)` (the inherited option stays dynamic, e.g. `Quick (default)` when the project is Quick), `Full`, `Quick`, `Skip`, with no `Verification: ` prefix on any width (only wide changes; phones already read this way). Only the prefix is removed; since the menu shows its own `Verification` label. The `.menu-only` label, helper line and export reason show on wide inside the menu (the `display: none` at ≥900px rule no longer applies to them inside `#head-menu`).
 
 ### 5. Archived, stub, multi-repo, package threads
 
@@ -94,11 +95,11 @@ Match `mockup-c-1280-menu-open`, `mockup-c-1280-archive-confirm` and `mockup-c-9
 
 - `docs/guide/threads.md:80`: say ⋯ holds Group, Pull request, Open in terminal, Verification, Agents, Export and Archive on desktop as well; on phones Group keeps its own row and Files opens a sheet; Mockups stays in view on both. Update its `Source:` lines.
 - `docs/guide/asides-diagrams-mockups.md` ("How do I get back to the mockups?"): keep the claim that Mockups shows in the header on desktop and phone; fix any `thread.js` line references this change moves.
-- `docs/guide/README.md` only if an entry's wording becomes false.
+- Every other guide answer that sends readers to the header's Group picker, Open in terminal, Verification, Agents, Export or Archive and says or implies they are inline on desktop (at least `docs/guide/projects-and-tools.md:47` and `docs/guide/agents-and-models.md:62`), and the matching `docs/guide/README.md` index entries, updated in the same change with their `Source:` lines.
 
 ### 7. Tests and validation
 
-Update tests that assumed wide controls are inline (MAP.md "Tests": `app-thread-header-menu`, `app-ui`, `app-verification-options`, `app-threads`, `app-assistant`, `app-handoff`, and any other spec the targeted run shows failing because it clicks a header action directly on wide) to open ⋯ first. Add wide-screen cases to `viewer/test/app-thread-header-menu.spec.js` (it runs in Chromium and Firefox) covering:
+Update tests that assumed wide controls are inline (MAP.md "Tests": `app-thread-header-menu`, `app-chat-stability` (its 1280px Verification-save case must open ⋯ first), `app-ui`, `app-verification-options`, `app-threads`, `app-assistant`, `app-handoff`, and any other spec the targeted run shows failing because it clicks a header action directly on wide) to open ⋯ first. Add wide-screen cases to `viewer/test/app-thread-header-menu.spec.js` (it runs in Chromium and Firefox) covering:
 
 1. Closed-header height ≤ 80px and no horizontal overflow at 900, 1100, 1280, 1920 under the §2 setup; Mockups and ⋯ visible; Group, PR, terminal, Verification, Agents, Export, Archive not visible until ⋯ is opened.
 2. Long title is cut with an ellipsis and its `title` attribute holds the full text.
@@ -111,12 +112,14 @@ Update tests that assumed wide controls are inline (MAP.md "Tests": `app-thread-
 9. Export confirmation inside the menu.
 10. Resizing from 1280 to 800 and back with the menu open closes it each time.
 11. Special (assistant) thread at 1280: no ⋯.
-12. Phone header at 390 unchanged: existing phone cases still pass.
+12. With the asides list open, opening ⋯ closes it and the first menu row is clickable.
+13. Focus on the wide menu's PR link survives a header redraw.
+14. Phone header at 390 unchanged: existing phone cases still pass.
 
 Validation commands:
 
 ```bash
-npm --prefix viewer run test:browser -- app-thread-header-menu.spec.js app-ui.spec.js app-mockups.spec.js app-verification-options.spec.js app-threads.spec.js app-handoff.spec.js app-assistant.spec.js app-project-lead.spec.js app-multi-repo.spec.js app-packages.spec.js app-files.spec.js app-private-secret-card.spec.js
+npm --prefix viewer run test:browser -- app-thread-header-menu.spec.js app-ui.spec.js app-mockups.spec.js app-verification-options.spec.js app-threads.spec.js app-handoff.spec.js app-assistant.spec.js app-project-lead.spec.js app-multi-repo.spec.js app-packages.spec.js app-files.spec.js app-private-secret-card.spec.js app-chat-stability.spec.js
 npm --prefix viewer test -- test/protocol-rules.test.js
 ```
 
@@ -142,12 +145,19 @@ npm --prefix viewer test -- test/protocol-rules.test.js
 
 **Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `2dfca60d7`. **State:** reserved.
+**Input:** `2dfca60d7`. **Outcome:** unclean.
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | §1 and Non-goals imply a phone change from §4; phones never had the prefix | upheld | Reworded §1, §4, Non-goals (89b553eb8) |
+| mechanics | blocking | §4 hard-codes `Full (default)`; inherited option must stay dynamic | upheld | §4 now says `<project level> (default)`, only the prefix removed |
+| mechanics | minor | Asides list can cover the open ⋯ menu | upheld | §3: opening either closes the other; test 12 |
+| mechanics | minor | Mockup CSS cuts meta and drops the menu height cap | upheld | §2/§3: written rules win over mockup CSS |
+| mechanics | minor | `app-chat-stability.spec.js` assumes inline Verification at 1280 | upheld | Added to §7 update list and command |
+| mechanics | minor | Guide answers and index beyond the two named | upheld | §6 covers all matching answers and README index |
+| mechanics | minor | Wide PR link lacks `data-head-focus`, focus lost on redraw | upheld | §3 gives it a key; test 13 |
 
 ## Implementation Tasks
 
