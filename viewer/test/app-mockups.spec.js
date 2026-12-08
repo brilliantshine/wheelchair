@@ -4,7 +4,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 
 const SHOTS = process.env.MOCKUP_SHOTS || '';
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
@@ -413,3 +413,18 @@ test('Mockups shortcut follows eligible mockup cards', async ({ page }) => {
   await ctx.patch(made.id, t => { t.cards.find(c => c.id === card.id).retracted_at = new Date().toISOString(); });
   await expect(shortcut).toHaveCount(0, { timeout: 10000 });
 });
+
+test('fallback chat without compact rows shows one gallery row', async ({ page }) => {
+  const made = await seed(); const cards = await galleryCards(made, 3);
+  await setVersions(made, [cards.slice(0, 2), cards], 2);
+  await page.route('**/api/threads/*/chat?*', async (route) => {
+    if (new URL(route.request().url()).searchParams.get('compact') !== '1') return route.fallback();
+    const { response, json } = await fetchUnconditionalChat(route); fulfillChatJson(route, response, json);
+  });
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await expect(page.locator('.gallery')).toHaveCount(1);
+  await expect(page.locator('.gallery .gallery-title')).toHaveText('Screen 1');
+  await expect(page.locator('#chat iframe')).toHaveCount(1); // the other mockup cards are not drawn separately
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
