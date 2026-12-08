@@ -333,3 +333,61 @@ Attempt 10 checked `a0ff591be206e908147341b6d4a6365454de8ac7` and passed all 797
 | Typed review approval | Six focused HTTP tests and the 420-test integrated gate passed. The fixtures cover the current proof and one exact child, wrong or absent proof, declines and ambiguous or changed scope, saved consent with a new receipt after replacement, replay and linked completion. |
 | Current Check | The Chromium fixture and 67 Node checks passed. The same PR and head evidence in a different order preserves both actions. Changed evidence hides the actions and refuses the old press. An older payload uses the existing composite-head display until it supplies the new field. |
 | Composed role and guide | The actual machine composer includes all five visible scope fields, the exact card-box proof and disposition, and linked child creation. Source references were remapped and inspected against the changed code. |
+
+### Verification attempt 11
+
+Candidate `b5fbf8f5708dd84ea84a444e51577c1d40f91aba`. The comparison merge base was
+`cee63a8aa6dd8a54e6ae0f47c17f3859c10ece22`. The picker used the previous checked
+commit `a0ff591be206e908147341b6d4a6365454de8ac7` and selected only whole suites.
+
+| Starter check | Result |
+|---|---|
+| Chat, queue, restart and dedicated follow-through fixtures | 385 passed |
+| Public transcript and protocol | 116 passed |
+| Switch, limit continuation and export | 67 passed |
+| Machine submit, Antigravity and structured Codex Stop | 212 passed |
+| Send now and Take back browser specs | 24 passed |
+| C1–C3 and restart evidence probes | 8 passed |
+| Reordered PR Check controls in isolated Chromium | 1 passed |
+| Adjacent live restart, project lead, structured Stop, durable input, package, new stub and chat | 287 passed |
+
+All commands exited 0. C1 requires the receiving lead's exact proof after an
+unmatched Antigravity check and permits the linked consent card in that turn.
+C2 refuses every regular-chat route to the effect while honoring the exact card
+decision. C3 keeps settled saved input in history, preserves an uncertain first
+input for clarification without replay, and delivers queued corrections first.
+The Antigravity checks use controlled connector and transcript fixtures.
+
+Claude Opus 5.5 (verifier 18) and GPT 6.2 Sol (verifier 19) both returned
+**PASS**, each reporting no surviving gap at the same clean candidate. Both
+independently reproduced the three previous failures on the attempt-10 commit
+and reran the Spec commands and adjacent checks. Their isolated HTTP probes
+covered exact typed authority, wrong-source and wrong-scope refusal, retraction,
+decline, restart, one child, replay, and independent saved workflow continuance.
+Real Chromium probes covered equivalent reorder and fresh completion changes to
+head, URL and PR membership. The actual machine-composed lead instructions and
+full and compact publication boundaries matched the implementation.
+
+The full run below covers the same candidate. The independent and full-run logs
+remain in the thread's verification artifacts.
+
+```text
+commit b5fbf8f5708dd84ea84a444e51577c1d40f91aba
+suite viewer-browser exit 1 seconds 1344
+suite viewer-node exit 0 seconds 248
+suite machine exit 0 seconds 663
+suite test-support exit 0 seconds 82
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 20
+suite install exit 0 seconds 50
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 36
+```
+
+Eight suites passed. Browser verification passed 2,792 tests and reported 47 skipped.
+Four variants of the card rendering fixture failed during setup because it posted
+an unapproved follow-up after Done. The exact fixture passed on the comparison
+commit. R28 seeds the existing planned follow-up before Done. All four original
+render and press variants passed with this repair in isolation.
+
+See [REMEDIATION-11.md](REMEDIATION-11.md) for the full-run failure and retry command.

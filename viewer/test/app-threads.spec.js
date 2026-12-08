@@ -713,13 +713,14 @@ for (const [label, size] of SIZES) {
         objections: [{ id: 'o1', finding: 'Moves lose work', severity: 'major', reason: 'Commits happen each step.' }],
       });
       await ctx.post(id, { kind: 'needs', title: 'Sign in', body: 'Codex is signed out.', items: ['beelink'] });
+      // Seed the planned follow-up before completion for this card rendering fixture.
+      await ctx.post(id, { kind: 'stub', title: 'Resize fix', summary: 'Terminal resize.', depends_on_parent: true });
       await ctx.patch(id, (t) => { t.branch = null; t.default_branch = null; });
       const dn = await ctx.post(id, {
         head: 'a'.repeat(40), kind: 'done', title: 'Built and checked', can_do: ['Use it'], left_as_is: ['Resize terminal'],
         pr_url: 'https://github.com/x/y/pull/1',
       });
       await ctx.post(id, { kind: 'diagram', plan: 'dark', graph: 'flow', title: 'How it flows' });
-      await ctx.post(id, { kind: 'stub', title: 'Resize fix', summary: 'Terminal resize.', depends_on_parent: true });
       const ideaCard = await ctx.post(id, { kind: 'idea', bullets: [{ id: 'b1', text: 'dark mode' }] });
       await open(page, id);
 
