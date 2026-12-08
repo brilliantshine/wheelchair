@@ -1,6 +1,6 @@
 ---
 slug: desktop-header-menu
-status: ready-for-review
+status: approved
 created: 2026-12-08
 ---
 
@@ -36,6 +36,19 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 11 | ⋯ on wide is at least 32px tall (mouse sizing, as in the mockups); phones keep 44px touch targets. | Matches the agreed mockups. | defaulted |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  A[Thread page, window 900px or wider] --> B[One-row bar: title, second line with status + info, Mockups, ⋯, asides chip]
+  B --> C{What is clicked?}
+  C -- "⋯" --> D[Close asides list if open; menu floats under ⋯]
+  D --> E{Inside the menu}
+  E -- "Group / Verification change, Export or Archive confirm" --> F[Menu stays open; failed save reopens it with the error]
+  E -- "PR / terminal / Agents link, Escape, outside click" --> G[Menu closes, confirmations clear]
+  C -- "asides chip" --> H[Close ⋯ if open; asides list opens]
+  C -- "Mockups" --> I[Gallery opens as today]
+  B -. "window narrowed below 900px" .-> J[Menu closes; phone header unchanged]
+```
 
 ### Mockups
 
