@@ -393,27 +393,35 @@
       if (!tree.isConnected) return;
       if (content.classList.contains('agents-succession-content')) {
         content.style.paddingLeft = '';
-        content.style.removeProperty('--agents-child-offset');
+        const row = content.querySelector('.agents-succession');
+        const branches = [...row.querySelectorAll(':scope > .agents-branch')];
+        for (const b of branches) { const c = b.querySelector(':scope > .agents-children'); if (c) { c.style.removeProperty('--agents-child-offset'); c.style.removeProperty('--agents-route-x'); c.classList.remove('agents-shifted', 'agents-routed'); } }
         content.classList.remove('agents-overlap-adjusted');
         if (!phone()) {
-          const row = content.querySelector('.agents-succession'), lastBranch = row.lastElementChild;
-          const children = lastBranch.querySelector(':scope > .agents-children');
-          if (children) {
-            content.style.paddingLeft = `${Math.max(0, children.scrollWidth - (lastBranch.offsetLeft + lastBranch.offsetWidth - row.offsetLeft))}px`;
-            const earlier = [...row.querySelectorAll(':scope > .agents-branch:not(:last-child) .agents-children .agents-box')];
-            const current = [...children.querySelectorAll('.agents-box')];
-            const overlaps = (a, b, offset = 0) => a.left < b.right && a.right > b.left && a.top < b.bottom + offset && a.bottom > b.top + offset;
-            if (earlier.some(a => current.some(b => overlaps(a.getBoundingClientRect(), b.getBoundingClientRect())))) {
-              content.classList.add('agents-overlap-adjusted');
-              const scale = content.getBoundingClientRect().width / content.offsetWidth || 1;
-              const prior = earlier.map(a => a.getBoundingClientRect()), moving = current.map(b => b.getBoundingClientRect());
-              let offset = 0, changed;
-              do {
-                changed = false;
-                for (const a of prior) for (const b of moving) if (overlaps(a, b, offset)) { offset = Math.max(offset, a.bottom - b.top + 8 * scale); changed = true; }
-              } while (changed);
-              content.style.setProperty('--agents-child-offset', `${offset / scale}px`);
+          const lastBranch = branches.at(-1), lastChildren = lastBranch.querySelector(':scope > .agents-children');
+          if (lastChildren) content.style.paddingLeft = `${Math.max(0, lastChildren.scrollWidth - (lastBranch.offsetLeft + lastBranch.offsetWidth - row.offsetLeft))}px`;
+          content.classList.add('agents-overlap-adjusted');
+          const scale = content.getBoundingClientRect().width / content.offsetWidth || 1;
+          const prior = [];
+          const overlaps = (a, b, offset) => a.left < b.right && a.right > b.left && a.top < b.bottom + offset && a.bottom > b.top + offset;
+          for (const b of branches) {
+            const children = b.querySelector(':scope > .agents-children');
+            if (!children) continue;
+            const moving = [...children.querySelectorAll('.agents-box')].map(card => card.getBoundingClientRect());
+            let offset = 0, changed;
+            do {
+              changed = false;
+              for (const a of prior) for (const box of moving) if (overlaps(a, box, offset)) { offset = Math.max(offset, a.bottom - box.top + 8 * scale); changed = true; }
+            } while (changed);
+            if (offset) {
+              children.style.setProperty('--agents-child-offset', `${offset / scale}px`);
+              children.classList.add('agents-shifted');
+              const parent = b.querySelector(':scope > .agents-box').getBoundingClientRect();
+              const x = parent.left + parent.width / 2;
+              const blockers = prior.filter(a => a.left < x && a.right > x && a.bottom > parent.bottom && a.top < moving[0].top + offset);
+              if (blockers.length) { children.classList.add('agents-routed'); children.style.setProperty('--agents-route-x', `${(Math.max(...blockers.map(a => a.right)) + 4 * scale - x) / scale}px`); }
             }
+            prior.push(...moving.map(box => ({ left: box.left, right: box.right, top: box.top + offset, bottom: box.bottom + offset })));
           }
         }
       }
@@ -478,7 +486,8 @@
       const position = lead.succession?.[positionIndex];
       const role = el('div', 'agents-role', selected.role || 'agent');
       if (position) role.append(' ', el('span', `lead-badge ${positionIndex === lead.succession.length - 1 ? 'current' : 'past'}`, positionIndex === lead.succession.length - 1 ? 'Current' : 'Superseded'));
-      side.append(button(`‹ ${lead.lead_name || 'Lead'}`, () => go(lead.thread_id), 'agents-back'),role,el('h2','',selected.display_title || selected.role || 'Agent'),el('p','agents-muted',[selected.model,selected.effort].filter(Boolean).join(' · ')),...(selected.account_name ? [el('p','agents-muted',`Account: ${selected.account_name}${position?.edge_from_previous ? ` · took over from ${position.edge_from_previous.from_account_name}` : ''}${selected.moved_from ? ` · moved from ${selected.moved_from}` : ''}`)] : []),el('p','agents-muted',lead.machine || ''),el('p','agents-muted',duration(selected)),el('p','agents-side-status',status(selected)));
+      const accountName = position && positionIndex < lead.succession.length - 1 ? position.account_name : selected.account_name;
+      side.append(button(`‹ ${lead.lead_name || 'Lead'}`, () => go(lead.thread_id), 'agents-back'),role,el('h2','',selected.display_title || selected.role || 'Agent'),el('p','agents-muted',[selected.model,selected.effort].filter(Boolean).join(' · ')),...(accountName ? [el('p','agents-muted',`Account: ${accountName}${position?.edge_from_previous ? ` · took over from ${position.edge_from_previous.from_account_name}` : ''}${selected.moved_from ? ` · moved from ${selected.moved_from}` : ''}`)] : []),el('p','agents-muted',lead.machine || ''),el('p','agents-muted',duration(selected)),el('p','agents-side-status',status(selected)));
       if (selected.result_summary) side.append(el('h3','agents-report-head','Report'),el('p','agents-report',selected.result_summary));
       if (selected.live && !lead.archived) side.append(button('Open terminal', () => openTerm(selected), 'primary'));
       const rs = restartStates.get(lead.thread_id);
