@@ -846,10 +846,12 @@ Intent review reported no findings.
 | U2 | tricky: Connect follow-through to durable lead delivery | hub receipt acceptance, dispatch and accepted turn boundaries | Standard xhigh / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-16 | enrolled and legacy delivery, Send now, queue and Codex fixtures | done |
 | U3 | tricky: Preserve restart behavior and public privacy with durable receipts | restart, chat and public projections | Standard xhigh / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-16 | restart, receipt attribution, polling, chat and export fixtures | done |
 
-| R8 | Bind consent by reply shape and require decision-specific plan entry evidence | consent and workflow detection, dedicated fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-17 | consent, hub and protocol regression suites | in_progress |
+| R8 | Bind consent by reply shape and require decision-specific plan entry evidence | consent and workflow detection, dedicated fixtures | Standard xhigh / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-19 | consent, hub and protocol regression suites | in_progress |
 | R9 | Keep enrolled private refill activity private while the receipt is pending | step visibility and publication fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-18 | publication, quota, Agents, polling, Stop and durable delivery tests | done |
 
 ## Log
+
+- 2026-12-07 — R8 retry on GPT Standard xhigh. The first candidate passed 257 tests and the exact verifier reproductions, but the scout and targeted probe found a targetless imperative missed by consent and an exact linked plan card rejected because another record owned the ambient slug. Retired the first session and narrowed the retry brief to these cases.
 
 - 2026-12-07 — R9 accepted (band: scout). All 143 publication, quota, Agents, polling, structured Stop and durable delivery tests passed independently. The full, compact, Agents and chat fixtures show the private activity stays hidden before and after the exact pending receipt settles.
 - 2026-12-07 — Choice: R9, test machine: opt into pending receipts specifically for Continue and exercise settlement after a public turn followed by a private app notice.
