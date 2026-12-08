@@ -486,7 +486,7 @@ test('an artifact mockup card sends its artifacts/ path from the thread and from
   const bodies = [];
   await page.route('**/messages', async (route) => { bodies.push(route.request().postDataJSON()); await route.continue(); });
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
-  await sendSpot(page, '.card-artifact', bodies);
+  await sendSpot(page, '.gallery', bodies); // a mockup card shows in the gallery; its actions sit in the gallery's controls row
   expect(bodies[0].text).toMatch(NAMED('Home mockup'));
 
   bodies.length = 0;
@@ -518,7 +518,7 @@ test('an image card with mockup.artifact draws from artifacts/ and names it in c
 // Rolling upgrade: an already-running lead posts a legacy payload for a mockup that a post-upgrade
 // designer wrote under artifacts/. The hub canonicalizes it, so every later reader uses artifacts/.
 const LEGACY = [
-  { name: 'a legacy diagram mockup card', host: '.card-artifact', box: '.card-artifact',
+  { name: 'a legacy diagram mockup card', host: '.gallery', box: '.card-artifact',
     payload: () => ({ kind: 'diagram', plan: 'dark', graph: 'mockup-home', title: 'Home mockup', format: 'mockup', width: 390, height: 844 }) },
   { name: 'a legacy image card with mockup.graph', host: '.image-half .mockup-links', box: '.image-half',
     payload: (shot) => ({ kind: 'image', path: shot, title: 'Home mockup', mockup: { graph: 'mockup-home', width: 390, height: 844 } }) },
