@@ -846,6 +846,9 @@ Intent review reported no findings.
 | U2 | tricky: Connect follow-through to durable lead delivery | hub receipt acceptance, dispatch and accepted turn boundaries | Standard xhigh / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-16 | enrolled and legacy delivery, Send now, queue and Codex fixtures | done |
 | U3 | tricky: Preserve restart behavior and public privacy with durable receipts | restart, chat and public projections | Standard xhigh / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-16 | restart, receipt attribution, polling, chat and export fixtures | done |
 
+| R8 | Bind consent by reply shape and require decision-specific plan entry evidence | consent and workflow detection, dedicated fixtures | — | — | consent, hub and protocol regression suites | pending |
+| R9 | Keep enrolled private refill activity private while the receipt is pending | step visibility and publication fixtures | — | — | publication, quota, Agents, polling, Stop and durable delivery tests | pending |
+
 ## Log
 
 - 2026-12-07 — U2 and U3 accepted (band: self). Independent reruns passed 265 receipt, restart and follow-through tests, 414 adjacent viewer tests and 24 browser checks. The merged retry preserves upstream transport and separates trusted receipt data from public output.
