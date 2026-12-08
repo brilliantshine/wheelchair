@@ -878,10 +878,12 @@ Intent review reported no findings.
 | R20 | Align composed role and saved-idea validation | lead/card contracts, guide, restart fixture and integration | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | saved-idea, role and integrated gate | done |
 | R21 | tricky: Keep exact review split and replacement approvals usable | review question provenance and one linked stub | Standard / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-29 | real press, exact scope, restart, replay and refusal | in_progress |
 | R22 | tricky: Preserve same-head Check and first Done-row approval | full canonical Check evidence and genuine legacy press scope | Standard / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-31 | real HTTP cosmetic Done, stale effect, legacy replay and fresh row | in_progress |
-| R23 | tricky: Relay exact build-result identity privately | result delivery, restart and projections | Standard / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-30 | real notification, replacement and full/compact privacy | in_progress |
+| R23 | tricky: Relay exact build-result identity privately | result delivery, restart and projections | Standard xhigh / GPT | pending retry dispatch | real notification, replacement and full/compact privacy | pending |
 | R24 | Align composed approvals and verify the repaired release | role, guide and integration | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | source audit, machine role and targeted checks | in_progress |
 
 ## Log
+
+- 2026-12-07 — R23 first attempt reached the real linked handoff but stopped after two failed fixture runs. The Standard xhigh retry uses the comparison behavior for public card objects and tests each private projection.
 
 - 2026-12-07 — Attempt 9 confirmed pre-Done and after-Done F46, the complete build commit range and C1–C3. The lead authorized preserving exact split and replacement choices, separating protocol proposals, using canonical Check freshness, scoping legacy Done-row evidence, and relaying private build-result identity. Evidence and limits are in REMEDIATION-9.md.
 
