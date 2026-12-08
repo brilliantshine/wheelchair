@@ -72,6 +72,16 @@ test('approval validity and accepted build hold', () => {
   delete thread.pinned.approval; card.answered_action = 'talk';
   assert.equal(policy.approvalHold(thread, assessment), false);
 });
+test('approval holds without an assessment and for unknown plan status', () => {
+  const open = { id: 'open', kind: 'approval', answered: false };
+  assert.equal(policy.approvalHold({ pinned: { approval: open }, cards: [open] }), true);
+  const accepted = { id: 'accepted', kind: 'approval', answered: true, answered_action: 'start-building' };
+  assert.equal(policy.approvalHold({ pinned: {}, cards: [accepted] }), true);
+});
+test('open approval holds for an unexpected plan status', () => {
+  const open = { id: 'open', kind: 'approval', answered: false };
+  assert.equal(policy.approvalHold({ pinned: { approval: open }, cards: [open] }, { approval_card: open, plan_status: 'unexpected' }), true);
+});
 test('same provider ranking excludes outgoing, paused and limited accounts', async () => {
   const hub = await fixture({}, { 'default-gpt': { week: { used: 5, resets_at: future } } });
   const thread = { machine: 'hub', provider: 'gpt' };

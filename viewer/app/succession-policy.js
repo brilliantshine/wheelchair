@@ -27,7 +27,12 @@ function isReceiptCapableLead(provider, machineStatus) {
 
 // The caller reads the plan and identifies a build owner after this approval. An
 // accepted press remains held until the plan advances or that owner has started.
-function approvalHold(thread, assessment = {}) {
+function approvalHold(thread, assessment) {
+  if (!assessment) {
+    return Boolean(thread?.pinned?.approval || (thread?.cards || []).some(card =>
+      card.kind === 'approval' && !card.replaced && !card.retracted_at
+      && card.answered && card.answered_action === 'start-building'));
+  }
   const card = assessment.approval_card ?? thread?.pinned?.approval;
   if (!card || card.kind !== 'approval' || card.replaced || card.retracted_at
       || (thread?.pinned?.approval && thread.pinned.approval.id !== card.id)) return false;
@@ -36,7 +41,7 @@ function approvalHold(thread, assessment = {}) {
   const pinned = thread?.pinned?.approval?.id === card.id;
   const pending = (!card.answered && pinned) || (card.answered && card.answered_action === 'start-building');
   if (!pending) return false;
-  return status === null || status === 'approved';
+  return true;
 }
 
 async function chooseSuccessor(hub, thread, predecessor, { machineStatus, excludeAccounts = [predecessor.account], now = Date.now() } = {}) {
