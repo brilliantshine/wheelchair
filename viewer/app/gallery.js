@@ -87,5 +87,27 @@ async function accept(hub, t, payload) {
   const now = new Date().toISOString();
   return result ? publish(t,{result,checked:entries},now) : recover(t,{set:entries,cards:entries},now);
 }
-// Handoff mergeIncoming and install are added by task T5.
-module.exports = {isMockupCard,fileKey,eligible,view,selectionFor,publish,recover,accept};
+function addMembers(thread, payload) {
+  thread.cards ||= [];
+  for (const member of payload.members) if (!thread.cards.some(c => c.id === member.id)) thread.cards.push({ ...member, session:null, created_at:member.at, answered:false, system:true });
+}
+function install(thread, payload) {
+  addMembers(thread, payload);
+  thread.gallery = { versions:structuredClone(payload.versions), current:payload.current, publications:{}, recoveries:{}, warning:null };
+}
+function mergeIncoming(thread, payload) {
+  for (const member of payload.members) {
+    const existing = (thread.cards || []).find(c => c.id === member.id);
+    if (existing && ['kind','plan','artifact','graph','title','width','height'].some(k => existing[k] !== member[k])) throw appError(409, 'handoff gallery conflicts with this thread');
+  }
+  for (const version of payload.versions) {
+    const existing = thread.gallery?.versions?.find(v => v.id === version.id);
+    if (existing && JSON.stringify(existing.members) !== JSON.stringify(version.members)) throw appError(409, 'handoff gallery conflicts with this thread');
+  }
+  addMembers(thread, payload);
+  const gallery = thread.gallery ||= {versions:[], current:null, publications:{}, recoveries:{}, warning:null};
+  const ids = new Set(payload.versions.map(v => v.id));
+  gallery.versions = [...gallery.versions.filter(v => !ids.has(v.id)), ...structuredClone(payload.versions)];
+  if (payload.current !== null) { gallery.current = payload.current; gallery.warning = null; }
+}
+module.exports = {isMockupCard,fileKey,eligible,view,selectionFor,publish,recover,accept,install,mergeIncoming};
