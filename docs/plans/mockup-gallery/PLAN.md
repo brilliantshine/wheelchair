@@ -1,6 +1,6 @@
 ---
 slug: mockup-gallery
-status: implementing
+status: verifying
 created: 2026-12-07
 ---
 
@@ -314,3 +314,4 @@ Build accepted: approval 3503d3e8-39dc-4951-92ce-b5be640e4569
 - 2026-12-08 — T13 accepted (band: scout): `8d386e6e6` merged. The worker remapped every guide `Source:` reference by script from merge-base `27128858798a`. The sub-lead re-checked every unchanged-answer citation against merge-base text: 1093 checked, two changed, one of which was wrong (`assistant-and-project-lead.md`: `thread.js:3896` should start at 3893). The scout found three over-claims in the new answers. Sub-lead fixed all of these in `91369da27`, `9204beb37` and `c129a62ea`: "exact file and version" becomes "exact file"; "newest version" becomes "current version"; the handoff notice is limited to files from an older wheelchair; and the missing citations were added (`diagram.js:111`, `handoff-ops.js:154`, `chat.js:469`). `npm --prefix viewer test -- test/protocol-rules.test.js` → 65 pass, 0 fail.
 - 2026-12-08 — Choice: T13, `docs/guide/handoffs.md`: the recovery notice sentence sits in the "what travels in a handoff" answer. `docs/guide/asides-diagrams-mockups.md`: "How do I get back to the mockups?" follows "Can I see a screen before it is built?", in the same order in the README index.
 - 2026-12-08 — Integrated build check: `app-handoff-restart.test.js` "failed pending start retains non-context queue…" failed once under the four-file handoff run ("thread not found"). That file is unchanged on this branch. It passed alone three times, and the whole four-file run then passed 120/120.
+- 2026-12-08 — Final coverage check (haiku scout plus sub-lead) found two Spec items not met. Sub-lead fixed both, each with a test that fails against the old code. Fallback chat rendering drew each mockup card separately; it now draws one gallery row (`521702999`, test `7ae3ca3fd`). The advance compared against the recorded `checkout_sha`; it now uses the machine-inspected local head (`1e4fdf6d2`, test `24a3ed9b9`). Integrated validation at `7ae3ca3fd`: node 214 + 120 + 184 pass, 0 fail; browser 281 passed, 2 skipped, 0 failed. COMPLETION.md written; status set to verifying.
