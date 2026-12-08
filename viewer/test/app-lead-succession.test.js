@@ -36,9 +36,9 @@ async function post(hub, route, body) {
 }
 
 async function fixture(t, { provider = 'claude', capability = 1, alternate = true, fallback = false } = {}) {
-  const machine = await startMachine();
+  let machine = await startMachine();
   t.after(() => machine.stop());
-  Object.assign(machine.status, { lead_succession: capability, lead_input_protocol: 1, pi: { installed: true, logged_in: true } });
+  Object.assign(machine.status, { live_restart: 1, lead_succession: capability, lead_input_protocol: 1, pi: { installed: true, logged_in: true } });
   const cli = provider === 'openrouter' ? 'pi' : 'claude';
   const account = `default-${provider}`;
   machine.status.accounts = [{ id: account, cli, logged_in: true }];
@@ -46,7 +46,10 @@ async function fixture(t, { provider = 'claude', capability = 1, alternate = tru
   if (fallback) machine.status.accounts.push({ id: 'default-gpt', cli: 'codex', logged_in: true }, { id: 'default-openrouter', cli: 'pi', logged_in: true });
 
   const dir = await makeTemp('succession-engine-');
-  const f = { machine, starts: [], inspections: [], switches: [], aborted: new Set(), retired: new Set(), retireCount: 0, abortCalls: 0 };
+  const f = {
+    get machine() { return machine; }, starts: [], inspections: [], switches: [], fences: [], fenced: new Set(),
+    aborted: new Set(), retired: new Set(), retireCount: 0, abortCalls: 0, releases: 0,
+  };
   async function open() {
     const hub = new Hub({ stateDir: dir, root: path.resolve(__dirname, '../..'), codeVersion: machine.status.version });
     await hub.state.init();
@@ -61,7 +64,7 @@ async function fixture(t, { provider = 'claude', capability = 1, alternate = tru
           throw appError(409, 'succession attempt aborted');
         }
         const started = await call(host, route, method, body, timeout);
-        machine.sessions.get(body.name).status = 'starting';
+        if (body.idle_start) machine.sessions.get(body.name).status = 'starting';
         if (f.loseLaunchReply) throw new Error('socket closed');
         return started;
       }
@@ -72,18 +75,29 @@ async function fixture(t, { provider = 'claude', capability = 1, alternate = tru
         if (f.retired.has(id)) return { state: 'retired' };
         if (!pane) return { state: 'absent' };
         assert.equal(pane.restart_attempt, id);
-        return { state: pane.running ? 'running' : 'stopped', session: pane };
+        return { state: pane.running ? 'running' : 'stopped', session: { ...pane, account: pane.account?.id || pane.account } };
       }
       if (route.endsWith('/succession')) {
         const id = body.attempt_id;
         if (body.action === 'status') return { state: f.aborted.has(id) ? 'aborted' : 'none' };
+        if (body.action === 'fence') {
+          assert.match(route, new RegExp(`/${leadName}/succession$`));
+          f.fences.push(id);
+          await f.beforeFence?.(id);
+          if (f.aborted.has(id)) throw appError(409, 'succession attempt aborted');
+          if (f.busyFence) throw appError(409, 'lead input or turn unsettled');
+          f.fenced.add(id);
+          return { state: 'fenced', cards_pending: f.cardsPending || 0, pane_generation: 1 };
+        }
         assert.equal(body.action, 'abort');
         f.abortCalls++;
         if (f.refuseAbort) throw new Error('machine unavailable');
         f.aborted.add(id);
+        if (f.fenced.delete(id)) f.releases++;
         if (!f.retired.has(id)) f.retireCount++;
         f.retired.add(id);
         machine.sessions.delete(route.split('/')[3]);
+        if (f.loseAbortReply) throw new Error('lost abort reply');
         return { state: 'aborted' };
       }
       if (route.endsWith('/switch')) f.switches.push(body);
@@ -94,9 +108,10 @@ async function fixture(t, { provider = 'claude', capability = 1, alternate = tru
   }
   await open();
   f.restart = async () => { await f.hub.close(); await open(); };
-  await fs.writeFile(path.join(dir, 'machines.json'), JSON.stringify({
+  const registerMachine = () => fs.writeFile(path.join(dir, 'machines.json'), JSON.stringify({
     hub: { name: 'hub', address: '127.0.0.1', port: machine.port, secret: machine.secret },
   }));
+  await registerMachine();
   await settings.update(f.hub, config => {
     config.accounts.push({ id: 'claude-two', provider: 'claude', name: 'Claude two', plan: 'unknown', weight: 1 });
     config.lead_order = ['openrouter', 'gpt', 'claude', 'any'];
@@ -117,6 +132,15 @@ async function fixture(t, { provider = 'claude', capability = 1, alternate = tru
     cli, provider, created_at: now, user_at: now, cards: [], pinned: {}, sessions: [lead], queues: {} });
   f.admission = admission;
   f.receipts = receipts;
+  f.restartMachine = async () => {
+    const old = machine;
+    await old.stop();
+    machine = await startMachine();
+    Object.assign(machine.status, old.status);
+    for (const [name, session] of old.sessions) machine.sessions.set(name, structuredClone(session));
+    machine.leadInputs.set(leadName, { status: admission, receipts });
+    await registerMachine();
+  };
   f.saved = () => f.hub.thread('t1');
   f.change = fn => f.hub.withThread('t1', async () => {
     const thread = await f.saved();
@@ -129,8 +153,11 @@ async function fixture(t, { provider = 'claude', capability = 1, alternate = tru
   f.submits = () => machine.sessions.get(leadName).submits || [];
   f.op = async () => (await f.saved())._succession;
   f.waitStart = () => until(() => f.starts.length > 0 && f.machine.sessions.has(f.starts[0].name));
-  f.ready = (op, extra) => f.hub.event({ type: 'ready', thread_id: 't1', session: op.candidate,
-    restart_attempt: op.attempt_id, idle_start: true, pane_generation: 1, ...extra });
+  f.ready = (op, extra) => {
+    if (!extra?.restart_attempt && machine.sessions.has(op.candidate)) machine.sessions.get(op.candidate).status = 'ready';
+    return f.hub.event({ type: 'ready', thread_id: 't1', session: op.candidate,
+      restart_attempt: op.attempt_id, idle_start: true, pane_generation: 1, ...extra });
+  };
   return f;
 }
 
@@ -235,7 +262,7 @@ test('duplicate usage and ready events keep one attempt and one readiness transi
     return save(thread, ...args);
   };
   await Promise.all([f.ready(op), f.ready(op), f.usage()]);
-  assert.equal((await f.op()).phase, 'candidate_ready');
+  await until(async () => (await f.op()).phase === 'ready_to_promote');
   assert.equal(transitions, 1);
   assert.equal(f.starts.length, 1);
   assert.equal((await f.saved()).sessions.length, 2);
@@ -306,7 +333,7 @@ test('restart inspects a dispatched launch and reconciles a persisted abort exac
   const candidate = f.machine.sessions.get(op.candidate);
   candidate.status = 'ready';
   await f.usage();
-  assert.equal((await f.op()).phase, 'candidate_ready');
+  await until(async () => (await f.op()).phase === 'ready_to_promote');
   assert.equal(f.starts.length, 1);
   assert.ok(f.inspections.some(body => body.restart_attempt === op.attempt_id && body.action === 'inspect'));
 
@@ -327,7 +354,7 @@ test('restart inspects a dispatched launch and reconciles a persisted abort exac
 });
 
 test('limit during preparation stays owned across abort and retries before the ordinary hold', async t => {
-  const f = await fixture(t, { fallback: true });
+  const f = await fixture(t);
   await f.low();
   await f.message('held work');
   await f.waitStart();
@@ -340,14 +367,29 @@ test('limit during preparation stays owned across abort and retries before the o
   await until(async () => (await f.op()).state === 'aborted');
   assert.deepEqual(f.submits(), []);
   assert.equal((await f.saved()).sessions[0].limited_until, limit);
-  await settings.update(f.hub, config => { config.accounts.find(a => a.id === 'claude-two').paused = true; });
   await usage.record(f.hub, { account: 'default-claude', provider: 'claude', at: expires(), limited_until: limit, week: null, five_hour: null });
-  await f.usage();
+  await f.hub.retryQueues();
   const next = await f.op();
   assert.notEqual(next.attempt_id, op.attempt_id);
-  assert.equal(next.provider, 'gpt');
+  assert.equal(next.account.id, op.account.id);
   assert.equal(next.limit_owned.limited_until, limit);
   assert.deepEqual(f.submits(), []);
+  await until(() => f.machine.sessions.has(next.candidate));
+  await f.hub.event({ type: 'stuck', session: next.candidate, thread_id: 't1' });
+  await until(async () => (await f.op()).state === 'aborted');
+  await settings.update(f.hub, config => { config.accounts.find(a => a.id === 'claude-two').paused = true; });
+  await f.change((thread, lead) => {
+    const reset = new Date(0).toISOString();
+    lead.limited_until = reset;
+    thread._succession.limit_owned.limited_until = reset;
+  });
+  await usage.record(f.hub, { account: 'default-claude', provider: 'claude', at: new Date(Date.now() + 7_200_000).toISOString(),
+    limited_until: new Date(0).toISOString(), week: null, five_hour: null });
+  await f.hub.retryQueues();
+  assert.equal((await f.op()).attempt_id, next.attempt_id);
+  assert.equal((await f.saved()).sessions[0].limited_until, undefined);
+  assert.match(f.submits()[0], /^Continue\./);
+  assert.deepEqual((await f.saved()).sessions[0].queue.map(entry => entry.text), ['held work']);
 });
 
 for (const blocked of ['live Restart', 'buffered', 'unknown', 'accepted with completion and limit effects due', 'machine not idle']) {
@@ -417,4 +459,249 @@ test('pending and Not Ready approvals hold succession until a fresh plan shows t
   await fs.writeFile(path.join(dir, 'PLAN.md'), 'status: implementing\n');
   await f.usage();
   assert.equal((await f.op())?.state, 'pending');
+});
+
+async function preparing(f) {
+  await f.low();
+  await f.message('queued work');
+  await f.waitStart();
+  return f.op();
+}
+
+test('the fence lets a predecessor card relay acquire the thread lock before promotion', async t => {
+  const f = await fixture(t);
+  const op = await preparing(f);
+  f.cardsPending = 1;
+  f.beforeFence = async () => {
+    f.beforeFence = null;
+    let timeout;
+    try {
+      await Promise.race([
+        f.hub.acceptCard({ thread_id: 't1', session: leadName, kind: 'progress',
+          done: 1, total: 2, machines: [], choice_waiting: false, delivery_id: 'outgoing-card' }),
+        new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('card relay blocked')), 2000); }),
+      ]);
+    } finally { clearTimeout(timeout); }
+  };
+  await f.ready(op);
+  await until(async () => f.fenced.has(op.attempt_id) || (await f.op()).decision);
+  assert.equal((await f.op()).decision, null, (await f.op()).abort_reason);
+  assert.equal((await f.op()).phase, 'fencing');
+  assert.ok((await f.saved()).cards.some(card => card.session === leadName && card.kind === 'progress'));
+  f.cardsPending = 0;
+  await until(async () => {
+    await f.hub.retryQueues();
+    return (await f.op()).phase === 'ready_to_promote';
+  });
+  assert.deepEqual(f.fences, [op.attempt_id, op.attempt_id]);
+  assert.equal((await f.saved()).sessions[0].queue[0].text, 'queued work');
+  assert.deepEqual(f.submits(), []);
+});
+
+for (const failure of ['busy fence', 'fence request timeout', 'card drain deadline']) {
+  test(`${failure} aborts preparation and restores predecessor delivery`, async t => {
+    const f = await fixture(t);
+    const op = await preparing(f);
+    if (failure === 'busy fence') f.busyFence = true;
+    if (failure === 'fence request timeout') f.beforeFence = () => { throw new Error('request timed out'); };
+    if (failure === 'card drain deadline') f.cardsPending = 1;
+    await f.ready(op);
+    if (f.cardsPending) {
+      await until(() => f.fenced.has(op.attempt_id));
+      await f.change(thread => { thread._succession.deadline_at = new Date(0).toISOString(); });
+    }
+    await until(async () => {
+      await f.hub.retryQueues();
+      return (await f.op()).state === 'aborted' && f.submits().length === 1;
+    });
+    assert.ok(f.fences.includes(op.attempt_id));
+    assert.equal(f.fenced.size, 0);
+    assert.equal(f.releases, failure === 'card drain deadline' ? 1 : 0);
+    assert.match(f.submits()[0], /^queued work/);
+  });
+}
+
+for (const change of ['take-back', 'account pause', 'account sign-out', 'archive', 'freeze', 'build approval', 'unsettled receipt', 'candidate exit']) {
+  test(`${change} before cutover aborts the fenced attempt`, async t => {
+    const f = await fixture(t);
+    const op = await preparing(f);
+    f.cardsPending = 1;
+    await f.ready(op);
+    await until(() => f.fenced.has(op.attempt_id));
+    assert.equal((await f.op()).phase, 'fencing');
+    if (change === 'take-back') await f.hub.takeBack('t1', { id: (await f.saved()).sessions[0].queue[0].id });
+    if (change === 'account pause') await settings.update(f.hub, config => {
+      config.accounts.find(account => account.id === op.account.id).paused = true;
+    });
+    if (change === 'account sign-out') f.machine.status.accounts.find(account => account.id === op.account.id).logged_in = false;
+    if (change === 'archive') {
+      await f.hub.archive('t1');
+      assert.deepEqual(f.machine.calls.find(call => call.path === '/v1/archive').body.cancel_attempts, [
+        { name: op.candidate, restart_attempt: op.attempt_id },
+      ]);
+    }
+    if (change === 'freeze') await f.change(thread => { thread.handed_off = { at: new Date().toISOString() }; });
+    if (change === 'build approval') await f.change(thread => {
+      thread.pinned.approval = { id: 'approval', kind: 'approval', ready: { ok: false }, session: leadName };
+    });
+    if (change === 'unsettled receipt') await f.change((_thread, lead) => {
+      lead.active_completion_hold = { submit_id: 'unsettled', turn_id: 'turn', ended_awaiting_completion: true };
+    });
+    if (change === 'candidate exit') f.machine.sessions.get(op.candidate).running = false;
+    f.cardsPending = 0;
+    await until(async () => {
+      await f.hub.retryQueues();
+      const current = await f.op();
+      return current.state === 'aborted' || current.phase === 'ready_to_promote';
+    });
+    assert.equal((await f.op()).state, 'aborted');
+    assert.equal((await f.op()).attempt_id, op.attempt_id);
+    assert.equal(f.releases, 1);
+    const thread = await f.saved();
+    assert.equal(thread.sessions[1].succession_failed, op.attempt_id);
+    assert.equal(thread.lead_succession, undefined);
+  });
+}
+
+test('an accepted input with an unapplied completion holds succession across a machine restart', async t => {
+  const f = await fixture(t);
+  await f.message('accepted predecessor input');
+  assert.equal(f.submits().length, 1);
+  const id = [...f.receipts.keys()][0];
+  await f.low();
+  await f.message('next user message');
+  f.receipts.set(id, { id, disposition: 'accepted', turn_state: 'ended' });
+  await f.restartMachine();
+  await f.hub.retryQueues();
+  assert.equal(await f.op(), undefined);
+  assert.ok((await f.saved()).sessions[0].active_completion_hold);
+  assert.deepEqual(f.starts, []);
+  f.receipts.delete(id);
+  await f.hub.retryQueues();
+  assert.equal(await f.op(), undefined);
+  assert.ok((await f.saved()).sessions[0].active_completion_hold);
+  f.receipts.set(id, { id, disposition: 'accepted', turn_state: 'ended',
+    completion: { type: 'turn-ended', session: leadName, pane_generation: 1, receipt_submit_id: id } });
+  await f.hub.retryQueues();
+  assert.equal((await f.op())?.state, 'pending');
+  assert.equal(f.submits().length, 1);
+  assert.deepEqual((await f.saved()).sessions[0].queue.map(item => item.text), ['next user message']);
+});
+
+test('Restart waits for exact cleanup before reserving a replacement and refuses an in-place switch', async t => {
+  const f = await fixture(t);
+  const op = await preparing(f);
+  // Simulate a delayed switch dispatch and a deferred switch encountered on restart.
+  await f.change((_thread, lead) => {
+    lead.limited_until = expires();
+    lead.deferred_switch = { account: lead.account, limited_until: lead.limited_until };
+  });
+  await f.hub.retryQueues();
+  assert.deepEqual(f.switches, []);
+  assert.ok((await f.saved()).sessions[0].deferred_switch);
+  f.refuseAbort = true;
+  await assert.rejects(f.hub.liveRestartLead('t1', { expected_lead: leadName, attempt_id: 'manual' }), /confirm succession candidate stopped/);
+  assert.equal((await f.saved())._live_restart, undefined);
+  assert.equal(f.starts.length, 1);
+  f.refuseAbort = false;
+  await f.change((_thread, lead) => { delete lead.deferred_switch; delete lead.limited_until; });
+  const prepareCall = f.hub.prepareCall.bind(f.hub);
+  let stops = 0;
+  f.hub.prepareCall = async (machine, route, method, body, timeout) => {
+    if (body?.action !== 'stop') return prepareCall(machine, route, method, body, timeout);
+    assert.equal(f.retired.has(op.attempt_id), true);
+    assert.equal((await f.op()).state, 'aborted');
+    return async () => {
+      stops++;
+      f.machine.sessions.get(leadName).running = false;
+      return { state: 'stopped' };
+    };
+  };
+  const result = await f.hub.liveRestartLead('t1', { expected_lead: leadName, attempt_id: 'manual' });
+  assert.equal(result.state, 'succeeded', JSON.stringify(result));
+  assert.equal(stops, 1);
+  assert.equal((await f.saved()).active_lead, result.replacement);
+  assert.equal(f.retireCount, 1);
+});
+
+test('ordinary Restart retires a pending candidate before launching after predecessor exit', async t => {
+  const f = await fixture(t);
+  const op = await preparing(f);
+  await f.change((_thread, lead) => { lead.live = false; lead.status = 'ended'; lead.ended_at = new Date().toISOString(); });
+  f.machine.sessions.get(leadName).running = false;
+  f.beforeStart = body => {
+    assert.equal(body.idle_start, undefined);
+    assert.ok(f.retired.has(op.attempt_id));
+  };
+  const restarted = await f.hub.restartLead('t1');
+  assert.notEqual(restarted.name, op.candidate);
+  assert.equal((await f.saved()).active_lead, restarted.name);
+  assert.equal((await f.op()).state, 'aborted');
+});
+
+test('hub restart resumes the same pending fence and a lost abort response releases it once', async t => {
+  const f = await fixture(t);
+  const op = await preparing(f);
+  f.cardsPending = 1;
+  await f.ready(op);
+  await until(() => f.fenced.has(op.attempt_id));
+  await f.restart();
+  await f.hub.retryQueues();
+  assert.deepEqual(f.fences, [op.attempt_id, op.attempt_id]);
+  assert.equal((await f.op()).phase, 'fencing');
+  f.loseAbortReply = true;
+  await f.change(thread => { thread._succession.deadline_at = new Date(0).toISOString(); });
+  await f.hub.retryQueues();
+  assert.equal((await f.op()).state, 'pending');
+  assert.equal(f.releases, 1);
+  await f.restart();
+  await f.hub.retryQueues();
+  assert.equal((await f.op()).state, 'aborted');
+  assert.equal(f.abortCalls, 1);
+  assert.equal(f.releases, 1);
+  assert.equal(f.starts.length, 1);
+  assert.equal(f.submits().length, 1);
+});
+
+test('peer discovery excludes the newest lead until it is promoted', async t => {
+  const f = await fixture(t);
+  const op = await preparing(f);
+  const caller = { id: 'peer', machine: 'hub', project: (await f.saved()).project };
+  const peers = require('../app/peers.js');
+  assert.deepEqual((await peers.listLeads(f.hub, caller)).leads.map(item => item.lead), [leadName]);
+  await f.change((thread, lead) => { lead.live = false; });
+  assert.deepEqual((await peers.listLeads(f.hub, caller)).leads.map(item => item.lead), [null]);
+  await f.change(thread => {
+    thread.active_lead = op.candidate;
+    delete thread.sessions[1].succession_candidate;
+  });
+  assert.deepEqual((await peers.listLeads(f.hub, caller)).leads.map(item => item.lead), [op.candidate]);
+});
+
+test('a reported account limit is adopted during preparation and account updates retry it', async t => {
+  const f = await fixture(t, { fallback: true });
+  await settings.update(f.hub, config => { config.accounts.find(a => a.id === 'default-gpt').paused = true; });
+  const op = await preparing(f);
+  const limit = expires();
+  await usage.record(f.hub, { account: 'default-claude', provider: 'claude', at: new Date(Date.now() + 1000).toISOString(),
+    limited_until: limit, five_hour: null, week: null });
+  await f.usage();
+  assert.equal((await f.op()).limit_owned?.limited_until, limit);
+  assert.equal((await f.saved()).sessions[0].limited_until, limit);
+  await f.hub.event({ type: 'stuck', thread_id: 't1', session: op.candidate });
+  await until(async () => (await f.op()).state === 'aborted');
+  await settings.update(f.hub, config => { config.accounts.find(a => a.id === 'claude-two').paused = true; });
+  const url = new URL('http://localhost/wheelchair/api/settings/accounts/default-gpt');
+  const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ paused: false }))]), { method: 'PUT', url: url.pathname, headers: {} });
+  const res = { setHeader() {}, writeHead(status) { this.status = status; }, end() {} };
+  await handle(f.hub, req, res, url);
+  assert.equal(res.status, 200);
+  const next = await until(async () => {
+    const current = await f.op();
+    return current.attempt_id !== op.attempt_id && current;
+  });
+  assert.equal(next.account.id, 'default-gpt');
+  assert.equal(next.limit_owned.limited_until, limit);
+  assert.deepEqual(f.switches, []);
+  assert.deepEqual(f.submits(), []);
 });

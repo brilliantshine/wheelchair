@@ -174,6 +174,7 @@ function settleReplacedPermissionHolds(thread, replacement) {
 }
 
 function settleAttempt(thread, op, { state, error, replacement, recovery }) {
+  if (state === 'succeeded' && replacement) thread.active_lead = replacement;
   const outcome = publicOutcome({
     attempt_id: op.attempt_id,
     expected_lead: op.expected_lead,
@@ -224,9 +225,10 @@ async function findMachineLiveLead(hub, machineName, threadId, leadName, status)
   return match(listed);
 }
 
-function latestRootLead(thread) {
-  return [...(thread.sessions || [])]
-    .filter((s) => s.role === 'lead' && !s.succession_candidate && !s.succession_failed)
+function latestRootLead(thread, exclude) {
+  const leads = (thread.sessions || [])
+    .filter(s => s.role === 'lead' && s.name !== exclude && !s.succession_candidate && !s.succession_failed);
+  return leads.find(s => s.name === thread.active_lead) || leads
     .reverse()
     .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0] || null;
 }
@@ -243,10 +245,7 @@ function permanentIneligibilityError(hub, thread, op) {
     (s) => s.role === 'lead' && s.live && s.name !== op.replacement_name && !(stoppingExpected && s.name === op.expected_lead),
   );
   if (otherLive) return 'another live lead already exists';
-  const latestNonReplacement = [...(thread.sessions || [])]
-    .filter((s) => s.role === 'lead' && s.name !== op.replacement_name)
-    .reverse()
-    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0] || null;
+  const latestNonReplacement = latestRootLead(thread, op.replacement_name);
   if (!latestNonReplacement || latestNonReplacement.name !== op.expected_lead) {
     return 'lead has changed; another lead already exists';
   }
@@ -1557,7 +1556,7 @@ async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id:
   const targetLead = expectedLead.trim();
 
   let action = null;
-  await hub.withCoordinatedThread(id, async () => {
+  await require('./succession.js').withRestartAdmission(hub, id, async () => {
     const thread = await hub.thread(id);
     const existing = findAttempt(thread, attemptId);
     if (existing) {
@@ -1574,6 +1573,7 @@ async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id:
     if (isPending(thread)) {
       throw appError(409, 'A lead restart is already in progress');
     }
+    if (require('./succession.js').pending(thread)) throw appError(409, 'Lead succession is settling');
     if (special(thread)) throw appError(409, 'this thread cannot be restarted here');
     if (thread.archived) throw appError(409, 'this thread is archived');
     require('./handoff.js').refuseFrozen(hub, thread);
@@ -1586,6 +1586,7 @@ async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id:
     if (currentLead.live !== true || currentLead.status === 'waiting') {
       throw appError(409, 'lead is not eligible for live restart');
     }
+    if (currentLead.switching && !currentLead.recovery) throw appError(409, 'A lead account switch is in progress');
     if (!thread.worktree) {
       throw appError(409, 'lead has no checkout yet');
     }
@@ -1612,7 +1613,7 @@ async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id:
     currentLead.restart_hold = true;
     await hub.save(thread);
     action = { advance: true, attemptId };
-  });
+  }, thread => !findAttempt(thread, attemptId) && latestRootLead(thread)?.name === targetLead);
 
   if (action.replay) return action.replay;
   return advanceAttempt(hub, id, action.attemptId);

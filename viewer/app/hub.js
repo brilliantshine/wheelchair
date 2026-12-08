@@ -453,7 +453,7 @@ class Hub {
   }
   async restartLead(id, by) {
     await require('./live-restart.js').reconcileThread(this, id);
-    return this.withCoordinatedThread(id, async () => {
+    return require('./succession.js').withRestartAdmission(this, id, async () => {
       const projectLead = require('./project-lead.js');
       const leadInput = require('./lead-input.js');
       const before = await this.thread(id);
