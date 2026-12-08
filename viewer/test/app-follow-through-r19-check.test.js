@@ -138,18 +138,42 @@ test('cosmetic Done preserves the accepted Check and its linked fix over HTTP', 
  } finally {await f.done();}
 });
 
-test('Check compares complete multi-repo evidence regardless of order', async () => {
- const f=await env('OPEN',true); try {
+test('Check accepts reordered multi-repo cosmetic snapshot and links exactly one effect', async () => {
+ const f=await env('MERGED',true); try {
   const receipt=await f.check();
   const state=structuredClone(await f.hub.thread(f.id));
   const prior=state.cards.find(c=>c.id==='prior-done');
-  const cosmetic=await f.P({kind:'done',title:'Clarified',can_do:[],left_as_is:[],prs:[...prior.prs].reverse(),verification:'quick'});
-  assert.equal(cosmetic.status,202,JSON.stringify(cosmetic.body));
-  assert.equal((await f.P({kind:'disposition',...receipt,outcome:'working',action:'fix'})).status,202);
-  const changed=structuredClone(await f.hub.thread(f.id));
-  changed.cards.push({...changed.cards.find(c=>c.id===cosmetic.body.id),id:'changed-done',prs:[prior.prs[0]]});
-  await f.hub.save(changed);
-  assert.equal((await f.P({kind:'done',title:'Invalid',can_do:[],left_as_is:[],prs:prior.prs,verification:'quick',decision:{record:receipt.id,proof:receipt.proof}})).status,422);
+  assert.deepEqual(prior.prs,[{repo:'one',pr_url:PR,head:OLD},{repo:'two',pr_url:PR2,head:OTHER}]);
+  state.cards.push({...prior,id:'cosmetic-done',title:'Clarified',prs:[...prior.prs].reverse()});
+  await f.hub.save(state);
+  const yes=await f.yes(receipt);
+  assert.equal((await f.P({kind:'disposition',...yes,outcome:'working',action:'follow-up'})).status,202);
+  const linked={...stub,decision:{record:yes.id,proof:yes.proof}};
+  const result=await f.P(linked); assert.equal(result.status,202,JSON.stringify(result.body));
+  assert.equal((await f.P(linked)).status,409);
+  assert.equal((await f.children()).length,1);
+  assert.equal((await f.P({kind:'disposition',...yes,outcome:'done',card:result.body.id})).status,202);
+ } finally {await f.done();}
+});
+
+for (const [point, change] of [['offer','member'],['working','url'],['stub','head']]) test(`multi-repo ${change} change refuses Check before ${point}`, async () => {
+ const f=await env('MERGED',true); try {
+  const receipt=await f.check(); let yes;
+  if (point !== 'offer') yes=await f.yes(receipt);
+  if (point === 'stub') assert.equal((await f.P({kind:'disposition',...yes,outcome:'working',action:'follow-up'})).status,202);
+  const state=structuredClone(await f.hub.thread(f.id));
+  const prior=state.cards.find(c=>c.id==='prior-done');
+  const prs=structuredClone(prior.prs).reverse();
+  if (change === 'member') prs.pop();
+  if (change === 'url') prs[0].pr_url='https://github.com/o/s/pull/9';
+  if (change === 'head') prs[0].head=NEW;
+  state.cards.push({...prior,id:'changed-done',title:'Changed',prs});
+  await f.hub.save(state);
+  const response=point === 'offer' ? await f.offer(receipt) : point === 'working'
+    ? await f.P({kind:'disposition',...yes,outcome:'working',action:'follow-up'})
+    : await f.P({...stub,decision:{record:yes.id,proof:yes.proof}});
+  assert.equal(response.status,422,JSON.stringify(response.body));
+  assert.equal((await f.children()).length,0);
  } finally {await f.done();}
 });
 

@@ -1038,10 +1038,8 @@ async function press(hub, id, cardId, input, by) {
   if (input.action === 'start-thread') {
     thread._done_row_presses ||= [];
     if (!thread._done_row_presses.some(item => item.card === card.id && item.text === input.value)) {
-      const oldAnswer = card.answered && card.answered_action === 'start-thread' && card.answered_value === input.value && !card.answered_by;
-      const notices = [...(thread.sent || []), ...Object.values(thread.queues || {}).flat(), ...(thread.sessions || []).flatMap(session => session.queue || [])];
-      const oldNotice = notices.some(item => item.source === 'card' && item.text?.endsWith(`[card ${card.id}] start thread about: ${input.value}`));
-      thread._done_row_presses.push({ card: card.id, text: input.value, ...(oldAnswer || oldNotice ? { legacy: true } : {}) });
+      const legacy = require('./cards.js').legacyDoneRowLookup(thread)(card, input.value);
+      thread._done_row_presses.push({ card: card.id, text: input.value, ...(legacy ? { legacy: true } : {}) });
     }
   }
   if (card.kind === 'offer' && card.package && input.action === 'picked' && input.value === 'take it on as a package') {
