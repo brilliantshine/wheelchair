@@ -418,7 +418,7 @@ function retractable(thread, cardId) {
   return { ok: true, card: target };
 }
 
-function post(urlText, token, body) {
+function post(urlText, token, body, { timeout } = {}) {
   return new Promise((resolve, reject) => {
     const url = new URL(urlText);
     const payload = JSON.stringify(body);
@@ -440,7 +440,7 @@ function post(urlText, token, body) {
       },
     );
     request.on('error', reject);
-    request.setTimeout(30000, () => request.destroy(new Error('request timed out')));
+    if (timeout) request.setTimeout(timeout, () => request.destroy(new Error('request timed out')));
     request.end(payload);
   });
 }
@@ -513,7 +513,7 @@ async function main(argv) {
     const origin = process.env.WHEELCHAIR_MACHINE_ORIGIN || 'http://127.0.0.1:7374';
     const endpoint = process.env.WHEELCHAIR_MACHINE_URL ? new URL('/v1/agent/gallery', process.env.WHEELCHAIR_MACHINE_URL).toString() : `${origin}/v1/agent/gallery`;
     let response;
-    try { response = await post(endpoint, token, input); } catch { throw new Error('could not confirm acceptance; run the same command again'); }
+    try { response = await post(endpoint, token, input, { timeout: 30000 }); } catch { throw new Error('could not confirm acceptance; run the same command again'); }
     if (response.status >= 500) throw new Error('could not confirm acceptance; run the same command again');
     if (response.status < 200 || response.status >= 300) throw new Error(response.body);
     process.stdout.write(`${JSON.stringify(JSON.parse(response.body))}\n`);

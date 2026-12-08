@@ -46,6 +46,7 @@ async function accept(hub, t, payload) {
   const fail = reason => { throw appError(422,reason); };
   const session = (t.sessions || []).find(s => s.name === payload.session);
   if (!session || session.role !== 'lead' || !session.live || t.sessions.findLast(s => s.role === 'lead' && s.live) !== session) throw appError(403,'live lead required');
+  if (!t.slug) fail('thread has no plan slug');
   let entries, key, result;
   if (payload.op === 'publish') {
     result = t.cards.find(c => c.id === payload.result_id && c.kind === 'result');
@@ -74,7 +75,13 @@ async function accept(hub, t, payload) {
   if (new Set(entries.map(e => e.key)).size !== entries.length) fail('duplicate mockup file');
   const primary = require('./multi-repo.js').primaryRepo(t);
   for (const entry of entries.filter(e => e.newCard)) {
-    const check = await hub.client.call(t.machine, '/v1/plan-files', 'POST', {thread_id:t.id, project:primary.path, worktree:primary.worktree, slug:t.slug, action:'check-mockups', files:[entry.key.slice(t.slug.length + 1)]});
+    let check;
+    try {
+      check = await hub.client.call(t.machine, '/v1/plan-files', 'POST', {thread_id:t.id, project:primary.path, worktree:primary.worktree, slug:t.slug, action:'check-mockups', files:[entry.key.slice(t.slug.length + 1)]});
+    } catch (error) {
+      if (error.status === 400 || error.status === 404) fail(`mockup file check failed: ${error.message}`);
+      throw appError(503, 'could not confirm mockup file check');
+    }
     if (!check?.ok) fail('mockup file check failed');
   }
   const now = new Date().toISOString();
