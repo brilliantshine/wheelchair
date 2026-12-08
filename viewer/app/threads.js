@@ -342,7 +342,7 @@ function buildRestartContext(thread, by, queued = []) {
     recent_messages: (thread.sent || [])
       .filter((message) => message.source === 'user' || message.source === 'card')
       .slice(-20)
-      .map(({ receipt_binding, transcript_record, ...message }) => message),
+      .map((message) => require('./follow-through-publication.js').publicEntries([message], thread)[0]).filter(Boolean),
   };
   if (by === 'assistant') state.by = 'assistant';
   const unacknowledged = queued.filter((message) => message.submit_id).map((message) => ({ id: message.id, at: message.at, text: message.text }));
@@ -401,17 +401,18 @@ function endedLeadQueueItems(thread, session) {
 }
 
 function migrateEndedLeadQueues(hub, thread, targetLead, by = null) {
-  const { hasInheritedPermissionHold } = require('./lead-input.js');
+  const { hasInheritedPermissionHold, shouldPreserveOnEndedLead } = require('./lead-input.js');
   const endedLeads = thread.sessions.filter((session) => session.role === 'lead'
     && !session.live && session.name !== targetLead.name && !hasInheritedPermissionHold(thread, session));
   const endedLeadNames = new Set(endedLeads.map((session) => session.name));
-  const endedQueues = endedLeads.map((session) => endedLeadQueueItems(thread, session));
+  const endedQueues = endedLeads.map((session) => endedLeadQueueItems(thread, session).filter((entry) => !(entry._lead_input && shouldPreserveOnEndedLead(entry, session))));
   // Unfinished requests move to the replacement with their budgets, behind what the user queued.
   require('./follow-through.js').transfer(thread, targetLead.name);
   thread.queues ||= {};
   for (const session of endedLeads) {
-    session.queue = [];
-    delete thread.queues[session.name];
+    session.queue = (session.queue?.length ? session.queue : thread.queues[session.name] || []).filter((entry) => entry._lead_input && shouldPreserveOnEndedLead(entry, session));
+    if (session.queue.length) thread.queues[session.name] = session.queue;
+    else delete thread.queues[session.name];
   }
   for (const card of thread.cards) {
     if (
@@ -481,13 +482,17 @@ async function restartLead(hub, id, by, options = {}) {
     const extraQueueNames = [...new Set([...names, ...Object.keys(thread.queues || {})])]
       .filter((name) => isExactLeadName(name) && !sessionNames.has(name));
     const queued = require('./follow-through.js').firstLast(thread, mergeQueuesByHead([
-      ...ended.map((session) => endedLeadQueueItems(thread, session)),
+      ...ended.map((session) => endedLeadQueueItems(thread, session).filter((entry) => !leadInput.shouldPreserveOnEndedLead(entry, session))),
       ...extraQueueNames.map((name) => filterLeadQueueItems(thread, thread.queues?.[name])),
     ]));
     const importContext = buildRestartContext(thread, by, queued);
     const firstImport = isFirstImport(thread);
     thread.queues ||= {};
-    for (const session of ended) { session.queue = []; delete thread.queues[session.name]; }
+    for (const session of ended) {
+      session.queue = (session.queue?.length ? session.queue : thread.queues[session.name] || []).filter((entry) => leadInput.shouldPreserveOnEndedLead(entry, session));
+      if (session.queue.length) thread.queues[session.name] = session.queue;
+      else delete thread.queues[session.name];
+    }
     for (const name of extraQueueNames) delete thread.queues[name];
     const contextEntry = {
       id: crypto.randomUUID(),
@@ -520,11 +525,12 @@ async function restartLead(hub, id, by, options = {}) {
     && !session.live && !leadInput.hasInheritedPermissionHold(thread, session));
   // Move, not copy: each ended lead's waiting messages go to the new lead once, and an older
   // restart's context note is dropped because the fresh one below replaces it.
-  const queued = require('./follow-through.js').firstLast(thread, mergeQueuesByHead(endedLeads.map((session) => endedLeadQueueItems(thread, session))));
+  const queued = require('./follow-through.js').firstLast(thread, mergeQueuesByHead(endedLeads.map((session) => endedLeadQueueItems(thread, session).filter((entry) => !(entry._lead_input && leadInput.shouldPreserveOnEndedLead(entry, session))))));
   require('./follow-through.js').transfer(thread, lead.name);
   for (const session of endedLeads) {
-    session.queue = [];
-    delete thread.queues[session.name];
+    session.queue = (session.queue?.length ? session.queue : thread.queues[session.name] || []).filter((entry) => entry._lead_input && leadInput.shouldPreserveOnEndedLead(entry, session));
+    if (session.queue.length) thread.queues[session.name] = session.queue;
+    else delete thread.queues[session.name];
   }
   const activeSignInCardId = lead.status === 'waiting' ? lead.sign_in_request?.card_id : null;
   if (special(thread) && !(options.silent === true && thread.project_lead)) for (const card of thread.cards) {

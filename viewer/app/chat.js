@@ -247,7 +247,7 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList) {
   const byKey = new Map();
   for (const entry of combined) {
     if (!entry || !entry.submit_id) continue;
-    if (entry.source === 'consultation' || entry.source === 'context' || entry.private_secret_notice) continue;
+    if (entry.source === 'consultation' || entry.source === 'context' || entry.private_secret_notice || followThrough.internalEntry(entry)) continue;
     const key = entry.submit_id;
     const prev = byKey.get(key);
     if (!prev) {
@@ -457,16 +457,16 @@ function assembleChatFromDeps(hub, deps, sample) {
     project_verification: settingsStore.projectVerificationFor(settings, thread.project),
     effective_verification: settingsStore.effectiveVerification(thread, settings),
     verification_locked: Boolean(isSpecial || thread.archived || frozen || planStatus === 'verifying' || (thread.sessions || []).some(s => s.live && s.role === 'verifier')),
-    sessions: thread.sessions.map(publicSession).map(followThrough.publicRecord).map((item) => (item.queue ? { ...item, queue: followThrough.publicEntries(item.queue) } : item)),
+    sessions: thread.sessions.map(publicSession).map(followThrough.publicRecord).map((item) => (item.queue ? { ...item, queue: followThrough.publicEntries(item.queue, thread) } : item)),
     cards,
     pr_url: prOf(thread),
     ...(require('./multi-repo.js').isMultiRepoThread(thread) ? { prs: require('./cards.js').currentDone(thread)?.prs, pr_states: thread.pr_states_head === require('./cards.js').currentDone(thread)?.head ? thread.pr_states : undefined } : {}),
     parent_pr_url: prOf(parent),
     ...(require('./multi-repo.js').isMultiRepoThread(parent) ? { parent_prs: require('./cards.js').currentDone(parent)?.prs } : {}),
   };
-  publicThread.queues = Object.fromEntries(Object.entries(publicQueues(thread.queues || {})).map(([name, queue]) => [name, Array.isArray(queue) ? followThrough.publicEntries(queue) : queue]));
-  publicThread.sent = followThrough.publicEntries((thread.sent || []).filter(entry => entry.source !== 'consultation').map(({ transcript_record, receipt_binding, ...rest }) => rest));
-  if (publicThread.taken_back) publicThread.taken_back = followThrough.publicEntries(publicThread.taken_back);
+  publicThread.queues = Object.fromEntries(Object.entries(publicQueues(thread.queues || {})).map(([name, queue]) => [name, Array.isArray(queue) ? followThrough.publicEntries(queue, thread) : queue]));
+  publicThread.sent = followThrough.publicEntries((thread.sent || []).filter(entry => entry.source !== 'consultation'), thread);
+  if (publicThread.taken_back) publicThread.taken_back = followThrough.publicEntries(publicThread.taken_back, thread);
   if (publicThread.pinned) publicThread.pinned = Object.fromEntries(Object.entries(publicThread.pinned).map(([name, card]) => [name, followThrough.publicRecord(card)]));
   delete publicThread._assistant_notices;
   delete publicThread._assistant_notice_episodes;
@@ -481,7 +481,7 @@ function assembleChatFromDeps(hub, deps, sample) {
   const result = {
     thread: { ...publicThread, asides: (thread.asides || []).map(require('./asides.js').brief) },
     asides: (thread.asides || []).map(require('./asides.js').brief),
-    taken_back: followThrough.publicEntries(thread.taken_back || []),
+    taken_back: followThrough.publicEntries(thread.taken_back || [], thread),
     documents,
     items: shown,
     cards: cards.filter((card) => !card.replaced),

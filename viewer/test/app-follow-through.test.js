@@ -12,12 +12,29 @@ const follow = require('../app/follow-through.js');
 const ID = 'abc123abc123';
 const LEAD = `wc-${ID}-lead`;
 
-async function fixture(extra = {}) {
+async function fixture(extra = {}, { enrolled = false } = {}) {
   const hub = new Hub({ stateDir: await makeDir('app-follow-') });
   await hub.state.init();
   hub.quietGraceMs = 1;
   const f = { hub, submits: [], evidence: true, fail: false, transcript: '', result: {} };
+  const status = { protocol: 1, enrolled: true, enrollment_id: 'fixture', session_instance: 'pane-1', pane_generation: 1, turn_id: null, idle_boundary: 'idle-0' };
+  const receipts = new Map();
   hub.call = async (machine, route, method, body) => {
+    if (method === 'GET' && /^\/v1\/lead-input\/[^/]+$/.test(route)) {
+      if (enrolled) return { ...status };
+      throw Object.assign(new Error('not found'), { status: 404 });
+    }
+    if (enrolled && route.includes('/lead-input/') && route.endsWith('/submit')) {
+      if (f.fail) throw Object.assign(new Error('unavailable'), { status: 503 });
+      if (receipts.has(body.id)) return receipts.get(body.id);
+      f.submits.push(body.text);
+      const turn = body.intent === 'send_now' && body.turn_id ? body.turn_id : `turn-${body.id}`;
+      const result = { id: body.id, disposition: 'accepted', turn_id: turn, turn_state: 'active', transcript_record: { uuid: `input-${f.submits.length}` } };
+      receipts.set(body.id, result);
+      status.turn_id = turn;
+      status.idle_boundary = null;
+      return result;
+    }
     if (!/\/submit$/.test(route)) return {};
     if (f.fail) throw Object.assign(new Error('unavailable'), { status: 503 });
     f.submits.push(body.text);
@@ -39,7 +56,13 @@ async function fixture(extra = {}) {
   });
   f.say = (text, options) => hub.withThread(ID, async () => sessions.enqueue(hub, await hub.thread(ID), LEAD, text, 'user', false, options));
   f.event = (type, payload = {}) => hub.withThread(ID, () => sessions.event(hub, { thread_id: ID, session: LEAD, type, ...payload }));
-  f.end = (payload) => f.event('turn-ended', payload);
+  f.end = (payload = {}) => {
+    if (!enrolled) return f.event('turn-ended', payload);
+    const turn = status.turn_id;
+    status.turn_id = null;
+    status.idle_boundary = `idle-${f.submits.length}`;
+    return f.event('turn-ended', { receipt_turn_id: turn, delivery_id: `end-${turn}`, ...payload });
+  };
   f.tick = async () => { await new Promise((resolve) => setTimeout(resolve, 10)); await follow.check(hub); };
   f.recoveries = () => f.submits.filter((text) => text.startsWith(follow.CONTEXT));
   f.exportReason = async () => handoff.exportReason(hub, await f.read());
@@ -142,7 +165,7 @@ test('a Codex bare success is confirmed only by the recorded input in its own tr
 });
 
 test('a shared turn cannot answer; the separate turn can', async () => {
-  const f = await fixture();
+  const f = await fixture({}, { enrolled: true });
   const claim = (index) => f.change((thread) => follow.dispose(f.hub, thread, follow.verifyReceipt(thread, LEAD, receipt(f.submits[index])), { outcome: 'answered', reply: 'It is blue.' }));
   await f.say('Why blue?');
   await f.say('And when?');
@@ -183,7 +206,7 @@ test('queued user input preempts an undelivered continuation and keeps its attem
   assert.equal((await f.records())[0].recovery_id, queueId);
   assert.deepEqual(sessions.publicSession(await f.lead()).queue, []);
   // Never attempted: stands for a continuation the machine definitely refused.
-  await f.change((thread, lead) => { delete lead.queue[0].submit_id; });
+  await f.change((thread, lead) => { delete lead.queue[0].submit_id; delete lead.queue[0]._lead_input; });
   f.fail = false;
   await f.say('Stop, do not add it');
   assert.equal(f.submits.length, 2);
@@ -268,7 +291,7 @@ test('both limit continuations carry the interrupted visibility and spend no sec
 });
 
 test('overlapping Send now inputs keep separate records and reconcile read-only', async () => {
-  const f = await fixture();
+  const f = await fixture({}, { enrolled: true });
   await f.say('Change A');
   await f.say('Change B');
   assert.equal(f.submits.length, 1);
@@ -317,7 +340,7 @@ test('transfer withdraws the old lead\'s unattempted continuation and keeps its 
 test('a Send now into a private turn keeps the output after it private', async () => {
   const { transcriptItems } = require('../app/chat.js');
   for (const [first, source] of [['[wc:from w] result: secret', 'result'], ['Hi', 'user']]) {
-    const f = await fixture();
+    const f = await fixture({}, { enrolled: true });
     await f.hub.withThread(ID, async () => sessions.enqueue(f.hub, await f.hub.thread(ID), LEAD, first, source));
     await f.change(async (thread, lead) => {
       lead.queue.push({ id: 'q2', text: 'Status?', source: 'user', at: new Date().toISOString() });
@@ -332,13 +355,14 @@ test('a Send now into a private turn keeps the output after it private', async (
     ].join('\n');
     const shown = transcriptItems('claude', raw, await f.read()).map((item) => item.text);
     assert.deepEqual(shown, source === 'result' ? ['Status?'] : ['Hi', 'Status?', 'Output after']);
-    assert.equal((await f.read()).sent.at(-1).text, 'Status?');
+    assert.equal(require('../app/follow-through-publication.js').publicEntries([(await f.read()).sent.at(-1)], await f.read())[0].text, 'Status?');
   }
 });
 
 test('a replacement lead resumes with the same budget and a stale lead is refused', async () => {
   const f = await fixture();
   await f.say('Finish the guide');
+  await f.end();
   const old = receipt(f.submits[0]);
   const next = `${LEAD}-2`;
   await f.change((thread, lead) => {
@@ -374,7 +398,7 @@ test('prepared card decisions are tracked and passive or ineligible input is not
   assert.equal(special.submits[0], 'Coordinate');
 });
 
-test('a preempted continuation that was already attempted is not sent again', async () => {
+test('an ambiguously attempted legacy continuation stays pinned ahead of a correction', async () => {
   const f = await fixture();
   await f.say('Update the copy');
   await f.end();
@@ -384,9 +408,9 @@ test('a preempted continuation that was already attempted is not sent again', as
   assert.equal((await f.records())[0].budget, 1);
   f.fail = false;
   await f.say('Never mind');
-  assert.match(f.submits[1], /^Never mind/);
-  await f.end(); await f.tick();
-  assert.equal((await f.records())[0].budget, 0);
+  assert.deepEqual((await f.lead()).queue.map((entry) => entry.source), [follow.SOURCE, 'user']);
+  assert.equal(f.submits.length, 1);
+  assert.equal((await f.records())[0].budget, 1);
   assert.equal(f.recoveries().filter((text) => text.includes('Update the copy')).length, 0);
 });
 
@@ -403,11 +427,12 @@ test('a continuation reconciled out of the queue is not sent twice', async () =>
   assert.equal((await f.records())[0].budget, 0);
 });
 
-test('a switch continuation with no turn end is the interrupted work\'s only retry', async () => {
+test('a switch continuation after an interrupted turn is the work\'s only retry', async () => {
   const f = await fixture();
   await f.say('Long job');
+  await f.end({ interrupted: true });
   await f.change((thread, lead) => { lead.switching = { id: 's1', to: 'default-claude', from: 'default-claude' }; lead.turn_ended = true; });
-  assert.equal((await f.records())[0].budget, 1);
+  assert.equal((await f.records())[0].budget, 0);
   await f.event('ready', { switch_id: 's1' });
   assert.match(f.submits[1], /^\[wc:context switch\]/);
   assert.equal((await f.read()).sent[1].private, false);

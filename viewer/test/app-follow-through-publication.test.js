@@ -340,11 +340,22 @@ async function liveLead(t) {
   t.after(async () => { await hub.close(); await helpers.close(context); });
   const made = await helpers.thread(context);
   const f = { context, hub, id: made.id, lead: made.sessions[0].name };
+  context.machine.leadInputs.set(f.lead, {
+    status: { protocol: 1, enrolled: true, enrollment_id: 'fixture', session_instance: 'fixture-pane', pane_generation: 1, account: made.sessions[0].account, turn_id: 'startup-turn' },
+    receipts: new Map(),
+  });
   const api = (route, options) => helpers.api(context, route, options);
   f.api = api;
   f.read = () => hub.thread(f.id);
   f.submits = (name = f.lead) => context.machine.sessions.get(name)?.raw_submits || [];
-  f.end = (extra, name = f.lead) => helpers.event(context, f.id, name, 'turn-ended', extra);
+  f.end = (extra = {}, name = f.lead) => {
+    const input = context.machine.leadInputs.get(name);
+    if (!input) return helpers.event(context, f.id, name, 'turn-ended', extra);
+    const turn = input.status.turn_id;
+    input.status.turn_id = null;
+    input.status.idle_boundary = `idle-${input.receipts.size}`;
+    return helpers.event(context, f.id, name, 'turn-ended', { receipt_turn_id: turn, delivery_id: `end-${turn}`, ...extra });
+  };
   f.post = (value, name = f.lead) => helpers.card(context, f.id, name, value);
   f.say = (text) => api(`/threads/${f.id}/messages`, { method: 'POST', body: { text } });
   f.sent = (marker, name = f.lead) => eventually(() => f.submits(name).find((item) => item.includes(marker)));
@@ -448,6 +459,7 @@ test('real HTTP: restart context stays private while held and after it is sent',
   const text = await f.sent('Rename the page');
   const receipt = { id: /\nid: (\S+)/.exec(text)[1], proof: /\nproof: (\S+)/.exec(text)[1] };
   assert.equal((await f.post({ kind: 'disposition', ...receipt, outcome: 'working' })).status, 202);
+  await f.end();
   f.context.machine.sessions.get(f.lead).running = false;
   await f.hub.init();
   await f.hub.pollDead();
@@ -531,7 +543,10 @@ test('private visibility covers late steps and an account switch continuation', 
   const { makeDir } = require('./helpers/server.js');
   const hub = new Hub({ stateDir: await makeDir('app-follow-steps-') });
   await hub.state.init();
-  hub.call = async () => ({ ok: true });
+  hub.call = async (machine, route, method) => {
+    if (method === 'GET' && /^\/v1\/lead-input\/[^/]+$/.test(route)) throw Object.assign(new Error('not found'), { status: 404 });
+    return { ok: true };
+  };
   await hub.save({
     id: 'steps', machine: 'hub', project: '/tmp/project', cli: 'claude', provider: 'claude', title: 'Steps', cards: [], pinned: {}, queues: {}, sent: [], delivered_ids: [], asides: [],
     sessions: [{ name: 'lead', role: 'lead', cli: 'claude', provider: 'claude', live: true, ready: true, status: 'ready', turn_ended: true, queue: [] }],
@@ -557,4 +572,16 @@ test('private visibility covers late steps and an account switch continuation', 
   await step('public-step');
   assert.deepEqual((await shown()).steps.map((item) => item.id), ['public-step']);
   assert.equal(Object.hasOwn(await shown(), 'private_spans'), false);
+});
+
+test('durable sent projections strip trusted trailers and receipt metadata but preserve typed markers', () => {
+  const thread = {};
+  const sent = pub.appendTrailer(thread, 'Original words', { show: 'chat', ref: 'submit', body });
+  const entries = pub.publicEntries([{ text: sent, visible_text: sent, source: 'user', _lead_input: { text: 'private reservation' }, receipt_binding: { secret: 1 }, transcript_record: { offset: 7 } }], thread);
+  assert.deepEqual(entries, [{ text: 'Original words', visible_text: 'Original words', source: 'user' }]);
+  const typed = 'Mine\n\n[wc:follow-through]\nref: typed';
+  assert.equal(pub.publicEntries([{ text: typed }], thread)[0].text, typed);
+  const serialized = require('../app/chat-cache.js').serializeChatJson({ ...thread, sent: [{ text: sent, _lead_input: { text: 'private reservation' }, transcript_record: { offset: 7 } }] });
+  assert.doesNotMatch(serialized, /follow-through|private reservation|transcript_record|wcft-/);
+  assert.match(serialized, /Original words/);
 });

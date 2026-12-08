@@ -785,7 +785,7 @@ function restoreUnresolvedEntriesToOriginals(hub, thread, target) {
 
 function refreshRestartContextEntry(hub, thread, target, { threads = require('./threads.js') } = {}) {
   const ctx = target?.queue?.[0];
-  if (!ctx || ctx.restart_context !== true || ctx.submit_id || ctx._lead_input) return false;
+  if (!ctx || (ctx.restart_context !== true && !(ctx.source === 'context' && /^\[wc:context import\]/.test(ctx.text || ''))) || ctx.submit_id || ctx._lead_input) return false;
   if (leadInput.hasUnresolvedOtherLead(thread, target.name)) return false;
   let by = null;
   try {
@@ -1063,7 +1063,11 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     ? (sendOrdinaryBufferedRetry ? 'ordinary' : (next._lead_input.initial_intent || next._lead_input.intent || 'ordinary'))
     : (sendNowMode ? 'send_now' : 'ordinary');
   if (!next._lead_input) {
+    const retrying = Boolean(next.submit_id);
     next.submit_id ||= crypto.randomUUID();
+    const record = followThrough.reserve(thread, target, next, { retrying, midTurn: sendNowMode });
+    const show = followThrough.publication(thread, target, next, { midTurn: sendNowMode });
+    submitted = followThrough.publish(thread, target, next, record, submitted, { show });
     next._lead_input = {
       id: next.submit_id,
       protocol: 'enrolled',
@@ -1075,6 +1079,8 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       kind: next.source,
       initial_intent: submitIntent,
       intent: submitIntent,
+      follow_show: show,
+      follow_mid_turn: sendNowMode,
       text: submitted,
       ...(deliveredStyleVersion !== undefined ? { style_version: deliveredStyleVersion } : {}),
       entry_id: next.id,
@@ -1130,7 +1136,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     return false;
   }
 
-  const disp = res?.disposition || (res?.ok ? 'accepted' : null);
+  const disp = res?.disposition;
   if (sendNowMode && Number.isInteger(res?.turn_end_seq)) {
     target.min_turn_end_seq = Math.max(target.min_turn_end_seq || 0, res.turn_end_seq);
   }
@@ -1139,12 +1145,14 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       leadInput.recordTranscriptCoordinate(thread, next.submit_id, res.transcript_record);
     }
     let completionApplied = false;
+    let completionReason = null;
     if (res.completion) {
       const matchesReceipt = Boolean(res.turn_id && res.completion.receipt_turn_id === res.turn_id);
       const applied = await event(hub, { ...res.completion, thread_id: thread.id }, new Date().toISOString(), {
-        deliver: false, thread, skipDefer: matchesReceipt,
+        deliver: false, thread, skipDefer: matchesReceipt, skipFollowBoundary: matchesReceipt && res.turn_state === 'ended', receiptResult: true,
       });
-      completionApplied = applied?.deferred !== true;
+      completionApplied = applied?.accepted_turn_end === true;
+      completionReason = applied?.follow_end_reason || null;
     }
     await leadInput.settleAcceptedEntry(hub, thread, target, next, {
       submitted: next._lead_input.text,
@@ -1152,6 +1160,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       turnId: res.turn_id || next._lead_input.turn_id || null,
       turnState: res.turn_state || null,
       completionApplied,
+      completionReason,
       transcriptRecord: res.transcript_record || null,
       isRestartContext: Boolean(next.restart_context),
     });
@@ -1240,7 +1249,8 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
     const head = target.queue[0];
     const obsoleteGroup = thread.project_lead && head.auto_group === true && require('./project-lead.js').hasPendingUserDecision(thread);
     const invalidConsultation = head.source === 'consultation' && (!hub.consultations.has(head.request_id) || Date.now() >= head.deadline);
-    const staleFollow = head.source === followThrough.SOURCE && !followThrough.mayDispatch(thread, target, head, { midTurn });
+    const pinnedFollow = head._lead_input && head._lead_input.state !== 'no_effect' && leadInput.hasUnresolvedEntryReceipt(head);
+    const staleFollow = head.source === followThrough.SOURCE && !pinnedFollow && !followThrough.mayDispatch(thread, target, head, { midTurn });
     if (!obsoleteGroup && !invalidConsultation && !staleFollow) break;
     if (staleFollow) followThrough.drop(thread, head);
     target.queue.shift(); thread.queues[target.name] = target.queue; dropped = true;
@@ -1768,7 +1778,7 @@ async function requestCompact(hub, threadId, name, turnEndedAt, machine) {
     if (!accepted) await deliver(hub, thread, target);
   });
 }
-async function event(hub, payload, receivedAt = new Date().toISOString(), { recovered = false, deliver: shouldDeliver = true, thread: loadedThread = null, skipDefer = false } = {}) {
+async function event(hub, payload, receivedAt = new Date().toISOString(), { recovered = false, deliver: shouldDeliver = true, thread: loadedThread = null, skipDefer = false, skipFollowBoundary = false, receiptResult = false } = {}) {
   const thread = loadedThread || await hub.thread(payload.thread_id);
   thread.delivered_ids ||= [];
   if (payload.delivery_id && thread.delivered_ids.includes(payload.delivery_id)) {
@@ -2189,12 +2199,13 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       });
     }
   }
+  const followEndReason = type === 'turn-failed' ? 'failed'
+    : type === 'limit-hit' || downgradeHandled || target.recovery || (limit && !staleOrMismatchedLimit) ? 'limit'
+      : payload.interrupted ? 'stopped' : null;
   if (target.role === 'lead' && !endedRestartIdentity && appliedTurnEnd) {
-    const reason = type === 'turn-failed' ? 'failed'
-      : type === 'limit-hit' || downgradeHandled || target.recovery || (limit && !staleOrMismatchedLimit) ? 'limit'
-        : payload.interrupted ? 'stopped' : null;
+    const reason = followEndReason;
     if (reason) followThrough.interrupt(thread, target, reason);
-    else if (!stalePaneEvent) followThrough.boundary(hub, thread, target);
+    else if (!stalePaneEvent && !skipFollowBoundary) followThrough.boundary(hub, thread, target);
     // A completed turn whose hold had already lapsed leaves the expiry sweep nothing to clear.
     if (reason === 'limit' && structured && turnEnded && payload.quota_interrupted !== true && !payload.interrupted
       && !target.limited_until && !target.recovery) followThrough.wake(hub, thread);
@@ -2235,7 +2246,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   if (compact) {
     const turnEndedAt = target.turn_ended_at;
     setImmediate(() => requestCompact(hub, thread.id, target.name, turnEndedAt, thread.machine).catch(() => {}));
-    return { ok: true };
+    return { ok: true, ...(receiptResult ? { accepted_turn_end: appliedTurnEnd && !stalePaneEvent, follow_end_reason: followEndReason } : {}) };
   }
   if (pendingSwitch) setImmediate(() => requestSwitch(hub, thread.id, target.name, pendingSwitch.id, pendingSwitch.from, pendingSwitch.account, pendingSwitch.request).catch(() => {}));
   else if (target.recovery && !target.restart_hold) setImmediate(() => hub.withThread(thread.id, async () => {
@@ -2256,7 +2267,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       ...(promptResult.stale ? { stale: true } : {}),
     };
   }
-  return { ok: true };
+  return { ok: true, ...(receiptResult ? { accepted_turn_end: appliedTurnEnd && !stalePaneEvent, follow_end_reason: followEndReason } : {}) };
 }
 
 async function sessionRequest(hub, payload) {
@@ -2722,7 +2733,11 @@ async function reconcileLeadThread(hub, thread) {
   const liveRestart = require('./live-restart.js');
   let changed = false;
   const applyCompletion = async (h, t, target, completion) => {
-    await event(h, { ...completion, thread_id: t.id }, new Date().toISOString(), { deliver: false, thread: t, skipDefer: true });
+    return event(h, { ...completion, thread_id: t.id }, new Date().toISOString(), { deliver: false, thread: t, skipDefer: true });
+  };
+  const applyReceiptCompletion = async (h, t, target, completion, receipt) => {
+    const sameEndedTurn = receipt?.turn_state === 'ended' && receipt.turn_id && receipt.turn_id === (completion.receipt_turn_id || completion.turn_id);
+    return event(h, { ...completion, thread_id: t.id }, new Date().toISOString(), { deliver: false, thread: t, skipDefer: true, skipFollowBoundary: Boolean(sameEndedTurn), receiptResult: true });
   };
 
   for (const target of thread.sessions || []) {
@@ -2742,7 +2757,7 @@ async function reconcileLeadThread(hub, thread) {
       if (leadInput.retireStoppedLegacyHold(target, thread)) changed = true;
     }
     const res = await leadInput.reconcileSessionReceipts(hub, thread, target, {
-      applyCompletion,
+      applyCompletion: applyReceiptCompletion,
       reconcileLegacyEntry: async (h, t, tgt, entry) => {
         if (entry?._managed_retry && (entry._lead_input?.protocol !== 'legacy' || entry._managed_retry.managed_ambiguous) && !tgt.pending_submit_reconcile && !tgt.recovery && tgt.live) {
           return { changed: false, unresolved: false };
@@ -2783,6 +2798,16 @@ async function reconcileLeadThread(hub, thread) {
   }
 
   if (liveRestart.settleReplacedPermissionHolds(thread, currentLiveLead(thread))) changed = true;
+  const replacement = currentLiveLead(thread);
+  if (replacement && !leadInput.hasUnresolvedOtherLead(thread, replacement.name)
+      && followThrough.records(thread).some((record) => record.lead !== replacement.name && record.state !== 'settled')) {
+    // A late receipt may establish the old lead's answer after restart was requested.
+    // Weigh that answer before transferring ownership or refreshing the queued context.
+    const before = JSON.stringify(thread.follow_through);
+    await followThrough.settleOutgoing(hub, thread);
+    followThrough.transfer(thread, replacement.name);
+    if (JSON.stringify(thread.follow_through) !== before) changed = true;
+  }
   if (migrateSettledEndedLeadQueues(hub, thread)) {
     changed = true;
   }
@@ -2879,6 +2904,7 @@ module.exports = {
   adoptLeadReceipt,
   beginTurn,
   endTurn,
+  noteVisibility,
   markIdleIfFresh,
   session,
   sessionRequest,

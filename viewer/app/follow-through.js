@@ -136,8 +136,9 @@ function delivered(hub, thread, target, entry, result, { midTurn = false, ended 
   else if (!midTurn) target.turn_visibility = 'public';
   // Other input preempts a continuation still waiting to go; the next end looks again.
   if (entry.source !== SOURCE && target.queue.some((item) => item.source === SOURCE)) {
-    for (const item of target.queue) if (item.source === SOURCE) drop(thread, item);
-    target.queue = target.queue.filter((item) => item.source !== SOURCE);
+    const pinned = (item) => item._lead_input && item._lead_input.state !== 'no_effect' && require('./lead-input.js').hasUnresolvedEntryReceipt(item);
+    for (const item of target.queue) if (item.source === SOURCE && !pinned(item)) drop(thread, item);
+    target.queue = target.queue.filter((item) => item.source !== SOURCE || pinned(item));
     thread.queues[target.name] = target.queue;
   }
   if (midTurn) for (const item of records(thread)) if (item.lead === target.name && item.delivered_at && !item.ended_at) item.shared = true;
@@ -251,10 +252,12 @@ function transfer(thread, name) {
   for (const record of records(thread)) {
     if (!open(record) || record.lead === name) continue;
     if ((thread.sessions || []).some((item) => item.name === record.lead && item.live)) continue;
+    // Preserve the original owner and proof until its durable receipt is resolved.
+    if ((thread.sessions || []).some((item) => (item.queue || []).some((entry) => entry.follow_id === record.id && entry._lead_input && require('./lead-input.js').hasUnresolvedEntryReceipt(entry)))) continue;
     // Its queued continuation goes with the old lead; the guarded path decides again.
     for (const session of thread.sessions || []) {
       const entry = session.queue?.find((item) => item.id === record.recovery_id);
-      if (!entry) continue;
+      if (!entry || (entry._lead_input && require('./lead-input.js').hasUnresolvedEntryReceipt(entry))) continue;
       drop(thread, entry);
       session.queue = session.queue.filter((item) => item !== entry);
       if (thread.queues) thread.queues[session.name] = session.queue;
@@ -412,7 +415,7 @@ async function readEvidence(hub, thread, lead) {
 function arrived(thread, session, record) {
   const queue = session.queue?.length ? session.queue : thread.queues?.[session.name] || [];
   const entry = queue.find((item) => item.follow_id === record.id && item.source !== SOURCE);
-  if (!entry) return;
+  if (!entry || (entry._lead_input && require('./lead-input.js').hasUnresolvedEntryReceipt(entry))) return;
   session.queue = queue.filter((item) => item !== entry);
   (thread.queues ||= {})[session.name] = session.queue;
   (thread.sent ||= []).push({ to: session.name, text: entry.text, follow_id: record.id, source: entry.source, at: new Date().toISOString() });
@@ -469,7 +472,7 @@ async function checkThread(hub, id) {
     if (!lead.live || !eligible(thread, lead) || liveLead(thread) !== lead) { delete lead.follow_check_at; await hub.save(thread); continue; }
     // Queued input goes first, and a held session keeps the check for later.
     if (!lead.turn_ended || !lead.ready || lead.queue?.length || lead.switching || lead.recovery || lead.restart_hold || lead.retain_queue
-      || lead.permission_open || lead.needs_open || isCompacting(lead) || Date.parse(lead.limited_until) > Date.now()) continue;
+      || lead.permission_open || lead.needs_open || (require('./lead-input.js').hasUnsettledCompletionHold(thread, lead) || require('./lead-input.js').hasUnresolvedSessionReceipt(thread, lead)) || lead.pending_submit_reconcile || isCompacting(lead) || Date.parse(lead.limited_until) > Date.now()) continue;
     await readEvidence(hub, thread, lead);
     delete lead.follow_check_at;
     const record = records(thread).find((item) => actionable(thread, item, lead));

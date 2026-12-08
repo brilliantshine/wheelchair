@@ -21,6 +21,7 @@ async function fixture() {
   hub.quietGraceMs = 1;
   const f = { hub, submits: [] };
   hub.call = async (machine, route, method, body) => {
+    if (method === 'GET' && /^\/v1\/lead-input\/[^/]+$/.test(route)) throw Object.assign(new Error('not found'), { status: 404 });
     if (!/\/submit$/.test(route)) return {};
     f.submits.push(body.text);
     return { ok: true, hook_transport: 'structured-stop', generation: `g${f.submits.length}`, submit_evidence: { id: body.submit_id, kind: 'transcript' } };

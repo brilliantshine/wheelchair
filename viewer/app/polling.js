@@ -11,12 +11,12 @@ function projectThread(record) {
   const omitted = new Set(['cards', 'sent', 'delivered_ids', 'context', 'pinned', 'archive', 'queues', 'sudo_index', 'uploaded_files', 'sessions', 'asides', '_assistant_notices', '_assistant_notice_episodes', '_live_restart', '_live_restart_history', '_ended_restart_identities', 'local_run_id', 'private_secret_admissions', 'private_secret_admissions_by_delivery', 'private_secret_notice_keys', ...PRIVATE_KEYS, ...require('./completion-merges.js').privateFields, ...require('./packages.js').privateFields]);
   for (const field of require('./lead-input.js').PRIVATE_THREAD_FIELDS) omitted.add(field);
   const projection = Object.fromEntries(Object.entries(record).filter(([key]) => !omitted.has(key)));
-  if (Array.isArray(record.taken_back)) projection.taken_back = publicEntries(record.taken_back);
+  if (Array.isArray(record.taken_back)) projection.taken_back = publicEntries(record.taken_back, record);
   projection.sessions = (record.sessions || []).map((session) => {
     const { name, role, live, ready, turn_ended, created_at } = session;
     if (!live) return { name, role, live, ready, turn_ended, created_at };
     const projected = publicRecord(publicSession(session));
-    return Array.isArray(projected.queue) ? { ...projected, queue: publicEntries(projected.queue) } : projected;
+    return Array.isArray(projected.queue) ? { ...projected, queue: publicEntries(projected.queue, record) } : projected;
   });
   if (Object.hasOwn(record, 'asides')) projection.asides = Array.isArray(record.asides) ? record.asides.map(publicAside) : record.asides;
   const boundary = status.doneBoundary(record);
