@@ -32,7 +32,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 7 | Wide reuses the phone menu's state and mechanics (`menuOpen`, `archiveAsk`, `exportAsk`, Escape, outside click, focus and scroll survival, amber dot, reopen after a failed save) by removing the width gates, rather than building a second menu. | One menu, one set of behaviours to test; MAP.md item 3 shows only the gates stop it working on wide. | defaulted |
 | 8 | On wide, the Group picker goes inside ⋯ (top of the menu) and gets the same reopen-after-failed-save and redraw deferral as Verification; on phones Group keeps its own row. | Collin's pick puts every action but Mockups in ⋯; the phone is out of scope (IDEA.md Not doing). | defaulted |
 | 9 | On wide, `stub`/`archived` badges move to the second line beside the status badge; the asides chip stays in the bar as today (appended after the controls). | Badges are state, not actions; the asides chip is its own dropdown and not in Collin's list. | defaulted |
-| 10 | Verification options drop the `Verification: ` prefix on every width, because the menu shows its own Verification label. | Avoids repeating the label inside the menu (MAP.md). | defaulted |
+| 10 | Verification options drop the `Verification: ` prefix on wide (phones never had it), because the menu shows its own Verification label. | Avoids repeating the label inside the menu (MAP.md). | defaulted |
 | 11 | ⋯ on wide is at least 32px tall (mouse sizing, as in the mockups); phones keep 44px touch targets. | Matches the agreed mockups. | defaulted |
 
 ## Spec
@@ -49,7 +49,7 @@ Code areas: `viewer/pages/thread.js` (`renderHead`, `menuToggle`, `setMenuOpen`,
 
 ### 1. Scope
 
-- Applies when `wideScreen` (`(min-width: 900px)`) matches. Phones (`max-width: 899px`) keep today's header, menu, Group row and Files sheet unchanged, except the Verification prefix change in §4.
+- Applies when `wideScreen` (`(min-width: 900px)`) matches. Phones (`max-width: 899px`) keep today's header, menu, Group row and Files sheet unchanged.
 - Every action reachable from the header today stays reachable, with the same server calls, confirmations, disabled states and reasons. No new actions.
 - Assistant and project-lead threads (`special(t)`) are unchanged: no ⋯, no actions, same title and meta.
 - The Files sidebar, the thread list column, and their resize/hide tabs are unchanged.
@@ -81,7 +81,7 @@ Match `mockup-c-1280-menu-open`, `mockup-c-1280-archive-confirm` and `mockup-c-9
 
 ### 4. Verification label
 
-- The select's options read `Full (default)`, `Full`, `Quick`, `Skip` (no `Verification: ` prefix) on every width, since the menu shows its own `Verification` label. The `.menu-only` label, helper line and export reason show on wide inside the menu (the `display: none` at ≥900px rule no longer applies to them inside `#head-menu`).
+- The select's options read `Full (default)`, `Full`, `Quick`, `Skip` (no `Verification: ` prefix) on every width (only wide changes; phones already read this way), since the menu shows its own `Verification` label. The `.menu-only` label, helper line and export reason show on wide inside the menu (the `display: none` at ≥900px rule no longer applies to them inside `#head-menu`).
 
 ### 5. Archived, stub, multi-repo, package threads
 
@@ -122,7 +122,7 @@ npm --prefix viewer test -- test/protocol-rules.test.js
 
 ### Non-goals
 
-- Phone header changes beyond the §4 option text.
+- Any phone header change (§4 only affects wide screens; phones never had the prefix).
 - Reordering or restyling the Files sidebar, thread list or top navigation.
 - Remembering whether the menu was open across page loads.
 
