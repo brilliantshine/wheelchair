@@ -867,7 +867,7 @@ function isDefiniteLegacyPreEffectError(error) {
 }
 
 // `midTurn` skips only the wait for the turn to end; a held or unready session still waits.
-function canDeliver(hub, thread, target, midTurn = false, ignoreLimit = false) {
+function canDeliver(hub, thread, target, midTurn = false, ignoreLimit = false, revalidatingSuccession = false) {
   const head = target.queue?.[0];
   const hasAmbiguousRetry = Boolean(head?.submit_id && head._managed_retry?.ambiguous && head._managed_retry.session === target.name);
   const legacyAmbiguousHead = isLegacyAmbiguousHead(head);
@@ -896,7 +896,7 @@ function canDeliver(hub, thread, target, midTurn = false, ignoreLimit = false) {
   return Boolean(
     !require('./handoff.js').frozen(hub, thread)
     && !thread._archive_input_hold
-    && !succession.blocksDelivery(thread, target)
+    && (revalidatingSuccession || !succession.blocksDelivery(thread, target))
     && !leadInput.hasUnresolvedOtherLead(thread, target.name)
     && !foreignUnresolvedHead
     && target.live
@@ -1191,6 +1191,24 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
   return false;
 }
 
+async function filterDeliveryHead(hub, thread, target) {
+  let dropped = false;
+  while (target.queue?.length) {
+    const head = target.queue[0];
+    const obsoleteGroup = thread.project_lead && head.auto_group === true && require('./project-lead.js').hasPendingUserDecision(thread);
+    const invalidConsultation = head.source === 'consultation' && (!hub.consultations.has(head.request_id) || Date.now() >= head.deadline);
+    if (!obsoleteGroup && !invalidConsultation) break;
+    target.queue.shift(); thread.queues[target.name] = target.queue; dropped = true;
+  }
+  if (dropped) await hub.save(thread);
+}
+
+async function hasSuccessionWork(hub, thread, predecessor) {
+  await filterDeliveryHead(hub, thread, predecessor);
+  return predecessor.queue?.[0]?.source !== 'consultation'
+    && canDeliver(hub, thread, predecessor, false, Boolean(succession.ownedLimit(thread, predecessor)), true);
+}
+
 async function deliver(hub, thread, target, { midTurn = false, successionOnly = false, skipSuccession = false, coordinated = false } = {}) {
   if (succession.blocksDelivery(thread, target)) return false;
   const checkSuccession = !midTurn && !skipSuccession;
@@ -1203,15 +1221,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   }
   if (!canDeliver(hub, thread, target, midTurn, ignoreLimit)) return false;
   const protectedLead = leadRecovery.isProtectedLead(target);
-  let dropped = false;
-  while (target.queue.length) {
-    const head = target.queue[0];
-    const obsoleteGroup = thread.project_lead && head.auto_group === true && require('./project-lead.js').hasPendingUserDecision(thread);
-    const invalidConsultation = head.source === 'consultation' && (!hub.consultations.has(head.request_id) || Date.now() >= head.deadline);
-    if (!obsoleteGroup && !invalidConsultation) break;
-    target.queue.shift(); thread.queues[target.name] = target.queue; dropped = true;
-  }
-  if (dropped) await hub.save(thread);
+  await filterDeliveryHead(hub, thread, target);
   const next = target.queue[0];
   if (checkSuccession) {
     const queueDeliverable = next?.source !== 'consultation' && canDeliver(hub, thread, target, false, ignoreLimit);
@@ -1692,10 +1702,15 @@ async function rollbackOrdinarySwitch(hub, thread, target, fallbackFrom, receive
   }
 }
 async function requestSwitch(hub, threadId, name, switchId, from, account, request) {
-  await hub.withThread(threadId, async () => {
+  await hub.withCoordinatedThread(threadId, async () => {
     const thread = await hub.thread(threadId);
     const target = thread.sessions.find(s => s.name === name);
     if (!target || target.switching?.id !== switchId) return;
+    if (succession.blocksDelivery(thread, target)) {
+      await rollbackOrdinarySwitch(hub, thread, target, from);
+      await hub.save(thread);
+      return;
+    }
     let accepted = false;
     for (let attempt = 0; attempt < 3; attempt++) {
       if (thread.project_lead && (!target.live || !await projectLead.isOn(hub))) break;
@@ -2610,7 +2625,10 @@ async function retryWaiting(hub) {
     await hub.withCoordinatedThread(snapshot.id, async () => {
       const thread = await hub.thread(snapshot.id);
       const lead = currentLiveLead(thread);
-      if (lead) await deliver(hub, thread, lead, { successionOnly: true, coordinated: true });
+      if (lead) {
+        if (succession.ownedLimit(thread, lead)) await succession.refreshOwnedLimit(hub, thread, lead);
+        await deliver(hub, thread, lead, { successionOnly: true, coordinated: true });
+      }
     }).catch(() => {});
   }));
   for (const t of threads.filter((item) => !item.archived && item.sessions.some((s) => s.live && s.recovery))) {
@@ -2763,6 +2781,7 @@ async function reconcileLeadThread(hub, thread) {
 
   for (const target of thread.sessions || []) {
     if (target.role !== 'lead' || !target.deferred_switch) continue;
+    if (succession.blocksDelivery(thread, target) || succession.ownedLimit(thread, target)) continue;
     if (await leadInput.evaluateDeferredSwitch(hub, thread, target, { trySwitch: tryDeferredAutoSwitch })) {
       changed = true;
     }
@@ -2810,7 +2829,10 @@ async function retryQueues(hub) {
               await hub.save(thread);
             }
           }
-          if (target.managed_turn_guard || target.limit_resume !== undefined) await settleExpiredLimit(hub, thread, target, { deliver: false });
+          const previous = thread._succession;
+          const ownedReset = target.limited_until && previous?.predecessor === target.name
+            && previous.limit_owned?.limited_until === target.limited_until;
+          if (ownedReset || target.managed_turn_guard || target.limit_resume !== undefined) await settleExpiredLimit(hub, thread, target, { deliver: false });
           if (canRecover(hub, thread, target)) await recoverManagedTurn(hub, thread, target);
           if (canDeliver(hub, thread, target, false, Boolean(succession.ownedLimit(thread, target)))) {
             await deliver(hub, thread, target, { coordinated: true });
@@ -2829,6 +2851,7 @@ module.exports = {
   ALLOWED_START,
   SESSION_ROLES,
   deliver,
+  hasSuccessionWork,
   enqueue,
   event,
   cancelPostVerifySessions,

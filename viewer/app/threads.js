@@ -423,6 +423,8 @@ async function restartLead(hub, id, by, options = {}) {
   const thread = await hub.thread(id);
   const liveRestart = require('./live-restart.js');
   if (liveRestart.isPending(thread)) throw appError(409, 'A lead restart is already in progress');
+  if (require('./succession.js').pending(thread)) throw appError(409, 'Lead succession is settling');
+  if (thread.sessions.some(session => session.role === 'lead' && session.live && session.switching)) throw appError(409, 'A lead account switch is in progress');
   if (!thread.assistant) await require('./settings.js').projectAdmission(hub, thread.machine, thread.project);
   if ((by === 'assistant' || thread.package_of) && thread.archived) throw appError(409, 'this thread is archived');
   require('./handoff.js').refuseFrozen(hub, thread);
@@ -487,6 +489,8 @@ async function restartLead(hub, id, by, options = {}) {
     for (const card of thread.cards) if (card.kind === 'needs' && ['Sessions ended', "The lead's turn failed"].includes(card.title) && !card.answered) card.answered = true;
     await hub.save(thread);
     const lead = await startSession(hub, thread, { role: 'lead', cli: thread.cli, brief: '', tier: 'top', worktree: thread.worktree, branch: thread.branch, ...(!thread.worktree && thread.checkout_sha ? { from_remote_branch: { sha: thread.checkout_sha } } : {}), _waiting: pending });
+    thread.active_lead = lead.name;
+    await hub.save(thread);
     if (lead.status !== 'waiting') await deliver(hub, thread, lead);
     return lead;
   }
@@ -499,6 +503,7 @@ async function restartLead(hub, id, by, options = {}) {
     role: 'lead', cli: thread.cli, brief: '', tier: 'top', worktree: thread.worktree, branch: thread.branch,
     ...(!thread.worktree && thread.checkout_sha ? { from_remote_branch: { sha: thread.checkout_sha } } : {}),
   });
+  thread.active_lead = lead.name;
   liveRestart.settleReplacedPermissionHolds(thread, lead);
   const endedLeads = thread.sessions.filter((session) => session.role === 'lead'
     && !session.live && !leadInput.hasInheritedPermissionHold(thread, session));
@@ -550,6 +555,8 @@ async function archive(hub, id, by) {
     ...(thread.asides || []).map((aside) => aside.turn?.id).filter((turnId) => typeof turnId === 'string' && turnId),
   ])];
   const archiveBody = { thread_id: thread.id, keep, ...(asideTurnIds.length ? { aside_turn_ids: asideTurnIds } : {}) };
+  const cancelAttempts = await require('./succession.js').cancelForArchive(hub, thread);
+  if (cancelAttempts.length) archiveBody.cancel_attempts = cancelAttempts;
   if (thread.slug) {
     const remote = require('./remote-plan.js');
     if (await remote.isRemote(hub, thread)) {

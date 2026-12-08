@@ -7,7 +7,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 // Spec "Security" and "Views": browser and machine callback HTTP routes.
 const { appError, normalizeProjectPath } = require('./state.js');
-const { publicQueues, publicSession } = require('./sessions.js');
+const { publicQueues, publicSession, retryWaiting } = require('./sessions.js');
 const { discoverSlug, findSlug } = require('./views.js');
 const settings = require('./settings.js');
 const cards = require('./cards.js');
@@ -595,6 +595,7 @@ async function handleSettings(hub, request, response, url, bits, body) {
     return send(response, 200, lessonResponse(value, role));
   }
   if (bits[1] === 'accounts') {
+    const retryPlacement = () => setImmediate(() => retryWaiting(hub).catch(() => {}));
     if (bits.length === 2 && request.method === 'POST') {
       let account;
       await settings.update(hub, (value) => {
@@ -606,6 +607,7 @@ async function handleSettings(hub, request, response, url, bits, body) {
         account = { id, provider: body.provider, name: body.name.trim(), plan: body.plan, weight: settings.PLANS[body.provider][body.plan], paused: false };
         value.accounts.push(account);
       });
+      retryPlacement();
       return send(response, 201, account);
     }
     if (bits.length === 4 && bits[3] === 'restore' && request.method === 'POST') {
@@ -619,6 +621,7 @@ async function handleSettings(hub, request, response, url, bits, body) {
         value.accounts.push(account);
         value.retired_accounts = value.retired_accounts.filter((id) => id !== bits[2]);
       });
+      retryPlacement();
       return send(response, 201, account);
     }
     if (bits.length === 3 && ['PUT', 'DELETE'].includes(request.method)) {
@@ -637,6 +640,7 @@ async function handleSettings(hub, request, response, url, bits, body) {
         if (body.weight !== undefined) account.weight = body.weight;
         if (body.paused !== undefined) account.paused = body.paused;
       });
+      retryPlacement();
       return send(response, 200, request.method === 'DELETE' ? { ok: true } : account);
     }
   }
