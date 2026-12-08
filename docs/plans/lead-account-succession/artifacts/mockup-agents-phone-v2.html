@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=390, initial-scale=1">
+<title>Agents — Lead Account Succession (Phone 390×844)</title>
+<style>
+  :root {
+    --bg: #14161a;
+    --panel: #1c1f25;
+    --panel-2: #23262d;
+    --panel-3: #181a1e;
+    --line: #2a2f38;
+    --line-2: #3a3f48;
+    --ink: #e6e8ec;
+    --ink-2: #c5cad3;
+    --dim: #8b929e;
+    --accent: #5b9dd9;
+    --accent-ink: #0e1114;
+    --accent-soft: #1a2230;
+    --accent-line: #3a5778;
+    --accent-text: #7fb4e6;
+    --accent-vis: #5b9dd9;
+    --good: #4ea87b;
+    --good-soft: #1d2a23;
+    --good-line: #3f7a5c;
+    --good-text: #8fd0ad;
+    --idle: #6b7280;
+    --sans: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+    --nav-h: 56px;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    width: 390px;
+    height: 844px;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--ink);
+    font: 14px/1.45 var(--sans);
+  }
+  h2, p { margin: 0; }
+
+  /* Mobile header matching app.css <= 480px */
+  #app-nav {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: var(--nav-h);
+    padding: 8px 12px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; align-items: center; margin-right: 6px; }
+  .logo {
+    width: 26px; height: 26px; border-radius: 7px;
+    background: var(--accent); color: var(--accent-ink);
+    display: flex; align-items: center; justify-content: center; flex: none;
+  }
+  .seg {
+    display: flex; gap: 2px; padding: 3px; border-radius: 9px;
+    background: var(--bg); border: 1px solid var(--line);
+  }
+  .seg a {
+    padding: 6px 8px; border-radius: 6px; color: var(--ink-2);
+    font-size: 13px; text-decoration: none;
+    display: inline-flex; align-items: center; justify-content: center;
+    min-height: 30px; min-width: 32px;
+  }
+  .seg a[aria-current="page"] { background: var(--line); color: var(--ink); font-weight: 600; }
+  .needs-count {
+    margin-left: auto;
+    color: var(--dim); font-size: 12px; padding: 5px 9px;
+    border-radius: 999px; border: 1px solid var(--line); white-space: nowrap;
+  }
+
+  /* Main mobile Agents view */
+  .agents-main {
+    padding: 16px 16px 20px;
+    height: calc(844px - var(--nav-h));
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .agents-back {
+    display: inline-flex; align-items: center; gap: 4px;
+    align-self: flex-start;
+    min-height: 34px; padding: 6px 12px; margin-bottom: 14px;
+    border: 1px solid var(--line); border-radius: 8px;
+    background: transparent; color: var(--ink-2); font: inherit; font-size: 13px;
+  }
+  .agents-heading { display: flex; align-items: center; gap: 8px; }
+  .agents-heading h2 { font-size: 20px; font-weight: 600; }
+  .agents-tag {
+    font-size: 11px; border: 1px solid var(--line-2);
+    background: var(--panel-2); color: var(--ink-2);
+    border-radius: 5px; padding: 2px 6px;
+  }
+  .agents-thread { color: var(--ink-2); margin-top: 4px; font-size: 14px; }
+  .agents-count { color: var(--dim); font-size: 12px; margin: 6px 0 12px; }
+  .agents-finished-bar {
+    display: flex; align-items: center; gap: 8px; margin-bottom: 16px;
+  }
+  .agents-finished-toggle {
+    font: inherit; font-size: 12px; min-height: 32px; padding: 5px 11px;
+    border-radius: 8px; border: 1px solid var(--line);
+    background: transparent; color: var(--ink-2);
+  }
+  .agents-info-btn {
+    width: 32px; min-height: 32px; padding: 0;
+    font: inherit; font-size: 12px; font-weight: 700;
+    border-radius: 8px; border: 1px solid var(--line);
+    background: transparent; color: var(--ink-2);
+  }
+
+  /* Connected leads strip on phone: both connected leads visible side-by-side */
+  .phone-succession-hint {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--dim);
+    margin-bottom: 8px;
+  }
+  .phone-succession-steps {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--mono);
+  }
+  .step-pip {
+    width: 14px; height: 4px; border-radius: 2px; background: var(--line-2);
+  }
+  .step-pip.shown { background: var(--accent-text); }
+
+  .phone-succession-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 22px minmax(0, 1fr);
+    align-items: center;
+    position: relative;
+  }
+  .phone-link {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .phone-link svg { width: 22px; height: 18px; display: block; }
+
+  .lead-card {
+    min-width: 0;
+    min-height: 100px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 5px;
+    padding: 10px 11px;
+    border-radius: 8px;
+    border: 1px solid var(--line-2);
+    background: var(--panel);
+  }
+  .lead-card.finished {
+    border-style: dashed;
+    background: var(--panel-3);
+    opacity: .9;
+  }
+  .lead-card.current {
+    border-color: var(--accent-vis);
+    background: var(--accent-soft);
+    box-shadow: 0 0 0 1px var(--accent-vis);
+  }
+  .lead-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .agents-role {
+    text-transform: uppercase;
+    letter-spacing: .07em;
+    color: var(--dim);
+    font-size: 10px;
+    font-weight: 700;
+  }
+  .lead-badge {
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 999px;
+    line-height: 1.35;
+  }
+  .lead-badge.current {
+    color: var(--good-text);
+    background: var(--good-soft);
+    border: 1px solid var(--good-line);
+  }
+  .lead-badge.past {
+    color: var(--dim);
+    background: var(--panel-2);
+    border: 1px solid var(--line-2);
+  }
+  .lead-card-title { font-size: 13px; font-weight: 600; }
+  .lead-card-acct {
+    font-size: 11px;
+    color: var(--dim);
+    font-family: var(--mono);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .agents-status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--dim);
+  }
+  .agents-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--idle); flex: none;
+  }
+  .lead-card.current .agents-dot,
+  .state-working .agents-dot { background: var(--good); }
+  .lead-card.current .agents-status,
+  .state-working .agents-status { color: var(--ink-2); }
+
+  /* Connector from current lead (right column) down to its child sessions */
+  .phone-branch-connector {
+    position: relative;
+    height: 22px;
+  }
+  .phone-branch-connector svg {
+    display: block;
+    width: 100%;
+    height: 22px;
+  }
+
+  /* Standard mobile vertical indented children list */
+  .agents-children {
+    margin: 0 0 0 14px;
+    padding: 2px 0 0 16px;
+    border-left: 1px solid var(--line-2);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .agents-box {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 11px 13px;
+    background: var(--panel);
+    border: 1px solid var(--line-2);
+    border-radius: 8px;
+    color: var(--ink);
+  }
+  .agents-box-title { font-size: 13px; font-weight: 600; }
+  .agents-children .agents-children {
+    margin: 8px 0 0 12px;
+    padding: 8px 0 0 14px;
+  }
+</style>
+</head>
+<body>
+  <header id="app-nav">
+    <div class="brand">
+      <div class="logo">
+        <svg width="16" height="16" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="27" cy="41" r="17"/>
+          <path d="M10 6l4 1.5 5 22.5h26l3 17"/>
+          <circle cx="27" cy="41" r="4" fill="currentColor" stroke="none"/>
+          <circle cx="51" cy="56" r="4.6" fill="currentColor" stroke="none"/>
+        </svg>
+      </div>
+    </div>
+    <nav class="seg" aria-label="Primary">
+      <a href="#threads" aria-label="Threads">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      </a>
+      <a href="#projects" aria-label="Projects">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+      </a>
+      <a href="#agents" aria-current="page" aria-label="Agents">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/><path d="M12 8v4m0 0-7 4m7-4 7 4"/></svg>
+      </a>
+      <a href="#settings" aria-label="Settings">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </a>
+    </nav>
+    <span class="needs-count">0</span>
+  </header>
+
+  <main class="agents-main">
+    <button type="button" class="agents-back">‹ Leads</button>
+    <div class="agents-heading">
+      <h2>Lead 3</h2>
+      <span class="agents-tag">wheelchair</span>
+    </div>
+    <div class="agents-thread">Switch lead accounts before usage runs out</div>
+    <p class="agents-count">6 agents · 3 working · 1 idle · 1 finished · 2 superseded</p>
+    <div class="agents-finished-bar">
+      <button type="button" class="agents-finished-toggle">Show 1 finished agent</button>
+      <button type="button" class="agents-info-btn" aria-label="How to read this tree">?</button>
+    </div>
+
+    <div class="phone-succession-hint">
+      <span>‹ Lead 1 (14:12) · Swipe for earlier</span>
+      <span class="phone-succession-steps" aria-label="3 leads in chain">
+        <span class="step-pip"></span>
+        <span class="step-pip shown"></span>
+        <span class="step-pip shown"></span>
+        <span>2–3/3</span>
+      </span>
+    </div>
+
+    <!-- Connected leads: previous superseded lead on the left, current lead on the right -->
+    <div class="phone-succession-row">
+      <div class="lead-card finished">
+        <div class="lead-card-head">
+          <span class="agents-role">Lead</span>
+          <span class="lead-badge past">Superseded</span>
+        </div>
+        <strong class="lead-card-title">Lead 2</strong>
+        <span class="lead-card-acct">claude-work-2</span>
+        <div class="agents-status"><span class="agents-dot"></span>Superseded 15:08</div>
+      </div>
+
+      <div class="phone-link" aria-hidden="true">
+        <svg viewBox="0 0 22 18">
+          <line x1="0" y1="9" x2="18" y2="9" stroke="#5b9dd9" stroke-width="1.5"/>
+          <path d="M14 5 L19 9 L14 13" fill="none" stroke="#5b9dd9" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+
+      <div class="lead-card current">
+        <div class="lead-card-head">
+          <span class="agents-role">Lead</span>
+          <span class="lead-badge current">Current</span>
+        </div>
+        <strong class="lead-card-title">Lead 3</strong>
+        <span class="lead-card-acct">claude-work-3</span>
+        <div class="agents-status"><span class="agents-dot"></span>Working</div>
+      </div>
+    </div>
+
+    <!-- Connector from current lead (right column center ~276px) to vertical child rail (14px) -->
+    <div class="phone-branch-connector" aria-hidden="true">
+      <svg viewBox="0 0 358 22" preserveAspectRatio="none">
+        <path d="M 276 0 V 11 H 14 V 22" fill="none" stroke="#3a3f48" stroke-width="1.2"/>
+      </svg>
+    </div>
+
+    <!-- Normal child sessions under the current lead -->
+    <div class="agents-children">
+      <div class="agents-branch">
+        <div class="agents-box state-working">
+          <span class="agents-role">Sub-lead</span>
+          <strong class="agents-box-title">Build succession</strong>
+          <div class="agents-status"><span class="agents-dot"></span>Working</div>
+        </div>
+        <div class="agents-children">
+          <div class="agents-box state-working">
+            <span class="agents-role">Worker</span>
+            <strong class="agents-box-title">Reroute child queues</strong>
+            <div class="agents-status"><span class="agents-dot"></span>Working</div>
+          </div>
+          <div class="agents-box state-idle">
+            <span class="agents-role">Worker</span>
+            <strong class="agents-box-title">Agents tree layout</strong>
+            <div class="agents-status"><span class="agents-dot"></span>Idle</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="agents-branch">
+        <div class="agents-box state-working">
+          <span class="agents-role">Reviewer</span>
+          <strong class="agents-box-title">Plan review · Round 2</strong>
+          <div class="agents-status"><span class="agents-dot"></span>Working</div>
+        </div>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

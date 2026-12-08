@@ -28,7 +28,7 @@ function projectThread(record) {
     merged: status.isMerged(record), progress, postVerify: status.activePostVerify(record),
     memberCompletion: require('./package-completion.js').memberCompletion(record), agent,
     accounts: Object.fromEntries((record.sessions || []).map(s => [s.name, { account: s.account, moved_from: s.switches?.at(-1)?.from }])),
-    restartLead: (record.sessions || []).filter(s => s.role === 'lead').sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || ''))).map(s => ({ name: s.name, eligible: require('./live-restart.js').isEligibleLead(record, s, { hub: { runningHandoffOps: new Set([record.id]) } }) }))[0] || null,
+    restartLead: (record.sessions || []).filter(s => s.name === agent?.session?.name && s.role === 'lead').map(s => ({ name: s.name, eligible: require('./live-restart.js').isEligibleLead(record, s, { hub: { runningHandoffOps: new Set([record.id]) } }) }))[0] || null,
     handoff_op: Boolean(record.handoff_op),
     leadStopCheck: Boolean((record.assistant || record.project_lead) && (record.sessions || []).some(
       s => s.role === 'lead' && (s.queue?.length || record.queues?.[s.name]?.length || s._permission_stop_requested),

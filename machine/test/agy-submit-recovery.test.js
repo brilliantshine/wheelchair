@@ -357,3 +357,23 @@ test('agy leadInputBoundary, leadInputEvidence (with text_fingerprint), leadInpu
   assert.equal(freshSession.agy_conversation_id, 'conv-2');
   assert.equal(freshSession.source_transcript, transcript);
 });
+
+test('idle initialize correlates Antigravity after launch binding', async () => {
+  const agy = require('../../connectors').machine('agy');
+  const root = await makeTemp('agy-init-');
+  const session = { name: 'wc-t-lead', idle_start: true, pane_generation: 1, account: 'default-agy' };
+  assert.equal(agy.leadInputBoundary(session, '', { kind: 'ordinary' }), null);
+  const boundary = agy.leadInputBoundary(session, '', { kind: 'initialize' });
+  const text = agy.firstMessage({ role: 'lead', brief: '[wc:init]\ncontext' }, '/role.md');
+  const receipt = { text, boundary };
+  assert.deepEqual(agy.leadInputEvidence(session, receipt, idle), { disposition: 'pending' });
+  const file = path.join(root, 'transcript.jsonl');
+  fs.writeFileSync(file, JSON.stringify({ type: 'USER_INPUT', content: `<USER_REQUEST>\n${text}\n</USER_REQUEST>` }) + '\n');
+  agy.onTurnEnded(session, { conversation_id: 'conv-1', agy_transcript: file, last_user_input: text });
+  assert.equal(session.source_transcript, file);
+  assert.equal(session.agy_conversation_id, 'conv-1');
+  const evidence = agy.leadInputEvidence(session, receipt, working);
+  assert.equal(evidence.disposition, 'accepted');
+  assert.equal(boundary.offset, 0);
+  assert.equal(boundary.was_unbound, true);
+});

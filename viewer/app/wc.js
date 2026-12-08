@@ -87,11 +87,12 @@ function gitRequest(operation, tail) {
 }
 
 function sessionRequest(operation, tail) {
-  if (!['start', 'stop', 'list', 'leads'].includes(operation)) {
+  if (!['start', 'stop', 'list', 'leads', 'history'].includes(operation)) {
     throw new Error('unsupported session operation');
   }
   if (operation === 'leads') return { path: '/session', body: { action: 'leads', all_projects: tail.includes('--all-projects') } };
   const parsed = flags(tail);
+  if (operation === 'history') return { path: '/session', body: { action: 'history', before: parsed.before, limit: parsed.limit } };
   if (operation !== 'start') return { path: '/session', body: { action: operation, name: parsed._[0] } };
   if (!parsed.role || !parsed.attempt || !parsed['brief-file']) {
     throw new Error('start requires --role --brief-file --attempt');

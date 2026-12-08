@@ -1,0 +1,77 @@
+'use strict';
+
+const connectors = require('../../connectors');
+const usage = require('./usage.js');
+const settingsStore = require('./settings.js');
+const balancer = require('./balancer.js');
+const { isEnrollableLead } = require('./lead-input.js');
+const { special } = require('./assistant.js');
+
+function usageTrigger(reading, settings, now = Date.now()) {
+  const provider = reading?.provider || settings?.accounts?.find(a => a.id === reading?.account)?.provider;
+  if (connectors.byProvider(provider)?.capabilities.spend) return { trigger: false, window: null };
+  const effective = usage.effective(reading, now);
+  for (const window of ['five_hour', 'week']) {
+    const measured = reading?.[window];
+    if (typeof measured?.used === 'number' && Number.isFinite(measured.used)
+        && !(measured.resets_at && Date.parse(measured.resets_at) <= new Date(now).getTime())
+        && effective[window].used >= 100 - (settings?.leave ?? 10)) return { trigger: true, window };
+  }
+  return { trigger: false, window: null };
+}
+
+function isReceiptCapableLead(provider, machineStatus) {
+  return Boolean(machineStatus?.lead_input_protocol === 1 && machineStatus?.lead_succession === 1
+    && isEnrollableLead({}, { role: 'lead', provider }));
+}
+
+// The caller reads the plan and identifies a build owner after this approval. An
+// accepted press remains held until the plan advances or that owner has started.
+function approvalHold(thread, assessment) {
+  if (!assessment) {
+    return Boolean(thread?.pinned?.approval || (thread?.cards || []).some(card =>
+      card.kind === 'approval' && !card.replaced && !card.retracted_at
+      && card.answered && card.answered_action === 'start-building'));
+  }
+  const card = assessment.approval_card ?? thread?.pinned?.approval;
+  if (!card || card.kind !== 'approval' || card.replaced || card.retracted_at
+      || (thread?.pinned?.approval && thread.pinned.approval.id !== card.id)) return false;
+  const status = assessment.plan_status ?? null;
+  if (assessment.build_owner || ['implementing', 'verifying', 'done', 'review', 'planning', 'ready-for-review'].includes(status)) return false;
+  const pinned = thread?.pinned?.approval?.id === card.id;
+  const pending = (!card.answered && pinned) || (card.answered && card.answered_action === 'start-building');
+  if (!pending) return false;
+  return true;
+}
+
+async function chooseSuccessor(hub, thread, predecessor, { machineStatus, excludeAccounts = [predecessor.account], now = Date.now() } = {}) {
+  if (!isReceiptCapableLead(predecessor.provider, machineStatus)) return { none: true, reason: 'machine or provider lacks receipts' };
+  const [settings, readings, machines, last, threads, configured] = await Promise.all([
+    settingsStore.load(hub), usage.placementReadings(hub), usage.machineAccounts(hub),
+    usage.lastChosen(hub), hub.allThreads(), hub.machines(),
+  ]);
+  const resolved = await hub.state.resolveMachine(configured, thread.machine);
+  const machine = Object.keys(configured).find(name => configured[name] === resolved || configured[name].name === resolved?.name) || thread.machine;
+  const accounts = settings.accounts.filter(a => a.provider === predecessor.provider && !excludeAccounts.includes(a.id))
+    .map(a => ({ ...a, live_sessions: threads.reduce((n, t) => n + t.sessions.filter(s => s.live && s.account === a.id).length, 0) }));
+  const account = usage.rank(accounts, readings, machines, settings, machine, now, last).find(a => a.next);
+  if (account) return { account, provider: predecessor.provider, model: predecessor.model, effort: predecessor.effort, reason: 'same-model' };
+  const selected = await balancer.choose(hub, thread, 'lead', 'top', {
+    ignorePin: true, excludeAccounts, providerFilter: provider => isReceiptCapableLead(provider, machineStatus), now,
+  });
+  if (!selected.account) return { none: true, reason: selected.wait?.reason || 'no eligible account' };
+  const { model, effort } = await require('./sessions.js').resolveModel(hub, connectors.byProvider(selected.provider).cli, 'lead', 'top', thread, selected.slot);
+  return { account: selected.account, provider: selected.provider, model, effort, reason: 'ladder' };
+}
+
+function shouldAttempt(thread, lead, { reading, settings, machineStatus, queueDeliverable, now = Date.now(), assessment } = {}) {
+  if (!thread || special(thread) || thread.package || lead?.role !== 'lead') return { attempt: false, reason: 'not an ordinary lead' };
+  if (!isReceiptCapableLead(lead.provider, machineStatus)) return { attempt: false, reason: 'receipts unavailable' };
+  if (!queueDeliverable) return { attempt: false, reason: 'no deliverable work' };
+  if (approvalHold(thread, assessment)) return { attempt: false, reason: 'build approval' };
+  if (Date.parse(thread._succession?.limit_owned?.limited_until) > new Date(now).getTime()) return { attempt: true, reason: 'owned limit' };
+  if (usageTrigger({ ...reading, provider: lead.provider }, settings, now).trigger) return { attempt: true, reason: 'usage' };
+  return { attempt: false, reason: 'usage has room' };
+}
+
+module.exports = { usageTrigger, isReceiptCapableLead, approvalHold, chooseSuccessor, shouldAttempt };

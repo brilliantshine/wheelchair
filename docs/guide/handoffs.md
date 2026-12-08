@@ -6,7 +6,7 @@ A handoff lets you pick up a thread on another machine or account using a file a
 
 You can export when the thread is idle at a stopping point after the idea is confirmed and mapping is finished, after the plan is approved, or when work is done. A package coordinator can be exported whenever it is quiet and on its branch, even without plan documents. A thread in a package can be handed off on its own. Changes must be committed, meaning saved in Git, and the repository's origin, its source address, must be on GitHub. Multi-repo threads, archived threads, the assistant and project leads cannot be exported. The lead is the agent guiding the thread; other agents include a sub-lead coordinating the build and a mapper examining the project. An aside is a side conversation. Wait if agents or the lead are busy, an aside is open, a root command or cross-project request is waiting, a Run a command card is waiting, starting or running, a file is uploading, a live lead restart or exact-session cleanup is still pending, or a receipt-linked delivery, buffered draft, or turn completion is still unsettled (which can keep export waiting even with a stopped lead and an empty queue). Handoff import advance also waits for the restart to settle. A finished thread's pull request must still be open.
 
-Source: `viewer/app/handoff.js:159`, `viewer/app/handoff-ops.js:27`, `viewer/app/handoff.js:166`, `viewer/app/handoff.js:196`, `viewer/app/handoff.js:218`, `viewer/app/handoff.js:151`, `viewer/app/handoff.js:162`, `viewer/app/handoff.js:163`, `viewer/app/handoff.js:167`, `viewer/app/handoff.js:171`, `viewer/app/handoff.js:172`, `viewer/app/handoff.js:200`, `viewer/app/handoff.js:207`, `viewer/app/handoff.js:211`, `viewer/app/handoff.js:213`, `viewer/app/handoff.js:216`, `viewer/app/handoff.js:227`, `viewer/app/lead-input.js:224`
+Source: `viewer/app/handoff.js:159`, `viewer/app/handoff-ops.js:27`, `viewer/app/handoff.js:166`, `viewer/app/handoff.js:196`, `viewer/app/handoff.js:218`, `viewer/app/handoff.js:151`, `viewer/app/handoff.js:162`, `viewer/app/handoff.js:163`, `viewer/app/handoff.js:167`, `viewer/app/handoff.js:171`, `viewer/app/handoff.js:172`, `viewer/app/handoff.js:200`, `viewer/app/handoff.js:207`, `viewer/app/handoff.js:211`, `viewer/app/handoff.js:213`, `viewer/app/handoff.js:216`, `viewer/app/handoff.js:227`, `viewer/app/lead-input.js:235`
 
 ### What travels in a handoff?
 
@@ -24,7 +24,7 @@ Source: `viewer/pages/new.js:1006`, `viewer/pages/new.js:1012`, `viewer/pages/ne
 
 It means that part is not owned by this app on this machine. Its package link stays visible, but the coordinator cannot act on it here. The hub checks GitHub and counts the part as finished once its pull request merges. Parts on another machine do not prevent you from archiving the coordinator.
 
-Source: `viewer/app/packages.js:44-57`, `viewer/app/packages.js:547-550`, `viewer/pages/threads.js:140-150`, `viewer/app/threads.js:597-613`, `viewer/app/threads.js:1249`, `viewer/app/threads.js:1257`
+Source: `viewer/app/packages.js:44-57`, `viewer/app/packages.js:547-550`, `viewer/pages/threads.js:140-150`, `viewer/app/threads.js:626-642`, `viewer/app/threads.js:1288`, `viewer/app/threads.js:1296`
 
 ### What if I already have the thread?
 
@@ -42,4 +42,4 @@ Source: `viewer/app/handoff.js:153`, `viewer/app/handoff.js:156`, `viewer/app/ha
 
 A claim commit is an empty Git save that Import or Undo pushes to the branch to show who holds the work. If you take the branch by hand without wheelchair, push an empty commit named `handoff: picked up <time>` too.
 
-Source: `viewer/app/handoff-ops.js:60`, `viewer/app/handoff-ops.js:65`, `machine/service.js:4254`
+Source: `viewer/app/handoff-ops.js:60`, `viewer/app/handoff-ops.js:65`, `machine/service.js:4359`

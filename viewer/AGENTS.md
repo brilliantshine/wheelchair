@@ -24,7 +24,10 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/polling.js` | Pure compact thread projections for read-only polling routes; ordered history is reduced to public output and derived facts. |
 | `app/status.js` | Canonical thread status, action needs, working state and finished boundaries. |
 | `app/cards.js`, `card.js` | Hub card handling, including hidden `resolve` and `retract` cards, and the agent-side card validator/CLI. |
-| `app/lead-recipient.js` | Same-thread delivery to a replacement lead and designer feedback eligibility. |
+| `app/lead-recipient.js` | Same-thread delivery to the thread's active lead (including leads that took over by account succession) and designer feedback eligibility. |
+| `app/succession.js` | Lead account succession: attempt reservation, candidate preparation and fence, atomic promotion, the initialization gate, gated recovery and Restart, Archive/Freeze cancellation, and the handoff context. |
+| `app/succession-policy.js` | Pure succession policy: usage trigger, receipt capability, approval hold and successor choice. |
+| `app/history.js` | Ordered readable thread history (user messages, lead replies, card decisions) with an opaque cursor, served by `wc.js session history`. |
 | `app/private-secrets.js` | Durable private request admission, broker reconciliation, run-local status notices and the archive/handoff gate. |
 | `app/peer-log.js` | Peer message limits, log retention and held-queue cleanup. |
 | `app/peers.js` | Same-machine peer and linked-thread discovery and lead summaries. |

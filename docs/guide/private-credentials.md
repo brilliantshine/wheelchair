@@ -13,7 +13,7 @@ operation the key enables, then paste the key there. The thread and the lead rec
 update. Follow the [administrator setup guide](../../secret-helper/README.md) if the machine needs
 enrollment.
 
-Source: `viewer/app/private-secrets.js:461`, `secret-helper/broker_state.py:737`, `protocol/app/lead.md:1307-1308`, `viewer/pages/thread.js:2543-2567`
+Source: `viewer/app/private-secrets.js:462`, `secret-helper/broker_state.py:737`, `protocol/app/lead.md:1307-1308`, `viewer/pages/thread.js:2543-2567`
 
 ### Where do I get and how do I save the private entry address?
 
@@ -58,7 +58,7 @@ If a key already appeared in chat, rotate it if possible and use private entry f
 replacement. A warning can show the confirmed replacement code once the lead makes a
 private request for it. A warning cannot erase an earlier message or catch every kind of key.
 
-Source: `viewer/pages/credential-guard.js:12`, `viewer/app/threads.js:78`
+Source: `viewer/pages/credential-guard.js:12`, `viewer/app/threads.js:80`
 
 ### Can I archive or hand off a thread with a private request?
 

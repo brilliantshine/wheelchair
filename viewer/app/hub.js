@@ -8,6 +8,7 @@ const { DEFAULT_STATE, State, appError } = require('./state.js');
 const { ThreadWork } = require('./thread-work.js');
 const { validate } = require('./card.js');
 const { special } = require('./assistant.js');
+const { activeLead, currentLiveLead } = require('./lead-recipient.js');
 const { MachineClient } = require('./machine-client.js');
 const cards = require('./cards.js');
 const chat = require('./chat.js');
@@ -220,7 +221,10 @@ class Hub {
   machine(name) { return this.state.machine(name); }
   threadPath(id) { return this.state.threadPath(id); }
   async thread(id) { const thread = await this.state.thread(id); if (!thread.provider && thread.cli && thread.sessions?.length) { thread.provider = require('./providers.js').providerOf(thread.cli); await this.state.save(thread); } return thread; }
-  save(thread, options) { return this.state.save(thread, options); }
+  save(thread, options) {
+    require('./succession.js').syncRecoveryNotice(thread);
+    return this.state.save(thread, options);
+  }
   updateThread(id, operation, options) { return this.state.updateThread(id, operation, options); }
   // State's queue makes a single write atomic. This separate lock covers the read, remote
   // call, mutation and save that make up one thread operation; nested save() calls remain safe.
@@ -357,14 +361,18 @@ class Hub {
   retryQueues() { return sessions.retryQueues(this); }
   async acceptCard(payload) {
     if (payload?.kind === 'private_secret') {
+      const thread = await this.state.thread(payload.thread_id);
+      const session = this.session(thread, payload.session);
+      if (require('./succession.js').gateClosed(session)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
       return require('./private-secrets.js').acceptCard(this, payload);
     }
     let head, deadline, observations;
     if (payload.kind === 'done') {
       const thread = await this.state.thread(payload.thread_id);
+      const session = this.session(thread, payload.session);
+      if (require('./succession.js').gateClosed(session)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
       if (thread.cards.some(c => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at)) throw appError(422, 'post-verification is still running; finish or skip it before posting done');
       if (!special(thread)) {
-        const session = this.session(thread, payload.session);
         const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, ...input } = payload;
         const checked = validate('done', input, session.role, { machine: true });
         if (checked.ok) {
@@ -424,7 +432,7 @@ class Hub {
       const chosen = await this.updateThread(result.targetThread, (thread) => {
         const peers = require('./peers.js');
         if (!peers.reachable(this, thread)) return null;
-        const lead = peers.latestLiveLead(thread) || [...(thread.sessions || [])].reverse().find(s => s.role === 'lead');
+        const lead = activeLead(thread) || [...(thread.sessions || [])].reverse().find(s => s.role === 'lead' && !s.succession_candidate && !s.succession_failed);
         if (!lead) return null;
         lead.queue ||= [];
         lead.queue.push({ text: `[wc:from ${result.card.session}] [thread ${payload.thread_id}: ${result.senderTitle}] ${result.card.asks === true ? `[question ${result.card.id}] ` : ''}${result.card.text}`, source: 'session', at: new Date().toISOString(), peer: { thread: payload.thread_id, title: result.senderTitle, session: result.card.session, ...(result.card.asks === true ? { question: result.card.id } : {}) } });
@@ -453,10 +461,11 @@ class Hub {
   }
   async restartLead(id, by) {
     await require('./live-restart.js').reconcileThread(this, id);
-    return this.withCoordinatedThread(id, async () => {
+    return require('./succession.js').withRestartAdmission(this, id, async ({ preparationCancelled } = {}) => {
       const projectLead = require('./project-lead.js');
       const leadInput = require('./lead-input.js');
       const before = await this.thread(id);
+      if (before.lead_succession?.length) await sessions.reconcileLeadThread(this, before);
       const preserved = [];
       for (const s of before.sessions || []) {
         if (s.role !== 'lead' || s.live) continue;
@@ -467,7 +476,7 @@ class Hub {
       this._restartPreserved ||= new Map();
       if (preserved.length) this._restartPreserved.set(id, preserved);
       try {
-        const lead = await threads.restartLead(this, id, by);
+        const lead = await threads.restartLead(this, id, by, { preparationCancelled });
         if (preserved.length) {
           const fresh = await this.thread(id);
           const newLead = (fresh.sessions || []).find((s) => s.name === lead?.name);
@@ -553,7 +562,17 @@ class Hub {
   undoHandoff(id) { return require('./handoff-ops.js').undo(this, id); }
   cancelHandoff(id) { return require('./handoff-ops.js').cancel(this, id); }
   importHandoff(bytes, machine, project) { return require('./handoff-import.js').importHandoff(this, bytes, machine, project); }
-  exportThread(id) { return handoff.exportThread(this, id); }
+  async exportThread(id) {
+    const result = await handoff.exportThread(this, id);
+    const succession = require('./succession.js');
+    const thread = await this.threadSnapshot(id);
+    if (succession.needsGatedReconcile(this, thread)) {
+      const retirement = succession.reconcileGated(this, id);
+      // A package member's export must return even while its coordinator is locked.
+      if (!thread.package_of) await retirement;
+    }
+    return result;
+  }
   async handoffBanner(id) {
     for (;;) {
       const snapshot = await this.withThread(id, async () => {
@@ -617,10 +636,11 @@ class Hub {
       result.thread.export = { ok: !reason, reason };
       result.thread.handoff_op = thread.handoff_op ? { kind: thread.handoff_op.kind, last_error: thread.handoff_op.last_error, can_cancel: !thread.handoff_op.claim_landed } : null;
       const liveRestart = require('./live-restart.js');
-      const currentLead = [...(thread.sessions || [])].reverse().find((s) => s.role === 'lead' && s.live) || liveRestart.heldQueueTarget(thread);
+      const currentLead = currentLiveLead(thread) || liveRestart.heldQueueTarget(thread);
       result.thread.restart_pending = liveRestart.isPending(thread);
       result.thread.restart_can_queue = await liveRestart.canAcceptHeldInput(this, thread);
-      result.thread.restart_send_now_blocked = liveRestart.isSendNowBlocked(thread, currentLead);
+      result.thread.restart_send_now_blocked = liveRestart.isSendNowBlocked(thread, currentLead)
+        || Boolean(currentLead && require('./succession.js').blocksDelivery(thread, currentLead));
       result.thread.restart = liveRestart.latestOutcome(thread);
       delete result.thread._live_restart;
       delete result.thread._live_restart_history;

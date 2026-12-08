@@ -4,7 +4,7 @@
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   const button = (text, fn, cls = '') => { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; };
   let data = { leads: [], machines: [] }, threads = [], term = null, termName = null, archivedOpen = false, showFinished = false, pathObserver = null, redrawPaths = null, pop = null, infoOpen = false, redrawPop = null, popKeep = null, placePopNow = null, deckNow = [], lastLead = null, popTop = null, selectedPackageItem = null;
-  const restartStates = new Map();
+  const restartStates = new Map(), successionPage = new Map();
   const RESTART_STORAGE_KEY = 'wheelchair.agents.restartStates';
   function saveRestartStates() {
     const out = {};
@@ -63,7 +63,7 @@
   const wideQuery = matchMedia('(min-width: 900px)');
   const phone = () => !wideQuery.matches;
   let view = null, active = new Map(), pending = false, gesture = null, syncTreeMode = null;
-  wideQuery.addEventListener('change', () => syncTreeMode?.());
+  wideQuery.addEventListener('change', () => { syncTreeMode?.(); render(); });
   function terminalSpace() { document.documentElement.style.setProperty('--agents-terminal-height', !panel.hidden && !panel.classList.contains('full') ? `${panel.getBoundingClientRect().height}px` : '0px'); }
   new ResizeObserver(terminalSpace).observe(panel);
   new MutationObserver(terminalSpace).observe(panel, { attributes: true, attributeFilter: ['hidden', 'class'] });
@@ -74,7 +74,7 @@
     const measure = () => { sizer.style.width = `${content.offsetWidth * zoom}px`; sizer.style.height = `${content.offsetHeight * zoom}px`; content.style.transform = `scale(${zoom})`; label.textContent = `${Math.round(zoom * 100)}%`; };
     const save = () => { view = { lead, zoom, left: tree.scrollLeft, top: tree.scrollTop, mainTop: main.scrollTop }; };
     const setZoom = (next, x, y) => { const old = zoom, oldOffset = Math.max(0, (tree.clientWidth - content.offsetWidth * old) / 2); const padTop = parseFloat(getComputedStyle(tree).paddingTop) || 0; const tx = (tree.scrollLeft + x - oldOffset) / old, ty = (tree.scrollTop + y - padTop) / old; zoom = Math.max(.2, Math.min(2, next)); measure(); const offset = Math.max(0, (tree.clientWidth - content.offsetWidth * zoom) / 2); tree.scrollLeft = tx * zoom + offset - x; tree.scrollTop = ty * zoom + padTop - y; save(); };
-    const full = () => { zoom = 1; measure(); tree.scrollTop = 0; const box = content.querySelector('.agents-box'); tree.scrollLeft = Math.max(0, (box.getBoundingClientRect().left - content.getBoundingClientRect().left) + box.offsetWidth / 2 - tree.clientWidth / 2); save(); };
+    const full = () => { zoom = 1; measure(); tree.scrollTop = 0; const box = content.querySelector('.agents-box'); tree.scrollLeft = content.classList.contains('agents-succession-content') ? Math.max(0, (content.offsetWidth - tree.clientWidth) / 2) : Math.max(0, (box.getBoundingClientRect().left - content.getBoundingClientRect().left) + box.offsetWidth / 2 - tree.clientWidth / 2); save(); };
     const fit = () => { zoom = Math.max(.2, Math.min(1, (tree.clientWidth - 16) / content.offsetWidth, (tree.clientHeight - 16) / content.offsetHeight)); measure(); tree.scrollTop = 0; tree.scrollLeft = Math.max(0, (content.offsetWidth * zoom - tree.clientWidth) / 2); save(); };
     const restore = () => { measure(); if (view?.lead === lead) { tree.scrollLeft = view.left; tree.scrollTop = view.top; main.scrollTop = view.mainTop; } else full(); };
     restore();
@@ -140,10 +140,11 @@
   document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (pop) { pop = null; redrawPop?.(); } if (infoOpen) { infoOpen = false; const box = document.querySelector('.agents-info'); if (box) box.hidden = true; document.querySelector('.agents-info-btn')?.setAttribute('aria-expanded', 'false'); } });
   function nodes(node) { return node ? [node, ...(node.children || []).flatMap(nodes)] : []; }
   function itemLabel(item) { return item.state === 'waiting' ? 'Waiting on #' + item.waiting_on : ({not_started:'Not started', stopped:'Stopped', merged:'Merged', archived:'Archived', away:'On another machine', open: ({idea:'Idea', planning:'Planning', review:'Review', ready:'Ready to build', building:'Building', verifying:'Verifying', verified:'Verified', awaiting_done:'Awaiting Done', done:'Done', merged:'Merged'})[item.stage] || item.stage || 'Not started'})[item.state] || item.state; }
-  function status(node) { return ({ working: 'Working', waiting: node.waiting_on?.label || 'Waiting', 'not-started': 'Not started', finished: 'Finished', idle: 'Idle', 'needs-you': 'Needs you' })[node.state] || 'Idle'; }
+  function status(node) { return ({ working: 'Working', waiting: node.waiting_on?.label || 'Waiting', 'not-started': 'Not started', finished: 'Finished', superseded: 'Superseded', idle: 'Idle', 'needs-you': 'Needs you' })[node.state] || 'Idle'; }
   function duration(node) { let start, end = Date.now(), word; if (node.state === 'finished') { start = node.created_at; end = Date.parse(node.ended_at); word = 'Ran'; } else if (node.state === 'working') { start = node.turn_started_at || node.created_at; word = 'Working for'; } else { start = node.turn_ended_at; word = 'Idle for'; } const t = Date.parse(start); if (!Number.isFinite(t) || !Number.isFinite(end)) return ''; const mins = Math.max(0, Math.floor((end - t) / 60000)); return `${word} ${mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h ${mins % 60}m`}`; }
   function agentCount(n) { return `${n} ${n === 1 ? 'agent' : 'agents'}`; }
   const isInternal = n => n?.kind === 'internal';
+  const deckMember = node => isInternal(node) ? `internal:${node.key}` : node.name;
   const INTERNAL_STATUS = { working: 'Working', finished: 'Finished', unknown: 'No status reported' };
   const internalStatus = node => Object.hasOwn(INTERNAL_STATUS, node.status) ? node.status : 'unknown';
   function internalTile(node, lead, selected) {
@@ -169,12 +170,12 @@
       side.append(el('p', 'agents-muted', `Working for ${elapsed}`));
     }
     const owner = nodes(lead.session).find(n => (n.children || []).includes(child));
-    const label = owner === lead.session ? 'Lead' : owner?.display_title || owner?.role || 'its parent';
+    const label = owner?.name === lead.session.name ? 'Lead' : owner?.display_title || owner?.role || 'its parent';
     side.append(el('p', 'agents-side-status', INTERNAL_STATUS[internalStatus(child)]),
       el('p', 'agents-internal-note', `Started by ${label} and runs inside its session. There is no terminal to open.`));
   }
   function leadAgentCount(c = {}, session) { const total = c.total || 0, unknown = nodes(session).filter(n => isInternal(n) && n.status === 'unknown').length, active = Math.max(0, total - (c.finished || 0) - unknown); return `${active}/${total} ${total === 1 ? 'agent' : 'agents'}`; }
-  function counts(lead) { const c = lead.counts || {}; const parts = [agentCount(c.total || 0)]; for (const [k, label] of [['working','working'], ['waiting', lead.session?.state === 'needs-you' ? 'waiting on another agent or you' : 'waiting on another agent'], ['not_started','not started'], ['finished','finished'], ['idle','idle']]) if (c[k]) parts.push(`${c[k]} ${label}`); return parts.join(' · '); }
+  function counts(lead) { const c = lead.counts || {}; const parts = [agentCount(c.total || 0)]; for (const [k, label] of [['working','working'], ['waiting', lead.session?.state === 'needs-you' ? 'waiting on another agent or you' : 'waiting on another agent'], ['not_started','not started'], ['finished','finished'], ['superseded','superseded'], ['idle','idle']]) if (k === 'finished' ? c[k] - (c.superseded || 0) > 0 : c[k]) parts.push(`${k === 'finished' ? c[k] - (c.superseded || 0) : c[k]} ${label}`); return parts.join(' · '); }
   const svgNS = 'http://www.w3.org/2000/svg';
   function roleShort(role) { const short = { lead: 'L', 'sub-lead': 'SL', worker: 'W', mapper: 'M', designer: 'D', verifier: 'V', reviewer: 'R', researcher: 'RS' }; return Object.hasOwn(short, role) ? short[role] : (typeof role === 'string' && role ? role[0].toUpperCase() : 'A'); }
   function svg(tag, attrs = {}, text) { const n = document.createElementNS(svgNS, tag); for (const [k,v] of Object.entries(attrs)) n.setAttribute(k, v); if (text !== undefined) n.textContent = text; return n; }
@@ -190,14 +191,14 @@
   function activityPanel(node, lead, all) {
     const activity = node.activity || {}, counts = activity.counts || {}, current = activity.current;
     const insight = node.question ? questionPanel(node.question, lead, all, node.name) : null; const fragment = document.createDocumentFragment();
-    const figure = el('figure','agents-activity'); const map = svg('svg',{viewBox:'0 0 320 275',role:'img','aria-label':'Activity map'}); const parent = all.find(n => (n.children || []).includes(node)); const starter = node === lead.session ? 'You' : (parent?.role || 'Lead').replace(/^./, c => c.toUpperCase());
+    const figure = el('figure','agents-activity'); const map = svg('svg',{viewBox:'0 0 320 275',role:'img','aria-label':'Activity map'}); const parent = all.find(n => (n.children || []).includes(node)); const starter = node.name === lead.session.name ? 'You' : (parent?.role || 'Lead').replace(/^./, c => c.toUpperCase());
     const spots = [{kind:'starter',label:starter,x:160,y:27,tx:160,ty:11,anchor:'middle'}, {kind:'files',label:'Files',x:242,y:75,tx:258,ty:71,anchor:'start'}, {kind:'shell',label:'Shell',x:242,y:170,tx:258,ty:166,anchor:'start'}, {kind:'web',label:'Web',x:160,y:217,tx:160,ty:242,anchor:'middle'}, {kind:'helpers',label:'Helpers',x:78,y:170,tx:62,ty:166,anchor:'end'}, {kind:'thinking',label:'Thinking',x:78,y:75,tx:62,ty:71,anchor:'end'}]; const max = Math.max(0,...spots.map(s => Number(counts[s.kind]) || 0));
     for (const spot of spots) { const width = 1 + (max ? 5 * (Number(counts[spot.kind]) || 0)/max : 0); map.append(svg('line',{x1:160,y1:122,x2:spot.x,y2:spot.y,'stroke-width':width,class:'activity-line','data-kind':spot.kind})); if (current?.kind === spot.kind) map.append(svg('line',{x1:160,y1:122,x2:spot.x,y2:spot.y,'stroke-width':Math.max(2,width),class:'activity-flow',style:`animation-delay:-${Date.now() % 8000}ms`})); }
     const trail = (activity.trail || []).map(k => spots.find(s => s.kind === k)).filter(Boolean); if (trail.length > 1) map.append(svg('polyline',{points:trail.map(s => `${s.x},${s.y}`).join(' '),class:'activity-trail'}));
     const ringGroup = svg('g',{class:'activity-ring-group'}), percent = node.context?.percent; ringGroup.append(svg('circle',{cx:160,cy:122,r:30,class:'activity-ring-base'})); if (typeof percent === 'number') { ringGroup.append(svg('title',{},`Memory ${Math.round(percent)}% full`)); ringGroup.append(svg('circle',{cx:160,cy:122,r:30,pathLength:100,'stroke-dasharray':`${Math.max(0,Math.min(100,percent))} 100`,transform:'rotate(-90 160 122)',class:`activity-ring ${percent >= 90 ? 'high' : percent >= 70 ? 'warn' : ''}`})); } map.append(ringGroup);
     map.append(svg('circle',{cx:160,cy:122,r:18,class:'activity-center'}),svg('text',{x:160,y:126,'text-anchor':'middle',class:'activity-center-text'},roleShort(node.role)));
     for (const spot of spots) { map.append(svg('circle',{cx:spot.x,cy:spot.y,r:10,class:`activity-spot${current?.kind === spot.kind ? ' current' : ''}`})); map.append(svg('text',{x:spot.tx,y:spot.ty,'text-anchor':spot.anchor,class:'activity-label'},spot.label)); if ((Number(counts[spot.kind]) || 0) >= 5) map.append(svg('text',{x:spot.tx,y:spot.ty+12,'text-anchor':spot.anchor,class:'activity-count'},String(counts[spot.kind]))); if (current?.kind === spot.kind) { const now = svg('text',{x:spot.tx,y:spot.ty+((Number(counts[spot.kind]) || 0)>=5 ? 24 : 12),'text-anchor':spot.anchor,class:'activity-now','data-since':current.since},`now · ${timer(seconds(current.since))}`); map.append(now); } }
-    figure.append(map,el('figcaption','',`Thicker line: used more · Ring around the middle: how full its memory is${typeof percent === 'number' ? ` (${percent}%)` : ''} · Dotted line: its last few moves`)); fragment.append(figure); if (insight) fragment.append(insight); const latest = el('div','agents-latest'); latest.append(el('strong','','Latest')); if (!(activity.latest || []).length) latest.append(el('p','agents-muted','Nothing yet.')); else for (const item of activity.latest.slice(0,4)) { const row = el('div','agents-latest-row'); row.append(el('span',`latest-${item.state}`,({running:'●',done:'✓',failed:'✕'})[item.state] || ''),el('time','',clock(item.at)),el('span','',item.label)); latest.append(row); } fragment.append(latest); return fragment;
+    figure.append(map,el('figcaption','',`Thicker line: used more · Ring around the middle: how full its memory is${typeof percent === 'number' ? ` (${percent}%)` : ''} · Dotted line: its last few moves`)); fragment.append(figure); if (insight) fragment.append(insight); const latest = el('div','agents-latest'); latest.append(el('strong','','Latest')); const positionIndex = (lead.succession || []).findIndex(p => p.session.name === node.name); const edge = lead.succession?.[positionIndex]?.edge_from_previous; const items = [...(activity.latest || [])]; if (edge) items.push({ state: 'done', at: edge.at, label: `Took over from Lead ${positionIndex} (${edge.from_account_name})` }); items.sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))); if (!items.length) latest.append(el('p','agents-muted','Nothing yet.')); else for (const item of items.slice(0,4)) { const row = el('div','agents-latest-row'); row.append(el('span',`latest-${item.state}`,({running:'●',done:'✓',failed:'✕'})[item.state] || ''),el('time','',clock(item.at)),el('span','',item.label)); latest.append(row); } fragment.append(latest); return fragment;
   }
 
   // The "no objections" and "not counted" squares follow the theme's status colours; the
@@ -238,7 +239,7 @@
     const head = el('div', 'agents-pop-head'); head.append(el('strong', '', 'How to read this tree'), button('✕', () => { infoOpen = false; box.hidden = true; document.querySelector('.agents-info-btn')?.setAttribute('aria-expanded', 'false'); }, 'agents-pop-close')); head.lastChild.setAttribute('aria-label', 'Close');
     const key = el('div', 'agents-key'); for (const [n, t] of [[5, '5+'], [3, '3–4'], [1, '1–2'], [0, 'none'], [undefined, 'not counted']]) { const k = el('span', 'agents-key-item'); k.append(square(n), t); key.append(k); }
     const example = (label, seq) => { const row = el('div', 'agents-example'); const sq = el('span', 'agents-squares'); for (const n of seq) sq.append(square(n)); row.append(el('span', '', label), sq); return row; };
-    box.append(head, el('p', '', 'Stacked cards are finished agents with the same role and parent. Click one to see them all.'), el('p', '', 'Squares are rounds of review, colored by how many objections each round found:'), key, example('Settling down', [6, 6, 6, 4, 4, 2, 2, 2, 0]), example('Going in circles', [4, 6, 4, 6, 4, 6, 4, 6, 4]));
+    box.append(head, el('p', '', 'Internal agents on a branch share a stack. Finished agents with the same role and parent also stack. Open a stack to see its agents.'), el('p', '', 'Squares are rounds of review, colored by how many objections each round found:'), key, example('Settling down', [6, 6, 6, 4, 4, 2, 2, 2, 0]), example('Going in circles', [4, 6, 4, 6, 4, 6, 4, 6, 4]));
     return box;
   }
   function drawQuestionPaths(tree, paths, parentByName) {
@@ -277,8 +278,9 @@
     let lead = leads.find(l => l.thread_id === requested);
     if (requested && !lead) { lead = live[0]; u.searchParams.delete('agent'); u.searchParams.delete('internal'); if (lead) u.searchParams.set('lead', lead.thread_id); else u.searchParams.delete('lead'); history.replaceState(null, '', u); requested = lead?.thread_id; }
     if (!lead && !requested) lead = live[0];
-    const selectedKey = u.searchParams.get('internal'), selectedInternal = lead && selectedKey ? nodes(lead.session).find(n => isInternal(n) && n.key === selectedKey) : null;
-    const selected = lead && !selectedInternal && nodes(lead.session).find(n => !isInternal(n) && n.name === u.searchParams.get('agent'));
+    const allNodes = lead ? (lead.succession?.length > 1 ? lead.succession.flatMap(p => nodes(p.session)) : nodes(lead.session)) : [];
+    const selectedKey = u.searchParams.get('internal'), selectedInternal = lead && selectedKey ? allNodes.find(n => isInternal(n) && n.key === selectedKey) : null;
+    const selected = lead && !selectedInternal && allNodes.find(n => !isInternal(n) && n.name === u.searchParams.get('agent'));
     if (selectedPackageItem && (!lead || lead.thread_id !== selectedPackageItem.leadId || !Array.isArray(lead.package_items) || selected || selectedInternal)) selectedPackageItem = null;
     const selectedPackage = lead && selectedPackageItem ? lead.package_items.find(item => packageItemKey(item) === selectedPackageItem.itemId) || null : null;
     if (selectedPackageItem && !selectedPackage) selectedPackageItem = null;
@@ -301,31 +303,63 @@
     const heading = el('div','agents-heading'); heading.append(el('h2','',lead.package_items ? 'Coordinator' : lead.lead_name || 'Lead'),el('span','agents-tag',lead.package_items ? 'Package' : lead.project || '')); if (lead.archived) heading.append(el('span', 'agents-tag', 'Archived')); const top = el('div','agents-top'), header = el('div','agents-header'); header.append(heading,el('div','agents-thread',lead.thread_title || ''),el('p','agents-count',lead.package_items ? "Double-click a lead to open that lead’s page. Select a node for details." : counts(lead))); top.append(header); main.append(top);
     let toggle = null;
     // Finished agents are folded out of the tree unless asked for; one that still has a running agent under it, or is the selected one, stays.
-    const kidsOf = node => [...(node.children || []), ...(node === lead.session ? (lead.asides || []) : [])];
+    const kidsOf = node => [...(node.children || []), ...(node.name === lead.session.name ? (lead.asides || []) : [])];
     const keeps = node => isInternal(node) ? node.status !== 'finished' || node.key === selectedInternal?.key || kidsOf(node).some(keeps) : node.state !== 'finished' || node.name === selected?.name || kidsOf(node).some(keeps);
-    const hidden = nodes(lead.session).concat(lead.asides || []).filter(n => n !== lead.session && !keeps(n)).length;
+    const hidden = allNodes.concat(lead.asides || []).filter(n => n.name !== lead.session.name && !keeps(n)).length;
     const bar = el('div','agents-finished-bar'); header.append(bar);
     if (hidden || showFinished) bar.append(toggle = button(showFinished ? 'Hide finished agents' : `Show ${hidden} finished ${hidden === 1 ? 'agent' : 'agents'}`, () => { showFinished = !showFinished; view = null; render(); document.querySelector('.agents-finished-toggle')?.focus(); }, 'agents-finished-toggle'));
     bar.append(infoButton(), infoPopout());
     // A kept agent's ancestors are kept too, so a path whose asker shows is drawn whole.
-    const shown = new Set(nodes(lead.session).filter(n => !isInternal(n)).filter(n => n === lead.session || showFinished || keeps(n)).map(n => n.name));
+    const shown = new Set(allNodes.filter(n => !isInternal(n)).filter(n => n.name === lead.session.name || showFinished || keeps(n)).map(n => n.name));
     const tree = el('div','agents-tree' + (lead.package_items ? ' agents-package-tree' : ''));
-    const parents = new Map(); for (const n of nodes(lead.session)) for (const c of n.children || []) if (!isInternal(c)) parents.set(c.name, n.name); const paths = []; for (const path of lead.question_paths || []) if (Array.isArray(path)) for (let i = 0; i < path.length - 1; i++) { let ancestor = parents.get(path[i]); while (ancestor && ancestor !== path[i+1]) ancestor = parents.get(ancestor); if (ancestor && shown.has(path[0])) paths.push([path[i], path[i+1]]); } const pathNames = new Set(paths.flat()); const pathChildren = new Set(); for (const [start, end] of paths) for (let child = start; child && child !== end; child = parents.get(child)) pathChildren.add(child);
+    const parents = new Map(); for (const n of allNodes) for (const c of n.children || []) if (!isInternal(c)) parents.set(c.name, n.name); const paths = []; for (const path of lead.question_paths || []) if (Array.isArray(path)) for (let i = 0; i < path.length - 1; i++) { let ancestor = parents.get(path[i]); while (ancestor && ancestor !== path[i+1]) ancestor = parents.get(ancestor); if (ancestor && shown.has(path[0])) paths.push([path[i], path[i+1]]); } const pathNames = new Set(paths.flat()); const pathChildren = new Set(); for (const [start, end] of paths) for (let child = start; child && child !== end; child = parents.get(child)) pathChildren.add(child);
     const kidsShown = node => kidsOf(node).filter(c => showFinished || keeps(c));
     const firstSeen = node => Date.parse(node.created_at || node.started_at) || 0;
     const byCreated = (a, b) => firstSeen(a) - firstSeen(b);
-    // Finished siblings of one role stack into a deck at the newest member's place; the deck is the parent of its members' children.
+    const internalParents = new Map();
+    for (const parent of allNodes) {
+      for (const child of parent.children || []) if (isInternal(child)) internalParents.set(child, parent);
+    }
+    // Keep internal siblings with their original parent, even under a stack of finished sessions.
     function arrange(list) {
-      if (!showFinished) return list.map(node => ({ node }));
-      const deckable = n => n.state === 'finished' && !!n.name && n.kind !== 'aside' && !isInternal(n), groups = new Map();
-      for (const n of list) if (deckable(n)) groups.set(n.role, [...(groups.get(n.role) || []), n]);
+      const groupKey = n => isInternal(n) ? internalParents.get(n) : showFinished && n.state === 'finished' && n.name && n.kind !== 'aside' ? n.role : null;
+      const groups = new Map();
+      for (const n of list) {
+        const key = groupKey(n);
+        if (key == null) continue;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(n);
+      }
       const out = [];
-      for (const n of list) { const g = deckable(n) ? groups.get(n.role) : null; if (!g || g.length < 2) out.push({ node: n }); else if (n === g[g.length - 1]) out.push({ deck: true, members: g, kids: g.flatMap(m => kidsOf(m)).sort(byCreated) }); }
+      for (const n of list) {
+        const members = groups.get(groupKey(n));
+        if (!members || members.length < 2) out.push({ node: n });
+        else if (n === members[members.length - 1]) out.push({ deck: true, members, kids: members.flatMap(kidsShown).sort(byCreated) });
+      }
       return out;
     }
     const itemNames = item => item.deck ? item.members.map(m => m.name) : [item.node.name];
     function deckCard(item) {
-      const members = item.members, newest = members[members.length - 1], card = button('', () => { pop = pop && members.some(m => m.name === pop.member) ? null : { member: newest.name, round: null, all: false }; redrawPop(); }, `agents-box agents-deck state-finished${members.some(m => m.name === selected?.name) ? ' selected' : ''}`);
+      const members = item.members, newest = members[members.length - 1], internal = isInternal(newest);
+      const openDeck = () => {
+        pop = pop && members.some(m => deckMember(m) === pop.member) ? null : { member: deckMember(newest), round: null, all: false };
+        redrawPop();
+      };
+      if (internal) {
+        const working = members.filter(m => internalStatus(m) === 'working').length;
+        const state = working ? 'working' : members.some(m => internalStatus(m) === 'unknown') ? 'unknown' : 'finished';
+        const active = members.some(m => m.key === selectedInternal?.key);
+        const card = button('', openDeck, `agents-box agents-deck agents-internal state-${state}${active ? ' selected' : ''}`);
+        card.setAttribute('aria-expanded', 'false');
+        card.setAttribute('aria-label', `${members.length} internal agents`);
+        const head = el('div', 'agents-deck-head'), st = el('div', 'agents-status');
+        head.append(el('strong', 'agents-box-title', 'Internal agents'), el('span', 'agents-deck-count', `×${members.length}`));
+        st.append(el('span', 'agents-dot'), document.createTextNode(working ? `${working} working` : INTERNAL_STATUS[state]));
+        card.append(head, st);
+        deckNow.push({ members, card });
+        return card;
+      }
+      const card = button('', openDeck, `agents-box agents-deck state-finished${members.some(m => m.name === selected?.name) ? ' selected' : ''}`);
       card.dataset.session = newest.name; card.dataset.members = members.map(m => m.name).join(' '); card.setAttribute('aria-expanded', 'false'); if (members.some(m => pathNames.has(m.name))) card.classList.add('question-path');
       const head = el('div', 'agents-deck-head'); const full = deckTitle(lead, members), title = el('strong', 'agents-box-title', full); title.title = full; card.setAttribute('aria-label', `${newest.role || 'agent'} ×${members.length}: ${full}`); head.append(el('div', 'agents-role', newest.role || 'agent'), el('span', 'agents-deck-count', `×${members.length}`)); card.append(head, title);
       if (newest.role === 'reviewer') { const rounds = memberRounds(members); if (rounds.length) card.append(squares(lead, rounds)); }
@@ -337,9 +371,37 @@
       const aside = !item.deck && item.node.kind === 'aside', internal = !item.deck && isInternal(item.node), node = item.node; const wrap = el('div', item.deck ? 'agents-branch agents-deck-branch' : 'agents-branch'); let card;
       if (item.deck) card = deckCard(item);
       else if (internal) card = internalTile(node, lead, selectedInternal?.key === node.key);
-      else { card = aside ? el('div','agents-box') : button('', () => go(lead.thread_id,node.name), `agents-box${selected?.name === node.name ? ' selected' : ''}`); card.classList.add(`state-${node.state || 'idle'}`); if (!aside && pathNames.has(node.name)) card.classList.add('question-path'); if (!aside) card.dataset.session = node.name; if (lead.archived && node === lead.session) card.dataset.thread = lead.thread_id; card.append(el('div','agents-role',aside ? 'Side conversation' : (node === lead.session && lead.package_items ? 'Coordinator' : node.role || 'agent')),el('strong','agents-box-title',node.display_title || node.role || 'Agent')); const st = el('div','agents-status'); st.append(el('span','agents-dot'),document.createTextNode(status(node))); card.append(st); }
+      else { card = aside ? el('div','agents-box') : button('', () => go(lead.thread_id,node.name), `agents-box${selected?.name === node.name ? ' selected' : ''}`); card.classList.add(`state-${node.state || 'idle'}`); if (!aside && pathNames.has(node.name)) card.classList.add('question-path'); if (!aside) card.dataset.session = node.name; if (lead.archived && node.name === lead.session.name) card.dataset.thread = lead.thread_id; card.append(el('div','agents-role',aside ? 'Side conversation' : (node.name === lead.session.name && lead.package_items ? 'Coordinator' : node.role || 'agent')),el('strong','agents-box-title',node.display_title || node.role || 'Agent')); const st = el('div','agents-status'); st.append(el('span','agents-dot'),document.createTextNode(status(node))); card.append(st); }
       wrap.append(card); const children = arrange(item.deck ? item.kids : kidsShown(node)); if (children.length) { const list = el('div','agents-children'); if (children.some(c => itemNames(c).some(n => pathChildren.has(n)))) list.classList.add('question-path-line'); children.forEach(c => list.append(branch(c))); wrap.append(list); } return wrap; }
-    deckNow = []; const content = branch({ node: lead.session });
+    deckNow = []; let content;
+    if (lead.succession?.length > 1) {
+      content = el('div', 'agents-succession-content');
+      const positions = lead.succession, max = positions.length - 2;
+      let page = Math.max(0, Math.min(max, successionPage.get(lead.thread_id) ?? max));
+      const hint = el('div', 'agents-succession-hint');
+      const navigate = delta => { successionPage.set(lead.thread_id, Math.max(0, Math.min(max, page + delta))); render(); };
+      if (page > 0) hint.append(button(`‹ Lead ${page} (${clock(positions[page - 1].superseded_at)}) · Swipe for earlier`, () => navigate(-1)));
+      if (page < max) hint.append(button('Later leads ›', () => navigate(1)));
+      const steps = el('span', 'agents-succession-steps'); positions.forEach((_, i) => steps.append(el('span', `agents-succession-pip${i === page || i === page + 1 ? ' shown' : ''}`))); steps.append(document.createTextNode(`${page + 1}–${page + 2}/${positions.length}`)); hint.append(steps);
+      const row = el('div', 'agents-succession'), phoneChildren = el('div', 'agents-succession-children');
+      positions.forEach((position, i) => {
+        if (i) { const link = el('div', 'agents-succession-link', '›'); link.setAttribute('aria-hidden', 'true'); link.dataset.position = i; link.title = `${position.edge_from_previous?.from_account_name || ''} → ${position.edge_from_previous?.to_account_name || ''}`; row.append(link); }
+        const b = branch({ node: position.session }); b.dataset.position = i;
+        const card = b.querySelector(':scope > .agents-box');
+        if (i === positions.length - 1) card.classList.add('agents-current');
+        const head = el('div', 'agents-succession-head'); head.append(card.querySelector('.agents-role'), el('span', 'agents-succession-badge', i === positions.length - 1 ? 'Current' : 'Superseded')); card.prepend(head);
+        if (i < positions.length - 1) card.querySelector('.agents-status').lastChild.textContent = `Superseded ${clock(position.superseded_at)}`;
+        if (phone()) { const children = b.querySelector(':scope > .agents-children'); if (children) { children.dataset.position = i; phoneChildren.append(children); } }
+        card.querySelector('.agents-status').before(el('span', 'agents-account', position.account_name || ''));
+        row.append(b);
+      });
+      const showPage = () => { for (const item of row.children) { const i = Number(item.dataset.position); item.classList.toggle('phone-hidden', item.classList.contains('agents-succession-link') ? i !== page + 1 : i < page || i > page + 1); } };
+      showPage(); let startX = null;
+      row.addEventListener('touchstart', e => { startX = e.touches[0]?.clientX; }, { passive: true });
+      row.addEventListener('touchend', e => { const dx = e.changedTouches[0]?.clientX - startX; if (Math.abs(dx) > 40) navigate(dx > 0 ? -1 : 1); }, { passive: true });
+      for (const child of phoneChildren.children) child.classList.toggle('phone-hidden', Number(child.dataset.position) < page || Number(child.dataset.position) > page + 1);
+      content.append(hint, row, phoneChildren);
+    } else content = branch({ node: lead.session });
     if (lead.package_items) {
       let children = content.querySelector(':scope > .agents-children');
       if (!children) { children = el('div', 'agents-children'); content.append(children); }
@@ -362,6 +424,57 @@
     if (kept.toggle) toggle?.focus({ preventScroll: true });
     syncTreeMode = (redraw = true) => {
       if (!tree.isConnected) return;
+      if (content.classList.contains('agents-succession-content')) {
+        content.style.paddingLeft = '';
+        const row = content.querySelector('.agents-succession');
+        const branches = [...row.querySelectorAll(':scope > .agents-branch')];
+        for (const b of branches) { const c = b.querySelector(':scope > .agents-children'); if (c) { c.style.removeProperty('--agents-child-offset'); c.style.removeProperty('--agents-route-x'); c.classList.remove('agents-shifted', 'agents-routed'); } }
+        content.classList.remove('agents-overlap-adjusted');
+        if (!phone()) {
+          const lastBranch = branches.at(-1), lastChildren = lastBranch.querySelector(':scope > .agents-children');
+          if (lastChildren) content.style.paddingLeft = `${Math.max(0, lastChildren.scrollWidth - (lastBranch.offsetLeft + lastBranch.offsetWidth - row.offsetLeft))}px`;
+          content.classList.add('agents-overlap-adjusted');
+          const scale = content.getBoundingClientRect().width / content.offsetWidth || 1;
+          const leftEdge = Math.min(...[...row.querySelectorAll('.agents-box')].map(card => card.getBoundingClientRect().left));
+          const overflow = (content.getBoundingClientRect().left - leftEdge) / scale;
+          if (overflow > 0) content.style.paddingLeft = `${(parseFloat(content.style.paddingLeft) || 0) + overflow}px`;
+          const prior = [];
+          const overlaps = (a, b, offset) => a.left < b.right && a.right > b.left && a.top < b.bottom + offset && a.bottom > b.top + offset;
+          for (const b of branches) {
+            const children = b.querySelector(':scope > .agents-children');
+            if (!children) continue;
+            const moving = [...children.querySelectorAll('.agents-box')].map(card => card.getBoundingClientRect());
+            let offset = 0, changed;
+            do {
+              changed = false;
+              for (const a of prior) for (const box of moving) if (overlaps(a, box, offset)) { offset = Math.max(offset, a.bottom - box.top + 8 * scale); changed = true; }
+            } while (changed);
+            if (offset) {
+              const parent = b.querySelector(':scope > .agents-box').getBoundingClientRect();
+              const x = parent.left + parent.width / 2;
+              const childTop = Math.min(...moving.map(box => box.top));
+              const childCentres = [...children.children].map(branch => {
+                const rect = branch.getBoundingClientRect();
+                return rect.left + rect.width / 2;
+              });
+              const railLeft = Math.min(x, ...childCentres), railRight = Math.max(x, ...childCentres);
+              const railTop = childTop + offset - parseFloat(getComputedStyle(children).paddingTop) * scale;
+              const blockers = prior.filter(a => a.bottom > parent.bottom);
+              const needsRoute = blockers.some(a => a.top < childTop + offset &&
+                ((a.left < x && a.right > x) || (a.bottom > railTop && a.left < railRight && a.right > railLeft)));
+              if (needsRoute) {
+                offset = Math.max(offset, Math.max(...blockers.map(a => a.bottom)) - childTop + 28 * scale);
+                children.classList.add('agents-routed');
+                const routeX = Math.max(x, ...blockers.map(a => a.right)) + 4 * scale;
+                children.style.setProperty('--agents-route-x', `${(routeX - x) / scale}px`);
+              }
+              children.style.setProperty('--agents-child-offset', `${offset / scale}px`);
+              children.classList.add('agents-shifted');
+            }
+            prior.push(...moving.map(box => ({ left: box.left, right: box.right, top: box.top + offset, bottom: box.bottom + offset })));
+          }
+        }
+      }
       if (phone()) { sizer.style.width = ''; sizer.style.height = ''; content.style.transform = ''; }
       else if (!controls) controls = treeView(tree, main, lead.thread_id, content, sizer, label);
       else controls.restore();
@@ -371,11 +484,22 @@
 
     redrawPop = () => {
       const old = document.querySelector('.deck-pop'), prev = old ? { member: old.dataset.member, top: old.scrollTop } : popKeep; popKeep = null; old?.remove();
-      const hit = pop && deckNow.find(d => d.members.some(m => m.name === pop.member)); if (!hit) pop = null;
+      const hit = pop && deckNow.find(d => d.members.some(m => deckMember(m) === pop.member)); if (!hit) pop = null;
       for (const d of deckNow) d.card.setAttribute('aria-expanded', String(d === hit)); if (!hit) return;
       const members = hit.members, newest = members[members.length - 1], box = el('div', 'deck-pop'); box.setAttribute('role', 'dialog'); box.dataset.member = pop.member;
-      const reviewer = newest.role === 'reviewer', rounds = reviewer ? memberRounds(members) : [];
-      const agentRow = m => { const b = button('', () => { pop = null; go(lead.thread_id, m.name); }, 'deck-agent'); b.dataset.agent = m.name; b.append(el('span', 'deck-agent-title', m.display_title || m.role || 'Agent'), el('span', 'agents-muted', finishedAt(m) ? `Finished ${clock(finishedAt(m))}` : 'Finished')); return b; };
+      const internal = isInternal(newest), reviewer = newest.role === 'reviewer', rounds = reviewer ? memberRounds(members) : [];
+      const agentRow = m => {
+        if (internal) {
+          const b = button('', () => { pop = null; go(lead.thread_id, null, m.key); }, 'deck-agent');
+          b.dataset.internal = m.key;
+          b.append(el('span', 'deck-agent-title', m.title || 'Internal agent'), el('span', 'agents-muted', INTERNAL_STATUS[internalStatus(m)]));
+          return b;
+        }
+        const b = button('', () => { pop = null; go(lead.thread_id, m.name); }, 'deck-agent');
+        b.dataset.agent = m.name;
+        b.append(el('span', 'deck-agent-title', m.display_title || m.role || 'Agent'), el('span', 'agents-muted', finishedAt(m) ? `Finished ${clock(finishedAt(m))}` : 'Finished'));
+        return b;
+      };
       const newestFirst = list => [...list].reverse(), CUT = 5;
       const head = el('div', 'agents-pop-head'); const x = button('✕', () => { pop = null; redrawPop(); }, 'agents-pop-close'); x.setAttribute('aria-label', 'Close');
       if (rounds.length) {
@@ -388,14 +512,15 @@
         const other = members.filter(m => roundOf(m) === null); if (other.length) list.append(roundRow('other', el('span', 'agents-sq none'), 'Other', plural(other.length, 'agent', 'agents'), other));
         box.append(list); if (!pop.all && order.length > CUT) box.append(button(`Show all ${order.length} rounds`, () => { pop.all = true; redrawPop(); }, 'deck-more'));
       } else {
-        box.setAttribute('aria-label', `${members.length} ${newest.role || 'agent'}s`); head.append(el('strong', '', `${deckTitle(lead, members)}`), x);
+        box.setAttribute('aria-label', internal ? `${members.length} internal agents` : `${members.length} ${newest.role || 'agent'}s`);
+        head.append(el('strong', '', internal ? 'Internal agents' : deckTitle(lead, members)), x);
         box.append(head); const order = newestFirst(members); const list = el('div', 'deck-agents'); (pop.all ? order : order.slice(0, CUT)).forEach(m => list.append(agentRow(m))); box.append(list);
         if (!pop.all && order.length > CUT) box.append(button(`Show all ${order.length} agents`, () => { pop.all = true; redrawPop(); }, 'deck-more'));
       }
       document.body.append(box); popTop = prev && prev.member === pop.member ? prev.top : null; placePop(popTop);
     };
     const placePop = (want) => {
-      const box = document.querySelector('.deck-pop'), hit = box && deckNow.find(d => d.members.some(m => m.name === pop?.member)); if (!hit) return;
+      const box = document.querySelector('.deck-pop'), hit = box && deckNow.find(d => d.members.some(m => deckMember(m) === pop?.member)); if (!hit) return;
       const r = hit.card.getBoundingClientRect(), w = Math.min(360, innerWidth - 16), M = 8, GAP = 6, maxH = Math.max(40, innerHeight - 2 * M);
       box.style.width = `${w}px`; box.style.left = `${Math.max(M, Math.min(r.left, innerWidth - w - M))}px`;
       const saved = want ?? box.scrollTop, h = Math.min(maxH, box.scrollHeight + (box.offsetHeight - box.clientHeight));
@@ -419,12 +544,17 @@
       renderPackageDetails(side, selectedPackage);
       if (kept.packageItem === pkgKey) side.scrollTop = kept.side;
     } else if (selected) {
-      side.append(button(`‹ ${lead.lead_name || 'Lead'}`, () => go(lead.thread_id), 'agents-back'),el('div','agents-role',selected.role || 'agent'),el('h2','',selected.display_title || selected.role || 'Agent'),el('p','agents-muted',[selected.model,selected.effort].filter(Boolean).join(' · ')),...(selected.account_name ? [el('p','agents-muted',`Account: ${selected.account_name}${selected.moved_from ? ` · moved from ${selected.moved_from}` : ''}`)] : []),el('p','agents-muted',lead.machine || ''),el('p','agents-muted',duration(selected)),el('p','agents-side-status',status(selected)));
+      const positionIndex = (lead.succession || []).findIndex(p => p.session.name === selected.name);
+      const position = lead.succession?.[positionIndex];
+      const role = el('div', 'agents-role', selected.role || 'agent');
+      if (position) role.append(' ', el('span', `lead-badge ${positionIndex === lead.succession.length - 1 ? 'current' : 'past'}`, positionIndex === lead.succession.length - 1 ? 'Current' : 'Superseded'));
+      const accountName = position && positionIndex < lead.succession.length - 1 ? position.account_name : selected.account_name;
+      side.append(button(`‹ ${lead.lead_name || 'Lead'}`, () => go(lead.thread_id), 'agents-back'),role,el('h2','',selected.display_title || selected.role || 'Agent'),el('p','agents-muted',[selected.model,selected.effort].filter(Boolean).join(' · ')),...(accountName ? [el('p','agents-muted',`Account: ${accountName}${position?.edge_from_previous ? ` · took over from ${position.edge_from_previous.from_account_name}` : ''}${selected.moved_from ? ` · moved from ${selected.moved_from}` : ''}`)] : []),el('p','agents-muted',lead.machine || ''),el('p','agents-muted',duration(selected)),el('p','agents-side-status',status(selected)));
       if (selected.result_summary) side.append(el('h3','agents-report-head','Report'),el('p','agents-report',selected.result_summary));
       if (selected.live && !lead.archived) side.append(button('Open terminal', () => openTerm(selected), 'primary'));
       const rs = restartStates.get(lead.thread_id);
       const pendingRestart = (rs && rs.phase === 'pending') || lead.restart?.state === 'pending';
-      if (selected === lead.session && selected.live && !lead.archived && lead.restart_eligible === true) {
+      if (selected.name === lead.session.name && selected.live && !lead.archived && lead.restart_eligible === true) {
         const restartBtn = button(pendingRestart ? 'Restarting…' : 'Restart lead', () => {
           if (pendingRestart) return;
           restartStates.set(lead.thread_id, { phase: 'confirming', expectedLead: selected.name, attemptId: null, error: '', recovery: false, inFlight: false, needsRetry: false });
@@ -435,8 +565,8 @@
         side.append(restartBtn);
       }
       if (selected.has_brief) side.append(button('Read its brief', async () => { try { const res = await fetch(`/wheelchair/api/sessions/${encodeURIComponent(selected.name)}/brief`); if (!res.ok) throw new Error(`HTTP ${res.status}`); $('brief-text').textContent = (await res.json()).brief; } catch (e) { $('brief-text').textContent = `Could not load brief: ${e.message}`; } $('brief-dialog').showModal(); }));
-      if (selected === lead.session) renderRestartPanel(side, lead, selected, rs);
-      side.append(activityPanel(selected, lead, nodes(lead.session)));
+      if (selected.name === lead.session.name) renderRestartPanel(side, lead, selected, rs);
+      side.append(activityPanel(selected, lead, allNodes));
     } else if (ghostRestart) {
       side.append(button(`‹ ${lead.lead_name || 'Lead'}`, () => go(lead.thread_id), 'agents-back'), el('div', 'agents-role', 'lead'), el('h2', '', lead.thread_title || lead.lead_name || 'Lead'));
       renderRestartPanel(side, lead, null, ghostRestart);

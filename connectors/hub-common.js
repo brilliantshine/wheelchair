@@ -218,7 +218,8 @@ function snapshotTurn(turn, thread) {
 function renderTurn(turn, thread) {
   thread?.collectTurn?.(turn);
   const published = publication(turn.human, thread);
-  const humanText = stripStyleTrailer(published.text);
+  let humanText = stripStyleTrailer(published.text);
+  if (humanText.startsWith('[wc:init]\n')) humanText = humanText.slice('[wc:init]\n'.length);
   const hidden = published.show === 'private' || (published.show !== 'replies'
     && (humanText.startsWith('[wc:role]') || humanText.startsWith('[wc:from ') || humanText.startsWith(FOLLOW_PROMPT)));
   // `after` is the turn this input landed in the middle of: its output cannot be told apart.
@@ -227,6 +228,11 @@ function renderTurn(turn, thread) {
   const replies = turn.repliesHidden ? [] : publicReplies(turn.replies);
   if (published.show === 'replies') return replies;
   if (humanText.startsWith('[wc:context switch]')) return replies;
+  if (humanText.startsWith('[wc:context succession]')) {
+    let predecessor = 'previous lead';
+    try { predecessor = JSON.parse(humanText.slice('[wc:context succession]'.length).trim())?.predecessor?.name || predecessor; } catch { /* Keep the fallback label. */ }
+    return [{ type: 'context', text: `Lead took over from ${predecessor} (account change)`, context: 'succession', at: turn.at }, ...replies];
+  }
   if (humanText.startsWith('[wc:context stub]')) {
     return [
       { type: 'context', text: thread.parent ? `Started from ${thread.parent_title || 'parent thread'}` : 'Started from a saved idea', context: 'stub', at: turn.at },
@@ -239,7 +245,7 @@ function renderTurn(turn, thread) {
   if (humanText.startsWith('[wc:context restart]')) {
     let text = 'Lead restarted';
     try {
-      const state = JSON.parse(humanText.replace(/^\[wc:context restart\] Thread state:\n/, ''));
+      const state = JSON.parse(humanText.replace(/^\[wc:context restart\](?: Thread state:)?\n/, ''));
       if (state?.assistant === true) text = 'Assistant restarted · starting fresh';
       else if (state?.project_lead === true) text = 'Project lead restarted · starting fresh';
       else if (state?.by === 'assistant') text = 'Lead restarted by your assistant';

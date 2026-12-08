@@ -1,0 +1,149 @@
+{
+  "schema": 1,
+  "title": "Who starts the build when a lead’s usage is low?",
+  "source": "plan-proposal",
+  "source_detail": "Lead account succession plan, timing of a pending build approval",
+  "explanation": "The choice is which lead uses your existing approval. The example assumes an eligible replacement account and leaves out the retry behavior for a failed launch.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "build",
+      "label": "Successor uses your approval to start the build",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 560
+    },
+    {
+      "id": "choice",
+      "label": "Who handles the approval?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 280
+    },
+    {
+      "id": "current",
+      "label": "Current lead starts the build",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 420
+    },
+    {
+      "id": "handoff",
+      "label": "A successor takes over the thread",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 420
+    },
+    {
+      "id": "later",
+      "label": "Switch at a later turn if needed",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 560
+    },
+    {
+      "id": "low",
+      "label": "Lead account is already low on usage",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 140
+    },
+    {
+      "id": "press",
+      "label": "You press Start building",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 0
+    }
+  ],
+  "edges": [
+    {
+      "id": "choice-current",
+      "from": "choice",
+      "to": "current",
+      "label": "Wait for the build",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "choice-handoff",
+      "from": "choice",
+      "to": "handoff",
+      "label": "Carry approval across",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "current-later",
+      "from": "current",
+      "to": "later",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "handoff-build",
+      "from": "handoff",
+      "to": "build",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "low-choice",
+      "from": "low",
+      "to": "choice",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "press-low",
+      "from": "press",
+      "to": "low",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

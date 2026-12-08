@@ -2721,7 +2721,7 @@
       await post(T + '/cards/' + encodeURIComponent(card.id) + '/press',
         value === undefined ? { action } : { action, value });
       delete cardErrors[card.id];
-      if (!(card.kind === 'deferred' && action === 'removed')) card.answered = true;
+      if (action !== 'stop-and-restart' && !(card.kind === 'deferred' && action === 'removed')) card.answered = true;
     } catch (e) {
       if (once && /already answered/.test(e.message)) card.answered = true;
       else { if (once) card.answered = false; cardErrors[card.id] = e.message; }
@@ -3275,12 +3275,14 @@
         // One that no live session is held on (not blocking) can also be dismissed.
         if (card.system && !card.answered && (card.session || !card.blocking || card.auto_merge)) {
           const actions = el('div', 'actions');
-          if (card.session) {
+          if (card.init_submit_id) {
+            actions.appendChild(button('Stop and restart', 'primary', () => press(live(card), 'stop-and-restart'), thread().archived || frozen()));
+          } else if (card.session) {
             const a = el('a', 'btn primary', 'Open terminal');
             a.href = '/wheelchair/app/terminal?name=' + encodeURIComponent(card.session) + (id ? '&thread=' + encodeURIComponent(id) : '');
             actions.appendChild(a);
           }
-          if (!card.blocking || card.auto_merge) actions.appendChild(button('Dismiss', '', () => dismissCard(live(card)), thread().archived));
+          if (!card.init_submit_id && (!card.blocking || card.auto_merge)) actions.appendChild(button('Dismiss', '', () => dismissCard(live(card)), thread().archived));
           box.appendChild(actions);
         }
         // A card a lead posted stays until it is settled. The user answers it with either
