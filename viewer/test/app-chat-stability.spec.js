@@ -4,7 +4,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
-const { isChatPoll, startWorld, signIn } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const latestChat = (id) => (url) => isChatPoll(url, id);
@@ -384,6 +384,46 @@ test('out-of-order chat response during verification save does not apply data or
   await expect(page.locator('#chat')).not.toContainText('Stale out-of-order item');
   expect(seenIfNoneMatch).not.toContain('"v-stale"');
   expect(seenIfNoneMatch.slice(2)).toContain('"v1"');
+});
+
+for (const [name, picker, value, endpoint] of [
+  ['verification', '#verification', 'skip', (id) => `/api/threads/${id}/verification`],
+  ['group', '#thread-group', 'two', (id) => `/api/boards/items/${id}`],
+]) test(`a ${name} save finishing while Archive is held down keeps the click`, async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const made = await ctx.make({ cli: 'claude' });
+  const board = { group: 'one', group_explicit: true, groups: [{ id: 'one', name: 'One' }, { id: 'two', name: 'Two' }] };
+  await page.route(latestChat(made.id), async (route) => {
+    const { response, json } = await fetchUnconditionalChat(route);
+    json.thread.board = board;
+    await fulfillChatJson(route, response, json);
+  });
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  await page.route(`**${endpoint(made.id)}`, async (route) => {
+    await gate;
+    if (name !== 'group') return route.continue();
+    board.group = value; // the board write is answered here
+    await route.fulfill({ json: {} });
+  });
+  try {
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.locator('#head-menu-toggle').click();
+    await page.locator(picker).selectOption(value);
+    await expect(page.locator(picker)).toBeDisabled();
+    const archive = page.locator('#head-menu').getByRole('button', { name: 'Archive', exact: true });
+    await archive.hover();
+    await page.mouse.down();
+    const saved = page.waitForResponse((r) => r.url().endsWith(endpoint(made.id)));
+    release();
+    await (await saved).finished();
+    // Let the page's own save handler run before letting go.
+    await page.waitForTimeout(300);
+    await page.mouse.up();
+    await expect(page.locator('#head-menu').getByRole('button', { name: 'Confirm archive' })).toBeVisible();
+    await expect(page.locator(picker)).toBeEnabled();
+    await expect(page.locator(picker)).toHaveValue(value);
+  } finally { release(); }
 });
 
 test('package polls skip full chat comparison on unchanged and unrelated changes, but update relevant roadmap', async ({ page }) => {

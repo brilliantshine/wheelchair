@@ -485,6 +485,7 @@
   let menuOpen = false;      // the header's action menu
   let headDirty = false;     // a header redraw waiting for the Verification picker to lose focus
   let pointerDownInHead = false;
+  let pressedMenuAction = false; // that pointer went down on a button or link inside the menu
   let verifyRefocus = false; // Verification had focus when its change was sent
   let handoffState = null;
   let handoffKey = null;
@@ -804,7 +805,7 @@
       verifyError = 'Verification not changed: ' + e.message;
     }
     verifySaving = false; verifySeq++;
-    if (groupFocused()) headDirty = true; else renderHead();
+    if (groupFocused() || holdingMenuAction()) headDirty = true; else renderHead();
     if (failed) setMenuOpen(true); // the reason is inside the menu
     const select = $('verification');
     const active = document.activeElement;
@@ -829,7 +830,7 @@
     } catch (e) { failed = true; t.board = before; groupError = 'Group not changed: ' + e.message; }
     groupSaving = false; groupSeq++;
     const wide = wideScreen.matches;
-    if (wide && document.activeElement?.id === 'verification') headDirty = true; else renderHead();
+    if ((wide && document.activeElement?.id === 'verification') || holdingMenuAction()) headDirty = true; else renderHead();
     if (!wide) return;
     if (failed) setMenuOpen(true);
     const select = $('thread-group');
@@ -865,7 +866,12 @@
     if (!headDirty || pointerDownInHead || (document.activeElement && document.activeElement.id === 'verification') || groupFocused()) return;
     sigs.head = null; renderHead();
   }
-  headEl.addEventListener('pointerdown', () => { pointerDownInHead = true; });
+  headEl.addEventListener('pointerdown', (e) => {
+    pointerDownInHead = true;
+    pressedMenuAction = !!e.target.closest('#head-menu button:not(:disabled), #head-menu a[href]');
+  });
+  // Wide screens: a redraw now, even a save finishing, would swallow this menu click.
+  function holdingMenuAction() { return wideScreen.matches && pointerDownInHead && pressedMenuAction; }
   // Held until after the click, so a redraw never removes the control being pressed.
   const pointerReleased = () => { if (pointerDownInHead) setTimeout(() => { pointerDownInHead = false; flushHead(); }, 0); };
   window.addEventListener('pointerup', pointerReleased, true);
@@ -4099,7 +4105,7 @@
     const headSig = headSignature();
     if (sigs.head !== headSig) {
       // Redrawing would close an open Verification picker or cancel a click in #head: wait until pointer/focus settles.
-      if (groupFocused() || (!verifySaving && (pointerDownInHead || (document.activeElement && document.activeElement.id === 'verification')))) headDirty = true;
+      if (groupFocused() || holdingMenuAction() || (!verifySaving && (pointerDownInHead || (document.activeElement && document.activeElement.id === 'verification')))) headDirty = true;
       else { sigs.head = headSig; renderHead(); }
     }
     if (!skipChat) sync('files', [planRoot(t), slug(), t.archived, data.cards.filter(isArtifact), data.documents, t.imported && t.imported.at, data.cards.filter((c) => c.kind === 'file' || c.kind === 'image').map((c) => [c.id, c.title, c.file, c.name, c.size, c.retracted_at, c.created_at]), t.kept_files, (data.asides || []).map((a) => [a.id, a.anchor && a.anchor.quote, a.graphs])], renderFiles);
