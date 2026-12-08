@@ -1,6 +1,6 @@
 ---
 slug: mockup-gallery
-status: approved
+status: implementing
 created: 2026-12-07
 ---
 
