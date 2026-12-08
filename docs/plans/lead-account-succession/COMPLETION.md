@@ -209,7 +209,7 @@ Test results: every test file named here passed on the integrated build; see Val
 - **Automatic resumption of unfinished actions (Spec "Thread context and recovery", last bullet)** is not built here. Decision Log row 2 assigns it to thread `bb4dfa1a4674` (Automatic lead follow-through); this build only supplies the handoff context and message delivery it relies on.
 - **Spend-based accounts never trigger proactive succession**, even if a spend provider reports usage windows (`viewer/app/succession-policy.js:12`). The Spec only says a spend account *without* windows has no trigger. No shipped spend provider (Pi/OpenRouter) reports such windows, and spend providers are excluded as either endpoint anyway because they lack receipt support.
 - **The predecessor's ended state** (`live: false`, `status: 'ended'`) is written after the machine confirms its stop (`viewer/app/succession.js` `reconcilePromotion`). The atomic promotion write records `superseded_at` / `superseded_by`, the edge, the active lead and the queue move. The predecessor is still a running pane until the stop is confirmed, and its fence stays closed throughout.
-- **Remote checkouts**: the handoff context cannot list `COMPLETION.md` on a thread whose checkout is on another machine (the machine file API reads committed IDEA/PLAN/MAP only). It lists the files it can read, and the successor can open the plan directory itself. Approval assessment on such threads holds succession when plan status cannot be read.
+- **Remote checkouts** (fixed in Remediation 3): the handoff context could not list `COMPLETION.md` on a thread whose checkout is on another machine (the machine file API reads committed IDEA/PLAN/MAP only). It lists the files it can read, and the successor can open the plan directory itself. Approval assessment on such threads holds succession when plan status cannot be read.
 - **History decision time for credential declines**: the private-credential decline path (`viewer/app/private-secrets.js:549`) sets no `answered_at`, so those decisions sort by card creation time in `wc.js session history`. It was outside T7's listed press paths.
 
 ## Routers
@@ -332,3 +332,24 @@ Verification attempt 2 checked `2bb0f9d99`. It confirmed both attempt-1 gaps fix
 
 - **Fix:** `docs/guide/agents-and-models.md:19` now cites `viewer/pages/agents.js:459`, `:494` and `:507` (formerly `:455`, `:490` and `:503`). Every other guide reference into `viewer/pages/agents.js`, `viewer/app/agents.js` and `viewer/pages/views.css` was mapped by difflib from `b8901cebc` to HEAD, and none of them moved.
 - **Built by:** R2, gpt-6-luna (Light).
+
+### Remediation 3 (after verification attempt 3, 2026-12-07)
+
+Verification attempt 3 checked `e878f73c9` on a GPT verifier. The hub placed it there despite `--not-provider gpt`, and the lead approved keeping it. It confirmed both earlier remediations and failed with 8 gaps (`REMEDIATION-3.md`). The sub-lead judged gap 4 not a gap: the Spec requires the restarted session's account to show at its position, and the edge snapshot is never rewritten. No rare paths were accepted.
+
+- **Gap 1, recipients during preparation:** command and sudo outcomes (`viewer/app/cards.js` `applySudoState` and `applyCommandState`), aside replies (`viewer/app/asides.js`) and the chat view's current lead (`viewer/app/chat-cache.js`) now use `currentLiveLead`, never a candidate. `viewer/test/app-lead-succession-routing.test.js` checks that both outcomes are delivered after promotion, ahead of a later user message, and that an aside reply during preparation reaches the predecessor.
+- **Gap 7, remote COMPLETION.md:** the machine allows reading `COMPLETION.md` (`machine/service.js` `validReadFile`) without adding it to discover/list. The remote handoff context lists it when the read succeeds (`viewer/app/succession.js` `planContext`). This is tested in `machine/test/plan-files.test.js` and `viewer/test/app-lead-succession.test.js`. The COMPLETION.md deviation about remote checkouts no longer applies.
+- **Gaps 2, 3 and 5 ("You"), the current lead's identity on the Agents page:** every `lead.session` comparison in `viewer/pages/agents.js` now compares by name. The Restart button, side conversations and the "You" label are back for the current lead of a chain.
+- **Gaps 5 and 6, layout:**
+  - The current position's card always has the accent outline.
+  - On desktop the current lead's child row is right-aligned under it and moves down when it would overlap an earlier lead's children. This follows the lead's decision: the finished Mapper and the Sub-lead are both fully visible.
+  - On phone, child cards in the succession view are compact.
+  - `viewer/test/app-views.spec.js` checks bounds, pairwise non-intersection, hit testing, the accent and the phone Reviewer in the viewport.
+  - Screenshots: `reports/R3b-desktop.png` (against the desktop v2 mockup) and `reports/R3b-phone.png` (against the phone v2 mockup).
+- **Gap 8, guide wording:** `docs/guide/agents-and-models.md:55` now says an account handoff can move the lead to another provider. Guide `Source:` references were remapped by script from `e878f73c9`.
+- **Built by:** R3a gpt-6.1-terra (Standard); R3b gpt-6.1-terra (Standard, escalated to xhigh after attempt 1 hit its fails-twice guardrail); R3c gpt-6-luna (Light).
+- **Validation:**
+  - Integrated viewer Node suite: 2036/2036.
+  - Machine plan-files and service: 185/185.
+  - Routing, succession and related suites on the R3a branch: 239/239.
+  - app-agents 20/20 and app-views.spec 172 passed, 28 skipped, on the R3b branch.
