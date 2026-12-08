@@ -1617,6 +1617,17 @@
   }
 
   // ---- chat ----
+  // Without compact rows, show the same single gallery row: mockup cards give way to one entry at the anchor's place.
+  function fallbackTimeline(d) {
+    if (!d.gallery) return d.cards;
+    const isMockup = (c) => (c.kind === 'artifact' || c.kind === 'diagram') && c.format === 'mockup';
+    const anchor = d.gallery.members[d.gallery.anchor];
+    const row = { id: 'gallery', kind: 'gallery', at: anchor?.gallery_at || anchor?.at };
+    const out = []; let placed = false;
+    for (const c of d.cards) { if (!isMockup(c)) out.push(c); else if (!placed) { out.push(row); placed = true; } }
+    if (!placed) out.push(row);
+    return out;
+  }
   function sinceImport(time) {
     if (!thread().imported) return true;
     const when = Date.parse(time); const cutoff = Date.parse(thread().imported.at);
@@ -1817,7 +1828,7 @@
     if (seenCutoffKey !== undefined && seenCutoffKey !== cutoffKey) chatEl.textContent = '';
     seenCutoff = cutoffNow; seenCutoffKey = cutoffKey;
     reconcilePending(items);
-    const cards = (data._timelineCards || data.cards).filter((c) => c.kind === 'gallery' || sinceImport(c.created_at || c.at)); // the gallery holds every version, also ones from before an import
+    const cards = (data._timelineCards || fallbackTimeline(data)).filter((c) => c.kind === 'gallery' || sinceImport(c.created_at || c.at)); // the gallery holds every version, also ones from before an import
     const pinned = pinnedIds();
     const entries = [];
     const used = new Map();
