@@ -330,6 +330,6 @@ Attempt 10 checked `a0ff591be206e908147341b6d4a6365454de8ac7` and passed all 797
 | Check | Evidence |
 |---|---|
 | Unlinked proposal | 25 focused tests passed. HTTP refuses altered title or summary and unlinked additions before a choice and after decline. Exact review approval and independent saved authorities still work. |
-| Typed review approval | Six focused HTTP tests cover the current proof and one exact child, wrong or absent proof, declines and ambiguous or changed scope, saved consent with a new receipt after replacement, replay and linked completion. |
+| Typed review approval | Six focused HTTP tests and the 420-test integrated gate passed. The fixtures cover the current proof and one exact child, wrong or absent proof, declines and ambiguous or changed scope, saved consent with a new receipt after replacement, replay and linked completion. |
 | Current Check | The Chromium fixture and 67 Node checks passed. The same PR and head evidence in a different order preserves both actions. Changed evidence hides the actions and refuses the old press. An older payload uses the existing composite-head display until it supplies the new field. |
 | Composed role and guide | The actual machine composer includes all five visible scope fields, the exact card-box proof and disposition, and linked child creation. Source references were remapped and inspected against the changed code. |

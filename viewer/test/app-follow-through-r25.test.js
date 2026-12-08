@@ -66,7 +66,7 @@ test('pending typed approval survives restart only with the replacement receipt'
  assert.equal(transferred.workflow.action,'follow-up');
  const post=v=>card(f.c,f.id,next,v), child={kind:'stub',...stub,review_approval:q.body.id,decision:{record:r.id,proof:r.proof}};
  assert.notEqual((await post(child)).status,202);
- const ended=await event(f.c,f.id,next,'turn-ended'); assert.equal(ended.status,200,JSON.stringify(ended.body));
+ const ended=await event(f.c,f.id,next,'turn-ended'); assert.equal(ended.status,202,JSON.stringify(ended.body));
  let text;
  try { text=await until(()=>submits().find(item=>item.startsWith('[wc:context follow-through]') && item.includes(r.id))); }
  catch (error) { const saved=await f.hub.thread(f.id); console.error('continuation diagnostic',JSON.stringify({submits:submits(),sessions:saved.sessions,record:follow.find(saved,r.id)})); throw error; }

@@ -329,11 +329,11 @@ async function applyDisposition(hub, thread, session, input) {
       if (record.consent || !['follow-up', 'none'].includes(input.consent)) throw appError(422, 'classify this review answer once as follow-up or none');
       record.consent = { card: record.card_id, option: review.review_stub.option, action: input.consent, via: 'box' };
     } else {
-    const entry = record.card_id && entryFor(thread, record.card_id);
-    const outcome = entry?.offer.outcome;
-    if (!outcome || outcome.via !== 'box' || outcome.notification !== record.input_id || record.consent) throw appError(422, 'consent classifies only a card-box answer, once');
-    if (input.consent !== 'none' && !Object.values(entry.offer.actions).includes(input.consent)) throw appError(422, 'that action was not offered on the card');
-    record.consent = { card: record.card_id, action: input.consent, via: 'box' };
+      const entry = record.card_id && entryFor(thread, record.card_id);
+      const outcome = entry?.offer.outcome;
+      if (!outcome || outcome.via !== 'box' || outcome.notification !== record.input_id || record.consent) throw appError(422, 'consent classifies only a card-box answer, once');
+      if (input.consent !== 'none' && !Object.values(entry.offer.actions).includes(input.consent)) throw appError(422, 'that action was not offered on the card');
+      record.consent = { card: record.card_id, action: input.consent, via: 'box' };
     }
   }
   delete record.claim;
