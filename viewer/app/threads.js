@@ -977,7 +977,9 @@ async function press(hub, id, cardId, input, by) {
   if (card.kind === 'check') {
     if (!['fix', 'leave'].includes(input.action)) throw appError(400, 'a check card has no buttons');
     if (!card.steps.some((step) => step.agent === 'broken')) throw appError(400, 'this check card has nothing to fix');
-    if (require('./cards.js').currentDone(thread)?.head !== card.head) throw appError(422, 'a newer version was finished since');
+    const checkIndex = thread.cards.indexOf(card);
+    const checkDone = thread.cards.slice(0, checkIndex).findLast(item => item.kind === 'done' && !item.retracted_at && !item.replaced);
+    if (checkDone?.head !== card.head || !require('./follow-through-consent.js').sameCheckCompletion(thread, checkDone)) throw appError(422, 'a newer version was finished since');
     if (card.answered) throw appError(422, 'card is already answered');
     const lead = requireLiveLead(thread, [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live));
     card.answered = true;
@@ -985,7 +987,7 @@ async function press(hub, id, cardId, input, by) {
     card.answered_action = input.action;
     card.answered_value = input.value ?? null;
     const text = input.action === 'fix' ? 'fix what the check found' : 'leave it';
-    await hub.enqueue(thread, lead.name, `${prefix}[card ${card.id}] ${text}`, 'card', false, input.action === 'fix' ? { followThrough: { card_id: card.id, choice: 'fix', check_done: require('./cards.js').currentDone(thread).id } } : {});
+    await hub.enqueue(thread, lead.name, `${prefix}[card ${card.id}] ${text}`, 'card', false, input.action === 'fix' ? { followThrough: { card_id: card.id, choice: 'fix', check_done: checkDone.id } } : {});
     return { queued: true, text };
   }
   if (input.action === 'removed') {
@@ -1035,7 +1037,10 @@ async function press(hub, id, cardId, input, by) {
   if (input.action === 'start-thread') {
     thread._done_row_presses ||= [];
     if (!thread._done_row_presses.some(item => item.card === card.id && item.text === input.value)) {
-      thread._done_row_presses.push({ card: card.id, text: input.value });
+      const oldAnswer = card.answered && card.answered_action === 'start-thread' && card.answered_value === input.value && !card.answered_by;
+      const notices = [...(thread.sent || []), ...Object.values(thread.queues || {}).flat(), ...(thread.sessions || []).flatMap(session => session.queue || [])];
+      const oldNotice = notices.some(item => item.source === 'card' && item.text?.endsWith(`[card ${card.id}] start thread about: ${input.value}`));
+      thread._done_row_presses.push({ card: card.id, text: input.value, ...(oldAnswer || oldNotice ? { legacy: true } : {}) });
     }
   }
   if (card.kind === 'offer' && card.package && input.action === 'picked' && input.value === 'take it on as a package') {

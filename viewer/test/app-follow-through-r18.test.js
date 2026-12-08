@@ -386,7 +386,6 @@ test('Start building after old saved chat does not authorize an unbound stub', (
   checked(await f.post(lead, { kind: 'stub', title: 'Build', summary: 'Approved build', depends_on_parent: true }), 422, 'Unbound build after old chat refused');
 }));
 
-
 test('build result reaches lead and replacement privately and authorizes handoff', () => ancestryFixture(async (f, lead) => {
   const repo = await f.repo('private');
   const thread = structuredClone(await f.read());
@@ -417,4 +416,18 @@ test('build result reaches lead and replacement privately and authorizes handoff
   assert.ok(result.id);
   const publicThread = await api(f.context, `/threads/${f.id}`);
   assert.ok(JSON.stringify(publicThread.body).includes(id));
+}));
+
+test('fresh Done row survives an unrelated child quoting that row', () => live(async f => {
+  const made = await makeThread(f.context); f.id = made.id;
+  const lead = made.sessions[0].name, text = 'Add keyboard shortcuts';
+  const state = structuredClone(await f.read());
+  state.cards.push({ id: 'fresh-done', kind: 'done', title: 'Shipped', can_do: [], left_as_is: [text], created_at: '2026-01-01T00:00:00Z' });
+  const child = await f.hub.createStub(state, { title: 'Other', summary: `Do not do ${text}`, depends_on_parent: false });
+  state.cards.push({ id: 'unrelated', kind: 'stub', title: 'Other', summary: `Do not do ${text}`, thread_id: child.id });
+  await f.hub.save(state);
+  checked(await api(f.context, `/threads/${f.id}/cards/fresh-done/press`, { method: 'POST', body: { action: 'start-thread', value: text } }), 202, 'Fresh row press');
+  const stub = { kind: 'stub', title: 'Shortcuts', summary: `Follow up ${text}`, depends_on_parent: false, done_row: { card: 'fresh-done', text } };
+  checked(await f.post(lead, stub), 202, 'Fresh row child');
+  checked(await f.post(lead, stub), 422, 'Modern replay refused');
 }));

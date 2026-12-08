@@ -171,13 +171,13 @@ function summaryHasRow(summary, text, rows) {
 function doneRowPress(thread, done, text) {
   if (!done || (!done.can_do?.includes(text) && !done.left_as_is?.includes(text))) return null;
   const doneIndex = thread.cards.indexOf(done);
-  // Old servers saved the row in the child summary, but not a press record. A
-  // stale press can create a fresh record after upgrade, so check this first.
+  const saved = thread._done_row_presses?.find(item => item.card === done.id && item.text === text);
+  const oldAnswer = done.answered && done.answered_action === 'start-thread' && done.answered_value === text && !done.answered_by;
+  // Only an older press makes an ambiguous child summary evidence of replay.
   const existing = thread.cards.slice(doneIndex + 1).some(card =>
     card.kind === 'stub' && card.thread_id && !card.adds_to
     && summaryHasRow(card.summary, text, [...(done.can_do || []), ...(done.left_as_is || [])]));
-  if (existing) return null;
-  const saved = thread._done_row_presses?.find(item => item.card === done.id && item.text === text);
+  if (existing && (saved?.legacy || (!saved && oldAnswer))) return null;
   if (saved) return saved.used ? null : saved;
   if (!done.answered || done.answered_action !== 'start-thread' || done.answered_value !== text || done.answered_by) return null;
   return { card: done.id, text, legacy: true };
