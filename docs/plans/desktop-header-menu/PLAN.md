@@ -94,6 +94,7 @@ Match `mockup-c-1280-menu-open`, `mockup-c-1280-archive-confirm` and `mockup-c-9
 ### 6. Docs
 
 - `docs/guide/threads.md:80`: say ⋯ holds Group, Pull request, Open in terminal, Verification, Agents, Export and Archive on desktop as well; on phones Group keeps its own row and Files opens a sheet; Mockups stays in view on both. Update its `Source:` lines.
+- Any guide `Source:` citation whose line numbers this change shifts is updated, even where the answer's wording still holds (e.g. `docs/guide/handoffs.md:15` cites code just below the header).
 - `docs/guide/asides-diagrams-mockups.md` ("How do I get back to the mockups?"): keep the claim that Mockups shows in the header on desktop and phone; fix any `thread.js` line references this change moves.
 - Every other guide answer that sends readers to the header's Group picker, Open in terminal, Verification, Agents, Export or Archive and says or implies they are inline on desktop (at least `docs/guide/projects-and-tools.md:47` and `docs/guide/agents-and-models.md:62`), and the matching `docs/guide/README.md` index entries, updated in the same change with their `Source:` lines.
 
@@ -138,6 +139,7 @@ npm --prefix viewer test -- test/protocol-rules.test.js
 
 | # | What to check | Round |
 |---|---------------|-------|
+| 1 | At 1280 with the Archive confirmation open in ⋯, click the asides chip: the menu closes, the confirmation clears, and the asides list is visible and usable after the header redraw. | review-round-2 |
 
 ## Review Rounds
 
@@ -163,12 +165,17 @@ npm --prefix viewer test -- test/protocol-rules.test.js
 
 **Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `b7a15d64d`. **State:** reserved.
+**Input:** `b7a15d64d`. **Outcome:** clean.
 
 **Changed since Round 1:** (diff `2dfca60d7..b7a15d64d` on PLAN.md Spec) §1/Non-goals: phones see no change; §2/§3: written rules win over mockup CSS; §3: PR link gets a focus key, ⋯ and asides list close each other; §4: inherited option label stays dynamic, only the prefix removed; §6: all guide answers pointing at header actions plus README index; §7: `app-chat-stability.spec.js` added, tests 12–13.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | §3 asides/⋯ rule said "both widths", contradicting the phone non-goal; aside.js missing from code areas | upheld | Wide only; aside.js added |
+| intent | minor | Broken sentence in §4 | upheld | Reworded |
+| mechanics | minor | Same as intent finding 1 | upheld | Same fix |
+| mechanics | minor | Asides chip clicked while Archive confirmation open | check-once-built | Check Once Built row 1 |
+| mechanics | minor | §6 must refresh shifted Source citations in unchanged answers too | upheld | §6 bullet added |
 
 ## Implementation Tasks
 
