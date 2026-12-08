@@ -283,3 +283,113 @@ test('slugless coordinator exports through the Export button', async ({ page }) 
   expect(content.stage).toBe('package'); expect(content.thread.slug).toBeNull();
   expect(ctx.machine.calls.find(c => c.path === '/v1/handoff' && c.body.action === 'status').body).not.toHaveProperty('slug');
 });
+
+const recoverySha = 'b'.repeat(40);
+const legacyExport = (slug = 'title') => ({ format: 'wheelchair-handoff', version: 1, exported_at: '2026-01-01T00:00:00Z', thread: { id: '0123456789ab', title: 'Title', slug }, repository: 'github.com/a/b', branch: 'wc/0123456789ab', head: 'a'.repeat(40), stage: 'approved', history: [] });
+const recoveryWarning = 'Some earlier mockups could not be restored from the plan.';
+function scriptImport({ transient = false } = {}) {
+  const file = legacyExport();
+  Object.assign(ctx.machine.handoffReplies, {
+    inspect: { repository: file.repository, remote_has_branch: true, remote_contains_head: true, remote_tip: file.head, plan_status: 'approved', worktree_exists: false },
+    known: { known: false, local_branch: false, checked_out: [] },
+    'claim-commit': { sha: recoverySha }, 'claim-push': { result: 'landed' }, running: { names: [] }, 'set-branch': { result: 'ok' }, reopen: { result: 'ok' },
+  });
+  const fake = require('./helpers/handoff-plan.js').call({ [recoverySha]: { 'PLAN.md': '# Mockups\nAgreed.\n- artifacts/missing.html — artifacts/missing.html (800 x 600)\n' } });
+  for (const action of ['read', 'check-mockups']) ctx.machine.planReplies[action] = async (input) => {
+    if (transient && action === 'read') { transient = false; return { status: 503, body: { error: 'Temporary failure' } }; }
+    try { return await fake(null, null, null, input); } catch (error) { return { status: error.status, body: { error: error.message } }; }
+  };
+}
+async function importLegacy(page, file = legacyExport(), transient = false) {
+  await page.route('**/api/new-thread?*', (route) => route.fulfill({ json: { machine: 'hub', machines: ['hub'], default_folder: '', saved: [{ name: 'project', path: '/tmp/project' }], found: [], previous: [] } }));
+  await page.goto(`${ctx.server.url}/app/new`);
+  await expect(page.locator('#nt-import')).toBeEnabled();
+  await page.locator('#handoff-file').setInputFiles({ name: 'work.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) });
+  if (transient) { await expect(page.locator('#form-error')).toContainText('Temporary failure'); await page.goto(`${ctx.server.url}/app/thread?id=0123456789ab`); }
+  else await expect(page).toHaveURL(/\/app\/thread\?id=0123456789ab/);
+}
+test('legacy import shows recovery warning after automatic redirect', async ({ page }) => {
+  scriptImport(); await importLegacy(page);
+  await expect(page.locator('#gallery-warning')).toBeVisible(); await expect(page.locator('#gallery-warning')).toHaveText(recoveryWarning);
+});
+test('legacy import shows recovery warning after Retry', async ({ page }) => {
+  scriptImport({ transient: true }); await importLegacy(page, legacyExport(), true);
+  await expect(page.locator('#handoff-retry')).toBeVisible();
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(page.locator('#gallery-warning')).toBeVisible(); await expect(page.locator('#gallery-warning')).toHaveText(recoveryWarning);
+});
+test('slugless coordinator import has no warning or gallery', async ({ page }) => {
+  scriptImport(); await importLegacy(page, { ...legacyExport(null), version: 4, stage: 'package', package: { created_at: '2026-01-01T00:00:00Z', rev: 0, confirmed_rev: null, items: [], finished_at: null } });
+  await expect(page.locator('#gallery-warning')).toBeHidden();
+  await expect(page.locator('.gallery')).toHaveCount(0);
+  expect(ctx.machine.calls.filter(c => c.path === '/v1/plan-files')).toHaveLength(0);
+});
+
+async function advanceFromPage(page, file) {
+  ctx.machine.handoffReplies.inspect = { ...ctx.machine.handoffReplies.inspect, relation: 'ahead' };
+  const response = await page.evaluate(async ({ url, file }) => {
+    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(file) });
+    return { status: r.status, body: await r.json() };
+  }, { url: `${ctx.server.url}/api/threads/import?machine=hub&project=%2Ftmp%2Fproject`, file });
+  expect(response.status, JSON.stringify(response.body)).toBe(200);
+  expect(response.body.outcome).toBe('advanced');
+}
+
+async function warningDestination(page) {
+  scriptImport(); await importLegacy(page);
+  await expect(page.locator('#gallery-warning')).toBeVisible(); await expect(page.locator('#gallery-warning')).toHaveText(recoveryWarning);
+  await ctx.patch('0123456789ab', t => { t.sessions = []; t.checkout_sha = 'c'.repeat(40); });
+}
+
+test('warning clears by poll after local publication', async ({ page }) => {
+  await warningDestination(page);
+  // The gallery operation writes the version, current and cleared warning together.
+  await ctx.patch('0123456789ab', t => { t.gallery.warning = null; });
+  await expect(page.locator('#gallery-warning')).toBeHidden({ timeout: 15000 });
+});
+
+test('warning clears after advance with a published current version', async ({ page }) => {
+  await warningDestination(page);
+  const member = { id: 'published-card', kind: 'artifact', plan: 'title', artifact: 'published', title: 'Published', format: 'mockup', width: 800, height: 600, at: '2026-01-01T00:00:00Z' };
+  const version = { id: 'published-version', label: null, origin: 'publication', created_at: member.at, members: [member.id] };
+  await advanceFromPage(page, { ...legacyExport(), version: 4, gallery: { members: [member], versions: [version], current: version.id } });
+  await expect(page.locator('#gallery-warning')).toBeHidden({ timeout: 15000 });
+});
+
+for (const [name, unchanged] of [['unchanged', true], ['new', false]]) {
+  test(`returning older export selects ${name} agreement in gallery and shortcut`, async ({ page }) => {
+    await warningDestination(page);
+    const id = '0123456789ab'; const before = 'c'.repeat(40);
+    const plan = name => `# Mockups\nAgreed.\n- graphs/${name}.html — ${name} (800 x 600)\n`;
+    const fake = require('./helpers/handoff-plan.js').call({
+      [before]: { 'PLAN.md': plan(unchanged ? 'incoming' : 'previous') },
+      [recoverySha]: { 'PLAN.md': plan('incoming'), 'graphs/incoming.html': '<h1>Incoming</h1>' },
+    });
+    for (const action of ['read', 'check-mockups']) ctx.machine.planReplies[action] = async input => {
+      try { return await fake(null, null, null, input); } catch (error) { return { status: error.status, body: { error: error.message } }; }
+    };
+    const old = { id: 'old-member', kind: 'diagram', plan: 'title', graph: 'old', title: 'Old member', format: 'mockup', width: 800, height: 600, at: '2025-01-01T00:00:00Z' };
+    await ctx.patch(id, t => { t.cards.push(old); t.gallery = { versions: [{ id: 'existing', label: null, origin: 'publication', members: [old.id], created_at: old.at }], current: 'existing', publications: {}, recoveries: {}, warning: null }; });
+    await advanceFromPage(page, legacyExport());
+    const chat = await page.evaluate(async id => (await (await fetch(`/api/threads/${id}/chat`)).json()).thread.gallery, id);
+    const current = chat.versions.find(v => v.id === chat.current);
+    expect(chat.current === 'existing').toBe(unchanged);
+    const title = unchanged ? 'Old member' : 'incoming';
+    expect(current.members).toHaveLength(1);
+    const fs = require('node:fs/promises'); const path = require('node:path');
+    const worktree = path.join(ctx.state, 'return-worktree');
+    const dir = path.join(worktree, 'docs/plans/title/graphs'); await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, 'old.html'), '<h1 id=old-picture>Old picture</h1>');
+    await ctx.patch(id, t => { t.worktree = worktree; });
+    await page.reload();
+    const gallery = page.locator('.gallery');
+    await expect(gallery.locator('.gallery-title')).toHaveText(title);
+    await expect(gallery.locator('.gallery-version')).toHaveText(unchanged ? 'Version 1 · Latest' : 'Agreed mockups · Latest');
+    await page.getByRole('button', { name: '▣ Mockups' }).click();
+    await expect(gallery.locator('.gallery-title')).toHaveText(title);
+    await expect(gallery.locator('.gallery-version')).toHaveText(unchanged ? 'Version 1 · Latest' : 'Agreed mockups · Latest');
+    await page.goto(`${ctx.server.url}/app/picture?thread=${id}&card=${old.id}`);
+    await expect(page.locator('#picture-title')).toHaveText('Old member');
+    await expect(page.frameLocator('#picture iframe').locator('#old-picture')).toHaveText('Old picture');
+  });
+}

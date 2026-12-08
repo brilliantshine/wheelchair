@@ -3,6 +3,8 @@
 Checked against: `25f34a4572c4beb9032f16f818b6502cc59f62bd` (origin/main).
 Files covered: `viewer/pages/thread.js`, `viewer/pages/thread.css`, `viewer/pages/diagram.js`, `viewer/pages/picture.js`, `viewer/pages/picture.css`, `viewer/pages/picture-export.js`, `viewer/pages/nav.js`, `viewer/app/routes.js`, `viewer/app/threads.js`, `viewer/app/sessions.js`, `protocol/app/designer.md`, `protocol/app/lead.md`, `viewer/test/app-mockups.spec.js`, `viewer/test/app-picture-download.spec.js`, `viewer/test/app-diagrams-uploads.spec.js`.
 
+> Mockup-gallery overlap rechecked at `27128858798a568aa290ee983aa6924d27a3f580`: see [mockup gallery map](../plans/mockup-gallery/MAP.md). Other claims retain their historical checked commit.
+
 ```text
 chat poll -> signature changes -> rebuild cards -> create and fit mockup iframes -> restore bottom if near it
 card open -> picture page -> sandboxed true-size mockup -> HTML download

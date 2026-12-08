@@ -913,6 +913,7 @@ async function handleAccounts(hub, request, response, bits, body) {
 
 async function handleMachine(hub, request, response, bits, body, authenticated) {
   if (!authenticated) throw appError(401, 'machine secret required');
+  if (bits[1] === 'gallery' && request.method === 'POST') return send(response, 200, await hub.gallery(body));
   if (bits[1] === 'cards' && request.method === 'POST') {
     const result = await hub.acceptCard(body);
     return send(response, result[cards.REPLAY] ? 200 : 202, result);
@@ -1040,6 +1041,14 @@ async function handleThreads(hub, request, response, url, bits, body) {
   }
   if (!bits[1]) throw appError(404, 'route not found');
   const id = bits[1];
+  if (request.method === 'GET' && bits[2] === 'mockups' && bits.length === 5 && ['html', 'download'].includes(bits[4])) {
+    const thread = await hub.thread(id);
+    const member = await require('./mockup-files.js').resolveMember(hub, thread, bits[3]);
+    const download = bits[4] === 'download';
+    response.writeHead(200, download ? { ...HTML_HEADERS, 'content-disposition': `attachment; filename="${member.name}.html"` } : HTML_HEADERS);
+    response.end(download ? require('./html-download.js').htmlDownload(member.content) : member.content);
+    return;
+  }
   if (bits[2] === 'verification' && bits.length === 3 && request.method === 'PUT') {
     const verification = body?.verification;
     if (verification !== null && verification !== '' && !settings.VERIFICATION_LEVELS.includes(verification)) throw appError(400, 'invalid verification level');

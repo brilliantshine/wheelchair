@@ -3,6 +3,8 @@
 Checked against: `cfc0a8edf4c9a93783f20102641cdf6e6ff68ddd` (origin/main).
 Files covered: `viewer/pages/diagram.js`, `viewer/pages/thread.js`, `viewer/pages/thread.css`, `viewer/pages/picture.js`, `viewer/pages/picture.css`, `viewer/pages/picture-viewport.js`, `viewer/app/routes.js`, `viewer/app/sessions.js`, `protocol/app/lead.md`, `protocol/app/designer.md`, `docs/guide/asides-diagrams-mockups.md`, `viewer/test/app-spot-comment.spec.js`, `viewer/test/app-picture-zoom.spec.js`, `viewer/test/firefox-specs.js`, `viewer/playwright.config.js`.
 
+> Mockup-gallery overlap rechecked at `27128858798a568aa290ee983aa6924d27a3f580`: see [mockup gallery map](../plans/mockup-gallery/MAP.md). Other claims retain their historical checked commit.
+
 ```text
 mockup card or picture -> activate spot mode -> click point -> draft pin and text
     -> send user message -> lead queue -> lead forwards feedback -> designer revises

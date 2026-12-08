@@ -3,6 +3,8 @@
 Checked against: `cee63a8aa6dd8a54e6ae0f47c17f3859c10ece22` (origin/main and worktree HEAD).
 Files covered: `viewer/server.js`, `viewer/app/{routes,hub,chat,chat-cache,asides,assistant-actions,wc}.js`, `viewer/pages/{thread,aside,assistant-popup,doc,threads,picture}.js`, `machine/service.js`, `connectors/{hub-common,claude/hub,codex/hub,agy/hub,kimi/hub,pi/hub}.js`.
 
+> Mockup-gallery overlap rechecked at `27128858798a568aa290ee983aa6924d27a3f580`: see [mockup gallery map](../plans/mockup-gallery/MAP.md). Other claims retain their historical checked commit.
+
 ```text
 browser chat poll -> authenticated server -> routes -> conditional chat proof
                                               | miss or changed

@@ -77,6 +77,7 @@
     if (content > max) msgEl.style.overflowY = 'auto';
   }
   let data = null;
+  let gallerySelection = null;
   // The displayed interval and the most recent server page have independent cursors.
   let compactView = null, compactLatest = null, compactBehind = false, viewEpoch = 0, navigationToken = 0, olderRequest = null, timelineVersion = 0;
   let olderError = '';
@@ -113,13 +114,13 @@
       while (next < notices.length) rows.push(noticeRow(notices[next++]));
     }
     const items = rows.filter((r) => r.item).map((r) => r.item);
-    const timelineCards = rows.filter((r) => r.card_id).map((r) => bodies[r.card_id]).filter(Boolean);
+    const timelineCards = rows.map((r) => r.gallery ? { id: 'gallery', kind: 'gallery', at: out.gallery?.members[out.gallery.anchor]?.at } : bodies[r.card_id]).filter(Boolean);
     const keys = new Set(rows.map((r) => r.key));
     const pins = new Set(out.pinned);
     for (const [cardId, target] of Object.entries(out.replacement_targets || {})) {
       if (!keys.has(target) || dismissedExposedWarnings[target]) pins.add(cardId);
     }
-    const ids = [...new Set([...timelineCards.map((c) => c.id), ...out.active, ...pins])];
+    const ids = [...new Set([...timelineCards.filter((c) => c.kind !== 'gallery').map((c) => c.id), ...out.active, ...pins])];
     ids.sort((a, b) => (order[a] ?? Infinity) - (order[b] ?? Infinity));
     return { ...out, items, cards: ids.map((id) => bodies[id]).filter(Boolean), pinned: [...pins].map((id) => bodies[id]).filter(Boolean),
       _rows: rows, _moreNotices: moreNotices, _timelineCards: timelineCards, _activeCards: out.active.map((id) => bodies[id]).filter(Boolean) };
@@ -206,9 +207,22 @@
     if (mode === 'card') return document.getElementById('card-' + value);
     return chatEl.querySelector('[data-message-id="' + CSS.escape(value) + '"]');
   }
-  async function focusChatTarget(mode, value) {
+  async function focusChatTarget(mode, value, defaultGallery = false) {
+    if (mode === 'card' && data?.gallery) {
+      const gallery = data.gallery;
+      const member = gallery.aliases?.[value] || value;
+      const versions = [...gallery.versions].reverse();
+      const version = versions.find((v) => v.members.includes(member));
+      if (defaultGallery) gallerySelection = galleryDefault(gallery);
+      else if (version) gallerySelection = { version: version.id, index: version.members.indexOf(member) };
+      else if (gallery.earlier?.members.includes(member)) gallerySelection = { version: 'earlier', index: gallery.earlier.members.indexOf(member) };
+      if (defaultGallery || version || gallery.earlier?.members.includes(member)) {
+        updateGallery(true);
+        value = gallery.anchor;
+      }
+    }
     const token = ++navigationToken;
-    let node = chatTarget(mode, value);
+    let node = mode === 'card' && data?.gallery?.anchor === value ? chatEl.querySelector('[data-key=gallery]') : chatTarget(mode, value);
     if (!node && compactView) {
       const cutoff = compactView.cutoff;
       supersedeView();
@@ -221,7 +235,9 @@
             supersedeView();
             installView(pageView(out));
             render({ keepPlace: true });
-            node = chatTarget(mode, value);
+            if (!defaultGallery && out.gallery_target) gallerySelection = { version: out.gallery_target.version, index: out.gallery_target.index };
+            node = out.gallery_target || (defaultGallery && out.gallery) ? chatEl.querySelector('[data-key=gallery]') : chatTarget(mode, value);
+            updateGallery(true);
             break;
           }
           if (attempt === 2) throw new Error('The thread changed while opening the entry. Please try again.');
@@ -233,6 +249,7 @@
       }
     }
     if (!node || token !== navigationToken) return null;
+    if (node.dataset.key === 'gallery') node = node.querySelector('.gallery-heading');
     node.tabIndex = -1;
     node.focus({ preventScroll: true });
     node.scrollIntoView({ block: 'center' });
@@ -627,7 +644,7 @@
     if ((!near || forceAnchor) && chatEl) for (const node of chatEl.children) {
       if (!node.dataset.key) continue;
       const r = node.getBoundingClientRect();
-      if (r.bottom > covered && r.top < visibleBottom) seen.push([node.dataset.key, r.top]);
+      if (r.bottom > covered && r.top < visibleBottom) seen.push([node.dataset.key, r.top, node.dataset.galleryAnchor]);
     }
     return { near, seen };
   }
@@ -635,8 +652,8 @@
   function restorePlace(place) {
     if (!place || place.near) return;
     const nodes = new Map(); for (const n of chatEl.children) if (n.dataset.key) nodes.set(n.dataset.key, n);
-    for (const [key, top] of place.seen) {
-      const node = nodes.get(key); if (!node) continue;
+    for (const [key, top, galleryAnchor] of place.seen) {
+      const node = nodes.get(key); if (!node || node.dataset.galleryAnchor !== galleryAnchor) continue;
       const drift = node.getBoundingClientRect().top - top;
       if (Math.abs(drift) >= 0.5) window.scrollBy(0, drift);
       return;
@@ -929,11 +946,13 @@
       if (!wideScreen.matches) headEl.appendChild(group);
     }
     const phoneControls = el('div', 'head-phone-controls');
+    if (data.gallery) phoneControls.appendChild(galleryShortcut());
     phoneControls.appendChild(filesToggle);
     headEl.appendChild(phoneControls);
 
     const line = el('div', 'head-actions' + (archiveAsk ? ' asking' : '') + (menuOpen ? ' menu-open' : '')); let verifyGroup;
     if (wideScreen.matches && groupControl) line.appendChild(groupControl);
+    if (wideScreen.matches && data.gallery) line.appendChild(galleryShortcut());
     line.id = 'head-menu'; line.tabIndex = -1; line.dataset.headFocus = 'head-menu';
     // Badges and the PR link sit with the buttons on a wide screen, beside the title on a phone.
     const marks = wideScreen.matches ? line : titleLine;
@@ -1015,6 +1034,10 @@
   }
   function renderHandoff() {
     const t = thread(); const banner = $('handoff'); const retry = $('handoff-retry');
+    let warning = $('gallery-warning');
+    if (!warning) { warning = el('section', 'card amber'); warning.id = 'gallery-warning'; banner.after(warning); }
+    warning.hidden = !data.gallery_warning;
+    warning.textContent = data.gallery_warning?.text || '';
     banner.hidden = !t.handed_off || !handoffState || handoffState.state === 'undo-unfinished' || !!t.handoff_op;
     banner.textContent = '';
     if (!banner.hidden) {
@@ -1594,6 +1617,17 @@
   }
 
   // ---- chat ----
+  // Without compact rows, show the same single gallery row: mockup cards give way to one entry at the anchor's place.
+  function fallbackTimeline(d) {
+    if (!d.gallery) return d.cards;
+    const isMockup = (c) => (c.kind === 'artifact' || c.kind === 'diagram') && c.format === 'mockup';
+    const anchor = d.gallery.members[d.gallery.anchor];
+    const row = { id: 'gallery', kind: 'gallery', at: anchor?.gallery_at || anchor?.at };
+    const out = []; let placed = false;
+    for (const c of d.cards) { if (!isMockup(c)) out.push(c); else if (!placed) { out.push(row); placed = true; } }
+    if (!placed) out.push(row);
+    return out;
+  }
   function sinceImport(time) {
     if (!thread().imported) return true;
     const when = Date.parse(time); const cutoff = Date.parse(thread().imported.at);
@@ -1794,13 +1828,13 @@
     if (seenCutoffKey !== undefined && seenCutoffKey !== cutoffKey) chatEl.textContent = '';
     seenCutoff = cutoffNow; seenCutoffKey = cutoffKey;
     reconcilePending(items);
-    const cards = (data._timelineCards || data.cards).filter((c) => sinceImport(c.created_at || c.at));
+    const cards = (data._timelineCards || fallbackTimeline(data)).filter((c) => c.kind === 'gallery' || sinceImport(c.created_at || c.at)); // the gallery holds every version, also ones from before an import
     const pinned = pinnedIds();
     const entries = [];
     const used = new Map();
     const uniq = (base) => { const n = (used.get(base) || 0) + 1; used.set(base, n); return base + '#' + n; };
     const rowKey = new Map((data._rows || []).filter((r) => r.item).map((r) => [r.item, r.key]));
-    const rowOrder = new Map((data._rows || []).map((r, i) => [r.item || r.card_id, i]));
+    const rowOrder = new Map((data._rows || []).map((r, i) => [r.item || (r.gallery ? 'gallery' : r.card_id), i]));
     const itemKey = (item) => rowKey.get(item) || item.type + ':' + (item.id || '') + item.at + ':' + String(item.text || item.title || '').slice(0, 60);
     const leadName = () => thread().assistant ? 'Assistant' : thread().project_lead ? thread().title : thread().lead_name || 'Lead';
     // Who wrote the next message: the lead's first letter in a circle, then its name.
@@ -1820,6 +1854,11 @@
         const cardAt = data._rows ? rowOrder.get(cards[next].id) : Date.parse(cards[next].at);
         if (when !== undefined && !(cardAt < when)) break;
         const card = cards[next++];
+        if (card.kind === 'gallery') {
+          if (!lastAssistant) leadBy('gallery:' + data.gallery.anchor);
+          add('gallery', gallerySignature(), () => renderGallery());
+          continue;
+        }
         if (!CARD_KINDS.has(card.kind) || inlineReplacements.has(card.id)) continue;
         // A pinned card's chat copy keeps its ids aside; placeIds() decides which copy holds them.
         const make = () => {
@@ -2864,6 +2903,134 @@
 
   // A kept card's node outlives the card object it was drawn from, so a press reads the current one.
   const live = (c) => data.cards.find((x) => x.id === c.id) || c;
+  function galleryDefault(gallery) {
+    return { version: gallery.current || 'earlier', index: 0 };
+  }
+  function gallerySet(gallery) {
+    if (!gallerySelection) gallerySelection = galleryDefault(gallery);
+    return gallerySelection.version === 'earlier' ? gallery.earlier : gallery.versions.find((v) => v.id === gallerySelection.version);
+  }
+  function galleryMember() {
+    const gallery = data?.gallery;
+    if (!gallery) return null;
+    const set = gallerySet(gallery);
+    return set && gallery.members[set.members[gallerySelection.index]];
+  }
+  function gallerySignature() { return JSON.stringify(galleryMember()); }
+  function galleryShortcut() {
+    return headControl(button('▣ Mockups', 'btn small gallery-shortcut', () => {
+      gallerySelection = galleryDefault(data.gallery);
+      updateGallery(true);
+      void focusChatTarget('card', data.gallery.anchor, true);
+    }), 'gallery');
+  }
+  function selectGallery(version, index) {
+    gallerySelection = { version, index };
+    updateGallery(true, true);
+  }
+  function renderGallery() {
+    const box = el('section', 'gallery');
+    box.setAttribute('aria-label', 'Mockup gallery');
+    const top = el('div', 'gallery-top');
+    const titles = el('div');
+    const heading = el('h2', 'gallery-heading', 'Mockups'); heading.tabIndex = -1;
+    titles.append(heading, el('div', 'gallery-title'));
+    top.append(titles, el('span', 'gallery-count'));
+    const preview = el('div', 'gallery-preview');
+    const version = el('div', 'gallery-version');
+    const controls = el('div', 'gallery-controls');
+    const prev = button('‹ Previous', 'btn small gallery-previous', () => { if (prev.getAttribute('aria-disabled') !== 'true') selectGallery(gallerySelection.version, gallerySelection.index - 1); });
+    const next = button('Next ›', 'btn small gallery-next', () => { if (next.getAttribute('aria-disabled') !== 'true') selectGallery(gallerySelection.version, gallerySelection.index + 1); });
+    controls.append(prev, next, el('span', 'gallery-spacer'), el('span', 'gallery-actions'));
+    const history = el('details', 'gallery-history');
+    history.append(el('summary'), el('div', 'gallery-history-list'), el('p', 'gallery-note', 'Spot comments are attached to the version shown.'));
+    history.addEventListener('toggle', () => updateGalleryHistorySummary(box));
+    const live = el('div', 'gallery-live'); live.setAttribute('aria-live', 'polite');
+    box.append(top, preview, version, controls, history, live);
+    populateGallery(box, true, false);
+    return box;
+  }
+  function historyDate(iso, latest) {
+    const d = new Date(iso), now = new Date();
+    if (Number.isNaN(d.getTime())) return String(iso);
+    const yesterday = new Date(now); yesterday.setDate(now.getDate() - 1);
+    const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const day = d.toDateString() === now.toDateString() ? 'Today' : d.toDateString() === yesterday.toDateString() ? 'Yesterday' : d.toLocaleDateString([], { weekday: 'short' });
+    const text = day + ', ' + time;
+    return latest ? 'Updated ' + text[0].toLowerCase() + text.slice(1) : text;
+  }
+  function updateGalleryHistorySummary(box) {
+    const history = box.querySelector('.gallery-history'), gallery = data?.gallery, card = galleryMember();
+    if (!gallery || !card) return;
+    history.querySelector('summary').textContent = history.open ? 'Version history · ' + card.title : 'Version history (' + (gallery.versions.length + (gallery.earlier ? 1 : 0)) + ')';
+  }
+  function populateGallery(box, replacePreview, announce) {
+    const gallery = data?.gallery; if (!gallery) return;
+    // The row key is stable for paging, but a new anchor card can move the row in chat.
+    box.dataset.galleryAnchor = gallery.anchor;
+    const set = gallerySet(gallery), card = galleryMember(); if (!set || !card) return;
+    box.querySelector('.gallery-title').textContent = card.title;
+    box.querySelector('.gallery-count').textContent = (gallerySelection.index + 1) + ' of ' + set.members.length;
+    const number = gallery.versions.findIndex((v) => v.id === gallerySelection.version) + 1;
+    const label = gallerySelection.version === 'earlier' ? (gallery.versions.length ? 'Earlier mockups' : '') : (set.label || 'Version ' + number);
+    box.querySelector('.gallery-version').textContent = gallerySelection.version === 'earlier' ? label : (gallerySelection.version === gallery.current ? label + ' · Latest' : (set.label ? label : 'Viewing version ' + number) + ' · Earlier version');
+    for (const [selector, disabled] of [['.gallery-previous', gallerySelection.index === 0], ['.gallery-next', gallerySelection.index >= set.members.length - 1]]) {
+      const control = box.querySelector(selector);
+      if (disabled) control.setAttribute('aria-disabled', 'true'); else control.removeAttribute('aria-disabled');
+    }
+    const history = box.querySelector('.gallery-history');
+    updateGalleryHistorySummary(box);
+    const historySig = JSON.stringify([gallery.versions, gallery.earlier, gallery.current, gallerySelection.version]);
+    if (history.dataset.sig !== historySig) {
+      history.dataset.sig = historySig;
+      const list = history.querySelector('.gallery-history-list');
+      const focusedVersion = list.contains(document.activeElement) ? document.activeElement.dataset.version : null;
+      const focusedReturn = list.contains(document.activeElement) && document.activeElement.matches('.gallery-return');
+      list.textContent = '';
+      const sets = [...gallery.versions].reverse(); if (gallery.earlier) sets.push({ ...gallery.earlier, id: 'earlier' });
+      for (const v of sets) {
+        const n = gallery.versions.findIndex((x) => x.id === v.id) + 1;
+        const name = v.label || (v.id === 'earlier' ? 'Earlier mockups' : 'Version ' + n);
+        const row = el('div', 'gallery-history-row');
+        const item = button('', 'gallery-history-item', () => selectGallery(v.id, 0));
+        item.dataset.version = v.id;
+        const heading = el('span', 'gallery-history-heading');
+        heading.append(el('strong', '', name));
+        if (v.id === gallery.current) heading.append(el('span', 'gallery-tag', 'Latest'));
+        item.append(heading);
+        if (v.created_at) item.append(el('small', '', historyDate(v.created_at, v.id === gallery.current)));
+        row.append(item);
+        if (v.id === gallerySelection.version) row.append(el('span', 'gallery-tag', 'Viewing'));
+        else if (v.id === gallery.current) {
+          const latest = button('Return to latest', 'btn small gallery-return', () => selectGallery(gallery.current, 0));
+          latest.dataset.version = gallery.current;
+          row.append(latest);
+        }
+        list.append(row);
+      }
+      const restore = focusedReturn && list.querySelector('.gallery-return');
+      if (restore) restore.focus();
+      else if (focusedVersion) list.querySelector('.gallery-history-item[data-version="' + CSS.escape(focusedVersion) + '"]')?.focus();
+    }
+    if (replacePreview) {
+      const preview = box.querySelector('.gallery-preview');
+      const actions = box.querySelector('.gallery-actions');
+      const focusedAction = actions.contains(document.activeElement) ? (document.activeElement.matches('.spot-btn') ? '.spot-btn' : 'a.btn') : null;
+      const rendered = renderCard(card);
+      preview.replaceChildren(rendered);
+      const bar = rendered.querySelector('.diagram-bar');
+      actions.replaceChildren(...[bar?.querySelector('a.btn'), bar?.querySelector('.spot-btn')].filter(Boolean));
+      bar?.remove();
+      if (focusedAction) actions.querySelector(focusedAction)?.focus();
+      box._sig = gallerySignature();
+    }
+    if (announce) box.querySelector('.gallery-live').textContent = card.title + ', ' + (gallerySelection.index + 1) + ' of ' + set.members.length;
+  }
+  function updateGallery(replacePreview = false, announce = false) {
+    const box = chatEl.querySelector('[data-key="gallery"]');
+    if (box && data?.gallery) populateGallery(box, replacePreview || box._sig !== gallerySignature(), announce);
+  }
+
   function renderCard(card, { inPinned = false } = {}) {
     const box = el('div', 'card card-' + card.kind);
     box.id = 'card-' + card.id; box.dataset.card = card.id; box.dataset.kind = card.kind;
@@ -3768,7 +3935,7 @@
 
   function headSignature() {
     const t = thread();
-    return JSON.stringify([t.status, t.package, t.assistant, t.project_lead, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.board, groupSaving, groupError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], packageSummariesLoaded]);
+    return JSON.stringify([t.status, t.package, t.assistant, t.project_lead, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.board, groupSaving, groupError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], packageSummariesLoaded, Boolean(data.gallery)]);
   }
 
   let noticeOpening = true;
@@ -3923,13 +4090,14 @@
     const nearBottom = place.near;
     let changed = false;
     if (!skipChat) {
+      updateGallery();
       const leadNow = leadSession();
       // Preserve chat text selections until they clear. A double click can select a card's
       // text while submitting it, and that card still needs to show the saved answer.
       prunePrivateSecretForms();
       schedulePrivateEntryExpiry();
       const chatContent = data._rows ? [timelineVersion, sourceNoticeVersion] : data.items;
-      const chatSig = JSON.stringify([chatContent, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), Boolean(t.restart_send_now_blocked), t.imported, t.kept_files, data.cards, data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.cards.filter((c) => c.kind === 'private_secret').map((c) => [c.id, isEligiblePrivateRequest(c)]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, Object.entries(privateSecretForms).map(([id, f]) => [id, f.mode, f.error, f.openedRaw]), privateEntryStorageRev, privateEntryExpiryTick, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
+      const chatSig = JSON.stringify([chatContent, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), Boolean(t.restart_send_now_blocked), t.imported, t.kept_files, data.cards, gallerySignature(), data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.cards.filter((c) => c.kind === 'private_secret').map((c) => [c.id, isEligiblePrivateRequest(c)]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, Object.entries(privateSecretForms).map(([id, f]) => [id, f.mode, f.error, f.openedRaw]), privateEntryStorageRev, privateEntryExpiryTick, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
       // An import moving the cutoff (or a hand-off starting) must not wait for the selection:
       // what came before the import has to leave the chat at once.
       const cutoff = JSON.stringify([t.imported && t.imported.at, Boolean(t.handed_off)]);

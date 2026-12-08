@@ -214,6 +214,7 @@ test('a handoff import creates a thread with the default project_tools, even whe
   const id = 'a'.repeat(12);
   const file = { thread: { id, title: 'Title', slug: 'plan' }, head: 'b'.repeat(40), stage: 'approved', exported_at: 'date', history: [] };
   hub.client.handoff = async (_, input) => ({ inspect: { worktree_exists: false }, known: { checked_out: [] }, 'claim-commit': { sha: 'c'.repeat(40) }, 'claim-push': { result: 'landed' }, running: { names: [] }, 'set-branch': { result: 'ok' }, reopen: { ok: true } })[input.action];
+  hub.client.call = async () => { const error = new Error('not found'); error.status = 404; throw error; };
   hub.restartLead = async () => { throw new Error('machine unavailable'); };
   const result = await hub.withThread(id, () => ops.createLocked(hub, { file, machine: 'hub', project: '/repo' }));
   assert.equal(result.outcome, 'created');

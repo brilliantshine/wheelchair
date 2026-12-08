@@ -339,6 +339,9 @@ function restartContextState(thread, by, queued = []) {
     slug: thread.slug,
     cards: thread.cards.filter((card) => !card.replaced).map(hidePrivateCode),
     pinned: Object.fromEntries(Object.entries(thread.pinned || {}).filter(([, card]) => card).map(([kind, card]) => [kind, hidePrivateCode(card)])),
+    gallery: { current: thread.gallery?.current || null, versions: (thread.gallery?.versions || []).map(({id,label,members}) => ({id,label,members})) },
+    accepted_publications: Object.keys(thread.gallery?.publications || {}),
+    unpublished_mockup_results: thread.cards.filter(card => card.kind === 'result' && card.task === 'mockups' && card.outcome === 'done' && Array.isArray(card.manifest) && !thread.gallery?.publications?.[card.id] && thread.sessions.some(s => s.name === card.session && s.role === 'designer')).map(({id,session,manifest}) => ({id,session,manifest})),
     build_result_cards: thread.cards.filter((card) => {
       const author = thread.sessions.find((session) => session.name === card.session);
       const starter = thread.sessions.find((session) => session.name === author?.started_by);

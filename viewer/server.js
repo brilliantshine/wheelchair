@@ -1716,12 +1716,7 @@ async function handleDoc(request, response, url, state) {
   catch { fail(404, 'not-found', 'The document file does not exist.'); }
 }
 
-async function handleDiagramFile(request, response, url, state, format) {
-  requireReadAuth(request, url, state);
-  const value = url.searchParams.get('path');
-  const extension = format === 'html' ? '.html' : '.json';
-  if (typeof value !== 'string' || !path.isAbsolute(value) || path.extname(value) !== extension || !['artifacts', 'graphs'].includes(path.basename(path.dirname(value)))) fail(403, 'not-registered', 'This diagram path is not registered.');
-  const plan = await registeredPlanPath(state.config, path.dirname(path.dirname(value)));
+async function readDiagramFile(value, plan, format, limitHtml = false) {
   let actual;
   try { actual = await fsp.realpath(value); } catch { fail(404, 'not-found', 'The diagram file does not exist.'); }
   if (path.dirname(actual) !== path.join(plan, path.basename(path.dirname(value)))) fail(403, 'not-registered', 'This diagram path is not registered.');
@@ -1729,10 +1724,20 @@ async function handleDiagramFile(request, response, url, state, format) {
   try {
     const stat = await fsp.stat(actual);
     if (!stat.isFile()) fail(404, 'not-found', 'The diagram file does not exist.');
-    if (format === 'form' && stat.size > 2 * 1024 * 1024) fail(413, 'too-large', 'The diagram file is too large.');
+    if ((format === 'form' || limitHtml) && stat.size > 2 * 1024 * 1024) fail(413, 'too-large', 'The diagram file is too large.');
     bytes = await fsp.readFile(actual);
-    if (format === 'form' && bytes.length > 2 * 1024 * 1024) fail(413, 'too-large', 'The diagram file is too large.');
+    if ((format === 'form' || limitHtml) && bytes.length > 2 * 1024 * 1024) fail(413, 'too-large', 'The diagram file is too large.');
   } catch (error) { if (error.status) throw error; fail(404, 'not-found', 'The diagram file does not exist.'); }
+  return { actual, bytes };
+}
+
+async function handleDiagramFile(request, response, url, state, format) {
+  requireReadAuth(request, url, state);
+  const value = url.searchParams.get('path');
+  const extension = format === 'html' ? '.html' : '.json';
+  if (typeof value !== 'string' || !path.isAbsolute(value) || path.extname(value) !== extension || !['artifacts', 'graphs'].includes(path.basename(path.dirname(value)))) fail(403, 'not-registered', 'This diagram path is not registered.');
+  const plan = await registeredPlanPath(state.config, path.dirname(path.dirname(value)));
+  const { actual, bytes } = await readDiagramFile(value, plan, format);
   if (format === 'html') {
     const download = url.searchParams.get('download') === '1';
     const headers = require('./app/routes.js').HTML_HEADERS;
@@ -2434,4 +2439,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { ClientError, parseJson, validateGraph, needsLayout, positionGraph, canonicalBytes };
+module.exports = { readDiagramFile, ClientError, parseJson, validateGraph, needsLayout, positionGraph, canonicalBytes };

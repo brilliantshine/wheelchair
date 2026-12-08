@@ -2,6 +2,8 @@
 
 Checked against: `574ea7cf6123d45aa8598de5ffac08fa19ceb2fb` (origin/main). Line numbers refer to worktree `19c08756cb2e84ecd466db1442e57ff26ace31dc`; the changes to the covered files between these commits were checked for the flows below. This replaces the pre-PR map. Files covered: `viewer/pages/thread.html`, `viewer/pages/thread.js`, `viewer/pages/doc.js`, `viewer/pages/picture.js`, `viewer/pages/diagram.js`, `viewer/pages/markdown.js`, `viewer/index.html`, `viewer/server.js`, `viewer/app/chat.js`, `viewer/app/views.js`, `viewer/app/hub.js`, `viewer/app/routes.js`, `viewer/app/threads.js`, `viewer/app/documents.js`, `viewer/app/machine-client.js`, `viewer/app/cards.js`, `machine/service.js`, `viewer/package.json`, `viewer/package-lock.json`, `viewer/vendor/`.
 
+> Mockup-gallery overlap rechecked at `27128858798a568aa290ee983aa6924d27a3f580`: see [mockup gallery map](../plans/mockup-gallery/MAP.md). Other claims retain their historical checked commit.
+
 ```text
 chat poll -> discover slug -> list documents -> sidebar and phone panel
                                          -> document or picture page

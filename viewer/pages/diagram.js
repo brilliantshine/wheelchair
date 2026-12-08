@@ -15,6 +15,7 @@
   function artifactName(card) { return card.artifact || card.graph; }
   function artifactDir(card) { return card.artifact || card.kind === 'artifact' ? 'artifacts' : 'graphs'; }
   function source(card, ctx) {
+    if (card.format === 'mockup' && card.id) return API + '/threads/' + encodeURIComponent(ctx.id) + '/mockups/' + encodeURIComponent(card.id) + '/html';
     const root = ctx.primary_worktree || ctx.worktree;
     const name = artifactName(card); const dir = artifactDir(card);
     const T = API + '/threads/' + encodeURIComponent(ctx.id);
@@ -77,7 +78,7 @@
   // A mockup: the screen's HTML in an iframe at its true width x height, scaled down (never up) to fit
   // the box's width, so the whole screen shows with no inner scrolling. spec is {plan, artifact, graph, width, height, title}.
   function mockup(spec, box, ctx) {
-    const src = source({ format: 'mockup', plan: spec.plan, artifact: spec.artifact, graph: spec.graph }, ctx);
+    const src = source({ format: 'mockup', id: spec.id, plan: spec.plan, artifact: spec.artifact, graph: spec.graph }, ctx);
     const frame = el('div', 'mockup-box');
     frame.style.aspectRatio = spec.width + ' / ' + spec.height; // final height from the first paint
     frame.style.maxWidth = spec.width + 'px'; // the border marks the screen's own edge, not the card's
@@ -219,7 +220,7 @@
   function draw(card, box, ctx, cache, frameClass) {
     const src = source(card, ctx);
     if (card.format === 'form') formInto(box, src, cache, card.id);
-    else if (card.format === 'mockup') mockup({ plan: card.plan, artifact: card.artifact, graph: card.graph, width: card.width, height: card.height, title: card.title }, box, ctx);
+    else if (card.format === 'mockup') mockup({ id: card.id, plan: card.plan, artifact: card.artifact, graph: card.graph, width: card.width, height: card.height, title: card.title }, box, ctx);
     else {
       const f = el('iframe', frameClass || 'diagram'); f.src = src; f.title = card.title;
       if (card.format === 'html') f.setAttribute('sandbox', '');

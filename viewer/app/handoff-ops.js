@@ -13,7 +13,7 @@ async function revokes(hub) {
 function revokeLock(hub, fn) { return hub.state.queued(revokePath(hub), fn); }
 async function writeRevokes(hub, entries) { await atomicWrite(revokePath(hub), `${JSON.stringify(entries, null, 2)}\n`); }
 function operation(kind, parent, file) {
-  return { kind, repository: file?.repository || null, carried: file ? { stage: file.stage, exported_at: file.exported_at, history: file.history, pr_url: file.pr_url || null, verification: file.thread?.verification || null } : null, package_fields: file?.version === 4 ? { package: file.package || null, package_of: file.package_of || null } : null, parent, claim_sha: null, last_error: null, claim_landed: false, applied: false, started_at: new Date().toISOString() };
+  return { kind, export_slug: file?.thread?.slug || null, gallery: file?.gallery || null, repository: file?.repository || null, carried: file ? { stage: file.stage, exported_at: file.exported_at, history: file.history, pr_url: file.pr_url || null, verification: file.thread?.verification || null } : null, package_fields: file?.version === 4 ? { package: file.package || null, package_of: file.package_of || null } : null, parent, claim_sha: null, last_error: null, claim_landed: false, applied: false, started_at: new Date().toISOString() };
 }
 function request(hub, thread, action, fields = {}) {
   return hub.client.handoff(thread.machine, { action, thread_id: thread.id, project: thread.project, ...fields });
@@ -23,12 +23,13 @@ async function checked(hub, thread, action, fields) {
   if (result.result === 'failed') throw new Error(result.error || `Couldn't ${action}`);
   return result;
 }
-async function preclaim(hub, thread, parent) {
+async function preclaim(hub, thread, parent, seen = {}) {
   if (require('./live-restart.js').isPending(thread)) throw new Error('A lead restart is in progress');
   const deliveryBlock = require('./lead-input.js').handoffBlockReason(thread);
   if (deliveryBlock) throw new Error(deliveryBlock);
   const branch = `wc/${thread.id}`;
   const inspect = await checked(hub, thread, 'inspect', { branch, head: parent, ...(thread.slug ? { slug: thread.slug } : {}), ...(thread.worktree ? { worktree: thread.worktree } : {}) });
+  seen.local_head = /^[0-9a-f]{40}$/.test(inspect.local_head || '') ? inspect.local_head : null;
   if (inspect.worktree_exists) {
     const status = await checked(hub, thread, 'status', { worktree: thread.worktree, ...(thread.slug ? { slug: thread.slug } : {}) });
     if (status.branch !== branch) throw new Error("The thread here isn't on its branch");
@@ -41,8 +42,8 @@ async function preclaim(hub, thread, parent) {
   }
   return inspect.repository || null;
 }
-async function firstPreclaim(hub, thread, parent) {
-  try { return await preclaim(hub, thread, parent); }
+async function firstPreclaim(hub, thread, parent, seen) {
+  try { return await preclaim(hub, thread, parent, seen); }
   catch (error) { throw appError(409, error.message); }
 }
 async function abandon(hub, thread) {
@@ -73,6 +74,26 @@ async function claim(hub, thread, reimport, prechecked = false) {
   throw new Error(`Couldn't update the branch on GitHub: ${result.error || 'unknown error'}`);
 }
 
+async function recoverLegacy(hub, thread, op) {
+  if (op.gallery || !op.export_slug || !thread.slug || !['create', 'advance'].includes(op.kind)) return;
+  const { parseAgreed, normalizeSet } = require('./agreed-mockups.js');
+  const read = async commit => parseAgreed((await require('./remote-plan.js').call(hub, thread, 'read', {slug:thread.slug, file:'PLAN.md', commit})).content, thread.slug);
+  let incoming;
+  try { incoming = await read(op.claim_sha); }
+  catch (error) { if (error.status === 404) return; throw error; }
+  const warn = () => { thread.gallery ||= {versions:[], current:null, publications:{}, recoveries:{}, warning:null}; thread.gallery.warning = { text: 'Some earlier mockups could not be restored from the plan.', at: new Date().toISOString() }; };
+  if (incoming.none) return;
+  if (incoming.ambiguous) { warn(); return; }
+  let makeCurrent = op.kind === 'create' || !thread.gallery?.current;
+  if (!makeCurrent && op.pre_advance_sha) {
+    try {
+      const previous = await read(op.pre_advance_sha);
+      if (previous.none || (previous.set && JSON.stringify(normalizeSet(previous.set)) !== JSON.stringify(normalizeSet(incoming.set)))) makeCurrent = true;
+    } catch { /* An inconclusive baseline preserves the current selection. */ }
+  }
+  try { await require('./gallery.js').recoverAt(hub, thread, incoming.set, {commit:op.claim_sha, makeCurrent}); }
+  catch (error) { if (error.status === 400 || error.status === 404 || error.status === 422) warn(); else throw error; }
+}
 async function runLocked(hub, thread, reimport = false, prechecked = false) {
   const op = thread.handoff_op;
   if (!op) throw appError(409, 'No unfinished import or undo');
@@ -111,7 +132,9 @@ async function runLocked(hub, thread, reimport = false, prechecked = false) {
       }
       if (op.kind === 'advance') {
         require('./peer-log.js').dropHeld(thread);
-        for (const card of thread.cards || []) require('./cards.js').retractCard(card, 'import', 'Replaced by an import');
+        const gallery = require('./gallery.js');
+        const members = new Set((thread.gallery?.versions || []).flatMap(v => v.members));
+        for (const card of thread.cards || []) if (!gallery.isMockupCard(card) && !members.has(card.id)) require('./cards.js').retractCard(card, 'import', 'Replaced by an import');
         thread.pinned = {};
         thread.local_run_id = crypto.randomUUID();
         thread.private_secret_notice_keys = [];
@@ -123,6 +146,17 @@ async function runLocked(hub, thread, reimport = false, prechecked = false) {
             if (Array.isArray(q)) thread.queues[name] = q.filter((entry) => !entry.private_secret_notice);
           }
         }
+      }
+      if (op.gallery) {
+        const gallery = require('./gallery.js');
+        if (op.kind === 'create') gallery.install(thread, op.gallery);
+        else if (op.kind === 'advance') gallery.mergeIncoming(thread, op.gallery);
+      }
+      await recoverLegacy(hub, thread, op);
+      if (op.kind === 'create' || op.kind === 'advance') {
+        const anchor = require('./gallery.js').view(thread)?.anchor;
+        const card = (thread.cards || []).find(c => c.id === anchor);
+        if (card && card.at < op.started_at) card.gallery_at = op.started_at;
       }
       thread.handed_off = null; thread.archived = false; delete thread.archived_at; thread.checkout_sha = op.claim_sha; op.applied = true; op.last_error = null;
       await hub.save(thread);
@@ -157,6 +191,7 @@ async function runOperation(hub, id, { reimport = false } = {}) {
 async function createLocked(hub, { file, machine, project, lessons }) {
   const id = file.thread.id, now = new Date().toISOString();
   const thread = { id, local_run_id: crypto.randomUUID(), title: file.thread.title, slug: file.thread.slug, machine, project, branch: `wc/${id}`, stub: false, context: '', depends_on_parent: false, waiting_on_parent: false, sessions: [], cards: [], asides: [], pinned: {}, queues: {}, sent: [], archived: false, project_tools: require('./threads.js').defaultProjectTools(), created_at: now, updated_at: now };
+  if (file.gallery) require('./gallery.js').mergeIncoming(structuredClone(thread), file.gallery);
   await firstPreclaim(hub, thread, file.head);
   if (lessons) await require('./settings.js').mergeIncoming(hub, lessons, { source: 'handoff', targetProject: project });
   thread.handoff_op = operation('create', file.head, file);
@@ -164,9 +199,13 @@ async function createLocked(hub, { file, machine, project, lessons }) {
   return runLocked(hub, thread, false, true);
 }
 async function advanceLocked(hub, thread, file, { lessons, targetProject } = {}) {
-  await firstPreclaim(hub, thread, file.head);
+  if (file.gallery) require('./gallery.js').mergeIncoming(structuredClone(thread), file.gallery);
+  const seen = {};
+  await firstPreclaim(hub, thread, file.head, seen);
   if (lessons) await require('./settings.js').mergeIncoming(hub, lessons, { source: 'handoff', targetProject });
   thread.handoff_op = operation('advance', file.head, file);
+  // The machine's inspected local head, before the checkout moves; the recorded checkout is the fallback.
+  thread.handoff_op.pre_advance_sha = seen.local_head || thread.checkout_sha || null;
   await hub.save(thread);
   return runLocked(hub, thread, false, true);
 }

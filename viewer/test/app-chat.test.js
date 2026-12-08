@@ -2214,3 +2214,132 @@ test('cold kept-transcript chat requests complete records and keeps that boundar
   assert.deepEqual(cold.items.map((item) => item.text), ['Complete record']);
   assert.strictEqual(again.items, cold.items);
 });
+
+const galleryProjection = (() => {
+  const { projectChat, normalizeQuery, RevisionIndex } = require('../app/compact.js');
+  const at = n => new Date(1700000000000 + n * 1000).toISOString();
+  const card = (id, n, extra = {}) => ({ id, kind: 'artifact', format: 'mockup', plan: 'p', artifact: id, at: at(n), ...extra });
+  const item = n => ({ type: 'assistant', id: `m${n}`, text: `message ${n}`, at: at(n) });
+  const fixture = (cards = [], items = [], gallery) => ({ thread: { id: 'gallery-test', cards, gallery }, cards, items, pinned: [], asides: [], taken_back: [], documents: [], queued: 0 });
+  const index = new RevisionIndex();
+  const project = (result, q = '') => projectChat(result, normalizeQuery(new URLSearchParams(q)), { revisionIndex: index, sequence: index.begin() });
+  return { at, card, item, fixture, project };
+})();
+
+test('gallery projection 1: empty thread has no gallery', () => {
+  const { fixture, item, project } = galleryProjection;
+  const p = project(fixture([], [item(1)]));
+  assert.equal(p.gallery, undefined);
+  assert.equal(p.page.rows.some(r => r.gallery), false);
+});
+
+test('gallery projection 2: interleaved mockups share first row', () => {
+  const { card, item, fixture, project } = galleryProjection;
+  const p = project(fixture([card('a', 2.5), card('b', 5.5), card('c', 8.5)], Array.from({length: 10}, (_, i) => item(i + 1))));
+  assert.deepEqual(p.page.rows.filter(r => r.gallery), [{key: 'gallery', gallery: true}]);
+  assert.equal(p.page.rows.findIndex(r => r.key === 'gallery'), 2);
+  assert.deepEqual(p.page.rows.filter(r => r.item).map(r => r.item.id), Array.from({length: 10}, (_, i) => `m${i + 1}`));
+  assert.equal(p.page.rows.some(r => r.card_id), false);
+  assert.deepEqual(Object.keys(p.card_bodies), ['a', 'b', 'c']);
+});
+
+test('gallery projection 3: older page contains one row while every page carries members', () => {
+  const { card, item, fixture, project } = galleryProjection;
+  const f = fixture([card('a', 1.5), card('b', 100.5)], Array.from({length: 120}, (_, i) => item(i + 1)));
+  const latest = project(f), middle = project(f, `older=${latest.page.older}`), old = project(f, `older=${middle.page.older}`);
+  assert.equal(latest.page.rows.some(r => r.gallery), false);
+  assert.deepEqual(Object.keys(latest.gallery.members), ['a', 'b']);
+  const rows = [...old.page.rows, ...middle.page.rows, ...latest.page.rows];
+  assert.equal(rows.filter(r => r.key === 'gallery').length, 1);
+  assert.equal(new Set(rows.map(r => r.key)).size, rows.length);
+  assert.deepEqual(old.gallery, latest.gallery);
+});
+
+test('gallery projection 4: card target selects newest containing version', () => {
+  const { card, item, fixture, project } = galleryProjection;
+  const cards = [card('a', 1.5), card('b', 2.5)];
+  const f = fixture(cards, Array.from({length: 120}, (_, i) => item(i + 1)), {current: 'v2', versions: [{id: 'v1', members: ['a']}, {id: 'v2', members: ['b', 'a']}]});
+  const p = project(f, 'card=a');
+  assert.ok(p.page.rows.some(r => r.gallery));
+  assert.deepEqual(p.gallery_target, {card: 'a', version: 'v2', index: 1});
+});
+
+test('gallery projection 5: publication changes revision without moving row', () => {
+  const { card, item, fixture, project } = galleryProjection;
+  const a = card('a', 2), b = card('b', 5);
+  const first = project(fixture([a], [item(1), item(3)], {current: 'v1', versions: [{id: 'v1', members: ['a']}]}));
+  const second = project(fixture([a, b], [item(1), item(3)], {current: 'v2', versions: [{id: 'v1', members: ['a']}, {id: 'v2', members: ['a', 'b']}]}));
+  assert.equal(first.page.rows.findIndex(r => r.key === 'gallery'), second.page.rows.findIndex(r => r.key === 'gallery'));
+  assert.equal(second.gallery.current, 'v2');
+  assert.notEqual(first.page.revision, second.page.revision);
+});
+
+test('gallery projection 6: late standalone joins earlier without another row', () => {
+  const { card, fixture, project } = galleryProjection;
+  const a = card('a', 1), b = card('b', 2), g = {current: 'v1', versions: [{id: 'v1', members: ['a']}]};
+  const first = project(fixture([a], [], g)), second = project(fixture([a, b], [], g));
+  assert.equal(first.gallery.earlier, null);
+  assert.deepEqual(second.gallery.earlier.members, ['b']);
+  assert.deepEqual(second.page.rows, [{key: 'gallery', gallery: true}]);
+});
+
+test('gallery projection 7: retracted mockup does not anchor or join earlier', () => {
+  const { card, item, fixture, project } = galleryProjection;
+  const p = project(fixture([card('old', 1, {retracted_at: '2024-01-01'}), card('live', 3)], [item(2)]));
+  assert.deepEqual(p.gallery.earlier.members, ['live']);
+  assert.equal(p.gallery.anchor, 'live');
+  assert.ok(p.page.rows.findIndex(r => r.item?.id === 'm2') < p.page.rows.findIndex(r => r.gallery));
+});
+
+test('gallery projection 8: timestamp tie follows message', () => {
+  const { card, item, fixture, project } = galleryProjection;
+  const p = project(fixture([card('a', 1)], [item(1)]));
+  assert.deepEqual(p.page.rows.map(r => r.key), ['item:assistant:m1:1', 'gallery']);
+});
+
+test('gallery_at orders the gallery among messages', () => {
+  const {at, card, item, fixture, project} = galleryProjection;
+  const p = project(fixture([card('a', 1, {gallery_at: at(3.5)})], [item(2), item(3), item(4)]));
+  assert.deepEqual(p.page.rows.map(r => r.key), ['item:assistant:m2:1', 'item:assistant:m3:1', 'gallery', 'item:assistant:m4:1']);
+});
+
+test('old imported gallery is placed at the cutoff', () => {
+  const {at, card, item, fixture, project} = galleryProjection;
+  const f = fixture([card('a', 1, {gallery_at: at(2)})], [item(3), item(5)]); f.thread.imported = {at: at(4)};
+  const p = project(f); assert.deepEqual(p.page.rows.map(r => r.key), ['gallery', 'item:assistant:m5:1']); assert.equal(p.gallery.anchor, 'a');
+});
+
+test('gallery current alone changes revisions on and off the newest page', () => {
+  const {card, item, fixture, project} = galleryProjection;
+  for (const count of [2, 100]) {
+    const f = fixture([card('a', 0), card('b', 0.5)], Array.from({length: count}, (_, i) => item(i + 1)), {current:'v1', versions:[{id:'v1',members:['a']},{id:'v2',members:['b']}]});
+    const before = project(f); f.thread.gallery.current = 'v2'; const after = project(f);
+    assert.equal(before.page.rows.some(r => r.gallery), count === 2); assert.notEqual(before.page.revision, after.page.revision);
+  }
+});
+
+test('newer row and item pages carry the gallery view', () => {
+  const {card, item, fixture, project} = galleryProjection;
+  const f = fixture([card('a', 1)], Array.from({length: 100}, (_, i) => item(i + 2)));
+  const old = project(f, 'row=gallery'); assert.ok(old.gallery);
+  for (const q of [`newer=${old.page.newer}`, 'row=gallery', 'item=m50']) assert.deepEqual(project(f, q).gallery, old.gallery);
+});
+
+test('card mode resolves an alias to its displayed member', () => {
+  const {card, fixture, project} = galleryProjection;
+  const f = fixture([card('alias', 1, {artifact:'same'}), card('member', 2, {artifact:'same'})], [], {current:'v', versions:[{id:'v',label:'Agreed mockups',members:['member']}]});
+  const p = project(f, 'card=alias'); assert.ok(p.page.rows.some(r => r.gallery)); assert.deepEqual(p.gallery_target, {card:'alias',version:'v',index:0});
+});
+
+test('gallery warning without mockups reaches chat and changes revision when cleared', () => {
+  const { fixture, project } = galleryProjection;
+  const warning = { text: 'Recovery failed.', at: '2026-01-01T00:00:00Z' };
+  const f = fixture([], [], { versions: [], current: null, warning });
+  const before = project(f);
+  assert.deepEqual(before.gallery_warning, warning);
+  assert.equal(before.gallery, undefined);
+  f.thread.gallery.warning = null;
+  const after = project(f);
+  assert.equal(after.gallery_warning, undefined);
+  assert.notEqual(after.page.revision, before.page.revision);
+});

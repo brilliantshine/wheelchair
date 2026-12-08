@@ -146,6 +146,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [When will I see a diagram?](asides-diagrams-mockups.md#when-will-i-see-a-diagram)
 - [Where can I find pictures?](asides-diagrams-mockups.md#where-can-i-find-pictures)
 - [Can I see a screen before it is built?](asides-diagrams-mockups.md#can-i-see-a-screen-before-it-is-built)
+- [How do I get back to the mockups?](asides-diagrams-mockups.md#how-do-i-get-back-to-the-mockups)
 
 ## Commands you run
 

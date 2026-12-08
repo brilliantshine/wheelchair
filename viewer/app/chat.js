@@ -466,6 +466,8 @@ function assembleChatFromDeps(hub, deps, sample) {
     asides: (thread.asides || []).map(require('./asides.js').brief),
     taken_back: followThrough.publicEntries(thread.taken_back || [], thread),
     documents,
+    ...(thread.gallery?.warning ? { gallery_warning: thread.gallery.warning } : {}),
+    ...(require('./gallery.js').view(publicThread) ? { gallery: require('./gallery.js').view(publicThread) } : {}),
     items: shown,
     cards: cards.filter((card) => !card.replaced),
     pinned: shownPins(thread).map((card) => cards.find((projected) => projected.id === card.id) || followThrough.publicRecord(card)),

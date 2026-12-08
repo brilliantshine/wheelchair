@@ -18,7 +18,7 @@ Source: `viewer/pages/aside.js:70`, `viewer/pages/aside.js:75`, `protocol/app/as
 
 Once a feature has a plan directory, the lead draws or updates a proposed flow, a sequence or arrangement of steps, when a turn discusses that design. Under Settings, You, Diagrams, Ask draws only when you ask or a lead draws a proposed flow, Default draws when the arrangement itself is the answer, and High draws whenever the answer has a shape. A shape means three or more related things, a branch, or an order that matters; an answer without one gets no picture at any setting.
 
-Source: `protocol/app/lead.md:1679`, `viewer/pages/settings.js:479`, `viewer/pages/settings.js:480`, `viewer/pages/settings.js:481`, `protocol/sensitivity.md:28`, `protocol/sensitivity.md:29`
+Source: `protocol/app/lead.md:1682`, `viewer/pages/settings.js:479`, `viewer/pages/settings.js:480`, `viewer/pages/settings.js:481`, `protocol/sensitivity.md:28`, `protocol/sensitivity.md:29`
 
 ### Where can I find pictures?
 
@@ -26,10 +26,16 @@ The thread's right column lists pictures by title under Project documents and `a
 
 ![The viewer: an explanation panel above a flow](../viewer.png)
 
-Source: `viewer/pages/thread.js:1315`, `viewer/pages/thread.js:1316`, `viewer/pages/thread.js:1319-1332`, `viewer/pages/thread.js:3273`, `viewer/pages/picture.js:13`, `protocol/artifacts.md:16`, `protocol/artifacts.md:101`, `protocol/artifacts.md:102`, `viewer/pages/picture-viewport.js:105`, `viewer/pages/picture-viewport.js:109`, `viewer/pages/picture-viewport.js:110`, `viewer/pages/picture-viewport.js:125`, `viewer/pages/picture-viewport.js:160`, `viewer/pages/picture-viewport.js:180`, `viewer/pages/picture-viewport.js:197`, `viewer/pages/picture-viewport.js:226`
+Source: `viewer/pages/thread.js:1338`, `viewer/pages/thread.js:1339`, `viewer/pages/thread.js:1342-1355`, `viewer/pages/thread.js:3440`, `viewer/pages/picture.js:13`, `protocol/artifacts.md:16`, `protocol/artifacts.md:101`, `protocol/artifacts.md:102`, `viewer/pages/picture-viewport.js:105`, `viewer/pages/picture-viewport.js:109`, `viewer/pages/picture-viewport.js:110`, `viewer/pages/picture-viewport.js:125`, `viewer/pages/picture-viewport.js:160`, `viewer/pages/picture-viewport.js:180`, `viewer/pages/picture-viewport.js:197`, `viewer/pages/picture-viewport.js:226`
 
 ### Can I see a screen before it is built?
 
-Yes. For a feature that changes something visible, a designer, an agent making proposed screen pictures called mockups, normally makes them during planning. Choose **Comment on a spot**, then click or tap a spot or drag a rectangle around an area and send your feedback. On a phone, open the mockup full size to drag an area; inline cards remain scrollable. Planning stays open until you agree. A trivial visible part may be skipped.
+Yes. For a feature that changes something visible, a designer normally makes mockups during planning. A trivial visible part may be skipped, and planning stays open until you agree. Mockups appear in one gallery in chat, at the first mockup's place. The gallery shows the screen title, its position as N of M, and a version line. **Previous** and **Next** change the screen shown. **Open full size** and **Comment on a spot** act on that screen. Choose Comment on a spot, then click or tap a spot or drag a rectangle and send feedback. On a phone, open the mockup full size to drag an area; inline cards remain scrollable. Spot comments name the exact file shown. **Version history** lists earlier versions and offers **Return to latest**.
 
-Source: `protocol/app/lead.md:1385`, `protocol/app/lead.md:1386`, `protocol/app/lead.md:1393`, `protocol/app/lead.md:1398`, `protocol/app/lead.md:1399`, `viewer/pages/diagram.js:110`, `viewer/pages/diagram.js:118`, `viewer/pages/diagram.js:175`, `viewer/pages/diagram.js:199`, `viewer/pages/picture.js:98`, `viewer/pages/thread.css:556`
+Source: `protocol/app/lead.md:1385-1387`, `protocol/app/lead.md:1395-1398`, `viewer/app/gallery.js:9-10`, `viewer/app/gallery.js:18`, `viewer/app/compact.js:101-105`, `viewer/pages/thread.js:2942-2946`, `viewer/pages/thread.js:2971-2976`, `viewer/pages/thread.js:2962-2966`, `viewer/pages/thread.js:2990-3009`, `viewer/pages/thread.js:3017-3023`, `viewer/pages/thread.js:3438-3440`, `viewer/pages/thread.js:3450-3453`, `viewer/pages/diagram.js:98-103`, `viewer/pages/diagram.js:111`, `viewer/pages/diagram.js:175-176`, `viewer/pages/diagram.js:195-201`, `viewer/pages/diagram.js:206-212`, `viewer/pages/picture.js:98`, `viewer/pages/thread.css:559`
+
+### How do I get back to the mockups?
+
+Once a mockup is published, the **Mockups** button in the thread header appears on desktop and phone. It opens the gallery at the first screen of the current version, even when the gallery is far up the chat. Files still lists each mockup.
+
+Source: `viewer/app/gallery.js:5-7`, `viewer/app/gallery.js:35-36`, `viewer/pages/thread.js:949`, `viewer/pages/thread.js:955`, `viewer/pages/thread.js:210-239`, `viewer/pages/thread.js:2906-2907`, `viewer/pages/thread.js:2920-2924`, `viewer/pages/thread.js:1305-1309`, `viewer/pages/thread.js:1337-1355`

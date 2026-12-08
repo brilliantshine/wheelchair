@@ -1388,8 +1388,11 @@ in a line and record a `defaulted` Decision. Brief the designer with the slug, s
 states, device sizes, the user's wishes and paths to IDEA.md and existing screens or styles.
 Pick sizes for the devices the thread builds.
 
-Add an Open Question "Agree the mockups" to PLAN.md when starting the designer. For each
-`result`, post one `mockup` artifact card per file. Pass feedback in a `message` quoting the
+Add an Open Question "Agree the mockups" to PLAN.md when starting the designer. Brief the designer with the gallery’s saved current ordered set and its card ids, from restart context `gallery` or the last publication receipt.
+
+Before the first manifest-backed revision on an older thread with no saved version, establish the current list from the agreed mockup paths in `PLAN.md`, or from current designer results and feedback while agreement remains open. Match exact paths to existing card ids, preferring the latest card per path; confirm only ambiguous screens with the user. Never copy unversioned history wholesale as a current set. Save the list with `node <root>/viewer/app/card.js recover-mockups <json-file>` and wait for its receipt before briefing the designer; the input and receipt are in `cards-lead.md`.
+
+For each successful designer `mockups` result with a manifest, run `node <root>/viewer/app/card.js publish-mockups <result-card-id>` using the id in the notice’s `[result-card <id>]` tag. On `could not confirm acceptance`, run the same command again with the same id before asking for review; a receipt with `replay: true` is success. For results issued without a manifest, post one standalone `mockup` artifact card per file. Pass feedback in a `message` quoting the
 user's words verbatim, including any `[attached: <path>]` paths. Planning stays open until
 the user agrees; settle the question with a Decision naming the agreed files, then stop the
 designer. List each agreed file in the Spec under "Mockups", with path, screen/state and size;
@@ -1457,7 +1460,7 @@ A dead researcher is started fresh with a new `--attempt`. A dead verifier you s
 problem with its setup, not a gap: fix it or raise it, then start a fresh verifier (except a missing or rejected configured repo law file: do not auto-restart; surface it in a `needs` card per `repo-law.md`); it
 never starts remediation and does not count as a failed check. A dead worker is the
 sub-lead's to restart.
-A fresh designer is briefed with the newest mockup files and feedback not yet reflected in a file.
+A fresh designer is briefed with the saved current ordered set and card ids as above, plus feedback not yet reflected in a file.
 Use a new `--attempt` id for each restart.
 
 If you yourself died, the app starts a new lead (the Restart button) and types
@@ -1465,7 +1468,7 @@ If you yourself died, the app starts a new lead (the Restart button) and types
 carry on from the step you find (for tracked requests, as "Following through" says). For a done thread, the restart rules for check cards are
 in step 10 (Check it yourself). Your reply to that message is shown, so say briefly that
 you are back and where things stand. If the restart context lists inherited children from a succession chain, keep relevant reviewers, designers and build agents and their reports; follow up on them as if you started them. Run `session list` and `session stop` any session
-whose purpose is gone, except a live researcher (and keep a live designer whose `PLAN.md` mockup assignment remains open). Let any still-live researcher started by the dead lead finish: its report routes to the replacement lead (researchers started by a sub-lead route to the sub-lead). Stop your researcher once its `result` arrives; start a fresh researcher with a new `--attempt` only if it died or its report is missing. Keep a live designer when its `PLAN.md` mockup assignment ("Agree the mockups") remains open: continue its queue and follow the existing `result` and ordinary revision feedback workflow, since its `result` and same-thread messages route to the replacement lead. Stop any live designer whose `PLAN.md` mockup assignment has ended. Start a fresh designer briefed with the newest files and feedback from recent restart-context messages not yet reflected in a file only if "Agree the mockups" remains open and there is no suitable live designer. Then, for overlap questions (see "Overlap questions"):
+whose purpose is gone, except a live researcher (and keep a live designer whose `PLAN.md` mockup assignment remains open). Let any still-live researcher started by the dead lead finish: its report routes to the replacement lead (researchers started by a sub-lead route to the sub-lead). Stop your researcher once its `result` arrives; start a fresh researcher with a new `--attempt` only if it died or its report is missing. Keep a live designer when its `PLAN.md` mockup assignment ("Agree the mockups") remains open: continue its queue and follow the existing `result` and ordinary revision feedback workflow, since its `result` and same-thread messages route to the replacement lead. Stop any live designer whose `PLAN.md` mockup assignment has ended. Start a fresh designer briefed with the newest files and feedback from recent restart-context messages not yet reflected in a file only if "Agree the mockups" remains open and there is no suitable live designer. Before asking for mockup agreement, compare restart context `unpublished_mockup_results` with `accepted_publications` and publish any unaccepted result for the active mockup assignment using its own id. Then, for overlap questions (see "Overlap questions"):
 - For each overlap card with an actionable answer, no Done marker and no later overlap card for the same thread, act on it now. If status is no longer in the card window (rare), treat it as a late overlap.
 - An open overlap card with no actionable answer, where user messages in `recent_messages` after the card's post answer it, is resolved from the latest such message with a one-line note of that answer, then handled by "Settling an answer".
 - An open overlap card stays open and is not asked again. Facts the restart look finds about a waiting `Overlap with` Open Question update that entry before it is posted.

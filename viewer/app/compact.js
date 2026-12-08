@@ -4,6 +4,7 @@ const { createHash, randomUUID } = require('node:crypto');
 const { appError } = require('./state.js');
 const { containsCredential } = require('../pages/credential-guard.js');
 const { deliveredAt } = require('./chat-sent.js');
+const { view, selectionFor, isMockupCard } = require('./gallery.js');
 const KINDS = new Set(['offer', 'idea', 'deferred', 'question', 'reach', 'approval', 'progress', 'needs', 'merged', 'done', 'package_done', 'check', 'post_verify', 'artifact', 'diagram', 'image', 'file', 'stub', 'sudo', 'command', 'lesson', 'permit', 'private_secret']);
 const hash = (value) => createHash('sha256').update(value).digest('base64url');
 const cursor = (key) => Buffer.from(key).toString('base64url');
@@ -65,13 +66,14 @@ class RevisionIndex {
     }
     return hash(JSON.stringify(value));
   }
-  revision(id, cutoff, rows, sequence) {
-    const proof = rows.map((row) => row.key + ':' + this.fingerprint(row.item || row.card));
+  revision(id, cutoff, rows, sequence, gallery) {
+    const proof = rows.map((row) => row.key + ':' + this.fingerprint(row.item || row.card || row.galleryProof));
     const previous = this.threads.get(id);
-    const append = previous?.cutoff === cutoff && previous.proof.length <= proof.length && previous.proof.every((v, i) => v === proof[i]);
+    const galleryFingerprint = this.fingerprint(gallery ?? null);
+    const append = previous?.galleryFingerprint === galleryFingerprint && previous?.cutoff === cutoff && previous.proof.length <= proof.length && previous.proof.every((v, i) => v === proof[i]);
     const revision = append ? previous.revision : randomUUID();
     if (!previous || sequence >= previous.sequence) {
-      this.threads.delete(id); this.threads.set(id, { cutoff, proof, revision, sequence });
+      this.threads.delete(id); this.threads.set(id, { cutoff, proof, revision, sequence, galleryFingerprint });
       while (this.threads.size > 256) this.threads.delete(this.threads.keys().next().value);
     }
     return revision;
@@ -93,11 +95,22 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
     const target = exposed.findLast(({ item }) => !Number.isFinite(t) || !Number.isFinite(Date.parse(item.at)) || Date.parse(item.at) <= t);
     if (target) replacementTargets[card.id] = target.key;
   }
+  const gallery = view(result.thread);
+  const galleryWarning = result.thread.gallery?.warning;
+  const target = query.mode === 'card' && gallery ? selectionFor(gallery, query.value) : null;
+  const anchor = gallery && result.thread.cards?.find((card) => card.id === gallery.anchor);
+  const effectiveAt = anchor?.gallery_at || anchor?.at;
+  const atBoundary = gallery && cutoff && (!anchor || !cards.some((card) => card.id === anchor.id) || !since(effectiveAt, cutoff));
+  const events = cards.filter((card) => !isMockupCard(card)).map((card) => ({ card, at: card.at }));
+  if (gallery && !atBoundary) events.push({ gallery: true, at: effectiveAt });
+  events.sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
   const rows = []; let next = 0;
+  if (atBoundary) rows.push({ key: 'gallery', gallery: true, galleryProof: gallery });
   const addCards = (when) => {
-    while (next < cards.length && (when === undefined || Date.parse(cards[next].at) < when)) {
-      const card = cards[next++];
-      if (KINDS.has(card.kind) && !replacementTargets[card.id]) rows.push({ key: unique(`card:${card.id}`), card_id: card.id, card });
+    while (next < events.length && (when === undefined || Date.parse(events[next].at) < when)) {
+      const event = events[next++], card = event.card;
+      if (event.gallery) rows.push({ key: 'gallery', gallery: true, galleryProof: gallery });
+      else if (KINDS.has(card.kind) && !replacementTargets[card.id]) rows.push({ key: unique(`card:${card.id}`), card_id: card.id, card });
     }
   };
   for (const row of itemRows) {
@@ -106,11 +119,11 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
     if (inspectItem(item).visible) rows.push(row);
   }
   addCards();
-  const revision = revisionIndex ? revisionIndex.revision(result.thread.id, JSON.stringify(result.thread.imported || null), rows, sequence) : hash(JSON.stringify([cutoff, rows]));
+  const revision = revisionIndex ? revisionIndex.revision(result.thread.id, JSON.stringify(result.thread.imported || null), rows, sequence, [gallery, galleryWarning]) : hash(JSON.stringify([cutoff, rows, gallery, galleryWarning]));
   let start = Math.max(0, rows.length - 50), end = rows.length;
   if (query.mode !== 'latest') {
     const key = ['older', 'newer'].includes(query.mode) ? decodeCursor(query.value) : query.value;
-    const index = rows.findIndex((row) => query.mode === 'item' ? row.item?.type === 'assistant' && row.item.id === key : query.mode === 'card' ? row.card_id === key || row.key === replacementTargets[key] : row.key === key);
+    const index = rows.findIndex((row) => query.mode === 'item' ? row.item?.type === 'assistant' && row.item.id === key : query.mode === 'card' ? (target && row.gallery) || row.card_id === key || row.key === replacementTargets[key] : row.key === key);
     if (index < 0) throw appError(404, 'chat row not found');
     if (query.mode === 'older') { end = index; start = Math.max(0, end - 50); }
     else if (query.mode === 'newer') { start = index + 1; end = Math.min(rows.length, start + 50); }
@@ -138,7 +151,9 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
     }
   }
   return { thread, asides: result.asides, taken_back: result.taken_back, documents: result.documents, queued: result.queued,
-    page: { rows: pageRows.map(({ key, item, card_id }) => item ? { key, item } : { key, card_id }), older: start > 0 && pageRows.length ? cursor(pageRows[0].key) : null, newer: end < rows.length && pageRows.length ? cursor(pageRows.at(-1).key) : null, revision },
+    page: { rows: pageRows.map(({ key, item, card_id, gallery }) => item ? { key, item } : gallery ? { key, gallery: true } : { key, card_id }), older: start > 0 && pageRows.length ? cursor(pageRows[0].key) : null, newer: end < rows.length && pageRows.length ? cursor(pageRows.at(-1).key) : null, revision },
+    ...(galleryWarning ? { gallery_warning: galleryWarning } : {}),
+    ...(gallery ? { gallery } : {}), ...(target ? { gallery_target: { card: query.value, ...target } } : {}),
     card_bodies, card_order, merged_pr_urls, active: active.map((c) => c.id), pinned,
     delivered: [...delivered], delivered_at: [...deliveredTimes], replacement_targets: replacementTargets };
 }
