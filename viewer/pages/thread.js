@@ -1813,7 +1813,7 @@
     if (seenCutoffKey !== undefined && seenCutoffKey !== cutoffKey) chatEl.textContent = '';
     seenCutoff = cutoffNow; seenCutoffKey = cutoffKey;
     reconcilePending(items);
-    const cards = (data._timelineCards || data.cards).filter((c) => sinceImport(c.created_at || c.at));
+    const cards = (data._timelineCards || data.cards).filter((c) => c.kind === 'gallery' || sinceImport(c.created_at || c.at)); // the gallery holds every version, also ones from before an import
     const pinned = pinnedIds();
     const entries = [];
     const used = new Map();
