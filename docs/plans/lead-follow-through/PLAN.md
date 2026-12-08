@@ -843,10 +843,17 @@ Intent review reported no findings.
 | R6 | tricky: Reconcile an outgoing answer before live replacement context | live restart, restart context and evidence fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-11 | live restart, handoff restart and follow-through restart suites | done |
 | R7 | Hide activity for ambiguous Send now output | delivery visibility and publication fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-12 | publication, core, agents, switch and polling suites | done |
 | U1 | Verify machine receipt compatibility with #344 | legacy machine submit evidence, Antigravity connector and transport tests | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-13 | legacy exact proof and durable machine transport fixtures | done |
-| U2 | tricky: Connect follow-through to durable lead delivery | hub receipt acceptance, dispatch and accepted turn boundaries | Standard xhigh / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-16 | enrolled and legacy delivery, Send now, queue and Codex fixtures | in_progress |
-| U3 | tricky: Preserve restart behavior and public privacy with durable receipts | restart, chat and public projections | Standard xhigh / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-16 | restart, receipt attribution, polling, chat and export fixtures | in_progress |
+| U2 | tricky: Connect follow-through to durable lead delivery | hub receipt acceptance, dispatch and accepted turn boundaries | Standard xhigh / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-16 | enrolled and legacy delivery, Send now, queue and Codex fixtures | done |
+| U3 | tricky: Preserve restart behavior and public privacy with durable receipts | restart, chat and public projections | Standard xhigh / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-16 | restart, receipt attribution, polling, chat and export fixtures | done |
 
 ## Log
+
+- 2026-12-07 — U2 and U3 accepted (band: self). Independent reruns passed 265 receipt, restart and follow-through tests, 414 adjacent viewer tests and 24 browser checks. The merged retry preserves upstream transport and separates trusted receipt data from public output.
+- 2026-12-07 — Choice: U2, accepted boundary: keep the upstream completion-settlement result and pass a separate signal to follow-through only for an accepted boundary, including its terminal reason.
+- 2026-12-07 — Choice: U2, dispatch: keep ambiguous attempted legacy continuations pinned until reconciled, withdraw definite no-effect continuations, and add an enrolled fixture for overlapping input.
+- 2026-12-07 — Choice: U3, restart: keep import reservations with the original owner, refresh context after settlement, and assert that an ambiguous legacy first submit stays pinned pending its receipt.
+- 2026-12-07 — Choice: U3, publication: carry pre-dispatch visibility into activity while a receipt is pending, and date settled private activity from dispatch so late activity retains its visibility.
+- 2026-12-07 — Choice: U2 and U3, test transports: reuse the machine fake for enrolled Send now, update its turn identity on accepted submits, and use a 404 for intentionally unsupported legacy and quota fakes. Added direct receipt/interruption probes and real HTTP privacy cases.
 
 - 2026-12-07 — U2 and U3 partial attempts stopped at their failed gates. A shared retry on GPT Standard xhigh owns both paths so receipt, restart and publication tests run against the same implementation. The partial commits remain available as `dc5f6a042` and `8e00e5a8b`.
 - 2026-12-07 — Choice: U2, acceptance: return an explicit accepted completion boundary signal and hold attempted durable continuations for receipt reconciliation.

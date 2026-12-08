@@ -395,6 +395,22 @@ test('real HTTP: Send now during ambiguous startup hides output and activity', a
   assert.match(JSON.stringify(view.chat), /Startup question/);
 });
 
+test('real HTTP: ambiguous startup activity stays private while Send now awaits its receipt', async (t) => {
+  const f = await liveLead(t);
+  await f.say('Startup question with a lost receipt');
+  const queued = (await f.read()).sessions[0].queue.find((item) => item.source === 'user');
+  f.context.machine.submitOk = false;
+  const submission = await f.api(`/threads/${f.id}/send-now`, { method: 'POST', body: { at: queued.at } });
+  assert.equal(submission.status, 202);
+  assert.equal(submission.body.sent, false);
+  const pending = (await f.read()).sessions[0].queue.find((item) => item.at === queued.at);
+  assert.equal(pending._lead_input.follow_show, 'input');
+  assert.ok(pending.submit_id);
+  assert.equal((await f.run('echo ambiguous-before-receipt')).status, 202);
+  const view = await f.views();
+  assert.doesNotMatch(view.text, /ambiguous-before-receipt/);
+});
+
 test('real HTTP: first public input at idle publishes activity', async (t) => {
   const f = await liveLead(t);
   await f.end();

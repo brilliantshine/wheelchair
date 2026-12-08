@@ -99,6 +99,12 @@ function noteVisibility(s, submittedAt) {
 function privateStep(s, step) {
   if (s.role !== 'lead') return false;
   if (s.turn_visibility === 'private' && !s.turn_ended) return true;
+  // An ambiguous Send now can produce activity before its receipt makes it back.
+  if (s.queue?.some((entry) => {
+    const receipt = entry._lead_input;
+    return receipt?.follow_show === 'input' && receipt.state !== 'no_effect'
+      && leadInput.hasUnresolvedEntryReceipt(entry) && step.started_at >= receipt.dispatched_at;
+  })) return true;
   return Boolean(s.private_spans?.some(span => step.started_at >= span.from && (!span.to || step.started_at <= span.to)));
 }
 function endTurn(s, at) {
@@ -1145,13 +1151,15 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       leadInput.recordTranscriptCoordinate(thread, next.submit_id, res.transcript_record);
     }
     let completionApplied = false;
+    let followEndAccepted = false;
     let completionReason = null;
     if (res.completion) {
       const matchesReceipt = Boolean(res.turn_id && res.completion.receipt_turn_id === res.turn_id);
       const applied = await event(hub, { ...res.completion, thread_id: thread.id }, new Date().toISOString(), {
         deliver: false, thread, skipDefer: matchesReceipt, skipFollowBoundary: matchesReceipt && res.turn_state === 'ended', receiptResult: true,
       });
-      completionApplied = applied?.accepted_turn_end === true;
+      completionApplied = applied?.deferred !== true;
+      followEndAccepted = applied?.accepted_turn_end === true;
       completionReason = applied?.follow_end_reason || null;
     }
     await leadInput.settleAcceptedEntry(hub, thread, target, next, {
@@ -1160,6 +1168,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       turnId: res.turn_id || next._lead_input.turn_id || null,
       turnState: res.turn_state || null,
       completionApplied,
+      followEndAccepted,
       completionReason,
       transcriptRecord: res.transcript_record || null,
       isRestartContext: Boolean(next.restart_context),

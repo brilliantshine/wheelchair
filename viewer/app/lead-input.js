@@ -556,6 +556,7 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
   turnId = null,
   turnState = null,
   completionApplied = false,
+  followEndAccepted = false,
   completionReason = null,
   transcriptRecord = null,
   isRestartContext = false,
@@ -629,10 +630,11 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
       show: entry._lead_input?.follow_show || 'chat',
     });
     const record = entry.follow_id && followThrough.find(thread, entry.follow_id);
-    if (record && record.lead === target.name && record.submit_id === submitId) {
+    if (entry._lead_input?.protocol === 'enrolled' && transcriptRecord
+        && record && record.lead === target.name && record.submit_id === submitId) {
       followThrough.confirm(hub, thread, record, 'receipt');
     }
-    if (turnState === 'ended' && completionApplied) {
+    if (turnState === 'ended' && followEndAccepted) {
       if (completionReason) followThrough.interrupt(thread, target, completionReason);
       else followThrough.boundary(hub, thread, target);
     }
@@ -663,7 +665,7 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
     clearCompletionHold(target, { turnId: resolvedTurnId, submitId });
   }
 
-  if (!alreadySent) require('./sessions.js').noteVisibility(target, at);
+  if (!alreadySent) require('./sessions.js').noteVisibility(target, entry._lead_input?.dispatched_at || at);
   return !alreadySent;
 }
 
@@ -844,10 +846,12 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
         recordTranscriptCoordinate(thread, entry.submit_id, lookup.transcript_record);
       }
       let completionApplied = false;
+      let followEndAccepted = false;
       let completionReason = null;
       if (lookup.completion && helpers.applyCompletion) {
         const applied = await helpers.applyCompletion(hub, thread, target, lookup.completion, lookup);
-        completionApplied = applied?.accepted_turn_end === true;
+        completionApplied = true;
+        followEndAccepted = applied?.accepted_turn_end === true;
         completionReason = applied?.follow_end_reason || null;
       }
       await settleAcceptedEntry(hub, thread, target, entry, {
@@ -856,6 +860,7 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
         turnId: lookup.turn_id || null,
         turnState: lookup.turn_state || null,
         completionApplied,
+        followEndAccepted,
         completionReason,
         transcriptRecord: lookup.transcript_record || null,
       });
@@ -897,10 +902,12 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
       }
       if (finalDisp === 'accepted') {
         let completionApplied = false;
+        let followEndAccepted = false;
         let completionReason = null;
         if (finalized.completion && helpers.applyCompletion) {
           const applied = await helpers.applyCompletion(hub, thread, target, finalized.completion, finalized);
-          completionApplied = applied?.accepted_turn_end === true;
+          completionApplied = true;
+          followEndAccepted = applied?.accepted_turn_end === true;
           completionReason = applied?.follow_end_reason || null;
         }
         await settleAcceptedEntry(hub, thread, target, entry, {
@@ -909,6 +916,7 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
           turnId: finalized.turn_id || null,
           turnState: finalized.turn_state || null,
           completionApplied,
+          followEndAccepted,
           completionReason,
           transcriptRecord: finalized.transcript_record || null,
         });
