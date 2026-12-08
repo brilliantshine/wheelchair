@@ -399,22 +399,50 @@ test('build result reaches lead and replacement privately and authorizes handoff
   await until(async () => (await f.read()).sent?.some(item => item.source === 'card' && item.text.endsWith(`[card ${approval.id}] start building`)));
   const builder = checked(await machinePost(f.context, '/machine/session', { calling_session: lead, action: 'start', role: 'sub-lead', cli: 'codex', attempt_id: 'private-build' }), 200, 'Private builder');
   assert.equal((await f.post(builder.session.name, { kind: 'result', task: 'build', outcome: 'done', summary: 'Private result fixture', commit: repo.head })).status, 202);
+  const saved = await f.read();
+  const note = saved.sessions.find(s => s.name === lead).queue.find(item => item.source === 'result').text;
+  const { classify } = require('../../machine/lib/steps');
+  const pub = require('../app/follow-through-publication');
+  const command = `echo wc-private-step-prefix ${note}`;
+  const truncated = classify('codex', 'shell', { command });
+  assert.doesNotMatch(truncated.label, /build-result-card/);
+  assert.equal(pub.privateResultStep(saved, truncated), true);
+  assert.equal(pub.privateResultStep(saved, classify('codex', 'shell', { command: 'echo [wc:from someone] ordinary public message' })), false);
+  let stepNo = 0;
+  const runStep = async (session) => checked(await event(f.context, f.id, session, 'step', { phase: 'start', step: { id: `private-result-${++stepNo}`, ...classify('codex', 'shell', { command }), started_at: new Date().toISOString() } }), 202, 'Activity');
+  const views = async (stage) => {
+    const outputs = [];
+    for (const url of ['/threads', '/threads?view=list', '/agents', `/threads/${f.id}/chat`, `/threads/${f.id}`]) {
+      const response = await api(f.context, url);
+      assert.equal(response.status, 200, `${stage}: ${url}`);
+      outputs.push(response.body);
+    }
+    outputs.push(await f.hub.state.pollingThread(f.id));
+    const text = JSON.stringify(outputs);
+    assert.doesNotMatch(text, /build-result-card|build_result_cards/, stage);
+    assert.ok(!text.includes(note), `${stage}: raw result notification`);
+    assert.doesNotMatch(text, /wc-private-step-prefix/, `${stage}: truncated notification in activity`);
+    return outputs[0].threads.find(item => item.id === f.id);
+  };
+  await runStep(lead);
+  const before = await views('queued');
   for (let i = 0; i < 4 && !f.submits(lead).some(text => text.includes('[build-result-card ')); i++) { await f.end(lead); await delay(50); }
   const delivered = await until(() => f.submits(lead).find(text => text.includes('[build-result-card ')));
   const id = /\[build-result-card ([^\]]+)\]/.exec(delivered)[1];
   assert.ok(delivered.includes(repo.head));
+  assert.ok(before.cards.some(card => card.id === id && card.kind === 'result'));
+  await runStep(lead);
+  await views('dispatched');
   f.context.machine.sessions.get(lead).running = false;
   const next = await until(async () => { await f.hub.pollDead(); const response = await api(f.context, `/threads/${f.id}/restart`, { method: 'POST', body: {} }); return response.status === 201 && response.body.name; });
   for (let i = 0; i < 4 && !f.submits(next).some(text => text.includes('[wc:context restart]')); i++) { await f.end(next); await delay(50); }
   const restart = await until(() => f.submits(next).find(text => text.includes('[wc:context restart]')));
   const recovered = JSON.parse(restart.split('\n')[1]).build_result_cards.find(item => item.id === id);
   assert.equal(recovered.commit, repo.head);
-  for (const url of [`/threads/${f.id}`, `/threads/${f.id}/chat`, '/threads', '/agents']) {
-    const response = await api(f.context, url);
-    assert.doesNotMatch(JSON.stringify(response.body), /build-result-card|build_result_cards/, url);
-  }
+  await runStep(next);
+  await views('restarted');
   const result = checked(await f.post(next, { kind: 'stub', title: 'Transfer build', summary: 'Transfer verified build', depends_on_parent: true, commits: [repo.first, repo.head], build_handoff: { approval: approval.id, result: recovered.id } }), 202, 'Private handoff');
   assert.ok(result.id);
-  const publicThread = await api(f.context, `/threads/${f.id}`);
-  assert.ok(JSON.stringify(publicThread.body).includes(id));
+  const publicThread = await views('handoff');
+  assert.ok(publicThread.cards.some(card => card.id === id && card.kind === 'result'));
 }));

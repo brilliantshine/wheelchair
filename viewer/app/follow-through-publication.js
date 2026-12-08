@@ -95,7 +95,21 @@ function internalEntry(entry) {
 
 // `internal` is set by the machine for bookkeeping and by the hub for a private turn's activity.
 function publicSteps(steps) {
-  return steps.filter((step) => !step.internal && !isFollowThroughTool(step.label) && !JSON.stringify(step).includes('[build-result-card '));
+  return steps.filter((step) => !step.internal && !isFollowThroughTool(step.label));
+}
+
+// A machine label may cut the marker off. Match only a prefix of an actual saved
+// result notification, while it is still queued or after it has been dispatched.
+function privateResultStep(thread, step) {
+  const entries = [...(thread.sent || []), ...Object.values(thread.queues || {}).flatMap((queue) => Array.isArray(queue) ? queue : [])];
+  const notes = entries.filter((entry) => entry?.source === 'result' && /^\[wc:from [^\]\r\n]+\] result \[build-result-card [^\]\r\n]+\]/.test(entry.text || '')).map((entry) => entry.text);
+  return [step.label, step.key].some((value) => {
+    if (typeof value !== 'string') return false;
+    const start = value.indexOf('[wc:from ');
+    if (start < 0) return false;
+    const fragment = value.slice(start).replace(/…$/, '');
+    return notes.some((note) => note.startsWith(fragment));
+  });
 }
 
 // A restart or import context carries private follow-through state inside its text. Publish only
@@ -150,5 +164,5 @@ function publicEntries(entries, thread) {
 
 module.exports = {
   PRIVATE_KEYS, FOLLOW_MARKER, FOLLOW_PROMPT, appendTrailer, inputShow, internalEntry, newToken, publicContext, publicEntries,
-  publicRecord, publicSteps, publicText, publicationKey, recordTrailer, redactTokens, transcriptEvidence, visibilityOf,
+  privateResultStep, publicRecord, publicSteps, publicText, publicationKey, recordTrailer, redactTokens, transcriptEvidence, visibilityOf,
 };
