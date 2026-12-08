@@ -917,7 +917,7 @@ test('hub restart after decision resumes activation, initialization and stop wit
   assert.equal((await f.saved()).lead_succession.length, 1);
 });
 
-for (const failure of ['none', 'failed', 'interrupted', 'limited', 'permission', 'deadline']) {
+for (const failure of ['none', 'failed', 'interrupted', 'limited', 'reset limit', 'permission', 'deadline']) {
   test(`initialization gate blocks keys and Send now and handles ${failure}`, async t => {
     const f = await fixture(t);
     const op = await preparing(f);
@@ -941,6 +941,8 @@ for (const failure of ['none', 'failed', 'interrupted', 'limited', 'permission',
         failed: { type: 'turn-failed', error: 'initialization failed' },
         interrupted: { interrupted: true },
         limited: { type: 'limit-hit', limited_until: expires() },
+        'reset limit': { reading: { account: op.account.id, provider: op.provider, at: new Date().toISOString(),
+          limited_until: new Date(0).toISOString() } },
       };
       await f.complete(op.candidate, effects[failure]);
     }

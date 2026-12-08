@@ -457,7 +457,8 @@ function applyInitializationEvent(thread, lead, payload, { appliedTurnEnd, recei
   const ownsTurn = submitId ? submitId === gate.submit_id && !(gate.turn_id != null && turnId != null && gate.turn_id !== turnId)
     : turnId != null && turnId === gate.turn_id;
   if (!ownsTurn) return;
-  if (payload.interrupted || payload.submission?.state === 'aborted' || payload.type === 'turn-failed' || payload.type === 'limit-hit') {
+  if (payload.interrupted || payload.quota_interrupted || payload.submission?.state === 'aborted'
+      || payload.type === 'turn-failed' || payload.type === 'limit-hit') {
     return recoverInitialization(lead, 'initialization did not complete');
   }
   if (!['turn-ended', 'turn_ended', 'turn ended'].includes(payload.type)) return;

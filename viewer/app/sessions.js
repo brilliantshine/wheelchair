@@ -2217,7 +2217,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   }
   succession.applyInitializationEvent(thread, target, payload, {
     appliedTurnEnd, receiptSubmitId,
-    held: !staleOrMismatchedLimit && (Date.parse(limit) > Date.now() || type === 'limit-hit'),
+    held: !staleOrMismatchedLimit && (Date.parse(limit) > Date.now() || type === 'limit-hit' || (appliedTurnEnd && appliedLimit)),
   });
   let compact = false;
   if (!effectiveStaleTurnEnd && turnEnded && target.live && target.ready && target.turn_ended && !held(target) && !succession.blocksDelivery(thread, target) && !target.finished && connectors.byProvider(target.provider)?.capabilities.runtimeCompact === true) {
