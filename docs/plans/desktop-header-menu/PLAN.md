@@ -221,3 +221,4 @@ npm --prefix viewer test -- test/protocol-rules.test.js
 - 2026-12-08 — Choice: T2, app-thread-header-menu.spec.js: covered short-window scroll, redraw while focused and §5 states.
 - 2026-12-08 — Choice: T2, validation: supplied scratch-only Git metadata for fixture startup.
 - 2026-12-08 — T2 accepted (band: self): Reviewed all §7 cases and confirmed Check Once Built row 1. Rerun on revised T1 passed 146/146 in Chromium and Firefox.
+- 2026-12-08 — Choice: T2, archived and stub assertions: compare each badge's right edge with the details' left edge to enforce the agreed ordering. The final commit added these assertions, and my narrow rerun passed all four cases across both browsers.
