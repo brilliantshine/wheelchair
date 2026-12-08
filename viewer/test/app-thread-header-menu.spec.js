@@ -471,6 +471,14 @@ for (const width of [900, 1280]) test(`wide menu floats in order without moving 
   // Right edge lines up with the header's content edge, as in the mockups.
   const inset = await page.locator('#head').evaluate(e => parseFloat(getComputedStyle(e).paddingRight));
   expect(Math.abs(head.x + head.width - inset - (box.x + box.width))).toBeLessThanOrEqual(1);
+  // The agreed mockups: 16px side insets at 900px, 24px at 1280px.
+  const side = width === 900 ? 16 : 24;
+  const [title, block, mockups] = await Promise.all(['#head h1', '#head .title-block', '#head .gallery-shortcut:visible'].map(s => page.locator(s).boundingBox()));
+  expect(title.x - head.x, 'title inset').toBeCloseTo(side, 0);
+  expect(head.x + head.width - (more.x + more.width), 'toggle inset').toBeCloseTo(side, 0);
+  expect(head.x + head.width - (box.x + box.width), 'menu inset').toBeCloseTo(side, 0);
+  expect(mockups.x - (block.x + block.width), 'row gap').toBeCloseTo(width === 900 ? 8 : 12, 0);
+  expect(more.x - (mockups.x + mockups.width), 'control gap').toBeCloseTo(width === 900 ? 6 : 8, 0);
   expect(await menu(page).evaluate(e => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.bottom - 10)); })).toBe(true);
   await toggle(page).click();
   await expect(menu(page)).toBeHidden();
