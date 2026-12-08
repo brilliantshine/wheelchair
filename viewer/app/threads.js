@@ -336,6 +336,11 @@ function buildRestartContext(thread, by, queued = []) {
       return { ...card, data };
     }),
     pinned: thread.pinned,
+    build_result_cards: thread.cards.filter((card) => {
+      const author = thread.sessions.find((session) => session.name === card.session);
+      const starter = thread.sessions.find((session) => session.name === author?.started_by);
+      return card.kind === 'result' && card.task === 'build' && card.outcome === 'done' && author?.role === 'sub-lead' && starter?.role === 'lead';
+    }).map((card) => ({ id: card.id, ...(card.commit ? { commit: card.commit } : {}), ...(card.commits ? { commits: card.commits } : {}) })),
     card_kinds: Object.fromEntries(thread.cards.map((card) => [card.id, card.kind])),
     ...(thread.context ? summary : {}),
     ...(tracked.follow_through ? { follow_through: tracked.follow_through } : {}),

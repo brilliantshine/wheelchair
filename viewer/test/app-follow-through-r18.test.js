@@ -385,3 +385,36 @@ test('Start building after old saved chat does not authorize an unbound stub', (
   checked(await api(f.context, `/threads/${f.id}/cards/${approval.id}/press`, { method: 'POST', body: { action: 'start-building' } }), 202, 'Press after old chat');
   checked(await f.post(lead, { kind: 'stub', title: 'Build', summary: 'Approved build', depends_on_parent: true }), 422, 'Unbound build after old chat refused');
 }));
+
+
+test('build result reaches lead and replacement privately and authorizes handoff', () => ancestryFixture(async (f, lead) => {
+  const repo = await f.repo('private');
+  const thread = structuredClone(await f.read());
+  Object.assign(thread, { project: repo.folder, worktree: repo.folder, branch: `wc/${f.id}`, default_branch: 'main' });
+  await f.hub.save(thread);
+  f.context.machine.status.version = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const approval = checked(await f.post(lead, { kind: 'approval', objections: [], ready: { ok: true, missing: [] } }), 202, 'Private approval');
+  checked(await api(f.context, `/threads/${f.id}/cards/${approval.id}/press`, { method: 'POST', body: { action: 'start-building' } }), 202, 'Private start');
+  await f.end(lead);
+  await until(async () => (await f.read()).sent?.some(item => item.source === 'card' && item.text.endsWith(`[card ${approval.id}] start building`)));
+  const builder = checked(await machinePost(f.context, '/machine/session', { calling_session: lead, action: 'start', role: 'sub-lead', cli: 'codex', attempt_id: 'private-build' }), 200, 'Private builder');
+  assert.equal((await f.post(builder.session.name, { kind: 'result', task: 'build', outcome: 'done', summary: 'Private result fixture', commit: repo.head })).status, 202);
+  for (let i = 0; i < 4 && !f.submits(lead).some(text => text.includes('[build-result-card ')); i++) { await f.end(lead); await delay(50); }
+  const delivered = await until(() => f.submits(lead).find(text => text.includes('[build-result-card ')));
+  const id = /\[build-result-card ([^\]]+)\]/.exec(delivered)[1];
+  assert.ok(delivered.includes(repo.head));
+  f.context.machine.sessions.get(lead).running = false;
+  const next = await until(async () => { await f.hub.pollDead(); const response = await api(f.context, `/threads/${f.id}/restart`, { method: 'POST', body: {} }); return response.status === 201 && response.body.name; });
+  for (let i = 0; i < 4 && !f.submits(next).some(text => text.includes('[wc:context restart]')); i++) { await f.end(next); await delay(50); }
+  const restart = await until(() => f.submits(next).find(text => text.includes('[wc:context restart]')));
+  const recovered = JSON.parse(restart.split('\n')[1]).build_result_cards.find(item => item.id === id);
+  assert.equal(recovered.commit, repo.head);
+  for (const url of [`/threads/${f.id}`, `/threads/${f.id}/chat`, '/threads', '/agents']) {
+    const response = await api(f.context, url);
+    assert.doesNotMatch(JSON.stringify(response.body), /build-result-card|build_result_cards/, url);
+  }
+  const result = checked(await f.post(next, { kind: 'stub', title: 'Transfer build', summary: 'Transfer verified build', depends_on_parent: true, commits: [repo.first, repo.head], build_handoff: { approval: approval.id, result: recovered.id } }), 202, 'Private handoff');
+  assert.ok(result.id);
+  const publicThread = await api(f.context, `/threads/${f.id}`);
+  assert.ok(JSON.stringify(publicThread.body).includes(id));
+}));
