@@ -777,20 +777,36 @@ test('R16 Done row presses bind one child to the current card and exact row over
   const lead = made.sessions[0].name;
   const thread = structuredClone(await f.read());
   thread.cards.push({ id: 'done-row', kind: 'done', title: 'Done', can_do: ['First', 'Second'], left_as_is: ['Offline mode', 'Later'], created_at: new Date().toISOString() });
+  thread.cards.push({ id: 'newer-done', kind: 'done', title: 'Newer', can_do: ['New'], left_as_is: [], created_at: new Date().toISOString() });
   await f.hub.save(thread);
   const press = value => api(f.context, `/threads/${f.id}/cards/done-row/press`, { method: 'POST', body: { action: 'start-thread', value } });
   const stub = { kind: 'stub', title: 'Offline', summary: 'Follow up Offline mode', depends_on_parent: true, done_row: { card: 'done-row', text: 'Offline mode' } };
   assert.equal((await press('Bad row')).status, 400);
   assert.equal((await f.post(lead, stub)).status, 422);
+  assert.equal((await f.post(lead, { ...stub, title: 'Offline mode', done_row: undefined })).status, 422);
   assert.equal((await press('Offline mode')).status, 202);
+  assert.ok((await f.read())._done_row_presses.length);
+  for (const route of ['/threads', '/threads?view=list', `/threads/${f.id}/chat`]) {
+    const response = await api(f.context, route);
+    assert.equal(response.status, 200);
+    assert.ok(!JSON.stringify(response.body).includes('_done_row_presses'));
+  }
+  assert.equal(Object.hasOwn(await f.hub.state.pollingThread(f.id), '_done_row_presses'), false);
   assert.equal((await f.post(lead, { ...stub, done_row: { card: 'wrong', text: 'Offline mode' } })).status, 422);
   assert.equal((await f.post(lead, { ...stub, summary: 'Different text' })).status, 422);
   assert.equal((await f.post(lead, { ...stub, adds_to: '0123456789ab' })).status, 422);
   assert.equal((await f.post(lead, stub)).status, 202);
   assert.equal((await f.post(lead, stub)).status, 422);
   assert.equal((await press('Second')).status, 202);
-  assert.equal((await f.post(lead, { ...stub, summary: 'Second', done_row: { card: 'done-row', text: 'Second' } })).status, 202);
-  assert.equal((await f.hub.state.allThreads()).filter(t => t.parent === f.id).length, 2);
+  assert.equal((await f.post(lead, { ...stub, title: 'Second', summary: 'Second', done_row: undefined })).status, 202);
+  assert.equal((await press('First')).status, 202);
+  const legacy = structuredClone(await f.read());
+  legacy._done_row_presses = legacy._done_row_presses.filter(p => p.text !== 'First');
+  await f.hub.save(legacy);
+  const oldStub = { kind: 'stub', title: 'First', summary: 'Follow up First', depends_on_parent: true };
+  assert.equal((await f.post(lead, oldStub)).status, 202);
+  assert.equal((await f.post(lead, oldStub)).status, 422);
+  assert.equal((await f.hub.state.allThreads()).filter(t => t.parent === f.id).length, 3);
 }));
 
 test('R16 unlinked approval cannot settle a regular chat plan over HTTP', () => live(async f => {
@@ -830,6 +846,7 @@ test('R16 locked Deferred handoff discovers committed plan cold and cached over 
       const value = { kind: 'stub', title: 'Harden', summary: `Two-part follow-up for plan total. docs/plans/total/PLAN.md wc/${f.id} Harden total`, depends_on_parent: true };
       assert.equal((await f.post(lead, { ...value, summary: value.summary.replace('Harden total', 'other') })).status, 422);
       assert.equal((await f.post(lead, value)).status, 202);
+      if (!cached) assert.equal((await f.read()).slug, undefined);
       assert.equal((await f.post(lead, value)).status, 422);
       assert.equal((await f.hub.state.allThreads()).filter(t => t.parent === f.id).length, 1);
     });

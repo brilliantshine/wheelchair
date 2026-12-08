@@ -1021,9 +1021,9 @@ async function press(hub, id, cardId, input, by) {
     if (!input.value) throw appError(400, 'a typed answer needs text');
   }
   if (input.action === 'start-thread') {
-    if (by || card.kind !== 'done' || require('./cards.js').currentDone(thread)?.id !== card.id
+    if (by || card.kind !== 'done' || card.replaced
       || typeof input.value !== 'string' || ![...(card.can_do || []), ...(card.left_as_is || [])].includes(input.value)) {
-      throw appError(400, 'start thread requires a row on the current done card');
+      throw appError(400, 'start thread requires a row on a visible done card');
     }
   }
   const lead = requireLiveLead(thread, [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live));
