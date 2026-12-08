@@ -106,6 +106,15 @@ function reserve(thread, target, entry, { retrying = false, midTurn = false } = 
   return record;
 }
 
+// Legacy chat approvals and current offer replies are both non-authorizing.
+const chatOfferReply = (record) => record.kind === 'chat' && Boolean(record.answers || record.offer_candidates?.length || ['chat', 'refused'].includes(record.consent?.via));
+function chatOfferInstruction(record) {
+  const candidates = record.offer_candidates?.length ? record.offer_candidates : [record.answers || record.consent?.card].filter(Boolean);
+  return candidates.length === 1
+    ? `this chat reply cannot authorize the offer on card ${candidates[0]}; direct the user to that card and make no change under this reply`
+    : 'this chat reply cannot authorize an offer; ask which offer the user means and make no change under this reply';
+}
+
 // The text to submit, with its trusted trailer: the receipt for a tracked input, and for a
 // continuation the visibility of what it continues. The thread is saved before dispatch.
 function publication(thread, target, entry, { midTurn = false } = {}) {
@@ -122,7 +131,7 @@ function publish(thread, target, entry, record, text, { show = publication(threa
     show,
     ref: entry.submit_id,
     // Required here, not at the top: that module requires this one.
-    ...(record ? { body: `id: ${record.id}\nproof: ${record.proof}\n${record.kind === 'chat' && (record.answers || record.offer_candidates?.length || ['chat', 'refused'].includes(record.consent?.via)) ? `This chat reply cannot authorize an offer. ${record.offer_candidates?.length > 1 ? 'Ask which offer the user means.' : `Direct them to card ${record.answers || record.offer_candidates?.[0] || record.consent?.card}.`}` : ''}\n${POLICY}\n${require('./follow-through-consent.js').CONSENT_POLICY}` } : {}),
+    ...(record ? { body: `id: ${record.id}\nproof: ${record.proof}\n${chatOfferReply(record) ? chatOfferInstruction(record) : ''}\n${POLICY}\n${require('./follow-through-consent.js').CONSENT_POLICY}` } : {}),
   });
 }
 
@@ -495,7 +504,7 @@ function busy(thread) {
       && ((lead.follow_check_at && unproven(record)) || (open(record) && (record.claim || (record.budget > 0 && !waiting(thread, record)))))));
 }
 
-module.exports = {
+module.exports = { chatOfferReply, chatOfferInstruction,
   CONTEXT, SOURCE, actionable, addWait, assertCurrentReceipt, boundary, busy, check, claim, confirm, continuation, delivered,
   dispose, drop, eligible, find, firstLast, firstRecord, firstState, interrupt, mayDispatch, needsCheck, prepare, publication, publish,
   records, reserve, restartContext, settle, settleOutgoing, strip, transfer, unsentFirst, verifyReceipt, waitActive, wake,

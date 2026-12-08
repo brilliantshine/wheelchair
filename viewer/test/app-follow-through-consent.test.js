@@ -263,12 +263,12 @@ test('affirmative and referential replies are tied to the open offer', () => run
     consent.associate(from, from.sessions[1], entry);
     return entry.follow?.answers;
   };
-  for (const text of ['yes', 'Yes, please fix it.', 'go ahead!', "let's do it", 'Fix it', 'Please fix.', 'fix', 'change please', '[wc:assistant] ok do it', 'Yes, please fix the total you just asked me about', 'Please fix what you just asked about', 'Maybe fix it?', 'yes fix the total', 'yes, rename the page too']) assert.equal(tied(text), card.id, text);
-  for (const text of ['Fix avatar cropping when uploading', 'Fix the total', 'fix the header', 'change the sidebar font', 'why?', 'no', 'what would it change']) assert.equal(tied(text), undefined, text);
+  for (const text of ['yes', 'Yes, please fix it.', 'go ahead!', "let's do it", 'Fix it', 'Please fix.', 'fix', 'change please', '[wc:assistant] ok do it', 'Yes, please fix the total you just asked me about', 'Please fix what you just asked about', 'Maybe fix it?', 'yes fix the total', 'yes, rename the page too', 'Please go ahead and fix.', 'what would it change', 'Accept your offer', 'Use that card']) assert.equal(tied(text), card.id, text);
+  for (const text of ['Fix avatar cropping when uploading', 'Fix the total', 'fix the header', 'change the sidebar font', 'why?', 'no', 'Add avatar resizing so it works on Android', 'Could you add avatar resizing so it works on Android']) assert.equal(tied(text), undefined, text);
   assert.equal(tied('yes', 'card'), undefined);
   const closed = structuredClone(thread);
   closed.cards.find((item) => item.id === card.id).answered = true;
-  assert.equal(tied('yes', 'user', closed), undefined);
+  assert.equal(tied('yes', 'user', closed), card.id);
 }));
 
 test('R8 exact offered option replies bind without subject overlap', () => run([record('r1')], async (f) => {
@@ -470,9 +470,21 @@ test('C2: multiple offers keep exact chat references and card decisions separate
   const refusal = await act(ambiguous);
   assert.equal(refusal.status, 422);
   assert.match(refusal.body.detail, /which offer/);
+  await f.say('Yes, please fix the total from the first card');
+  const first = await f.deliver(lead, 'Yes, please fix the total from the first card');
+  const firstRefusal = await act(first);
+  assert.equal(firstRefusal.status, 422);
+  assert.match(firstRefusal.body.detail, /ask which/);
+  const delivered = f.submits(lead).find((item) => item.includes('Yes, please fix the total from the first card'));
+  assert.match(delivered, /ask which offer/);
+  assert.ok(!delivered.includes(asked) && !delivered.includes(second));
+  const publicChat = await api(f.context, `/threads/${f.id}/chat`);
+  assert.ok(!JSON.stringify(publicChat.body).includes('offer_candidates'));
   await f.say(`Please proceed with card ${asked}`);
   const specific = await f.deliver(lead, `Please proceed with card ${asked}`);
-  assert.equal((await act(specific)).status, 422);
+  const exactRefusal = await act(specific);
+  assert.equal(exactRefusal.status, 422);
+  assert.match(exactRefusal.body.detail, new RegExp(asked));
   assert.deepEqual(followThrough.find(await f.read(), specific.id).offer_candidates, [asked]);
   assert.equal((await api(f.context, `/threads/${f.id}/cards/${asked}/press`, { method: 'POST', body: { action: 'picked', value: 'Fix it' } })).status, 202);
   const pressed = await f.deliver(lead, 'picked: Fix it');
@@ -487,10 +499,54 @@ test('C2: multiple offers keep exact chat references and card decisions separate
 
 test('a distinct request proceeds while an offer waits', () => live(async (f) => {
   const { lead, asked, act } = await offered(f);
-  await f.say('Please rename the page');
-  const other = await f.deliver(lead, 'Please rename the page');
+  await f.say('Add avatar resizing so it works on Android');
+  const other = await f.deliver(lead, 'Add avatar resizing so it works on Android');
   assert.equal((await act(other)).status, 202);
   assert.equal((await f.read()).cards.find((card) => card.id === asked).answered, false);
+}));
+
+test('C2: a referential question can be answered while the offer stays open', () => live(async (f) => {
+  const { lead, asked, act } = await offered(f);
+  await f.say('What would it change?');
+  const questionReceipt = await f.deliver(lead, 'What would it change?');
+  assert.equal(followThrough.find(await f.read(), questionReceipt.id).answers, asked);
+  assert.equal((await act(questionReceipt)).status, 422);
+  assert.equal((await f.post(lead, { kind: 'disposition', id: questionReceipt.id, proof: questionReceipt.proof, outcome: 'answered', reply: 'It would change the total.' })).status, 202);
+  const thread = await f.read();
+  assert.equal(thread.cards.find((card) => card.id === asked).answered, false);
+  assert.equal(followThrough.find(thread, questionReceipt.id).workflow, undefined);
+}));
+
+test('C2: closed offer provenance survives replacement and later chat', () => live(async (f) => {
+  const { lead, asked, press } = await offered(f);
+  // Queue while the old lead is busy, then close the offer before delivery.
+  await f.say('Please go ahead and fix.');
+  assert.equal((await press('Leave it')).status, 202);
+  const before = await f.read();
+  const queued = before.sessions.find((session) => session.name === lead).queue.find((entry) => entry.text === 'Please go ahead and fix.');
+  assert.deepEqual(queued.follow.offer_candidates, [asked]);
+  f.context.machine.sessions.get(lead).running = false;
+  await f.hub.init();
+  try {
+    await f.hub.pollDead();
+    const next = (await api(f.context, `/threads/${f.id}/restart`, { method: 'POST', body: {} })).body.name;
+    const early = await f.deliver(next, 'Please go ahead and fix.');
+    const act = (receipt) => f.post(next, { kind: 'disposition', ...receipt, outcome: 'working', action: 'fix' });
+    const refused = await act(early);
+    assert.equal(refused.status, 422);
+    assert.match(refused.body.detail, new RegExp(asked));
+    await f.say('Please fix.');
+    const later = await f.deliver(next, 'Please fix.');
+    assert.equal((await act(later)).status, 422);
+    await f.say('Please do that');
+    const referential = await f.deliver(next, 'Please do that');
+    assert.equal((await act(referential)).status, 422);
+    const state = await f.read();
+    for (const receipt of [early, later, referential]) {
+      assert.equal(followThrough.find(state, receipt.id).workflow, undefined);
+      assert.deepEqual(followThrough.find(state, receipt.id).offer_candidates, [asked]);
+    }
+  } finally { await f.hub.close(); }
 }));
 
 test('C3: a settled saved idea is history, and a correction queued during restart goes first', () => live(async (f) => {
