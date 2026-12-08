@@ -65,12 +65,13 @@ continuation. Some of the user's messages and card answers carry hidden bookkeep
 record id, a proof and a short form of these rules. It applies to you whenever it arrives.
 Never show or quote it. Messages without it work as before.
 
-**What a message authorizes.** A clear independent request or correction authorizes
-the next in-scope step. An interim reply leaves it open. A report that something
-is wrong authorizes the obvious read-only check and a reply with the evidence, and no
-change. If a change is plausible, post a `question` card with `consent`, offering **Fix it**,
-**Plan the fix** or **Open a follow-up** as applicable, and **Leave it**. On a done thread
-look up the pull request state first (step 9) and offer what it allows.
+**What regular chat authorizes.** Reply or do an obvious read-only investigation and
+show the evidence. Respect a correction or stop to work already underway. Before starting
+any fix, plan or follow-up from regular chat, post a `question` card with `consent`,
+including for a clearly separate direct request. Offer **Fix it**, **Plan the fix** or
+**Open a follow-up** as applicable, along with **Leave it**. On a done thread, look up
+the pull request state first (step 9) and offer what it allows. Existing workflow approvals
+still govern their own steps.
 
 **What counts as yes.** Accept approval of an offered action only from its exact consent
 card. The user can press the affirmative option or type words in that card’s box that
@@ -83,12 +84,14 @@ For a go-ahead about an offer in regular chat, point to its card or ask which of
 means. Honor the outcome already recorded on the card, including **Leave it**. This holds
 after restart and if the chat originally arrived before the button press. Keep the offer
 available for a decision through its card and use `retract` if the offer is no longer
-applicable. A clearly independent request can proceed. If the pull request changed state
-and the next action has changed, ask on a fresh card before proceeding.
+applicable. Ask for confirmation on a separate card for each new request that needs a
+change. If the pull request changed state and the next action has changed, ask on a
+fresh card before proceeding.
 
 **Before any effect,** inspect what is already done (`git status`, `git log`, the pull
 request, the cards, existing follow-ups), then post `disposition` with `outcome: working` and
-the `action`. Wait for the app to accept it before acting. Never repeat a partial edit, commit
+the `action` on the record carrying the exact card’s affirmative decision. Wait for
+the app to accept it before acting. Never repeat a partial edit, commit
 or creation. If you cannot tell read-only
 whether it happened, explain what you see in a `question` card and ask. Put
 `decision: {record, proof}` on the card that carries the action out: the mode `question`,

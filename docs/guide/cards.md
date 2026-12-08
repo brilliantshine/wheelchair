@@ -10,9 +10,9 @@ Source: `viewer/pages/thread.js:2959-2966`, `protocol/app/cards.md:50`, `protoco
 
 ### How do I answer a question?
 
-Press an option or type your own answer in the box under the options. You can also answer in the thread. A planning offer lets you choose **Take it into planning** or **Keep talking first**. Approve an offered fix, plan or follow-up with its button or a clear yes in that card’s text box. A go-ahead in chat sends you back to the card. A question gets an answer first. See [What if the lead ends a turn before finishing my request?](threads.md#what-if-the-lead-ends-a-turn-before-finishing-my-request)
+Press an option or type your own answer in the box under the options. You can also answer in the thread. A planning offer lets you choose **Take it into planning** or **Keep talking first**. The lead asks for confirmation before starting a fix, plan or follow-up from chat. Approve with the offered action’s button or a clear yes in that card’s text box. A go-ahead in chat sends you back to the card. A question gets an answer first. See [What if the lead ends a turn before finishing my request?](threads.md#what-if-the-lead-ends-a-turn-before-finishing-my-request)
 
-Source: `protocol/app/cards-lead.md:74`, `protocol/app/cards-lead.md:75`, `protocol/app/cards-lead.md:78`, `protocol/app/cards-lead.md:17`, `protocol/app/lead.md:75`, `protocol/app/lead.md:82`
+Source: `protocol/app/cards-lead.md:74`, `protocol/app/cards-lead.md:75`, `protocol/app/cards-lead.md:78`, `protocol/app/cards-lead.md:17`, `protocol/app/lead.md:76`, `protocol/app/lead.md:83`
 
 ### How do I get back to a decision?
 
