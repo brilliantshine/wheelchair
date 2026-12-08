@@ -22,7 +22,6 @@
 .head-actions .verify-select:disabled { cursor: default; opacity: .6; }
 .verify-select option { color: var(--ink); background: var(--panel); }
 .verify-error { flex-basis: 100%; font-size: 12px; color: var(--bad-text); overflow-wrap: anywhere; }
-.verify-menu-group { display: contents; }
 #error { margin: 12px 24px 0; }
 
 #stub-open { margin: 12px 24px 0; }
@@ -257,8 +256,71 @@ iframe.diagram { display: block; width: 100%; height: 340px; border: 0; backgrou
 .file-dl:hover { text-decoration: underline; }
 .files-panel h3 { font-size: 14px; font-weight: 600; margin-bottom: 7px; }
 
-/* The header's phone controls, the menu's own labels and the Files sheet are for narrow screens. */
-@media (min-width: 900px) { .files-sheet, .head-phone-controls, .menu-only { display: none !important; } }
+/* ---- the header's action menu, at every width ---- */
+.menu-dot.amber { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--warn); box-shadow: 0 0 0 2px var(--bg); }
+
+/* The actions float under the menu button, so opening them never moves the chat. */
+.head-actions { display: none; }
+.head-actions.menu-open { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 0;
+  position: absolute; top: calc(100% + 4px); right: 12px; z-index: 20; width: min(300px, calc(100vw - 24px));
+  max-height: calc(100dvh - var(--nav-h) - var(--head-h, 0px) - 24px); overflow-x: hidden; overflow-y: auto;
+  padding: 6px; background: var(--panel); border: 1px solid var(--line-2); border-radius: 10px; box-shadow: 0 12px 32px #0009; }
+.head-actions.menu-open > * { flex: 0 0 100%; min-width: 0; }
+.head-actions.menu-open > .btn, .head-actions.menu-open > button { min-height: 44px; justify-content: flex-start;
+  padding: 10px; border: 0; border-radius: 0; font-size: 13px; color: var(--ink); }
+.head-actions.menu-open > button.danger { color: var(--bad-text); }
+.head-actions.menu-open > .menu-sep { border-top: 1px solid var(--line); }
+.head-actions.menu-open > .menu-link::after { content: '\2197'; content: '\2197' / ''; }
+.head-actions.menu-open .verify-menu-group { display: block; padding: 10px; }
+.verify-menu-group label { margin-bottom: 5px; font-size: 11px; }
+.head-actions.menu-open .verify-select { width: 100%; min-height: 44px; field-sizing: fixed; font-size: 13px; }
+.menu-helper, .export-menu-reason { font-size: 11px; color: var(--dim); overflow-wrap: anywhere; }
+.menu-helper { margin-top: 5px; }
+.head-actions.menu-open .export-action { flex-direction: column; align-items: stretch; gap: 0; }
+.head-actions.menu-open .export-action > button { min-height: 44px; }
+.head-actions.menu-open .export-action:not(.asking) > button { justify-content: flex-start; padding: 10px; border: 0;
+  font-size: 13px; color: var(--ink); }
+.export-menu-reason { padding: 0 10px 10px; }
+.head-actions.menu-open .export-action.asking { flex-direction: row; align-items: center; gap: 6px; padding: 10px; }
+.export-action.asking > span { flex-basis: 100%; font-size: 12px; }
+.archive-title { padding: 10px 10px 4px; font-size: 13px; color: var(--bad-text); }
+.head-actions.menu-open > .confirm-note { padding: 0 10px; color: var(--ink-2); }
+.head-actions.menu-open > .archive-go, .head-actions.menu-open > .archive-no { flex: 0 0 auto;
+  margin: 9px 0 4px 10px; padding: 5px 11px; justify-content: center; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
+.head-actions.menu-open > .archive-no { margin-left: 5px; color: var(--ink-2); }
+.head-actions.menu-open > .archive-go { border-color: var(--bad); }
+.head-actions.menu-open > .verify-error { padding: 8px 10px; }
+/* The amber picker keeps a neutral fill under its label. */
+.head-actions.menu-open .verify-select.amber { background: var(--bg); border-color: var(--warn-line); color: var(--warn); }
+.verify-menu-group > .verify-error { display: block; margin-top: 6px; padding: 0; }
+
+/* ---- wide header: one row. Mockups, the actions menu and the asides chip beside two one-line rows. ---- */
+@media (min-width: 900px) {
+  /* The Files button and sheet are for narrow screens. */
+  .files-sheet, .head-phone-controls #files-toggle { display: none !important; }
+  .head-phone-controls { flex: none; display: flex; align-items: center; gap: 8px; }
+  .thread-head.compact { flex-wrap: nowrap; }
+  .thread-head.compact .title-block { flex: 1 1 0; }
+  .thread-head.compact .thread-title-line { flex-wrap: nowrap; }
+  .thread-head.compact h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The padding keeps a chip's focus ring inside the scrolling line. */
+  .thread-sub-line { display: flex; align-items: center; gap: 8px; min-width: 0; margin: -2px; padding: 2px;
+    overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+  .thread-sub-line > * { flex: none; }
+  .thread-sub-line > .lead-chip { max-width: none; }
+  .thread-sub-line > .meta { overflow-wrap: normal; }
+  .thread-head.compact .head-phone-controls .btn { position: relative; min-height: 32px; white-space: nowrap; }
+  .thread-head.compact .head-phone-controls .head-menu-toggle { min-width: 36px; padding: 0; color: var(--ink); }
+  .head-phone-controls .head-menu-toggle[aria-expanded="true"] { background: var(--panel-2); border-color: var(--line-2); }
+  .thread-head > .aside-chip-wrap { flex: none; }
+  .head-actions.menu-open { right: 24px; width: min(300px, calc(100% - 24px)); }
+  .head-actions.menu-open > .menu-sep:first-child { border-top: 0; }
+  .head-actions.menu-open .thread-group-control { display: block; padding: 10px; }
+  .head-actions.menu-open .thread-group-control label { display: block; margin: 0 0 5px; font-size: 11px; }
+  .head-actions.menu-open .thread-group-control select { width: 100%; max-width: none; min-height: 44px; font-size: 13px; }
+  .head-actions.menu-open .group-error { display: block; margin-top: 6px; overflow-wrap: anywhere; }
+}
 
 @media (max-width: 899px) {
   .thread-head:has(.thread-group-control) { flex-wrap: wrap; }
@@ -283,41 +345,6 @@ iframe.diagram { display: block; width: 100%; height: 340px; border: 0; backgrou
   .head-phone-controls #files-toggle { padding: 5px 8px; }
   .head-phone-controls .head-menu-toggle { min-width: 44px; padding: 0; font-size: 22px; line-height: 1; color: var(--ink); }
   .head-phone-controls .head-menu-toggle[aria-expanded="true"] { background: var(--panel-2); border-color: var(--line-2); }
-  .menu-dot.amber { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%;
-    background: var(--warn); box-shadow: 0 0 0 2px var(--bg); }
-
-  /* The actions float under the menu button, so opening them never moves the chat. */
-  .head-actions { display: none; }
-  .head-actions.menu-open { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 0;
-    position: absolute; top: calc(100% + 4px); right: 12px; z-index: 20; width: min(300px, calc(100vw - 24px));
-    max-height: calc(100dvh - var(--nav-h) - var(--head-h, 0px) - 24px); overflow-x: hidden; overflow-y: auto;
-    padding: 6px; background: var(--panel); border: 1px solid var(--line-2); border-radius: 10px; box-shadow: 0 12px 32px #0009; }
-  .head-actions.menu-open > * { flex: 0 0 100%; min-width: 0; }
-  .head-actions.menu-open > .btn, .head-actions.menu-open > button { min-height: 44px; justify-content: flex-start;
-    padding: 10px; border: 0; border-radius: 0; font-size: 13px; color: var(--ink); }
-  .head-actions.menu-open > button.danger { color: var(--bad-text); }
-  .head-actions.menu-open > .menu-sep { border-top: 1px solid var(--line); }
-  .head-actions.menu-open > .menu-link::after { content: '\2197'; content: '\2197' / ''; }
-  .head-actions.menu-open .verify-menu-group { display: block; padding: 10px; }
-  .verify-menu-group label { margin-bottom: 5px; font-size: 11px; }
-  .head-actions.menu-open .verify-select { width: 100%; min-height: 44px; field-sizing: fixed; font-size: 13px; }
-  .menu-helper, .export-menu-reason { font-size: 11px; color: var(--dim); overflow-wrap: anywhere; }
-  .menu-helper { margin-top: 5px; }
-  .head-actions.menu-open .export-action { flex-direction: column; align-items: stretch; gap: 0; }
-  .head-actions.menu-open .export-action > button { min-height: 44px; }
-  .head-actions.menu-open .export-action:not(.asking) > button { justify-content: flex-start; padding: 10px; border: 0;
-    font-size: 13px; color: var(--ink); }
-  .export-menu-reason { padding: 0 10px 10px; }
-  .head-actions.menu-open .export-action.asking { flex-direction: row; align-items: center; gap: 6px; padding: 10px; }
-  .export-action.asking > span { flex-basis: 100%; font-size: 12px; }
-  .archive-title { padding: 10px 10px 4px; font-size: 13px; color: var(--bad-text); }
-  .head-actions.menu-open > .confirm-note { padding: 0 10px; color: var(--ink-2); }
-  .head-actions.menu-open > .archive-go, .head-actions.menu-open > .archive-no { flex: 0 0 auto;
-    margin: 9px 0 4px 10px; padding: 5px 11px; justify-content: center; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
-  .head-actions.menu-open > .archive-no { margin-left: 5px; color: var(--ink-2); }
-  .head-actions.menu-open > .archive-go { border-color: var(--bad); }
-  .head-actions.menu-open > .verify-error { padding: 8px 10px; }
-
   /* Files: a sheet over the chat, above the assistant button and below its pop-up and asides. */
   .files-sheet:not([hidden]) { position: fixed; inset: 0; z-index: 42; }
   .files-sheet-backdrop { position: fixed; inset: 0; background: #0008; overscroll-behavior: contain; }
@@ -362,19 +389,14 @@ iframe.diagram { display: block; width: 100%; height: 340px; border: 0; backgrou
   #composer #send { width: 44px; height: 44px; min-height: 44px; border-radius: 10px; }
   .card .approval-note { margin-left: 0; }
   .card-done .done-body { padding-left: 0; }
-  /* Phone menu: the amber picker keeps a neutral fill under its label. */
-  .head-actions.menu-open .verify-select.amber { background: var(--bg); border-color: var(--warn-line); color: var(--warn); }
   /* Compact spacing: the title line wraps its chips and PR link onto short rows within 90px. */
   .thread-head { padding: 6px 10px; gap: 6px; }
   .thread-title-line { flex-wrap: wrap; gap: 2px 5px; }
   .thread-title-line > .lead-chip, .thread-title-line > .badge, .thread-title-line > .btn { padding: 1px 5px; font-size: 11px; line-height: 1.25; }
   .thread-head .meta { margin-top: 2px; line-height: 1.25; }
-  /* A failed archive scrolls its reason into view, clear of the sticky header. */
-  #error { scroll-margin-top: calc(var(--nav-h) + var(--head-h, 0px) + 12px); }
-  .verify-menu-group > .verify-error { display: block; margin-top: 6px; padding: 0; }
 }
-/* The verification error sits in the picker's group; on a wide screen it still takes the last row. */
-.verify-menu-group > .verify-error { order: 1; }
+/* A failed archive or export scrolls its reason into view, clear of the sticky header. */
+#error { scroll-margin-top: calc(var(--nav-h) + var(--head-h, 0px) + 12px); }
 
 /* The lead waiting line: one line above the pinned cards. */
 .lead-wait { width: 100%; max-width: 820px; margin: 0 auto 10px; font-size: 13px; color: var(--warn); }
