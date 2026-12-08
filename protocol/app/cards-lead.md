@@ -526,8 +526,10 @@ without it is posted as usual and is not evidence of that action. The card is re
 proof is not current (409), the action does not match (422) or the follow-up already has its
 stub (409). A `question` cannot carry both `consent` and `decision`.
 
-A `working` disposition with an `action` is refused (422) for a regular-chat reply about
-an offer. Use the exact notification the app relayed from the card’s affirmative choice.
+A `working` disposition with an `action` requires the exact notification the app relayed
+from an affirmative consent-card choice. Post a consent card before starting a fix, plan
+or follow-up from regular chat, including a separate direct request. The hub checks the
+same approval when accepting a card that carries out the decision.
 
 Refusals: `delivery is not confirmed yet` (409; send the record's `proof`, and keep the
 request); a stale lead (409); an already settled record (409); an `action` the user's

@@ -17,7 +17,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Can I resize the sidebars on desktop?](threads.md#can-i-resize-the-sidebars-on-desktop)
 - [What files does a planned feature leave behind?](threads.md#what-files-does-a-planned-feature-leave-behind)
 - [What if the lead stops or I am finished with a thread?](threads.md#what-if-the-lead-stops-or-i-am-finished-with-a-thread) Covers package Archive checks and delivery holds after a restart, a lost reply, or a confirmed stop.
-- [What if the lead ends a turn before finishing my request?](threads.md#what-if-the-lead-ends-a-turn-before-finishing-my-request) Covers the one follow-up chance and how to approve an offered fix.
+- [What if the lead ends a turn before finishing my request?](threads.md#what-if-the-lead-ends-a-turn-before-finishing-my-request) Covers the one follow-up chance and when chat requests need card approval.
 - [How does Wheelchair finish and recover Codex turns?](threads.md#how-does-wheelchair-finish-and-recover-codex-turns) Covers Stop notifications, ordinary usage-limit recovery, and waiting messages.
 
 ## Plan modes
