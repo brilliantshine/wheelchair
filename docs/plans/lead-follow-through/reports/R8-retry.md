@@ -40,9 +40,9 @@ not ok 2 - R8 C2 elliptical action cannot start a fix after Leave it wins
   failureType: 'testCodeFailure'
   error: |-
     Expected values to be strictly equal:
-    
+
     202 !== 422
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected: 422

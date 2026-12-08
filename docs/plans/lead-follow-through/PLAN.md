@@ -846,10 +846,15 @@ Intent review reported no findings.
 | U2 | tricky: Connect follow-through to durable lead delivery | hub receipt acceptance, dispatch and accepted turn boundaries | Standard xhigh / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-16 | enrolled and legacy delivery, Send now, queue and Codex fixtures | done |
 | U3 | tricky: Preserve restart behavior and public privacy with durable receipts | restart, chat and public projections | Standard xhigh / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-16 | restart, receipt attribution, polling, chat and export fixtures | done |
 
-| R8 | Bind consent by reply shape and require decision-specific plan entry evidence | consent and workflow detection, dedicated fixtures | Standard xhigh / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-19 | consent, hub and protocol regression suites | in_progress |
+| R8 | Bind consent by reply shape and require decision-specific plan entry evidence | consent and workflow detection, dedicated fixtures | Standard xhigh / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-19 | consent, hub and protocol regression suites | done |
 | R9 | Keep enrolled private refill activity private while the receipt is pending | step visibility and publication fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-18 | publication, quota, Agents, polling, Stop and durable delivery tests | done |
 
 ## Log
+
+- 2026-12-07 — R8 accepted (band: scout). All 258 consent, hub and protocol tests passed independently, including both precise verify-3 reproductions and the targetless-reply probe.
+- 2026-12-07 — Choice: R8, reply shape: associate exact option labels, affirmative and explicit references, and objectless action replies with the original offer. Distinct direct requests no longer depend on incidental word overlap.
+- 2026-12-07 — Choice: R8, plan evidence: capture a previously unattributed new slug alongside a linked plan card, and let an exact linked card settle independently when another decision already owns the visible slug.
+- 2026-12-07 — Choice: R8, regression fixtures: simulate plan discovery with controlled thread state, exercise the other decision's card before completing with the exact linked card, and check both direct workflow entry and resolve after Leave it wins.
 
 - 2026-12-07 — R8 retry on GPT Standard xhigh. The first candidate passed 257 tests and the exact verifier reproductions, but the scout and targeted probe found a targetless imperative missed by consent and an exact linked plan card rejected because another record owned the ambient slug. Retired the first session and narrowed the retry brief to these cases.
 

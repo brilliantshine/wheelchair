@@ -13,9 +13,9 @@ verified-by: []
 |---|---|---|---|
 | Accepted ordinary turn end, managed Codex recovery and structured Stop | Pre-existing upstream boundary | `viewer/app/sessions.js:2179`, `viewer/app/lead-input.js:553`, `3723db81a`, `b5a18f17a` and `cee63a8aa` | Existing hub and structured Stop suites |
 | Ordinary lead eligibility and existing holds | This run | `viewer/app/follow-through.js:35`, `viewer/app/follow-through.js:457` | Special lead and permission-hold fixtures |
-| Direct requests, corrections and investigation-only authority | This run | `protocol/app/lead.md:61`, `viewer/app/follow-through-consent.js:279` | Direct request, correction, consent-card fixtures and machine-composed prompt |
-| Linked buttons, card-box answers and ordinary typed consent | This run | `viewer/app/follow-through-consent.js:113`, `viewer/app/follow-through-consent.js:130` | C1, C2, typed yes, typed question and winning reply cases |
-| Workflow intent, current PR state and later entry evidence | This run | `viewer/app/follow-through-consent.js:200`, `viewer/app/follow-through-consent.js:279` | Changed PR state, pre-existing Done, plan entry and follow-up already created |
+| Direct requests, corrections and investigation-only authority | This run | `protocol/app/lead.md:61`, `viewer/app/follow-through-consent.js:289` | Direct request, correction, consent-card fixtures and machine-composed prompt |
+| Linked buttons, card-box answers and ordinary typed consent | This run | `viewer/app/follow-through-consent.js:110`, `viewer/app/follow-through-consent.js:127` | C1, C2, typed yes, typed question and winning reply cases |
+| Workflow intent, current PR state and later entry evidence | This run | `viewer/app/follow-through-consent.js:197`, `viewer/app/follow-through-consent.js:289` | Changed PR state, pre-existing Done, plan entry and follow-up already created |
 | Stable identity before submit, exact connector evidence and receiving-lead proof | This run | `viewer/app/sessions.js:1016`, `viewer/app/follow-through.js:160`, `connectors/agy/machine.js:355` | Antigravity exact and unmatched transcripts, Codex rollout with and without registered proof, C1 and stale lead |
 | Dispositions, attributable public replies, stops and exact waits | This run | `viewer/app/follow-through.js:211`, `viewer/app/follow-through.js:375`, `viewer/app/follow-through.js:229` | Answered, interim, failed, stopped, linked wait and stale receipt fixtures |
 | Quiet grace, user-queue priority, one attempt and bounded retry work | This run | `viewer/app/follow-through.js:289`, `viewer/app/follow-through.js:351`, `viewer/app/follow-through.js:457` | Interim, budget, priority, thread-work and quiet tests |
@@ -201,3 +201,14 @@ Comparison base `cee63a8aa6dd8a54e6ae0f47c17f3859c10ece22` includes PR #344. The
 | Final Send now and Take back browser specs, including raw trailer and exact route assertions | 24 passed |
 
 The pending-receipt HTTP regression exposed private tool activity before acceptance. It passed once activity used the saved pre-dispatch visibility during the hold. The machine-composed lead prompt includes the disposition, receipt, consent and informational restart rules. The picker selected the full repo suite set, including its viewer Node, browser and machine jobs. Full verification is pending.
+
+### Remediation 3
+
+Attempt 3 checked `a4d2bd1f53fb3f238e4534a504ed55d463fd3f30`. Its Spec suites, C1–C3 and the four previous repros passed. The three new first-release gaps and the approved repairs are recorded in [REMEDIATION-3.md](REMEDIATION-3.md).
+
+| Row | Repair | Independent acceptance |
+|---|---|---|
+| R8 | Separate direct requests from offer replies by reply shape. Require decision-specific evidence for an ambiguous or attributed plan slug. | 258 consent, hub and role tests passed, as did the exact verification probes and the targetless-reply check. |
+| R9 | Preserve enrolled private refill activity visibility while its receipt settles. | 143 publication, quota, Agents, polling, structured Stop and durable delivery tests passed. The exact verifier probe confirmed all four public views omit the activity before and after settlement. |
+
+The final candidate retains the same upstream base, `cee63a8aa6dd8a54e6ae0f47c17f3859c10ece22`. Attempt 4 uses `a4d2bd1f53fb3f238e4534a504ed55d463fd3f30` as its picker base.
