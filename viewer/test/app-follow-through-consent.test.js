@@ -676,3 +676,80 @@ test('a tracked but unconfirmed first message cannot become actionable restart c
   const thread = { follow_through: [record('r1', { kind: 'first', state: 'pending' })] };
   assert.deepEqual(consent.restartState(thread), { firstTracked: true });
 });
+
+test('R14 completed thread requires the exact follow-up decision before mutation', async () => {
+  const dir = await makeTemp('r14-gh-');
+  await fs.writeFile(path.join(dir, 'gh'), `#!/bin/sh\necho '{"state":"MERGED","headRefOid":"${OLD}"}'\n`, { mode: 0o755 });
+  const oldPath = process.env.PATH;
+  process.env.PATH = `${dir}:${oldPath}`;
+  try {
+    await live(async (f) => {
+      const made = await makeThread(f.context); f.id = made.id;
+      const lead = made.sessions[0].name;
+      let state = structuredClone(await f.read());
+      state.slug = 'total';
+      state.cards.push({ id: 'prior-done', kind: 'done', title: 'Done', pr_url: PR, head: OLD, created_at: '2026-01-01T00:00:00Z' });
+      state.cards.push({ id: 'old-stub', kind: 'stub', title: 'Old', summary: 'Old', created_at: '2026-12-31T00:00:00Z' });
+      await f.hub.save(state);
+      await f.say('Please fix the total.');
+      const request = await f.deliver(lead, 'Please fix the total.');
+      const post = value => f.post(lead, value);
+      const base = { kind: 'stub', title: 'Follow-up', summary: 'Fix total', depends_on_parent: true };
+      assert.equal((await post({ kind: 'disposition', ...request, outcome: 'working', action: 'follow-up' })).status, 422);
+      const check = await post({ kind: 'check', head: OLD, update: 'Reviewed', steps: [{ where: 'app', do: 'Open total', see: 'Total', agent: 'matched' }] });
+      assert.equal(check.status, 202);
+      const target = await f.hub.createStub(await f.read(), { title: 'Existing', summary: 'Original', depends_on_parent: false });
+      const before = (await f.read()).cards.length;
+      assert.equal((await post(base)).status, 422);
+      assert.equal((await post({ ...base, adds_to: target.id })).status, 422);
+      assert.equal((await post({ ...base, title: 'Make total solid', summary: 'Two-part follow-up for plan total. docs/plans/total/PLAN.md wc/' + f.id })).status, 422);
+      assert.equal((await f.read()).cards.length, before);
+      assert.equal((await f.hub.thread(target.id)).context, 'Original');
+      assert.equal((await post({ kind: 'disposition', ...request, outcome: 'done', card: 'old-stub' })).status, 422);
+      const options = [{ id: 'open', label: 'Open a follow-up', consequence: 'Creates a thread' }, { id: 'leave', label: 'Leave it', consequence: 'No change' }];
+      const offer = await post(question(request.id, { proof: request.proof }, { open: 'follow-up', leave: 'none' }, options));
+      assert.equal(offer.status, 202);
+      assert.equal((await api(f.context, `/threads/${f.id}/cards/${offer.body.id}/press`, { method: 'POST', body: { action: 'picked', value: 'Open a follow-up' } })).status, 202);
+      const yes = await f.deliver(lead, 'picked: Open a follow-up');
+      assert.equal((await post({ kind: 'disposition', ...yes, outcome: 'working', action: 'follow-up' })).status, 202);
+      const linked = { ...base, decision: { record: yes.id, proof: yes.proof } };
+      const child = await post(linked);
+      assert.equal(child.status, 202);
+      assert.ok(child.body.thread_id);
+      assert.equal((await post(linked)).status, 409);
+      assert.equal((await post({ kind: 'disposition', ...yes, outcome: 'done', card: child.body.id })).status, 202);
+      assert.equal(followThrough.find(await f.read(), yes.id).outcome, 'done');
+    });
+  } finally { process.env.PATH = oldPath; }
+});
+
+test('R14 locked two-part Deferred owns one child for each Done', () => run([], async f => {
+  let thread = structuredClone(await f.read());
+  thread.slug = 'total';
+  thread.cards.unshift({ id: 'deferred', kind: 'deferred', mode: 'two-part', locked: true, bullets: [{ id: 'a', text: 'Harden total' }] });
+  await f.hub.save(thread);
+  const value = { kind: 'stub', title: 'Make total solid', summary: 'Two-part follow-up for plan total. docs/plans/total/PLAN.md wc/one Harden total', depends_on_parent: true };
+  const child = await f.post(value);
+  assert.ok(child.thread_id);
+  await assert.rejects(f.post(value), /linked affirmative decision/);
+  thread = await f.read();
+  assert.equal(thread.cards.filter(c => c.deferred_completion === 'done-1').length, 1);
+}));
+
+
+test('R14 imported completion is gated and system stub creation retains its own path', () => run([], async f => {
+  const thread = structuredClone(await f.read());
+  thread.cards = [];
+  thread.imported = { stage: 'done', at: '2026-01-01T00:00:00Z', pr_url: PR };
+  await f.hub.save(thread);
+  const value = { kind: 'stub', title: 'Later', summary: 'Follow up', depends_on_parent: true };
+  await assert.rejects(f.post(value), /linked affirmative decision/);
+  const child = await f.hub.createStub(await f.read(), value);
+  assert.equal(child.parent, 'one');
+}));
+
+test('R14 a read-only check can settle a chat record', () => run([record('r1')], async f => {
+  await push(f, { id: 'check-new', kind: 'check', created_at: '2026-01-03T00:00:00Z' });
+  await f.post({ kind: 'disposition', id: 'r1', outcome: 'done', card: 'check-new' });
+  assert.deepEqual((await f.records()).r1.evidence, { card: 'check-new' });
+}));

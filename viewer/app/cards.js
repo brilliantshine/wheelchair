@@ -365,6 +365,27 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
       checked.peerTitle = peers.threadName(target);
     }
 
+    if (checked.card.kind === 'stub' && !linkWorkflow && !require('./assistant.js').special(thread)
+        && (currentDone(thread) || thread.imported?.stage === 'done')) {
+      // The two-part workflow owns exactly one child for the current completion. A title or
+      // dependency alone is not authority: bind it to the locked list and plan payload.
+      const done = currentDone(thread);
+      const cards = thread.cards || [];
+      const doneIndex = cards.indexOf(done);
+      const deferred = doneIndex >= 0 && [...cards.slice(0, doneIndex)].reverse().find(c =>
+        c.kind === 'deferred' && !c.retracted_at && !c.replaced);
+      const slug = thread.slug;
+      const summary = checked.card.summary;
+      const owned = done && slug && deferred?.locked === true && deferred.mode === 'two-part'
+        && deferred.bullets?.length && checked.card.depends_on_parent === true && !checked.card.adds_to
+        && summary.startsWith(`Two-part follow-up for plan ${slug}.`)
+        && summary.includes(`docs/plans/${slug}/PLAN.md`) && summary.includes(`wc/${thread.id}`)
+        && deferred.bullets.every(item => summary.includes(item.text))
+        && !cards.slice(doneIndex + 1).some(c => c.kind === 'stub' && c.deferred_completion === done.id && c.thread_id);
+      if (!owned) throw appError(422, 'a follow-up needs the linked affirmative decision for this request');
+      checked.card.deferred_completion = done.id;
+    }
+
     if (checked.card.kind === 'stub' && checked.card.adds_to !== undefined) {
       const peers = require('./peers.js');
       await hub.withThread(checked.card.adds_to, async () => {
