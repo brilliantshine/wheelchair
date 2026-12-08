@@ -1,0 +1,232 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { makeTemp } = require('../../test-support/run-dir.js');
+const { Hub } = require('../app/hub.js');
+const consent = require('../app/follow-through-consent.js');
+const followThrough = require('../app/follow-through.js');
+const { validate } = require('../app/card.js');
+const { api, card: postCard, close, event, setup, thread: makeThread } = require('./helpers/app.js');
+
+const OLD = 'a'.repeat(40);
+const NEW = 'b'.repeat(40);
+const PR = 'https://github.com/o/r/pull/1';
+const OPTIONS = [{ id: 'fix', label: 'Fix it', consequence: 'Changes the code' }, { id: 'leave', label: 'Leave it', consequence: 'No change' }];
+const question = (record, extra = {}, actions = { fix: 'fix', leave: 'none' }, options = OPTIONS) => ({
+  kind: 'question', fits: 'The report', question: 'Fix it?', options, leaning: options[0].id, why: 'Small',
+  consent: { record, actions, ...extra },
+});
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function until(fn, timeout = 8000) {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    const value = await fn();
+    if (value) return value;
+    await delay(25);
+  }
+  assert.fail('timed out waiting for condition');
+}
+
+// A real hub server and follow-through core. The fake machine answers a submit with a bare
+// success, as Antigravity does when its check cannot match the input to the transcript.
+async function live(body) {
+  const context = await setup({ env: { WHEELCHAIR_QUIET_GRACE_MS: '1500', WHEELCHAIR_QUEUE_RETRY_MS: '25' } });
+  const hub = new Hub({ stateDir: context.state });
+  const f = { context, hub };
+  f.submits = (name) => context.machine.sessions.get(name)?.raw_submits || context.machine.sessions.get(name)?.submits || [];
+  f.end = (name) => event(context, f.id, name, 'turn-ended');
+  f.read = () => hub.thread(f.id);
+  f.post = (name, value) => postCard(context, f.id, name, value);
+  f.say = (text) => api(context, `/threads/${f.id}/messages`, { method: 'POST', body: { text } });
+  // The submitted text with this marker, and the receipt its trailer carries.
+  f.receipt = async (name, marker) => {
+    const text = await until(() => f.submits(name).find((item) => item.includes(marker)));
+    return { id: /\nid: (\S+)/.exec(text)[1], proof: /\nproof: (\S+)/.exec(text)[1] };
+  };
+  // Ends the lead's turns, as many as the queue needs, until the input has been submitted.
+  f.deliver = async (name, marker) => {
+    for (let i = 0; i < 4 && !f.submits(name).some((item) => item.includes(marker)); i++) {
+      await f.end(name);
+      await delay(50);
+    }
+    return f.receipt(name, marker);
+  };
+  try { await body(f); } finally { await close(context); }
+}
+
+const { execFileSync } = require('node:child_process');
+function checked(result, want, label) {
+  assert.equal(result.status, want, label + ': ' + JSON.stringify(result.body));
+  console.log(label + ': HTTP ' + result.status + (result.body?.detail ? ' ' + result.body.detail : ''));
+  return result.body;
+}
+const postDone = (f, lead) => f.post(lead, {
+  kind: 'done', title: 'Previous change shipped', can_do: [], left_as_is: [],
+  pr_url: PR, head: OLD, verification: 'quick',
+});
+const count = async f => (await f.hub.state.allThreads()).filter(t => t.parent === f.id).length;
+async function mergedFixture(body) {
+  const dir = await makeTemp('merged-http-');
+  const prior = process.env.PATH;
+  await fs.writeFile(path.join(dir, 'gh'), '#!/bin/sh\ncat "' + dir + '/pr.json"\n', { mode: 0o755 });
+  process.env.PATH = dir + ':' + prior;
+  try {
+    await live(async f => {
+      const made = await makeThread(f.context);
+      f.id = made.id;
+      await fs.writeFile(path.join(dir, 'pr.json'), JSON.stringify({
+        state: 'MERGED', headRefOid: OLD, headRefName: made.branch || 'wc/' + f.id, baseRefName: made.default_branch || 'main',
+      }));
+      await body(f, made.sessions[0].name, dir);
+    });
+  } finally { process.env.PATH = prior; }
+}
+
+
+test('pre-Done chat-started missed merge needs a new decision', () => mergedFixture(async (f, lead, dir) => {
+  await fs.writeFile(path.join(dir, 'pr.json'), JSON.stringify({ state: 'OPEN', headRefOid: OLD }));
+  const message = 'Please fix the total before the PR merges.';
+  checked(await f.say(message), 202, 'Pre-Done chat request');
+  const chat = await f.deliver(lead, message);
+  const offer = checked(await f.post(lead, question(chat.id, { proof: chat.proof })), 202, 'Offer fix');
+  checked(await api(f.context, '/threads/' + f.id + '/cards/' + offer.id + '/press', { method: 'POST', body: {action:'picked', value:'Fix it'} }), 202, 'Accept fix only');
+  const fix = await f.deliver(lead, 'picked: Fix it');
+  checked(await f.post(lead, { kind: 'disposition', ...fix, outcome:'working', action:'fix' }), 202, 'Start approved fix');
+  await fs.writeFile(path.join(dir, 'pr.json'), JSON.stringify({ state: 'MERGED', headRefOid: NEW }));
+  const stub = {kind:'stub',title:'Fix missed merge',summary:'The fix missed the merged PR',depends_on_parent:true,commits:['d'.repeat(40)]};
+  assert.equal(await count(f), 0);
+  const denied = await f.post(lead, {...stub, decision:{record:fix.id, proof:fix.proof}});
+  checked(denied, 422, 'Fix-only link');
+  const r = await f.post(lead, stub);
+  const children = await count(f);
+  console.log('No prior Done; unlinked missed-merge stub: HTTP ' + r.status + '; child count ' + children);
+  if (r.status === 202) assert.deepEqual((await f.read()).cards.find(c => c.id === r.body.id).commits, stub.commits);
+  assert.equal(r.status, 422);
+  assert.equal(children, 0);
+  const options = [{ id: 'open', label: 'Open a follow-up', consequence: 'New thread' }, { id: 'leave', label: 'Leave it', consequence: 'No change' }];
+  const nextOffer = checked(await f.post(lead, question(fix.id, { proof: fix.proof }, { open: 'follow-up', leave: 'none' }, options)), 202, 'Offer follow-up');
+  checked(await api(f.context, `/threads/${f.id}/cards/${nextOffer.id}/press`, { method: 'POST', body: { action: 'picked', value: 'Open a follow-up' } }), 202, 'Accept follow-up');
+  const yes = await f.deliver(lead, 'picked: Open a follow-up');
+  checked(await f.post(lead, { kind: 'disposition', ...yes, outcome: 'working', action: 'follow-up' }), 202, 'Start follow-up');
+  const linked = { ...stub, decision: { record: yes.id, proof: yes.proof } };
+  checked(await f.post(lead, linked), 202, 'Create follow-up');
+  checked(await f.post(lead, linked), 409, 'Refuse replay');
+  assert.equal(await count(f), 1);
+}));
+
+test('pre-Done plain chat must not create or add to a stub', () => live(async f => {
+  const made = await makeThread(f.context); f.id = made.id;
+  const lead = made.sessions[0].name;
+  await f.say('Open a follow-up thread for keyboard shortcuts.');
+  await f.deliver(lead, 'Open a follow-up thread for keyboard shortcuts.');
+  const target = await f.hub.createStub(await f.read(), {title:'Shortcuts',summary:'Original context',depends_on_parent:false});
+  const before = await f.hub.thread(target.id);
+  const parentBefore = (await f.read()).cards;
+  const childrenBefore = await count(f);
+  const stub = {kind:'stub',title:'Shortcuts',summary:'Keyboard shortcuts',depends_on_parent:false};
+  const added = await f.post(lead, {...stub, adds_to:target.id});
+  const created = await f.post(lead, stub);
+  const after = await f.hub.thread(target.id);
+  console.log('Pre-Done chat without consent; adds_to: HTTP ' + added.status + '; target context changed: ' + (before.context !== after.context) + '; new stub: HTTP ' + created.status + '; child count: ' + await count(f));
+  assert.deepEqual([added.status, created.status, before.context === after.context], [422,422,true]);
+  assert.deepEqual((await f.read()).cards, parentBefore);
+  assert.equal(await count(f), childrenBefore);
+}));
+
+test('separately accepted Start building preserves a pre-Done handoff', () => mergedFixture(async (f, lead) => {
+  f.context.machine.status.version = execFileSync('git', ['rev-parse','HEAD'], {encoding:'utf8'}).trim();
+  const approval = checked(await f.post(lead,{kind:'approval',objections:[],ready:{ok:true,missing:[]}}),202,'Existing build approval card');
+  const result = await api(f.context,'/threads/'+f.id+'/cards/'+approval.id+'/press',{method:'POST',body:{action:'start-building'}});
+  checked(result,202,'Start building authorized');
+  assert.equal(result.body.queued,true);
+  assert.equal((await f.read()).cards.find(c=>c.id===approval.id).answered_action,'start-building');
+  const stub = {kind:'stub',title:'Build missed merge',summary:'Independently authorized build missed the merge',depends_on_parent:true,commits:['d'.repeat(40)]};
+  const handoff=checked(await f.post(lead,stub),202,'Pre-Done build handoff');
+  assert.equal((await f.hub.thread(handoff.thread_id)).parent,f.id);
+  assert.equal(await count(f),1);
+}));
+
+test('historic Start building does not authorize later regular chat', () => live(async f => {
+  const made = await makeThread(f.context); f.id = made.id;
+  const lead = made.sessions[0].name;
+  f.context.machine.status.version = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const approval = checked(await f.post(lead, { kind: 'approval', objections: [], ready: { ok: true, missing: [] } }), 202, 'Build approval');
+  checked(await api(f.context, `/threads/${f.id}/cards/${approval.id}/press`, { method: 'POST', body: { action: 'start-building' } }), 202, 'Start building');
+  await f.say('Open a new follow-up for a later request.');
+  await f.deliver(lead, 'Open a new follow-up for a later request.');
+  checked(await f.post(lead, { kind: 'stub', title: 'Later', summary: 'Later request', depends_on_parent: false }), 422, 'Refuse later chat');
+  assert.equal(await count(f), 0);
+}));
+
+test('legacy descriptive child blocks a replayed Done row after migration', () => live(async f => {
+  const made = await makeThread(f.context); f.id = made.id;
+  const lead = made.sessions[0].name;
+  const text = 'Add keyboard shortcuts';
+  const state = structuredClone(await f.read());
+  state.cards.push({ id: 'old-done', kind: 'done', title: 'Shipped', can_do: [], left_as_is: [text, 'keyboard shortcuts', 'Other row'], answered: true, answered_action: 'start-thread', answered_value: text, created_at: '2026-01-01T00:00:00Z' });
+  // Shape persisted by the old server: child identity and exact row in summary, no press ledger.
+  const child = await f.hub.createStub(state, { title: 'Keyboard shortcuts', summary: `Carry out this Done row: ${text}`, depends_on_parent: false });
+  state.cards.push({ id: 'old-stub', kind: 'stub', title: 'Keyboard shortcuts', summary: `Carry out this Done row: ${text}`, thread_id: child.id });
+  await f.hub.save(state);
+  const press = value => api(f.context, `/threads/${f.id}/cards/old-done/press`, { method: 'POST', body: { action: 'start-thread', value } });
+  checked(await press(text), 202, 'Replayed old press');
+  assert.ok((await f.read())._done_row_presses.some(p => p.text === text && !p.used));
+  const stub = { kind: 'stub', title: 'Keyboard shortcuts', summary: `Carry out this Done row: ${text}`, depends_on_parent: false, done_row: { card: 'old-done', text } };
+  checked(await f.post(lead, stub), 422, 'Refuse legacy replay');
+  assert.equal(await count(f), 1);
+  checked(await press('keyboard shortcuts'), 202, 'Short distinct row press');
+  checked(await f.post(lead, { ...stub, title: 'Short', summary: 'keyboard shortcuts', done_row: { card: 'old-done', text: 'keyboard shortcuts' } }), 202, 'Short distinct row child');
+  checked(await press('Other row'), 202, 'Distinct row press');
+  checked(await f.post(lead, { ...stub, title: 'Other', summary: 'Other row', done_row: { card: 'old-done', text: 'Other row' } }), 202, 'Distinct row child');
+  assert.equal(await count(f), 3);
+}));
+
+
+test('Start building press after intervening chat authorizes the build', () => live(async f => {
+  const made = await makeThread(f.context); f.id = made.id;
+  const lead = made.sessions[0].name;
+  f.context.machine.status.version = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const approval = checked(await f.post(lead, { kind: 'approval', objections: [], ready: { ok: true, missing: [] } }), 202, 'Approval');
+  await f.say('A question before I approve.');
+  await f.deliver(lead, 'A question before I approve.');
+  await new Promise(resolve => setTimeout(resolve, 10));
+  checked(await api(f.context, `/threads/${f.id}/cards/${approval.id}/press`, { method: 'POST', body: { action: 'start-building' } }), 202, 'Press after chat');
+  checked(await f.post(lead, { kind: 'stub', title: 'Build handoff', summary: 'Approved build', depends_on_parent: true }), 202, 'Approved handoff');
+}));
+
+test('old saved and queued regular chat requires consent without a tracked record', () => live(async f => {
+  const made = await makeThread(f.context); f.id = made.id;
+  const lead = made.sessions[0].name;
+  const state = structuredClone(await f.read());
+  state.sent = [{ to: lead, source: 'user', text: 'Please open a follow-up', at: '2026-01-02T00:00:00Z' }];
+  delete state.follow_through;
+  await f.hub.save(state);
+  const stub = { kind: 'stub', title: 'Later', summary: 'Later', depends_on_parent: false };
+  checked(await f.post(lead, stub), 422, 'Old saved chat refused');
+  const queued = structuredClone(await f.read());
+  queued.sent = [{ source: 'app', text: 'Continue.', at: '2026-01-02T00:00:00Z' }];
+  (queued.queues[lead] ||= []).push({ id: 'old-chat', source: 'user', text: 'Please open a follow-up', at: '2026-01-02T00:00:00Z' });
+  await f.hub.save(queued);
+  checked(await f.post(lead, stub), 422, 'Old queued chat refused');
+  const generated = structuredClone(await f.read());
+  generated.queues[lead] = generated.queues[lead].filter(item => item.id !== 'old-chat');
+  await f.hub.save(generated);
+  checked(await f.post(lead, stub), 202, 'Generated input is not chat');
+}));
+
+test('Start building after old saved chat authorizes the build', () => live(async f => {
+  const made = await makeThread(f.context); f.id = made.id;
+  const lead = made.sessions[0].name;
+  const state = structuredClone(await f.read());
+  state.sent = [{ to: lead, source: 'user', text: 'Earlier question', at: '2026-01-02T00:00:00Z' }];
+  delete state.follow_through;
+  await f.hub.save(state);
+  f.context.machine.status.version = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const approval = checked(await f.post(lead, { kind: 'approval', objections: [], ready: { ok: true, missing: [] } }), 202, 'Approval after old chat');
+  checked(await api(f.context, `/threads/${f.id}/cards/${approval.id}/press`, { method: 'POST', body: { action: 'start-building' } }), 202, 'Press after old chat');
+  checked(await f.post(lead, { kind: 'stub', title: 'Build', summary: 'Approved build', depends_on_parent: true }), 202, 'Build after old chat');
+}));
