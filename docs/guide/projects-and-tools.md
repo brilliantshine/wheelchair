@@ -44,7 +44,7 @@ Create a group with **New group**; **Manage groups** lets you rename or delete o
 
 When Project leads are on and a project has groups, Save for later with Group on **Auto** asks the project lead to place the idea in a fitting existing group in the background after any files finish uploading. It never creates a group or overrides your choice. If the idea is not placed, its own lead can place it when opened.
 
-When a project has groups, an ungrouped thread's lead places it in a fitting group on its first working turn. If none fits, it stays ungrouped; the lead never creates a group automatically. Choosing a group or explicit **Ungrouped** on the New thread screen, Thread page header, or Projects Board pins that choice and turns off auto-placement. If the chosen group is later deleted, the pin clears and the thread is eligible again.
+When a project has groups, an ungrouped thread's lead places it in a fitting group on its first working turn. If none fits, it stays ungrouped; the lead never creates a group automatically. Choosing a group or explicit **Ungrouped** on the New thread screen, the Thread page (in the header's **⋯** menu on desktop, in its own header row on phones), or the Projects Board pins that choice and turns off auto-placement. If the chosen group is later deleted, the pin clears and the thread is eligible again.
 
 Turn on **Quick manage** to clear active filters and switch cards to a compact layout in both **By priority** and **By topic**. On desktop, drag a card to another lane or group to move it. On a phone, hold a card to pick it and pin it at the top. Scroll and expand columns as normal, then hold a lane or group to place it, or tap the pinned card to cancel. Turn Quick manage off to return to the normal card controls.
 
