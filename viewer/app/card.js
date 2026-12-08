@@ -255,6 +255,7 @@ const fields = {
   retract: { card: text, note: (value) => text(value) && !/[\r\n]/.test(value) },
   message: { to: text, text, asks: (value) => value === undefined || typeof value === 'boolean', passes_on: (value) => value === undefined || text(value) },
   result: {
+    manifest: value => value === undefined || (Array.isArray(value) && value.length >= 1 && value.length <= 50 && value.every(e => object(e) && ((Object.keys(e).length === 1 && text(e.card)) || (Object.keys(e).sort().join(',') === 'artifact,height,title,width' && artifactName(e.artifact) && line(e.title) && dimension(e.width) && dimension(e.height))))),
     task: text,
     outcome: (value) => ['done', 'blocked'].includes(value),
     summary: text,
@@ -439,6 +440,7 @@ function post(urlText, token, body) {
       },
     );
     request.on('error', reject);
+    request.setTimeout(30000, () => request.destroy(new Error('request timed out')));
     request.end(payload);
   });
 }
@@ -504,6 +506,19 @@ function checkGraphFile(card) {
 async function main(argv) {
   const [kind, file] = argv;
   if (!kind || !file) throw new Error('usage: card.js <kind> <json-file>');
+  if (kind === 'publish-mockups' || kind === 'recover-mockups') {
+    const token = process.env.WHEELCHAIR_SESSION_TOKEN;
+    if (!token) throw new Error('WHEELCHAIR_SESSION_TOKEN is required');
+    const input = kind === 'publish-mockups' ? {op:'publish', result_id:file} : {op:'recover', set:JSON.parse(fs.readFileSync(file, 'utf8')).set};
+    const origin = process.env.WHEELCHAIR_MACHINE_ORIGIN || 'http://127.0.0.1:7374';
+    const endpoint = process.env.WHEELCHAIR_MACHINE_URL ? new URL('/v1/agent/gallery', process.env.WHEELCHAIR_MACHINE_URL).toString() : `${origin}/v1/agent/gallery`;
+    let response;
+    try { response = await post(endpoint, token, input); } catch { throw new Error('could not confirm acceptance; run the same command again'); }
+    if (response.status >= 500) throw new Error('could not confirm acceptance; run the same command again');
+    if (response.status < 200 || response.status >= 300) throw new Error(response.body);
+    process.stdout.write(`${JSON.stringify(JSON.parse(response.body))}\n`);
+    return;
+  }
   let card;
   try {
     card = JSON.parse(fs.readFileSync(file, 'utf8'));
