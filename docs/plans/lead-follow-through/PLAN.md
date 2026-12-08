@@ -847,9 +847,12 @@ Intent review reported no findings.
 | U3 | tricky: Preserve restart behavior and public privacy with durable receipts | restart, chat and public projections | Standard xhigh / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-16 | restart, receipt attribution, polling, chat and export fixtures | done |
 
 | R8 | Bind consent by reply shape and require decision-specific plan entry evidence | consent and workflow detection, dedicated fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-17 | consent, hub and protocol regression suites | in_progress |
-| R9 | Keep enrolled private refill activity private while the receipt is pending | step visibility and publication fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-18 | publication, quota, Agents, polling, Stop and durable delivery tests | in_progress |
+| R9 | Keep enrolled private refill activity private while the receipt is pending | step visibility and publication fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-18 | publication, quota, Agents, polling, Stop and durable delivery tests | done |
 
 ## Log
+
+- 2026-12-07 — R9 accepted (band: scout). All 143 publication, quota, Agents, polling, structured Stop and durable delivery tests passed independently. The full, compact, Agents and chat fixtures show the private activity stays hidden before and after the exact pending receipt settles.
+- 2026-12-07 — Choice: R9, test machine: opt into pending receipts specifically for Continue and exercise settlement after a public turn followed by a private app notice.
 
 - 2026-12-07 — U2 and U3 accepted (band: self). Independent reruns passed 265 receipt, restart and follow-through tests, 414 adjacent viewer tests and 24 browser checks. The merged retry preserves upstream transport and separates trusted receipt data from public output.
 - 2026-12-07 — Choice: U2, accepted boundary: keep the upstream completion-settlement result and pass a separate signal to follow-through only for an accepted boundary, including its terminal reason.
