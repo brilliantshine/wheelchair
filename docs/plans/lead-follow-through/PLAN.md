@@ -847,7 +847,7 @@ Intent review reported no findings.
 | U3 | tricky: Preserve restart behavior and public privacy with durable receipts | restart, chat and public projections | Standard xhigh / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-16 | restart, receipt attribution, polling, chat and export fixtures | done |
 
 | R8 | Bind consent by reply shape and require decision-specific plan entry evidence | consent and workflow detection, dedicated fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-17 | consent, hub and protocol regression suites | in_progress |
-| R9 | Keep enrolled private refill activity private while the receipt is pending | step visibility and publication fixtures | — | — | publication, quota, Agents, polling, Stop and durable delivery tests | pending |
+| R9 | Keep enrolled private refill activity private while the receipt is pending | step visibility and publication fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-18 | publication, quota, Agents, polling, Stop and durable delivery tests | in_progress |
 
 ## Log
 
