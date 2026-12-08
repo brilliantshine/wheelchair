@@ -342,7 +342,7 @@ async function handoffContext(hub, thread, predecessor) {
       at: item.at, text: item.text, source: item.type === 'assistant' ? 'assistant' : 'user' });
   }
   const recentMessages = recent.sort((a, b) => String(a.at).localeCompare(String(b.at))).slice(-20);
-  const history = await require('./history.js').threadHistory(hub, thread, { limit: 200 });
+  const history = await require('./history.js').threadHistory(hub, thread, { limit: 200 }).catch(() => ({ items: [] }));
   return {
     ...state,
     predecessor: { name: predecessor.name },
