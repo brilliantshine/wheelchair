@@ -42,6 +42,32 @@ function publish(t, {result, checked}, now) { return receipt(t,'publications',re
 function recover(t, {set, cards}, now) { const key = setKey(set); return receipt(t,'recoveries',key) || create(t,cards,'recovery',key,now); }
 function setKey(set) { return crypto.createHash('sha256').update(JSON.stringify(set.map(x => [x.key,x.title,x.width,x.height]))).digest('hex'); }
 function validEntry(e) { return e && typeof e === 'object' && !Array.isArray(e) && Object.keys(e).sort().join(',') === 'artifact,height,title,width' && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(e.artifact || '') && !e.artifact.includes('..') && !e.artifact.endsWith('.') && typeof e.title === 'string' && !!e.title.trim() && !/[\r\n]/.test(e.title) && [e.width,e.height].every(n => Number.isInteger(n) && n >= 200 && n <= 2560); }
+function recoveryEntries(t, set) {
+  const fail = reason => { throw appError(422, reason); };
+  if (!Array.isArray(set) || !set.length || set.length > 50) fail('invalid recovery set');
+  return set.map(e => {
+      const match = typeof e?.path === 'string' && e.path.match(/^docs\/plans\/([^/]+)\/(artifacts|graphs)\/([^/]+)\.html$/);
+      if (!match || match[1] !== t.slug || Object.keys(e).sort().join(',') !== 'height,path,title,width' || !validEntry({artifact:match[3],title:e.title,width:e.width,height:e.height})) fail('invalid recovery entry');
+      const k = `${match[1]}/${match[2]}/${match[3]}.html`, card = [...t.cards].reverse().find(c => fileKey(c) === k);
+      return {key:k,title:e.title,width:e.width,height:e.height,...(card ? {card} : {newCard:{kind:match[2] === 'graphs' ? 'diagram' : 'artifact',plan:t.slug,[match[2] === 'graphs' ? 'graph' : 'artifact']:match[3],title:e.title,format:'mockup',width:e.width,height:e.height}})};
+    });
+}
+async function recoverAt(hub, t, set, {commit, makeCurrent}) {
+  const entries = recoveryEntries(t, set);
+  if (new Set(entries.map(e => e.key)).size !== entries.length) throw appError(422, 'duplicate mockup file');
+  const key = setKey(entries);
+  const saved = t.gallery?.versions?.find(v => v.set_key === key);
+  const replay = receipt(t, 'recoveries', key) || (saved && {version_id:saved.id, members:[...saved.members], replay:true});
+  if (!replay) for (const entry of entries.filter(e => e.newCard)) {
+    const check = await require('./remote-plan.js').call(hub, t, 'check-mockups', {slug:t.slug, commit, files:[entry.key.slice(t.slug.length + 1)]});
+    if (!check?.ok) throw appError(400, 'mockup file check failed');
+  }
+  const current = t.gallery?.current || null;
+  const result = replay || recover(t, {set:entries, cards:entries}, new Date().toISOString());
+  t.gallery.current = makeCurrent ? result.version_id : current;
+  t.gallery.warning = null;
+  return result;
+}
 async function accept(hub, t, payload) {
   const fail = reason => { throw appError(422,reason); };
   const session = (t.sessions || []).find(s => s.name === payload.session);
@@ -63,13 +89,7 @@ async function accept(hub, t, payload) {
       return {key:k, ...(existing ? {card:existing} : {newCard:{kind:'artifact',plan:t.slug,artifact:e.artifact,title:e.title,format:'mockup',width:e.width,height:e.height}})};
     });
   } else if (payload.op === 'recover') {
-    if (!Array.isArray(payload.set) || !payload.set.length || payload.set.length > 50) fail('invalid recovery set');
-    entries = payload.set.map(e => {
-      const match = typeof e?.path === 'string' && e.path.match(/^docs\/plans\/([^/]+)\/(artifacts|graphs)\/([^/]+)\.html$/);
-      if (!match || match[1] !== t.slug || Object.keys(e).sort().join(',') !== 'height,path,title,width' || !validEntry({artifact:match[3],title:e.title,width:e.width,height:e.height})) fail('invalid recovery entry');
-      const k = `${match[1]}/${match[2]}/${match[3]}.html`, card = [...t.cards].reverse().find(c => fileKey(c) === k);
-      return {key:k,title:e.title,width:e.width,height:e.height,...(card ? {card} : {newCard:{kind:match[2] === 'graphs' ? 'diagram' : 'artifact',plan:t.slug,[match[2] === 'graphs' ? 'graph' : 'artifact']:match[3],title:e.title,format:'mockup',width:e.width,height:e.height}})};
-    });
+    entries = recoveryEntries(t, payload.set);
     key = setKey(entries); const replay = receipt(t,'recoveries',key); if (replay) return replay;
   } else fail('invalid gallery operation');
   if (new Set(entries.map(e => e.key)).size !== entries.length) fail('duplicate mockup file');
@@ -110,4 +130,4 @@ function mergeIncoming(thread, payload) {
   gallery.versions = [...gallery.versions.filter(v => !ids.has(v.id)), ...structuredClone(payload.versions)];
   if (payload.current !== null) { gallery.current = payload.current; gallery.warning = null; }
 }
-module.exports = {isMockupCard,fileKey,eligible,view,selectionFor,publish,recover,accept,install,mergeIncoming};
+module.exports = {isMockupCard,fileKey,eligible,view,selectionFor,publish,recover,recoverAt,accept,install,mergeIncoming};

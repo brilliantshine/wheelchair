@@ -28,8 +28,15 @@ test('normalize table and bullets equally',()=>{const a=parseAgreed(doc('graphs/
 test('F1 decision names unlisted file even with section agreement',()=>assert.equal(parseAgreed('## Decision Log\n| Approved graphs/b.html |\n'+doc('graphs/a.html'),'demo').ambiguous,true));
 test('F2 excludes unlisted outside paths but rejects named ones',()=>{ for(const p of ['docs/plans/other/graphs/b.html','docs/plans/demo/elsewhere/b.html']) { const d=doc('graphs/a.html')+`\n| ${p} | Outside | 390x844 |`; assert.equal(parseAgreed(d,'demo').set.length,1); assert.equal(parseAgreed('## Decision Log\n| Approved '+p+' |\n'+d,'demo').ambiguous,true); } });
 test('F3 incomplete list items are ambiguous',()=>{ for(const row of ['| graphs/b.html | Missing size | |','| graphs/b.html | | 390x844 |','| no file | Screen | 390x844 |','- graphs/b.html — Missing size','- graphs/b.html','- Screen (390x844)']) assert.equal(parseAgreed(doc('graphs/a.html')+'\n'+row,'demo').ambiguous,true,row); });
-test('F4 negated agreement does not count',()=>{ for(const phrase of ['not approved','not agreed',"isn't agreed",'unapproved','pending approval']) assert.deepEqual(parseAgreed(doc('graphs/a.html').replace('Agreed.',phrase),'demo'),{none:true},phrase); });
+test('F4 negated agreement does not count',()=>{ for(const phrase of ['not approved','not agreed','not yet agreed','not yet approved','no longer agreed','no longer approved',"isn't agreed",'unapproved','pending approval']) assert.deepEqual(parseAgreed(doc('graphs/a.html').replace('Agreed.',phrase),'demo'),{none:true},phrase); });
 test('F5 generic stems and phone desktop pair',()=>{ const text='## Decision Log\n| Approved mockup-one, mockup-two, each in phone and desktop files |\n### Mockups\nAll under `docs/plans/demo/graphs/`; each `-phone` file is 390x844 and each `-desktop` file 1280x800.\n| File pair | Screen |\n|---|---|\n| mockup-one-{phone,desktop}.html | One |\n| mockup-two-{phone,desktop}.html | Two |'; assert.equal(parseAgreed(text,'demo').set.length,4); });
 test('F6 names containing double dots are rejected',()=>assert.equal(parseAgreed(doc('graphs/a..b.html'),'demo').ambiguous,true));
 test('F7 adversarial list inputs finish promptly',()=>{ for(const line of ['- graphs/a.html — Title '+ ' '.repeat(200000)+'x', '- '+ '{'.repeat(200000), '|'.repeat(200000)]) { const start=Date.now(); parseAgreed('### Mockups\nAgreed.\n'+line,'demo'); assert.ok(Date.now()-start<1000); } });
 test('F8 fixtures read complete plan files',()=>{ assert.equal(fixtures['mockup-gallery'], fs.readFileSync(path.join(__dirname, '../../docs/plans/mockup-gallery/PLAN.md'), 'utf8')); assert.ok(fixtures['mockup-gallery'].includes('## Check Once Built')); });
+
+test('Decision Log trims long punctuation runs promptly', () => {
+  const input = '# Mockups\nAgreed.\n- graphs/a.html — A (800 x 600)\n# Decision Log\nAgreed graphs/' + '.'.repeat(200000) + 'x';
+  const start = Date.now();
+  parseAgreed(input, 'demo');
+  assert.ok(Date.now() - start < 1000);
+});
