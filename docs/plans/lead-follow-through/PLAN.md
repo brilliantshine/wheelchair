@@ -876,9 +876,9 @@ Intent review reported no findings.
 | R18 | tricky: Gate pre-Done chat handoffs and preserve legacy Done-row replay | stub effects, add-to and legacy child identity | Standard xhigh / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-28 | pre-Done refusal or exact action, authorized build, legacy migration and viewer suites | done |
 | R19 | tricky: Preserve exact current Check presses | check press tracking, consent evidence and stale checks | Standard xhigh / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-27 | merged and open PR, separate follow-up approval and stale check HTTP fixtures | done |
 | R20 | Align composed role and saved-idea validation | lead/card contracts, guide, restart fixture and integration | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | saved-idea, role and integrated gate | done |
-| R21 | tricky: Keep exact review split and replacement approvals usable | review question provenance and one linked stub | Standard xhigh / GPT | pending retry dispatch | real press, exact scope, restart, replay and refusal | pending |
+| R21 | tricky: Keep exact review split and replacement approvals usable | review question provenance and one linked stub | Standard xhigh / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-33 | real press, exact scope, restart, replay and refusal | in_progress |
 | R22 | tricky: Preserve same-head Check and first Done-row approval | full canonical Check evidence and genuine legacy press scope | Standard / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-31 | real HTTP cosmetic Done, stale effect, legacy replay and fresh row | in_progress |
-| R23 | tricky: Relay exact build-result identity privately | result delivery, restart and projections | Standard xhigh / GPT | pending retry dispatch | real notification, replacement and full/compact privacy | pending |
+| R23 | tricky: Relay exact build-result identity privately | result delivery, restart and projections | Standard xhigh / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-32 | real notification, replacement and full/compact privacy | in_progress |
 | R24 | Align composed approvals and verify the repaired release | role, guide and integration | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | source audit, machine role and targeted checks | in_progress |
 
 ## Log

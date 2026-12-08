@@ -598,7 +598,8 @@ offer for that part. Post the offer as a `question` card before any other questi
 that round (a split may make them moot), and in place of the budget's `needs` card if
 both would fire. Name the part in their words and say what the rest does without it.
 Prepare the exact child title, summary and dependency before posting the question.
-Include them in its visible text, and attach the same details as
+Include the exact title and summary in the affirmative option's visible consequence.
+Attach the same details as
 `review_stub: {type: "split", option, stub}`, where `option` is the affirmative
 option id. The approved child carries `review_approval` naming that question.
 Before posting a split `question`, soft check-in `needs`, or review `question`
@@ -662,7 +663,8 @@ concrete resolution, a narrower split where applicable, or pausing. A settled re
 then take the capped approval path below. If the only viable resolution materially redesigns
 the plan and needs a fresh design review, offer a narrower split or, with the user's
 agreement (`question` card), a replacement thread for the redesigned scope. Include its
-exact visible details and `review_stub: {type: "replacement", option, stub}` on the
+exact title and summary in the affirmative consequence and
+`review_stub: {type: "replacement", option, stub}` on the
 question. After the affirmative choice, post the matching `stub` with the question
 id in `review_approval`, record the replacement in PLAN.md, and stop review here.
 
@@ -770,7 +772,9 @@ the start fails; changes received after the accepted press follow the after-acce
 5. For a new idea raised in chat during the build, offer **Open a follow-up** and create
    its `stub` after the exact affirmative action is accepted.
 6. The sub-lead reports a build that passed verification in its `result` (`task` `build`).
-   Stop the sub-lead then. If it reports a gap that survived two fix attempts, post a
+   Keep the exact saved result-card id from the private notification for
+   `build_handoff`. After replacement, recover it from `build_result_cards` in trusted
+   restart context. Stop the sub-lead then. If it reports a gap that survived two fix attempts, post a
    `question` card. That question covers every gap still requiring a fix, never one
    accepted as rare.
 
