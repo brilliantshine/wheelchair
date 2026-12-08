@@ -249,3 +249,4 @@ Capped review decision card for candidate `d0b886953` is `439aacfb-e61e-44c1-9f8
 
 Intended approval candidate: Spec revision `d0b886953` with the approved diagram and Check Once Built rows 1–3. Readiness check returned OK. The machine is reachable and matches the app checkout, the thread CLI is available, and Codex preflight passed.
 Approval card for capped Spec candidate `d0b886953` is `3503d3e8-39dc-4951-92ce-b5be640e4569`.
+Build accepted: approval 3503d3e8-39dc-4951-92ce-b5be640e4569
