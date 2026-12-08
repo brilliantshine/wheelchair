@@ -45,7 +45,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 - `docs/plans/desktop-header-menu/artifacts/mockup-c-900-closed.html` — narrowest wide window, menu closed, 900×800
 - `docs/plans/desktop-header-menu/artifacts/mockup-c-900-menu-open.html` — narrowest wide window, ⋯ open, 900×800
 
-Code areas: `viewer/pages/thread.js` (`renderHead`, `menuToggle`, `setMenuOpen`, `setVerification`, `setGroup`, `doArchive`, outside-click handler, `wideScreen` change handler), `viewer/pages/thread.css`, docs under `docs/guide/`, tests under `viewer/test/`. Reference: `docs/maps/thread-header-actions.md`.
+Code areas: `viewer/pages/aside.js` (asides list close hook, §3), `viewer/pages/thread.js` (`renderHead`, `menuToggle`, `setMenuOpen`, `setVerification`, `setGroup`, `doArchive`, outside-click handler, `wideScreen` change handler), `viewer/pages/thread.css`, docs under `docs/guide/`, tests under `viewer/test/`. Reference: `docs/maps/thread-header-actions.md`.
 
 ### 1. Scope
 
@@ -77,12 +77,12 @@ Match `mockup-c-1280-menu-open`, `mockup-c-1280-archive-confirm` and `mockup-c-9
 - Group on wide: changing it keeps the menu open; a failed save reopens the menu with the `Group not changed: …` error inside, focus returns to the picker if it had focus. Phones keep Group in its own row (no change).
 - Archive confirm: Confirm archive / Cancel inside the menu as on phones; a failed archive closes the menu and shows the page error, as phones do today (`thread.js:1436` gate removed). Export failure likewise uses the phone path.
 - Verification save on wide parks focus on `#head-menu` while saving (the phone's menu-open path), then returns to the select.
-- Opening ⋯ closes the asides list if it is open, and opening the asides list closes ⋯, so the two dropdowns never overlap (both widths).
+- Opening ⋯ closes the asides list if it is open, and opening the asides list closes ⋯, so the two dropdowns never overlap. Wide only; phones keep today's behaviour. This needs a small hook in `viewer/pages/aside.js` (which owns the list's open state).
 - Crossing 900px either way closes the menu (existing handler) and redraws; nothing stays open in the wrong form.
 
 ### 4. Verification label
 
-- The select's options read `<project level> (default)` (the inherited option stays dynamic, e.g. `Quick (default)` when the project is Quick), `Full`, `Quick`, `Skip`, with no `Verification: ` prefix on any width (only wide changes; phones already read this way). Only the prefix is removed; since the menu shows its own `Verification` label. The `.menu-only` label, helper line and export reason show on wide inside the menu (the `display: none` at ≥900px rule no longer applies to them inside `#head-menu`).
+- The select's options read `<project level> (default)` (the inherited option stays dynamic, e.g. `Quick (default)` when the project is Quick), `Full`, `Quick`, `Skip`, with no `Verification: ` prefix on any width (only wide changes; phones already read this way). Only the prefix is removed, because the menu shows its own `Verification` label. The `.menu-only` label, helper line and export reason show on wide inside the menu (the `display: none` at ≥900px rule no longer applies to them inside `#head-menu`).
 
 ### 5. Archived, stub, multi-repo, package threads
 
