@@ -114,6 +114,17 @@ Agreed by Collin. The header shortcut is conditional on the presence of a publis
 | Mechanics | Major | A handoff to a remote checkout can restore IDs while preview routes still assume local files. | Upheld, major. The current live preview reads a filesystem path on the hub (`viewer/pages/diagram.js:17–26`, `viewer/server.js:1719–1733`). | Resolve the exact member through the owning machine using the authenticated plan-file bridge. |
 | Mechanics | Minor | A lost publication receipt needs an actual restart check. | Check once built. The expected behavior is specified but depends on durable acceptance and restart delivery. | Row 2 in Check Once Built. |
 
+### Round 3 — 2026-12-07
+
+**Lanes:** intent and mechanics, requested from different providers.
+
+**Input:** `92f7530b9`. **State:** reserved.
+
+**Changed since Round 2:** Reusing legacy members by card ID, establishing the first revision baseline, preserving local gallery records when advancing an old export, cross-plan members, and remote preview and download with targeted coverage.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
