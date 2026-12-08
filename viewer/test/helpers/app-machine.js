@@ -180,10 +180,13 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
         session.submits ||= [];
         (session.raw_submits ||= []).push(input.text);
         session.submits.push(withoutAppTrailer(input.text));
+        const turnId = input.intent === 'send_now' && input.turn_id ? input.turn_id : `fixture-turn-${input.id}`;
+        leadInput.status.turn_id = turnId;
+        leadInput.status.idle_boundary = null;
         const receipt = {
           id: input.id,
           disposition: 'accepted',
-          turn_id: leadInput.status.turn_id,
+          turn_id: turnId,
           turn_state: 'active',
           transcript_record: { uuid: `input-${session.submits.length}` },
         };

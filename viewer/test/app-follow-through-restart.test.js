@@ -116,18 +116,25 @@ test('a first message that may have reached the old lead stays as information an
   assert.ok(!f.submits(next).slice(1).some((item) => item.includes('Build the idea')), 'the idea is never sent again');
 }));
 
-test('a first submit with no answer from the machine is uncertain and is not resubmitted', () => live(async (f) => {
+test('a first submit with no answer from the machine stays pinned and blocks replacement context', () => live(async (f) => {
   const lead = await f.openIdea(() => { f.context.machine.submitOk = false; });
   await until(async () => (await f.read()).sessions[0].delivery_error);
   f.context.machine.submitOk = true;
   // Keep the failed entry from being retried to the lead that is about to die.
   f.machine(lead).submitFail = true;
-  const { next, state } = await f.restart(lead);
-  assert.equal(state.uncertain_first_message.request, 'Build the idea');
-  assert.equal(state.stub_summary, undefined);
-  await f.end(next);
+  f.machine(lead).running = false;
+  const next = await until(async () => {
+    await f.hub.pollDead();
+    const started = await api(f.context, `/threads/${f.id}/restart`, { method: 'POST', body: {} });
+    return started.status === 201 && started.body.name;
+  });
   await delay(300);
-  assert.equal(f.submits(next).length, 1);
+  const saved = await f.read();
+  const original = saved.sessions.find((item) => item.name === lead);
+  const replacement = saved.sessions.find((item) => item.name === next);
+  assert.ok(original.queue.some((item) => item._lead_input?.protocol === 'legacy'));
+  assert.equal(stateOf(replacement.queue[0].text).uncertain_first_message.request, 'Build the idea');
+  assert.equal(f.submits(next).length, 0);
 }));
 
 test('a first message the old transcript shows is unfinished work with one continuation', () => live(async (f) => {
@@ -231,7 +238,11 @@ async function stored(records, transcripts, extra = {}) {
   await hub.state.init();
   hub.quietGraceMs = 1;
   const f = { hub, submits: [] };
-  hub.call = async (machine, route, method, body) => { if (/\/submit$/.test(route)) f.submits.push(body.text); return { ok: true }; };
+  hub.call = async (machine, route, method, body) => {
+    if (method === 'GET' && /^\/v1\/lead-input\/[^/]+$/.test(route)) throw Object.assign(new Error('not found'), { status: 404 });
+    if (/\/submit$/.test(route)) f.submits.push(body.text);
+    return { ok: true };
+  };
   hub.client.passThrough = async (machine, route) => ({ status: 200, body: { data: transcripts[route.split('/')[3]] || '' } });
   const thread = { ...base(records), ...extra };
   await hub.save(thread);
@@ -281,4 +292,34 @@ test('restart retains an unresolved enrolled submission and its original proof w
   assert.equal(pending.lead, 'old');
   assert.equal(pending.proof, 'wcft-r1');
   assert.equal(stateOf(next.queue[0].text).uncertain_first_message.request, 'request r1');
+});
+
+test('late old-lead acceptance settles its answer before refreshing replacement context', async () => {
+  const publication = {};
+  const input = trailed(publication, 'r1');
+  const f = await stored([record('r1', { submit_id: 's-r1', claim: { reply: 'Because of the index.' }, ended_at: undefined })], { old: turn(input, 'Because of the index.') }, publication);
+  const thread = await f.read();
+  thread.delivered_ids = [];
+  thread.sessions[0].queue = [{ id: 'q1', submit_id: 's-r1', text: 'Why?', source: 'user', follow_id: 'r1', _lead_input: { protocol: 'enrolled', state: 'possible_dispatch', session: 'old', text: input } }];
+  thread.queues.old = thread.sessions[0].queue;
+  const next = thread.sessions[1];
+  next.queue = [{ id: 'context', source: 'context', restart_context: true, text: threads.buildRestartContext(thread, null, []) }, { id: 'correction', source: 'user', text: 'Actually, stop' }];
+  thread.queues.next = next.queue;
+  await f.hub.save(thread);
+  f.hub.call = async (machine, route) => {
+    assert.match(route, /\/lead-input\/old\/receipts\/s-r1$/);
+    return { disposition: 'accepted', turn_id: 'old-turn', turn_state: 'ended', transcript_record: { uuid: 'old-coordinate' }, completion: { session: 'old', type: 'turn-ended', receipt_turn_id: 'old-turn', delivery_id: 'old-end' } };
+  };
+  await f.hub.withThread(thread.id, async () => require('../app/sessions.js').reconcileLeadThread(f.hub, await f.read()));
+  const saved = await f.read();
+  assert.equal(saved.follow_through[0].state, 'settled');
+  assert.equal(saved.follow_through[0].outcome, 'answered');
+  assert.equal(saved.sent.filter((item) => item.submit_id === 's-r1').length, 1);
+  assert.deepEqual(saved._receipt_transcript_records['s-r1'], { uuid: 'old-coordinate' });
+  assert.deepEqual(saved.sessions[1].queue.map((item) => item.id), ['context', 'correction']);
+  const state = stateOf(saved.sessions[1].queue[0].text);
+  assert.equal(state.follow_through.history[0].outcome, 'answered');
+  assert.equal(state.follow_through.unfinished.length, 0);
+  await f.hub.withThread(thread.id, async () => require('../app/sessions.js').reconcileLeadThread(f.hub, await f.read()));
+  assert.equal((await f.read()).sent.filter((item) => item.submit_id === 's-r1').length, 1);
 });

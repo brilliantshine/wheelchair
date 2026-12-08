@@ -136,8 +136,9 @@ function delivered(hub, thread, target, entry, result, { midTurn = false, ended 
   else if (!midTurn) target.turn_visibility = 'public';
   // Other input preempts a continuation still waiting to go; the next end looks again.
   if (entry.source !== SOURCE && target.queue.some((item) => item.source === SOURCE)) {
-    for (const item of target.queue) if (item.source === SOURCE && item._lead_input?.protocol !== 'enrolled') drop(thread, item);
-    target.queue = target.queue.filter((item) => item.source !== SOURCE || item._lead_input?.protocol === 'enrolled');
+    const pinned = (item) => item._lead_input && item._lead_input.state !== 'no_effect' && require('./lead-input.js').hasUnresolvedEntryReceipt(item);
+    for (const item of target.queue) if (item.source === SOURCE && !pinned(item)) drop(thread, item);
+    target.queue = target.queue.filter((item) => item.source !== SOURCE || pinned(item));
     thread.queues[target.name] = target.queue;
   }
   if (midTurn) for (const item of records(thread)) if (item.lead === target.name && item.delivered_at && !item.ended_at) item.shared = true;

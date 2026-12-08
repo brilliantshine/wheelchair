@@ -482,13 +482,17 @@ async function restartLead(hub, id, by, options = {}) {
     const extraQueueNames = [...new Set([...names, ...Object.keys(thread.queues || {})])]
       .filter((name) => isExactLeadName(name) && !sessionNames.has(name));
     const queued = require('./follow-through.js').firstLast(thread, mergeQueuesByHead([
-      ...ended.map((session) => endedLeadQueueItems(thread, session)),
+      ...ended.map((session) => endedLeadQueueItems(thread, session).filter((entry) => !leadInput.shouldPreserveOnEndedLead(entry, session))),
       ...extraQueueNames.map((name) => filterLeadQueueItems(thread, thread.queues?.[name])),
     ]));
     const importContext = buildRestartContext(thread, by, queued);
     const firstImport = isFirstImport(thread);
     thread.queues ||= {};
-    for (const session of ended) { session.queue = []; delete thread.queues[session.name]; }
+    for (const session of ended) {
+      session.queue = (session.queue?.length ? session.queue : thread.queues[session.name] || []).filter((entry) => leadInput.shouldPreserveOnEndedLead(entry, session));
+      if (session.queue.length) thread.queues[session.name] = session.queue;
+      else delete thread.queues[session.name];
+    }
     for (const name of extraQueueNames) delete thread.queues[name];
     const contextEntry = {
       id: crypto.randomUUID(),
