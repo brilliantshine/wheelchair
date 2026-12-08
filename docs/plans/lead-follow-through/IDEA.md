@@ -17,7 +17,8 @@ A lead can stop after an interim reply or partway through a build handoff. Today
 
 ## What good looks like
 
-- Direct requests, go-aheads, and corrections to active work carry forward automatically.
+- Clear independent requests and corrections to active work carry forward automatically.
+- Approve an offered fix, plan, or follow-up with its button or an affirmative answer in that exact card’s text box. The lead directs a go-ahead in regular chat to the card or asks which offer you mean.
 - When Collin reports a concrete problem and there's an obvious read-only check, the lead checks and shows the evidence. If it finds a plausible fix, it asks on a card before fixing, planning, or opening a follow-up. If the PR state changes which action applies, it asks again.
 - An answered conversation or a real wait for a decision, permission, another agent, or a running command can end normally. A wait on one piece of work leaves other authorized requests free to proceed.
 - After an ordinary restart, the lead picks up unfinished work when the app can confirm what arrived and which step is still due.
@@ -30,4 +31,4 @@ Automatic build and PR handoffs go in **Resume build and PR handoffs**. Automati
 
 ## Constraints
 
-Automatic follow-through stays within the scope Collin already authorized. A problem report alone authorizes a read-only investigation. A fix, planning, or a new follow-up requires explicit consent for that action. Recovery must preserve ordinary conversation, respect active work and waits, and avoid replaying instructions or actions.
+Automatic follow-through stays within the scope Collin already authorized. A problem report alone authorizes a read-only investigation. A fix, planning, or a new follow-up requires consent on the exact card that offers the action. **Leave it** ends that offer. Collin chose **Approve on the card** on card `c131a234-581a-48bc-9afc-d2ab5ab86730`. Recovery must preserve ordinary conversation, respect active work and waits, and avoid replaying instructions or actions.
