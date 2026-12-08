@@ -457,6 +457,7 @@ class Hub {
       const projectLead = require('./project-lead.js');
       const leadInput = require('./lead-input.js');
       const before = await this.thread(id);
+      if (before.lead_succession?.length) await sessions.reconcileLeadThread(this, before);
       const preserved = [];
       for (const s of before.sessions || []) {
         if (s.role !== 'lead' || s.live) continue;

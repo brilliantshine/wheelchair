@@ -1,29 +1,42 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const fs = require('node:fs/promises');
+const path = require('node:path');
 const policy = require('./succession-policy.js');
 const settingsStore = require('./settings.js');
 const usage = require('./usage.js');
 const leadInput = require('./lead-input.js');
 const { currentLiveLead } = require('./lead-recipient.js');
 const { special } = require('./assistant.js');
-const { isMultiRepoThread } = require('./multi-repo.js');
+const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
 const { cliOf, PROVIDERS } = require('./providers.js');
 const { appError } = require('./state.js');
 
 const PREPARATION_MS = 60_000;
+const INITIALIZATION_MS = 120_000;
 const CALL_MS = 5_000;
 const advancing = new WeakMap();
 const cleaning = new WeakMap();
 const restarting = new WeakMap();
 
 function pending(thread) {
-  return thread._succession?.state === 'pending';
+  return thread?._succession?.state === 'pending';
 }
 
 function blocksDelivery(thread, lead) {
-  return Boolean(lead.succession_candidate || lead.succession_failed
+  return Boolean(lead.succession_candidate || lead.succession_failed || lead.superseded_at || gateClosed(lead)
     || (pending(thread) && thread._succession.predecessor === lead.name));
+}
+
+function gateClosed(lead) {
+  return Boolean(lead?.init_gate && lead.init_gate.state !== 'open');
+}
+
+function needsReconcile(thread) {
+  const op = thread._succession;
+  return pending(thread) || Boolean(!thread.archived && op?.state === 'promoted'
+    && (!op.predecessor_stopped_at || op.recovery_required));
 }
 
 function ownedLimit(thread, lead) {
@@ -82,14 +95,13 @@ async function projectAdmitted(hub, thread) {
 }
 
 async function assessApproval(hub, thread) {
-  const approval = thread.pinned?.approval || [...(thread.cards || [])].reverse().find(card =>
-    card.kind === 'approval' && !card.replaced && !card.retracted_at && card.answered_action === 'start-building');
+  const approval = thread.pinned?.approval || (thread.cards || []).findLast(card => card.kind === 'approval');
   if (!approval) return {};
   const remote = require('./remote-plan.js');
   let status;
   if (thread.slug && await remote.isRemote(hub, thread)) {
-    const content = await remote.read(hub, thread, 'PLAN.md').catch(() => null);
-    status = content?.match(/^status:\s*([^\s#]+)/m)?.[1];
+    const snapshot = await planStatus(hub, thread);
+    if (snapshot?.dirty === false) status = snapshot.plan_status;
   } else {
     // An unreadable plan does not prove the approval was invalidated.
     status = await require('./views.js').readStatus({ ...thread, last_status: undefined });
@@ -101,10 +113,17 @@ async function assessApproval(hub, thread) {
   return { approval_card: approval, plan_status: status, build_owner: buildOwner };
 }
 
+function planStatus(hub, thread) {
+  return hub.client.handoff(thread.machine, {
+    action: 'status', thread_id: thread.id, project: primaryRepo(thread).path,
+    worktree: primaryRepo(thread).worktree, slug: thread.slug,
+  }).catch(() => null);
+}
+
 // Delivery callers already own the thread lock. A package member also needs its
 // coordinator lock, so its caller re-enters the delivery boundary with both locks.
 async function tryReserve(hub, thread, lead, { queueDeliverable, coordinated = false }) {
-  if (!queueDeliverable || !lead.account || pending(thread) || lead.role !== 'lead' || !admitted(hub, thread, lead)
+  if (!queueDeliverable || !lead.account || needsReconcile(thread) || lead.role !== 'lead' || !admitted(hub, thread, lead)
       || !leadInput.isEnrollableLead(thread, lead) || !settled(thread, lead)) return false;
   const [settings, readings] = await Promise.all([settingsStore.load(hub), usage.readings(hub)]);
   const reading = readings[lead.account];
@@ -230,7 +249,6 @@ async function afterCandidateReady(hub, threadId, attemptId) {
   if (hub.closed || op?.phase !== 'fencing' || op.decision) return;
   let failure;
   let fence;
-  let inspection;
   try {
     const remaining = Date.parse(op.deadline_at) - Date.now();
     if (remaining <= 0) throw new Error('preparation deadline expired');
@@ -240,14 +258,12 @@ async function afterCandidateReady(hub, threadId, attemptId) {
     } else if (fence.cards_pending > 0) {
       // The queue sweep retries this same attempt after allowing card relay to run.
       return;
-    } else {
-      inspection = await restartCall(hub, thread, op, 'inspect');
     }
   } catch (error) {
     failure = `could not confirm predecessor fence: ${error.message}`;
   }
   if (hub.closed) return;
-  let abandoned;
+  let ready;
   await hub.withCoordinatedThread(threadId, async () => {
     if (hub.closed) return;
     const fresh = await hub.thread(threadId);
@@ -255,26 +271,281 @@ async function afterCandidateReady(hub, threadId, attemptId) {
     if (current?.phase !== 'fencing' || current.decision) return;
     const predecessor = fresh.sessions.find(session => session.name === current.predecessor);
     await refreshOwnedLimit(hub, fresh, predecessor);
-    if (!failure && !expired(current)) {
-      try { failure = await revalidationFailure(hub, fresh, current, fence, inspection); }
-      catch (error) { failure = `could not revalidate succession: ${error.message}`; }
-    }
     if (hub.closed) return;
-    if (expired(current) || failure) {
-      decideAbort(current, expired(current) ? 'preparation deadline expired' : failure);
-      await hub.save(fresh);
-      abandoned = { thread: fresh, op: current };
-      return;
-    }
+    if (expired(current) || failure) return markAbort(hub, fresh, current, expired(current) ? 'preparation deadline expired' : failure);
     current.phase = 'ready_to_promote';
+    current.fence_pane_generation = fence.pane_generation;
     await hub.save(fresh);
-    await module.exports.promote(hub, threadId, attemptId);
+    ready = true;
   });
-  if (abandoned && !hub.closed) await abort(hub, abandoned.thread, abandoned.op);
+  if (ready && !hub.closed) await module.exports.promote(hub, threadId, attemptId);
 }
 
-// T5b commits the cutover here under the coordination lock held by the caller.
-async function promote(_hub, _threadId, _attemptId) {}
+function accountSnapshot(accounts, id) {
+  const account = accounts.find(entry => entry.id === id);
+  return { id, name: settingsStore.accountDisplayName(accounts, account) || id };
+}
+
+function childrenContext(thread) {
+  const reports = new Map();
+  for (const card of thread.cards || []) {
+    if (card.kind === 'result' && card.summary) reports.set(card.session, card.summary);
+  }
+  return thread.sessions.filter(session => session.live && session.role !== 'lead').map(session => ({
+    name: session.name, role: session.role, title: session.title || session.brief_title || session.role,
+    started_by: session.started_by, status: session.finished ? 'finished' : session.status,
+    result_summary: reports.get(session.name) || null,
+  }));
+}
+
+async function planContext(hub, thread) {
+  const documents = require('./documents.js');
+  if (!documents.validSlug(thread.slug)) return { status: {}, files: [] };
+  const remote = require('./remote-plan.js');
+  const worktree = primaryRepo(thread).worktree;
+  const dir = path.join('docs', 'plans', thread.slug);
+  const statusOf = text => text?.toString().match(/^status:\s*([^\s#]+)/m)?.[1] || null;
+  const remotePlan = await remote.isRemote(hub, thread);
+  const read = file => (remotePlan
+    ? remote.read(hub, thread, file) : documents.readLive(thread, file)).catch(() => null);
+  const [idea, plan, map, completion, snapshot] = await Promise.all([
+    read('IDEA.md'), read('PLAN.md'), read('MAP.md'),
+    !remotePlan && worktree ? fs.lstat(path.join(worktree, dir, 'COMPLETION.md')).then(stat => stat.isFile()).catch(() => false) : false,
+    planStatus(hub, thread),
+  ]);
+  const files = [
+    ...(idea != null ? ['IDEA.md'] : []), ...(plan != null ? ['PLAN.md'] : []),
+    ...(map != null ? ['MAP.md'] : []), ...(completion ? ['COMPLETION.md'] : []),
+  ];
+  return {
+    status: { idea_status: statusOf(idea), plan_status: statusOf(plan), map_committed: snapshot?.map_committed },
+    files: files.map(file => path.join(dir, file)),
+  };
+}
+
+async function handoffContext(hub, thread, predecessor) {
+  const chat = require('./chat.js');
+  const [plan, transcript] = await Promise.all([
+    planContext(hub, thread),
+    chat.sessionTranscript(hub, thread, predecessor, { strict: true }).catch(() => ''),
+  ]);
+  const state = require('./threads.js').restartContextState(thread);
+  const recent = state.recent_messages.map(message => ({
+    id: message.queue_id || message.id || message.submit_id || message.at,
+    at: message.at, text: message.visible_text || message.text, source: message.source,
+  }));
+  for (const [index, item] of (transcript ? chat.transcriptItems(predecessor.cli, transcript, thread, predecessor.name) : []).entries()) {
+    if (item.type !== 'assistant' && (item.type !== 'human' || recent.some(message => message.text === item.text))) continue;
+    recent.push({ id: item.id || item._transcript_record?.uuid || `${predecessor.name}:${index}`,
+      at: item.at, text: item.text, source: item.type === 'assistant' ? 'assistant' : 'user' });
+  }
+  const recentMessages = recent.sort((a, b) => String(a.at).localeCompare(String(b.at))).slice(-20);
+  return {
+    ...state,
+    predecessor: { name: predecessor.name },
+    step: { slug: thread.slug || null, plan_status: plan.status.plan_status || null, stage: require('./handoff.js').stageFor(thread, plan.status) },
+    plan_files: plan.files,
+    open_cards: state.cards.filter(card => !card.retracted_at && (!card.answered || card.answered_action || card.answered_value)),
+    children: childrenContext(thread),
+    recent_messages: recentMessages,
+    history: { command: `node ${hub.root}/viewer/app/wc.js session history`, before: recentMessages[0]?.id || null },
+    initialization: 'Read the required role rules and this context, then finish the turn. Read only the required role rules. Leave project work, card posts, board placement, and restart duties for the next turn.',
+  };
+}
+
+async function promote(hub, threadId, attemptId) {
+  await hub.withCoordinatedThread(threadId, async () => {
+    if (hub.closed) return;
+    const thread = await hub.thread(threadId);
+    const op = matching(thread, attemptId);
+    if (op?.phase !== 'ready_to_promote' || op.decision) return;
+    const predecessor = thread.sessions.find(session => session.name === op.predecessor);
+    const successor = thread.sessions.find(session => session.name === op.candidate);
+    let failure;
+    let context;
+    try {
+      if (expired(op)) return markAbort(hub, thread, op, 'preparation deadline expired');
+      context = await handoffContext(hub, thread, predecessor);
+      await refreshOwnedLimit(hub, thread, predecessor);
+      const inspection = await restartCall(hub, thread, op, 'inspect');
+      failure = await revalidationFailure(hub, thread, op, { pane_generation: op.fence_pane_generation }, inspection);
+    } catch (error) {
+      failure = `could not revalidate succession: ${error.message}`;
+    }
+    if (hub.closed) return;
+    if (expired(op) || failure) return markAbort(hub, thread, op, expired(op) ? 'preparation deadline expired' : failure);
+
+    const now = Date.now();
+    const at = new Date(now).toISOString();
+    const submitId = crypto.randomUUID();
+    const moving = [];
+    const pinned = [];
+    for (const entry of predecessor.queue || []) {
+      if (leadInput.shouldPreserveOnEndedLead(entry, predecessor)) pinned.push(entry);
+      else {
+        if (entry._lead_input?.state === 'unsent') leadInput.clearEntryReservation(entry, { preservePriority: Boolean(entry.send_now_priority) });
+        moving.push(entry);
+      }
+    }
+    predecessor.queue = pinned;
+    predecessor.superseded_at = at;
+    predecessor.superseded_by = successor.name;
+    delete successor.succession_candidate;
+    successor.init_gate = { submit_id: submitId, deadline_at: new Date(now + INITIALIZATION_MS).toISOString(), state: 'pending' };
+    const initialization = { id: submitId, source: 'initialize', at };
+    successor.queue = [initialization, ...moving, ...(successor.queue || [])];
+    thread.queues ||= {};
+    thread.queues[predecessor.name] = pinned;
+    thread.queues[successor.name] = successor.queue;
+    thread.active_lead = successor.name;
+    thread.provider = successor.provider;
+    thread.cli = successor.cli;
+    const edge = { attempt_id: attemptId, from: predecessor.name, to: successor.name, at };
+    (thread.lead_succession ||= []).push(edge);
+    Object.assign(op, { state: 'promoted', decision: 'promoted', phase: 'promoted', promoted_at: at });
+    const canonicalMachine = await settingsStore.canonicalMachine(hub, thread.machine);
+    const saved = await hub.save(thread, {
+      shouldCommit: async (raw, previous) => {
+        const settings = settingsStore.normalize(raw);
+        const account = settings.accounts.find(item => item.id === op.account.id);
+        const reading = (await usage.placementReadings(hub))[account?.id];
+        return !hub.closed && !expired(op) && matching(previous, attemptId)?.phase === 'ready_to_promote'
+          && !settingsStore.isDisconnected(settings, canonicalMachine, thread.project)
+          && !hub.removingProjects?.has(settingsStore.projectKey(canonicalMachine, thread.project))
+          && account?.provider === op.provider && !account.paused && settings.harnesses[op.provider] !== false
+          && !(Date.parse(reading?.limited_until) > Date.now())
+          && usage.hasRoom(account, reading, { loggedIn: true, leave: settings.leave });
+      },
+      beforeCommit: (_record, _previous, raw) => {
+        const { accounts } = settingsStore.normalize(raw);
+        edge.from_account = accountSnapshot(accounts, predecessor.account);
+        edge.to_account = accountSnapshot(accounts, successor.account);
+        op.account = edge.to_account;
+        thread._succession_history = [...(thread._succession_history || []), { ...op }].slice(-20);
+        context.predecessor.account = edge.from_account.name;
+        initialization.text = '[wc:init]\n[wc:context succession]\n' + JSON.stringify(context);
+      },
+    });
+    if (!saved) {
+      if (hub.closed) return;
+      const fresh = await hub.thread(threadId);
+      const current = matching(fresh, attemptId);
+      if (current?.phase === 'ready_to_promote' && !current.decision) await markAbort(hub, fresh, current, 'succession admission changed before promotion');
+      return;
+    }
+    schedule(hub, threadId, attemptId);
+  });
+}
+
+function recoverInitialization(lead, reason) {
+  if (lead.init_gate?.state !== 'pending') return false;
+  Object.assign(lead.init_gate, { state: 'recovering', failure: reason });
+  return true;
+}
+
+// Apply this after the event's receipt and limit effects, in the same save as
+// completion. The restart entry is released only by this exact successful turn.
+function applyInitializationEvent(thread, lead, payload, { appliedTurnEnd, receiptSubmitId, held }) {
+  const gate = lead.init_gate;
+  if (gate?.state !== 'pending' || gate.stop_decision) return;
+  if (expired(gate)) return recoverInitialization(lead, 'initialization deadline expired');
+  if (lead.permission_open) return recoverInitialization(lead, 'initialization needs permission');
+  if (held) return recoverInitialization(lead, 'initialization hit an account limit');
+  if (!appliedTurnEnd) return;
+  const submitId = receiptSubmitId || payload.submission?.id;
+  const turnId = payload.receipt_turn_id;
+  const ownsTurn = submitId ? submitId === gate.submit_id && !(gate.turn_id != null && turnId != null && gate.turn_id !== turnId)
+    : turnId != null && turnId === gate.turn_id;
+  if (!ownsTurn) return;
+  if (payload.interrupted || payload.submission?.state === 'aborted' || payload.type === 'turn-failed' || payload.type === 'limit-hit') {
+    return recoverInitialization(lead, 'initialization did not complete');
+  }
+  if (!['turn-ended', 'turn_ended', 'turn ended'].includes(payload.type)) return;
+  gate.state = 'open';
+  if (gate.restart_entry && !lead.queue.some(entry => entry.id === gate.restart_entry.id)) {
+    const init = lead.queue.findIndex(entry => entry.source === 'initialize' && entry.id === gate.submit_id);
+    lead.queue.splice(init >= 0 ? init + 1 : 0, 0, gate.restart_entry);
+    thread.queues[lead.name] = lead.queue;
+    delete gate.restart_entry;
+  }
+}
+
+function promotedAttempt(thread, attemptId) {
+  const op = thread._succession;
+  return !thread.archived && op?.state === 'promoted' && op.attempt_id === attemptId ? op : null;
+}
+
+async function reconcilePromotion(hub, thread, op) {
+  const successor = thread.sessions.find(session => session.name === op.candidate);
+  if (successor?.live && successor.init_gate?.state === 'pending' && !op.activated_at && !successor.init_gate.stop_decision
+      && !thread._archive_input_hold && !require('./handoff.js').frozen(hub, thread) && !expired(successor.init_gate)) {
+    const result = await successionCall(hub, thread, op, 'activate').catch(() => null);
+    if (result?.state === 'activated' && !hub.closed) {
+      await hub.withCoordinatedThread(thread.id, async () => {
+        const fresh = await hub.thread(thread.id);
+        const current = promotedAttempt(fresh, op.attempt_id);
+        if (!current || current.activated_at) return;
+        current.activated_at = new Date().toISOString();
+        await hub.save(fresh);
+      });
+    }
+  }
+  if (hub.closed) return;
+  const canStop = await hub.withCoordinatedThread(thread.id, async () => {
+    const fresh = await hub.thread(thread.id);
+    const current = promotedAttempt(fresh, op.attempt_id);
+    if (!current) return;
+    const lead = currentLiveLead(fresh);
+    if (lead?.name === current.candidate) {
+      const sessions = require('./sessions.js');
+      await sessions.deliverInitialization(hub, fresh, lead);
+      if (lead.init_gate.state === 'open') await sessions.deliver(hub, fresh, lead, { coordinated: true });
+      return lead.init_gate.state !== 'pending' || Boolean(lead.init_gate.dispatched_at);
+    }
+    return true;
+  });
+  if (hub.closed || !canStop) return;
+  if (!op.predecessor_stopped_at) {
+    const stop = await hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(op.predecessor)}/restart`, 'POST',
+      { action: 'stop', thread_id: thread.id }, CALL_MS).catch(() => null);
+    if (!['stopped', 'absent'].includes(stop?.state) || hub.closed) return;
+    await hub.withCoordinatedThread(thread.id, async () => {
+      const fresh = await hub.thread(thread.id);
+      const current = promotedAttempt(fresh, op.attempt_id);
+      if (!current) return;
+      const predecessor = fresh.sessions.find(session => session.name === current.predecessor);
+      const at = new Date().toISOString();
+      Object.assign(predecessor, { live: false, ready: false, status: 'ended', ended_at: at });
+      require('./live-restart.js').closeSessionHolds(fresh, predecessor.name);
+      Object.assign(current, { predecessor_stopped_at: at, phase: 'settled' });
+      await hub.save(fresh);
+    });
+  }
+  if (hub.closed) return;
+  const fresh = await hub.thread(thread.id);
+  const current = promotedAttempt(fresh, op.attempt_id);
+  if (current?.recovery_required && fresh.active_lead === current.candidate
+      && !require('./handoff.js').frozen(hub, fresh) && !fresh._archive_input_hold) {
+    await hub.restartLead(fresh.id, 'succession');
+  }
+}
+
+async function confirmPromotedExit(hub, thread, lead) {
+  const op = promotedAttempt(thread, lead.restart_attempt);
+  if (lead.name !== op?.candidate || lead.name !== thread.active_lead) return null;
+  const result = await restartCall(hub, thread, op, 'inspect').catch(() => null);
+  if (result?.state === 'stopped' && result.session?.restart_attempt === op.attempt_id && result.session.name === lead.name) return true;
+  return result?.state === 'retired' || (result?.state === 'absent' && lead.launch_confirmed === true);
+}
+
+function recordPromotedExit(hub, thread, lead) {
+  const op = promotedAttempt(thread, lead.restart_attempt);
+  if (lead.name !== op?.candidate || lead.name !== thread.active_lead || lead.init_gate?.stop_decision) return false;
+  recoverInitialization(lead, 'initialization pane exited');
+  op.recovery_required = true;
+  schedule(hub, thread.id, op.attempt_id);
+  return true;
+}
 
 async function markAbort(hub, thread, op, reason) {
   if (!decideAbort(op, reason)) return;
@@ -446,6 +717,8 @@ async function advance(hub, id, attemptId) {
   let work;
   await hub.withCoordinatedThread(id, async () => {
     const thread = await hub.thread(id);
+    const promoted = promotedAttempt(thread, attemptId);
+    if (promoted) { work = () => reconcilePromotion(hub, thread, promoted); return; }
     const op = matching(thread, attemptId);
     if (!op) return;
     const predecessor = thread.sessions.find(session => session.name === op.predecessor);
@@ -462,6 +735,7 @@ async function advance(hub, id, attemptId) {
       await hub.save(thread);
     }
     if (op.phase === 'fencing') { work = () => afterCandidateReady(hub, id, attemptId); return; }
+    if (op.phase === 'ready_to_promote') { work = () => module.exports.promote(hub, id, attemptId); return; }
     if (op.phase !== 'reserved') return;
     if (!admitted(hub, thread, predecessor)) {
       decideAbort(op, 'predecessor no longer admitted');
@@ -513,6 +787,7 @@ function schedule(hub, id, attemptId) {
 }
 
 module.exports = {
-  pending, blocksDelivery, ownedLimit, recordOwnedLimit, assessApproval, tryReserve,
+  pending, blocksDelivery, ownedLimit, recordOwnedLimit, assessApproval, tryReserve, needsReconcile, gateClosed,
+  recoverInitialization, applyInitializationEvent, confirmPromotedExit, recordPromotedExit, childrenContext,
   candidateEvent, reconcile, afterCandidateReady, promote, withRestartAdmission, cancelForArchive, refreshOwnedLimit,
 };

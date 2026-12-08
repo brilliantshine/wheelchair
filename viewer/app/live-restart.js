@@ -1586,6 +1586,7 @@ async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id:
     if (currentLead.live !== true || currentLead.status === 'waiting') {
       throw appError(409, 'lead is not eligible for live restart');
     }
+    if (require('./succession.js').gateClosed(currentLead)) throw appError(409, 'Lead initialization is still gated');
     if (currentLead.switching && !currentLead.recovery) throw appError(409, 'A lead account switch is in progress');
     if (!thread.worktree) {
       throw appError(409, 'lead has no checkout yet');

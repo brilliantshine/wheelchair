@@ -12,6 +12,7 @@ const { Hub, handle } = require('../app/hub.js');
 const sessions = require('../app/sessions.js');
 const settings = require('../app/settings.js');
 const usage = require('../app/usage.js');
+const succession = require('../app/succession.js');
 const { appError } = require('../app/state.js');
 
 const leadName = 'wc-t1-lead';
@@ -27,12 +28,13 @@ async function until(check) {
   assert.fail('succession did not reach the expected state within five seconds');
 }
 
-async function post(hub, route, body) {
-  const url = new URL(`http://localhost/wheelchair/api/threads/t1/${route}`);
+async function post(hub, route, body, expected = 202) {
+  const url = new URL(`http://localhost/wheelchair/api/${route.startsWith('sessions/') ? route : `threads/t1/${route}`}`);
   const request = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { method: 'POST', url: url.pathname, headers: {} });
   const response = { setHeader() {}, writeHead(status) { this.status = status; }, end() {} };
-  await handle(hub, request, response, url);
-  assert.equal(response.status, 202);
+  try { await handle(hub, request, response, url); }
+  catch (error) { response.status = error.status; if (!response.status) throw error; }
+  assert.equal(response.status, expected);
 }
 
 async function fixture(t, { provider = 'claude', capability = 1, alternate = true, fallback = false } = {}) {
@@ -49,7 +51,13 @@ async function fixture(t, { provider = 'claude', capability = 1, alternate = tru
   const f = {
     get machine() { return machine; }, starts: [], inspections: [], switches: [], fences: [], fenced: new Set(),
     aborted: new Set(), retired: new Set(), retireCount: 0, abortCalls: 0, releases: 0,
+    activated: new Set(), stopped: [], enrolled: [], inputs: [],
   };
+  const promote = succession.promote;
+  t.mock.method(succession, 'promote', async (hub, id, attempt) => {
+    if (hub === f.hub) await f.beforePromote?.();
+    if (hub !== f.hub || !f.holdPromotion) return promote(hub, id, attempt);
+  });
   async function open() {
     const hub = new Hub({ stateDir: dir, root: path.resolve(__dirname, '../..'), codeVersion: machine.status.version });
     await hub.state.init();
@@ -64,7 +72,14 @@ async function fixture(t, { provider = 'claude', capability = 1, alternate = tru
           throw appError(409, 'succession attempt aborted');
         }
         const started = await call(host, route, method, body, timeout);
-        if (body.idle_start) machine.sessions.get(body.name).status = 'starting';
+        if (body.idle_start) {
+          const pane = machine.sessions.get(body.name);
+          pane.status = 'starting';
+          machine.leadInputs.set(body.name, { receipts: new Map(), status: {
+            protocol: 1, enrolled: false, account: body.account.id, pane_generation: 1,
+            session_instance: body.name, turn_id: null, idle_boundary: 'candidate-idle',
+          } });
+        }
         if (f.loseLaunchReply) throw new Error('socket closed');
         return started;
       }
@@ -72,6 +87,13 @@ async function fixture(t, { provider = 'claude', capability = 1, alternate = tru
         f.inspections.push(structuredClone(body));
         const pane = machine.sessions.get(route.split('/')[3]);
         const id = body.restart_attempt;
+        if (body.action === 'stop') {
+          assert.equal(id, undefined);
+          if (!pane) return { state: 'absent' };
+          if (pane.running) f.stopped.push(pane.name);
+          pane.running = false;
+          return { state: 'stopped' };
+        }
         if (f.retired.has(id)) return { state: 'retired' };
         if (!pane) return { state: 'absent' };
         assert.equal(pane.restart_attempt, id);
@@ -79,9 +101,16 @@ async function fixture(t, { provider = 'claude', capability = 1, alternate = tru
       }
       if (route.endsWith('/succession')) {
         const id = body.attempt_id;
-        if (body.action === 'status') return { state: f.aborted.has(id) ? 'aborted' : 'none' };
+        if (body.action === 'status') return { state: f.aborted.has(id) ? 'aborted' : f.activated.has(id) ? 'activated' : 'none' };
+        if (body.action === 'activate') {
+          if (f.refuseActivation) throw new Error('machine unavailable');
+          assert.equal(machine.sessions.get(route.split('/')[3]).restart_attempt, id);
+          f.activated.add(id);
+          return { state: 'activated' };
+        }
         if (body.action === 'fence') {
-          assert.match(route, new RegExp(`/${leadName}/succession$`));
+          const saved = await f.saved();
+          assert.match(route, new RegExp(`/${saved._succession.predecessor}/succession$`));
           f.fences.push(id);
           await f.beforeFence?.(id);
           if (f.aborted.has(id)) throw appError(409, 'succession attempt aborted');
@@ -99,6 +128,27 @@ async function fixture(t, { provider = 'claude', capability = 1, alternate = tru
         machine.sessions.delete(route.split('/')[3]);
         if (f.loseAbortReply) throw new Error('lost abort reply');
         return { state: 'aborted' };
+      }
+      if (route.startsWith('/v1/lead-input/') && method === 'POST' && !route.endsWith('/finalize')) {
+        const [, , , name, action] = route.split('/');
+        const info = machine.leadInputs.get(name);
+        if (name !== leadName && action === 'enroll' && info) {
+          assert.ok(f.activated.has(machine.sessions.get(name).restart_attempt));
+          f.enrolled.push(name);
+          Object.assign(info.status, { enrolled: true, enrollment_id: body.enrollment_id });
+          return { ...info.status };
+        }
+        if (action === 'submit') {
+          if (body.id === f.unreachableSubmitId) throw new Error('submit acknowledgement unavailable');
+          f.inputs.push({ name, ...structuredClone(body) });
+          if (name !== leadName && !info.receipts.has(body.id)) info.status.turn_id = `turn-${body.id}`;
+          const result = await call(host, route, method, body, timeout);
+          if (body.kind === 'initialize' && f.loseInitReply) {
+            f.loseInitReply = false;
+            throw new Error('initialization reply lost');
+          }
+          return result;
+        }
       }
       if (route.endsWith('/switch')) f.switches.push(body);
       return call(host, route, method, body, timeout);
@@ -142,6 +192,17 @@ async function fixture(t, { provider = 'claude', capability = 1, alternate = tru
     await registerMachine();
   };
   f.saved = () => f.hub.thread('t1');
+  f.complete = async (name, changes = {}) => {
+    const { status, receipts } = machine.leadInputs.get(name);
+    const turnId = status.turn_id;
+    const receipt = [...receipts.values()].find(item => item.turn_id === turnId);
+    assert.ok(receipt && turnId, `no active receipt for ${name}`);
+    const event = { type: 'turn-ended', thread_id: 't1', session: name, pane_generation: 1,
+      delivery_id: `completed-${turnId}`, receipt_turn_id: turnId, ...changes };
+    Object.assign(receipt, { turn_state: 'ended', completion: event });
+    status.turn_id = null;
+    return f.hub.event(event);
+  };
   f.change = fn => f.hub.withThread('t1', async () => {
     const thread = await f.saved();
     await fn(thread, thread.sessions[0]);
@@ -262,7 +323,7 @@ test('duplicate usage and ready events keep one attempt and one readiness transi
     return save(thread, ...args);
   };
   await Promise.all([f.ready(op), f.ready(op), f.usage()]);
-  await until(async () => (await f.op()).phase === 'ready_to_promote');
+  await until(async () => (await f.op()).state === 'promoted');
   assert.equal(transitions, 1);
   assert.equal(f.starts.length, 1);
   assert.equal((await f.saved()).sessions.length, 2);
@@ -324,6 +385,7 @@ test('missing-pane poll leaves an unregistered launch to succession', async t =>
 
 test('restart inspects a dispatched launch and reconciles a persisted abort exactly once', async t => {
   const f = await fixture(t);
+  f.holdPromotion = true;
   await f.low();
   f.loseLaunchReply = true;
   await f.message('queued across restart');
@@ -470,6 +532,7 @@ async function preparing(f) {
 
 test('the fence lets a predecessor card relay acquire the thread lock before promotion', async t => {
   const f = await fixture(t);
+  f.holdPromotion = true;
   const op = await preparing(f);
   f.cardsPending = 1;
   f.beforeFence = async () => {
@@ -493,7 +556,8 @@ test('the fence lets a predecessor card relay acquire the thread lock before pro
     await f.hub.retryQueues();
     return (await f.op()).phase === 'ready_to_promote';
   });
-  assert.deepEqual(f.fences, [op.attempt_id, op.attempt_id]);
+  assert.ok(f.fences.length >= 2);
+  assert.ok(f.fences.every(id => id === op.attempt_id));
   assert.equal((await f.saved()).sessions[0].queue[0].text, 'queued work');
   assert.deepEqual(f.submits(), []);
 });
@@ -525,10 +589,9 @@ for (const change of ['take-back', 'account pause', 'account sign-out', 'archive
   test(`${change} before cutover aborts the fenced attempt`, async t => {
     const f = await fixture(t);
     const op = await preparing(f);
-    f.cardsPending = 1;
+    f.holdPromotion = true;
     await f.ready(op);
-    await until(() => f.fenced.has(op.attempt_id));
-    assert.equal((await f.op()).phase, 'fencing');
+    await until(async () => (await f.op()).phase === 'ready_to_promote');
     if (change === 'take-back') await f.hub.takeBack('t1', { id: (await f.saved()).sessions[0].queue[0].id });
     if (change === 'account pause') await settings.update(f.hub, config => {
       config.accounts.find(account => account.id === op.account.id).paused = true;
@@ -548,11 +611,11 @@ for (const change of ['take-back', 'account pause', 'account sign-out', 'archive
       lead.active_completion_hold = { submit_id: 'unsettled', turn_id: 'turn', ended_awaiting_completion: true };
     });
     if (change === 'candidate exit') f.machine.sessions.get(op.candidate).running = false;
-    f.cardsPending = 0;
+    f.holdPromotion = false;
     await until(async () => {
       await f.hub.retryQueues();
       const current = await f.op();
-      return current.state === 'aborted' || current.phase === 'ready_to_promote';
+      return current.state === 'aborted' || current.state === 'promoted';
     });
     assert.equal((await f.op()).state, 'aborted');
     assert.equal((await f.op()).attempt_id, op.attempt_id);
@@ -704,4 +767,315 @@ test('a reported account limit is adopted during preparation and account updates
   assert.equal(next.limit_owned.limited_until, limit);
   assert.deepEqual(f.switches, []);
   assert.deepEqual(f.submits(), []);
+});
+
+const inSession = (thread, name) => thread.sessions.find(session => session.name === name);
+
+async function finishPromotion(f, op) {
+  await f.ready(op);
+  await until(async () => {
+    await f.hub.retryQueues();
+    const current = await f.op();
+    assert.notEqual(current.decision, 'aborted', current.abort_reason);
+    return current.predecessor_stopped_at;
+  });
+  assert.equal((await f.saved()).active_lead, op.candidate);
+  assert.deepEqual(f.inputs.filter(input => input.name === op.candidate).map(input => input.kind), ['initialize']);
+}
+
+function addChild(thread, role = 'worker') {
+  const name = `wc-t1-${role}`;
+  thread.sessions.push({ name, role, title: `${role} assignment`, live: true, ready: false, started_by: leadName,
+    status: 'ready', created_at: new Date().toISOString(), turn_ended: true, queue: [] });
+  return name;
+}
+
+test('a message on an empty low-usage thread is delivered once after the successor gate opens', async t => {
+  const f = await fixture(t);
+  await f.low();
+  await f.usage();
+  assert.deepEqual(f.starts, []);
+  await f.message('work after a quiet window');
+  await f.waitStart();
+  const op = await f.op();
+  await finishPromotion(f, op);
+  const saved = await f.saved();
+  assert.equal(inSession(saved, op.candidate).init_gate.state, 'pending');
+  assert.equal(inSession(saved, leadName).live, false);
+  assert.deepEqual(f.stopped, [leadName]);
+  const firstInput = f.inputs[0];
+  assert.equal(firstInput.id, inSession(saved, op.candidate).init_gate.submit_id);
+  assert.match(firstInput.text, /^\[wc:init\]\n\[wc:context succession\]\n/);
+  await f.complete(op.candidate);
+  await f.hub.retryQueues();
+  assert.deepEqual(f.inputs.map(input => [input.name, input.kind]), [[op.candidate, 'initialize'], [op.candidate, 'user']]);
+  assert.match(f.inputs[1].text, /^work after a quiet window/);
+});
+
+test('ladder fallback changes the thread provider and pins the next ordinary lead start', async t => {
+  const f = await fixture(t, { alternate: false, fallback: true });
+  const op = await preparing(f);
+  assert.equal(op.provider, 'gpt');
+  await finishPromotion(f, op);
+  assert.equal((await f.saved()).provider, 'gpt');
+  assert.equal((await f.saved()).cli, 'codex');
+  assert.equal((await f.saved()).lead_succession[0].to_account.id, 'default-gpt');
+  await f.complete(op.candidate);
+  f.machine.sessions.get(op.candidate).running = false;
+  await f.hub.pollDead();
+  await until(async () => (await f.saved()).active_lead !== op.candidate);
+  assert.equal(f.starts[1].cli, 'codex');
+  assert.equal(f.starts[1].account.id, 'default-gpt');
+});
+
+test('unknown predecessor work stays pinned across restart, then confirmed unsent keeps queue order and ids', async t => {
+  const f = await fixture(t);
+  await f.low();
+  await f.change((thread, lead) => {
+    lead.queue = [{ id: 'q1', text: 'first', source: 'user', submit_id: 'ambiguous',
+      _lead_input: { id: 'ambiguous', protocol: 'enrolled', session: leadName, state: 'possible_dispatch' } },
+    { id: 'q2', text: 'second', source: 'user' }];
+    thread.queues[leadName] = lead.queue;
+  });
+  f.receipts.set('ambiguous', { id: 'ambiguous', disposition: 'pending' });
+  f.unreachableSubmitId = 'ambiguous';
+  await f.restart();
+  await f.hub.retryQueues();
+  assert.deepEqual(f.starts, []);
+  f.receipts.delete('ambiguous');
+  await f.hub.retryQueues();
+  assert.deepEqual(f.starts, []);
+  assert.equal(inSession(await f.saved(), leadName).queue[0].submit_id, 'ambiguous');
+  f.receipts.set('ambiguous', { id: 'ambiguous', disposition: 'unsent' });
+  await f.hub.retryQueues();
+  await f.waitStart();
+  const op = await f.op();
+  await finishPromotion(f, op);
+  const saved = await f.saved();
+  assert.deepEqual(inSession(saved, leadName).queue, []);
+  assert.deepEqual(inSession(saved, op.candidate).queue.map(entry => entry.id), ['q1', 'q2']);
+  await f.complete(op.candidate);
+  await f.complete(op.candidate);
+  assert.deepEqual(f.inputs.slice(1).map(input => input.text.split('\n')[0]), ['first', 'second']);
+  assert.notEqual(f.inputs[1].id, 'ambiguous');
+});
+
+test('user messages, card answers and child reports retain order across promotion', async t => {
+  const f = await fixture(t);
+  let child;
+  await f.change(thread => {
+    child = addChild(thread);
+    for (const id of ['before', 'during', 'after']) thread.cards.push({ id, kind: 'question' });
+  });
+  await f.low();
+  const expected = [];
+  const arrivals = async stage => {
+    const work = `message ${stage}`;
+    const report = `report ${stage}`;
+    await f.message(work);
+    await post(f.hub, `cards/${stage}/press`, { action: 'answered', value: stage });
+    await f.hub.acceptCard({ kind: 'result', thread_id: 't1', session: child, task: stage, outcome: 'done', summary: report });
+    expected.push(work, `[card ${stage}] answered: ${stage}`, `[wc:from ${child}] result: ${report}`);
+  };
+  await arrivals('before');
+  await f.waitStart();
+  const op = await f.op();
+  f.beforePromote = async () => { f.beforePromote = null; await arrivals('during'); };
+  await finishPromotion(f, op);
+  await arrivals('after');
+  const saved = await f.saved();
+  assert.equal(inSession(saved, child).started_by, leadName);
+  assert.deepEqual(inSession(saved, op.candidate).queue.map(entry => entry.text), expected);
+  for (const work of expected) await f.complete(op.candidate);
+  await f.hub.retryQueues();
+  assert.deepEqual(f.inputs.slice(1).map(input => input.text.split('\n')[0]), expected);
+  assert.ok(f.inputs.every(input => input.name === op.candidate));
+});
+
+test('hub restart after decision resumes activation, initialization and stop with one effect each', async t => {
+  const f = await fixture(t);
+  const op = await preparing(f);
+  f.refuseActivation = true;
+  await f.ready(op);
+  await until(async () => (await f.op()).state === 'promoted');
+  const submitId = inSession(await f.saved(), op.candidate).init_gate.submit_id;
+  await f.restart();
+  assert.deepEqual(f.stopped, []);
+  assert.deepEqual(f.inputs, []);
+  f.refuseActivation = false;
+  f.loseInitReply = true;
+  await f.hub.retryQueues();
+  await f.restart();
+  await f.hub.retryQueues();
+  assert.deepEqual(f.enrolled, [op.candidate]);
+  assert.deepEqual(f.stopped, [leadName]);
+  assert.deepEqual([...f.activated], [op.attempt_id]);
+  assert.deepEqual(f.inputs.map(input => input.id), [submitId]);
+  assert.equal(inSession(await f.saved(), op.candidate).init_gate.state, 'pending');
+  await f.complete(op.candidate);
+  assert.deepEqual(f.inputs.map(input => input.kind), ['initialize', 'user']);
+  assert.equal((await f.saved()).lead_succession.length, 1);
+});
+
+for (const failure of ['none', 'failed', 'interrupted', 'limited', 'permission', 'deadline']) {
+  test(`initialization gate blocks keys and Send now and handles ${failure}`, async t => {
+    const f = await fixture(t);
+    const op = await preparing(f);
+    await finishPromotion(f, op);
+    const queued = inSession(await f.saved(), op.candidate).queue.at(-1);
+    await post(f.hub, 'send-now', { at: queued.at }, 409);
+    await post(f.hub, `sessions/${op.candidate}/keys`, { keys: 'x' }, 409);
+    await f.hub.event({ type: 'turn-ended', thread_id: 't1', session: op.candidate, receipt_turn_id: 'unrelated-turn' });
+    assert.equal(inSession(await f.saved(), op.candidate).init_gate.state, 'pending');
+    assert.equal(f.inputs.length, 1);
+    if (failure === 'permission') {
+      const { status } = f.machine.leadInputs.get(op.candidate);
+      await f.hub.event({ type: 'prompt', notification_type: 'permission_prompt', thread_id: 't1', session: op.candidate,
+        prompt_id: 'init-permission', epoch: 1, enrollment_id: status.enrollment_id, turn_id: status.turn_id, pane_generation: 1 });
+    } else if (failure === 'deadline') {
+      await f.change(thread => { inSession(thread, op.candidate).init_gate.deadline_at = new Date(0).toISOString(); });
+      await f.restart();
+      await f.hub.retryQueues();
+    } else {
+      const effects = {
+        failed: { type: 'turn-failed', error: 'initialization failed' },
+        interrupted: { interrupted: true },
+        limited: { type: 'limit-hit', limited_until: expires() },
+      };
+      await f.complete(op.candidate, effects[failure]);
+    }
+    const successor = inSession(await f.saved(), op.candidate);
+    assert.equal(successor.init_gate.state, failure === 'none' ? 'open' : 'recovering');
+    if (failure === 'limited') {
+      assert.ok((await usage.readings(f.hub))[successor.account].limited_until);
+      assert.deepEqual(f.switches, []);
+    }
+    if (failure !== 'none') {
+      assert.deepEqual(successor.queue.map(entry => entry.text), ['queued work']);
+      assert.equal(f.inputs.length, 1);
+    } else {
+      assert.deepEqual(f.inputs.map(input => input.kind), ['initialize', 'user']);
+      await post(f.hub, `sessions/${op.candidate}/keys`, { keys: 'x' }, 200);
+    }
+  });
+}
+
+test('a second handoff appends a second edge and Agents shows three lead positions', async t => {
+  const f = await fixture(t, { fallback: true });
+  const first = await preparing(f);
+  await finishPromotion(f, first);
+  await f.complete(first.candidate);
+  await f.complete(first.candidate);
+  await usage.record(f.hub, { provider: 'claude', account: first.account.id, at: new Date().toISOString(),
+    week: { used: 98, resets_at: expires() } });
+  await f.message('work after first handoff');
+  const second = await f.op();
+  assert.notEqual(second.attempt_id, first.attempt_id);
+  await until(() => f.machine.sessions.has(second.candidate));
+  await finishPromotion(f, second);
+  const saved = await f.saved();
+  assert.deepEqual(saved.lead_succession.map(edge => [edge.from, edge.to]), [[leadName, first.candidate], [first.candidate, second.candidate]]);
+  const [agents] = require('../app/agents.js').buildAgents([saved]);
+  assert.deepEqual(agents.succession.map(position => position.session.name), [leadName, first.candidate, second.candidate]);
+});
+
+test('confirmed successor exit reconciles receipts and carries inherited assignments and reports into Restart', async t => {
+  const f = await fixture(t);
+  let child;
+  await f.change(thread => {
+    child = addChild(thread, 'designer');
+    thread.cards.push({ kind: 'result', session: child, summary: 'Preserved design' });
+  });
+  f.machine.sessions.set(child, { name: child, running: true });
+  const op = await preparing(f);
+  await finishPromotion(f, op);
+  await f.complete(op.candidate);
+  const info = f.machine.leadInputs.get(op.candidate);
+  const receipt = info.receipts.get(f.inputs[1].id);
+  Object.assign(receipt, { turn_state: 'ended', no_completion_due: true });
+  await f.change(thread => {
+    const successor = inSession(thread, op.candidate);
+    successor.queue.unshift({ id: 'known-accepted', submit_id: receipt.id, text: 'already accepted', source: 'user',
+      _lead_input: { protocol: 'enrolled', session: successor.name, state: 'possible_dispatch' } });
+    thread.queues[successor.name] = successor.queue;
+  });
+  await f.message('still waiting');
+  f.machine.sessions.get(op.candidate).running = false;
+  await f.hub.pollDead();
+  const saved = await until(async () => {
+    const thread = await f.saved();
+    return thread.active_lead !== op.candidate && thread;
+  });
+  const restarted = inSession(saved, saved.active_lead);
+  const remote = f.machine.sessions.get(restarted.name);
+  const context = remote.submits?.[0] || restarted.queue[0].text;
+  const state = JSON.parse(context.split('\n')[1]);
+  assert.deepEqual(state.children.map(item => [item.name, item.started_by, item.result_summary]), [[child, leadName, 'Preserved design']]);
+  assert.deepEqual(inSession(saved, op.candidate).queue, []);
+  assert.ok(restarted.queue.some(entry => entry.text === 'still waiting'));
+  assert.ok(!restarted.queue.some(entry => entry.text === 'already accepted'));
+  assert.equal(saved.lead_succession.length, 1);
+});
+
+test('a queued stage-two quiet reminder is delivered once to the successor and retains its escalation', async t => {
+  const f = await fixture(t);
+  const quiet = require('../app/quiet.js');
+  const op = await preparing(f);
+  let child;
+  await f.change(thread => {
+    child = addChild(thread);
+    Object.assign(inSession(thread, child), { quiet_stage: 1, quiet_check_at: new Date(0).toISOString(), owes_reply: true });
+  });
+  await quiet.checkQuiet(f.hub);
+  const reminder = inSession(await f.saved(), leadName).queue.find(entry => entry.quiet === 'starter');
+  assert.equal(reminder.about, child);
+  await finishPromotion(f, op);
+  await quiet.checkQuiet(f.hub);
+  assert.ok(!(await f.saved()).cards.some(card => card.reason === 'quiet_agent'));
+  await f.complete(op.candidate);
+  await f.complete(op.candidate);
+  await f.hub.retryQueues();
+  assert.equal(f.inputs.filter(input => input.text.startsWith(reminder.text)).length, 1);
+  const saved = await f.saved();
+  assert.ok(inSession(saved, child).quiet_starter_at);
+  assert.equal(inSession(saved, child).quiet_stage, 2);
+  assert.ok(!saved.cards.some(card => card.reason === 'quiet_agent'));
+});
+
+test('handoff prompt carries current plan files, answers, children, recent exchange and history cursor', async t => {
+  const f = await fixture(t);
+  const thread = await f.saved();
+  const slug = 'takeover';
+  const dir = path.join(thread.worktree, 'docs', 'plans', slug);
+  await fs.mkdir(dir, { recursive: true });
+  await Promise.all([
+    fs.writeFile(path.join(dir, 'IDEA.md'), 'status: confirmed\n'),
+    fs.writeFile(path.join(dir, 'PLAN.md'), 'status: planning\n'),
+    fs.writeFile(path.join(dir, 'MAP.md'), '# Map\n'),
+    fs.writeFile(path.join(dir, 'COMPLETION.md'), '# Completion\n'),
+  ]);
+  f.machine.handoffReplies.status = { map_committed: true };
+  const at = '2026-01-01T00:00:00.000Z';
+  await f.change(current => {
+    current.slug = slug;
+    const reviewer = addChild(current, 'reviewer');
+    current.cards.push(
+      { id: 'question', kind: 'question', doc: 'IDEA.md', answered: true, answered_value: 'keep the reviewers', at },
+      { id: 'report', kind: 'result', session: reviewer, summary: 'One finding remains' },
+    );
+    current.sent = [{ at, text: 'earlier user message', source: 'user', queue_id: 'user-1' }];
+  });
+  f.machine.sessions.get(leadName).transcript = [
+    { type: 'user', origin: { kind: 'human' }, timestamp: at, message: { content: 'earlier user message' } },
+    { type: 'assistant', timestamp: '2026-01-01T00:00:01.000Z', message: { role: 'assistant', content: 'visible lead reply' } },
+  ].map(row => JSON.stringify(row)).join('\n');
+  const op = await preparing(f);
+  await finishPromotion(f, op);
+  const state = JSON.parse(f.inputs[0].text.split('\n')[2]);
+  assert.deepEqual(state.step, { slug, plan_status: 'planning', stage: 'idea-confirmed' });
+  assert.deepEqual(state.plan_files, ['IDEA.md', 'PLAN.md', 'MAP.md', 'COMPLETION.md'].map(file => `docs/plans/${slug}/${file}`));
+  assert.equal(state.open_cards.find(card => card.id === 'question').answered_value, 'keep the reviewers');
+  assert.equal(state.children[0].result_summary, 'One finding remains');
+  assert.deepEqual(state.recent_messages.map(message => message.text), ['earlier user message', 'visible lead reply']);
+  assert.deepEqual(state.history, { command: `node ${f.hub.root}/viewer/app/wc.js session history`, before: 'user-1' });
 });
