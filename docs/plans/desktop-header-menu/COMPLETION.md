@@ -9,6 +9,9 @@ verified-by:
   - round: 2
     lane: GPT-6.2-sol
     checks: Standard Claude Sonnet 5.5
+  - round: 3
+    lane: GPT-6.2-sol
+    checks: Standard Claude Sonnet 5.5
 ---
 
 # Completion Report — Less crowded thread header on wide screens
@@ -90,3 +93,24 @@ The integrated rerun of `npm --prefix viewer run test:browser -- app-ui.spec.js 
 The second independent verification on `b27f2c0df` confirmed all three prior fixes, matched the five mockups, and passed Check Once Built row 1. The verifier ran `769` passing browser tests with four existing skips, `65` passing protocol checks and `2` passing machine name-guard checks.
 
 The remaining gap was a wide menu close click interrupted by a Verification or Group save redraw. The guard at `viewer/pages/thread.js:870` now holds the redraw through the menu toggle and outside presses within the header while the menu is open. The new tests at `viewer/test/app-chat-stability.spec.js:438` cover both saves and both close interactions, alongside the Archive cases. I reran the chat spec and focused header cases in Chromium and Firefox. They returned `64 passed (1.5m)` and `44 passed (48.2s)`, including Check Once Built row 1.
+
+## Independent verification and full repository run
+
+The third independent verification passed on `59a9082707c93fd56891dfaa273e43a3b78e9336`. The five agreed mockups matched in both engines. Check Once Built row 1 passed in Chromium and Firefox. The menu and Archive click passed while either save completed, and the resulting picker retained the saved value. The browser command returned `777 passed (10.6m)` and `4 skipped` (the existing Verification screenshot cases). The protocol and picked machine tests passed `65/65` and `2/2`. No risks were accepted.
+
+The initial full run's Viewer Node suite hit a localhost port collision while restarting an isolated hub fixture in `viewer/test/app-codex-missed-turn-end.test.js`. The same file passed 15/15 in isolated reruns on both the candidate and comparison commit `9e5a320bfbd6f18bf2f8d794fb9b40bba467e38a`. The first run was stopped after the fixture failure. Subsequent launcher attempts received termination signals before their summaries. The completed run used the repository's supported `WHEELCHAIR_NODE_CONCURRENCY=2` setting and a background launcher with its own logs. No code changed across these runs. The affected hub restart case passed in the completed run.
+
+```
+commit 59a9082707c93fd56891dfaa273e43a3b78e9336
+suite viewer-browser exit 0 seconds 1120
+suite viewer-node exit 0 seconds 609
+suite machine exit 0 seconds 867
+suite test-support exit 0 seconds 78
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 15
+suite install exit 0 seconds 36
+suite sudo-helper exit 0 seconds 8
+suite secret-helper exit 0 seconds 33
+```
+
+The full browser suite reported `2983 passed (18.7m)` and `49 skipped`.
