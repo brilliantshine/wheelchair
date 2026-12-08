@@ -195,7 +195,7 @@ npm --prefix viewer test -- test/protocol-rules.test.js
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 
-| T1 | Implement the wide header and shared menu (tricky) | viewer/pages/thread.js, thread.css, aside.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-5 | Syntax, existing phone cases, five scoped mockup probes | in_progress |
+| T1 | Implement the wide header and shared menu (tricky) | viewer/pages/thread.js, thread.css, aside.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-5 | Syntax, existing phone cases, five scoped mockup probes | done |
 | T2 | Cover wide header behavior and Check Once Built row 1 (tricky) | viewer/test/app-thread-header-menu.spec.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-2 | Header menu spec in Chromium and Firefox | in_progress |
 | T3 | Update existing browser specs for controls in the wide menu (tricky) | Affected viewer/test specs other than app-thread-header-menu.spec.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-3 | Other browser specs in §7, plus any affected specs found | in_progress |
 | T4 | Update guide instructions and shifted source citations (tricky) | docs/guide/ | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-4 | Protocol rules test and scripted source citation remap | done |
@@ -207,3 +207,10 @@ npm --prefix viewer test -- test/protocol-rules.test.js
 - 2026-12-08 — Choice: T4, README.md: added notes to the three index entries about header actions.
 - 2026-12-08 — Choice: T4, threads.md Sources: replaced stale header citations while remapping shifts.
 - 2026-12-08 — T4 accepted (band: self): Guide and index edits checked. The source remap matches d79380724 and the isolated protocol run passed 65/65.
+- 2026-12-08 — Choice: T1, thread.js and thread.css: scroll the full second information line.
+- 2026-12-08 — Choice: T1, thread.js: separators above Pull request, Open in terminal and Agents on wide.
+- 2026-12-08 — Choice: T1, thread.css: use the glyph size shown in the rendered mockups.
+- 2026-12-08 — Choice: T1, thread.css: size Mockups to 32px to align with the menu toggle.
+- 2026-12-08 — Choice: T1, aside.js: close the list through the hook and close the menu from chip clicks through the outside-click handler.
+- 2026-12-08 — Choice: T1, thread.js: use the bar control container for the special-thread Mockups shortcut if present.
+- 2026-12-08 — T1 accepted (band: self): Reviewed diff and revised badge order and wide-only asides preservation. Syntax checks, 56 existing browser cases, and both 70-check probes passed. Five mockup comparisons posted.
