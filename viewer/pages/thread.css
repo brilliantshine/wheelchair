@@ -896,6 +896,7 @@ textarea.has-cred-warn::placeholder { color: var(--ink-2); opacity: 1; }
 .gallery-version { padding: 8px 14px 0; }
 .gallery-controls { display: flex; gap: 8px; padding: 10px 14px; }
 .gallery .btn, .gallery button, .gallery summary { min-width: 44px; min-height: 44px; }
+.gallery button[aria-disabled="true"] { opacity: .5; cursor: default; }
 .gallery button:focus-visible, .gallery summary:focus-visible, .gallery-heading:focus-visible { outline: 2px solid var(--accent-vis); outline-offset: 2px; }
 .gallery-history { border-top: 1px solid var(--line); padding: 0 14px 12px; }
 .gallery-history summary { cursor: pointer; display: flex; align-items: center; }
