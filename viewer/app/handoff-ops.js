@@ -80,7 +80,7 @@ async function recoverLegacy(hub, thread, op) {
   let incoming;
   try { incoming = await read(op.claim_sha); }
   catch (error) { if (error.status === 404) return; throw error; }
-  const warn = () => { thread.gallery ||= {versions:[], current:null, publications:{}, recoveries:{}, warning:null}; thread.gallery.warning = 'Some earlier mockups could not be restored from the plan.'; };
+  const warn = () => { thread.gallery ||= {versions:[], current:null, publications:{}, recoveries:{}, warning:null}; thread.gallery.warning = { text: 'Some earlier mockups could not be restored from the plan.', at: new Date().toISOString() }; };
   if (incoming.none) return;
   if (incoming.ambiguous) { warn(); return; }
   let makeCurrent = op.kind === 'create' || !thread.gallery?.current;
