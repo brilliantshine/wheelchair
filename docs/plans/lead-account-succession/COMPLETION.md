@@ -315,3 +315,13 @@ exit=0
 - **Mockups**: the Agents screen matches the v2 mockups by structure in `app-views.spec.js`; no pixel comparison exists.
 
 ## Remediation rounds
+
+### Remediation 1 (after verification attempt 1, 2026-12-07)
+
+Verification attempt 1 checked `b8901cebc` and failed with two gaps (`REMEDIATION-1.md`). No rare paths were accepted.
+
+- **Gap 1, historical account names:** each superseded position's `account_name` is now the name saved at handoff (the next edge's `from_account.name`), falling back to the live label only for legacy edges. This applies in both the full builder and the polling-facts path in `viewer/app/agents.js`. The current position keeps the live name. `viewer/test/app-agents.test.js` asserts the saved name after a rename and after removal.
+- **Gap 2, mockup parts:** a lead in a succession chain now shows a Current or Superseded badge in the side panel, an `Account: … · took over from …` line, and a "Took over from Lead N (account)" row merged into Latest. On succession cards the account line sits between the title and the status (`viewer/pages/agents.js`). `viewer/test/app-views.spec.js` asserts each part. The leftover `/tmp` debug screenshot write is gone; screenshots are now written only when `R1_SCREENSHOTS` is set.
+- **Screenshots:** `reports/R1-desktop.png` (1280 × 800, against `artifacts/mockup-agents-desktop-v2.html`) and `reports/R1-phone.png` (390 × 844, against `artifacts/mockup-agents-phone-v2.html`).
+- **Built by:** R1, gpt-6.1-terra (Standard).
+- **Validation (sub-lead re-run on the worker branch):** `node --test viewer/test/app-agents.test.js` gave 20 pass and 0 fail. `npm --prefix viewer run test:browser -- test/app-views.spec.js` gave 172 passed and 28 skipped.
