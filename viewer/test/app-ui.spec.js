@@ -437,7 +437,10 @@ test.describe('thread page layout', () => {
     expect(Math.round((await page.locator('.col-list').boundingBox()).width)).toBe(400);
     expect(Math.round((await side.boundingBox()).width)).toBe(400);
     const sideBoxAt1100 = await side.boundingBox();
-    const verifyBox = await page.locator('#head select').boundingBox();
+    const toggleBox = await page.locator('#head-menu-toggle').boundingBox();
+    expect(toggleBox.x + toggleBox.width).toBeLessThanOrEqual(sideBoxAt1100.x + 1);
+    await page.locator('#head-menu-toggle').click();
+    const verifyBox = await page.locator('#head select#verification').boundingBox();
     expect(verifyBox.x + verifyBox.width).toBeLessThanOrEqual(sideBoxAt1100.x + 1);
     await page.evaluate(() => { localStorage.removeItem('wheelchair.listWidth'); });
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -487,19 +490,23 @@ test.describe('thread page layout', () => {
       await expect(page.locator('#chat')).toContainText('message number 59');
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
       const archive = page.getByRole('button', { name: 'Archive', exact: true });
-      if (width < 900) {
-        await expect(page.locator('#head-menu-toggle')).toBeInViewport({ ratio: 1 });
-        expect((await page.locator('#head').boundingBox()).height).toBeLessThanOrEqual(90);
-      } else await expect(archive).toBeInViewport({ ratio: 1 });
+      const toggle = page.locator('#head-menu-toggle');
+      await expect(toggle).toBeInViewport({ ratio: 1 });
+      if (width < 900) expect((await page.locator('#head').boundingBox()).height).toBeLessThanOrEqual(90);
+      else {
+        await toggle.click();
+        await expect(archive).toBeInViewport({ ratio: 1 });
+        await toggle.click();
+        await expect(archive).toBeHidden();
+      }
       const nav = await page.locator('#app-nav').boundingBox();
       const head = await page.locator('#head').boundingBox();
       expect(Math.abs(head.y - (nav.y + nav.height))).toBeLessThan(2);
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.evaluate(() => window.scrollTo(0, 600));
-      if (width < 900) {
-        await expect(page.locator('#head-menu-toggle')).toBeInViewport({ ratio: 1 });
-        await page.locator('#head-menu-toggle').click();
-      } else await expect(archive).toBeInViewport({ ratio: 1 });
+      await expect(toggle).toBeInViewport({ ratio: 1 });
+      await toggle.click();
+      await expect(archive).toBeInViewport({ ratio: 1 });
       await expect(page.locator('#head a', { hasText: 'Agents' })).toHaveAttribute('href', `/wheelchair/app/agents?lead=${made.id}`);
       await expect(page.locator('#head a', { hasText: 'Open in terminal' })).toHaveAttribute(
         'href', `/wheelchair/app/terminal?name=${encodeURIComponent(ctx.lead(made.id).name)}&thread=${encodeURIComponent(made.id)}`);
