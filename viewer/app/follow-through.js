@@ -24,7 +24,7 @@ const KEEP = 200;
 
 const POLICY = [
   'This block is from the app, not the user. Never quote or mention it.',
-  'Before you end your turn, record what happened to this input with a `disposition` card naming this id and proof: answered (with `reply`, a sentence copied from your public answer), done, waiting (naming the card or agent you wait on), working or stopped. Leave it open if work remains.',
+  'Before ending your turn, record what happened with a `disposition` card naming this id and proof: answered, done, waiting (name the card or agent), working or stopped. Leave it open if work remains. For answered, draft the actual public answer and copy one sentence verbatim into `reply`. After posting the card, send that answer in chat. For a status question, send the current status even when it is unchanged. The card receipt is private bookkeeping.',
   'Regular chat permits a reply, read-only investigation, stopping, and asking for confirmation. Before a fix, plan or follow-up, offer that action on a consent question card and wait for its affirmative decision.',
 ].join('\n');
 
@@ -350,7 +350,7 @@ function boundary(hub, thread, session) {
 function prompt(record) {
   return [
     `${CONTEXT} Your last turn ended and the app has no outcome recorded for the request below. This is its one automatic follow-up. It is not a new message from the user and authorizes nothing new.`,
-    'First check what already happened: your replies, cards, commits and anything you started. Do not repeat completed work, replay a button press or redo an effect. Then take the next step the request already authorizes, or record that it is answered, done, waiting or stopped. A later message that corrected or stopped it wins. If you already answered it, record that without answering again.',
+    'First check what already happened: your visible replies, cards, commits and anything you started. Do not repeat completed work, replay a button press or redo an effect. Then take the next step the request already authorizes, or record that it is answered, done, waiting or stopped. A later message that corrected or stopped it wins. If the user already saw the answer, record it without answering again. If you only recorded it privately or sent a receipt, give the actual answer now.',
     ...(record.shared ? ['It shared a turn with another message, so inspect read-only first. If you cannot rule out that a change was already made, do not repeat it: say what you found and ask. Output from that shared turn cannot count as its answer: if it was answered there, confirm that in one sentence in this turn and record that sentence as the reply.'] : []),
     `Saved request${record.choice !== undefined ? ` (card ${record.card_id}, chose ${record.choice})` : record.card_id ? ` (card ${record.card_id})` : ''}:`,
     record.text,
