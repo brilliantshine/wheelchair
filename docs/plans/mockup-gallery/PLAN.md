@@ -93,6 +93,17 @@ Agreed by Collin. The header shortcut is conditional on the presence of a publis
 | Mechanics | Minor | Validation omits the machine name guard. | Upheld, minor. The picker selects it for viewer app and page changes (`test-support/test-map.json:160–172`). | Name the targeted command. |
 | Mechanics | Minor | Focus and selection on an older member need a check during arrival of a new version. | Check once built. The expected behavior is in the Spec but depends on the actual DOM and polling behavior. | Row 1 in Check Once Built. |
 
+### Round 2 — 2026-12-07
+
+**Lanes:** intent and mechanics, requested from different providers.
+
+**Input:** `2cc4dfb8f`. **State:** reserved.
+
+**Changed since Round 1:** Complete ordered manifests with retained screen IDs and restart recovery, synchronous batch acceptance and preview path validation, explicit legacy eligibility and handoff continuity, and targeted validation additions.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
