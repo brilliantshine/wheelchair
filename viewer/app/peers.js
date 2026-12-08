@@ -3,6 +3,7 @@
 const { frozen } = require('./handoff.js');
 const { currentDone } = require('./cards.js');
 const { special } = require('./assistant.js');
+const { currentLiveLead: latestLiveLead } = require('./lead-recipient.js');
 
 async function sameMachine(hub, registry, a, b) {
   const first = await hub.state.resolveMachine(registry, a);
@@ -12,7 +13,6 @@ async function sameMachine(hub, registry, a, b) {
 function reachable(hub, thread) { return !thread.archived && !frozen(hub, thread); }
 function candidateStub(hub, thread) { return thread.stub === true && reachable(hub, thread) && !currentDone(thread) && !(thread.cards || []).some(card => card.kind === 'merged'); }
 function linked(a, b) { return (a.lead_links || []).includes(b.id) || (b.lead_links || []).includes(a.id); }
-function latestLiveLead(thread) { return [...(thread.sessions || [])].reverse().find(s => s.role === 'lead' && s.live); }
 function threadName(thread) { return thread.title || thread.slug || String(thread.project || '').split('/').filter(Boolean).at(-1) || thread.id; }
 
 async function reachTarget(hub, thread, id) {

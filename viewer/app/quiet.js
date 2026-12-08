@@ -1,5 +1,7 @@
 'use strict';
 
+const { currentLiveLead } = require('./lead-recipient.js');
+
 const roles = new Set(['worker', 'mapper', 'designer', 'sub-lead', 'reviewer', 'verifier', 'researcher']);
 const reportRole = s => ['reviewer', 'verifier', 'researcher'].includes(s.role);
 const watched = s => Boolean(s.live && s.started_by && roles.has(s.role) && !(reportRole(s) && s.finished));
@@ -63,7 +65,9 @@ async function checkQuiet(hub) {
       for (const s of thread.sessions) {
         if (s.switching || isCompacting(s)) continue;
         const stage = s.quiet_stage || 0;
-        const starter = thread.sessions.find(x => x.name === s.started_by);
+        const originalStarter = thread.sessions.find(x => x.name === s.started_by);
+        const starter = originalStarter?.role === 'lead' && !originalStarter.live
+          ? currentLiveLead(thread) || originalStarter : originalStarter;
         if (s.quiet_check_at && (!watched(s) || !s.owes_reply)) { delete s.quiet_check_at; changed = true; }
         if (stage === 2 && !s.quiet_starter_at && !starter?.live && watched(s) && s.owes_reply) { alert(hub, thread, s, 'dead'); changed = true; continue; }
         if (s.quiet_check_at && Date.parse(s.quiet_check_at) <= Date.now() && isQuiet(thread, s)) {

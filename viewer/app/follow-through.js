@@ -37,7 +37,7 @@ function eligible(thread, session) {
     && !thread.archived && !thread.handed_off && !thread.handoff_op);
 }
 
-const liveLead = (thread) => [...(thread.sessions || [])].reverse().find((item) => item.role === 'lead' && item.live) || null;
+const { currentLiveLead: liveLead } = require('./lead-recipient.js');
 
 function add(thread, record) {
   const list = thread.follow_through ||= [];

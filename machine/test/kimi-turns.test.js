@@ -556,3 +556,22 @@ test('Kimi turnPoller prepares stable source_id with connectorCursor, survives c
   assert.equal(mStop.events[0].turn_id, 0);
   assert.equal(stopMeta[0].stoppedReconcile, true);
 });
+
+test('idle initialize binds the first Kimi role prompt and its session marker', async () => {
+  const { machine, session, log, metadata } = setup();
+  Object.assign(session, { idle_start: true, pane_generation: 1 });
+  assert.equal(await kimi.leadInputBoundary(session, '', { kind: 'ordinary' }), null);
+  const boundary = await kimi.leadInputBoundary(session, '', { kind: 'initialize' });
+  const text = kimi.firstMessage({ role: 'lead', brief: '[wc:init]\ncontext' }, '/role.md', session.name);
+  assert.ok(text.includes(`Session: ${session.name}\n`));
+  const receipt = { text, boundary };
+  assert.deepEqual(await kimi.leadInputEvidence(session, receipt, ''), { disposition: 'pending' });
+  const file = log('first', [metadata, { type: 'turn.prompt', turnId: 0, origin: { kind: 'user' }, input: [{ type: 'text', text }] }]);
+  await machine.bindTranscript(session);
+  assert.equal(session.source_transcript, file);
+  const evidence = await kimi.leadInputEvidence(session, receipt, '');
+  assert.equal(evidence.disposition, 'accepted');
+  assert.equal(evidence.turn_id, '0');
+  assert.equal(boundary.boundary_offset, 0);
+  assert.equal(boundary.was_unbound, true);
+});

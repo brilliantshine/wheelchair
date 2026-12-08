@@ -57,6 +57,31 @@ test.describe('needs cards', () => {
     await expect(quiet.locator('.answered-tag')).toContainText('Dismissed');
   });
 
+  test('gated needs cards offer Stop and restart without terminal access', async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude' });
+    await ctx.patch(made.id, thread => {
+      const lead = thread.sessions[0];
+      const at = new Date().toISOString();
+      Object.assign(lead, { init_gate: { state: 'recovering', submit_id: 'init', deadline_at: at } });
+      thread.active_lead = lead.name;
+      thread.cards.push(...[
+        ['permission_prompt', 'Permission needed'],
+        ['initialization_recovery', 'The new lead could not finish starting'],
+      ].map(([reason, title]) => ({
+        id: reason, reason, title, kind: 'needs', system: true, answered: false,
+        body: 'Queued work stays held.', session: lead.name, at, init_submit_id: 'init',
+      })));
+    });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    for (const id of ['permission_prompt', 'initialization_recovery']) {
+      const card = page.locator('#card-' + id);
+      await expect(card.getByRole('button', { name: 'Stop and restart' })).toBeVisible();
+      await expect(card.getByRole('link', { name: 'Open terminal' })).toHaveCount(0);
+      await expect(card.getByRole('button', { name: 'Dismiss' })).toHaveCount(0);
+    }
+    if (process.env.WHEELCHAIR_T6_SCREENSHOT) await page.screenshot({ path: process.env.WHEELCHAIR_T6_SCREENSHOT });
+  });
+
   test('Not merged automatically card shows a single Dismiss button and closes cleanly', async ({ page }) => {
     const made = await ctx.make({ cli: 'claude' });
     await ctx.patch(made.id, (t) => {

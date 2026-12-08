@@ -11,6 +11,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Can I take back a queued message?](threads.md#can-i-take-back-a-queued-message) Includes held messages, attachment draft recovery during a restart, settlement-gated Take back, and offline sent history.
 - [How do I copy a code block from chat?](threads.md#how-do-i-copy-a-code-block-from-chat)
 - [How does the lead choose between a small fix and a planned feature?](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature)
+- [What if the new lead cannot finish starting?](threads.md#what-if-the-new-lead-cannot-finish-starting)
 - [What happens when a feature goes into planning?](threads.md#what-happens-when-a-feature-goes-into-planning)
 - [How do I find my way around the app?](threads.md#how-do-i-find-my-way-around-the-app)
 - [How do I show priority groups, see where working threads and stubs appear, collapse projects, search, or sort the thread list?](threads.md#how-do-i-collapse-projects-search-or-sort-the-thread-list)
@@ -55,6 +56,8 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How do I restart a live lead?](agents-and-models.md#how-do-i-restart-a-live-lead) Includes delivery-settlement waits.
 - [Which AI providers can I use?](agents-and-models.md#which-ai-providers-can-i-use)
 - [What happens at an account usage limit, including GPT lead recovery after a Luna fallback?](agents-and-models.md#what-happens-when-an-account-reaches-its-usage-limit) Includes deferred live switches while delivery settles.
+- [What happens when a lead account nears its limit?](agents-and-models.md#what-happens-when-a-lead-account-nears-its-limit)
+- [How are lead account handoffs shown?](agents-and-models.md#how-are-lead-account-handoffs-shown)
 - [How do observed usage, the weekly forecast and actual limits differ?](agents-and-models.md#how-do-observed-usage-the-weekly-forecast-and-actual-limits-differ)
 - [How are models chosen?](agents-and-models.md#how-are-models-chosen)
 - [Where can I see archived packages?](agents-and-models.md#where-can-i-see-archived-packages)

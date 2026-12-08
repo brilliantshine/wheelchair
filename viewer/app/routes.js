@@ -7,7 +7,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 // Spec "Security" and "Views": browser and machine callback HTTP routes.
 const { appError, normalizeProjectPath } = require('./state.js');
-const { publicQueues, publicSession } = require('./sessions.js');
+const { publicQueues, publicSession, retryWaiting } = require('./sessions.js');
 const { discoverSlug, findSlug } = require('./views.js');
 const settings = require('./settings.js');
 const cards = require('./cards.js');
@@ -271,7 +271,7 @@ async function upload(hub, request, response, url, id) {
     const current = await hub.thread(id);
     require('./handoff.js').refuseFrozen(hub, current);
     if (!current.assistant) await settings.projectAdmission(hub, current.machine, current.project);
-    const lead = current.sessions.find((session) => session.role === 'lead' && session.live);
+    const lead = require('./lead-recipient.js').currentLiveLead(current);
     if (current.archived || (!lead && !require('./threads.js').isUnopenedStub(hub, current) && !(await require('./live-restart.js').canAcceptHeldInput(hub, current)))) throw appError(409, 'no live lead or thread is archived');
     hub.uploadsInFlight.set(id, (hub.uploadsInFlight.get(id) || 0) + 1);
     return current;
@@ -598,6 +598,7 @@ async function handleSettings(hub, request, response, url, bits, body) {
     return send(response, 200, lessonResponse(value, role));
   }
   if (bits[1] === 'accounts') {
+    const retryPlacement = () => setImmediate(() => retryWaiting(hub).catch(() => {}));
     if (bits.length === 2 && request.method === 'POST') {
       let account;
       await settings.update(hub, (value) => {
@@ -609,6 +610,7 @@ async function handleSettings(hub, request, response, url, bits, body) {
         account = { id, provider: body.provider, name: body.name.trim(), plan: body.plan, weight: settings.PLANS[body.provider][body.plan], paused: false };
         value.accounts.push(account);
       });
+      retryPlacement();
       return send(response, 201, account);
     }
     if (bits.length === 4 && bits[3] === 'restore' && request.method === 'POST') {
@@ -622,6 +624,7 @@ async function handleSettings(hub, request, response, url, bits, body) {
         value.accounts.push(account);
         value.retired_accounts = value.retired_accounts.filter((id) => id !== bits[2]);
       });
+      retryPlacement();
       return send(response, 201, account);
     }
     if (bits.length === 3 && ['PUT', 'DELETE'].includes(request.method)) {
@@ -640,6 +643,7 @@ async function handleSettings(hub, request, response, url, bits, body) {
         if (body.weight !== undefined) account.weight = body.weight;
         if (body.paused !== undefined) account.paused = body.paused;
       });
+      retryPlacement();
       return send(response, 200, request.method === 'DELETE' ? { ok: true } : account);
     }
   }
@@ -1249,7 +1253,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
       if (thread.archived) throw appError(409, 'thread is archived');
       if (!thread.assistant) await settings.projectAdmission(hub, thread.machine, thread.project);
       if (thread.project_lead) await require('./project-lead.js').guard(hub, thread);
-      let lead = [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live);
+      let lead = require('./lead-recipient.js').currentLiveLead(thread);
       if (!lead && !thread.project_lead && await require('./live-restart.js').canAcceptHeldInput(hub, thread)) {
         lead = require('./live-restart.js').heldQueueTarget(thread);
       }
@@ -1386,6 +1390,10 @@ async function handleSessions(hub, request, response, bits, body) {
         ...(body.interrupt && typeof body.interrupt === 'object' ? { interrupt: body.interrupt } : {}),
       };
       const targetSession = (current.sessions || []).find((s) => s.name === bits[1]);
+      if (require('./succession.js').gateClosed(targetSession)
+          || (targetSession?.restart_hold && require('./succession.js').gatedPending(current))) {
+        return { status: 409, body: { error: 'Lead initialization is still gated.' } };
+      }
       let pendingLegacyPrompt = false;
       if (targetSession && targetSession.role === 'lead' && targetSession._lead_input_enrollment?.state === 'pending' && leadInput.isEnrollableLead(current, targetSession)) {
         const reserved = targetSession._lead_input_enrollment;

@@ -463,6 +463,28 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
         await expect(page.locator('.agents-side')).toContainText('Started by worker first');
       });
 
+      test('internal siblings stack under both lead positions after a handoff', async ({ page }) => {
+        const parent = name => node(name, 'reviewer', 1, {
+          live: true, state: 'working', children: [
+            internal(`${name}-read`, 'Read source', 'working', 2),
+            internal(`${name}-trace`, 'Trace flow', 'working', 3),
+          ],
+        });
+        const l = lead([parent('current-reviewer')]);
+        const previous = node('previous-lead', 'lead', 0, { state: 'superseded', children: [parent('previous-reviewer')] });
+        l.succession = [
+          { session: previous, superseded_at: at(4), account_name: 'Work A' },
+          { session: l.session, account_name: 'Work B', edge_from_previous: { from_account_name: 'Work A', to_account_name: 'Work B' } },
+        ];
+        await serve(page, () => l);
+        await openPage(page, context, '/app/agents?lead=a');
+        for (const name of ['previous-reviewer', 'current-reviewer']) {
+          const branch = page.locator(`[data-session="${name}"]`).locator('..');
+          await expect(branch.getByRole('button', { name: '2 internal agents' })).toBeVisible();
+          await expect(branch.locator('.agents-internal:not(.agents-deck)')).toHaveCount(0);
+        }
+      });
+
       test('a managed agent still opens its terminal', async ({ page }) => {
         await serve(page, () => tree());
         await page.route('**/api/sessions/wk/**', r => r.fulfill({ status: 200, json: { pane: '', lines: [] } }));

@@ -9,7 +9,7 @@ const execFileAsync = require('node:util').promisify(execFile);
 const { appError } = require('./state.js');
 const { special } = require('./assistant.js');
 const { resolvable, retractable, truncateTitle, validate, reviewOptionMatches, reviewStubDetails } = require('./card.js');
-const { DESIGNER_FEEDBACK_MARKER, resolveLeadRecipient, isEligibleDesignerFeedback } = require('./lead-recipient.js');
+const { DESIGNER_FEEDBACK_MARKER, resolveLeadRecipient, isEligibleDesignerFeedback, currentLiveLead } = require('./lead-recipient.js');
 
 const REPLAY = Symbol('replay');
 const ASSISTANT_REFUSED_CARDS = new Set(['title', 'artifact', 'diagram', 'offer', 'idea', 'deferred', 'approval', 'progress', 'done', 'package_done', 'check', 'stub', 'sudo', 'command', 'reach', 'private_secret', 'disposition']);
@@ -107,18 +107,22 @@ function addCard(thread, card, meta = {}) {
 }
 
 function resolveCard(card, by, note) {
+  const at = new Date().toISOString();
   card.answered = true;
+  card.answered_at = at;
   if (card.kind === 'post_verify') card.state = 'finished';
   card.resolved_by = by;
   card.resolved_note = note || null;
-  card.resolved_at = new Date().toISOString();
+  card.resolved_at = at;
 }
 
 function retractCard(card, by, note) {
+  const at = new Date().toISOString();
   card.answered = true;
+  card.answered_at = at;
   card.retracted_by = by;
   card.retracted_note = note;
-  card.retracted_at = new Date().toISOString();
+  card.retracted_at = at;
 }
 
 function currentDone(thread) {
@@ -295,6 +299,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
     if (payload.delivery_id && (thread.delivered_ids.includes(payload.delivery_id) || thread.cards.some((card) => card.id === payload.delivery_id))) {
       return { replay: { ok: true, duplicate: true, id: payload.delivery_id } };
     }
+    if (payload.kind !== 'lesson' && require('./succession.js').gateClosed(session)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
     const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, ...input } = payload;
     if (payload.kind === 'lesson' && typeof input.for === 'string' && !['lead', 'sub-lead', 'worker', 'mapper'].includes(session.role)) {
       throw appError(422, `a ${session.role} may not save lessons for ${input.for}s`);
@@ -684,7 +689,9 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
         ...(target.role === 'designer' ? { [DESIGNER_FEEDBACK_MARKER]: isEligibleDesignerFeedback(thread, session, target) } : {}),
       };
       target.queue.push(message);
-      if (target.started_by === session.name && target.quiet_card) require('./quiet.js').reset(thread, target);
+      const starter = thread.sessions.find(item => item.name === target.started_by);
+      const inheritedLead = starter?.role === 'lead' && session.name === currentLiveLead(thread)?.name;
+      if ((target.started_by === session.name || inheritedLead) && target.quiet_card) require('./quiet.js').reset(thread, target);
       thread.queues[target.name] = target.queue;
       targetName = target.name;
     }
@@ -751,7 +758,7 @@ async function applySudoState(hub, thread, requestId, status) {
     if (status[key] !== undefined && status[key] !== null) card[key] = status[key];
   }
   const leads = thread.sessions.filter((item) => item.role === 'lead');
-  const lead = [...leads].reverse().find((item) => item.live) || leads.find((item) => item.name === card.session) || leads[leads.length - 1];
+  const lead = currentLiveLead(thread) || leads.find((item) => item.name === card.session && !item.succession_candidate && !item.succession_failed) || [...leads].reverse().find((item) => !item.succession_candidate && !item.succession_failed);
   if (!lead) {
     await hub.save(thread);
     return true;
@@ -835,7 +842,7 @@ async function applyCommandState(hub, thread, cardId, status) {
     if (typeof status.reason === 'string') card.reason = terminalSafe(status.reason);
   }
   const leads = thread.sessions.filter((item) => item.role === 'lead');
-  const lead = [...leads].reverse().find((item) => item.live) || leads.find((item) => item.name === card.session) || leads[leads.length - 1];
+  const lead = currentLiveLead(thread) || leads.find((item) => item.name === card.session && !item.succession_candidate && !item.succession_failed) || [...leads].reverse().find((item) => !item.succession_candidate && !item.succession_failed);
   if (lead && !thread.archived) {
     const line = { ran: `ran: exit ${card.exit_code}\n${card.output || ''}`, declined: 'declined', failed: `run failed: ${card.reason || 'no reason given'}${card.output ? `\n${card.output}` : ''}`, expired: 'expired', cancelled: `cancelled${card.output ? `\n${card.output}` : ''}` }[card.state];
     await hub.enqueue(thread, lead.name, `[card ${card.id}] ${line}`, 'card');

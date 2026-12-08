@@ -164,7 +164,7 @@ async function choose(hub, thread, role, tier, constraints = {}) {
   if ((provider || excluded) && (!['worker', 'reviewer', 'verifier'].includes(role) || (provider && excluded) || (provider && !Object.hasOwn(PROVIDERS, provider)) || (excluded && !Object.hasOwn(PROVIDERS, excluded)))) throw appError(400, 'invalid provider constraint');
   const slot = await slotFor(hub, role, tier, thread);
   const [settings, readings, machines, last, threads] = await Promise.all([settingsStore.load(hub), usage.placementReadings(hub), usage.machineAccounts(hub), usage.lastChosen(hub), hub.allThreads()]);
-  const now = Date.now();
+  const now = constraints.now ?? Date.now();
   const machineName = await machineNameOf(hub, thread);
   const reserved = reservedProvider(settings, machines, machineName);
   let fallbackReview = null, droppedProvider = null, strictReview = null;
@@ -181,10 +181,10 @@ async function choose(hub, thread, role, tier, constraints = {}) {
   }
   if (role === 'worker' && provider && (!settings.harnesses[provider] || !signedIn(settings, machines, machineName, provider))) { droppedProvider = provider; provider = undefined; }
   if (!thread.provider && thread.cli && thread.sessions?.length) thread.provider = providerOf(thread.cli);
-  const pinned = isPinnedThreadLead(role, thread);
+  const pinned = !constraints.ignorePin && isPinnedThreadLead(role, thread);
   let order = pinned ? [thread.provider] : Object.hasOwn(settings.provider_orders, preferenceRole(role, thread)) ? expandOrder(settings.provider_orders[preferenceRole(role, thread)], settings) : [...settings.worker_order];
   if (pinned && !settings.harnesses[thread.provider]) return { wait: { provider: thread.provider, until: new Date(now + 60000).toISOString(), reason: `${DISPLAY_NAMES[thread.provider]} is left out in Settings` } };
-  order = (strictReview ? [strictReview] : [...new Set(order.filter(Boolean))]).filter((p) => settings.harnesses[p]);
+  order = (strictReview ? [strictReview] : [...new Set(order.filter(Boolean))]).filter((p) => settings.harnesses[p] && (!constraints.providerFilter || constraints.providerFilter(p)));
   if (provider && role === 'worker') {
     try { await exec(path.join(hub.root, 'codex', 'model.sh'), [provider, slot]); }
     catch (e) { if (e.code === 3) throw appError(400, `${PROVIDERS[provider].label} is not used at ${slot}`); throw e; }
@@ -195,7 +195,7 @@ async function choose(hub, thread, role, tier, constraints = {}) {
   const configuredProviders = await configuredForSlot(hub, candidates, slot);
   const configuredCount = configuredProviders.length;
   for (const p of configuredProviders) {
-    const accounts = providerAccounts(settings, threads, p);
+    const accounts = providerAccounts(settings, threads, p).filter((a) => !constraints.excludeAccounts?.includes(a.id));
     margin[p] = heldBack(settings, reserved, role, p, accounts, readings, now);
     available[p] = usage.rank(accounts, readings, machines, settings, machineName, now, last).find((a) => a.next);
   }
@@ -243,7 +243,7 @@ async function choose(hub, thread, role, tier, constraints = {}) {
     }
     return blockers.length ? [new Date(Math.max(...blockers)).toISOString()] : [];
   }).sort();
-  const waitingProvider = strictReview || (isPinnedThreadLead(role, thread) ? thread.provider : role === 'worker' && provider && !margin[provider] ? provider : role === 'lead' ? order[0] || null : null);
+  const waitingProvider = strictReview || (pinned ? thread.provider : role === 'worker' && provider && !margin[provider] ? provider : role === 'lead' ? order[0] || null : null);
   return { wait: { provider: waitingProvider, until: resets[0] || new Date(now + 60000).toISOString(), reason: `no ${relevant.length === 1 ? relevant[0] + ' account' : 'account'} has room` }, ...(signIn ? { signIn } : {}) };
 }
 module.exports = { preferenceRole, isPinnedThreadLead, expandOrder, chooseSwitch, chooseRecovery, choose, slotFor, reservedProvider, reviewFamilies, signInEligibility };

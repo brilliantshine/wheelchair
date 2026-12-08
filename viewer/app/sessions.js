@@ -23,6 +23,7 @@ const leadRecovery = require('./lead-recovery.js');
 const followThrough = require('./follow-through.js');
 const { publicContext, publicSteps } = require('./follow-through-publication.js');
 const leadInput = require('./lead-input.js');
+const succession = require('./succession.js');
 const { nowIso, sanitizeHookTiming, createAsyncTraceLogger, resolveHookProvider, isTimingConsistent } = require('../../machine/lib/hook-timing.js');
 
 const execFileAsync = promisify(execFile);
@@ -279,7 +280,7 @@ function refreshProjectTools(thread) {
   stored.card_names = names;
 }
 
-const isPublicEntry = (entry) => entry.source !== 'consultation' && entry.source !== followThrough.SOURCE;
+const isPublicEntry = (entry) => !['consultation', 'initialize', followThrough.SOURCE].includes(entry.source);
 
 function publicQueueEntry(entry) {
   if (!entry || typeof entry !== 'object') return entry;
@@ -303,6 +304,7 @@ function publicQueues(queues) {
 
 function publicSession(session) {
   const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _legacy_untracked_prompt_card, _permission_stop_requested, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, limit_observed_at, brief_ref, brief_title, applied_structured_submit_ids, structured_model_reassessment, managed_turn_retry_generation, follow_check_at, turn_visibility, private_spans, ...value } = session;
+  if (value.init_gate) value.init_gate = { state: value.init_gate.state };
   if (value.steps) value.steps = publicSteps(value.steps);
   if (value.queue) value.queue = value.queue.filter(isPublicEntry).map(publicQueueEntry);
   if (sign_in_request?.active) value.waiting_for_sign_in = true;
@@ -702,14 +704,12 @@ async function deliverReport(hub, thread, target, payload) {
   );
   target.finished = true;
   target.owes_reply = false; quiet.reset(thread, target);
-  let recipient = target.started_by;
+  let recipient = resolveLeadRecipient(thread, target.started_by);
   if (target.role === 'researcher') {
     const starter = thread.sessions.find(session => session.name === recipient);
-    if (starter && ['lead', 'sub-lead'].includes(starter.role) && !starter.live) {
-      recipient = [...thread.sessions].reverse().find(session => session.role === starter.role && session.live)?.name || recipient;
+    if (starter?.role === 'sub-lead' && !starter.live) {
+      recipient = [...thread.sessions].reverse().find(session => session.role === 'sub-lead' && session.live)?.name || recipient;
     }
-  } else {
-    recipient = resolveLeadRecipient(thread, recipient);
   }
   return enqueue(
     hub,
@@ -900,7 +900,7 @@ function isDefiniteLegacyPreEffectError(error) {
 }
 
 // `midTurn` skips only the wait for the turn to end; a held or unready session still waits.
-function canDeliver(hub, thread, target, midTurn = false) {
+function canDeliver(hub, thread, target, midTurn = false, ignoreLimit = false, revalidatingSuccession = false) {
   const head = target.queue?.[0];
   const hasAmbiguousRetry = Boolean(head?.submit_id && head._managed_retry?.ambiguous && head._managed_retry.session === target.name);
   const legacyAmbiguousHead = isLegacyAmbiguousHead(head);
@@ -924,11 +924,12 @@ function canDeliver(hub, thread, target, midTurn = false) {
     || target.retain_queue
     || blockedByCompletionHold
     || Number.isInteger(target.awaiting_turn_end_seq)
-    || (target.limited_until && Date.parse(target.limited_until) > Date.now()),
+    || (!ignoreLimit && target.limited_until && Date.parse(target.limited_until) > Date.now()),
   );
   return Boolean(
     !require('./handoff.js').frozen(hub, thread)
     && !thread._archive_input_hold
+    && (revalidatingSuccession || !succession.blocksDelivery(thread, target))
     && !leadInput.hasUnresolvedOtherLead(thread, target.name)
     && !foreignUnresolvedHead
     && target.live
@@ -1014,12 +1015,14 @@ async function recoverManagedTurn(hub, thread, target) {
 }
 
 async function deliverEnrolled(hub, thread, target, next, { midTurn = false, admissionStatus = null } = {}) {
+  const initializing = next.source === 'initialize';
   // Check effective account limit for this lead before releasing delivery.
   if (target.account) {
     const readings = await usage.readings(hub);
     const acctLimit = readings[target.account]?.limited_until;
     if (acctLimit && Date.parse(acctLimit) > Date.now()) {
       target.limited_until = acctLimit;
+      if (initializing) succession.recoverInitialization(target, 'initialization hit an account limit');
       await hub.save(thread);
       return false;
     }
@@ -1053,7 +1056,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
 
   let submitted = next._lead_input?.text ?? next.text;
   let deliveredStyleVersion = next._lead_input?.style_version;
-  if (!next._lead_input && target.role === 'lead' && target.live) {
+  if (!initializing && !next._lead_input && target.role === 'lead' && target.live) {
     const settings = await settingsStore.load(hub);
     const version = target.style_version ?? 0;
     if (version < settings.style_version) {
@@ -1106,6 +1109,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     next._lead_input.dispatched_at ||= now;
   }
 
+  if (initializing) target.init_gate.dispatched_at ||= now;
   await hub.save(thread);
 
   const body = {
@@ -1133,6 +1137,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       return false;
     }
     if (error.status === 409 && error.message?.includes('finalized unsent')) {
+      if (initializing) succession.recoverInitialization(target, 'initialization receipt was finalized unsent');
       leadInput.clearEntryReservation(next, { preservePriority: Boolean(next.send_now_priority) });
       await hub.save(thread);
       return false;
@@ -1157,6 +1162,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       const matchesReceipt = Boolean(res.turn_id && res.completion.receipt_turn_id === res.turn_id);
       const applied = await event(hub, { ...res.completion, thread_id: thread.id }, new Date().toISOString(), {
         deliver: false, thread, skipDefer: matchesReceipt, skipFollowBoundary: matchesReceipt && res.turn_state === 'ended', receiptResult: true,
+        receiptSubmitId: initializing ? next.submit_id : null,
       });
       completionApplied = applied?.deferred !== true;
       followEndAccepted = applied?.accepted_turn_end === true;
@@ -1184,10 +1190,6 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     if (res.turn_state !== 'ended' && quiet.watched(target)) target.owes_reply = true;
     delete target.awaiting_answer;
     delete target.quiet_check_at;
-    if (next.quiet === 'starter') {
-      const about = thread.sessions.find((s) => s.name === next.about);
-      if (about) about.quiet_starter_at = new Date().toISOString();
-    }
     if (res.turn_state === 'ended' && !target.active_completion_hold) {
       target.turn_ended = true;
       target.turn_ended_at = new Date().toISOString();
@@ -1221,8 +1223,10 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       next._lead_input.permanent_refusal = true;
       next._lead_input.reason = res.reason || 'refused';
       target.delivery_error = { text: next._lead_input.reason, at: new Date().toISOString() };
+      if (initializing) succession.recoverInitialization(target, 'initialization input was refused');
     } else {
-      leadInput.clearEntryReservation(next, { preservePriority: Boolean(next.send_now_priority) });
+      if (initializing) next._lead_input.state = 'no_effect';
+      else leadInput.clearEntryReservation(next, { preservePriority: Boolean(next.send_now_priority) });
       target.delivery_error = { text: res.reason || 'no effect', at: new Date().toISOString() };
     }
     await hub.save(thread);
@@ -1230,31 +1234,63 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
   }
 
   if (disp === 'unsent') {
+    if (initializing) succession.recoverInitialization(target, 'initialization receipt was finalized unsent');
     leadInput.clearEntryReservation(next, { preservePriority: Boolean(next.send_now_priority) });
     await hub.save(thread);
     return false;
   }
 
+  if (initializing && disp === 'pending') next._lead_input.state = 'pending';
   target.delivery_error = { text: res?.reason || 'delivery pending', at: new Date().toISOString() };
   await hub.save(thread);
   return false;
 }
 
-async function deliver(hub, thread, target, { midTurn = false } = {}) {
-  const maySettleLimit = target.managed_turn_guard || target.limit_resume !== undefined;
-  if (!midTurn && maySettleLimit) {
-    await settleExpiredLimit(hub, thread, target, { deliver: false });
-  } else if (maySettleLimit && await settleExpiredLimit(hub, thread, target, { deliver: false })) {
-    return deliver(hub, thread, target, { midTurn: false });
+async function deliverInitialization(hub, thread, target) {
+  const gate = target.init_gate;
+  if (gate?.state !== 'pending' || !gate.deadline_at || gate.stop_decision || thread.archived || thread._archive_input_hold
+      || require('./handoff.js').frozen(hub, thread)) return;
+  const failure = Date.parse(gate.deadline_at) <= Date.now() ? 'initialization deadline expired'
+    : target.permission_open ? 'initialization needs permission'
+    : Date.parse(target.limited_until) > Date.now() ? 'initialization hit an account limit' : null;
+  if (failure) {
+    succession.recoverInitialization(target, failure);
+    await hub.save(thread);
+    return;
   }
-  if (!canDeliver(hub, thread, target, midTurn)) return false;
-  if (target.queue.some((entry) => entry.follow?.carried)) {
+  const op = thread._succession;
+  if (!target.live || !target.ready || (op?.candidate === target.name && op.state === 'promoted' && !op.activated_at)
+      || (thread._gated_restart?.name === target.name && !gate.activated_at)) return;
+  const entry = target.queue.find(item => item.id === gate.submit_id && item.source === 'initialize');
+  if (!entry || (entry._lead_input && !['buffered', 'no_effect', 'possible_dispatch'].includes(entry._lead_input.state))) return;
+  if (leadInput.isPermanentNoEffect(entry._lead_input)) return;
+  const enrollment = await leadInput.ensureEnrollment(hub, thread, target, { isCompacting });
+  if (Date.parse(gate.deadline_at) <= Date.now()) {
+    succession.recoverInitialization(target, 'initialization deadline expired');
+    await hub.save(thread);
+    return;
+  }
+  if (enrollment.mode !== 'enrolled') return;
+  const status = enrollment.status || await leadInput.fetchAdmissionStatus(hub, thread, target).catch(() => null);
+  if (Date.parse(gate.deadline_at) <= Date.now()) {
+    succession.recoverInitialization(target, 'initialization deadline expired');
+    await hub.save(thread);
+    return;
+  }
+  if (status?.protocol !== 1 || !status.enrolled || status.turn_id
+      || (!status.idle_boundary && entry._lead_input?.state !== 'buffered')
+      || (status.enrollment_id && status.enrollment_id !== enrollment.enrollment.id)) return;
+  entry.submit_id = gate.submit_id;
+  await deliverEnrolled(hub, thread, target, entry, { admissionStatus: status });
+}
+
+async function filterDeliveryHead(hub, thread, target, midTurn = false) {
+  if (target.queue?.some((entry) => entry.follow?.carried)) {
     target.queue = followThrough.firstLast(thread, target.queue);
     (thread.queues ||= {})[target.name] = target.queue;
   }
-  const protectedLead = leadRecovery.isProtectedLead(target);
   let dropped = false;
-  while (target.queue.length) {
+  while (target.queue?.length) {
     const head = target.queue[0];
     const obsoleteGroup = thread.project_lead && head.auto_group === true && require('./project-lead.js').hasPendingUserDecision(thread);
     const invalidConsultation = head.source === 'consultation' && (!hub.consultations.has(head.request_id) || Date.now() >= head.deadline);
@@ -1264,8 +1300,43 @@ async function deliver(hub, thread, target, { midTurn = false } = {}) {
     if (staleFollow) followThrough.drop(thread, head);
     target.queue.shift(); thread.queues[target.name] = target.queue; dropped = true;
   }
-  if (dropped) { await hub.save(thread); if (!canDeliver(hub, thread, target, midTurn)) return false; }
+  if (dropped) await hub.save(thread);
+}
+
+async function hasSuccessionWork(hub, thread, predecessor) {
+  await filterDeliveryHead(hub, thread, predecessor);
+  return predecessor.queue?.[0]?.source !== 'consultation'
+    && canDeliver(hub, thread, predecessor, false, Boolean(succession.ownedLimit(thread, predecessor)), true);
+}
+
+async function deliver(hub, thread, target, { midTurn = false, successionOnly = false, skipSuccession = false, coordinated = false } = {}) {
+  if (succession.blocksDelivery(thread, target) || target.queue?.[0]?.source === 'initialize') return false;
+  const checkSuccession = !midTurn && !skipSuccession;
+  const ignoreLimit = checkSuccession && Boolean(succession.ownedLimit(thread, target));
+  const maySettleLimit = target.managed_turn_guard || target.limit_resume !== undefined;
+  if (!successionOnly && !midTurn && maySettleLimit) {
+    await settleExpiredLimit(hub, thread, target, { deliver: false });
+  } else if (!successionOnly && maySettleLimit && await settleExpiredLimit(hub, thread, target, { deliver: false })) {
+    return deliver(hub, thread, target, { midTurn: false });
+  }
+  if (!canDeliver(hub, thread, target, midTurn, ignoreLimit)) return false;
+  const protectedLead = leadRecovery.isProtectedLead(target);
+  await filterDeliveryHead(hub, thread, target, midTurn);
   const next = target.queue[0];
+  if (checkSuccession) {
+    const queueDeliverable = next?.source !== 'consultation' && !(target.init_gate && next?.restart_context)
+      && canDeliver(hub, thread, target, false, ignoreLimit);
+    const reserved = await succession.tryReserve(hub, thread, target, { queueDeliverable, coordinated });
+    if (reserved === 'coordinate') {
+      setImmediate(() => hub.withCoordinatedThread(thread.id, async () => {
+        const fresh = await hub.thread(thread.id);
+        const lead = currentLiveLead(fresh);
+        if (lead?.name === target.name) await deliver(hub, fresh, lead, { coordinated: true, successionOnly });
+      }).catch(() => {}));
+    }
+    if (reserved) return false;
+  }
+  if (successionOnly || !canDeliver(hub, thread, target, midTurn)) return false;
   if (next.restart_context && !next.submit_id && !next._lead_input) {
     refreshRestartContextEntry(hub, thread, target);
   }
@@ -1665,8 +1736,9 @@ async function takeBack(hub, thread, { id, at }) {
 // at the turn's end. Both CLIs take input typed mid-turn and read it at their next step, so
 // the message joins the running turn rather than interrupting it.
 async function sendNow(hub, thread, at) {
-  const lead = [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live);
+  const lead = currentLiveLead(thread);
   if (!lead) throw appError(409, 'no live lead');
+  if (succession.blocksDelivery(thread, lead)) throw appError(409, 'cannot send now during lead succession');
   if (require('./live-restart.js').isSendNowBlocked(thread, lead)) throw appError(409, 'cannot send now while restart is in progress');
   const index = (lead.queue || []).findIndex((item) => item.source === 'user' && item.at === at);
   if (index < 0) throw appError(404, 'message is no longer queued');
@@ -1744,10 +1816,15 @@ async function rollbackOrdinarySwitch(hub, thread, target, fallbackFrom, receive
   }
 }
 async function requestSwitch(hub, threadId, name, switchId, from, account, request) {
-  await hub.withThread(threadId, async () => {
+  await hub.withCoordinatedThread(threadId, async () => {
     const thread = await hub.thread(threadId);
     const target = thread.sessions.find(s => s.name === name);
     if (!target || target.switching?.id !== switchId) return;
+    if (succession.blocksDelivery(thread, target)) {
+      await rollbackOrdinarySwitch(hub, thread, target, from);
+      await hub.save(thread);
+      return;
+    }
     let accepted = false;
     for (let attempt = 0; attempt < 3; attempt++) {
       if (thread.project_lead && (!target.live || !await projectLead.isOn(hub))) break;
@@ -1787,7 +1864,7 @@ async function requestCompact(hub, threadId, name, turnEndedAt, machine) {
     if (!accepted) await deliver(hub, thread, target);
   });
 }
-async function event(hub, payload, receivedAt = new Date().toISOString(), { recovered = false, deliver: shouldDeliver = true, thread: loadedThread = null, skipDefer = false, skipFollowBoundary = false, receiptResult = false } = {}) {
+async function event(hub, payload, receivedAt = new Date().toISOString(), { recovered = false, deliver: shouldDeliver = true, thread: loadedThread = null, skipDefer = false, skipFollowBoundary = false, receiptResult = false, receiptSubmitId = null } = {}) {
   const thread = loadedThread || await hub.thread(payload.thread_id);
   thread.delivered_ids ||= [];
   if (payload.delivery_id && thread.delivered_ids.includes(payload.delivery_id)) {
@@ -1803,6 +1880,8 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     return { ok: true, duplicate: true };
   }
   const target = session(thread, payload.session);
+  if (await succession.candidateEvent(hub, thread, target, payload)
+      || await succession.gatedEvent(hub, thread, target, payload)) return { ok: true };
   const endedRestartIdentity = require('./live-restart.js').isEndedRestartIdentity(thread, target.name);
   if ((target.live || target.restart_hold) && !endedRestartIdentity) target.launch_confirmed = true;
   if (payload.type === 'internal_agent') {
@@ -1841,6 +1920,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     && leadInput.hasUnresolvedEnrolledReceipt(thread, target)
     && !matchesActiveSubmission
     && !matchesHoldTurn
+    && !(succession.gateClosed(target) && (type === 'limit-hit' || payload.limited_until || payload.reading?.limited_until))
   ) {
     leadInput.deferCompletionEvent(thread, payload, receivedAt);
     await hub.save(thread);
@@ -1969,7 +2049,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       }
     }
   }
-  const downgradeHandled = (!recovered || structured) && (!structured || !effectiveStaleTurnEnd) && !target.restart_hold && !endedRestartIdentity
+  const downgradeHandled = (!recovered || structured) && (!structured || !effectiveStaleTurnEnd) && !target.restart_hold && !endedRestartIdentity && !succession.blocksDelivery(thread, target)
     && await leadRecovery.handleDowngradeEvent(hub, thread, target, structured ? { ...payload, recovered } : payload, receivedAt);
   const limit = structured ? payload.reading?.limited_until : type === 'limit-hit' ? payload.limited_until : payload.reading?.limited_until;
   const limitEnded = structured ? Boolean(limit) : type === 'limit-hit' || Boolean(limit);
@@ -1993,8 +2073,9 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     if (!structured) await usage.record(hub, { ...prior, at: observedAt, limited_until: limit }, { receivedAt, limitOnly: true });
     target.limited_until = limit;
     target.limit_observed_at = observedAt;
-    if (structured) target.limit_resume = payload.quota_interrupted === true && resumeGuard;
-    if (!structured && !recovered && target.live && !target.restart_hold && !target.switching && connectors.byProvider(target.provider)?.capabilities.liveSwitch) {
+    if (structured && !succession.gateClosed(target)) target.limit_resume = payload.quota_interrupted === true && resumeGuard;
+    const successionOwnsLimit = succession.recordOwnedLimit(thread, target, limit) || succession.ownedLimit(thread, target);
+    if (!successionOwnsLimit && !succession.blocksDelivery(thread, target) && !structured && !recovered && target.live && !target.restart_hold && !target.switching && connectors.byProvider(target.provider)?.capabilities.liveSwitch) {
       if (leadInput.hasInheritedPermissionHold(thread, target)
         || leadInput.hasUnresolvedEnrolledReceipt(thread, target) || leadInput.hasBufferedDraft(target)) {
         await leadInput.recordDeferredSwitch(thread, target, 'receipt_unsettled');
@@ -2027,7 +2108,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
         endTurn(target, new Date().toISOString());
         target.turn_ended = true;
         target.turn_ended_at = new Date().toISOString();
-        if (target.live && (!structured || (payload.quota_interrupted === true && resumeGuard))) await enqueue(hub, thread, target.name, 'Continue.', 'app', true, { save: false, deliver: false });
+        if (target.live && !succession.gateClosed(target) && (!structured || (payload.quota_interrupted === true && resumeGuard))) await enqueue(hub, thread, target.name, 'Continue.', 'app', true, { save: false, deliver: false });
       }
     } else if (!effectiveStaleTurnEnd) {
       endTurn(target, new Date().toISOString());
@@ -2045,7 +2126,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       if (target.started_by) {
         const starter = await enqueue(hub, thread, resolveLeadRecipient(thread, target.started_by), `[wc:from app] your session ${target.name}'s turn failed: ${payload.error}`, 'app', false, { save: false, deliver: false });
         deliveryTargets.add(starter.name);
-      } else if (target.role === 'lead' && !endedRestartIdentity) {
+      } else if (target.role === 'lead' && !endedRestartIdentity && !succession.gateClosed(target)) {
         addCard(thread, { kind: 'needs', title: "The lead's turn failed", reason: 'lead_turn_failure', body: `${payload.error}. The lead is still running: reply in the thread to have it try again.` }, { system: true, session: target.name });
       }
     }
@@ -2208,10 +2289,15 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       });
     }
   }
+  const wasInitializing = succession.gateClosed(target);
+  succession.applyInitializationEvent(thread, target, payload, {
+    appliedTurnEnd, receiptSubmitId,
+    held: !staleOrMismatchedLimit && (Date.parse(limit) > Date.now() || type === 'limit-hit' || (appliedTurnEnd && appliedLimit)),
+  });
   const followEndReason = type === 'turn-failed' ? 'failed'
     : type === 'limit-hit' || downgradeHandled || target.recovery || (limit && !staleOrMismatchedLimit) ? 'limit'
       : payload.interrupted ? 'stopped' : null;
-  if (target.role === 'lead' && !endedRestartIdentity && appliedTurnEnd) {
+  if (!wasInitializing && target.role === 'lead' && !endedRestartIdentity && appliedTurnEnd) {
     const reason = followEndReason;
     if (reason) followThrough.interrupt(thread, target, reason);
     else if (!stalePaneEvent && !skipFollowBoundary) followThrough.boundary(hub, thread, target);
@@ -2220,7 +2306,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       && !target.limited_until && !target.recovery) followThrough.wake(hub, thread);
   }
   let compact = false;
-  if (!effectiveStaleTurnEnd && turnEnded && target.live && target.ready && target.turn_ended && !held(target) && !target.finished && connectors.byProvider(target.provider)?.capabilities.runtimeCompact === true) {
+  if (!effectiveStaleTurnEnd && turnEnded && target.live && target.ready && target.turn_ended && !held(target) && !succession.blocksDelivery(thread, target) && !target.finished && connectors.byProvider(target.provider)?.capabilities.runtimeCompact === true) {
     const settings = await settingsStore.load(hub);
     const limit = settings.compaction_limits?.[target.provider] ?? null;
     if (Number.isInteger(limit) && limit > 0 && Number.isInteger(target.context_tokens) && target.context_tokens >= limit && target.last_compacted_turn_at !== target.turn_ended_at) {
@@ -2283,13 +2369,18 @@ async function sessionRequest(hub, payload) {
   const thread = await hub.threadBySession(payload.calling_session);
   if (thread.project_lead) throw appError(403, "a project lead can't do that");
   const caller = session(thread, payload.calling_session);
+  if (['start', 'stop'].includes(payload.action) && require('./succession.js').gateClosed(caller)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
+  if (payload.action === 'history') {
+    if (caller.role !== 'lead' || (payload.thread && payload.thread !== thread.id)) throw appError(403, 'history is for the thread lead');
+    return require('./history.js').threadHistory(hub, thread, { before: payload.before, limit: payload.limit });
+  }
   if (payload.action === 'leads') {
     if (caller.role !== 'lead') throw appError(403, 'only a lead may list other leads');
     return require('./peers.js').listLeads(hub, thread, { allProjects: payload.all_projects === true });
   }
   if (payload.action === 'list') {
     const problems = projectToolProblems(thread.project_tools && thread.project_tools.state, thread.sessions).map((line) => line.text);
-    const leadEntry = [...thread.sessions].reverse().find((item) => item.role === 'lead');
+    const leadEntry = require('./lead-recipient.js').currentLiveLead(thread) || [...thread.sessions].reverse().find((item) => item.role === 'lead' && !item.succession_candidate && !item.succession_failed);
     const listed = thread.sessions.map((item) => (item === leadEntry ? { ...publicSession(item), project_tools: { problems } } : publicSession(item)));
     const config = await settingsStore.load(hub);
     const mode = settingsStore.projectPrCiWaitFor(config, thread.project);
@@ -2409,6 +2500,9 @@ async function confirmOriginalStopped(hub, thread, target) {
 // The caller holds the thread lock. Authorization is checked by sessionRequest; export
 // stops its own sessions through the same lifecycle without needing a session caller.
 async function stopManagedSession(hub, thread, target) {
+  if (succession.gateClosed(target) && target.restart_attempt && require('./handoff.js').frozen(hub, thread)) {
+    return { pending: true }; // The gated lifecycle owns exact retirement on Freeze.
+  }
   const wasLive = target.live === true;
   const inheritedPermissionHold = leadInput.hasInheritedPermissionHold(thread, target);
   let result;
@@ -2484,10 +2578,13 @@ async function cancelPostVerifySessions(hub, threadId, cardId) {
 }
 
 function needsQueueRetry(thread) {
-  if (!thread || thread.archived || !Array.isArray(thread.sessions)) return false;
+  if (!thread || !Array.isArray(thread.sessions)) return false;
+  if (succession.needsReconcile(thread) || succession.needsGatedReconcile(null, thread)) return true;
+  if (thread.archived) return false;
   if (thread._deferred_completions?.length) return true;
   return thread.sessions.some((target) => {
     if (!target) return false;
+    if (target.init_gate?.state === 'pending' || (target.name === thread.active_lead && target.init_gate?.state === 'recovering' && !target.init_gate.notice_id)) return true;
     if (target.role === 'lead' && (
       leadInput.hasUnresolvedSessionReceipt(thread, target) || leadInput.hasUnsettledCompletionHold(thread, target)
       || target.deferred_switch || (!target.live && leadInput.hasInheritedPermissionHold(thread, target))
@@ -2571,7 +2668,7 @@ async function pollDead(hub) {
     }
     const early = liveNames(listed);
     const missing = (thread, live) => thread.sessions.filter((item) => (
-      item.live && item.status !== 'waiting' && !item.restart_hold && !live.has(item.name)
+      item.live && item.status !== 'waiting' && !item.restart_hold && !item.succession_candidate && !item.superseded_at && !succession.ownsStartup(thread, item) && !live.has(item.name)
     ));
     for (const listedThread of threads) {
       if (recovering(listedThread.id)) continue;
@@ -2580,6 +2677,7 @@ async function pollDead(hub) {
         if (!thread || thread.archived) return;
         let changed = false;
         for (const target of thread.sessions) {
+          if (target.succession_candidate || succession.ownsStartup(thread, target)) continue;
           const remote = listed.find((item) => item.name === target.name);
           if (target.live && early.has(target.name) && !target.launch_confirmed) { target.launch_confirmed = true; changed = true; }
           for (const key of ['cli_session_id', 'codex_thread_id', 'agy_conversation_id']) if (remote?.[key] && remote[key] !== target[key]) { target[key] = remote[key]; changed = true; }
@@ -2602,6 +2700,8 @@ async function pollDead(hub) {
         }
         const recover = [];
         for (const target of missing(thread, fresh)) {
+          const promotedExit = await succession.confirmPromotedExit(hub, thread, target);
+          if (promotedExit === false) continue;
           if (legacyStopNeedsProof(thread, target) && !exactStopped(confirming, target.name)) continue;
           if (thread.project_lead && target.role === 'lead') recover.push(thread.id);
           target.end_reason = confirming.find((item) => item.name === target.name)?.end_reason;
@@ -2620,7 +2720,7 @@ async function pollDead(hub) {
           delete target.managed_turn_guard;
           quiet.reset(thread, target, true);
           changed = true;
-          await notifyEnded(hub, thread, target);
+          if (!promotedExit || !await succession.recordPromotedExit(hub, thread, target)) await notifyEnded(hub, thread, target);
         }
         if (changed) await hub.save(thread);
         // Detached from this sweep: the start may be slow and runs under its own lock turn.
@@ -2659,6 +2759,23 @@ async function retryWaiting(hub) {
       : hub.withThread(item.thread, retry);
     await start.catch(() => {});
   }
+  await Promise.all(threads.map(async snapshot => {
+    if (succession.needsGatedReconcile(hub, snapshot)) await succession.reconcileGated(hub, snapshot.id);
+    if (succession.needsReconcile(snapshot)) {
+      await succession.reconcile(hub, snapshot.id, snapshot._succession.attempt_id);
+      return;
+    }
+    const target = currentLiveLead(snapshot);
+    if (snapshot.archived || !target?.queue?.length) return;
+    await hub.withCoordinatedThread(snapshot.id, async () => {
+      const thread = await hub.thread(snapshot.id);
+      const lead = currentLiveLead(thread);
+      if (lead) {
+        if (succession.ownedLimit(thread, lead)) await succession.refreshOwnedLimit(hub, thread, lead);
+        await deliver(hub, thread, lead, { successionOnly: true, coordinated: true });
+      }
+    }).catch(() => {});
+  }));
   for (const t of threads.filter((item) => !item.archived && item.sessions.some((s) => s.live && s.recovery))) {
     await hub.withThread(t.id, async () => {
       const thread = await hub.thread(t.id);
@@ -2674,7 +2791,7 @@ async function releaseLimits(hub) {
   for (const listed of await hub.allThreads()) await hub.withThread(listed.id, async () => {
     const thread = await hub.thread(listed.id);
     if (require('./handoff.js').frozen(hub, thread)) return;
-    for (const target of thread.sessions) if (target.live && !target.restart_hold && target.limited_until && Date.parse(target.limited_until) <= Date.now()) {
+    for (const target of thread.sessions) if (target.live && !target.restart_hold && !succession.blocksDelivery(thread, target) && target.limited_until && Date.parse(target.limited_until) <= Date.now()) {
       if (target.recovery) {
         delete target.limited_until;
         await leadRecovery.tick(hub, thread, target, { applyProjectTools, enqueue, deliver });
@@ -2686,7 +2803,7 @@ async function releaseLimits(hub) {
 }
 
 async function tryDeferredAutoSwitch(hub, thread, target) {
-  if (!target?.live || target.restart_hold || target.switching) return false;
+  if (!target?.live || target.restart_hold || target.switching || succession.blocksDelivery(thread, target) || succession.ownedLimit(thread, target)) return false;
   if (!connectors.byProvider(target.provider)?.capabilities.liveSwitch) return false;
   const selection = await chooseSwitch(hub, thread, target);
   if (!selection) return false;
@@ -2717,16 +2834,14 @@ function migrateSettledEndedLeadQueues(hub, thread) {
       else settled.push(entry);
     }
     if (!settled.length) continue;
-    const filtered = threads.filterLeadQueueItems
-      ? threads.filterLeadQueueItems(thread, settled)
-      : settled.filter((m) => m.restart_context !== true && m.source !== 'context' && (!special(thread) || (m.source !== 'card' && m.auto_group !== true)));
+    const filtered = threads.filterLeadQueueItems(thread, settled);
     s.queue = stillUnresolved;
     thread.queues ||= {};
     if (stillUnresolved.length) thread.queues[s.name] = stillUnresolved;
     else delete thread.queues[s.name];
 
     liveLead.queue ||= [];
-    const hasRestartContext = liveLead.queue[0]?.restart_context === true || liveLead.queue[0]?.source === 'context';
+    const hasRestartContext = liveLead.queue[0]?.restart_context === true || ['context', 'initialize'].includes(liveLead.queue[0]?.source);
     const insertAt = hasRestartContext ? 1 : 0;
     liveLead.queue.splice(insertAt, 0, ...filtered);
     thread.queues[liveLead.name] = liveLead.queue;
@@ -2741,12 +2856,12 @@ function migrateSettledEndedLeadQueues(hub, thread) {
 async function reconcileLeadThread(hub, thread) {
   const liveRestart = require('./live-restart.js');
   let changed = false;
-  const applyCompletion = async (h, t, target, completion) => {
-    return event(h, { ...completion, thread_id: t.id }, new Date().toISOString(), { deliver: false, thread: t, skipDefer: true });
+  const applyCompletion = async (h, t, target, completion, receiptSubmitId = null) => {
+    return event(h, { ...completion, thread_id: t.id }, new Date().toISOString(), { deliver: false, thread: t, skipDefer: true, receiptSubmitId });
   };
-  const applyReceiptCompletion = async (h, t, target, completion, receipt) => {
+  const applyReceiptCompletion = async (h, t, target, completion, receipt, receiptSubmitId = null) => {
     const sameEndedTurn = receipt?.turn_state === 'ended' && receipt.turn_id && receipt.turn_id === (completion.receipt_turn_id || completion.turn_id);
-    return event(h, { ...completion, thread_id: t.id }, new Date().toISOString(), { deliver: false, thread: t, skipDefer: true, skipFollowBoundary: Boolean(sameEndedTurn), receiptResult: true });
+    return event(h, { ...completion, thread_id: t.id }, new Date().toISOString(), { deliver: false, thread: t, skipDefer: true, skipFollowBoundary: Boolean(sameEndedTurn), receiptResult: true, receiptSubmitId });
   };
 
   for (const target of thread.sessions || []) {
@@ -2823,6 +2938,7 @@ async function reconcileLeadThread(hub, thread) {
 
   for (const target of thread.sessions || []) {
     if (target.role !== 'lead' || !target.deferred_switch) continue;
+    if (succession.blocksDelivery(thread, target) || succession.ownedLimit(thread, target)) continue;
     if (await leadInput.evaluateDeferredSwitch(hub, thread, target, { trySwitch: tryDeferredAutoSwitch })) {
       changed = true;
     }
@@ -2836,9 +2952,15 @@ async function reconcileStartup(hub) {
   const threads = await hub.allThreads();
   for (const listed of threads) {
     if (listed.archived) continue;
+    if (succession.needsReconcile(listed)) await succession.reconcile(hub, listed.id, listed._succession.attempt_id);
+    if (succession.needsGatedReconcile(hub, listed)) await succession.reconcileGated(hub, listed.id);
     await hub.withThread(listed.id, async () => {
       const thread = await hub.thread(listed.id);
-      if (!thread.archived) await reconcileLeadThread(hub, thread);
+      if (thread.archived) return;
+      await reconcileLeadThread(hub, thread);
+      const lead = currentLiveLead(thread);
+      if (lead?.init_gate?.state === 'pending') await deliverInitialization(hub, thread, lead);
+      if (lead?.init_gate?.state === 'recovering' && !lead.init_gate.notice_id) await hub.save(thread);
     }).catch(() => {});
   }
 }
@@ -2848,15 +2970,21 @@ async function reconcileStartup(hub) {
 async function retryQueues(hub) {
   const candidateIds = hub.threadWork && hub.initialized !== false
     ? await hub.threadWork.candidateIds(hub, 'queue_retry')
-    : (await hub.allThreads()).filter((thread) => !thread.archived).map((thread) => thread.id);
+    : (await hub.allThreads()).filter(needsQueueRetry).map((thread) => thread.id);
   await Promise.all(candidateIds.map(async (id) => {
     try {
-      await hub.withThread(id, async () => {
+      const snapshot = await readSnapshotForWork(hub, id);
+      if (snapshot && succession.needsReconcile(snapshot)) await succession.reconcile(hub, id, snapshot._succession.attempt_id);
+      if (snapshot && succession.needsGatedReconcile(hub, snapshot)) await succession.reconcileGated(hub, id);
+      await hub.withCoordinatedThread(id, async () => {
         const thread = await readThreadForWork(hub, id);
         if (!thread || thread.archived) return;
         await reconcileLeadThread(hub, thread);
+        const lead = thread.sessions.find(target => target.name === thread.active_lead);
+        if (lead?.init_gate?.state === 'recovering' && !lead.init_gate.notice_id) await hub.save(thread);
         for (const target of thread.sessions) {
-          if (target.restart_hold) continue;
+          if (target.init_gate?.state === 'pending') await deliverInitialization(hub, thread, target);
+          if (target.restart_hold || succession.blocksDelivery(thread, target)) continue;
           if (target.live && target.recovery) {
             await leadRecovery.tick(hub, thread, target, { applyProjectTools, enqueue, deliver });
           } else if (target.live && target.pending_submit_reconcile) {
@@ -2868,9 +2996,14 @@ async function retryQueues(hub) {
               await hub.save(thread);
             }
           }
-          if (target.managed_turn_guard || target.limit_resume !== undefined) await settleExpiredLimit(hub, thread, target, { deliver: false });
+          const previous = thread._succession;
+          const ownedReset = target.limited_until && previous?.predecessor === target.name
+            && previous.limit_owned?.limited_until === target.limited_until;
+          if (ownedReset || target.managed_turn_guard || target.limit_resume !== undefined) await settleExpiredLimit(hub, thread, target, { deliver: false });
           if (canRecover(hub, thread, target)) await recoverManagedTurn(hub, thread, target);
-          if (canDeliver(hub, thread, target)) await deliver(hub, thread, target);
+          if (canDeliver(hub, thread, target, false, Boolean(succession.ownedLimit(thread, target)))) {
+            await deliver(hub, thread, target, { coordinated: true });
+          }
         }
       });
     } catch {
@@ -2885,6 +3018,8 @@ module.exports = {
   ALLOWED_START,
   SESSION_ROLES,
   deliver,
+  deliverInitialization,
+  hasSuccessionWork,
   enqueue,
   event,
   cancelPostVerifySessions,

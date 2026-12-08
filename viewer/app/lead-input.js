@@ -14,6 +14,7 @@ const ENTER_ONLY_FLAG = 'retry';
 const PRIVATE_THREAD_FIELDS = new Set([
   '_deferred_completions',
   '_archive_input_hold',
+  '_gated_restart',
   '_receipt_transcript_records',
 ]);
 const PRIVATE_SESSION_FIELDS = new Set([
@@ -148,6 +149,16 @@ function hasUnsettledCompletionHold(thread, session) {
   return Boolean(session.active_turns && Object.keys(session.active_turns).length > 0);
 }
 
+// Once the exact gated pane is terminally retired, its context-only input
+// cannot produce work. Ordinary receipts and their completion holds stay pinned.
+function retireInitialization(thread, lead) {
+  const id = lead.init_gate.submit_id;
+  lead.queue = sessionQueue(thread, lead).filter(entry => entry.source !== 'initialize' || entry.id !== id);
+  (thread.queues ||= {})[lead.name] = lead.queue;
+  clearCompletionHold(lead, { submitId: id, turnId: lead.init_gate.turn_id });
+  if (lead.active_submit_id === id) delete lead.active_submit_id;
+}
+
 function hasUnresolvedDelivery(thread) {
   if (!thread) return false;
   if (thread._archive_input_hold) return true;
@@ -250,6 +261,12 @@ function canSendBrowserKey(thread, sessionName, keyInfo = {}) {
   }
   const target = (thread?.sessions || []).find((s) => s.name === sessionName);
   if (!target) return { ok: true };
+  if (require('./succession.js').gateClosed(target) || (target.restart_hold && require('./succession.js').gatedPending(thread))) {
+    return { ok: false, status: 409, error: 'Lead initialization is still gated.' };
+  }
+  if (target.succession_candidate || target.superseded_at || target.succession_failed) {
+    return { ok: false, status: 409, error: 'This session cannot receive terminal input during lead succession.' };
+  }
   if (target.role !== 'lead' || !isEnrollableLead(thread, target)) {
     return { ok: true, legacy: true };
   }
@@ -277,6 +294,7 @@ function canDispatchConsultation(thread, sessionName) {
   }
   const target = (thread?.sessions || []).find((s) => s.name === sessionName);
   if (!target) return { ok: false, reason: 'session_not_found' };
+  if (target.init_gate && target.init_gate.state !== 'open') return { ok: false, reason: 'lead_initializing' };
   if (hasUnresolvedSessionReceipt(thread, target) || hasBufferedDraft(target)) {
     return { ok: false, reason: 'unresolved_lead_input' };
   }
@@ -563,6 +581,9 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
   at = new Date().toISOString(),
 } = {}) {
   const submitId = entry.submit_id;
+  if (entry.source === 'initialize' && submitId === target.init_gate?.submit_id && turnId != null) {
+    target.init_gate.turn_id = turnId;
+  }
   const idx = (target.queue || []).findIndex((q) => q === entry || (entry.id && q.id === entry.id));
   if (idx >= 0) target.queue.splice(idx, 1);
   thread.queues ||= {};
@@ -573,6 +594,10 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
   }
 
   const alreadySent = await hasRecordedSentWithSpill(hub, thread, target, submitId);
+  if (!alreadySent && entry.quiet === 'starter') {
+    const child = thread.sessions.find(session => session.name === entry.about);
+    if (child) child.quiet_starter_at = at;
+  }
   if (submitId) {
     target.reconciled_submit_ids ||= [];
     if (!target.reconciled_submit_ids.includes(submitId)) {
@@ -841,6 +866,7 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
     }
 
     const disp = lookup?.disposition;
+    const initializing = entry.source === 'initialize' && entry.submit_id === target.init_gate?.submit_id;
     if (disp === 'accepted') {
       if (lookup.transcript_record) {
         recordTranscriptCoordinate(thread, entry.submit_id, lookup.transcript_record);
@@ -849,7 +875,7 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
       let followEndAccepted = false;
       let completionReason = null;
       if (lookup.completion && helpers.applyCompletion) {
-        const applied = await helpers.applyCompletion(hub, thread, target, lookup.completion, lookup);
+        const applied = await helpers.applyCompletion(hub, thread, target, lookup.completion, lookup, initializing ? entry.submit_id : null);
         completionApplied = true;
         followEndAccepted = applied?.accepted_turn_end === true;
         completionReason = applied?.follow_end_reason || null;
@@ -869,6 +895,15 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
       continue;
     }
 
+    // While the initialization gate is pending, a pre-dispatch crash may leave
+    // only the hub's reservation. Retry that same id without finalizing it.
+    if (initializing && target.live && target.init_gate.state === 'pending'
+        && (disp === 'absent' || (disp === 'no_effect' && lookup.permanent !== true))) {
+      if (rec && rec.state !== 'no_effect') { rec.state = 'no_effect'; changed = true; }
+      unresolved = true;
+      break;
+    }
+
     if (disp === 'absent' || (disp === 'no_effect' && lookup.permanent !== true) || (disp === 'buffered' && target.live === false)) {
       let finalized;
       try {
@@ -879,33 +914,29 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
       }
       const finalDisp = finalized?.disposition;
       if (finalDisp === 'unsent') {
+        if (initializing) require('./succession.js').recoverInitialization(target, 'initialization receipt was finalized unsent');
         clearEntryReservation(entry, { preservePriority: Boolean(entry.send_now_priority) });
         changed = true;
         continue;
       }
-      if (finalDisp === 'no_effect' || finalDisp === 'absent') {
-        if (finalDisp === 'no_effect' && finalized?.permanent === true) {
-          entry._lead_input = {
-            ...(rec || { id: entry.submit_id }),
-            state: 'no_effect',
-            permanent_refusal: true,
-            reason: finalized.reason || lookup?.reason || 'refused',
-          };
-          target.delivery_error = { text: entry._lead_input.reason, at: new Date().toISOString() };
-          changed = true;
-          unresolved = true;
-          break;
-        }
-        clearEntryReservation(entry, { preservePriority: Boolean(entry.send_now_priority) });
+      if (finalDisp === 'no_effect' && finalized?.permanent === true) {
+        entry._lead_input = {
+          ...(rec || { id: entry.submit_id }),
+          state: 'no_effect',
+          permanent_refusal: true,
+          reason: finalized.reason || lookup?.reason || 'refused',
+        };
+        target.delivery_error = { text: entry._lead_input.reason, at: new Date().toISOString() };
         changed = true;
-        continue;
+        unresolved = true;
+        break;
       }
       if (finalDisp === 'accepted') {
         let completionApplied = false;
         let followEndAccepted = false;
         let completionReason = null;
         if (finalized.completion && helpers.applyCompletion) {
-          const applied = await helpers.applyCompletion(hub, thread, target, finalized.completion, finalized);
+          const applied = await helpers.applyCompletion(hub, thread, target, finalized.completion, finalized, initializing ? entry.submit_id : null);
           completionApplied = true;
           followEndAccepted = applied?.accepted_turn_end === true;
           completionReason = applied?.follow_end_reason || null;
@@ -929,6 +960,7 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
     }
 
     if (disp === 'no_effect' && lookup.permanent === true) {
+      if (initializing) require('./succession.js').recoverInitialization(target, 'initialization input was refused');
       entry._lead_input = {
         ...(rec || { id: entry.submit_id }),
         state: 'no_effect',
@@ -942,6 +974,7 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
     }
 
     if (disp === 'unsent') {
+      if (initializing) require('./succession.js').recoverInitialization(target, 'initialization receipt was finalized unsent');
       clearEntryReservation(entry, { preservePriority: Boolean(entry.send_now_priority) });
       changed = true;
       continue;
@@ -965,6 +998,10 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
     }
 
     // 'pending' or unknown disposition
+    if (initializing && disp === 'pending' && rec && rec.state !== 'pending') {
+      rec.state = 'pending';
+      changed = true;
+    }
     unresolved = true;
     break;
   }
@@ -1003,7 +1040,7 @@ async function reconcileCompletionHold(hub, thread, target, helpers = {}) {
       recordTranscriptCoordinate(thread, hold.submit_id, lookup.transcript_record);
     }
     if (lookup?.completion && helpers.applyCompletion) {
-      await helpers.applyCompletion(hub, thread, target, lookup.completion);
+      await helpers.applyCompletion(hub, thread, target, lookup.completion, hold.submit_id === target.init_gate?.submit_id ? hold.submit_id : null);
       clearCompletionHold(target, { turnId: hold.turn_id || lookup.turn_id || null, submitId: hold.submit_id });
       changed = true;
       continue;
@@ -1509,6 +1546,7 @@ module.exports = {
   hasUnresolvedEnrolledReceipt,
   hasUnsettledCompletionHold,
   retireStoppedLegacyHold,
+  retireInitialization,
   hasUnresolvedDelivery,
   hasUnresolvedOtherLead,
   hasBufferedDraft,
