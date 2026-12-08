@@ -331,7 +331,9 @@ test('gallery keyboard navigation announces screens and exposes focus', async ({
   await next.click();
   // Tab moves through the gallery's own controls in order. Shift+Tab is not used: it can enter the loaded preview iframe.
   const order = [[g.locator('.gallery-previous'), next], [next, g.getByRole('link', { name: 'Open full size' })],
-    [g.getByRole('link', { name: 'Open full size' }), g.getByRole('button', { name: 'Comment on a spot' })], [g.getByRole('button', { name: 'Comment on a spot' }), g.locator('summary')], [g.locator('summary'), history.first()], [history.first(), history.last()]];
+    [g.getByRole('link', { name: 'Open full size' }), g.getByRole('button', { name: 'Comment on a spot' })], [g.getByRole('button', { name: 'Comment on a spot' }), g.locator('summary')], [g.locator('summary'), history.first()],
+    // Viewing the earlier version, the Latest row carries its own Return to latest button between the two rows.
+    [history.first(), g.locator('.gallery-return')], [g.locator('.gallery-return'), history.last()]];
   for (const [from, to] of order) {
     await from.focus(); await expect(from).toBeFocused();
     await page.keyboard.press('Tab'); await expect(to).toBeFocused();
