@@ -67,6 +67,16 @@ Agreed by Collin. The header shortcut is conditional on the presence of a publis
 |---|---------------|-------|
 
 ## Review Rounds
+### Round 1 — 2026-12-07
+
+**Lanes:** intent and mechanics, requested from different providers.
+
+**Input:** `a7238b919`. **State:** reserved.
+
+**Changed since:** n/a (initial whole-Spec review).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
