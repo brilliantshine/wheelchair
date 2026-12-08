@@ -597,8 +597,8 @@ the Spec (not ones moved to Deferred), and only rounds after their last answer t
 offer for that part. Post the offer as a `question` card before any other question from
 that round (a split may make them moot), and in place of the budget's `needs` card if
 both would fire. Name the part in their words and say what the rest does without it.
-Prepare the exact child title, summary and dependency before posting the question.
-Include the exact title and summary in the affirmative option's visible consequence.
+Prepare the exact child scope before posting the question. Include all five saved
+stub fields in the affirmative consequence using the format in the card rules.
 Attach the same details as
 `review_stub: {type: "split", option, stub}`, where `option` is the affirmative
 option id. The approved child carries `review_approval` naming that question.
@@ -662,8 +662,8 @@ defect, mandatory/always-fixed defect (`realism.md` / `repo-law.md`), or open
 concrete resolution, a narrower split where applicable, or pausing. A settled resolution can
 then take the capped approval path below. If the only viable resolution materially redesigns
 the plan and needs a fresh design review, offer a narrower split or, with the user's
-agreement (`question` card), a replacement thread for the redesigned scope. Include its
-exact title and summary in the affirmative consequence and
+agreement (`question` card), a replacement thread for the redesigned scope. Include all
+five saved stub fields in the affirmative consequence using the card rules and
 `review_stub: {type: "replacement", option, stub}` on the
 question. After the affirmative choice, post the matching `stub` with the question
 id in `review_approval`, record the replacement in PLAN.md, and stop review here.

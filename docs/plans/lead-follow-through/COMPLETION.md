@@ -13,9 +13,9 @@ verified-by: []
 |---|---|---|---|
 | Accepted ordinary turn end, managed Codex recovery and structured Stop | Pre-existing upstream boundary | `viewer/app/sessions.js:2179`, `viewer/app/lead-input.js:553`, `3723db81a`, `b5a18f17a` and `cee63a8aa` | Existing hub and structured Stop suites |
 | Ordinary lead eligibility and existing holds | This run | `viewer/app/follow-through.js:35`, `viewer/app/follow-through.js:467` | Special lead and permission-hold fixtures |
-| Direct requests, corrections and investigation-only authority | This run | `protocol/app/lead.md:61`, `viewer/app/follow-through-consent.js:315` | Direct request, correction, consent-card fixtures and machine-composed prompt |
-| Exact-card buttons and affirmative box answers | This run | `viewer/app/follow-through-consent.js:159`, `viewer/app/follow-through-consent.js:17` | C1, revised C2, affirmative card input, referential chat and winning Leave it cases |
-| Workflow intent, current PR state and later entry evidence | This run | `viewer/app/follow-through-consent.js:219`, `viewer/app/follow-through-consent.js:315` | Changed PR state, pre-existing Done, plan entry and follow-up already created |
+| Direct requests, corrections and investigation-only authority | This run | `protocol/app/lead.md:61`, `viewer/app/follow-through-consent.js:321` | Direct request, correction, consent-card fixtures and machine-composed prompt |
+| Exact-card buttons and affirmative box answers | This run | `viewer/app/follow-through-consent.js:163`, `viewer/app/follow-through-consent.js:17` | C1, revised C2, affirmative card input, referential chat and winning Leave it cases |
+| Workflow intent, current PR state and later entry evidence | This run | `viewer/app/follow-through-consent.js:225`, `viewer/app/follow-through-consent.js:321` | Changed PR state, pre-existing Done, plan entry and follow-up already created |
 | Follow-up after Done and existing workflow-owned stubs | This run | `viewer/app/cards.js:129`, `viewer/app/cards.js:171`, `viewer/app/threads.js:1026`, `viewer/app/follow-through-consent.js:249`, `protocol/app/lead.md:809` | Prior merged-PR HTTP repro, adds-to and completion refusal, exact linked child once, real Deferred evidence, legacy child, package and system fixtures |
 | Trusted Check press and missed-merge build handoff | This run | `viewer/app/follow-through-consent.js:95`, `viewer/app/cards.js:188` | Real HTTP Check offer, action and stale effects; independent build approval with status chat and full Git commit range |
 | Exact split, replacement and protocol proposal approvals | This run | `viewer/app/card.js:279`, `viewer/app/cards.js:520` | Real accepted question and replacement lead, exact saved older scope, ambiguous legacy refusal, one child and public scope visibility |
@@ -26,7 +26,7 @@ verified-by: []
 | Ordinary restart, first-message history and queued corrections | This run | `viewer/app/threads.js:320`, `viewer/app/follow-through.js:435`, `viewer/app/live-restart.js:299` | C3, unsettled first-message history guard, stale lead and handoff restart |
 | Existing limit continuations and export busy guard | This run | `viewer/app/follow-through.js:324`, `viewer/app/follow-through.js:502`, `viewer/app/handoff.js:183` | Both continuation visibility paths, interrupted budget and export during grace |
 | Private transcript data, tool steps, thread, polling and export | This run | `viewer/app/follow-through-publication.js:122`, `viewer/app/follow-through-publication.js:97`, `viewer/app/chat-cache.js:21`, `viewer/app/polling.js:6` | All connector fixture formats, app restart projections, export and compact list |
-| Lead, card and guide contracts | This run | `protocol/app/lead.md:61`, `protocol/app/cards-lead.md:532`, `docs/guide/threads.md:134`, `docs/guide/README.md` | Protocol suite, real machine prompt fixture and 1,107 guide citations checked for bounds |
+| Lead, card and guide contracts | This run | `protocol/app/lead.md:61`, `protocol/app/cards-lead.md:543`, `docs/guide/threads.md:134`, `docs/guide/README.md` | Protocol suite, real machine prompt fixture and 1,107 guide citations checked for bounds |
 
 ## Deviations from plan
 
