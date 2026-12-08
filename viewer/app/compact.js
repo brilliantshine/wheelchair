@@ -96,6 +96,7 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
     if (target) replacementTargets[card.id] = target.key;
   }
   const gallery = view(result.thread);
+  const galleryWarning = result.thread.gallery?.warning;
   const target = query.mode === 'card' && gallery ? selectionFor(gallery, query.value) : null;
   const anchor = gallery && result.thread.cards?.find((card) => card.id === gallery.anchor);
   const effectiveAt = anchor?.gallery_at || anchor?.at;
@@ -118,7 +119,7 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
     if (inspectItem(item).visible) rows.push(row);
   }
   addCards();
-  const revision = revisionIndex ? revisionIndex.revision(result.thread.id, JSON.stringify(result.thread.imported || null), rows, sequence, gallery) : hash(JSON.stringify([cutoff, rows, gallery]));
+  const revision = revisionIndex ? revisionIndex.revision(result.thread.id, JSON.stringify(result.thread.imported || null), rows, sequence, [gallery, galleryWarning]) : hash(JSON.stringify([cutoff, rows, gallery, galleryWarning]));
   let start = Math.max(0, rows.length - 50), end = rows.length;
   if (query.mode !== 'latest') {
     const key = ['older', 'newer'].includes(query.mode) ? decodeCursor(query.value) : query.value;
@@ -151,6 +152,7 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
   }
   return { thread, asides: result.asides, taken_back: result.taken_back, documents: result.documents, queued: result.queued,
     page: { rows: pageRows.map(({ key, item, card_id, gallery }) => item ? { key, item } : gallery ? { key, gallery: true } : { key, card_id }), older: start > 0 && pageRows.length ? cursor(pageRows[0].key) : null, newer: end < rows.length && pageRows.length ? cursor(pageRows.at(-1).key) : null, revision },
+    ...(galleryWarning ? { gallery_warning: galleryWarning } : {}),
     ...(gallery ? { gallery } : {}), ...(target ? { gallery_target: { card: query.value, ...target } } : {}),
     card_bodies, card_order, merged_pr_urls, active: active.map((c) => c.id), pinned,
     delivered: [...delivered], delivered_at: [...deliveredTimes], replacement_targets: replacementTargets };

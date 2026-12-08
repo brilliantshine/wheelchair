@@ -1034,6 +1034,10 @@
   }
   function renderHandoff() {
     const t = thread(); const banner = $('handoff'); const retry = $('handoff-retry');
+    let warning = $('gallery-warning');
+    if (!warning) { warning = el('section', 'card amber'); warning.id = 'gallery-warning'; banner.after(warning); }
+    warning.hidden = !data.gallery_warning;
+    warning.textContent = data.gallery_warning?.text || '';
     banner.hidden = !t.handed_off || !handoffState || handoffState.state === 'undo-unfinished' || !!t.handoff_op;
     banner.textContent = '';
     if (!banner.hidden) {

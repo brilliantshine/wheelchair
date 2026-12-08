@@ -2321,3 +2321,16 @@ test('card mode resolves an alias to its displayed member', () => {
   const f = fixture([card('alias', 1, {artifact:'same'}), card('member', 2, {artifact:'same'})], [], {current:'v', versions:[{id:'v',label:'Agreed mockups',members:['member']}]});
   const p = project(f, 'card=alias'); assert.ok(p.page.rows.some(r => r.gallery)); assert.deepEqual(p.gallery_target, {card:'alias',version:'v',index:0});
 });
+
+test('gallery warning without mockups reaches chat and changes revision when cleared', () => {
+  const { fixture, project } = galleryProjection;
+  const warning = { text: 'Recovery failed.', at: '2026-01-01T00:00:00Z' };
+  const f = fixture([], [], { versions: [], current: null, warning });
+  const before = project(f);
+  assert.deepEqual(before.gallery_warning, warning);
+  assert.equal(before.gallery, undefined);
+  f.thread.gallery.warning = null;
+  const after = project(f);
+  assert.equal(after.gallery_warning, undefined);
+  assert.notEqual(after.page.revision, before.page.revision);
+});
