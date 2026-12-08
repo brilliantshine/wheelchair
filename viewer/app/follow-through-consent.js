@@ -13,7 +13,6 @@ const cardOpen = (card) => Boolean(card && !card.answered && !card.retracted_at 
 
 // Bind affirmative and referential replies while an offer is open; possible consent must be clarified.
 const GENERIC_YES = /^(?:(?:yes|yeah|yep|yup|y|ok|okay|sure|please|thanks|thank you|go ahead|go for it|do it|do that|do so|fix it|fix that|plan it|plan the fix|open a follow[ -]?up|open the follow[ -]?up|sounds good|looks good|lgtm|proceed|approved|agreed|lets do it|lets do that)(?: |$))+$/;
-const COMMON_REQUEST_WORDS = new Set(['that', 'this', 'with', 'looks', 'please', 'about', 'would', 'could', 'should', 'change', 'plan', 'address', 'resolve', 'issue', 'problem', 'error', 'wrong']);
 const words = (text) => String(text).replace(/^\s*\[wc:(?:assistant|project-lead)\]/, '').toLowerCase()
   .replace(/['\u2019]/g, '').replace(/[.,!;:\s]+/g, ' ').trim();
 
@@ -24,13 +23,10 @@ function associate(thread, target, entry) {
   const card = [...(thread.cards || [])].reverse().find((item) => cardOpen(item) && entryFor(thread, item.id));
   if (!card) return;
   const said = words(entry.text);
-  const { request, offer: { actions } } = entryFor(thread, card.id);
+  const { offer: { actions } } = entryFor(thread, card.id);
   const affirmative = /^(?:yes|yeah|yep|yup|y|ok|okay|sure|agreed|approved)\b/.test(said);
   const referential = /\b(?:you (?:just )?asked|that (?:one|issue|problem|fix|change)|the (?:one|issue|problem|fix|change) (?:you|we)|(?:fix|change|plan|do) (?:it|that))\b/.test(said);
-  const subject = words(request.text).split(/[^\p{L}\p{N}-]+/u).filter((word) => word.length > 3 && !COMMON_REQUEST_WORDS.has(word));
-  const saidWords = said.split(/[^\p{L}\p{N}-]+/u);
-  const related = /\b(?:fix|change|plan|address|resolve)\b/.test(said) && subject.some((word) => saidWords.includes(word));
-  if (!GENERIC_YES.test(said) && !affirmative && !referential && !related && !card.options.some((option) => actions[option.id] !== 'none' && words(option.label) === said)) return;
+  if (!GENERIC_YES.test(said) && !affirmative && !referential && !card.options.some((option) => actions[option.id] !== 'none' && words(option.label) === said)) return;
   entry.follow = { ...entry.follow, answers: card.id };
 }
 
@@ -249,12 +245,25 @@ async function enterWorkflow(hub, thread, record, input) {
     const card = found(thread, workflow).find((item) => item.id === input.card);
     if (card) {
       if (workflow.action === 'fix' && card.head && headClaimed(thread, record, card.head)) throw appError(422, 'that head already belongs to another decision');
+      if (workflow.action === 'plan' && !workflow.start.slug) {
+        const slug = await planSlug(hub, thread);
+        if (slug && (thread.follow_through || []).some((other) => other !== record
+          && (other.workflow?.plan_slug === slug || other.evidence?.slug === slug))) {
+          throw appError(422, 'that plan already belongs to another decision');
+        }
+        workflow.plan_slug = slug;
+      }
       return { card: input.card };
     }
   }
   if (workflow.action === 'plan' && !workflow.start.slug) {
     const slug = await planSlug(hub, thread);
-    if (slug) return { slug };
+    if (slug) {
+      const shared = (thread.follow_through || []).some((other) => other !== record && other.workflow?.action === 'plan'
+        && ((!other.workflow.start.slug && other.state !== 'settled') || other.workflow.plan_slug === slug || other.evidence?.slug === slug));
+      if (shared) throw appError(422, 'this plan may belong to another decision; use a decision-linked plan card');
+      return { slug };
+    }
   }
   if (workflow.action === 'fix' && input.head) {
     if (workflow.start.prs.some((pr) => pr.head === input.head)) throw appError(422, 'that commit was there before this decision');

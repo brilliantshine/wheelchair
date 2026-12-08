@@ -170,6 +170,39 @@ test('plan entry needs the mode question posted for this exact decision', () => 
   assert.equal((await f.records()).r1.outcome, 'done');
 }, { cards: [{ id: 'q-old', kind: 'question', question: 'Earlier', options: OPTIONS, answered: true }] }));
 
+test('R8 plan slug attribution distinguishes concurrent and sequential decisions', () => run([record('r1'), record('r2'), record('r3')], async (f) => {
+  const work = (id) => f.post({ kind: 'disposition', id, outcome: 'working', action: 'plan' });
+  const done = (id, card) => f.post({ kind: 'disposition', id, outcome: 'done', ...(card ? { card } : {}) });
+  await work('r1');
+  await work('r2');
+  let thread = structuredClone(await f.read());
+  thread.slug = 'r2-only';
+  await f.hub.save(thread);
+  await assert.rejects(done('r1'), /decision-linked/);
+  const card = await f.post(mode(decision('r2')));
+  await done('r2', card.id);
+  await assert.rejects(done('r1'), /decision-linked/);
+  const otherCard = await f.post(mode(decision('r1')));
+  await assert.rejects(done('r1', otherCard.id), /already belongs/);
+  thread = structuredClone(await f.read());
+  delete thread.slug;
+  await f.hub.save(thread);
+  await work('r3');
+  thread = structuredClone(await f.read());
+  thread.slug = 'r2-only';
+  await f.hub.save(thread);
+  await assert.rejects(done('r3'), /decision-linked/);
+}));
+
+test('R8 lone newly visible plan slug is valid evidence', () => run([record('r1')], async (f) => {
+  await f.post({ kind: 'disposition', id: 'r1', outcome: 'working', action: 'plan' });
+  const thread = structuredClone(await f.read());
+  thread.slug = 'new-plan';
+  await f.hub.save(thread);
+  await f.post({ kind: 'disposition', id: 'r1', outcome: 'done' });
+  assert.deepEqual((await f.records()).r1.evidence, { slug: 'new-plan' });
+}));
+
 test('a fix is not proved by a Done card posted for other work', () => run([record('r1')], async (f) => {
   await f.post({ kind: 'disposition', id: 'r1', outcome: 'working', action: 'fix' });
   await push(f, { id: 'done-2', kind: 'done', title: 'Other', pr_url: PR, head: NEW, answered: false });
@@ -246,12 +279,34 @@ test('affirmative and referential replies are tied to the open offer', () => run
     consent.associate(from, from.sessions[1], entry);
     return entry.follow?.answers;
   };
-  for (const text of ['yes', 'Yes, please fix it.', 'go ahead!', "let's do it", 'Fix it', '[wc:assistant] ok do it', 'Yes, please fix the total you just asked me about', 'Please fix what you just asked about', 'Maybe fix it?', 'Fix the total', 'yes, rename the page too']) assert.equal(tied(text), card.id, text);
-  for (const text of ['fix the header', 'change the sidebar font', 'leave it', 'why?', 'no', 'what would it change']) assert.equal(tied(text), undefined, text);
+  for (const text of ['yes', 'Yes, please fix it.', 'go ahead!', "let's do it", 'Fix it', '[wc:assistant] ok do it', 'Yes, please fix the total you just asked me about', 'Please fix what you just asked about', 'Maybe fix it?', 'yes fix the total', 'yes, rename the page too']) assert.equal(tied(text), card.id, text);
+  for (const text of ['Fix avatar cropping when uploading', 'Fix the total', 'fix the header', 'change the sidebar font', 'leave it', 'why?', 'no', 'what would it change']) assert.equal(tied(text), undefined, text);
   assert.equal(tied('yes', 'card'), undefined);
   const closed = structuredClone(thread);
   closed.cards.find((item) => item.id === card.id).answered = true;
   assert.equal(tied('yes', 'user', closed), undefined);
+}));
+
+test('R8 exact offered option replies bind without subject overlap', () => run([record('r1')], async (f) => {
+  const options = [{ id: 'fix', label: 'Take the first route', consequence: 'Changes code' }, OPTIONS[1]];
+  const card = await f.post(question('r1', {}, undefined, options));
+  const thread = await f.read();
+  for (const text of ['Take the first route', 'take the first route!', 'yes', 'yes, fix the total']) {
+    const entry = { source: 'user', text };
+    consent.associate(thread, thread.sessions[1], entry);
+    assert.equal(entry.follow?.answers, card.id, text);
+  }
+}));
+
+test('R8 unrelated imperative stays independent of an offer about totals when switching accounts', () => run([
+  record('r1', { text: 'The totals are wrong when switching accounts' }),
+], async (f) => {
+  const card = await f.post(question('r1'));
+  const thread = await f.read();
+  const entry = { source: 'user', text: 'Fix avatar cropping when uploading' };
+  consent.associate(thread, thread.sessions[1], entry);
+  assert.equal(entry.follow?.answers, undefined);
+  assert.equal(thread.cards.find((item) => item.id === card.id).answered, false);
 }));
 
 test('withdrawing the linked card releases the wait and authorizes nothing', () => run([record('r1', { ended_at: '2026-01-02T00:00:01.000Z' })], async (f) => {
