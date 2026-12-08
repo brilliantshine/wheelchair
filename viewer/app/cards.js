@@ -477,7 +477,7 @@ async function applySudoState(hub, thread, requestId, status) {
     if (status[key] !== undefined && status[key] !== null) card[key] = status[key];
   }
   const leads = thread.sessions.filter((item) => item.role === 'lead');
-  const lead = [...leads].reverse().find((item) => item.live) || leads.find((item) => item.name === card.session) || leads[leads.length - 1];
+  const lead = currentLiveLead(thread) || leads.find((item) => item.name === card.session && !item.succession_candidate) || [...leads].reverse().find((item) => !item.succession_candidate);
   if (!lead) {
     await hub.save(thread);
     return true;
@@ -561,7 +561,7 @@ async function applyCommandState(hub, thread, cardId, status) {
     if (typeof status.reason === 'string') card.reason = terminalSafe(status.reason);
   }
   const leads = thread.sessions.filter((item) => item.role === 'lead');
-  const lead = [...leads].reverse().find((item) => item.live) || leads.find((item) => item.name === card.session) || leads[leads.length - 1];
+  const lead = currentLiveLead(thread) || leads.find((item) => item.name === card.session && !item.succession_candidate) || [...leads].reverse().find((item) => !item.succession_candidate);
   if (lead && !thread.archived) {
     const line = { ran: `ran: exit ${card.exit_code}\n${card.output || ''}`, declined: 'declined', failed: `run failed: ${card.reason || 'no reason given'}${card.output ? `\n${card.output}` : ''}`, expired: 'expired', cancelled: `cancelled${card.output ? `\n${card.output}` : ''}` }[card.state];
     await hub.enqueue(thread, lead.name, `[card ${card.id}] ${line}`, 'card');

@@ -99,3 +99,26 @@ test('active successor clears an inherited child quiet card while candidate cann
   assert.equal(find(saved, 'worker').quiet_stage, 0);
   assert.equal(saved.cards.find(c => c.id === 'quiet-1').answered, true);
 });
+
+test('command and sudo outcomes retain queue order through promotion', async () => {
+  const { hub, thread } = await fixture();
+  const cards = require('../app/cards.js');
+  thread.cards.push({ id: 'command', kind: 'command', session: 'lead-1', state: 'running' }, { id: 'sudo', kind: 'sudo', session: 'lead-1', state: 'running' });
+  thread.sudo_index = { request: 'sudo' };
+  await hub.enqueue(thread, 'lead-1', 'queued work', 'user');
+  await cards.applyCommandState(hub, thread, 'command', { state: 'ran', exit_code: 0, output: 'command done' });
+  await cards.applySudoState(hub, thread, 'request', { state: 'ran', exit_code: 0, output: 'sudo done' });
+  assert.equal(find(thread, 'lead-2').queue.length, 0);
+  const predecessor = find(thread, 'lead-1'), successor = find(thread, 'lead-2');
+  successor.queue = predecessor.queue.splice(0); predecessor.live = false; delete successor.succession_candidate; thread.active_lead = successor.name;
+  await hub.enqueue(thread, successor.name, 'later user message', 'user');
+  assert.deepEqual(successor.queue.map(item => item.text), ['queued work', '[card command] ran: exit 0\ncommand done', '[card sudo] sudo ran: exit 0\nsudo done', 'later user message']);
+});
+
+test('side conversation reply goes to predecessor during preparation', async () => {
+  const { hub, thread } = await fixture();
+  const aside = { number: 1, anchor: { quote: 'context' }, history: [], pending: [] };
+  await require('../app/asides.js').change(hub, thread, aside, 'close', { outcome: 'changed', line: 'reply' });
+  assert.match(find(thread, 'lead-1').queue[0].text, /^reply/);
+  assert.equal(find(thread, 'lead-2').queue.length, 0);
+});
