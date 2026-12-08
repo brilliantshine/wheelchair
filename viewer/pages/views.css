@@ -662,6 +662,11 @@ html[data-theme-mode="light"] .activity-trail { stroke-opacity: .75; }
  .agents-succession > .agents-branch:last-child > .agents-children:before { left: calc(100% - 79px); }
  .agents-succession-content .agents-children .agents-branch { min-width: 158px; }
  .agents-succession-content .agents-children .agents-box { width: 158px; min-height: 98px !important; box-sizing: border-box; }
+ .agents-overlap-adjusted .agents-children { margin-top: 20px; padding-top: 20px; }
+ .agents-overlap-adjusted .agents-children:before, .agents-overlap-adjusted .agents-children > .agents-branch:before { height: 20px; top: -20px; }
+ .agents-overlap-adjusted .agents-children > .agents-branch:after { top: -20px; }
+ .agents-overlap-adjusted .agents-succession > .agents-branch:last-child > .agents-children { margin-top: calc(20px + var(--agents-child-offset, 0px)); }
+ .agents-overlap-adjusted .agents-succession > .agents-branch:last-child > .agents-children:before { height: calc(20px + var(--agents-child-offset, 0px)); top: calc(-20px - var(--agents-child-offset, 0px)); }
 }
 @media not all and (min-width: 900px) {
  .agents-succession-children .agents-box { min-height: 0 !important; padding: 8px 10px !important; gap: 4px; box-sizing: border-box; }

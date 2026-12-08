@@ -1,29 +1,378 @@
 # R3b — attempt 2
 
-The prescribed right-aligned desktop succession layout now allocates left space before tree sizing (`viewer/pages/agents.js:392`, `viewer/pages/views.css:659`). The current card remains highlighted (`viewer/pages/agents.js:358`, `viewer/pages/views.css:644`), and succession child cards are compact on phone (`viewer/pages/views.css:667`). Attempt 1's session-name identity fixes remain for activity (`viewer/pages/agents.js:193`), side conversations and visibility (`viewer/pages/agents.js:305`), and Restart (`viewer/pages/agents.js:468` and `:479`).
+The prescribed right-aligned desktop succession layout now allocates left space before tree sizing (`viewer/pages/agents.js:392`, `viewer/pages/views.css:659`). The current card remains highlighted (`viewer/pages/agents.js:358`, `viewer/pages/views.css:644`), and succession child cards are compact on phone (`viewer/pages/views.css:672`). Attempt 1's session-name identity fixes remain for activity (`viewer/pages/agents.js:193`), side conversations and visibility (`viewer/pages/agents.js:305`), and Restart (`viewer/pages/agents.js:486` and `:497`).
 
 The verifier-shaped fixture uses a finished Mapper on the first position and a Sub-lead with two workers plus Reviewer on the current position. On desktop the test opens Show finished; on phone it leaves that toggle closed, since Mapper belongs to the hidden first position. The side conversation is tested first, then removed before the layout checks so the screenshot matches the specified tree. Browser responses serialize the two copies of the lead session independently.
 
 | Test | Test name and assertion |
 |---|---|
-| 1 Restart | `succession chain shows account positions and phone navigation`, `viewer/test/app-views.spec.js:312` |
+| 1 Restart | `succession chain shows account positions and phone navigation`, `viewer/test/app-views.spec.js:319` |
 | 2 Side conversations | Same test, `viewer/test/app-views.spec.js:285` |
-| 3 Activity starter | Same test, `viewer/test/app-views.spec.js:313` |
+| 3 Activity starter | Same test, `viewer/test/app-views.spec.js:320` |
 | 4 Desktop child bounds and 100% | Same test, `viewer/test/app-views.spec.js:293` |
-| 5 Phone Reviewer viewport bounds | Same test, `viewer/test/app-views.spec.js:304` |
+| 5 Phone Reviewer viewport bounds | Same test, `viewer/test/app-views.spec.js:311` |
 | 6 Unselected current accent | Same test, `viewer/test/app-views.spec.js:289` |
 
 All six assertions were mutation-checked with Chromium and each deliberate regression exited 1 at its corresponding assertion, then the original was restored: object identity for Restart (button absent), object identity for asides (Side chat absent), object identity for activity (Lead rather than You), centered current branch (child right edge 1020 vs limit 893), increased phone padding (Reviewer bottom 964 vs 844), and removed accent border (color comparison false). Mutation 4 checks containment; mutation 1 checks Restart.
 
 Screenshots at the specified sizes, captured using `SUCCESSION_SCREENSHOTS` with the fixture:
 
-- `reports/R3b-desktop.png` against `artifacts/mockup-agents-desktop-v2.html`: positions, current highlight, and all bounding boxes fit at 100%; the Mapper and Sub-lead partially overlap when the finished Mapper is shown. The prescribed natural-width right alignment produces this overlap even though the Mapper is finished; the mockup has separated cards. I asked the lead whether the brief's accepted-overlap case covers this. The fixture's title, accounts and unselected side panel differ from the mockup.
+- `reports/R3b-desktop.png` against `artifacts/mockup-agents-desktop-v2.html`: all cards fit and are unobstructed at 100%. To resolve the overlap identified after the first capture, the current subtree is lower than in the mockup; the lead row and ownership remain unchanged. The fixture's title, accounts and unselected side panel differ from the mockup.
 - `reports/R3b-phone.png` against `artifacts/mockup-agents-phone-v2.html`: the whole Reviewer fits; text, account names, shell and unselected fixture differ from the mockup.
+
+## Follow-up: finished Mapper overlap
+
+The lead confirmed that Show finished must keep the Mapper and Sub-lead separately readable and clickable. On desktop, `viewer/pages/agents.js:392` detects intersections between earlier-position children and the current subtree, then lowers the current subtree just enough to clear the earlier children. `viewer/pages/views.css:665` shortens connector gaps only when that adjustment is needed, keeping the specified fixture inside the tree at 100%. The current row's connector stretches with the offset. The screenshot shows the resulting layout.
+
+The existing desktop succession test now checks pairwise non-intersection and center-point hit testing for every visible child (`viewer/test/app-views.spec.js:304`). With the overlap adjustment deliberately disabled, the non-intersection assertion failed (exit 1); with child pointer events deliberately disabled, the hit test failed (exit 1). Both mutations were restored before validation.
 
 ## Choices
 
 - `viewer/test/app-views.spec.js`: test the side conversation before removing it from the screenshot fixture, to keep the layout fixture aligned with the mockup.
 - `viewer/test/app-views.spec.js`: reveal the finished Mapper on desktop; on phone leave it hidden while viewing positions 2–3.
+- `viewer/pages/agents.js`: when earlier children overlap the current subtree, leave an 8px vertical clearance and preserve the lead row.
+
+## Follow-up validation
+
+### `node --test viewer/test/app-agents.test.js`
+
+```text
+exit 0
+ok 9 - tree handles old leads, orphans, ordering, exclusions and cycles
+  ---
+  duration_ms: 0.51184
+  type: 'test'
+  ...
+# Subtest: agents reads stage from worktree or saved status without one
+ok 10 - agents reads stage from worktree or saved status without one
+  ---
+  duration_ms: 22.495227
+  type: 'test'
+  ...
+# Subtest: review rounds use latest fixing or clean card including replaced cards
+ok 11 - review rounds use latest fixing or clean card including replaced cards
+  ---
+  duration_ms: 0.793249
+  type: 'test'
+  ...
+# Subtest: review reports and finished timestamps use the newest result
+ok 12 - review reports and finished timestamps use the newest result
+  ---
+  duration_ms: 0.95553
+  type: 'test'
+  ...
+# Subtest: agents carry the account name and the latest move, with removed accounts named as such
+ok 13 - agents carry the account name and the latest move, with removed accounts named as such
+  ---
+  duration_ms: 0.79874
+  type: 'test'
+  ...
+# Subtest: archived packages with leads remain in the agents payload
+ok 14 - archived packages with leads remain in the agents payload
+  ---
+  duration_ms: 1.626725
+  type: 'test'
+  ...
+# Subtest: merged cards do not make the lead need the user
+ok 15 - merged cards do not make the lead need the user
+  ---
+  duration_ms: 0.337135
+  type: 'test'
+  ...
+# Subtest: agents expose verified and merged stages and null for unopened package items
+ok 16 - agents expose verified and merged stages and null for unopened package items
+  ---
+  duration_ms: 0.967563
+  type: 'test'
+  ...
+# Subtest: compacted sessions preserve has_brief, fallback display_title and hide private brief fields
+ok 17 - compacted sessions preserve has_brief, fallback display_title and hide private brief fields
+  ---
+  duration_ms: 1.623359
+  type: 'test'
+  ...
+# Subtest: agents expose restart_eligible and redacted restart outcome for live root leads
+ok 18 - agents expose restart_eligible and redacted restart outcome for live root leads
+  ---
+  duration_ms: 0.932576
+  type: 'test'
+  ...
+# Subtest: agents expose bounded public restart_history alongside latest restart outcome
+ok 19 - agents expose bounded public restart_history alongside latest restart outcome
+  ---
+  duration_ms: 0.380338
+  type: 'test'
+  ...
+# Subtest: succession positions preserve handoffs, restart attribution and compact projection
+ok 20 - succession positions preserve handoffs, restart attribution and compact projection
+  ---
+  duration_ms: 3.388249
+  type: 'test'
+  ...
+1..20
+# tests 20
+# suites 0
+# pass 20
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 191.889652
+```
+
+### `SUCCESSION_SCREENSHOTS=1 npm --prefix viewer run test:browser -- test/app-views.spec.js --grep "succession chain"`
+
+```text
+exit 0
+
+> agent-graph-viewer@1.0.0 test:browser
+> exec node ../test-support/viewer-browser-run.js test/app-views.spec.js --grep succession chain
+
+
+Running 4 tests using 2 workers
+
+(node:3518027) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:3518016) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 [chromium] › test/app-views.spec.js:276:5 › phone › succession chain shows account positions and phone navigation (1.3s)
+  ✓  3 [chromium] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation (2.0s)
+  ✓  2 [firefox] › test/app-views.spec.js:276:5 › phone › succession chain shows account positions and phone navigation (3.3s)
+  ✓  4 [firefox] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation (2.3s)
+
+  4 passed (12.3s)
+```
+
+### `Overlap mutation: npm --prefix viewer run test:browser -- test/app-views.spec.js --project=chromium --grep "desktop .*succession chain"`
+
+```text
+exit 1
+
+> agent-graph-viewer@1.0.0 test:browser
+> exec node ../test-support/viewer-browser-run.js test/app-views.spec.js --project=chromium --grep desktop .*succession chain
+
+
+Running 1 test using 1 worker
+
+(node:3527647) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✘  1 [chromium] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation (785ms)
+
+
+  1) [chromium] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      304 |         for (let i = 0; i < cards.length; i++) for (let j = i + 1; j < cards.length; j++) {
+      305 |           const a = await cards[i].boundingBox(), b = await cards[j].boundingBox();
+    > 306 |           expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y).toBe(true);
+          |                                                                                                                  ^
+      307 |         }
+      308 |         for (const card of cards) expect(await card.evaluate(el => { const r = el.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.agents-box') === el; })).toBe(true);
+      309 |       } else {
+        at /home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-0c86c36989b9-w20/viewer/test/app-views.spec.js:306:114
+
+    Error Context: test-results/app-views-desktop-successi-aa11f-itions-and-phone-navigation-chromium/error-context.md
+
+    Error Context: test-results/app-views-desktop-successi-aa11f-itions-and-phone-navigation-chromium/error-context.md
+
+  1 failed
+    [chromium] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation
+```
+
+### `Hit-test mutation: npm --prefix viewer run test:browser -- test/app-views.spec.js --project=chromium --grep "desktop .*succession chain"`
+
+```text
+exit 1
+
+> agent-graph-viewer@1.0.0 test:browser
+> exec node ../test-support/viewer-browser-run.js test/app-views.spec.js --project=chromium --grep desktop .*succession chain
+
+
+Running 1 test using 1 worker
+
+(node:3534439) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✘  1 [chromium] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation (879ms)
+
+
+  1) [chromium] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      306 |           expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y).toBe(true);
+      307 |         }
+    > 308 |         for (const card of cards) expect(await card.evaluate(el => { const r = el.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.agents-box') === el; })).toBe(true);
+          |                                                                                                                                                                                                                             ^
+      309 |       } else {
+      310 |         const box = await page.locator('[data-session="reviewer"]').boundingBox();
+      311 |         expect(box.y).toBeGreaterThanOrEqual(0);
+        at /home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-0c86c36989b9-w20/viewer/test/app-views.spec.js:308:221
+
+    Error Context: test-results/app-views-desktop-successi-aa11f-itions-and-phone-navigation-chromium/error-context.md
+
+    Error Context: test-results/app-views-desktop-successi-aa11f-itions-and-phone-navigation-chromium/error-context.md
+
+  1 failed
+    [chromium] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation
+```
+
+The exact full browser command began before the final horizontal-overflow assertion was added. The final focused run below covers that assertion in both browsers; adding a distant overflowing element made it fail (907px overflow), and the mutation was restored.
+
+### `npm --prefix viewer run test:browser -- test/app-views.spec.js`
+
+```text
+exit 0
+  ✓  123 [chromium] › test/app-views.spec.js:938:5 › desktop › live restart reconciles pending outcome after reload, ignores unrelated attempt, and retries lost POST with same identity (8.0s)
+  ✓  126 [chromium] › test/app-views.spec.js:1023:5 › desktop › live restart recovers initiating tab from restart_history when a second tab supersedes latest outcome (5.6s)
+  ✓  127 [chromium] › test/app-views.spec.js:1168:5 › desktop › sessions URL redirects to Agents (161ms)
+  ✓  128 [chromium] › test/app-views.spec.js:1173:5 › desktop › the New thread screen offers found repositories and earlier projects (237ms)
+  ✓  129 [chromium] › test/app-views.spec.js:1195:5 › desktop › view only blocks input and typing discards mouse and queued paste (3.6s)
+  ✓  130 [chromium] › test/app-views.spec.js:1232:7 › desktop › terminal aborts a queued paste after http failure (648ms)
+  ✓  131 [chromium] › test/app-views.spec.js:1232:7 › desktop › terminal aborts a queued paste after network failure (624ms)
+  ✓  132 [chromium] › test/app-views.spec.js:1249:5 › desktop › the terminal shows the pane and sends typed keys without an extra Enter (1.1s)
+  ✓  125 [firefox] › test/app-views.spec.js:460:5 › desktop › agent tree keeps selection and shows agent details (18.2s)
+  ✓  133 [chromium] › test/app-views.spec.js:1267:5 › desktop › a typed semicolon is sent as backslash-semicolon, one argument (387ms)
+  -  135 [chromium] › test/app-views.spec.js:1279:5 › desktop › the key row sends Esc, Tab, Ctrl-C and arrows on a small screen
+  ✓  136 [chromium] › test/app-views.spec.js:1293:5 › desktop › terminal back link returns to the thread when opened from a thread, else Agents (404ms)
+  ✓  137 [chromium] › test/app-views.spec.js:1310:1 › old Features URLs redirect to Projects preserving the query (240ms)
+  ✓  138 [chromium] › test/app-views.spec.js:1327:1 › Projects uses a stacked sidebar at 700px and a compact selector on phones (167ms)
+  ✓  139 [chromium] › test/app-views.spec.js:1338:1 › catalog uses the hub key and distinguishes same-name paths on desktop and phone (197ms)
+  ✓  134 [firefox] › test/app-views.spec.js:528:5 › desktop › activity, memory and question paths render from the agents API (1.5s)
+  ✓  141 [firefox] › test/app-views.spec.js:579:7 › desktop › real agents payload renders direct question trail (371ms)
+  ✓  142 [firefox] › test/app-views.spec.js:579:7 › desktop › real agents payload renders relayed question trail (2.1s)
+  ✓  143 [firefox] › test/app-views.spec.js:604:5 › desktop › activity handles timing, memory and waiting variations (1.6s)
+  ✓  144 [firefox] › test/app-views.spec.js:635:5 › desktop › live restart button appears only for eligible root leads including getting-ready leads (1.7s)
+  ✓  145 [firefox] › test/app-views.spec.js:678:5 › desktop › live restart confirms before posting, cancels cleanly, and prevents repeat submission (698ms)
+  ✓  140 [chromium] › test/app-views.spec.js:1354:1 › a discovery-only selection and its tool draft survive disconnect and reconnect (11.3s)
+  ✓  147 [chromium] › test/app-views.spec.js:1374:1 › discovery refresh rejects superseded results and retries failures (649ms)
+  ✓  148 [chromium] › test/app-views.spec.js:1410:1 › settings snapshots reconcile saved projects in revision order (511ms)
+  ✓  149 [chromium] › test/app-views.spec.js:1439:1 › a sidebar selection made during a sessions failure normalizes when the hub returns (284ms)
+  ✓  150 [chromium] › test/app-views.spec.js:1463:1 › Projects sidebar merges entries that differ only by a trailing slash (155ms)
+  ✓  151 [chromium] › test/app-views.spec.js:1477:1 › Threads page picks the first project lead when duplicate path spellings exist (141ms)
+  ✓  152 [chromium] › test/app-views.spec.js:1544:3 › feature pipeline › sparse desktop rail preserves 9 canonical stages, compact empty stops, links, cues and scope metadata (239ms)
+  ✓  153 [chromium] › test/app-views.spec.js:1611:3 › feature pipeline › empty scope shows empty message once without rail, and delayed selected-project index hides empty until ready (336ms)
+  ✓  154 [chromium] › test/app-views.spec.js:1658:3 › feature pipeline › preview limits, boundary, and keyboard expand/collapse keep other stages independent (214ms)
+  ✓  155 [chromium] › test/app-views.spec.js:1720:3 › feature pipeline › scope switching isolates expansions for All projects and selected projects and restores on return (395ms)
+  ✓  156 [chromium] › test/app-views.spec.js:1756:3 › feature pipeline › open-stage live refresh preserves or falls back focus, retains expansion across cap, and does not steal outside focus (415ms)
+  ✓  146 [firefox] › test/app-views.spec.js:728:5 › desktop › live restart selects waiting replacement after pending poll and retries lost POST by same attempt (8.6s)
+  ✓  158 [firefox] › test/app-views.spec.js:806:5 › desktop › live restart respects user selection changes while pending (677ms)
+  ✓  157 [chromium] › test/app-views.spec.js:1816:3 › feature pipeline › narrow desktop rail never wraps, scrolls to trailing empty stops via keyboard, operates heading-edge overflow controls, and focuses heading when last thread polls out (2.7s)
+  ✓  160 [chromium] › test/app-views.spec.js:1984:3 › Agents sidebar collapse › fresh desktop open, independent toggles, divider/outer hover, keyboard, selection preservation, and reload independence (1.7s)
+  ✓  161 [chromium] › test/app-views.spec.js:2105:3 › Agents sidebar collapse › narrow breakpoint 900/899 preserves saved state and updates tree zoom/controls immediately before next poll (896ms)
+  ✓  159 [firefox] › test/app-views.spec.js:840:5 › desktop › live restart keeps failure and recovery link visible across refresh and refreshes on stale 409 (6.4s)
+  ✓  163 [firefox] › test/app-views.spec.js:892:5 › desktop › live restart preserves failure and recovery link across reload and ignores another tab failure (1.0s)
+  ✓  162 [chromium] › test/app-views.spec.js:2171:3 › Agents sidebar collapse › toggle focus and visibility survive a refreshed existing tree (5.2s)
+  ✓  165 [chromium] › test/app-views.spec.js:2191:3 › Agents sidebar collapse › archived-only no-tree shows lead list with tabs hidden, then reapplies saved state on archived package selection (246ms)
+  ✓  166 [chromium] › test/app-views.spec.js:2226:3 › Agents sidebar collapse › terminal alignment, tall dock bounds across viewport resize and reload, and fullscreen tab hiding (2.8s)
+  ✓  164 [firefox] › test/app-views.spec.js:938:5 › desktop › live restart reconciles pending outcome after reload, ignores unrelated attempt, and retries lost POST with same identity (8.4s)
+  ✓  168 [firefox] › test/app-views.spec.js:1023:5 › desktop › live restart recovers initiating tab from restart_history when a second tab supersedes latest outcome (11.4s)
+  ✓  169 [firefox] › test/app-views.spec.js:1168:5 › desktop › sessions URL redirects to Agents (2.2s)
+  ✓  170 [firefox] › test/app-views.spec.js:1173:5 › desktop › the New thread screen offers found repositories and earlier projects (491ms)
+  ✓  167 [chromium] › test/app-views.spec.js:2338:3 › Agents sidebar collapse › package selection with closed details replaces agent selection, updates on poll, and keeps tree reachable on narrow default lead (20.3s)
+  ✓  172 [chromium] › test/app-views.spec.js:2396:3 › Agents sidebar collapse › wide touch-only reveal, hit-testing, touch activation, and reduced motion (405ms)
+  ✓  171 [firefox] › test/app-views.spec.js:1195:5 › desktop › view only blocks input and typing discards mouse and queued paste (3.9s)
+  ✓  173 [firefox] › test/app-views.spec.js:1232:7 › desktop › terminal aborts a queued paste after http failure (1.0s)
+  ✓  174 [firefox] › test/app-views.spec.js:1232:7 › desktop › terminal aborts a queued paste after network failure (887ms)
+  ✓  175 [firefox] › test/app-views.spec.js:1249:5 › desktop › the terminal shows the pane and sends typed keys without an extra Enter (1.4s)
+  ✓  176 [firefox] › test/app-views.spec.js:1267:5 › desktop › a typed semicolon is sent as backslash-semicolon, one argument (599ms)
+  -  177 [firefox] › test/app-views.spec.js:1279:5 › desktop › the key row sends Esc, Tab, Ctrl-C and arrows on a small screen
+  ✓  178 [firefox] › test/app-views.spec.js:1293:5 › desktop › terminal back link returns to the thread when opened from a thread, else Agents (890ms)
+  ✓  179 [firefox] › test/app-views.spec.js:1310:1 › old Features URLs redirect to Projects preserving the query (498ms)
+  ✓  180 [firefox] › test/app-views.spec.js:1327:1 › Projects uses a stacked sidebar at 700px and a compact selector on phones (3.5s)
+  ✓  181 [firefox] › test/app-views.spec.js:1338:1 › catalog uses the hub key and distinguishes same-name paths on desktop and phone (588ms)
+  ✓  182 [firefox] › test/app-views.spec.js:1354:1 › a discovery-only selection and its tool draft survive disconnect and reconnect (11.7s)
+  ✓  183 [firefox] › test/app-views.spec.js:1374:1 › discovery refresh rejects superseded results and retries failures (910ms)
+  ✓  184 [firefox] › test/app-views.spec.js:1410:1 › settings snapshots reconcile saved projects in revision order (798ms)
+  ✓  185 [firefox] › test/app-views.spec.js:1439:1 › a sidebar selection made during a sessions failure normalizes when the hub returns (553ms)
+  ✓  186 [firefox] › test/app-views.spec.js:1463:1 › Projects sidebar merges entries that differ only by a trailing slash (342ms)
+  ✓  187 [firefox] › test/app-views.spec.js:1477:1 › Threads page picks the first project lead when duplicate path spellings exist (332ms)
+  ✓  188 [firefox] › test/app-views.spec.js:1544:3 › feature pipeline › sparse desktop rail preserves 9 canonical stages, compact empty stops, links, cues and scope metadata (497ms)
+  ✓  189 [firefox] › test/app-views.spec.js:1611:3 › feature pipeline › empty scope shows empty message once without rail, and delayed selected-project index hides empty until ready (584ms)
+  ✓  190 [firefox] › test/app-views.spec.js:1658:3 › feature pipeline › preview limits, boundary, and keyboard expand/collapse keep other stages independent (3.5s)
+  ✓  191 [firefox] › test/app-views.spec.js:1720:3 › feature pipeline › scope switching isolates expansions for All projects and selected projects and restores on return (994ms)
+  ✓  192 [firefox] › test/app-views.spec.js:1756:3 › feature pipeline › open-stage live refresh preserves or falls back focus, retains expansion across cap, and does not steal outside focus (619ms)
+  ✓  193 [firefox] › test/app-views.spec.js:1816:3 › feature pipeline › narrow desktop rail never wraps, scrolls to trailing empty stops via keyboard, operates heading-edge overflow controls, and focuses heading when last thread polls out (2.9s)
+  ✓  194 [firefox] › test/app-views.spec.js:1984:3 › Agents sidebar collapse › fresh desktop open, independent toggles, divider/outer hover, keyboard, selection preservation, and reload independence (2.0s)
+  ✓  195 [firefox] › test/app-views.spec.js:2105:3 › Agents sidebar collapse › narrow breakpoint 900/899 preserves saved state and updates tree zoom/controls immediately before next poll (1.5s)
+  ✓  196 [firefox] › test/app-views.spec.js:2171:3 › Agents sidebar collapse › toggle focus and visibility survive a refreshed existing tree (5.5s)
+  ✓  197 [firefox] › test/app-views.spec.js:2191:3 › Agents sidebar collapse › archived-only no-tree shows lead list with tabs hidden, then reapplies saved state on archived package selection (499ms)
+  ✓  198 [firefox] › test/app-views.spec.js:2226:3 › Agents sidebar collapse › terminal alignment, tall dock bounds across viewport resize and reload, and fullscreen tab hiding (4.4s)
+  ✓  199 [firefox] › test/app-views.spec.js:2338:3 › Agents sidebar collapse › package selection with closed details replaces agent selection, updates on poll, and keeps tree reachable on narrow default lead (20.7s)
+  ✓  200 [firefox] › test/app-views.spec.js:2396:3 › Agents sidebar collapse › wide touch-only reveal, hit-testing, touch activation, and reduced motion (3.6s)
+
+  28 skipped
+  172 passed (4.9m)
+```
+
+### `Overflow mutation: npm --prefix viewer run test:browser -- test/app-views.spec.js --project=chromium --grep "desktop .*succession chain"`
+
+```text
+exit 1
+
+> agent-graph-viewer@1.0.0 test:browser
+> exec node ../test-support/viewer-browser-run.js test/app-views.spec.js --project=chromium --grep desktop .*succession chain
+
+
+Running 1 test using 1 worker
+
+(node:3611488) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✘  1 [chromium] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation (423ms)
+
+
+  1) [chromium] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation
+
+    Error: expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 1
+    Received:    907
+
+      293 |         await expect(page.locator('.agents-zoom')).toHaveText('100%');
+      294 |         expect(await page.locator('.agents-tree').evaluate(el => el.scrollLeft)).toBe(0);
+    > 295 |         expect(await page.locator('.agents-tree').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+          |                                                                                                    ^
+      296 |         const tree = await page.locator('.agents-tree').boundingBox();
+      297 |         for (const card of await page.locator('.agents-children .agents-box').all()) {
+      298 |           const box = await card.boundingBox();
+        at /home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-0c86c36989b9-w20/viewer/test/app-views.spec.js:295:100
+
+    Error Context: test-results/app-views-desktop-successi-aa11f-itions-and-phone-navigation-chromium/error-context.md
+
+    Error Context: test-results/app-views-desktop-successi-aa11f-itions-and-phone-navigation-chromium/error-context.md
+
+  1 failed
+    [chromium] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation
+```
+
+### `SUCCESSION_SCREENSHOTS=1 npm --prefix viewer run test:browser -- test/app-views.spec.js --grep "succession chain" (restored)`
+
+```text
+exit 0
+
+> agent-graph-viewer@1.0.0 test:browser
+> exec node ../test-support/viewer-browser-run.js test/app-views.spec.js --grep succession chain
+
+
+Running 4 tests using 2 workers
+
+(node:3612712) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:3612715) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  2 [chromium] › test/app-views.spec.js:276:5 › phone › succession chain shows account positions and phone navigation (614ms)
+  ✓  3 [chromium] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation (633ms)
+  ✓  1 [firefox] › test/app-views.spec.js:276:5 › phone › succession chain shows account positions and phone navigation (1.6s)
+  ✓  4 [firefox] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation (939ms)
+
+  4 passed (5.9s)
+```
 
 ## Validation
 
@@ -259,7 +608,7 @@ Numbered tests 1–6 are preliminary assertions in `viewer/test/app-views.spec.j
 
     Error Context: test-results/app-views-phone-succession-af195-itions-and-phone-navigation-chromium/error-context.md
 
-  2) [chromium] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation 
+  2) [chromium] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation
 
     Error: expect(received).toBe(expected) // Object.is equality
 
@@ -279,7 +628,7 @@ Numbered tests 1–6 are preliminary assertions in `viewer/test/app-views.spec.j
 
     Error Context: test-results/app-views-desktop-successi-aa11f-itions-and-phone-navigation-chromium/error-context.md
 
-  3) [firefox] › test/app-views.spec.js:276:5 › phone › succession chain shows account positions and phone navigation 
+  3) [firefox] › test/app-views.spec.js:276:5 › phone › succession chain shows account positions and phone navigation
 
     Error: expect(received).toBe(expected) // Object.is equality
 
@@ -299,7 +648,7 @@ Numbered tests 1–6 are preliminary assertions in `viewer/test/app-views.spec.j
 
     Error Context: test-results/app-views-phone-succession-af195-itions-and-phone-navigation-firefox/error-context.md
 
-  4) [firefox] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation 
+  4) [firefox] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation
 
     Error: expect(received).toBe(expected) // Object.is equality
 
@@ -320,10 +669,10 @@ Numbered tests 1–6 are preliminary assertions in `viewer/test/app-views.spec.j
     Error Context: test-results/app-views-desktop-successi-aa11f-itions-and-phone-navigation-firefox/error-context.md
 
   4 failed
-    [chromium] › test/app-views.spec.js:276:5 › phone › succession chain shows account positions and phone navigation 
-    [chromium] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation 
-    [firefox] › test/app-views.spec.js:276:5 › phone › succession chain shows account positions and phone navigation 
-    [firefox] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation 
+    [chromium] › test/app-views.spec.js:276:5 › phone › succession chain shows account positions and phone navigation
+    [chromium] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation
+    [firefox] › test/app-views.spec.js:276:5 › phone › succession chain shows account positions and phone navigation
+    [firefox] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation
 ```
 
 `SUCCESSION_SCREENSHOTS=1 npm --prefix viewer run test:browser -- test/app-views.spec.js --grep "succession chain"` — exit 1
@@ -342,7 +691,7 @@ Numbered tests 1–6 are preliminary assertions in `viewer/test/app-views.spec.j
 
     Error Context: test-results/app-views-phone-succession-af195-itions-and-phone-navigation-chromium/error-context.md
 
-  2) [chromium] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation 
+  2) [chromium] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation
 
     Error: expect(received).toBeGreaterThanOrEqual(expected)
 
@@ -362,7 +711,7 @@ Numbered tests 1–6 are preliminary assertions in `viewer/test/app-views.spec.j
 
     Error Context: test-results/app-views-desktop-successi-aa11f-itions-and-phone-navigation-chromium/error-context.md
 
-  3) [firefox] › test/app-views.spec.js:276:5 › phone › succession chain shows account positions and phone navigation 
+  3) [firefox] › test/app-views.spec.js:276:5 › phone › succession chain shows account positions and phone navigation
 
     Test timeout of 30000ms exceeded.
 
@@ -384,7 +733,7 @@ Numbered tests 1–6 are preliminary assertions in `viewer/test/app-views.spec.j
 
     Error Context: test-results/app-views-phone-succession-af195-itions-and-phone-navigation-firefox/error-context.md
 
-  4) [firefox] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation 
+  4) [firefox] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation
 
     Error: expect(received).toBeGreaterThanOrEqual(expected)
 
@@ -405,8 +754,8 @@ Numbered tests 1–6 are preliminary assertions in `viewer/test/app-views.spec.j
     Error Context: test-results/app-views-desktop-successi-aa11f-itions-and-phone-navigation-firefox/error-context.md
 
   4 failed
-    [chromium] › test/app-views.spec.js:276:5 › phone › succession chain shows account positions and phone navigation 
-    [chromium] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation 
-    [firefox] › test/app-views.spec.js:276:5 › phone › succession chain shows account positions and phone navigation 
-    [firefox] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation 
+    [chromium] › test/app-views.spec.js:276:5 › phone › succession chain shows account positions and phone navigation
+    [chromium] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation
+    [firefox] › test/app-views.spec.js:276:5 › phone › succession chain shows account positions and phone navigation
+    [firefox] › test/app-views.spec.js:276:5 › desktop › succession chain shows account positions and phone navigation
 ```

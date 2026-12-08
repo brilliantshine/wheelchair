@@ -292,6 +292,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       if (label === 'desktop') {
         await expect(page.locator('.agents-zoom')).toHaveText('100%');
         expect(await page.locator('.agents-tree').evaluate(el => el.scrollLeft)).toBe(0);
+        expect(await page.locator('.agents-tree').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
         const tree = await page.locator('.agents-tree').boundingBox();
         for (const card of await page.locator('.agents-children .agents-box').all()) {
           const box = await card.boundingBox();
@@ -300,6 +301,12 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
           expect(box.y).toBeGreaterThanOrEqual(tree.y - 1);
           expect(box.y + box.height).toBeLessThanOrEqual(tree.y + tree.height + 1);
         }
+        const cards = await page.locator('.agents-children .agents-box').all();
+        for (let i = 0; i < cards.length; i++) for (let j = i + 1; j < cards.length; j++) {
+          const a = await cards[i].boundingBox(), b = await cards[j].boundingBox();
+          expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y).toBe(true);
+        }
+        for (const card of cards) expect(await card.evaluate(el => { const r = el.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.agents-box') === el; })).toBe(true);
       } else {
         const box = await page.locator('[data-session="reviewer"]').boundingBox();
         expect(box.y).toBeGreaterThanOrEqual(0);

@@ -393,10 +393,28 @@
       if (!tree.isConnected) return;
       if (content.classList.contains('agents-succession-content')) {
         content.style.paddingLeft = '';
+        content.style.removeProperty('--agents-child-offset');
+        content.classList.remove('agents-overlap-adjusted');
         if (!phone()) {
           const row = content.querySelector('.agents-succession'), lastBranch = row.lastElementChild;
           const children = lastBranch.querySelector(':scope > .agents-children');
-          if (children) content.style.paddingLeft = `${Math.max(0, children.scrollWidth - (lastBranch.offsetLeft + lastBranch.offsetWidth - row.offsetLeft))}px`;
+          if (children) {
+            content.style.paddingLeft = `${Math.max(0, children.scrollWidth - (lastBranch.offsetLeft + lastBranch.offsetWidth - row.offsetLeft))}px`;
+            const earlier = [...row.querySelectorAll(':scope > .agents-branch:not(:last-child) .agents-children .agents-box')];
+            const current = [...children.querySelectorAll('.agents-box')];
+            const overlaps = (a, b, offset = 0) => a.left < b.right && a.right > b.left && a.top < b.bottom + offset && a.bottom > b.top + offset;
+            if (earlier.some(a => current.some(b => overlaps(a.getBoundingClientRect(), b.getBoundingClientRect())))) {
+              content.classList.add('agents-overlap-adjusted');
+              const scale = content.getBoundingClientRect().width / content.offsetWidth || 1;
+              const prior = earlier.map(a => a.getBoundingClientRect()), moving = current.map(b => b.getBoundingClientRect());
+              let offset = 0, changed;
+              do {
+                changed = false;
+                for (const a of prior) for (const b of moving) if (overlaps(a, b, offset)) { offset = Math.max(offset, a.bottom - b.top + 8 * scale); changed = true; }
+              } while (changed);
+              content.style.setProperty('--agents-child-offset', `${offset / scale}px`);
+            }
+          }
         }
       }
       if (phone()) { sizer.style.width = ''; sizer.style.height = ''; content.style.transform = ''; }
