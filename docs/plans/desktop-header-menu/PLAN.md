@@ -194,18 +194,17 @@ npm --prefix viewer test -- test/protocol-rules.test.js
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-
 | T1 | Implement the wide header and shared menu (tricky) | viewer/pages/thread.js, thread.css, aside.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-5 | Syntax, existing phone cases, five scoped mockup probes | done |
 | T2 | Cover wide header behavior and Check Once Built row 1 (tricky) | viewer/test/app-thread-header-menu.spec.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-2 | Header menu spec in Chromium and Firefox | done |
 | T3 | Update existing browser specs for controls in the wide menu (tricky) | Affected viewer/test specs other than app-thread-header-menu.spec.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-3 | Other browser specs in §7, plus any affected specs found | done |
 | T4 | Update guide instructions and shifted source citations (tricky) | docs/guide/ | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-4 | Protocol rules test and scripted source citation remap | done |
-
 | T5 | Keep the wide header usable with resized sidebars (tricky) | viewer/pages/thread.css, viewer/test/app-ui.spec.js, docs/guide/ | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-8 | Sidebar resize, header menu and protocol cases | done |
 | T6 | Match the approved 900px spacing (tricky) | viewer/pages/thread.css, viewer/test/app-thread-header-menu.spec.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-6 | Wide header geometry and mockup inset checks | done |
 | T7 | Defer save redraws through an action click (tricky) | viewer/pages/thread.js, viewer/test/app-chat-stability.spec.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-7 | Verification save and menu behavior browser cases | done |
-| T8 | Keep the menu toggle clickable during saves (tricky) | viewer/pages/thread.js, viewer/test/app-chat-stability.spec.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-9 | Held-save toggle and menu regression cases | in_progress |
+| T8 | Keep the menu toggle clickable during saves (tricky) | viewer/pages/thread.js, viewer/test/app-chat-stability.spec.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-9 | Held-save toggle and menu regression cases | done |
 
 ## Log
+
 - 2026-12-08 — T1 acceptance found the stub/archived badge was appended after the info, and asides chip preservation changed phone redraws. The revised brief keeps the working header code and requires scoped corrections and evidence for both.
 - 2026-12-08 — Choice: T4, threads.md: named the phone PR link location and the Mockups shortcut on both widths.
 - 2026-12-08 — Choice: T4, threads.md Archive answer: retained wording that describes Archive without specifying a location.
@@ -245,3 +244,6 @@ npm --prefix viewer test -- test/protocol-rules.test.js
 - 2026-12-08 — Choice: T5, app-ui.spec.js: require at least 56px of title space.
 - 2026-12-08 — Choice: T5, docs/guide: remap source lines while retaining user instructions.
 - 2026-12-08 — T5 accepted (band: self): Resized 900px and 1100px layouts retain the title and every control. Composed T5 and T7 tree passed 208 browser tests and 65 protocol tests.
+- 2026-12-08 — Choice: T8, app-chat-stability.spec.js: share a setup helper and options for the two saves.
+- 2026-12-08 — Choice: T8, app-chat-stability.spec.js: exercise the title as the representative outside-click target.
+- 2026-12-08 — T8 accepted (band: self): Verification and Group save completion preserves presses on the toggle, title and menu actions. My reruns passed 64 chat and 44 header cases across both browsers.
