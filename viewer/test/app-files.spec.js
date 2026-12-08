@@ -104,12 +104,16 @@ test.describe('phone', () => {
     await ctx.timedTranscript(made.id, Array.from({ length: 60 }, (_, i) => ['human', `message ${i}`, new Date(Date.UTC(2030, 0, 1, 0, i)).toISOString()]));
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     const button = page.getByRole('button', { name: 'Files', exact: true });
-    await expect(button).toBeVisible();
+    const menuToggle = page.locator('#head-menu-toggle');
+    await expect(menuToggle).toBeVisible();
+    await expect(button).toBeHidden();
     await expect(page.locator('#files')).toBeHidden();
     const panel = page.locator('#files-panel');
     await expect(panel).toBeHidden();
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await menuToggle.click();
+    expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(44);
     await button.click();
     await expect(page.locator('#files-sheet')).toBeVisible();
     await expect(panel.locator(':scope > .files-section > h3')).toHaveText(['Project documents', 'Sent to you']);
@@ -118,15 +122,17 @@ test.describe('phone', () => {
     for (const a of await panel.locator('a').all()) {
       expect(Math.round((await a.boundingBox()).height)).toBeGreaterThanOrEqual(44);
     }
-    expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(44);
     await page.locator('#files-close').click();
     await expect(panel).toBeHidden();
+    await menuToggle.click();
     await button.click();
     await page.locator('.files-sheet-backdrop').click({ position: { x: 2, y: 2 } });
     await expect(panel).toBeHidden();
+    await menuToggle.click();
     await button.click();
     await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
+    await menuToggle.click();
     await button.click();
     await panel.getByRole('link', { name: 'PLAN.md' }).click();
     await expect(page).toHaveURL(/\/app\/doc\?/);
@@ -140,6 +146,7 @@ test.describe('phone', () => {
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     await expect(page.locator('#head')).toBeVisible();
     await expect.poll(() => gets).toBeGreaterThan(0);
+    await page.locator('#head-menu-toggle').click();
     await expect(page.locator('#files-toggle')).toBeHidden();
   });
 });

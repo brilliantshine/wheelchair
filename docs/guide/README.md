@@ -13,7 +13,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How does the lead choose between a small fix and a planned feature?](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature)
 - [What if the new lead cannot finish starting?](threads.md#what-if-the-new-lead-cannot-finish-starting)
 - [What happens when a feature goes into planning?](threads.md#what-happens-when-a-feature-goes-into-planning)
-- [How do I find my way around the app?](threads.md#how-do-i-find-my-way-around-the-app)
+- [How do I find my way around the app?](threads.md#how-do-i-find-my-way-around-the-app) Includes the thread actions menu and where to find Files on a phone.
 - [How do I show priority groups, see where working threads and stubs appear, collapse projects, search, or sort the thread list?](threads.md#how-do-i-collapse-projects-search-or-sort-the-thread-list)
 - [Does the thread list remember collapsed packages?](threads.md#does-the-thread-list-remember-collapsed-packages)
 - [Can I resize the sidebars on desktop?](threads.md#can-i-resize-the-sidebars-on-desktop)
