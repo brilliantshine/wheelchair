@@ -169,7 +169,7 @@
       side.append(el('p', 'agents-muted', `Working for ${elapsed}`));
     }
     const owner = nodes(lead.session).find(n => (n.children || []).includes(child));
-    const label = owner === lead.session ? 'Lead' : owner?.display_title || owner?.role || 'its parent';
+    const label = owner?.name === lead.session.name ? 'Lead' : owner?.display_title || owner?.role || 'its parent';
     side.append(el('p', 'agents-side-status', INTERNAL_STATUS[internalStatus(child)]),
       el('p', 'agents-internal-note', `Started by ${label} and runs inside its session. There is no terminal to open.`));
   }
@@ -190,7 +190,7 @@
   function activityPanel(node, lead, all) {
     const activity = node.activity || {}, counts = activity.counts || {}, current = activity.current;
     const insight = node.question ? questionPanel(node.question, lead, all, node.name) : null; const fragment = document.createDocumentFragment();
-    const figure = el('figure','agents-activity'); const map = svg('svg',{viewBox:'0 0 320 275',role:'img','aria-label':'Activity map'}); const parent = all.find(n => (n.children || []).includes(node)); const starter = node === lead.session ? 'You' : (parent?.role || 'Lead').replace(/^./, c => c.toUpperCase());
+    const figure = el('figure','agents-activity'); const map = svg('svg',{viewBox:'0 0 320 275',role:'img','aria-label':'Activity map'}); const parent = all.find(n => (n.children || []).includes(node)); const starter = node.name === lead.session.name ? 'You' : (parent?.role || 'Lead').replace(/^./, c => c.toUpperCase());
     const spots = [{kind:'starter',label:starter,x:160,y:27,tx:160,ty:11,anchor:'middle'}, {kind:'files',label:'Files',x:242,y:75,tx:258,ty:71,anchor:'start'}, {kind:'shell',label:'Shell',x:242,y:170,tx:258,ty:166,anchor:'start'}, {kind:'web',label:'Web',x:160,y:217,tx:160,ty:242,anchor:'middle'}, {kind:'helpers',label:'Helpers',x:78,y:170,tx:62,ty:166,anchor:'end'}, {kind:'thinking',label:'Thinking',x:78,y:75,tx:62,ty:71,anchor:'end'}]; const max = Math.max(0,...spots.map(s => Number(counts[s.kind]) || 0));
     for (const spot of spots) { const width = 1 + (max ? 5 * (Number(counts[spot.kind]) || 0)/max : 0); map.append(svg('line',{x1:160,y1:122,x2:spot.x,y2:spot.y,'stroke-width':width,class:'activity-line','data-kind':spot.kind})); if (current?.kind === spot.kind) map.append(svg('line',{x1:160,y1:122,x2:spot.x,y2:spot.y,'stroke-width':Math.max(2,width),class:'activity-flow',style:`animation-delay:-${Date.now() % 8000}ms`})); }
     const trail = (activity.trail || []).map(k => spots.find(s => s.kind === k)).filter(Boolean); if (trail.length > 1) map.append(svg('polyline',{points:trail.map(s => `${s.x},${s.y}`).join(' '),class:'activity-trail'}));
@@ -302,14 +302,14 @@
     const heading = el('div','agents-heading'); heading.append(el('h2','',lead.package_items ? 'Coordinator' : lead.lead_name || 'Lead'),el('span','agents-tag',lead.package_items ? 'Package' : lead.project || '')); if (lead.archived) heading.append(el('span', 'agents-tag', 'Archived')); const top = el('div','agents-top'), header = el('div','agents-header'); header.append(heading,el('div','agents-thread',lead.thread_title || ''),el('p','agents-count',lead.package_items ? "Double-click a lead to open that lead’s page. Select a node for details." : counts(lead))); top.append(header); main.append(top);
     let toggle = null;
     // Finished agents are folded out of the tree unless asked for; one that still has a running agent under it, or is the selected one, stays.
-    const kidsOf = node => [...(node.children || []), ...(node === lead.session ? (lead.asides || []) : [])];
+    const kidsOf = node => [...(node.children || []), ...(node.name === lead.session.name ? (lead.asides || []) : [])];
     const keeps = node => isInternal(node) ? node.status !== 'finished' || node.key === selectedInternal?.key || kidsOf(node).some(keeps) : node.state !== 'finished' || node.name === selected?.name || kidsOf(node).some(keeps);
-    const hidden = allNodes.concat(lead.asides || []).filter(n => n !== lead.session && !keeps(n)).length;
+    const hidden = allNodes.concat(lead.asides || []).filter(n => n.name !== lead.session.name && !keeps(n)).length;
     const bar = el('div','agents-finished-bar'); header.append(bar);
     if (hidden || showFinished) bar.append(toggle = button(showFinished ? 'Hide finished agents' : `Show ${hidden} finished ${hidden === 1 ? 'agent' : 'agents'}`, () => { showFinished = !showFinished; view = null; render(); document.querySelector('.agents-finished-toggle')?.focus(); }, 'agents-finished-toggle'));
     bar.append(infoButton(), infoPopout());
     // A kept agent's ancestors are kept too, so a path whose asker shows is drawn whole.
-    const shown = new Set(allNodes.filter(n => !isInternal(n)).filter(n => n === lead.session || showFinished || keeps(n)).map(n => n.name));
+    const shown = new Set(allNodes.filter(n => !isInternal(n)).filter(n => n.name === lead.session.name || showFinished || keeps(n)).map(n => n.name));
     const tree = el('div','agents-tree' + (lead.package_items ? ' agents-package-tree' : ''));
     const parents = new Map(); for (const n of allNodes) for (const c of n.children || []) if (!isInternal(c)) parents.set(c.name, n.name); const paths = []; for (const path of lead.question_paths || []) if (Array.isArray(path)) for (let i = 0; i < path.length - 1; i++) { let ancestor = parents.get(path[i]); while (ancestor && ancestor !== path[i+1]) ancestor = parents.get(ancestor); if (ancestor && shown.has(path[0])) paths.push([path[i], path[i+1]]); } const pathNames = new Set(paths.flat()); const pathChildren = new Set(); for (const [start, end] of paths) for (let child = start; child && child !== end; child = parents.get(child)) pathChildren.add(child);
     const kidsShown = node => kidsOf(node).filter(c => showFinished || keeps(c));
@@ -338,7 +338,7 @@
       const aside = !item.deck && item.node.kind === 'aside', internal = !item.deck && isInternal(item.node), node = item.node; const wrap = el('div', item.deck ? 'agents-branch agents-deck-branch' : 'agents-branch'); let card;
       if (item.deck) card = deckCard(item);
       else if (internal) card = internalTile(node, lead, selectedInternal?.key === node.key);
-      else { card = aside ? el('div','agents-box') : button('', () => go(lead.thread_id,node.name), `agents-box${selected?.name === node.name ? ' selected' : ''}`); card.classList.add(`state-${node.state || 'idle'}`); if (!aside && pathNames.has(node.name)) card.classList.add('question-path'); if (!aside) card.dataset.session = node.name; if (lead.archived && node === lead.session) card.dataset.thread = lead.thread_id; card.append(el('div','agents-role',aside ? 'Side conversation' : (node === lead.session && lead.package_items ? 'Coordinator' : node.role || 'agent')),el('strong','agents-box-title',node.display_title || node.role || 'Agent')); const st = el('div','agents-status'); st.append(el('span','agents-dot'),document.createTextNode(status(node))); card.append(st); }
+      else { card = aside ? el('div','agents-box') : button('', () => go(lead.thread_id,node.name), `agents-box${selected?.name === node.name ? ' selected' : ''}`); card.classList.add(`state-${node.state || 'idle'}`); if (!aside && pathNames.has(node.name)) card.classList.add('question-path'); if (!aside) card.dataset.session = node.name; if (lead.archived && node.name === lead.session.name) card.dataset.thread = lead.thread_id; card.append(el('div','agents-role',aside ? 'Side conversation' : (node.name === lead.session.name && lead.package_items ? 'Coordinator' : node.role || 'agent')),el('strong','agents-box-title',node.display_title || node.role || 'Agent')); const st = el('div','agents-status'); st.append(el('span','agents-dot'),document.createTextNode(status(node))); card.append(st); }
       wrap.append(card); const children = arrange(item.deck ? item.kids : kidsShown(node)); if (children.length) { const list = el('div','agents-children'); if (children.some(c => itemNames(c).some(n => pathChildren.has(n)))) list.classList.add('question-path-line'); children.forEach(c => list.append(branch(c))); wrap.append(list); } return wrap; }
     deckNow = []; let content;
     if (lead.succession?.length > 1) {
@@ -355,6 +355,7 @@
         if (i) { const link = el('div', 'agents-succession-link', '›'); link.setAttribute('aria-hidden', 'true'); link.dataset.position = i; link.title = `${position.edge_from_previous?.from_account_name || ''} → ${position.edge_from_previous?.to_account_name || ''}`; row.append(link); }
         const b = branch({ node: position.session }); b.dataset.position = i;
         const card = b.querySelector(':scope > .agents-box');
+        if (i === positions.length - 1) card.classList.add('agents-current');
         const head = el('div', 'agents-succession-head'); head.append(card.querySelector('.agents-role'), el('span', 'agents-succession-badge', i === positions.length - 1 ? 'Current' : 'Superseded')); card.prepend(head);
         if (i < positions.length - 1) card.querySelector('.agents-status').lastChild.textContent = `Superseded ${clock(position.superseded_at)}`;
         if (phone()) { const children = b.querySelector(':scope > .agents-children'); if (children) { children.dataset.position = i; phoneChildren.append(children); } }
@@ -456,7 +457,7 @@
       if (selected.live && !lead.archived) side.append(button('Open terminal', () => openTerm(selected), 'primary'));
       const rs = restartStates.get(lead.thread_id);
       const pendingRestart = (rs && rs.phase === 'pending') || lead.restart?.state === 'pending';
-      if (selected === lead.session && selected.live && !lead.archived && lead.restart_eligible === true) {
+      if (selected.name === lead.session.name && selected.live && !lead.archived && lead.restart_eligible === true) {
         const restartBtn = button(pendingRestart ? 'Restarting…' : 'Restart lead', () => {
           if (pendingRestart) return;
           restartStates.set(lead.thread_id, { phase: 'confirming', expectedLead: selected.name, attemptId: null, error: '', recovery: false, inFlight: false, needsRetry: false });
@@ -467,7 +468,7 @@
         side.append(restartBtn);
       }
       if (selected.has_brief) side.append(button('Read its brief', async () => { try { const res = await fetch(`/wheelchair/api/sessions/${encodeURIComponent(selected.name)}/brief`); if (!res.ok) throw new Error(`HTTP ${res.status}`); $('brief-text').textContent = (await res.json()).brief; } catch (e) { $('brief-text').textContent = `Could not load brief: ${e.message}`; } $('brief-dialog').showModal(); }));
-      if (selected === lead.session) renderRestartPanel(side, lead, selected, rs);
+      if (selected.name === lead.session.name) renderRestartPanel(side, lead, selected, rs);
       side.append(activityPanel(selected, lead, allNodes));
     } else if (ghostRestart) {
       side.append(button(`‹ ${lead.lead_name || 'Lead'}`, () => go(lead.thread_id), 'agents-back'), el('div', 'agents-role', 'lead'), el('h2', '', lead.thread_title || lead.lead_name || 'Lead'));
