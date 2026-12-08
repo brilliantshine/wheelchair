@@ -733,7 +733,8 @@ test('R14 locked two-part Deferred owns one child for each Done', () => run([], 
   assert.ok(child.thread_id);
   await assert.rejects(f.post(value), /linked affirmative decision/);
   thread = await f.read();
-  assert.equal(thread.cards.filter(c => c.deferred_completion === 'done-1').length, 1);
+  assert.equal(thread.cards.filter(c => c.kind === 'stub' && c.thread_id).length, 1);
+  assert.equal(child.deferred_completion, undefined);
 }));
 
 
@@ -752,4 +753,23 @@ test('R14 a read-only check can settle a chat record', () => run([record('r1')],
   await push(f, { id: 'check-new', kind: 'check', created_at: '2026-01-03T00:00:00Z' });
   await f.post({ kind: 'disposition', id: 'r1', outcome: 'done', card: 'check-new' });
   assert.deepEqual((await f.records()).r1.evidence, { card: 'check-new' });
+}));
+
+
+test('R14 prior canonical Deferred child without a marker prevents another', () => run([], async f => {
+  const thread = structuredClone(await f.read());
+  thread.slug = 'total';
+  thread.cards.unshift({ id: 'deferred', kind: 'deferred', mode: 'two-part', locked: true, bullets: [{ id: 'a', text: 'Harden total' }] });
+  const summary = 'Two-part follow-up for plan total. docs/plans/total/PLAN.md';
+  thread.cards.push({ id: 'legacy', kind: 'stub', summary, depends_on_parent: true, thread_id: 'child' });
+  await f.hub.save(thread);
+  await assert.rejects(f.post({ kind: 'stub', title: 'Make total solid', summary, depends_on_parent: true }), /linked affirmative decision/);
+}));
+
+test('R14 package coordinator retains its ordinary stub path', () => run([], async f => {
+  const thread = structuredClone(await f.read());
+  thread.package = { items: [] };
+  await f.hub.save(thread);
+  const child = await f.post({ kind: 'stub', title: 'Package work', summary: 'Work', depends_on_parent: true });
+  assert.ok(child.thread_id);
 }));
