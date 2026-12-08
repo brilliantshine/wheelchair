@@ -123,7 +123,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [When does the app tell me it cannot merge automatically?](pull-requests.md#when-does-the-app-tell-me-it-cannot-merge-automatically) Includes how held needs are resolved.
 - [What does the app wait for on GitHub?](pull-requests.md#what-does-the-app-wait-for-on-github)
 - [What happens when a project has several pull requests?](pull-requests.md#what-happens-when-a-project-has-several-pull-requests)
-- [What if I find a problem after done?](pull-requests.md#what-if-i-find-a-problem-after-done)
+- [What if I find a problem after done?](pull-requests.md#what-if-i-find-a-problem-after-done) Covers how to approve an in-place fix or a follow-up.
 
 ## Handoffs
 
