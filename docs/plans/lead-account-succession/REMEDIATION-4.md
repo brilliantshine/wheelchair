@@ -79,3 +79,56 @@ node --test --test-concurrency=4 viewer/test/*.test.js   # from the repository r
 - List each decision you made that this brief did not settle, one line each, naming the file or piece of the design it affected. Write 'none' if there were none.
 - Finish with a `result` card (`task` = your task id).
 
+## Lead decision on gaps 5 and 6
+
+Option B. Keep the approved lead row, the connectors and the offset approach, applied across all displayed positions including finished children. Keep rows aligned when they fit, and place a colliding later subtree below the content it intersects, with a clear path to its parent. Require pairwise non-intersection and clickability in a dense two-handoff fixture, and keep the standard fixture's 1280 × 800 bounds check. Record the row and column deviation from the desktop mockup in COMPLETION.md with screenshots. No absolute-positioned layout rewrite in this PR.
+
+# R4b — Agents: saved account name in the details panel, phone connector, non-overlapping child rows (verification attempt 4 remediation)
+
+Plan slug: `lead-account-succession`. Task id: `R4b`. Lead session: `wc-0c86c36989b9-lead-2`.
+
+Read PLAN.md Spec "Agents", the mockups `docs/plans/lead-account-succession/artifacts/mockup-agents-desktop-v2.html` (1280 × 800) and `mockup-agents-phone-v2.html` (390 × 844), `reports/R1.md`, `reports/R3b.md` and `docs/plans/lead-account-succession/REMEDIATION-4.md` (gaps 4, 5, 6, 8). The verifier's captures are `/tmp/wc-1000/2fb66e24c9a7/wc-scratch-7e2lpd/overlap-desktop.png`, `built-desktop.png`, `mockup-desktop.png`, `built-phone.png` and `mockup-phone.png`. Everything below is decided, including the lead's ruling on the layout.
+
+## Gap 4: details panel for a superseded lead
+
+In the side panel (`viewer/pages/agents.js` ~481, the `Account:` line), when the selected session is a superseded position in `lead.succession`, show that position's `account_name` (the name saved at handoff, as its card already does), not the node's live `account_name`. The current position and ordinary leads keep the live name. Browser test: rename the account, select the superseded lead, and the panel shows the saved name.
+
+## Gap 8: phone connector
+
+At 390 × 844 the line from the current lead card must reach the child rail unbroken, as in the phone mockup. Fix it in the succession phone CSS in `viewer/pages/views.css` (rules near `.agents-succession-children:not(:empty)::before`). Browser test: the connector element's bottom edge meets the rail's top edge (within 1px).
+
+## Gaps 5 and 6: child rows (lead decision: option B)
+
+Keep the approved lead row, the connectors, R3b's right-aligned current row and its vertical-offset approach. Do not do an absolute-positioned layout rewrite.
+- Apply the offset approach consistently across all displayed positions, including finished children when Show finished is on. Generalise R3b's check (which only compares earlier children with the current subtree, `viewer/pages/agents.js` ~392-420) to process the positions left to right. When a position's child subtree would intersect any already-placed child content from another position, move that later subtree down below the intersecting content.
+- Keep child rows aligned when they fit, with no offset when nothing intersects.
+- Keep each moved subtree's connector path to its own parent clear: the vertical line from its parent must not cross another subtree's cards. If a straight drop would cross one, extend the line beside the blocking content (the existing connector element's height or left offset), not through it.
+- Denser trees may grow vertically and use the existing vertical scroll.
+- Tests in `viewer/test/app-views.spec.js`:
+  1. **Dense fixture:** three positions; Lead 1 has two finished children; Lead 2 has a sub-lead with two workers; Lead 3 has a sub-lead with two workers plus a reviewer; Show finished is on. At 1280 × 800, every pair of child cards is non-intersecting (`boundingBox` pairwise), each card's centre is hit-testable (`elementFromPoint` returns that card), and no connector segment crosses a card it does not belong to.
+  2. **Standard fixture (R3b's):** keep its existing 1280 × 800 bounds, non-intersection and hit-test checks.
+  3. Mutation-check test 1.
+- Screenshots, behind the `SUCCESSION_SCREENSHOTS` gate: `docs/plans/lead-account-succession/reports/R4b-desktop-standard.png` (standard fixture), `R4b-desktop-dense.png` (dense fixture) and `R4b-phone.png`. Name each in the report beside the mockup it relates to.
+
+## Ownership boundary
+
+`viewer/pages/agents.js` (succession layout and side panel only), `viewer/pages/views.css` (succession rules only), `viewer/test/app-views.spec.js` (succession tests only), your report and screenshots. Do not touch `docs/guide/`.
+
+## Validation
+
+```
+node --test viewer/test/app-agents.test.js
+npm --prefix viewer run test:browser -- test/app-views.spec.js
+```
+
+## Rules for this task
+
+- Lead session (for questions the brief does not settle): `wc-0c86c36989b9-lead-2`. Send it a `message` card; do not guess on a scope question.
+- Stay inside your ownership boundary. If a change outside it is needed, message the sub-lead (`wc-0c86c36989b9-sub-lead`) instead of making it.
+- Commit through `node /home/collin/projects/personal/wheelchair/viewer/app/wc.js git commit -m "<msg>" --paths <path>` (commit paths one at a time if needed and check `git status --short` afterwards). Your own `wc.js` and `card.js` calls are always allowed.
+- Repo law is `CONTRIBUTING.md` at the repo root; read it and the `AGENTS.md` routers for the directories you change.
+- If you are a GPT worker: if the same gate fails twice, stop and report rather than iterating.
+- Every test you add must fail when the behaviour it covers breaks: break the code once, watch it fail, restore it, and say so in the report. Polling tests stop at a deadline and then assert. Timer budgets around spawned processes are at least one second.
+- Report: write `docs/plans/lead-account-succession/reports/<task id>.md` on your branch and commit it. Include, with pasted command output, every validation command below; a table mapping each numbered test in this brief to the test name and file:line; and the file:line of each implemented behaviour.
+- List each decision you made that this brief did not settle, one line each, naming the file or piece of the design it affected. Write 'none' if there were none.
+- Finish with a `result` card (`task` = your task id).
