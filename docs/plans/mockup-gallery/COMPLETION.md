@@ -2,7 +2,22 @@
 slug: mockup-gallery
 date: 2026-12-08
 implemented-by: "standard (gpt-6.1-terra): T1–T5, T7–T13; standard at xhigh effort (gpt-6.1-terra): T12 attempt 2; heavy (gpt-6.2-sol): T6 attempt 3; light (gpt-6-luna): T14; sub-lead (claude-opus-5-5): integration fixes listed under Deviations"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude-opus-5-5
+    checks: gpt-6.1-terra, gpt-6.2-sol, gpt-6-luna
+  - round: 2
+    lane: claude-opus-5-5
+    checks: gpt-6.1-terra, gpt-6.2-sol, gpt-6-luna
+  - round: 3
+    lane: gpt-6.2-sol (hub fallback from --not-provider gpt, accepted by the lead)
+    checks: gpt-6.1-terra, gpt-6.2-sol, gpt-6-luna
+  - round: 4
+    lane: claude-opus-5-5
+    checks: gpt-6.1-terra, gpt-6.2-sol, gpt-6-luna
+  - round: 5
+    lane: claude-opus-5-5
+    checks: gpt-6.1-terra, gpt-6.2-sol, gpt-6-luna
 ---
 
 # Completion Report — Mockup gallery
@@ -227,4 +242,31 @@ other suite exited 0. Both failing tests pass at the comparison commit (`REMEDIA
 $ npm --prefix viewer test -- test/app-restart-routing.test.js test/app-project-tools-card.test.js
 # tests 28 # pass 28 # fail 0
 ```
+
+### Verification attempt 5 and the full run
+
+Verifier `wc-790005cdb228-verifier-6` (claude-opus-5-5) returned PASS at `5bd2ed660`:
+- the retry commands passed 28/28;
+- every Spec validation command and the picker's commands passed;
+- all three Check Once Built rows passed;
+- both mockups matched.
+
+The full run ran on `fe381a8fa`, which differs from the verified commit only by a PLAN.md log line; `node test-support/pick-tests.js --base 5bd2ed660 --head HEAD` selects nothing.
+
+```
+$ bash test-support/full-run.sh <log-dir>
+commit fe381a8fa2595edaf47d32d3f00addc49a2b39e2
+suite viewer-browser exit 0 seconds 1047
+suite viewer-node exit 0 seconds 292
+suite machine exit 0 seconds 702
+suite test-support exit 0 seconds 78
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 15
+suite install exit 0 seconds 37
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 34
+viewer-node: # tests 2239 # pass 2239 # fail 0
+```
+
+No failures needed comparison with main. No rare paths were accepted (Accepted Risks is empty).
 
