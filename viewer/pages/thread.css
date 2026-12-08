@@ -321,6 +321,12 @@ iframe.diagram { display: block; width: 100%; height: 340px; border: 0; backgrou
   .head-actions.menu-open .thread-group-control select { width: 100%; max-width: none; min-height: 44px; font-size: 13px; }
   .head-actions.menu-open .group-error { display: block; margin-top: 6px; overflow-wrap: anywhere; }
 }
+/* The narrower wide screens sit closer to the edges, as in the 900px mockups. */
+@media (min-width: 900px) and (max-width: 1099px) {
+  .thread-head.compact { gap: 8px; padding-inline: 16px; }
+  .thread-head.compact .head-phone-controls { gap: 6px; }
+  .thread-head.compact .head-actions.menu-open { right: 16px; }
+}
 
 @media (max-width: 899px) {
   .thread-head:has(.thread-group-control) { flex-wrap: wrap; }
