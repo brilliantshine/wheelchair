@@ -253,44 +253,41 @@ function isClaudeSameRunSteerRow(row, intendedTurnId) {
   if (row.turn_id && row.turn_id !== intendedTurnId) return false;
   return row.steering === true || row.same_turn === true || row.parentUuid === intendedTurnId;
 }
-function hasSameRunClaudeContinuation(rows) {
+function isClaudeFinalAssistant(row) {
+  return ['end_turn', 'stop_sequence'].includes(row.message?.stop_reason) &&
+    !(Array.isArray(row.message.content) && row.message.content.some(part => part?.type === 'tool_use'));
+}
+function isClaudeToolResult(row) {
+  return row.type === 'user' && Array.isArray(row.message?.content) &&
+    row.message.content.some(part => part?.type === 'tool_result');
+}
+function isClaudeTerminalMarker(row) {
+  return row.type === 'system' && ['turn_duration', 'interrupted'].includes(row.subtype);
+}
+function isClaudeStopMarker(row) {
+  return row && (isClaudeTerminalMarker(row) || (row.type === 'system' && row.subtype === 'stop_hook_summary'));
+}
+function hasSameRunClaudeContinuation(rows, crossedStop) {
   for (const item of rows) {
     const row = item?.row;
     if (!row) continue;
-    if (row.type === 'assistant' || row.type === 'progress') return true;
-    if (row.type === 'user' && Array.isArray(row.message?.content) && row.message.content.some(p => p?.type === 'tool_result')) return true;
-    if (row.type === 'system' && !['stop_hook_summary', 'turn_duration', 'interrupted'].includes(row.subtype)) return true;
+    if (isClaudeStopMarker(row)) crossedStop = true;
+    // Claude can invoke Stop before writing the final assistant output to JSONL.
+    if (row.type === 'assistant' && (crossedStop || !isClaudeFinalAssistant(row))) return true;
+    if (row.type === 'progress' || isClaudeToolResult(row)) return true;
   }
   return false;
 }
 function claudeTurnEndedInRows(rows) {
-  let sawAssistantEnd = false;
-  let pendingToolUse = false;
+  let ended = false;
   for (const item of rows) {
     const row = item.row;
     if (!row) continue;
-    if (row.type === 'assistant' && row.message?.role === 'assistant') {
-      const content = Array.isArray(row.message.content) ? row.message.content : [];
-      const hasToolUse = content.some(p => p?.type === 'tool_use');
-      if (hasToolUse) {
-        pendingToolUse = true;
-        sawAssistantEnd = false;
-      } else if (row.message.stop_reason === 'end_turn' || row.message.stop_reason === 'stop_sequence') {
-        pendingToolUse = false;
-        sawAssistantEnd = true;
-      } else {
-        sawAssistantEnd = false;
-      }
-    } else if (row.type === 'progress') {
-      sawAssistantEnd = false;
-    } else if (row.type === 'user' && Array.isArray(row.message?.content) && row.message.content.some(p => p?.type === 'tool_result')) {
-      pendingToolUse = false;
-      sawAssistantEnd = false;
-    } else if (row.type === 'system' && ['turn_duration', 'interrupted'].includes(row.subtype)) {
-      return true;
-    }
+    if (row.type === 'assistant') ended = isClaudeFinalAssistant(row);
+    else if (row.type === 'progress' || isClaudeToolResult(row)) ended = false;
+    else if (isClaudeTerminalMarker(row)) ended = true;
   }
-  return sawAssistantEnd && !pendingToolUse;
+  return ended;
 }
 module.exports = {
   tmpEnv(dir) { return dir ? { CLAUDE_CODE_TMPDIR: path.join(dir, 'claude-tmp') } : {}; },
@@ -428,6 +425,59 @@ module.exports = {
       },
       ...(working ? { run: { active: true } } : {}),
     };
+  },
+  async idleTurnState(session, pane) {
+    if (!session.lead_input?.enrolled) return { state: 'unknown' };
+    const receipts = Object.values(session.lead_input.receipts || {});
+    const unresolved = receipts.filter(rec => rec?.disposition === 'accepted' && !rec.completion && !rec.no_completion_due);
+    if (!unresolved.length) return { state: 'unknown' };
+    const obs = module.exports.observeTerminalState(session, pane);
+    if (obs.run?.active) return { state: 'busy' };
+    if (obs.focus !== 'composer' || !obs.composer?.idle_footer) return { state: 'unknown' };
+    const file = await findBoundTranscript(session, module.exports.findTranscript);
+    if (!file) return { state: 'unknown' };
+    const res = readJsonlComplete(file);
+    if (!res.ok || res.completeOffset !== res.size) return { state: 'unknown' };
+    for (const receipt of unresolved) {
+      const { turn_id: turnId, boundary, transcript_record: record } = receipt;
+      if (!turnId || !boundary || boundary.file !== file || boundary.dev !== res.dev || boundary.ino !== res.ino ||
+          receipt.pane_generation !== (session.pane_generation || 1) || receipt.session_instance !== session.session_instance ||
+          (session.account && receipt.account !== session.account)) continue;
+      const humanIdx = res.rows.findIndex(item =>
+        item.offset === record?.offset && isClaudeHumanUserRow(item.row) && (!record.uuid || item.row.uuid === record.uuid));
+      if (humanIdx < 0) continue;
+      const human = res.rows[humanIdx];
+      const steerOffsets = new Set(receipts.filter(rec => rec?.turn_id === turnId && rec.intent === 'send_now')
+        .map(rec => rec.transcript_record?.offset));
+      const tail = res.rows.slice(humanIdx + 1);
+      const nextHuman = tail.findIndex(item =>
+        isClaudeHumanUserRow(item.row) && !steerOffsets.has(item.offset) && !isClaudeSameRunSteerRow(item.row, turnId));
+      if (nextHuman < 0 && session.lead_input.active_turn_id && session.lead_input.active_turn_id !== turnId) continue;
+      if (!claudeTurnEndedInRows(nextHuman < 0 ? tail : tail.slice(0, nextHuman))) continue;
+      return {
+        state: 'idle-finished',
+        event: {
+          type: 'turn-ended',
+          turn_id: turnId,
+          transcript_path: file,
+          synthetic: true,
+          implicit: true,
+          source_evidence: {
+            provider: 'claude',
+            session: session.name,
+            session_instance: session.session_instance,
+            account: session.account,
+            pane_generation: session.pane_generation,
+            transcript: {
+              path: file, dev: res.dev, ino: res.ino,
+              complete_offset: nextHuman < 0 ? res.completeOffset : tail[nextHuman].offset,
+              last_user_offset: human.offset, last_user_uuid: human.row.uuid,
+            },
+          },
+        },
+      };
+    }
+    return { state: 'unknown' };
   },
   async leadInputBoundary(session) {
     if (!session?.cli_session_id) return null;
@@ -826,18 +876,20 @@ module.exports = {
       const successorHuman = nextHumanIdx !== -1 ? afterRows[nextHumanIdx] : null;
       if (
         event.payload?.continuation_active === true ||
-        hasSameRunClaudeContinuation(sameRunAfter)
+        hasSameRunClaudeContinuation(sameRunAfter, event.synthetic === true || isClaudeStopMarker(beforeRows.at(-1)?.row))
       ) {
         return { turn_id: origTurnId, disposition: 'continued', reason: 'same_run_continuation' };
       }
 
       const origHumanIdx = beforeRows.lastIndexOf(origHuman);
       const sameRunBefore = origHumanIdx >= 0 ? beforeRows.slice(origHumanIdx + 1) : [];
-      const hasSystemTerminal = [...sameRunBefore, ...sameRunAfter].some(
-        r => r.row?.type === 'system' && ['turn_duration', 'interrupted'].includes(r.row.subtype)
-      );
+      const hasSystemTerminal = [...sameRunBefore, ...sameRunAfter].some(r => r.row && isClaudeTerminalMarker(r.row));
       const verifiedStableIdle = Boolean(state?.stable_idle_turn_id && state.stable_idle_turn_id === origTurnId);
       if (hasSystemTerminal || successorHuman !== null || verifiedStableIdle || event.synthetic === true) {
+        const alreadyRecovered = Object.values(state?.receipts || {}).some(rec =>
+          rec?.turn_id === origTurnId && rec.completion?.synthetic === true &&
+          rec.completion.pane_generation === (session.pane_generation || 1));
+        if (alreadyRecovered) return { turn_id: origTurnId, disposition: 'continued', reason: 'completion_already_recovered' };
         return {
           turn_id: origTurnId,
           disposition: 'terminal',
