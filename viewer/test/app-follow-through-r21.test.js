@@ -124,6 +124,23 @@ test('HTTP early proposal needs its own press even before any chat', () => fixtu
   assert.equal(await f.count(), 1);
 }));
 
+test('HTTP changing the payload cannot bypass an unanswered or declined proposal', () => fixture(async f => {
+  const target = await f.hub.createStub(await f.read(), { title: 'Existing', summary: 'Original', depends_on_parent: false });
+  const q = await f.post(f.lead, question('proposal'));
+  ok(q, 202);
+  const bare = { kind: 'stub', ...stub };
+  const unlinked = [
+    { ...bare, title: 'Changed title' },
+    { ...bare, summary: 'Changed summary' },
+    { kind: 'stub', title: 'Append', summary: stub.summary, depends_on_parent: false, adds_to: target.id },
+  ];
+  for (const changed of unlinked) ok(await f.post(f.lead, changed), 422);
+  ok(await f.press(q.body.id, 'Keep it here'), 202);
+  for (const changed of unlinked) ok(await f.post(f.lead, changed), 422);
+  assert.equal(await f.count(), 1);
+  assert.equal((await f.hub.thread(target.id)).context, 'Original');
+}));
+
 test('HTTP earlier metadata with hidden dependency cannot authorize a child', () => fixture(async f => {
   ok(await f.say('Review the export plan.'), 202);
   const q = await f.post(f.lead, question('split', false, `${stub.title}: ${stub.summary}`)); ok(q, 202);

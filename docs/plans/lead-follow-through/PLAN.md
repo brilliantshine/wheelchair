@@ -880,8 +880,8 @@ Intent review reported no findings.
 | R22 | tricky: Preserve same-head Check and first Done-row approval | full canonical Check evidence and genuine legacy press scope | Standard xhigh / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-34 | real HTTP cosmetic Done, stale effect, legacy replay and fresh row | done |
 | R23 | tricky: Relay exact build-result identity privately | result delivery, restart and projections | Standard xhigh / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-32 | real notification, replacement and full/compact privacy | done |
 | R24 | Align composed approvals and verify the repaired release | role, guide and integration | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | source audit, machine role and integrated gates | done |
-| R25 | tricky: Accept exact affirmative typed review answers | trusted notification and bound scope, receipt and real HTTP checks | Standard / GPT | — | affirmative, conditional, declines, wrong receipt, restart and replay | pending |
-| R26 | Use canonical Check equivalence in the browser | viewer card projection and real browser interaction | Standard / GPT | — | equivalent reorder visible and stale actual change refused | pending |
+| R25 | tricky: Accept exact affirmative typed review answers | trusted notification and bound scope, receipt and real HTTP checks | Standard / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-35 | affirmative, conditional, declines, wrong receipt, restart and replay | in_progress |
+| R26 | Use canonical Check equivalence in the browser | viewer card projection and real browser interaction | Standard / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-36 | equivalent reorder visible and stale actual change refused | in_progress |
 | R27 | Reject unlinked structured proposals and align the contract | proposal gate, composed role and integration | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | altered input repro, targeted and verifier gates | in_progress |
 
 ## Log

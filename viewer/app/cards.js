@@ -554,11 +554,6 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
     }
     if (checked.card.kind === 'stub' && !linkWorkflow && !handoff && !reviewApproval && require('./follow-through.js').eligible(thread, session)) {
       const stub = checked.card;
-      const scopedReview = !stub.done_row && thread.cards.some(item => item.kind === 'question' && item.review_stub?.stub
-        && reviewStubDetails(item.review_stub.stub) === reviewStubDetails(stub));
-      if (scopedReview) {
-        throw appError(422, 'this follow-up needs its linked review approval');
-      }
       const row = stub.done_row;
       let press = null;
       const legacyPress = legacyDoneRowLookup(thread);
@@ -601,7 +596,9 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
           const record = tracked.find(r => r.input_id && r.input_id === item.id);
           return !record || record.kind === 'chat';
         });
-        if ((done || thread.imported?.stage === 'done' || chat) && !ownsDeferredStub(thread, done, stub, deferred, slug)) {
+        const review = thread.cards.some(item => item.kind === 'question' && item.review_stub);
+        if ((done || thread.imported?.stage === 'done' || chat || review) && !ownsDeferredStub(thread, done, stub, deferred, slug)) {
+          if (review) throw appError(422, 'this follow-up needs its linked review approval or another saved authorization');
           throw appError(422, 'a follow-up needs the linked affirmative decision for this request');
         }
       }

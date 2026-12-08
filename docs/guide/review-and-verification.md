@@ -28,7 +28,7 @@ Source: `protocol/app/sub-lead.md:377-385`, `protocol/app/sub-lead.md:403-418`, 
 
 Check it yourself is a check card giving you steps to try, expected results and how to pick up the change. For full verification, an agent normally tries the steps on the exact version before Done, while a Post-verification card shows progress and offers **Skip**. Once finished, the Done card appears, followed by the check card, which says what matched, was not tried or appeared broken. **Fix it now** asks the lead to address a broken step on the checked version. If the pull request has merged, approve **Open a follow-up** to start a new thread for the issue. Quick and skip verification normally omit the check.
 
-Source: `protocol/app/lead.md:877-880`, `protocol/app/lead.md:918-923`, `protocol/app/lead.md:937-943`, `protocol/app/lead.md:952-955`, `protocol/app/cards-lead.md:239-242`, `protocol/app/cards-lead.md:245-253`, `viewer/pages/thread.js:2959-2966`
+Source: `protocol/app/lead.md:877-880`, `protocol/app/lead.md:918-923`, `protocol/app/lead.md:937-943`, `protocol/app/lead.md:952-955`, `protocol/app/cards-lead.md:242-245`, `protocol/app/cards-lead.md:248-256`, `viewer/pages/thread.js:2959-2966`
 
 ## How do I skip post-verification?
 

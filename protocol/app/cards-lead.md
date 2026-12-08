@@ -93,6 +93,9 @@ Group: null
 ```
 
 Use the same fields in the resulting stub and pass the question id as `review_approval`.
+Once a structured review or proposal has been offered, a stub or addition carries
+its matching approval or independent saved workflow authority. Changing the title
+or summary leaves the authorization requirement in place.
 On legacy recovery, use the original accepted question when its saved evidence establishes
 those details. If a field remains ambiguous, preserve the pending work and explain which
 detail needs clarification.
