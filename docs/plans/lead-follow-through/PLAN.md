@@ -91,8 +91,9 @@ Empty.
 | F43 | Use the same receipt proof across connectors, settle typed consent against the open card, and treat a settled saved idea as history. | Ordinary Send now, card presses and restarts must preserve the user's latest decision. | review-round-30 |
 | F44 | Move the capped review candidate `ffbd3bb21` to build approval with Check Once Built C1–C3. | The first release specifies how to confirm the exact message, honor the winning consent decision, and keep settled work from replaying. Check these outcomes in the build. | user, card `5b3e3978-a29e-49e3-9831-586d3a9e7736` |
 | F45 | Approve offered fixes, plans, and follow-ups on the exact card by button or affirmative card-box answer. Regular chat routes the user to the offer or asks for clarification. Clear independent requests continue in chat. | Preserve the winning card decision even when similar go-aheads arrive in chat or after restart. Supersedes regular-chat approval in F43. | user, card `c131a234-581a-48bc-9afc-d2ab5ab86730` |
+| F46 | Confirm every fix, plan or follow-up started from regular chat on its exact consent card. Replies and read-only investigations can proceed from chat. | The hub uses accepted card provenance, so regular chat cannot accidentally override Leave it or be treated as an independent authorization. Supersedes F45’s direct-request exception. | user, card `b1626e5b-0d50-4a76-a3cd-96827a1a28aa` |
 
-F40 and F45 set the current first-release boundary. Earlier decisions record the full design for the
+F40, F45 as amended and F46 set the current first-release boundary. Earlier decisions record the full design for the
 follow-ups where their scope was moved.
 
 The retained D numbers refer to the pre-split plan at
@@ -121,8 +122,10 @@ flowchart TD
 
 ### Authorization
 
-A clear independent request or correction authorizes the next in-scope step. An interim
-reply leaves it open. An answered conversation or a real dependency can end normally.
+Regular chat can authorize a reply or read-only investigation. A correction or stop applies
+to work it names. A fix, plan or follow-up requires approval on its exact consent card,
+including a clearly separate direct request. An interim reply leaves work open. A completed
+conversation or a real dependency can end normally.
 
 A concrete report authorizes an obvious read-only check and an evidence-based reply. If a
 plausible change is available, use the existing question card to offer **Fix it**, **Plan the
@@ -156,11 +159,13 @@ Track normal chat and explicit consent cards linked to the exact chat request by
 Save a pressed choice or card-box answer with the card ID and notification identity together.
 After confirmed delivery, classify the saved card-box text as consent only when it clearly
 accepts the specified action. A question receives an answer and a fresh card if needed.
-The card-box route closes the exact card and accepts one outcome. Regular-chat go-aheads
-about an offered action carry no affirmative authority. Direct the user to the exact card
-when identifiable or ask which offer they mean. When Leave it won, honor it even if the
-chat was queued earlier or the lead restarted. Chat about an offer cannot be reclassified
-as a new direct request to perform that action. Clearly independent requests stay actionable.
+The card-box route closes the exact card and accepts one outcome. Before any workflow
+entry and when accepting a linked card that carries out the decision, enforce positive
+authority from the accepted affirmative button or box answer on its exact consent card.
+Regular chat cannot provide that authority, regardless of wording, timing or inferred
+offer association. Direct the user to the exact card when identifiable or ask which offer
+they mean. Honor Leave it after queue delivery or restart. A fresh independent request
+for a change can receive its own confirmation card. Replies and read-only work can proceed.
 Use the existing resolve path for ordinary questions. A chat resolve cannot set a consent
 outcome or close a consent offer. Respect exact card and notification identity when multiple
 offers exist.
@@ -239,7 +244,7 @@ thread guide and its index for the first-release behavior.
 
 ### Targeted validation
 
-Cover a confirmed direct request, correction, ordinary answered chat and a lead ending after
+Cover a direct request receiving a confirmation card, a read-only correction, answered chat and a lead ending after
 an interim reply. Exercise a read-only report, pressed and typed consent, a question typed
 into the card, PR state changing the offered action, and a follow-up already created before
 restart. Check a real wait while another request can proceed, overlapping Send now requests,
@@ -256,7 +261,8 @@ replacement's context was generated but before recovery dispatch.
 Test an Antigravity submit check with unmatched evidence, a settled saved idea in ordinary
 restart context, and targetless or referential chat go-aheads before and after Leave it. With
 two offers open, a chat go-ahead cannot approve either. Verify an affirmative button or
-card-box answer acts on its exact offer, independently of another card and ordinary direct chat.
+card-box answer acts on its exact offer. A clearly separate direct chat request can receive
+its own card but cannot enter the workflow before its affirmative decision.
 
 - Chat, consent, restart, and queue: `node --test viewer/test/app-quiet.test.js viewer/test/app-hub.test.js viewer/test/app-handoff-restart.test.js`.
 - Public transcript and role contract: `node --test viewer/test/app-chat.test.js viewer/test/protocol-rules.test.js`. Check the lead prompt rendered by the machine.
@@ -286,7 +292,7 @@ card-box answer acts on its exact offer, independently of another card and ordin
 | # | What to check | Round |
 |---|---------------|-------|
 | C1 | An Antigravity submit check that sees unrelated activity leaves the exact input unconfirmed. The receiving lead can activate that input with its own trusted proof and post its linked consent card during the same turn. | 30 |
-| C2 | A targetless or referential regular-chat go-ahead cannot approve an offer, including after Leave it or a restart and when two offers are open. An accepted affirmative button or affirmative box answer applies to its exact card. Clearly independent directs remain actionable. | user, F45 |
+| C2 | Regular chat can support a reply or investigation and ask for confirmation. Targetless, referential, distinct, legacy and already-queued chat cannot start a fix, plan or follow-up. Check Leave it and restart, two offers, and exact positive button and card-box outcomes. | user, F46 |
 | C3 | Restart shows an already settled saved idea as history and gives any queued correction priority over resuming unfinished work. | 30 |
 
 ## Review Rounds
@@ -857,7 +863,12 @@ Intent review reported no findings.
 | R10 | tricky: Enforce consent on the exact card | viewer consent, resolve, receipt metadata and related fixtures | Standard xhigh / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-21 | expanded C2, card/hub/protocol tests | done |
 | R11 | Update the approved consent and public guidance | lead and card protocol, guide, plan and integration verification | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | rendered lead role, guide references, Spec and full verification | done |
 
+| R12 | tricky: Require exact card confirmation before an ordinary workflow action | ordinary lead authority gates, trusted instructions and C2 fixtures | — | — | workflow, hub, transport, restart and consent suites | pending |
+| R13 | Update release scope, card contract and guide for Confirm chat changes | IDEA, PLAN, protocol and guide, integrated verification | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | rendered role, guide references, Spec and full verification | in_progress |
+
 ## Log
+
+- 2026-12-07 — Collin chose Confirm chat changes on `b1626e5b-0d50-4a76-a3cd-96827a1a28aa`. F46 makes exact card approval mandatory for fixes, plans and follow-ups. Attempt 5 reproduced C2 through additional polite and referential chat after the earlier probes passed.
 
 - 2026-12-07 — R10 accepted (band: self). All 361 consent, restart, hub and protocol checks passed independently, with expanded C2 covering multi-offer and closed/restart cases. The integration then passed 95 consent and protocol checks with strict card and notification provenance and narrower explanatory references that leave independent card design requests actionable.
 - 2026-12-07 — Choice: R10, reply association: retain offer candidates across closure and restart, honor exact IDs and ask when descriptions could refer to several cards. Associate referential questions without creating approval. Treat grammatical references separately from incidental nouns and pronouns.
