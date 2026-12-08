@@ -203,7 +203,7 @@ npm --prefix viewer test -- test/protocol-rules.test.js
 | T5 | Keep the wide header usable with resized sidebars (tricky) | viewer/pages/thread.css, viewer/test/app-ui.spec.js, docs/guide/ | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-8 | Sidebar resize, header menu and protocol cases | done |
 | T6 | Match the approved 900px spacing (tricky) | viewer/pages/thread.css, viewer/test/app-thread-header-menu.spec.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-6 | Wide header geometry and mockup inset checks | done |
 | T7 | Defer save redraws through an action click (tricky) | viewer/pages/thread.js, viewer/test/app-chat-stability.spec.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-7 | Verification save and menu behavior browser cases | done |
-| T8 | Keep the menu toggle clickable during saves (tricky) | viewer/pages/thread.js, viewer/test/app-chat-stability.spec.js | Standard (Claude Sonnet 5.5) | — | Held-save toggle and menu regression cases | pending |
+| T8 | Keep the menu toggle clickable during saves (tricky) | viewer/pages/thread.js, viewer/test/app-chat-stability.spec.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-9 | Held-save toggle and menu regression cases | in_progress |
 
 ## Log
 - 2026-12-08 — T1 acceptance found the stub/archived badge was appended after the info, and asides chip preservation changed phone redraws. The revised brief keeps the working header code and requires scoped corrections and evidence for both.
