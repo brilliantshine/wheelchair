@@ -2941,7 +2941,7 @@
     const controls = el('div', 'gallery-controls');
     const prev = button('‹ Previous', 'btn small gallery-previous', () => { if (prev.getAttribute('aria-disabled') !== 'true') selectGallery(gallerySelection.version, gallerySelection.index - 1); });
     const next = button('Next ›', 'btn small gallery-next', () => { if (next.getAttribute('aria-disabled') !== 'true') selectGallery(gallerySelection.version, gallerySelection.index + 1); });
-    controls.append(prev, next);
+    controls.append(prev, next, el('span', 'gallery-spacer'), el('span', 'gallery-actions'));
     const history = el('details', 'gallery-history');
     history.append(el('summary'), el('div', 'gallery-history-list'), el('p', 'gallery-note', 'Spot comments are attached to the version shown.'));
     const live = el('div', 'gallery-live'); live.setAttribute('aria-live', 'polite');
@@ -2975,21 +2975,35 @@
       for (const v of sets) {
         const n = gallery.versions.findIndex((x) => x.id === v.id) + 1;
         const name = v.label || (v.id === 'earlier' ? 'Earlier mockups' : 'Version ' + n);
-        const tags = (v.id === gallery.current ? ' · Latest' : '') + (v.id === gallerySelection.version ? ' · Viewing' : '');
-        const item = button(name + tags, 'btn small gallery-history-item', () => selectGallery(v.id, 0));
+        const row = el('div', 'gallery-history-row');
+        const item = button('', 'gallery-history-item', () => selectGallery(v.id, 0));
         item.dataset.version = v.id;
-        list.appendChild(item);
+        const heading = el('span', 'gallery-history-heading');
+        heading.append(el('strong', '', name));
+        if (v.id === gallery.current) heading.append(el('span', 'gallery-tag', 'Latest'));
+        item.append(heading);
+        if (v.created_at) item.append(el('small', '', clock(v.created_at)));
+        row.append(item);
+        if (v.id === gallerySelection.version) row.append(el('span', 'gallery-tag', 'Viewing'));
+        else if (v.id === gallery.current) {
+          const latest = button('Return to latest', 'btn small gallery-return', () => selectGallery(gallery.current, 0));
+          latest.dataset.version = gallery.current;
+          row.append(latest);
+        }
+        list.append(row);
       }
-      if (gallery.current && gallerySelection.version !== gallery.current) {
-        const latest = button('Return to latest', 'btn small', () => selectGallery(gallery.current, 0));
-        latest.dataset.version = gallery.current;
-        list.appendChild(latest);
-      }
-      if (focusedVersion) [...list.children].find((item) => item.dataset.version === focusedVersion)?.focus();
+      if (focusedVersion) list.querySelector('.gallery-history-item[data-version="' + CSS.escape(focusedVersion) + '"]')?.focus();
     }
     if (replacePreview) {
       const preview = box.querySelector('.gallery-preview');
-      preview.replaceChildren(renderCard(card));
+      const actions = box.querySelector('.gallery-actions');
+      const focusedAction = actions.contains(document.activeElement) ? (document.activeElement.matches('.spot-btn') ? '.spot-btn' : 'a.btn') : null;
+      const rendered = renderCard(card);
+      preview.replaceChildren(rendered);
+      const bar = rendered.querySelector('.diagram-bar');
+      actions.replaceChildren(...[bar?.querySelector('a.btn'), bar?.querySelector('.spot-btn')].filter(Boolean));
+      bar?.remove();
+      if (focusedAction) actions.querySelector(focusedAction)?.focus();
       box._sig = gallerySignature();
     }
     if (announce) box.querySelector('.gallery-live').textContent = card.title + ', ' + (gallerySelection.index + 1) + ' of ' + set.members.length;

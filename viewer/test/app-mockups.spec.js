@@ -237,14 +237,45 @@ test('version history opens an earlier set and returns to latest', async ({ page
   const gallery = page.locator('.gallery');
   await expect(gallery.locator('.gallery-title')).toHaveText('Screen 3');
   await gallery.locator('summary').click();
+  await gallery.getByRole('button', { name: /^Version 1/ }).click();
   if (SHOTS && testInfo.project.name === 'chromium') {
-    await expect(page.frameLocator('.gallery iframe').locator('#screen')).toHaveText('Screen 3');
-    await page.setViewportSize({ width: 1280, height: 900 }); await page.evaluate(() => window.scrollTo(0, 0)); await shot(page, 'gallery-desktop');
-    await page.setViewportSize({ width: 390, height: 844 }); await page.evaluate(() => window.scrollTo(0, 0)); await shot(page, 'gallery-phone');
+    await page.setViewportSize({ width: 1280, height: 900 }); await shot(page, 'gallery-desktop');
+    await page.setViewportSize({ width: 390, height: 844 }); await shot(page, 'gallery-phone');
   }
-  await gallery.getByRole('button', { name: 'Version 1', exact: true }).click();
   await expect(gallery.locator('.gallery-title')).toHaveText('Screen 1');
   await expect(gallery.getByRole('button', { name: 'Return to latest' })).toBeVisible();
+});
+
+test('gallery controls row holds navigation then the screen\'s actions', async ({ page }) => {
+  const made = await seed(); const cards = await galleryCards(made, 2);
+  await setVersions(made, [cards], 1);
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const g = page.locator('.gallery');
+  await expect(g.locator('.gallery-controls').locator('button, a')).toHaveText(['‹ Previous', 'Next ›', 'Open full size', 'Comment on a spot']);
+  await expect(g.locator('.diagram-bar')).toHaveCount(0);
+  await expect(g.getByText('Screen 1', { exact: true })).toHaveCount(1);
+  const link = g.getByRole('link', { name: 'Open full size' });
+  await expect(link).toHaveAttribute('href', new RegExp(cards[0].id));
+  await link.focus(); await g.locator('.gallery-next').evaluate(n => n.click());
+  await expect(link).toHaveAttribute('href', new RegExp(cards[1].id));
+  await expect(link).toBeFocused();
+});
+
+test('history rows show dates, tags and return to latest', async ({ page }) => {
+  const made = await seed(); const cards = await galleryCards(made, 3);
+  await setVersions(made, [cards.slice(0, 1), cards.slice(1)], 2);
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const g = page.locator('.gallery'); await g.locator('summary').click();
+  await g.locator('.gallery-history-item').filter({ hasText: 'Version 1' }).click();
+  const old = g.locator('.gallery-history-row').filter({ hasText: 'Version 1' });
+  const latest = g.locator('.gallery-history-row').filter({ hasText: 'Version 2' });
+  await expect(old.locator('.gallery-tag')).toHaveText('Viewing');
+  await expect(latest.locator('.gallery-tag')).toHaveText('Latest');
+  await expect(latest.locator('small')).not.toBeEmpty();
+  await latest.getByRole('button', { name: 'Return to latest' }).click();
+  await expect(g.locator('.gallery-title')).toHaveText('Screen 2');
+  await expect(g.locator('.gallery-count')).toHaveText('1 of 2');
+  await expect(g.locator('.gallery-return')).toHaveCount(0);
 });
 
 test('a new version by poll preserves selection focus and iframe', async ({ page }) => {
@@ -257,7 +288,7 @@ test('a new version by poll preserves selection focus and iframe', async ({ page
   await next.click(); await next.focus();
   const frame = await gallery.locator('iframe').elementHandle();
   await setVersions(made, [cards.slice(0, 3), cards.slice(3)], 2);
-  await expect(gallery.getByRole('button', { name: /Version 2 · Latest/ })).toBeVisible({ timeout: 10000 });
+  await expect(gallery.getByRole('button', { name: /^Version 2 Latest/ })).toBeVisible({ timeout: 10000 });
   await expect(gallery.locator('.gallery-title')).toHaveText('Screen 2');
   await expect(next).toBeFocused();
   expect(await gallery.locator('iframe').evaluate((node, old) => node === old, frame)).toBe(true);
@@ -299,8 +330,8 @@ test('gallery keyboard navigation announces screens and exposes focus', async ({
   await expect(g.locator('.gallery-previous')).toHaveAttribute('aria-disabled', 'true');
   await next.click();
   // Tab moves through the gallery's own controls in order. Shift+Tab is not used: it can enter the loaded preview iframe.
-  const order = [[g.getByRole('link', { name: 'Open full size' }), g.getByRole('button', { name: 'Comment on a spot' })],
-    [g.locator('.gallery-previous'), next], [next, g.locator('summary')], [g.locator('summary'), history.first()], [history.first(), history.last()]];
+  const order = [[g.locator('.gallery-previous'), next], [next, g.getByRole('link', { name: 'Open full size' })],
+    [g.getByRole('link', { name: 'Open full size' }), g.getByRole('button', { name: 'Comment on a spot' })], [g.getByRole('button', { name: 'Comment on a spot' }), g.locator('summary')], [g.locator('summary'), history.first()], [history.first(), history.last()]];
   for (const [from, to] of order) {
     await from.focus(); await expect(from).toBeFocused();
     await page.keyboard.press('Tab'); await expect(to).toBeFocused();
@@ -345,7 +376,7 @@ test('old member link survives publication and shortcut opens the new version', 
   const next = g.locator('.gallery-next'); await next.focus();
   const frame = await g.locator('iframe').elementHandle();
   await setVersions(made, [cards.slice(2, 4), cards.slice(4)], 2);
-  await expect(g.getByRole('button', { name: /Version 2 · Latest/ })).toBeVisible({ timeout: 10000 });
+  await expect(g.getByRole('button', { name: /^Version 2 Latest/ })).toBeVisible({ timeout: 10000 });
   await expect(g.locator('.gallery-title')).toHaveText('Screen 1');
   await expect(next).toBeFocused();
   expect(await g.locator('iframe').evaluate((n, old) => n === old, frame)).toBe(true);
@@ -361,7 +392,7 @@ test('gallery keeps one iframe during screen and version switches', async ({ pag
   const g = page.locator('.gallery');
   await g.locator('.gallery-next').click(); await expect(g.locator('iframe')).toHaveCount(1);
   await g.locator('.gallery-previous').click(); await expect(g.locator('iframe')).toHaveCount(1);
-  await g.locator('summary').click(); await g.getByRole('button', { name: 'Version 1', exact: true }).click(); await expect(g.locator('iframe')).toHaveCount(1);
+  await g.locator('summary').click(); await g.getByRole('button', { name: /^Version 1/ }).click(); await expect(g.locator('iframe')).toHaveCount(1);
 });
 
 test('spot draft survives screen and version switches and sends its original point', async ({ page }) => {
@@ -375,8 +406,8 @@ test('spot draft survives screen and version switches and sends its original poi
   const box = await layer.boundingBox(); await page.mouse.click(box.x + box.width / 2, box.y + 52);
   await g.locator('.spot-text').fill('Keep this draft');
   await g.locator('.gallery-next').click(); await g.locator('summary').click();
-  await g.getByRole('button', { name: 'Version 1', exact: true }).click();
-  await g.getByRole('button', { name: /Version 2 · Latest/ }).click();
+  await g.getByRole('button', { name: /^Version 1/ }).click();
+  await g.getByRole('button', { name: /^Version 2 Latest/ }).click();
   await expect(g.locator('.spot-pin')).toBeVisible(); await expect(g.locator('.spot-text')).toHaveValue('Keep this draft');
   await g.locator('.spot-box').getByRole('button', { name: 'Send' }).click();
   await expect(page.locator('#chat .human').last()).toContainText(/Comment on mockup "Screen 1" \(docs\/plans\/dark\/graphs\/screen1\.html, 390x260\) at x=195, y=5[12]: Keep this draft/); // Firefox delivers subpixel clientY
