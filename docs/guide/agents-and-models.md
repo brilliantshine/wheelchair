@@ -16,7 +16,7 @@ On **Agents**, select an eligible live work-thread lead and press **Restart lead
 
 On success, **Agents** refreshes and selects the replacement lead (or shows it waiting for an account slot), keeping any selection change you made while waiting. On refusal or failure, the error stays visible in the tab that started the restart, even after reloading it. If the old lead has already stopped and no replacement started, **Open thread to restart** opens the thread page for the existing stopped-lead recovery.
 
-Source: `viewer/pages/agents.js:486`, `viewer/pages/agents.js:521`, `viewer/pages/agents.js:534`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:40`, `viewer/app/API.md:205`, `protocol/app/lead.md:1362`, `protocol/app/cards.md:204`, `protocol/app/cards.md:212`
+Source: `viewer/pages/agents.js:512`, `viewer/pages/agents.js:547`, `viewer/pages/agents.js:560`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:40`, `viewer/app/API.md:205`, `protocol/app/lead.md:1362`, `protocol/app/cards.md:204`, `protocol/app/cards.md:212`
 
 ### Which AI providers can I use?
 
@@ -30,7 +30,7 @@ The app chooses an available account with room, or waits for a reset when no sui
 
 At a usage limit, Codex can run a GPT lead's turn on Luna. When Wheelchair detects the downgrade, it pauses queued messages and lets any newer input Codex already accepted finish. It resumes the same conversation on the assigned model using another eligible GPT account or waits for ordinary usage to become available on the current account. It restores the original reasoning effort when known. If the first turn fell back to Luna and Wheelchair has no record of the original effort, the continuation says Codex is using its default. The queued messages go through after recovery.
 
-Source: `viewer/app/balancer.js:111-128`, `viewer/app/sessions.js:2703-2713`, `connectors/codex/machine.js:437-477`, `viewer/app/lead-recovery.js:125-136`, `viewer/app/lead-recovery.js:251-358`, `viewer/app/lead-recovery.js:621-802`
+Source: `viewer/app/balancer.js:111-128`, `viewer/app/sessions.js:2704-2714`, `connectors/codex/machine.js:437-477`, `viewer/app/lead-recovery.js:125-136`, `viewer/app/lead-recovery.js:251-358`, `viewer/app/lead-recovery.js:621-802`
 
 ### What happens when a lead account nears its limit?
 
@@ -61,7 +61,7 @@ Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pa
 Open **Agents** to inspect the listed leads and their agents and open a session's terminal, a live text view of the agent. The terminal panel offers **Full screen**, **Pop out** and **Close**. A thread header (**Open in terminal**) and a session needs card (**Open terminal**) also open the terminal page; when opened from a thread, the terminal page's back link reads **← Back to thread** and returns to that thread, while opening it from **Agents** keeps **← Agents**.
 
 On enrolled leads, submitting a draft directly from the browser terminal (**Enter**, `C-m`, or Codex **Tab**) is temporarily guarded: send prompts through thread chat instead. Normal terminal editing works when no queued delivery owns the composer; while a queued delivery has a buffered draft in the composer, editing or submitting it in the terminal is blocked and the terminal shows guidance to copy the draft into chat and clear the composer (or wait for delivery to settle). Confirmed permission prompt replies (matching the displayed prompt and selected action) and runtime interruption keys (**Escape** / **Ctrl-C**, matching the displayed run) remain available; recall keys (such as **Up**) are blocked while Claude holds a provider-queued **Send now** input.
-Source: `viewer/pages/agents.js:293`, `viewer/pages/agents.js:420`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:32`, `viewer/pages/thread.js:743`, `viewer/pages/thread.js:2862`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`
+Source: `viewer/pages/agents.js:293`, `viewer/pages/agents.js:445`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:32`, `viewer/pages/thread.js:743`, `viewer/pages/thread.js:2862`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`
 
 ### Can I hide the Agents sidebars on desktop?
 
@@ -81,4 +81,4 @@ Source: `connectors/claude/machine.js:355`, `connectors/codex/machine.js:163`, `
 
 On **Agents**, open **Archived packages** in the sidebar to see archived coordinators and their member leads and items. The section starts closed each visit and appears when there are archived packages with a coordinator lead record. These trees are read-only; double-click a coordinator or member to open its thread.
 
-Source: `viewer/app/agents.js:174`, `viewer/pages/agents.js:6`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:385`, `viewer/pages/agents.js:420`, `viewer/app/agents.js:77`, `viewer/app/agents.js:99`
+Source: `viewer/app/agents.js:174`, `viewer/pages/agents.js:6`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:385`, `viewer/pages/agents.js:445`, `viewer/app/agents.js:77`, `viewer/app/agents.js:99`
