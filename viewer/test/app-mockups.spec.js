@@ -278,6 +278,21 @@ test('history rows show dates, tags and return to latest', async ({ page }) => {
   await expect(g.locator('.gallery-return')).toHaveCount(0);
 });
 
+test('closed version history looks like a button with a caret', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const made = await seed(); const cards = await galleryCards(made, 2);
+  await setVersions(made, [[cards[0]], [cards[1]]], 2);
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const history = page.locator('.gallery-history'); const summary = history.locator('summary');
+  expect(await summary.evaluate(node => parseFloat(getComputedStyle(node).borderTopWidth))).toBeGreaterThan(0);
+  expect(await summary.evaluate(node => getComputedStyle(node, '::after').content)).toContain('▾');
+  const box = await summary.boundingBox();
+  expect(box.width).toBeGreaterThanOrEqual(44); expect(box.height).toBeGreaterThanOrEqual(44);
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'version-history-closed.png') });
+  await summary.click();
+  expect(await summary.evaluate(node => getComputedStyle(node, '::after').content)).toContain('▴');
+});
+
 test('a new version by poll preserves selection focus and iframe', async ({ page }) => {
   const made = await seed(); const cards = await galleryCards(made, 4);
   await setVersions(made, [cards.slice(0, 3)], 1);
