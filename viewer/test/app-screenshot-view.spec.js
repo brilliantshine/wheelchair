@@ -5,7 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn } = require('./helpers/app-threads-world');
 
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
@@ -33,7 +33,7 @@ async function seed(width = 1200, height = 300, made) {
 test('a screenshot loading in place updates the jump-to-latest button', async ({ page }) => {
   const { made } = await seed(280, 2400);
   let firstChat = true;
-  await page.route(`**/threads/${made.id}/chat`, async (route) => {
+  await page.route((url) => isChatPoll(url, made.id), async (route) => {
     // Hold subsequent polls so they cannot refresh the button after the image loads.
     if (!firstChat) return;
     firstChat = false;

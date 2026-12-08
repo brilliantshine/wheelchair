@@ -31,7 +31,7 @@ function cardBubble(text) {
     .replace(/^talk about:\s*/i, 'Talk about: ');
 }
 
-function transcriptRowRecords(raw) {
+function transcriptRowRecords(raw, base = 0) {
   const buf = Buffer.from(String(raw || ''), 'utf8');
   const records = [];
   let start = 0;
@@ -41,7 +41,7 @@ function transcriptRowRecords(raw) {
     const line = buf.toString('utf8', start, end).replace(/\r$/, '');
     if (line) {
       try {
-        records.push({ row: JSON.parse(line), offset: start, end: nl === -1 ? buf.length : nl + 1 });
+        records.push({ row: JSON.parse(line), offset: base + start, end: base + (nl === -1 ? buf.length : nl + 1) });
       } catch {
         // Ignore malformed JSONL lines, matching transcriptRows behavior.
       }
@@ -61,7 +61,8 @@ function transcriptRows(raw) {
 // A line without a timestamp takes the previous line's: stamping it "now" would sort it after
 // every card, and the page places cards by time.
 let lastAt = null;
-function resetAt() { lastAt = null; }
+function resetAt(at = null) { lastAt = at; }
+function currentAt() { return lastAt; }
 function itemAt(row) {
   const at = row.timestamp || row.payload?.timestamp || row.message?.timestamp || row.created_at;
   if (at) lastAt = at;
@@ -119,9 +120,12 @@ function attachTranscriptRecord(human, coord) {
   return { ...human, _transcript_record: coord };
 }
 
+const publicRows = new WeakMap();
 function stripPrivateChatFields(item) {
   if (!item || typeof item !== 'object' || !Object.hasOwn(item, '_transcript_record')) return item;
+  if (Object.isFrozen(item) && publicRows.has(item)) return publicRows.get(item);
   const { _transcript_record, ...pub } = item;
+  if (Object.isFrozen(item)) publicRows.set(item, Object.freeze(pub));
   return pub;
 }
 
@@ -153,6 +157,12 @@ function matchTranscriptRecord(item, target) {
   }
 
   return false;
+}
+
+function snapshotTurn(turn, thread) {
+  // A later tool result can change parser-owned replies. Published rows retain
+  // their original content so cache proofs can reuse stable row identities.
+  return renderTurn(turn, thread).map((row) => Object.freeze({ ...row }));
 }
 
 function renderTurn(turn, thread) {
@@ -206,4 +216,4 @@ function renderTurn(turn, thread) {
 
 
 
-module.exports = { textOf, unwrap, stripStyleTrailer, cardBubble, transcriptRowRecords, transcriptRows, itemAt, resetAt, toolDetail, resultText, foldResults, renderTurn, makeTool, consultationTool, consultationCall, stripPrivateChatFields, matchTranscriptRecord };
+module.exports = { textOf, unwrap, stripStyleTrailer, cardBubble, transcriptRowRecords, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, renderTurn, snapshotTurn, makeTool, consultationTool, consultationCall, stripPrivateChatFields, matchTranscriptRecord };

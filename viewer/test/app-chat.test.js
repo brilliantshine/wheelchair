@@ -386,7 +386,7 @@ test('stamped chat polls share parsed items and invalidate them when parser cont
   const raw = lines([{ type: 'user', origin: { kind: 'human' }, message: { content: '[wc:context stub]' } }]);
   const thread = { id: 't', machine: 'm', parent: 'parent-id', parent_title: 'First', sessions: [{ name: 'lead', role: 'lead', cli: 'claude' }], cards: [], pinned: {}, queues: {} };
   const routes = [];
-  const hub = { readSnapshot: async () => thread, state: { settings: async () => null }, call: async (_, route) => { routes.push(route); return route.includes('?') ? { unchanged: true, gen: 'g', end: 4 } : { data: raw, gen: 'g', end: 4 }; } };
+  const hub = { readSnapshot: async () => thread, state: { settings: async () => null }, call: async (_, route) => { routes.push(route); return route.includes('?known=') ? { unchanged: true, gen: 'g', end: 4 } : { data: raw, gen: 'g', end: 4 }; } };
   const original = chat.transcriptItems; let parses = 0;
   chat.transcriptItems = (...args) => { parses++; return original(...args); };
   try {
@@ -394,13 +394,13 @@ test('stamped chat polls share parsed items and invalidate them when parser cont
     const second = await chat.chat(hub, 't');
     assert.deepEqual(second, first);
     assert.equal(parses, 1);
-    assert.equal(routes[1], '/v1/sessions/lead/transcript?known=g%3A4');
+    assert.equal(routes[1], '/v1/sessions/lead/transcript?known=g%3A4&tail=1');
     const entry = hub.transcripts.get('m/lead');
     assert.deepEqual(Object.keys(entry).sort(), ['end', 'gen', 'hash', 'lastRead', 'parsed', 'parsedKey', 'thread'].sort());
     assert.equal(Object.hasOwn(entry, 'text'), false);
     thread.parent_title = 'Second';
     assert.equal((await chat.chat(hub, 't')).items[0].text, 'Started from Second');
-    assert.equal(routes[2], '/v1/sessions/lead/transcript');
+    assert.equal(routes[2], '/v1/sessions/lead/transcript?tail=1');
     assert.equal(parses, 2);
     thread.parent_title = 'Third';
     hub.call = async () => { throw new Error('timeout'); };
@@ -419,12 +419,12 @@ test('old machines, missing entries, empty replies and failures follow transcrip
     const first = await chat.sessionChatItems(hub, thread, session);
     assert.strictEqual(await chat.sessionChatItems(hub, thread, session), first);
     assert.equal(parses, 1);
-    assert.equal(routes[1], '/v1/sessions/lead/transcript');
+    assert.equal(routes[1], '/v1/sessions/lead/transcript?tail=1');
     hub.transcripts.get('m/lead').gen = 'g'; hub.transcripts.get('m/lead').end = 3;
-    hub.call = async (_, route) => { routes.push(route); if (route.includes('?')) { hub.transcripts.delete('m/lead'); return { unchanged: true, gen: 'g', end: 3 }; } return { data: 'whole', gen: 'h', end: 5 }; };
+    hub.call = async (_, route) => { routes.push(route); if (route.includes('?known=')) { hub.transcripts.delete('m/lead'); return { unchanged: true, gen: 'g', end: 3 }; } return { data: 'whole', gen: 'h', end: 5 }; };
     const before = routes.length;
     const whole = await chat.sessionChatItems(hub, thread, session);
-    assert.deepEqual(routes.slice(before), ['/v1/sessions/lead/transcript?known=g%3A3', '/v1/sessions/lead/transcript']);
+    assert.deepEqual(routes.slice(before), ['/v1/sessions/lead/transcript?known=g%3A3&tail=1', '/v1/sessions/lead/transcript?tail=1']);
     assert.equal(parses, 2);
     hub.call = async () => ({ data: '' });
     assert.strictEqual(await chat.sessionChatItems(hub, thread, session), whole);
@@ -614,7 +614,7 @@ test('lead transcripts are fetched concurrently and retain session order', async
 test('ended transcript TTL revalidates on expiry, context change, prune, and failure', async () => {
   const { sessionChatItems } = require('../app/chat.js'); let time = 0, calls = 0, fail = false;
   const raw = lines([{ type: 'user', origin: { kind: 'human' }, message: { content: 'hello' } }]);
-  const hub = { now: () => time, call: async (_, route) => { calls++; if (fail) throw new Error('offline'); return route.includes('?') ? { unchanged: true, gen: 'g', end: 1 } : { data: raw, gen: 'g', end: 1 }; } };
+  const hub = { now: () => time, call: async (_, route) => { calls++; if (fail) throw new Error('offline'); return route.includes('?known=') ? { unchanged: true, gen: 'g', end: 1 } : { data: raw, gen: 'g', end: 1 }; } };
   const thread = { id: 't', machine: 'm' }; const session = { name: 'lead', cli: 'claude', live: false, ended_at: '2026-01-01' };
   const first = await sessionChatItems(hub, thread, session); const entry = hub.transcripts.get('m/lead');
   assert.deepEqual(Object.keys(entry).sort(), ['end', 'gen', 'hash', 'lastRead', 'parsed', 'parsedKey', 'thread'].sort());
@@ -1308,7 +1308,7 @@ test('decorateChatResult and GET /threads/:id/chat route preserve exact wire hea
     conditionalChat: (id, opts) => conditionalChat(hub, id, { ...opts, cache, decorate: decorateChatResult }),
   };
 
-  const invoke = async (headers = {}) => {
+  const invoke = async (headers = {}, query = '') => {
     const req = Object.assign(new PassThrough(), { method: 'GET', headers });
     req.end();
     let status = 0;
@@ -1318,7 +1318,7 @@ test('decorateChatResult and GET /threads/:id/chat route preserve exact wire hea
       writeHead(code, hdrs) { status = code; resHeaders = hdrs; },
       end(chunk) { if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)); },
     };
-    await handleRoute(hub, req, res, new URL('http://127.0.0.1/wheelchair/api/threads/t-route/chat'));
+    await handleRoute(hub, req, res, new URL('http://127.0.0.1/wheelchair/api/threads/t-route/chat' + query));
     return { status, headers: resHeaders, body: Buffer.concat(chunks) };
   };
 
@@ -1344,6 +1344,14 @@ test('decorateChatResult and GET /threads/:id/chat route preserve exact wire hea
   assert.equal(second.headers['cache-control'], 'no-store');
   assert.equal(second.headers.etag, first.headers.etag);
   assert.equal(second.body.length, 0);
+  const compact = await invoke({ 'if-none-match': first.headers.etag }, '?compact=1');
+  assert.equal(compact.status, 200);
+  assert.notEqual(compact.headers.etag, first.headers.etag);
+  const compactBody = JSON.parse(compact.body);
+  assert.ok(Array.isArray(compactBody.page.rows));
+  assert.equal(compactBody.items, undefined);
+  assert.equal((await invoke({ 'if-none-match': compact.headers.etag }, '?compact=1')).status, 304);
+  assert.equal((await invoke({ 'if-none-match': compact.headers.etag })).status, 200);
   assert.equal(serializeChatResponse(undefined), undefined);
 });
 
@@ -1459,8 +1467,8 @@ test('file-backed empty transcripts send ?known=gen:0, malformed/failed response
   assert.deepEqual(emptyFirst, []);
   assert.strictEqual(emptySecond, emptyFirst);
   assert.deepEqual(routes, [
-    '/v1/sessions/wc-t-empty-lead/transcript',
-    '/v1/sessions/wc-t-empty-lead/transcript?known=g0%3A0',
+    '/v1/sessions/wc-t-empty-lead/transcript?tail=1',
+    '/v1/sessions/wc-t-empty-lead/transcript?known=g0%3A0&tail=1',
   ]);
 
   // 2. Transport failure, missing, and malformed responses are NOT stored as authoritative empty
@@ -1704,7 +1712,7 @@ test('local fallback appearing after cached remote empty invalidates ended TTL a
   const l2 = await conditionalChat(hubLive, 't-local-live', { ifNoneMatch: l1.etag, cache });
   assert.equal(l2.status, 304);
   assert.equal(l2.cacheHit, true);
-  assert.equal(liveRoutes[1], '/v1/sessions/wc-t-local-live-lead/transcript?known=g0%3A0');
+  assert.equal(liveRoutes[1], '/v1/sessions/wc-t-local-live-lead/transcript?known=g0%3A0&tail=1');
 
   await fsPromises.writeFile(liveLocal, lines([{ type: 'user', origin: { kind: 'human' }, message: { content: 'live-local-appeared' } }]));
   const l3 = await conditionalChat(hubLive, 't-local-live', { ifNoneMatch: l1.etag, cache });
@@ -1967,4 +1975,233 @@ test('concurrent healthy and failed conditionalChat reads keep freshness proof r
   assert.equal(failedRes.status, 200, 'concurrent healthy read must not certify failed read as 304');
   assert.equal(failedRes.cacheHit, false);
   assert.deepEqual(JSON.parse(failedRes.bodyBytes.toString('utf8')).items.map((i) => i.text), ['concurrent-msg']);
+});
+
+test('compact projection pages visible rows in renderer order and preserves metadata', () => {
+  const { projectChat, normalizeQuery, RevisionIndex } = require('../app/compact.js');
+  const query = (text = '') => normalizeQuery(new URLSearchParams(text));
+  const at = (n) => new Date(1700000000000 + n * 1000).toISOString();
+  const items = Array.from({ length: 75 }, (_, i) => ({ type: i === 0 ? 'human' : 'assistant', id: `m${i}`, queue_id: i === 0 ? 'q0' : undefined, text: `message ${i}`, at: at(i + 1) }));
+  const cards = [{ id: 'hidden', kind: 'message', at: at(10) }, { id: 'tie', kind: 'question', at: at(20), created_at: at(20) }, { id: 'pin', kind: 'progress', at: at(21), created_at: at(21) }];
+  const legacy = { thread: { id: 't', sessions: [], sent: [{ text: 'long' }], cards, pinned: {} }, items, cards, pinned: [cards[2]], asides: [], taken_back: [], documents: [], queued: 0 };
+  const index = new RevisionIndex();
+  const project = (result, q = '') => projectChat(result, query(q), { revisionIndex: index, sequence: index.begin() });
+  const latest = project(legacy, 'pending=q0,q0');
+  assert.equal(latest.page.rows.length, 50);
+  assert.deepEqual(latest.delivered, ['q0']);
+  assert.equal(latest.thread.sent, undefined);
+  assert.equal(latest.thread.cards, undefined);
+  assert.deepEqual(latest.pinned, ['pin']);
+  assert.equal(latest.card_bodies.pin.id, 'pin');
+  const older = project(legacy, `older=${latest.page.older}`);
+  const all = [...older.page.rows, ...latest.page.rows];
+  assert.equal(all.length, 77);
+  assert.equal(older.page.older, null);
+  assert.ok(older.page.newer);
+  assert.equal(all.findIndex((r) => r.item?.id === 'm19') + 1, all.findIndex((r) => r.card_id === 'tie'));
+  assert.equal(all.filter((r) => r.card_id === 'hidden').length, 0);
+  assert.equal(project(legacy, `newer=${older.page.newer}`).page.rows[0].key, latest.page.rows[0].key);
+  assert.ok(project(legacy, 'item=m5').page.rows.some((r) => r.item?.id === 'm5'));
+  assert.ok(project(legacy, 'card=tie').page.rows.some((r) => r.card_id === 'tie'));
+  assert.ok(project(legacy, `row=${encodeURIComponent(older.page.rows[0].key)}`).page.rows.some((r) => r.key === older.page.rows[0].key));
+  assert.throws(() => project(legacy, 'item=missing'), /not found/);
+  assert.throws(() => query('older=a&newer=b'), /exclusive/);
+  const appended = { ...legacy, items: [...items, { type: 'assistant', id: 'new', text: 'new', at: at(90) }] };
+  assert.equal(project(appended).page.revision, latest.page.revision);
+  const edited = { ...appended, items: appended.items.map((item, i) => i === 1 ? { ...item, text: 'changed' } : item) };
+  assert.notEqual(project(edited).page.revision, latest.page.revision);
+  const reset = { ...edited, thread: { ...edited.thread, imported: { at: at(30) } } };
+  const after = project(reset);
+  assert.notEqual(after.page.revision, latest.page.revision);
+  assert.ok(after.page.rows.every((r) => !r.item || Date.parse(r.item.at) >= Date.parse(at(30))));
+});
+
+test('compact revision index rejects stale request publication', () => {
+  const { RevisionIndex } = require('../app/compact.js');
+  const index = new RevisionIndex();
+  const older = index.begin(), newer = index.begin();
+  const row = (text) => [{ key: 'a', item: { text } }];
+  const current = index.revision('t', null, row('new'), newer);
+  index.revision('t', null, row('old'), older);
+  assert.equal(index.revision('t', null, [...row('new'), { key: 'b', item: { text: 'append' } }], index.begin()), current);
+});
+
+test('chat cache bounds variants and invalidates all variants for a thread', () => {
+  const { ChatResponseCache } = require('../app/chat-cache.js');
+  const cache = new ChatResponseCache({ maxEntries: 2 });
+  const put = (key) => { const token = cache.beginRead(key); cache.setIfUnchanged(key, token, { etag: 'x', bodyBytes: Buffer.from('x'), deps: {} }); cache.endRead(token); };
+  put('t'); put('t\0latest'); put('t\0older');
+  assert.equal(cache.stats().entries, 2);
+  const pending = cache.beginRead('t\0pending');
+  cache.invalidate('t');
+  assert.equal(cache.stats().entries, 0);
+  assert.equal(cache.isTokenCurrent('t\0pending', pending), false);
+  cache.endRead(pending);
+});
+
+test('synthetic long thread measures legacy identity, compact identity and actual gzip transfer', async (t) => {
+  const http = require('node:http');
+  const { gunzipSync } = require('node:zlib');
+  const { startWorld } = require('./helpers/app-threads-world.js');
+  const world = await startWorld();
+  t.after(() => world.close());
+  const thread = await world.make({ cli: 'claude' });
+  const stamp = (second) => new Date(Date.UTC(2026, 0, 1) + second * 1000).toISOString();
+  const oldLead = { ...world.lead(thread.id), name: `wc-${thread.id}-lead-old`, live: false, end_reason: 'stopped' };
+  const history = (start, count) => Array.from({ length: count }, (_, n) => [
+    { type: 'file-history-snapshot', text: 'synthetic kept input, not a displayed transcript row '.repeat(1215) },
+    { type: 'user', origin: { kind: 'human' }, timestamp: stamp(start + 2 * n), message: { content: `Synthetic prompt ${start + n}` } },
+    { type: 'assistant', timestamp: stamp(start + 2 * n + 1), message: { content: [{ type: 'text', text: `Synthetic reply ${start + n} ` + 'Detailed fixture text. '.repeat(42) }] } },
+  ]).flat().map((row) => JSON.stringify(row) + '\n').join('');
+  const oldTranscript = history(1900, 116);
+  const recentTranscript = history(5000, 116);
+  world.machine.sessions.set(oldLead.name, { ...oldLead, transcript: oldTranscript, transcriptGeneration: 'old-fixture' });
+  Object.assign(world.machine.sessions.get(world.lead(thread.id).name), { transcript: recentTranscript, transcriptGeneration: 'recent-fixture' });
+  await world.patch(thread.id, (state) => {
+    state.sessions.unshift(oldLead);
+    for (let n = 0; n < 195; n++) state.sessions.push({ name: `wc-${thread.id}-worker-${n + 1}`, role: 'worker', live: false, status: 'stopped' });
+    state.cards.push(...Array.from({ length: 642 }, (_, n) => ({
+      id: `fixture-card-${n}`, kind: 'progress', at: stamp(n), summary: 'Historical card data. '.repeat(40),
+      stage: 'build', done: 1, total: 1, machines: ['hub'],
+    })));
+    state.sent = Array.from({ length: 345 }, (_, n) => ({
+      submit_id: `fixture-send-${n}`, source: 'user', at: stamp(n + 800),
+      text: 'Durable user history. '.repeat(110) + n,
+    }));
+  });
+  const fixtureBytes = Buffer.byteLength(oldTranscript) + Buffer.byteLength(recentTranscript);
+  assert.ok(fixtureBytes >= 14_800_000 && fixtureBytes < 16_000_000, `unexpected fixture size: ${fixtureBytes}`);
+
+  // Direct fixture writes enter the snapshot cache after the external-writer settle window.
+  await require('node:timers/promises').setTimeout(2100);
+
+  const request = (compact, acceptEncoding, etag) => new Promise((resolve, reject) => {
+    const url = new URL(`${world.server.url}/api/threads/${thread.id}/chat`);
+    url.searchParams.set('token', world.server.token);
+    if (compact) url.searchParams.set('compact', '1');
+    const headers = { 'accept-encoding': acceptEncoding };
+    if (etag) headers['if-none-match'] = etag;
+    const req = http.get(url, { headers }, (response) => {
+      const chunks = [];
+      response.on('data', (chunk) => chunks.push(chunk));
+      response.on('error', reject);
+      response.on('end', () => resolve({ status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks) }));
+    });
+    req.on('error', reject);
+    req.setTimeout(15_000, () => req.destroy(new Error('chat fixture timed out')));
+  });
+  const legacy = await request(false, 'identity');
+  const compact = await request(true, 'gzip;q=0, *;q=1');
+  const gzip = await request(true, 'gzip');
+  t.diagnostic(`Synthetic kept history ${fixtureBytes} B. Legacy identity ${legacy.body.length} B. Compact identity ${compact.body.length} B. Compact gzip on wire ${gzip.body.length} B.`);
+  assert.equal(legacy.status, 200);
+  assert.equal(compact.status, 200);
+  assert.equal(gzip.status, 200);
+  assert.deepEqual(gunzipSync(gzip.body), compact.body);
+  assert.match(gzip.headers.vary, /accept-encoding/i);
+  assert.equal(gzip.headers['content-encoding'], 'gzip');
+  assert.equal(compact.headers['content-encoding'], undefined);
+  assert.equal(new Set([legacy.headers.etag, compact.headers.etag, gzip.headers.etag]).size, 3);
+  const old = JSON.parse(legacy.body), recent = JSON.parse(compact.body);
+  assert.equal(old.thread.cards.length, 642);
+  assert.equal(old.thread.sent.length, 345);
+  assert.equal(old.thread.sessions.length, 197);
+  assert.equal(recent.thread.sessions.length, 2);
+  assert.equal(recent.page.rows.length, 50);
+  assert.equal(recent.thread.sent, undefined);
+  assert.equal(recent.thread.cards, undefined);
+  assert.equal(recent.notice_revision, undefined);
+  assert.ok(compact.body.length < legacy.body.length / 4);
+  assert.ok(gzip.body.length < compact.body.length);
+
+  const gzip304 = await request(true, 'gzip', gzip.headers.etag);
+  const identity304 = await request(true, 'identity', compact.headers.etag);
+  for (const response of [gzip304, identity304]) {
+    assert.equal(response.status, 304);
+    assert.equal(response.body.length, 0);
+    assert.match(response.headers.vary, /accept-encoding/i);
+  }
+  assert.equal((await request(true, 'gzip', compact.headers.etag)).status, 200);
+  assert.equal((await request(true, 'identity', legacy.headers.etag)).status, 200);
+});
+
+test('compact assistant discovery and warm notice deltas are independent of the chat window', async () => {
+  const { PassThrough } = require('node:stream');
+  const { handle } = require('../app/routes.js');
+  const { ChatResponseCache, conditionalChat } = require('../app/chat-cache.js');
+  const { createNoticeIndex } = require('../app/assistant-notices.js');
+  const cache = new ChatResponseCache();
+  const index = createNoticeIndex();
+  const thread = deepFreeze({ id: 'asst-notices', assistant: true, machine: 'hub', cards: [], pinned: {}, sessions: [{ name: 'notice-lead', role: 'lead', live: true, cli: 'claude' }] });
+  const original = Array.from({ length: 51 }, (_, n) => ({
+    type: 'notice', id: `notice-${n}`, at: new Date(Date.UTC(2025, 0, 1) + n * 1000).toISOString(), text: `Notice body ${n}`,
+  }));
+  index.seed([{ id: 'source-thread', _assistant_notices: original }]);
+  const line = (text) => JSON.stringify({ type: 'user', timestamp: '2026-01-01T12:00:00.000Z', origin: { kind: 'human' }, message: { content: text } }) + '\n';
+  let raw = Array.from({ length: 60 }, (_, n) => line('Chat body ' + n)).join('');
+  const hub = {
+    assistantNotices: index,
+    state: { settings: async () => ({ assistant: 'on' }) },
+    threadSnapshot: async () => thread,
+    conditionalChat: (id, options) => conditionalChat(hub, id, { ...options, cache }),
+    async call(_machine, route) {
+      const { searchParams } = new URL(route, 'http://127.0.0.1');
+      const known = searchParams.get('known'), end = Buffer.byteLength(raw), gen = 'notice-fixture';
+      if (known === `${gen}:${end}`) return { unchanged: true, gen, end };
+      const start = searchParams.has('tail') ? Number(searchParams.get('offset')) : 0;
+      return { data: Buffer.from(raw).subarray(start).toString(), gen, end, start };
+    },
+  };
+  async function request(query = '') {
+    const req = Object.assign(new PassThrough(), { method: 'GET', headers: {} });
+    req.end();
+    let status, json;
+    const res = { writeHead(code) { status = code; }, end(body) { json = JSON.parse(body); } };
+    await handle(hub, req, res, new URL('http://127.0.0.1/wheelchair/api/threads/asst-notices/chat?compact=1' + query));
+    assert.equal(status, 200);
+    return json;
+  }
+  const first = await request();
+  assert.equal(first.page.rows.length, 50);
+  assert.equal(first.page.rows.some((row) => row.item.type === 'notice'), false);
+  assert.equal(first.notices, undefined);
+  const discovery = await request('&notice_page=start');
+  assert.equal(discovery.notices.length, 50);
+  assert.equal(discovery.notices[0].id, 'notice-0');
+  assert.deepEqual((await request('&notice_page=' + encodeURIComponent(discovery.next))).notices.map((notice) => notice.id), ['notice-50']);
+  const since = '&notice_since=' + encodeURIComponent(first.notice_revision);
+  raw += line('Synthetic warm append');
+  const next = await request();
+  assert.equal(next.page.rows.at(-1).item.text, 'Synthetic warm append');
+  assert.equal(next.notice_revision, first.notice_revision);
+  assert.deepEqual((await request(since)).notices, []);
+  index.onThreadWrite({ id: 'source-thread', _assistant_notices: [...original.slice(1), { ...original[0], id: 'backdated', at: '2024-01-01T00:00:00.000Z' }] });
+  const delta = await request(since);
+  assert.deepEqual(delta.notices.map((notice) => notice.id), ['backdated']);
+  assert.deepEqual(delta.removed, ['notice-0']);
+  assert.equal(delta.reset, false);
+});
+
+test('cold kept-transcript chat requests complete records and keeps that boundary when unchanged', async () => {
+  const { sessionChatItemsWithProof } = require('../app/chat.js');
+  const row = (content) => JSON.stringify({ type: 'user', origin: { kind: 'human' }, message: { content } });
+  const complete = row('Complete record') + '\n';
+  const disk = complete + row('Valid JSON without a newline');
+  const end = Buffer.byteLength(complete);
+  const queries = [];
+  const hub = { async call(_machine, route) {
+    const query = new URL(route, 'http://127.0.0.1').searchParams;
+    queries.push(query);
+    if (query.get('known') === `g:${end}`) return { unchanged: true, gen: 'g', end };
+    if (query.get('tail') === '1') return { data: complete, gen: 'g', start: 0, end };
+    return { data: disk, gen: 'g', end: Buffer.byteLength(disk) };
+  } };
+  const thread = { id: 'cold-complete', machine: 'm' };
+  const session = { name: 'wc-cold-complete-lead', cli: 'claude', live: true };
+  const cold = await sessionChatItemsWithProof(hub, thread, session);
+  const again = await sessionChatItemsWithProof(hub, thread, session);
+  assert.equal(queries[0].get('tail'), '1');
+  assert.equal(queries[1].get('known'), `g:${end}`);
+  assert.deepEqual(cold.items.map((item) => item.text), ['Complete record']);
+  assert.strictEqual(again.items, cold.items);
 });

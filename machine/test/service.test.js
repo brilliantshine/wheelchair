@@ -4272,3 +4272,35 @@ test('service fixture close stops listener before draining held startup and rest
   assert.equal(env.instance.startingNames.size, 0);
   assert.equal(process.env.PATH.startsWith(`${env.fake.bin}:`), false, 'fake PATH should be restored after close settles');
 });
+
+test('kept transcript tail proofs read only appended bytes and reject revisions', async () => {
+  const env = await service(await temp()); try {
+    await start(env); const session = env.instance.sessions['wc-t-lead']; const source = path.join(path.dirname(env.state), 'range.jsonl');
+    const prefix = '{"value":"' + 'x'.repeat(100000) + '"}\n'; const suffix = '{"value":"é"}\n';
+    await write(source, prefix); await env.instance.copyTranscript(session, source); session.source_transcript = source;
+    const route = `/v1/sessions/${session.name}/transcript`; const get = async q => (await api(env, 'GET', route + q, undefined, hubHeader)).body;
+    const first = await get(''); assert.equal(first.start, undefined); assert.equal(first.data, prefix);
+    const proof = value => encodeURIComponent(`${value.gen}:${value.end}`);
+    let bytes = 0; const open = fs.open;
+    fs.open = async (file, ...args) => { const handle = await open(file, ...args); if (file === session.transcript_path) { const read = handle.read.bind(handle); handle.read = async (...params) => { const result = await read(...params); bytes += result.bytesRead; return result; }; } return handle; };
+    try {
+      const unchanged = await get(`?tail=1&offset=${first.end}&known=${proof(first)}`); assert.deepEqual(unchanged, { unchanged: true, gen: first.gen, end: first.end }); assert.equal(bytes, 0);
+      await fs.appendFile(source, suffix); const tail = await get(`?tail=1&offset=${first.end}&known=${proof(first)}`);
+      assert.equal(tail.start, first.end); assert.equal(tail.data, suffix); assert.equal(bytes, Buffer.byteLength(suffix)); assert.equal(tail.gen, first.gen);
+      bytes = 0; const legacy = await get(`?offset=${first.end}`); assert.equal(legacy.data, suffix); assert.equal(bytes, Buffer.byteLength(prefix + suffix));
+      await fs.truncate(session.transcript_path, 0); await fs.appendFile(session.transcript_path, '{"changed":true}\n' + prefix + suffix);
+      bytes = 0; const reset = await get(`?tail=1&offset=${tail.end}&known=${proof(tail)}`); assert.equal(reset.start, 0); assert.notEqual(reset.gen, tail.gen); assert.equal(bytes, reset.end);
+      const mismatch = await get(`?tail=1&offset=3&known=${encodeURIComponent(`${reset.gen}:1`)}`); assert.equal(mismatch.start, 0); assert.equal(mismatch.data, reset.data);
+      const unissued = await get(`?tail=1&offset=3&known=${encodeURIComponent(`${reset.gen}:3`)}`);
+      assert.equal(unissued.start, 0);
+      assert.equal(unissued.data, reset.data);
+      env.instance.transcriptProofs.clear(); const restart = await get(`?tail=1&offset=${reset.end}&known=${proof(reset)}`); assert.equal(restart.start, 0); assert.notEqual(restart.gen, reset.gen);
+      await fs.unlink(session.transcript_path); await write(session.transcript_path, prefix + suffix);
+      const recreated = await get(`?tail=1&offset=${restart.end}&known=${proof(restart)}`); assert.equal(recreated.start, 0); assert.notEqual(recreated.gen, restart.gen);
+      await fs.appendFile(session.transcript_path, '{"partial":');
+      const complete = await env.instance.readTranscript(session.transcript_path, 0, null, true);
+      assert.equal(complete.data, prefix + suffix);
+      assert.equal(complete.end, Buffer.byteLength(prefix + suffix));
+    } finally { fs.open = open; }
+  } finally { await env.close(); }
+});

@@ -1,6 +1,6 @@
 'use strict';
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 
 test.use({ viewport: { width: 390, height: 844 } });
 let ctx;
@@ -11,7 +11,7 @@ test.afterAll(async () => { await ctx?.close(); });
 
 async function thread(page, changes = {}) {
   const made = await ctx.make({ cli: 'claude' });
-  await page.route('**/api/threads/*/chat', async (route) => {
+  await page.route(isChatPoll, async (route) => {
     const { response, json: data } = await fetchUnconditionalChat(route);
     Object.assign(data.thread, changes); await fulfillChatJson(route, response, data);
   });
@@ -43,12 +43,12 @@ test('export reason, confirmation and filename', async ({ page }) => {
   expect(desktopLayout.gap).toBeLessThanOrEqual(1);
   expect(desktopLayout.belowPinned).toBe(true);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.unroute('**/api/threads/*/chat');
-  await page.route('**/api/threads/*/chat', async (route) => { const { response, json: data } = await fetchUnconditionalChat(route); data.thread.export = { ok: true }; await fulfillChatJson(route, response, data); });
+  await page.unroute(isChatPoll);
+  await page.route(isChatPoll, async (route) => { const { response, json: data } = await fetchUnconditionalChat(route); data.thread.export = { ok: true }; await fulfillChatJson(route, response, data); });
   await page.route('**/api/threads/*/export', (route) => route.fulfill({ contentType: 'application/json', headers: { 'content-disposition': 'attachment; filename="work.json"' }, body: '{}' }));
   await page.reload(); await page.locator('#head-menu-toggle').click(); await page.getByRole('button', { name: 'Export', exact: true }).click();
   await expect(page.locator('#head')).toContainText('Export and hand off?');
-  const download = page.waitForEvent('download'); const refreshed = page.waitForResponse((response) => response.url().endsWith('/chat'));
+  const download = page.waitForEvent('download'); const refreshed = page.waitForResponse((response) => isChatPoll(response.url()));
   await page.getByRole('button', { name: 'Confirm', exact: true }).click();
   expect((await download).suggestedFilename()).toBe('work.json'); await refreshed;
 });
@@ -66,8 +66,8 @@ test('banner states, undo, download and retry', async ({ page }) => {
   for (const [next, text, undo] of [['moved', 'Picked up elsewhere', false], ['own-cancelled', 'An earlier cancelled import or undo is still being taken back; try again in a few minutes', true], ['inspect-failed', 'Handed off', true]]) {
     state = next; await page.reload(); await expect(page.locator('#handoff')).toContainText(text); await expect(page.getByRole('button', { name: 'Undo hand-off' })).toHaveCount(undo ? 1 : 0);
   }
-  await page.unroute('**/api/threads/*/chat');
-  await page.route('**/api/threads/*/chat', async (route) => { const { response, json: data } = await fetchUnconditionalChat(route); Object.assign(data.thread, { handoff_op: { kind: 'undo', last_error: 'Try later.', can_cancel: true } }); await fulfillChatJson(route, response, data); });
+  await page.unroute(isChatPoll);
+  await page.route(isChatPoll, async (route) => { const { response, json: data } = await fetchUnconditionalChat(route); Object.assign(data.thread, { handoff_op: { kind: 'undo', last_error: 'Try later.', can_cancel: true } }); await fulfillChatJson(route, response, data); });
   await page.route('**/api/threads/*/retry-handoff', (route) => route.fulfill({ status: 409, json: { error: 'Retry failed.' } }));
   await page.route('**/api/threads/*/cancel-handoff', (route) => route.fulfill({ status: 409, json: { error: 'Cancel failed.' } }));
   await page.reload(); await expect(page.locator('#handoff-retry')).toContainText("The undo didn't finish."); await expect(page.locator('#handoff-retry')).toContainText('Try later.');
@@ -111,7 +111,7 @@ test('undo succeeds and refreshes the thread', async ({ page }) => {
   await page.route('**/api/threads/*/undo-handoff', (route) => { changes.handed_off = null; return route.fulfill({ json: { outcome: 'undone', id } }); });
   await page.goto(`${ctx.server.url}/app/thread?id=${id}`);
   await expect(page.locator('#handoff')).toBeVisible();
-  const refreshed = page.waitForResponse((r) => r.url().endsWith('/chat'));
+  const refreshed = page.waitForResponse((r) => isChatPoll(r.url()));
   await page.getByRole('button', { name: 'Undo hand-off' }).click(); await refreshed;
   await expect(page.locator('#handoff')).toBeHidden();
 });
@@ -125,7 +125,7 @@ for (const action of ['retry', 'cancel-advance', 'cancel-create']) {
     await page.goto(`${ctx.server.url}/app/thread?id=${id}`);
     await expect(page.locator('#handoff-retry')).toContainText('Waiting.');
     if (action === 'retry') {
-      const refreshed = page.waitForResponse((r) => r.url().endsWith('/chat'));
+      const refreshed = page.waitForResponse((r) => isChatPoll(r.url()));
       await page.getByRole('button', { name: 'Retry', exact: true }).click(); await refreshed;
       await expect(page.locator('#handoff-retry')).toBeHidden();
     } else {
@@ -134,7 +134,7 @@ for (const action of ['retry', 'cancel-advance', 'cancel-create']) {
         await page.locator('#handoff-retry').getByRole('button', { name: 'Cancel' }).click();
         await expect(page).toHaveURL(/\/app\/threads$/);
       } else {
-        const refreshed = page.waitForResponse((r) => r.url().endsWith('/chat'));
+        const refreshed = page.waitForResponse((r) => isChatPoll(r.url()));
         await page.locator('#handoff-retry').getByRole('button', { name: 'Cancel' }).click(); await refreshed;
         await expect(page.locator('#handoff-retry')).toBeHidden();
       }
@@ -153,7 +153,7 @@ test('unfinished undo shows retry without undo', async ({ page }) => {
 
 test('import cutoff keeps missing or invalid times and uses card creation time', async ({ page }) => {
   const id = await ctx.make({ cli: 'claude' }).then((made) => made.id);
-  await page.route('**/api/threads/*/chat', async (route) => {
+  await page.route(isChatPoll, async (route) => {
     const { response, json: data } = await fetchUnconditionalChat(route);
     data.thread.imported = { at: '2026-01-01T00:00:00Z', history: [] };
     data.items = [{ type: 'human', at: '2025-01-01', text: 'old item' }, { type: 'human', text: 'untimed item' }, { type: 'human', at: 'invalid', text: 'invalid item' }];
@@ -181,7 +181,7 @@ test('export refusal shows the sentence and closes confirmation', async ({ page 
 
 test('failed handoff inspection keeps the banner and frozen controls', async ({ page }) => {
   const made = await ctx.make({ cli: 'claude' });
-  await page.route('**/api/threads/*/chat', async (route) => {
+  await page.route(isChatPoll, async (route) => {
     const { response, json: data } = await fetchUnconditionalChat(route);
     data.thread.handed_off = { at: '2026-01-01T00:00:00Z', head: 'a', stage: 'idea' };
     data.thread.sessions.forEach((s) => { if (s.role === 'lead') s.live = false; });
@@ -207,7 +207,7 @@ test('retry has no Cancel when cancellation is unavailable', async ({ page }) =>
 test('an import moving the cutoff redraws the chat even while text is selected', async ({ page }) => {
   const id = await ctx.make({ cli: 'claude' }).then((made) => made.id);
   let imported = false;
-  await page.route('**/api/threads/*/chat', async (route) => {
+  await page.route(isChatPoll, async (route) => {
     const { response, json: data } = await fetchUnconditionalChat(route);
     if (imported) data.thread.imported = { at: '2026-01-01T00:00:00Z', history: [] };
     data.items = [{ type: 'human', at: '2025-01-01T00:00:00Z', text: 'old item' }, { type: 'human', at: '2027-01-01T00:00:00Z', text: 'new item' }];
@@ -230,7 +230,7 @@ test('a message sent before an import does not come back as queued after it', as
   const id = await ctx.make({ cli: 'claude' }).then((made) => made.id);
   let imported = false;
   await page.route('**/api/threads/*/messages', (route) => route.fulfill({ status: 200, json: { ok: true } }));
-  await page.route('**/api/threads/*/chat', async (route) => {
+  await page.route(isChatPoll, async (route) => {
     const { response, json: data } = await fetchUnconditionalChat(route);
     if (imported) {
       data.thread.imported = { at: '2026-01-01T00:00:00Z', history: [] };
@@ -252,7 +252,7 @@ test('an import drops pending bubbles even without a transcript, and old text do
   const id = await ctx.make({ cli: 'claude' }).then((made) => made.id);
   let stage = 0;
   await page.route('**/api/threads/*/messages', (route) => route.fulfill({ status: 200, json: { ok: true } }));
-  await page.route('**/api/threads/*/chat', async (route) => {
+  await page.route(isChatPoll, async (route) => {
     const { response, json: data } = await fetchUnconditionalChat(route);
     if (stage >= 1) data.thread.imported = { at: '2026-01-01T00:00:00Z', history: [] };
     data.items = stage >= 1 ? [{ type: 'human', at: '2025-01-01T00:00:00Z', text: 'same words' }] : [];

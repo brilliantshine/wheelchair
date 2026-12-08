@@ -196,6 +196,7 @@ trust for other hooks. Legacy Codex notify and other connectors use their existi
 | Member | Signature | When the hub calls it |
 |---|---|---|
 | `parseChat` | `parseChat(raw, thread, sessionName)` returns chat items | Rendering a session's transcript in a thread. Turns the tool's transcript text into the shared item shape; `connectors/hub-common.js` has the helpers. |
+| `createChatState`, `appendChat` | `createChatState()` returns parser state. `appendChat(state, raw, offset, thread, sessionName)` returns the same items as parsing the complete kept prefix. | Optional pair. The hub supplies complete JSONL records and their absolute byte offset after proving the kept transcript range. The adapter retains timestamp, turn and receipt state, and publishes rows that remain stable across later edits to parser state. |
 | `readReport` | `readReport(raw, payload)` returns `{ text, settled }` | Picking reviewer or verifier report text on delivery, and when the hub renders a thread. `settled: false` means the transcript has not caught up with the hook yet (Pi, when the entry named by `payload.entry_id` is absent); the delivery loop retries on its usual schedule and stops on the first settled read. |
 | `managedTurnRecovery` (optional) | boolean (`false` when omitted) | Enables hub-side managed-turn recovery enrollment for regular thread leads using this connector. |
 

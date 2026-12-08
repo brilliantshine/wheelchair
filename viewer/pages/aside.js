@@ -17,7 +17,7 @@
   function closePanel(scroll) {
     const card = scroll && waiting(); current = null; if (timer) timer.stop(); timer = null; panel.hidden = true; document.body.classList.remove('aside-open');
     files.hidden = !files.children.length; draft = null; summaryAfter = null; notice = ''; heavyBlocked = false;
-    if (card) document.getElementById('card-' + card.id)?.scrollIntoView({ block: 'center' });
+    if (card) void window.WCChatFocus?.('card', card.id);
   }
   async function refresh() {
     if (!current || !current.id) return;
@@ -28,6 +28,13 @@
     } catch (e) { notice = e.message; renderPanel(); }
   }
   function openAside(a, focusInput = false) { current = a; notice = ''; heavyBlocked = false; draft = null; summaryAfter = null; listOpen = false; panel.hidden = false; files.hidden = true; document.body.classList.add('aside-open'); renderPanel(); if (focusInput) panel.querySelector('.aside-input')?.focus(); if (timer) timer.stop(); timer = null; if (a.id) { refresh(); timer = window.wcPoller(refresh, 2000); } renderChip(); }
+  async function openLocatedAside(a) {
+    if (a.anchor?.message_id) {
+      const target = await window.WCChatFocus?.('item', a.anchor.message_id);
+      if (!target && data?._rows) return;
+    }
+    openAside(a);
+  }
   async function create(anchor, action) {
     bar.hidden = true; window.getSelection()?.removeAllRanges();
     openAside({ anchor, action, history: [], status: 'open' }, action === 'ask');
@@ -71,7 +78,7 @@
   function renderChip() {
     const head = document.getElementById('head'); head.querySelector('.aside-chip-wrap')?.remove(); const asides = data.asides || []; if (!asides.length) return;
     const wrap = el('div', 'aside-chip-wrap'); wrap.appendChild(button(asides.length + ' asides' + (asides.some(a => a.status === 'open') ? ' open' : ''), 'small aside-chip', () => { listOpen = !listOpen; renderChip(); }));
-    if (listOpen) { const list = el('div', 'aside-list'); for (const a of asides) { const label = 'Aside ' + a.number + ' · ' + (a.anchor.quote.length > 60 ? a.anchor.quote.slice(0, 57) + '…' : a.anchor.quote) + ' · ' + new Date(a.created_at).toLocaleString() + ' · ' + (a.status === 'open' ? 'Open' : a.outcome === 'changed' ? 'Changed my answer' : 'Done'); list.appendChild(button(label, 'aside-list-item', () => openAside(a))); } wrap.appendChild(list); } head.appendChild(wrap);
+    if (listOpen) { const list = el('div', 'aside-list'); for (const a of asides) { const label = 'Aside ' + a.number + ' · ' + (a.anchor.quote.length > 60 ? a.anchor.quote.slice(0, 57) + '…' : a.anchor.quote) + ' · ' + new Date(a.created_at).toLocaleString() + ' · ' + (a.status === 'open' ? 'Open' : a.outcome === 'changed' ? 'Changed my answer' : 'Done'); list.appendChild(button(label, 'aside-list-item', () => openLocatedAside(a))); } wrap.appendChild(list); } head.appendChild(wrap);
   }
   function markRange(bubble, start, end, id) {
     const walker = document.createTreeWalker(bubble, NodeFilter.SHOW_TEXT); const nodes = []; let pos = 0, n;
@@ -96,5 +103,11 @@
   for (const [label, action] of [['Ask about this', 'ask'], ['Say it simpler', 'simpler'], ['Draw it', 'draw']]) { const b = button(label, 'small', () => { if (selection) create(selection, action); }); b.addEventListener('mousedown', e => e.preventDefault()); bar.appendChild(b); }
   for (const event of ['selectionchange', 'mouseup', 'touchend']) document.addEventListener(event, selected);
   function panelChatSig(value) { if (!value) return ''; const card = (value.cards || []).find(c => ['question', 'needs', 'approval'].includes(c.kind) && !c.answered); const leads = (value.thread.sessions || []).filter(s => s.role === 'lead'); return JSON.stringify([card && [card.id, card.kind, card.question, card.title, card.answered], leads.at(-1)?.turn_ended, value.thread.archived]); }
-  window.WCAside = { update(next, rebuilt) { const panelChanged = panelChatSig(data) !== panelChatSig(next); data = next; if (data.thread.archived) bar.hidden = true; const sig = JSON.stringify([data.asides || [], !!data.thread.archived]); if (rebuilt || sig !== marksSig) { decorate(); marksSig = sig; } renderChip(); if (current) { files.hidden = true; if (panelChanged) renderPanel(); } } };
+  window.WCAside = {
+    update(next, rebuilt) { const panelChanged = panelChatSig(data) !== panelChatSig(next); data = next; if (data.thread.archived) bar.hidden = true; const sig = JSON.stringify([data.asides || [], !!data.thread.archived]); if (rebuilt || sig !== marksSig) { decorate(); marksSig = sig; } renderChip(); if (current) { files.hidden = true; if (panelChanged) renderPanel(); } },
+    openByNumber(number) {
+      const aside = (data?.asides || []).find((a) => String(a.number) === number || a.id === number);
+      if (aside) return openLocatedAside(aside);
+    },
+  };
 })();

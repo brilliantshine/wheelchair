@@ -1,5 +1,5 @@
 'use strict';
-const { textOf, unwrap, transcriptRows, itemAt, resetAt, toolDetail, resultText, foldResults, renderTurn, makeTool } = require('../hub-common');
+const { textOf, unwrap, transcriptRows, transcriptRowRecords, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, snapshotTurn, makeTool } = require('../hub-common');
 
 function hasPiEntry(raw, entryId) {
   return transcriptRows(raw).some((row) => row.id === entryId && row.type === 'message' && row.message?.role === 'assistant');
@@ -11,30 +11,43 @@ function piReport(raw, entryId) {
   return row ? textOf(row.message.content) : '';
 }
 
-function parsePi(raw, thread, sessionName) {
-  resetAt();
-  const turns = [], calls = new Map();
+function createChatState() {
+  return { turns: [], calls: new Map(), at: null, rendered: [], nextId: 0 };
+}
+
+function appendChat(state, raw, offset, thread, sessionName) {
+  resetAt(state.at);
+  const dirty = new Set();
   // The machine normally redacts its copy; also protect chat if it reads another copy.
   raw = raw.replace(/sk-or-[A-Za-z0-9_-]+/g, '[redacted key]');
-  for (const row of transcriptRows(raw)) {
+  for (const { row } of transcriptRowRecords(raw, offset)) {
     if (row.type !== 'message') continue;
     const message = row.message || {};
-    if (message.role === 'user') turns.push({ human: unwrap(textOf(message.content)), replies: [], at: itemAt(row) });
-    else if (message.role === 'toolResult') foldResults(calls, [[message.toolCallId, message.content]]);
-    else if (message.role === 'assistant' && turns.length) {
+    if (message.role === 'user') state.turns.push({ human: unwrap(textOf(message.content)), replies: [], at: itemAt(row) });
+    else if (message.role === 'toolResult') {
+      const call = state.calls.get(message.toolCallId);
+      foldResults(state.calls, [[message.toolCallId, message.content]]);
+      if (call) dirty.add(call.turnIndex);
+    } else if (message.role === 'assistant' && state.turns.length) {
+      const index = state.turns.length - 1, turn = state.turns[index];
       const text = unwrap(textOf(message.content));
-      if (text) turns.at(-1).replies.push({ type: 'assistant', text, at: itemAt(row) });
+      if (text) turn.replies.push({ type: 'assistant', text, at: itemAt(row), ...(sessionName ? { id: `${sessionName}#${state.nextId++}` } : {}) });
       for (const call of Array.isArray(message.content) ? message.content.filter((part) => part.type === 'toolCall') : []) {
         const tool = makeTool(call.name, call.arguments, itemAt(row));
-        turns.at(-1).replies.push(tool);
-        if (call.id) calls.set(call.id, { item: tool, input: call.arguments });
+        turn.replies.push(tool);
+        if (call.id) state.calls.set(call.id, { item: tool, input: call.arguments, turnIndex: index });
       }
+      dirty.add(index);
     }
   }
-  if (sessionName) { let n = 0; for (const turn of turns) for (const reply of turn.replies) if (reply.type === 'assistant') reply.id = `${sessionName}#${n++}`; }
-  return turns.flatMap((turn) => renderTurn(turn, thread));
+  state.at = currentAt();
+  for (let i = state.rendered.length; i < state.turns.length; i++) dirty.add(i);
+  for (const i of dirty) state.rendered[i] = snapshotTurn(state.turns[i], thread);
+  return state.rendered.flat();
 }
+
+function parsePi(raw, thread, sessionName) { return appendChat(createChatState(), raw, 0, thread, sessionName); }
 
 
 function readReport(raw, payload = {}) { return { text: piReport(raw, payload.entry_id), settled: !payload.entry_id || hasPiEntry(raw, payload.entry_id) }; }
-module.exports = { parseChat: parsePi, readReport };
+module.exports = { parseChat: parsePi, createChatState, appendChat, readReport };
