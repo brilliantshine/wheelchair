@@ -202,7 +202,7 @@ npm --prefix viewer test -- test/protocol-rules.test.js
 
 | T5 | Keep the wide header usable with resized sidebars (tricky) | viewer/pages/thread.css, viewer/test/app-ui.spec.js, docs/guide/ | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-8 | Sidebar resize, header menu and protocol cases | in_progress |
 | T6 | Match the approved 900px spacing (tricky) | viewer/pages/thread.css, viewer/test/app-thread-header-menu.spec.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-6 | Wide header geometry and mockup inset checks | done |
-| T7 | Defer save redraws through an action click (tricky) | viewer/pages/thread.js, viewer/test/app-chat-stability.spec.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-7 | Verification save and menu behavior browser cases | in_progress |
+| T7 | Defer save redraws through an action click (tricky) | viewer/pages/thread.js, viewer/test/app-chat-stability.spec.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-7 | Verification save and menu behavior browser cases | done |
 
 ## Log
 - 2026-12-08 — T1 acceptance found the stub/archived badge was appended after the info, and asides chip preservation changed phone redraws. The revised brief keeps the working header code and requires scoped corrections and evidence for both.
@@ -234,3 +234,7 @@ npm --prefix viewer test -- test/protocol-rules.test.js
 - 2026-12-08 — Choice: T6, thread.css: use the 900px spacing across 900–1099px.
 - 2026-12-08 — Choice: T6, app-thread-header-menu.spec.js: also assert menu inset and gaps surrounding the controls.
 - 2026-12-08 — T6 accepted (band: self): The 900px insets match both agreed mockups. Rerun passed 12 cases across Chromium and Firefox.
+- 2026-12-08 — Choice: T7, thread.js: defer the redraw while a button or link within the menu is pressed.
+- 2026-12-08 — Choice: T7, thread.js: keep the existing toggle behavior outside the menu.
+- 2026-12-08 — Choice: T7, app-chat-stability.spec.js: exercise Group alongside Verification.
+- 2026-12-08 — T7 accepted (band: self): Archive clicks survive both save paths. The regression fails on the previous candidate. My clean reruns passed 56 chat and 44 header cases across Chromium and Firefox.
