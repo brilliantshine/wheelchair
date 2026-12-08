@@ -86,6 +86,48 @@ async function mergedFixture(body) {
   } finally { process.env.PATH = prior; }
 }
 
+// Real commit graph with a merged PR head followed by two missed fix commits.
+// Only GitHub's HTTP-facing gh command is faked; Git reads the real repository.
+async function ancestryFixture(body) {
+  const dir = await makeTemp('handoff-ancestry-');
+  const prior = process.env.PATH;
+  const script = `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+const data = JSON.parse(fs.readFileSync(${JSON.stringify(path.join(dir, 'prs.json'))}, 'utf8'));
+if (args[0] === 'pr' && args[1] === 'list') console.log(JSON.stringify((data[args[args.indexOf('--repo') + 1]] || {}).list || []));
+else if (args[0] === 'api') console.log(JSON.stringify((data[args[1].split('/').slice(1, 3).join('/')] || {}).pr || {}));
+else process.exit(1);
+`;
+  await fs.writeFile(path.join(dir, 'gh'), script, { mode: 0o755 });
+  await fs.writeFile(path.join(dir, 'prs.json'), '{}');
+  process.env.PATH = dir + ':' + prior;
+  try {
+    await live(async f => {
+      const made = await makeThread(f.context); f.id = made.id;
+      const branch = `wc/${f.id}`, data = {};
+      f.repo = async (alias) => {
+        const folder = path.join(dir, alias); await fs.mkdir(folder);
+        const git = (...args) => execFileSync('git', args, { cwd: folder, encoding: 'utf8' }).trim();
+        git('init', '-q', '-b', 'main'); git('config', 'user.name', 'Fixture'); git('config', 'user.email', 'fixture@example.test');
+        git('remote', 'add', 'origin', `https://github.com/o/${alias}.git`);
+        const commit = label => { git('commit', '--allow-empty', '-qm', label); return git('rev-parse', 'HEAD'); };
+        const base = commit('base'); git('checkout', '-qb', branch);
+        const merged = commit('merged'); const first = commit('first fix'); const head = commit('second fix');
+        data[`o/${alias}`] = { list: [{ url: `https://github.com/o/${alias}/pull/1` }], pr: {
+          state: 'closed', merged: true, head: { sha: merged, ref: branch, repo: { full_name: `o/${alias}` } },
+          base: { sha: base, ref: 'main', repo: { full_name: `o/${alias}` } },
+        } };
+        await fs.writeFile(path.join(dir, 'prs.json'), JSON.stringify(data));
+        return { folder, base, merged, first, head, alias };
+      };
+      f.prs = data;
+      f.savePrs = () => fs.writeFile(path.join(dir, 'prs.json'), JSON.stringify(data));
+      await body(f, made.sessions[0].name);
+    });
+  } finally { process.env.PATH = prior; }
+}
+
 
 test('pre-Done chat-started missed merge needs a new decision', () => mergedFixture(async (f, lead, dir) => {
   await fs.writeFile(path.join(dir, 'pr.json'), JSON.stringify({ state: 'OPEN', headRefOid: OLD }));
@@ -162,16 +204,18 @@ test('historic Start building does not authorize later regular chat', () => live
   assert.equal(await count(f), 0);
 }));
 
-test('explicit build handoff survives unrelated chat and consumes only matching evidence', () => live(async f => {
-  const made = await makeThread(f.context); f.id = made.id;
-  const lead = made.sessions[0].name;
+test('explicit build handoff transfers every missed fix after unrelated chat', () => ancestryFixture(async (f, lead) => {
+  const repo = await f.repo('single');
+  const thread = structuredClone(await f.read());
+  Object.assign(thread, { project: repo.folder, worktree: repo.folder, branch: `wc/${f.id}`, default_branch: 'main' });
+  await f.hub.save(thread);
   f.context.machine.status.version = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const approval = checked(await f.post(lead, { kind: 'approval', objections: [], ready: { ok: true, missing: [] } }), 202, 'Handoff approval');
   checked(await api(f.context, `/threads/${f.id}/cards/${approval.id}/press`, { method: 'POST', body: { action: 'start-building' } }), 202, 'Handoff Start building');
   await f.end(lead);
   await until(async () => (await f.read()).sent?.some(item => item.source === 'card' && item.text.endsWith(`[card ${approval.id}] start building`)));
   const started = checked(await machinePost(f.context, '/machine/session', { calling_session: lead, action: 'start', role: 'sub-lead', cli: 'codex', attempt_id: 'handoff-build' }), 200, 'Start sub-lead');
-  const result = checked(await f.post(started.session.name, { kind: 'result', task: 'build', outcome: 'done', summary: 'Verified build', commit: NEW }), 202, 'Saved build result');
+  const result = checked(await f.post(started.session.name, { kind: 'result', task: 'build', outcome: 'done', summary: 'Verified build', commit: repo.head }), 202, 'Saved build result');
   await f.say('What is the current status?');
   await f.deliver(lead, 'What is the current status?');
   const target = await f.hub.createStub(await f.read(), { title: 'Existing', summary: 'Original', depends_on_parent: false });
@@ -183,8 +227,10 @@ test('explicit build handoff survives unrelated chat and consumes only matching 
   state.cards.push({ ...state.cards.find(c => c.id === result.id), id: 'early-build', session: 'early-sub' });
   state.cards.push({ ...state.cards.find(c => c.id === result.id), id: 'early-result', created_at: '2000-01-01T00:00:00.000Z' });
   state.cards.push({ ...state.cards.find(c => c.id === approval.id), id: 'unanswered-approval', answered: false });
+  assert.ok(state.cards.find(c => c.id === approval.id)._build_approved_at);
+  state.sent = state.sent.filter(item => !item.text.endsWith(`[card ${approval.id}] start building`));
   await f.hub.save(state);
-  const stub = { kind: 'stub', title: 'Missed merge', summary: 'Transfer verified build', depends_on_parent: true, commits: [NEW] };
+  const stub = { kind: 'stub', title: 'Missed merge', summary: 'Transfer verified build', depends_on_parent: true, commits: [repo.first, repo.head] };
   const binding = { approval: approval.id, result: result.id };
   const before = (await f.read()).cards;
   const original = (await f.hub.thread(target.id)).context;
@@ -200,8 +246,9 @@ test('explicit build handoff survives unrelated chat and consumes only matching 
     ['session before approval', { ...stub, build_handoff: { ...binding, result: 'early-build' } }],
     ['result before session', { ...stub, build_handoff: { ...binding, result: 'early-result' } }],
     ['wrong outcome', { ...stub, build_handoff: { ...binding, result: 'wrong-outcome' } }],
-    ['wrong commit', { ...stub, commits: [OLD], build_handoff: binding }],
-    ['extra commit', { ...stub, commits: [NEW, OLD], build_handoff: binding }],
+    ['omitted early fix', { ...stub, commits: [repo.head], build_handoff: binding }],
+    ['extra commit', { ...stub, commits: [repo.first, repo.head, repo.base], build_handoff: binding }],
+    ['reordered commits', { ...stub, commits: [repo.head, repo.first], build_handoff: binding }],
     ['nondependent', { ...stub, depends_on_parent: false, build_handoff: binding }],
     ['addition', { ...stub, depends_on_parent: false, commits: undefined, adds_to: target.id, build_handoff: binding }],
     ['decision', { ...stub, decision: { record: 'other', proof: 'other' }, build_handoff: binding }],
@@ -210,36 +257,49 @@ test('explicit build handoff survives unrelated chat and consumes only matching 
   assert.deepEqual((await f.read()).cards, before);
   assert.equal((await f.hub.thread(target.id)).context, original);
   assert.equal(await count(f), 1);
+  f.prs['o/single'].pr.merged = false;
+  await f.savePrs();
+  checked(await f.post(lead, { ...stub, build_handoff: binding }), 422, 'Refuse unmerged PR');
+  f.prs['o/single'].pr.merged = true;
+  f.prs['o/single'].pr.head.sha = 'f'.repeat(40);
+  await f.savePrs();
+  checked(await f.post(lead, { ...stub, build_handoff: binding }), 422, 'Refuse missing PR object');
+  f.prs['o/single'].pr.head.sha = repo.merged;
+  await f.savePrs();
   const accepted = checked(await f.post(lead, { ...stub, build_handoff: binding }), 202, 'Accept exact build handoff');
   assert.equal(accepted.build_handoff, undefined);
   const after = await f.read();
   assert.equal(after.cards.find(c => c.id === accepted.id).build_handoff, undefined);
-  assert.deepEqual((await f.hub.thread(accepted.thread_id)).commits, [NEW]);
+  assert.deepEqual((await f.hub.thread(accepted.thread_id)).commits, [repo.first, repo.head]);
   const chat = await api(f.context, `/threads/${f.id}/chat`);
   assert.equal(JSON.stringify(chat.body).includes('_build_handoffs'), false);
+  assert.equal(JSON.stringify(chat.body).includes('_build_approved_at'), false);
   checked(await f.post(lead, { ...stub, build_handoff: binding }), 422, 'Refuse handoff replay');
   checked(await f.post(lead, { kind: 'stub', title: 'Chat request', summary: 'Open a follow-up', depends_on_parent: false }), 422, 'Chat cannot borrow build');
   assert.equal(await count(f), 2);
 }));
 
-for (const subset of [false, true]) test(`multi-repo build handoff transfers exactly ${subset ? 'changed members' : 'all saved commits'}`, () => live(async f => {
-  const made = await makeThread(f.context); f.id = made.id;
-  const lead = made.sessions[0].name;
+for (const subset of [false, true]) test(`multi-repo build handoff transfers exactly ${subset ? 'changed members' : 'all saved commits'}`, () => ancestryFixture(async (f, lead) => {
+  const one = await f.repo('one'), two = await f.repo('two');
+  const initial = structuredClone(await f.read());
+  initial.branch = `wc/${f.id}`;
+  initial.multi_repo = { id: 'fixture', name: 'Fixture', primary: 'one', repos: [one, two].map(repo => ({ alias: repo.alias, path: repo.folder, worktree: repo.folder, origin_slug: `o/${repo.alias}`, default_branch: 'main' })) };
+  await f.hub.save(initial);
   f.context.machine.status.version = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const approval = checked(await f.post(lead, { kind: 'approval', objections: [], ready: { ok: true, missing: [] } }), 202, 'Multi approval');
   checked(await api(f.context, `/threads/${f.id}/cards/${approval.id}/press`, { method: 'POST', body: { action: 'start-building' } }), 202, 'Multi Start building');
   await f.end(lead);
   await until(async () => (await f.read()).sent?.some(item => item.source === 'card' && item.text.endsWith(`[card ${approval.id}] start building`)));
   const started = checked(await machinePost(f.context, '/machine/session', { calling_session: lead, action: 'start', role: 'sub-lead', cli: 'codex', attempt_id: 'multi-build' }), 200, 'Multi sub-lead');
-  const result = checked(await f.post(started.session.name, { kind: 'result', task: 'build', outcome: 'done', summary: 'Verified', commits: subset ? { one: OLD } : { one: OLD, two: NEW } }), 202, 'Multi result');
-  const state = structuredClone(await f.read());
-  state.multi_repo = { id: 'fixture', name: 'Fixture', primary: 'one', repos: [{ alias: 'one', path: '/tmp/one' }, { alias: 'two', path: '/tmp/two' }] };
-  await f.hub.save(state);
+  const result = checked(await f.post(started.session.name, { kind: 'result', task: 'build', outcome: 'done', summary: 'Verified', commits: subset ? { one: one.head } : { one: one.head, two: two.head } }), 202, 'Multi result');
   await f.say('Status?');
   await f.deliver(lead, 'Status?');
-  const stub = { kind: 'stub', title: 'Build', summary: 'Transfer', depends_on_parent: true, commits: subset ? [`one:${OLD}`] : [`two:${NEW}`, `one:${OLD}`], build_handoff: { approval: approval.id, result: result.id } };
-  checked(await f.post(lead, { ...stub, commits: subset ? [`one:${OLD}`, `two:${NEW}`] : [`one:${OLD}`] }), 422, 'Refuse mismatched multi handoff');
-  checked(await f.post(lead, { ...stub, commits: [`one:${NEW}`, `two:${OLD}`] }), 422, 'Refuse swapped multi commits');
+  const legacy = structuredClone(await f.read());
+  delete legacy.cards.find(c => c.id === approval.id)._build_approved_at;
+  await f.hub.save(legacy);
+  const stub = { kind: 'stub', title: 'Build', summary: 'Transfer', depends_on_parent: true, commits: subset ? [`one:${one.first}`, `one:${one.head}`] : [`two:${two.first}`, `two:${two.head}`, `one:${one.first}`, `one:${one.head}`], build_handoff: { approval: approval.id, result: result.id } };
+  checked(await f.post(lead, { ...stub, commits: stub.commits.slice(1) }), 422, 'Refuse partial multi handoff');
+  checked(await f.post(lead, { ...stub, commits: [...stub.commits, `one:${one.base}`] }), 422, 'Refuse extra multi commit');
   const accepted = checked(await f.post(lead, stub), 202, 'Accept exact multi handoff');
   assert.deepEqual((await f.hub.thread(accepted.thread_id)).commits, stub.commits);
   checked(await f.post(lead, stub), 422, 'Refuse multi replay');

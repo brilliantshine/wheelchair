@@ -12,19 +12,20 @@ verified-by: []
 | Spec item | Origin | Implemented at | Validated by |
 |---|---|---|---|
 | Accepted ordinary turn end, managed Codex recovery and structured Stop | Pre-existing upstream boundary | `viewer/app/sessions.js:2179`, `viewer/app/lead-input.js:553`, `3723db81a`, `b5a18f17a` and `cee63a8aa` | Existing hub and structured Stop suites |
-| Ordinary lead eligibility and existing holds | This run | `viewer/app/follow-through.js:35`, `viewer/app/follow-through.js:466` | Special lead and permission-hold fixtures |
-| Direct requests, corrections and investigation-only authority | This run | `protocol/app/lead.md:61`, `viewer/app/follow-through-consent.js:257` | Direct request, correction, consent-card fixtures and machine-composed prompt |
-| Exact-card buttons and affirmative box answers | This run | `viewer/app/follow-through-consent.js:114`, `viewer/app/follow-through-consent.js:17` | C1, revised C2, affirmative card input, referential chat and winning Leave it cases |
-| Workflow intent, current PR state and later entry evidence | This run | `viewer/app/follow-through-consent.js:168`, `viewer/app/follow-through-consent.js:257` | Changed PR state, pre-existing Done, plan entry and follow-up already created |
-| Follow-up after Done and existing workflow-owned stubs | This run | `viewer/app/cards.js:129`, `viewer/app/cards.js:153`, `viewer/app/threads.js:1026`, `viewer/app/follow-through-consent.js:249`, `protocol/app/lead.md:809` | Prior merged-PR HTTP repro, adds-to and completion refusal, exact linked child once, real Deferred evidence, legacy child, package and system fixtures |
-| Stable identity before submit, exact connector evidence and receiving-lead proof | This run | `viewer/app/sessions.js:1016`, `viewer/app/follow-through.js:169`, `connectors/agy/machine.js:355` | Antigravity exact and unmatched transcripts, Codex rollout with and without registered proof, C1 and stale lead |
-| Dispositions, attributable public replies, stops and exact waits | This run | `viewer/app/follow-through.js:220`, `viewer/app/follow-through.js:384`, `viewer/app/follow-through.js:238` | Answered, interim, failed, stopped, linked wait and stale receipt fixtures |
-| Quiet grace, user-queue priority, one attempt and bounded retry work | This run | `viewer/app/follow-through.js:298`, `viewer/app/follow-through.js:360`, `viewer/app/follow-through.js:466` | Interim, budget, priority, thread-work and quiet tests |
-| Send now and shared or ambiguous output | This run | `viewer/app/follow-through.js:120`, `viewer/app/follow-through.js:139`, `connectors/hub-common.js:206` | Public and private overlap, separate attributable recovery, and browser Send now tests |
-| Ordinary restart, first-message history and queued corrections | This run | `viewer/app/threads.js:320`, `viewer/app/follow-through.js:434`, `viewer/app/live-restart.js:299` | C3, unsettled first-message history guard, stale lead and handoff restart |
-| Existing limit continuations and export busy guard | This run | `viewer/app/follow-through.js:323`, `viewer/app/follow-through.js:501`, `viewer/app/handoff.js:183` | Both continuation visibility paths, interrupted budget and export during grace |
+| Ordinary lead eligibility and existing holds | This run | `viewer/app/follow-through.js:35`, `viewer/app/follow-through.js:467` | Special lead and permission-hold fixtures |
+| Direct requests, corrections and investigation-only authority | This run | `protocol/app/lead.md:61`, `viewer/app/follow-through-consent.js:305` | Direct request, correction, consent-card fixtures and machine-composed prompt |
+| Exact-card buttons and affirmative box answers | This run | `viewer/app/follow-through-consent.js:149`, `viewer/app/follow-through-consent.js:17` | C1, revised C2, affirmative card input, referential chat and winning Leave it cases |
+| Workflow intent, current PR state and later entry evidence | This run | `viewer/app/follow-through-consent.js:209`, `viewer/app/follow-through-consent.js:305` | Changed PR state, pre-existing Done, plan entry and follow-up already created |
+| Follow-up after Done and existing workflow-owned stubs | This run | `viewer/app/cards.js:129`, `viewer/app/cards.js:171`, `viewer/app/threads.js:1026`, `viewer/app/follow-through-consent.js:249`, `protocol/app/lead.md:809` | Prior merged-PR HTTP repro, adds-to and completion refusal, exact linked child once, real Deferred evidence, legacy child, package and system fixtures |
+| Trusted Check press and missed-merge build handoff | This run | `viewer/app/follow-through-consent.js:95`, `viewer/app/cards.js:188` | Real HTTP Check offer, action and stale effects; independent build approval with status chat and full Git commit range |
+| Stable identity before submit, exact connector evidence and receiving-lead proof | This run | `viewer/app/sessions.js:1016`, `viewer/app/follow-through.js:170`, `connectors/agy/machine.js:355` | Antigravity exact and unmatched transcripts, Codex rollout with and without registered proof, C1 and stale lead |
+| Dispositions, attributable public replies, stops and exact waits | This run | `viewer/app/follow-through.js:221`, `viewer/app/follow-through.js:385`, `viewer/app/follow-through.js:239` | Answered, interim, failed, stopped, linked wait and stale receipt fixtures |
+| Quiet grace, user-queue priority, one attempt and bounded retry work | This run | `viewer/app/follow-through.js:299`, `viewer/app/follow-through.js:361`, `viewer/app/follow-through.js:467` | Interim, budget, priority, thread-work and quiet tests |
+| Send now and shared or ambiguous output | This run | `viewer/app/follow-through.js:121`, `viewer/app/follow-through.js:140`, `connectors/hub-common.js:206` | Public and private overlap, separate attributable recovery, and browser Send now tests |
+| Ordinary restart, first-message history and queued corrections | This run | `viewer/app/threads.js:320`, `viewer/app/follow-through.js:435`, `viewer/app/live-restart.js:299` | C3, unsettled first-message history guard, stale lead and handoff restart |
+| Existing limit continuations and export busy guard | This run | `viewer/app/follow-through.js:324`, `viewer/app/follow-through.js:502`, `viewer/app/handoff.js:183` | Both continuation visibility paths, interrupted budget and export during grace |
 | Private transcript data, tool steps, thread, polling and export | This run | `viewer/app/follow-through-publication.js:106`, `viewer/app/follow-through-publication.js:97`, `viewer/app/chat-cache.js:21`, `viewer/app/polling.js:6` | All connector fixture formats, app restart projections, export and compact list |
-| Lead, card and guide contracts | This run | `protocol/app/lead.md:61`, `protocol/app/cards-lead.md:512`, `docs/guide/threads.md:134`, `docs/guide/README.md` | Protocol suite, real machine prompt fixture and 1,107 guide citations checked for bounds |
+| Lead, card and guide contracts | This run | `protocol/app/lead.md:61`, `protocol/app/cards-lead.md:513`, `docs/guide/threads.md:134`, `docs/guide/README.md` | Protocol suite, real machine prompt fixture and 1,107 guide citations checked for bounds |
 
 ## Deviations from plan
 
@@ -277,3 +278,24 @@ $ node --test --test-name-pattern='R16|missed-merge stub' viewer/test/app-follow
 ```
 
 R16's focused integration tests exercise the actual HTTP paths and a real replacement lead. Only that replacement can act on the pending exact Done approval. Reviewers have the explicit `done_row: {card, text}` contract in the composed machine role. The role preserves the approvals for package and independently authorized build handoffs.
+
+### Remediation 8
+
+Independent attempt 8 checked `c65d7bb5e`. Its 757 targeted checks passed. The verifiers found the remaining pre-Done stub and adds-to bypass, replay after migrating an old Done-row child, a blocked merged-PR Check action, related role guidance, and a saved-idea test that still expected actionable restart input. The lead confirmed the required routes and compatibility in [REMEDIATION-8.md](REMEDIATION-8.md).
+
+Regular chat now requires the linked affirmative follow-up before any eligible stub or addition, on either side of Done. The same thread can still hand off a verified build under independent saved approval. The app derives every missing non-merge commit from the verified head and exact merged PR in a local checkout and requires the dependency-first sequence per repository. Older Done-row children with the exact item in their summary count toward replay protection even if they have a descriptive title. A current Check notification can authorize the applicable in-place fix and its exact linked Done, or support a distinct consent for a follow-up after merge. The original Check stays bound through the consent path and stale effects are refused.
+
+| Check | Integrated evidence |
+|---|---|
+| R18 pre-Done, durable build authority and legacy replay | Real HTTP and real Git commit graphs, with unrelated status chat, incomplete/extra/reordered ranges, missing PR evidence and one authorized child. Includes new persisted approval timing and exact retained notifications on older data. |
+| R19 current Check | The worker's 516-test gate passed independently. HTTP fixtures cover open and merged PR, linked newer Done, per-repo head checks, newer Done at each stage and Leave it. |
+| R20 saved idea and role | The saved-idea and restart group passed 95 tests. The New thread fixture waits for the possibly delivered input, then checks its exact informational payload and no replay. The machine-composed role checks use the actual composer. |
+
+```text
+$ node --test viewer/test/app-follow-through*.test.js viewer/test/app-hub.test.js viewer/test/app-handoff-restart.test.js viewer/test/app-chat.test.js viewer/test/app-packages.test.js viewer/test/app-new-stub.test.js viewer/test/protocol-rules.test.js
+# tests 527
+# pass 527
+# fail 0
+```
+
+A remote or incomplete checkout can leave the direct build comparison unproved. The role preserves the commits and asks for a linked follow-up where applicable. Antigravity checks use controlled connector and transcript fixtures.

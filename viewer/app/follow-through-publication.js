@@ -3,13 +3,13 @@
 // What lead follow-through may publish, and what the transcript proves about one submission.
 // Private follow-through data lives only under `follow_through` (thread, cards, sessions), `follow`,
 // `follow_id` and `private` (queue and sent entries), and `follow_publication` and
-// `_done_row_presses` (thread). Recovery entries have source `follow-through`. The renderer rules are in
+// the approval ledgers. Recovery entries have source `follow-through`. The renderer rules are in
 // connectors/hub-common.js.
 const crypto = require('node:crypto');
 const connectors = require('../../connectors');
 const { FOLLOW_MARKER, FOLLOW_PROMPT, splitFollowTrailer, followHash, redactTokens, isFollowThroughTool } = require('../../connectors/hub-common');
 
-const PRIVATE_KEYS = ['_done_row_presses', '_build_handoffs', 'follow_through', 'follow_publication', 'follow', 'follow_id', '_lead_input', 'receipt_binding', 'transcript_record', '_receipt_transcript_records'];
+const PRIVATE_KEYS = ['_done_row_presses', '_build_approved_at', '_build_handoffs', 'follow_through', 'follow_publication', 'follow', 'follow_id', '_lead_input', 'receipt_binding', 'transcript_record', '_receipt_transcript_records'];
 const SHOWS = ['chat', 'replies', 'input', 'private'];
 
 function newToken() {

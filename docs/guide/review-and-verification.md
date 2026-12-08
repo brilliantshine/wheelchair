@@ -34,4 +34,4 @@ Source: `protocol/app/lead.md:866-869`, `protocol/app/lead.md:907-912`, `protoco
 
 Click **Skip** on the running Post-verification card to stop the agent trying the steps. The lead can post Done without waiting for the check. In a package, a check for reopened work keeps that part open after Resolve or Skip until the replacement Done is accepted. If you drop the reopened work, the member lead can withdraw the newer unbound check. The card keeps its **Finished** or **Skipped** label and shows the withdrawal reason. Skipping omits the check card used for auto-merge, leaving the pull request for you to merge.
 
-Source: `viewer/pages/thread.js:2959-2972`, `protocol/app/lead.md:916-924`, `viewer/app/package-completion.js:56-77`, `viewer/app/card.js:375-394`, `viewer/app/auto-merge.js:29-33`
+Source: `viewer/pages/thread.js:2959-2972`, `protocol/app/lead.md:916-924`, `viewer/app/package-completion.js:56-77`, `viewer/app/card.js:377-396`, `viewer/app/auto-merge.js:29-33`

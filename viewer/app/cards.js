@@ -184,9 +184,8 @@ function doneRowPress(thread, done, text) {
 }
 
 // A build result is the sub-lead's saved verified-build claim. Bind the exact
-// transferred commits to it, and require the approval notice to have reached
-// the lead before that lead started the sub-lead.
-function buildHandoff(thread, session, stub) {
+// missed commits to it and to the approval under which the lead started that build.
+async function buildHandoff(hub, thread, session, stub) {
   const binding = stub.build_handoff;
   const cards = thread.cards || [];
   const approval = cards.find(c => c.id === binding.approval && c.kind === 'approval'
@@ -194,30 +193,63 @@ function buildHandoff(thread, session, stub) {
   const result = cards.find(c => c.id === binding.result && c.kind === 'result' && c.task === 'build' && c.outcome === 'done');
   const builder = result && (thread.sessions || []).find(s => s.name === result.session && s.role === 'sub-lead');
   const starter = builder && (thread.sessions || []).find(s => s.name === builder.started_by && s.role === 'lead');
-  const notice = approval && starter && (thread.sent || []).find(item => item.to === starter.name && item.source === 'card'
-    && item.text?.endsWith(`[card ${approval.id}] start building`));
-  const noticeAt = Date.parse(notice?.at), startAt = Date.parse(builder?.created_at), resultAt = Date.parse(result?.created_at || result?.at);
-  if (!approval || !result || !builder || !starter || !notice || !Number.isFinite(noticeAt) || !Number.isFinite(startAt)
-    || !Number.isFinite(resultAt) || noticeAt > startAt || startAt > resultAt || cards.indexOf(approval) >= cards.indexOf(result)
+  const approvalTime = card => Date.parse(card._build_approved_at || (thread.sent || []).find(item =>
+    item.to === starter?.name && item.source === 'card' && item.text?.endsWith(`[card ${card.id}] start building`))?.at);
+  const approvedAt = approval ? approvalTime(approval) : NaN;
+  const startAt = Date.parse(builder?.created_at), resultAt = Date.parse(result?.created_at || result?.at);
+  if (!approval || !result || !builder || !starter || !Number.isFinite(approvedAt) || !Number.isFinite(startAt)
+    || !Number.isFinite(resultAt) || approvedAt > startAt || startAt > resultAt || cards.indexOf(approval) >= cards.indexOf(result)
     || currentDone(thread) || thread.imported?.stage === 'done'
     || thread.sessions.findLast(s => s.live && s.role === 'lead') !== session
     || (thread._build_handoffs || []).some(item => item.approval === approval.id || item.result === result.id)) return false;
   // Do not attach an old approval to a build started under a newer accepted one.
-  if (cards.some(c => c.kind === 'approval' && c.id !== approval.id && c.answered === true && c.answered_action === 'start-building'
-    && (thread.sent || []).some(item => item.to === starter.name && item.source === 'card'
-      && item.text?.endsWith(`[card ${c.id}] start building`) && Date.parse(item.at) > noticeAt && Date.parse(item.at) <= startAt))) return false;
+  if (cards.some(c => {
+    if (c.kind !== 'approval' || c.id === approval.id || c.answered !== true || c.answered_action !== 'start-building') return false;
+    const at = approvalTime(c);
+    return at > approvedAt && at <= startAt;
+  })) return false;
   const sha = value => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value);
-  let expected;
+  let builds;
   if (require('./multi-repo.js').isMultiRepoThread(thread)) {
     const members = new Set(thread.multi_repo.repos.map(repo => repo.alias));
     const aliases = result.commits && Object.keys(result.commits).sort();
     if (result.commit !== undefined || !aliases?.length || !aliases.every(alias => members.has(alias) && sha(result.commits[alias]))) return false;
-    expected = aliases.map(alias => `${alias}:${result.commits[alias]}`).sort();
+    builds = aliases.map(alias => ({ ...thread.multi_repo.repos.find(repo => repo.alias === alias), head: result.commits[alias] }));
   } else {
     if (result.commits !== undefined || !sha(result.commit)) return false;
-    expected = [result.commit];
+    builds = [{ path: thread.project, worktree: thread.worktree, default_branch: thread.default_branch, head: result.commit }];
   }
-  return Array.isArray(stub.commits) && JSON.stringify([...stub.commits].sort()) === JSON.stringify(expected);
+  if (!Array.isArray(stub.commits) || await require('./remote-plan.js').isRemote(hub, thread)) return false;
+  let matched = 0;
+  try {
+    for (const build of builds) {
+      if (!build.worktree || !path.isAbsolute(build.worktree) || !build.default_branch || !thread.branch) return false;
+      const cwd = await fs.realpath(build.worktree);
+      const run = async (program, args) => (await execFileAsync(program, args, { cwd, timeout: 15000, maxBuffer: 1024 * 1024, env: { ...process.env, GIT_NO_REPLACE_OBJECTS: '1' } })).stdout.trim();
+      if (await fs.realpath(await run('git', ['rev-parse', '--show-toplevel'])) !== cwd) return false;
+      if (await run('git', ['rev-parse', '--is-shallow-repository']) !== 'false') return false;
+      const origin = require('../../machine/lib/projects.js').parseGitHubRepo(await run('git', ['remote', 'get-url', 'origin']));
+      if (!origin || (build.origin_slug && origin.slug !== build.origin_slug.toLowerCase())) return false;
+      const prs = JSON.parse(await run('gh', ['pr', 'list', '--repo', origin.slug, '--head', thread.branch, '--state', 'merged', '--limit', '100', '--json', 'url']));
+      if (!Array.isArray(prs) || prs.length !== 1) return false;
+      const match = PR_URL.exec(prs[0]?.url || '');
+      if (!match || `${match[1]}/${match[2]}`.toLowerCase() !== origin.slug) return false;
+      const number = prs[0].url.match(/\/(\d+)$/)[1];
+      const pr = JSON.parse(await run('gh', ['api', `repos/${origin.slug}/pulls/${number}`]));
+      const mergedHead = pr?.head?.sha, base = pr?.base?.sha;
+      if (pr?.merged !== true || pr.state !== 'closed' || pr.head?.ref !== thread.branch || pr.base?.ref !== build.default_branch
+        || pr.head?.repo?.full_name?.toLowerCase() !== origin.slug || pr.base?.repo?.full_name?.toLowerCase() !== origin.slug
+        || !sha(mergedHead) || !sha(base)) return false;
+      await run('git', ['merge-base', mergedHead, build.head]);
+      const commits = await run('git', ['rev-list', '--reverse', '--topo-order', '--no-merges', build.head, `^${mergedHead}`, `^${base}`]);
+      const ids = commits ? commits.split('\n') : [];
+      const prefix = build.alias ? `${build.alias}:` : '';
+      const supplied = build.alias ? stub.commits.filter(id => id.startsWith(prefix)) : stub.commits;
+      if (ids.length !== supplied.length || ids.some((id, index) => !sha(id) || `${prefix}${id}` !== supplied[index])) return false;
+      matched += ids.length;
+    }
+  } catch { return false; }
+  return matched > 0 && matched === stub.commits.length;
 }
 
 async function artifactFallback(plan, name, ext) {
@@ -461,8 +493,8 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
 
     let handoff = null;
     if (checked.card.kind === 'stub' && checked.card.build_handoff) {
-      if (!require('./follow-through.js').eligible(thread, session) || !buildHandoff(thread, session, checked.card)) {
-        throw appError(422, 'that build handoff has no unused matching build evidence');
+      if (!require('./follow-through.js').eligible(thread, session) || !await buildHandoff(hub, thread, session, checked.card)) {
+        throw appError(422, 'that build handoff has no unused matching build or missed-merge evidence');
       }
       handoff = checked.card.build_handoff;
       delete checked.card.build_handoff;

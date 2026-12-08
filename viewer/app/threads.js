@@ -1067,6 +1067,7 @@ async function press(hub, id, cardId, input, by) {
     // Once building starts the idea list has done its job; it stays in the conversation.
     delete thread.pinned.idea;
   }
+  if (input.action === 'start-building') card._build_approved_at ||= new Date().toISOString();
   // An answered offer leaves the pin; it stays in the conversation.
   if (card.kind === 'offer' && thread.pinned.offer?.id === card.id) delete thread.pinned.offer;
   const notice = `${prefix}[card ${card.id}] ${suffixes[input.action]}`;
