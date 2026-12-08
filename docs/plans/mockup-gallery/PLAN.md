@@ -177,6 +177,8 @@ Agreed by Collin. The header shortcut is conditional on the presence of a publis
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | Major | Restricting recovery to approved and done exports misses a planning export that already contains agreement. | Upheld, major. An idea-confirmed export can have a planning document (`viewer/app/handoff.js:172–181`), and the committed agreement is the evidence the gallery should use. | Make recovery depend on a valid recorded agreement regardless of export stage. |
+| Intent | Minor | A lead could interpret legacy plan formats after import instead of the app parsing them. | Declined. Lead startup follows completion and can wait for a provider (`viewer/app/handoff-ops.js:148–153`, `viewer/app/sessions.js:570–581`). This would drop the reviewed behavior of browsing before startup. | Keep a bounded reader for explicit legacy agreements and use the established no-recovery path for ambiguous formats. |
 
 ## Prior Work
 
