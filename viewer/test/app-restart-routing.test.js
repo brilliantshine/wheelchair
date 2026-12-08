@@ -86,13 +86,14 @@ test('same-thread result from retained designer routes to live lead, preserves s
   const designer = saved.sessions.find((s) => s.name === 'designer-1');
   const oldLead = saved.sessions.find((s) => s.name === 'lead-1');
   const liveLead = saved.sessions.find((s) => s.name === 'lead-2');
+  const resultCard = saved.cards.find((card) => card.kind === 'result' && card.session === 'designer-1');
   assert.equal(designer.started_by, 'lead-1');
   assert.equal(designer.finished, true);
   assert.equal(designer.live, true);
   assert.deepEqual(designer.queue, [existingItem]);
   assert.equal(oldLead.queue.length, 0);
   assert.equal(liveLead.queue.length, 1);
-  assert.equal(liveLead.queue[0].text, '[wc:from designer-1] result: updated mockup v2');
+  assert.equal(liveLead.queue[0].text, `[wc:from designer-1] result [result-card ${resultCard.id}]: updated mockup v2`);
   assert.deepEqual(saved.queues['lead-2'], liveLead.queue);
   assert.deepEqual(deliveredTargets, ['lead-2']);
 });
