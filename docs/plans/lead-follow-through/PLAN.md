@@ -880,8 +880,13 @@ Intent review reported no findings.
 | R22 | tricky: Preserve same-head Check and first Done-row approval | full canonical Check evidence and genuine legacy press scope | Standard xhigh / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-34 | real HTTP cosmetic Done, stale effect, legacy replay and fresh row | done |
 | R23 | tricky: Relay exact build-result identity privately | result delivery, restart and projections | Standard xhigh / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-32 | real notification, replacement and full/compact privacy | done |
 | R24 | Align composed approvals and verify the repaired release | role, guide and integration | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | source audit, machine role and integrated gates | done |
+| R25 | tricky: Accept exact affirmative typed review answers | trusted notification and bound scope, receipt and real HTTP checks | Standard / GPT | — | affirmative, conditional, declines, wrong receipt, restart and replay | pending |
+| R26 | Use canonical Check equivalence in the browser | viewer card projection and real browser interaction | Standard / GPT | — | equivalent reorder visible and stale actual change refused | pending |
+| R27 | Reject unlinked structured proposals and align the contract | proposal gate, composed role and integration | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | altered input repro, targeted and verifier gates | in_progress |
 
 ## Log
+
+- 2026-12-07 — Attempt 10 confirmed the previous repairs. The lead approved an unlinked standalone proposal guard, canonical current Check display, and exact affirmative text-box classification for the saved review child. The three independent findings are in REMEDIATION-10.md.
 
 - 2026-12-07 — R21 accepted (band: self). The combined 567-test gate passed with exact split, replacement and proposal choices, replacement lead, known old-schema scope, ambiguous legacy refusal, replay and public scope projection.
 - 2026-12-07 — Choice: R21, exact scope: share one card binding across review and standalone proposals. Display and compare the entire child scope, keep internal approval state private, and preserve the original accepted choice while surfacing absent legacy details.
