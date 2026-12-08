@@ -336,6 +336,9 @@ function buildRestartContext(thread, by, queued = []) {
       return { ...card, data };
     }),
     pinned: thread.pinned,
+    gallery: { current: thread.gallery?.current || null, versions: (thread.gallery?.versions || []).map(({id,label,members}) => ({id,label,members})) },
+    accepted_publications: Object.keys(thread.gallery?.publications || {}),
+    unpublished_mockup_results: thread.cards.filter(card => card.kind === 'result' && card.task === 'mockups' && card.outcome === 'done' && Array.isArray(card.manifest) && !thread.gallery?.publications?.[card.id] && thread.sessions.some(s => s.name === card.session && s.role === 'designer')).map(({id,session,manifest}) => ({id,session,manifest})),
     build_result_cards: thread.cards.filter((card) => {
       const author = thread.sessions.find((session) => session.name === card.session);
       const starter = thread.sessions.find((session) => session.name === author?.started_by);

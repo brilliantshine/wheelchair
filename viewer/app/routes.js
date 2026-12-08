@@ -909,6 +909,7 @@ async function handleAccounts(hub, request, response, bits, body) {
 
 async function handleMachine(hub, request, response, bits, body, authenticated) {
   if (!authenticated) throw appError(401, 'machine secret required');
+  if (bits[1] === 'gallery' && request.method === 'POST') return send(response, 200, await hub.gallery(body));
   if (bits[1] === 'cards' && request.method === 'POST') {
     const result = await hub.acceptCard(body);
     return send(response, result[cards.REPLAY] ? 200 : 202, result);
