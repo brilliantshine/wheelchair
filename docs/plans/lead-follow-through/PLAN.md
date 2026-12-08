@@ -870,9 +870,12 @@ Intent review reported no findings.
 | R13 | Update release scope, card contract and guide for Confirm chat changes | IDEA, PLAN, protocol and guide, integrated verification | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | rendered role, guide references, Spec and full verification | done |
 
 | R14 | tricky: Apply exact-card approval to ordinary after-Done follow-ups | stub persistence and completion evidence, dedicated fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-23 | HTTP after-Done refusal and approved paths, Deferred/package compatibility | done |
-| R15 | Align after-Done guidance and final verification | lead/card protocol, guide, composition and verification | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | rendered role, guide references, Spec and full verification | in_progress |
+| R15 | Align after-Done guidance and final verification | lead/card protocol, guide, composition and verification | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | rendered role, guide references and Spec validation | done |
 
 ## Log
+
+- 2026-12-07 — R15 accepted. The machine-composed Step 9 asks for the exact accepted action after the PR state check. The integration remapped the active guide citations and passed the focused after-Done paths, including a schema-valid adds-to attempt, legacy Deferred data and package compatibility.
+- 2026-12-07 — R14 amendment independently passed 433 tests. The reconciliation retains the integrated guard's saved branch and row checks, the worker's package fixture and amended report, and the strengthened real HTTP child-count and adds-to assertions.
 
 - 2026-12-07 — R14 accepted (band: self). Re-ran the 431-test worker gate. The HTTP fixture exercises the prior merged-PR thread, refuses an unapproved stub or addition and accepts exactly one linked child.
 - 2026-12-07 — Choice: R14, Deferred authority: use the most recent locked nonempty two-part list before the current Done and bind the handoff to the canonical plan, branch and row text. The integration recognizes existing canonical children from older completions and uses the release's ordinary-lead eligibility rule.
