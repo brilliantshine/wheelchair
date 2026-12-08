@@ -854,10 +854,12 @@ Intent review reported no findings.
 
 | R8 | Bind consent by reply shape and require decision-specific plan entry evidence | consent and workflow detection, dedicated fixtures | Standard xhigh / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-19 | consent, hub and protocol regression suites | done |
 | R9 | Keep enrolled private refill activity private while the receipt is pending | step visibility and publication fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-18 | publication, quota, Agents, polling, Stop and durable delivery tests | done |
-| R10 | tricky: Enforce consent on the exact card | viewer consent, resolve, receipt metadata and related fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-20 | expanded C2, card/hub/protocol tests | in_progress |
+| R10 | tricky: Enforce consent on the exact card | viewer consent, resolve, receipt metadata and related fixtures | Standard xhigh / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-21 | expanded C2, card/hub/protocol tests | in_progress |
 | R11 | Update the approved consent and public guidance | lead and card protocol, guide, plan and integration verification | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | rendered lead role, guide references, Spec and full verification | in_progress |
 
 ## Log
+
+- 2026-12-07 — R10 retry on GPT Standard xhigh. The first candidate still had one obsolete assertion after its two gate attempts, and the expanded ordinary restart check was incomplete. The retry preserves the valid card-only changes and completes the consent reachability and exact guidance checks.
 
 - 2026-12-07 — Collin chose Approve on the card on `c131a234-581a-48bc-9afc-d2ab5ab86730`. F45 replaces regular-chat approval. Attempt 4 passed the previous exact cases and found a new targetless bypass and wrong-card association with multiple open offers.
 
