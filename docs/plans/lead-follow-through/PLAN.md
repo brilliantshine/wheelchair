@@ -871,10 +871,16 @@ Intent review reported no findings.
 
 | R14 | tricky: Apply exact-card approval to ordinary after-Done follow-ups | stub persistence and completion evidence, dedicated fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-23 | HTTP after-Done refusal and approved paths, Deferred/package compatibility | done |
 | R15 | Align after-Done guidance and final verification | lead/card protocol, guide, composition and verification | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | rendered role, guide references and Spec validation | done |
-| R16 | tricky: Preserve existing approved after-Done handoffs and exact completion evidence | cold slug, Done row, completion evidence and HTTP tests | Standard / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-24 | follow-through, hub, restart, package and protocol fixture gates | in_progress |
-| R17 | Align the role and guide with changed after-Done actions | role, card contract, guide and validation | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | machine-composed role, guide references and targeted checks | in_progress |
+| R16 | tricky: Preserve existing approved after-Done handoffs and exact completion evidence | cold slug, Done row, completion evidence and HTTP tests | Standard / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-24 | follow-through, hub, restart, package and protocol fixture gates | done |
+| R17 | Align the role and guide with changed after-Done actions | role, card contract, guide and validation | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | machine-composed role, guide references and targeted checks | done |
 
 ## Log
+
+- 2026-12-07 — R16 accepted (band: self). The 436-test worker gate passed independently. The integrated HTTP tests cover older visible Done rows, one child across replacement, legacy replay, unlinked plan completion, cold and cached Deferred and the actions for a missed merge.
+- 2026-12-07 — Choice: R16, exact input: add private optional `done_row: {card, text}` to identify an accepted press. Use the saved card and row as authority, with one use per pair. Legacy code without the field works only for a uniquely identifiable saved press and an exact matching title. Identical row text in the same card uses the same approval.
+- 2026-12-07 — Choice: R16, compatibility: check discoverable Deferred plans without persisting the cold slug; use the existing exact legacy Done answer if its matching child has yet to be created. The private row state stays outside public views and compact State reads.
+- 2026-12-07 — Choice: R16, validation: isolate real HTTP, fake PR state, and a real temporary checkout for committed-plan discovery. The integration replaced the lead while a row press remained pending and checked stale lead, successful replacement and replay. Missed-merge tests preserved the selected commit.
+- 2026-12-07 — R17 accepted. The current composed lead/card contract covers missed merge, design changes, late overlap, exact Done-row handoffs and plan completion. The guide describes the existing button and new follow-up approval, and affected Source references were remapped.
 
 - 2026-12-07 — Attempt 7 passed the ordinary after-Done F46 repro and Spec tests. Independent checks found blocked Done-row and cold-slug Deferred paths, unlinked approval evidence, and role instructions that disagreed with the approved action. The lead confirmed the compatibility and documentation repairs in REMEDIATION-7.md.
 

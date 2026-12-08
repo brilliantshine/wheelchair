@@ -2,8 +2,8 @@
 
 // What lead follow-through may publish, and what the transcript proves about one submission.
 // Private follow-through data lives only under `follow_through` (thread, cards, sessions), `follow`,
-// `follow_id` and `private` (queue and sent entries) and `follow_publication` (thread). Recovery entries have
-// source `follow-through`. The renderer rules are in
+// `follow_id` and `private` (queue and sent entries), and `follow_publication` and
+// `_done_row_presses` (thread). Recovery entries have source `follow-through`. The renderer rules are in
 // connectors/hub-common.js.
 const crypto = require('node:crypto');
 const connectors = require('../../connectors');

@@ -772,7 +772,7 @@ test('R14 package coordinator retains its ordinary stub path', () => run([], asy
   assert.ok(child.thread_id);
 }));
 
-test('R16 Done row presses bind one child to the current card and exact row over HTTP', () => live(async f => {
+test('R16 Done row presses bind one child to the exact card and row across replacement', () => live(async f => {
   const made = await makeThread(f.context); f.id = made.id;
   const lead = made.sessions[0].name;
   const thread = structuredClone(await f.read());
@@ -807,6 +807,24 @@ test('R16 Done row presses bind one child to the current card and exact row over
   assert.equal((await f.post(lead, oldStub)).status, 202);
   assert.equal((await f.post(lead, oldStub)).status, 422);
   assert.equal((await f.hub.state.allThreads()).filter(t => t.parent === f.id).length, 3);
+  const migrated = structuredClone(await f.read());
+  migrated._done_row_presses = migrated._done_row_presses.filter(p => p.text !== 'First');
+  await f.hub.save(migrated);
+  assert.equal((await f.post(lead, oldStub)).status, 422);
+
+  assert.equal((await press('Later')).status, 202);
+  const pending = { ...stub, title: 'Later', summary: 'Follow up Later', done_row: { card: 'done-row', text: 'Later' } };
+  f.context.machine.sessions.get(lead).running = false;
+  await f.hub.init();
+  try {
+    await f.hub.pollDead();
+    const replacement = await api(f.context, `/threads/${f.id}/restart`, { method: 'POST', body: {} });
+    assert.ok(replacement.body.name, JSON.stringify(replacement.body));
+    assert.equal((await f.post(lead, pending)).status, 409);
+    assert.equal((await f.post(replacement.body.name, pending)).status, 202);
+    assert.equal((await f.post(replacement.body.name, pending)).status, 422);
+    assert.equal((await f.hub.state.allThreads()).filter(t => t.parent === f.id).length, 4);
+  } finally { await f.hub.close(); }
 }));
 
 test('R16 unlinked approval cannot settle a regular chat plan over HTTP', () => live(async f => {

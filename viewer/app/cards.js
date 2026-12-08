@@ -146,19 +146,19 @@ function ownsDeferredStub(thread, done, stub, deferred, slug) {
       && card.depends_on_parent && !card.adds_to && card.summary?.startsWith(prefix));
 }
 
-function visibleDone(thread, id) {
-  return (thread.cards || []).find(card => card.id === id && card.kind === 'done' && !card.retracted_at && !card.replaced);
+function visibleDone(card) {
+  return card.kind === 'done' && !card.retracted_at && !card.replaced;
 }
 
-function doneRowPress(thread, row) {
-  const done = visibleDone(thread, row.card);
-  if (!done || ![...(done.can_do || []), ...(done.left_as_is || [])].includes(row.text)) return null;
-  const saved = (thread._done_row_presses || []).find(item => item.card === row.card && item.text === row.text);
+function doneRowPress(thread, done, text) {
+  if (!done || (!done.can_do?.includes(text) && !done.left_as_is?.includes(text))) return null;
+  const saved = thread._done_row_presses?.find(item => item.card === done.id && item.text === text);
   if (saved) return saved.used ? null : saved;
-  if (done.answered_action === 'start-thread' && done.answered_value === row.text && !done.answered_by) {
-    return { card: row.card, text: row.text, legacy: true };
-  }
-  return null;
+  if (!done.answered || done.answered_action !== 'start-thread' || done.answered_value !== text || done.answered_by) return null;
+  const doneIndex = thread.cards.indexOf(done);
+  const existing = thread.cards.slice(doneIndex + 1).some(card =>
+    card.kind === 'stub' && card.thread_id && !card.adds_to && card.title === text && card.summary?.includes(text));
+  return existing ? null : { card: done.id, text, legacy: true };
 }
 
 async function artifactFallback(plan, name, ext) {
@@ -401,37 +401,37 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
     }
 
     if (checked.card.kind === 'stub' && !linkWorkflow && require('./follow-through.js').eligible(thread, session)) {
-      let row = checked.card.done_row;
+      const stub = checked.card;
+      const row = stub.done_row;
+      let press = null;
       // Legacy queued requests contain no binding. Infer only an unambiguous saved press
       // whose row exactly matches the title, never an approval from the stub text alone.
-      if (!row && !checked.card.adds_to) {
-        const candidates = (thread.cards || []).filter(card => visibleDone(thread, card.id))
-          .flatMap(card => [...new Set([...(card.can_do || []), ...(card.left_as_is || [])])]
-            .filter(text => text === checked.card.title && checked.card.summary.includes(text))
-            .map(text => ({ card: card.id, text })))
-          .filter(candidate => doneRowPress(thread, candidate));
-        if (candidates.length === 1) row = candidates[0];
-      }
       if (row) {
-        const press = doneRowPress(thread, row);
-        if (!press || checked.card.adds_to || !checked.card.summary.includes(row.text)) {
+        const done = thread.cards.find(card => card.id === row.card && visibleDone(card));
+        press = doneRowPress(thread, done, row.text);
+        if (!press || stub.adds_to || !stub.summary.includes(row.text)) {
           throw appError(422, 'that done row has no unused matching press');
+        }
+      } else if (!stub.adds_to && stub.summary.includes(stub.title)) {
+        const candidates = thread.cards.filter(visibleDone)
+          .map(card => doneRowPress(thread, card, stub.title)).filter(Boolean);
+        if (candidates.length === 1) press = candidates[0];
+      }
+      if (press) {
+        if (thread.sessions.findLast(item => item.live && item.role === 'lead') !== session) {
+          throw appError(409, 'the current lead must carry out the done row press');
         }
         if (press.legacy) {
           delete press.legacy;
           (thread._done_row_presses ||= []).push(press);
         }
         press.used = true;
-        linkWorkflow = () => {};
-      } else if (checked.card.done_row) {
-        throw appError(422, 'that done row has no unused matching press');
-      }
-      delete checked.card.done_row;
-      if (!linkWorkflow) {
+        delete stub.done_row;
+      } else {
         const done = currentDone(thread);
-        const deferred = deferredForStub(thread, done, checked.card);
+        const deferred = deferredForStub(thread, done, stub);
         const slug = deferred && (thread.slug || await require('./views.js').discoverSlug(thread, hub).catch(() => null));
-        if ((done || thread.imported?.stage === 'done') && !ownsDeferredStub(thread, done, checked.card, deferred, slug)) {
+        if ((done || thread.imported?.stage === 'done') && !ownsDeferredStub(thread, done, stub, deferred, slug)) {
           throw appError(422, 'a follow-up needs the linked affirmative decision for this request');
         }
       }

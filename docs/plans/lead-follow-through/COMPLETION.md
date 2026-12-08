@@ -13,10 +13,10 @@ verified-by: []
 |---|---|---|---|
 | Accepted ordinary turn end, managed Codex recovery and structured Stop | Pre-existing upstream boundary | `viewer/app/sessions.js:2179`, `viewer/app/lead-input.js:553`, `3723db81a`, `b5a18f17a` and `cee63a8aa` | Existing hub and structured Stop suites |
 | Ordinary lead eligibility and existing holds | This run | `viewer/app/follow-through.js:35`, `viewer/app/follow-through.js:466` | Special lead and permission-hold fixtures |
-| Direct requests, corrections and investigation-only authority | This run | `protocol/app/lead.md:61`, `viewer/app/follow-through-consent.js:253` | Direct request, correction, consent-card fixtures and machine-composed prompt |
+| Direct requests, corrections and investigation-only authority | This run | `protocol/app/lead.md:61`, `viewer/app/follow-through-consent.js:257` | Direct request, correction, consent-card fixtures and machine-composed prompt |
 | Exact-card buttons and affirmative box answers | This run | `viewer/app/follow-through-consent.js:114`, `viewer/app/follow-through-consent.js:17` | C1, revised C2, affirmative card input, referential chat and winning Leave it cases |
-| Workflow intent, current PR state and later entry evidence | This run | `viewer/app/follow-through-consent.js:168`, `viewer/app/follow-through-consent.js:253` | Changed PR state, pre-existing Done, plan entry and follow-up already created |
-| Follow-up after Done and existing workflow-owned stubs | This run | `viewer/app/cards.js:129`, `viewer/app/cards.js:386`, `viewer/app/follow-through-consent.js:249`, `protocol/app/lead.md:809` | Prior merged-PR HTTP repro, adds-to and completion refusal, exact linked child once, real Deferred evidence, legacy child, package and system fixtures |
+| Workflow intent, current PR state and later entry evidence | This run | `viewer/app/follow-through-consent.js:168`, `viewer/app/follow-through-consent.js:257` | Changed PR state, pre-existing Done, plan entry and follow-up already created |
+| Follow-up after Done and existing workflow-owned stubs | This run | `viewer/app/cards.js:129`, `viewer/app/cards.js:153`, `viewer/app/threads.js:1026`, `viewer/app/follow-through-consent.js:249`, `protocol/app/lead.md:809` | Prior merged-PR HTTP repro, adds-to and completion refusal, exact linked child once, real Deferred evidence, legacy child, package and system fixtures |
 | Stable identity before submit, exact connector evidence and receiving-lead proof | This run | `viewer/app/sessions.js:1016`, `viewer/app/follow-through.js:169`, `connectors/agy/machine.js:355` | Antigravity exact and unmatched transcripts, Codex rollout with and without registered proof, C1 and stale lead |
 | Dispositions, attributable public replies, stops and exact waits | This run | `viewer/app/follow-through.js:220`, `viewer/app/follow-through.js:384`, `viewer/app/follow-through.js:238` | Answered, interim, failed, stopped, linked wait and stale receipt fixtures |
 | Quiet grace, user-queue priority, one attempt and bounded retry work | This run | `viewer/app/follow-through.js:298`, `viewer/app/follow-through.js:360`, `viewer/app/follow-through.js:466` | Interim, budget, priority, thread-work and quiet tests |
@@ -24,7 +24,7 @@ verified-by: []
 | Ordinary restart, first-message history and queued corrections | This run | `viewer/app/threads.js:320`, `viewer/app/follow-through.js:434`, `viewer/app/live-restart.js:299` | C3, unsettled first-message history guard, stale lead and handoff restart |
 | Existing limit continuations and export busy guard | This run | `viewer/app/follow-through.js:323`, `viewer/app/follow-through.js:501`, `viewer/app/handoff.js:183` | Both continuation visibility paths, interrupted budget and export during grace |
 | Private transcript data, tool steps, thread, polling and export | This run | `viewer/app/follow-through-publication.js:106`, `viewer/app/follow-through-publication.js:97`, `viewer/app/chat-cache.js:21`, `viewer/app/polling.js:6` | All connector fixture formats, app restart projections, export and compact list |
-| Lead, card and guide contracts | This run | `protocol/app/lead.md:61`, `protocol/app/cards-lead.md:503`, `docs/guide/threads.md:134`, `docs/guide/README.md` | Protocol suite, real machine prompt fixture and 1,107 guide citations checked for bounds |
+| Lead, card and guide contracts | This run | `protocol/app/lead.md:61`, `protocol/app/cards-lead.md:512`, `docs/guide/threads.md:134`, `docs/guide/README.md` | Protocol suite, real machine prompt fixture and 1,107 guide citations checked for bounds |
 
 ## Deviations from plan
 
@@ -258,3 +258,22 @@ $ node --test --test-name-pattern=R14 viewer/test/app-follow-through-consent.tes
 ```
 
 The 431-test integrated run included the actual merged-PR HTTP path, refusal before effects, a valid adds-to input, a decision-linked child and read-only completion evidence. The focused integration run also passed the package coordinator fixture. The machine-composed lead role directs the lead to check PR state and wait for the matching accepted action before a fix, follow-up or stub addition. The picker selected the full suites for the starter.
+
+### Remediation 7
+
+Both verifiers confirmed the original ordinary after-Done chat bypass was fixed on `28e55393413961355c6790f7b62d8302c9ea91f1`. They found existing Done-row and cold-slug Deferred handoffs could be blocked, and an unlinked plan approval still settled a chat request. The lead confirmed compatibility and aligned follow-up guidance in [REMEDIATION-7.md](REMEDIATION-7.md).
+
+The exact saved Done-row press now authorizes one child for its item, including when a lead is replaced. An older visible Done card remains usable. The new binding and consumption state stay private. Legacy matching requires a genuine saved choice and an exact unambiguous item; an older matching child counts as already carried out. Cold-slug Deferred still checks the locked list and reads the plan name without mutating the cache. A chat-started design change, late overlap or fix that missed the merge needs a linked follow-up approval. The approved missed-merge follow-up carries the original fix commits.
+
+```text
+$ node --test viewer/test/app-follow-through*.test.js viewer/test/app-hub.test.js viewer/test/app-handoff-restart.test.js viewer/test/app-packages.test.js viewer/test/protocol-rules.test.js
+# tests 436
+# pass 436
+# fail 0
+$ node --test --test-name-pattern='R16|missed-merge stub' viewer/test/app-follow-through-consent.test.js viewer/test/app-follow-through-r16-missed.test.js
+# tests 4
+# pass 4
+# fail 0
+```
+
+R16's focused integration tests exercise the actual HTTP paths and a real replacement lead. Only that replacement can act on the pending exact Done approval. Reviewers have the explicit `done_row: {card, text}` contract in the composed machine role. The role preserves the approvals for package and independently authorized build handoffs.
