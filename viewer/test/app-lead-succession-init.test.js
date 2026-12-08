@@ -416,3 +416,74 @@ test('(13) Freeze retires an unregistered gated launch and prevents its delayed 
   await until(() => f.refusedLateStart);
   assert.deepEqual(f.submits, []);
 });
+
+test('gated lead cannot post messages or start helpers until initialization opens', async t => {
+  const f = await fixture(t);
+  const card = { thread_id: threadId, session: successor, kind: 'message', to: successor, text: 'hello' };
+  const start = { calling_session: successor, action: 'start', role: 'reviewer', attempt_id: 'gate-test', brief: 'Review' };
+  await assert.rejects(f.hub.acceptCard(card), e => e.status === 409 && /initialization is still gated/.test(e.message));
+  await assert.rejects(sessions.sessionRequest(f.hub, start), e => e.status === 409 && /initialization is still gated/.test(e.message));
+  await f.change((thread, lead) => { lead.init_gate.state = 'open'; });
+  await f.hub.acceptCard(card);
+  const started = await sessions.sessionRequest(f.hub, start);
+  assert.equal(started.session.role, 'reviewer');
+});
+
+const credentialCard = {
+  kind: 'private_secret', delivery_id: '5a9a879f-de63-41d3-8e0b-49fee72ca6bb',
+  tool_id: 'fixture', revision: '5d656876-ed17-4e54-a7b1-d709c1995b1b', why: 'Read the fixture',
+};
+
+for (const recovery of [false, true]) test(`gated ${recovery ? 'recovery ' : ''}lead refuses card side effects and stop while reads remain available`, async t => {
+  const f = await fixture(t);
+  let name = successor;
+  if (recovery) {
+    await f.complete(successor, { interrupted: true });
+    await f.click(notice(await f.saved()));
+    const op = await f.waitLaunch(); await f.ready(op); name = op.name;
+    const saved = await f.saved();
+    const [agent] = require('../app/agents.js').buildAgents([saved]);
+    assert.equal(agent.succession.find(position => position.session.name === name).session.has_brief, true);
+    const url = new URL(`http://localhost/wheelchair/api/sessions/${name}/brief`);
+    const request = Object.assign(Readable.from([]), { method: 'GET', url: url.pathname, headers: {} });
+    let body;
+    const response = { setHeader() {}, writeHead(status) { this.status = status; }, end(data) { body = JSON.parse(data); } };
+    await handle(f.hub, request, response, url);
+    assert.equal(response.status, 200); assert.match(body.brief, /^\[wc:init\]/);
+  }
+  let admitted = 0, ci = 0, checked = 0;
+  t.mock.method(require('../app/private-secrets.js'), 'acceptCard', async () => { admitted++; });
+  t.mock.method(require('../app/settings.js'), 'recordProjectCiSeen', async () => { ci++; });
+  t.mock.method(require('../app/pr-gate.js'), 'checkPr', async () => { checked++; return { ok: false, has_checks: true }; });
+  const cards = [credentialCard, {
+    kind: 'done', title: 'Done', can_do: ['Use it'], left_as_is: [],
+    pr_url: 'https://github.com/a/b/pull/1', head: 'a'.repeat(40),
+  }];
+  const results = await Promise.allSettled(cards.map(card => f.hub.acceptCard({ thread_id: threadId, session: name, ...card })));
+  assert.deepEqual(results.map(result => ({
+    status: result.reason?.status,
+    message: result.reason?.message,
+  })), cards.map(() => ({
+    status: 409,
+    message: 'Lead initialization is still gated: finish the context-only turn first.',
+  })));
+  assert.equal(admitted, 0); assert.equal(checked, 0); assert.equal(ci, 0);
+  const saved = await f.saved(); assert.equal(Object.keys(saved.private_secret_admissions || {}).length, 0);
+  await assert.rejects(sessions.sessionRequest(f.hub, { calling_session: name, action: 'stop', name: original }), e => e.status === 409 && /initialization is still gated/.test(e.message));
+  for (const action of ['list', 'leads', 'history']) assert.ok(await sessions.sessionRequest(f.hub, { calling_session: name, action }));
+});
+
+test('credential admission checks the gate again after the hub pre-check', async t => {
+  const f = await fixture(t, { gate: 'open' });
+  await f.change((thread, lead) => { thread.local_run_id = lead.local_run_id = 'run'; });
+  const secrets = require('../app/private-secrets.js');
+  const accept = secrets.acceptCard;
+  t.mock.method(secrets, 'acceptCard', async (hub, payload) => {
+    await f.change((thread, lead) => { lead.init_gate.state = 'pending'; });
+    return accept(hub, payload);
+  });
+  await assert.rejects(f.hub.acceptCard({
+    ...credentialCard, thread_id: threadId, session: successor,
+  }), e => e.status === 409 && /initialization is still gated/.test(e.message));
+  assert.deepEqual((await f.saved()).private_secret_admissions || {}, {});
+});

@@ -53,7 +53,7 @@ async function create(hub, thread, input) {
   if (!input || typeof input.message_id !== 'string' || !Number.isInteger(input.start) || !Number.isInteger(input.end) || input.start < 0 || input.start >= input.end || typeof input.quote !== 'string' || !input.quote.trim() || !['ask', 'simpler', 'draw'].includes(input.action)) throw appError(400, 'invalid aside');
   const chat = await require('./chat.js').chat(hub, thread.id);
   if (!chat.items.some((item) => item.type === 'assistant' && item.id === input.message_id)) throw appError(400, 'message not found');
-  const lead = [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live);
+  const lead = require('./lead-recipient.js').currentLiveLead(thread);
   const provider = lead?.provider || providerOf(lead?.cli);
   const manifest = connectors.byProvider(provider);
   if (PROVIDERS[provider]?.asideFork === false) throw appError(400, `Side conversations aren't available on ${PROVIDERS[provider].label} sessions yet`);

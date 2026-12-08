@@ -2287,6 +2287,7 @@ async function sessionRequest(hub, payload) {
   const thread = await hub.threadBySession(payload.calling_session);
   if (thread.project_lead) throw appError(403, "a project lead can't do that");
   const caller = session(thread, payload.calling_session);
+  if (['start', 'stop'].includes(payload.action) && require('./succession.js').gateClosed(caller)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
   if (payload.action === 'history') {
     if (caller.role !== 'lead' || (payload.thread && payload.thread !== thread.id)) throw appError(403, 'history is for the thread lead');
     return require('./history.js').threadHistory(hub, thread, { before: payload.before, limit: payload.limit });
@@ -2297,7 +2298,7 @@ async function sessionRequest(hub, payload) {
   }
   if (payload.action === 'list') {
     const problems = projectToolProblems(thread.project_tools && thread.project_tools.state, thread.sessions).map((line) => line.text);
-    const leadEntry = [...thread.sessions].reverse().find((item) => item.role === 'lead');
+    const leadEntry = require('./lead-recipient.js').currentLiveLead(thread) || [...thread.sessions].reverse().find((item) => item.role === 'lead' && !item.succession_candidate && !item.succession_failed);
     const listed = thread.sessions.map((item) => (item === leadEntry ? { ...publicSession(item), project_tools: { problems } } : publicSession(item)));
     const config = await settingsStore.load(hub);
     const mode = settingsStore.projectPrCiWaitFor(config, thread.project);

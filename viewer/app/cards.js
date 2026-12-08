@@ -149,6 +149,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
     if (payload.delivery_id && (thread.delivered_ids.includes(payload.delivery_id) || thread.cards.some((card) => card.id === payload.delivery_id))) {
       return { replay: { ok: true, duplicate: true, id: payload.delivery_id } };
     }
+    if (payload.kind !== 'lesson' && require('./succession.js').gateClosed(session)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
     const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, ...input } = payload;
     if (payload.kind === 'lesson' && typeof input.for === 'string' && !['lead', 'sub-lead', 'worker', 'mapper'].includes(session.role)) {
       throw appError(422, `a ${session.role} may not save lessons for ${input.for}s`);
@@ -477,7 +478,7 @@ async function applySudoState(hub, thread, requestId, status) {
     if (status[key] !== undefined && status[key] !== null) card[key] = status[key];
   }
   const leads = thread.sessions.filter((item) => item.role === 'lead');
-  const lead = currentLiveLead(thread) || leads.find((item) => item.name === card.session && !item.succession_candidate) || [...leads].reverse().find((item) => !item.succession_candidate);
+  const lead = currentLiveLead(thread) || leads.find((item) => item.name === card.session && !item.succession_candidate && !item.succession_failed) || [...leads].reverse().find((item) => !item.succession_candidate && !item.succession_failed);
   if (!lead) {
     await hub.save(thread);
     return true;
@@ -561,7 +562,7 @@ async function applyCommandState(hub, thread, cardId, status) {
     if (typeof status.reason === 'string') card.reason = terminalSafe(status.reason);
   }
   const leads = thread.sessions.filter((item) => item.role === 'lead');
-  const lead = currentLiveLead(thread) || leads.find((item) => item.name === card.session && !item.succession_candidate) || [...leads].reverse().find((item) => !item.succession_candidate);
+  const lead = currentLiveLead(thread) || leads.find((item) => item.name === card.session && !item.succession_candidate && !item.succession_failed) || [...leads].reverse().find((item) => !item.succession_candidate && !item.succession_failed);
   if (lead && !thread.archived) {
     const line = { ran: `ran: exit ${card.exit_code}\n${card.output || ''}`, declined: 'declined', failed: `run failed: ${card.reason || 'no reason given'}${card.output ? `\n${card.output}` : ''}`, expired: 'expired', cancelled: `cancelled${card.output ? `\n${card.output}` : ''}` }[card.state];
     await hub.enqueue(thread, lead.name, `[card ${card.id}] ${line}`, 'card');
