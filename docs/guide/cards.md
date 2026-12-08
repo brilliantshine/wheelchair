@@ -36,7 +36,7 @@ Source: `viewer/pages/nav.js:164`, `protocol/app/cards-lead.md:102`, `protocol/a
 
 These cards ask you to decide whether to run a root command, allow a lead to talk to a lead in another project, or allow a thread to push its fix to someone else's pull request, a proposed change for review. 
 
-Source: `protocol/app/cards-lead.md:330`, `protocol/app/cards-lead.md:414`, `protocol/app/cards-lead.md:435`
+Source: `protocol/app/cards-lead.md:331`, `protocol/app/cards-lead.md:415`, `protocol/app/cards-lead.md:436`
 
 ### What does choice for you mean on the progress line?
 

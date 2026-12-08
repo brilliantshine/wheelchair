@@ -54,4 +54,4 @@ If an in-place fix misses the merge, the lead saves the fix's commits and offers
 With several repositories, the lead checks which affected pull requests are open, merged
 or closed. See [stubs](stubs.md).
 
-Source: `protocol/app/lead.md:811-819`, `protocol/app/lead.md:823-830`, `protocol/app/lead.md:1098-1106`
+Source: `protocol/app/lead.md:811-819`, `protocol/app/lead.md:823-830`, `protocol/app/lead.md:1098-1111`

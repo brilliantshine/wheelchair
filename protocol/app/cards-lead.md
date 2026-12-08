@@ -311,6 +311,7 @@ New work that belongs in its own thread.
 | `duplicate` | boolean | no | Marks a duplicate note; allowed only with `adds_to` |
 | `decision` | `{record, proof}` | no | The recorded action this card carries out (see `disposition`). Not stored on the card or shown |
 | `done_row` | `{card, text}` | no | The accepted **Start a thread about it** press for this exact Done card id and row. Authorizes one child, excludes `adds_to` and `decision`, and stays private |
+| `build_handoff` | `{approval, result}` | no | Accepted Start building card id and matching sub-lead build result card id. Authorizes a single dependent missed-merge child with the full matching verified commit set. Excludes `adds_to`, `decision` and `done_row`. Kept private |
 
 For a follow-up requested in ordinary chat at any stage, wait for the affirmative
 outcome on the exact consent card. Post a matching accepted `working`

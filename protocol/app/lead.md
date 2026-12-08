@@ -1099,8 +1099,13 @@ Never post `verify/clean` in `skip` mode: leave progress at `build` until `done`
    commits. If ordinary chat started the fix, offer **Open a follow-up** on a consent
    card for the missed work, because this changes the action from fixing in place to
    creating a thread. Wait for its exact affirmative choice and accepted `working`
-   disposition, then link that decision to the `stub`. An independently approved build
-   or package handoff uses the approval for its own workflow. In either case, use
+   disposition, then link that decision to the `stub`. For an independently approved
+   pre-Done build, link the accepted Start building card and corresponding sub-lead
+   build result with `build_handoff: {approval, result}`. The app checks the complete
+   non-merge commit set against the merged PR and verified build. Package handoffs
+   use their own workflow approval. When the app lacks the evidence for a build
+   handoff, keep every fix commit available, explain what is missing, and offer
+   **Open a follow-up** for the work where applicable. Use
    `depends_on_parent: true`, the fix's own commits (excluding merge commits), and a
    summary explaining the missed merge. Reuse a stub that already carries those commits.
    The accepted stub ends the wait. If a prior accepted `done` exists, retract the newer `progress`
