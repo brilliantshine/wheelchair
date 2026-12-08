@@ -165,3 +165,21 @@ Screenshots, posted beside the mockups: `/tmp/wc-1000/e049e309223d/mg/shots-r1/g
 (desktop mockup) and `/tmp/wc-1000/e049e309223d/mg/shots-r1/gallery-phone.png` (phone mockup).
 At 390 px, Comment on a spot wraps to a second line so every control keeps its 44 px target.
 
+### Remediation 2 (verification attempt 2 → 3)
+
+Verifier `wc-790005cdb228-verifier-2` (claude-opus-5-5) at `8f06a9200` confirmed both attempt-1 gaps
+were fixed. It found one new gap (`REMEDIATION-2.md`): the closed Version history control showed as plain
+text, where the phone mockup has a bordered button with a ▾ caret. Task R2-1 (light, gpt-6-luna,
+`ced411861`) styled the summary like the app's buttons and added CSS carets (▾ closed, ▴ open)
+(`viewer/pages/thread.css:904-909`). The text and accessible name are unchanged, and the 44 px
+minimum still comes from `thread.css:900`.
+
+```
+$ npm --prefix viewer run test:browser -- app-mockups.spec.js        (after merge)
+  52 passed (34.5s)
+```
+
+Break check: removing the `::after` rules fails "closed version history looks like a button with a
+caret". Screenshot: `/tmp/wc-1000/0b7a45a5d0fe/wc-scratch-47eRtw/version-history-closed.png` (phone
+mockup).
+
