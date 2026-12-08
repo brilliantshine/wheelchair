@@ -312,7 +312,7 @@ test('succession positions preserve handoffs, restart attribution and compact pr
     worker('old-child', { started_by: 'one' }), worker('restart-child', { started_by: 'two' }), worker('new-child', { started_by: 'three' }),
   ];
   const edges = [
-    { from: 'one', to: 'two', from_account: { name: 'Original A' }, to_account: { name: 'Original B' }, at: '2026-01-01T14:12:00Z' },
+    { from: 'one', to: 'two', from_account: { name: 'Work A' }, to_account: { name: 'Original B' }, at: '2026-01-01T14:12:00Z' },
     { from: 'restart', to: 'three', from_account: { name: 'Original C' }, to_account: { name: 'Original D' }, at: '2026-01-01T15:08:00Z' },
   ];
   const record = { id: 't', title: 'Feature', sessions, active_lead: 'three', lead_succession: edges };
@@ -321,8 +321,10 @@ test('succession positions preserve handoffs, restart attribution and compact pr
   assert.deepEqual(result.succession.map(p => p.session.name), ['one', 'restart', 'three']);
   assert.deepEqual(result.succession.map(p => p.session.state), ['superseded', 'superseded', 'waiting']);
   assert.equal(result.succession[0].superseded_at, edges[0].at);
-  assert.deepEqual(result.succession[1].edge_from_previous, { from_account_name: 'Original A', to_account_name: 'Original B', at: edges[0].at });
+  assert.deepEqual(result.succession[1].edge_from_previous, { from_account_name: 'Work A', to_account_name: 'Original B', at: edges[0].at });
   assert.equal(result.succession[2].edge_from_previous.from_account_name, 'Original C');
+  assert.equal(result.succession[0].account_name, 'Work A');
+  assert.equal(result.succession[0].session.account_name, 'Renamed A');
   assert.equal(result.succession[2].account_name, 'Switched account');
   assert.equal(result.succession[0].session.children[0].name, 'old-child');
   assert.equal(result.succession[1].session.children[0].name, 'restart-child');
@@ -330,6 +332,12 @@ test('succession positions preserve handoffs, restart attribution and compact pr
   assert.equal(result.counts.superseded, 2);
   const compact = require('../app/polling.js').projectThread(record);
   assert.deepEqual(buildAgents([compact], {}, accounts)[0].succession, result.succession);
+  for (const source of [record, compact]) {
+    const removed = buildAgents([source], {}, accounts.filter(a => a.id !== 'a'))[0];
+    assert.equal(removed.succession[0].account_name, 'Work A');
+    assert.equal(removed.succession[0].session.account_name, 'a removed account');
+    assert.equal(removed.succession[2].account_name, 'Switched account');
+  }
   const fallback = tree([lead({ name: 'live', created_at: '1' }), lead({ name: 'dead', created_at: '2', live: false })]);
   // Without handoff edges the root stays today's rule: the newest lead, live or not.
   assert.equal(fallback.session.name, 'dead');

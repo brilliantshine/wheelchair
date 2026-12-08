@@ -662,3 +662,6 @@ html[data-theme-mode="light"] .activity-trail { stroke-opacity: .75; }
  .agents-succession-children:not(:empty)::before { content: ''; display: block; height: 10px; margin-left: 12px; width: calc(75% - 12px); border-top: 1px solid var(--line-2); border-right: 1px solid var(--line-2); }
 }
 @media (min-width: 900px) { .agents-layout:has(.agents-succession) { grid-template-columns: 270px minmax(0, 1fr) 360px; } }
+
+.agents-side .lead-badge { color: var(--dim); background: var(--panel-2); border-radius: 8px; padding: 2px 6px; font-size: 10px; letter-spacing: normal; text-transform: none; }
+.agents-side .lead-badge.current { color: var(--green, #53ba88); border: 1px solid currentColor; }
