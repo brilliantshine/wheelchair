@@ -278,7 +278,7 @@
     let lead = leads.find(l => l.thread_id === requested);
     if (requested && !lead) { lead = live[0]; u.searchParams.delete('agent'); u.searchParams.delete('internal'); if (lead) u.searchParams.set('lead', lead.thread_id); else u.searchParams.delete('lead'); history.replaceState(null, '', u); requested = lead?.thread_id; }
     if (!lead && !requested) lead = live[0];
-    const allNodes = lead ? (lead.succession?.length ? lead.succession.flatMap(p => nodes(p.session)) : nodes(lead.session)) : [];
+    const allNodes = lead ? (lead.succession?.length > 1 ? lead.succession.flatMap(p => nodes(p.session)) : nodes(lead.session)) : [];
     const selectedKey = u.searchParams.get('internal'), selectedInternal = lead && selectedKey ? allNodes.find(n => isInternal(n) && n.key === selectedKey) : null;
     const selected = lead && !selectedInternal && allNodes.find(n => !isInternal(n) && n.name === u.searchParams.get('agent'));
     if (selectedPackageItem && (!lead || lead.thread_id !== selectedPackageItem.leadId || !Array.isArray(lead.package_items) || selected || selectedInternal)) selectedPackageItem = null;
@@ -317,7 +317,7 @@
     const firstSeen = node => Date.parse(node.created_at || node.started_at) || 0;
     const byCreated = (a, b) => firstSeen(a) - firstSeen(b);
     const internalParents = new Map();
-    for (const parent of nodes(lead.session)) {
+    for (const parent of allNodes) {
       for (const child of parent.children || []) if (isInternal(child)) internalParents.set(child, parent);
     }
     // Keep internal siblings with their original parent, even under a stack of finished sessions.
