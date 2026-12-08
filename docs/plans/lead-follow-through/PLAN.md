@@ -869,7 +869,7 @@ Intent review reported no findings.
 | R12 | tricky: Require exact card confirmation before an ordinary workflow action | ordinary lead authority gates, trusted instructions and C2 fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-22 | workflow, hub, transport, restart and consent suites | done |
 | R13 | Update release scope, card contract and guide for Confirm chat changes | IDEA, PLAN, protocol and guide, integrated verification | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | rendered role, guide references, Spec and full verification | done |
 
-| R14 | tricky: Apply exact-card approval to ordinary after-Done follow-ups | stub persistence and completion evidence, dedicated fixtures | — | — | HTTP after-Done refusal and approved paths, Deferred/package compatibility | pending |
+| R14 | tricky: Apply exact-card approval to ordinary after-Done follow-ups | stub persistence and completion evidence, dedicated fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-23 | HTTP after-Done refusal and approved paths, Deferred/package compatibility | in_progress |
 | R15 | Align after-Done guidance and final verification | lead/card protocol, guide, composition and verification | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | rendered role, guide references, Spec and full verification | in_progress |
 
 ## Log
