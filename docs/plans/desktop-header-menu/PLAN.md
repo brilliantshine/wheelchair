@@ -195,7 +195,7 @@ npm --prefix viewer test -- test/protocol-rules.test.js
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 
-| T1 | Implement the wide header and shared menu (tricky) | viewer/pages/thread.js, thread.css, aside.js | Standard | — | Syntax, existing phone cases, five scoped mockup probes | pending |
+| T1 | Implement the wide header and shared menu (tricky) | viewer/pages/thread.js, thread.css, aside.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker | Syntax, existing phone cases, five scoped mockup probes | in_progress |
 | T2 | Cover wide header behavior and Check Once Built row 1 (tricky) | viewer/test/app-thread-header-menu.spec.js | Standard | — | Header menu spec in Chromium and Firefox | pending |
 | T3 | Update existing browser specs for controls in the wide menu (tricky) | Affected viewer/test specs other than app-thread-header-menu.spec.js | Standard | — | Other browser specs in §7, plus any affected specs found | pending |
 | T4 | Update guide instructions and shifted source citations (tricky) | docs/guide/ | Standard | — | Protocol rules test and scripted source citation remap | pending |
