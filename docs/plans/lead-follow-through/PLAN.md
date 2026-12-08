@@ -871,8 +871,12 @@ Intent review reported no findings.
 
 | R14 | tricky: Apply exact-card approval to ordinary after-Done follow-ups | stub persistence and completion evidence, dedicated fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-23 | HTTP after-Done refusal and approved paths, Deferred/package compatibility | done |
 | R15 | Align after-Done guidance and final verification | lead/card protocol, guide, composition and verification | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | rendered role, guide references and Spec validation | done |
+| R16 | tricky: Preserve existing approved after-Done handoffs and exact completion evidence | cold slug, Done row, completion evidence and HTTP tests | Standard / GPT | — | follow-through, hub, restart, package and protocol fixture gates | pending |
+| R17 | Align the role and guide with changed after-Done actions | role, card contract, guide and validation | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | machine-composed role, guide references and targeted checks | in_progress |
 
 ## Log
+
+- 2026-12-07 — Attempt 7 passed the ordinary after-Done F46 repro and Spec tests. Independent checks found blocked Done-row and cold-slug Deferred paths, unlinked approval evidence, and role instructions that disagreed with the approved action. The lead confirmed the compatibility and documentation repairs in REMEDIATION-7.md.
 
 - 2026-12-07 — R15 accepted. The machine-composed Step 9 asks for the exact accepted action after the PR state check. The integration remapped the active guide citations and passed the focused after-Done paths, including a schema-valid adds-to attempt, legacy Deferred data and package compatibility.
 - 2026-12-07 — R14 amendment independently passed 433 tests. The reconciliation retains the integrated guard's saved branch and row checks, the worker's package fixture and amended report, and the strengthened real HTTP child-count and adds-to assertions.
