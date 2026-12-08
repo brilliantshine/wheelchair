@@ -9,7 +9,7 @@ const execFileAsync = require('node:util').promisify(execFile);
 const { appError } = require('./state.js');
 const { special } = require('./assistant.js');
 const { resolvable, retractable, truncateTitle, validate } = require('./card.js');
-const { DESIGNER_FEEDBACK_MARKER, resolveLeadRecipient, isEligibleDesignerFeedback } = require('./lead-recipient.js');
+const { DESIGNER_FEEDBACK_MARKER, resolveLeadRecipient, isEligibleDesignerFeedback, currentLiveLead } = require('./lead-recipient.js');
 
 const REPLAY = Symbol('replay');
 const ASSISTANT_REFUSED_CARDS = new Set(['title', 'artifact', 'diagram', 'offer', 'idea', 'deferred', 'approval', 'progress', 'done', 'package_done', 'check', 'stub', 'sudo', 'command', 'reach', 'private_secret']);
@@ -410,7 +410,9 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
         ...(target.role === 'designer' ? { [DESIGNER_FEEDBACK_MARKER]: isEligibleDesignerFeedback(thread, session, target) } : {}),
       };
       target.queue.push(message);
-      if (target.started_by === session.name && target.quiet_card) require('./quiet.js').reset(thread, target);
+      const starter = thread.sessions.find(item => item.name === target.started_by);
+      const inheritedLead = starter?.role === 'lead' && session.name === currentLiveLead(thread)?.name;
+      if ((target.started_by === session.name || inheritedLead) && target.quiet_card) require('./quiet.js').reset(thread, target);
       thread.queues[target.name] = target.queue;
       targetName = target.name;
     }
