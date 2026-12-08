@@ -221,7 +221,10 @@ class Hub {
   machine(name) { return this.state.machine(name); }
   threadPath(id) { return this.state.threadPath(id); }
   async thread(id) { const thread = await this.state.thread(id); if (!thread.provider && thread.cli && thread.sessions?.length) { thread.provider = require('./providers.js').providerOf(thread.cli); await this.state.save(thread); } return thread; }
-  save(thread, options) { return this.state.save(thread, options); }
+  save(thread, options) {
+    require('./succession.js').syncRecoveryNotice(thread);
+    return this.state.save(thread, options);
+  }
   updateThread(id, operation, options) { return this.state.updateThread(id, operation, options); }
   // State's queue makes a single write atomic. This separate lock covers the read, remote
   // call, mutation and save that make up one thread operation; nested save() calls remain safe.
@@ -453,7 +456,7 @@ class Hub {
   }
   async restartLead(id, by) {
     await require('./live-restart.js').reconcileThread(this, id);
-    return require('./succession.js').withRestartAdmission(this, id, async () => {
+    return require('./succession.js').withRestartAdmission(this, id, async ({ preparationCancelled } = {}) => {
       const projectLead = require('./project-lead.js');
       const leadInput = require('./lead-input.js');
       const before = await this.thread(id);
@@ -468,7 +471,7 @@ class Hub {
       this._restartPreserved ||= new Map();
       if (preserved.length) this._restartPreserved.set(id, preserved);
       try {
-        const lead = await threads.restartLead(this, id, by);
+        const lead = await threads.restartLead(this, id, by, { preparationCancelled });
         if (preserved.length) {
           const fresh = await this.thread(id);
           const newLead = (fresh.sessions || []).find((s) => s.name === lead?.name);
@@ -554,7 +557,17 @@ class Hub {
   undoHandoff(id) { return require('./handoff-ops.js').undo(this, id); }
   cancelHandoff(id) { return require('./handoff-ops.js').cancel(this, id); }
   importHandoff(bytes, machine, project) { return require('./handoff-import.js').importHandoff(this, bytes, machine, project); }
-  exportThread(id) { return handoff.exportThread(this, id); }
+  async exportThread(id) {
+    const result = await handoff.exportThread(this, id);
+    const succession = require('./succession.js');
+    const thread = await this.threadSnapshot(id);
+    if (succession.needsGatedReconcile(this, thread)) {
+      const retirement = succession.reconcileGated(this, id);
+      // A package member's export must return even while its coordinator is locked.
+      if (!thread.package_of) await retirement;
+    }
+    return result;
+  }
   async handoffBanner(id) {
     for (;;) {
       const snapshot = await this.withThread(id, async () => {

@@ -1368,7 +1368,8 @@ async function handleSessions(hub, request, response, bits, body) {
         ...(body.interrupt && typeof body.interrupt === 'object' ? { interrupt: body.interrupt } : {}),
       };
       const targetSession = (current.sessions || []).find((s) => s.name === bits[1]);
-      if (require('./succession.js').gateClosed(targetSession)) {
+      if (require('./succession.js').gateClosed(targetSession)
+          || (targetSession?.restart_hold && require('./succession.js').gatedPending(current))) {
         return { status: 409, body: { error: 'Lead initialization is still gated.' } };
       }
       let pendingLegacyPrompt = false;

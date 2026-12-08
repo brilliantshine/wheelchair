@@ -276,6 +276,7 @@ function publicQueues(queues) {
 
 function publicSession(session) {
   const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _legacy_untracked_prompt_card, _permission_stop_requested, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, limit_observed_at, brief_ref, brief_title, applied_structured_submit_ids, structured_model_reassessment, managed_turn_retry_generation, ...value } = session;
+  if (value.init_gate) value.init_gate = { state: value.init_gate.state };
   if (value.queue) value.queue = value.queue.filter(entry => !['consultation', 'initialize'].includes(entry.source)).map(publicQueueEntry);
   if (sign_in_request?.active) value.waiting_for_sign_in = true;
   return value;
@@ -1198,7 +1199,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
 
 async function deliverInitialization(hub, thread, target) {
   const gate = target.init_gate;
-  if (gate?.state !== 'pending' || gate.stop_decision || thread.archived || thread._archive_input_hold
+  if (gate?.state !== 'pending' || !gate.deadline_at || gate.stop_decision || thread.archived || thread._archive_input_hold
       || require('./handoff.js').frozen(hub, thread)) return;
   const failure = Date.parse(gate.deadline_at) <= Date.now() ? 'initialization deadline expired'
     : target.permission_open ? 'initialization needs permission'
@@ -1209,7 +1210,8 @@ async function deliverInitialization(hub, thread, target) {
     return;
   }
   const op = thread._succession;
-  if (!target.live || !target.ready || (op?.candidate === target.name && op.state === 'promoted' && !op.activated_at)) return;
+  if (!target.live || !target.ready || (op?.candidate === target.name && op.state === 'promoted' && !op.activated_at)
+      || (thread._gated_restart?.name === target.name && !gate.activated_at)) return;
   const entry = target.queue.find(item => item.id === gate.submit_id && item.source === 'initialize');
   if (!entry || (entry._lead_input && !['buffered', 'no_effect', 'possible_dispatch'].includes(entry._lead_input.state))) return;
   if (leadInput.isPermanentNoEffect(entry._lead_input)) return;
@@ -1266,7 +1268,8 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   await filterDeliveryHead(hub, thread, target);
   const next = target.queue[0];
   if (checkSuccession) {
-    const queueDeliverable = next?.source !== 'consultation' && canDeliver(hub, thread, target, false, ignoreLimit);
+    const queueDeliverable = next?.source !== 'consultation' && !(target.init_gate && next?.restart_context)
+      && canDeliver(hub, thread, target, false, ignoreLimit);
     const reserved = await succession.tryReserve(hub, thread, target, { queueDeliverable, coordinated });
     if (reserved === 'coordinate') {
       setImmediate(() => hub.withCoordinatedThread(thread.id, async () => {
@@ -1808,7 +1811,8 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     return { ok: true, duplicate: true };
   }
   const target = session(thread, payload.session);
-  if (await succession.candidateEvent(hub, thread, target, payload)) return { ok: true };
+  if (await succession.candidateEvent(hub, thread, target, payload)
+      || await succession.gatedEvent(hub, thread, target, payload)) return { ok: true };
   const endedRestartIdentity = require('./live-restart.js').isEndedRestartIdentity(thread, target.name);
   if ((target.live || target.restart_hold) && !endedRestartIdentity) target.launch_confirmed = true;
   if (payload.type === 'internal_agent') {
@@ -2409,6 +2413,9 @@ async function confirmOriginalStopped(hub, thread, target) {
 // The caller holds the thread lock. Authorization is checked by sessionRequest; export
 // stops its own sessions through the same lifecycle without needing a session caller.
 async function stopManagedSession(hub, thread, target) {
+  if (succession.gateClosed(target) && target.restart_attempt && require('./handoff.js').frozen(hub, thread)) {
+    return { pending: true }; // The gated lifecycle owns exact retirement on Freeze.
+  }
   const wasLive = target.live === true;
   const inheritedPermissionHold = leadInput.hasInheritedPermissionHold(thread, target);
   let result;
@@ -2485,12 +2492,12 @@ async function cancelPostVerifySessions(hub, threadId, cardId) {
 
 function needsQueueRetry(thread) {
   if (!thread || !Array.isArray(thread.sessions)) return false;
-  if (succession.needsReconcile(thread)) return true;
+  if (succession.needsReconcile(thread) || succession.needsGatedReconcile(null, thread)) return true;
   if (thread.archived) return false;
   if (thread._deferred_completions?.length) return true;
   return thread.sessions.some((target) => {
     if (!target) return false;
-    if (target.init_gate?.state === 'pending') return true;
+    if (target.init_gate?.state === 'pending' || (target.name === thread.active_lead && target.init_gate?.state === 'recovering' && !target.init_gate.notice_id)) return true;
     if (target.role === 'lead' && (
       leadInput.hasUnresolvedSessionReceipt(thread, target) || leadInput.hasUnsettledCompletionHold(thread, target)
       || target.deferred_switch || (!target.live && leadInput.hasInheritedPermissionHold(thread, target))
@@ -2574,7 +2581,7 @@ async function pollDead(hub) {
     }
     const early = liveNames(listed);
     const missing = (thread, live) => thread.sessions.filter((item) => (
-      item.live && item.status !== 'waiting' && !item.restart_hold && !item.succession_candidate && !item.superseded_at && !live.has(item.name)
+      item.live && item.status !== 'waiting' && !item.restart_hold && !item.succession_candidate && !item.superseded_at && !succession.ownsStartup(thread, item) && !live.has(item.name)
     ));
     for (const listedThread of threads) {
       if (recovering(listedThread.id)) continue;
@@ -2583,7 +2590,7 @@ async function pollDead(hub) {
         if (!thread || thread.archived) return;
         let changed = false;
         for (const target of thread.sessions) {
-          if (target.succession_candidate) continue;
+          if (target.succession_candidate || succession.ownsStartup(thread, target)) continue;
           const remote = listed.find((item) => item.name === target.name);
           if (target.live && early.has(target.name) && !target.launch_confirmed) { target.launch_confirmed = true; changed = true; }
           for (const key of ['cli_session_id', 'codex_thread_id', 'agy_conversation_id']) if (remote?.[key] && remote[key] !== target[key]) { target[key] = remote[key]; changed = true; }
@@ -2626,7 +2633,7 @@ async function pollDead(hub) {
           delete target.managed_turn_guard;
           quiet.reset(thread, target, true);
           changed = true;
-          if (!promotedExit || !succession.recordPromotedExit(hub, thread, target)) await notifyEnded(hub, thread, target);
+          if (!promotedExit || !await succession.recordPromotedExit(hub, thread, target)) await notifyEnded(hub, thread, target);
         }
         if (changed) await hub.save(thread);
         // Detached from this sweep: the start may be slow and runs under its own lock turn.
@@ -2666,6 +2673,7 @@ async function retryWaiting(hub) {
     await start.catch(() => {});
   }
   await Promise.all(threads.map(async snapshot => {
+    if (succession.needsGatedReconcile(hub, snapshot)) await succession.reconcileGated(hub, snapshot.id);
     if (succession.needsReconcile(snapshot)) {
       await succession.reconcile(hub, snapshot.id, snapshot._succession.attempt_id);
       return;
@@ -2746,7 +2754,7 @@ function migrateSettledEndedLeadQueues(hub, thread) {
     else delete thread.queues[s.name];
 
     liveLead.queue ||= [];
-    const hasRestartContext = liveLead.queue[0]?.restart_context === true || liveLead.queue[0]?.source === 'context';
+    const hasRestartContext = liveLead.queue[0]?.restart_context === true || ['context', 'initialize'].includes(liveLead.queue[0]?.source);
     const insertAt = hasRestartContext ? 1 : 0;
     liveLead.queue.splice(insertAt, 0, ...filtered);
     thread.queues[liveLead.name] = liveLead.queue;
@@ -2844,12 +2852,14 @@ async function reconcileStartup(hub) {
   for (const listed of threads) {
     if (listed.archived) continue;
     if (succession.needsReconcile(listed)) await succession.reconcile(hub, listed.id, listed._succession.attempt_id);
+    if (succession.needsGatedReconcile(hub, listed)) await succession.reconcileGated(hub, listed.id);
     await hub.withThread(listed.id, async () => {
       const thread = await hub.thread(listed.id);
       if (thread.archived) return;
       await reconcileLeadThread(hub, thread);
       const lead = currentLiveLead(thread);
       if (lead?.init_gate?.state === 'pending') await deliverInitialization(hub, thread, lead);
+      if (lead?.init_gate?.state === 'recovering' && !lead.init_gate.notice_id) await hub.save(thread);
     }).catch(() => {});
   }
 }
@@ -2864,10 +2874,13 @@ async function retryQueues(hub) {
     try {
       const snapshot = await readSnapshotForWork(hub, id);
       if (snapshot && succession.needsReconcile(snapshot)) await succession.reconcile(hub, id, snapshot._succession.attempt_id);
+      if (snapshot && succession.needsGatedReconcile(hub, snapshot)) await succession.reconcileGated(hub, id);
       await hub.withCoordinatedThread(id, async () => {
         const thread = await readThreadForWork(hub, id);
         if (!thread || thread.archived) return;
         await reconcileLeadThread(hub, thread);
+        const lead = thread.sessions.find(target => target.name === thread.active_lead);
+        if (lead?.init_gate?.state === 'recovering' && !lead.init_gate.notice_id) await hub.save(thread);
         for (const target of thread.sessions) {
           if (target.init_gate?.state === 'pending') await deliverInitialization(hub, thread, target);
           if (target.restart_hold || succession.blocksDelivery(thread, target)) continue;

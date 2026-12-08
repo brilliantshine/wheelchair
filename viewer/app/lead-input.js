@@ -14,6 +14,7 @@ const ENTER_ONLY_FLAG = 'retry';
 const PRIVATE_THREAD_FIELDS = new Set([
   '_deferred_completions',
   '_archive_input_hold',
+  '_gated_restart',
   '_receipt_transcript_records',
 ]);
 const PRIVATE_SESSION_FIELDS = new Set([
@@ -148,6 +149,16 @@ function hasUnsettledCompletionHold(thread, session) {
   return Boolean(session.active_turns && Object.keys(session.active_turns).length > 0);
 }
 
+// Once the exact gated pane is terminally retired, its context-only input
+// cannot produce work. Ordinary receipts and their completion holds stay pinned.
+function retireInitialization(thread, lead) {
+  const id = lead.init_gate.submit_id;
+  lead.queue = sessionQueue(thread, lead).filter(entry => entry.source !== 'initialize' || entry.id !== id);
+  (thread.queues ||= {})[lead.name] = lead.queue;
+  clearCompletionHold(lead, { submitId: id, turnId: lead.init_gate.turn_id });
+  if (lead.active_submit_id === id) delete lead.active_submit_id;
+}
+
 function hasUnresolvedDelivery(thread) {
   if (!thread) return false;
   if (thread._archive_input_hold) return true;
@@ -250,7 +261,7 @@ function canSendBrowserKey(thread, sessionName, keyInfo = {}) {
   }
   const target = (thread?.sessions || []).find((s) => s.name === sessionName);
   if (!target) return { ok: true };
-  if (target.init_gate && target.init_gate.state !== 'open') {
+  if (require('./succession.js').gateClosed(target) || (target.restart_hold && require('./succession.js').gatedPending(thread))) {
     return { ok: false, status: 409, error: 'Lead initialization is still gated.' };
   }
   if (target.succession_candidate || target.superseded_at || target.succession_failed) {
@@ -1503,6 +1514,7 @@ module.exports = {
   hasUnresolvedEnrolledReceipt,
   hasUnsettledCompletionHold,
   retireStoppedLegacyHold,
+  retireInitialization,
   hasUnresolvedDelivery,
   hasUnresolvedOtherLead,
   hasBufferedDraft,

@@ -49,7 +49,8 @@ function publicOutcome(op) {
 }
 
 function latestOutcome(thread) {
-  return publicOutcome(thread?._live_restart || thread?._live_restart_history?.at(-1) || null);
+  return publicOutcome((isPending(thread) && thread._live_restart) || thread?._gated_restart?.request
+    || thread?._live_restart || thread?._live_restart_history?.at(-1) || null);
 }
 
 function publicHistory(thread) {
@@ -58,12 +59,17 @@ function publicHistory(thread) {
 
 function findAttempt(thread, attemptId) {
   if (!attemptId) return null;
+  if (thread?._gated_restart?.request?.attempt_id === attemptId) return thread._gated_restart.request;
   if (thread?._live_restart?.attempt_id === attemptId) return thread._live_restart;
   return (thread?._live_restart_history || []).find((item) => item.attempt_id === attemptId) || null;
 }
 
 function heldQueueTarget(thread) {
-  if (!isPending(thread)) return null;
+  if (!isPending(thread)) {
+    const gated = thread?._gated_restart;
+    return require('./succession.js').gatedPending(thread) && !gated.cancel_for
+      ? thread.sessions.find(session => session.name === (gated.name || gated.from)) || null : null;
+  }
   const op = thread._live_restart;
   if (op.replacement_name) {
     const replacement = (thread.sessions || []).find((s) => s.name === op.replacement_name);
@@ -73,7 +79,7 @@ function heldQueueTarget(thread) {
 }
 
 async function canAcceptHeldInput(hub, thread) {
-  if (!isPending(thread) || thread.archived || special(thread)) return false;
+  if ((!isPending(thread) && !require('./succession.js').gatedPending(thread)) || thread.archived || special(thread)) return false;
   if (require('./handoff.js').frozen(hub, thread)) return false;
   if (!heldQueueTarget(thread)) return false;
   if (!thread.assistant && hub) {
@@ -94,6 +100,8 @@ function isSendNowBlocked(thread, lead) {
   );
   return Boolean(
     isPending(thread)
+    || require('./succession.js').gateClosed(lead)
+    || require('./succession.js').gatedPending(thread)
     || lead?.restart_hold
     || lead?.retain_queue
     || Number.isInteger(lead?.awaiting_turn_end_seq)
@@ -122,7 +130,7 @@ function isEligibleLead(thread, lead, { hub } = {}) {
   if (frozen) return false;
   if (!hasLaunchEvidence(lead)) return false;
   if (!thread.worktree) return false;
-  if (isPending(thread)) return false;
+  if (isPending(thread) || require('./succession.js').gatedPending(thread) || require('./succession.js').gateClosed(lead)) return false;
   return true;
 }
 
@@ -1556,7 +1564,7 @@ async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id:
   const targetLead = expectedLead.trim();
 
   let action = null;
-  await require('./succession.js').withRestartAdmission(hub, id, async () => {
+  await require('./succession.js').withRestartAdmission(hub, id, async ({ preparationCancelled } = {}) => {
     const thread = await hub.thread(id);
     const existing = findAttempt(thread, attemptId);
     if (existing) {
@@ -1570,10 +1578,11 @@ async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id:
       action = { replay: publicOutcome(existing) };
       return;
     }
-    if (isPending(thread)) {
+    const succession = require('./succession.js');
+    if (isPending(thread) || succession.gatedPending(thread)) {
       throw appError(409, 'A lead restart is already in progress');
     }
-    if (require('./succession.js').pending(thread)) throw appError(409, 'Lead succession is settling');
+    if (succession.pending(thread)) throw appError(409, 'Lead succession is settling');
     if (special(thread)) throw appError(409, 'this thread cannot be restarted here');
     if (thread.archived) throw appError(409, 'this thread is archived');
     require('./handoff.js').refuseFrozen(hub, thread);
@@ -1586,7 +1595,7 @@ async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id:
     if (currentLead.live !== true || currentLead.status === 'waiting') {
       throw appError(409, 'lead is not eligible for live restart');
     }
-    if (require('./succession.js').gateClosed(currentLead)) throw appError(409, 'Lead initialization is still gated');
+    if (succession.gateClosed(currentLead)) throw appError(409, 'Lead initialization is still gated');
     if (currentLead.switching && !currentLead.recovery) throw appError(409, 'A lead account switch is in progress');
     if (!thread.worktree) {
       throw appError(409, 'lead has no checkout yet');
@@ -1601,6 +1610,15 @@ async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id:
       for (const key of ['cli_session_id', 'codex_thread_id', 'agy_conversation_id']) {
         if (liveEvidence[key] && !currentLead[key]) currentLead[key] = liveEvidence[key];
       }
+    }
+
+    if (!preparationCancelled && succession.inSuccessionLineage(thread, currentLead)) {
+      if (!require('./succession-policy.js').isReceiptCapableLead(currentLead.provider, status)) {
+        throw appError(409, 'Machine cannot initialize a replacement lead');
+      }
+      const op = await succession.requestGatedRestart(hub, thread, currentLead, { attemptId });
+      action = { replay: publicOutcome(op.request) };
+      return;
     }
 
     thread._live_restart = {

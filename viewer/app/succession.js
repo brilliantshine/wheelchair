@@ -19,6 +19,7 @@ const CALL_MS = 5_000;
 const advancing = new WeakMap();
 const cleaning = new WeakMap();
 const restarting = new WeakMap();
+const gatedWork = new WeakMap();
 
 function pending(thread) {
   return thread?._succession?.state === 'pending';
@@ -26,7 +27,8 @@ function pending(thread) {
 
 function blocksDelivery(thread, lead) {
   return Boolean(lead.succession_candidate || lead.succession_failed || lead.superseded_at || gateClosed(lead)
-    || (pending(thread) && thread._succession.predecessor === lead.name));
+    || (pending(thread) && thread._succession.predecessor === lead.name)
+    || (gatedPending(thread) && thread._gated_restart.phase === 'stopping' && thread._gated_restart.from === lead.name));
 }
 
 function gateClosed(lead) {
@@ -123,7 +125,7 @@ function planStatus(hub, thread) {
 // Delivery callers already own the thread lock. A package member also needs its
 // coordinator lock, so its caller re-enters the delivery boundary with both locks.
 async function tryReserve(hub, thread, lead, { queueDeliverable, coordinated = false }) {
-  if (!queueDeliverable || !lead.account || needsReconcile(thread) || lead.role !== 'lead' || !admitted(hub, thread, lead)
+  if (!queueDeliverable || !lead.account || gatedPending(thread) || needsReconcile(thread) || lead.role !== 'lead' || !admitted(hub, thread, lead)
       || !leadInput.isEnrollableLead(thread, lead) || !settled(thread, lead)) return false;
   const [settings, readings] = await Promise.all([settingsStore.load(hub), usage.readings(hub)]);
   const reading = readings[lead.account];
@@ -448,7 +450,7 @@ function recoverInitialization(lead, reason) {
 function applyInitializationEvent(thread, lead, payload, { appliedTurnEnd, receiptSubmitId, held }) {
   const gate = lead.init_gate;
   if (gate?.state !== 'pending' || gate.stop_decision) return;
-  if (expired(gate)) return recoverInitialization(lead, 'initialization deadline expired');
+  if (gate.deadline_at && expired(gate)) return recoverInitialization(lead, 'initialization deadline expired');
   if (lead.permission_open) return recoverInitialization(lead, 'initialization needs permission');
   if (held) return recoverInitialization(lead, 'initialization hit an account limit');
   if (!appliedTurnEnd) return;
@@ -463,10 +465,17 @@ function applyInitializationEvent(thread, lead, payload, { appliedTurnEnd, recei
   }
   if (!['turn-ended', 'turn_ended', 'turn ended'].includes(payload.type)) return;
   gate.state = 'open';
-  if (gate.restart_entry && !lead.queue.some(entry => entry.id === gate.restart_entry.id)) {
-    const init = lead.queue.findIndex(entry => entry.source === 'initialize' && entry.id === gate.submit_id);
-    lead.queue.splice(init >= 0 ? init + 1 : 0, 0, gate.restart_entry);
-    thread.queues[lead.name] = lead.queue;
+  const replacement = thread._gated_restart;
+  if (replacement?.name === lead.name && replacement.phase === 'initializing') {
+    replacement.phase = 'settled';
+    finishGatedRequest(replacement, 'succeeded');
+  }
+  if (gate.restart_entry) {
+    if (!lead.queue.some(entry => entry.id === gate.restart_entry.id)) {
+      const init = lead.queue.findIndex(entry => entry.source === 'initialize' && entry.id === gate.submit_id);
+      lead.queue.splice(init >= 0 ? init + 1 : 0, 0, gate.restart_entry);
+      thread.queues[lead.name] = lead.queue;
+    }
     delete gate.restart_entry;
   }
 }
@@ -527,24 +536,39 @@ async function reconcilePromotion(hub, thread, op) {
   const current = promotedAttempt(fresh, op.attempt_id);
   if (current?.recovery_required && fresh.active_lead === current.candidate
       && !require('./handoff.js').frozen(hub, fresh) && !fresh._archive_input_hold) {
-    await hub.restartLead(fresh.id, 'succession');
+    await hub.withCoordinatedThread(fresh.id, async () => {
+      const latest = await hub.thread(fresh.id);
+      const lead = latest.sessions.find(item => item.name === current.candidate);
+      if (!lead || latest.active_lead !== lead.name || !latest._succession?.recovery_required || gatedPending(latest)) return;
+      await requestGatedRestart(hub, latest, lead, { automatic: true });
+    });
   }
 }
 
 async function confirmPromotedExit(hub, thread, lead) {
   const op = promotedAttempt(thread, lead.restart_attempt);
-  if (lead.name !== op?.candidate || lead.name !== thread.active_lead) return null;
-  const result = await restartCall(hub, thread, op, 'inspect').catch(() => null);
-  if (result?.state === 'stopped' && result.session?.restart_attempt === op.attempt_id && result.session.name === lead.name) return true;
+  if (lead.name !== thread.active_lead || !lead.restart_attempt || (!lead.init_gate && lead.name !== op?.candidate)) return null;
+  const result = await restartCall(hub, thread, { candidate: lead.name, attempt_id: lead.restart_attempt }, 'inspect').catch(() => null);
+  if (result?.state === 'stopped' && result.session?.restart_attempt === lead.restart_attempt && result.session.name === lead.name) return true;
   return result?.state === 'retired' || (result?.state === 'absent' && lead.launch_confirmed === true);
 }
 
-function recordPromotedExit(hub, thread, lead) {
+async function recordPromotedExit(hub, thread, lead) {
+  if (lead.name !== thread.active_lead || lead.init_gate?.stop_decision) return false;
   const op = promotedAttempt(thread, lead.restart_attempt);
-  if (lead.name !== op?.candidate || lead.name !== thread.active_lead || lead.init_gate?.stop_decision) return false;
   recoverInitialization(lead, 'initialization pane exited');
-  op.recovery_required = true;
-  schedule(hub, thread.id, op.attempt_id);
+  if (lead.name === op?.candidate) {
+    op.recovery_required = true;
+    schedule(hub, thread.id, op.attempt_id);
+  } else if (gateClosed(lead)) {
+    // This replacement had initialized no ordinary work. Hold the queue and let the
+    // user decide whether to retry its failed initialization.
+    return true;
+  } else if (lead.init_gate) {
+    await requestGatedRestart(hub, thread, lead, { automatic: true });
+  } else {
+    return false;
+  }
   return true;
 }
 
@@ -661,7 +685,7 @@ async function withRestartAdmission(hub, threadId, operation, canCancel = () => 
       }
       await refreshOwnedLimit(hub, fresh, fresh.sessions.find(session => session.name === current.predecessor));
       await settleAbort(hub, fresh, current);
-      return operation();
+      return operation({ preparationCancelled: true });
     });
   } finally {
     if (cancellation) active.delete(threadId);
@@ -669,14 +693,45 @@ async function withRestartAdmission(hub, threadId, operation, canCancel = () => 
 }
 
 async function cancelForArchive(hub, thread) {
-  if (!pending(thread)) return [];
+  const attempts = [];
+  const replacement = thread._gated_restart;
+  if (gatedPending(thread) || replacement?.cancel_for === 'archive') {
+    replacement.cancel_for = 'archive';
+    await hub.save(thread);
+    if (replacement.name) attempts.push({ name: replacement.name, restart_attempt: replacement.launch_id });
+    if (replacement.phase === 'stopping') {
+      const source = thread.sessions.find(lead => lead.name === replacement.from);
+      if (source?.init_gate && source.restart_attempt) attempts.push({ name: source.name, restart_attempt: source.restart_attempt });
+    }
+  }
+  const active = thread.sessions.find(lead => lead.name === thread.active_lead);
+  if (gateClosed(active) && active.restart_attempt && !attempts.some(item => item.name === active.name)) {
+    attempts.push({ name: active.name, restart_attempt: active.restart_attempt });
+  }
+  if (attempts.length && gateClosed(active)) {
+    active.init_gate.stop_decision = 'archive';
+    await hub.save(thread);
+  }
+  if (!pending(thread)) return attempts;
   const op = thread._succession;
   if (op.decision && op.decision !== 'aborted') throw appError(409, 'Lead succession is settling');
   decideAbort(op, 'thread is archiving');
   op.cancel_for = 'archive';
   await hub.save(thread);
   schedule(hub, thread.id, op.attempt_id);
-  return [{ name: op.candidate, restart_attempt: op.attempt_id }];
+  return [...attempts, { name: op.candidate, restart_attempt: op.attempt_id }];
+}
+
+function finishArchiveCancellation(thread, attempts) {
+  for (const attempt of attempts) {
+    const lead = thread.sessions.find(item => item.name === attempt.name && item.restart_attempt === attempt.restart_attempt);
+    if (lead?.init_gate) markGatedStopped(thread, lead);
+  }
+  const op = thread._gated_restart;
+  if (op?.cancel_for === 'archive') {
+    op.phase = 'cancelled';
+    finishGatedRequest(op, 'failed', 'Thread archived');
+  }
 }
 
 async function inspectLaunch(hub, thread, op) {
@@ -787,8 +842,401 @@ function schedule(hub, id, attemptId) {
   });
 }
 
+function gatedPending(thread) {
+  return ['stopping', 'placement', 'reserved', 'dispatched', 'retiring', 'initializing'].includes(thread?._gated_restart?.phase);
+}
+
+function ownsStartup(thread, lead) {
+  const op = thread._gated_restart;
+  return op?.name === lead.name && ['reserved', 'dispatched', 'retiring'].includes(op.phase);
+}
+
+function inSuccessionLineage(thread, lead) {
+  if (!lead || lead.name !== thread.active_lead) return false;
+  if (lead.init_gate || thread._gated_restart?.name === lead.name) return true;
+  const to = thread.lead_succession?.at(-1)?.to;
+  const position = thread.sessions.findIndex(session => session.name === to);
+  return position >= 0 && thread.sessions.indexOf(lead) >= position;
+}
+
+function finishGatedRequest(op, state, error) {
+  if (op.request?.state !== 'pending') return;
+  op.request.state = state;
+  if (error) Object.assign(op.request, { error, recovery: true });
+}
+
+function syncRecoveryNotice(thread) {
+  const lead = thread.sessions?.find(session => session.name === thread.active_lead);
+  const gate = lead?.init_gate;
+  if (!gate || !thread.cards) return;
+  const { addCard, resolveCard } = require('./cards.js');
+  const closed = thread.archived || thread.handed_off;
+  const op = thread._gated_restart;
+  if (gate.state === 'recovering' && op?.name === lead.name && op.phase === 'initializing' && !op.cancel_for) {
+    op.phase = 'recovery';
+    finishGatedRequest(op, 'failed', gate.failure);
+  }
+  for (const card of thread.cards) {
+    if (!card.system || card.kind !== 'needs' || card.answered) continue;
+    const exact = card.session === lead.name && card.init_submit_id === gate.submit_id;
+    if (card.reason === 'initialization_recovery' && (closed || !exact || gate.state === 'open')) {
+      resolveCard(card, 'app', null);
+    } else if (!closed && card.reason === 'permission_prompt' && card.session === lead.name && gateClosed(lead)) {
+      card.init_submit_id = gate.submit_id;
+    }
+  }
+  if (closed || gate.state !== 'recovering' || gate.notice_id) return;
+  const card = addCard(thread, {
+    kind: 'needs', reason: 'initialization_recovery', title: 'The new lead could not finish starting',
+    body: 'Queued work is held until the lead finishes starting.',
+    init_submit_id: gate.submit_id,
+  }, { system: true, session: lead.name });
+  gate.notice_id = card.id;
+}
+
+async function pressRecovery(hub, thread, card) {
+  const lead = thread.sessions.find(item => item.name === thread.active_lead);
+  if (thread.archived || card.answered || card.retracted_at || !card.system
+      || !['initialization_recovery', 'permission_prompt'].includes(card.reason)
+      || !card.init_submit_id || card.session !== lead?.name || card.init_submit_id !== lead.init_gate?.submit_id
+      || lead.init_gate.state !== 'recovering' || gatedPending(thread) || pending(thread)
+      || lead.init_gate.stop_decision) return { ok: true };
+  await requestGatedRestart(hub, thread, lead, { recovery: true });
+  return { ok: true };
+}
+
+async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery = false, automatic = false } = {}) {
+  if (gatedPending(thread)) throw appError(409, 'A gated lead restart is already in progress');
+  if (thread.archived || thread._archive_input_hold || thread._gated_restart?.cancel_for === 'archive') {
+    throw appError(409, 'Thread is archiving or archived');
+  }
+  require('./handoff.js').refuseFrozen(hub, thread);
+  const previous = thread._gated_restart;
+  if (previous?.request) {
+    const history = thread._live_restart_history ||= [];
+    history.push(previous.request);
+    thread._live_restart_history = history.slice(-20);
+  }
+  const working = lead.init_gate?.restart_entry || (lead.init_gate && (lead.queue || []).find(entry =>
+    entry.restart_context && !leadInput.shouldPreserveOnEndedLead(entry, lead)));
+  const restartEntry = working || (!recovery && !automatic ? {
+    id: crypto.randomUUID(), source: 'context', restart_context: true, at: new Date().toISOString(),
+    text: require('./threads.js').buildRestartContext(thread, by),
+  } : null);
+  if (gateClosed(lead)) lead.init_gate.stop_decision = 'restart';
+  if (lead.live) lead.restart_hold = true;
+  if (thread._succession?.candidate === lead.name) delete thread._succession.recovery_required;
+  thread._gated_restart = {
+    from: lead.name, phase: 'stopping', by,
+    ...(restartEntry ? { restart_entry: restartEntry } : {}),
+    ...(attemptId ? { request: { attempt_id: attemptId, expected_lead: lead.name, state: 'pending' } } : {}),
+  };
+  await hub.save(thread);
+  scheduleGated(hub, thread.id);
+  return thread._gated_restart;
+}
+
+function retirement(hub, thread, lead) {
+  const exact = lead.init_gate && lead.restart_attempt;
+  return hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(lead.name)}/restart`, 'POST',
+    { action: exact ? 'retire' : 'stop', thread_id: thread.id, ...(exact ? { restart_attempt: exact } : {}) }, CALL_MS);
+}
+
+function markGatedStopped(thread, lead) {
+  const at = new Date().toISOString();
+  Object.assign(lead, { live: false, ready: false, status: 'ended', ended_at: at, turn_ended: true, turn_ended_at: at });
+  require('./live-restart.js').closeSessionHolds(thread, lead.name, { replaced: true, now: at });
+  leadInput.retireStoppedLegacyHold(lead, thread);
+  if (gateClosed(lead)) leadInput.retireInitialization(thread, lead);
+}
+
+function failGatedLaunch(thread, op, lead, reason) {
+  recoverInitialization(lead, reason);
+  op.phase = 'retiring';
+  finishGatedRequest(op, 'failed', reason);
+}
+
+async function gatedReady(hub, thread, op, lead, info) {
+  if (op.phase !== 'dispatched' || op.cancel_for || thread.archived || require('./handoff.js').frozen(hub, thread)) return;
+  if (expired(op)) {
+    failGatedLaunch(thread, op, lead, 'Lead startup deadline expired');
+  } else {
+    const origin = thread.sessions.find(session => session.name === op.from);
+    const context = await handoffContext(hub, thread, origin);
+    if (expired(op)) failGatedLaunch(thread, op, lead, 'Lead startup deadline expired');
+    else {
+      const now = Date.now();
+      Object.assign(lead, { ready: true, status: 'ready', launch_confirmed: true, turn_ended: true, turn_ended_at: new Date(now).toISOString() });
+      for (const key of ['pane_generation', 'session_instance', 'hook_transport']) {
+        if (info[key] != null) lead[key] = info[key];
+      }
+      const gate = lead.init_gate;
+      gate.deadline_at = new Date(now + INITIALIZATION_MS).toISOString();
+      const entry = { id: gate.submit_id, source: 'initialize', at: new Date(now).toISOString(),
+        text: '[wc:init]\n[wc:context restart]\n' + JSON.stringify(context) };
+      lead.queue.unshift(entry);
+      thread.queues[lead.name] = lead.queue;
+      op.phase = 'initializing';
+    }
+  }
+  await hub.save(thread);
+  scheduleGated(hub, thread.id);
+}
+
+async function gatedEvent(hub, thread, lead, payload) {
+  if (!ownsStartup(thread, lead)) {
+    return Boolean(lead.init_gate && payload.restart_attempt
+      && ((!lead.live && payload.restart_attempt === lead.restart_attempt)
+        || (payload.type === 'ready' && payload.idle_start === true)));
+  }
+  const op = thread._gated_restart;
+  if (op.phase !== 'dispatched' || op.cancel_for
+      || (payload.restart_attempt && payload.restart_attempt !== op.launch_id)
+      || thread.archived || require('./handoff.js').frozen(hub, thread)) return true;
+  if (payload.type === 'ready' && payload.restart_attempt === op.launch_id && payload.idle_start === true) {
+    await gatedReady(hub, thread, op, lead, payload);
+  } else if (payload.type === 'stuck') {
+    failGatedLaunch(thread, op, lead, 'Lead stuck at startup');
+    await hub.save(thread);
+    scheduleGated(hub, thread.id);
+  }
+  return true;
+}
+
+async function recoveryAdmitted(hub, thread) {
+  return !hub.closed && !thread.archived && !thread._archive_input_hold && !pending(thread)
+    && !require('./handoff.js').frozen(hub, thread) && !require('./live-restart.js').isPending(thread)
+    && await projectAdmitted(hub, thread);
+}
+
+async function reserveGatedLaunch(hub, thread, op) {
+  if (!await recoveryAdmitted(hub, thread)) return;
+  const origin = thread.sessions.find(lead => lead.name === op.from);
+  if (thread.active_lead !== origin?.name || thread.sessions.some(lead => lead.role === 'lead' && lead.live && !lead.superseded_at)) return;
+  const predecessor = thread._succession;
+  if (predecessor?.state === 'promoted' && !predecessor.predecessor_stopped_at) return;
+  const status = await hub.call(thread.machine, '/v1/status', 'GET', undefined, CALL_MS).catch(() => null);
+  if (!policy.isReceiptCapableLead(origin.provider, status) || await require('./ready.js').outOfDate(hub, status)) return;
+  const excluded = Date.parse(origin.limited_until) > Date.now() ? [origin.account] : [];
+  const placement = await policy.chooseSuccessor(hub, thread, origin, { machineStatus: status, excludeAccounts: excluded });
+  if (!placement.account || !await recoveryAdmitted(hub, thread)) return;
+
+  const sessions = require('./sessions.js');
+  const now = Date.now();
+  const name = sessions.newSessionName(thread, 'lead');
+  const id = crypto.randomUUID();
+  const lead = {
+    name, role: 'lead', started_by: null, token: crypto.randomBytes(32).toString('hex'),
+    restart_attempt: id, provider: placement.provider, cli: cliOf(placement.provider), account: placement.account.id,
+    model: placement.model ?? null, effort: placement.effort ?? null, local_run_id: thread.local_run_id,
+    worktree: thread.worktree || origin.worktree, branch: thread.branch || origin.branch,
+    status: 'starting', live: true, ready: false, first_message: false, turn_ended: true, queue: [],
+    created_at: new Date(now).toISOString(),
+    init_gate: { submit_id: crypto.randomUUID(), deadline_at: null, state: 'pending' },
+  };
+  if (op.restart_entry) lead.init_gate.restart_entry = op.restart_entry;
+  delete op.restart_entry;
+  if (origin.init_gate) delete origin.init_gate.restart_entry;
+  thread.sessions.push(lead);
+  require('./threads.js').migrateEndedLeadQueues(hub, thread, lead, op.by, { contextEntry: false });
+  thread.active_lead = name;
+  thread.provider = lead.provider;
+  thread.cli = lead.cli;
+  Object.assign(op, { phase: 'reserved', name, launch_id: id, deadline_at: new Date(now + PREPARATION_MS).toISOString() });
+  if (op.request) op.request.replacement = name;
+  await hub.save(thread);
+  scheduleGated(hub, thread.id);
+}
+
+async function performGatedStop(hub, thread, op, target, phase) {
+  const result = await retirement(hub, thread, target).catch(() => null);
+  if (!result || !(target.init_gate && target.restart_attempt ? result.state === 'retired' : ['stopped', 'absent'].includes(result.state))) return;
+  await hub.withCoordinatedThread(thread.id, async () => {
+    if (hub.closed) return;
+    const current = await hub.thread(thread.id);
+    const saved = current._gated_restart;
+    if (saved?.phase !== phase || saved.from !== op.from || saved.launch_id !== op.launch_id) return;
+    const lead = current.sessions.find(item => item.name === target.name);
+    markGatedStopped(current, lead);
+    if (saved.cancel_for) {
+      if (saved.cancel_for === 'freeze' && lead.init_gate) lead.init_gate.freeze_retired_at = new Date().toISOString();
+      saved.phase = 'cancelled';
+      finishGatedRequest(saved, 'failed', 'Thread is archiving or frozen');
+    } else {
+      saved.phase = phase === 'stopping' ? 'placement' : 'recovery';
+    }
+    await hub.save(current);
+    if (saved.phase === 'placement') scheduleGated(hub, thread.id);
+  });
+}
+
+async function inspectGatedLaunch(hub, thread, op) {
+  const match = { candidate: op.name, attempt_id: op.launch_id };
+  const result = await restartCall(hub, thread, match, 'inspect').catch(() => null);
+  const pane = result?.session;
+  const exact = pane?.name === op.name && pane.restart_attempt === op.launch_id && pane.idle_start === true;
+  if (!['retired', 'stopped'].includes(result?.state) && !(exact && ['ready', 'stuck'].includes(pane.status))) return;
+  await hub.withCoordinatedThread(thread.id, async () => {
+    const current = await hub.thread(thread.id);
+    const active = current._gated_restart;
+    if (hub.closed || active?.launch_id !== op.launch_id || active.phase !== 'dispatched' || active.cancel_for) return;
+    const lead = current.sessions.find(item => item.name === op.name);
+    if (result.state === 'running' && exact && pane.status === 'ready') return gatedReady(hub, current, active, lead, pane);
+    failGatedLaunch(current, active, lead, 'Lead stopped or got stuck at startup');
+    await hub.save(current);
+    scheduleGated(hub, thread.id);
+  });
+}
+
+async function launchGated(hub, thread, op, body) {
+  try {
+    await hub.call(thread.machine, '/v1/sessions', 'POST', body, PREPARATION_MS);
+  } catch (error) {
+    if (error.status >= 400 && error.status < 500) {
+      await hub.withCoordinatedThread(thread.id, async () => {
+        const current = await hub.thread(thread.id);
+        const active = current._gated_restart;
+        if (hub.closed || active?.launch_id !== op.launch_id || active.phase !== 'dispatched' || active.cancel_for) return;
+        failGatedLaunch(current, active, current.sessions.find(item => item.name === op.name), error.message);
+        await hub.save(current);
+      });
+    }
+  }
+  scheduleGated(hub, thread.id);
+}
+
+async function activateGated(hub, thread, op) {
+  const result = await successionCall(hub, thread, { candidate: op.name, attempt_id: op.launch_id }, 'activate').catch(() => null);
+  if (result?.state !== 'activated' || hub.closed) return;
+  await hub.withCoordinatedThread(thread.id, async () => {
+    const current = await hub.thread(thread.id);
+    const active = current._gated_restart;
+    const lead = current.sessions.find(item => item.name === op.name);
+    if (active?.launch_id !== op.launch_id || active.phase !== 'initializing' || active.cancel_for
+        || lead.init_gate.state !== 'pending' || lead.init_gate.stop_decision
+        || current.archived || require('./handoff.js').frozen(hub, current)) return;
+    lead.init_gate.activated_at = new Date().toISOString();
+    await hub.save(current);
+    await require('./sessions.js').deliverInitialization(hub, current, lead);
+  });
+}
+
+async function advanceGated(hub, id) {
+  let work;
+  await hub.withCoordinatedThread(id, async () => {
+    if (hub.closed) return;
+    const thread = await hub.thread(id);
+    const op = thread._gated_restart;
+    const active = thread.sessions.find(lead => lead.name === thread.active_lead);
+    const frozen = require('./handoff.js').frozen(hub, thread);
+    if (!gatedPending(thread)) {
+      if (frozen && gateClosed(active) && active.restart_attempt && !active.init_gate.freeze_retired_at) {
+        active.init_gate.stop_decision = 'freeze';
+        await hub.save(thread);
+        work = async () => {
+          if ((await retirement(hub, thread, active).catch(() => null))?.state !== 'retired') return;
+          await hub.withCoordinatedThread(id, async () => {
+            const current = await hub.thread(id);
+            const lead = current.sessions.find(item => item.name === active.name);
+            if (lead?.init_gate.stop_decision !== 'freeze') return;
+            markGatedStopped(current, lead);
+            lead.init_gate.freeze_retired_at = new Date().toISOString();
+            await hub.save(current);
+          });
+        };
+      }
+      return;
+    }
+    const target = thread.sessions.find(lead => lead.name === (op.name || op.from));
+    if (op.cancel_for || frozen || thread.archived) {
+      op.cancel_for ||= frozen ? 'freeze' : 'archive';
+      if (target.init_gate) target.init_gate.stop_decision = op.cancel_for;
+      if (!op.name && op.phase !== 'stopping') {
+        op.phase = 'cancelled';
+        finishGatedRequest(op, 'failed', 'Thread is archiving or frozen');
+      } else if (op.phase !== 'stopping') {
+        op.phase = 'retiring';
+      }
+      await hub.save(thread);
+      if (op.phase !== 'cancelled') work = () => performGatedStop(hub, thread, op, target, op.phase);
+      return;
+    }
+    if (op.phase === 'stopping' || op.phase === 'retiring') {
+      work = () => performGatedStop(hub, thread, op, target, op.phase);
+      return;
+    }
+    if (op.phase === 'placement') return reserveGatedLaunch(hub, thread, op);
+    if (ownsStartup(thread, target) && expired(op)) {
+      failGatedLaunch(thread, op, target, 'Lead startup deadline expired');
+      await hub.save(thread);
+      work = () => performGatedStop(hub, thread, op, target, 'retiring');
+      return;
+    }
+    if (op.phase === 'dispatched') {
+      work = () => inspectGatedLaunch(hub, thread, op);
+      return;
+    }
+    if (op.phase === 'initializing') {
+      await require('./sessions.js').deliverInitialization(hub, thread, target);
+      if (target.init_gate.state === 'recovering') {
+        op.phase = 'recovery';
+        finishGatedRequest(op, 'failed', target.init_gate.failure);
+        await hub.save(thread);
+      } else if (target.init_gate.state === 'pending' && !target.init_gate.activated_at && await recoveryAdmitted(hub, thread)) {
+        work = () => activateGated(hub, thread, op);
+      }
+      return;
+    }
+    if (!await recoveryAdmitted(hub, thread)) return;
+    const sessions = require('./sessions.js');
+    const settings = await settingsStore.load(hub);
+    const scout = { light: await sessions.resolveScout(hub, target.provider, settings.other_agents.scout), heavy: null };
+    const layers = settingsStore.roleLayers(settings, 'lead', thread.project, scout, target.provider, false, {
+      multiRepo: isMultiRepoThread(thread) ? thread.multi_repo : undefined,
+      verification: settingsStore.effectiveVerification(thread, settings),
+    });
+    if (expired(op)) return;
+    const body = sessions.buildStartBody(thread, target, { ...target, layers }, settings, {
+      worktree: target.worktree, branch: target.branch,
+      ...(!target.worktree && thread.checkout_sha ? { from_remote_branch: { sha: thread.checkout_sha } } : {}),
+    });
+    Object.assign(target, { template_id: layers.template?.id || null, style_version: settings.style_version });
+    op.phase = 'dispatched';
+    await hub.save(thread);
+    // Machine callbacks can acquire the lock while the start is in flight.
+    work = () => { launchGated(hub, thread, op, { ...body, idle_start: true }).catch(() => {}); };
+  });
+  if (work && !hub.closed) await work();
+}
+
+function needsGatedReconcile(hub, thread) {
+  if (gatedPending(thread)) return true;
+  const gate = thread.sessions?.find(lead => lead.name === thread.active_lead)?.init_gate;
+  return Boolean(!thread.archived && gate && gate.state !== 'open' && !gate.freeze_retired_at
+    && require('./handoff.js').frozen(hub || {}, thread));
+}
+
+function reconcileGated(hub, id) {
+  if (hub.closed) return;
+  if (!gatedWork.has(hub)) gatedWork.set(hub, new Map());
+  const active = gatedWork.get(hub);
+  if (active.has(id)) return active.get(id);
+  const work = advanceGated(hub, id).catch(() => {}).finally(() => active.delete(id));
+  active.set(id, work);
+  return work;
+}
+
+function scheduleGated(hub, id) {
+  setImmediate(async () => {
+    await gatedWork.get(hub)?.get(id);
+    await reconcileGated(hub, id);
+  });
+}
+
 module.exports = {
   pending, blocksDelivery, ownedLimit, recordOwnedLimit, assessApproval, tryReserve, needsReconcile, gateClosed,
   recoverInitialization, applyInitializationEvent, confirmPromotedExit, recordPromotedExit, childrenContext,
   candidateEvent, reconcile, afterCandidateReady, promote, withRestartAdmission, cancelForArchive, refreshOwnedLimit,
+  gatedPending, ownsStartup, inSuccessionLineage, syncRecoveryNotice, pressRecovery, requestGatedRestart,
+  gatedEvent, needsGatedReconcile, reconcileGated, finishArchiveCancellation,
 };
