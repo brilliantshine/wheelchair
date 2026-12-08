@@ -644,7 +644,7 @@
     if ((!near || forceAnchor) && chatEl) for (const node of chatEl.children) {
       if (!node.dataset.key) continue;
       const r = node.getBoundingClientRect();
-      if (r.bottom > covered && r.top < visibleBottom) seen.push([node.dataset.key, r.top]);
+      if (r.bottom > covered && r.top < visibleBottom) seen.push([node.dataset.key, r.top, node.dataset.galleryAnchor]);
     }
     return { near, seen };
   }
@@ -652,8 +652,8 @@
   function restorePlace(place) {
     if (!place || place.near) return;
     const nodes = new Map(); for (const n of chatEl.children) if (n.dataset.key) nodes.set(n.dataset.key, n);
-    for (const [key, top] of place.seen) {
-      const node = nodes.get(key); if (!node) continue;
+    for (const [key, top, galleryAnchor] of place.seen) {
+      const node = nodes.get(key); if (!node || node.dataset.galleryAnchor !== galleryAnchor) continue;
       const drift = node.getBoundingClientRect().top - top;
       if (Math.abs(drift) >= 0.5) window.scrollBy(0, drift);
       return;
@@ -1840,7 +1840,7 @@
         if (when !== undefined && !(cardAt < when)) break;
         const card = cards[next++];
         if (card.kind === 'gallery') {
-          if (!lastAssistant) leadBy('gallery');
+          if (!lastAssistant) leadBy('gallery:' + data.gallery.anchor);
           add('gallery', gallerySignature(), () => renderGallery());
           continue;
         }
@@ -2936,6 +2936,8 @@
   }
   function populateGallery(box, replacePreview, announce) {
     const gallery = data?.gallery; if (!gallery) return;
+    // The row key is stable for paging, but a new anchor card can move the row in chat.
+    box.dataset.galleryAnchor = gallery.anchor;
     const set = gallerySet(gallery), card = galleryMember(); if (!set || !card) return;
     box.querySelector('.gallery-title').textContent = card.title;
     box.querySelector('.gallery-count').textContent = (gallerySelection.index + 1) + ' of ' + set.members.length;
