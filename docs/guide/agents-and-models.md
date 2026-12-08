@@ -16,7 +16,7 @@ On **Agents**, select an eligible live work-thread lead and press **Restart lead
 
 On success, **Agents** refreshes and selects the replacement lead (or shows it waiting for an account slot), keeping any selection change you made while waiting. On refusal or failure, the error stays visible in the tab that started the restart, even after reloading it. If the old lead has already stopped and no replacement started, **Open thread to restart** opens the thread page for the existing stopped-lead recovery.
 
-Source: `viewer/pages/agents.js:427`, `viewer/pages/agents.js:462`, `viewer/pages/agents.js:475`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:40`, `viewer/app/API.md:203`, `protocol/app/lead.md:1350`, `protocol/app/cards.md:204`, `protocol/app/cards.md:212`
+Source: `viewer/pages/agents.js:455`, `viewer/pages/agents.js:490`, `viewer/pages/agents.js:503`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:40`, `viewer/app/API.md:205`, `protocol/app/lead.md:1362`, `protocol/app/cards.md:204`, `protocol/app/cards.md:212`
 
 ### Which AI providers can I use?
 
@@ -30,7 +30,7 @@ The app chooses an available account with room, or waits for a reset when no sui
 
 At a usage limit, Codex can run a GPT lead's turn on Luna. When Wheelchair detects the downgrade, it pauses queued messages and lets any newer input Codex already accepted finish. It resumes the same conversation on the assigned model using another eligible GPT account or waits for ordinary usage to become available on the current account. It restores the original reasoning effort when known. If the first turn fell back to Luna and Wheelchair has no record of the original effort, the continuation says Codex is using its default. The queued messages go through after recovery.
 
-Source: `viewer/app/balancer.js:111-128`, `viewer/app/sessions.js:2588-2598`, `connectors/codex/machine.js:437-477`, `viewer/app/lead-recovery.js:125-136`, `viewer/app/lead-recovery.js:251-358`, `viewer/app/lead-recovery.js:621-802`
+Source: `viewer/app/balancer.js:111-128`, `viewer/app/sessions.js:2703-2713`, `connectors/codex/machine.js:437-477`, `viewer/app/lead-recovery.js:125-136`, `viewer/app/lead-recovery.js:251-358`, `viewer/app/lead-recovery.js:621-802`
 
 ### What happens when a lead account nears its limit?
 
@@ -48,20 +48,20 @@ Source: `viewer/pages/agents.js:347`, `viewer/pages/agents.js:350`, `viewer/page
 
 **Observed usage** is the freshest weekly reading per account. The provider bar combines those readings by account weight. **The weekly forecast** estimates whether the provider will run out before its first refill if the observed pace continues. A short burst counts toward usage. A forecast warning requires evidence of sustained use. **Provider limits** can end a turn and hold an account until its reset. Wheelchair also checks **Leave for you (%)** when choosing an account for a start or switch. Both checks apply independently of the forecast.
 
-Source: `viewer/pages/settings.js:2404`, `viewer/pages/settings.js:2410`, `viewer/pages/settings.js:2694`, `viewer/pages/settings.js:2731`, `viewer/app/usage.js:64-73`, `viewer/app/usage.js:149-182`, `viewer/app/usage.js:208-220`, `viewer/app/usage.js:46-49`, `viewer/app/sessions.js:1915-1926`
+Source: `viewer/pages/settings.js:2404`, `viewer/pages/settings.js:2410`, `viewer/pages/settings.js:2694`, `viewer/pages/settings.js:2731`, `viewer/app/usage.js:64-73`, `viewer/app/usage.js:149-182`, `viewer/app/usage.js:208-220`, `viewer/app/usage.js:46-49`, `viewer/app/sessions.js:1995-2006`
 
 ### How are models chosen?
 
 The app chooses a model using the job's tier, provider order and available accounts on the thread's machine. A tier is a model level: **Light**, **Standard**, **Heavy** or **Critical**. Settings maps models to tiers and sets role preferences; the thread lead stays with its chosen provider.
 
-Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pages/settings.js:28`, `viewer/pages/settings.js:29`, `viewer/pages/settings.js:1289`, `viewer/pages/settings.js:1314`, `viewer/app/balancer.js:165`, `viewer/app/balancer.js:185`, `viewer/app/balancer.js:200`, `viewer/pages/settings.js:1325`, `viewer/app/settings.js:31`, `viewer/app/balancer.js:198`
+Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pages/settings.js:28`, `viewer/pages/settings.js:29`, `viewer/pages/settings.js:1289`, `viewer/pages/settings.js:1314`, `viewer/app/balancer.js:165`, `viewer/app/balancer.js:185`, `viewer/app/balancer.js:200`, `viewer/pages/settings.js:1325`, `viewer/app/settings.js:31`, `viewer/app/balancer.js:200`
 
 ### Where can I see agents and their terminals?
 
 Open **Agents** to inspect the listed leads and their agents and open a session's terminal, a live text view of the agent. The terminal panel offers **Full screen**, **Pop out** and **Close**. A thread header (**Open in terminal**) and a session needs card (**Open terminal**) also open the terminal page; when opened from a thread, the terminal page's back link reads **← Back to thread** and returns to that thread, while opening it from **Agents** keeps **← Agents**.
 
 On enrolled leads, submitting a draft directly from the browser terminal (**Enter**, `C-m`, or Codex **Tab**) is temporarily guarded: send prompts through thread chat instead. Normal terminal editing works when no queued delivery owns the composer; while a queued delivery has a buffered draft in the composer, editing or submitting it in the terminal is blocked and the terminal shows guidance to copy the draft into chat and clear the composer (or wait for delivery to settle). Confirmed permission prompt replies (matching the displayed prompt and selected action) and runtime interruption keys (**Escape** / **Ctrl-C**, matching the displayed run) remain available; recall keys (such as **Up**) are blocked while Claude holds a provider-queued **Send now** input.
-Source: `viewer/pages/agents.js:292`, `viewer/pages/agents.js:365`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:32`, `viewer/pages/thread.js:743`, `viewer/pages/thread.js:2860`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`
+Source: `viewer/pages/agents.js:293`, `viewer/pages/agents.js:393`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:32`, `viewer/pages/thread.js:743`, `viewer/pages/thread.js:2862`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`
 
 ### Can I hide the Agents sidebars on desktop?
 
@@ -75,10 +75,10 @@ Open **Agents** and select a lead to see its tree. An **Internal** tile appears 
 
 **Working** means a start was observed. **Finished** means the provider reported a completed, failed or cancelled run. **No status reported** means wheelchair knows about the subagent but cannot determine its current state. Use **Show finished agents** to reveal finished Internal tiles. Each child has its own tile. The sidebar includes unknown entries only in the total.
 
-Source: `connectors/claude/machine.js:355`, `connectors/codex/machine.js:163`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:129`, `viewer/pages/agents.js:146`, `viewer/pages/agents.js:160`, `viewer/pages/agents.js:308`
+Source: `connectors/claude/machine.js:355`, `connectors/codex/machine.js:163`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:139`, `viewer/pages/agents.js:146`, `viewer/pages/agents.js:160`, `viewer/pages/agents.js:309`
 
 ### Where can I see archived packages?
 
 On **Agents**, open **Archived packages** in the sidebar to see archived coordinators and their member leads and items. The section starts closed each visit and appears when there are archived packages with a coordinator lead record. These trees are read-only; double-click a coordinator or member to open its thread.
 
-Source: `viewer/app/agents.js:164`, `viewer/pages/agents.js:6`, `viewer/pages/agents.js:295`, `viewer/pages/agents.js:356`, `viewer/pages/agents.js:365`, `viewer/app/agents.js:77`, `viewer/app/agents.js:98`
+Source: `viewer/app/agents.js:174`, `viewer/pages/agents.js:6`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:384`, `viewer/pages/agents.js:393`, `viewer/app/agents.js:77`, `viewer/app/agents.js:99`
