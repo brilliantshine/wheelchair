@@ -485,7 +485,7 @@
   let menuOpen = false;      // the header's action menu
   let headDirty = false;     // a header redraw waiting for the Verification picker to lose focus
   let pointerDownInHead = false;
-  let pressedMenuAction = false; // that pointer went down on a button or link inside the menu
+  let pressedMenuAction = false; // that pointer went down on ⋯, a menu action, or outside the open menu
   let verifyRefocus = false; // Verification had focus when its change was sent
   let handoffState = null;
   let handoffKey = null;
@@ -868,9 +868,9 @@
   }
   headEl.addEventListener('pointerdown', (e) => {
     pointerDownInHead = true;
-    pressedMenuAction = !!e.target.closest('#head-menu-toggle, #head-menu button:not(:disabled), #head-menu a[href]');
+    pressedMenuAction = !!e.target.closest('#head-menu-toggle, #head-menu button:not(:disabled), #head-menu a[href]') || (menuOpen && !e.target.closest('#head-menu'));
   });
-  // Wide screens: a redraw now, even a save finishing, would swallow a click on ⋯ or in the menu.
+  // Wide screens: a redraw now, even a save finishing, would swallow a menu action or the click closing the menu.
   function holdingMenuAction() { return wideScreen.matches && pointerDownInHead && pressedMenuAction; }
   // Held until after the click, so a redraw never removes the control being pressed.
   const pointerReleased = () => { if (pointerDownInHead) setTimeout(() => { pointerDownInHead = false; flushHead(); }, 0); };

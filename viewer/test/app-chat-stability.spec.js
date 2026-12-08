@@ -434,15 +434,16 @@ for (const save of menuSaves) {
     await expect(page.locator(save.picker)).toHaveValue(save.value);
   });
 
-  test(`a ${save.name} save finishing while the menu toggle is held down keeps the click`, async ({ page }) => {
-    const toggle = page.locator('#head-menu-toggle');
-    await finishSaveWhilePressing(page, save, toggle);
-    // The picker enabling shows the deferred redraw has happened.
-    await expect(page.locator(save.picker)).toBeEnabled();
-    await expect(page.locator(save.picker)).toHaveValue(save.value);
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    await expect(page.locator('#head-menu')).toBeHidden();
-  });
+  for (const [what, selector] of [['the menu toggle', '#head-menu-toggle'], ['the title', '#head h1']]) {
+    test(`a ${save.name} save finishing while ${what} is held down keeps the click`, async ({ page }) => {
+      await finishSaveWhilePressing(page, save, page.locator(selector));
+      // The picker enabling shows the deferred redraw has happened.
+      await expect(page.locator(save.picker)).toBeEnabled();
+      await expect(page.locator(save.picker)).toHaveValue(save.value);
+      await expect(page.locator('#head-menu-toggle')).toHaveAttribute('aria-expanded', 'false');
+      await expect(page.locator('#head-menu')).toBeHidden();
+    });
+  }
 }
 
 test('package polls skip full chat comparison on unchanged and unrelated changes, but update relevant roadmap', async ({ page }) => {
