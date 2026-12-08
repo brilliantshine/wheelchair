@@ -386,10 +386,13 @@ test('out-of-order chat response during verification save does not apply data or
   expect(seenIfNoneMatch.slice(2)).toContain('"v1"');
 });
 
-for (const [name, picker, value, endpoint] of [
-  ['verification', '#verification', 'skip', (id) => `/api/threads/${id}/verification`],
-  ['group', '#thread-group', 'two', (id) => `/api/boards/items/${id}`],
-]) test(`a ${name} save finishing while Archive is held down keeps the click`, async ({ page }) => {
+const menuSaves = [
+  { name: 'verification', picker: '#verification', value: 'skip', endpoint: (id) => `/api/threads/${id}/verification` },
+  { name: 'group', picker: '#thread-group', value: 'two', endpoint: (id) => `/api/boards/items/${id}` },
+];
+
+// Chooses a value in the wide menu, then finishes that save while the mouse is held on `target`.
+async function finishSaveWhilePressing(page, { name, picker, value, endpoint }, target) {
   await page.setViewportSize({ width: 1280, height: 800 });
   const made = await ctx.make({ cli: 'claude' });
   const board = { group: 'one', group_explicit: true, groups: [{ id: 'one', name: 'One' }, { id: 'two', name: 'Two' }] };
@@ -411,8 +414,7 @@ for (const [name, picker, value, endpoint] of [
     await page.locator('#head-menu-toggle').click();
     await page.locator(picker).selectOption(value);
     await expect(page.locator(picker)).toBeDisabled();
-    const archive = page.locator('#head-menu').getByRole('button', { name: 'Archive', exact: true });
-    await archive.hover();
+    await target.hover();
     await page.mouse.down();
     const saved = page.waitForResponse((r) => r.url().endsWith(endpoint(made.id)));
     release();
@@ -420,11 +422,28 @@ for (const [name, picker, value, endpoint] of [
     // Let the page's own save handler run before letting go.
     await page.waitForTimeout(300);
     await page.mouse.up();
-    await expect(page.locator('#head-menu').getByRole('button', { name: 'Confirm archive' })).toBeVisible();
-    await expect(page.locator(picker)).toBeEnabled();
-    await expect(page.locator(picker)).toHaveValue(value);
   } finally { release(); }
-});
+}
+
+for (const save of menuSaves) {
+  test(`a ${save.name} save finishing while Archive is held down keeps the click`, async ({ page }) => {
+    const menu = page.locator('#head-menu');
+    await finishSaveWhilePressing(page, save, menu.getByRole('button', { name: 'Archive', exact: true }));
+    await expect(menu.getByRole('button', { name: 'Confirm archive' })).toBeVisible();
+    await expect(page.locator(save.picker)).toBeEnabled();
+    await expect(page.locator(save.picker)).toHaveValue(save.value);
+  });
+
+  test(`a ${save.name} save finishing while the menu toggle is held down keeps the click`, async ({ page }) => {
+    const toggle = page.locator('#head-menu-toggle');
+    await finishSaveWhilePressing(page, save, toggle);
+    // The picker enabling shows the deferred redraw has happened.
+    await expect(page.locator(save.picker)).toBeEnabled();
+    await expect(page.locator(save.picker)).toHaveValue(save.value);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('#head-menu')).toBeHidden();
+  });
+}
 
 test('package polls skip full chat comparison on unchanged and unrelated changes, but update relevant roadmap', async ({ page }) => {
   const pkg = await ctx.make({ cli: 'claude' });
