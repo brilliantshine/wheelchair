@@ -45,6 +45,23 @@ test('predecessor and successor history pages include card decisions without gap
   assert.equal(pages[5].text.length, 4000); assert.equal(pages[5].truncated, true);
 });
 
+test('durable history includes rows addressed to a lead without a session', async t => {
+  const record = thread();
+  mockChat(t, [{ to: 'old', type: 'human', at: at(1), text: 'durable', queue_id: 'queued' }, { to: 'worker', type: 'human', at: at(2), text: 'private', submit_id: 'hidden' }]);
+  const items = (await threadHistory({}, record)).items;
+  assert.deepEqual(items.map(item => [item.id, item.who, item.text]), [['queued', 'user', 'durable']]);
+});
+
+test('id-less human history rows have a stable content-derived identity', async t => {
+  const record = thread();
+  mockChat(t, [{ session: 'old', type: 'human', at: at(1), text: 'legacy' }]);
+  const first = (await threadHistory({}, record)).items[0];
+  const second = (await threadHistory({}, record)).items[0];
+  assert.match(first.id, /^m:[0-9a-f]{16}$/);
+  assert.equal(second.id, first.id);
+  assert.equal(second.cursor, `${at(1)}|${first.id}`);
+});
+
 test('queued and nonqueued presses record decision time', async () => {
   const { hub, record } = await hubFixture();
   record.cards = [{ id: 'q', kind: 'question' }, { id: 'm', kind: 'merged' }]; await hub.state.save(record);
@@ -97,4 +114,10 @@ test('handoff history cursor points before the oldest recent message', async t =
   const context = await copy.exports.testHandoffContext(hub, record, record.sessions[0]);
   assert.equal(context.history.before, `${at(5)}|recent`);
   assert.deepEqual((await threadHistory(hub, record, { before: context.history.before })).items.map(item => item.id), ['older']);
+  record.sent[0].queue_id = 'missing';
+  const fallback = await copy.exports.testHandoffContext(hub, record, record.sessions[0]);
+  assert.equal(fallback.history.before, `${at(5)}|recent`);
+  record.sent[0].at = at(9);
+  const beyond = await copy.exports.testHandoffContext(hub, record, record.sessions[0]);
+  assert.equal(beyond.history.before, null);
 });

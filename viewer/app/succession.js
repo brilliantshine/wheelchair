@@ -351,7 +351,7 @@ async function handoffContext(hub, thread, predecessor) {
     open_cards: state.cards.filter(card => !card.retracted_at && (!card.answered || card.answered_action || card.answered_value)),
     children: childrenContext(thread),
     recent_messages: recentMessages,
-    history: { command: `node ${hub.root}/viewer/app/wc.js session history`, before: history.items.find(item => item.id === recentMessages[0]?.id)?.cursor || null },
+    history: { command: `node ${hub.root}/viewer/app/wc.js session history`, before: (history.items.find(item => item.id === recentMessages[0]?.id) || (recentMessages[0] && history.items.find(item => item.order_at >= recentMessages[0].at)))?.cursor || null },
     initialization: 'Read the required role rules and this context, then finish the turn. Read only the required role rules. Leave project work, card posts, board placement, and restart duties for the next turn.',
   };
 }

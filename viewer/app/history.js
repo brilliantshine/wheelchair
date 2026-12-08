@@ -1,5 +1,6 @@
 'use strict';
 
+const { createHash } = require('node:crypto');
 const { appError } = require('./state.js');
 
 function decisionText(card, entry) {
@@ -29,9 +30,11 @@ async function threadHistory(hub, thread, { before, limit } = {}) {
   limit = Math.min(Number(limit), 200);
   const leads = new Set((thread.sessions || []).filter(session => session.role === 'lead').map(session => session.name));
   const { result } = await require('./chat.js').chatWithSnapshot(hub, thread.id);
-  const items = result.items.filter(item => leads.has(item.session) && ['human', 'assistant'].includes(item.type)).map(item => {
+  const items = result.items.filter(item => leads.has(item.session || item.to) && ['human', 'assistant'].includes(item.type)).map(item => {
     const text = item.text || '';
-    return { id: item.id, who: item.type === 'human' ? 'user' : 'lead', text: text.slice(0, 4000), ...(text.length > 4000 ? { truncated: true } : {}), at: item.at, order_at: item.at };
+    const session = item.session || item.to;
+    const id = item.id || item.queue_id || item.submit_id || `m:${createHash('sha1').update(`${session}|${item.at}|${item.type}|${item.text}`).digest('hex').slice(0, 16)}`;
+    return { id, who: item.type === 'human' ? 'user' : 'lead', text: text.slice(0, 4000), ...(text.length > 4000 ? { truncated: true } : {}), at: item.at, order_at: item.at };
   });
   const queues = [...Object.entries(thread.queues || {}).filter(([name]) => leads.has(name)).flatMap(([, queue]) => queue),
     ...(thread.sessions || []).filter(session => leads.has(session.name)).flatMap(session => session.queue || [])];
