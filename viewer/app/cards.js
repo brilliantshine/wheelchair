@@ -168,18 +168,38 @@ function summaryHasRow(summary, text, rows) {
   return false;
 }
 
-function doneRowPress(thread, done, text) {
+// Build the trusted notification index lazily and at most once per card admission.
+function legacyDoneRowLookup(thread) {
+  let notices;
+  return (done, text) => {
+    if (done.answered && done.answered_action === 'start-thread' && done.answered_value === text && !done.answered_by) return true;
+    if (!notices) {
+      notices = new Set();
+      const collect = item => {
+        if (item.source !== 'card' || typeof item.text !== 'string') return;
+        const match = /^(?:\[wc:(?:assistant|project-lead)\] )?\[card ([^\]]+)\] start thread about: ([\s\S]*)$/.exec(item.text);
+        if (match) notices.add(JSON.stringify([match[1], match[2]]));
+      };
+      for (const item of thread.sent || []) collect(item);
+      for (const queue of Object.values(thread.queues || {})) for (const item of queue) collect(item);
+      for (const session of thread.sessions || []) for (const item of session.queue || []) collect(item);
+    }
+    return notices.has(JSON.stringify([done.id, text]));
+  };
+}
+
+function doneRowPress(thread, done, text, legacyPress) {
   if (!done || (!done.can_do?.includes(text) && !done.left_as_is?.includes(text))) return null;
+  const saved = thread._done_row_presses?.find(item => item.card === done.id && item.text === text);
+  if (saved && !saved.legacy) return saved.used ? null : saved;
+  if (saved?.used || (!saved && !legacyPress(done, text))) return null;
   const doneIndex = thread.cards.indexOf(done);
-  // Old servers saved the row in the child summary, but not a press record. A
-  // stale press can create a fresh record after upgrade, so check this first.
+  // Only an older press makes an ambiguous child summary evidence of replay.
   const existing = thread.cards.slice(doneIndex + 1).some(card =>
     card.kind === 'stub' && card.thread_id && !card.adds_to
     && summaryHasRow(card.summary, text, [...(done.can_do || []), ...(done.left_as_is || [])]));
   if (existing) return null;
-  const saved = thread._done_row_presses?.find(item => item.card === done.id && item.text === text);
   if (saved) return saved.used ? null : saved;
-  if (!done.answered || done.answered_action !== 'start-thread' || done.answered_value !== text || done.answered_by) return null;
   return { card: done.id, text, legacy: true };
 }
 
@@ -517,17 +537,18 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
       const stub = checked.card;
       const row = stub.done_row;
       let press = null;
+      const legacyPress = legacyDoneRowLookup(thread);
       // Legacy queued requests contain no binding. Infer only an unambiguous saved press
       // whose row exactly matches the title, never an approval from the stub text alone.
       if (row) {
         const done = thread.cards.find(card => card.id === row.card && visibleDone(card));
-        press = doneRowPress(thread, done, row.text);
+        press = doneRowPress(thread, done, row.text, legacyPress);
         if (!press || stub.adds_to || !stub.summary.includes(row.text)) {
           throw appError(422, 'that done row has no unused matching press');
         }
       } else if (!stub.adds_to && stub.summary.includes(stub.title)) {
         const candidates = thread.cards.filter(visibleDone)
-          .map(card => doneRowPress(thread, card, stub.title)).filter(Boolean);
+          .map(card => doneRowPress(thread, card, stub.title, legacyPress)).filter(Boolean);
         if (candidates.length === 1) press = candidates[0];
       }
       if (press) {
@@ -816,4 +837,4 @@ async function commandOutcome(hub, body) {
   });
 }
 
-module.exports = { permitConflict, permitContext, REPLAY, currentDone, SINGLETONS, addCard, acceptCard, isCommandExpired, applyCommandState, commandOutcome, terminalSafe, validCommandStatus, applySudoState, resolveCard, retractCard, sudoOutcome, validSudoStatus };
+module.exports = { permitConflict, permitContext, REPLAY, currentDone, legacyDoneRowLookup, SINGLETONS, addCard, acceptCard, isCommandExpired, applyCommandState, commandOutcome, terminalSafe, validCommandStatus, applySudoState, resolveCard, retractCard, sudoOutcome, validSudoStatus };

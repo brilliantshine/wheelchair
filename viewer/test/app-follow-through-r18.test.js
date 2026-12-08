@@ -418,3 +418,42 @@ test('build result reaches lead and replacement privately and authorizes handoff
   const publicThread = await api(f.context, `/threads/${f.id}`);
   assert.ok(JSON.stringify(publicThread.body).includes(id));
 }));
+
+test('fresh Done rows survive unrelated children and a lead replacement', () => live(async f => {
+  const made = await makeThread(f.context); f.id = made.id;
+  const lead = made.sessions[0].name, text = 'Add keyboard shortcuts', other = 'Add search';
+  const state = structuredClone(await f.read());
+  state.cards.push({ id: 'fresh-done', kind: 'done', title: 'Shipped', can_do: [], left_as_is: [text, other], created_at: '2026-01-01T00:00:00Z' });
+  const child = await f.hub.createStub(state, { title: 'Other', summary: `Do not do ${text}`, depends_on_parent: false });
+  state.cards.push({ id: 'unrelated', kind: 'stub', title: 'Other', summary: `Do not do ${text}`, thread_id: child.id });
+  state.cards.push({ id: 'quoted', kind: 'stub', title: 'Another', summary: `The user mentioned ${other}`, thread_id: child.id });
+  await f.hub.save(state);
+  checked(await api(f.context, `/threads/${f.id}/cards/fresh-done/press`, { method: 'POST', body: { action: 'start-thread', value: text } }), 202, 'Fresh row press');
+  checked(await api(f.context, `/threads/${f.id}/cards/fresh-done/press`, { method: 'POST', body: { action: 'start-thread', value: other } }), 202, 'Fresh quoted row press');
+  const stub = { kind: 'stub', title: 'Shortcuts', summary: `Follow up ${text}`, depends_on_parent: false, done_row: { card: 'fresh-done', text } };
+  f.context.machine.sessions.get(lead).running = false;
+  const next = await until(async () => { await f.hub.pollDead(); const response = await api(f.context, `/threads/${f.id}/restart`, { method: 'POST', body: {} }); return response.status === 201 && response.body.name; });
+  checked(await f.post(lead, stub), 409, 'Old lead refused');
+  checked(await f.post(next, stub), 202, 'Fresh excluded row child');
+  checked(await f.post(next, stub), 422, 'Modern replay refused');
+  const quoted = { ...stub, title: 'Search', summary: `Follow up ${other}`, done_row: { card: 'fresh-done', text: other } };
+  checked(await f.post(next, quoted), 202, 'Fresh quoted row child');
+  checked(await f.post(next, quoted), 422, 'Quoted row replay refused');
+}));
+
+test('legacy exact notification binds an earlier row after another answer and refuses descriptive replay', () => live(async f => {
+  const made = await makeThread(f.context); f.id = made.id;
+  const lead = made.sessions[0].name, text = 'Add keyboard shortcuts';
+  const state = structuredClone(await f.read());
+  state.cards.push({ id: 'legacy-notice', kind: 'done', title: 'Done', can_do: [], left_as_is: [text, 'Other'], answered: true, answered_action: 'start-thread', answered_value: 'Other', created_at: '2026-01-01T00:00:00Z' });
+  state.sent ||= [];
+  state.sent.push({ to: lead, source: 'card', text: `[card legacy-notice] start thread about: ${text}`, at: '2026-01-02T00:00:00Z' });
+  const child = await f.hub.createStub(state, { title: 'Keyboard shortcuts', summary: `Carry out this Done row: ${text}`, depends_on_parent: false });
+  state.cards.push({ id: 'legacy-child', kind: 'stub', title: 'Keyboard shortcuts', summary: `Carry out this Done row: ${text}`, thread_id: child.id });
+  await f.hub.save(state);
+  const stub = { kind: 'stub', title: 'Keyboard shortcuts', summary: `Carry out this Done row: ${text}`, depends_on_parent: false, done_row: { card: 'legacy-notice', text } };
+  checked(await f.post(lead, stub), 422, 'Legacy notification replay refused');
+  checked(await api(f.context, `/threads/${f.id}/cards/legacy-notice/press`, { method: 'POST', body: { action: 'start-thread', value: text } }), 202, 'Repeated legacy press');
+  checked(await f.post(lead, stub), 422, 'Migrated notification replay refused');
+  assert.equal(await count(f), 1);
+}));
