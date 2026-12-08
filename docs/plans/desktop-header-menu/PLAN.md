@@ -161,7 +161,7 @@ npm --prefix viewer test -- test/protocol-rules.test.js
 
 ### Round 2 — 2026-12-08
 
-**Lanes:** pending.
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Input:** `b7a15d64d`. **State:** reserved.
 
