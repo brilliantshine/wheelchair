@@ -203,7 +203,7 @@ Agreed by Collin. The header shortcut is conditional on the presence of a publis
 
 ### Round 8 — 2026-12-07
 
-**Lanes:** intent and mechanics, requested from different providers.
+**Lanes:** intent Claude (claude-opus-5-5), mechanics GPT (gpt-6.2-sol), cross-family: yes.
 
 **Input:** `ccccd0f87`. **State:** reserved.
 
