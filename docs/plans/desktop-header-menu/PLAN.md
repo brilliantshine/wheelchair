@@ -197,7 +197,7 @@ npm --prefix viewer test -- test/protocol-rules.test.js
 
 | T1 | Implement the wide header and shared menu (tricky) | viewer/pages/thread.js, thread.css, aside.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-5 | Syntax, existing phone cases, five scoped mockup probes | done |
 | T2 | Cover wide header behavior and Check Once Built row 1 (tricky) | viewer/test/app-thread-header-menu.spec.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-2 | Header menu spec in Chromium and Firefox | done |
-| T3 | Update existing browser specs for controls in the wide menu (tricky) | Affected viewer/test specs other than app-thread-header-menu.spec.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-3 | Other browser specs in §7, plus any affected specs found | in_progress |
+| T3 | Update existing browser specs for controls in the wide menu (tricky) | Affected viewer/test specs other than app-thread-header-menu.spec.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-3 | Other browser specs in §7, plus any affected specs found | done |
 | T4 | Update guide instructions and shifted source citations (tricky) | docs/guide/ | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-4 | Protocol rules test and scripted source citation remap | done |
 
 ## Log
@@ -222,3 +222,8 @@ npm --prefix viewer test -- test/protocol-rules.test.js
 - 2026-12-08 — Choice: T2, validation: supplied scratch-only Git metadata for fixture startup.
 - 2026-12-08 — T2 accepted (band: self): Reviewed all §7 cases and confirmed Check Once Built row 1. Rerun on revised T1 passed 146/146 in Chromium and Firefox.
 - 2026-12-08 — Choice: T2, archived and stub assertions: compare each badge's right edge with the details' left edge to enforce the agreed ordering. The final commit added these assertions, and my narrow rerun passed all four cases across both browsers.
+- 2026-12-08 — Choice: T3, app-ui.spec.js: checked clearance of both the toggle and the open Verification picker.
+- 2026-12-08 — Choice: T3, app-ui.spec.js: exercised Archive after opening the menu at both scroll positions.
+- 2026-12-08 — Choice: T3, app-threads.spec.js: scoped the status badge assertion to the header rather than a title row.
+- 2026-12-08 — Choice: T3, validation: started the scratch run against the first committed implementation and supplied scratch-only Git metadata.
+- 2026-12-08 — T3 accepted (band: self): Reviewed all five spec edits. The 12-spec worker run passed 615 tests with four existing skips. My 13-spec rerun on the revised header passed 761 with the same skips.
