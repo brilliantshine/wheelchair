@@ -435,7 +435,11 @@ function assembleChatFromDeps(hub, deps, sample) {
   // and a stub can link the one it waits on.
   const prOf = (item) => item ? require('./handoff.js').donePr(item, { includeReplaced: true }) : null;
   let expiresAt = null;
+  const sameCheckCompletion = require('./follow-through-consent.js').sameCheckCompletion;
+  let checkOrigin = null;
   const cards = thread.cards.map((card) => {
+    if (card.kind === 'done' && !card.retracted_at && !card.replaced) checkOrigin = card;
+    if (card.kind === 'check') return { ...card, check_current: Boolean(checkOrigin && checkOrigin.head === card.head && sameCheckCompletion(thread, checkOrigin)) };
     if (!card.replaced && card.kind === 'command' && card.state === 'starting') {
       const fresh = typeof card.starting_at === 'number' && now - card.starting_at < 10_000;
       if (fresh) {
@@ -485,7 +489,7 @@ function assembleChatFromDeps(hub, deps, sample) {
     documents,
     items: shown,
     cards: cards.filter((card) => !card.replaced),
-    pinned: shownPins(thread).map(followThrough.publicRecord),
+    pinned: shownPins(thread).map((card) => cards.find((projected) => projected.id === card.id) || followThrough.publicRecord(card)),
     // Only messages waiting for a lead count: the note under the composer is about what the
     // user sent. Queues for workers, sub-leads or reviewers (often left behind by stopped ones)
     // are not the user's and never say the lead is busy.
