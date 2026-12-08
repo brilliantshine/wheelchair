@@ -8,7 +8,8 @@ const { privateFields: privateCompletionFields } = require('./completion-merges.
 const { PRIVATE_THREAD_FIELDS: privateLeadInputFields } = require('./lead-input.js');
 
 const connectors = require('../../connectors');
-const { textOf, unwrap, stripStyleTrailer, cardBubble, renderTurn, matchTranscriptRecord, stripPrivateChatFields } = require('../../connectors/hub-common');
+const { mergeDurableSentItems } = require('./chat-sent.js');
+const { textOf, unwrap, stripStyleTrailer, cardBubble, stripPrivateChatFields } = require('../../connectors/hub-common');
 const followThrough = require('./follow-through-publication.js');
 
 function transcriptItems(cli, raw, thread, sessionName) {
@@ -48,6 +49,18 @@ async function sessionTranscript(hub, thread, session, { strict = false, timeout
 const endedCheckedAt = new WeakMap();
 const ENDED_REVALIDATE_MS = 30_000;
 const EMPTY_HASH = createHash('sha256').update('').digest('hex');
+const publishedReads = new WeakMap();
+let readSequence = 0;
+const sessionRows = new WeakMap();
+
+function attachSession(row, name) {
+  if (row.session === name) return row;
+  const cached = sessionRows.get(row);
+  if (cached?.session === name) return cached;
+  const value = Object.freeze({ ...row, session: row.session || name });
+  if (Object.isFrozen(row)) sessionRows.set(row, value);
+  return value;
+}
 
 function parsedKeyOf(session, thread) {
   return session.cli + JSON.stringify([thread.parent, thread.parent_title, followThrough.publicationKey(thread)]);
@@ -55,8 +68,8 @@ function parsedKeyOf(session, thread) {
 
 // A trailer can reach the transcript after `thread` was read. Its visibility is saved before the
 // submit, so a transcript carrying one is parsed against the newest saved record.
-async function publicationView(hub, thread, raw) {
-  if (!raw.includes('[wc:follow-through]') || typeof hub.readSnapshot !== 'function') return thread;
+async function publicationView(hub, thread, raw, checkPrior = false) {
+  if ((!checkPrior && !raw.includes('[wc:follow-through]')) || typeof hub.readSnapshot !== 'function') return thread;
   const latest = await hub.readSnapshot(thread.id, { locked: false }).catch(() => null);
   return latest?.follow_publication ? { ...thread, follow_publication: latest.follow_publication } : thread;
 }
@@ -88,6 +101,7 @@ async function sessionChatItemsWithProof(hub, thread, session) {
   const parsedKey = parsedKeyOf(session, thread);
   const now = () => hub.now ? hub.now() : Date.now();
   const ended = session.live === false && Boolean(session.ended_at);
+  const sequence = ++readSequence;
   try {
     const entry = store.get(key);
     if (ended && entry && entry.parsedKey === parsedKey && endedCheckedAt.has(entry) && now() - endedCheckedAt.get(entry) < ENDED_REVALIDATE_MS) {
@@ -98,8 +112,13 @@ async function sessionChatItemsWithProof(hub, thread, session) {
       entry.lastRead = now();
       return { items: entry.parsed, proved: true };
     }
-    const known = entry?.gen && entry.parsedKey === parsedKey ? `?known=${encodeURIComponent(`${entry.gen}:${entry.end}`)}` : '';
-    let result = await hub.call(thread.machine, route + known, 'GET');
+    const adapter = connectors.manifest(session.cli) && connectors.hub(session.cli);
+    const fullRoute = adapter?.createChatState ? route + '?tail=1' : route;
+    const tailSeed = entry?.state && entry.parsedKey === parsedKey && entry.gen && Number.isSafeInteger(entry.end) ? entry : null;
+    const conditional = entry?.gen && entry.parsedKey === parsedKey
+      ? route + `?known=${encodeURIComponent(`${entry.gen}:${entry.end}`)}${adapter?.createChatState ? '&tail=1' : ''}${tailSeed ? `&offset=${entry.end}` : ''}`
+      : fullRoute;
+    let result = await hub.call(thread.machine, conditional, 'GET');
     if (result?.unchanged) {
       const current = store.get(key);
       if (
@@ -119,10 +138,36 @@ async function sessionChatItemsWithProof(hub, thread, session) {
         if (ended) endedCheckedAt.set(current, now());
         return { items: current.parsed, proved: true };
       }
-      result = await hub.call(thread.machine, route, 'GET');
+      result = await hub.call(thread.machine, fullRoute, 'GET');
+    }
+    if (typeof result?.data === 'string' && tailSeed && result.start !== 0) {
+      const current = store.get(key);
+      const valid = result.start === tailSeed.end && result.gen === tailSeed.gen &&
+        result.end === result.start + Buffer.byteLength(result.data) && (!result.data || result.data.endsWith('\n'));
+      const view = valid ? await publicationView(hub, thread, result.data, Boolean(thread.follow_publication)) : thread;
+      const latest = store.get(key);
+      // A visibility change can affect previously rendered turns. Reparse from the start in that case.
+      if (valid && latest === current && current?.state && current.gen === result.gen && current.parsedKey === parsedKey && current.end >= result.start && parsedKeyOf(session, view) === parsedKey) {
+        if (result.end <= current.end) return { items: current.parsed, proved: result.end === current.end };
+        // A concurrent poll may have applied some of this proved range already.
+        const suffix = current.end === result.start ? result.data
+          : Buffer.from(result.data).subarray(current.end - result.start).toString('utf8');
+        const parsed = adapter.appendChat(current.state, suffix, current.end, view, session.name);
+        const stored = { ...current, end: result.end, hash: null, parsed, lastRead: now() };
+        publishedReads.set(stored, Math.max(sequence, publishedReads.get(current) || 0));
+        store.set(key, stored);
+        if (ended) endedCheckedAt.set(stored, now());
+        return { items: parsed, proved: true };
+      }
+      result = await hub.call(thread.machine, fullRoute, 'GET');
     }
     if (typeof result?.data === 'string') {
+      if (result.start !== 0 && result.start !== undefined) throw new Error('unproven transcript range');
       const current = store.get(key);
+      if (current && publishedReads.get(current) > sequence &&
+          (current.gen !== result.gen || current.parsedKey !== parsedKey)) {
+        return { items: current.parsedKey === parsedKey ? current.parsed : [], proved: false };
+      }
       if (current && current.parsedKey === parsedKey && current.gen === result.gen && typeof current.end === 'number' && typeof result.end === 'number' && result.end < current.end) {
         current.lastRead = now();
         if (ended) endedCheckedAt.set(current, now());
@@ -141,9 +186,17 @@ async function sessionChatItemsWithProof(hub, thread, session) {
       const hash = createHash('sha256').update(result.data).digest('hex');
       const view = await publicationView(hub, thread, result.data);
       const viewKey = parsedKeyOf(session, view);
-      const parsed = current?.hash === hash && current.parsedKey === viewKey
-        ? current.parsed : module.exports.transcriptItems(session.cli, result.data, view, session.name);
-      const stored = { gen: result.gen, end: result.end, hash, parsedKey: viewKey, parsed, lastRead: now(), thread: thread.id };
+      let state;
+      let parsed;
+      if (current?.hash === hash && current.parsedKey === viewKey) {
+        state = current.state;
+        parsed = current.parsed;
+      } else if (adapter?.createChatState && result.data.endsWith('\n') && result.end === Buffer.byteLength(result.data) && (result.start === 0 || result.start === undefined)) {
+        state = adapter.createChatState();
+        parsed = adapter.appendChat(state, result.data, 0, view, session.name);
+      } else parsed = module.exports.transcriptItems(session.cli, result.data, view, session.name);
+      const stored = { gen: result.gen, end: result.end, hash, parsedKey: viewKey, parsed, ...(state ? { state } : {}), lastRead: now(), thread: thread.id };
+      publishedReads.set(stored, Math.max(sequence, publishedReads.get(current) || 0));
       store.set(key, stored);
       if (ended) endedCheckedAt.set(stored, now());
       return { items: parsed, proved: true };
@@ -226,106 +279,6 @@ function withPeerItems(items, thread) {
   return result;
 }
 
-function bindingCompatibleWithSession(entry, origSession) {
-  const b = entry?.receipt_binding;
-  if (!b || !origSession) return true;
-  if (b.pane_generation != null && origSession.pane_generation != null && b.pane_generation !== origSession.pane_generation) return false;
-  if (b.session_instance != null && origSession.session_instance != null && b.session_instance !== origSession.session_instance) return false;
-  if (b.cli_session_id && origSession.cli_session_id && b.cli_session_id !== origSession.cli_session_id) return false;
-  if (b.codex_thread_id && origSession.codex_thread_id && b.codex_thread_id !== origSession.codex_thread_id) return false;
-  if (b.agy_conversation_id && origSession.agy_conversation_id && b.agy_conversation_id !== origSession.agy_conversation_id) return false;
-  return true;
-}
-
-async function mergeDurableSentItems(hub, thread, transcriptItemsList) {
-  const spilled = typeof hub?.state?.readSent === 'function'
-    ? await hub.state.readSent(thread.id).catch(() => [])
-    : [];
-  const combined = [...spilled, ...(thread.sent || [])];
-  if (!combined.length) return transcriptItemsList.map(stripPrivateChatFields);
-
-  const byKey = new Map();
-  for (const entry of combined) {
-    if (!entry || !entry.submit_id) continue;
-    if (entry.source === 'consultation' || entry.source === 'context' || entry.private_secret_notice || followThrough.internalEntry(entry)) continue;
-    const key = entry.submit_id;
-    const prev = byKey.get(key);
-    if (!prev) {
-      byKey.set(key, {
-        ...entry,
-        visible_text: stripStyleTrailer(entry.visible_text || entry.text),
-      });
-    } else {
-      byKey.set(key, {
-        ...prev,
-        ...entry,
-        queue_id: entry.queue_id || prev.queue_id,
-        visible_text: stripStyleTrailer(entry.visible_text || prev.visible_text || entry.text || prev.text),
-        account: entry.account || prev.account,
-        style_version: entry.style_version ?? prev.style_version,
-        transcript_record: entry.transcript_record || prev.transcript_record,
-        receipt_binding: entry.receipt_binding || prev.receipt_binding,
-      });
-    }
-  }
-  const durableEntries = [...byKey.values()];
-  if (!durableEntries.length) return transcriptItemsList.map(stripPrivateChatFields);
-
-  const result = transcriptItemsList.map((item) => ({ ...item }));
-  const originalItems = new Set(result);
-  const coordMap = thread._receipt_transcript_records || {};
-  const sessionByName = new Map((thread.sessions || []).map((s) => [s.name, s]));
-  const usedItems = new Set();
-
-  for (const entry of durableEntries) {
-    const rendered = renderTurn({ human: stripStyleTrailer(entry.visible_text || entry.text), replies: [], at: entry.at }, thread);
-    if (!rendered.length) continue;
-    const row = rendered[0];
-    const stableId = entry.queue_id || entry.submit_id;
-    const coord = entry.transcript_record || coordMap[entry.submit_id] || null;
-    const origSession = entry.to ? sessionByName.get(entry.to) : null;
-    const convFallback = entry.receipt_binding?.cli_session_id
-      || entry.receipt_binding?.agy_conversation_id
-      || origSession?.cli_session_id
-      || origSession?.agy_conversation_id
-      || null;
-    const matchTarget = coord && !coord.conversation_id && !coord.session_id && convFallback
-      ? { ...coord, conversation_id: convFallback }
-      : coord;
-    const matched = matchTarget && bindingCompatibleWithSession(entry, origSession)
-      ? result.find((item) => {
-          if (!originalItems.has(item) || usedItems.has(item)) return false;
-          if (entry.to && item.session && item.session !== entry.to) return false;
-          return matchTranscriptRecord(item, matchTarget);
-        })
-      : null;
-
-    if (matched) {
-      usedItems.add(matched);
-      if (stableId) matched.id = stableId;
-      if (entry.queue_id) matched.queue_id = entry.queue_id;
-      matched.submit_id = entry.submit_id;
-      continue;
-    }
-
-    const durableRow = {
-      ...row,
-      id: stableId,
-      ...(entry.queue_id ? { queue_id: entry.queue_id } : {}),
-      submit_id: entry.submit_id,
-      ...(entry.to ? { to: entry.to } : {}),
-    };
-    const when = Date.parse(durableRow.at);
-    const insertAt = Number.isFinite(when)
-      ? result.findIndex((item) => Date.parse(item.at) > when)
-      : -1;
-    if (insertAt < 0) result.push(durableRow);
-    else result.splice(insertAt, 0, durableRow);
-  }
-
-  return result.map(stripPrivateChatFields);
-}
-
 async function chat(hub, id) { return (await chatWithSnapshot(hub, id)).result; }
 
 function parentPrKey(parent) {
@@ -335,7 +288,7 @@ function parentPrKey(parent) {
   return JSON.stringify([prUrl, prs]);
 }
 
-async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices, prefetched } = {}) {
+async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices, prefetched, compact = false } = {}) {
   const prefetchedThread = prefetched?.forThread;
   let thread = prefetchedThread || (hub.readSnapshot ? await hub.readSnapshot(id, { locked: false }) : await hub.threadSnapshot(id));
   const views = require('./views.js');
@@ -363,7 +316,7 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
     sessionProved = sessionResults.map((entry) => entry.proved);
   }
   const items = await mergeDurableSentItems(hub, thread, sessionParsed.flatMap((rows, index) =>
-    rows.map(item => ({ ...item, session: item.session || leadSessions[index].name }))));
+    rows.map(item => attachSession(item, leadSessions[index].name))));
   const settingsStore = require('./settings.js');
   const settings = canUsePrefetched && prefetched.settings !== undefined
     ? prefetched.settings
@@ -373,10 +326,10 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
   let noticesFromIndex = false;
   if (thread.assistant) {
     if (noticeIndex?.isReady()) {
-      notices = noticeIndex.list();
+      if (!compact) notices = noticeIndex.list();
       noticeVersion = noticeIndex.version;
       noticesFromIndex = true;
-    } else {
+    } else if (!compact) {
       const collected = [];
       for (const source of await hub.allThreads()) {
         if (!/^[a-z0-9][a-z0-9-]*$/.test(source.id)) continue;
@@ -410,6 +363,7 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
     notices,
     noticeVersion,
     noticesFromIndex,
+    compact,
     parent,
     isSpecial,
     planStatus,
@@ -427,8 +381,8 @@ function assembleChatFromDeps(hub, deps, sample) {
   // Settings "Tool steps: Hide" drops the lead's tool calls (commands, file reads) entirely.
   const { tool_steps: toolSteps } = settings;
   const shown = withPeerItems(toolSteps === 'hide' ? items.filter((item) => item.type !== 'tool') : items, thread).map(stripPrivateChatFields);
-  if (thread.assistant && notices) {
-    shown.push(...notices);
+  if (thread.assistant && (notices || deps.compact)) {
+    if (notices) shown.push(...notices);
     shown.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')) || String(a.id || '').localeCompare(String(b.id || '')) || String(a.thread || '').localeCompare(String(b.thread || '')));
   }
   // The pull request each thread produced, from its latest done card, so the page can link it
@@ -461,15 +415,20 @@ function assembleChatFromDeps(hub, deps, sample) {
     project_verification: settingsStore.projectVerificationFor(settings, thread.project),
     effective_verification: settingsStore.effectiveVerification(thread, settings),
     verification_locked: Boolean(isSpecial || thread.archived || frozen || planStatus === 'verifying' || (thread.sessions || []).some(s => s.live && s.role === 'verifier')),
-    sessions: thread.sessions.map(publicSession).map(followThrough.publicRecord).map((item) => (item.queue ? { ...item, queue: followThrough.publicEntries(item.queue, thread) } : item)),
+    sessions: thread.sessions.filter((session) => !deps.compact || session.live || session.role === 'lead').map(publicSession).map(followThrough.publicRecord).map((item) => (item.queue ? { ...item, queue: followThrough.publicEntries(item.queue, thread) } : item)),
     cards,
     pr_url: prOf(thread),
     ...(require('./multi-repo.js').isMultiRepoThread(thread) ? { prs: require('./cards.js').currentDone(thread)?.prs, pr_states: thread.pr_states_head === require('./cards.js').currentDone(thread)?.head ? thread.pr_states : undefined } : {}),
     parent_pr_url: prOf(parent),
     ...(require('./multi-repo.js').isMultiRepoThread(parent) ? { parent_prs: require('./cards.js').currentDone(parent)?.prs } : {}),
   };
-  publicThread.queues = Object.fromEntries(Object.entries(publicQueues(thread.queues || {})).map(([name, queue]) => [name, Array.isArray(queue) ? followThrough.publicEntries(queue, thread) : queue]));
-  publicThread.sent = followThrough.publicEntries((thread.sent || []).filter(entry => entry.source !== 'consultation'), thread);
+  if (deps.compact) {
+    delete publicThread.queues;
+    delete publicThread.sent;
+  } else {
+    publicThread.queues = Object.fromEntries(Object.entries(publicQueues(thread.queues || {})).map(([name, queue]) => [name, Array.isArray(queue) ? followThrough.publicEntries(queue, thread) : queue]));
+    publicThread.sent = followThrough.publicEntries((thread.sent || []).filter(entry => entry.source !== 'consultation'), thread);
+  }
   if (publicThread.taken_back) publicThread.taken_back = followThrough.publicEntries(publicThread.taken_back, thread);
   if (publicThread.pinned) publicThread.pinned = Object.fromEntries(Object.entries(publicThread.pinned).map(([name, card]) => [name, followThrough.publicRecord(card)]));
   delete publicThread._assistant_notices;

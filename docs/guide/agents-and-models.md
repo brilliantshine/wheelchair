@@ -16,7 +16,7 @@ On **Agents**, select an eligible live work-thread lead and press **Restart lead
 
 On success, **Agents** refreshes and selects the replacement lead (or shows it waiting for an account slot), keeping any selection change you made while waiting. On refusal or failure, the error stays visible in the tab that started the restart, even after reloading it. If the old lead has already stopped and no replacement started, **Open thread to restart** opens the thread page for the existing stopped-lead recovery.
 
-Source: `viewer/pages/agents.js:427`, `viewer/pages/agents.js:462`, `viewer/pages/agents.js:475`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:40`, `viewer/app/API.md:203`, `protocol/app/lead.md:1452`, `protocol/app/cards.md:205`, `protocol/app/cards.md:213`
+Source: `viewer/pages/agents.js:427`, `viewer/pages/agents.js:462`, `viewer/pages/agents.js:475`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:42`, `viewer/app/API.md:205`, `protocol/app/lead.md:1452`, `protocol/app/cards.md:205`, `protocol/app/cards.md:213`
 
 ### Which AI providers can I use?
 
@@ -49,7 +49,7 @@ Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pa
 Open **Agents** to inspect the listed leads and their agents and open a session's terminal, a live text view of the agent. The terminal panel offers **Full screen**, **Pop out** and **Close**. A thread header (**Open in terminal**) and a session needs card (**Open terminal**) also open the terminal page; when opened from a thread, the terminal page's back link reads **← Back to thread** and returns to that thread, while opening it from **Agents** keeps **← Agents**.
 
 On enrolled leads, submitting a draft directly from the browser terminal (**Enter**, `C-m`, or Codex **Tab**) is temporarily guarded: send prompts through thread chat instead. Normal terminal editing works when no queued delivery owns the composer; while a queued delivery has a buffered draft in the composer, editing or submitting it in the terminal is blocked and the terminal shows guidance to copy the draft into chat and clear the composer (or wait for delivery to settle). Confirmed permission prompt replies (matching the displayed prompt and selected action) and runtime interruption keys (**Escape** / **Ctrl-C**, matching the displayed run) remain available; recall keys (such as **Up**) are blocked while Claude holds a provider-queued **Send now** input.
-Source: `viewer/pages/agents.js:292`, `viewer/pages/agents.js:365`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:32`, `viewer/pages/thread.js:743`, `viewer/pages/thread.js:2860`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`
+Source: `viewer/pages/agents.js:292`, `viewer/pages/agents.js:365`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:32`, `viewer/pages/thread.js:945`, `viewer/pages/thread.js:3112`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`
 
 ### Can I hide the Agents sidebars on desktop?
 

@@ -1,0 +1,128 @@
+{
+  "schema": 1,
+  "title": "How a long chat opens and updates",
+  "source": "plan-proposal",
+  "source_detail": "docs/plans/long-thread-chat/PLAN.md, Chat responses and Thread page",
+  "explanation": "Follow [the first view](#first-view) to see what loads immediately and [older history](#older-history) to see how you can reach it. The picture leaves out how transcripts are stored.",
+  "groups": [
+    {
+      "id": "first-view",
+      "label": null,
+      "note": null,
+      "visible": false,
+      "nodes": [
+        "open",
+        "recent"
+      ]
+    },
+    {
+      "id": "older-history",
+      "label": null,
+      "note": null,
+      "visible": false,
+      "nodes": [
+        "earlier",
+        "target"
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "earlier",
+      "label": "Add an older page and keep your place",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "live",
+      "label": "Refresh recent messages and active cards",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 280
+    },
+    {
+      "id": "open",
+      "label": "Open a long thread",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 249,
+      "y": -98
+    },
+    {
+      "id": "recent",
+      "label": "Show recent messages and active cards",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 140
+    },
+    {
+      "id": "target",
+      "label": "Show the older message and nearby replies",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 520,
+      "y": 280
+    }
+  ],
+  "edges": [
+    {
+      "id": "open->recent",
+      "from": "open",
+      "to": "recent",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "recent->earlier",
+      "from": "recent",
+      "to": "earlier",
+      "label": "Load older messages",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "recent->live",
+      "from": "recent",
+      "to": "live",
+      "label": "New activity arrives",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "recent->target",
+      "from": "recent",
+      "to": "target",
+      "label": "Follow a message link",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

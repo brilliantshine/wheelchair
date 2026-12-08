@@ -1,0 +1,150 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { makeTemp } = require('../../test-support/run-dir');
+const common = require('../../connectors/hub-common');
+const { mergeDurableSentItems } = require('../app/chat-sent');
+
+// Frozen slow reference preserves the original insertion and matching rules.
+const { stripStyleTrailer, renderTurn, matchTranscriptRecord, stripPrivateChatFields } = common;
+function bindingCompatibleWithSession(entry, origSession) {
+  const b = entry?.receipt_binding;
+  if (!b || !origSession) return true;
+  if (b.pane_generation != null && origSession.pane_generation != null && b.pane_generation !== origSession.pane_generation) return false;
+  if (b.session_instance != null && origSession.session_instance != null && b.session_instance !== origSession.session_instance) return false;
+  if (b.cli_session_id && origSession.cli_session_id && b.cli_session_id !== origSession.cli_session_id) return false;
+  if (b.codex_thread_id && origSession.codex_thread_id && b.codex_thread_id !== origSession.codex_thread_id) return false;
+  if (b.agy_conversation_id && origSession.agy_conversation_id && b.agy_conversation_id !== origSession.agy_conversation_id) return false;
+  return true;
+}
+
+async function slowMergeDurableSentItems(hub, thread, transcriptItemsList) {
+  const spilled = typeof hub?.state?.readSent === 'function'
+    ? await hub.state.readSent(thread.id).catch(() => [])
+    : [];
+  const combined = [...spilled, ...(thread.sent || [])];
+  if (!combined.length) return transcriptItemsList.map(stripPrivateChatFields);
+
+  const byKey = new Map();
+  for (const entry of combined) {
+    if (!entry || !entry.submit_id) continue;
+    if (entry.source === 'consultation' || entry.source === 'context' || entry.private_secret_notice) continue;
+    const key = entry.submit_id;
+    const prev = byKey.get(key);
+    if (!prev) {
+      byKey.set(key, {
+        ...entry,
+        visible_text: stripStyleTrailer(entry.visible_text || entry.text),
+      });
+    } else {
+      byKey.set(key, {
+        ...prev,
+        ...entry,
+        queue_id: entry.queue_id || prev.queue_id,
+        visible_text: stripStyleTrailer(entry.visible_text || prev.visible_text || entry.text || prev.text),
+        account: entry.account || prev.account,
+        style_version: entry.style_version ?? prev.style_version,
+        transcript_record: entry.transcript_record || prev.transcript_record,
+        receipt_binding: entry.receipt_binding || prev.receipt_binding,
+      });
+    }
+  }
+  const durableEntries = [...byKey.values()];
+  if (!durableEntries.length) return transcriptItemsList.map(stripPrivateChatFields);
+
+  const result = transcriptItemsList.map((item) => ({ ...item }));
+  const originalItems = new Set(result);
+  const coordMap = thread._receipt_transcript_records || {};
+  const sessionByName = new Map((thread.sessions || []).map((s) => [s.name, s]));
+  const usedItems = new Set();
+
+  for (const entry of durableEntries) {
+    const rendered = renderTurn({ human: stripStyleTrailer(entry.visible_text || entry.text), replies: [], at: entry.at }, thread);
+    if (!rendered.length) continue;
+    const row = rendered[0];
+    const stableId = entry.queue_id || entry.submit_id;
+    const coord = entry.transcript_record || coordMap[entry.submit_id] || null;
+    const origSession = entry.to ? sessionByName.get(entry.to) : null;
+    const convFallback = entry.receipt_binding?.cli_session_id
+      || entry.receipt_binding?.agy_conversation_id
+      || origSession?.cli_session_id
+      || origSession?.agy_conversation_id
+      || null;
+    const matchTarget = coord && !coord.conversation_id && !coord.session_id && convFallback
+      ? { ...coord, conversation_id: convFallback }
+      : coord;
+    const matched = matchTarget && bindingCompatibleWithSession(entry, origSession)
+      ? result.find((item) => {
+          if (!originalItems.has(item) || usedItems.has(item)) return false;
+          if (entry.to && item.session && item.session !== entry.to) return false;
+          return matchTranscriptRecord(item, matchTarget);
+        })
+      : null;
+
+    if (matched) {
+      usedItems.add(matched);
+      if (stableId) matched.id = stableId;
+      if (entry.queue_id) matched.queue_id = entry.queue_id;
+      matched.submit_id = entry.submit_id;
+      continue;
+    }
+
+    const durableRow = {
+      ...row,
+      id: stableId,
+      ...(entry.queue_id ? { queue_id: entry.queue_id } : {}),
+      submit_id: entry.submit_id,
+      ...(entry.to ? { to: entry.to } : {}),
+    };
+    const when = Date.parse(durableRow.at);
+    const insertAt = Number.isFinite(when)
+      ? result.findIndex((item) => Date.parse(item.at) > when)
+      : -1;
+    if (insertAt < 0) result.push(durableRow);
+    else result.splice(insertAt, 0, durableRow);
+  }
+
+  return result.map(stripPrivateChatFields);
+}
+
+
+test('durable inputs reuse a proved spill and match legacy on a warm append', async (t) => {
+  const dir = await makeTemp('chat-sent');
+  const file = path.join(dir, 'spill.jsonl');
+  const base = Date.parse('2025-01-01T00:00:00Z');
+  const at = (n) => new Date(base + n * 1000).toISOString();
+  const rows = Array.from({ length: 700 }, (_, i) => ({ type: 'human', text: 'same text', at: at((i * 71) % 700), session: i % 2 ? 'a' : 'b', _transcript_record: { offset: i, conversation_id: 'conv' } }));
+  const sent = Array.from({ length: 500 }, (_, i) => ({ submit_id: `s${i}`, text: 'same text', at: at((i * 43) % 750), ...(i < 300 ? { transcript_record: { offset: i, conversation_id: 'conv' } } : {}) }));
+  sent.push({ submit_id: 's1', queue_id: 'q1', text: 'same text' }, { submit_id: 'undated', text: 'undated' }, { submit_id: 'late', text: 'late', at: at(900) });
+  await fs.writeFile(file, sent.slice(0, 400).map((x) => JSON.stringify(x)).join('\n') + '\n');
+  let reads = 0;
+  const state = { sentPath: () => file, readSent: async () => { reads++; return (await fs.readFile(file, 'utf8')).trim().split('\n').map(JSON.parse); } };
+  const hub = { state }, thread = { id: 'synthetic', sent: sent.slice(400), sessions: [] };
+  const slow = slowMergeDurableSentItems;
+  const referenceHub = { state: { readSent: async () => sent.slice(0, 400) } };
+  assert.deepEqual(await mergeDurableSentItems(hub, thread, rows), await slow(referenceHub, thread, rows));
+  const stats = { receiptCandidates: 0, placementSteps: 0 };
+  const appended = [...rows, { type: 'assistant', text: 'tail', at: at(12) }];
+  assert.deepEqual(await mergeDurableSentItems(hub, thread, appended, stats), await slow(referenceHub, thread, appended));
+  assert.equal(reads, 1);
+  assert.equal(stats.receiptCandidates, 300);
+  assert.ok(stats.placementSteps < 5000, JSON.stringify(stats));
+  t.diagnostic(`warm spill reads=${reads}; receipt candidates=${stats.receiptCandidates}; placement steps=${stats.placementSteps}; originals=${appended.length}; durable=${sent.length}`);
+  await fs.appendFile(file, JSON.stringify({ submit_id: 'new', text: 'new', at: at(10) }) + '\n');
+  await mergeDurableSentItems(hub, thread, rows);
+  assert.equal(reads, 2);
+});
+
+test('unproved spill failures are retried', async () => {
+  const dir = await makeTemp('chat-sent-failure');
+  const file = path.join(dir, 'spill'); await fs.writeFile(file, 'x');
+  let calls = 0;
+  const hub = { state: { sentPath: () => file, readSent: async () => { if (++calls === 1) throw Error('temporary'); return [{ submit_id: 'one', text: 'hello', at: '2025-01-01T00:00:00Z' }]; } } };
+  const thread = { id: 'failure', sent: [] };
+  assert.deepEqual(await mergeDurableSentItems(hub, thread, []), []);
+  assert.equal((await mergeDurableSentItems(hub, thread, [])).length, 1);
+  assert.equal(calls, 2);
+});

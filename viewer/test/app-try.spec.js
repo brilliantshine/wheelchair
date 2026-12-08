@@ -1,6 +1,6 @@
 'use strict';
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 
 test.use({ viewport: { width: 390, height: 844 } });
 let ctx;
@@ -34,7 +34,7 @@ async function setup(page, status, extra = {}) {
     return route.fulfill(answer);
   });
   if (extra.archived) {
-    await page.route('**/api/threads/*/chat', async (route) => {
+    await page.route(isChatPoll, async (route) => {
       const { response, json: data } = await fetchUnconditionalChat(route);
       data.thread.archived = true; await fulfillChatJson(route, response, data);
     });
@@ -415,7 +415,7 @@ test('quiet read preserves refusal and invalid JSON reloads', async ({ page }) =
 test('archive closes an open Try confirmation and permits recovery actions', async ({ page }) => {
   const fake = await setup(page, S({ state: 'trying-other' }));
   let archived = false;
-  await page.route('**/api/threads/*/chat', async route => {
+  await page.route(isChatPoll, async route => {
     const { response, json: data } = await fetchUnconditionalChat(route);
     data.thread.archived = archived; await fulfillChatJson(route, response, data);
   });

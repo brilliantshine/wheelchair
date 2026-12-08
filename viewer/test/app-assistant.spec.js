@@ -1,7 +1,8 @@
 'use strict';
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 
+const latestChat = (id) => (url) => isChatPoll(url, id);
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
 test.beforeEach(async () => { await ctx.reset(); });
@@ -56,7 +57,7 @@ test('assistant thread page: no project controls, labels, seen marker', async ({
     const id = await assistantId(page, ctx);
     const at = '2026-03-04T05:06:07.000Z';
     const cardAt = '2026-03-04T05:07:07.000Z';
-    await page.route('**/api/threads/*/chat', async (route) => {
+    await page.route(latestChat(), async (route) => {
       const { response, json } = await fetchUnconditionalChat(route);
       json.items = [{ type: 'human', text: 'start a thread', at, by: 'assistant' }, { type: 'human', text: 'plain note', at: '2026-03-04T05:00:00.000Z' }, { type: 'assistant', text: 'Done.', at: '2026-03-04T05:06:00.000Z', id: 'm1' }];
       json.cards = [{ id: 'q1', kind: 'question', question: 'Which?', options: [], at: cardAt, answered: true, answered_by: 'assistant' }];
@@ -89,7 +90,7 @@ test('assistant thread page: no project controls, labels, seen marker', async ({
 test('an ordinary thread shows archived_by, and no assistant label without by', async ({ page }) => {
   try {
     const made = await ctx.make({ cli: 'claude' });
-    await page.route('**/api/threads/*/chat', async (route) => {
+    await page.route(latestChat(), async (route) => {
       const { response, json } = await fetchUnconditionalChat(route);
       json.thread.archived = true; json.thread.archived_by = 'assistant';
       json.items = [{ type: 'human', text: 'by you', at: '2026-03-04T05:00:00.000Z' }];
@@ -159,10 +160,10 @@ test('Threads list: assistant row counts its open question, shows the first repl
     await expect(row.locator('.assistant-preview')).toContainText('Waiting on snake_case and #12');
     expect(await row.locator('.assistant-preview').evaluate((el) => { const s = getComputedStyle(el); return s.whiteSpace === 'nowrap' && s.textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth; })).toBe(true);
     // The cached list paints with the cached preview on the next load.
-    await page.route('**/api/threads/*/chat', (route) => route.abort());
+    await page.route(latestChat(), (route) => route.abort());
     await page.reload();
     await expect(row.locator('.assistant-preview')).toContainText('Waiting on snake_case and #12');
-    await page.unroute('**/api/threads/*/chat');
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     await page.reload();
     await expect(row.locator('.assistant-preview')).toContainText('Waiting on snake_case and #12');
     await page.waitForTimeout(11000); // two or more 5 s polls
@@ -389,7 +390,7 @@ test('regular and project-lead threads keep shared 868px/18px conversation geome
   await page.setViewportSize({ width: 1280, height: 800 });
 
   try {
-    await page.route('**/api/threads/*/chat', async (route) => {
+    await page.route(latestChat(), async (route) => {
       const { response, json } = await fetchUnconditionalChat(route);
       if (json.thread.id === lead.id) json.thread.project_lead = true;
       await fulfillChatJson(route, response, json);
@@ -428,7 +429,7 @@ test('assistant notices reveal earlier unseen history and persist when visible',
   const notice = { type: 'notice', id: 'notice-old', at: '2026-01-01T00:00:00.000Z', text: '<b>Done</b>', thread: 'wc-source-1', title: '<img>', project: 'Project' };
   const stoppedNotice = { type: 'notice', id: 'stopped-notice', at: '2026-03-01T00:00:00.000Z', text: 'Stopped update', thread: 'wc-source-1', title: 'Source', project: 'Project' };
   let publish = false, busy = false;
-  await page.route(`**/api/threads/${id}/chat`, async route => {
+  await page.route(latestChat(id), async route => {
     const { response, json } = await fetchUnconditionalChat(route);
     json.thread.sessions = busy ? [{ role: 'lead', name: 'assistant-lead', live: true, ready: true, turn_ended: false, queue: [] }] : [];
     json.items = [...(publish ? [notice] : []), ...Array.from({ length: 60 }, (_, i) => ({ type: 'human', text: 'History ' + i, at: '2026-02-01T00:00:00.000Z' })), stoppedNotice];
@@ -450,4 +451,96 @@ test('assistant notices reveal earlier unseen history and persist when visible',
   await expect(row).toContainText('<b>Done</b>'); await expect(row.locator('b, img')).toHaveCount(0);
   await expect(row.locator('a')).toHaveAttribute('href', '/wheelchair/app/thread?id=wc-source-1');
   await expect.poll(() => page.evaluate(key => localStorage.getItem(key), 'wc-seen-notices:' + id)).toContain('notice-old');
+});
+
+async function announceSourceNotices(source, notices) {
+  await ctx.patch(source.id, (t) => { t._assistant_notices = notices; });
+  await ctx.post(source.id, { kind: 'progress', stage: 'review', pass: 1, phase: 'checking', machines: [], choice_waiting: false });
+}
+
+test('compact assistant discovers an unseen notice after a seen page and applies a backdated replacement', async ({ page }) => {
+  await setAssistant(page, ctx, 'on');
+  await signIn(page, ctx);
+  const id = await assistantId(page, ctx);
+  const source = await ctx.make({ cli: 'claude', title: 'Notice source' });
+  const originals = Array.from({ length: 51 }, (_, n) => ({
+    type: 'notice', id: 'discovery-' + n, at: new Date(Date.UTC(2026, 0, 1) + n * 1000).toISOString(),
+    text: n === 50 ? 'First unseen beyond the discovery page' : 'Already seen ' + n, title: 'Notice source',
+  }));
+  await announceSourceNotices(source, originals);
+  await ctx.timedTranscript(id, Array.from({ length: 65 }, (_, n) => [
+    'human', 'Recent assistant history ' + n, new Date(Date.UTC(2026, 1, 1) + n * 1000).toISOString(),
+  ]));
+  await page.evaluate(({ id, seen }) => localStorage.setItem('wc-seen-notices:' + id, JSON.stringify(seen)), { id, seen: originals.slice(0, 50).map((notice) => notice.id) });
+
+  await page.goto(ctx.server.url + '/app/thread?id=' + id);
+  await expect(page.locator('#chat')).toContainText('Recent assistant history 64');
+  await expect(page.locator('[data-notice-id="discovery-0"]')).toHaveCount(0);
+  const unseen = page.locator('[data-notice-id="discovery-50"]');
+  await expect(unseen).toBeInViewport({ timeout: 10000 });
+  await expect(unseen).toContainText('First unseen beyond the discovery page');
+  await expect(unseen.locator('a')).toHaveAttribute('href', '/wheelchair/app/thread?id=' + source.id);
+
+  await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), 'wc-seen-notices:' + id)).toContain('discovery-50');
+  await page.reload();
+  await expect(page.locator('#chat')).toContainText('Recent assistant history 64');
+  await page.getByRole('button', { name: 'Load older messages' }).click();
+  await expect(unseen).toContainText('First unseen beyond the discovery page', { timeout: 10000 });
+  await expect(unseen.locator('a')).toHaveAttribute('href', '/wheelchair/app/thread?id=' + source.id);
+
+  await announceSourceNotices(source, [...originals.slice(0, 50), { ...originals[0], id: 'backdated-discovery', text: 'Late backdated notice', at: '2025-12-31T00:00:00.000Z' }]);
+  await expect(page.locator('[data-notice-id="backdated-discovery"]')).toContainText('Late backdated notice', { timeout: 10000 });
+  await expect(unseen).toHaveCount(0);
+});
+
+test('an assistant with only seen notices can load the earlier notice page', async ({ page }) => {
+  await setAssistant(page, ctx, 'on');
+  await signIn(page, ctx);
+  const id = await assistantId(page, ctx);
+  const source = await ctx.make({ cli: 'claude', title: 'Original source' });
+  const notices = Array.from({ length: 55 }, (_, n) => ({
+    type: 'notice', id: 'seen-history-' + n, at: new Date(Date.UTC(2026, 0, 1) + n * 1000).toISOString(),
+    text: 'Seen history ' + n, title: 'Original source',
+  }));
+  await announceSourceNotices(source, notices);
+  await page.evaluate(({ id, seen }) => localStorage.setItem('wc-seen-notices:' + id, JSON.stringify(seen)), { id, seen: notices.map((notice) => notice.id) });
+  await page.goto(ctx.server.url + '/app/thread?id=' + id);
+  await expect(page.locator('#chat [data-notice-id]')).toHaveCount(50, { timeout: 10000 });
+  const first = page.locator('[data-notice-id="seen-history-0"]');
+  await expect(first).toHaveCount(0);
+  await page.getByRole('button', { name: 'Load older messages' }).click();
+  await expect(page.locator('#chat [data-notice-id]')).toHaveCount(55);
+  await expect(first.locator('a')).toHaveAttribute('href', '/wheelchair/app/thread?id=' + source.id);
+});
+
+test('a failed older notice request offers a retry and recovers the source link', async ({ page }) => {
+  try {
+    await setAssistant(page, ctx, 'on');
+    await signIn(page, ctx);
+    const id = await assistantId(page, ctx);
+    const source = await ctx.make({ cli: 'claude', title: 'Retry source' });
+    const notices = Array.from({ length: 55 }, (_, n) => ({
+      type: 'notice', id: 'retry-notice-' + n, at: new Date(Date.UTC(2026, 0, 1) + n * 1000).toISOString(),
+      text: 'Retry history ' + n, title: 'Retry source',
+    }));
+    await announceSourceNotices(source, notices);
+    let requests = 0;
+    await page.route((url) => {
+      const cursor = url.searchParams.get('notice_page');
+      return url.pathname.endsWith('/threads/' + id + '/chat') && cursor && cursor !== 'start';
+    }, async (route) => {
+      if (++requests === 1) return route.fulfill({ status: 503, json: { error: 'Notice history is temporarily unavailable' } });
+      await route.continue();
+    });
+    await page.goto(ctx.server.url + '/app/thread?id=' + id);
+    const missing = page.locator('[data-notice-id="retry-notice-54"]');
+    await expect(page.locator('#chat [data-notice-id]')).toHaveCount(50);
+    await expect(missing).toHaveCount(0);
+    await page.getByRole('button', { name: 'Load older messages' }).click();
+    const retry = page.getByRole('button', { name: 'Retry loading older messages' });
+    await expect(retry).toHaveAttribute('title', 'Notice history is temporarily unavailable');
+    await retry.click();
+    await expect(missing.locator('a')).toHaveAttribute('href', '/wheelchair/app/thread?id=' + source.id);
+    expect(requests).toBe(2);
+  } finally { await page.unrouteAll({ behavior: 'ignoreErrors' }); }
 });

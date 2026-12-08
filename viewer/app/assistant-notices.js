@@ -1,6 +1,6 @@
 'use strict';
 
-const { createHash } = require('node:crypto');
+const { createHash, randomBytes } = require('node:crypto');
 const { collectNeeds, doneBoundary, resolveThreadStatus } = require('./status.js');
 const completion = require('./completion-merges.js');
 
@@ -147,6 +147,22 @@ class NoticeIndex {
     this.byThread = new Map();
     this._sorted = null;
     this._activeSeed = null;
+    this.epoch = randomBytes(16).toString('hex');
+    this.journal = [];
+    this.journalLimit = 256;
+  }
+
+  revision() { return this.seeded ? `${this.epoch}:${this.version}` : null; }
+
+  record(before, after) {
+    const old = new Map(before.map(n => [n.id, n]));
+    const current = new Map(after.map(n => [n.id, n]));
+    const changed = after.filter(n => JSON.stringify(old.get(n.id)) !== JSON.stringify(n));
+    const removed = before.filter(n => !current.has(n.id)).map(n => n.id);
+    this.version += 1;
+    this.journal.push({ version: this.version, changed, removed });
+    if (this.journal.length > this.journalLimit) this.journal.shift();
+    this._sorted = null;
   }
 
   isReady() {
@@ -181,6 +197,8 @@ class NoticeIndex {
     }
     this._activeSeed = null;
     this.seeded = true;
+    this.epoch = randomBytes(16).toString('hex');
+    this.journal = [];
     this.version += 1;
     this._sorted = null;
     return true;
@@ -221,16 +239,15 @@ class NoticeIndex {
     if (noticeEntriesEqual(prev, next)) return false;
     if (next.length) this.byThread.set(thread.id, Object.freeze(next));
     else this.byThread.delete(thread.id);
-    this.version += 1;
-    this._sorted = null;
+    this.record(prev, next);
     return true;
   }
 
   onThreadDelete(id) {
     if (this._activeSeed && VALID_THREAD_ID.test(id)) this._activeSeed.touched.add(id);
+    const previous = this.byThread.get(id);
     if (!this.byThread.delete(id)) return false;
-    this.version += 1;
-    this._sorted = null;
+    this.record(previous, []);
     return true;
   }
 
@@ -238,6 +255,8 @@ class NoticeIndex {
     this._activeSeed = null;
     this.seeded = false;
     this.byThread.clear();
+    this.epoch = randomBytes(16).toString('hex');
+    this.journal = [];
     this._sorted = null;
     this.version += 1;
   }

@@ -205,6 +205,16 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
       const found = sessions.get(decodeURIComponent(url.pathname.split('/')[3]));
       if (!found) return send(response, 404, { error: 'unknown session' });
       const data = found.transcript || '';
+      if (found.transcriptGeneration) {
+        const gen = found.transcriptGeneration;
+        const end = Buffer.byteLength(data);
+        const known = url.searchParams.get('known');
+        if (known === `${gen}:${end}`) return send(response, 200, { unchanged: true, gen, end });
+        const offset = Number(url.searchParams.get('offset'));
+        const start = url.searchParams.get('tail') === '1' && Number.isSafeInteger(offset)
+          && offset >= 0 && offset <= end && known === `${gen}:${offset}` ? offset : 0;
+        return send(response, 200, { offset: end, data: Buffer.from(data).subarray(start).toString(), gen, end, start });
+      }
       return send(response, 200, { offset: Buffer.byteLength(data), data });
     }
     if (request.method === 'GET' && /\/pane$/.test(url.pathname)) {

@@ -95,7 +95,11 @@ async function signIn(page, ctx) {
 async function fetchUnconditionalChat(route) {
   const headers = { ...route.request().headers() };
   delete headers['if-none-match'];
-  const response = await route.fetch({ headers });
+  const url = new URL(route.request().url());
+  url.searchParams.delete('compact');
+  url.searchParams.delete('pending');
+  url.searchParams.delete('pending_at');
+  const response = await route.fetch({ url: url.toString(), headers });
   const json = await response.json();
   return { response, json };
 }
@@ -106,7 +110,15 @@ function fulfillChatJson(route, response, json) {
   const headers = { ...response.headers() };
   delete headers.etag;
   delete headers['content-length'];
+  delete headers['content-encoding'];
   return route.fulfill({ status: response.status(), headers, json });
 }
 
-module.exports = { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson, TRANSCRIPT };
+// Match a normal poll, excluding compact older/row/card lookups and notice requests.
+function isChatPoll(url, id) {
+  url = new URL(url.toString());
+  return (id ? url.pathname.endsWith(`/api/threads/${id}/chat`) : /\/api\/threads\/[^/]+\/chat$/.test(url.pathname)) &&
+    [...url.searchParams.keys()].every((key) => key === 'compact' || key === 'pending' || key === 'pending_at');
+}
+
+module.exports = { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson, TRANSCRIPT };

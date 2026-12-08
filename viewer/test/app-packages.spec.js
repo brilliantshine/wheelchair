@@ -1,7 +1,7 @@
 'use strict';
 const { test, expect } = require('@playwright/test');
 const { canonical, record } = require('../app/completion-merges');
-const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn } = require('./helpers/app-threads-world');
 const fs = require('node:fs/promises');
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); if (process.env.WC_SCREENS_DIR) await fs.mkdir(process.env.WC_SCREENS_DIR, { recursive: true }); });
@@ -51,14 +51,22 @@ test('ordinary thread polling does not fetch package summaries', async ({ page }
   const made = await ctx.make({ title: 'Ordinary' });
   await signIn(page, ctx);
   await page.goto('about:blank');
+  await page.addInitScript(() => {
+    window.__packageSummaryRequests = 0;
+    const original = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      if (String(input).includes('/threads?view=list') && new Error().stack?.includes('/pages/thread.js')) window.__packageSummaryRequests++;
+      return original(input, init);
+    };
+  });
   let chats = 0, lists = 0;
-  page.on('request', r => { if (r.url().includes(`/threads/${made.id}/chat`)) chats++; if (r.url().includes('/threads?view=list')) lists++; });
+  page.on('request', r => { if (isChatPoll(r.url(), made.id)) chats++; if (r.url().includes('/threads?view=list')) lists++; });
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   await expect.poll(() => chats, { timeout: 12000 }).toBeGreaterThanOrEqual(1);
   await expect.poll(() => lists, { timeout: 12000 }).toBeGreaterThanOrEqual(1);
-  const initialLists = lists, initialChats = chats;
+  const initialChats = chats;
   await expect.poll(() => chats, { timeout: 15000 }).toBeGreaterThanOrEqual(initialChats + 2);
-  expect(lists).toBe(initialLists);
+  expect(await page.evaluate(() => window.__packageSummaryRequests)).toBe(0);
 });
 
 test('unopened member is opened by its coordinator', async ({ page }) => {

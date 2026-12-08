@@ -21,7 +21,8 @@ const { guard, special, visible } = require('./assistant.js');
 const projectLead = require('./project-lead.js');
 const multiRepo = require('./multi-repo.js');
 const { privateFields: privateCompletionFields } = require('./completion-merges.js');
-const { serializeChatJson } = require('./chat-cache.js');
+const { serializeChatJson, etagMatches } = require('./chat-cache.js');
+const chatEncoding = require('./chat-encoding.js');
 const UPLOAD_LIMIT = 25 * 1024 * 1024;
 const HTML_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox";
 const HTML_HEADERS = { 'content-type': 'text/html; charset=utf-8', 'x-content-type-options': 'nosniff', 'content-security-policy': HTML_CSP };
@@ -47,17 +48,19 @@ function send(response, status, body) {
 }
 
 function sendConditionalChat(response, chatResponse) {
+  const headers = {
+    etag: chatResponse.etag,
+    'cache-control': 'no-store',
+    vary: chatEncoding.vary(response.getHeader?.('Vary')),
+    ...(chatResponse.encoding === 'gzip' ? { 'content-encoding': 'gzip' } : {}),
+  };
   if (chatResponse.status === 304) {
-    response.writeHead(304, {
-      etag: chatResponse.etag,
-      'cache-control': 'no-store',
-    });
+    response.writeHead(304, headers);
     return response.end();
   }
   response.writeHead(200, {
     'content-type': 'application/json; charset=utf-8',
-    'cache-control': 'no-store',
-    etag: chatResponse.etag,
+    ...headers,
   });
   return response.end(chatResponse.bodyBytes);
 }
@@ -1163,8 +1166,27 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return;
   }
   if (request.method === 'GET' && bits[2] === 'chat') {
+    const params = url.searchParams;
+    const useCompact = params.get('compact') === '1';
+    const encoding = chatEncoding.encoding(request.headers?.['accept-encoding']);
+    const ifNoneMatch = request.headers?.['if-none-match'];
+    if (useCompact && (params.has('notice_page') || params.has('notice_since'))) {
+      const page = params.get('notice_page'), since = params.get('notice_since');
+      if ((page === null) === (since === null) || !(page || since) || (page || since).length > 2048
+          || ['older', 'newer', 'item', 'card', 'row', 'pending', 'pending_at'].some((mode) => params.has(mode))) {
+        throw appError(400, 'invalid notice request');
+      }
+      const thread = await hub.threadSnapshot(id);
+      if (!thread.assistant) throw appError(404, 'assistant notices not found');
+      const notices = require('./chat-notices.js');
+      const cutoff = thread.imported?.at || null;
+      const payload = page !== null ? notices.page(hub.assistantNotices, page, cutoff) : notices.since(hub.assistantNotices, since, cutoff);
+      const body = chatEncoding.encode(serializeChatJson(payload), encoding);
+      return sendConditionalChat(response, { ...body, status: payload.notice_revision && etagMatches(ifNoneMatch, body.etag) ? 304 : 200 });
+    }
     if (typeof hub.conditionalChat === 'function') {
-      const chatResponse = await hub.conditionalChat(id, { ifNoneMatch: request.headers?.['if-none-match'] });
+      const compact = useCompact ? require('./compact.js').normalizeQuery(params) : undefined;
+      const chatResponse = await hub.conditionalChat(id, { ifNoneMatch, compact, encoding });
       return sendConditionalChat(response, chatResponse);
     }
     const result = await hub.chat(id);

@@ -3,7 +3,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn } = require('./helpers/app-threads-world');
 
 const fixtures = path.join(__dirname, 'fixtures/background-browser');
 let ctx, thread, plan, graph;
@@ -491,7 +491,7 @@ test('thread composer waits for thread data while appearance metadata remains sl
   const appearance = new Promise(resolve => { releaseAppearance = resolve; });
   const chatSeen = new Promise(resolve => { chatStarted = resolve; });
   const appearanceSeen = new Promise(resolve => { appearanceStarted = resolve; });
-  await page.route(`**/api/threads/${thread.id}/chat`, async route => { chatStarted(); await chat; await route.continue().catch(() => {}); });
+  await page.route((url) => isChatPoll(url, thread.id), async route => { chatStarted(); await chat; await route.continue().catch(() => {}); });
   await page.route('**/api/settings/background', async route => { appearanceStarted(); await appearance; await route.continue().catch(() => {}); });
   try {
     await page.goto(`${ctx.server.url}/app/thread?id=${thread.id}`);

@@ -724,7 +724,8 @@ test('popup keeps a delayed older notice unread until opening reveals it', async
   await apiTurnOn();
   async function apiTurnOn() { await page.evaluate(async () => { await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assistant: 'on' }) }); }); }
   const id = await page.evaluate(async () => (await (await fetch('/wheelchair/api/assistant')).json()).thread);
-  const notice = { type: 'notice', id: 'popup-old', at: '2026-01-01T00:00:00.000Z', text: '<b>Waiting</b>', thread: 'wc-source-1', title: '<img>', project: 'Project' };
+  const source = await ctx.make({ cli: 'claude', title: '<img>' });
+  const notice = { type: 'notice', id: 'popup-old', at: '2026-01-01T00:00:00.000Z', text: '<b>Waiting</b>', thread: source.id, title: '<img>', project: 'Project' };
   const stoppedNotice = { type: 'notice', id: 'stopped-notice', at: '2026-03-01T00:00:00.000Z', text: 'Stopped update', thread: 'wc-source-1', title: 'Source', project: 'Project' };
   let publish = false, busy = false;
   await page.route(`**/api/threads/${id}/chat`, async route => {
@@ -745,9 +746,14 @@ test('popup keeps a delayed older notice unread until opening reveals it', async
   await page.locator('.wc-asst-float').click();
   const row = page.locator('[data-notice-id="popup-old"]'); await expect(row).toBeInViewport();
   await expect(row).toContainText('<b>Waiting</b>'); await expect(row.locator('b, img')).toHaveCount(0);
-  await expect(row.locator('a')).toHaveAttribute('href', '/wheelchair/app/thread?id=wc-source-1');
+  await expect(row.locator('a')).toHaveAttribute('href', '/wheelchair/app/thread?id=' + source.id);
   await expect.poll(() => page.evaluate(key => localStorage.getItem(key), 'wc-seen-notices:' + id)).toContain('popup-old');
+  await ctx.patch(source.id, (t) => { t._assistant_notices = [notice]; });
+  await ctx.post(source.id, { kind: 'progress', stage: 'review', pass: 1, phase: 'checking', machines: [], choice_waiting: false });
+  await ctx.timedTranscript(id, Array.from({ length: 60 }, (_, i) => ['human', 'History ' + i, '2026-02-01T00:00:00.000Z']));
   await page.goto(`${ctx.server.url}/app/thread?id=${id}`);
+  await expect(page.locator('#chat')).toContainText('History 59');
+  await page.getByRole('button', { name: 'Load older messages' }).click();
   await expect(page.locator('[data-notice-id="popup-old"]')).toHaveCount(1);
   expect(await page.evaluate(key => localStorage.getItem(key), 'wc-seen-notices:' + id)).toContain('popup-old');
 });

@@ -64,8 +64,10 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/packages.js` | Package roadmap, member actions, and durable finish reconciliation. |
 | `app/project-lead-actions.js` | Project lead action authorization, project-scoped reads and writes. |
 | `app/assistant-actions.js` | Personal assistant action authorization, reads and writes. |
-| `app/chat.js`, `threads.js`, `views.js` | Transcript assembly, thread lifecycle, and view data. |
-| `app/chat-cache.js` | Conditional `/chat` response cache (`ETag` / `If-None-Match` -> `304`), dependency proof validation, and public JSON privacy filtering (`serializeChatJson`). |
+| `app/chat.js`, `threads.js`, `views.js` | Transcript tail proof and chat assembly, thread lifecycle, and view data. |
+| `app/chat-cache.js` | Conditional `/chat` response variants and cache, dependency proof validation, and public JSON privacy filtering (`serializeChatJson`). |
+| `app/compact.js`, `app/chat-sent.js` | Compact timeline paging and revisions, durable sent input reuse, and indexed transcript receipt reconciliation. |
+| `app/chat-notices.js`, `app/chat-encoding.js` | Assistant chat notice discovery and deltas, plus negotiated chat JSON encoding and representation-specific validators. |
 | `app/live-restart.js` | Durable live-lead restart state machine, eligibility, attempt projection, delivery holds, and reconciliation. |
 | `app/routes.js`, `hub.js`, `API.md` | App HTTP dispatch, including Project tools forwarding, module composition, and the page-facing JSON contract. |
 | `app/names.js`, `agents.js` | Lead name allocation and the public agent tree and machine reachability view. |
