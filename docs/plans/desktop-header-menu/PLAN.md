@@ -201,7 +201,7 @@ npm --prefix viewer test -- test/protocol-rules.test.js
 | T4 | Update guide instructions and shifted source citations (tricky) | docs/guide/ | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-4 | Protocol rules test and scripted source citation remap | done |
 
 | T5 | Keep the wide header usable with resized sidebars (tricky) | viewer/pages/thread.css, viewer/test/app-ui.spec.js, docs/guide/ | Standard (Claude Sonnet 5.5) | — | Sidebar resize, header menu and protocol cases | pending |
-| T6 | Match the approved 900px spacing (tricky) | viewer/pages/thread.css, viewer/test/app-thread-header-menu.spec.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-6 | Wide header geometry and mockup inset checks | in_progress |
+| T6 | Match the approved 900px spacing (tricky) | viewer/pages/thread.css, viewer/test/app-thread-header-menu.spec.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-6 | Wide header geometry and mockup inset checks | done |
 | T7 | Defer save redraws through an action click (tricky) | viewer/pages/thread.js, viewer/test/app-chat-stability.spec.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-7 | Verification save and menu behavior browser cases | in_progress |
 
 ## Log
@@ -231,3 +231,6 @@ npm --prefix viewer test -- test/protocol-rules.test.js
 - 2026-12-08 — Choice: T3, app-threads.spec.js: scoped the status badge assertion to the header rather than a title row.
 - 2026-12-08 — Choice: T3, validation: started the scratch run against the first committed implementation and supplied scratch-only Git metadata.
 - 2026-12-08 — T3 accepted (band: self): Reviewed all five spec edits. The 12-spec worker run passed 615 tests with four existing skips. My 13-spec rerun on the revised header passed 761 with the same skips.
+- 2026-12-08 — Choice: T6, thread.css: use the 900px spacing across 900–1099px.
+- 2026-12-08 — Choice: T6, app-thread-header-menu.spec.js: also assert menu inset and gaps surrounding the controls.
+- 2026-12-08 — T6 accepted (band: self): The 900px insets match both agreed mockups. Rerun passed 12 cases across Chromium and Firefox.
