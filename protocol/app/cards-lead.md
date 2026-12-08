@@ -12,6 +12,7 @@ The "Take it into planning?" question.
 |---|---|---|---|
 | `summary` | string | yes | One or two sentences: what you understood they want, in their words |
 | `package` | boolean | no | Offer to take the work on as a package |
+| `decision` | `{record, proof}` | no | The recorded action this card carries out (see `disposition`). Not stored on the card or shown |
 
 Buttons: "Take it into planning" and "Keep talking first". Their presses come back as
 `[card <id>] picked: take it into planning` and `[card <id>] picked: keep talking first`.
@@ -67,6 +68,9 @@ One decision for the user. Also used to confirm IDEA.md.
 | `passes_on` | string | no | The id of the question message this passes on |
 | `roadmap_rev` | integer | no | Coordinator confirmation: pressing the `confirm` option confirms this revision if current; a typed answer never confirms it |
 | `about_thread` | string | no | For an overlap card: the other thread's id, 12 lowercase hex characters. Stored on the card, never shown |
+| `consent` | `{record, proof?, actions}` | no | Makes this the consent card for one request (lead.md, "Following through"). `record` and `proof` come from the app's hidden bookkeeping on that request. `actions` maps every option id to `plan`, `fix`, `follow-up` or `none`, with at least one `none` (Leave it) and one offered action. Not stored on the card or shown. Refused when it offers `fix` and the pull request is no longer open |
+| `review_stub` | `{type, option, stub}` | no | Binds an exact proposed child to its affirmative choice or classified text-box answer. Use `split` with **Split it off**, `replacement` with **Open a replacement thread**, or `proposal` with **Open a follow-up** |
+| `decision` | `{record, proof}` | no | The recorded action this card carries out (see `disposition`). Not stored on the card or shown |
 
 A press comes back as `[card <id>] picked: <option label>`. Under the options the card has
 a box for their own words; sending it closes the card and comes back as
@@ -75,6 +79,34 @@ option, an option with a condition, or an objection. It needs no `resolve`. The 
 also type in the thread instead; that arrives as an ordinary message, and you answer it
 like one. When `doc` is present, the card shows an "Open <doc>" link to that document's
 in-app page.
+
+For `review_stub`, put the exact stub details in the affirmative option's consequence,
+one line per field. Use JSON strings for title and summary, `yes` or `no` for dependency,
+and a JSON array/string or `null` for commits and group:
+
+```text
+Title: "Keyboard shortcuts"
+Summary: "Extend the existing editor with keyboard shortcuts."
+Depends on parent: yes
+Commits: null
+Group: null
+```
+
+Use the same fields in the resulting stub and pass the question id as `review_approval`.
+Once a structured review or proposal has been offered, a stub or addition carries
+its matching approval or independent saved workflow authority. Changing the title
+or summary leaves the authorization requirement in place.
+
+For a text-box answer, use the notification's delivered id and proof. Set
+`consent: "follow-up"` only when it clearly and unconditionally accepts that exact
+child. Classify a question, condition, changed target or scope, or decline as
+`none`. Record accepted `working` with `action: "follow-up"`, then include
+`decision: {record, proof}` from that receipt along with `review_approval` on the
+stub.
+
+On legacy recovery, use the original accepted question when its saved evidence establishes
+those details. If a field remains ambiguous, preserve the pending work and explain which
+detail needs clarification.
 
 ### `approval`
 
@@ -85,6 +117,7 @@ in-app page.
 | `objections` | array of `{id, finding, severity, reason}` | yes | Every finding a reviewer rated `blocking` or `major` that you declined or downgraded. `severity` is the reviewer's, `blocking` or `major`; `reason` is yours. May be empty. N on the card is the length of this list |
 | `ready` | object `{ok, missing}` | yes | `ok` is true or false; `missing` is an array of plain-language strings naming exactly what is missing (empty when `ok` is true) |
 | `warnings` | array of strings | no | Added by the machine, never by the lead: such as missing screen tools. Shown as information; never affects Start building. |
+| `decision` | `{record, proof}` | no | The recorded action this card carries out (see `disposition`). Not stored on the card or shown |
 
 Each objection has a "Talk about this" button; a press comes back as
 `[card <id>] talk about: <finding>`. Start building is enabled only when `ready.ok` is
@@ -124,7 +157,7 @@ live lead; it also works when no lead is live. See lead.md for recovery.
 
 ### `resolve`
 
-Closes a `needs` card you posted when the thing it asked for is settled, or your open
+Closes a `needs` card you posted when the thing it asked for is settled, an ordinary open
 `question` card when the user answered it in chat, or an open `post_verify` card when its work finishes. It is never shown as a card of its own; its
 effect is to mark the target answered, with your session name, the note and the time; a `post_verify` target also changes from `running` to `finished`. The machine relays `resolve` synchronously.
 It is not stored in the thread.
@@ -133,6 +166,10 @@ It is not stored in the thread.
 |---|---|---|---|
 | `card` | string | yes | The id of the `needs`, `question` or `post_verify` card to close (it is in the thread state you were given, or `[card <id>]` on a press) |
 | `note` | string | yes | One line saying how it was resolved, shown on the dimmed card |
+
+A consent card takes its decision through its own options or text box. For a regular-chat
+go-ahead about an offer, direct the user to the card or ask which offer they mean. Use
+`retract` for an offer that no longer applies.
 
 Rules: only a lead may post it. The target must be an open `needs` card in your own thread
 that a lead posted, including one a previous lead posted, or an open `question` card in that
@@ -182,6 +219,7 @@ the current finish.
 | `note` | string | no | Anything they must know, such as "this fix failed its check and was pushed at your request" |
 | `verification` | `quick` \| `skip` | no | `quick` only when Quick verification passed for the exact `done` head (lead.md, Verification levels); `skip` whenever verification was skipped, including after a PR readiness fast-forward. Omit for Full verification. Cannot be combined with `verified: true` |
 | `verified` | boolean | no | `true` only when the lead holds a passing check of this exact change (lead.md, Making the pull request mergeable); omitted otherwise. The app auto-merges only when every done card in the thread has it |
+| `decision` | `{record, proof}` | no | The recorded action this card carries out (see `disposition`). Not stored on the card or shown |
 
 The app refuses `done` while a `post_verify` card is running. When the latest non-retracted settled card in this cycle covers the PR heads, the hub stamps `post_verify_card` and `post_verify_state` on the stored `done`.
 
@@ -190,7 +228,9 @@ The app accepts the card only when GitHub says this thread's pull request, at `h
 For multi-repo `done`, the receipt is `{"id":"<id>","kind":"done","head":"<40-hex>"}`: its composite head binds the ordered repository, URL and head entries. Use that receipt head for `check`.
 
 A "Start a thread about it" press comes back as
-`[card <id>] start thread about: <left_as_is text>`; you answer it with a `stub` card.
+`[card <id>] start thread about: <row text>`. The accepted press authorizes one `stub`
+for that item in `can_do` or `left_as_is`. Pass `done_row: {card, text}` with that
+Done card id and exact row. Include the exact row text in the stub summary.
 
 ### `check`
 
@@ -293,11 +333,21 @@ New work that belongs in its own thread.
 |---|---|---|---|
 | `title` | string | yes | Short title of the stub thread |
 | `summary` | string | yes | Context for the next lead: what was asked, what this thread already knows, links to its plan documents and pull request. Written so a lead that has seen none of this thread can start |
-| `depends_on_parent` | boolean | yes | True when the work builds on this thread's unmerged work (an after-done fix always does) |
+| `depends_on_parent` | boolean | yes | True when the work builds on this thread, including a dependent follow-up after merge |
 | `commits` | array of strings | no | For a fix that missed the merge: the fix's own commit ids, not merge commits, for the stub's lead to cherry-pick; multi-repo entries are `<alias>:<sha>` |
 | `group` | string | no | Existing group on the project’s board; trimmed length 1–60, not `none` or `ungrouped` (case-insensitive) |
 | `adds_to` | string | no | Target stub thread id, 12 lowercase hex characters |
 | `duplicate` | boolean | no | Marks a duplicate note; allowed only with `adds_to` |
+| `decision` | `{record, proof}` | no | The recorded action this card carries out (see `disposition`). Not stored on the card or shown |
+| `done_row` | `{card, text}` | no | The accepted **Start a thread about it** press for this exact Done card id and row. Authorizes one child, excludes `adds_to` and `decision`, and stays private |
+| `build_handoff` | `{approval, result}` | no | Accepted Start building card id and matching sub-lead build result card id. Authorizes one missed-merge child with its complete verified commit set, dependent in a single repo. Excludes `adds_to`, `decision` and `done_row`. Kept private |
+| `review_approval` | string | no | The question card id for the exact affirmative `review_stub` choice or classified text-box answer. Creates one child with the saved details. Excludes `adds_to` and other approval fields |
+
+For a follow-up requested in ordinary chat at any stage, wait for the affirmative
+outcome on the exact consent card. Post a matching accepted `working`
+disposition and attach its `decision` before creating a stub or using `adds_to`. Existing
+workflow-owned Deferred and package stubs follow their own recorded workflow.
+For **Start a thread about it**, use the exact Done row the user pressed.
 
 Without `adds_to`, the app adds a stub thread to the list (same project and machine) and shows the card
 in this thread with a "Go to it" button. No session starts until the user opens it.
@@ -489,6 +539,47 @@ the assistant is pressing it (403), and the action's state: `run`, `decline` and
 `waiting` or `starting` (409 `this command is no longer waiting`), while `stop` requires
 `running` (409 `this command is not running`); only then does the withdrawn 422 check apply.
 Post a fresh card when it is needed again.
+
+### `disposition`
+
+Records where one confirmed request or decision stands (lead.md, "Following through"). It is
+never stored as a card or shown. Only the current lead may post it. The machine relays it
+synchronously and returns 503 when the app cannot confirm it.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `id` | string | yes | The record id from the app's hidden bookkeeping or the restart context |
+| `proof` | string | no | The proof that came with that input. Send it on your first operation for the record |
+| `outcome` | `answered` \| `done` \| `waiting` \| `working` \| `stopped` | yes | `answered`: your visible reply in this turn answers it. `done`: the action is complete, or the existing workflow has taken it over. `waiting`: blocked on `card` or `agent`. `working`: still yours to finish. `stopped`: the user stopped or withdrew it |
+| `reply` | string | `answered` | A sentence copied from your public answer; the app settles the record only when it finds it there |
+| `card` | string | no | `waiting`: the exact open card. `done`: the card, posted for this request, that shows it; after an `action`, one posted with this record's `decision` |
+| `agent` | string | no | `waiting`: the working agent's name, instead of `card` |
+| `action` | `plan` \| `fix` \| `follow-up` | no | With `working`, before the first change: records the target and its starting state |
+| `consent` | `plan` \| `fix` \| `follow-up` \| `none` | no | Only for a `[card <id>] answered:` reply to a consent card: the exact card’s offered action the words clearly accept, else `none` |
+| `head` | string | no | With `done` for a fix: the 40-character commit now at the pull request's head |
+
+**Cards that carry out a decision.** `question`, `offer`, `approval`, `stub` and `done` take an
+optional `decision: {record, proof}`, both strings, naming the record whose accepted `working`
+action the card carries out: `plan` takes `question`, `offer` or `approval`; `follow-up` takes
+`stub`; `fix` takes `done`. It is kept with the record, not stored on the card or shown. A card
+without it is posted as usual and is not evidence of that action. The card is refused when the
+proof is not current (409), the action does not match (422) or the follow-up already has its
+stub (409). A `question` cannot carry both `consent` and `decision`.
+
+A `working` disposition with an `action` requires the exact notification the app relayed
+from an affirmative consent-card choice. Post a consent card before starting a fix, plan
+or follow-up from regular chat, including a separate direct request. The hub checks the
+same approval when accepting a card that carries out the decision.
+To close regular chat after a read-only check, cite the check or record an
+`answered` outcome with the public reply. A plan approval card is evidence only
+for the matching workflow decision.
+
+Refusals: `delivery is not confirmed yet` (409; send the record's `proof`, and keep the
+request); a stale lead (409); an already settled record (409); an `action` the user's
+decision does not allow (422); `already done since this decision` (409; record `done`
+instead of repeating it); a pull request that moved past an in-place fix (422; ask again);
+and `done` with nothing from after the decision to show it (422). A pull request or `done`
+card that already existed is never evidence.
 
 ### `title`
 

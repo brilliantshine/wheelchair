@@ -6,7 +6,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { makeTemp } = require('../../test-support/run-dir');
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 const { api, event } = require('./helpers/app');
 
 const SIZES = [
@@ -713,13 +713,14 @@ for (const [label, size] of SIZES) {
         objections: [{ id: 'o1', finding: 'Moves lose work', severity: 'major', reason: 'Commits happen each step.' }],
       });
       await ctx.post(id, { kind: 'needs', title: 'Sign in', body: 'Codex is signed out.', items: ['beelink'] });
+      // Seed the planned follow-up before completion for this card rendering fixture.
+      await ctx.post(id, { kind: 'stub', title: 'Resize fix', summary: 'Terminal resize.', depends_on_parent: true });
       await ctx.patch(id, (t) => { t.branch = null; t.default_branch = null; });
       const dn = await ctx.post(id, {
         head: 'a'.repeat(40), kind: 'done', title: 'Built and checked', can_do: ['Use it'], left_as_is: ['Resize terminal'],
         pr_url: 'https://github.com/x/y/pull/1',
       });
       await ctx.post(id, { kind: 'diagram', plan: 'dark', graph: 'flow', title: 'How it flows' });
-      await ctx.post(id, { kind: 'stub', title: 'Resize fix', summary: 'Terminal resize.', depends_on_parent: true });
       const ideaCard = await ctx.post(id, { kind: 'idea', bullets: [{ id: 'b1', text: 'dark mode' }] });
       await open(page, id);
 
@@ -764,7 +765,7 @@ for (const [label, size] of SIZES) {
       const settlePress = async (press) => {
         const res = await press.res;
         expect(res.ok()).toBe(true);
-        await page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith(`/threads/${id}/chat`));
+        await page.waitForResponse((r) => r.request().method() === 'GET' && isChatPoll(r.url(), id));
         return press.req;
       };
 
@@ -1278,7 +1279,7 @@ test.describe('sign-in waiting line', () => {
     });
 
     let waitingForSignIn = true;
-    await page.route(`**/api/threads/${made.id}/chat*`, async (route) => {
+    await page.route((url) => isChatPoll(url, made.id), async (route) => {
       const { response, json: body } = await fetchUnconditionalChat(route);
       if (body.thread && Array.isArray(body.thread.sessions)) {
         for (const s of body.thread.sessions) {
@@ -1667,7 +1668,7 @@ test.describe('board lane visibility in threads', () => {
     let restartPending = true;
     let restartCanQueue = true;
     let sendNowBlocked = true;
-    await page.route(`**/api/threads/${t.id}/chat*`, async route => {
+    await page.route((url) => isChatPoll(url, t.id), async route => {
       const { response, json: body } = await fetchUnconditionalChat(route);
       body.thread.restart_pending = restartPending;
       body.thread.restart_can_queue = restartCanQueue;

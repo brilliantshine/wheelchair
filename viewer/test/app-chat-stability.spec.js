@@ -4,9 +4,10 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn } = require('./helpers/app-threads-world');
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+const latestChat = (id) => (url) => isChatPoll(url, id);
 let ctx;
 test.use({ viewport: { width: 390, height: 844 } });
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
@@ -192,10 +193,10 @@ test('conditional ETag/304 polls skip full chat serialization and render changed
   let version = 1;
   let poll304Count = 0;
 
-  await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+  await page.route(latestChat(made.id), async (route) => {
     const reqHeaders = route.request().headers();
     seenIfNoneMatch.push(reqHeaders['if-none-match'] || null);
-    const response = await route.fetch();
+    const response = await route.fetch({ url: route.request().url().split('?')[0] });
     const json = await response.json();
     const tag = `"v${version}"`;
     if (reqHeaders['if-none-match'] === tag) {
@@ -251,7 +252,7 @@ test('304 clears load errors and completes forced command refresh', async ({ pag
   let releaseHeld304 = null;
   const held304StartedPromise = new Promise((r) => { held304Started = r; });
   const held304Gate = new Promise((r) => { releaseHeld304 = r; });
-  await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+  await page.route(latestChat(made.id), async (route) => {
     const reqHeaders = route.request().headers();
     if (mode === 'fail') {
       await route.fulfill({ status: 500, json: { error: 'temporary outage' } });
@@ -266,7 +267,7 @@ test('304 clears load errors and completes forced command refresh', async ({ pag
       await route.fulfill({ status: 304, headers: { etag: '"cmd-v1"' }, body: '' });
       return;
     }
-    const response = await route.fetch();
+    const response = await route.fetch({ url: route.request().url().split('?')[0] });
     const json = await response.json();
     json.items = [{ type: 'human', text: 'Cmd sentinel', at: '2026-01-01T00:00:00.000Z' }];
     await route.fulfill({ status: 200, headers: { etag: '"cmd-v1"' }, json });
@@ -332,11 +333,11 @@ test('out-of-order chat response during verification save does not apply data or
   const heldStartedPromise = new Promise((r) => { heldStarted = r; });
   const seenIfNoneMatch = [];
 
-  await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+  await page.route(latestChat(made.id), async (route) => {
     chatCalls += 1;
     const reqHeaders = route.request().headers();
     seenIfNoneMatch.push(reqHeaders['if-none-match'] || null);
-    const response = await route.fetch();
+    const response = await route.fetch({ url: route.request().url().split('?')[0] });
     const json = await response.json();
     if (chatCalls === 1) {
       await route.fulfill({ status: 200, headers: { etag: '"v1"' }, json });
@@ -397,14 +398,14 @@ test('package polls skip full chat comparison on unchanged and unrelated changes
   let explicitStatus = 'Idea';
   let chat304s = 0;
 
-  await page.route(`**/api/threads/${pkg.id}/chat`, async (route) => {
+  await page.route(latestChat(pkg.id), async (route) => {
     const reqHeaders = route.request().headers();
     if (reqHeaders['if-none-match'] === '"pkg-v1"') {
       chat304s += 1;
       await route.fulfill({ status: 304, headers: { etag: '"pkg-v1"' }, body: '' });
       return;
     }
-    const response = await route.fetch();
+    const response = await route.fetch({ url: route.request().url().split('?')[0] });
     const json = await response.json();
     json.items = [{ type: 'human', text: 'Package sentinel', at: '2026-01-01T00:00:00.000Z' }];
     await route.fulfill({ status: 200, headers: { etag: '"pkg-v1"' }, json });
@@ -506,10 +507,10 @@ test('overlapping command actions with a delayed old poll only clear covered ref
   }
   for (const n of [2, 4, 5, 6, 8, 9]) makeGate(n);
 
-  await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+  await page.route(latestChat(made.id), async (route) => {
     chatCall += 1;
     const callNo = chatCall;
-    const response = await route.fetch();
+    const response = await route.fetch({ url: route.request().url().split('?')[0] });
     const json = await response.json();
     const tag = `"cmd-v${etagVersion}"`;
     json.items = [{ type: 'human', text: 'Overlap cmd sentinel', at: '2026-01-01T00:00:00.000Z' }];
@@ -640,14 +641,14 @@ test('rate-limit banner expiry on 304 shifts geometry and marks newly visible no
 
   const futureIso = new Date(Date.now() + 5000).toISOString();
   let chat304s = 0;
-  await page.route(`**/api/threads/${asstId}/chat`, async (route) => {
+  await page.route(latestChat(asstId), async (route) => {
     const reqHeaders = route.request().headers();
     if (reqHeaders['if-none-match'] === '"asst-rl-v1"') {
       chat304s += 1;
       await route.fulfill({ status: 304, headers: { etag: '"asst-rl-v1"' }, body: '' });
       return;
     }
-    const response = await route.fetch();
+    const response = await route.fetch({ url: route.request().url().split('?')[0] });
     const json = await response.json();
     const fillers = Array.from({ length: 2 }, (_, idx) => ({
       type: 'human',
@@ -727,14 +728,14 @@ test('rate-limit banner clears and composer enables when deadline elapses during
 
   const futureIso = new Date(Date.now() + 5000).toISOString();
   let chat304s = 0;
-  await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+  await page.route(latestChat(made.id), async (route) => {
     const reqHeaders = route.request().headers();
     if (reqHeaders['if-none-match'] === '"rl-v1"') {
       chat304s += 1;
       await route.fulfill({ status: 304, headers: { etag: '"rl-v1"' }, body: '' });
       return;
     }
-    const response = await route.fetch();
+    const response = await route.fetch({ url: route.request().url().split('?')[0] });
     const json = await response.json();
     json.items = [{ type: 'human', text: 'Rate-limit sentinel', at: '2026-01-01T00:00:00.000Z' }];
     json.thread.sessions = [{
@@ -775,14 +776,14 @@ test('failed Send now POST followed by unchanged 304 restores Send now without r
   await installChatSigCounter(page, 'Send now sentinel');
 
   let chat304s = 0;
-  await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+  await page.route(latestChat(made.id), async (route) => {
     const reqHeaders = route.request().headers();
     if (reqHeaders['if-none-match'] === '"send-now-v1"') {
       chat304s += 1;
       await route.fulfill({ status: 304, headers: { etag: '"send-now-v1"' }, body: '' });
       return;
     }
-    const response = await route.fetch();
+    const response = await route.fetch({ url: route.request().url().split('?')[0] });
     const json = await response.json();
     json.items = [{ type: 'human', text: 'Send now sentinel', at: '2026-01-01T00:00:00.000Z' }];
     await route.fulfill({ status: 200, headers: { etag: '"send-now-v1"' }, json });
@@ -874,4 +875,263 @@ test('successful Send now held until transcript poll renders leaves one human bu
   await expect(page.locator('#chat .human')).toHaveCount(1, { timeout: 5000 });
   await expect(page.locator('#chat .pending')).toHaveCount(0);
   expect(await page.evaluate(() => window.__chatSigCalls)).toBe(sigCallsBeforeReply);
+});
+
+// Synthetic history exercises the real hub and browser paging together.
+async function longCardHistory(count = 130) {
+  const made = await ctx.make({ cli: 'claude' });
+  const start = Date.now() - 1000000;
+  await ctx.patch(made.id, (t) => {
+    for (let i = 0; i < count; i++) {
+      const at = new Date(start + i * 1000).toISOString();
+      t.cards.push(needs(`history-${i}`, `History marker ${i}`, at));
+    }
+  });
+  return { made, start };
+}
+
+test('long history loads older by keyboard and keeps the visible anchor', async ({ page }) => {
+  const { made } = await longCardHistory();
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await expect(page.locator('#card-history-129')).toBeVisible();
+  await expect(page.locator('#card-history-0')).toHaveCount(0);
+  expect(await page.locator('#chat [data-card]').count()).toBeLessThanOrEqual(50);
+  expect(await page.evaluate(() => window.find('History marker 0'))).toBe(false);
+  const older = page.getByRole('button', { name: /load older/i });
+  await older.focus();
+  const anchor = page.locator('#card-history-80');
+  await anchor.scrollIntoViewIfNeeded();
+  const before = await anchor.evaluate((el) => el.getBoundingClientRect().top);
+  await older.focus({ preventScroll: true });
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#card-history-79')).toHaveCount(1);
+  expect(Math.abs((await anchor.evaluate((el) => el.getBoundingClientRect().top)) - before)).toBeLessThanOrEqual(3);
+  expect(await page.evaluate(() => window.find('History marker 79'))).toBe(true);
+});
+
+test('a historical insertion at the loaded page seam preserves order and anchor', async ({ page }) => {
+  const { made, start } = await longCardHistory();
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await expect(page.locator('#card-history-80')).toHaveCount(1);
+  await page.getByRole('button', { name: /load older/i }).click();
+  await expect(page.locator('#card-history-79')).toHaveCount(1);
+  const originals = await page.locator('#chat [data-card]').evaluateAll((nodes) => nodes.map((n) => n.dataset.card));
+  expect(originals).toHaveLength(100);
+  const anchor = page.locator('#card-history-80');
+  // Make the row on the newer side of the seam the first visible entry.
+  await anchor.evaluate((node) => {
+    const covered = Math.max(...['head', 'dead', 'pinned'].map((id) => {
+      const above = document.getElementById(id);
+      const rect = above.getBoundingClientRect();
+      return above.hidden || !rect.height ? 0 : rect.bottom;
+    }));
+    window.scrollBy(0, node.getBoundingClientRect().top - covered - 2);
+  });
+  const before = await anchor.evaluate((el) => el.getBoundingClientRect().top);
+  const at = new Date(start + 79500).toISOString();
+  await ctx.patch(made.id, (t) => t.cards.splice(80, 0, needs('seam-insert', 'Inserted at the seam', at)));
+  await expect(page.locator('#card-seam-insert')).toHaveCount(1, { timeout: 10000 });
+  const ids = await page.locator('#chat [data-card]').evaluateAll((nodes) => nodes.map((n) => n.dataset.card));
+  const expected = [...originals];
+  expected.splice(expected.indexOf('history-80'), 0, 'seam-insert');
+  const expectedIds = new Set(expected);
+  expect(ids.filter((id) => expectedIds.has(id))).toEqual(expected);
+  expect(Math.abs((await anchor.evaluate((el) => el.getBoundingClientRect().top)) - before)).toBeLessThanOrEqual(3);
+});
+
+test('following a multi-page append keeps every new row reachable', async ({ page }) => {
+  const { made, start } = await longCardHistory();
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await expect(page.locator('#card-history-129')).toHaveCount(1);
+  await expect(page.locator('#card-history-0')).toHaveCount(0);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await ctx.patch(made.id, (t) => {
+    for (let i = 130; i < 240; i++) {
+      const at = new Date(start + i * 1000).toISOString();
+      t.cards.push(needs(`history-${i}`, `History marker ${i}`, at));
+    }
+  });
+  await expect(page.locator('#card-history-239')).toHaveCount(1, { timeout: 10000 });
+  await expect(page.locator('#card-history-130')).toHaveCount(0);
+  for (const boundary of [140, 90]) {
+    await page.getByRole('button', { name: /load older/i }).click();
+    await expect(page.locator(`#card-history-${boundary}`)).toHaveCount(1);
+  }
+  for (let i = 130; i < 240; i++) await expect(page.locator(`#card-history-${i}`)).toHaveCount(1);
+});
+
+test('an anchored reader can jump to latest after a multi-page append', async ({ page }) => {
+  const { made, start } = await longCardHistory();
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await page.getByRole('button', { name: /load older/i }).click();
+  const anchor = page.locator('#card-history-79');
+  await expect(anchor).toHaveCount(1);
+  await anchor.scrollIntoViewIfNeeded();
+  const before = await anchor.evaluate((el) => el.getBoundingClientRect().top);
+  await ctx.patch(made.id, (t) => {
+    for (let i = 130; i < 240; i++) {
+      const at = new Date(start + i * 1000).toISOString();
+      t.cards.push(needs(`history-${i}`, `History marker ${i}`, at));
+    }
+  });
+  const latest = page.getByRole('button', { name: /jump to the latest message/i });
+  await expect(latest).toBeVisible({ timeout: 10000 });
+  expect(Math.abs((await anchor.evaluate((el) => el.getBoundingClientRect().top)) - before)).toBeLessThanOrEqual(3);
+  await latest.click();
+  await expect(page.locator('#card-history-239')).toBeVisible();
+  await expect(page.locator('#card-history-190')).toHaveCount(1);
+  await page.getByRole('button', { name: /load older/i }).click();
+  await expect(page.locator('#card-history-189')).toHaveCount(1);
+});
+
+test('an older response held across import cannot restore old rows or clear the new queue', async ({ page }) => {
+  const { made } = await longCardHistory();
+  let release;
+  let held = false;
+  let released = false;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route(`**/api/threads/${made.id}/chat?**`, async (route) => {
+    if (!held && new URL(route.request().url()).searchParams.has('older')) {
+      held = true;
+      const response = await route.fetch();
+      await gate;
+      await route.fulfill({ response });
+      released = true;
+    } else await route.continue();
+  });
+  try {
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await expect(page.locator('#card-history-129')).toHaveCount(1);
+    await page.getByRole('button', { name: /load older/i }).click();
+    await expect.poll(() => held, { timeout: 5000 }).toBe(true);
+    const cutoff = new Date().toISOString();
+    await ctx.patch(made.id, (t) => {
+      t.imported = { at: cutoff, history: [] };
+      t.cards.push(needs('after-import', 'After import', new Date(Date.now() + 1000).toISOString()));
+      const queue = [];
+      Object.assign(t.sessions[0], { queue, live: true, ready: true, turn_ended: false });
+      t.queues = { [t.sessions[0].name]: queue };
+    });
+    await expect(page.locator('#card-after-import')).toHaveCount(1, { timeout: 10000 });
+    await page.locator('#msg').fill('Pending after import');
+    await page.locator('#send').click();
+    await expect(page.locator('#chat .pending')).toContainText('Pending after import');
+    release();
+    await expect.poll(() => released, { timeout: 5000 }).toBe(true);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(page.locator('#card-history-79')).toHaveCount(0);
+    await expect(page.locator('#card-after-import')).toHaveCount(1);
+    await expect(page.locator('#chat .pending')).toContainText('Pending after import');
+  } finally { release(); }
+});
+
+test('an unloaded question withdrawn elsewhere keeps its historical row and note without actions', async ({ page }) => {
+  const { made, start } = await longCardHistory();
+  const at = new Date(start + 1000).toISOString();
+  await ctx.patch(made.id, (t) => t.cards.splice(2, 0, { id: 'old-question', kind: 'question', question: 'Old question?', options: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], at, created_at: at, answered: false }));
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await expect(page.locator('#card-history-129')).toHaveCount(1);
+  await expect(page.locator('#chat #card-old-question')).toHaveCount(0);
+  await ctx.patch(made.id, (t) => Object.assign(t.cards.find((c) => c.id === 'old-question'), { answered: true, retracted_at: new Date().toISOString(), retracted_note: 'Changed elsewhere' }));
+  await page.goto(ctx.server.url + '/app/thread?id=' + made.id + '#card-old-question');
+  const card = page.locator('#chat #card-old-question');
+  await expect(card).toBeFocused();
+  await expect(card).toContainText('Withdrawn · Changed elsewhere');
+  await expect(card.locator('button:enabled')).toHaveCount(0);
+  await expect(card).toHaveAttribute('id', 'card-old-question');
+});
+
+test('the active decision jump and card link find old history and reflect an answer from another tab', async ({ page }) => {
+  const { made, start } = await longCardHistory();
+  const at = new Date(start + 500).toISOString();
+  await ctx.patch(made.id, (t) => {
+    for (const entry of t.cards) entry.answered = true;
+    t.cards.splice(1, 0, {
+      id: 'historic-decision', kind: 'question', question: 'Earlier decision', at, answered: false,
+      options: [{ id: 'go', label: 'Pick this answer', consequence: 'Record the choice' }],
+    });
+  });
+  const url = ctx.server.url + '/app/thread?id=' + made.id;
+  await page.goto(url);
+  const card = page.locator('#card-historic-decision');
+  await expect(card).toHaveCount(0);
+  await page.locator('#jump-decision').click();
+  await expect(card).toBeFocused();
+  await expect(card.getByRole('button', { name: /Pick this answer/ })).toBeEnabled();
+  const other = await page.context().newPage();
+  try {
+    await other.goto(url + '#card-historic-decision');
+    await other.locator('#card-historic-decision').getByRole('button', { name: /Pick this answer/ }).click();
+    await expect(card).toHaveClass(/is-answered/, { timeout: 10000 });
+    await expect(card.getByRole('button', { name: /Pick this answer/ })).toBeDisabled();
+    await expect(page.locator('#jump-decision')).toBeHidden();
+    await expect(card).toHaveCount(1);
+  } finally { await other.close(); }
+});
+
+test('Files selects the latest artifact card when an older copy is outside the window', async ({ page }) => {
+  const { made, start } = await longCardHistory();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await ctx.patch(made.id, (t) => {
+    const artifact = { kind: 'artifact', plan: 'fixture', artifact: 'shared-flow', format: 'html' };
+    t.cards.unshift({ ...artifact, id: 'old-flow', title: 'Old flow', at: new Date(start - 1000).toISOString() });
+    t.cards.push({ ...artifact, id: 'current-flow', title: 'Current flow', at: new Date(start + 140000).toISOString() });
+  });
+  await page.goto(ctx.server.url + '/app/thread?id=' + made.id);
+  await expect(page.locator('#chat #card-old-flow')).toHaveCount(0);
+  await expect(page.locator('#chat #card-current-flow')).toHaveCount(1);
+  const files = page.locator('#files');
+  await expect(files.getByRole('link', { name: 'Current flow' })).toHaveAttribute('href', /card=current-flow/);
+  await expect(files.getByRole('link', { name: 'Old flow' })).toHaveCount(0);
+});
+
+test('a historical Done card keeps merged badges without the merge receipt page', async ({ page }) => {
+  const { made, start } = await longCardHistory(150);
+  const prs = [
+    { repo: 'primary', pr_url: 'https://github.com/example/primary/pull/1' },
+    { repo: 'secondary', pr_url: 'https://github.com/example/secondary/pull/2' },
+  ];
+  await ctx.patch(made.id, (t) => {
+    t.cards.unshift({ kind: 'done', id: 'historic-done', title: 'Completed in both repos', prs, head: 'a'.repeat(40), at: new Date(start - 1000).toISOString() });
+    t.cards.splice(76, 0, { kind: 'merged', id: 'historic-receipt', prs, at: new Date(start + 74500).toISOString() });
+  });
+  await page.goto(ctx.server.url + '/app/thread?id=' + made.id + '#card-historic-done');
+  const card = page.locator('#chat #card-historic-done');
+  await expect(card).toBeFocused();
+  await expect(page.locator('#chat #card-historic-receipt')).toHaveCount(0);
+  await expect(card.locator('.mr-pr .badge')).toHaveText(['1 · Merged', '2 · Merged']);
+});
+
+test('an unloaded card link survives a historical edit between opening and lookup', async ({ page }) => {
+  const { made, start } = await longCardHistory();
+  let lookups = 0;
+  await page.route((url) => url.pathname.endsWith('/threads/' + made.id + '/chat') && url.searchParams.get('card') === 'history-5', async (route) => {
+    if (++lookups === 1) {
+      await ctx.patch(made.id, (t) => t.cards.splice(57, 0, needs('lookup-race-row', 'Inserted during card lookup', new Date(start + 56500).toISOString())));
+    }
+    await route.continue();
+  });
+  await page.goto(ctx.server.url + '/app/thread?id=' + made.id + '#card-history-5');
+  const card = page.locator('#chat #card-history-5');
+  await expect(card).toBeFocused({ timeout: 10000 });
+  expect(lookups).toBeGreaterThanOrEqual(2);
+  await expect(card).toHaveCount(1);
+});
+
+test('a bottom follower reaches the latest page after a historical edit and disjoint append', async ({ page }) => {
+  const { made, start } = await longCardHistory();
+  await page.goto(ctx.server.url + '/app/thread?id=' + made.id);
+  await expect(page.locator('#card-history-129')).toBeInViewport();
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await ctx.patch(made.id, (t) => {
+    t.cards[100].title = 'A revised earlier row';
+    for (let i = 130; i < 240; i++) {
+      const at = new Date(start + i * 1000).toISOString();
+      t.cards.push(needs(`history-${i}`, `History marker ${i}`, at));
+    }
+  });
+  await expect(page.locator('#card-history-239')).toBeInViewport({ timeout: 10000 });
+  await expect(page.locator('#card-history-129')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Load older messages' }).click();
+  await expect(page.locator('#card-history-189')).toHaveCount(1);
 });

@@ -167,7 +167,7 @@ class Hub {
       ]));
     }, 2000);
     this.pollTimer = setInterval(() => { if (this.closed) return; launch('pollPromise', () => this.pollDead()); }, 10_000);
-    this.queueRetryTimer = setInterval(() => { if (this.closed) return; launch('queueRetryPromise', () => this.retryQueues().then(() => require('./quiet.js').checkQuiet(this))); }, this.queueRetryInterval);
+    this.queueRetryTimer = setInterval(() => { if (this.closed) return; launch('queueRetryPromise', () => this.retryQueues().then(() => require('./quiet.js').checkQuiet(this)).then(() => require('./follow-through.js').check(this))); }, this.queueRetryInterval);
     this.waitTimer = setInterval(() => { if (this.closed) return; launch('waitPromise', () => Promise.allSettled([this.pollWaiting(), this.expireCommands(), this.pollMerged(), require('./packages.js').reconcileAll(this), sessions.retryWaiting(this), sessions.releaseLimits(this), autoUpdate.flushPending(this)])); }, 60_000);
     this.privateSecretTimer = setInterval(() => { if (this.closed) return; launch('privateSecretPromise', () => require('./private-secrets.js').reconcileAll(this)); }, this.privateSecretInterval ?? 3000);
     this.updateTimer = setInterval(() => { if (this.closed) return; launch('updatePromise', () => autoUpdate.periodicTick(this)); }, this.updateCheckInterval);
@@ -648,10 +648,12 @@ class Hub {
     };
     return (await this._runChatWithHandoff(id, assemble)).result;
   }
-  async conditionalChat(id, { ifNoneMatch } = {}) {
+  async conditionalChat(id, { ifNoneMatch, compact, encoding } = {}) {
     const { conditionalChat, decorateChatResult } = require('./chat-cache.js');
     const snapshot = await this._runChatWithHandoff(id, () => conditionalChat(this, id, {
       ifNoneMatch,
+      compact,
+      encoding,
       cache: this.chatCache,
       noticeIndex: this.assistantNotices,
       decorate: decorateChatResult,

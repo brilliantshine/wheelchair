@@ -10,6 +10,7 @@ const sessions = require('../app/sessions.js');
 const leadRecovery = require('../app/lead-recovery.js');
 const quiet = require('../app/quiet.js');
 const { makeDir } = require('./helpers/server.js');
+const { withoutAppTrailer } = require('./helpers/app-machine.js');
 const carry = '[wc:context switch] Your account hit its usage limit, so this conversation was moved to another account. Carry on from where you stopped.';
 const future = () => new Date(Date.now() + 3600000).toISOString();
 async function fixture(provider = 'claude', extra = true) {
@@ -22,7 +23,7 @@ async function fixture(provider = 'claude', extra = true) {
       throw Object.assign(new Error('not found'), { status: 404 });
     }
     if (path === '/v1/status') return { claude: { installed: true }, codex: { installed: true }, agy: { installed: true }, accounts: [{ id: `default-${provider}`, cli: provider === 'gpt' ? 'codex' : provider === 'gemini' ? 'agy' : 'claude', logged_in: true }, ...(extra ? [{ id: 'second', cli: provider === 'gpt' ? 'codex' : provider === 'gemini' ? 'agy' : 'claude', logged_in: true }] : [])] };
-    if (path.endsWith('/submit')) { submits.push(body.text); return {}; }
+    if (path.endsWith('/submit')) { submits.push(withoutAppTrailer(body.text)); return {}; }
     return { accepted: true };
   };
   await settings.update(hub, s => { if (extra) s.accounts.push({ id: 'second', provider, name: 'Second', plan: 'unknown', weight: 1, paused: false }); s.held_back.worker = false; s.assistant = 'on'; });
@@ -350,7 +351,8 @@ async function gptProtectedFixture(t, { extra = true, model = 'gpt-6.1-sol', eff
       };
     }
     if (reqPath.endsWith('/submit')) {
-      submits.push(body);
+      // `calls` keeps the dispatched body; `submits` compares the input without the app trailer.
+      submits.push({ ...body, text: withoutAppTrailer(body.text) });
       submitStates.set(body.submit_id, { id: body.submit_id, state: 'running' });
       return { submission: { id: body.submit_id, state: 'running' } };
     }

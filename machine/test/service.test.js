@@ -106,7 +106,7 @@ esac
 }
 async function hubServer(status = 200, { failAfterStore = false, delay = 0, cardGate = null, answer: initialAnswer = {} } = {}) {
   const calls = []; let current = status; const delivered = new Set();
-  const allowed = { idea: ['lead'], done: ['lead'], package_done: ['lead'], permit: ['lead'], post_verify: ['lead'], resolve: ['lead'], message: ['lead', 'sub-lead', 'worker', 'mapper'], result: ['worker', 'mapper', 'sub-lead'], progress: ['sub-lead', 'lead'] };
+  const allowed = { idea: ['lead'], done: ['lead'], package_done: ['lead'], permit: ['lead'], post_verify: ['lead'], resolve: ['lead'], disposition: ['lead'], message: ['lead', 'sub-lead', 'worker', 'mapper'], result: ['worker', 'mapper', 'sub-lead'], progress: ['sub-lead', 'lead'] };
   const server = http.createServer((request, response) => { let body = ''; request.on('data', c => { body += c; }); request.on('end', () => {
     let code = current; let answer = initialAnswer;
     let payload = {}; try { payload = JSON.parse(body || '{}'); } catch { /* test server records malformed payloads too */ }
@@ -456,7 +456,7 @@ test('permit is relayed synchronously and returns the hub\'s answer', async () =
     assert.equal(cards.filter(file => file.endsWith('.json')).length, 0);
   } finally { await refusedEnv.close(); await refusedHub.close(); }
 });
-for (const kind of ['post_verify', 'resolve', 'package_done']) {
+for (const kind of ['post_verify', 'resolve', 'package_done', 'disposition']) {
   test(`${kind} is never spooled when the hub is unavailable or earlier cards are waiting`, async () => {
     const message = `the ${kind} card was not recorded; try again in a minute`;
     const hub = await hubServer(503); const env = await service(await temp(), { config: { hub_url: hub.url } }); try {
@@ -4494,4 +4494,36 @@ test('Codex idle start emits attempt readiness without a role turn', async () =>
     assert.equal(ready.restart_attempt, 'codex-idle');
     assert.equal(ready.idle_start, true);
   } finally { await env.close(); await hub.close(); }
+});
+
+test('kept transcript tail proofs read only appended bytes and reject revisions', async () => {
+  const env = await service(await temp()); try {
+    await start(env); const session = env.instance.sessions['wc-t-lead']; const source = path.join(path.dirname(env.state), 'range.jsonl');
+    const prefix = '{"value":"' + 'x'.repeat(100000) + '"}\n'; const suffix = '{"value":"é"}\n';
+    await write(source, prefix); await env.instance.copyTranscript(session, source); session.source_transcript = source;
+    const route = `/v1/sessions/${session.name}/transcript`; const get = async q => (await api(env, 'GET', route + q, undefined, hubHeader)).body;
+    const first = await get(''); assert.equal(first.start, undefined); assert.equal(first.data, prefix);
+    const proof = value => encodeURIComponent(`${value.gen}:${value.end}`);
+    let bytes = 0; const open = fs.open;
+    fs.open = async (file, ...args) => { const handle = await open(file, ...args); if (file === session.transcript_path) { const read = handle.read.bind(handle); handle.read = async (...params) => { const result = await read(...params); bytes += result.bytesRead; return result; }; } return handle; };
+    try {
+      const unchanged = await get(`?tail=1&offset=${first.end}&known=${proof(first)}`); assert.deepEqual(unchanged, { unchanged: true, gen: first.gen, end: first.end }); assert.equal(bytes, 0);
+      await fs.appendFile(source, suffix); const tail = await get(`?tail=1&offset=${first.end}&known=${proof(first)}`);
+      assert.equal(tail.start, first.end); assert.equal(tail.data, suffix); assert.equal(bytes, Buffer.byteLength(suffix)); assert.equal(tail.gen, first.gen);
+      bytes = 0; const legacy = await get(`?offset=${first.end}`); assert.equal(legacy.data, suffix); assert.equal(bytes, Buffer.byteLength(prefix + suffix));
+      await fs.truncate(session.transcript_path, 0); await fs.appendFile(session.transcript_path, '{"changed":true}\n' + prefix + suffix);
+      bytes = 0; const reset = await get(`?tail=1&offset=${tail.end}&known=${proof(tail)}`); assert.equal(reset.start, 0); assert.notEqual(reset.gen, tail.gen); assert.equal(bytes, reset.end);
+      const mismatch = await get(`?tail=1&offset=3&known=${encodeURIComponent(`${reset.gen}:1`)}`); assert.equal(mismatch.start, 0); assert.equal(mismatch.data, reset.data);
+      const unissued = await get(`?tail=1&offset=3&known=${encodeURIComponent(`${reset.gen}:3`)}`);
+      assert.equal(unissued.start, 0);
+      assert.equal(unissued.data, reset.data);
+      env.instance.transcriptProofs.clear(); const restart = await get(`?tail=1&offset=${reset.end}&known=${proof(reset)}`); assert.equal(restart.start, 0); assert.notEqual(restart.gen, reset.gen);
+      await fs.unlink(session.transcript_path); await write(session.transcript_path, prefix + suffix);
+      const recreated = await get(`?tail=1&offset=${restart.end}&known=${proof(restart)}`); assert.equal(recreated.start, 0); assert.notEqual(recreated.gen, restart.gen);
+      await fs.appendFile(session.transcript_path, '{"partial":');
+      const complete = await env.instance.readTranscript(session.transcript_path, 0, null, true);
+      assert.equal(complete.data, prefix + suffix);
+      assert.equal(complete.end, Buffer.byteLength(prefix + suffix));
+    } finally { fs.open = open; }
+  } finally { await env.close(); }
 });

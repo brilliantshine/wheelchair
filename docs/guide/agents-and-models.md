@@ -6,7 +6,7 @@ Agents are AI sessions that work on a thread, the conversation and work for one 
 
 The lead talks with you and guides the work. A sub-lead divides an approved plan into tasks and coordinates workers; a worker carries out an assigned task. A reviewer, called **Plan reviewers** in Settings, examines a plan for problems. The verifier, called **Checker** in Settings, independently checks whether work is done. The mapper, shown as **Code mapping**, explains existing code; the designer, shown as **Mockups**, drafts visual mockups. The dedicated read-only research agent, shown as **Research**, investigates broader questions on its own configured model and provider; Scout handles quick lookups and Code mapping maps existing code.
 
-Source: `protocol/app/lead.md:3`, `protocol/app/sub-lead.md:4`, `protocol/app/worker.md:5`, `protocol/app/reviewer.md:5`, `protocol/app/verifier.md:5`, `protocol/app/mapper.md:5`, `protocol/app/designer.md:5`, `protocol/app/researcher.md:5`, `protocol/app/researcher.md:7`, `protocol/app/lead.md:269`, `protocol/app/lead.md:270`, `protocol/app/lead.md:271`, `protocol/app/lead.md:272`, `viewer/pages/settings.js:1032`, `viewer/pages/settings.js:1033`
+Source: `protocol/app/lead.md:3`, `protocol/app/sub-lead.md:4`, `protocol/app/worker.md:5`, `protocol/app/reviewer.md:5`, `protocol/app/verifier.md:5`, `protocol/app/mapper.md:5`, `protocol/app/designer.md:5`, `protocol/app/researcher.md:5`, `protocol/app/researcher.md:7`, `protocol/app/lead.md:331`, `protocol/app/lead.md:332`, `protocol/app/lead.md:333`, `protocol/app/lead.md:334`, `viewer/pages/settings.js:1032`, `viewer/pages/settings.js:1033`
 
 ### How do I restart a live lead?
 
@@ -16,7 +16,7 @@ On **Agents**, select an eligible live work-thread lead and press **Restart lead
 
 On success, **Agents** refreshes and selects the replacement lead (or shows it waiting for an account slot), keeping any selection change you made while waiting. On refusal or failure, the error stays visible in the tab that started the restart, even after reloading it. If the old lead has already stopped and no replacement started, **Open thread to restart** opens the thread page for the existing stopped-lead recovery.
 
-Source: `viewer/pages/agents.js:512`, `viewer/pages/agents.js:547`, `viewer/pages/agents.js:560`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:40`, `viewer/app/API.md:205`, `protocol/app/lead.md:1362`, `protocol/app/cards.md:204`, `protocol/app/cards.md:212`
+Source: `viewer/pages/agents.js:557`, `viewer/pages/agents.js:592`, `viewer/pages/agents.js:605`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:42`, `viewer/app/API.md:207`, `protocol/app/lead.md:1464`, `protocol/app/cards.md:205`, `protocol/app/cards.md:213`
 
 ### Which AI providers can I use?
 
@@ -30,7 +30,8 @@ The app chooses an available account with room, or waits for a reset when no sui
 
 At a usage limit, Codex can run a GPT lead's turn on Luna. When Wheelchair detects the downgrade, it pauses queued messages and lets any newer input Codex already accepted finish. It resumes the same conversation on the assigned model using another eligible GPT account or waits for ordinary usage to become available on the current account. It restores the original reasoning effort when known. If the first turn fell back to Luna and Wheelchair has no record of the original effort, the continuation says Codex is using its default. The queued messages go through after recovery.
 
-Source: `viewer/app/balancer.js:111-128`, `viewer/app/sessions.js:2704-2714`, `connectors/codex/machine.js:437-477`, `viewer/app/lead-recovery.js:125-136`, `viewer/app/lead-recovery.js:251-358`, `viewer/app/lead-recovery.js:621-802`
+Source: `viewer/app/balancer.js:111-128`, `viewer/app/sessions.js:2786-2796`, `connectors/codex/machine.js:437-477`, `viewer/app/lead-recovery.js:125-136`, `viewer/app/lead-recovery.js:251-358`, `viewer/app/lead-recovery.js:621-802`
+
 
 ### What happens when a lead account nears its limit?
 
@@ -42,13 +43,13 @@ Source: `viewer/app/succession-policy.js:18`, `viewer/app/succession-policy.js:2
 
 On **Agents**, account handoffs connect the previous leads to the current lead. Earlier leads show **Superseded**. On a phone, the current and most recent previous lead appear together, with controls to reach earlier handoffs.
 
-Source: `viewer/pages/agents.js:347`, `viewer/pages/agents.js:350`, `viewer/pages/agents.js:355`, `viewer/pages/agents.js:359`, `viewer/pages/agents.js:365`
+Source: `viewer/pages/agents.js:386-404`
 
 ### How do observed usage, the weekly forecast and actual limits differ?
 
 **Observed usage** is the freshest weekly reading per account. The provider bar combines those readings by account weight. **The weekly forecast** estimates whether the provider will run out before its first refill if the observed pace continues. A short burst counts toward usage. A forecast warning requires evidence of sustained use. **Provider limits** can end a turn and hold an account until its reset. Wheelchair also checks **Leave for you (%)** when choosing an account for a start or switch. Both checks apply independently of the forecast.
 
-Source: `viewer/pages/settings.js:2404`, `viewer/pages/settings.js:2410`, `viewer/pages/settings.js:2694`, `viewer/pages/settings.js:2731`, `viewer/app/usage.js:64-73`, `viewer/app/usage.js:149-182`, `viewer/app/usage.js:208-220`, `viewer/app/usage.js:46-49`, `viewer/app/sessions.js:1995-2006`
+Source: `viewer/pages/settings.js:2404`, `viewer/pages/settings.js:2410`, `viewer/pages/settings.js:2694`, `viewer/pages/settings.js:2731`, `viewer/app/usage.js:64-73`, `viewer/app/usage.js:149-182`, `viewer/app/usage.js:208-220`, `viewer/app/usage.js:46-49`, `viewer/app/sessions.js:2064-2075`
 
 ### How are models chosen?
 
@@ -61,7 +62,7 @@ Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pa
 Open **Agents** to inspect the listed leads and their agents and open a session's terminal, a live text view of the agent. The terminal panel offers **Full screen**, **Pop out** and **Close**. A thread header (**Open in terminal**) and a session needs card (**Open terminal**) also open the terminal page; when opened from a thread, the terminal page's back link reads **← Back to thread** and returns to that thread, while opening it from **Agents** keeps **← Agents**.
 
 On enrolled leads, submitting a draft directly from the browser terminal (**Enter**, `C-m`, or Codex **Tab**) is temporarily guarded: send prompts through thread chat instead. Normal terminal editing works when no queued delivery owns the composer; while a queued delivery has a buffered draft in the composer, editing or submitting it in the terminal is blocked and the terminal shows guidance to copy the draft into chat and clear the composer (or wait for delivery to settle). Confirmed permission prompt replies (matching the displayed prompt and selected action) and runtime interruption keys (**Escape** / **Ctrl-C**, matching the displayed run) remain available; recall keys (such as **Up**) are blocked while Claude holds a provider-queued **Send now** input.
-Source: `viewer/pages/agents.js:293`, `viewer/pages/agents.js:445`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:32`, `viewer/pages/thread.js:743`, `viewer/pages/thread.js:2862`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`
+Source: `viewer/pages/agents.js:294`, `viewer/pages/agents.js:478`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:32`, `viewer/pages/thread.js:945`, `viewer/pages/thread.js:3114`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`
 
 ### Can I hide the Agents sidebars on desktop?
 
@@ -71,14 +72,14 @@ Source: `viewer/pages/agents.html:18-23`, `viewer/pages/agents.html:27-31`, `vie
 
 ### What are Internal agents on the Agents tree?
 
-Open **Agents** and select a lead to see its tree. An **Internal** tile appears beneath the managed session that started it when wheelchair observes a native subagent in Claude Code, Codex or Kimi Code. Antigravity and OpenRouter do not have this coverage. Select a tile for its details. It runs inside its parent session and has no terminal of its own.
+Open **Agents** and select a lead to see its tree. Wheelchair shows native subagents from Claude Code, Codex and Kimi Code beneath the session that started them. Antigravity and OpenRouter do not have this coverage. Multiple visible Internal agents on a branch share a stack. Open the stack and pick an agent to see its details. A single Internal agent opens directly from its tile. It runs inside its parent session and has no terminal of its own.
 
-**Working** means a start was observed. **Finished** means the provider reported a completed, failed or cancelled run. **No status reported** means wheelchair knows about the subagent but cannot determine its current state. Use **Show finished agents** to reveal finished Internal tiles. Each child has its own tile. The sidebar includes unknown entries only in the total.
+**Working** means a start was observed. **Finished** means the provider reported a completed, failed or cancelled run. **No status reported** means wheelchair knows about the subagent but cannot determine its current state. Use **Show finished agents** to include finished Internal agents. The sidebar includes unknown entries only in the total.
 
-Source: `connectors/claude/machine.js:355`, `connectors/codex/machine.js:163`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:139`, `viewer/pages/agents.js:146`, `viewer/pages/agents.js:160`, `viewer/pages/agents.js:309`
+Source: `connectors/claude/machine.js:355`, `connectors/codex/machine.js:163`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:140`, `viewer/pages/agents.js:161`, `viewer/pages/agents.js:310`, `viewer/pages/agents.js:324`, `viewer/pages/agents.js:485`
 
 ### Where can I see archived packages?
 
 On **Agents**, open **Archived packages** in the sidebar to see archived coordinators and their member leads and items. The section starts closed each visit and appears when there are archived packages with a coordinator lead record. These trees are read-only; double-click a coordinator or member to open its thread.
 
-Source: `viewer/app/agents.js:174`, `viewer/pages/agents.js:6`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:385`, `viewer/pages/agents.js:445`, `viewer/app/agents.js:77`, `viewer/app/agents.js:99`
+Source: `viewer/app/agents.js:175`, `viewer/pages/agents.js:6`, `viewer/pages/agents.js:297`, `viewer/pages/agents.js:418`, `viewer/pages/agents.js:478`, `viewer/app/agents.js:78`, `viewer/app/agents.js:100`

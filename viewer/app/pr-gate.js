@@ -4,6 +4,15 @@ const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const execFileAsync = promisify(execFile);
 const unavailable = "couldn't reach GitHub to check the pull request; try again in a minute";
+const githubPull = /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+$/;
+
+async function readPrView(url, fields) {
+  if (!githubPull.test(url)) throw new Error('the pull request link is not a GitHub pull request');
+  const { stdout } = await execFileAsync('gh', ['pr', 'view', url, '--json', fields], { timeout: 15000 });
+  const view = JSON.parse(stdout);
+  if (!view || typeof view !== 'object' || Array.isArray(view)) throw new Error('invalid response');
+  return view;
+}
 
 function judgePr(view, thread, card) {
   const refuse = (reason) => ({ ok: false, reason });
@@ -30,12 +39,10 @@ function judgePr(view, thread, card) {
 }
 
 async function checkPr(thread, card) {
-  if (!/^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+$/.test(card.pr_url)) return { ok: false, reason: 'the pull request link is not a GitHub pull request', has_checks: false };
+  if (!githubPull.test(card.pr_url)) return { ok: false, reason: 'the pull request link is not a GitHub pull request', has_checks: false };
   let view;
   try {
-    const result = await execFileAsync('gh', ['pr', 'view', card.pr_url, '--json', 'state,mergeStateStatus,headRefName,baseRefName,headRefOid,statusCheckRollup'], { timeout: 15000 });
-    view = JSON.parse(result.stdout);
-    if (!view || typeof view !== 'object' || Array.isArray(view)) throw new Error('invalid response');
+    view = await readPrView(card.pr_url, 'state,mergeStateStatus,headRefName,baseRefName,headRefOid,statusCheckRollup');
   } catch (error) {
     const stderr = String(error.stderr || '');
     if (/authentication|gh auth login|HTTP 401|HTTP 403|HTTP 404|Could not resolve to/i.test(stderr)) return { ok: false, reason: `the app's GitHub login can't read this pull request: ${stderr.split(/\r?\n/)[0]}`, has_checks: false };
@@ -47,4 +54,4 @@ async function checkPr(thread, card) {
   return { ...judgePr(view, thread, card), has_checks, pr_url: card.pr_url, head: view.headRefOid, state: view.state };
 }
 
-module.exports = { checkPr, judgePr };
+module.exports = { checkPr, judgePr, readPrView };

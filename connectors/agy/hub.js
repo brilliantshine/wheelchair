@@ -1,5 +1,5 @@
 'use strict';
-const { textOf, unwrap, transcriptRowRecords, transcriptRows, itemAt, resetAt, toolDetail, resultText, foldResults, renderTurn, makeTool } = require('../hub-common');
+const { textOf, unwrap, transcriptRowRecords, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, snapshotTurn, makeTool } = require('../hub-common');
 
 function agyCoord(rec, row, ordinal) {
   const uuid = (typeof row.uuid === 'string' && row.uuid) || (typeof row.id === 'string' && row.id) || null;
@@ -16,41 +16,51 @@ function agyCoord(rec, row, ordinal) {
   };
 }
 
-function parseAgy(raw, thread, sessionName) {
-  resetAt();
-  const turns = [], calls = [];
-  let recognised = false, ordinal = 0;
-  for (const rec of transcriptRowRecords(raw)) {
+function createChatState() {
+  return { turns: [], calls: [], recognised: false, nonempty: false, ordinal: 0, at: null, rendered: [], nextId: 0 };
+}
+
+function appendChat(state, raw, offset, thread, sessionName) {
+  resetAt(state.at);
+  state.nonempty ||= !!raw.trim();
+  const dirty = new Set();
+  for (const rec of transcriptRowRecords(raw, offset)) {
     const row = rec.row;
     if (!row || !['USER_INPUT', 'PLANNER_RESPONSE', 'GENERIC'].includes(row.type)) continue;
-    recognised = true;
+    state.recognised = true;
     if (row.type === 'USER_INPUT') {
       const content = typeof row.content === 'string' ? row.content : '';
       const request = content.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/);
-      turns.push({
-        human: unwrap((request ? request[1] : content).trim()),
-        silentCompact: !!request && request[1].trim() === '/compact',
-        replies: [],
-        at: itemAt(row),
-        coord: agyCoord(rec, row, ordinal++),
-      });
-    } else if (turns.length && row.type === 'PLANNER_RESPONSE') {
+      state.turns.push({ human: unwrap((request ? request[1] : content).trim()), silentCompact: !!request && request[1].trim() === '/compact', replies: [], at: itemAt(row), coord: agyCoord(rec, row, state.ordinal++) });
+    } else if (state.turns.length && row.type === 'PLANNER_RESPONSE') {
+      const index = state.turns.length - 1, turn = state.turns[index];
       const text = typeof row.content === 'string' ? unwrap(row.content) : '';
-      if (text) turns.at(-1).replies.push({ type: 'assistant', text, at: itemAt(row) });
+      if (text) turn.replies.push({ type: 'assistant', text, at: itemAt(row), ...(sessionName ? { id: `${sessionName}#${state.nextId++}` } : {}) });
       for (const call of Array.isArray(row.tool_calls) ? row.tool_calls : []) {
         const tool = makeTool(call.name, call.args, itemAt(row));
-        turns.at(-1).replies.push(tool);
-        calls.push({ item: tool, input: call.args });
+        turn.replies.push(tool);
+        state.calls.push({ item: tool, input: call.args, turnIndex: index });
       }
-    } else if (turns.length && row.type === 'GENERIC') {
-      const call = calls.shift();
-      if (call) foldResults(new Map([[0, call]]), [[0, resultText(row.content).replace(/^(?:(?:Created At|Completed At):[^\r\n]*(?:\r?\n|$))+/, '')]]);
+      dirty.add(index);
+    } else if (state.turns.length && row.type === 'GENERIC') {
+      const call = state.calls.shift();
+      if (call) {
+        foldResults(new Map([[0, call]]), [[0, resultText(row.content).replace(/^(?:(?:Created At|Completed At):[^\r\n]*(?:\r?\n|$))+/, '')]]);
+        dirty.add(call.turnIndex);
+      }
     }
   }
-  if (!recognised && raw.trim()) return [{ type: 'notice', text: "Couldn't read this Antigravity transcript", at: new Date(0).toISOString() }];
-  if (sessionName) { let n = 0; for (const turn of turns) for (const reply of turn.replies) if (reply.type === 'assistant') reply.id = `${sessionName}#${n++}`; }
-  return turns.filter(turn => !(turn.silentCompact && turn.replies.length === 0)).flatMap((turn) => renderTurn(turn, thread));
+  state.at = currentAt();
+  for (let i = state.rendered.length; i < state.turns.length; i++) dirty.add(i);
+  for (const i of dirty) {
+    const turn = state.turns[i];
+    state.rendered[i] = turn.silentCompact && !turn.replies.length ? [] : snapshotTurn(turn, thread);
+  }
+  if (!state.recognised && state.nonempty) return [{ type: 'notice', text: "Couldn't read this Antigravity transcript", at: new Date(0).toISOString() }];
+  return state.rendered.flat();
 }
 
+function parseAgy(raw, thread, sessionName) { return appendChat(createChatState(), raw, 0, thread, sessionName); }
+
 function readReport(raw, payload = {}) { let last = ''; for (const row of transcriptRows(raw)) { const text = unwrap(textOf(row.type === 'PLANNER_RESPONSE' && typeof row.content === 'string' ? row.content : null)); if (text) last = text; } return { text: last, settled: true }; }
-module.exports = { parseChat: parseAgy, readReport };
+module.exports = { parseChat: parseAgy, createChatState, appendChat, readReport };

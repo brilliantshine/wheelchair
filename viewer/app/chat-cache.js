@@ -7,6 +7,7 @@ const {
   parentPrKey,
   sessionChatItemsWithProof,
 } = require('./chat.js');
+const { PRIVATE_KEYS: FOLLOW_THROUGH_KEYS, internalEntry, publicContext, publicText, publicSteps } = require('./follow-through-publication.js');
 
 const PRIVATE_CHAT_KEYS = new Set([
   '_assistant_notices',
@@ -14,14 +15,23 @@ const PRIVATE_CHAT_KEYS = new Set([
   '_live_restart',
   '_live_restart_history',
   '_ended_restart_identities',
+  ...FOLLOW_THROUGH_KEYS,
 ]);
 
 function serializeChatJson(body) {
   const packages = require('./packages.js');
   const { privateFields: privateCompletionFields } = require('./completion-merges.js');
-  return JSON.stringify(body, (key, value) => {
-    if (privateCompletionFields.has(key) || packages.privateFields.has(key) || PRIVATE_CHAT_KEYS.has(key) || value?.source === 'consultation') return undefined;
-    return Array.isArray(value) ? value.filter((entry) => entry?.source !== 'consultation') : value;
+  const hidden = (value) => value?.source === 'consultation' || internalEntry(value);
+  const owners = new WeakMap();
+  return JSON.stringify(body, function (key, value) {
+    const owner = (value && typeof value === 'object' && value.follow_publication) ? value : owners.get(this);
+    if (value && typeof value === 'object' && owner) owners.set(value, owner);
+    if (privateCompletionFields.has(key) || packages.privateFields.has(key) || PRIVATE_CHAT_KEYS.has(key) || hidden(value)) return undefined;
+    if ((key === 'text' || key === 'visible_text') && owner) return publicText(value, owner);
+    if (key === 'steps' && Array.isArray(value)) return publicSteps(value);
+    const result = Array.isArray(value) ? value.filter((entry) => !hidden(entry)) : publicContext(value);
+    if (result && typeof result === 'object' && owner) owners.set(result, owner);
+    return result;
   });
 }
 
@@ -126,6 +136,7 @@ class ChatResponseCache {
     this.totalBodyBytes = 0;
     this.totalProofBytes = 0;
     this.clearGen = 0;
+    this.revisions = new (require('./compact.js').RevisionIndex)();
   }
 
   get(id) {
@@ -171,9 +182,8 @@ class ChatResponseCache {
   }
 
   invalidate(id) {
-    this._removeEntry(id);
-    const active = this.inFlight.get(id);
-    if (active) active.epoch += 1;
+    for (const key of this.entries.keys()) if (key === id || key.startsWith(id + '\0')) this._removeEntry(key);
+    for (const [key, active] of this.inFlight) if (key === id || key.startsWith(id + '\0')) active.epoch += 1;
   }
 
   delete(id) {
@@ -187,6 +197,7 @@ class ChatResponseCache {
     this.totalBodyBytes = 0;
     this.totalProofBytes = 0;
     this.clearGen += 1;
+    this.revisions = new (require('./compact.js').RevisionIndex)();
   }
 
   setIfUnchanged(id, startToken, entry) {
@@ -364,46 +375,52 @@ async function conditionalChat(hub, id, {
   onDueWork,
   includeResult = false,
   includeThread = false,
+  compact,
+  encoding = 'identity',
 } = {}) {
   const remotePlan = require('./remote-plan.js');
-  let startToken = cache ? cache.beginRead(id) : null;
+  const cacheKey = id + (compact ? '\0' + JSON.stringify(compact) : '') + (encoding === 'gzip' ? '\0gzip' : '');
+  const representation = encoding === 'gzip' ? { encoding } : {};
+  const sequence = compact && cache ? cache.revisions.begin() : 0;
+  let startToken = cache ? cache.beginRead(cacheKey) : null;
   let dueWorkRan = false;
   let prefetched;
   try {
-    const cached = cache ? cache.get(id) : undefined;
+    const cached = cache ? cache.get(cacheKey) : undefined;
     if (cached) {
       const check = await validateCachedEntry(hub, id, cached, { noticeIndex });
       if (check.valid) {
         remotePlan.refresh(hub, check.thread);
         if (onDueWork) await onDueWork(check.thread, hub);
         dueWorkRan = true;
-        const stillValidAfterDueWork = cache.isTokenCurrent(id, startToken)
-          && cache.entries.get(id) === cached
+        const stillValidAfterDueWork = cache.isTokenCurrent(cacheKey, startToken)
+          && cache.entries.get(cacheKey) === cached
           && isDynamicProofCurrent(hub, id, check.thread, { ...cached.deps, expiresAt: cached.expiresAt }, noticeIndex);
         if (stillValidAfterDueWork) {
           if (etagMatches(ifNoneMatch, cached.etag)) {
-            return { status: 304, etag: cached.etag, cacheHit: true, ...(includeThread ? { thread: check.thread } : {}) };
+            return { status: 304, etag: cached.etag, cacheHit: true, ...representation, ...(includeThread ? { thread: check.thread } : {}) };
           }
           return {
             status: 200,
             etag: cached.etag,
             bodyBytes: cached.bodyBytes,
             cacheHit: true,
-            ...(includeResult ? { result: JSON.parse(cached.bodyBytes.toString('utf8')) } : {}),
+            ...representation,
+            ...(includeResult ? { result: JSON.parse(encoding === 'gzip' ? require('node:zlib').gunzipSync(cached.bodyBytes) : cached.bodyBytes) } : {}),
             ...(includeThread ? { thread: check.thread } : {}),
           };
         }
         cache.endRead(startToken);
-        startToken = cache.beginRead(id);
-      } else if (cache.isTokenCurrent(id, startToken)) {
+        startToken = cache.beginRead(cacheKey);
+      } else if (cache.isTokenCurrent(cacheKey, startToken)) {
         prefetched = check.prefetched;
       } else {
         cache.endRead(startToken);
-        startToken = cache.beginRead(id);
+        startToken = cache.beginRead(cacheKey);
       }
     }
 
-    const deps = await gatherDependencies(hub, id, { noticeIndex, prefetched });
+    const deps = await gatherDependencies(hub, id, { noticeIndex, prefetched, compact: Boolean(compact) });
     prefetched = undefined;
 
     const liveRestart = require('./live-restart.js');
@@ -422,8 +439,12 @@ async function conditionalChat(hub, id, {
     const sample = captureDynamicSample(hub, id, deps.thread, { restartCanQueue });
     const { result, thread, expiresAt } = assembleChatFromDeps(hub, deps, sample);
     if (decorate) await decorate(result, thread, sample, hub);
-    const bodyBytes = serializeChatResponse(result);
-    const etag = computeEtag(bodyBytes);
+    const responseResult = compact ? require('./compact.js').projectChat(result, compact, { revisionIndex: cache?.revisions, sequence }) : result;
+    if (compact?.mode === 'latest' && thread.assistant) responseResult.notice_revision = noticeIndex?.revision?.() ?? null;
+    const identity = serializeChatResponse(responseResult);
+    const { bodyBytes, etag } = encoding === 'gzip'
+      ? require('./chat-encoding.js').encode(identity, encoding)
+      : { bodyBytes: identity, etag: computeEtag(identity) };
 
     if (!dueWorkRan) {
       remotePlan.refresh(hub, thread);
@@ -457,9 +478,9 @@ async function conditionalChat(hub, id, {
     let freshAfterDueWork = false;
     if (cache && allTranscriptsProved && sampleConsistent && Object.isFrozen(deps.thread) && deps.slugPersisted && (!thread.assistant || deps.noticesFromIndex)) {
       const latestThread = await (hub.readSnapshot ? hub.readSnapshot(id, { locked: false }) : hub.threadSnapshot(id)).catch(() => null);
-      if (latestThread === deps.thread && cache.isTokenCurrent(id, startToken)) {
+      if (latestThread === deps.thread && cache.isTokenCurrent(cacheKey, startToken)) {
         if (isDynamicProofCurrent(hub, id, deps.thread, { ...proofDeps, expiresAt }, noticeIndex)) {
-          published = cache.setIfUnchanged(id, startToken, {
+          published = cache.setIfUnchanged(cacheKey, startToken, {
             etag,
             bodyBytes,
             expiresAt,
@@ -487,14 +508,15 @@ async function conditionalChat(hub, id, {
     }
 
     if (canFallback304 && (published || freshAfterDueWork) && etagMatches(ifNoneMatch, etag)) {
-      return { status: 304, etag, cacheHit: false, ...(includeThread ? { thread } : {}) };
+      return { status: 304, etag, cacheHit: false, ...representation, ...(includeThread ? { thread } : {}) };
     }
     return {
       status: 200,
       etag,
       bodyBytes,
       cacheHit: false,
-      ...(includeResult ? { result } : {}),
+      ...representation,
+      ...(includeResult ? { result: responseResult } : {}),
       ...(includeThread ? { thread } : {}),
     };
   } finally {

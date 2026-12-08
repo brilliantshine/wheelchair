@@ -86,7 +86,7 @@ function buildHandoffFile(thread, { head, stage, repository, pr_url, lessons = {
   const newer = (at) => !since || at > since;
   const history = (thread.imported?.history || []).map((entry) => ({ ...entry }));
   for (const sent of thread.sent || []) {
-    if (!sent.private_secret_notice && ['user', 'card'].includes(sent.source) && newer(sent.at)) history.push({ at: sent.at, who: 'user', kind: sent.source === 'card' ? 'press' : 'message', text: sent.text });
+    if (!sent.private_secret_notice && ['user', 'card'].includes(sent.source) && newer(sent.at)) history.push({ at: sent.at, who: 'user', kind: sent.source === 'card' ? 'press' : 'message', text: require('./follow-through-publication.js').publicText(sent.text, thread) });
   }
   for (const card of thread.cards || []) {
     const at = card.created_at || card.at;
@@ -95,6 +95,8 @@ function buildHandoffFile(thread, { head, stage, repository, pr_url, lessons = {
     if (text !== null) history.push({ at, who: card.system ? 'app' : 'lead', kind: card.kind, text });
   }
   history.sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  const { redactTokens } = require('./follow-through-publication.js');
+  for (const entry of history) entry.text = redactTokens(entry.text);
   for (const entry of history) if (typeof entry.text === 'string' && entry.text.length > 20000) entry.text = `${entry.text.slice(0, 19990)}… (cut)`;
   const carried = Object.entries(lessons).flatMap(([role, items]) => items.filter((item) => item.thread === thread.id && (!item.project || item.project === thread.project)).map((item) => ({ role, text: item.text, ...(item.provider !== undefined ? { provider: item.provider } : {}), ...(item.project ? { project: true } : {}), saved_by: item.saved_by, saved_at: item.saved_at, ...(item.kept_at !== undefined ? { kept_at: item.kept_at } : {}) })));
   const file = { format: 'wheelchair-handoff', version: 4, exported_at: new Date().toISOString(), thread: { id: thread.id, title: thread.title || '', slug: thread.slug || null, ...(thread.verification != null ? { verification: thread.verification } : {}) }, repository, branch: `wc/${thread.id}`, head, stage, ...(stage === 'done' ? { pr_url } : {}), history, lessons: carried };
@@ -136,7 +138,8 @@ function quietReason(hub, thread) {
   const sessions = thread.sessions || [];
   if (sessions.some((s) => s.role !== 'lead' && s.live) || (thread.asides || []).some((aside) => aside.status === 'open' || aside.turn)) return 'Agents are still working';
   if (sessions.some((s) => (s.role === 'lead' && s.live && s.turn_ended !== true)
-    || ((s.live || s.status === 'pending' || s.role === 'lead') && (s.queue || thread.queues?.[s.name] || []).some(entry => !require('./peer-log.js').heldEntry(s, entry))))) return 'The lead is busy';
+    || ((s.live || s.status === 'pending' || s.role === 'lead') && (s.queue || thread.queues?.[s.name] || []).some(entry => !require('./peer-log.js').heldEntry(s, entry))))
+    || require('./follow-through.js').busy(thread)) return 'The lead is busy';
   if ((thread.cards || []).some((card) => card.kind === 'command' && ['waiting', 'starting', 'running'].includes(card.state))) return 'A command is waiting';
   if ((thread.cards || []).some((card) => card.kind === 'sudo' && ['waiting', 'running'].includes(card.state))) return 'A root command is waiting';
   if (require('./private-secrets.js').hasUnresolvedRequest(thread)) return 'The lead is busy';

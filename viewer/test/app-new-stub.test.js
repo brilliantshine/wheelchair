@@ -129,13 +129,23 @@ test('opening a saved idea sends its exact context and clears saving_files', asy
   });
 });
 
-test('restart context preserves a saved idea summary', async () => {
+test('restart retains a possibly delivered saved idea as information', async () => {
   await withContext(async (context) => {
     await api(context, '/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt'] } });
     const stub = (await save(context, { message: 'Restart idea' })).body;
     const made = (await post(context, `/threads/${stub.id}/open`, {})).body;
     const oldLead = made.sessions[0];
     const hub = new Hub({ stateDir: context.state });
+    await event(context, made.id, oldLead.name, 'turn-ended');
+    const deadline = Date.now() + 3000;
+    let first;
+    do {
+      first = (await hub.thread(made.id)).follow_through?.find((record) => record.kind === 'first');
+      if (first?.delivered_at) break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    } while (Date.now() < deadline);
+    assert.ok(first?.delivered_at, 'restart after the first message was submitted');
+    assert.equal(first.state, 'pending');
     context.machine.sessions.get(oldLead.name).running = false;
     await hub.init();
     try {
@@ -144,7 +154,11 @@ test('restart context preserves a saved idea summary', async () => {
       const after = await hub.thread(made.id);
       const message = after.sessions.find((s) => s.name === restarted.body.name).queue.find((m) => m.source === 'context').text;
       const state = JSON.parse(message.replace(/^\[wc:context restart] Thread state:\n/, ''));
-      assert.equal(state.stub_summary, '(saved from the New thread screen)\nRestart idea');
+      assert.equal(state.stub_summary, undefined);
+      assert.equal(state.uncertain_first_message.request, 'Restart idea');
+      assert.match(state.uncertain_first_message.note, /Look read-only.*ask with a question card/);
+      assert.ok(!after.sessions.find((s) => s.name === restarted.body.name).queue.some((entry) =>
+        entry.follow?.kind === 'first' || entry.source === 'follow-through'));
     } finally { await hub.close(); }
   });
 });

@@ -332,6 +332,7 @@ async function sweepAndReserveReplacement(hub, thread, op) {
     replacement.restart_attempt = op.attempt_id;
   }
   replacement.local_run_id ||= thread.local_run_id;
+  await require('./follow-through.js').settleOutgoing(hub, thread);
   migrateWithUnresolvedPreserved(hub, thread, replacement);
   return replacement;
 }

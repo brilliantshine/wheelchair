@@ -216,6 +216,7 @@ async function fixture(t, { provider = 'claude', capability = 1, alternate = tru
       delivery_id: `completed-${turnId}`, receipt_turn_id: turnId, ...changes };
     Object.assign(receipt, { turn_state: 'ended', completion: event });
     status.turn_id = null;
+    status.idle_boundary = `idle-after-${turnId}`;
     return f.hub.event(event);
   };
   f.change = fn => f.hub.withThread('t1', async () => {
@@ -658,6 +659,8 @@ test('an accepted input with an unapplied completion holds succession across a m
   await f.hub.retryQueues();
   assert.equal(await f.op(), undefined);
   assert.ok((await f.saved()).sessions[0].active_completion_hold);
+  f.admission.turn_id = null;
+  f.admission.idle_boundary = 'idle-after-recovered-turn';
   f.receipts.set(id, { id, disposition: 'accepted', turn_state: 'ended',
     completion: { type: 'turn-ended', session: leadName, pane_generation: 1, receipt_submit_id: id } });
   await f.hub.retryQueues();

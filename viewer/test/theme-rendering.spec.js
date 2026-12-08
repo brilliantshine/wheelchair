@@ -7,7 +7,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 
 const EMERALD = '#10b981';
 const LIGHT_BG = 'rgb(246, 247, 249)';
@@ -115,7 +115,7 @@ async function seedThread(page) {
   await ctx.post(made.id, { kind: 'question', fits: 'Fits the idea.', question: 'Which palette?', why: 'Simplest.',
     options: [{ id: 'a', label: 'Light', consequence: 'Bright' }, { id: 'b', label: 'Dark', consequence: 'Calm' }], leaning: 'a' });
   // Marks one human line as sent by the assistant, as the hub does for a relayed instruction.
-  await page.route(`**/api/threads/${made.id}/chat*`, async (route) => {
+  await page.route((url) => isChatPoll(url, made.id), async (route) => {
     const { response, json: data } = await fetchUnconditionalChat(route);
     for (const item of data.items || []) if (item.type === 'human' && !item.card) item.by = 'assistant';
     await fulfillChatJson(route, response, data);
@@ -195,7 +195,7 @@ test('the assistant pop-up attribution and filled hover pairs stay readable', as
   });
   const status = await page.evaluate(async () => (await fetch('/wheelchair/api/assistant')).json());
   await ctx.timedTranscript(status.thread, [['human', 'Sent for you', '2026-01-01T10:00:00.000Z'], ['assistant', 'Done', '2026-01-01T10:01:00.000Z']]);
-  await page.route(`**/api/threads/${status.thread}/chat*`, async (route) => {
+  await page.route((url) => isChatPoll(url, status.thread), async (route) => {
     const { response, json: data } = await fetchUnconditionalChat(route);
     for (const item of data.items || []) if (item.type === 'human' && !item.card) item.by = 'assistant';
     await fulfillChatJson(route, response, data);

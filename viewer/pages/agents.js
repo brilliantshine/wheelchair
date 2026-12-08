@@ -144,6 +144,7 @@
   function duration(node) { let start, end = Date.now(), word; if (node.state === 'finished') { start = node.created_at; end = Date.parse(node.ended_at); word = 'Ran'; } else if (node.state === 'working') { start = node.turn_started_at || node.created_at; word = 'Working for'; } else { start = node.turn_ended_at; word = 'Idle for'; } const t = Date.parse(start); if (!Number.isFinite(t) || !Number.isFinite(end)) return ''; const mins = Math.max(0, Math.floor((end - t) / 60000)); return `${word} ${mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h ${mins % 60}m`}`; }
   function agentCount(n) { return `${n} ${n === 1 ? 'agent' : 'agents'}`; }
   const isInternal = n => n?.kind === 'internal';
+  const deckMember = node => isInternal(node) ? `internal:${node.key}` : node.name;
   const INTERNAL_STATUS = { working: 'Working', finished: 'Finished', unknown: 'No status reported' };
   const internalStatus = node => Object.hasOwn(INTERNAL_STATUS, node.status) ? node.status : 'unknown';
   function internalTile(node, lead, selected) {
@@ -238,7 +239,7 @@
     const head = el('div', 'agents-pop-head'); head.append(el('strong', '', 'How to read this tree'), button('✕', () => { infoOpen = false; box.hidden = true; document.querySelector('.agents-info-btn')?.setAttribute('aria-expanded', 'false'); }, 'agents-pop-close')); head.lastChild.setAttribute('aria-label', 'Close');
     const key = el('div', 'agents-key'); for (const [n, t] of [[5, '5+'], [3, '3–4'], [1, '1–2'], [0, 'none'], [undefined, 'not counted']]) { const k = el('span', 'agents-key-item'); k.append(square(n), t); key.append(k); }
     const example = (label, seq) => { const row = el('div', 'agents-example'); const sq = el('span', 'agents-squares'); for (const n of seq) sq.append(square(n)); row.append(el('span', '', label), sq); return row; };
-    box.append(head, el('p', '', 'Stacked cards are finished agents with the same role and parent. Click one to see them all.'), el('p', '', 'Squares are rounds of review, colored by how many objections each round found:'), key, example('Settling down', [6, 6, 6, 4, 4, 2, 2, 2, 0]), example('Going in circles', [4, 6, 4, 6, 4, 6, 4, 6, 4]));
+    box.append(head, el('p', '', 'Internal agents on a branch share a stack. Finished agents with the same role and parent also stack. Open a stack to see its agents.'), el('p', '', 'Squares are rounds of review, colored by how many objections each round found:'), key, example('Settling down', [6, 6, 6, 4, 4, 2, 2, 2, 0]), example('Going in circles', [4, 6, 4, 6, 4, 6, 4, 6, 4]));
     return box;
   }
   function drawQuestionPaths(tree, paths, parentByName) {
@@ -315,18 +316,50 @@
     const kidsShown = node => kidsOf(node).filter(c => showFinished || keeps(c));
     const firstSeen = node => Date.parse(node.created_at || node.started_at) || 0;
     const byCreated = (a, b) => firstSeen(a) - firstSeen(b);
-    // Finished siblings of one role stack into a deck at the newest member's place; the deck is the parent of its members' children.
+    const internalParents = new Map();
+    for (const parent of nodes(lead.session)) {
+      for (const child of parent.children || []) if (isInternal(child)) internalParents.set(child, parent);
+    }
+    // Keep internal siblings with their original parent, even under a stack of finished sessions.
     function arrange(list) {
-      if (!showFinished) return list.map(node => ({ node }));
-      const deckable = n => n.state === 'finished' && !!n.name && n.kind !== 'aside' && !isInternal(n), groups = new Map();
-      for (const n of list) if (deckable(n)) groups.set(n.role, [...(groups.get(n.role) || []), n]);
+      const groupKey = n => isInternal(n) ? internalParents.get(n) : showFinished && n.state === 'finished' && n.name && n.kind !== 'aside' ? n.role : null;
+      const groups = new Map();
+      for (const n of list) {
+        const key = groupKey(n);
+        if (key == null) continue;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(n);
+      }
       const out = [];
-      for (const n of list) { const g = deckable(n) ? groups.get(n.role) : null; if (!g || g.length < 2) out.push({ node: n }); else if (n === g[g.length - 1]) out.push({ deck: true, members: g, kids: g.flatMap(m => kidsOf(m)).sort(byCreated) }); }
+      for (const n of list) {
+        const members = groups.get(groupKey(n));
+        if (!members || members.length < 2) out.push({ node: n });
+        else if (n === members[members.length - 1]) out.push({ deck: true, members, kids: members.flatMap(kidsShown).sort(byCreated) });
+      }
       return out;
     }
     const itemNames = item => item.deck ? item.members.map(m => m.name) : [item.node.name];
     function deckCard(item) {
-      const members = item.members, newest = members[members.length - 1], card = button('', () => { pop = pop && members.some(m => m.name === pop.member) ? null : { member: newest.name, round: null, all: false }; redrawPop(); }, `agents-box agents-deck state-finished${members.some(m => m.name === selected?.name) ? ' selected' : ''}`);
+      const members = item.members, newest = members[members.length - 1], internal = isInternal(newest);
+      const openDeck = () => {
+        pop = pop && members.some(m => deckMember(m) === pop.member) ? null : { member: deckMember(newest), round: null, all: false };
+        redrawPop();
+      };
+      if (internal) {
+        const working = members.filter(m => internalStatus(m) === 'working').length;
+        const state = working ? 'working' : members.some(m => internalStatus(m) === 'unknown') ? 'unknown' : 'finished';
+        const active = members.some(m => m.key === selectedInternal?.key);
+        const card = button('', openDeck, `agents-box agents-deck agents-internal state-${state}${active ? ' selected' : ''}`);
+        card.setAttribute('aria-expanded', 'false');
+        card.setAttribute('aria-label', `${members.length} internal agents`);
+        const head = el('div', 'agents-deck-head'), st = el('div', 'agents-status');
+        head.append(el('strong', 'agents-box-title', 'Internal agents'), el('span', 'agents-deck-count', `×${members.length}`));
+        st.append(el('span', 'agents-dot'), document.createTextNode(working ? `${working} working` : INTERNAL_STATUS[state]));
+        card.append(head, st);
+        deckNow.push({ members, card });
+        return card;
+      }
+      const card = button('', openDeck, `agents-box agents-deck state-finished${members.some(m => m.name === selected?.name) ? ' selected' : ''}`);
       card.dataset.session = newest.name; card.dataset.members = members.map(m => m.name).join(' '); card.setAttribute('aria-expanded', 'false'); if (members.some(m => pathNames.has(m.name))) card.classList.add('question-path');
       const head = el('div', 'agents-deck-head'); const full = deckTitle(lead, members), title = el('strong', 'agents-box-title', full); title.title = full; card.setAttribute('aria-label', `${newest.role || 'agent'} ×${members.length}: ${full}`); head.append(el('div', 'agents-role', newest.role || 'agent'), el('span', 'agents-deck-count', `×${members.length}`)); card.append(head, title);
       if (newest.role === 'reviewer') { const rounds = memberRounds(members); if (rounds.length) card.append(squares(lead, rounds)); }
@@ -451,11 +484,22 @@
 
     redrawPop = () => {
       const old = document.querySelector('.deck-pop'), prev = old ? { member: old.dataset.member, top: old.scrollTop } : popKeep; popKeep = null; old?.remove();
-      const hit = pop && deckNow.find(d => d.members.some(m => m.name === pop.member)); if (!hit) pop = null;
+      const hit = pop && deckNow.find(d => d.members.some(m => deckMember(m) === pop.member)); if (!hit) pop = null;
       for (const d of deckNow) d.card.setAttribute('aria-expanded', String(d === hit)); if (!hit) return;
       const members = hit.members, newest = members[members.length - 1], box = el('div', 'deck-pop'); box.setAttribute('role', 'dialog'); box.dataset.member = pop.member;
-      const reviewer = newest.role === 'reviewer', rounds = reviewer ? memberRounds(members) : [];
-      const agentRow = m => { const b = button('', () => { pop = null; go(lead.thread_id, m.name); }, 'deck-agent'); b.dataset.agent = m.name; b.append(el('span', 'deck-agent-title', m.display_title || m.role || 'Agent'), el('span', 'agents-muted', finishedAt(m) ? `Finished ${clock(finishedAt(m))}` : 'Finished')); return b; };
+      const internal = isInternal(newest), reviewer = newest.role === 'reviewer', rounds = reviewer ? memberRounds(members) : [];
+      const agentRow = m => {
+        if (internal) {
+          const b = button('', () => { pop = null; go(lead.thread_id, null, m.key); }, 'deck-agent');
+          b.dataset.internal = m.key;
+          b.append(el('span', 'deck-agent-title', m.title || 'Internal agent'), el('span', 'agents-muted', INTERNAL_STATUS[internalStatus(m)]));
+          return b;
+        }
+        const b = button('', () => { pop = null; go(lead.thread_id, m.name); }, 'deck-agent');
+        b.dataset.agent = m.name;
+        b.append(el('span', 'deck-agent-title', m.display_title || m.role || 'Agent'), el('span', 'agents-muted', finishedAt(m) ? `Finished ${clock(finishedAt(m))}` : 'Finished'));
+        return b;
+      };
       const newestFirst = list => [...list].reverse(), CUT = 5;
       const head = el('div', 'agents-pop-head'); const x = button('✕', () => { pop = null; redrawPop(); }, 'agents-pop-close'); x.setAttribute('aria-label', 'Close');
       if (rounds.length) {
@@ -468,14 +512,15 @@
         const other = members.filter(m => roundOf(m) === null); if (other.length) list.append(roundRow('other', el('span', 'agents-sq none'), 'Other', plural(other.length, 'agent', 'agents'), other));
         box.append(list); if (!pop.all && order.length > CUT) box.append(button(`Show all ${order.length} rounds`, () => { pop.all = true; redrawPop(); }, 'deck-more'));
       } else {
-        box.setAttribute('aria-label', `${members.length} ${newest.role || 'agent'}s`); head.append(el('strong', '', `${deckTitle(lead, members)}`), x);
+        box.setAttribute('aria-label', internal ? `${members.length} internal agents` : `${members.length} ${newest.role || 'agent'}s`);
+        head.append(el('strong', '', internal ? 'Internal agents' : deckTitle(lead, members)), x);
         box.append(head); const order = newestFirst(members); const list = el('div', 'deck-agents'); (pop.all ? order : order.slice(0, CUT)).forEach(m => list.append(agentRow(m))); box.append(list);
         if (!pop.all && order.length > CUT) box.append(button(`Show all ${order.length} agents`, () => { pop.all = true; redrawPop(); }, 'deck-more'));
       }
       document.body.append(box); popTop = prev && prev.member === pop.member ? prev.top : null; placePop(popTop);
     };
     const placePop = (want) => {
-      const box = document.querySelector('.deck-pop'), hit = box && deckNow.find(d => d.members.some(m => m.name === pop?.member)); if (!hit) return;
+      const box = document.querySelector('.deck-pop'), hit = box && deckNow.find(d => d.members.some(m => deckMember(m) === pop?.member)); if (!hit) return;
       const r = hit.card.getBoundingClientRect(), w = Math.min(360, innerWidth - 16), M = 8, GAP = 6, maxH = Math.max(40, innerHeight - 2 * M);
       box.style.width = `${w}px`; box.style.left = `${Math.max(M, Math.min(r.left, innerWidth - w - M))}px`;
       const saved = want ?? box.scrollTop, h = Math.min(maxH, box.scrollHeight + (box.offsetHeight - box.clientHeight));

@@ -1,5 +1,53 @@
 'use strict';
 
+const { createHash } = require('node:crypto');
+
+// Lead follow-through publication. The hub appends a trailer to a lead input and records the
+// trailer's hash on the thread; only a recorded trailer changes what chat shows, so one a person
+// typed stays visible. `chat` strips the trailer, `replies` also hides the input, `input` hides the
+// replies (an input sent into a private turn), `private` hides the whole turn. Record ids and receipt proofs are tokens that never appear in chat.
+const FOLLOW_MARKER = '\n\n[wc:follow-through]\n';
+const FOLLOW_PROMPT = '[wc:context follow-through]';
+const FOLLOW_TOKEN = /wcft-[0-9a-f]{32}/g;
+const FOLLOW_CALL = /wcft-[0-9a-f]{32}|\bproof\\*["']?\s*:\s*\\*["']?[0-9a-f]{32}\b|card\.js\\*["']?\s+disposition\b|\[build-result-card [0-9a-f-]{36}\]/;
+
+function splitFollowTrailer(text) {
+  const value = String(text || '').replace(/\r\n/g, '\n');
+  const start = value.lastIndexOf(FOLLOW_MARKER);
+  if (start < 0) return { text: value, trailer: null };
+  const tail = value.slice(start);
+  const style = tail.indexOf('\n\n[wc:style]\n');
+  return {
+    text: value.slice(0, start) + (style < 0 ? '' : tail.slice(style)),
+    trailer: (style < 0 ? tail : tail.slice(0, style)).trimEnd(),
+  };
+}
+
+function followHash(trailer) {
+  return createHash('sha256').update(trailer).digest('hex');
+}
+
+function publication(human, thread) {
+  const split = splitFollowTrailer(human);
+  const hash = split.trailer && followHash(split.trailer);
+  const show = hash && thread?.follow_publication?.[hash];
+  if (hash) thread?.collectPublication?.(hash, show);
+  return show ? { text: split.text, show } : { text: String(human || ''), show: null };
+}
+
+function redactTokens(text) {
+  return typeof text === 'string' ? text.replace(FOLLOW_TOKEN, '[private]') : text;
+}
+
+function privateCall(value) {
+  return FOLLOW_CALL.test(typeof value === 'string' ? value : JSON.stringify(value ?? ''));
+}
+
+function publicReplies(replies) {
+  return replies.filter((item) => !item.internal)
+    .map((item) => (item.type === 'assistant' ? { ...item, text: redactTokens(item.text) } : item));
+}
+
 function textOf(content) {
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return '';
@@ -31,7 +79,7 @@ function cardBubble(text) {
     .replace(/^talk about:\s*/i, 'Talk about: ');
 }
 
-function transcriptRowRecords(raw) {
+function transcriptRowRecords(raw, base = 0) {
   const buf = Buffer.from(String(raw || ''), 'utf8');
   const records = [];
   let start = 0;
@@ -41,7 +89,7 @@ function transcriptRowRecords(raw) {
     const line = buf.toString('utf8', start, end).replace(/\r$/, '');
     if (line) {
       try {
-        records.push({ row: JSON.parse(line), offset: start, end: nl === -1 ? buf.length : nl + 1 });
+        records.push({ row: JSON.parse(line), offset: base + start, end: base + (nl === -1 ? buf.length : nl + 1) });
       } catch {
         // Ignore malformed JSONL lines, matching transcriptRows behavior.
       }
@@ -61,7 +109,8 @@ function transcriptRows(raw) {
 // A line without a timestamp takes the previous line's: stamping it "now" would sort it after
 // every card, and the page places cards by time.
 let lastAt = null;
-function resetAt() { lastAt = null; }
+function resetAt(at = null) { lastAt = at; }
+function currentAt() { return lastAt; }
 function itemAt(row) {
   const at = row.timestamp || row.payload?.timestamp || row.message?.timestamp || row.created_at;
   if (at) lastAt = at;
@@ -98,6 +147,7 @@ function consultationTool(item) { item.text = 'Project lead consultation'; item.
 function makeTool(name, input, at) {
   const item = { type: 'tool', text: name || 'tool call', at, detail: '' };
   if (consultationCall(input)) consultationTool(item); else item.detail = toolDetail(input);
+  if (privateCall(input)) item.internal = true;
   return item;
 }
 // Folds a result row into the tool item its id names. Returns true when the row was a result.
@@ -105,6 +155,7 @@ function foldResults(calls, found) {
   for (const [id, result] of found) {
     const call = calls.get(id);
     if (call) {
+      if (privateCall(resultText(result))) call.item.internal = true;
       if (call.item.text === 'Project lead consultation' || /consultation_result\\*[\"']\s*:\s*true/.test(resultText(result))) consultationTool(call.item);
       else call.item.detail = toolDetail(call.input, resultText(result));
     }
@@ -119,9 +170,12 @@ function attachTranscriptRecord(human, coord) {
   return { ...human, _transcript_record: coord };
 }
 
+const publicRows = new WeakMap();
 function stripPrivateChatFields(item) {
   if (!item || typeof item !== 'object' || !Object.hasOwn(item, '_transcript_record')) return item;
+  if (Object.isFrozen(item) && publicRows.has(item)) return publicRows.get(item);
   const { _transcript_record, ...pub } = item;
+  if (Object.isFrozen(item)) publicRows.set(item, Object.freeze(pub));
   return pub;
 }
 
@@ -155,24 +209,38 @@ function matchTranscriptRecord(item, target) {
   return false;
 }
 
+function snapshotTurn(turn, thread) {
+  // A later tool result can change parser-owned replies. Published rows retain
+  // their original content so cache proofs can reuse stable row identities.
+  return renderTurn(turn, thread).map((row) => Object.freeze({ ...row }));
+}
+
 function renderTurn(turn, thread) {
-  let humanText = stripStyleTrailer(turn.human);
+  thread?.collectTurn?.(turn);
+  const published = publication(turn.human, thread);
+  let humanText = stripStyleTrailer(published.text);
   if (humanText.startsWith('[wc:init]\n')) humanText = humanText.slice('[wc:init]\n'.length);
+  const hidden = published.show === 'private' || (published.show !== 'replies'
+    && (humanText.startsWith('[wc:role]') || humanText.startsWith('[wc:from ') || humanText.startsWith(FOLLOW_PROMPT)));
+  // `after` is the turn this input landed in the middle of: its output cannot be told apart.
+  turn.repliesHidden = hidden || published.show === 'input' || Boolean(turn.after?.repliesHidden);
+  if (hidden) return [];
+  const replies = turn.repliesHidden ? [] : publicReplies(turn.replies);
+  if (published.show === 'replies') return replies;
+  if (humanText.startsWith('[wc:context switch]')) return replies;
   if (humanText.startsWith('[wc:context succession]')) {
     let predecessor = 'previous lead';
     try { predecessor = JSON.parse(humanText.slice('[wc:context succession]'.length).trim())?.predecessor?.name || predecessor; } catch { /* Keep the fallback label. */ }
-    return [{ type: 'context', text: `Lead took over from ${predecessor} (account change)`, context: 'succession', at: turn.at }, ...turn.replies];
+    return [{ type: 'context', text: `Lead took over from ${predecessor} (account change)`, context: 'succession', at: turn.at }, ...replies];
   }
-  if (humanText.startsWith('[wc:role]') || humanText.startsWith('[wc:from ')) return [];
-  if (humanText.startsWith('[wc:context switch]')) return turn.replies;
   if (humanText.startsWith('[wc:context stub]')) {
     return [
       { type: 'context', text: thread.parent ? `Started from ${thread.parent_title || 'parent thread'}` : 'Started from a saved idea', context: 'stub', at: turn.at },
-      ...turn.replies,
+      ...replies,
     ];
   }
   if (humanText.startsWith('[wc:context import]')) {
-    return [{ type: 'context', text: 'Imported from a handoff', context: 'import', at: turn.at }, ...turn.replies];
+    return [{ type: 'context', text: 'Imported from a handoff', context: 'import', at: turn.at }, ...replies];
   }
   if (humanText.startsWith('[wc:context restart]')) {
     let text = 'Lead restarted';
@@ -182,7 +250,7 @@ function renderTurn(turn, thread) {
       else if (state?.project_lead === true) text = 'Project lead restarted · starting fresh';
       else if (state?.by === 'assistant') text = 'Lead restarted by your assistant';
     } catch { /* Older or malformed restart contexts keep the original label. */ }
-    return [{ type: 'context', text, context: 'restart', at: turn.at }, ...turn.replies];
+    return [{ type: 'context', text, context: 'restart', at: turn.at }, ...replies];
   }
   for (const [marker, by, label] of [
     ['[wc:assistant] ', 'assistant', 'Your assistant'],
@@ -194,14 +262,14 @@ function renderTurn(turn, thread) {
       const human = bubble
         ? { type: 'human', text: `${label}: ${bubble}`, card: true, by, at: turn.at }
         : { type: 'human', text, by, at: turn.at };
-      return [attachTranscriptRecord(human, turn.coord), ...turn.replies];
+      return [attachTranscriptRecord(human, turn.coord), ...replies];
     }
   }
   const bubble = cardBubble(humanText);
   const human = bubble
     ? { type: 'human', text: bubble, card: true, at: turn.at }
     : { type: 'human', text: humanText, at: turn.at };
-  return [attachTranscriptRecord(human, turn.coord), ...turn.replies];
+  return [attachTranscriptRecord(human, turn.coord), ...replies];
 }
 
 
@@ -212,4 +280,4 @@ function renderTurn(turn, thread) {
 
 
 
-module.exports = { textOf, unwrap, stripStyleTrailer, cardBubble, transcriptRowRecords, transcriptRows, itemAt, resetAt, toolDetail, resultText, foldResults, renderTurn, makeTool, consultationTool, consultationCall, stripPrivateChatFields, matchTranscriptRecord };
+module.exports = { FOLLOW_MARKER, FOLLOW_PROMPT, splitFollowTrailer, followHash, redactTokens, isFollowThroughTool: privateCall, textOf, unwrap, stripStyleTrailer, cardBubble, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, renderTurn, snapshotTurn, makeTool, consultationTool, consultationCall, transcriptRowRecords, stripPrivateChatFields, matchTranscriptRecord };

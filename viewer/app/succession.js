@@ -530,6 +530,13 @@ async function reconcilePromotion(hub, thread, op) {
       Object.assign(predecessor, { live: false, ready: false, status: 'ended', ended_at: at });
       require('./live-restart.js').closeSessionHolds(fresh, predecessor.name);
       Object.assign(current, { predecessor_stopped_at: at, phase: 'settled' });
+      const followThrough = require('./follow-through.js');
+      const lead = currentLiveLead(fresh);
+      if (lead && !leadInput.hasUnresolvedOtherLead(fresh, lead.name)) {
+        await followThrough.settleOutgoing(hub, fresh);
+        followThrough.transfer(fresh, lead.name);
+        followThrough.wake(hub, fresh);
+      }
       await hub.save(fresh);
     });
   }

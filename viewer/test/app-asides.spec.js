@@ -1,7 +1,8 @@
 'use strict';
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 
+const latestChat = (id) => (url) => isChatPoll(url, id);
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
 test.beforeEach(async () => { await ctx.reset(); });
@@ -14,7 +15,7 @@ test('selection, aside links, rebuilding and finishing', async ({ page }) => {
     await ctx.timedTranscript(made.id, [['human', 'Hello', now], ['assistant', 'First **important words** here.', now], ['assistant', 'Second message.', now], ['human', 'I agree (from aside 1 on: "important words")', now]]);
     await ctx.patch(made.id, t => { t.cards.push({ id: 'q1', kind: 'question', question: 'Which option?', options: [], at: now, answered: false }); });
     let aside = null, posted, closed, rebuild = false, answered = false, archived = false;
-    await page.route('**/api/threads/*/chat', async route => { const { response, json } = await fetchUnconditionalChat(route); json.asides = aside ? [aside] : []; json.thread.archived = archived; if (answered) json.cards.find(c => c.id === 'q1').answered = true; if (rebuild) json.items.push({ type: 'human', text: 'New message', at: now }); await fulfillChatJson(route, response, json); });
+    await page.route(latestChat(), async route => { const { response, json } = await fetchUnconditionalChat(route); json.asides = aside ? [aside] : []; json.thread.archived = archived; if (answered) json.cards.find(c => c.id === 'q1').answered = true; if (rebuild) json.items.push({ type: 'human', text: 'New message', at: now }); await fulfillChatJson(route, response, json); });
     await page.route('**/api/threads/*/asides**', async route => {
       const req = route.request(); const url = new URL(req.url());
       if (req.method() === 'POST' && url.pathname.endsWith('/asides')) { posted = req.postDataJSON(); aside = { id: 'a1', number: 1, anchor: { message_id: posted.message_id, start: posted.start, end: posted.end, quote: posted.quote }, created_at: now, status: 'open', slot: 'standard', cli_id: 'cli', history: [], turn: null, failed: null, heavy_usable: false }; await route.fulfill({ status: 201, json: aside }); }
@@ -55,7 +56,7 @@ test('archiving makes all aside controls read-only and hides creation controls',
     await ctx.timedTranscript(made.id, [['human', 'Hello', now], ['assistant', 'Words to discuss.', now]]);
     let archived = false;
     const aside = { id: 'a1', number: 1, anchor: { message_id: '', start: 0, end: 5, quote: 'Words' }, created_at: now, status: 'open', slot: 'standard', cli_id: 'cli', heavy_usable: true, history: [{ kind: 'ask', text: 'why', reply: 'answer' }], turn: null, failed: null };
-    await page.route('**/api/threads/*/chat', async route => {
+    await page.route(latestChat(), async route => {
       const { response, json } = await fetchUnconditionalChat(route);
       aside.anchor.message_id = json.items.find(item => item.role === 'assistant' || item.type === 'assistant')?.message_id || aside.anchor.message_id;
       json.asides = [aside]; json.thread.archived = archived; await fulfillChatJson(route, response, json);
@@ -127,4 +128,31 @@ test('one copy of a pinned card holds its ids when the pins fold or open with ch
     expect(await targets()).toEqual([1, 1]);
     await expect(page.locator(`#pinned #card-${ap.id}`)).toHaveCount(1);
   } finally { await page.evaluate(() => { try { localStorage.removeItem('wheelchair.pinsFolded'); } catch (e) {} }).catch(() => {}); await page.unrouteAll({ behavior: 'ignoreErrors' }); }
+});
+
+test('opening an aside loads and marks its quote outside the recent window', async ({ page }) => {
+  const made = await ctx.make({ cli: 'claude' });
+  const entries = Array.from({ length: 65 }, (_, n) => {
+    const at = new Date(Date.UTC(2026, 0, 1) + n * 1000).toISOString();
+    return [['human', 'Prompt ' + n, at], ['assistant', n === 0 ? 'Earlier quoted words' : 'Later reply ' + n, at]];
+  }).flat();
+  await ctx.timedTranscript(made.id, entries);
+  const id = made.sessions[0].name + '#1';
+  await ctx.patch(made.id, (t) => {
+    t.asides.push({
+      id: 'historic-aside', number: 1, anchor: { message_id: id, start: 8, end: 20, quote: 'quoted words' },
+      status: 'closed', outcome: 'done', action: 'ask', created_at: entries[0][2], history: [],
+    });
+  });
+  await signIn(page, ctx);
+  await page.goto(ctx.server.url + '/app/thread?id=' + made.id);
+  const message = page.locator('[data-message-id="' + id + '"]');
+  await expect(message).toHaveCount(0);
+  await expect(page.locator('#chat')).toContainText('Later reply 64');
+  await page.getByRole('button', { name: /1 asides/ }).click();
+  await page.getByRole('button', { name: /Aside 1 · quoted words/ }).click();
+  await expect(page.locator('#aside-panel blockquote')).toHaveText('quoted words');
+  await expect(message.locator('.aside-mark')).toHaveText('quoted words');
+  await expect(page.locator('#chat')).not.toContainText('Later reply 64');
+  await expect(page.getByRole('button', { name: 'Jump to the latest message' })).toBeVisible();
 });

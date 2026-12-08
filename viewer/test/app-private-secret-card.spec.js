@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { test, expect } = require('@playwright/test');
 const { thread } = require('./helpers/app.js');
-const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 const { makeTempSync } = require('../../test-support/run-dir');
 const guard = require('../pages/credential-guard.js');
 
@@ -100,9 +100,8 @@ test.describe('private_secret card and credential guarding', () => {
       makePrivateCard('card-expired', 'expired'),
       makePrivateCard('card-waiting', 'waiting', { machine: undefined }),
     ];
-    await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
-      const res = await route.fetch();
-      const body = await res.json();
+    await page.route((url) => isChatPoll(url, made.id), async (route) => {
+      const { response: res, json: body } = await fetchUnconditionalChat(route);
       body.cards = cards;
       body.thread = {
         ...body.thread,
@@ -232,9 +231,8 @@ test.describe('private_secret card and credential guarding', () => {
         at: tRep,
       },
     ];
-    await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
-      const res = await route.fetch();
-      const body = await res.json();
+    await page.route((url) => isChatPoll(url, made.id), async (route) => {
+      const { response: res, json: body } = await fetchUnconditionalChat(route);
       body.cards = cards;
       body.items = [
         { type: 'human', id: 'h1', at: tHuman, text: `Here is the webhook key: ${REAL_GH}` },
@@ -344,9 +342,8 @@ test.describe('private_secret card and credential guarding', () => {
   test('3b historical supplied card omits current availability and replacement correlates only most recent preceding warning', async ({ page }) => {
     const made = await ctx.make({ cli: 'claude' });
     const t0 = Date.now();
-    await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
-      const res = await route.fetch();
-      const body = await res.json();
+    await page.route((url) => isChatPoll(url, made.id), async (route) => {
+      const { response: res, json: body } = await fetchUnconditionalChat(route);
       body.cards = [
         {
           ...makePrivateCard('card-hist-supplied', 'supplied', { grant_expires_at: undefined }),
@@ -513,9 +510,8 @@ test.describe('private_secret card and credential guarding', () => {
   test('4 free-text question card answer, assistant popup, New thread with attachments, and saved idea editor block credentials', async ({ page }) => {
     // 4a: Question card own-words box + Assistant popup
     const made = await ctx.make({ cli: 'claude' });
-    await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
-      const res = await route.fetch();
-      const body = await res.json();
+    await page.route((url) => isChatPoll(url, made.id), async (route) => {
+      const { response: res, json: body } = await fetchUnconditionalChat(route);
       body.cards = [{
         id: 'q1',
         kind: 'question',
@@ -606,9 +602,8 @@ test.describe('private_secret card and credential guarding', () => {
       makePrivateCard('c-unconfirmed', 'unconfirmed', { reason: 'Restarted before outcome' }),
       { ...makePrivateCard('c-retracted', 'waiting'), retracted_at: new Date().toISOString(), retracted_note: 'Lead retracted' },
     ];
-    await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
-      const res = await route.fetch();
-      const body = await res.json();
+    await page.route((url) => isChatPoll(url, made.id), async (route) => {
+      const { response: res, json: body } = await fetchUnconditionalChat(route);
       body.cards = cards;
       body.thread = {
         ...body.thread,
@@ -667,9 +662,8 @@ test.describe('private_secret card and credential guarding', () => {
       private_entry_url: 'https://evil-private-entry.example/steal',
       entry_url: 'https://evil-entry-url.example/steal',
     });
-    await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
-      const res = await route.fetch();
-      const body = await res.json();
+    await page.route((url) => isChatPoll(url, made.id), async (route) => {
+      const { response: res, json: body } = await fetchUnconditionalChat(route);
       body.cards = [card];
       await route.fulfill({ status: res.status(), contentType: 'application/json', body: JSON.stringify(body) });
     });
@@ -726,9 +720,8 @@ test.describe('private_secret card and credential guarding', () => {
     page.on('request', (req) => {
       observed.push({ url: req.url(), body: req.postData() || '' });
     });
-    await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
-      const res = await route.fetch();
-      const body = await res.json();
+    await page.route((url) => isChatPoll(url, made.id), async (route) => {
+      const { response: res, json: body } = await fetchUnconditionalChat(route);
       body.cards = [makePrivateCard('card-req2', 'waiting', { machine: 'workstation' })];
       await route.fulfill({ status: res.status(), contentType: 'application/json', body: JSON.stringify(body) });
     });
@@ -746,14 +739,14 @@ test.describe('private_secret card and credential guarding', () => {
     await expect(box).toContainText('https://canary-edited.tail9999.ts.net:8444');
 
     // Wait for at least one poll after save
-    await page.waitForResponse((res) => res.url().includes(`/api/threads/${made.id}/chat`), { timeout: 6000 });
+    await page.waitForResponse((res) => isChatPoll(res.url(), made.id), { timeout: 6000 });
 
     await box.getByRole('button', { name: 'Edit or remove sign-in address for workstation' }).click();
     await box.getByRole('button', { name: 'Remove' }).click();
     await expect(box.getByRole('button', { name: 'Set up private entry' })).toBeVisible();
 
     // Wait for at least one poll after remove
-    await page.waitForResponse((res) => res.url().includes(`/api/threads/${made.id}/chat`), { timeout: 6000 });
+    await page.waitForResponse((res) => isChatPoll(res.url(), made.id), { timeout: 6000 });
 
     const leaked = observed.filter((r) =>
       r.url.includes('canary-') || r.url.includes('tail9999.ts.net') ||
@@ -765,9 +758,8 @@ test.describe('private_secret card and credential guarding', () => {
   test('8 [req 3] edit prefills saved origin, preserves draft and focus across rerender, cancel retains prior, save replaces, remove affects only exact machine', async ({ page }) => {
     const made = await ctx.make({ cli: 'claude' });
     let pollVersion = 1;
-    await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
-      const res = await route.fetch();
-      const body = await res.json();
+    await page.route((url) => isChatPoll(url, made.id), async (route) => {
+      const { response: res, json: body } = await fetchUnconditionalChat(route);
       body.cards = [
         makePrivateCard('card-ws', 'waiting', { machine: 'workstation', code: 'WS11-1111' }),
         makePrivateCard('card-other', 'waiting', { machine: 'other-box', code: 'OT22-2222' }),
@@ -798,7 +790,7 @@ test.describe('private_secret card and credential guarding', () => {
     await expect(input).toBeFocused();
 
     pollVersion = 2;
-    await page.waitForResponse((res) => res.url().includes(`/api/threads/${made.id}/chat`), { timeout: 6000 });
+    await page.waitForResponse((res) => isChatPoll(res.url(), made.id), { timeout: 6000 });
     await expect(page.locator('#chat')).toContainText('Poll v2');
     await expect(input).toBeFocused();
     await expect(input).toHaveValue('https://ws-draft.tail1234.ts.net:9443');
@@ -831,9 +823,8 @@ test.describe('private_secret card and credential guarding', () => {
       makePrivateCard('card-alias', 'waiting', { machine: 'hearth-alias', code: 'ALS3-3333' }),
       makePrivateCard('card-missing', 'waiting', { machine: undefined, code: 'MIS4-4444' }),
     ];
-    await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
-      const res = await route.fetch();
-      const body = await res.json();
+    await page.route((url) => isChatPoll(url, made.id), async (route) => {
+      const { response: res, json: body } = await fetchUnconditionalChat(route);
       body.thread = { ...body.thread, machine: 'hearth' };
       body.cards = cards;
       await route.fulfill({ status: res.status(), contentType: 'application/json', body: JSON.stringify(body) });
@@ -870,9 +861,8 @@ test.describe('private_secret card and credential guarding', () => {
     try {
       const otherPage = await otherContext.newPage();
       await signIn(otherPage, ctx);
-      await otherPage.route(`**/api/threads/${made.id}/chat`, async (route) => {
-        const res = await route.fetch();
-        const body = await res.json();
+      await otherPage.route((url) => isChatPoll(url, made.id), async (route) => {
+        const { response: res, json: body } = await fetchUnconditionalChat(route);
         body.thread = { ...body.thread, machine: 'hearth' };
         body.cards = cards;
         await route.fulfill({ status: res.status(), contentType: 'application/json', body: JSON.stringify(body) });
@@ -890,7 +880,7 @@ test.describe('private_secret card and credential guarding', () => {
     const made = await ctx.make({ cli: 'claude' });
     await setupClipboardAndOpenSpy(page, testInfo);
     const card = makePrivateCard('card-req5', 'waiting', { machine: 'workstation' });
-    await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
+    await page.route((url) => isChatPoll(url, made.id), async (route) => {
       const { response, json } = await fetchUnconditionalChat(route);
       json.cards = [card];
       await fulfillChatJson(route, response, json);
@@ -996,9 +986,8 @@ test.describe('private_secret card and credential guarding', () => {
       makePrivateCard('c-no-deadline', 'waiting', { expires_at: undefined }),
       makePrivateCard('c-past-deadline', 'waiting', { expires_at: Date.now() - 1000 }),
     ];
-    await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
-      const res = await route.fetch();
-      const body = await res.json();
+    await page.route((url) => isChatPoll(url, made.id), async (route) => {
+      const { response: res, json: body } = await fetchUnconditionalChat(route);
       body.cards = cards;
       body.thread = { ...body.thread, ...threadExtra };
       await route.fulfill({ status: res.status(), contentType: 'application/json', body: JSON.stringify(body) });
@@ -1066,9 +1055,8 @@ test.describe('private_secret card and credential guarding', () => {
     const made = await ctx.make({ cli: 'claude' });
     await setupClipboardAndOpenSpy(page, testInfo);
     const t0 = Date.now();
-    await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
-      const res = await route.fetch();
-      const body = await res.json();
+    await page.route((url) => isChatPoll(url, made.id), async (route) => {
+      const { response: res, json: body } = await fetchUnconditionalChat(route);
       body.cards = [
         {
           ...makePrivateCard('card-rep-active', 'waiting', {
@@ -1135,14 +1123,13 @@ test.describe('private_secret card and credential guarding', () => {
     const fixedCard = makePrivateCard('card-req8', 'waiting', { machine: 'workstation' });
     const fixedItems = [{ type: 'assistant', id: 'a-sel', at: new Date().toISOString(), text: 'Selectable text outside card' }];
     const routeChat = async (route) => {
-      const res = await route.fetch();
-      const body = await res.json();
+      const { response: res, json: body } = await fetchUnconditionalChat(route);
       body.cards = [fixedCard];
       body.items = fixedItems;
       await route.fulfill({ status: res.status(), contentType: 'application/json', body: JSON.stringify(body) });
     };
-    await page.route(`**/api/threads/${made.id}/chat`, routeChat);
-    await page2.route(`**/api/threads/${made.id}/chat`, routeChat);
+    await page.route((url) => isChatPoll(url, made.id), routeChat);
+    await page2.route((url) => isChatPoll(url, made.id), routeChat);
 
     try {
       await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -1235,9 +1222,8 @@ test.describe('private_secret card and credential guarding', () => {
     let eligible = true;
     let pollTitle = 'Initial thread title';
 
-    await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
-      const res = await route.fetch();
-      const body = await res.json();
+    await page.route((url) => isChatPoll(url, made.id), async (route) => {
+      const { response: res, json: body } = await fetchUnconditionalChat(route);
       body.thread = { ...body.thread, title: pollTitle };
       body.items = [
         { type: 'human', id: 'h1', at: new Date(t0 - 2000).toISOString(), text: `Leaked key: ${TEST_BEARER}` },
@@ -1304,7 +1290,7 @@ test.describe('private_secret card and credential guarding', () => {
     // Make latest request ineligible and update thread title (rendered by renderHead outside renderChat)
     eligible = false;
     pollTitle = 'Ineligible after poll';
-    await page.waitForResponse((res) => res.url().includes(`/api/threads/${made.id}/chat`), { timeout: 6000 });
+    await page.waitForResponse((res) => isChatPoll(res.url(), made.id), { timeout: 6000 });
     await expect(page.locator('#head h1')).toHaveText('Ineligible after poll');
 
     // Both old Open buttons are still connected/same DOM nodes; dispatch click directly on those nodes
@@ -1333,9 +1319,8 @@ test.describe('private_secret card and credential guarding', () => {
     await page.route('**/api/settings/theme', (route) => route.fulfill({
       json: { mode: 'light', preset: 'default', accent: null, custom: [], revision: 1 },
     }));
-    await page.route(`**/api/threads/${made.id}/chat`, async (route) => {
-      const res = await route.fetch();
-      const body = await res.json();
+    await page.route((url) => isChatPoll(url, made.id), async (route) => {
+      const { response: res, json: body } = await fetchUnconditionalChat(route);
       body.cards = [makePrivateCard('card-shot', 'waiting', { machine: 'workstation', code: '7K4M-9P2X' })];
       await route.fulfill({ status: res.status(), contentType: 'application/json', body: JSON.stringify(body) });
     });

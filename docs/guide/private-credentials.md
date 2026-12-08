@@ -13,7 +13,7 @@ operation the key enables, then paste the key there. The thread and the lead rec
 update. Follow the [administrator setup guide](../../secret-helper/README.md) if the machine needs
 enrollment.
 
-Source: `viewer/app/private-secrets.js:462`, `secret-helper/broker_state.py:737`, `protocol/app/lead.md:1215-1216`, `viewer/pages/thread.js:2252-2276`
+Source: `viewer/app/private-secrets.js:462`, `secret-helper/broker_state.py:737`, `protocol/app/lead.md:1307-1308`, `viewer/pages/thread.js:2504-2528`
 
 ### Where do I get and how do I save the private entry address?
 
@@ -39,7 +39,7 @@ enrolled owner credential. Keep the trusted bookmark as a fallback if browser st
 cleared, or unavailable, or if a card lacks a machine key or is no longer active. Existing
 `wheelchair-secret` installs need no broker or installer change to use **Open private entry**.
 
-Source: `secret-helper/README.md:41`, `secret-helper/README.md:47`, `secret-helper/README.md:49-53`, `secret-helper/install.sh:521-522`, `secret-helper/service.py:249-251`, `viewer/pages/thread.js:2278-2359`, `viewer/pages/private-entry.js:18-21`, `viewer/pages/private-entry.js:120-193`
+Source: `secret-helper/README.md:41`, `secret-helper/README.md:47`, `secret-helper/README.md:49-53`, `secret-helper/install.sh:521-522`, `secret-helper/service.py:249-251`, `viewer/pages/thread.js:2530-2611`, `viewer/pages/private-entry.js:18-21`, `viewer/pages/private-entry.js:120-193`
 
 ### How long do codes and keys last?
 
@@ -70,4 +70,4 @@ the lead so it can be delivered. Status notices stay with the run that requested
 A handoff can carry historical card status. The code, the grant and the private controls
 stay on the original machine.
 
-Source: `viewer/app/private-secrets.js:128`, `viewer/app/handoff.js:71`, `viewer/app/handoff.js:133`, `viewer/app/handoff-ops.js:116`
+Source: `viewer/app/private-secrets.js:128`, `viewer/app/handoff.js:71`, `viewer/app/handoff.js:135`, `viewer/app/handoff-ops.js:116`
