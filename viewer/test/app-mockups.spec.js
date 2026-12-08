@@ -73,7 +73,7 @@ test.describe('desktop mockup width', () => {
       const r = box.getBoundingClientRect();
       return { chatWidth: chat.width, cardWidth: card.width, cardRight: card.right, right: r.right, cw: box.clientWidth };
     });
-    expect(Math.abs(m.cardWidth - m.chatWidth * 0.9)).toBeLessThanOrEqual(2);
+    expect(Math.abs(m.cardWidth - (m.chatWidth * 0.9 - 28))).toBeLessThanOrEqual(2);
     expect(Math.abs(m.cardRight - m.right)).toBeLessThanOrEqual(2);
     expect(m.cw).toBeLessThan(1280);
   });
@@ -271,11 +271,50 @@ test('history rows show dates, tags and return to latest', async ({ page }) => {
   const latest = g.locator('.gallery-history-row').filter({ hasText: 'Version 2' });
   await expect(old.locator('.gallery-tag')).toHaveText('Viewing');
   await expect(latest.locator('.gallery-tag')).toHaveText('Latest');
-  await expect(latest.locator('small')).not.toBeEmpty();
+  await expect(latest.locator('small')).toHaveText(/^Updated today, /);
+  await expect(old.locator('small')).toHaveText(/^Today, /);
   await latest.getByRole('button', { name: 'Return to latest' }).click();
   await expect(g.locator('.gallery-title')).toHaveText('Screen 2');
   await expect(g.locator('.gallery-count')).toHaveText('1 of 2');
   await expect(g.locator('.gallery-return')).toHaveCount(0);
+});
+
+test('Return to latest keeps focus when a new version arrives', async ({ page }) => {
+  const made = await seed(); const cards = await galleryCards(made, 3);
+  await setVersions(made, [[cards[0]], [cards[1]]], 2);
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const g = page.locator('.gallery'); await g.locator('summary').click();
+  await g.locator('.gallery-history-item').filter({ hasText: 'Version 1' }).click();
+  await g.locator('.gallery-return').focus();
+  await setVersions(made, [[cards[0]], [cards[1]], [cards[2]]], 3);
+  await expect(g.locator('.gallery-history-item').filter({ hasText: 'Version 3' })).toBeVisible({ timeout: 10000 });
+  await expect(g.locator('.gallery-return')).toBeFocused();
+  await expect(g.locator('.gallery-title')).toHaveText('Screen 1');
+  await page.getByRole('button', { name: '▣ Mockups' }).click();
+  await expect(g.locator('.gallery-title')).toHaveText('Screen 3');
+  await expect(g.locator('.gallery-heading')).toBeFocused();
+});
+
+test('phone preview has matching side insets', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const made = await seed(); const cards = await galleryCards(made, 1); await setVersions(made, [cards], 1);
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const gaps = await page.locator('.gallery').evaluate(g => {
+    const outer = g.getBoundingClientRect(), card = g.querySelector('.gallery-preview > .card').getBoundingClientRect();
+    return { left: card.left - outer.left, right: outer.right - card.right, top: parseFloat(getComputedStyle(g.querySelector('.gallery-top')).paddingLeft) };
+  });
+  expect(gaps.left).toBeGreaterThanOrEqual(12); expect(gaps.right).toBeGreaterThanOrEqual(12);
+  expect(Math.abs(gaps.left - gaps.top)).toBeLessThanOrEqual(2);
+});
+
+test('open history shows a compact heading naming the screen', async ({ page }) => {
+  const made = await seed(); const cards = await galleryCards(made, 2); await setVersions(made, [[cards[0]], [cards[1]]], 2);
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const g = page.locator('.gallery'), summary = g.locator('summary');
+  await summary.click(); await g.locator('.gallery-history-item').filter({ hasText: 'Version 1' }).click();
+  await expect(summary).toHaveText('Version history · Screen 1');
+  expect(await summary.evaluate(n => parseFloat(getComputedStyle(n).borderTopWidth))).toBe(0);
+  await summary.click(); await expect(summary).toHaveText('Version history (2)');
 });
 
 test('closed version history looks like a button with a caret', async ({ page }) => {

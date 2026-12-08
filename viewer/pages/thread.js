@@ -2944,10 +2944,25 @@
     controls.append(prev, next, el('span', 'gallery-spacer'), el('span', 'gallery-actions'));
     const history = el('details', 'gallery-history');
     history.append(el('summary'), el('div', 'gallery-history-list'), el('p', 'gallery-note', 'Spot comments are attached to the version shown.'));
+    history.addEventListener('toggle', () => updateGalleryHistorySummary(box));
     const live = el('div', 'gallery-live'); live.setAttribute('aria-live', 'polite');
     box.append(top, preview, version, controls, history, live);
     populateGallery(box, true, false);
     return box;
+  }
+  function historyDate(iso, latest) {
+    const d = new Date(iso), now = new Date();
+    if (Number.isNaN(d.getTime())) return String(iso);
+    const yesterday = new Date(now); yesterday.setDate(now.getDate() - 1);
+    const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const day = d.toDateString() === now.toDateString() ? 'Today' : d.toDateString() === yesterday.toDateString() ? 'Yesterday' : d.toLocaleDateString([], { weekday: 'short' });
+    const text = day + ', ' + time;
+    return latest ? 'Updated ' + text[0].toLowerCase() + text.slice(1) : text;
+  }
+  function updateGalleryHistorySummary(box) {
+    const history = box.querySelector('.gallery-history'), gallery = data?.gallery, card = galleryMember();
+    if (!gallery || !card) return;
+    history.querySelector('summary').textContent = history.open ? 'Version history · ' + card.title : 'Version history (' + (gallery.versions.length + (gallery.earlier ? 1 : 0)) + ')';
   }
   function populateGallery(box, replacePreview, announce) {
     const gallery = data?.gallery; if (!gallery) return;
@@ -2964,12 +2979,13 @@
       if (disabled) control.setAttribute('aria-disabled', 'true'); else control.removeAttribute('aria-disabled');
     }
     const history = box.querySelector('.gallery-history');
+    updateGalleryHistorySummary(box);
     const historySig = JSON.stringify([gallery.versions, gallery.earlier, gallery.current, gallerySelection.version]);
     if (history.dataset.sig !== historySig) {
       history.dataset.sig = historySig;
-      history.querySelector('summary').textContent = 'Version history (' + (gallery.versions.length + (gallery.earlier ? 1 : 0)) + ')';
       const list = history.querySelector('.gallery-history-list');
       const focusedVersion = list.contains(document.activeElement) ? document.activeElement.dataset.version : null;
+      const focusedReturn = list.contains(document.activeElement) && document.activeElement.matches('.gallery-return');
       list.textContent = '';
       const sets = [...gallery.versions].reverse(); if (gallery.earlier) sets.push({ ...gallery.earlier, id: 'earlier' });
       for (const v of sets) {
@@ -2982,7 +2998,7 @@
         heading.append(el('strong', '', name));
         if (v.id === gallery.current) heading.append(el('span', 'gallery-tag', 'Latest'));
         item.append(heading);
-        if (v.created_at) item.append(el('small', '', clock(v.created_at)));
+        if (v.created_at) item.append(el('small', '', historyDate(v.created_at, v.id === gallery.current)));
         row.append(item);
         if (v.id === gallerySelection.version) row.append(el('span', 'gallery-tag', 'Viewing'));
         else if (v.id === gallery.current) {
@@ -2992,7 +3008,9 @@
         }
         list.append(row);
       }
-      if (focusedVersion) list.querySelector('.gallery-history-item[data-version="' + CSS.escape(focusedVersion) + '"]')?.focus();
+      const restore = focusedReturn && list.querySelector('.gallery-return');
+      if (restore) restore.focus();
+      else if (focusedVersion) list.querySelector('.gallery-history-item[data-version="' + CSS.escape(focusedVersion) + '"]')?.focus();
     }
     if (replacePreview) {
       const preview = box.querySelector('.gallery-preview');
