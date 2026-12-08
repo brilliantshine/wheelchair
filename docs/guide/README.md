@@ -60,7 +60,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Where can I see archived packages?](agents-and-models.md#where-can-i-see-archived-packages)
 - [Where can I see agents and their terminals?](agents-and-models.md#where-can-i-see-agents-and-their-terminals) Includes enrolled browser-terminal submission and draft guards.
 - [Can I hide the Agents sidebars on desktop?](agents-and-models.md#can-i-hide-the-agents-sidebars-on-desktop)
-- [What are Internal agents on the Agents tree?](agents-and-models.md#what-are-internal-agents-on-the-agents-tree)
+- [What are Internal agents on the Agents tree?](agents-and-models.md#what-are-internal-agents-on-the-agents-tree) Includes opening a stack and finding finished agents.
 
 ## Personal assistant and project lead
 
