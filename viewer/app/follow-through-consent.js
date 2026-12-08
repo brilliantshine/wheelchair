@@ -92,19 +92,36 @@ function refuseInPlaceFix(prs) {
 }
 
 // A tracked Check notification is valid only while its original Done and PR head remain current.
-async function checkAuthority(thread, record) {
+async function checkAuthority(thread, record, { liveHeads = true } = {}) {
   if (!record.check_done) return false;
   const card = findCard(thread, record.card_id);
   const done = require('./cards.js').currentDone(thread);
   if (record.kind !== 'card' || record.choice !== 'fix' || !record.input_id ||
-      card?.kind !== 'check' || !card.answered || card.answered_action !== 'fix' ||
+      card?.kind !== 'check' || card.retracted_at || card.replaced || !card.answered || card.answered_action !== 'fix' ||
       !card.steps?.some((step) => step.agent === 'broken') ||
       done?.id !== record.check_done || done.head !== card.head) {
     throw appError(422, 'this check is no longer current');
   }
+  if (!liveHeads) return true;
+  const snapshot = require('./completion-merges.js').canonical(thread);
   const prs = await lookupPrs(thread);
-  if (prs.some((pr) => pr.head !== card.head)) throw appError(422, 'the pull request changed since this check');
+  if (prs.some((pr) => snapshot?.prs.find((saved) => saved.pr_url === pr.url)?.head !== pr.head)) throw appError(422, 'the pull request changed since this check');
   return prs;
+}
+
+function sourceCheck(thread, record) {
+  const seen = new Set();
+  while (record && !seen.has(record)) {
+    seen.add(record);
+    record = record.card_id && entryFor(thread, record.card_id)?.request;
+    if (record?.check_done) return record;
+  }
+  return null;
+}
+
+async function checkSource(thread, record) {
+  const source = sourceCheck(thread, record);
+  if (source) await checkAuthority(thread, source);
 }
 
 // Called before the question card is stored. Returns the link to apply once it has an id.
@@ -113,6 +130,7 @@ async function prepareConsentCard(hub, thread, session, card) {
   const record = claim(thread, session, id, proof);
   if (record.state === 'settled') throw appError(409, 'that request is already settled');
   followThrough.assertCurrentReceipt(thread, session.name, record, proof);
+  await checkSource(thread, record);
   const checkPrs = await checkAuthority(thread, record);
   if (Object.values(actions).includes('fix')) refuseInPlaceFix(checkPrs || await lookupPrs(thread));
   return (stored) => {
@@ -176,10 +194,16 @@ function prepareWorkflowCard(thread, session, card) {
   const workflow = record.workflow;
   if (!workflow || !EVIDENCE[workflow.action].includes(card.kind)) throw appError(422, `post outcome working with the action a ${card.kind} card carries out before naming this decision`);
   if (!record.check_done) assertWorkflowConsent(thread, record, workflow.action);
-  const existing = found(thread, workflow);
-  // A follow-up is created once. A plan takes several cards and a fix may need a newer Done.
-  if (workflow.action === 'follow-up' && existing.length) throw appError(409, `already done since this decision (card ${existing[0].id}); record outcome done instead of repeating it`);
-  return (stored) => { (workflow.cards ||= []).push(stored.id); };
+  const finish = () => {
+    const existing = found(thread, workflow);
+    // A follow-up is created once. A plan takes several cards and a fix may need a newer Done.
+    if (workflow.action === 'follow-up' && existing.length) throw appError(409, `already done since this decision (card ${existing[0].id}); record outcome done instead of repeating it`);
+    return (stored) => { (workflow.cards ||= []).push(stored.id); };
+  };
+  const source = sourceCheck(thread, record);
+  if (source) return checkAuthority(thread, source).then(finish);
+  if (record.check_done) return checkAuthority(thread, record, { liveHeads: false }).then(finish);
+  return finish();
 }
 
 async function startWorkflow(hub, thread, session, record, action, proof) {
@@ -187,8 +211,7 @@ async function startWorkflow(hub, thread, session, record, action, proof) {
   followThrough.assertCurrentReceipt(thread, session.name, record, proof);
   // A request that was put to the user is only authorized through the decision's own input.
   if (record.offers) throw appError(422, 'this request asked the user first; act under the input that carries their decision');
-  const parent = record.card_id && entryFor(thread, record.card_id)?.request;
-  if (parent?.check_done) await checkAuthority(thread, parent);
+  await checkSource(thread, record);
   const checkPrs = await checkAuthority(thread, record);
   if (checkPrs) {
     if (action !== 'fix') throw appError(422, 'this check press authorizes only an in-place fix; ask for follow-up consent');
@@ -263,8 +286,9 @@ async function completed(hub, thread, record, input) {
   // A decision carried by a card or a chat reply is only complete through its recorded action.
   const consent = consentOf(thread, record);
   if (record.workflow) {
-    if (record.check_done) { refuseInPlaceFix(await checkAuthority(thread, record)); }
-    else assertWorkflowConsent(thread, record, record.workflow.action);
+    if (record.check_done) {
+      if (!input.card || !found(thread, record.workflow).some((card) => card.id === input.card)) throw appError(422, 'this check fix needs its decision-linked Done card');
+    } else assertWorkflowConsent(thread, record, record.workflow.action);
     return enterWorkflow(hub, thread, record, input);
   }
   if (followThrough.chatOfferReply(record)) throw appError(422, 'chat cannot authorize an offered action');
