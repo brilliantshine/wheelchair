@@ -442,15 +442,16 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
         await expect(children).toHaveText(['First observed', 'Later observed']);
       });
 
-      test('finished internal agents stack under their own branches', async ({ page }) => {
+      test('internal stacks stay separate when their finished parents share a stack', async ({ page }) => {
         const l = lead([
-          node('first', 'worker', 1, { live: true, state: 'working', children: Array.from({ length: 6 }, (_, i) => internal(`first-${i}`, `First ${i}`, 'finished', i + 2)) }),
-          node('second', 'worker', 9, { live: true, state: 'working', children: [
+          node('first', 'worker', 1, { children: Array.from({ length: 6 }, (_, i) => internal(`first-${i}`, `First ${i}`, 'finished', i + 2)) }),
+          node('second', 'worker', 9, { children: [
             internal('second-0', 'Second 0', 'finished', 10),
             internal('second-1', 'Second 1', 'finished', 11),
           ] }),
         ]);
         await open(page, () => l);
+        await expect(page.getByRole('button', { name: /^worker ×2/ })).toBeVisible();
         const first = page.getByRole('button', { name: '6 internal agents' });
         await expect(first).toHaveClass(/state-finished/);
         await expect(page.getByRole('button', { name: '2 internal agents' })).toHaveClass(/state-finished/);

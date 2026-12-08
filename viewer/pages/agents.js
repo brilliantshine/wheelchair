@@ -144,7 +144,6 @@
   function duration(node) { let start, end = Date.now(), word; if (node.state === 'finished') { start = node.created_at; end = Date.parse(node.ended_at); word = 'Ran'; } else if (node.state === 'working') { start = node.turn_started_at || node.created_at; word = 'Working for'; } else { start = node.turn_ended_at; word = 'Idle for'; } const t = Date.parse(start); if (!Number.isFinite(t) || !Number.isFinite(end)) return ''; const mins = Math.max(0, Math.floor((end - t) / 60000)); return `${word} ${mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h ${mins % 60}m`}`; }
   function agentCount(n) { return `${n} ${n === 1 ? 'agent' : 'agents'}`; }
   const isInternal = n => n?.kind === 'internal';
-  const internalDeck = Symbol('internal');
   const deckMember = node => isInternal(node) ? `internal:${node.key}` : node.name;
   const INTERNAL_STATUS = { working: 'Working', finished: 'Finished', unknown: 'No status reported' };
   const internalStatus = node => Object.hasOwn(INTERNAL_STATUS, node.status) ? node.status : 'unknown';
@@ -316,9 +315,13 @@
     const kidsShown = node => kidsOf(node).filter(c => showFinished || keeps(c));
     const firstSeen = node => Date.parse(node.created_at || node.started_at) || 0;
     const byCreated = (a, b) => firstSeen(a) - firstSeen(b);
-    // Stack visible internal siblings and stack finished managed siblings by role.
+    const internalParents = new Map();
+    for (const parent of nodes(lead.session)) {
+      for (const child of parent.children || []) if (isInternal(child)) internalParents.set(child, parent);
+    }
+    // Keep internal siblings with their original parent, even under a stack of finished sessions.
     function arrange(list) {
-      const groupKey = n => isInternal(n) ? internalDeck : showFinished && n.state === 'finished' && n.name && n.kind !== 'aside' ? n.role : null;
+      const groupKey = n => isInternal(n) ? internalParents.get(n) : showFinished && n.state === 'finished' && n.name && n.kind !== 'aside' ? n.role : null;
       const groups = new Map();
       for (const n of list) {
         const key = groupKey(n);
