@@ -467,6 +467,7 @@ async function acceptCard(hub, payload) {
   const prep = await hub.withThread(payload.thread_id, async () => {
     const thread = await hub.thread(payload.thread_id);
     const session = hub.session(thread, payload.session);
+    if (require('./succession.js').gateClosed(session)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
     if (special(thread)) {
       throw appError(422, `${thread.project_lead ? 'a project lead' : 'the assistant'} doesn't post private_secret`);
     }

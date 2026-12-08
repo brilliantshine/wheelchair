@@ -149,7 +149,7 @@ async function engineFixture(t, { provider = 'claude', capability = 1, alternate
         if (action === 'submit') {
           if (body.id === f.unreachableSubmitId) throw new Error('submit acknowledgement unavailable');
           f.inputs.push({ name, ...structuredClone(body) });
-          if (name !== leadName && !info.receipts.has(body.id)) info.status.turn_id = `turn-${body.id}`;
+          if (!info.receipts.has(body.id)) info.status.turn_id = `turn-${body.id}`;
           const result = await call(host, route, method, body, timeout);
           if (body.kind === 'initialize' && f.loseInitReply) {
             f.loseInitReply = false;
@@ -219,7 +219,7 @@ async function engineFixture(t, { provider = 'claude', capability = 1, alternate
   f.low = () => usage.record(f.hub, { account, provider, at: new Date().toISOString(), week: { used: 98, resets_at: expires() } });
   f.usage = () => sessions.retryWaiting(f.hub);
   f.message = text => post(f.hub, 'messages', { text });
-  f.submits = () => machine.sessions.get(leadName).submits || [];
+  f.submits = name => machine.sessions.get(name)?.submits || [];
   f.op = async () => (await f.saved())._succession;
   f.waitStart = () => until(() => f.starts.length > 0 && f.machine.sessions.has(f.starts[0].name));
   f.ready = (op, extra) => {
@@ -347,10 +347,13 @@ test('side conversation reply goes to predecessor during preparation', async () 
   assert.equal(find(thread, 'lead-2').queue.length, 0);
 });
 
-for (const promote of [true, false]) test(`credential outcome survives real ${promote ? 'promotion' : 'abort'}`, async t => {
+for (const ready of [true, false]) test(`credential outcome survives ${ready ? 'candidate readiness' : 'candidate startup abort'}`, async t => {
   const f = await engineFixture(t);
   await f.low(); await f.message('queued work'); await f.waitStart();
   const op = await f.op();
+  const notice = '[card credential] declined';
+  const later = 'later user message';
+  const firstLine = text => text.split('\n', 1)[0];
   await f.change(thread => {
     thread.local_run_id = 'run';
     for (const lead of thread.sessions) lead.local_run_id = 'run';
@@ -359,22 +362,32 @@ for (const promote of [true, false]) test(`credential outcome survives real ${pr
     const outcome = require('../app/private-secrets.js').applyBrokerOutcomeLocked(f.hub, thread, adm, { ok: true, instance: 'broker', state: 'cancelled' });
     assert.equal(outcome.deliverTo, leadName);
   });
-  if (promote) {
+  await f.message(later);
+  if (ready) {
     await f.ready(op);
-    await until(async () => { await f.hub.retryQueues(); const current = await f.op(); assert.notEqual(current.decision, 'aborted', current.abort_reason); return current.predecessor_stopped_at; });
-    await f.message('later user message');
-    const saved = await f.saved();
-    const texts = saved.sessions.find(s => s.name === op.candidate).queue.map(q => q.text);
-    assert.ok(texts.indexOf('[card credential] declined') >= 0);
-    assert.ok(texts.indexOf('[card credential] declined') < texts.indexOf('later user message'));
   } else {
     await f.hub.event({ type: 'stuck', thread_id: 't1', session: op.candidate });
-    await until(async () => { await f.hub.retryQueues(); return (await f.op()).state === 'aborted'; });
-    const saved = await f.saved();
-    const predecessor = saved.sessions.find(s => s.name === leadName);
-    assert.ok(predecessor.queue.some(q => q.text === '[card credential] declined') || f.submits().some(text => text.includes('[card credential] declined')));
-    assert.ok(!saved.sessions.find(s => s.name === op.candidate).queue.some(q => q.text === '[card credential] declined'));
   }
+  const settled = await until(async () => {
+    await f.hub.retryQueues();
+    const current = await f.op();
+    return (current.state === 'aborted' || (current.state === 'promoted' && current.predecessor_stopped_at)) && current;
+  });
+  if (!ready) assert.equal(settled.state, 'aborted');
+  const recipient = settled.state === 'promoted' ? op.candidate : leadName;
+  assert.equal(currentLiveLead(await f.saved()).name, recipient);
+  await until(async () => {
+    await f.hub.retryQueues();
+    if (f.submits(recipient).map(firstLine).includes(later)) return true;
+    if (f.machine.leadInputs.get(recipient).status.turn_id) await f.complete(recipient);
+  });
+  await f.complete(recipient);
+  await f.hub.retryQueues();
+
+  assert.deepEqual(f.submits(recipient).map(firstLine).filter(text => text === notice || text === later), [notice, later]);
+  assert.deepEqual(f.inputs.filter(input => firstLine(input.text) === notice).map(input => input.name), [recipient]);
+  const saved = await f.saved();
+  assert.ok(!find(saved, op.candidate).queue.some(entry => entry.text === notice));
 });
 
 test('credential fallback excludes candidate when active lead is not live', async () => {
