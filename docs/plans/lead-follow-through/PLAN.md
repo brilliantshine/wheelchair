@@ -90,7 +90,6 @@ Empty.
 | F42 | Let the receiving lead acknowledge a trusted input during its turn and keep restart context informational. | Consent cards can appear during normal operation and queued user input takes priority even when it arrives during startup. | review-round-29 |
 | F43 | Use the same receipt proof across connectors, settle typed consent against the open card, and treat a settled saved idea as history. | Ordinary Send now, card presses and restarts must preserve the user's latest decision. | review-round-30 |
 | F44 | Move the capped review candidate `ffbd3bb21` to build approval with Check Once Built C1–C3. | The first release specifies how to confirm the exact message, honor the winning consent decision, and keep settled work from replaying. Check these outcomes in the build. | user, card `5b3e3978-a29e-49e3-9831-586d3a9e7736` |
-
 | F45 | Approve offered fixes, plans, and follow-ups on the exact card by button or affirmative card-box answer. Regular chat routes the user to the offer or asks for clarification. Clear independent requests continue in chat. | Preserve the winning card decision even when similar go-aheads arrive in chat or after restart. Supersedes regular-chat approval in F43. | user, card `c131a234-581a-48bc-9afc-d2ab5ab86730` |
 
 F40 and F45 set the current first-release boundary. Earlier decisions record the full design for the
@@ -128,7 +127,7 @@ reply leaves it open. An answered conversation or a real dependency can end norm
 A concrete report authorizes an obvious read-only check and an evidence-based reply. If a
 plausible change is available, use the existing question card to offer **Fix it**, **Plan the
 fix**, or **Open a follow-up**, as applicable, and **Leave it**. An accepted affirmative button or
-clear affirmative answer in that exact card’s text box authorizes that action. A question or discussion does not. If the card box
+clear affirmative answer in that exact card’s text box authorizes that action. If the card box
 closes on a question, answer it and reissue the card only if the decision is still needed.
 On a done thread, use the existing PR-state lookup. Recheck before acting on consent and ask
 again if going from an in-place fix to a follow-up, or another change of action, would be
@@ -855,7 +854,6 @@ Intent review reported no findings.
 
 | R8 | Bind consent by reply shape and require decision-specific plan entry evidence | consent and workflow detection, dedicated fixtures | Standard xhigh / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-19 | consent, hub and protocol regression suites | done |
 | R9 | Keep enrolled private refill activity private while the receipt is pending | step visibility and publication fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-18 | publication, quota, Agents, polling, Stop and durable delivery tests | done |
-
 | R10 | tricky: Enforce consent on the exact card | viewer consent, resolve, receipt metadata and related fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-20 | expanded C2, card/hub/protocol tests | in_progress |
 | R11 | Update the approved consent and public guidance | lead and card protocol, guide, plan and integration verification | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | rendered lead role, guide references, Spec and full verification | in_progress |
 

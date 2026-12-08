@@ -6,7 +6,7 @@ Agents are AI sessions that work on a thread, the conversation and work for one 
 
 The lead talks with you and guides the work. A sub-lead divides an approved plan into tasks and coordinates workers; a worker carries out an assigned task. A reviewer, called **Plan reviewers** in Settings, examines a plan for problems. The verifier, called **Checker** in Settings, independently checks whether work is done. The mapper, shown as **Code mapping**, explains existing code; the designer, shown as **Mockups**, drafts visual mockups. The dedicated read-only research agent, shown as **Research**, investigates broader questions on its own configured model and provider; Scout handles quick lookups and Code mapping maps existing code.
 
-Source: `protocol/app/lead.md:3`, `protocol/app/sub-lead.md:4`, `protocol/app/worker.md:5`, `protocol/app/reviewer.md:5`, `protocol/app/verifier.md:5`, `protocol/app/mapper.md:5`, `protocol/app/designer.md:5`, `protocol/app/researcher.md:5`, `protocol/app/researcher.md:7`, `protocol/app/lead.md:326`, `protocol/app/lead.md:327`, `protocol/app/lead.md:328`, `protocol/app/lead.md:329`, `viewer/pages/settings.js:1032`, `viewer/pages/settings.js:1033`
+Source: `protocol/app/lead.md:3`, `protocol/app/sub-lead.md:4`, `protocol/app/worker.md:5`, `protocol/app/reviewer.md:5`, `protocol/app/verifier.md:5`, `protocol/app/mapper.md:5`, `protocol/app/designer.md:5`, `protocol/app/researcher.md:5`, `protocol/app/researcher.md:7`, `protocol/app/lead.md:328`, `protocol/app/lead.md:329`, `protocol/app/lead.md:330`, `protocol/app/lead.md:331`, `viewer/pages/settings.js:1032`, `viewer/pages/settings.js:1033`
 
 ### How do I restart a live lead?
 
@@ -16,7 +16,7 @@ On **Agents**, select an eligible live work-thread lead and press **Restart lead
 
 On success, **Agents** refreshes and selects the replacement lead (or shows it waiting for an account slot), keeping any selection change you made while waiting. On refusal or failure, the error stays visible in the tab that started the restart, even after reloading it. If the old lead has already stopped and no replacement started, **Open thread to restart** opens the thread page for the existing stopped-lead recovery.
 
-Source: `viewer/pages/agents.js:427`, `viewer/pages/agents.js:462`, `viewer/pages/agents.js:475`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:40`, `viewer/app/API.md:203`, `protocol/app/lead.md:1411`, `protocol/app/cards.md:205`, `protocol/app/cards.md:213`
+Source: `viewer/pages/agents.js:427`, `viewer/pages/agents.js:462`, `viewer/pages/agents.js:475`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:40`, `viewer/app/API.md:203`, `protocol/app/lead.md:1413`, `protocol/app/cards.md:205`, `protocol/app/cards.md:213`
 
 ### Which AI providers can I use?
 

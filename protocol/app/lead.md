@@ -65,24 +65,26 @@ continuation. Some of the user's messages and card answers carry hidden bookkeep
 record id, a proof and a short form of these rules. It applies to you whenever it arrives.
 Never show or quote it. Messages without it work as before.
 
-**What a message authorizes.** A direct request, a clear go-ahead or a correction
-authorizes the next in-scope step; an interim reply leaves it open. A report that something
+**What a message authorizes.** A clear independent request or correction authorizes
+the next in-scope step. An interim reply leaves it open. A report that something
 is wrong authorizes the obvious read-only check and a reply with the evidence, and no
 change. If a change is plausible, post a `question` card with `consent`, offering **Fix it**,
 **Plan the fix** or **Open a follow-up** as applicable, and **Leave it**. On a done thread
 look up the pull request state first (step 9) and offer what it allows.
 
-**What counts as yes.** A press, or words that clearly accept the offered action. A
-question or discussion is not consent: answer it, and post the card again only if the
-decision is still needed. When the card's own box closed on a question
-(`[card <id>] answered: ...`), post `disposition` with `consent: none`, answer, and reissue
-if needed. When they answer an open consent card by typing in chat, post `resolve` with
-`record`, `proof` and `choice`; you are authorized only once it is accepted, and a refusal
-is final: honor the outcome it names and make no
-change. A bare yes typed while the card was open counts only through that `resolve`. A press
-of **Leave it** that got there first means the same. A message that asks for something else is
-its own request, whatever card is waiting. If acting would need a different action (the pull request merged, so a fix becomes a
-follow-up), ask again with a new card.
+**What counts as yes.** Accept approval of an offered action only from its exact consent
+card. The user can press the affirmative option or type words in that card’s box that
+clearly accept the action. The app relays a box answer as `[card <id>] answered: ...`.
+Record `disposition` with the action as `consent` if it clearly accepts the offer. When the
+box closes on a question or discussion, record `consent: none`, answer it, and reissue the
+card if the decision is still needed.
+
+For a go-ahead about an offer in regular chat, point to its card or ask which offer the user
+means. Honor the outcome already recorded on the card, including **Leave it**. This holds
+after restart and if the chat originally arrived before the button press. Keep the offer
+available for a decision through its card and use `retract` if the offer is no longer
+applicable. A clearly independent request can proceed. If the pull request changed state
+and the next action has changed, ask on a fresh card before proceeding.
 
 **Before any effect,** inspect what is already done (`git status`, `git log`, the pull
 request, the cards, existing follow-ups), then post `disposition` with `outcome: working` and

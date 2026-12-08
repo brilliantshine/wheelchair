@@ -6,13 +6,13 @@ A card is a panel in a thread, the conversation and work for one request. It sho
 
 Cards can ask a question, offer planning, request approval or help, show progress, or report done and check steps. The Post-verification card shows an agent trying the steps and offers **Skip**. **Your idea so far** collects your idea; the deferred list shows items saved for a follow-up or skipped in a proof of concept. You can also see pictures, diagrams, files, follow-up stubs, merged notices and lessons. A stub saves a starting point for another thread; a lesson is guidance saved for agents. A result passed between agents is not shown as a card.
 
-Source: `viewer/pages/thread.js:2959-2966`, `protocol/app/cards.md:50`, `protocol/app/cards.md:60`, `protocol/app/cards.md:71`, `protocol/app/cards.md:77`, `protocol/app/cards.md:140`, `protocol/app/cards.md:159`, `protocol/app/cards-lead.md:33`, `protocol/app/cards-lead.md:51`, `protocol/app/cards-lead.md:242`, `protocol/app/cards-lead.md:248`, `protocol/app/cards-lead.md:292`, `protocol/app/cards-lead.md:304`
+Source: `viewer/pages/thread.js:2959-2966`, `protocol/app/cards.md:50`, `protocol/app/cards.md:60`, `protocol/app/cards.md:71`, `protocol/app/cards.md:77`, `protocol/app/cards.md:140`, `protocol/app/cards.md:159`, `protocol/app/cards-lead.md:33`, `protocol/app/cards-lead.md:51`, `protocol/app/cards-lead.md:237`, `protocol/app/cards-lead.md:243`, `protocol/app/cards-lead.md:287`, `protocol/app/cards-lead.md:299`
 
 ### How do I answer a question?
 
-Press an option or type your own answer in the box under the options. You can also answer in the thread. A planning offer lets you choose **Take it into planning** or **Keep talking first**. When the card asks whether to change something, only a clear yes starts the change; a question gets an answer first. See [What if the lead ends a turn before finishing my request?](threads.md#what-if-the-lead-ends-a-turn-before-finishing-my-request)
+Press an option or type your own answer in the box under the options. You can also answer in the thread. A planning offer lets you choose **Take it into planning** or **Keep talking first**. Approve an offered fix, plan or follow-up with its button or a clear yes in that card’s text box. A go-ahead in chat sends you back to the card. A question gets an answer first. See [What if the lead ends a turn before finishing my request?](threads.md#what-if-the-lead-ends-a-turn-before-finishing-my-request)
 
-Source: `protocol/app/cards-lead.md:74`, `protocol/app/cards-lead.md:75`, `protocol/app/cards-lead.md:78`, `protocol/app/cards-lead.md:17`
+Source: `protocol/app/cards-lead.md:74`, `protocol/app/cards-lead.md:75`, `protocol/app/cards-lead.md:78`, `protocol/app/cards-lead.md:17`, `protocol/app/lead.md:75`, `protocol/app/lead.md:82`
 
 ### How do I get back to a decision?
 
@@ -30,13 +30,13 @@ Source: `protocol/app/cards-lead.md:88`, `protocol/app/cards-lead.md:89`, `proto
 
 **Needs you** points to work waiting for your attention, including a needs card when something is stuck or needs your decision. A lead's needs card offers **Keep going** and **Talk about it**. You can dismiss system needs cards except a permission or startup hold while its session is still held.
 
-Source: `viewer/pages/nav.js:164`, `protocol/app/cards-lead.md:102`, `protocol/app/cards-lead.md:104`, `protocol/app/cards-lead.md:157`, `protocol/app/cards.md:84`
+Source: `viewer/pages/nav.js:164`, `protocol/app/cards-lead.md:102`, `protocol/app/cards-lead.md:104`, `protocol/app/cards-lead.md:152`, `protocol/app/cards.md:84`
 
 ### What are sudo reach and permit cards?
 
 These cards ask you to decide whether to run a root command, allow a lead to talk to a lead in another project, or allow a thread to push its fix to someone else's pull request, a proposed change for review. 
 
-Source: `protocol/app/cards-lead.md:326`, `protocol/app/cards-lead.md:410`, `protocol/app/cards-lead.md:431`
+Source: `protocol/app/cards-lead.md:321`, `protocol/app/cards-lead.md:405`, `protocol/app/cards-lead.md:426`
 
 ### What does choice for you mean on the progress line?
 
@@ -54,4 +54,4 @@ Source: `protocol/app/cards.md:113-119`, `viewer/pages/thread.js:2822`, `viewer/
 
 The Post-verification card appears before Done while an agent tries the steps; its **Skip** button skips that check. Done describes what you can do, what was left out and where to review the pull request, a proposed change for review. **Check it yourself** gives steps and expected results and says when an agent could not try a step or found it broken. A merged card appears when the completion’s pull requests are confirmed merged at their recorded commits; for multiple repositories all listed requests must match. A merge of earlier work keeps newer progress visible.
 
-Source: `viewer/pages/thread.js:2959-2966`, `protocol/app/cards-lead.md:190`, `protocol/app/cards-lead.md:191`, `protocol/app/cards-lead.md:192`, `protocol/app/cards-lead.md:230`, `protocol/app/cards-lead.md:232`, `protocol/app/cards-lead.md:242`, `protocol/app/cards-lead.md:243`
+Source: `viewer/pages/thread.js:2959-2966`, `protocol/app/cards-lead.md:185`, `protocol/app/cards-lead.md:186`, `protocol/app/cards-lead.md:187`, `protocol/app/cards-lead.md:225`, `protocol/app/cards-lead.md:227`, `protocol/app/cards-lead.md:237`, `protocol/app/cards-lead.md:238`

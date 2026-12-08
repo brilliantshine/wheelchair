@@ -128,7 +128,7 @@ live lead; it also works when no lead is live. See lead.md for recovery.
 
 ### `resolve`
 
-Closes a `needs` card you posted when the thing it asked for is settled, or your open
+Closes a `needs` card you posted when the thing it asked for is settled, an ordinary open
 `question` card when the user answered it in chat, or an open `post_verify` card when its work finishes. It is never shown as a card of its own; its
 effect is to mark the target answered, with your session name, the note and the time; a `post_verify` target also changes from `running` to `finished`. The machine relays `resolve` synchronously.
 It is not stored in the thread.
@@ -137,15 +137,10 @@ It is not stored in the thread.
 |---|---|---|---|
 | `card` | string | yes | The id of the `needs`, `question` or `post_verify` card to close (it is in the thread state you were given, or `[card <id>]` on a press) |
 | `note` | string | yes | One line saying how it was resolved, shown on the dimmed card |
-| `record` | string | no | Consent card answered in chat: the record of the chat reply that answered it |
-| `proof` | string | with `record` | That record's current proof |
-| `choice` | string | with `record` | The option id the reply clearly chose |
 
-With `record` and `choice`, the hub checks the card is still open and saves the decision in
-one step; the reply authorizes nothing until this succeeds. When a press or another answer
-got there first, the refusal (422) says what won: honor that and make no change under the
-chat reply. The record must be an unsettled chat message with no other decision on it; a card
-press, a box answer or a first message is refused. A `resolve` without `record` closes a consent card without authorizing anything.
+A consent card takes its decision through its own options or text box. For a regular-chat
+go-ahead about an offer, direct the user to the card or ask which offer they mean. Use
+`retract` for an offer that no longer applies.
 
 Rules: only a lead may post it. The target must be an open `needs` card in your own thread
 that a lead posted, including one a previous lead posted, or an open `question` card in that
@@ -520,7 +515,7 @@ synchronously and returns 503 when the app cannot confirm it.
 | `card` | string | no | `waiting`: the exact open card. `done`: the card, posted for this request, that shows it; after an `action`, one posted with this record's `decision` |
 | `agent` | string | no | `waiting`: the working agent's name, instead of `card` |
 | `action` | `plan` \| `fix` \| `follow-up` | no | With `working`, before the first change: records the target and its starting state |
-| `consent` | `plan` \| `fix` \| `follow-up` \| `none` | no | Only for a `[card <id>] answered:` reply to a consent card: the offered action the words clearly accept, else `none` |
+| `consent` | `plan` \| `fix` \| `follow-up` \| `none` | no | Only for a `[card <id>] answered:` reply to a consent card: the exact card’s offered action the words clearly accept, else `none` |
 | `head` | string | no | With `done` for a fix: the 40-character commit now at the pull request's head |
 
 **Cards that carry out a decision.** `question`, `offer`, `approval`, `stub` and `done` take an
@@ -531,8 +526,8 @@ without it is posted as usual and is not evidence of that action. The card is re
 proof is not current (409), the action does not match (422) or the follow-up already has its
 stub (409). A `question` cannot carry both `consent` and `decision`.
 
-A `working` disposition with an `action` is also refused (422) for a bare yes typed while a
-consent card was open, until a `resolve` for that card is accepted.
+A `working` disposition with an `action` is refused (422) for a regular-chat reply about
+an offer. Use the exact notification the app relayed from the card’s affirmative choice.
 
 Refusals: `delivery is not confirmed yet` (409; send the record's `proof`, and keep the
 request); a stale lead (409); an already settled record (409); an `action` the user's
