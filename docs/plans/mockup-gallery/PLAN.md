@@ -1,6 +1,6 @@
 ---
 slug: mockup-gallery
-status: ready-for-review
+status: approved
 created: 2026-12-07
 ---
 
@@ -28,8 +28,23 @@ created: 2026-12-07
 | 7 | Reuse older mockups by card ID when building the first ordered set. Preserve the destination's gallery when an old export has no gallery data. | Neither upgrade nor a handoff should hide published screens. | review-round-2 |
 | 8 | Keep the agreed legacy set and merge carried history on a return handoff. | Both an earlier design agreement and a saved link should remain usable. | review-round-3 |
 | 9 | An agreement recorded after the destination's prior checkout can become current on a return handoff. Earlier recovery preserves the current version. | Restoring older history should not undo a revision, and an agreement made on the other hub should be available as current. | review-round-8 |
+| 10 | Move to build after capped review of Spec revision `d0b886953`. Carry Check Once Built rows 1–3. | Collin selected Move to build on card `439aacfb-e61e-44c1-9f8c-6a4d7f9df0f6`. Start building remains a separate decision. | user |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  A["Designer saves an ordered set"] --> B{"Can every screen be opened?"}
+  B -->|"Yes"| C["Save the version and keep earlier versions"]
+  B -->|"No"| D["Report the problem and keep the saved gallery"]
+  E["Import a thread"] --> F["Restore carried or explicitly agreed mockups"]
+  F --> G{"Does the thread have any saved mockups?"}
+  C --> G
+  G -->|"No"| H["Keep the Mockups shortcut hidden"]
+  G -->|"Yes"| I["Offer one chat gallery and a Mockups shortcut"]
+  I --> J["Browse screens and versions"]
+  J --> K["Open or comment on the screen shown"]
+```
 
 ### Compatibility and publication
 
@@ -231,3 +246,5 @@ Agreed by Collin. The header shortcut is conditional on the presence of a publis
 
 Capped review candidate: `d0b886953`. The scope remains one mockup gallery per thread. The current-version rules for a return handoff are settled in that revision. Carry Check Once Built rows 1–3. No unresolved major or mandatory fixes remain.
 Capped review decision card for candidate `d0b886953` is `439aacfb-e61e-44c1-9f8c-6a4d7f9df0f6`.
+
+Intended approval candidate: Spec revision `d0b886953` with the approved diagram and Check Once Built rows 1–3. Readiness check returned OK. The machine is reachable and matches the app checkout, the thread CLI is available, and Codex preflight passed.
