@@ -77,6 +77,9 @@ Agreed by Collin. The header shortcut is conditional on the presence of a publis
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | Major | A partial revision can hide unchanged screens from the latest version. | Upheld, major. The designer reports revised files as new versions (`protocol/app/designer.md:29–45`), while the current Spec treats each publication list as the whole replacement. | Specify complete current manifests with references to unchanged cards and stable screen identity. |
+| Intent | Major | Older standalone diagram mockups may be excluded from the gallery. | Upheld, major. `viewer/pages/thread.js:3267–3283` renders both card kinds as mockups when their format matches. | Make both standalone card kinds eligible for the gallery and shortcut. |
+| Intent | Minor | The standard handoff expectation is ambiguous. | Upheld, minor. A handoff exports artifact titles as history, then creates a thread with an empty card list (`viewer/app/handoff.js:68,91–103`, `viewer/app/handoff-ops.js:157–164`). | State the handoff behavior explicitly. |
 
 ## Prior Work
 
