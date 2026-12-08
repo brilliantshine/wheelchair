@@ -16,7 +16,7 @@ On **Agents**, select an eligible live work-thread lead and press **Restart lead
 
 On success, **Agents** refreshes and selects the replacement lead (or shows it waiting for an account slot), keeping any selection change you made while waiting. On refusal or failure, the error stays visible in the tab that started the restart, even after reloading it. If the old lead has already stopped and no replacement started, **Open thread to restart** opens the thread page for the existing stopped-lead recovery.
 
-Source: `viewer/pages/agents.js:459`, `viewer/pages/agents.js:494`, `viewer/pages/agents.js:507`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:40`, `viewer/app/API.md:205`, `protocol/app/lead.md:1362`, `protocol/app/cards.md:204`, `protocol/app/cards.md:212`
+Source: `viewer/pages/agents.js:486`, `viewer/pages/agents.js:521`, `viewer/pages/agents.js:534`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:40`, `viewer/app/API.md:205`, `protocol/app/lead.md:1362`, `protocol/app/cards.md:204`, `protocol/app/cards.md:212`
 
 ### Which AI providers can I use?
 
@@ -42,7 +42,7 @@ Source: `viewer/app/succession-policy.js:18`, `viewer/app/succession-policy.js:2
 
 On **Agents**, account handoffs connect the previous leads to the current lead. Earlier leads show **Superseded**. On a phone, the current and most recent previous lead appear together, with controls to reach earlier handoffs.
 
-Source: `viewer/pages/agents.js:347`, `viewer/pages/agents.js:350`, `viewer/pages/agents.js:355`, `viewer/pages/agents.js:358`, `viewer/pages/agents.js:364`
+Source: `viewer/pages/agents.js:347`, `viewer/pages/agents.js:350`, `viewer/pages/agents.js:355`, `viewer/pages/agents.js:359`, `viewer/pages/agents.js:365`
 
 ### How do observed usage, the weekly forecast and actual limits differ?
 
@@ -52,16 +52,16 @@ Source: `viewer/pages/settings.js:2404`, `viewer/pages/settings.js:2410`, `viewe
 
 ### How are models chosen?
 
-The app chooses a model using the job's tier, provider order and available accounts on the thread's machine. A tier is a model level: **Light**, **Standard**, **Heavy** or **Critical**. Settings maps models to tiers and sets role preferences; the thread lead stays with its chosen provider.
+The app chooses a model using the job's tier, provider order and available accounts on the thread's machine. A tier is a model level: **Light**, **Standard**, **Heavy** or **Critical**. Settings maps models to tiers and sets role preferences; the thread lead stays with its chosen provider, except when an account handoff moves the lead to another provider because no account for the current one has room (see the handoff answer above).
 
-Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pages/settings.js:28`, `viewer/pages/settings.js:29`, `viewer/pages/settings.js:1289`, `viewer/pages/settings.js:1314`, `viewer/app/balancer.js:165`, `viewer/app/balancer.js:185`, `viewer/app/balancer.js:200`, `viewer/pages/settings.js:1325`, `viewer/app/settings.js:31`, `viewer/app/balancer.js:200`
+Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pages/settings.js:28`, `viewer/pages/settings.js:29`, `viewer/pages/settings.js:1289`, `viewer/pages/settings.js:1314`, `viewer/app/balancer.js:165`, `viewer/app/balancer.js:185`, `viewer/app/balancer.js:200`, `viewer/pages/settings.js:1325`, `viewer/app/settings.js:31`, `viewer/app/balancer.js:200`, `viewer/app/succession-policy.js:59`
 
 ### Where can I see agents and their terminals?
 
 Open **Agents** to inspect the listed leads and their agents and open a session's terminal, a live text view of the agent. The terminal panel offers **Full screen**, **Pop out** and **Close**. A thread header (**Open in terminal**) and a session needs card (**Open terminal**) also open the terminal page; when opened from a thread, the terminal page's back link reads **← Back to thread** and returns to that thread, while opening it from **Agents** keeps **← Agents**.
 
 On enrolled leads, submitting a draft directly from the browser terminal (**Enter**, `C-m`, or Codex **Tab**) is temporarily guarded: send prompts through thread chat instead. Normal terminal editing works when no queued delivery owns the composer; while a queued delivery has a buffered draft in the composer, editing or submitting it in the terminal is blocked and the terminal shows guidance to copy the draft into chat and clear the composer (or wait for delivery to settle). Confirmed permission prompt replies (matching the displayed prompt and selected action) and runtime interruption keys (**Escape** / **Ctrl-C**, matching the displayed run) remain available; recall keys (such as **Up**) are blocked while Claude holds a provider-queued **Send now** input.
-Source: `viewer/pages/agents.js:293`, `viewer/pages/agents.js:393`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:32`, `viewer/pages/thread.js:743`, `viewer/pages/thread.js:2862`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`
+Source: `viewer/pages/agents.js:293`, `viewer/pages/agents.js:420`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:32`, `viewer/pages/thread.js:743`, `viewer/pages/thread.js:2862`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`
 
 ### Can I hide the Agents sidebars on desktop?
 
@@ -81,4 +81,4 @@ Source: `connectors/claude/machine.js:355`, `connectors/codex/machine.js:163`, `
 
 On **Agents**, open **Archived packages** in the sidebar to see archived coordinators and their member leads and items. The section starts closed each visit and appears when there are archived packages with a coordinator lead record. These trees are read-only; double-click a coordinator or member to open its thread.
 
-Source: `viewer/app/agents.js:174`, `viewer/pages/agents.js:6`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:384`, `viewer/pages/agents.js:393`, `viewer/app/agents.js:77`, `viewer/app/agents.js:99`
+Source: `viewer/app/agents.js:174`, `viewer/pages/agents.js:6`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:385`, `viewer/pages/agents.js:420`, `viewer/app/agents.js:77`, `viewer/app/agents.js:99`
