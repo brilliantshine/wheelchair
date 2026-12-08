@@ -878,10 +878,13 @@ Intent review reported no findings.
 | R20 | Align composed role and saved-idea validation | lead/card contracts, guide, restart fixture and integration | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | saved-idea, role and integrated gate | done |
 | R21 | tricky: Keep exact review split and replacement approvals usable | review question provenance and one linked stub | Standard xhigh / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-33 | real press, exact scope, restart, replay and refusal | in_progress |
 | R22 | tricky: Preserve same-head Check and first Done-row approval | full canonical Check evidence and genuine legacy press scope | Standard xhigh / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-34 | real HTTP cosmetic Done, stale effect, legacy replay and fresh row | in_progress |
-| R23 | tricky: Relay exact build-result identity privately | result delivery, restart and projections | Standard xhigh / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-32 | real notification, replacement and full/compact privacy | in_progress |
+| R23 | tricky: Relay exact build-result identity privately | result delivery, restart and projections | Standard xhigh / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-32 | real notification, replacement and full/compact privacy | done |
 | R24 | Align composed approvals and verify the repaired release | role, guide and integration | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | source audit, machine role and targeted checks | in_progress |
 
 ## Log
+
+- 2026-12-07 — R23 accepted after sub-lead integration (band: self). The 328-test public, hub and delivery gate and 17 machine step checks passed. The live private notification and a replacement each carry the saved verified result ID, which is used to create the actual authorized build handoff.
+- 2026-12-07 — Choice: R23, visibility: retain the original summary and regular card data, omit the internal locator from both text projections and recognize it prior to step-label truncation. Results without verified commit evidence keep the old notification. Replacement reads the existing trusted saved sub-lead result.
 
 - 2026-12-07 — R22 initial worker stopped after the multi-repo fixture failed in its Done mock admission. The Standard xhigh retry carries the canonical and legacy changes from `ce4e489e9` and tests the exact HTTP boundaries with valid snapshots.
 
