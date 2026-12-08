@@ -91,15 +91,25 @@ function refuseInPlaceFix(prs) {
   if (prs.every((pr) => pr.state === 'MERGED')) throw appError(422, 'the pull request is merged, so this needs a follow-up instead of an in-place fix; ask the user again');
 }
 
+// Compare complete PR evidence independently of Done identity and member ordering.
+function sameCheckCompletion(thread, done) {
+  if (!done) return false;
+  const completion = require('./completion-merges.js');
+  const original = completion.snapshot(thread, done, thread.cards.indexOf(done));
+  const current = completion.canonical(thread);
+  const evidence = snapshot => JSON.stringify((snapshot?.prs || []).map(p => [p.repo || '', p.pr_url || '', p.head || '']).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
+  return Boolean(current && evidence(original) === evidence(current));
+}
+
 // A tracked Check notification is valid only while its original Done and PR head remain current.
 async function checkAuthority(thread, record, { liveHeads = true } = {}) {
   if (!record.check_done) return false;
   const card = findCard(thread, record.card_id);
-  const done = require('./cards.js').currentDone(thread);
+  const done = findCard(thread, record.check_done);
   if (record.kind !== 'card' || record.choice !== 'fix' || !record.input_id ||
       card?.kind !== 'check' || card.retracted_at || card.replaced || !card.answered || card.answered_action !== 'fix' ||
       !card.steps?.some((step) => step.agent === 'broken') ||
-      done?.id !== record.check_done || done.head !== card.head) {
+      done?.kind !== 'done' || done.head !== card.head || !sameCheckCompletion(thread, done)) {
     throw appError(422, 'this check is no longer current');
   }
   if (!liveHeads) return true;
@@ -363,4 +373,4 @@ const CONSENT_POLICY = [
   'Before any change, inspect what is already done, then post outcome working with "action": plan|fix|follow-up and wait for the app to accept it. Put "decision": {"record": id, "proof"} on the card that carries it out (plan: question, offer or approval; follow-up: stub; fix: done). When that workflow has it, post done with that card, or the pushed commit as "head". A card posted without "decision" is not evidence. Never repeat an effect: if one may already exist and you cannot tell, ask.',
 ].join('\n');
 
-module.exports = { CONSENT_POLICY, applyDisposition, associate, consentOf, entryFor, pressConsent, prepareConsentCard, prepareWorkflowCard, restartState };
+module.exports = { sameCheckCompletion, CONSENT_POLICY, applyDisposition, associate, consentOf, entryFor, pressConsent, prepareConsentCard, prepareWorkflowCard, restartState };

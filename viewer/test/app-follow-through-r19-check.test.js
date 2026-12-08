@@ -22,7 +22,7 @@ async function env(state = 'MERGED', multi = false) {
   const setView = (head = OLD, s = state, file = 'one') => fs.writeFile(path.join(dir, `${file}.json`), JSON.stringify({state:s,headRefOid:head,headRefName:`wc/${id}`,baseRefName:'main',mergeStateStatus:'CLEAN',statusCheckRollup:[]}));
   await setView(); await setView(OTHER, state, 'two');
   const saved = structuredClone(await hub.thread(id));
-  if (multi) saved.multi_repo = {primary:'one',repos:[{alias:'one',path:'/tmp/one',default_branch:'main'},{alias:'two',path:'/tmp/two',default_branch:'main'}]};
+  if (multi) saved.multi_repo = {primary:'one',repos:[{alias:'one',path:'/tmp/one',default_branch:'main',origin_slug:'o/r'},{alias:'two',path:'/tmp/two',default_branch:'main',origin_slug:'o/s'}]};
   const prs = [{repo:'one',pr_url:PR,head:OLD},{repo:'two',pr_url:PR2,head:OTHER}];
   const doneHead = multi ? require('../app/multi-repo.js').compositeDoneHead(prs) : OLD;
   saved.cards.push({id:'prior-done',kind:'done',title:'Done',can_do:[],left_as_is:[],pr_url:PR,head:doneHead,verification:'quick',created_at:'2026-01-01T00:00:00Z',...(multi ? {prs} : {})});
@@ -121,5 +121,47 @@ test('Check Leave it remains a separate no-effect press', async () => {
   assert.equal((await f.press('broken-check','leave')).status,202);
   assert.equal((await f.press('broken-check','fix')).status,422);
   assert.equal((await f.children()).length,0);
+ } finally {await f.done();}
+});
+
+test('cosmetic Done preserves the accepted Check and its linked fix over HTTP', async () => {
+ const f=await env('OPEN'); try {
+  const receipt=await f.check();
+  const cosmetic={kind:'done',title:'Clarified title',can_do:[],left_as_is:[],pr_url:PR,head:OLD,verification:'quick'};
+  assert.equal((await f.P(cosmetic)).status,202);
+  assert.equal((await f.P(cosmetic)).status,202);
+  assert.equal((await f.P({kind:'disposition',...receipt,outcome:'working',action:'fix'})).status,202);
+  await f.setView(NEW);
+  const linked=await f.P({kind:'done',title:'Fixed',can_do:[],left_as_is:[],pr_url:PR,head:NEW,verification:'quick',decision:{record:receipt.id,proof:receipt.proof}});
+  assert.equal(linked.status,202,JSON.stringify(linked.body));
+  assert.equal((await f.P({kind:'disposition',...receipt,outcome:'done',card:linked.body.id})).status,202);
+ } finally {await f.done();}
+});
+
+test('Check compares complete multi-repo evidence regardless of order', async () => {
+ const f=await env('OPEN',true); try {
+  const receipt=await f.check();
+  const state=structuredClone(await f.hub.thread(f.id));
+  const prior=state.cards.find(c=>c.id==='prior-done');
+  const cosmetic=await f.P({kind:'done',title:'Clarified',can_do:[],left_as_is:[],prs:[...prior.prs].reverse(),verification:'quick'});
+  assert.equal(cosmetic.status,202,JSON.stringify(cosmetic.body));
+  assert.equal((await f.P({kind:'disposition',...receipt,outcome:'working',action:'fix'})).status,202);
+  const changed=structuredClone(await f.hub.thread(f.id));
+  changed.cards.push({...changed.cards.find(c=>c.id===cosmetic.body.id),id:'changed-done',prs:[prior.prs[0]]});
+  await f.hub.save(changed);
+  assert.equal((await f.P({kind:'done',title:'Invalid',can_do:[],left_as_is:[],prs:prior.prs,verification:'quick',decision:{record:receipt.id,proof:receipt.proof}})).status,422);
+ } finally {await f.done();}
+});
+
+test('unanswered Check accepts cosmetic Done but rejects a changed PR URL', async () => {
+ const f=await env('OPEN'); try {
+  const cosmetic={kind:'done',title:'Clarified',can_do:[],left_as_is:[],pr_url:PR,head:OLD,verification:'quick'};
+  assert.equal((await f.P(cosmetic)).status,202);
+  assert.equal((await f.press('broken-check','fix')).status,202);
+  const receipt=await f.deliver('[card broken-check] fix what the check found');
+  const state=structuredClone(await f.hub.thread(f.id));
+  state.cards.push({...state.cards.find(c=>c.id==='prior-done'),id:'different-pr',pr_url:PR2});
+  await f.hub.save(state);
+  assert.equal((await f.P({kind:'disposition',...receipt,outcome:'working',action:'fix'})).status,422);
  } finally {await f.done();}
 });
