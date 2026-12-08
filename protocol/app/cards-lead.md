@@ -312,8 +312,8 @@ New work that belongs in its own thread.
 | `decision` | `{record, proof}` | no | The recorded action this card carries out (see `disposition`). Not stored on the card or shown |
 | `done_row` | `{card, text}` | no | The accepted **Start a thread about it** press for this exact Done card id and row. Authorizes one child, excludes `adds_to` and `decision`, and stays private |
 
-For a follow-up requested in ordinary chat after a thread's completion, wait for the
-affirmative outcome on the exact consent card. Post a matching accepted `working`
+For a follow-up requested in ordinary chat at any stage, wait for the affirmative
+outcome on the exact consent card. Post a matching accepted `working`
 disposition and attach its `decision` before creating a stub or using `adds_to`. Existing
 workflow-owned Deferred and package stubs follow their own recorded workflow.
 For **Start a thread about it**, use the exact Done row the user pressed.

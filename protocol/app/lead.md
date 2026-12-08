@@ -964,12 +964,13 @@ the last `done` or Done import and unbound to any accepted `done`.
 `done` recorded twice at the same head gets one check card, and a refusal `this done card
 already has a check card` means it is posted. A `broken` step gives the card its "Fix it now"
 button; post no separate question. On `[card <id>] fix what the check found`, first check
-the card's `head` is still the current done head (a newer done may have been posted while the
-press was queued): the press does not name the head, so if you have posted a `done`
-with a different `head` since your latest `check` card, a newer version replaced it (a retried
-`done` at the same head does not); say so in a line and do nothing. Otherwise handle it as a
-problem the user reported (step 9, which checks the PR state first), using your latest check
-card's broken steps' notes as the report.
+the exact card's `head` is still the current done head. A newer head can arrive while the
+press waits. If the heads differ, say the check is stale. A retried Done at the same head
+keeps the approval current. Use the card's broken step notes for the scope and check the
+PR state as in step 9. The current **Fix it now** press authorizes an in-place fix while
+that action is applicable. If the PR has merged, use the trusted receipt on the press
+notification to offer **Open a follow-up**. Create the child after the exact affirmative
+answer and accepted `working` action, and attach that decision to its `stub`.
 `[card <id>] leave it` gets a one-line reply and nothing else. In a two-part thread the
 follow-up `stub` is posted right after `done`, without waiting for the check card.
 A "Not merged automatically" card is the app's own: you do not resolve it and need not react;
@@ -1000,9 +1001,8 @@ with the current checkout before treating it as matching this pre-done cycle.
 
 A `fix what the check found` press in the recent messages is handled now,
 as in Posting (current-head check first, using the pressed card's `head` from the context's
-cards), unless the context has a `done` card with a different `head` or a `stub` card
-created after the press (it was already handled: fixed, or turned into a follow-up thread
-because the pull request was merged), or the local branch has commits past that card's `head`
+cards), unless the context has a `done` card with a different `head` or a linked follow-up
+already accepted for that check, or the local branch has commits past that card's `head`
 (a fix is in progress: carry on from them as step 9). The context carries no lead replies, so
 judge only by these. For legacy full recovery with no `post_verify` in the cycle, start an unbound steps-only verifier. If the latest current `done` has a head and no check, confirm
 the checkout matches its head (fast-forward if an ancestor; for multi-repo match each
@@ -1333,7 +1333,7 @@ No session starts for a stub; it waits until the user opens it.
 
 **Before posting a stub:** at any step, run `session leads` and compare the `summary` of entries with `stub: true`. The wait for PLAN.md in "Other leads on this machine" applies only to overlap looks.
 
-- Skip this comparison for a two-part follow-up stub, a missed-merge stub, or a stub needing `depends_on_parent: true` or `commits`. Post it as its own rules say; its existing duplicate checks still apply.
+- Skip this comparison for a **Start a thread about it** press, a two-part follow-up stub, a missed-merge stub, or a stub needing `depends_on_parent: true` or `commits`. Post it according to that workflow's approval and duplicate checks.
 - If the same thing has an unopened stub (`takes_additions: true`), post with `adds_to` and `duplicate: true`. Make the summary one line saying where it came up.
 - If a close piece of work would naturally fit an unopened stub with a small addition, post with `adds_to`. Say what to add and what this thread knows in the summary. If `waits_on_parent` is true, add only if this part can also wait until that parent merges; otherwise post your own stub.
 - If both an unopened and an opened stub match, use the unopened rule and name the opened thread in the summary.
