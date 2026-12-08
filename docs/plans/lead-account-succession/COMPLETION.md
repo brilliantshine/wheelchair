@@ -325,3 +325,10 @@ Verification attempt 1 checked `b8901cebc` and failed with two gaps (`REMEDIATIO
 - **Screenshots:** `reports/R1-desktop.png` (1280 × 800, against `artifacts/mockup-agents-desktop-v2.html`) and `reports/R1-phone.png` (390 × 844, against `artifacts/mockup-agents-phone-v2.html`).
 - **Built by:** R1, gpt-6.1-terra (Standard).
 - **Validation (sub-lead re-run on the worker branch):** `node --test viewer/test/app-agents.test.js` gave 20 pass and 0 fail. `npm --prefix viewer run test:browser -- test/app-views.spec.js` gave 172 passed and 28 skipped.
+
+### Remediation 2 (after verification attempt 2, 2026-12-07)
+
+Verification attempt 2 checked `2bb0f9d99`. It confirmed both attempt-1 gaps fixed and the Spec commands, CW1 and CW2 passing, but failed with one gap: R1 moved the Restart code in `viewer/pages/agents.js` down by four lines, leaving three guide `Source:` references stale (`REMEDIATION-2.md`). No rare paths were accepted.
+
+- **Fix:** `docs/guide/agents-and-models.md:19` now cites `viewer/pages/agents.js:459`, `:494` and `:507` (formerly `:455`, `:490` and `:503`). Every other guide reference into `viewer/pages/agents.js`, `viewer/app/agents.js` and `viewer/pages/views.css` was mapped by difflib from `b8901cebc` to HEAD, and none of them moved.
+- **Built by:** R2, gpt-6-luna (Light).
