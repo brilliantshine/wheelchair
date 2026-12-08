@@ -150,13 +150,32 @@ function visibleDone(card) {
   return card.kind === 'done' && !card.retracted_at && !card.replaced;
 }
 
+// Match complete row occurrences, excluding a shorter row embedded in another row.
+function summaryHasRow(summary, text, rows) {
+  if (typeof summary !== 'string') return false;
+  for (let pos = summary.indexOf(text); pos !== -1; pos = summary.indexOf(text, pos + 1)) {
+    const end = pos + text.length;
+    if ((pos && /[\p{L}\p{N}]/u.test(summary[pos - 1]) && /[\p{L}\p{N}]/u.test(text[0]))
+      || (end < summary.length && /[\p{L}\p{N}]/u.test(summary[end]) && /[\p{L}\p{N}]/u.test(text[text.length - 1]))) continue;
+    const embedded = rows.some(row => row !== text && row.includes(text) && (() => {
+      for (let at = summary.indexOf(row); at !== -1; at = summary.indexOf(row, at + 1)) {
+        if (at <= pos && at + row.length >= end) return true;
+      }
+      return false;
+    })());
+    if (!embedded) return true;
+  }
+  return false;
+}
+
 function doneRowPress(thread, done, text) {
   if (!done || (!done.can_do?.includes(text) && !done.left_as_is?.includes(text))) return null;
   const doneIndex = thread.cards.indexOf(done);
   // Old servers saved the row in the child summary, but not a press record. A
   // stale press can create a fresh record after upgrade, so check this first.
   const existing = thread.cards.slice(doneIndex + 1).some(card =>
-    card.kind === 'stub' && card.thread_id && !card.adds_to && card.summary?.includes(text));
+    card.kind === 'stub' && card.thread_id && !card.adds_to
+    && summaryHasRow(card.summary, text, [...(done.can_do || []), ...(done.left_as_is || [])]));
   if (existing) return null;
   const saved = thread._done_row_presses?.find(item => item.card === done.id && item.text === text);
   if (saved) return saved.used ? null : saved;
@@ -437,9 +456,19 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
         // A real Start building approval predating no later tracked chat keeps the
         // existing build handoff path. An old approval cannot authorize new chat.
         const approval = [...thread.cards].reverse().find(card => card.kind === 'approval'
-          && card.answered_action === 'start-building' && !card.answered_by && !card.retracted_at && !card.replaced);
-        const chat = (thread.follow_through || []).some(record => record.kind === 'chat'
-          && (!approval || !record.at || record.at >= approval.created_at));
+          && card.answered === true && card.answered_action === 'start-building' && !card.answered_by && !card.retracted_at && !card.replaced);
+        const matchesNotice = item => item.source === 'card'
+          && item.text?.endsWith(`[card ${approval.id}] start building`);
+        const sent = thread.sent || [];
+        const noticeIndex = approval ? sent.findIndex(matchesNotice) : -1;
+        const queuedNotice = approval && Object.values(thread.queues || {}).flat().find(matchesNotice);
+        const approvalAt = queuedNotice?.at || (noticeIndex >= 0 && sent[noticeIndex].at) || approval?.created_at;
+        const chat = (thread.follow_through || []).some(record => {
+          if (record.kind !== 'chat') return false;
+          const chatIndex = sent.findIndex(item => item.queue_id === record.input_id);
+          if (!queuedNotice && noticeIndex >= 0 && chatIndex >= 0) return chatIndex > noticeIndex;
+          return !approvalAt || !record.at || record.at >= approvalAt;
+        });
         if ((done || thread.imported?.stage === 'done' || chat) && !ownsDeferredStub(thread, done, stub, deferred, slug)) {
           throw appError(422, 'a follow-up needs the linked affirmative decision for this request');
         }

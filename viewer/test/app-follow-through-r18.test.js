@@ -167,7 +167,7 @@ test('legacy descriptive child blocks a replayed Done row after migration', () =
   const lead = made.sessions[0].name;
   const text = 'Add keyboard shortcuts';
   const state = structuredClone(await f.read());
-  state.cards.push({ id: 'old-done', kind: 'done', title: 'Shipped', can_do: [], left_as_is: [text, 'Other row'], answered: true, answered_action: 'start-thread', answered_value: text, created_at: '2026-01-01T00:00:00Z' });
+  state.cards.push({ id: 'old-done', kind: 'done', title: 'Shipped', can_do: [], left_as_is: [text, 'keyboard shortcuts', 'Other row'], answered: true, answered_action: 'start-thread', answered_value: text, created_at: '2026-01-01T00:00:00Z' });
   // Shape persisted by the old server: child identity and exact row in summary, no press ledger.
   const child = await f.hub.createStub(state, { title: 'Keyboard shortcuts', summary: `Carry out this Done row: ${text}`, depends_on_parent: false });
   state.cards.push({ id: 'old-stub', kind: 'stub', title: 'Keyboard shortcuts', summary: `Carry out this Done row: ${text}`, thread_id: child.id });
@@ -178,7 +178,22 @@ test('legacy descriptive child blocks a replayed Done row after migration', () =
   const stub = { kind: 'stub', title: 'Keyboard shortcuts', summary: `Carry out this Done row: ${text}`, depends_on_parent: false, done_row: { card: 'old-done', text } };
   checked(await f.post(lead, stub), 422, 'Refuse legacy replay');
   assert.equal(await count(f), 1);
+  checked(await press('keyboard shortcuts'), 202, 'Short distinct row press');
+  checked(await f.post(lead, { ...stub, title: 'Short', summary: 'keyboard shortcuts', done_row: { card: 'old-done', text: 'keyboard shortcuts' } }), 202, 'Short distinct row child');
   checked(await press('Other row'), 202, 'Distinct row press');
   checked(await f.post(lead, { ...stub, title: 'Other', summary: 'Other row', done_row: { card: 'old-done', text: 'Other row' } }), 202, 'Distinct row child');
-  assert.equal(await count(f), 2);
+  assert.equal(await count(f), 3);
+}));
+
+
+test('Start building press after intervening chat authorizes the build', () => live(async f => {
+  const made = await makeThread(f.context); f.id = made.id;
+  const lead = made.sessions[0].name;
+  f.context.machine.status.version = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const approval = checked(await f.post(lead, { kind: 'approval', objections: [], ready: { ok: true, missing: [] } }), 202, 'Approval');
+  await f.say('A question before I approve.');
+  await f.deliver(lead, 'A question before I approve.');
+  await new Promise(resolve => setTimeout(resolve, 10));
+  checked(await api(f.context, `/threads/${f.id}/cards/${approval.id}/press`, { method: 'POST', body: { action: 'start-building' } }), 202, 'Press after chat');
+  checked(await f.post(lead, { kind: 'stub', title: 'Build handoff', summary: 'Approved build', depends_on_parent: true }), 202, 'Approved handoff');
 }));
