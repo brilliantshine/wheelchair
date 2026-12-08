@@ -6,7 +6,7 @@ A stub is a saved starting point for another thread. It waits until you open it.
 
 A follow-up becomes a stub when it needs its own thread, such as a new idea during a build, a split-off feature or a later problem. Its summary carries the request, what the original thread learned, and links to relevant plans and pull requests, proposals to merge changes. The stub's own lead does not start just because the stub was created. When a lead creates a stub in a project with groups, it can place the stub in a fitting group right away. If it is left ungrouped, its own lead tries to place it when opened.
 
-Source: `protocol/app/lead.md:1364`, `protocol/app/lead.md:263`, `protocol/app/lead.md:1332`, `protocol/app/lead.md:1335`, `protocol/app/lead.md:1347`, `viewer/app/threads.js:126-128`
+Source: `protocol/app/lead.md:1364`, `protocol/app/lead.md:263`, `protocol/app/lead.md:1340-1343`, `protocol/app/lead.md:1347`, `viewer/app/threads.js:126-128`
 
 ### How do I start a thread about something left out?
 
