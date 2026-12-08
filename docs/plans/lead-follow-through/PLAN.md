@@ -880,11 +880,15 @@ Intent review reported no findings.
 | R22 | tricky: Preserve same-head Check and first Done-row approval | full canonical Check evidence and genuine legacy press scope | Standard xhigh / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-34 | real HTTP cosmetic Done, stale effect, legacy replay and fresh row | done |
 | R23 | tricky: Relay exact build-result identity privately | result delivery, restart and projections | Standard xhigh / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-32 | real notification, replacement and full/compact privacy | done |
 | R24 | Align composed approvals and verify the repaired release | role, guide and integration | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | source audit, machine role and integrated gates | done |
-| R25 | tricky: Accept exact affirmative typed review answers | trusted notification and bound scope, receipt and real HTTP checks | Standard / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-35 | affirmative, conditional, declines, wrong receipt, restart and replay | in_progress |
-| R26 | Use canonical Check equivalence in the browser | viewer card projection and real browser interaction | Standard / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-36 | equivalent reorder visible and stale actual change refused | in_progress |
+| R25 | tricky: Accept exact affirmative typed review answers | trusted notification and bound scope, receipt and real HTTP checks | Standard xhigh / GPT | pending retry dispatch | affirmative, conditional, declines, wrong receipt, restart and replay | pending |
+| R26 | Use canonical Check equivalence in the browser | viewer card projection and real browser interaction | Standard / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-36 | equivalent reorder visible and stale actual change refused | done |
 | R27 | Reject unlinked structured proposals and align the contract | proposal gate, composed role and integration | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | altered input repro, targeted and verifier gates | in_progress |
 
 ## Log
+
+- 2026-12-07 — R26 accepted (band: scout). Re-ran the real Chromium case and all 67 Node tests. Both Check actions stay visible across equivalent reordered PRs, and a changed completion removes them and rejects a stale press.
+- 2026-12-07 — Choice: R26, compatibility: use the hub's canonical comparison when the projection is present and preserve the older head-only display fallback when it is absent. The hub remains authoritative for presses.
+- 2026-12-07 — R25 carried forward `55d636cb7` without acceptance after its restart receipt fixture failed twice. The Standard xhigh retry replaces repeated synthetic end events with one actual accepted boundary and the existing quiet wait.
 
 - 2026-12-07 — Attempt 10 confirmed the previous repairs. The lead approved an unlinked standalone proposal guard, canonical current Check display, and exact affirmative text-box classification for the saved review child. The three independent findings are in REMEDIATION-10.md.
 
