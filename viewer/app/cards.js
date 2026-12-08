@@ -107,20 +107,22 @@ function addCard(thread, card, meta = {}) {
 }
 
 function resolveCard(card, by, note) {
+  const at = new Date().toISOString();
   card.answered = true;
-  card.answered_at = new Date().toISOString();
+  card.answered_at = at;
   if (card.kind === 'post_verify') card.state = 'finished';
   card.resolved_by = by;
   card.resolved_note = note || null;
-  card.resolved_at = new Date().toISOString();
+  card.resolved_at = at;
 }
 
 function retractCard(card, by, note) {
+  const at = new Date().toISOString();
   card.answered = true;
-  card.answered_at = new Date().toISOString();
+  card.answered_at = at;
   card.retracted_by = by;
   card.retracted_note = note;
-  card.retracted_at = new Date().toISOString();
+  card.retracted_at = at;
 }
 
 function currentDone(thread) {
