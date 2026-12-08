@@ -296,7 +296,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
     // A card that carries out a recorded decision is checked before it has any effect.
     let linkWorkflow = null;
     if (checked.card.decision) {
-      linkWorkflow = require('./follow-through-consent.js').prepareWorkflowCard(thread, session, checked.card);
+      linkWorkflow = await require('./follow-through-consent.js').prepareWorkflowCard(thread, session, checked.card);
       delete checked.card.decision;
     }
 
