@@ -457,3 +457,18 @@ test('gallery advance retry after saved merge keeps member and version counts', 
   const saved = await hub.thread(id); assert.equal(saved.cards.length,2); assert.equal(saved.gallery.versions.length,2);
   await ops.runOperation(hub,id); const retried = await hub.thread(id); assert.equal(retried.cards.length,2); assert.equal(retried.gallery.versions.length,2);
 });
+
+test('fresh import and advance project the restored gallery at the boundary', async () => {
+  const {makeTemp} = require('../../test-support/run-dir.js'); const {Hub} = require('../app/hub.js');
+  const {projectChat, normalizeQuery} = require('../app/compact.js');
+  const hub = new Hub({stateDir:await makeTemp('gallery-projection-')}); await hub.state.init(); const data = galleryData();
+  hub.client.handoff = async (_, input) => ({inspect:{worktree_exists:false},known:{checked_out:[]},'claim-commit':{sha},'claim-push':{result:'landed'},running:{names:[]},'set-branch':{result:'ok'},reopen:{ok:true}})[input.action];
+  const file = {thread:{id,title:'Title',slug:'plan'},head:parent,stage:'approved',exported_at:data.members[0].at,history:[],gallery:incoming(data)};
+  await ops.createLocked(hub,{file,machine:'hub',project:'/repo'});
+  for (const advance of [false, true]) {
+    let thread = await hub.thread(id); if (advance) { await ops.advanceLocked(hub,thread,file); thread = await hub.thread(id); }
+    const items = [{type:'assistant',id:'old',at:data.members[0].at}, {type:'assistant',id:'after',at:new Date(Date.parse(thread.imported.at)+1000).toISOString()}];
+    const p = projectChat({thread,cards:thread.cards,items,pinned:[],asides:[],taken_back:[],documents:[],queued:0}, normalizeQuery(new URLSearchParams()));
+    assert.deepEqual(p.page.rows.map(r => r.key), ['gallery','item:assistant:after:1']); assert.equal(p.gallery.anchor,'a');
+  }
+});
