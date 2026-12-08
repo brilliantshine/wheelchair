@@ -901,7 +901,12 @@ textarea.has-cred-warn::placeholder { color: var(--ink-2); opacity: 1; }
 .gallery button[aria-disabled="true"] { opacity: .5; cursor: default; }
 .gallery button:focus-visible, .gallery summary:focus-visible, .gallery-heading:focus-visible { outline: 2px solid var(--accent-vis); outline-offset: 2px; }
 .gallery-history { border-top: 1px solid var(--line); padding: 0 14px 12px; }
-.gallery-history summary { cursor: pointer; display: flex; align-items: center; }
+.gallery-history summary { cursor: pointer; display: inline-flex; align-items: center; gap: 6px; margin: 10px 0;
+  border: 1px solid var(--line); background: transparent; border-radius: 8px; padding: 7px 14px; font-size: 13px; color: var(--ink-2); }
+.gallery-history summary::-webkit-details-marker { display: none; }
+.gallery-history summary { list-style: none; }
+.gallery-history summary::after { content: '▾'; }
+.gallery-history[open] summary::after { content: '▴'; }
 .gallery-history-list { display: flex; flex-direction: column; gap: 0; }
 .gallery-history-row { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); }
 .gallery-history-item { flex: 1; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; padding: 6px 0; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; font: inherit; }
