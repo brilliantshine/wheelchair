@@ -559,12 +559,14 @@ for (const legacy of LEGACY) {
       const loads = [];
       page.on('response', (r) => { const u = new URL(r.url()); if (u.pathname + u.search === archived) loads.push(r.status()); });
       // The hub may still be writing the thread after the send and undo a direct file edit, so edit until it sticks.
+      // The gallery member URL is the same live and archived, so a load only counts once the archive edit has stuck.
       await expect(async () => {
         await ctx.patch(made.id, (t) => { t.archived = true; t.branch = 'wc/gone'; t.project = repo; });
+        loads.length = 0;
         await page.reload();
         await expect(iframe).toHaveAttribute('src', archived, { timeout: 2000 });
+        await expect.poll(() => loads.at(-1), { timeout: 2000 }).toBe(200);
       }).toPass({ timeout: 15000 });
-      await expect.poll(() => loads[0]).toBe(200);
       await expect(frame.locator('#proof')).toHaveText('Upgraded mockup');
     } finally { await fs.rm(repo, { recursive: true, force: true }); }
   });
