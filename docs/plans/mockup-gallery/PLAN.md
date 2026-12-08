@@ -201,6 +201,17 @@ Agreed by Collin. The header shortcut is conditional on the presence of a publis
 | Mechanics | Minor | A stage-independent lookup can pass a null slug to the machine. | Upheld, minor. `viewer/app/handoff.js:23–29` accepts slugless package handoffs. | Skip recovery when there is no plan slug. |
 | Mechanics | Minor | One successful-import fixture can miss the warning on the other browser path. | Upheld, minor. Redirect (`viewer/pages/new.js:1012–1018`) and Retry (`viewer/pages/thread.js:1009–1014`) update the thread via different paths. | Test both browser paths and warning clearance. |
 
+### Round 8 — 2026-12-07
+
+**Lanes:** intent and mechanics, requested from different providers.
+
+**Input:** `ccccd0f87`. **State:** reserved.
+
+**Changed since Round 7:** A single current-selection rule for recovered history, slugless recovery skip, warning clearance, and browser validation of redirect and Retry.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
