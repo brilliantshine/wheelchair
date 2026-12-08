@@ -876,8 +876,14 @@ Intent review reported no findings.
 | R18 | tricky: Gate pre-Done chat handoffs and preserve legacy Done-row replay | stub effects, add-to and legacy child identity | Standard xhigh / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-28 | pre-Done refusal or exact action, authorized build, legacy migration and viewer suites | done |
 | R19 | tricky: Preserve exact current Check presses | check press tracking, consent evidence and stale checks | Standard xhigh / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-27 | merged and open PR, separate follow-up approval and stale check HTTP fixtures | done |
 | R20 | Align composed role and saved-idea validation | lead/card contracts, guide, restart fixture and integration | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | saved-idea, role and integrated gate | done |
+| R21 | tricky: Keep exact review split and replacement approvals usable | review question provenance and one linked stub | Standard / GPT | — | real press, exact scope, restart, replay and refusal | pending |
+| R22 | tricky: Preserve same-head Check and first Done-row approval | full canonical Check evidence and genuine legacy press scope | Standard / GPT | — | real HTTP cosmetic Done, stale effect, legacy replay and fresh row | pending |
+| R23 | tricky: Relay exact build-result identity privately | result delivery, restart and projections | Standard / GPT | — | real notification, replacement and full/compact privacy | pending |
+| R24 | Align composed approvals and verify the repaired release | role, guide and integration | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | source audit, machine role and targeted checks | in_progress |
 
 ## Log
+
+- 2026-12-07 — Attempt 9 confirmed pre-Done and after-Done F46, the complete build commit range and C1–C3. The lead authorized preserving exact split and replacement choices, separating protocol proposals, using canonical Check freshness, scoping legacy Done-row evidence, and relaying private build-result identity. Evidence and limits are in REMEDIATION-9.md.
 
 - 2026-12-07 — R18 accepted after integrated review (band: self). The final 527-test gate covers pre-Done and after-Done F46, independent build handoff after status chat, multiple ordered missed commits per repository, durable approval history and legacy Done-row replay across migration.
 - 2026-12-07 — Choice: R18, build provenance: bind the explicit handoff to the accepted Start building and exact corresponding sub-lead result. A local read-only comparison of the verified build with the merged thread PR and base supplies the complete dependency-first non-merge range. Missing proof keeps the work available for a separately approved follow-up.
