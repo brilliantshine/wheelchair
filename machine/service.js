@@ -89,24 +89,54 @@ const PLAN_FILES = ['MAP.md', 'IDEA.md', 'PLAN.md'];
 const validSlug = (slug) => typeof slug === 'string' && /^[a-z0-9][a-z0-9._-]{0,79}$/.test(slug) && slug !== '.' && slug !== '..';
 const storedName = name => typeof name === 'string' && /^[0-9]+-[A-Za-z0-9._-]+$/.test(name);
 const ARCHIVED_ARTIFACT = /^(artifacts|graphs)\/[A-Za-z0-9][A-Za-z0-9._-]*\.(json|html)$/;
-async function planFiles(input) {
+async function planFiles(input, sessions = {}) {
   const { thread_id, project, default_branch, slug, action, file } = input;
   const validReadFile = PLAN_FILES.includes(file) || (typeof file === 'string' && ARCHIVED_ARTIFACT.test(file) && !file.includes('..'));
-  if (typeof thread_id !== 'string' || !/^[0-9a-f]{12}$/.test(thread_id) || typeof project !== 'string' || !path.isAbsolute(project) || !['discover', 'list', 'read'].includes(action)) die('invalid plan request');
+  if (typeof thread_id !== 'string' || !/^[0-9a-f]{12}$/.test(thread_id) || typeof project !== 'string' || !path.isAbsolute(project) || !['discover', 'list', 'read', 'check-mockups', 'read-mockup'].includes(action)) die('invalid plan request');
   if (action === 'discover' && (typeof default_branch !== 'string' || !default_branch || default_branch.startsWith('-') || default_branch.includes('\0'))) die('invalid plan request');
   if (default_branch !== undefined && default_branch !== null && (typeof default_branch !== 'string' || !default_branch || default_branch.startsWith('-') || default_branch.includes('\0'))) die('invalid plan request');
   if (action !== 'discover' && !validSlug(slug)) die('invalid slug');
   if (action === 'read' && !validReadFile) die('invalid file');
+  const mockupName = name => typeof name === 'string' && /^(artifacts|graphs)\/[A-Za-z0-9][A-Za-z0-9._-]*\.html$/.test(name) && !name.includes('..');
+  if (input.commit !== undefined && (typeof input.commit !== 'string' || !/^[0-9a-f]{40}$/.test(input.commit))) die('invalid commit');
+  if (action === 'check-mockups' && (!Array.isArray(input.files) || !input.files.length)) die('invalid files');
+  if (action === 'read-mockup' && (!mockupName(file) || !['worktree', 'commit', 'branch'].includes(input.source))) die('invalid file or source');
+  if (action === 'check-mockups') for (const name of input.files) if (!mockupName(name)) die(`invalid file: ${name}`);
   try { if (!(await fsp.stat(project)).isDirectory()) die('invalid project'); await fsp.stat(path.join(project, '.git')); } catch (error) { if (error.status) throw error; die('invalid project'); }
   const branch = `wc/${thread_id}`;
   const git = async (...args) => (await gitAsync('git', ['-C', project, ...args], { maxBuffer: 4 * 1024 * 1024 })).stdout;
   const missing = () => Object.assign(new Error('not found'), { status: 404 });
   try { await git('rev-parse', '--git-dir'); if (default_branch) await git('check-ref-format', '--branch', default_branch); } catch { die('invalid project or default branch'); }
+  const worktreeRead = async name => {
+    try {
+      if (typeof input.worktree !== 'string' || !path.isAbsolute(input.worktree)) throw Error();
+      const root = await fsp.realpath(input.worktree);
+      const registered = Object.values(sessions).some(s => s.thread_id === thread_id && s.status !== 'stopped' && s.worktree === input.worktree);
+      if (!registered) {
+        const common = (await git('rev-parse', '--git-common-dir')).trim();
+        const wt = async (...args) => (await gitAsync('git', ['-C', root, ...args])).stdout.trim();
+        const wtCommon = await wt('rev-parse', '--git-common-dir');
+        if (await fsp.realpath(path.resolve(project, common)) !== await fsp.realpath(path.resolve(root, wtCommon)) || await wt('branch', '--show-current') !== branch) throw Error();
+      }
+      const dir = path.join(root, 'docs', 'plans', slug, name.split('/')[0]);
+      if (await fsp.realpath(dir) !== dir) throw Error();
+      const target = await fsp.realpath(path.join(dir, name.split('/')[1]));
+      if (path.dirname(target) !== dir) throw Error();
+      const stat = await fsp.stat(target);
+      if (!stat.isFile() || stat.size > 2 * 1024 * 1024) throw Error();
+      return await fsp.readFile(target, 'utf8');
+    } catch { throw Object.assign(new Error(`invalid or missing file: ${name}`), { status: action === 'check-mockups' ? 400 : 404 }); }
+  };
+  if ((action === 'check-mockups' && input.worktree !== undefined) || (action === 'read-mockup' && input.source === 'worktree')) {
+    if (action === 'check-mockups') { for (const name of input.files) await worktreeRead(name); return { ok: true }; }
+    return { content: await worktreeRead(file) };
+  }
+  if ((action === 'check-mockups' && !input.commit) || (action === 'read-mockup' && input.source === 'commit' && !input.commit)) die('invalid commit');
   try {
-    let ref = branch;
+    let ref = input.commit || branch;
     try { await git('rev-parse', '--verify', `${ref}^{commit}`); }
     catch {
-      if (action !== 'read') throw missing();
+      if (input.commit || !['read', 'read-mockup'].includes(action)) throw missing();
       ref = `origin/${branch}`;
       await git('rev-parse', '--verify', `${ref}^{commit}`);
     }
@@ -122,6 +152,15 @@ async function planFiles(input) {
     }
     const object = name => `${ref}:docs/plans/${slug}/${name}`;
     const eligible = async name => { try { return Number((await git('cat-file', '-s', object(name))).trim()) <= 2 * 1024 * 1024; } catch { return false; } };
+    const mockupBlob = async name => {
+      try {
+        const entry = (await git('ls-tree', ref, '--', `docs/plans/${slug}/${name}`)).trim();
+        if (!/^100(644|755) blob [0-9a-f]{40}\t/.test(entry) || !await eligible(name)) throw Error();
+        return await git('show', object(name));
+      } catch { throw Object.assign(new Error(`invalid or missing file: ${name}`), { status: action === 'check-mockups' ? 400 : 404 }); }
+    };
+    if (action === 'check-mockups') { for (const name of input.files) await mockupBlob(name); return { ok: true }; }
+    if (action === 'read-mockup') return { content: await mockupBlob(file) };
     if (action === 'read') { if (!await eligible(file)) throw missing(); return { content: await git('show', object(file)) }; }
     const checks = await Promise.all(PLAN_FILES.map(eligible));
     const files = PLAN_FILES.filter((_, i) => checks[i]);
@@ -4648,7 +4687,7 @@ class MachineService {
         try { input = await bodyOf(request); } catch (error) { if (error.status === 400) throw Object.assign(error, { status: 422, handoff: true }); throw error; }
         return send(response, 200, await this.handoff(input));
       }
-      if (request.method === 'POST' && url.pathname === '/v1/plan-files') { await this.authorize(request, 'hub'); return send(response, 200, await planFiles(await bodyOf(request))); }
+      if (request.method === 'POST' && url.pathname === '/v1/plan-files') { await this.authorize(request, 'hub'); return send(response, 200, await planFiles(await bodyOf(request), this.sessions)); }
       if (request.method === 'POST' && url.pathname === '/v1/archive') { await this.authorize(request, 'hub'); const input = await bodyOf(request); return send(response, 200, await this.archive(input.thread_id, input.keep, input.aside_turn_ids)); }
       if (pathBits[0] === 'v1' && pathBits[1] === 'sessions' && pathBits[2]) {
         const name = decodeURIComponent(pathBits[2]); await this.authorize(request, 'hub');
@@ -4738,6 +4777,20 @@ class MachineService {
       if (url.pathname.startsWith('/v1/agent/')) {
         const agent = await this.authorize(request, 'agent');
         if (agent.project_lead && !['/v1/agent/project-lead', '/v1/agent/hooks', '/v1/agent/cards'].includes(url.pathname)) throw Object.assign(new Error("a project lead can't do that"), { status: 403 });
+      }
+      if (request.method === 'POST' && url.pathname === '/v1/agent/gallery') {
+        const agent = await this.authorize(request, 'agent');
+        if (agent.role !== 'lead') throw Object.assign(new Error('only a lead may publish mockups'), { status: 403 });
+        const input = await bodyOf(request);
+        const unavailable = { error: 'could not confirm acceptance; run the same command again' };
+        if (!this.config.hub_url) return send(response, 503, unavailable);
+        try {
+          const payload = { session: agent.name, thread_id: agent.thread_id, op: input.op, ...(input.result_id !== undefined ? { result_id: input.result_id } : {}), ...(input.set !== undefined ? { set: input.set } : {}) };
+          const relay = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/gallery`, 'POST', { [HUB_HEADER]: await this.secret() }, payload, 30000);
+          if (relay.status >= 500) return send(response, 503, unavailable);
+          let body; try { body = JSON.parse(relay.body || '{}'); } catch { body = { error: relay.body || 'hub returned invalid JSON' }; }
+          return send(response, relay.status >= 200 && relay.status < 300 ? 200 : relay.status, body);
+        } catch { return send(response, 503, unavailable); }
       }
       if (request.method === 'POST' && url.pathname === '/v1/agent/cards') {
         const agent = await this.authorize(request, 'agent');

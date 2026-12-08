@@ -4304,3 +4304,16 @@ test('kept transcript tail proofs read only appended bytes and reject revisions'
     } finally { fs.open = open; }
   } finally { await env.close(); }
 });
+test('gallery relay is synchronous, lead-only and never spooled', async () => {
+  const hub = await hubServer(200, { answer: { version_id: 'v1', error: 'refused by hub' } }); const env = await service(await temp(), { config: { hub_url: hub.url } });
+  try {
+    const lead = await start(env); await start(env, { role: 'worker', token: 'worker-token' }); await start(env, { role: 'designer', token: 'designer-token' });
+    const post = token => api(env, 'POST', '/v1/agent/gallery', { op: 'publish', result_id: 'r1' }, agentHeader(token));
+    assert.deepEqual(await post('alpha'), { status: 200, body: { version_id: 'v1', error: 'refused by hub' } });
+    const call = hub.calls.find(c => c.path === '/api/machine/gallery'); assert.deepEqual(JSON.parse(call.body), { session: lead.name, thread_id: 't', op: 'publish', result_id: 'r1' });
+    const count = hub.calls.length; for (const token of ['worker-token', 'designer-token']) assert.equal((await post(token)).status, 403); assert.equal(hub.calls.length, count);
+    hub.setStatus(422); assert.deepEqual(await post('alpha'), { status: 422, body: { version_id: 'v1', error: 'refused by hub' } }); hub.setStatus(500); assert.equal((await post('alpha')).status, 503); await hub.close(); assert.equal((await post('alpha')).status, 503);
+    async function files(dir) { const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []); return (await Promise.all(entries.map(entry => entry.isDirectory() ? files(path.join(dir, entry.name)) : [entry.name]))).flat(); }
+    assert.deepEqual(await files(path.join(env.state, 'spool')), []);
+  } finally { await env.close(); await hub.close().catch(() => {}); }
+});
