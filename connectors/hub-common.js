@@ -156,7 +156,13 @@ function matchTranscriptRecord(item, target) {
 }
 
 function renderTurn(turn, thread) {
-  const humanText = stripStyleTrailer(turn.human);
+  let humanText = stripStyleTrailer(turn.human);
+  if (humanText.startsWith('[wc:init]\n')) humanText = humanText.slice('[wc:init]\n'.length);
+  if (humanText.startsWith('[wc:context succession]')) {
+    let predecessor = 'previous lead';
+    try { predecessor = JSON.parse(humanText.slice('[wc:context succession]'.length).trim())?.predecessor?.name || predecessor; } catch { /* Keep the fallback label. */ }
+    return [{ type: 'context', text: `Lead took over from ${predecessor} (account change)`, context: 'succession', at: turn.at }, ...turn.replies];
+  }
   if (humanText.startsWith('[wc:role]') || humanText.startsWith('[wc:from ')) return [];
   if (humanText.startsWith('[wc:context switch]')) return turn.replies;
   if (humanText.startsWith('[wc:context stub]')) {
@@ -171,7 +177,7 @@ function renderTurn(turn, thread) {
   if (humanText.startsWith('[wc:context restart]')) {
     let text = 'Lead restarted';
     try {
-      const state = JSON.parse(humanText.replace(/^\[wc:context restart\] Thread state:\n/, ''));
+      const state = JSON.parse(humanText.replace(/^\[wc:context restart\](?: Thread state:)?\n/, ''));
       if (state?.assistant === true) text = 'Assistant restarted · starting fresh';
       else if (state?.project_lead === true) text = 'Project lead restarted · starting fresh';
       else if (state?.by === 'assistant') text = 'Lead restarted by your assistant';
