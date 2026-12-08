@@ -214,3 +214,17 @@ $ npm --prefix viewer run test:browser -- app-mockups.spec.js app-chat-stability
 
 Screenshots, posted beside the mockups: `/tmp/wc-r3-2-shots/gallery-desktop.png` and `/tmp/wc-r3-2-shots/gallery-phone.png`.
 
+### Remediation 4 (pre-push full run → verification attempt 5)
+
+Verification attempt 4 (`wc-790005cdb228-verifier-5`, claude-opus-5-5) passed at `74ebf5e59`. The
+full run on `a494f159a`, a PLAN.md-only descendant, failed viewer-node with 2 of 2239 tests; every
+other suite exited 0. Both failing tests pass at the comparison commit (`REMEDIATION-4.md`). Task R4-1
+(light, gpt-6-luna, `f3ebe2cd7`) updated them for intended behaviour:
+- `app-restart-routing.test.js` now expects the `[result-card <id>]` tag;
+- `app-project-tools-card.test.js` stubs the plan read on import with a 404.
+
+```
+$ npm --prefix viewer test -- test/app-restart-routing.test.js test/app-project-tools-card.test.js
+# tests 28 # pass 28 # fail 0
+```
+
