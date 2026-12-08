@@ -4,6 +4,8 @@ The succession engine was not implemented. I could not complete the durable trig
 
 `viewer/app/cards.js:413` clears an inherited child's quiet card when the active lead messages it; a candidate does not qualify. `viewer/test/app-lead-succession-routing.test.js:83` exercises both sides. This change does not implement succession itself.
 
+User-facing behavior added: when the active lead follows up with a child inherited from an earlier lead, the child's quiet needs card closes, just as it does when its original starter follows up. T7 owns the corresponding user-guide, index, and API documentation after the engine tasks merge, as confirmed by the sub-lead.
+
 ## Numbered tests
 
 | Brief numbers | Coverage |
