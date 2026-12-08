@@ -185,6 +185,17 @@ Agreed by Collin. The header shortcut is conditional on the presence of a publis
 | Mechanics | Minor | The successful-import warning is lost on redirect and Retry. | Upheld, minor. `viewer/pages/new.js:1012–1018` navigates on success and `viewer/pages/thread.js:1009–1014` polls after Retry. | Persist the warning on the imported thread and show it after either path. |
 | Mechanics | Minor | A divergent tip may not be visible when the operation reads the agreement. | Upheld, minor. Import sets the branch to the claim before continuing (`viewer/app/handoff-ops.js:101–103`). | Set the alternate tip after branch setup and before plan recovery in the fixture. |
 
+### Round 7 — 2026-12-07
+
+**Lanes:** intent and mechanics, requested from different providers.
+
+**Input:** `c98bf423b`. **State:** reserved.
+
+**Changed since Round 6:** Eligibility by recorded agreement instead of export stage, matching existing ordered sets and grouped files, a persistent recovery warning, and focused fixtures.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
