@@ -275,6 +275,18 @@ test('R12 regular chat never starts or continues a workflow, regardless of assoc
   assert.deepEqual((await f.records()).legacy.workflow.cards, ['done-1']);
 }));
 
+test('R12 workflow entry and linked cards require affirmative consent provenance', () => run([
+  record('first', { kind: 'first' }),
+  record('ordinary', { kind: 'card', card_id: 'ordinary-card' }),
+  record('legacy-card', { kind: 'card', card_id: 'ordinary-card', workflow: { action: 'fix', start: { cards: 0, prs: [], slug: null } } }),
+], async (f) => {
+  for (const id of ['first', 'ordinary', 'legacy-card']) {
+    await assert.rejects(f.post({ kind: 'disposition', id, outcome: 'working', action: 'fix' }), /no affirmative consent/);
+  }
+  const thread = await f.read();
+  assert.throws(() => consent.prepareWorkflowCard(thread, thread.sessions[1], { kind: 'done', ...decision('legacy-card') }), /exact card decision/);
+}));
+
 test('legacy chat consent cannot revive workflow after recovery', () => run([
   record('r1', { consent: { card: 'old-card', action: 'fix', via: 'chat' }, awaiting_recovery: true }),
 ], async (f) => {

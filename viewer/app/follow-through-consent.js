@@ -147,7 +147,7 @@ function prepareWorkflowCard(thread, session, card) {
   const workflow = record.workflow;
   if (!workflow || !EVIDENCE[workflow.action].includes(card.kind)) throw appError(422, `post outcome working with the action a ${card.kind} card carries out before naming this decision`);
   const consent = consentOf(thread, record);
-  if (record.card_id && entryFor(thread, record.card_id) && (!consent || consent.action !== workflow.action)) throw appError(422, 'the exact card decision does not authorize this action');
+  if (!consent || consent.action !== workflow.action) throw appError(422, 'the exact card decision does not authorize this action');
   const existing = found(thread, workflow);
   // A follow-up is created once. A plan takes several cards and a fix may need a newer Done.
   if (workflow.action === 'follow-up' && existing.length) throw appError(409, `already done since this decision (card ${existing[0].id}); record outcome done instead of repeating it`);
@@ -161,7 +161,7 @@ async function startWorkflow(hub, thread, session, record, action, proof) {
   // A request that was put to the user is only authorized through the decision's own input.
   if (record.offers) throw appError(422, 'this request asked the user first; act under the input that carries their decision');
   const consent = consentOf(thread, record);
-  if (record.card_id && entryFor(thread, record.card_id) && !consent) throw appError(409, 'that card answer does not belong to this input');
+  if (!consent) throw appError(409, 'that card answer does not belong to this input or has no affirmative consent');
   if (consent && consent.action !== action) {
     throw appError(422, consent.action === null
       ? 'classify the card answer first: set consent to the action it clearly accepts, or none'
