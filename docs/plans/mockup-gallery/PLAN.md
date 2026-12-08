@@ -144,6 +144,8 @@ Agreed by Collin. The header shortcut is conditional on the presence of a publis
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | Major | Approved older imports can open with no gallery despite having the agreed files. | Upheld, major. An approved import can resume without another revision (`viewer/app/handoff.js:172–176`, `viewer/app/handoff-ops.js:157–164`). | Recover an explicitly agreed set from the imported commit, without treating an arbitrary HTML file as a publication. |
+| Intent | Minor | A recovered file can appear twice after return when its original and rebuilt card IDs differ. | Upheld, minor. Distinct IDs are valid link targets, but current Files browsing already deduplicates by file (`viewer/pages/thread.js:1280–1286`). | Retain both IDs for lookup and omit the duplicate earlier browsing entry. |
 
 ## Prior Work
 
