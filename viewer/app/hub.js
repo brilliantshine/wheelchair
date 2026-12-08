@@ -559,7 +559,13 @@ class Hub {
   importHandoff(bytes, machine, project) { return require('./handoff-import.js').importHandoff(this, bytes, machine, project); }
   async exportThread(id) {
     const result = await handoff.exportThread(this, id);
-    await require('./succession.js').reconcileGated(this, id);
+    const succession = require('./succession.js');
+    const thread = await this.threadSnapshot(id);
+    if (succession.needsGatedReconcile(this, thread)) {
+      const retirement = succession.reconcileGated(this, id);
+      // A package member's export must return even while its coordinator is locked.
+      if (!thread.package_of) await retirement;
+    }
     return result;
   }
   async handoffBanner(id) {
