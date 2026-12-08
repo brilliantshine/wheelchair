@@ -53,7 +53,7 @@ function parseAgreed(markdown, slug) {
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(slug || '')) return fail('The plan slug is invalid.');
   const mockups = section(markdown, 'Mockups');
   const decisions = section(markdown, 'Decision Log');
-  const agreement = line => /\b(?:agreed|approved)\b/i.test(line) && !/\b(?:not|isn't|isnt|never|pending)\s+(?:been\s+)?(?:agreed|approved|approval)\b/i.test(line);
+  const agreement = line => /\b(?:agreed|approved)\b/i.test(line) && !/\b(?:not|isn't|isnt|never|pending|no\s+longer)\s+(?:(?:been|yet)\s+)?(?:agreed|approved|approval)\b/i.test(line);
   const agreedHere = mockups.split('\n').some(agreement);
   const decisionLines = decisions.split('\n').filter(agreement);
   if (!agreedHere && !decisionLines.length) return { none: true };
@@ -124,7 +124,9 @@ function parseAgreed(markdown, slug) {
     for (const line of decisionLines) {
       const tokens = line.match(/(?:docs\/plans\/[A-Za-z0-9_-]+\/|(?:graphs|artifacts)\/)[A-Za-z0-9_.,{}\/-]+|mockup-[A-Za-z0-9_.,{}-]+/g) || [];
       for (const raw of tokens) {
-        const token = raw.replace(/[.,]+$/, '');
+        let end = raw.length;
+        while (end && (raw[end - 1] === '.' || raw[end - 1] === ',')) end--;
+        const token = raw.slice(0, end);
         const expanded = expand(token);
         if (!expanded) return fail('The agreement has an invalid or oversized expansion.');
         for (const value of expanded) {

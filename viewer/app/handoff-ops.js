@@ -13,7 +13,7 @@ async function revokes(hub) {
 function revokeLock(hub, fn) { return hub.state.queued(revokePath(hub), fn); }
 async function writeRevokes(hub, entries) { await atomicWrite(revokePath(hub), `${JSON.stringify(entries, null, 2)}\n`); }
 function operation(kind, parent, file) {
-  return { kind, gallery: file?.gallery || null, repository: file?.repository || null, carried: file ? { stage: file.stage, exported_at: file.exported_at, history: file.history, pr_url: file.pr_url || null, verification: file.thread?.verification || null } : null, package_fields: file?.version === 4 ? { package: file.package || null, package_of: file.package_of || null } : null, parent, claim_sha: null, last_error: null, claim_landed: false, applied: false, started_at: new Date().toISOString() };
+  return { kind, export_slug: file?.thread?.slug || null, gallery: file?.gallery || null, repository: file?.repository || null, carried: file ? { stage: file.stage, exported_at: file.exported_at, history: file.history, pr_url: file.pr_url || null, verification: file.thread?.verification || null } : null, package_fields: file?.version === 4 ? { package: file.package || null, package_of: file.package_of || null } : null, parent, claim_sha: null, last_error: null, claim_landed: false, applied: false, started_at: new Date().toISOString() };
 }
 function request(hub, thread, action, fields = {}) {
   return hub.client.handoff(thread.machine, { action, thread_id: thread.id, project: thread.project, ...fields });
@@ -73,6 +73,26 @@ async function claim(hub, thread, reimport, prechecked = false) {
   throw new Error(`Couldn't update the branch on GitHub: ${result.error || 'unknown error'}`);
 }
 
+async function recoverLegacy(hub, thread, op) {
+  if (op.gallery || !op.export_slug || !thread.slug || !['create', 'advance'].includes(op.kind)) return;
+  const { parseAgreed, normalizeSet } = require('./agreed-mockups.js');
+  const read = async commit => parseAgreed((await require('./remote-plan.js').call(hub, thread, 'read', {slug:thread.slug, file:'PLAN.md', commit})).content, thread.slug);
+  let incoming;
+  try { incoming = await read(op.claim_sha); }
+  catch (error) { if (error.status === 404) return; throw error; }
+  const warn = () => { thread.gallery ||= {versions:[], current:null, publications:{}, recoveries:{}, warning:null}; thread.gallery.warning = 'Some earlier mockups could not be restored from the plan.'; };
+  if (incoming.none) return;
+  if (incoming.ambiguous) { warn(); return; }
+  let makeCurrent = op.kind === 'create' || !thread.gallery?.current;
+  if (!makeCurrent && op.pre_advance_sha) {
+    try {
+      const previous = await read(op.pre_advance_sha);
+      if (previous.none || (previous.set && JSON.stringify(normalizeSet(previous.set)) !== JSON.stringify(normalizeSet(incoming.set)))) makeCurrent = true;
+    } catch { /* An inconclusive baseline preserves the current selection. */ }
+  }
+  try { await require('./gallery.js').recoverAt(hub, thread, incoming.set, {commit:op.claim_sha, makeCurrent}); }
+  catch (error) { if (error.status === 400 || error.status === 404 || error.status === 422) warn(); else throw error; }
+}
 async function runLocked(hub, thread, reimport = false, prechecked = false) {
   const op = thread.handoff_op;
   if (!op) throw appError(409, 'No unfinished import or undo');
@@ -131,6 +151,7 @@ async function runLocked(hub, thread, reimport = false, prechecked = false) {
         if (op.kind === 'create') gallery.install(thread, op.gallery);
         else if (op.kind === 'advance') gallery.mergeIncoming(thread, op.gallery);
       }
+      await recoverLegacy(hub, thread, op);
       if (op.kind === 'create' || op.kind === 'advance') {
         const anchor = require('./gallery.js').view(thread)?.anchor;
         const card = (thread.cards || []).find(c => c.id === anchor);
@@ -181,6 +202,7 @@ async function advanceLocked(hub, thread, file, { lessons, targetProject } = {})
   await firstPreclaim(hub, thread, file.head);
   if (lessons) await require('./settings.js').mergeIncoming(hub, lessons, { source: 'handoff', targetProject });
   thread.handoff_op = operation('advance', file.head, file);
+  thread.handoff_op.pre_advance_sha = thread.checkout_sha || null;
   await hub.save(thread);
   return runLocked(hub, thread, false, true);
 }

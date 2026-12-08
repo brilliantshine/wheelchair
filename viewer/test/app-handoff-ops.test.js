@@ -40,7 +40,7 @@ test('operation applies carried state after reopening, and restarts after comple
   const fs = require('node:fs/promises');
   const path = require('node:path');
   const dir = await makeTemp('handoff-ops-');
-  const hub = new Hub({ stateDir: dir }); await hub.state.init();
+  const hub = new Hub({ stateDir: dir }); await hub.state.init(); hub.client.call = require('./helpers/handoff-plan.js').call();
   const file = { thread: { id, title: 'Title', slug: 'plan', verification: 'full' }, head: parent, stage: 'approved', exported_at: 'date', history: [] };
   const calls = [];
   hub.client.handoff = async (_, input) => {
@@ -62,7 +62,7 @@ test('operation applies carried state after reopening, and restarts after comple
 test('failed reopen preserves operation and retry uses the original imported cutoff', async () => {
   const { makeTemp } = require('../../test-support/run-dir.js');
   const { Hub } = require('../app/hub.js');
-  const hub = new Hub({ stateDir: await makeTemp('handoff-retry-') }); await hub.state.init();
+  const hub = new Hub({ stateDir: await makeTemp('handoff-retry-') }); await hub.state.init(); hub.client.call = require('./helpers/handoff-plan.js').call();
   const file = { thread: { verification: 'quick' }, stage: 'approved', exported_at: 'date', history: [{ text: 'old' }] };
   const op = ops.operation('advance', parent, file);
   const thread = { id, machine: 'hub', project: '/repo', slug: 'plan', verification: 'skip', handoff_op: op, sessions: [], cards: [{ id: 'a' }], pinned: { question: {} }, handed_off: { head: parent }, archived: true };
@@ -83,7 +83,7 @@ test('failed reopen preserves operation and retry uses the original imported cut
 test('cancelled claim is retained after revoke and dismissed only after failure', async () => {
   const { makeTemp } = require('../../test-support/run-dir.js');
   const { Hub } = require('../app/hub.js');
-  const hub = new Hub({ stateDir: await makeTemp('handoff-revoke-') }); await hub.state.init();
+  const hub = new Hub({ stateDir: await makeTemp('handoff-revoke-') }); await hub.state.init(); hub.client.call = require('./helpers/handoff-plan.js').call();
   const op = ops.operation('undo', parent, null); op.claim_sha = sha;
   await hub.save({ id, machine: 'hub', project: '/repo', sessions: [], handoff_op: op });
   await ops.cancel(hub, id);
@@ -99,7 +99,7 @@ test('each kind retries failed steps without creating a second claim', async () 
   const { makeTemp } = require('../../test-support/run-dir.js');
   const { Hub } = require('../app/hub.js');
   for (const kind of ['create', 'advance', 'undo']) for (const failure of ['claim-push', 'running', 'set-branch', 'reopen']) {
-    const hub = new Hub({ stateDir: await makeTemp('handoff-matrix-') }); await hub.state.init();
+    const hub = new Hub({ stateDir: await makeTemp('handoff-matrix-') }); await hub.state.init(); hub.client.call = require('./helpers/handoff-plan.js').call();
     const op = ops.operation(kind, parent, kind === 'undo' ? null : { stage: 'approved', exported_at: 'date', history: [] });
     await hub.save({ id, machine: 'hub', project: '/repo', slug: 'plan', sessions: [], cards: [], pinned: {}, archived: true, archived_at: '2026-01-01T00:00:00Z', handoff_op: op });
     let failed = false, commits = 0, starts = 0;
@@ -120,7 +120,7 @@ test('each kind retries failed steps without creating a second claim', async () 
 test('own cancelled claim schedules a revoke after releasing the thread lock', async () => {
   const { makeTemp } = require('../../test-support/run-dir.js');
   const { Hub } = require('../app/hub.js');
-  const hub = new Hub({ stateDir: await makeTemp('handoff-own-') }); await hub.state.init();
+  const hub = new Hub({ stateDir: await makeTemp('handoff-own-') }); await hub.state.init(); hub.client.call = require('./helpers/handoff-plan.js').call();
   const cancelled = 'c'.repeat(40), op = ops.operation('undo', parent, null);
   await hub.save({ id, machine: 'hub', project: '/repo', slug: 'plan', sessions: [], handoff_op: op });
   await ops.writeRevokes(hub, [{ thread_id: id, machine: 'hub', project: '/repo', branch: `wc/${id}`, parent, sha: cancelled, until: new Date(Date.now() + 100000).toISOString() }]);
@@ -137,7 +137,7 @@ test('own cancelled claim schedules a revoke after releasing the thread lock', a
 test('revocation writes for different threads are serialized and an operation wins', async () => {
   const { makeTemp } = require('../../test-support/run-dir.js');
   const { Hub } = require('../app/hub.js');
-  const hub = new Hub({ stateDir: await makeTemp('handoff-lock-') }); await hub.state.init();
+  const hub = new Hub({ stateDir: await makeTemp('handoff-lock-') }); await hub.state.init(); hub.client.call = require('./helpers/handoff-plan.js').call();
   const other = 'abcdef123457';
   for (const threadId of [id, other]) { const op = ops.operation('undo', parent, null); op.claim_sha = sha; await hub.save({ id: threadId, machine: 'hub', project: '/repo', sessions: [], handoff_op: op }); }
   await Promise.all([ops.cancel(hub, id), ops.cancel(hub, other)]);
@@ -150,7 +150,7 @@ test('revocation writes for different threads are serialized and an operation wi
 test('stop accepts an unknown managed session and refuses surviving tmux sessions', async () => {
   const { makeTemp } = require('../../test-support/run-dir.js');
   const { Hub } = require('../app/hub.js');
-  const hub = new Hub({ stateDir: await makeTemp('handoff-stop-') }); await hub.state.init();
+  const hub = new Hub({ stateDir: await makeTemp('handoff-stop-') }); await hub.state.init(); hub.client.call = require('./helpers/handoff-plan.js').call();
   const op = ops.operation('undo', parent, null); op.claim_sha = sha; op.claim_landed = true;
   await hub.save({ id, machine: 'hub', project: '/repo', slug: 'plan', sessions: [{ name: `wc-${id}-lead`, live: true, status: 'running' }], cards: [], pinned: {}, handoff_op: op });
   hub.call = async () => { const e = new Error('unknown managed session'); e.status = 404; throw e; };
@@ -186,7 +186,7 @@ test('undo and cancel routes enforce saved operation and frozen archive', async 
 
 test('lost push response saves the claim and retries without another commit', async () => {
   const { makeTemp } = require('../../test-support/run-dir.js'); const { Hub } = require('../app/hub.js');
-  const hub = new Hub({ stateDir: await makeTemp('handoff-lost-') }); await hub.state.init();
+  const hub = new Hub({ stateDir: await makeTemp('handoff-lost-') }); await hub.state.init(); hub.client.call = require('./helpers/handoff-plan.js').call();
   await hub.save({ id, machine: 'hub', project: '/repo', slug: 'plan', sessions: [], cards: [], pinned: {}, handoff_op: ops.operation('undo', parent, null) });
   let pushes = 0, commits = 0;
   hub.client.handoff = async (_, input) => {
@@ -202,7 +202,7 @@ test('lost push response saves the claim and retries without another commit', as
 test('moved claim abandons each kind and uses re-import wording', async () => {
   const { makeTemp } = require('../../test-support/run-dir.js'); const { Hub } = require('../app/hub.js');
   for (const kind of ['create', 'advance', 'undo']) {
-    const hub = new Hub({ stateDir: await makeTemp('handoff-abandon-') }); await hub.state.init();
+    const hub = new Hub({ stateDir: await makeTemp('handoff-abandon-') }); await hub.state.init(); hub.client.call = require('./helpers/handoff-plan.js').call();
     await hub.save({ id, machine: 'hub', project: '/repo', slug: 'plan', sessions: [], cards: [], pinned: {}, handoff_op: ops.operation(kind, parent, null), handed_off: { head: parent } });
     hub.client.handoff = async (_, input) => ({ inspect: { worktree_exists: false }, known: { checked_out: [] }, 'claim-commit': { sha }, 'claim-push': { result: 'moved', remote_tip: 'c'.repeat(40), picked_up_at: '2026-01-01' } })[input.action];
     await assert.rejects(ops.runOperation(hub, id, { reimport: true }), kind === 'undo' ? /picked up elsewhere on 2026-01-01/ : /import that file again/);
@@ -213,7 +213,7 @@ test('moved claim abandons each kind and uses re-import wording', async () => {
 
 test('checkout failure is saved and reopen is called on open threads', async () => {
   const { makeTemp } = require('../../test-support/run-dir.js'); const { Hub } = require('../app/hub.js');
-  const hub = new Hub({ stateDir: await makeTemp('handoff-checkout-') }); await hub.state.init();
+  const hub = new Hub({ stateDir: await makeTemp('handoff-checkout-') }); await hub.state.init(); hub.client.call = require('./helpers/handoff-plan.js').call();
   const op = ops.operation('undo', parent, null); op.claim_sha = sha; op.claim_landed = true;
   await hub.save({ id, machine: 'hub', project: '/repo', worktree: '/work', slug: 'plan', sessions: [], cards: [], pinned: {}, archived: false, handoff_op: op });
   let fails = true, reopened = 0;
@@ -228,7 +228,7 @@ test('checkout failure is saved and reopen is called on open threads', async () 
 
 test('revoke expiry, machine exceptions, repeated revocation, and dismissal', async () => {
   const { makeTemp } = require('../../test-support/run-dir.js'); const { Hub } = require('../app/hub.js');
-  const hub = new Hub({ stateDir: await makeTemp('handoff-expiry-') }); await hub.state.init();
+  const hub = new Hub({ stateDir: await makeTemp('handoff-expiry-') }); await hub.state.init(); hub.client.call = require('./helpers/handoff-plan.js').call();
   const entry = { thread_id: id, project: '/repo', machine: 'hub', repository: 'github.com/o/r', branch: `wc/${id}`, parent, sha, until: new Date(Date.now() + 100000).toISOString() };
   await ops.writeRevokes(hub, [entry]); let calls = 0;
   hub.client.handoff = async () => { calls++; return { result: 'revoked' }; };
@@ -248,7 +248,7 @@ test('faults at every operation step converge to the uninterrupted record', asyn
   const initialRunId = '11111111-1111-4111-8111-111111111111';
   const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   async function run(kind, failure) {
-    const hub = new Hub({ stateDir: await makeTemp('handoff-converge-') }); await hub.state.init();
+    const hub = new Hub({ stateDir: await makeTemp('handoff-converge-') }); await hub.state.init(); hub.client.call = require('./helpers/handoff-plan.js').call();
     const op = ops.operation(kind, parent, kind === 'undo' ? null : { stage: 'approved', exported_at: 'date', history: [], repository: 'github.com/o/r' }); op.started_at = '2026-01-01T00:00:00.000Z';
     await hub.save({ id, local_run_id: initialRunId, private_secret_notice_keys: ['stale-key'], machine: 'hub', project: '/repo', slug: 'plan', sessions: [], cards: [], pinned: {}, archived: true, archived_at: '2026-01-01T00:00:00Z', handoff_op: op });
     let failed = false, commits = 0, starts = 0, calls = 0;
@@ -326,7 +326,7 @@ test('first preclaim refusals do not save operations; retry retains its error', 
   const { makeTemp } = require('../../test-support/run-dir.js');
   const { Hub } = require('../app/hub.js');
   const handoff = require('../app/handoff.js');
-  const hub = new Hub({ stateDir: await makeTemp('handoff-first-check-') }); await hub.state.init();
+  const hub = new Hub({ stateDir: await makeTemp('handoff-first-check-') }); await hub.state.init(); hub.client.call = require('./helpers/handoff-plan.js').call();
   hub.client.handoff = async (_, input) => input.action === 'inspect' ? { worktree_exists: true, relation: 'ahead', repository: 'github.com/o/r' } : input.action === 'status' ? { branch: `wc/${id}`, dirty: true } : { checked_out: ['/other'] };
   const file = { thread: { id, title: 'Title', slug: 'plan' }, head: parent, stage: 'approved', repository: 'github.com/o/r', history: [] };
   await assert.rejects(hub.withThread(id, () => ops.createLocked(hub, { file, machine: 'hub', project: '/repo' })), { status: 409 });
@@ -345,7 +345,7 @@ test('first preclaim refusals do not save operations; retry retains its error', 
 test('first Undo saves inspect repository before its claim', async () => {
   const { makeTemp } = require('../../test-support/run-dir.js');
   const { Hub } = require('../app/hub.js');
-  const hub = new Hub({ stateDir: await makeTemp('handoff-undo-repo-') }); await hub.state.init();
+  const hub = new Hub({ stateDir: await makeTemp('handoff-undo-repo-') }); await hub.state.init(); hub.client.call = require('./helpers/handoff-plan.js').call();
   await hub.save({ id, machine: 'hub', project: '/repo', slug: 'plan', sessions: [], cards: [], pinned: {}, handed_off: { head: parent } });
   hub.client.handoff = async (_, input) => ({ inspect: { worktree_exists: false, repository: 'github.com/o/r' }, known: { checked_out: [] }, 'claim-commit': { result: 'failed', error: 'offline' } })[input.action];
   await assert.rejects(ops.undo(hub, id), /offline/);
@@ -356,7 +356,7 @@ test('first Undo saves inspect repository before its claim', async () => {
 test('cancelled advance keeps existing verification', async () => {
   const { makeTemp } = require('../../test-support/run-dir.js');
   const { Hub } = require('../app/hub.js');
-  const hub = new Hub({ stateDir: await makeTemp('handoff-cancel-verification-') }); await hub.state.init();
+  const hub = new Hub({ stateDir: await makeTemp('handoff-cancel-verification-') }); await hub.state.init(); hub.client.call = require('./helpers/handoff-plan.js').call();
   const op = ops.operation('advance', parent, { thread: { verification: 'skip' }, stage: 'approved', history: [] });
   await hub.save({ id, machine: 'hub', project: '/repo', verification: 'full', handoff_op: op });
   await ops.cancel(hub, id);
@@ -369,7 +369,7 @@ test('create rollback and cancel invoke State.deleteThread and remove relocated 
   const { makeTemp } = require('../../test-support/run-dir.js');
   const { Hub } = require('../app/hub.js');
   const hub = new Hub({ stateDir: await makeTemp('handoff-create-cleanup-') });
-  await hub.state.init();
+  await hub.state.init(); hub.client.call = require('./helpers/handoff-plan.js').call();
 
   const op = ops.operation('create', parent, { stage: 'approved', exported_at: 'date', history: [] });
   await hub.save({
@@ -435,7 +435,7 @@ test('gallery advance with current clears warning', () => {
 });
 test('fresh and advance operations rebase gallery anchor and preserve legacy gallery', async () => {
   const {makeTemp} = require('../../test-support/run-dir.js'); const {Hub} = require('../app/hub.js');
-  const hub = new Hub({stateDir:await makeTemp('gallery-handoff-')}); await hub.state.init(); const data = galleryData();
+  const hub = new Hub({stateDir:await makeTemp('gallery-handoff-')}); await hub.state.init(); hub.client.call = require('./helpers/handoff-plan.js').call(); const data = galleryData();
   hub.client.handoff = async (_, input) => ({inspect:{worktree_exists:false},known:{checked_out:[]},'claim-commit':{sha},'claim-push':{result:'landed'},running:{names:[]},'set-branch':{result:'ok'},reopen:{ok:true}})[input.action];
   const file = {thread:{id,title:'Title',slug:'plan'},head:parent,stage:'approved',exported_at:data.members[0].at,history:[],gallery:incoming(data)};
   await ops.createLocked(hub,{file,machine:'hub',project:'/repo'}); let thread = await hub.thread(id);
@@ -447,7 +447,7 @@ test('fresh and advance operations rebase gallery anchor and preserve legacy gal
 });
 test('gallery advance retry after saved merge keeps member and version counts', async () => {
   const {makeTemp} = require('../../test-support/run-dir.js'); const {Hub} = require('../app/hub.js');
-  const hub = new Hub({stateDir:await makeTemp('gallery-retry-')}); await hub.state.init(); const data = galleryData();
+  const hub = new Hub({stateDir:await makeTemp('gallery-retry-')}); await hub.state.init(); hub.client.call = require('./helpers/handoff-plan.js').call(); const data = galleryData();
   const file = {thread:{id,title:'Title',slug:'plan'},head:parent,stage:'approved',exported_at:data.members[0].at,history:[],gallery:incoming(data)};
   hub.client.handoff = async (_, input) => ({inspect:{worktree_exists:false},known:{checked_out:[]},'claim-commit':{sha},'claim-push':{result:'landed'},running:{names:[]},'set-branch':{result:'ok'},reopen:{ok:true}})[input.action];
   const thread = {id,machine:'hub',project:'/repo',slug:'plan',sessions:[],cards:[],pinned:{}}; await hub.save(thread);
@@ -461,7 +461,7 @@ test('gallery advance retry after saved merge keeps member and version counts', 
 test('fresh import and advance project the restored gallery at the boundary', async () => {
   const {makeTemp} = require('../../test-support/run-dir.js'); const {Hub} = require('../app/hub.js');
   const {projectChat, normalizeQuery} = require('../app/compact.js');
-  const hub = new Hub({stateDir:await makeTemp('gallery-projection-')}); await hub.state.init(); const data = galleryData();
+  const hub = new Hub({stateDir:await makeTemp('gallery-projection-')}); await hub.state.init(); hub.client.call = require('./helpers/handoff-plan.js').call(); const data = galleryData();
   hub.client.handoff = async (_, input) => ({inspect:{worktree_exists:false},known:{checked_out:[]},'claim-commit':{sha},'claim-push':{result:'landed'},running:{names:[]},'set-branch':{result:'ok'},reopen:{ok:true}})[input.action];
   const file = {thread:{id,title:'Title',slug:'plan'},head:parent,stage:'approved',exported_at:data.members[0].at,history:[],gallery:incoming(data)};
   await ops.createLocked(hub,{file,machine:'hub',project:'/repo'});

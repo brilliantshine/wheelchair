@@ -61,6 +61,7 @@ async function operationFixture(overrides = {}) {
   const { makeTemp } = require('../../test-support/run-dir.js');
   const hub = new Hub({ stateDir: await makeTemp('handoff-import-') });
   await hub.state.init();
+  hub.client.call = require('./helpers/handoff-plan.js').call();
   hub.state.machine = async () => ({});
   hub.call = async () => ({ checked: { ok: true, path: '/project' } });
   const calls = [], sha = 'b'.repeat(40);
