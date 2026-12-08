@@ -1093,10 +1093,15 @@ Never post `verify/clean` in `skip` mode: leave progress at `build` until `done`
    window ends; a window ending here gets the `needs` card in 8. At another commit, fetch
    `wc.js git fetch origin pull/<number>/head` and run `git merge-base --is-ancestor
    <pushed commit> <merged head>`. Exit 0 means the work landed: run step 10 for `full`, then post `done` with the
-   merged head, retrying as above. Exit 1 means the fix missed the merge: post a `stub`
-   with `depends_on_parent: true`, the fix's own commits (not merge commits), and a summary
-   saying it missed the merged PR, unless a stub already lists those commits. No `done`;
-   the stub ends the wait. If a prior accepted `done` exists, retract the newer `progress`
+   merged head, retrying as above. Exit 1 means the fix missed the merge. Preserve its
+   commits. If ordinary chat started the fix, offer **Open a follow-up** on a consent
+   card for the missed work, because this changes the action from fixing in place to
+   creating a thread. Wait for its exact affirmative choice and accepted `working`
+   disposition, then link that decision to the `stub`. An independently approved build
+   or package handoff uses the approval for its own workflow. In either case, use
+   `depends_on_parent: true`, the fix's own commits (excluding merge commits), and a
+   summary explaining the missed merge. Reuse a stub that already carries those commits.
+   The accepted stub ends the wait. If a prior accepted `done` exists, retract the newer `progress`
    card; on a pre-done planned build, keep it. A failed fetch or any other exit → the `needs` card in 8 saying
    the merge could not be matched to the work, never a stub for a lookup failure.
 5. **Closed:** say so in a reply. If a prior accepted `done` exists and no new `done`
@@ -1253,7 +1258,7 @@ Terms for "Other leads on this machine". The plan's Decision Log and Open Questi
 - **Card window:** a small fix before its edits, and a feature while PLAN.md's `status:` is `planning`.
 - **Before PLAN.md:** a feature asks and records nothing about overlaps before PLAN.md exists, whatever it learns (a peer's message or question, your user's words); its first look is right after PLAN.md is created. This comes before the card-window and late rules.
 - **New overlap:** one whose thread id is not the `about_thread` of any overlap card in this thread, not in a waiting `Overlap with` Open Question (a rediscovery reuses that entry, and new information from any source updates it), and not settled by an overlap Decision. An overlap already asked is not asked again: news about it gets a one-line mention, and your user's latest instruction in chat wins. An overlap Decision that records your user's answer (from a card or chat; not a cancel, not a `defaulted` moot one) names the shared work it was about and whether that thread was doing it then; older ones naming none are not checked. At every look, and on news from a peer lead, check each thread whose latest overlap Decision is such an answer, whether or not it still counts as an overlap, and re-ask only if that has since changed in a way that undoes the answer: the answer left the shared work to that thread and it has stopped doing it, or the answer kept the shared work in this plan and that thread has taken it on. Other news gets a one-line mention. Inside the card window a re-ask re-opens an `Overlap with` Open Question and posts a new overlap card with the same `about_thread`, waiting its turn; its answer is a new overlap Decision with its own Done marker, and the latest Decision wins. Outside the window it is a late-overlap line. Never re-ask while an overlap card for that thread is open, and never on a small fix.
-- **Late overlap:** a new overlap learned after the card window closed (status `ready-for-review` or later, or once a small fix's edits are made). It never gets a card: say in one line of your next visible reply (a turn started by a `[wc:from ...]` message is hidden) which thread overlaps, what it is doing, and that a follow-up thread can be started; if they ask for one, post a `stub` (`depends_on_parent` by the Stubs rule). If they ask in chat to change this thread's plan or work, handle it like any other change they ask for at that step. Repeating the line after a restart is harmless.
+- **Late overlap:** a new overlap learned after the card window closed (status `ready-for-review` or later, or once a small fix's edits are made). Say in one line of your next visible reply (a turn started by a `[wc:from ...]` message is hidden) which thread overlaps, what it is doing, and that a follow-up can be started. If ordinary chat asks for one, offer **Open a follow-up** and wait for its exact affirmative consent and accepted `working` before posting a decision-linked `stub` (`depends_on_parent` by the Stubs rule). This asks about creating a thread. The window for overlap decision cards has closed. If they ask in chat to change this thread's plan or work, handle it like any other change they ask for at that step. Repeating the line after a restart is harmless.
 - **Actionable answer** of an overlap card, in this order: `answered_value` when `answered_action` is `picked` or `answered`; else `resolved_note` when you resolved it from a chat answer. A card with `retracted_at` has no answer. Resolve a chat answer on the card as soon as it arrives; if that is refused because the card was already answered, the stored card answer wins.
 - **Settling an answer:** an answer that clearly picks one option, cancels the question (see "Cancelled or moot question"), or (for a feature) states a concrete change of its own, is acted on. Anything else (an objection, a condition, a vague answer) gets a follow-up overlap card for the same thread, with no Done marker until it is settled; the original card counts as handled once a later overlap card with the same `about_thread` exists.
 - **Overlap Decision:** a Decision Log entry whose text starts `Overlap with <thread id>:`. Every Decision that settles an overlap (an answer, including a clear chat answer to a waiting question; a cancel; a moot) is written this way, and only these settle that thread. The latest one for a thread is its settlement.
@@ -1387,9 +1392,11 @@ change in the next round's "Changed since" (or, at the eight-round cap, enter th
 without starting a ninth round). If Start building was already accepted when the
 user asks for a change, it is a change after Start building.
 
-After Start building is accepted, including after done, post a `stub` at once for a design
-change. Set `depends_on_parent: true`; its summary quotes the user's words verbatim, names
-the current mockup paths on the parent branch, and describes in one line any screenshot
+After Start building is accepted, including after done, offer **Open a follow-up** for a
+design change requested in ordinary chat. Wait for its exact affirmative consent and
+accepted `working`, then post the `stub` with the matching decision. Set
+`depends_on_parent: true`. In the summary, quote the user's words verbatim, name the
+current mockup paths on the parent branch, and describe in one line any screenshot
 that prompted the request. Describe each attachment in one line and say it may be gone once
 the parent is archived, so the stub's lead asks for it again if needed. The stub's lead
 plans from step 1 with its own mockups. Nothing in this thread changes: the build finishes

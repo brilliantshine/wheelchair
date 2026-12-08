@@ -199,7 +199,9 @@ The app accepts the card only when GitHub says this thread's pull request, at `h
 For multi-repo `done`, the receipt is `{"id":"<id>","kind":"done","head":"<40-hex>"}`: its composite head binds the ordered repository, URL and head entries. Use that receipt head for `check`.
 
 A "Start a thread about it" press comes back as
-`[card <id>] start thread about: <left_as_is text>`; you answer it with a `stub` card.
+`[card <id>] start thread about: <row text>`. The accepted press authorizes one `stub`
+for that item in `can_do` or `left_as_is`. Name the exact item in the title or summary
+so the app can match the stub to that press.
 
 ### `check`
 
@@ -313,6 +315,7 @@ For a follow-up requested in ordinary chat after a thread's completion, wait for
 affirmative outcome on the exact consent card. Post a matching accepted `working`
 disposition and attach its `decision` before creating a stub or using `adds_to`. Existing
 workflow-owned Deferred and package stubs follow their own recorded workflow.
+For **Start a thread about it**, use the exact Done row the user pressed.
 
 Without `adds_to`, the app adds a stub thread to the list (same project and machine) and shows the card
 in this thread with a "Go to it" button. No session starts until the user opens it.
@@ -535,6 +538,9 @@ A `working` disposition with an `action` requires the exact notification the app
 from an affirmative consent-card choice. Post a consent card before starting a fix, plan
 or follow-up from regular chat, including a separate direct request. The hub checks the
 same approval when accepting a card that carries out the decision.
+To close regular chat after a read-only check, cite the check or record an
+`answered` outcome with the public reply. A plan approval card is evidence only
+for the matching workflow decision.
 
 Refusals: `delivery is not confirmed yet` (409; send the record's `proof`, and keep the
 request); a stale lead (409); an already settled record (409); an `action` the user's

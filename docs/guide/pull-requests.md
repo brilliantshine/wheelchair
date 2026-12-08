@@ -49,7 +49,9 @@ While the pull request is open, it can offer an in-place fix on the same branch.
 parallel work is needed or the pull request has merged, it offers **Open a follow-up**.
 Approve on that card to create a stub, a saved starting point for another thread. If
 the pull request was closed without merging, the lead can offer an independent follow-up.
+If an in-place fix misses the merge, the lead saves the fix's commits and offers
+**Open a follow-up** to carry them to a new thread.
 With several repositories, the lead checks which affected pull requests are open, merged
 or closed. See [stubs](stubs.md).
 
-Source: `protocol/app/lead.md:811-819`, `protocol/app/lead.md:823-830`
+Source: `protocol/app/lead.md:811-819`, `protocol/app/lead.md:823-830`, `protocol/app/lead.md:1096-1104`
