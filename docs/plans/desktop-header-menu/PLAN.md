@@ -112,7 +112,7 @@ Update tests that assumed wide controls are inline (MAP.md "Tests": `app-thread-
 9. Export confirmation inside the menu.
 10. Resizing from 1280 to 800 and back with the menu open closes it each time.
 11. Special (assistant) thread at 1280: no ⋯.
-12. With the asides list open, opening ⋯ closes it and the first menu row is clickable.
+12. At 1280, with the asides list open, opening ⋯ closes it and the first menu row is clickable.
 13. Focus on the wide menu's PR link survives a header redraw.
 14. Phone header at 390 unchanged: existing phone cases still pass.
 
