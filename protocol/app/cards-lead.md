@@ -296,6 +296,19 @@ graph files in place as above). The card's
 link reads "Open full size", for every format including forms. It opens the app's picture
 page, which has a Back to thread link.
 
+The thread shows all mockups in one gallery at the first mockup’s place in chat, and a Mockups button in the header once a mockup is published. Standalone mockup cards still work and join the gallery as “Earlier mockups” once versions exist. A handoff carries the gallery.
+
+#### Mockup publication and recovery
+
+These synchronous commands are lead-only and are not spooled:
+
+```bash
+node <root>/viewer/app/card.js publish-mockups <result-card-id>
+node <root>/viewer/app/card.js recover-mockups <json-file>
+```
+
+The recovery file contains `{ "set": [{ "path": "docs/plans/<slug>/(artifacts|graphs)/<name>.html", "title": "<title>", "width": 390, "height": 844 }] }` in current order. On success either command prints one JSON line: `{"version_id":"<id>","members":["<card-id>"],"replay":false}` (a replay has `"replay":true`). A network error, timeout or 5xx reports `could not confirm acceptance; run the same command again`; retry the same command. Other non-2xx responses report the refusal reason.
+
 A `form` file has a top-level `form` and a required string `explanation`, shown above the
 picture. Strings are shown as text, never as HTML.
 
