@@ -401,7 +401,7 @@ test('C2: Leave it pressed before a typed go-ahead resolves is what the lead mus
   assert.equal((await api(f.context, `/threads/${f.id}/cards/${asked}/press`, { method: 'POST', body: { action: 'picked', value: 'Leave it' } })).status, 202);
   const refused = await f.post(lead, { kind: 'resolve', card: asked, note: 'yes', record: typed.id, proof: typed.proof, choice: 'fix' });
   assert.equal(refused.status, 422);
-  
+
   const change = await f.post(lead, { kind: 'disposition', id: typed.id, proof: typed.proof, outcome: 'working', action: 'fix' });
   assert.equal(change.status, 422);
   assert.match(change.body.detail, /cannot authorize/);
