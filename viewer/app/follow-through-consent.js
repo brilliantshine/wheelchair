@@ -247,8 +247,8 @@ async function completed(hub, thread, record, input) {
   if (consent && consent.action !== 'none') throw appError(422, 'record outcome working with the action before the first change');
   const card = findCard(thread, input.card);
   // Workflow effects cannot settle a chat request merely by being newer than it.
-  // Read-only cards such as checks remain valid evidence, as do ordinary approvals.
-  const effect = card && (['stub', 'done', 'offer'].includes(card.kind)
+  // Read-only cards such as checks remain valid evidence; an unlinked plan approval is not chat evidence.
+  const effect = card && (['stub', 'done', 'offer'].includes(card.kind) || (record.kind === 'chat' && card.kind === 'approval')
     || (thread.follow_through || []).some(item => item.workflow?.cards?.includes(card.id)));
   if (card && !effect && Date.parse(card.created_at) >= Date.parse(record.at)) return { card: card.id };
   throw appError(422, 'done needs a card posted for this request; if your reply completes it, use answered');

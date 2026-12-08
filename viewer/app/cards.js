@@ -380,8 +380,28 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
       checked.peerTitle = peers.threadName(target);
     }
 
+    if (checked.card.kind === 'stub' && checked.card.done_row) {
+      const row = checked.card.done_row;
+      const done = currentDone(thread);
+      let press = (thread._done_row_presses || []).find(item => item.card === row.card && item.text === row.text && !item.used);
+      // Older presses kept their last exact answer on the Done card itself.
+      if (!press && !(thread._done_row_presses || []).some(item => item.card === row.card && item.text === row.text)
+        && done?.id === row.card && done.answered_action === 'start-thread' && done.answered_value === row.text && !done.answered_by) {
+        press = { card: row.card, text: row.text };
+        (thread._done_row_presses ||= []).push(press);
+      }
+      if (!require('./follow-through.js').eligible(thread, session) || !done || done.id !== row.card
+        || ![...(done.can_do || []), ...(done.left_as_is || [])].includes(row.text)
+        || !press || checked.card.adds_to || !checked.card.summary.includes(row.text) || linkWorkflow) {
+        throw appError(422, 'that done row has no unused matching press');
+      }
+      press.used = true;
+      delete checked.card.done_row;
+      linkWorkflow = () => {};
+    }
     if (checked.card.kind === 'stub' && !linkWorkflow && require('./follow-through.js').eligible(thread, session)) {
       const done = currentDone(thread);
+      if (done && !thread.slug) thread.slug = await require('./views.js').discoverSlug(thread, hub).catch(() => null);
       // The locked two-part workflow owns one child for this completion.
       if ((done || thread.imported?.stage === 'done') && !ownsDeferredStub(thread, done, checked.card)) {
         throw appError(422, 'a follow-up needs the linked affirmative decision for this request');
