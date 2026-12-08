@@ -159,6 +159,17 @@ npm --prefix viewer test -- test/protocol-rules.test.js
 | mechanics | minor | Guide answers and index beyond the two named | upheld | §6 covers all matching answers and README index |
 | mechanics | minor | Wide PR link lacks `data-head-focus`, focus lost on redraw | upheld | §3 gives it a key; test 13 |
 
+### Round 2 — 2026-12-08
+
+**Lanes:** pending.
+
+**Input:** `b7a15d64d`. **State:** reserved.
+
+**Changed since Round 1:** (diff `2dfca60d7..b7a15d64d` on PLAN.md Spec) §1/Non-goals: phones see no change; §2/§3: written rules win over mockup CSS; §3: PR link gets a focus key, ⋯ and asides list close each other; §4: inherited option label stays dynamic, only the prefix removed; §6: all guide answers pointing at header actions plus README index; §7: `app-chat-stability.spec.js` added, tests 12–13.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
