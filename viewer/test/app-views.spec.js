@@ -373,11 +373,12 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
         await card.scrollIntoViewIfNeeded();
         crossing.push(...await card.evaluate(card => {
           const row = card.closest('.agents-succession');
-          const owner = card.closest('.agents-succession > .agents-branch');
           const r = card.getBoundingClientRect(), hits = [];
-          for (const branch of row.querySelectorAll(':scope > .agents-branch')) {
-            if (branch === owner) continue;
-            for (const el of branch.querySelectorAll('.agents-children, .agents-children > .agents-branch')) for (const pseudo of ['::before', '::after']) {
+          for (const el of row.querySelectorAll('.agents-children, .agents-children > .agents-branch')) {
+            const endpointBranch = el.matches('.agents-children') ? el.parentElement : el;
+            const endpoint = endpointBranch.querySelector(':scope > .agents-box');
+            if (endpoint === card) continue;
+            for (const pseudo of ['::before', '::after']) {
               const style = getComputedStyle(el, pseudo); if (style.display === 'none' || style.content === 'none') continue;
               const base = el.getBoundingClientRect();
               const x = base.left + (parseFloat(style.left) || 0), y = base.top + (parseFloat(style.top) || 0);
@@ -387,14 +388,25 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
               if (parseFloat(style.borderRightWidth)) segments.push([x + width, y, x + width, y + height]);
               if (parseFloat(style.borderTopWidth)) segments.push([x, y, x + width, y]);
               if (parseFloat(style.borderBottomWidth)) segments.push([x, y + height, x + width, y + height]);
-              for (const [x1, y1, x2, y2] of segments) if (Math.max(x1, x2) > r.left && Math.min(x1, x2) < r.right && Math.max(y1, y2) > r.top && Math.min(y1, y2) < r.bottom) hits.push({ card: card.dataset.session, branch: branch.dataset.position, pseudo });
+              for (const [x1, y1, x2, y2] of segments) {
+                if (Math.max(x1, x2) > r.left && Math.min(x1, x2) < r.right && Math.max(y1, y2) > r.top && Math.min(y1, y2) < r.bottom) {
+                  hits.push({ card: card.dataset.session, connector: endpoint.dataset.session, pseudo });
+                }
+              }
             }
           }
           return hits;
         }));
       }
       expect(crossing).toEqual([]);
-      if (process.env.SUCCESSION_SCREENSHOTS && test.info().project.name === 'chromium') { await page.locator('.agents-tree').evaluate(el => { el.scrollTop = 0; }); await page.screenshot({ path: '../docs/plans/lead-account-succession/reports/R4b-desktop-dense.png' }); }
+      if (process.env.SUCCESSION_SCREENSHOTS && test.info().project.name === 'chromium') {
+        await page.getByRole('button', { name: 'Fit', exact: true }).click();
+        await page.locator('.agents-tree').evaluate(tree => {
+          const firstLead = tree.querySelector('.agents-succession .agents-box');
+          tree.scrollTop += firstLead.getBoundingClientRect().top - tree.getBoundingClientRect().top - 10;
+        });
+        await page.screenshot({ path: '../docs/plans/lead-account-succession/reports/R4b-desktop-dense.png' });
+      }
     });
 
     async function showTree(page, children, selectedName) {
