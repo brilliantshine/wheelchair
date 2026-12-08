@@ -1,6 +1,6 @@
 ---
 slug: lead-follow-through
-status: verifying
+status: done
 created: 2026-12-05
 ---
 
@@ -886,6 +886,8 @@ Intent review reported no findings.
 | R28 | Align the existing all-cards browser fixture with the approved stub gate | fixture setup only | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | four browser and viewport combinations with original assertions | done |
 
 ## Log
+
+- Independent verification and all nine repository suites passed on `6e38887da10e2a0d3d386291ea64ac1369ebd11b`, including C1–C3. Antigravity was checked with controlled connector and transcript fixtures. The completion report records the results.
 
 - 2026-12-07 — R28 accepted. The full run on `b5fbf8f57` passed eight suites and found one browser fixture regression across four variants. The unchanged comparison fixture and the repaired fixture each passed all four combinations. The fixture now creates the planned stub before Done and keeps every render and press assertion. The focused retry is named in REMEDIATION-11.md.
 - 2026-12-07 — R25 accepted after sub-lead integration (band: self). Six focused and 420 combined tests passed. The retry submitted a real accepted turn end, and the starter corrected the fixture to assert its HTTP 202 response. A replacement keeps the exact typed decision and needs the fresh receipt before it creates one child.
