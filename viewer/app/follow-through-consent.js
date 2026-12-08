@@ -51,6 +51,18 @@ function consentOf(thread, record) {
   return { card: record.card_id, action: outcome.action, via: outcome.via };
 }
 
+// All workflow effects must come from the affirmative outcome on this exact card.
+function assertWorkflowConsent(thread, record, action) {
+  if (record.kind === 'chat') throw appError(422, followThrough.chatOfferInstruction(record));
+  const consent = consentOf(thread, record);
+  if (!consent) throw appError(409, 'that card answer does not belong to this input or has no affirmative consent');
+  if (consent.action !== action) {
+    throw appError(422, consent.action === null
+      ? 'classify the card answer first: set consent to the action it clearly accepts, or none'
+      : `the user's decision allows ${consent.action === 'none' ? 'no change' : consent.action}, not ${action}; ask again with a new card`);
+  }
+}
+
 function prUrls(thread) {
   const completion = require('./completion-merges.js').canonical(thread);
   const recorded = (completion?.prs || []).map((entry) => entry.pr_url).filter(Boolean);
@@ -141,13 +153,12 @@ function prepareWorkflowCard(thread, session, card) {
   const { record: id, proof } = card.decision;
   const record = claim(thread, session, id, proof);
   if (record.state === 'settled') throw appError(409, `that request is already ${record.outcome}`);
+  if (record.kind === 'chat') throw appError(422, followThrough.chatOfferInstruction(record));
   followThrough.assertCurrentReceipt(thread, session.name, record, proof);
   if (!followThrough.verifyReceipt(thread, session.name, { id, proof })) throw appError(409, 'send the proof that came with that decision');
-  if (record.kind === 'chat') throw appError(422, followThrough.chatOfferInstruction(record));
   const workflow = record.workflow;
   if (!workflow || !EVIDENCE[workflow.action].includes(card.kind)) throw appError(422, `post outcome working with the action a ${card.kind} card carries out before naming this decision`);
-  const consent = consentOf(thread, record);
-  if (!consent || consent.action !== workflow.action) throw appError(422, 'the exact card decision does not authorize this action');
+  assertWorkflowConsent(thread, record, workflow.action);
   const existing = found(thread, workflow);
   // A follow-up is created once. A plan takes several cards and a fix may need a newer Done.
   if (workflow.action === 'follow-up' && existing.length) throw appError(409, `already done since this decision (card ${existing[0].id}); record outcome done instead of repeating it`);
@@ -155,18 +166,11 @@ function prepareWorkflowCard(thread, session, card) {
 }
 
 async function startWorkflow(hub, thread, session, record, action, proof) {
-  followThrough.assertCurrentReceipt(thread, session.name, record, proof);
-  if (!followThrough.verifyReceipt(thread, session.name, { id: record.id, proof })) throw appError(409, 'send the proof that came with that decision');
   if (record.kind === 'chat') throw appError(422, followThrough.chatOfferInstruction(record));
+  followThrough.assertCurrentReceipt(thread, session.name, record, proof);
   // A request that was put to the user is only authorized through the decision's own input.
   if (record.offers) throw appError(422, 'this request asked the user first; act under the input that carries their decision');
-  const consent = consentOf(thread, record);
-  if (!consent) throw appError(409, 'that card answer does not belong to this input or has no affirmative consent');
-  if (consent && consent.action !== action) {
-    throw appError(422, consent.action === null
-      ? 'classify the card answer first: set consent to the action it clearly accepts, or none'
-      : `the user's decision allows ${consent.action === 'none' ? 'no change' : consent.action}, not ${action}; ask again with a new card`);
-  }
+  assertWorkflowConsent(thread, record, action);
   if (record.workflow) {
     if (record.workflow.action !== action) throw appError(422, `this decision already started ${record.workflow.action}; ask again before changing the action`);
     const existing = found(thread, record.workflow);
@@ -235,8 +239,11 @@ async function enterWorkflow(hub, thread, record, input) {
 async function completed(hub, thread, record, input) {
   // A decision carried by a card or a chat reply is only complete through its recorded action.
   const consent = consentOf(thread, record);
-  if (followThrough.chatOfferReply(record) || (record.kind === 'chat' && record.workflow)) throw appError(422, 'chat cannot authorize an offered action');
-  if (record.workflow) return enterWorkflow(hub, thread, record, input);
+  if (record.workflow) {
+    assertWorkflowConsent(thread, record, record.workflow.action);
+    return enterWorkflow(hub, thread, record, input);
+  }
+  if (followThrough.chatOfferReply(record)) throw appError(422, 'chat cannot authorize an offered action');
   if (consent && consent.action !== 'none') throw appError(422, 'record outcome working with the action before the first change');
   const card = findCard(thread, input.card);
   if (card && Date.parse(card.created_at) >= Date.parse(record.at)) return { card: card.id };

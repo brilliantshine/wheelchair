@@ -42,7 +42,7 @@ async function fixture(records, { cards = [] } = {}) {
     follow_through: records,
   });
   const read = () => hub.thread('one');
-  const post = (value, session = 'lead') => hub.acceptCard({ thread_id: 'one', session, ...(value.kind === 'disposition' && value.id && !value.proof ? { proof: `proof-${value.id}` } : {}), ...value });
+  const post = (value, session = 'lead') => hub.acceptCard({ thread_id: 'one', session, ...value });
   const records_ = async () => Object.fromEntries((await read()).follow_through.map((item) => [item.id, item]));
   const press = (cardId, action, value) => hub.press('one', cardId, { action, value });
   const add = async (item) => { const thread = await read(); const copy = structuredClone(thread); copy.follow_through.push(item); await hub.save(copy); };
@@ -270,6 +270,8 @@ test('R12 regular chat never starts or continues a workflow, regardless of assoc
     }
   }
   await assert.rejects(f.post({ kind: 'disposition', id: 'legacy', outcome: 'done', card: 'done-1' }), /cannot authorize/);
+  await assert.rejects(f.post({ kind: 'disposition', id: 'chat-0', outcome: 'working', action: 'fix' }), /cannot authorize/);
+  await assert.rejects(f.post({ kind: 'disposition', id: 'chat-0', proof: 'wrong', outcome: 'working', action: 'fix' }), /cannot authorize/);
   const thread = structuredClone(await f.read());
   assert.throws(() => consent.prepareWorkflowCard(thread, thread.sessions[1], { kind: 'done', ...decision('legacy') }), /cannot authorize/);
   assert.deepEqual((await f.records()).legacy.workflow.cards, ['done-1']);
@@ -283,8 +285,18 @@ test('R12 workflow entry and linked cards require affirmative consent provenance
   for (const id of ['first', 'ordinary', 'legacy-card']) {
     await assert.rejects(f.post({ kind: 'disposition', id, outcome: 'working', action: 'fix' }), /no affirmative consent/);
   }
+  await assert.rejects(f.post({ kind: 'disposition', id: 'legacy-card', outcome: 'done', card: 'done-1' }), /no affirmative consent/);
   const thread = await f.read();
-  assert.throws(() => consent.prepareWorkflowCard(thread, thread.sessions[1], { kind: 'done', ...decision('legacy-card') }), /exact card decision/);
+  assert.throws(() => consent.prepareWorkflowCard(thread, thread.sessions[1], { kind: 'done', ...decision('legacy-card') }), /no affirmative consent/);
+}));
+
+test('R12 old workflow with a different approved action cannot link or complete', () => run([record('r1')], async (f) => {
+  await authorize(f, 'r1', 'plan');
+  const thread = structuredClone(await f.read());
+  thread.follow_through.find((item) => item.id === 'r1').workflow = { action: 'fix', start: { cards: 0, prs: [], slug: null }, cards: ['done-1'] };
+  await f.hub.save(thread);
+  await assert.rejects(f.post({ kind: 'disposition', id: 'r1', outcome: 'done', card: 'done-1' }), /allows plan, not fix/);
+  assert.throws(() => consent.prepareWorkflowCard(thread, thread.sessions[1], { kind: 'done', ...decision('r1') }), /allows plan, not fix/);
 }));
 
 test('legacy chat consent cannot revive workflow after recovery', () => run([
@@ -294,7 +306,7 @@ test('legacy chat consent cannot revive workflow after recovery', () => run([
   assert.equal((await f.records()).r1.workflow, undefined);
 }));
 
-test('a record handed to a replacement lead has no effect without a fresh receipt', () => run([record('r1', { awaiting_recovery: true, proof: undefined })], async (f) => {
+test('a record handed to a replacement lead has no effect without a fresh receipt', () => run([record('r1', { kind: 'card', awaiting_recovery: true, proof: undefined })], async (f) => {
   await assert.rejects(f.post({ kind: 'disposition', id: 'r1', outcome: 'working', action: 'fix' }), { status: 409 });
   await assert.rejects(f.post(question('r1')), { status: 409 });
   assert.equal((await f.records()).r1.workflow, undefined);
