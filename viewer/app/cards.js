@@ -152,13 +152,16 @@ function visibleDone(card) {
 
 function doneRowPress(thread, done, text) {
   if (!done || (!done.can_do?.includes(text) && !done.left_as_is?.includes(text))) return null;
+  const doneIndex = thread.cards.indexOf(done);
+  // Old servers saved the row in the child summary, but not a press record. A
+  // stale press can create a fresh record after upgrade, so check this first.
+  const existing = thread.cards.slice(doneIndex + 1).some(card =>
+    card.kind === 'stub' && card.thread_id && !card.adds_to && card.summary?.includes(text));
+  if (existing) return null;
   const saved = thread._done_row_presses?.find(item => item.card === done.id && item.text === text);
   if (saved) return saved.used ? null : saved;
   if (!done.answered || done.answered_action !== 'start-thread' || done.answered_value !== text || done.answered_by) return null;
-  const doneIndex = thread.cards.indexOf(done);
-  const existing = thread.cards.slice(doneIndex + 1).some(card =>
-    card.kind === 'stub' && card.thread_id && !card.adds_to && card.title === text && card.summary?.includes(text));
-  return existing ? null : { card: done.id, text, legacy: true };
+  return { card: done.id, text, legacy: true };
 }
 
 async function artifactFallback(plan, name, ext) {
@@ -431,7 +434,13 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
         const done = currentDone(thread);
         const deferred = deferredForStub(thread, done, stub);
         const slug = deferred && (thread.slug || await require('./views.js').discoverSlug(thread, hub).catch(() => null));
-        if ((done || thread.imported?.stage === 'done') && !ownsDeferredStub(thread, done, stub, deferred, slug)) {
+        // A real Start building approval predating no later tracked chat keeps the
+        // existing build handoff path. An old approval cannot authorize new chat.
+        const approval = [...thread.cards].reverse().find(card => card.kind === 'approval'
+          && card.answered_action === 'start-building' && !card.answered_by && !card.retracted_at && !card.replaced);
+        const chat = (thread.follow_through || []).some(record => record.kind === 'chat'
+          && (!approval || !record.at || record.at >= approval.created_at));
+        if ((done || thread.imported?.stage === 'done' || chat) && !ownsDeferredStub(thread, done, stub, deferred, slug)) {
           throw appError(422, 'a follow-up needs the linked affirmative decision for this request');
         }
       }
