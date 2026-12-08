@@ -891,6 +891,7 @@ textarea.has-cred-warn::placeholder { color: var(--ink-2); opacity: 1; }
 .gallery-heading { margin: 0; color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
 .gallery-title { font-weight: 600; }
 .gallery-count, .gallery-version, .gallery-note { color: var(--dim); font-size: 12px; }
+.gallery-preview { padding: 0 14px; }
 .gallery-preview > .card-mockup { width: min(100%, calc(var(--mockup-w) + 4px)); }
 .gallery-preview > .card { max-width: 100%; padding: 0; }
 .gallery-version { padding: 8px 14px 0; }
@@ -903,6 +904,7 @@ textarea.has-cred-warn::placeholder { color: var(--ink-2); opacity: 1; }
 .gallery-history { border-top: 1px solid var(--line); padding: 0 14px 12px; }
 .gallery-history summary { cursor: pointer; display: inline-flex; align-items: center; gap: 6px; margin: 10px 0;
   border: 1px solid var(--line); background: transparent; border-radius: 8px; padding: 7px 14px; font-size: 13px; color: var(--ink-2); }
+.gallery-history[open] summary { border: 0; padding-left: 0; font-weight: 600; color: var(--ink); }
 .gallery-history summary::-webkit-details-marker { display: none; }
 .gallery-history summary { list-style: none; }
 .gallery-history summary::after { content: '▾'; }
