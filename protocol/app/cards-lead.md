@@ -69,7 +69,7 @@ One decision for the user. Also used to confirm IDEA.md.
 | `roadmap_rev` | integer | no | Coordinator confirmation: pressing the `confirm` option confirms this revision if current; a typed answer never confirms it |
 | `about_thread` | string | no | For an overlap card: the other thread's id, 12 lowercase hex characters. Stored on the card, never shown |
 | `consent` | `{record, proof?, actions}` | no | Makes this the consent card for one request (lead.md, "Following through"). `record` and `proof` come from the app's hidden bookkeeping on that request. `actions` maps every option id to `plan`, `fix`, `follow-up` or `none`, with at least one `none` (Leave it) and one offered action. Not stored on the card or shown. Refused when it offers `fix` and the pull request is no longer open |
-| `review_stub` | `{type, option, stub}` | no | Binds an exact proposed child to the saved answer. Use type `split`, `replacement` or `proposal`. Give the affirmative option id and the exact visible stub title, summary and dependency, plus any commits or group |
+| `review_stub` | `{type, option, stub}` | no | Binds an exact proposed child to its affirmative button. Use `split` with **Split it off**, `replacement` with **Open a replacement thread**, or `proposal` with **Open a follow-up** |
 | `decision` | `{record, proof}` | no | The recorded action this card carries out (see `disposition`). Not stored on the card or shown |
 
 A press comes back as `[card <id>] picked: <option label>`. Under the options the card has
@@ -79,6 +79,23 @@ option, an option with a condition, or an objection. It needs no `resolve`. The 
 also type in the thread instead; that arrives as an ordinary message, and you answer it
 like one. When `doc` is present, the card shows an "Open <doc>" link to that document's
 in-app page.
+
+For `review_stub`, put the exact stub details in the affirmative option's consequence,
+one line per field. Use JSON strings for title and summary, `yes` or `no` for dependency,
+and a JSON array/string or `null` for commits and group:
+
+```text
+Title: "Keyboard shortcuts"
+Summary: "Extend the existing editor with keyboard shortcuts."
+Depends on parent: yes
+Commits: null
+Group: null
+```
+
+Use the same fields in the resulting stub and pass the question id as `review_approval`.
+On legacy recovery, use the original accepted question when its saved evidence establishes
+those details. If a field remains ambiguous, preserve the pending work and explain which
+detail needs clarification.
 
 ### `approval`
 

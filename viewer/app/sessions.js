@@ -133,7 +133,7 @@ async function activityEvent(hub, thread, s, payload) {
   let step = s.steps.find(x => x.id === incoming.id);
   if (payload.phase === 'start' && !step) {
     countThinking(s, incoming.started_at);
-    step = { ...incoming, ...(incoming.internal || privateStep(s, incoming) ? { internal: true } : {}) };
+    step = { ...incoming, ...(incoming.internal || privateStep(s, incoming) || require('./follow-through-publication.js').privateResultStep(thread, incoming) ? { internal: true } : {}) };
     counts(s); if (!step.internal && KINDS.includes(step.kind) && step.kind !== 'thinking') s.step_counts[step.kind]++;
     const pending = s.pending_ends[step.id];
     if (pending) { Object.assign(step, pending.step); delete s.pending_ends[step.id]; }

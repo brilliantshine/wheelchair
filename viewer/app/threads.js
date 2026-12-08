@@ -339,7 +339,8 @@ function buildRestartContext(thread, by, queued = []) {
     build_result_cards: thread.cards.filter((card) => {
       const author = thread.sessions.find((session) => session.name === card.session);
       const starter = thread.sessions.find((session) => session.name === author?.started_by);
-      return card.kind === 'result' && card.task === 'build' && card.outcome === 'done' && author?.role === 'sub-lead' && starter?.role === 'lead';
+      return card.kind === 'result' && card.task === 'build' && card.outcome === 'done' && (card.commit || card.commits)
+        && author?.role === 'sub-lead' && starter?.role === 'lead';
     }).map((card) => ({ id: card.id, ...(card.commit ? { commit: card.commit } : {}), ...(card.commits ? { commits: card.commits } : {}) })),
     card_kinds: Object.fromEntries(thread.cards.map((card) => [card.id, card.kind])),
     ...(thread.context ? summary : {}),
@@ -977,7 +978,9 @@ async function press(hub, id, cardId, input, by) {
   if (card.kind === 'check') {
     if (!['fix', 'leave'].includes(input.action)) throw appError(400, 'a check card has no buttons');
     if (!card.steps.some((step) => step.agent === 'broken')) throw appError(400, 'this check card has nothing to fix');
-    if (require('./cards.js').currentDone(thread)?.head !== card.head) throw appError(422, 'a newer version was finished since');
+    const checkIndex = thread.cards.indexOf(card);
+    const checkDone = thread.cards.slice(0, checkIndex).findLast(item => item.kind === 'done' && !item.retracted_at && !item.replaced);
+    if (checkDone?.head !== card.head || !require('./follow-through-consent.js').sameCheckCompletion(thread, checkDone)) throw appError(422, 'a newer version was finished since');
     if (card.answered) throw appError(422, 'card is already answered');
     const lead = requireLiveLead(thread, [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live));
     card.answered = true;
@@ -985,7 +988,7 @@ async function press(hub, id, cardId, input, by) {
     card.answered_action = input.action;
     card.answered_value = input.value ?? null;
     const text = input.action === 'fix' ? 'fix what the check found' : 'leave it';
-    await hub.enqueue(thread, lead.name, `${prefix}[card ${card.id}] ${text}`, 'card', false, input.action === 'fix' ? { followThrough: { card_id: card.id, choice: 'fix', check_done: require('./cards.js').currentDone(thread).id } } : {});
+    await hub.enqueue(thread, lead.name, `${prefix}[card ${card.id}] ${text}`, 'card', false, input.action === 'fix' ? { followThrough: { card_id: card.id, choice: 'fix', check_done: checkDone.id } } : {});
     return { queued: true, text };
   }
   if (input.action === 'removed') {
@@ -1035,7 +1038,8 @@ async function press(hub, id, cardId, input, by) {
   if (input.action === 'start-thread') {
     thread._done_row_presses ||= [];
     if (!thread._done_row_presses.some(item => item.card === card.id && item.text === input.value)) {
-      thread._done_row_presses.push({ card: card.id, text: input.value });
+      const legacy = require('./cards.js').legacyDoneRowLookup(thread)(card, input.value);
+      thread._done_row_presses.push({ card: card.id, text: input.value, ...(legacy ? { legacy: true } : {}) });
     }
   }
   if (card.kind === 'offer' && card.package && input.action === 'picked' && input.value === 'take it on as a package') {

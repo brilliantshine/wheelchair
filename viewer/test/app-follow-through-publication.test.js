@@ -540,14 +540,25 @@ test('a restart or import context publishes only the facts that name it', () => 
   const state = { thread: 't', title: 'Personal assistant', assistant: true };
   const plain = { source: 'context', text: `[wc:context restart] Thread state:\n${JSON.stringify(state)}` };
   assert.equal(pub.publicContext(plain).text, plain.text);
-  const imported = { source: 'context', text: `[wc:context import] Thread state:\n${JSON.stringify({ slug: 's', follow_through: { unfinished: [] }, by: 'assistant' })}\nPart of package P` };
+  const importedText = `[wc:context import] Thread state:\n${JSON.stringify({ slug: 's', follow_through: { unfinished: [] }, by: 'assistant' })}\nPart of package P`;
+  const imported = { source: 'context', text: importedText, visible_text: importedText };
   assert.equal(pub.publicContext(imported).text, '[wc:context import] Thread state:\n{"by":"assistant"}');
+  assert.equal(pub.publicContext(imported).visible_text, pub.publicContext(imported).text);
   const typed = { source: 'user', text: '[wc:context restart] I typed this' };
   assert.equal(pub.publicContext(typed), typed);
   // The queue projections are safe without the HTTP serializer.
   const { publicQueues, publicSession } = require('../app/sessions.js');
   assert.equal(publicQueues({ lead: [imported] }).lead[0].text, '[wc:context import] Thread state:\n{"by":"assistant"}');
   assert.equal(publicSession({ queue: [imported] }).queue[0].text.includes('follow_through'), false);
+});
+
+test('both sent result projections suppress the private build locator', () => {
+  const prefix = '[wc:from worker] result';
+  const summary = ': Verified the build.';
+  const text = `${prefix} [build-result-card 12345678-1234-1234-1234-123456789abc]${summary}`;
+  const result = pub.publicContext({ source: 'result', text, visible_text: text });
+  assert.equal(result.text, prefix + summary);
+  assert.equal(result.visible_text, result.text);
 });
 
 test('public queues and sent history omit first-delivery restart state', () => {
