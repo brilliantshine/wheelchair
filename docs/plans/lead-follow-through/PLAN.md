@@ -883,7 +883,6 @@ Intent review reported no findings.
 | R25 | tricky: Accept exact affirmative typed review answers | trusted notification and bound scope, receipt and real HTTP checks | Standard xhigh / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-37 | affirmative, conditional, declines, wrong receipt, restart and replay | done |
 | R26 | Use canonical Check equivalence in the browser | viewer card projection and real browser interaction | Standard / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-36 | equivalent reorder visible and stale actual change refused | done |
 | R27 | Reject unlinked structured proposals and align the contract | proposal gate, composed role and integration | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | altered input repro, targeted and verifier gates | done |
-
 | R28 | Align the existing all-cards browser fixture with the approved stub gate | fixture setup only | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | four browser and viewport combinations with original assertions | done |
 
 ## Log

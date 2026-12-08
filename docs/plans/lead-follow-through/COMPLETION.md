@@ -2,7 +2,7 @@
 slug: lead-follow-through
 date: 2026-12-07
 implemented-by: Claude Sonnet 5.5 and GPT 6.1 Terra workers, with a GPT 6.2 Sol sub-lead
-verified-by: []
+verified-by: [Claude Opus 5.5, GPT 6.2 Sol]
 ---
 
 # Completion Report — Automatic lead follow-through
@@ -391,3 +391,40 @@ commit. R28 seeds the existing planned follow-up before Done. All four original
 render and press variants passed with this repair in isolation.
 
 See [REMEDIATION-11.md](REMEDIATION-11.md) for the full-run failure and retry command.
+
+### Verification attempt 12
+
+Claude Opus 5.5 and GPT 6.2 Sol both returned **PASS** on
+`6e38887da10e2a0d3d386291ea64ac1369ebd11b`. They confirmed that the fixture retains
+every render and press assertion and that the real hub still refuses an unlinked
+stub after Done without saving a child. They rechecked C1–C3 on this commit.
+The starter also reran the 804 targeted checks, all four focused fixture
+variants, and the full 244-test file selected by the picker. All passed.
+
+| Check Once Built | Result |
+|---|---|
+| C1 | The unmatched Antigravity submit stays unconfirmed until its own exact receipt, then accepts the linked consent card in the same turn. |
+| C2 | Leave it wins across dispatch and restart. Ordinary chat can request confirmation, and only the exact affirmative card choice or classified response authorizes the saved change. |
+| C3 | Settled saved ideas remain history. A possibly delivered first message remains informational, and queued corrections precede any recovery. |
+
+Antigravity delivery evidence and the linked turn were verified with connector,
+hub and transcript fixtures.
+
+### Full repository verification
+
+The full run covered the exact candidate independently checked above.
+
+```text
+commit 6e38887da10e2a0d3d386291ea64ac1369ebd11b
+suite viewer-browser exit 0 seconds 1109
+suite viewer-node exit 0 seconds 337
+suite machine exit 0 seconds 710
+suite test-support exit 0 seconds 79
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 15
+suite install exit 0 seconds 36
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 34
+```
+
+All nine suites exited 0. The full run recorded 2,119 viewer Node passes, 2,796 browser passes and 1,401 machine passes. The runner reported 47 browser skips and two machine skips.
