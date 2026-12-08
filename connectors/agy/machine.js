@@ -454,8 +454,8 @@ module.exports = {
       ...(working ? { run: { active: true } } : {}),
     };
   },
-  leadInputBoundary(session) {
-    if (!session?.source_transcript || !session?.agy_conversation_id) return null;
+  leadInputBoundary(session, pane, options = {}) {
+    if (!session?.source_transcript || !session?.agy_conversation_id) return options.kind === 'initialize' && session?.idle_start && !session.source_transcript ? (options.unbound_boundary || { unbound: true, was_unbound: true, pane_generation: session.pane_generation ?? null, created_at: new Date().toISOString() }) : null;
     const res = readJsonlComplete(session.source_transcript, 0);
     if (!res.ok) return null;
     return {
@@ -470,6 +470,10 @@ module.exports = {
   },
   leadInputEvidence(session, receipt, pane) {
     const boundary = receipt?.boundary;
+    if (boundary?.unbound && session?.source_transcript && session.agy_conversation_id && boundary.pane_generation === (session.pane_generation ?? null)) {
+      const res = readJsonlComplete(session.source_transcript, 0);
+      if (res.ok) Object.assign(boundary, { unbound: false, file: session.source_transcript, dev: res.dev, ino: res.ino, offset: 0, conversation_id: session.agy_conversation_id, account: session.account || null });
+    }
     if (!boundary?.file) return { disposition: 'pending' };
     if (boundary.account && session?.account && boundary.account !== session.account) return { disposition: 'pending' };
     if (boundary.conversation_id && session?.agy_conversation_id && boundary.conversation_id !== session.agy_conversation_id) return { disposition: 'pending' };

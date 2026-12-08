@@ -104,7 +104,7 @@ esac
   await write(pane, paneText);
   return { bin, log, pane };
 }
-async function hubServer(status = 200, { failAfterStore = false, delay = 0, answer: initialAnswer = {} } = {}) {
+async function hubServer(status = 200, { failAfterStore = false, delay = 0, cardGate = null, answer: initialAnswer = {} } = {}) {
   const calls = []; let current = status; const delivered = new Set();
   const allowed = { idea: ['lead'], done: ['lead'], package_done: ['lead'], permit: ['lead'], post_verify: ['lead'], resolve: ['lead'], message: ['lead', 'sub-lead', 'worker', 'mapper'], result: ['worker', 'mapper', 'sub-lead'], progress: ['sub-lead', 'lead'] };
   const server = http.createServer((request, response) => { let body = ''; request.on('data', c => { body += c; }); request.on('end', () => {
@@ -120,7 +120,9 @@ async function hubServer(status = 200, { failAfterStore = false, delay = 0, answ
     }
     calls.push({ path: request.url, body, status: code });
     const reply = () => { if (!response.writableEnded && !response.destroyed) { response.writeHead(code, { 'content-type': 'application/json' }); response.end(JSON.stringify(answer)); } };
-    if (delay && request.url.endsWith('/cards')) {
+    if (cardGate && request.url.endsWith('/cards')) {
+      cardGate.hold().then(reply, () => {});
+    } else if (delay && request.url.endsWith('/cards')) {
       const timer = setTimeout(reply, delay);
       if (typeof timer.unref === 'function') timer.unref();
       response.once('close', () => clearTimeout(timer));
@@ -4271,4 +4273,225 @@ test('service fixture close stops listener before draining held startup and rest
   }
   assert.equal(env.instance.startingNames.size, 0);
   assert.equal(process.env.PATH.startsWith(`${env.fake.bin}:`), false, 'fake PATH should be restored after close settles');
+});
+
+test('succession idle candidate gates input and emits attempt readiness', async () => {
+  const root = await temp();
+  const hub = await hubServer();
+  const env = await service(root, { config: { hub_url: hub.url } });
+  try {
+    assert.equal((await api(env, 'GET', '/v1/status', undefined, hubHeader)).body.lead_succession, 1);
+    const candidate = await start(env, { idle_start: true, restart_attempt: 'attempt-idle', brief: 'must not start' });
+    const session = env.instance.sessions[candidate.name];
+    assert.equal(session.pending_initial, '');
+    assert.doesNotMatch(await log(env), /must not start/);
+    await env.instance.checkReady(session);
+    assert.equal(session.status, 'ready');
+    const ready = hub.calls.map(c => JSON.parse(c.body)).find(e => e.type === 'ready');
+    assert.equal(ready.restart_attempt, 'attempt-idle');
+    assert.equal(ready.idle_start, true);
+    for (const endpoint of [`/v1/lead-input/${candidate.name}/enroll`, `/v1/sessions/${candidate.name}/submit`, `/v1/sessions/${candidate.name}/keys`]) {
+      const body = endpoint.endsWith('enroll') ? { enrollment_id: 'enroll' } : endpoint.endsWith('keys') ? { keys: 'Enter' } : { text: 'hello' };
+      const result = await api(env, 'POST', endpoint, body, hubHeader);
+      assert.equal(result.status, 409);
+      assert.equal(result.body.error, 'succession candidate not activated');
+    }
+    const activation = await api(env, 'POST', `/v1/sessions/${candidate.name}/succession`, { action: 'activate', attempt_id: 'attempt-idle', thread_id: 't' }, hubHeader);
+    assert.equal(activation.body.state, 'activated');
+    assert.equal((await api(env, 'POST', `/v1/lead-input/${candidate.name}/enroll`, { enrollment_id: 'enroll' }, hubHeader)).status, 200);
+    env.instance.liveTmux = () => new Set([candidate.name]);
+    assert.equal((await api(env, 'POST', `/v1/sessions/${candidate.name}/succession`, { action: 'abort', attempt_id: 'attempt-idle', thread_id: 't' }, hubHeader)).body.state, 'aborted');
+    assert.equal((await api(env, 'POST', `/v1/sessions/${candidate.name}/keys`, { keys: 'Enter' }, hubHeader)).body.error, 'succession attempt aborted');
+    for (const request of [{ idle_start: true }, { idle_start: true, restart_attempt: 'x', role: 'worker' }]) {
+      const result = await api(env, 'POST', '/v1/sessions', { role: 'lead', cli: 'claude', thread_id: 't', token: 'a', ...request }, hubHeader);
+      assert.equal(result.status, 400);
+    }
+  } finally { await env.close(); await hub.close(); }
+});
+
+test('succession fence and terminal abort survive repeated requests', async () => {
+  const env = await service(await temp());
+  try {
+    const started = await start(env, { brief: 'ordinary first turn' });
+    assert.match(await log(env), /ordinary first turn/);
+    const session = env.instance.sessions[started.name];
+    session.status = 'ready'; session.pending_initial = ''; session.turn_active = true;
+    const action = (action, attempt_id = 'a') => api(env, 'POST', `/v1/sessions/${started.name}/succession`, { action, attempt_id, thread_id: 't' }, hubHeader);
+    assert.equal((await action('fence')).body.state, 'busy');
+    assert.equal((await action('status')).body.state, 'none');
+    session.turn_active = false;
+    assert.equal((await api(env, 'POST', `/v1/lead-input/${started.name}/enroll`, { enrollment_id: 'fence-enroll' }, hubHeader)).status, 200);
+    session.lead_input.receipts.unsettled = { disposition: 'pending' };
+    assert.equal((await action('fence')).body.state, 'busy');
+    assert.equal((await action('status')).body.state, 'none');
+    delete session.lead_input.receipts.unsettled;
+    const fenced = await action('fence');
+    assert.equal(fenced.body.state, 'fenced');
+    const submit = { id: 'after-fence', text: 'hello', kind: 'user', intent: 'ordinary', account: session.account, pane_generation: 1, session_instance: session.session_instance };
+    assert.equal((await api(env, 'POST', `/v1/lead-input/${started.name}/submit`, submit, hubHeader)).body.error, 'succession fence');
+    assert.equal((await api(env, 'POST', `/v1/sessions/${started.name}/switch`, {}, hubHeader)).body.error, 'succession fence');
+    assert.equal((await api(env, 'POST', `/v1/managed-turns/${started.name}/submit`, { text: 'hello', submit_id: 'managed' }, hubHeader)).body.error, 'succession fence');
+    assert.equal((await api(env, 'POST', `/v1/sessions/${started.name}/compact`, {}, hubHeader)).body.error, 'succession fence');
+    assert.equal((await api(env, 'POST', `/v1/lead-input/${started.name}/consultation`, { request_id: 'consult', text: 'hello', deadline: Date.now() + 5000, pane_generation: 1, session_instance: session.session_instance }, hubHeader)).body.error, 'succession fence');
+    assert.equal(fenced.body.cards_pending, 0);
+    assert.equal((await api(env, 'POST', `/v1/sessions/${started.name}/submit`, { text: 'hello' }, hubHeader)).body.error, 'succession fence');
+    assert.equal((await api(env, 'POST', `/v1/sessions/${started.name}/keys`, { keys: 'Enter' }, hubHeader)).body.error, 'succession fence');
+    for (const keys of ['C-m', 'KP_Enter', 'C-j']) assert.equal((await api(env, 'POST', `/v1/sessions/${started.name}/keys`, { keys }, hubHeader)).body.error, 'succession fence');
+    assert.equal((await action('release')).body.state, 'released');
+    assert.equal((await action('release')).body.state, 'released');
+    assert.equal((await action('fence')).status, 409);
+    assert.equal((await action('release', 'released-first')).body.state, 'released');
+    assert.equal((await action('fence', 'released-first')).status, 409);
+    assert.equal((await action('fence', 'abort-fenced')).body.state, 'fenced');
+    assert.equal((await action('abort', 'abort-fenced')).body.state, 'aborted');
+    assert.equal((await action('release', 'abort-fenced')).body.state, 'aborted');
+    assert.doesNotThrow(() => env.instance.assertSuccessionInput(session));
+    assert.equal((await action('abort', 'b')).body.state, 'aborted');
+    assert.equal((await action('fence', 'b')).body.error, 'succession attempt aborted');
+    assert.equal((await api(env, 'POST', '/v1/sessions', { role: 'lead', cli: 'claude', thread_id: 't', token: 'a', name: 'wc-t-lead-2', idle_start: true, restart_attempt: 'b' }, hubHeader)).body.error, 'succession attempt aborted');
+    assert.doesNotMatch(await log(env), /new-session -d -s wc-t-lead-2/);
+  } finally { await env.close(); }
+});
+
+test('succession fence counts an unacknowledged in-flight card and excludes another session', async () => {
+  const root = await temp();
+  const gate = createMockGate('card relay');
+  const hub = await hubServer(200, { cardGate: gate });
+  const env = await service(root, { config: { hub_url: hub.url } });
+  try {
+    const started = await start(env, { brief: '' });
+    const session = env.instance.sessions[started.name];
+    session.status = 'ready'; session.pending_initial = ''; session.turn_active = false;
+    const request = { action: 'fence', attempt_id: 'cards', thread_id: 't' };
+    const first = await api(env, 'POST', `/v1/sessions/${started.name}/succession`, request, hubHeader);
+    assert.equal(first.body.cards_pending, 0);
+    // Post after the fence is recorded, while a hub response is held.
+    const posting = api(env, 'POST', '/v1/agent/cards', { kind: 'message', to: 'wc-t-worker', text: 'hello' }, agentHeader('alpha'));
+    await gate.waitForReady(posting);
+    await env.instance.spool('cards', { kind: 'message', session: 'wc-t-worker', thread_id: 't' });
+    const pending = await api(env, 'POST', `/v1/sessions/${started.name}/succession`, request, hubHeader);
+    assert.ok(pending.body.cards_pending >= 1);
+    gate.release();
+    await posting;
+    const deadline = Date.now() + 5000;
+    let again;
+    do {
+      again = await api(env, 'POST', `/v1/sessions/${started.name}/succession`, request, hubHeader);
+      if (!again.body.cards_pending) break;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    } while (Date.now() < deadline);
+    assert.equal(again.body.cards_pending, 0);
+    await env.instance.drainSpool('cards');
+    await env.instance.drainSpool('cards');
+    assert.equal((await fs.readdir(path.join(env.state, 'spool', 'cards'))).filter(file => file.endsWith('.json')).length, 0);
+    hub.setStatus(503);
+    const spooled = await env.instance.spool('cards', { kind: 'message', session: started.name, thread_id: 't' });
+    await env.instance.drainSpool('cards');
+    await env.instance.drainSpool('cards');
+    assert.ok(hub.calls.some(call => call.status === 503 && JSON.parse(call.body).delivery_id === spooled.payload.delivery_id));
+    const outage = await api(env, 'POST', `/v1/sessions/${started.name}/succession`, request, hubHeader);
+    assert.ok(outage.body.cards_pending >= 1);
+    hub.setStatus(200);
+    const recoveryDeadline = Date.now() + 5000;
+    do {
+      again = await api(env, 'POST', `/v1/sessions/${started.name}/succession`, request, hubHeader);
+      if (!again.body.cards_pending) break;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    } while (Date.now() < recoveryDeadline);
+    assert.equal(again.body.cards_pending, 0);
+  } finally { gate.release(); await env.close(); await hub.close(); }
+});
+
+test('succession decisions survive closing and reopening the machine service', async () => {
+  const root = await temp();
+  let env = await service(root);
+  try {
+    const predecessor = await start(env, { name: 'wc-t-lead' });
+    const candidate = await start(env, { name: 'wc-t-lead-2', idle_start: true, restart_attempt: 'takeover' });
+    const outgoing = env.instance.sessions[predecessor.name];
+    outgoing.status = 'ready'; outgoing.pending_initial = ''; outgoing.turn_active = false;
+    const action = (name, action, attempt_id) => api(env, 'POST', `/v1/sessions/${name}/succession`, { action, thread_id: 't', attempt_id }, hubHeader);
+    assert.equal((await action(predecessor.name, 'fence', 'takeover')).body.state, 'fenced');
+    assert.equal((await action(candidate.name, 'activate', 'takeover')).body.state, 'activated');
+    assert.equal((await action('wc-t-lead-3', 'abort', 'aborted')).body.state, 'aborted');
+    await env.close();
+    env = await service(root);
+    assert.equal((await action(predecessor.name, 'status', 'takeover')).body.state, 'fenced');
+    assert.equal((await action(candidate.name, 'status', 'takeover')).body.state, 'activated');
+    assert.equal((await action('wc-t-lead-3', 'status', 'aborted')).body.state, 'aborted');
+  } finally { await env.close(); }
+});
+
+test('aborted idle start kills a pane that becomes ready late without emitting ready', async () => {
+  const hub = await hubServer();
+  const env = await service(await temp(), { pane: 'booting', config: { hub_url: hub.url } });
+  try {
+    const started = await start(env, { idle_start: true, restart_attempt: 'late-ready' });
+    const session = env.instance.sessions[started.name];
+    env.instance.liveTmux = () => new Set();
+    const aborted = await api(env, 'POST', `/v1/sessions/${started.name}/succession`, { action: 'abort', thread_id: 't', attempt_id: 'late-ready' }, hubHeader);
+    assert.equal(aborted.body.state, 'aborted');
+    await write(env.fake.pane, readyClaude);
+    await env.instance.checkReady(session);
+    assert.match(await log(env), /kill-session -t =wc-t-lead/);
+    assert.equal(hub.calls.map(call => JSON.parse(call.body)).some(event => event.type === 'ready'), false);
+  } finally { await env.close(); await hub.close(); }
+});
+
+test('archive cancels a dispatched but unregistered gated launch before removing checkout', async () => {
+  const root = await temp();
+  const env = await service(root);
+  const gate = createMockGate('prepare gated launch');
+  try {
+    const original = env.instance.prepareLaunch.bind(env.instance);
+    env.instance.prepareLaunch = async (...args) => { await gate.hold(); return original(...args); };
+    env.instance.liveTmux = () => new Set();
+    const name = 'wc-t-lead-2', attempt = 'archive-launch';
+    const worktree = path.join(root, 'worktree');
+    await fs.mkdir(worktree, { recursive: true });
+    const launch = api(env, 'POST', '/v1/sessions', { role: 'lead', cli: 'claude', thread_id: 't', token: 'alpha', name, worktree, idle_start: true, restart_attempt: attempt }, hubHeader);
+    await gate.waitForReady(launch);
+    const body = { thread_id: 't', cancel_attempts: [{ name, restart_attempt: attempt }] };
+    const pending = await api(env, 'POST', '/v1/archive', body, hubHeader);
+    assert.equal(pending.body.pending, true);
+    gate.release();
+    assert.equal((await launch).status, 409);
+    assert.equal(env.instance.sessions[name], undefined);
+    const retry = await api(env, 'POST', '/v1/archive', body, hubHeader);
+    assert.notEqual(retry.body.pending, true);
+    assert.equal((await api(env, 'POST', '/v1/sessions', { role: 'lead', cli: 'claude', thread_id: 't', token: 'alpha', name, worktree, idle_start: true, restart_attempt: attempt }, hubHeader)).status, 409);
+  } finally { gate.release(); await env.close(); }
+});
+
+test('limit hooks remain deliverable for fenced and idle-start leads', async () => {
+  const hub = await hubServer();
+  const env = await service(await temp(), { config: { hub_url: hub.url } });
+  try {
+    const predecessor = await start(env, { name: 'wc-t-lead' });
+    const candidate = await start(env, { name: 'wc-t-lead-2', idle_start: true, restart_attempt: 'limit' });
+    const session = env.instance.sessions[predecessor.name];
+    session.status = 'ready'; session.pending_initial = ''; session.turn_active = false;
+    const fenced = await api(env, 'POST', `/v1/sessions/${predecessor.name}/succession`, { action: 'fence', thread_id: 't', attempt_id: 'limit' }, hubHeader);
+    assert.equal(fenced.body.state, 'fenced');
+    for (const name of [predecessor.name, candidate.name]) {
+      await env.instance.hook(name, { type: 'limit-hit', error: 'rate limited' });
+      assert.ok(hub.calls.map(call => JSON.parse(call.body)).some(event => event.session === name && event.type === 'limit-hit'));
+    }
+  } finally { await env.close(); await hub.close(); }
+});
+
+test('Codex idle start emits attempt readiness without a role turn', async () => {
+  const hub = await hubServer();
+  const env = await service(await temp(), { pane: readyCodex, config: { hub_url: hub.url } });
+  try {
+    const candidate = await start(env, { cli: 'codex', idle_start: true, restart_attempt: 'codex-idle', brief: 'do not submit' });
+    const session = env.instance.sessions[candidate.name];
+    await env.instance.checkReady(session);
+    assert.equal(session.status, 'ready');
+    assert.equal(session.pending_initial, '');
+    assert.doesNotMatch(await log(env), /do not submit/);
+    const ready = hub.calls.map(call => JSON.parse(call.body)).find(event => event.type === 'ready');
+    assert.equal(ready.restart_attempt, 'codex-idle');
+    assert.equal(ready.idle_start, true);
+  } finally { await env.close(); await hub.close(); }
 });

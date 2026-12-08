@@ -144,9 +144,9 @@ async function getComposer(session, adapter, pane, service) {
   };
 }
 
-async function getBoundary(session, adapter, pane) {
+async function getBoundary(session, adapter, pane, kind = null) {
   if (typeof adapter?.leadInputBoundary === 'function') {
-    return await adapter.leadInputBoundary(session, pane);
+    return await adapter.leadInputBoundary(session, pane, { kind, unbound_boundary: session.lead_input?.idle_boundary || null });
   }
   return { turn_end_seq: session.turn_end_seq || 0 };
 }
@@ -215,7 +215,7 @@ function markLegacyClearAcknowledged(session) {
   li.legacy_clear_ack_required = false;
 }
 
-async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcct) {
+async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcct, { revisit = true } = {}) {
   if (!rec) return false;
   const li = ensureLeadInputState(session);
   let changed = false;
@@ -325,7 +325,7 @@ async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcc
 
   if (changed) {
     rec.updated_at = new Date().toISOString();
-    await revisitPendingCandidates(service, session);
+    if (revisit) await revisitPendingCandidates(service, session);
   }
   return changed;
 }
@@ -343,7 +343,7 @@ async function getLeadInputStatus(service, name, { adapters, defaultAccount }) {
     const pane = safePane(service, name);
     const turn = await getTurnState(session, adapter, pane, li);
     const turnId = turn.turn_state === 'active' ? turn.turn_id : null;
-    const idleBoundary = !turnId && pane !== null ? await getBoundary(session, adapter, pane) : null;
+    const idleBoundary = !turnId && pane !== null ? await getBoundary(session, adapter, pane, session.idle_start && !Object.keys(li.receipts).length ? 'initialize' : null) : null;
     return {
       protocol: 1,
       enrolled: Boolean(li.enrolled),
@@ -363,6 +363,7 @@ async function enrollLeadInput(service, name, input, { adapters, defaultAccount 
   }
   return service.withSessionLock(name, () => service.withHookLock(name, async () => {
     const session = service.managed(name);
+    service.assertSuccessionInput?.(session);
     const adapter = adapters[session.cli];
     const manifest = service.manifestFor(session.cli);
     if (!isLeadInputEligible(session, manifest, adapter)) {
@@ -414,6 +415,9 @@ async function enrollLeadInput(service, name, input, { adapters, defaultAccount 
     if (pane === null || adapter?.promptText?.(pane)) {
       throw Object.assign(new Error('pane unavailable or prompt visible'), { status: 409 });
     }
+    if (session.idle_start && !Object.keys(li.receipts).length) {
+      li.idle_boundary = await getBoundary(session, adapter, pane, 'initialize');
+    }
     li.enrolled = true;
     li.enrollment_id = input.enrollment_id;
     li.enrolled_at = new Date().toISOString();
@@ -443,6 +447,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
 
   return service.withSessionLock(name, () => service.withHookLock(name, async () => {
     const session = service.managed(name);
+    service.assertSuccessionInput?.(session);
     const adapter = adapters[session.cli];
     const manifest = service.manifestFor(session.cli);
     if (!isLeadInputEligible(session, manifest, adapter)) {
@@ -457,6 +462,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
     const currentGen = session.pane_generation || 1;
     const key = await service.getManagedTurnKey();
     const fp = fingerprintText(key, input.text);
+    if (input.kind === 'initialize') input = { ...input, text: adapter.firstMessage({ role: session.role, brief: input.text }, path.join(service.stateDir, 'prompts', `${name}.md`), name) };
     const nowIso = () => new Date().toISOString();
 
     const existing = Object.hasOwn(li.receipts, input.id) ? li.receipts[input.id] : null;
@@ -649,7 +655,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
       }
     }
 
-    const boundary = await getBoundary(session, adapter, pane);
+    const boundary = await getBoundary(session, adapter, pane, input.kind === 'initialize' && session.idle_start && (!Object.keys(li.receipts).length || li.receipts[input.id]) ? 'initialize' : null);
     if (typeof adapter?.leadInputBoundary === 'function' && boundary === null) {
       if (isRetryBuffered) {
         existing.reason = 'missing_boundary';
@@ -780,7 +786,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
 
       // Persist Enter intent before rechecking fresh focus/turn immediately prior to keypress.
       const preEnterBoundaryPane = safePane(service, name);
-      const enterBoundary = await getBoundary(session, adapter, preEnterBoundaryPane);
+      const enterBoundary = await getBoundary(session, adapter, preEnterBoundaryPane, input.kind === 'initialize' && session.idle_start ? 'initialize' : null);
       if (enterBoundary !== null) rec.boundary = enterBoundary;
       if (pendingManagedBaseline) {
         const newGeneration = crypto.randomUUID();
@@ -1118,6 +1124,7 @@ async function submitConsultation(service, name, input, { adapters, defaultAccou
 
   return service.withSessionLock(name, () => service.withHookLock(name, async () => {
     const session = service.managed(name);
+    service.assertSuccessionInput?.(session);
     const adapter = adapters[session.cli];
     const manifest = service.manifestFor(session.cli);
     if (!isLeadInputEligible(session, manifest, adapter) || !session.project_lead) {
@@ -1242,6 +1249,22 @@ async function prepareCompletionForHook(service, session, event, adapter, { rece
       }
       return { deferred: true };
     }
+  }
+
+  // A first-turn completion may bind the transcript before any receipt poll has
+  // reconciled the unbound initialize submission. Attach that receipt before
+  // preparing the completion, or hold the event until evidence is available.
+  const initializing = Object.values(li.receipts || {}).filter(r => r?.kind === 'initialize' && r.boundary?.was_unbound && ['pending', 'buffered', 'queued'].includes(r.disposition));
+  for (const rec of initializing) await reconcileReceiptLocked(service, session, rec, adapter, defaultAccount, { revisit: false });
+  if (initializing.some(r => ['pending', 'buffered', 'queued'].includes(r.disposition))) {
+    const stageId = sourceId || crypto.randomUUID();
+    li.pending_candidates[stageId] ||= {
+      source_id: stageId, event: event.source_id ? event : { ...event, source_id: stageId },
+      staged_at: new Date().toISOString(), staged_turn_id: event.turn_id ?? comp?.turn_id ?? null,
+      idle_since_ms: null, idle_observations: 0, stable_idle_turn_id: null,
+    };
+    await service.persistSessions();
+    return { deferred: true };
   }
 
   const resolvedDeliveryId = deliveryId || crypto.randomUUID();

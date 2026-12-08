@@ -555,3 +555,31 @@ test('Codex leadInputEvidence rejects unbound explicit UserMessage rows, thread/
     { disposition: 'pending' }
   );
 });
+
+test('idle initialize binds first Codex role turn to an unbound receipt', async () => {
+  const root = makeTempSync('wc-codex-init-');
+  const session = { name: 'wc-t-lead', idle_start: true, account_dir: path.join(root, 'acct'), pane_generation: 1 };
+  assert.equal(await codex.leadInputBoundary(session, '', { kind: 'ordinary' }), null);
+  const boundary = await codex.leadInputBoundary(session, '', { kind: 'initialize' });
+  assert.equal(boundary.unbound, true);
+  const text = codex.firstMessage({ role: 'lead', brief: '[wc:init]\ncontext' }, '/role.md');
+  const receipt = { text, boundary, intent: 'ordinary' };
+  assert.deepEqual(await codex.leadInputEvidence(session, receipt, ''), { disposition: 'pending' });
+  const at = new Date(Date.parse(boundary.created_at) + 1000).toISOString();
+  const before = new Date(Date.parse(boundary.created_at) - 1000).toISOString();
+  writeRollout(root, 'acct', 'th-init', [
+    { timestamp: before, type: 'event_msg', payload: { type: 'task_started', turn_id: 'old' } },
+    { timestamp: before, type: 'event_msg', payload: { type: 'user_message', message: text } },
+    { timestamp: before, type: 'event_msg', payload: { type: 'task_complete', turn_id: 'old' } },
+    { timestamp: at, type: 'event_msg', payload: { type: 'task_started', turn_id: 't1' } },
+    { timestamp: at, type: 'event_msg', payload: { type: 'user_message', message: text } },
+    { timestamp: at, type: 'event_msg', payload: { type: 'task_complete', turn_id: 't1' } },
+  ]);
+  await codex.onTurnEnded(session, { type: 'turn-ended', 'thread-id': 'th-init', 'turn-id': 't1', 'input-messages': [text] });
+  assert.equal(session.codex_thread_id, 'th-init');
+  const evidence = await codex.leadInputEvidence(session, receipt, '');
+  assert.equal(evidence.disposition, 'accepted');
+  assert.equal(evidence.turn_id, 't1');
+  assert.equal(boundary.offset, 0);
+  assert.equal(boundary.was_unbound, true);
+});

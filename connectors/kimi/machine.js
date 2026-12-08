@@ -654,9 +654,9 @@ module.exports = {
       ...(isWorking ? { run: { active: true } } : {}),
     };
   },
-  async leadInputBoundary(session, pane) {
+  async leadInputBoundary(session, pane, options = {}) {
     const file = session?.source_transcript || await findTranscript(session, session?.account_dir);
-    if (!file || !session?.kimi_log_id) return null;
+    if (!file || !session?.kimi_log_id) return options.kind === 'initialize' && session?.idle_start && !file ? (options.unbound_boundary || { unbound: true, was_unbound: true, pane_generation: session.pane_generation ?? null, created_at: new Date().toISOString() }) : null;
     const pos = lastCompleteRowOffset(file);
     if (!pos || pos.dev !== session.kimi_log_id.dev || pos.ino !== session.kimi_log_id.ino) return null;
     return {
@@ -675,6 +675,9 @@ module.exports = {
       return { disposition: 'pending' };
     }
     const boundary = receipt.boundary;
+    if (boundary?.unbound && session?.source_transcript && session.kimi_log_id && boundary.pane_generation === (session.pane_generation ?? null)) {
+      Object.assign(boundary, { unbound: false, file: session.source_transcript, ...session.kimi_log_id, boundary_offset: 0, kimi_session_id: session.kimi_session_id || null });
+    }
     const file = boundary?.file || null;
     if (!file || !Number.isInteger(boundary?.dev) || !Number.isInteger(boundary?.ino) || !Number.isInteger(boundary?.boundary_offset)) {
       return { disposition: 'pending' };

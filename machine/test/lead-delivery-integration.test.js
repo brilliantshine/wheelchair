@@ -1045,3 +1045,51 @@ test('422 refused tracked legacy clear stays durably replayable across restart u
     await new Promise(resolve => hub.close(resolve));
   }
 });
+
+test('activated idle Codex lead enrolls and submits first initialization envelope', async () => {
+  const root = await makeTemp('lead-init-codex-');
+  const home = path.join(root, 'account');
+  const env = await setupService(root, { paneText: '› \n  Ask Codex to do anything\n' });
+  try {
+    const session = seedLead(env, { cli: 'codex', account: 'default-codex', account_dir: home, idle_start: true, restart_attempt: 'init-1' });
+    const route = `/v1/sessions/${session.name}/succession`;
+    assert.equal((await api(env, 'POST', `/v1/lead-input/${session.name}/enroll`, { enrollment_id: 'init-enroll' })).body.error, 'succession candidate not activated');
+    assert.equal((await api(env, 'POST', `/v1/lead-input/${session.name}/submit`, { id: 'before', kind: 'initialize', text: '[wc:init]', intent: 'ordinary', session_instance: session.session_instance, pane_generation: 1, account: session.account })).body.error, 'succession candidate not activated');
+    assert.equal((await api(env, 'POST', route, { action: 'activate', thread_id: 't', attempt_id: 'init-1' })).body.state, 'activated');
+    assert.equal((await api(env, 'POST', `/v1/lead-input/${session.name}/enroll`, { enrollment_id: 'init-enroll' })).status, 200);
+    const status = await api(env, 'GET', `/v1/lead-input/${session.name}`);
+    assert.equal(status.body.idle_boundary.unbound, true);
+    env.instance.tmux = (args, opts) => {
+      env.tmuxCalls.push({ args, input: opts?.input });
+      if (args[0] === 'paste-buffer') env.setPane('› [Pasted Content 2000 chars]\n');
+      return { ok: true, status: 0, stdout: '', stderr: '' };
+    };
+    const prompt = '[wc:init]\n[wc:context succession]\n{}';
+    assert.equal(connectors.machine('claude').firstMessage({ role: 'lead', brief: prompt }), prompt);
+    const submitted = await api(env, 'POST', `/v1/lead-input/${session.name}/submit`, {
+      id: 'init-submit', kind: 'initialize', text: prompt, intent: 'ordinary',
+      session_instance: session.session_instance, pane_generation: 1, account: session.account,
+      idle_boundary: status.body.idle_boundary,
+    });
+    assert.equal(submitted.status, 200);
+    assert.equal(submitted.body.disposition, 'pending');
+    const text = env.tmuxCalls.find(call => call.args[0] === 'load-buffer').input;
+    assert.match(text, /^\[wc:role\] Role: lead\n/);
+    assert.ok(text.includes(path.join(env.state, 'prompts', `${session.name}.md`)));
+    assert.ok(text.includes(prompt));
+    const threadId = '019a0000-0000-7000-8000-000000000001';
+    const file = path.join(home, 'sessions', '2026', `rollout-${threadId}.jsonl`);
+    const at = new Date(Date.now() + 1000).toISOString();
+    await write(file, [
+      { timestamp: at, type: 'event_msg', payload: { type: 'task_started', turn_id: 't1' } },
+      { timestamp: at, type: 'event_msg', payload: { type: 'user_message', message: text } },
+      { timestamp: at, type: 'event_msg', payload: { type: 'task_complete', turn_id: 't1' } },
+    ].map(JSON.stringify).join('\n') + '\n');
+    await env.instance.hook(session.name, { type: 'turn-ended', 'thread-id': threadId, 'turn-id': 't1', 'input-messages': [text] });
+    const receipt = await api(env, 'GET', `/v1/lead-input/${session.name}/receipts/init-submit`);
+    assert.equal(session.codex_thread_id, threadId);
+    assert.equal(receipt.body.disposition, 'accepted');
+    assert.equal(receipt.body.turn_id, 't1');
+    assert.equal(receipt.body.completion?.receipt_turn_id, 't1');
+  } finally { await env.close(); }
+});
