@@ -95,7 +95,7 @@ function internalEntry(entry) {
 
 // `internal` is set by the machine for bookkeeping and by the hub for a private turn's activity.
 function publicSteps(steps) {
-  return steps.filter((step) => !step.internal && !isFollowThroughTool(step.label));
+  return steps.filter((step) => !step.internal && !isFollowThroughTool(step.label) && !JSON.stringify(step).includes('[build-result-card '));
 }
 
 // A restart or import context carries private follow-through state inside its text. Publish only
@@ -104,6 +104,7 @@ const LEAD_CONTEXT = /^\[wc:context (?:restart|import)\]/;
 const CONTEXT_FACTS = ['thread', 'title', 'assistant', 'project_lead', 'by'];
 
 function publicContext(entry) {
+  if (typeof entry?.text === 'string' && entry.source === 'result') return { ...entry, text: entry.text.replace(/ \[build-result-card [^\]\r\n]+\]/g, '') };
   if (entry?.source !== 'context' || typeof entry.text !== 'string') return entry;
   const marker = LEAD_CONTEXT.exec(entry.text)?.[0];
   if (!marker) return entry;
