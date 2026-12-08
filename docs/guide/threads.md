@@ -51,7 +51,7 @@ If the message was already delivered, the app tells you. If delivery already sta
 
 While a live lead restart is in progress (including when no live lead is running yet), you can still write messages and upload attachments into the held queue. Card actions that require a live lead stay unavailable until one is running. If sending a message fails after attachments have uploaded, your thread draft keeps both the text and the uploaded attachment chips across a reload or retry.
 
-Source: `viewer/pages/thread.js:2069`, `viewer/app/sessions.js:1651`, `viewer/app/sessions.js:1656`, `viewer/pages/thread.js:2234`, `viewer/pages/thread.js:2237-2239`, `viewer/pages/thread.js:2244`, `viewer/pages/thread.js:2246`, `viewer/pages/thread.js:4270-4282`, `viewer/pages/thread.js:4357-4371`, `viewer/pages/assistant-popup.js:514`, `viewer/pages/assistant-popup.js:516`, `viewer/pages/thread.js:2269`, `viewer/pages/assistant-popup.js:551`, `viewer/pages/thread.js:2071`, `viewer/pages/assistant-popup.js:293`
+Source: `viewer/pages/thread.js:2080`, `viewer/app/sessions.js:1651`, `viewer/app/sessions.js:1656`, `viewer/pages/thread.js:2245`, `viewer/pages/thread.js:2248-2250`, `viewer/pages/thread.js:2255`, `viewer/pages/thread.js:2257`, `viewer/pages/thread.js:4295-4307`, `viewer/pages/thread.js:4382-4396`, `viewer/pages/assistant-popup.js:514`, `viewer/pages/assistant-popup.js:516`, `viewer/pages/thread.js:2280`, `viewer/pages/assistant-popup.js:551`, `viewer/pages/thread.js:2082`, `viewer/pages/assistant-popup.js:293`
 
 ### How do I copy a code block from chat?
 
@@ -107,7 +107,7 @@ Source: `viewer/pages/threads.js:54`, `viewer/pages/threads.js:170`
 
 Yes. On screens 900px and wider, drag the inner edge of the thread list or the right-hand Files sidebar with the mouse to resize it, or focus the divider and use Left/Right arrows. Double-click the divider (or press Home) to reset it to its default width. Each browser remembers your chosen widths.
 
-Source: `viewer/pages/threads.js:484`, `viewer/pages/thread.js:4413`, `viewer/pages/app.css:123`
+Source: `viewer/pages/threads.js:484`, `viewer/pages/thread.js:4438`, `viewer/pages/app.css:123`
 
 ### What files does a planned feature leave behind?
 
