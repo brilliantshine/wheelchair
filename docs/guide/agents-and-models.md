@@ -16,7 +16,7 @@ On **Agents**, select an eligible live work-thread lead and press **Restart lead
 
 On success, **Agents** refreshes and selects the replacement lead (or shows it waiting for an account slot), keeping any selection change you made while waiting. On refusal or failure, the error stays visible in the tab that started the restart, even after reloading it. If the old lead has already stopped and no replacement started, **Open thread to restart** opens the thread page for the existing stopped-lead recovery.
 
-Source: `viewer/pages/agents.js:427`, `viewer/pages/agents.js:462`, `viewer/pages/agents.js:475`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:42`, `viewer/app/API.md:205`, `protocol/app/lead.md:1452`, `protocol/app/cards.md:205`, `protocol/app/cards.md:213`
+Source: `viewer/pages/agents.js:469`, `viewer/pages/agents.js:504`, `viewer/pages/agents.js:517`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:42`, `viewer/app/API.md:205`, `protocol/app/lead.md:1452`, `protocol/app/cards.md:205`, `protocol/app/cards.md:213`
 
 ### Which AI providers can I use?
 
@@ -49,7 +49,7 @@ Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pa
 Open **Agents** to inspect the listed leads and their agents and open a session's terminal, a live text view of the agent. The terminal panel offers **Full screen**, **Pop out** and **Close**. A thread header (**Open in terminal**) and a session needs card (**Open terminal**) also open the terminal page; when opened from a thread, the terminal page's back link reads **← Back to thread** and returns to that thread, while opening it from **Agents** keeps **← Agents**.
 
 On enrolled leads, submitting a draft directly from the browser terminal (**Enter**, `C-m`, or Codex **Tab**) is temporarily guarded: send prompts through thread chat instead. Normal terminal editing works when no queued delivery owns the composer; while a queued delivery has a buffered draft in the composer, editing or submitting it in the terminal is blocked and the terminal shows guidance to copy the draft into chat and clear the composer (or wait for delivery to settle). Confirmed permission prompt replies (matching the displayed prompt and selected action) and runtime interruption keys (**Escape** / **Ctrl-C**, matching the displayed run) remain available; recall keys (such as **Up**) are blocked while Claude holds a provider-queued **Send now** input.
-Source: `viewer/pages/agents.js:292`, `viewer/pages/agents.js:365`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:32`, `viewer/pages/thread.js:945`, `viewer/pages/thread.js:3112`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`
+Source: `viewer/pages/agents.js:294`, `viewer/pages/agents.js:395`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:32`, `viewer/pages/thread.js:945`, `viewer/pages/thread.js:3112`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`
 
 ### Can I hide the Agents sidebars on desktop?
 
@@ -59,14 +59,14 @@ Source: `viewer/pages/agents.html:18-23`, `viewer/pages/agents.html:27-31`, `vie
 
 ### What are Internal agents on the Agents tree?
 
-Open **Agents** and select a lead to see its tree. An **Internal** tile appears beneath the managed session that started it when wheelchair observes a native subagent in Claude Code, Codex or Kimi Code. Antigravity and OpenRouter do not have this coverage. Select a tile for its details. It runs inside its parent session and has no terminal of its own.
+Open **Agents** and select a lead to see its tree. Wheelchair shows native subagents from Claude Code, Codex and Kimi Code beneath the session that started them. Antigravity and OpenRouter do not have this coverage. Multiple visible Internal agents on a branch share a stack. Open the stack and pick an agent to see its details. A single Internal agent opens directly from its tile. It runs inside its parent session and has no terminal of its own.
 
-**Working** means a start was observed. **Finished** means the provider reported a completed, failed or cancelled run. **No status reported** means wheelchair knows about the subagent but cannot determine its current state. Use **Show finished agents** to reveal finished Internal tiles. Each child has its own tile. The sidebar includes unknown entries only in the total.
+**Working** means a start was observed. **Finished** means the provider reported a completed, failed or cancelled run. **No status reported** means wheelchair knows about the subagent but cannot determine its current state. Use **Show finished agents** to include finished Internal agents. The sidebar includes unknown entries only in the total.
 
-Source: `connectors/claude/machine.js:355`, `connectors/codex/machine.js:163`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:130`, `viewer/pages/agents.js:146`, `viewer/pages/agents.js:160`, `viewer/pages/agents.js:308`
+Source: `connectors/claude/machine.js:355`, `connectors/codex/machine.js:163`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:130`, `viewer/pages/agents.js:162`, `viewer/pages/agents.js:310`, `viewer/pages/agents.js:320`, `viewer/pages/agents.js:402`
 
 ### Where can I see archived packages?
 
 On **Agents**, open **Archived packages** in the sidebar to see archived coordinators and their member leads and items. The section starts closed each visit and appears when there are archived packages with a coordinator lead record. These trees are read-only; double-click a coordinator or member to open its thread.
 
-Source: `viewer/app/agents.js:165`, `viewer/pages/agents.js:6`, `viewer/pages/agents.js:295`, `viewer/pages/agents.js:356`, `viewer/pages/agents.js:365`, `viewer/app/agents.js:78`, `viewer/app/agents.js:99`
+Source: `viewer/app/agents.js:165`, `viewer/pages/agents.js:6`, `viewer/pages/agents.js:297`, `viewer/pages/agents.js:386`, `viewer/pages/agents.js:395`, `viewer/app/agents.js:78`, `viewer/app/agents.js:99`
