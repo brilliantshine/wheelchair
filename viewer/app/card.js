@@ -138,6 +138,7 @@ const fields = {
   },
   question: {
     decision,
+    review_stub: (v) => v === undefined || (object(v) && Object.keys(v).length === 3 && ['split', 'replacement'].includes(v.type) && text(v.option) && object(v.stub) && Object.keys(v.stub).every(k => ['title', 'summary', 'depends_on_parent', 'commits', 'group'].includes(k)) && text(v.stub.title) && text(v.stub.summary) && typeof v.stub.depends_on_parent === 'boolean' && (v.stub.commits === undefined || array(v.stub.commits, text)) && (v.stub.group === undefined || (text(v.stub.group) && v.stub.group.trim().length <= 60 && !['none', 'ungrouped'].includes(v.stub.group.trim().toLowerCase())))),
     roadmap_rev: (v) => v === undefined || (Number.isInteger(v) && v >= 0),
     fits: text,
     about_thread: (value) => value === undefined || (typeof value === 'string' && /^[0-9a-f]{12}$/.test(value)),
@@ -224,6 +225,7 @@ const fields = {
   file: { path: (value) => text(value) && path.isAbsolute(value), title: text },
   stub: {
     decision,
+    review_approval: optionalText,
     done_row: (value) => value === undefined || (object(value) && Object.keys(value).length === 2 && text(value.card) && text(value.text)),
     build_handoff: (value) => value === undefined || (object(value) && Object.keys(value).length === 2 && text(value.approval) && text(value.result)),
     title: text,
@@ -295,6 +297,8 @@ function validate(kind, card, role, options = {}) {
   }
   if (kind === 'done' && card.verified === true && card.verification !== undefined) return { ok: false, reason: 'verified cannot be combined with verification' };
   if (['artifact', 'diagram'].includes(kind) && (card.format === 'mockup' ? !dimension(card.width) || !dimension(card.height) : card.width !== undefined || card.height !== undefined)) return { ok: false, reason: 'width and height are required only for mockup diagrams' };
+  if (kind === 'question' && card.review_stub && (card.consent || card.decision || !card.options.some(o => o.id === card.review_stub.option && o.consequence.includes(card.review_stub.stub.title) && o.consequence.includes(card.review_stub.stub.summary)))) return { ok: false, reason: 'review_stub needs its own offered option' };
+  if (kind === 'stub' && card.review_approval && (card.adds_to !== undefined || card.decision || card.done_row || card.build_handoff || card.duplicate !== undefined)) return { ok: false, reason: 'review_approval requires its own child' };
   if (kind === 'stub' && card.group !== undefined && card.adds_to !== undefined) return { ok: false, reason: 'group cannot be used with adds_to' };
   if (kind === 'stub' && card.duplicate !== undefined && card.adds_to === undefined) return { ok: false, reason: 'duplicate requires adds_to' };
   if (kind === 'stub' && card.build_handoff && (!card.depends_on_parent || card.adds_to !== undefined || card.decision !== undefined || card.done_row !== undefined)) return { ok: false, reason: 'build_handoff requires its own dependent child' };
