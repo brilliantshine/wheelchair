@@ -52,6 +52,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/handoff-ops.js` | Handoff operations (Create, Advance, Undo): the saved operation record, pre-claim checks, claims, Retry and Cancel, and the cancelled-claim revoke list and sweep. |
 | `app/handoff-import.js` | `POST /threads/import`: validation, repository, branch and stage checks, and the outcome table that opens, creates or advances a thread. |
 | `app/documents.js` | Plan document eligibility, listing and live reads. |
+| `app/gallery.js` | Mockup gallery versions, publication, recovery, and projection. |
 | `app/mockup-files.js` | Authenticated mockup member resolution from stored cards and thread checkout metadata. |
 | `app/remote-plan.js` | Remote document reads and background discovery cache. |
 | `app/zip.js`, `app/html-download.js` | Stored ZIP creation and inert HTML download transformation. |
