@@ -2287,3 +2287,37 @@ test('gallery projection 8: timestamp tie follows message', () => {
   const p = project(fixture([card('a', 1)], [item(1)]));
   assert.deepEqual(p.page.rows.map(r => r.key), ['item:assistant:m1:1', 'gallery']);
 });
+
+test('gallery_at orders the gallery among messages', () => {
+  const {at, card, item, fixture, project} = galleryProjection;
+  const p = project(fixture([card('a', 1, {gallery_at: at(3.5)})], [item(2), item(3), item(4)]));
+  assert.deepEqual(p.page.rows.map(r => r.key), ['item:assistant:m2:1', 'item:assistant:m3:1', 'gallery', 'item:assistant:m4:1']);
+});
+
+test('old imported gallery is placed at the cutoff', () => {
+  const {at, card, item, fixture, project} = galleryProjection;
+  const f = fixture([card('a', 1, {gallery_at: at(2)})], [item(3), item(5)]); f.thread.imported = {at: at(4)};
+  const p = project(f); assert.deepEqual(p.page.rows.map(r => r.key), ['gallery', 'item:assistant:m5:1']); assert.equal(p.gallery.anchor, 'a');
+});
+
+test('gallery current alone changes revisions on and off the newest page', () => {
+  const {card, item, fixture, project} = galleryProjection;
+  for (const count of [2, 100]) {
+    const f = fixture([card('a', 0), card('b', 0.5)], Array.from({length: count}, (_, i) => item(i + 1)), {current:'v1', versions:[{id:'v1',members:['a']},{id:'v2',members:['b']}]});
+    const before = project(f); f.thread.gallery.current = 'v2'; const after = project(f);
+    assert.equal(before.page.rows.some(r => r.gallery), count === 2); assert.notEqual(before.page.revision, after.page.revision);
+  }
+});
+
+test('newer row and item pages carry the gallery view', () => {
+  const {card, item, fixture, project} = galleryProjection;
+  const f = fixture([card('a', 1)], Array.from({length: 100}, (_, i) => item(i + 2)));
+  const old = project(f, 'row=gallery'); assert.ok(old.gallery);
+  for (const q of [`newer=${old.page.newer}`, 'row=gallery', 'item=m50']) assert.deepEqual(project(f, q).gallery, old.gallery);
+});
+
+test('card mode resolves an alias to its displayed member', () => {
+  const {card, fixture, project} = galleryProjection;
+  const f = fixture([card('alias', 1, {artifact:'same'}), card('member', 2, {artifact:'same'})], [], {current:'v', versions:[{id:'v',label:'Agreed mockups',members:['member']}]});
+  const p = project(f, 'card=alias'); assert.ok(p.page.rows.some(r => r.gallery)); assert.deepEqual(p.gallery_target, {card:'alias',version:'v',index:0});
+});
