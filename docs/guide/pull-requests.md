@@ -18,7 +18,7 @@ Source: `viewer/app/settings.js:407`, `viewer/pages/settings.js:1368`, `viewer/p
 
 The app considers merging after a check card, the **Check it yourself** result, for the current done card. It quietly does nothing if the setting is off, the thread is an assistant or project-lead thread, verification is quick or skip, there is no check card or current done card, the check and done name different commits, the pull request is the thread's target pull request (someone else’s proposed change), that commit has already been tried, or a check step is broken. Quick and skip pull requests are left for you to merge. Skipping post-verification also omits the check card, so the app does not auto-merge and leaves merging to you. It also stops quietly if the current completion is already confirmed merged, or GitHub says the pull request is already merged or closed, or if the setting is switched off while it waits.
 
-Source: `protocol/app/lead.md:850-856`, `viewer/app/cards.js:449`, `viewer/app/auto-merge.js:28-36`, `viewer/app/auto-merge.js:70-71`, `viewer/app/auto-merge.js:89`
+Source: `protocol/app/lead.md:850-856`, `viewer/app/cards.js:450`, `viewer/app/auto-merge.js:28-36`, `viewer/app/auto-merge.js:70-71`, `viewer/app/auto-merge.js:89`
 
 ### When does the app tell me it cannot merge automatically?
 
