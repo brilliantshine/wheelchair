@@ -856,7 +856,7 @@ Intent review reported no findings.
 | R8 | Bind consent by reply shape and require decision-specific plan entry evidence | consent and workflow detection, dedicated fixtures | Standard xhigh / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-19 | consent, hub and protocol regression suites | done |
 | R9 | Keep enrolled private refill activity private while the receipt is pending | step visibility and publication fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-18 | publication, quota, Agents, polling, Stop and durable delivery tests | done |
 
-| R10 | tricky: Enforce consent on the exact card | viewer consent, resolve, receipt metadata and related fixtures | — | — | expanded C2, card/hub/protocol tests | pending |
+| R10 | tricky: Enforce consent on the exact card | viewer consent, resolve, receipt metadata and related fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-20 | expanded C2, card/hub/protocol tests | in_progress |
 | R11 | Update the approved consent and public guidance | lead and card protocol, guide, plan and integration verification | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | rendered lead role, guide references, Spec and full verification | in_progress |
 
 ## Log
