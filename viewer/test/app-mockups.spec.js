@@ -222,12 +222,12 @@ test('gallery navigates one preview through three screens', async ({ page }) => 
   const gallery = page.locator('.gallery');
   await expect(gallery.locator('iframe')).toHaveCount(1);
   await expect(gallery.locator('.gallery-count')).toHaveText('1 of 3');
-  await expect(gallery.getByRole('button', { name: '‹ Previous' })).toBeDisabled();
+  await expect(gallery.getByRole('button', { name: '‹ Previous' })).toHaveAttribute('aria-disabled', 'true');
   await gallery.getByRole('button', { name: 'Next ›' }).click();
   await expect(gallery.locator('.gallery-count')).toHaveText('2 of 3');
   await expect(page.frameLocator('.gallery iframe').locator('#screen')).toHaveText('Screen 2');
   await gallery.getByRole('button', { name: 'Next ›' }).click();
-  await expect(gallery.getByRole('button', { name: 'Next ›' })).toBeDisabled();
+  await expect(gallery.getByRole('button', { name: 'Next ›' })).toHaveAttribute('aria-disabled', 'true');
 });
 
 test('version history opens an earlier set and returns to latest', async ({ page }, testInfo) => {
@@ -282,20 +282,42 @@ test('gallery keyboard navigation announces screens and exposes focus', async ({
   await setVersions(made, [cards.slice(0, 2), cards], 2);
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   const g = page.locator('.gallery'); const next = g.locator('.gallery-next');
+  await expect(g.locator('.gallery-previous')).toHaveAttribute('aria-disabled', 'true');
   await next.focus(); await page.keyboard.press('Enter');
   await expect(g.locator('.gallery-live')).toHaveText('Screen 2, 2 of 3');
   expect(await next.evaluate(n => parseFloat(getComputedStyle(n).outlineWidth))).toBeGreaterThan(0);
   await page.keyboard.press('Space'); await expect(g.locator('.gallery-title')).toHaveText('Screen 3');
+  await expect(next).toBeFocused(); await expect(next).toHaveAttribute('aria-disabled', 'true');
+  await page.keyboard.press('Enter'); await expect(g.locator('.gallery-count')).toHaveText('3 of 3');
   await g.locator('summary').focus(); await page.keyboard.press('Enter');
   const history = g.locator('.gallery-history-item'); await expect(history).toHaveCount(2);
   await history.first().focus(); await page.keyboard.press('Space');
   await expect(g.locator('.gallery-title')).toHaveText('Screen 1');
   await history.last().focus(); await page.keyboard.press('Enter');
   await expect(g.locator('.gallery-title')).toHaveText('Screen 1');
+  await expect(history.last()).toBeFocused();
+  await expect(g.locator('.gallery-previous')).toHaveAttribute('aria-disabled', 'true');
   await next.click();
   for (const control of [g.locator('.gallery-previous'), next, g.locator('summary'), history.first(), history.last(), g.getByRole('link', { name: 'Open full size' }), g.getByRole('button', { name: 'Comment on a spot' })]) {
-    await control.focus(); await expect(control).toBeFocused();
+    await control.focus(); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab');
+    await expect(control).toBeFocused();
   }
+});
+
+test('legacy picture and Files links open standalone and aliased mockups', async ({ page }) => {
+  const made = await seed(); const cards = await galleryCards(made, 2);
+  const duplicate = await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: 'screen2', title: 'Old duplicate', format: 'mockup', width: 390, height: 260 });
+  await setVersions(made, [[cards[1]]], 1);
+  await ctx.patch(made.id, t => { t.gallery.versions[0].label = 'Agreed mockups'; t.gallery.versions[0].origin = 'recovery'; });
+  await page.goto(`${ctx.server.url}/app/picture?thread=${made.id}&card=${cards[0].id}`);
+  await expect(page.frameLocator('#picture iframe').locator('#screen')).toHaveText('Screen 1');
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await page.locator('#files').getByRole('link', { name: 'Screen 1', exact: true }).click();
+  await expect(page.frameLocator('#picture iframe').locator('#screen')).toHaveText('Screen 1');
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}&card=${duplicate.id}`);
+  await expect(page.locator('.gallery-title')).toHaveText('Screen 2');
+  await page.goto(`${ctx.server.url}/app/picture?thread=${made.id}&card=${duplicate.id}`);
+  await expect(page.frameLocator('#picture iframe').locator('#screen')).toHaveText('Screen 2');
 });
 
 test('gallery controls have phone touch targets and fit 320 pixels', async ({ page }) => {
@@ -345,7 +367,7 @@ test('spot draft survives screen and version switches and sends its original poi
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   const g = page.locator('.gallery');
   await g.getByRole('button', { name: 'Comment on a spot' }).click();
-  const layer = g.locator('.spot-layer'); await layer.scrollIntoViewIfNeeded();
+  const layer = g.locator('.spot-layer'); await layer.evaluate(n => n.scrollIntoView({ block: 'center' }));
   const box = await layer.boundingBox(); await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await g.locator('.spot-text').fill('Keep this draft');
   await g.locator('.gallery-next').click(); await g.locator('summary').click();
@@ -367,7 +389,11 @@ test('gallery member opens full size with download and archived comments hidden'
   expect(Number(await viewport.getAttribute('data-zoom'))).toBeGreaterThan(before);
   await page.getByRole('button', { name: 'Zoom out' }).click();
   expect(Number(await viewport.getAttribute('data-zoom'))).toBeLessThanOrEqual(before + 0.01);
-  const download = page.locator('#download'); await expect(download).toHaveAttribute('href', new RegExp(`/mockups/${cards[1].id}/download`));
+  const position = await viewport.evaluate(n => [Number(n.dataset.tx), Number(n.dataset.ty)]);
+  const bounds = await viewport.boundingBox(); const x = bounds.x + bounds.width / 2; const y = bounds.y + bounds.height / 2;
+  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 30, y + 20, { steps: 4 }); await page.mouse.up();
+  expect(await viewport.evaluate(n => [Number(n.dataset.tx), Number(n.dataset.ty)])).not.toEqual(position);
+  const download = page.locator('#download-html'); await expect(download).toHaveAttribute('href', new RegExp(`/mockups/${cards[1].id}/download`));
   const res = await page.request.get(await download.getAttribute('href')); expect(res.status()).toBe(200); expect(res.headers()['content-disposition']).toContain('attachment');
   await ctx.patch(made.id, t => { t.archived = true; t.branch = 'gone'; t.kept_files = []; });
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -376,6 +402,7 @@ test('gallery member opens full size with download and archived comments hidden'
 
 test('Mockups shortcut follows eligible mockup cards', async ({ page }) => {
   const made = await seed(); await seedImage(made);
+  await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: 'home', title: 'HTML artifact', format: 'html' });
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   const shortcut = page.getByRole('button', { name: '▣ Mockups' }); await expect(shortcut).toHaveCount(0);
   const [card] = await galleryCards(made, 1); await expect(shortcut).toBeVisible({ timeout: 10000 });

@@ -2924,8 +2924,8 @@
     const preview = el('div', 'gallery-preview');
     const version = el('div', 'gallery-version');
     const controls = el('div', 'gallery-controls');
-    const prev = button('‹ Previous', 'btn small gallery-previous', () => selectGallery(gallerySelection.version, gallerySelection.index - 1));
-    const next = button('Next ›', 'btn small gallery-next', () => selectGallery(gallerySelection.version, gallerySelection.index + 1));
+    const prev = button('‹ Previous', 'btn small gallery-previous', () => { if (prev.getAttribute('aria-disabled') !== 'true') selectGallery(gallerySelection.version, gallerySelection.index - 1); });
+    const next = button('Next ›', 'btn small gallery-next', () => { if (next.getAttribute('aria-disabled') !== 'true') selectGallery(gallerySelection.version, gallerySelection.index + 1); });
     controls.append(prev, next);
     const history = el('details', 'gallery-history');
     history.append(el('summary'), el('div', 'gallery-history-list'), el('p', 'gallery-note', 'Spot comments are attached to the version shown.'));
@@ -2944,22 +2944,33 @@
     const number = gallery.versions.findIndex((v) => v.id === gallerySelection.version) + 1;
     const label = gallerySelection.version === 'earlier' ? (gallery.versions.length ? 'Earlier mockups' : '') : (set.label || 'Version ' + number);
     box.querySelector('.gallery-version').textContent = gallerySelection.version === 'earlier' ? label : (gallerySelection.version === gallery.current ? label + ' · Latest' : (set.label ? label : 'Viewing version ' + number) + ' · Earlier version');
-    box.querySelector('.gallery-previous').disabled = gallerySelection.index === 0;
-    box.querySelector('.gallery-next').disabled = gallerySelection.index >= set.members.length - 1;
+    for (const [selector, disabled] of [['.gallery-previous', gallerySelection.index === 0], ['.gallery-next', gallerySelection.index >= set.members.length - 1]]) {
+      const control = box.querySelector(selector);
+      if (disabled) control.setAttribute('aria-disabled', 'true'); else control.removeAttribute('aria-disabled');
+    }
     const history = box.querySelector('.gallery-history');
     const historySig = JSON.stringify([gallery.versions, gallery.earlier, gallery.current, gallerySelection.version]);
     if (history.dataset.sig !== historySig) {
       history.dataset.sig = historySig;
       history.querySelector('summary').textContent = 'Version history (' + (gallery.versions.length + (gallery.earlier ? 1 : 0)) + ')';
-      const list = history.querySelector('.gallery-history-list'); list.textContent = '';
+      const list = history.querySelector('.gallery-history-list');
+      const focusedVersion = list.contains(document.activeElement) ? document.activeElement.dataset.version : null;
+      list.textContent = '';
       const sets = [...gallery.versions].reverse(); if (gallery.earlier) sets.push({ ...gallery.earlier, id: 'earlier' });
       for (const v of sets) {
         const n = gallery.versions.findIndex((x) => x.id === v.id) + 1;
         const name = v.label || (v.id === 'earlier' ? 'Earlier mockups' : 'Version ' + n);
         const tags = (v.id === gallery.current ? ' · Latest' : '') + (v.id === gallerySelection.version ? ' · Viewing' : '');
-        list.appendChild(button(name + tags, 'btn small gallery-history-item', () => selectGallery(v.id, 0)));
+        const item = button(name + tags, 'btn small gallery-history-item', () => selectGallery(v.id, 0));
+        item.dataset.version = v.id;
+        list.appendChild(item);
       }
-      if (gallery.current && gallerySelection.version !== gallery.current) list.appendChild(button('Return to latest', 'btn small', () => selectGallery(gallery.current, 0)));
+      if (gallery.current && gallerySelection.version !== gallery.current) {
+        const latest = button('Return to latest', 'btn small', () => selectGallery(gallery.current, 0));
+        latest.dataset.version = gallery.current;
+        list.appendChild(latest);
+      }
+      if (focusedVersion) [...list.children].find((item) => item.dataset.version === focusedVersion)?.focus();
     }
     if (replacePreview) {
       const preview = box.querySelector('.gallery-preview');
