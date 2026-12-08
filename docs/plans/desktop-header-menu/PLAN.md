@@ -200,7 +200,7 @@ npm --prefix viewer test -- test/protocol-rules.test.js
 | T3 | Update existing browser specs for controls in the wide menu (tricky) | Affected viewer/test specs other than app-thread-header-menu.spec.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-3 | Other browser specs in §7, plus any affected specs found | done |
 | T4 | Update guide instructions and shifted source citations (tricky) | docs/guide/ | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-4 | Protocol rules test and scripted source citation remap | done |
 
-| T5 | Keep the wide header usable with resized sidebars (tricky) | viewer/pages/thread.css, viewer/test/app-ui.spec.js, docs/guide/ | Standard (Claude Sonnet 5.5) | — | Sidebar resize, header menu and protocol cases | pending |
+| T5 | Keep the wide header usable with resized sidebars (tricky) | viewer/pages/thread.css, viewer/test/app-ui.spec.js, docs/guide/ | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-8 | Sidebar resize, header menu and protocol cases | in_progress |
 | T6 | Match the approved 900px spacing (tricky) | viewer/pages/thread.css, viewer/test/app-thread-header-menu.spec.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-6 | Wide header geometry and mockup inset checks | done |
 | T7 | Defer save redraws through an action click (tricky) | viewer/pages/thread.js, viewer/test/app-chat-stability.spec.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-7 | Verification save and menu behavior browser cases | in_progress |
 
