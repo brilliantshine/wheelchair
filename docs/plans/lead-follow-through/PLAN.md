@@ -163,7 +163,10 @@ The card-box route closes the exact card and accepts one outcome. Before any wor
 entry and when accepting a linked card that carries out the decision, enforce positive
 authority from the accepted affirmative button or box answer on its exact consent card.
 Regular chat cannot provide that authority, regardless of wording, timing or inferred
-offer association. Direct the user to the exact card when identifiable or ask which offer
+offer association. Apply the same check before a lead creates or adds to an ordinary
+after-Done follow-up stub. Preserve workflow-owned Deferred and package paths using
+their recorded workflow evidence. A bare workflow-effect card cannot settle a chat
+record afterward. Direct the user to the exact card when identifiable or ask which offer
 they mean. Honor Leave it after queue delivery or restart. A fresh independent request
 for a change can receive its own confirmation card. Replies and read-only work can proceed.
 Use the existing resolve path for ordinary questions. A chat resolve cannot set a consent
@@ -292,7 +295,7 @@ its own card but cannot enter the workflow before its affirmative decision.
 | # | What to check | Round |
 |---|---------------|-------|
 | C1 | An Antigravity submit check that sees unrelated activity leaves the exact input unconfirmed. The receiving lead can activate that input with its own trusted proof and post its linked consent card during the same turn. | 30 |
-| C2 | Regular chat can support a reply or investigation and ask for confirmation. Targetless, referential, distinct, legacy and already-queued chat cannot start a fix, plan or follow-up. Check Leave it and restart, two offers, and exact positive button and card-box outcomes. | user, F46 |
+| C2 | Regular chat can support a reply or investigation and ask for confirmation. Targetless, referential, distinct, legacy and already-queued chat cannot start a fix, plan or follow-up. Check Leave it and restart, two offers, exact positive button and card-box outcomes, and a merged-PR follow-up rejected before any child exists until its exact approval. | user, F46 |
 | C3 | Restart shows an already settled saved idea as history and gives any queued correction priority over resuming unfinished work. | 30 |
 
 ## Review Rounds
@@ -866,7 +869,12 @@ Intent review reported no findings.
 | R12 | tricky: Require exact card confirmation before an ordinary workflow action | ordinary lead authority gates, trusted instructions and C2 fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-22 | workflow, hub, transport, restart and consent suites | done |
 | R13 | Update release scope, card contract and guide for Confirm chat changes | IDEA, PLAN, protocol and guide, integrated verification | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | rendered role, guide references, Spec and full verification | done |
 
+| R14 | tricky: Apply exact-card approval to ordinary after-Done follow-ups | stub persistence and completion evidence, dedicated fixtures | — | — | HTTP after-Done refusal and approved paths, Deferred/package compatibility | pending |
+| R15 | Align after-Done guidance and final verification | lead/card protocol, guide, composition and verification | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | rendered role, guide references, Spec and full verification | in_progress |
+
 ## Log
+
+- 2026-12-07 — The lead authorized finishing the ordinary after-Done follow-up path under F46. Attempt 6 demonstrated that the tracked workflow gate held but an unlinked stub could still create a child and serve as completion evidence.
 
 - 2026-12-07 — R12 accepted (band: self). The independent final gate passed 364 tests. Both exact verifier probes passed, with all four regular-chat statements refused before a workflow was recorded, including after Leave it and replacement.
 - 2026-12-07 — Choice: R12, workflow authority: share one exact affirmative card-and-action check across entry, linked cards and workflow-backed completion. Preserve the existing receipt checks for confirmed, pending and transferred records. Use offer association only for guidance.
