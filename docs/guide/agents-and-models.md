@@ -32,6 +32,18 @@ At a usage limit, Codex can run a GPT lead's turn on Luna. When Wheelchair detec
 
 Source: `viewer/app/balancer.js:111-128`, `viewer/app/sessions.js:2588-2598`, `connectors/codex/machine.js:437-477`, `viewer/app/lead-recovery.js:125-136`, `viewer/app/lead-recovery.js:251-358`, `viewer/app/lead-recovery.js:621-802`
 
+### What happens when a lead account nears its limit?
+
+When queued work is ready and usage reaches the **Leave for you (%)** reserve, wheelchair can switch the lead to another eligible receipt-capable account before the next turn. It waits while a build approval is active. Pi/OpenRouter and machines without receipt support continue using existing limit handling.
+
+Source: `viewer/app/succession-policy.js:18`, `viewer/app/succession-policy.js:24`, `viewer/app/succession-policy.js:69`, `viewer/app/succession-policy.js:70`, `viewer/app/succession-policy.js:71`, `viewer/app/succession-policy.js:73`, `viewer/app/succession-policy.js:57`, `viewer/app/succession-policy.js:60`, `viewer/app/lead-input.js:56`, `connectors/pi/manifest.js:21`
+
+### How are lead account handoffs shown?
+
+On **Agents**, account handoffs connect the previous leads to the current lead. Earlier leads show **Superseded**. On a phone, the current and most recent previous lead appear together, with controls to reach earlier handoffs.
+
+Source: `viewer/pages/agents.js:347`, `viewer/pages/agents.js:350`, `viewer/pages/agents.js:355`, `viewer/pages/agents.js:358`, `viewer/pages/agents.js:364`
+
 ### How do observed usage, the weekly forecast and actual limits differ?
 
 **Observed usage** is the freshest weekly reading per account. The provider bar combines those readings by account weight. **The weekly forecast** estimates whether the provider will run out before its first refill if the observed pace continues. A short burst counts toward usage. A forecast warning requires evidence of sustained use. **Provider limits** can end a turn and hold an account until its reset. Wheelchair also checks **Leave for you (%)** when choosing an account for a start or switch. Both checks apply independently of the forecast.

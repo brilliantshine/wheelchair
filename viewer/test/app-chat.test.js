@@ -1968,3 +1968,12 @@ test('concurrent healthy and failed conditionalChat reads keep freshness proof r
   assert.equal(failedRes.cacheHit, false);
   assert.deepEqual(JSON.parse(failedRes.bodyBytes.toString('utf8')).items.map((i) => i.text), ['concurrent-msg']);
 });
+
+test('initialization renders succession and restart contexts without the marker', () => {
+  const { renderTurn } = require('../../connectors/hub-common');
+  const replies = [{ type: 'assistant', text: 'Ready' }];
+  const succession = renderTurn({ human: '[wc:init]\n[wc:context succession]\n{"predecessor":{"name":"old-lead"}}', replies, at: 'now' }, {});
+  assert.deepEqual(succession, [{ type: 'context', text: 'Lead took over from old-lead (account change)', context: 'succession', at: 'now' }, ...replies]);
+  const restart = renderTurn({ human: '[wc:init]\n[wc:context restart]\n{}', replies, at: 'now' }, {});
+  assert.deepEqual(restart, [{ type: 'context', text: 'Lead restarted', context: 'restart', at: 'now' }, ...replies]);
+});

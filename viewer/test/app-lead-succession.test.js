@@ -1093,5 +1093,5 @@ test('handoff prompt carries current plan files, answers, children, recent excha
   assert.equal(state.open_cards.find(card => card.id === 'question').answered_value, 'keep the reviewers');
   assert.equal(state.children[0].result_summary, 'One finding remains');
   assert.deepEqual(state.recent_messages.map(message => message.text), ['earlier user message', 'visible lead reply']);
-  assert.deepEqual(state.history, { command: `node ${f.hub.root}/viewer/app/wc.js session history`, before: 'user-1' });
+  assert.deepEqual(state.history, { command: `node ${f.hub.root}/viewer/app/wc.js session history`, before: `${at}|m:16c039564842938d` });
 });

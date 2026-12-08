@@ -342,6 +342,7 @@ async function handoffContext(hub, thread, predecessor) {
       at: item.at, text: item.text, source: item.type === 'assistant' ? 'assistant' : 'user' });
   }
   const recentMessages = recent.sort((a, b) => String(a.at).localeCompare(String(b.at))).slice(-20);
+  const history = await require('./history.js').threadHistory(hub, thread, { limit: 200 });
   return {
     ...state,
     predecessor: { name: predecessor.name },
@@ -350,7 +351,7 @@ async function handoffContext(hub, thread, predecessor) {
     open_cards: state.cards.filter(card => !card.retracted_at && (!card.answered || card.answered_action || card.answered_value)),
     children: childrenContext(thread),
     recent_messages: recentMessages,
-    history: { command: `node ${hub.root}/viewer/app/wc.js session history`, before: recentMessages[0]?.id || null },
+    history: { command: `node ${hub.root}/viewer/app/wc.js session history`, before: (history.items.find(item => item.id === recentMessages[0]?.id) || (recentMessages[0] && history.items.find(item => item.order_at >= recentMessages[0].at)))?.cursor || null },
     initialization: 'Read the required role rules and this context, then finish the turn. Read only the required role rules. Leave project work, card posts, board placement, and restart duties for the next turn.',
   };
 }

@@ -198,7 +198,7 @@ The user picks the project and the machine, then writes in plain words.
   thread with only part of the original ask. A stub's lead renames only when the stub's title
   no longer fits.
 
-- **On every lead session's first working turn**, run `node <root>/viewer/app/wc.js board groups`. This is the first turn receiving the user's request, stub context, or `[wc:context restart]` / `[wc:context import]` carrying work context, never a role-only startup turn before the user's request or uploaded-file message arrives. If `can_auto_place` is true and one existing group clearly fits, run `node <root>/viewer/app/wc.js board place <group>`. If there are no groups, none clearly fits, or `can_auto_place` is false, leave the thread as it is; never create a group. This check is independent of posting a `title` card. The hub enforces `can_auto_place`, so a restart is a safe no-op for a placed or explicitly Ungrouped thread and catches a thread whose earlier lead ended before placing it.
+- **On every lead session's first working turn**, run `node <root>/viewer/app/wc.js board groups`. This is the first turn receiving the user's request, stub context, or `[wc:context restart]` / `[wc:context import]` carrying work context, never a `[wc:init]` turn or a role-only startup turn before the user's request or uploaded-file message arrives. If `can_auto_place` is true and one existing group clearly fits, run `node <root>/viewer/app/wc.js board place <group>`. If there are no groups, none clearly fits, or `can_auto_place` is false, leave the thread as it is; never create a group. This check is independent of posting a `title` card. The hub enforces `can_auto_place`, so a restart is a safe no-op for a placed or explicitly Ungrouped thread and catches a thread whose earlier lead ended before placing it.
 
 - **A small fix** (a couple of files, nothing to parallelize) is just done. Make it in the
   worktree, commit it (`wc.js git commit` with the exact paths), and write no plan
@@ -1323,6 +1323,18 @@ the parent is archived, so the stub's lead asks for it again if needed. The stub
 plans from step 1 with its own mockups. Nothing in this thread changes: the build finishes
 against the agreed mockups.
 
+## Initialization and succession
+
+On `[wc:init]`, read the role rules and the supplied context, then end the turn. Do no
+project work, post no cards, run no board placement and no restart duties. Those duties
+run on the next working turn.
+
+After initialization with `[wc:context succession]`, remember on your next working turn that you took over from a superseded lead on another account.
+Keep inherited reviewers, designers, mappers, the sub-lead and build work running, and
+keep their reports. Follow up on inherited children as if you started them. Read the plan
+files, open cards and `node <root>/viewer/app/wc.js session history` for older exchange;
+carry on from `step`.
+
 ## Restarting what died
 
 See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rules.
@@ -1350,7 +1362,7 @@ If you yourself died, the app starts a new lead (the Restart button) and types
 `[wc:context restart]` with the plan and cards. Reread the plan files and the thread and
 carry on from the step you find. For a done thread, the restart rules for check cards are
 in step 10 (Check it yourself). Your reply to that message is shown, so say briefly that
-you are back and where things stand. Run `session list` and `session stop` any session
+you are back and where things stand. If the restart context lists inherited children from a succession chain, keep relevant reviewers, designers and build agents and their reports; follow up on them as if you started them. Run `session list` and `session stop` any session
 whose purpose is gone, except a live researcher (and keep a live designer whose `PLAN.md` mockup assignment remains open). Let any still-live researcher started by the dead lead finish: its report routes to the replacement lead (researchers started by a sub-lead route to the sub-lead). Stop your researcher once its `result` arrives; start a fresh researcher with a new `--attempt` only if it died or its report is missing. Keep a live designer when its `PLAN.md` mockup assignment ("Agree the mockups") remains open: continue its queue and follow the existing `result` and ordinary revision feedback workflow, since its `result` and same-thread messages route to the replacement lead. Stop any live designer whose `PLAN.md` mockup assignment has ended. Start a fresh designer briefed with the newest files and feedback from recent restart-context messages not yet reflected in a file only if "Agree the mockups" remains open and there is no suitable live designer. Then, for overlap questions (see "Overlap questions"):
 - For each overlap card with an actionable answer, no Done marker and no later overlap card for the same thread, act on it now. If status is no longer in the card window (rare), treat it as a late overlap.
 - An open overlap card with no actionable answer, where user messages in `recent_messages` after the card's post answer it, is resolved from the latest such message with a one-line note of that answer, then handled by "Settling an answer".
