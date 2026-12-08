@@ -336,7 +336,7 @@ test('lead consent policy covers refusal, the card box, inspection and workflow 
   assert.ok(paragraphHas(section, 'exact consent', 'affirmative option', 'consent: none'));
   assert.ok(paragraphHas(section, 'Before starting', 'regular chat', 'clearly separate direct request', 'question'));
   assert.ok(paragraphHas(section, 'separate card for each new request', 'fresh card'));
-  assert.ok(paragraphHas(read('cards-lead'), 'exact notification', 'affirmative consent-card choice', 'separate direct request')); 
+  assert.ok(paragraphHas(read('cards-lead'), 'exact notification', 'affirmative consent-card choice', 'separate direct request'));
   assert.ok(paragraphHas(section, 'Before any effect', 'inspect', 'outcome: working', 'outcome: done'));
   assert.ok(paragraphHas(section, 'authorizes nothing', 'queued messages'));
 });

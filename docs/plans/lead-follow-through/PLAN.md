@@ -863,10 +863,15 @@ Intent review reported no findings.
 | R10 | tricky: Enforce consent on the exact card | viewer consent, resolve, receipt metadata and related fixtures | Standard xhigh / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-21 | expanded C2, card/hub/protocol tests | done |
 | R11 | Update the approved consent and public guidance | lead and card protocol, guide, plan and integration verification | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | rendered lead role, guide references, Spec and full verification | done |
 
-| R12 | tricky: Require exact card confirmation before an ordinary workflow action | ordinary lead authority gates, trusted instructions and C2 fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-22 | workflow, hub, transport, restart and consent suites | in_progress |
-| R13 | Update release scope, card contract and guide for Confirm chat changes | IDEA, PLAN, protocol and guide, integrated verification | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | rendered role, guide references, Spec and full verification | in_progress |
+| R12 | tricky: Require exact card confirmation before an ordinary workflow action | ordinary lead authority gates, trusted instructions and C2 fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-22 | workflow, hub, transport, restart and consent suites | done |
+| R13 | Update release scope, card contract and guide for Confirm chat changes | IDEA, PLAN, protocol and guide, integrated verification | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | rendered role, guide references, Spec and full verification | done |
 
 ## Log
+
+- 2026-12-07 — R12 accepted (band: self). The independent final gate passed 364 tests. Both exact verifier probes passed, with all four regular-chat statements refused before a workflow was recorded, including after Leave it and replacement.
+- 2026-12-07 — Choice: R12, workflow authority: share one exact affirmative card-and-action check across entry, linked cards and workflow-backed completion. Preserve the existing receipt checks for confirmed, pending and transferred records. Use offer association only for guidance.
+- 2026-12-07 — Choice: R12, validation: use the actual accepted card path for workflow-evidence fixtures, include distinct direct requests receiving confirmation, and cover older workflow records with absent or mismatched consent.
+- 2026-12-07 — R13 accepted. F46, revised C2, IDEA.md, protocol, guide and machine-rendered role describe the same workflow approval requirement.
 
 - 2026-12-07 — Collin chose Confirm chat changes on `b1626e5b-0d50-4a76-a3cd-96827a1a28aa`. F46 makes exact card approval mandatory for fixes, plans and follow-ups. Attempt 5 reproduced C2 through additional polite and referential chat after the earlier probes passed.
 

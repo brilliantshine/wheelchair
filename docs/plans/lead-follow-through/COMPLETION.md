@@ -13,9 +13,9 @@ verified-by: []
 |---|---|---|---|
 | Accepted ordinary turn end, managed Codex recovery and structured Stop | Pre-existing upstream boundary | `viewer/app/sessions.js:2179`, `viewer/app/lead-input.js:553`, `3723db81a`, `b5a18f17a` and `cee63a8aa` | Existing hub and structured Stop suites |
 | Ordinary lead eligibility and existing holds | This run | `viewer/app/follow-through.js:35`, `viewer/app/follow-through.js:466` | Special lead and permission-hold fixtures |
-| Direct requests, corrections and investigation-only authority | This run | `protocol/app/lead.md:61`, `viewer/app/follow-through-consent.js:243` | Direct request, correction, consent-card fixtures and machine-composed prompt |
-| Exact-card buttons and affirmative box answers | This run | `viewer/app/follow-through-consent.js:102`, `viewer/app/follow-through-consent.js:17` | C1, revised C2, affirmative card input, referential chat and winning Leave it cases |
-| Workflow intent, current PR state and later entry evidence | This run | `viewer/app/follow-through-consent.js:155`, `viewer/app/follow-through-consent.js:243` | Changed PR state, pre-existing Done, plan entry and follow-up already created |
+| Direct requests, corrections and investigation-only authority | This run | `protocol/app/lead.md:61`, `viewer/app/follow-through-consent.js:253` | Direct request, correction, consent-card fixtures and machine-composed prompt |
+| Exact-card buttons and affirmative box answers | This run | `viewer/app/follow-through-consent.js:114`, `viewer/app/follow-through-consent.js:17` | C1, revised C2, affirmative card input, referential chat and winning Leave it cases |
+| Workflow intent, current PR state and later entry evidence | This run | `viewer/app/follow-through-consent.js:168`, `viewer/app/follow-through-consent.js:253` | Changed PR state, pre-existing Done, plan entry and follow-up already created |
 | Stable identity before submit, exact connector evidence and receiving-lead proof | This run | `viewer/app/sessions.js:1016`, `viewer/app/follow-through.js:169`, `connectors/agy/machine.js:355` | Antigravity exact and unmatched transcripts, Codex rollout with and without registered proof, C1 and stale lead |
 | Dispositions, attributable public replies, stops and exact waits | This run | `viewer/app/follow-through.js:220`, `viewer/app/follow-through.js:384`, `viewer/app/follow-through.js:238` | Answered, interim, failed, stopped, linked wait and stale receipt fixtures |
 | Quiet grace, user-queue priority, one attempt and bounded retry work | This run | `viewer/app/follow-through.js:298`, `viewer/app/follow-through.js:360`, `viewer/app/follow-through.js:466` | Interim, budget, priority, thread-work and quiet tests |
@@ -225,3 +225,16 @@ The current build accepts offered changes from the exact card’s affirmative bu
 | C2 | Targetless and referential chat, Leave it, multiple offers and closed offers after replacement, exact positive buttons and box answers, and independent directs passed. The obsolete chat-to-offer resolve is refused. |
 | C3 | Settled saved-idea history and queued correction precedence passed. |
 | R10 and R11 | Independent gate passed 361 tests. Final consent and protocol smoke passed 95, including a distinct card design request and exact card/notification checks. The machine-composed prompt contains the F45 guidance. |
+
+### Confirm chat changes
+
+Attempt 5 checked `634b07d5ee4a91ec8e8540716058d80da95596db`. C1, C3, exact card outcomes and the earlier named consent probes passed. The regular-chat workflow gate still accepted several polite or referential forms, including after Leave it and replacement. The lead took that surviving gap to Collin, who chose **Confirm chat changes** on `b1626e5b-0d50-4a76-a3cd-96827a1a28aa`. [REMEDIATION-5.md](REMEDIATION-5.md) records the failure and F46.
+
+The ordinary workflow gate now requires the affirmative outcome on the exact card, for the matching action. Regular chat supports replies, read-only investigation, stops and requests for confirmation. That applies to new, queued and older chat regardless of inferred offer association or previous workflow state. Separate direct requests for a change can receive their own card. Existing workflow-specific approvals and special threads retain their existing paths.
+
+| Check | Independent acceptance before attempt 6 |
+|---|---|
+| C1 | Antigravity exact evidence and trusted same-turn receipt proof fixtures passed. |
+| C2 | Both exact independent-verifier probes passed. All four formerly accepted chat inputs were refused, including the post-replacement case with Leave it saved. The 364-test worker gate passed independently and includes separate direct requests, affirmative buttons and box answers, declined cards, old workflow state and ordinary restart. |
+| C3 | Saved-idea history and queued-correction precedence passed. |
+| F46 role | The machine-composed lead prompt includes exact-card approval before workflow effects, read-only and stop behavior, Leave it, and the existing workflow approvals. |
