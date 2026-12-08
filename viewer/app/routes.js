@@ -1227,7 +1227,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
       if (thread.archived) throw appError(409, 'thread is archived');
       if (!thread.assistant) await settings.projectAdmission(hub, thread.machine, thread.project);
       if (thread.project_lead) await require('./project-lead.js').guard(hub, thread);
-      let lead = [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live);
+      let lead = require('./lead-recipient.js').currentLiveLead(thread);
       if (!lead && !thread.project_lead && await require('./live-restart.js').canAcceptHeldInput(hub, thread)) {
         lead = require('./live-restart.js').heldQueueTarget(thread);
       }

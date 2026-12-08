@@ -8,6 +8,7 @@ const { DEFAULT_STATE, State, appError } = require('./state.js');
 const { ThreadWork } = require('./thread-work.js');
 const { validate } = require('./card.js');
 const { special } = require('./assistant.js');
+const { activeLead, currentLiveLead } = require('./lead-recipient.js');
 const { MachineClient } = require('./machine-client.js');
 const cards = require('./cards.js');
 const chat = require('./chat.js');
@@ -423,7 +424,7 @@ class Hub {
       const chosen = await this.updateThread(result.targetThread, (thread) => {
         const peers = require('./peers.js');
         if (!peers.reachable(this, thread)) return null;
-        const lead = peers.latestLiveLead(thread) || [...(thread.sessions || [])].reverse().find(s => s.role === 'lead');
+        const lead = activeLead(thread) || [...(thread.sessions || [])].reverse().find(s => s.role === 'lead' && !s.succession_candidate && !s.succession_failed);
         if (!lead) return null;
         lead.queue ||= [];
         lead.queue.push({ text: `[wc:from ${result.card.session}] [thread ${payload.thread_id}: ${result.senderTitle}] ${result.card.asks === true ? `[question ${result.card.id}] ` : ''}${result.card.text}`, source: 'session', at: new Date().toISOString(), peer: { thread: payload.thread_id, title: result.senderTitle, session: result.card.session, ...(result.card.asks === true ? { question: result.card.id } : {}) } });
@@ -616,10 +617,11 @@ class Hub {
       result.thread.export = { ok: !reason, reason };
       result.thread.handoff_op = thread.handoff_op ? { kind: thread.handoff_op.kind, last_error: thread.handoff_op.last_error, can_cancel: !thread.handoff_op.claim_landed } : null;
       const liveRestart = require('./live-restart.js');
-      const currentLead = [...(thread.sessions || [])].reverse().find((s) => s.role === 'lead' && s.live) || liveRestart.heldQueueTarget(thread);
+      const currentLead = currentLiveLead(thread) || liveRestart.heldQueueTarget(thread);
       result.thread.restart_pending = liveRestart.isPending(thread);
       result.thread.restart_can_queue = await liveRestart.canAcceptHeldInput(this, thread);
-      result.thread.restart_send_now_blocked = liveRestart.isSendNowBlocked(thread, currentLead);
+      result.thread.restart_send_now_blocked = liveRestart.isSendNowBlocked(thread, currentLead)
+        || Boolean(currentLead && require('./succession.js').blocksDelivery(thread, currentLead));
       result.thread.restart = liveRestart.latestOutcome(thread);
       delete result.thread._live_restart;
       delete result.thread._live_restart_history;

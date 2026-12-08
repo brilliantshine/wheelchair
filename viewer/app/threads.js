@@ -1,4 +1,5 @@
 'use strict';
+
 const COMMAND_STARTING_CUTOFF_MS = 11 * 60 * 1000;
 
 // Spec "Branches and checkouts", "Stub threads", and worktree archiving.
@@ -7,6 +8,7 @@ const { promisify } = require('node:util');
 const crypto = require('node:crypto');
 const { appError, normalizeProjectPath } = require('./state.js');
 const { special } = require('./assistant.js');
+const { currentLiveLead } = require('./lead-recipient.js');
 const multi = require('./multi-repo.js');
 const completion = require('./completion-merges.js');
 const status = require('./status.js');
@@ -748,7 +750,7 @@ async function pressSudo(hub, thread, card, input) {
   if (!['talk', 'decline'].includes(input.action)) throw appError(400, 'unknown card press');
   if (card.state !== 'waiting') throw appError(409, 'this sudo request is no longer waiting');
   if (input.action === 'talk') {
-    const lead = requireLiveLead(thread, [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live));
+    const lead = requireLiveLead(thread, currentLiveLead(thread));
     await hub.enqueue(thread, lead.name, `[card ${card.id}] talk about: sudo request`, 'card');
     return { queued: true, text: 'talk about: sudo request' };
   }
@@ -791,7 +793,7 @@ async function pressCommand(hub, thread, card, input) {
   if (!['waiting', 'starting'].includes(card.state)) throw appError(409, 'this command is no longer waiting');
   if (card.retracted_at) throw appError(422, 'this card was withdrawn');
   if (input.action === 'talk') {
-    const lead = requireLiveLead(thread, [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live));
+    const lead = requireLiveLead(thread, currentLiveLead(thread));
     await hub.enqueue(thread, lead.name, `[card ${card.id}] talk about: command request`, 'card');
     return { queued: true, text: 'talk about: command request' };
   }
@@ -860,7 +862,7 @@ async function press(hub, id, cardId, input, by) {
       if (s.status === 'waiting') { Object.assign(s, { live: false, status: 'stopped', ended_at: new Date().toISOString() }); delete s.pending_start; }
       else if (s.live || s.unanswered_start) s.post_verify_cancel_pending = true;
     }
-    const liveLead = [...thread.sessions].reverse().find(s => s.role === 'lead' && s.live);
+    const liveLead = currentLiveLead(thread);
     if (liveLead) await require('./sessions.js').enqueue(hub, thread, liveLead.name, `${prefix}[card ${card.id}] skipped post-verification`, 'card', false, { save: false, deliver: false });
     await hub.save(thread);
     return { queued: Boolean(liveLead), text: 'skipped post-verification', _postVerifySkip: { cardId: card.id, deliverTo: liveLead?.name || null } };
@@ -880,7 +882,7 @@ async function press(hub, id, cardId, input, by) {
       if (['supplied', 'expired', 'cancelled', 'unconfirmed', 'refused'].includes(state)) {
         throw appError(409, `this private secret request is already ${state}`);
       }
-      const lead = [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live);
+      const lead = currentLiveLead(thread);
       if (!lead) throw appError(409, 'no live lead');
       await hub.enqueue(thread, lead.name, `${prefix}[card ${card.id}] talk about: private secret request`, 'card');
       return { queued: true, text: 'talk about: private secret request' };
@@ -895,7 +897,7 @@ async function press(hub, id, cardId, input, by) {
   if (card.kind === 'reach') {
     if (input.action !== 'picked' || !['allow', "don't allow"].includes(input.value)) throw appError(400, 'unknown card press');
     if (card.answered) throw appError(422, 'card is already answered');
-    const lead = requireLiveLead(thread, require('./peers.js').latestLiveLead(thread));
+    const lead = requireLiveLead(thread, currentLiveLead(thread));
     let text = `picked: ${input.value}`;
     if (input.value === 'allow') {
       const peers = require('./peers.js');
@@ -917,7 +919,7 @@ async function press(hub, id, cardId, input, by) {
   if (card.kind === 'permit') {
     if (input.action !== 'picked' || !['allow', "don't allow"].includes(input.value)) throw appError(400, 'unknown card press');
     if (card.answered) throw appError(422, 'card is already answered');
-    const lead = requireLiveLead(thread, require('./peers.js').latestLiveLead(thread));
+    const lead = requireLiveLead(thread, currentLiveLead(thread));
     let text = `picked: ${input.value}`;
     if (input.value === 'allow') {
       const { others, multiMachines } = await require('./cards.js').permitContext(hub, thread);
@@ -949,7 +951,7 @@ async function press(hub, id, cardId, input, by) {
     if (!card.steps.some((step) => step.agent === 'broken')) throw appError(400, 'this check card has nothing to fix');
     if (require('./cards.js').currentDone(thread)?.head !== card.head) throw appError(422, 'a newer version was finished since');
     if (card.answered) throw appError(422, 'card is already answered');
-    const lead = requireLiveLead(thread, [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live));
+    const lead = requireLiveLead(thread, currentLiveLead(thread));
     card.answered = true;
     attribute();
     card.answered_action = input.action;
@@ -995,7 +997,7 @@ async function press(hub, id, cardId, input, by) {
     input = { ...input, value: typeof input.value === 'string' ? input.value.trim() : '' };
     if (!input.value) throw appError(400, 'a typed answer needs text');
   }
-  const lead = requireLiveLead(thread, [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live));
+  const lead = requireLiveLead(thread, currentLiveLead(thread));
   if (card.kind === 'offer' && card.package && input.action === 'picked' && input.value === 'take it on as a package') {
     if (!require('./packages.js').canConvert(thread)) throw appError(422, 'this thread cannot become a package');
     thread.package = { created_at: new Date().toISOString(), rev: 0, confirmed_rev: null, items: [], finished_at: null };
@@ -1053,7 +1055,7 @@ async function dismiss(hub, id, cardId) {
   thread.user_at = new Date().toISOString();
   await hub.save(thread);
   // A dismissal is the user's answer, like a press: the live lead hears it so it stops waiting.
-  const lead = [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live);
+  const lead = currentLiveLead(thread);
   if (lead) await hub.enqueue(thread, lead.name, `[card ${cardId}] dismissed`, 'card');
   return { ok: true };
 }
