@@ -388,3 +388,30 @@ Verification attempt 4 checked `4a30ebe0b` on a GPT verifier (the same placement
 - **R4c (an intermittent test failure found in the integrated suite):** the second-handoff test aborted once with `candidate no longer ready`. The cause was the fake machine's launch reply overwriting the pane's `ready` status, a harness race (`viewer/test/app-lead-succession.test.js`). It passes 20/20 runs alone. Separately, `resolveCard` and `retractCard` now take one timestamp (`viewer/app/cards.js`).
 - **Integrated validation at this commit:** the whole viewer Node suite passed 2048/2048 twice and 2047/2048 once. The one failure was the unchanged `app-codex-missed-turn-end.test.js` older-Hub permission test (409), which passed 5/5 alone.
 - **Residual risk:** `wc.js git` writes go straight to the machine service, so the hub's initialization gate cannot refuse them while a lead is on its setup turn. A gated lead is instructed not to write, and session start/stop and every card side effect are refused.
+
+## Verification attempt 5 and full run (2026-12-08)
+
+Verification attempt 5 checked `1b1443b63` on verifier-7 (claude-opus-5-5, as requested with `--not-provider gpt`) and returned **PASS** with no gaps.
+- CW1 3/3 and CW2 14/14 pass, and every Spec validation command exits 0.
+- The four attempt-4 gaps it checked in code are fixed, and the desktop layout meets the option-B ruling.
+- No rare paths were accepted.
+
+Full run (`bash test-support/full-run.sh`) on `077373617`, which adds only a PLAN.md Log line to the verified `1b1443b63`:
+
+```
+commit 0773736171f53de7e79951dffa469ab71371f708
+suite viewer-browser exit 1 seconds 1156
+suite viewer-node exit 0 seconds 341
+suite machine exit 0 seconds 765
+suite test-support exit 0 seconds 78
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 15
+suite install exit 0 seconds 36
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 33
+```
+
+`viewer-browser` has 6 failures (2796 passed, 49 skipped). All 6 are confirmed on main at the comparison commit `cee63a8aa` (same test, same error):
+- `app-accounts.spec.js` "lead waiting line" tests at :747, :755, :762 and :770 (Chromium; :747 also on Firefox). They depend on the clock: when "now + 3 hours" crosses local midnight, the page prints a weekday ("about Tue 02:52 AM"), which the test's `/about \d/` pattern rejects. With `TZ=Pacific/Honolulu` (22:13 local), all four fail identically at `cee63a8aa` and at this branch ("Waiting for GPT to refill, about Tue 01:13 AM").
+- `app-project-board.spec.js:398` "keyboard visibility save restores focus only when focus is lost" (Firefox) is flaky: `toBeDisabled` received "enabled" at :403. At `cee63a8aa` it failed 2 of 40 runs (`--repeat-each=40 --workers=8`) with the same error. This branch does not change that spec or the board code.
+
