@@ -134,6 +134,17 @@ Agreed by Collin. The header shortcut is conditional on the presence of a publis
 | Mechanics | Major | A fresh legacy import has no existing ID for a known unchanged `graphs/` mockup. | Upheld, major. Older imports can lack cards and the new manifest otherwise only accepts IDs or canonical artifacts. | Register the agreed path via the matching standalone mockup kind and reuse its saved ID. |
 | Mechanics | Minor | The machine plan-files bridge suite is absent from the targeted command. | Upheld, minor. `machine/test/plan-files.test.js:21–34` tests the extended endpoint. | Include the bridge suite. |
 
+### Round 4 — 2026-12-07
+
+**Lanes:** intent and mechanics, requested from different providers.
+
+**Input:** `f7410bc51`. **State:** reserved.
+
+**Changed since Round 3:** Registration of missing legacy cards and retention of the agreed baseline, return-handoff gallery merge, committed reads before worktree creation, and focused coverage.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
