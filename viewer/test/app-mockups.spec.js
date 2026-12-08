@@ -298,9 +298,12 @@ test('gallery keyboard navigation announces screens and exposes focus', async ({
   await expect(history.last()).toBeFocused();
   await expect(g.locator('.gallery-previous')).toHaveAttribute('aria-disabled', 'true');
   await next.click();
-  for (const control of [g.locator('.gallery-previous'), next, g.locator('summary'), history.first(), history.last(), g.getByRole('link', { name: 'Open full size' }), g.getByRole('button', { name: 'Comment on a spot' })]) {
-    await control.focus(); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab');
-    await expect(control).toBeFocused();
+  // Tab moves through the gallery's own controls in order. Shift+Tab is not used: it can enter the loaded preview iframe.
+  const order = [[g.getByRole('link', { name: 'Open full size' }), g.getByRole('button', { name: 'Comment on a spot' })],
+    [g.locator('.gallery-previous'), next], [next, g.locator('summary')], [g.locator('summary'), history.first()], [history.first(), history.last()]];
+  for (const [from, to] of order) {
+    await from.focus(); await expect(from).toBeFocused();
+    await page.keyboard.press('Tab'); await expect(to).toBeFocused();
   }
 });
 
