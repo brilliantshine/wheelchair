@@ -402,6 +402,9 @@
           if (lastChildren) content.style.paddingLeft = `${Math.max(0, lastChildren.scrollWidth - (lastBranch.offsetLeft + lastBranch.offsetWidth - row.offsetLeft))}px`;
           content.classList.add('agents-overlap-adjusted');
           const scale = content.getBoundingClientRect().width / content.offsetWidth || 1;
+          const leftEdge = Math.min(...[...row.querySelectorAll('.agents-box')].map(card => card.getBoundingClientRect().left));
+          const overflow = (content.getBoundingClientRect().left - leftEdge) / scale;
+          if (overflow > 0) content.style.paddingLeft = `${(parseFloat(content.style.paddingLeft) || 0) + overflow}px`;
           const prior = [];
           const overlaps = (a, b, offset) => a.left < b.right && a.right > b.left && a.top < b.bottom + offset && a.bottom > b.top + offset;
           for (const b of branches) {
@@ -414,12 +417,13 @@
               for (const a of prior) for (const box of moving) if (overlaps(a, box, offset)) { offset = Math.max(offset, a.bottom - box.top + 8 * scale); changed = true; }
             } while (changed);
             if (offset) {
+              offset = Math.max(offset, Math.max(...prior.map(a => a.bottom)) - Math.min(...moving.map(box => box.top)) + 28 * scale);
               children.style.setProperty('--agents-child-offset', `${offset / scale}px`);
               children.classList.add('agents-shifted');
               const parent = b.querySelector(':scope > .agents-box').getBoundingClientRect();
               const x = parent.left + parent.width / 2;
-              const blockers = prior.filter(a => a.left < x && a.right > x && a.bottom > parent.bottom && a.top < moving[0].top + offset);
-              if (blockers.length) { children.classList.add('agents-routed'); children.style.setProperty('--agents-route-x', `${(Math.max(...blockers.map(a => a.right)) + 4 * scale - x) / scale}px`); }
+              const blockers = prior.filter(a => a.bottom > parent.bottom && a.top < moving[0].top + offset);
+              if (blockers.some(a => a.left < x && a.right > x)) { children.classList.add('agents-routed'); children.style.setProperty('--agents-route-x', `${(Math.max(...blockers.map(a => a.right)) + 4 * scale - x) / scale}px`); }
             }
             prior.push(...moving.map(box => ({ left: box.left, right: box.right, top: box.top + offset, bottom: box.bottom + offset })));
           }

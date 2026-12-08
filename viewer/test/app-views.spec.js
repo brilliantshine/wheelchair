@@ -364,29 +364,35 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       const cards = await page.locator('.agents-succession .agents-children .agents-box').all();
       for (let i = 0; i < cards.length; i++) {
         await cards[i].scrollIntoViewIfNeeded();
-        expect(await cards[i].evaluate(el => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { name: el.dataset.session, x: r.x, y: r.y, hit: hit?.outerHTML.slice(0, 150), ok: hit?.closest('.agents-box') === el }; })).toMatchObject({ ok: true });
+        const hit = await cards[i].evaluate(el => { const r = el.getBoundingClientRect(); const target = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { name: el.dataset.session, x: r.x, y: r.y, hit: target?.outerHTML.slice(0, 150) || null, ok: target?.closest('.agents-box') === el }; });
+        expect(hit.ok, JSON.stringify(hit)).toBe(true);
         for (let j = i + 1; j < cards.length; j++) { const a = await cards[i].boundingBox(), b = await cards[j].boundingBox(); expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y).toBe(true); }
       }
-      const crossing = await page.locator('.agents-succession').evaluate(row => {
-        const branches = [...row.querySelectorAll(':scope > .agents-branch')];
-        const rects = branches.map(b => [...b.querySelectorAll('.agents-children .agents-box')].map(c => c.getBoundingClientRect()));
-        const hits = [];
-        branches.forEach((branch, i) => {
-          for (const el of branch.querySelectorAll('.agents-children, .agents-children > .agents-branch')) for (const pseudo of ['::before', '::after']) {
-            const style = getComputedStyle(el, pseudo); if (style.display === 'none' || style.content === 'none') continue;
-            const base = el.getBoundingClientRect();
-            const x = base.left + parseFloat(style.left), y = base.top + parseFloat(style.top);
-            const width = parseFloat(style.width) || 0, height = parseFloat(style.height) || 0;
-            const segments = [];
-            if (parseFloat(style.borderLeftWidth)) segments.push([x, y, x, y + height]);
-            if (parseFloat(style.borderRightWidth)) segments.push([x + width, y, x + width, y + height]);
-            if (parseFloat(style.borderTopWidth)) segments.push([x, y, x + width, y]);
-            if (parseFloat(style.borderBottomWidth)) segments.push([x, y + height, x + width, y + height]);
-            for (const [x1, y1, x2, y2] of segments) rects.forEach((cards, j) => { if (i !== j) for (const r of cards) if (Math.max(x1, x2) > r.left && Math.min(x1, x2) < r.right && Math.max(y1, y2) > r.top && Math.min(y1, y2) < r.bottom) hits.push([i, j]); });
+      const crossing = [];
+      for (const card of cards) {
+        await card.scrollIntoViewIfNeeded();
+        crossing.push(...await card.evaluate(card => {
+          const row = card.closest('.agents-succession');
+          const owner = card.closest('.agents-succession > .agents-branch');
+          const r = card.getBoundingClientRect(), hits = [];
+          for (const branch of row.querySelectorAll(':scope > .agents-branch')) {
+            if (branch === owner) continue;
+            for (const el of branch.querySelectorAll('.agents-children, .agents-children > .agents-branch')) for (const pseudo of ['::before', '::after']) {
+              const style = getComputedStyle(el, pseudo); if (style.display === 'none' || style.content === 'none') continue;
+              const base = el.getBoundingClientRect();
+              const x = base.left + (parseFloat(style.left) || 0), y = base.top + (parseFloat(style.top) || 0);
+              const width = parseFloat(style.width) || 0, height = parseFloat(style.height) || 0;
+              const segments = [];
+              if (parseFloat(style.borderLeftWidth)) segments.push([x, y, x, y + height]);
+              if (parseFloat(style.borderRightWidth)) segments.push([x + width, y, x + width, y + height]);
+              if (parseFloat(style.borderTopWidth)) segments.push([x, y, x + width, y]);
+              if (parseFloat(style.borderBottomWidth)) segments.push([x, y + height, x + width, y + height]);
+              for (const [x1, y1, x2, y2] of segments) if (Math.max(x1, x2) > r.left && Math.min(x1, x2) < r.right && Math.max(y1, y2) > r.top && Math.min(y1, y2) < r.bottom) hits.push({ card: card.dataset.session, branch: branch.dataset.position, pseudo });
+            }
           }
-        });
-        return hits;
-      });
+          return hits;
+        }));
+      }
       expect(crossing).toEqual([]);
       if (process.env.SUCCESSION_SCREENSHOTS && test.info().project.name === 'chromium') { await page.locator('.agents-tree').evaluate(el => { el.scrollTop = 0; }); await page.screenshot({ path: '../docs/plans/lead-account-succession/reports/R4b-desktop-dense.png' }); }
     });
