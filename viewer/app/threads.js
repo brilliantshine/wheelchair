@@ -317,19 +317,20 @@ function isFirstImport(thread) {
   );
 }
 
-function buildRestartContext(thread, by, queued = []) {
+function restartContextState(thread, by, queued = []) {
+  const hidePrivateCode = card => {
+    if (card.kind !== 'private_secret' || !Object.hasOwn(card.data || {}, 'code')) return card;
+    const { code, ...data } = card.data;
+    return { ...card, data };
+  };
   const state = special(thread) ? {
     thread: thread.id,
     title: thread.project_lead ? thread.title : 'Personal assistant',
     ...(thread.project_lead ? { project_lead: true } : { assistant: true }),
   } : {
     slug: thread.slug,
-    cards: thread.cards.filter((card) => !card.replaced).map((card) => {
-      if (card.kind !== 'private_secret' || !Object.hasOwn(card.data || {}, 'code')) return card;
-      const { code, ...data } = card.data;
-      return { ...card, data };
-    }),
-    pinned: thread.pinned,
+    cards: thread.cards.filter((card) => !card.replaced).map(hidePrivateCode),
+    pinned: Object.fromEntries(Object.entries(thread.pinned || {}).filter(([, card]) => card).map(([kind, card]) => [kind, hidePrivateCode(card)])),
     card_kinds: Object.fromEntries(thread.cards.map((card) => [card.id, card.kind])),
     ...((thread.stub && !thread.parent) ? { stub_summary: `${SAVED_IDEA}\n${thread.context}` } : thread.context ? { stub_summary: thread.context } : {}),
     recent_messages: (thread.sent || [])
@@ -346,6 +347,12 @@ function buildRestartContext(thread, by, queued = []) {
   const peerMessages = (thread.peer_log || []).filter(item => ['sent', 'received'].includes(item.direction) && (!thread.imported || Date.parse(item.at) > Date.parse(thread.imported.at))).slice(-20);
   if (!special(thread) && peerMessages.length) state.cross_thread_messages = peerMessages;
   if (thread.imported) state.import = { stage: thread.imported.stage, exported_at: thread.imported.exported_at, pr_url: thread.imported.pr_url, history: (thread.imported.history || []).slice(-50) };
+  if (thread.lead_succession?.length) state.children = require('./succession.js').childrenContext(thread);
+  return state;
+}
+
+function buildRestartContext(thread, by, queued = []) {
+  const state = restartContextState(thread, by, queued);
   const firstImport = isFirstImport(thread);
   const packageContext = firstImport && thread.package_of && thread.package_of_info ? `\nPart of package ${thread.package_of_info.title}; your part: ${thread.package_of_info.item_title} — ${thread.package_of_info.scope}` : '';
   return `[wc:context ${firstImport ? 'import' : 'restart'}] Thread state:\n${JSON.stringify(state)}${packageContext}`;
@@ -379,13 +386,27 @@ function mergeQueuesByHead(queues) {
 }
 
 function filterLeadQueueItems(thread, raw) {
-  return (Array.isArray(raw) ? raw : []).filter((message) => message.restart_context !== true && message.source !== 'context'
+  return (Array.isArray(raw) ? raw : []).filter((message) => message.restart_context !== true && !['context', 'initialize'].includes(message.source)
     && (!special(thread) || (message.source !== 'card' && message.auto_group !== true)));
 }
 
 function endedLeadQueueItems(thread, session) {
   const raw = (session.queue?.length ? session.queue : thread.queues?.[session.name]) || [];
-  return filterLeadQueueItems(thread, raw);
+  return filterLeadQueueItems(thread, thread.lead_succession?.length
+    ? raw.filter(entry => !require('./lead-input.js').shouldPreserveOnEndedLead(entry, session)) : raw);
+}
+
+function clearMigratedLeadQueue(thread, session) {
+  const raw = (session.queue?.length ? session.queue : thread.queues?.[session.name]) || [];
+  session.queue = thread.lead_succession?.length
+    ? raw.filter(entry => require('./lead-input.js').shouldPreserveOnEndedLead(entry, session)) : [];
+  if (session.queue.length) thread.queues[session.name] = session.queue;
+  else delete thread.queues[session.name];
+}
+
+function recordRestartLead(thread, lead) {
+  if (thread._succession && thread._succession.candidate === thread.active_lead) delete thread._succession.recovery_required;
+  thread.active_lead = lead.name;
 }
 
 function migrateEndedLeadQueues(hub, thread, targetLead, by = null) {
@@ -396,8 +417,7 @@ function migrateEndedLeadQueues(hub, thread, targetLead, by = null) {
   const endedQueues = endedLeads.map((session) => endedLeadQueueItems(thread, session));
   thread.queues ||= {};
   for (const session of endedLeads) {
-    session.queue = [];
-    delete thread.queues[session.name];
+    clearMigratedLeadQueue(thread, session);
   }
   for (const card of thread.cards) {
     if (
@@ -473,7 +493,7 @@ async function restartLead(hub, id, by, options = {}) {
     const importContext = buildRestartContext(thread, by, queued);
     const firstImport = isFirstImport(thread);
     thread.queues ||= {};
-    for (const session of ended) { session.queue = []; delete thread.queues[session.name]; }
+    for (const session of ended) clearMigratedLeadQueue(thread, session);
     for (const name of extraQueueNames) delete thread.queues[name];
     const contextEntry = {
       id: crypto.randomUUID(),
@@ -489,7 +509,7 @@ async function restartLead(hub, id, by, options = {}) {
     for (const card of thread.cards) if (card.kind === 'needs' && ['Sessions ended', "The lead's turn failed"].includes(card.title) && !card.answered) card.answered = true;
     await hub.save(thread);
     const lead = await startSession(hub, thread, { role: 'lead', cli: thread.cli, brief: '', tier: 'top', worktree: thread.worktree, branch: thread.branch, ...(!thread.worktree && thread.checkout_sha ? { from_remote_branch: { sha: thread.checkout_sha } } : {}), _waiting: pending });
-    thread.active_lead = lead.name;
+    recordRestartLead(thread, lead);
     await hub.save(thread);
     if (lead.status !== 'waiting') await deliver(hub, thread, lead);
     return lead;
@@ -503,7 +523,7 @@ async function restartLead(hub, id, by, options = {}) {
     role: 'lead', cli: thread.cli, brief: '', tier: 'top', worktree: thread.worktree, branch: thread.branch,
     ...(!thread.worktree && thread.checkout_sha ? { from_remote_branch: { sha: thread.checkout_sha } } : {}),
   });
-  thread.active_lead = lead.name;
+  recordRestartLead(thread, lead);
   liveRestart.settleReplacedPermissionHolds(thread, lead);
   const endedLeads = thread.sessions.filter((session) => session.role === 'lead'
     && !session.live && !leadInput.hasInheritedPermissionHold(thread, session));
@@ -511,8 +531,7 @@ async function restartLead(hub, id, by, options = {}) {
   // restart's context note is dropped because the fresh one below replaces it.
   const queued = mergeQueuesByHead(endedLeads.map((session) => endedLeadQueueItems(thread, session)));
   for (const session of endedLeads) {
-    session.queue = [];
-    delete thread.queues[session.name];
+    clearMigratedLeadQueue(thread, session);
   }
   const activeSignInCardId = lead.status === 'waiting' ? lead.sign_in_request?.card_id : null;
   if (special(thread) && !(options.silent === true && thread.project_lead)) for (const card of thread.cards) {
@@ -1274,6 +1293,7 @@ module.exports = {
   publicSession,
   restartLead,
   buildRestartContext,
+  restartContextState,
   filterLeadQueueItems,
   migrateEndedLeadQueues,
   threadBySession,

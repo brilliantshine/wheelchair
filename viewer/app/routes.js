@@ -1368,6 +1368,9 @@ async function handleSessions(hub, request, response, bits, body) {
         ...(body.interrupt && typeof body.interrupt === 'object' ? { interrupt: body.interrupt } : {}),
       };
       const targetSession = (current.sessions || []).find((s) => s.name === bits[1]);
+      if (require('./succession.js').gateClosed(targetSession)) {
+        return { status: 409, body: { error: 'Lead initialization is still gated.' } };
+      }
       let pendingLegacyPrompt = false;
       if (targetSession && targetSession.role === 'lead' && targetSession._lead_input_enrollment?.state === 'pending' && leadInput.isEnrollableLead(current, targetSession)) {
         const reserved = targetSession._lead_input_enrollment;
