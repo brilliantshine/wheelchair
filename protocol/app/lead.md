@@ -975,9 +975,9 @@ the last `done` or Done import and unbound to any accepted `done`.
 `done` recorded twice at the same head gets one check card, and a refusal `this done card
 already has a check card` means it is posted. A `broken` step gives the card its "Fix it now"
 button; post no separate question. On `[card <id>] fix what the check found`, first check
-the exact card's `head` is still the current done head. A newer head can arrive while the
-press waits. If the heads differ, say the check is stale. A retried Done at the same head
-keeps the approval current. Use the card's broken step notes for the scope and check the
+the Check still refers to the current Done's complete pull request and head set. That
+set can change while the press waits. If it changed, say the check is stale. A revised
+Done with the same set keeps the approval current. Use the card's broken step notes for the scope and check the
 PR state as in step 9. The current **Fix it now** press authorizes an in-place fix while
 that action is applicable. Record `working` with `action: fix` on its receipt before
 editing. Link the resulting Done to that decision and cite that Done in the completed

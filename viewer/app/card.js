@@ -278,7 +278,10 @@ function reviewStubDetails(stub) {
 }
 function reviewOptionMatches(type, option, stub) {
   const labels = { split: 'Split it off', replacement: 'Open a replacement thread', proposal: 'Open a follow-up' };
-  return option?.label === labels[type] && option.consequence.includes(reviewStubDetails(stub));
+  if (!stub || option?.label !== labels[type] || typeof option?.consequence !== 'string') return false;
+  const fields = /^(Title|Summary|Depends on parent|Commits|Group):/;
+  const shown = option.consequence.split(/\r?\n/).filter(line => fields.test(line));
+  return shown.join('\n') === reviewStubDetails(stub);
 }
 
 // `options.machine` is true only where the hub accepts a card the machine service posted.

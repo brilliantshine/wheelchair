@@ -6,7 +6,7 @@ A card is a panel in a thread, the conversation and work for one request. It sho
 
 Cards can ask a question, offer planning, request approval or help, show progress, or report done and check steps. The Post-verification card shows an agent trying the steps and offers **Skip**. **Your idea so far** collects your idea; the deferred list shows items saved for a follow-up or skipped in a proof of concept. You can also see pictures, diagrams, files, follow-up stubs, merged notices and lessons. A stub saves a starting point for another thread; a lesson is guidance saved for agents. A result passed between agents is not shown as a card.
 
-Source: `viewer/pages/thread.js:2959-2966`, `protocol/app/cards.md:50`, `protocol/app/cards.md:60`, `protocol/app/cards.md:71`, `protocol/app/cards.md:77`, `protocol/app/cards.md:140`, `protocol/app/cards.md:159`, `protocol/app/cards-lead.md:33`, `protocol/app/cards-lead.md:51`, `protocol/app/cards-lead.md:240`, `protocol/app/cards-lead.md:246`, `protocol/app/cards-lead.md:290`, `protocol/app/cards-lead.md:302`
+Source: `viewer/pages/thread.js:2959-2966`, `protocol/app/cards.md:50`, `protocol/app/cards.md:60`, `protocol/app/cards.md:71`, `protocol/app/cards.md:77`, `protocol/app/cards.md:140`, `protocol/app/cards.md:159`, `protocol/app/cards-lead.md:33`, `protocol/app/cards-lead.md:51`, `protocol/app/cards-lead.md:257`, `protocol/app/cards-lead.md:263`, `protocol/app/cards-lead.md:307`, `protocol/app/cards-lead.md:319`
 
 ### How do I answer a question?
 
@@ -24,19 +24,19 @@ Source: `viewer/pages/thread.js:3904-3921`
 
 It shows the Ready check, which checks whether the machine and agent are ready to build, and any serious reviewer objections the lead declined or downgraded. Use **Talk about this** to discuss an objection. **Start building** is enabled when Ready passes; the app checks again when you press it.
 
-Source: `protocol/app/cards-lead.md:89`, `protocol/app/cards-lead.md:90`, `protocol/app/cards-lead.md:94`, `protocol/app/cards-lead.md:95`, `protocol/app/cards-lead.md:97`
+Source: `protocol/app/cards-lead.md:106`, `protocol/app/cards-lead.md:107`, `protocol/app/cards-lead.md:111`, `protocol/app/cards-lead.md:112`, `protocol/app/cards-lead.md:114`
 
 ### What does Needs you mean?
 
 **Needs you** points to work waiting for your attention, including a needs card when something is stuck or needs your decision. A lead's needs card offers **Keep going** and **Talk about it**. You can dismiss system needs cards except a permission or startup hold while its session is still held.
 
-Source: `viewer/pages/nav.js:164`, `protocol/app/cards-lead.md:103`, `protocol/app/cards-lead.md:105`, `protocol/app/cards-lead.md:153`, `protocol/app/cards.md:84`
+Source: `viewer/pages/nav.js:164`, `protocol/app/cards-lead.md:120`, `protocol/app/cards-lead.md:122`, `protocol/app/cards-lead.md:170`, `protocol/app/cards.md:84`
 
 ### What are sudo reach and permit cards?
 
 These cards ask you to decide whether to run a root command, allow a lead to talk to a lead in another project, or allow a thread to push its fix to someone else's pull request, a proposed change for review. 
 
-Source: `protocol/app/cards-lead.md:333`, `protocol/app/cards-lead.md:417`, `protocol/app/cards-lead.md:438`
+Source: `protocol/app/cards-lead.md:350`, `protocol/app/cards-lead.md:434`, `protocol/app/cards-lead.md:455`
 
 ### What does choice for you mean on the progress line?
 
@@ -54,4 +54,4 @@ Source: `protocol/app/cards.md:113-119`, `viewer/pages/thread.js:2822`, `viewer/
 
 The Post-verification card appears before Done while an agent tries the steps; its **Skip** button skips that check. Done describes what you can do, what was left out and where to review the pull request, a proposed change for review. **Check it yourself** gives steps and expected results and says when an agent could not try a step or found it broken. A merged card appears when the completion’s pull requests are confirmed merged at their recorded commits; for multiple repositories all listed requests must match. A merge of earlier work keeps newer progress visible.
 
-Source: `viewer/pages/thread.js:2959-2966`, `protocol/app/cards-lead.md:186`, `protocol/app/cards-lead.md:187`, `protocol/app/cards-lead.md:188`, `protocol/app/cards-lead.md:228`, `protocol/app/cards-lead.md:230`, `protocol/app/cards-lead.md:240`, `protocol/app/cards-lead.md:241`
+Source: `viewer/pages/thread.js:2959-2966`, `protocol/app/cards-lead.md:203`, `protocol/app/cards-lead.md:204`, `protocol/app/cards-lead.md:205`, `protocol/app/cards-lead.md:245`, `protocol/app/cards-lead.md:247`, `protocol/app/cards-lead.md:257`, `protocol/app/cards-lead.md:258`

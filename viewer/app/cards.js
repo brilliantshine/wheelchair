@@ -8,7 +8,7 @@ const { execFile } = require('node:child_process');
 const execFileAsync = require('node:util').promisify(execFile);
 const { appError } = require('./state.js');
 const { special } = require('./assistant.js');
-const { resolvable, retractable, truncateTitle, validate, reviewOptionMatches } = require('./card.js');
+const { resolvable, retractable, truncateTitle, validate, reviewOptionMatches, reviewStubDetails } = require('./card.js');
 const { DESIGNER_FEEDBACK_MARKER, resolveLeadRecipient, isEligibleDesignerFeedback } = require('./lead-recipient.js');
 
 const REPLAY = Symbol('replay');
@@ -521,19 +521,23 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
       const question = thread.cards.find(item => item.id === checked.card.review_approval && item.kind === 'question');
       const approval = question?.review_stub;
       const press = question?._review_press;
-      const fields = ['title', 'summary', 'depends_on_parent', 'commits', 'group'];
+      const details = reviewStubDetails(checked.card);
       const author = thread.sessions.find(item => item.name === question?.session);
       const option = question?.options?.find(item => item.label === question.answered_value);
-      const matches = fields.every(key => JSON.stringify(checked.card[key]) === JSON.stringify(approval?.stub?.[key]));
+      const picked = question?.answered === true && question.answered_action === 'picked';
+      const visibleScope = approval && reviewOptionMatches(approval.type, option, approval.stub);
+      const recorded = picked && visibleScope && details === reviewStubDetails(approval.stub)
+        && press?.notification && press.option === approval.option && option?.id === press.option;
       // An old question has no private press record. Its saved answer and visible option
       // can establish the same exact scope, but only when every child detail is explicit.
-      const legacy = !approval && question?.answered_action === 'picked' &&
-        question.options.filter(item => item.label === question.answered_value).length === 1 &&
-        ['split', 'replacement'].some(type => reviewOptionMatches(type, option, checked.card));
-      const priorChild = question && thread.cards.some(item => item.kind === 'stub' && item.thread_id &&
-        Date.parse(item.at) >= Date.parse(question.at) && fields.every(key => JSON.stringify(item[key]) === JSON.stringify(checked.card[key])));
-      if (thread.sessions.findLast(item => item.live && item.role === 'lead') !== session || author?.role !== 'lead' || question?._review_child || priorChild || !(legacy || (approval && matches && reviewOptionMatches(approval.type, option, approval.stub) && press?.notification && press.option === approval.option && question.answered_action === 'picked' && option?.id === press.option))) {
-        throw appError(422, question?.answered_action === 'picked' && (!approval || !reviewOptionMatches(approval.type, option, approval.stub))
+      const legacy = !approval && picked
+        && question.options?.filter(item => item.label === question.answered_value).length === 1
+        && ['split', 'replacement'].some(type => reviewOptionMatches(type, option, checked.card));
+      const priorChild = question && thread.cards.slice(thread.cards.indexOf(question) + 1).some(item =>
+        item.kind === 'stub' && item.thread_id && !item.adds_to && reviewStubDetails(item) === details);
+      if (thread.sessions.findLast(item => item.live && item.role === 'lead') !== session || author?.role !== 'lead'
+        || question?.retracted_at || question?.replaced || question?._review_child || priorChild || !(legacy || recorded)) {
+        throw appError(422, picked && (!approval || !visibleScope)
           ? 'The saved choice does not establish an unused exact follow-up. Preserve the pending work and clarify its title, summary, dependency, commits and group before proceeding.'
           : 'that review approval has no unused matching press and stub');
       }
@@ -550,8 +554,9 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
     }
     if (checked.card.kind === 'stub' && !linkWorkflow && !handoff && !reviewApproval && require('./follow-through.js').eligible(thread, session)) {
       const stub = checked.card;
-      if (!stub.done_row && thread.cards.some(item => item.kind === 'question' && item.review_stub &&
-        ['title', 'summary', 'depends_on_parent', 'commits', 'group'].every(key => JSON.stringify(item.review_stub.stub[key]) === JSON.stringify(stub[key])))) {
+      const scopedReview = !stub.done_row && thread.cards.some(item => item.kind === 'question' && item.review_stub?.stub
+        && reviewStubDetails(item.review_stub.stub) === reviewStubDetails(stub));
+      if (scopedReview) {
         throw appError(422, 'this follow-up needs its linked review approval');
       }
       const row = stub.done_row;

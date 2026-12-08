@@ -13,19 +13,20 @@ verified-by: []
 |---|---|---|---|
 | Accepted ordinary turn end, managed Codex recovery and structured Stop | Pre-existing upstream boundary | `viewer/app/sessions.js:2179`, `viewer/app/lead-input.js:553`, `3723db81a`, `b5a18f17a` and `cee63a8aa` | Existing hub and structured Stop suites |
 | Ordinary lead eligibility and existing holds | This run | `viewer/app/follow-through.js:35`, `viewer/app/follow-through.js:467` | Special lead and permission-hold fixtures |
-| Direct requests, corrections and investigation-only authority | This run | `protocol/app/lead.md:61`, `viewer/app/follow-through-consent.js:305` | Direct request, correction, consent-card fixtures and machine-composed prompt |
-| Exact-card buttons and affirmative box answers | This run | `viewer/app/follow-through-consent.js:149`, `viewer/app/follow-through-consent.js:17` | C1, revised C2, affirmative card input, referential chat and winning Leave it cases |
-| Workflow intent, current PR state and later entry evidence | This run | `viewer/app/follow-through-consent.js:209`, `viewer/app/follow-through-consent.js:305` | Changed PR state, pre-existing Done, plan entry and follow-up already created |
+| Direct requests, corrections and investigation-only authority | This run | `protocol/app/lead.md:61`, `viewer/app/follow-through-consent.js:315` | Direct request, correction, consent-card fixtures and machine-composed prompt |
+| Exact-card buttons and affirmative box answers | This run | `viewer/app/follow-through-consent.js:159`, `viewer/app/follow-through-consent.js:17` | C1, revised C2, affirmative card input, referential chat and winning Leave it cases |
+| Workflow intent, current PR state and later entry evidence | This run | `viewer/app/follow-through-consent.js:219`, `viewer/app/follow-through-consent.js:315` | Changed PR state, pre-existing Done, plan entry and follow-up already created |
 | Follow-up after Done and existing workflow-owned stubs | This run | `viewer/app/cards.js:129`, `viewer/app/cards.js:171`, `viewer/app/threads.js:1026`, `viewer/app/follow-through-consent.js:249`, `protocol/app/lead.md:809` | Prior merged-PR HTTP repro, adds-to and completion refusal, exact linked child once, real Deferred evidence, legacy child, package and system fixtures |
 | Trusted Check press and missed-merge build handoff | This run | `viewer/app/follow-through-consent.js:95`, `viewer/app/cards.js:188` | Real HTTP Check offer, action and stale effects; independent build approval with status chat and full Git commit range |
+| Exact split, replacement and protocol proposal approvals | This run | `viewer/app/card.js:279`, `viewer/app/cards.js:520` | Real accepted question and replacement lead, exact saved older scope, ambiguous legacy refusal, one child and public scope visibility |
 | Stable identity before submit, exact connector evidence and receiving-lead proof | This run | `viewer/app/sessions.js:1016`, `viewer/app/follow-through.js:170`, `connectors/agy/machine.js:355` | Antigravity exact and unmatched transcripts, Codex rollout with and without registered proof, C1 and stale lead |
 | Dispositions, attributable public replies, stops and exact waits | This run | `viewer/app/follow-through.js:221`, `viewer/app/follow-through.js:385`, `viewer/app/follow-through.js:239` | Answered, interim, failed, stopped, linked wait and stale receipt fixtures |
 | Quiet grace, user-queue priority, one attempt and bounded retry work | This run | `viewer/app/follow-through.js:299`, `viewer/app/follow-through.js:361`, `viewer/app/follow-through.js:467` | Interim, budget, priority, thread-work and quiet tests |
 | Send now and shared or ambiguous output | This run | `viewer/app/follow-through.js:121`, `viewer/app/follow-through.js:140`, `connectors/hub-common.js:206` | Public and private overlap, separate attributable recovery, and browser Send now tests |
 | Ordinary restart, first-message history and queued corrections | This run | `viewer/app/threads.js:320`, `viewer/app/follow-through.js:435`, `viewer/app/live-restart.js:299` | C3, unsettled first-message history guard, stale lead and handoff restart |
 | Existing limit continuations and export busy guard | This run | `viewer/app/follow-through.js:324`, `viewer/app/follow-through.js:502`, `viewer/app/handoff.js:183` | Both continuation visibility paths, interrupted budget and export during grace |
-| Private transcript data, tool steps, thread, polling and export | This run | `viewer/app/follow-through-publication.js:106`, `viewer/app/follow-through-publication.js:97`, `viewer/app/chat-cache.js:21`, `viewer/app/polling.js:6` | All connector fixture formats, app restart projections, export and compact list |
-| Lead, card and guide contracts | This run | `protocol/app/lead.md:61`, `protocol/app/cards-lead.md:513`, `docs/guide/threads.md:134`, `docs/guide/README.md` | Protocol suite, real machine prompt fixture and 1,107 guide citations checked for bounds |
+| Private transcript data, tool steps, thread, polling and export | This run | `viewer/app/follow-through-publication.js:122`, `viewer/app/follow-through-publication.js:97`, `viewer/app/chat-cache.js:21`, `viewer/app/polling.js:6` | All connector fixture formats, app restart projections, export and compact list |
+| Lead, card and guide contracts | This run | `protocol/app/lead.md:61`, `protocol/app/cards-lead.md:532`, `docs/guide/threads.md:134`, `docs/guide/README.md` | Protocol suite, real machine prompt fixture and 1,107 guide citations checked for bounds |
 
 ## Deviations from plan
 
@@ -299,3 +300,25 @@ $ node --test viewer/test/app-follow-through*.test.js viewer/test/app-hub.test.j
 ```
 
 A remote or incomplete checkout can leave the direct build comparison unproved. The role preserves the commits and asks for a linked follow-up where applicable. Antigravity checks use controlled connector and transcript fixtures.
+
+### Remediation 9
+
+Attempt 9 checked `1863b332b00b21e170a0f94621486c6f6410b6a5`. Both verifiers confirmed the repaired C1–C3 paths, the full missed-merge commit range, and the chat-vs-workflow distinction in the tested build handoff. Independent checks flagged the review split and replacement routes, same-head Check freshness, first Done-row approval, and access to the exact saved build-result ID. [REMEDIATION-9.md](REMEDIATION-9.md) records those probes and the lead's approval.
+
+A split or replacement question binds its displayed child scope and accepts one matching child on the original affirmative choice. A standalone protocol proposal uses its own explicit **Open a follow-up** question. A known legacy choice can reuse exact saved visible details. Older choices with incomplete scope stay recorded and surface the missing details, with the pending work preserved. The lead and card rules route ordinary new ideas and unlinked proposals through their required approval. Independent package, Deferred, Check and verified build actions retain their own authority.
+
+A cosmetic Done leaves Check authority current when the full canonical PR/head set matches. A new Done-row press ignores unrelated child prose; legacy replay consults actual older press evidence first. The normal private verified-build notification carries the saved result-card ID and replacement recovers it from trusted context. Public full/compact, Agents, chat, and older activity projections suppress the private marker, and the regular result card and summary retain their normal behavior. A multi-repo missed-merge child carries the ordered missed commits even when a verified sibling PR remains open.
+
+| Check | Evidence |
+|---|---|
+| Review question and proposal | Exact current and old-schema accepted option, replacement lead, mismatched scope, unapproved proposal and replay through real HTTP. The known older positive is a stored old-schema fixture with a full visible consequence; the historical vague probe has insufficient scope. |
+| Check and Done row | Nine focused HTTP tests after integration, including same-PR cosmetic Done, reordered multi-repo snapshots, actual stale changes, first press after unrelated quotes and legacy replay. |
+| Private build result | 328 viewer tests and 17 machine activity tests passed. The normal submission and trusted restart carry the same saved ID and the resulting HTTP handoff succeeds. |
+| Other stub producers and role | Audited creation sites and machine-composed instructions. The focused build and protocol group passed 76 tests, including a real Git multi-repo handoff with an open sibling. |
+
+```text
+$ node --test viewer/test/app-follow-through*.test.js viewer/test/app-hub.test.js viewer/test/app-handoff-restart.test.js viewer/test/app-chat.test.js viewer/test/app-packages.test.js viewer/test/app-new-stub.test.js viewer/test/app-codex-stop.test.js viewer/test/protocol-rules.test.js
+# tests 567
+# pass 567
+# fail 0
+```

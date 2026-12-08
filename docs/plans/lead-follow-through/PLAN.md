@@ -876,12 +876,18 @@ Intent review reported no findings.
 | R18 | tricky: Gate pre-Done chat handoffs and preserve legacy Done-row replay | stub effects, add-to and legacy child identity | Standard xhigh / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-28 | pre-Done refusal or exact action, authorized build, legacy migration and viewer suites | done |
 | R19 | tricky: Preserve exact current Check presses | check press tracking, consent evidence and stale checks | Standard xhigh / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-27 | merged and open PR, separate follow-up approval and stale check HTTP fixtures | done |
 | R20 | Align composed role and saved-idea validation | lead/card contracts, guide, restart fixture and integration | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | saved-idea, role and integrated gate | done |
-| R21 | tricky: Keep exact review split and replacement approvals usable | review question provenance and one linked stub | Standard xhigh / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-33 | real press, exact scope, restart, replay and refusal | in_progress |
-| R22 | tricky: Preserve same-head Check and first Done-row approval | full canonical Check evidence and genuine legacy press scope | Standard xhigh / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-34 | real HTTP cosmetic Done, stale effect, legacy replay and fresh row | in_progress |
+| R21 | tricky: Keep exact review split and replacement approvals usable | review question provenance and one linked stub | Standard xhigh / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-33 | real press, exact scope, restart, replay and refusal | done |
+| R22 | tricky: Preserve same-head Check and first Done-row approval | full canonical Check evidence and genuine legacy press scope | Standard xhigh / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-34 | real HTTP cosmetic Done, stale effect, legacy replay and fresh row | done |
 | R23 | tricky: Relay exact build-result identity privately | result delivery, restart and projections | Standard xhigh / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-32 | real notification, replacement and full/compact privacy | done |
-| R24 | Align composed approvals and verify the repaired release | role, guide and integration | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | source audit, machine role and targeted checks | in_progress |
+| R24 | Align composed approvals and verify the repaired release | role, guide and integration | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | source audit, machine role and integrated gates | done |
 
 ## Log
+
+- 2026-12-07 — R21 accepted (band: self). The combined 567-test gate passed with exact split, replacement and proposal choices, replacement lead, known old-schema scope, ambiguous legacy refusal, replay and public scope projection.
+- 2026-12-07 — Choice: R21, exact scope: share one card binding across review and standalone proposals. Display and compare the entire child scope, keep internal approval state private, and preserve the original accepted choice while surfacing absent legacy details.
+- 2026-12-07 — R22 accepted (band: self). The 363-test combined gate passed and includes the nine focused cases for cosmetic Done, actual stale completion and fresh or legacy Done rows on the real routes.
+- 2026-12-07 — Choice: R22, identity: compare the entire canonical PR/head set and only consult ambiguous older child summaries with actual evidence of an earlier row press.
+- 2026-12-07 — R24 accepted. The source audit updated the documented stub producers, confirmed the known workflow approvals and ordinary chat gate, and reran the composed role. An open sibling PR does not block the independent missed-merge child for another repository.
 
 - 2026-12-07 — R23 accepted after sub-lead integration (band: self). The 328-test public, hub and delivery gate and 17 machine step checks passed. The live private notification and a replacement each carry the saved verified result ID, which is used to create the actual authorized build handoff.
 - 2026-12-07 — Choice: R23, visibility: retain the original summary and regular card data, omit the internal locator from both text projections and recognize it prior to step-label truncation. Results without verified commit evidence keep the old notification. Replacement reads the existing trusted saved sub-lead result.

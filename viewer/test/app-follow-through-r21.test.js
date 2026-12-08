@@ -56,6 +56,15 @@ for (const type of ['split', 'replacement', 'proposal']) test(`HTTP ${type}: exa
   for (const key of ['title', 'summary', 'depends_on_parent', 'commits', 'group']) assert.deepEqual(childCard[key], stub[key]);
   ok(await f.post(next, effect(q.body.id)), 422);
   assert.equal(await f.count(), 1);
+  for (const route of ['/threads', '/threads?view=list', `/threads/${f.id}/chat`]) {
+    const view = await api(f.c, route);
+    ok(view, 200);
+    assert.doesNotMatch(JSON.stringify(view.body), /review_stub|_review_press|_review_child/);
+    if (route === '/threads') {
+      const visible = view.body.threads.find(item => item.id === f.id).cards.find(item => item.id === q.body.id);
+      assert.equal(visible.options[0].consequence, details);
+    }
+  }
 }));
 
 test('HTTP declines and unrelated chat do not authorize a child', () => fixture(async f => {
