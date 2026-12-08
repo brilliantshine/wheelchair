@@ -41,7 +41,10 @@ async function setup(page, status, extra = {}) {
   }
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   // On a phone the panel sits in the Files panel; open it when it is there to open.
-  if (!extra.closed) { await expect(page.locator('#files-toggle')).toBeVisible(); await page.locator('#files-toggle').click(); }
+  if (!extra.closed) {
+    await page.locator('#head-menu-toggle').click();
+    await page.locator('#files-toggle').click();
+  }
   return fake;
 }
 const panel = (page) => page.locator('#copy');
@@ -179,6 +182,7 @@ test('network failure on a write and the re-read shows the hub sentence, not bro
 test('a page load with the hub unreachable shows the hub sentence and Refresh recovers', async ({ page }) => {
   const fake = await setup(page, S(), { abortGet: true, closed: true });
   await expect.poll(() => fake.gets).toBeGreaterThan(0);
+  await page.locator('#head-menu-toggle').click();
   await page.locator('#files-toggle').click();
   await expect(panel(page).locator('.card-error')).toHaveText("Can't reach the hub.");
   fake.abortGet = false;
@@ -220,6 +224,10 @@ test('refused hides the panel; an interrupted switch brings it back as needing y
   await expect(panel(page)).toHaveCount(0);
   fake.status = S({ refused: 'This folder runs wheelchair itself; switching it would swap the running app for untested code.', state: 'interrupted', files: ['a', 'b'], files_count: 2, earlier_branch: 'main', index_lock: '/tmp/project/.git/index.lock' });
   await page.reload();
+  const toggle = page.locator('#head-menu-toggle');
+  await expect(toggle).toHaveAttribute('aria-label', 'Thread actions · Your copy needs you');
+  await expect(toggle.locator('.menu-dot.amber')).toBeVisible();
+  await toggle.click();
   await expect(page.locator('#files-toggle')).toHaveText('Files');
   await expect(page.locator('#files-toggle')).toHaveClass(/needs-you/);
   await expect(page.locator('#files-toggle .menu-dot.amber')).toBeVisible();
@@ -265,6 +273,7 @@ test('on a wide screen the panel sits last in the files column', async ({ page }
 test('the panel appears without a reload once the thread has something new, re-read when Files opens', async ({ page }) => {
   const fake = await setup(page, S({ nothing_new: true }), { closed: true });
   await expect.poll(() => fake.gets).toBeGreaterThan(0);
+  await page.locator('#head-menu-toggle').click();
   await expect(page.locator('#files-toggle')).toBeHidden();
   fake.status = S();
   await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });

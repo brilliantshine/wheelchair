@@ -589,7 +589,7 @@
     row.appendChild(link);
     return row;
   }
-  // The phone's Files button: one element for the page's life, moved into each redrawn header.
+  // The phone's Files action keeps its state when the menu is redrawn.
   const filesToggle = button('Files', 'btn small');
   filesToggle.id = 'files-toggle'; filesToggle.hidden = true;
   filesToggle.dataset.headFocus = 'files-toggle';
@@ -875,12 +875,18 @@
     toggle.id = 'head-menu-toggle';
     toggle.setAttribute('aria-controls', 'head-menu');
     toggle.setAttribute('aria-expanded', String(menuOpen));
-    const level = t.effective_verification;
-    const amber = level === 'quick' || level === 'skip';
-    toggle.title = amber ? 'Thread actions \u00b7 Verification: ' + LEVELS[level] : 'Thread actions';
-    toggle.setAttribute('aria-label', toggle.title);
-    if (amber) toggle.appendChild(menuDot());
+    updateMenuIndicator(toggle, t.effective_verification);
     return toggle;
+  }
+  function updateMenuIndicator(toggle, level) {
+    const hints = [];
+    if (level === 'quick' || level === 'skip') hints.push('Verification: ' + LEVELS[level]);
+    if (filesToggle.classList.contains('needs-you')) hints.push('Your copy needs you');
+    toggle.title = ['Thread actions', ...hints].join(' \u00b7 ');
+    toggle.setAttribute('aria-label', toggle.title);
+    const dot = toggle.querySelector('.menu-dot');
+    if (hints.length && !dot) toggle.appendChild(menuDot());
+    if (!hints.length && dot) dot.remove();
   }
 
   function renderHead() {
@@ -947,13 +953,13 @@
     }
     const phoneControls = el('div', 'head-phone-controls');
     if (data.gallery) phoneControls.appendChild(galleryShortcut());
-    phoneControls.appendChild(filesToggle);
     headEl.appendChild(phoneControls);
 
     const line = el('div', 'head-actions' + (archiveAsk ? ' asking' : '') + (menuOpen ? ' menu-open' : '')); let verifyGroup;
     if (wideScreen.matches && groupControl) line.appendChild(groupControl);
     if (wideScreen.matches && data.gallery) line.appendChild(galleryShortcut());
     line.id = 'head-menu'; line.tabIndex = -1; line.dataset.headFocus = 'head-menu';
+    if (!wideScreen.matches && !special(t)) line.appendChild(filesToggle);
     // Badges and the PR link sit with the buttons on a wide screen, beside the title on a phone.
     const marks = wideScreen.matches ? line : titleLine;
     if (t.stub && !t.sessions.length) marks.appendChild(el('span', 'badge', 'stub'));
@@ -1155,6 +1161,8 @@
       filesToggle.setAttribute('aria-label', 'Files \u00b7 Your copy needs you');
       filesToggle.title = 'Your copy needs you';
     } else { filesToggle.removeAttribute('aria-label'); filesToggle.removeAttribute('title'); }
+    const toggle = $('head-menu-toggle');
+    if (toggle) updateMenuIndicator(toggle, thread().effective_verification);
     if (empty) setPanel(false);
   }
   wideScreen.addEventListener('change', () => {
@@ -1408,7 +1416,7 @@
     filesToggle.setAttribute('aria-expanded', String(next));
     for (const n of behindSheet()) if (n) n.inert = next;
     if (next) { filesClose.focus(); copyFresh(); }
-    else if (!wideScreen.matches && !filesToggle.hidden) filesToggle.focus({ preventScroll: true });
+    else if (!wideScreen.matches) focusHead('menu-toggle');
   }
   filesToggle.addEventListener('click', () => setPanel(filesSheet.hidden));
   filesClose.addEventListener('click', () => setPanel(false));
