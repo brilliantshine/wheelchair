@@ -103,6 +103,8 @@ Agreed by Collin. The header shortcut is conditional on the presence of a publis
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | Major | A partial revision cannot carry forward an unchanged legacy screen in `graphs/`. | Upheld, major. The manifest only names canonical artifacts while `viewer/pages/diagram.js:13–26` still serves legacy cards from their original directory. | Add a manifest entry that reuses an existing gallery member by ID and resolves through its existing card. |
+| Intent | Major | Advancing on a pre-upgrade handoff can hide mockups already on the destination. | Upheld, major. Standard advance retires the local cards and the compact view excludes pre-import rows (`viewer/app/handoff-ops.js:105–114`, `viewer/app/compact.js:80–83`). | Preserve the local gallery on advance when the incoming export has no gallery payload. |
 
 ## Prior Work
 
