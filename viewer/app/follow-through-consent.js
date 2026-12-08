@@ -23,7 +23,7 @@ function associate(thread, target, entry) {
   const reply = /^(?:please )?(?:yes|yeah|yep|yup|y|ok|okay|sure|agreed|approved|go ahead|go for it|proceed|sounds good|looks good|lgtm|lets)\b/.test(said)
     || /^(?:(?:please|maybe) )?(?:fix|repair|change|update|implement|plan|build|do)(?: (?:it|that|this|those|what you (?:just )?(?:asked|offered)(?: about)?))?(?: please)?$/.test(said)
     || /^(?:(?:what|how|why|when|where) (?:would|could|will|does|is|did) |(?:would|could|will|does|is|did) )(?:it|that|this|those)\b/.test(said)
-    || /\b(?:(?:the|this|that|your) (?:offer|card)|(?:first|second|other|previous|earlier|last) (?:offer|card)|you (?:just )?(?:asked|offered)|what you (?:just )?(?:asked|offered))\b/.test(said)
+    || /\b(?:(?:the|this|that|your|first|second|other|previous|earlier|last) (?:offer|card)(?=$| (?:you|we|before|after)\b)|you (?:just )?(?:asked|offered))\b/.test(said)
     || offers.some((card) => card.options.some((option) => entryFor(thread, card.id).offer.actions[option.id] !== 'none' && words(option.label) === said));
   if (!reply && !explicit.length) return;
   const candidates = explicit.length ? explicit : offers;
@@ -42,21 +42,13 @@ function claim(thread, session, id, proof) {
   return followThrough.claim(thread, session.name, { id, proof });
 }
 
-// The decision this exact input carries: classified by the lead (box, chat) or pressed on the card.
+// Authority comes from the notification tied to the exact card's accepted outcome.
 function consentOf(thread, record) {
-  if (record.kind === 'chat') return null;
-  if (record.consent && record.consent.via !== 'chat' && record.consent.via !== 'refused') return record.consent;
+  if (record.kind !== 'card') return null;
   const outcome = record.card_id && entryFor(thread, record.card_id)?.offer.outcome;
-  if (!outcome || outcome.notification !== record.input_id) return null;
+  if (!outcome || outcome.notification !== record.input_id || !['press', 'box'].includes(outcome.via)) return null;
+  if (outcome.via === 'box' && record.consent?.via === 'box' && record.consent.card === record.card_id) return record.consent;
   return { card: record.card_id, action: outcome.action, via: outcome.via };
-}
-
-function winningOutcome(card) {
-  if (card.retracted_at) return `it was withdrawn (${card.retracted_note})`;
-  if (card.replaced) return 'a newer card replaced it';
-  if (card.answered_action === 'picked') return `they picked "${card.answered_value}"`;
-  if (card.answered_action === 'answered') return `they wrote "${card.answered_value}" in the card`;
-  return `it was already answered in chat (${card.resolved_note || 'no note'})`;
 }
 
 function prUrls(thread) {

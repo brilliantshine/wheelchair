@@ -264,7 +264,7 @@ test('affirmative and referential replies are tied to the open offer', () => run
     return entry.follow?.answers;
   };
   for (const text of ['yes', 'Yes, please fix it.', 'go ahead!', "let's do it", 'Fix it', 'Please fix.', 'fix', 'change please', '[wc:assistant] ok do it', 'Yes, please fix the total you just asked me about', 'Please fix what you just asked about', 'Maybe fix it?', 'yes fix the total', 'yes, rename the page too', 'Please go ahead and fix.', 'what would it change', 'Accept your offer', 'Use that card']) assert.equal(tied(text), card.id, text);
-  for (const text of ['Fix avatar cropping when uploading', 'Fix the total', 'fix the header', 'change the sidebar font', 'why?', 'no', 'Add avatar resizing so it works on Android', 'Could you add avatar resizing so it works on Android']) assert.equal(tied(text), undefined, text);
+  for (const text of ['Fix avatar cropping when uploading', 'Fix the total', 'fix the header', 'change the sidebar font', 'why?', 'no', 'Add avatar resizing so it works on Android', 'Could you add avatar resizing so it works on Android', 'Change the card background to improve contrast']) assert.equal(tied(text), undefined, text);
   assert.equal(tied('yes', 'card'), undefined);
   const closed = structuredClone(thread);
   closed.cards.find((item) => item.id === card.id).answered = true;

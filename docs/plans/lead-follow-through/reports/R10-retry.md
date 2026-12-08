@@ -103,10 +103,10 @@ not ok 1 - C2: a referential question can be answered while the offer stays open
   error: |-
     Expected values to be strictly equal:
     + actual - expected
-    
+
     + undefined
     - 'a83a89ad-8171-42c3-b1f1-c3803b3a2b83'
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected: 'a83a89ad-8171-42c3-b1f1-c3803b3a2b83'
@@ -254,9 +254,9 @@ not ok 361 - lead consent policy covers refusal, the card box, inspection and wo
   failureType: 'testCodeFailure'
   error: |-
     The expression evaluated to a falsy value:
-    
+
       assert.ok(paragraphHas(section, 'refusal', 'final', 'honor', 'no\nchange'))
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected: true
@@ -553,4 +553,3 @@ ok 361 - lead consent policy covers refusal, the card box, inspection and workfl
 # todo 0
 # duration_ms 78364.432256
 ```
-

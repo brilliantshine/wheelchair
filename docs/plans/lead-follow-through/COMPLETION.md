@@ -12,18 +12,18 @@ verified-by: []
 | Spec item | Origin | Implemented at | Validated by |
 |---|---|---|---|
 | Accepted ordinary turn end, managed Codex recovery and structured Stop | Pre-existing upstream boundary | `viewer/app/sessions.js:2179`, `viewer/app/lead-input.js:553`, `3723db81a`, `b5a18f17a` and `cee63a8aa` | Existing hub and structured Stop suites |
-| Ordinary lead eligibility and existing holds | This run | `viewer/app/follow-through.js:35`, `viewer/app/follow-through.js:457` | Special lead and permission-hold fixtures |
-| Direct requests, corrections and investigation-only authority | This run | `protocol/app/lead.md:61`, `viewer/app/follow-through-consent.js:289` | Direct request, correction, consent-card fixtures and machine-composed prompt |
-| Linked buttons, card-box answers and ordinary typed consent | This run | `viewer/app/follow-through-consent.js:110`, `viewer/app/follow-through-consent.js:127` | C1, C2, typed yes, typed question and winning reply cases |
-| Workflow intent, current PR state and later entry evidence | This run | `viewer/app/follow-through-consent.js:197`, `viewer/app/follow-through-consent.js:289` | Changed PR state, pre-existing Done, plan entry and follow-up already created |
-| Stable identity before submit, exact connector evidence and receiving-lead proof | This run | `viewer/app/sessions.js:1016`, `viewer/app/follow-through.js:160`, `connectors/agy/machine.js:355` | Antigravity exact and unmatched transcripts, Codex rollout with and without registered proof, C1 and stale lead |
-| Dispositions, attributable public replies, stops and exact waits | This run | `viewer/app/follow-through.js:211`, `viewer/app/follow-through.js:375`, `viewer/app/follow-through.js:229` | Answered, interim, failed, stopped, linked wait and stale receipt fixtures |
-| Quiet grace, user-queue priority, one attempt and bounded retry work | This run | `viewer/app/follow-through.js:289`, `viewer/app/follow-through.js:351`, `viewer/app/follow-through.js:457` | Interim, budget, priority, thread-work and quiet tests |
-| Send now and shared or ambiguous output | This run | `viewer/app/follow-through.js:111`, `viewer/app/follow-through.js:130`, `connectors/hub-common.js:206` | Public and private overlap, separate attributable recovery, and browser Send now tests |
-| Ordinary restart, first-message history and queued corrections | This run | `viewer/app/threads.js:320`, `viewer/app/follow-through.js:425`, `viewer/app/live-restart.js:299` | C3, unsettled first-message history guard, stale lead and handoff restart |
-| Existing limit continuations and export busy guard | This run | `viewer/app/follow-through.js:314`, `viewer/app/follow-through.js:492`, `viewer/app/handoff.js:183` | Both continuation visibility paths, interrupted budget and export during grace |
+| Ordinary lead eligibility and existing holds | This run | `viewer/app/follow-through.js:35`, `viewer/app/follow-through.js:466` | Special lead and permission-hold fixtures |
+| Direct requests, corrections and investigation-only authority | This run | `protocol/app/lead.md:61`, `viewer/app/follow-through-consent.js:243` | Direct request, correction, consent-card fixtures and machine-composed prompt |
+| Exact-card buttons and affirmative box answers | This run | `viewer/app/follow-through-consent.js:102`, `viewer/app/follow-through-consent.js:17` | C1, revised C2, affirmative card input, referential chat and winning Leave it cases |
+| Workflow intent, current PR state and later entry evidence | This run | `viewer/app/follow-through-consent.js:155`, `viewer/app/follow-through-consent.js:243` | Changed PR state, pre-existing Done, plan entry and follow-up already created |
+| Stable identity before submit, exact connector evidence and receiving-lead proof | This run | `viewer/app/sessions.js:1016`, `viewer/app/follow-through.js:169`, `connectors/agy/machine.js:355` | Antigravity exact and unmatched transcripts, Codex rollout with and without registered proof, C1 and stale lead |
+| Dispositions, attributable public replies, stops and exact waits | This run | `viewer/app/follow-through.js:220`, `viewer/app/follow-through.js:384`, `viewer/app/follow-through.js:238` | Answered, interim, failed, stopped, linked wait and stale receipt fixtures |
+| Quiet grace, user-queue priority, one attempt and bounded retry work | This run | `viewer/app/follow-through.js:298`, `viewer/app/follow-through.js:360`, `viewer/app/follow-through.js:466` | Interim, budget, priority, thread-work and quiet tests |
+| Send now and shared or ambiguous output | This run | `viewer/app/follow-through.js:120`, `viewer/app/follow-through.js:139`, `connectors/hub-common.js:206` | Public and private overlap, separate attributable recovery, and browser Send now tests |
+| Ordinary restart, first-message history and queued corrections | This run | `viewer/app/threads.js:320`, `viewer/app/follow-through.js:434`, `viewer/app/live-restart.js:299` | C3, unsettled first-message history guard, stale lead and handoff restart |
+| Existing limit continuations and export busy guard | This run | `viewer/app/follow-through.js:323`, `viewer/app/follow-through.js:501`, `viewer/app/handoff.js:183` | Both continuation visibility paths, interrupted budget and export during grace |
 | Private transcript data, tool steps, thread, polling and export | This run | `viewer/app/follow-through-publication.js:106`, `viewer/app/follow-through-publication.js:97`, `viewer/app/chat-cache.js:21`, `viewer/app/polling.js:6` | All connector fixture formats, app restart projections, export and compact list |
-| Lead, card and guide contracts | This run | `protocol/app/lead.md:61`, `protocol/app/cards-lead.md:508`, `docs/guide/threads.md:134`, `docs/guide/README.md` | Protocol suite, real machine prompt fixture and 1,107 guide citations checked for bounds |
+| Lead, card and guide contracts | This run | `protocol/app/lead.md:61`, `protocol/app/cards-lead.md:503`, `docs/guide/threads.md:134`, `docs/guide/README.md` | Protocol suite, real machine prompt fixture and 1,107 guide citations checked for bounds |
 
 ## Deviations from plan
 
@@ -40,7 +40,7 @@ machine response contract.
 
 ## Validation evidence
 
-### Check Once Built
+### Check Once Built before F45
 
 | Check | Evidence | Result |
 |---|---|---|
@@ -212,3 +212,16 @@ Attempt 3 checked `a4d2bd1f53fb3f238e4534a504ed55d463fd3f30`. Its Spec suites, C
 | R9 | Preserve enrolled private refill activity visibility while its receipt settles. | 143 publication, quota, Agents, polling, structured Stop and durable delivery tests passed. The exact verifier probe confirmed all four public views omit the activity before and after settlement. |
 
 The final candidate retains the same upstream base, `cee63a8aa6dd8a54e6ae0f47c17f3859c10ece22`. Attempt 4 uses `a4d2bd1f53fb3f238e4534a504ed55d463fd3f30` as its picker base.
+
+### Card-only approval
+
+Attempt 4 checked `31349f9ad2728f78c66bd7ad75d103887034f195`. Its Spec suites and prior repros passed. Two regular-chat authorization and attribution failures led to Collin’s **Approve on the card** choice on `c131a234-581a-48bc-9afc-d2ab5ab86730`. [REMEDIATION-4.md](REMEDIATION-4.md) records the findings and approved F45 redesign.
+
+The current build accepts offered changes from the exact card’s affirmative button or clearly affirmative box answer. Regular chat can ask about an offer, direct the user to it or clarify which offer they mean. A chat reply carries no affirmative offer authority, including when Leave it won and across restart. The ordinary resolve path and clear independent requests remain available.
+
+| Check | Result before independent attempt 5 |
+|---|---|
+| C1 | Exact Antigravity receipt proof and same-turn consent card fixtures passed. |
+| C2 | Targetless and referential chat, Leave it, multiple offers and closed offers after replacement, exact positive buttons and box answers, and independent directs passed. The obsolete chat-to-offer resolve is refused. |
+| C3 | Settled saved-idea history and queued correction precedence passed. |
+| R10 and R11 | Independent gate passed 361 tests. Final consent and protocol smoke passed 95, including a distinct card design request and exact card/notification checks. The machine-composed prompt contains the F45 guidance. |
