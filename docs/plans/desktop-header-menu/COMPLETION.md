@@ -2,7 +2,10 @@
 slug: desktop-header-menu
 date: 2026-12-08
 implemented-by: Standard Claude Sonnet 5.5
-verified-by: []
+verified-by:
+  - round: 1
+    lane: GPT-6.2-sol
+    checks: Standard Claude Sonnet 5.5
 ---
 
 # Completion Report — Less crowded thread header on wide screens
@@ -11,17 +14,17 @@ verified-by: []
 
 | Spec item | Origin | Implemented at (file:line) | Validated by |
 |---|---|---|---|
-| §1 Wide breakpoint, special header, phone controls and Files sidebar | this run | `viewer/pages/thread.js:903`, `viewer/pages/thread.js:974`, `viewer/pages/thread.css:300`, `viewer/pages/thread.css:324` | Phone guard and special-thread checks in T1/T2, including the Files sheet |
-| §2 Title ellipsis and full title tooltip | this run | `viewer/pages/thread.js:914`, `viewer/pages/thread.css:306` | T1 probes and T2 dimensions and overflow |
-| §2 Scrollable second line, status, lead and package/state chips; repositories below | this run | `viewer/pages/thread.js:917`, `viewer/pages/thread.js:931`, `viewer/pages/thread.js:940`, `viewer/pages/thread.css:308` | T1 geometry, chip ordering and scroll probes, T2 state and layout cases |
-| §2 Inline Mockups, menu button and asides; compact header bounds | this run | `viewer/pages/thread.js:973`, `viewer/pages/thread.js:1036`, `viewer/pages/thread.css:303`, `viewer/pages/thread.css:313` | Five approved mockup comparisons and T2 widths of 900, 1100, 1280 and 1920 |
-| §2 Sticky height and pin offset | this run | `viewer/pages/thread.js:3909` | T1 observes 73px at all four widths, T2 checks no height or chat movement on open |
-| §3 Accessible toggle, amber indication, reserved popover geometry and ordered actions | this run | `viewer/pages/thread.js:883`, `viewer/pages/thread.js:978`, `viewer/pages/thread.css:265`, `viewer/pages/thread.css:317` | T1 probes and T2 menu order, dots, short viewport and accessibility |
-| §3 Closing, links, confirmations, failure errors and escape focus | this run | `viewer/pages/thread.js:852`, `viewer/pages/thread.js:873`, `viewer/pages/thread.js:984`, `viewer/pages/thread.js:1007`, `viewer/pages/thread.js:1450`, `viewer/pages/thread.js:1461` | T1 probes and T2 confirmation and close paths |
-| §3 Verification and Group saves, focus, redraw deferral and scroll | this run | `viewer/pages/thread.js:782`, `viewer/pages/thread.js:817`, `viewer/pages/thread.js:1040` | T1 probes and T2 save and redraw coverage, including HTTP 500 |
-| §3 Asides exclusivity and width transitions | this run | `viewer/pages/thread.js:855`, `viewer/pages/thread.js:907`, `viewer/pages/thread.js:1187`, `viewer/pages/aside.js:109` | T1 probes and T2 both overlay directions, Check Once Built row 1, and crossings of 900px |
-| §4 Verification labels, dynamic inherited level, helpers and disabled Export reason | this run | `viewer/pages/thread.js:764`, `viewer/pages/thread.js:999`, `viewer/pages/thread.js:1041`, `viewer/pages/thread.css:278` | T1 probes and T2 options and disabled-state cases |
-| §5 Archived and stub state, multi-repo actions and package chips | this run | `viewer/pages/thread.js:929`, `viewer/pages/thread.js:931`, `viewer/pages/thread.js:984`, `viewer/pages/thread.js:1017`, `viewer/pages/thread.js:1024` | T1 probes and T2 state cases |
+| §1 Wide breakpoint, special header, phone controls and Files sidebar | this run | `viewer/pages/thread.js:909`, `viewer/pages/thread.js:980`, `viewer/pages/thread.css:300`, `viewer/pages/thread.css:348` | Phone guard and special-thread checks in T1/T2, including the Files sheet |
+| §2 Title ellipsis and full title tooltip | this run | `viewer/pages/thread.js:920`, `viewer/pages/thread.css:306` | T1 probes and T2 dimensions and overflow |
+| §2 Scrollable second line, status, lead and package/state chips; repositories below | this run | `viewer/pages/thread.js:923`, `viewer/pages/thread.js:937`, `viewer/pages/thread.js:946`, `viewer/pages/thread.css:308` | T1 geometry, chip ordering and scroll probes, T2 state and layout cases |
+| §2 Inline Mockups, menu button and asides; compact header bounds | this run | `viewer/pages/thread.js:979`, `viewer/pages/thread.js:1042`, `viewer/pages/thread.css:303`, `viewer/pages/thread.css:313` | Five approved mockup comparisons and T2 widths of 900, 1100, 1280 and 1920 |
+| §2 Sticky height and pin offset | this run | `viewer/pages/thread.js:3915` | T1 observes 73px at all four widths, T2 checks no height or chat movement on open |
+| §3 Accessible toggle, amber indication, reserved popover geometry and ordered actions | this run | `viewer/pages/thread.js:889`, `viewer/pages/thread.js:984`, `viewer/pages/thread.css:265`, `viewer/pages/thread.css:317` | T1 probes and T2 menu order, dots, short viewport and accessibility |
+| §3 Closing, links, confirmations, failure errors and escape focus | this run | `viewer/pages/thread.js:853`, `viewer/pages/thread.js:879`, `viewer/pages/thread.js:990`, `viewer/pages/thread.js:1013`, `viewer/pages/thread.js:1456`, `viewer/pages/thread.js:1467` | T1 probes and T2 confirmation and close paths |
+| §3 Verification and Group saves, focus, redraw deferral and scroll | this run | `viewer/pages/thread.js:783`, `viewer/pages/thread.js:818`, `viewer/pages/thread.js:1046` | T1 probes and T2 save and redraw coverage, including HTTP 500 |
+| §3 Asides exclusivity and width transitions | this run | `viewer/pages/thread.js:856`, `viewer/pages/thread.js:913`, `viewer/pages/thread.js:1193`, `viewer/pages/aside.js:109` | T1 probes and T2 both overlay directions, Check Once Built row 1, and crossings of 900px |
+| §4 Verification labels, dynamic inherited level, helpers and disabled Export reason | this run | `viewer/pages/thread.js:765`, `viewer/pages/thread.js:1005`, `viewer/pages/thread.js:1047`, `viewer/pages/thread.css:278` | T1 probes and T2 options and disabled-state cases |
+| §5 Archived and stub state, multi-repo actions and package chips | this run | `viewer/pages/thread.js:935`, `viewer/pages/thread.js:937`, `viewer/pages/thread.js:990`, `viewer/pages/thread.js:1023`, `viewer/pages/thread.js:1030` | T1 probes and T2 state cases |
 | §6 Guide answers, index and shifted Source references | this run | `docs/guide/threads.md:80`, `docs/guide/projects-and-tools.md:47`, `docs/guide/agents-and-models.md:62`, `docs/guide/asides-diagrams-mockups.md:41`, `docs/guide/README.md:16` | T4 source remap audit and 65 passing protocol checks |
 | §7 Wide header regression coverage, retained phone cases and existing spec updates | this run | `viewer/test/app-thread-header-menu.spec.js:405`, `viewer/test/app-chat-stability.spec.js:373` | Spec browser command and Check Once Built, detailed below and in T2/T3 reports |
 
@@ -63,6 +66,18 @@ The final T2 commit added two assertions to the existing stub/archived case. I r
 
 ## Known gaps / residual risks
 
-No open build checks. At 900px with Mockups and asides present, the available title space can be about 95px. The title still has its hover text, and the second line scrolls.
+At 900px with both sidebars resized to 320px, the title has about 59px of visible space, with full hover text. The asides chip shortens visually in that layout and retains its accessible name.
 
 ## Remediation rounds
+
+### Remediation 1
+
+The first independent verification on `d4d1f761f` passed Check Once Built row 1 in Chromium and Firefox and found three gaps. The verifier's Spec commands returned `761 passed`, `4 skipped`, and `65` passing protocol checks. The picked machine name-guard file passed both tests.
+
+| Gap | Fix | Validation evidence |
+|---|---|---|
+| The title disappeared and the asides chip clipped with both sidebars widened | Shrink horizontal spacing and tighten the bar controls with the actual header width. Preserve the full accessible asides name. `viewer/pages/thread.css:327` | The new `viewer/test/app-ui.spec.js:481` cases fail on the old CSS. With both sidebars at 320px, the 900px case keeps 59px for the title and reports zero header overflow. At 1100px both sidebars can reach 400px and the title and controls still fit. |
+| The 900px layout used the wrong insets | Restore the approved 16px insets at 900px and retain the 24px insets at 1280px. `viewer/pages/thread.css:333` | Both geometry tests fail at 900px when the 16px inset is removed. The focused rerun passed `12 passed (8.6s)`. |
+| Save completion could swallow a pressed Archive action | Defer the menu redraw through a wide pointer press on an action. `viewer/pages/thread.js:874` | The held-save cases at `viewer/test/app-chat-stability.spec.js:392` failed on the first candidate and passed with the fix in both browsers. The chat spec returned `56 passed (1.5m)` and the focused menu and redraw rerun returned `44 passed (50.3s)`. |
+
+The integrated rerun of `npm --prefix viewer run test:browser -- app-ui.spec.js app-thread-header-menu.spec.js` returned `208 passed (2.3m)`. Check Once Built row 1 passed again in both browsers at `viewer/test/app-thread-header-menu.spec.js:722`. After remapping shifted guide citations, `npm --prefix viewer test -- test/protocol-rules.test.js` returned `# pass 65` and `# fail 0`.
