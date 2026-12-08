@@ -151,6 +151,17 @@ Agreed by Collin. The header shortcut is conditional on the presence of a publis
 | Mechanics | Minor | A retry competing with a queued legacy registration can create a duplicate. | Upheld, minor. The normal relay spools by delivery ID before hub acceptance (`machine/service.js:3361–3375,4816–4827`). | Use the synchronous operation and identity of the agreed set. |
 | Mechanics | Minor | A no-worktree fixture can pass even if the implementation reads the branch tip. | Upheld, minor. Import initially sets the branch to the claim (`viewer/app/handoff-ops.js:101–103`). | Seed different content at the saved claim and tip. |
 
+### Round 5 — 2026-12-07
+
+**Lanes:** intent and mechanics, requested from different providers.
+
+**Input:** `72c9c9743`. **State:** reserved.
+
+**Changed since Round 4:** Durable recovery of the agreed legacy version before briefing, recovery on an older import, duplicate link handling on return, no-spool recovery, and focused committed-read fixtures.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
