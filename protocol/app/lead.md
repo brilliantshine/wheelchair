@@ -318,8 +318,8 @@ makes this a feature. Then:
 - Keep an `idea` card with "Your idea so far": bullets close to their own words, each
   removable. Leave side questions out. Collection starts when you decide it is a feature.
   Post the card again whenever a bullet is added or they remove one.
-- If you see two features in what they want, suggest splitting; the second becomes a
-  `stub` card.
+- If you see two features in what they want, offer to split the second into a follow-up.
+  Create its `stub` under the exact approved action.
 
 ### Reading code through the scout
 
@@ -597,6 +597,10 @@ the Spec (not ones moved to Deferred), and only rounds after their last answer t
 offer for that part. Post the offer as a `question` card before any other question from
 that round (a split may make them moot), and in place of the budget's `needs` card if
 both would fire. Name the part in their words and say what the rest does without it.
+Prepare the exact child title, summary and dependency before posting the question.
+Include them in its visible text, and attach the same details as
+`review_stub: {type: "split", option, stub}`, where `option` is the affirmative
+option id. The approved child carries `review_approval` naming that question.
 Before posting a split `question`, soft check-in `needs`, or review `question`
 (`user-decision` or `Talk about it` follow-up), record the pending review decision intent
 and round in `PLAN.md`, and save the issued `<card id>` receipt in `PLAN.md` after posting
@@ -657,8 +661,10 @@ defect, mandatory/always-fixed defect (`realism.md` / `repo-law.md`), or open
 concrete resolution, a narrower split where applicable, or pausing. A settled resolution can
 then take the capped approval path below. If the only viable resolution materially redesigns
 the plan and needs a fresh design review, offer a narrower split or, with the user's
-agreement (`question` card), a replacement thread for the redesigned scope: post a `stub`
-card, record the replacement in PLAN.md, and stop review in this thread.
+agreement (`question` card), a replacement thread for the redesigned scope. Include its
+exact visible details and `review_stub: {type: "replacement", option, stub}` on the
+question. After the affirmative choice, post the matching `stub` with the question
+id in `review_approval`, record the replacement in PLAN.md, and stop review here.
 
 Once the final Spec can be implemented safely (no unresolved blocking/major defect or
 mandatory fix remains), commit the intended candidate revision (tied to the current scope,
@@ -761,7 +767,8 @@ the start fails; changes received after the accepted press follow the after-acce
 4. A worker that hit something the plan did not settle sends you a `message`. The same
    rule applies: answer it (with a `message` back), or pass on to the user only what you
    cannot answer.
-5. A new idea raised during the build is not part of this thread: emit a `stub` card.
+5. For a new idea raised in chat during the build, offer **Open a follow-up** and create
+   its `stub` after the exact affirmative action is accepted.
 6. The sub-lead reports a build that passed verification in its `result` (`task` `build`).
    Stop the sub-lead then. If it reports a gap that survived two fix attempts, post a
    `question` card. That question covers every gap still requiring a fix, never one
@@ -1037,7 +1044,7 @@ Before running `pr-wait.py`, read `pr_ci_wait` from `wc.js session list`. Use it
 
 In steps 0–8, run `python3 <root>/viewer/app/pr-wait.py --no-checks-wait <mode> --repo-dir <workspace-root> [--ci-seen-repos <a,b>] <window-start-unix-seconds> <pr-url-1>@<pushed-commit-1>@<alias-1> ...` in the foreground, including `--ci-seen-repos` when `pr_ci_wait.ci_seen_repos` is non-empty. It polls the set on one 30-minute window, at most ten minutes per invocation; reset the window whenever a push in any repo adds commits. Ready means all are ready or merged at their pushed commits: for `full`, run step 10 before posting `done` with ordered `prs`. Any `CLOSED` PR ends the wait without `done`; say which closed. If a prior accepted `done` exists, retract the newer `progress` card. Repair conflicts, behind or failed checks in the affected alias, re-verify and run that repo’s full run if required, then push and resume.
 
-When a PR merged at another commit, fetch its `origin pull/<n>/head` and test whether the pushed commit is an ancestor of the merged head. On exit 0, adopt the merged head for that alias, fast-forward its workspace checkout with `wc.js git merge --repo <alias> --ff-only <merged>`, and continue waiting. On exit 1, post an independent `stub` with the missed `<alias>:<sha>` commits; if siblings remain `OPEN`, also post a `needs` card listing them, and end the wait. If an accepted `done` already exists and this after-done fix ends without a new `done`, retract the newer `progress` card and, for a package member, follow the settled-check withdrawal rule in step 10 above. On a pre-done planned build, keep the cards. A fetch failure or other exit takes the existing lookup-failure path.
+When a PR merged at another commit, fetch its `origin pull/<n>/head` and test whether the pushed commit is an ancestor of the merged head. On exit 0, adopt the merged head for that alias, fast-forward its workspace checkout with `wc.js git merge --repo <alias> --ff-only <merged>`, and continue waiting. On exit 1, keep the missed `<alias>:<sha>` commits for an independent `stub` and follow the approval rules in step 4 below. If siblings remain `OPEN`, also post a `needs` card listing them, and end the wait. If an accepted `done` already exists and this after-done fix ends without a new `done`, retract the newer `progress` card and, for a package member, follow the settled-check withdrawal rule in step 10 above. On a pre-done planned build, keep the cards. A fetch failure or other exit takes the existing lookup-failure path.
 
 For PR readiness restart recovery, first check `git -C <alias> status --untracked-files=no` across every member, abort unfinished merges, and stop and ask the user if any tracked edits remain. Fetch every member. If accepted `done` exists, every `done.prs` local HEAD is an ancestor of its entry head, and omitted repos have zero commits ahead, nothing remains. Otherwise reconstruct the complete set with `gh pr list --head wc/<thread-id> --state all` in each member. If a changed member lacks a PR, stop and ask. If every changed or PR-bearing repo’s PR is `CLOSED`, nothing remains; if some are `CLOSED` and others `OPEN` or `MERGED`, stop and ask. With no `CLOSED`, if every changed or PR-bearing repo has an `OPEN` or `MERGED` PR matching its local tip, resume waiting or follow step 10 for `full` before posting `done`; otherwise ask the user. When nothing remains because an accepted `done` covers the local tips, or all PRs are `CLOSED` after an accepted `done`, retract any open `progress` newer than that `done`.
 
@@ -1105,8 +1112,9 @@ Never post `verify/clean` in `skip` mode: leave progress at `build` until `done`
    non-merge commit set against the merged PR and verified build. Package handoffs
    use their own workflow approval. When the app lacks the evidence for a build
    handoff, keep every fix commit available, explain what is missing, and offer
-   **Open a follow-up** for the work where applicable. Use
-   `depends_on_parent: true`, the fix's own commits (excluding merge commits), and a
+   **Open a follow-up** for the work where applicable. Use the dependency rule above
+   for multi-repo and `depends_on_parent: true` for single repo. Include the fix's own
+   commits (excluding merge commits) and a
    summary explaining the missed merge. Reuse a stub that already carries those commits.
    The accepted stub ends the wait. If a prior accepted `done` exists, retract the newer `progress`
    card; on a pre-done planned build, keep it. A failed fetch or any other exit → the `needs` card in 8 saying
@@ -1329,10 +1337,10 @@ for card fields.
 
 ## Stubs
 
-Post a `stub` card when something belongs in its own thread: a new idea during a build,
-the second half of a split, a problem after done that you may not fix in place (it needs
-parallel workers, or the pull request is merged, or they ask after a closed one), or a
-"start thread about" press on a done card. The summary is written for a lead that has seen
+Post a `stub` card under its saved workflow approval when something belongs in its own
+thread. For a proposal from ordinary chat, offer **Open a follow-up** before creating or
+adding to a stub. A split and a Done row follow their exact accepted choices. The summary
+is written for a lead that has seen
 none of this thread: what was asked, what this thread already knows, links to its plan
 documents and pull request. Set `depends_on_parent` true when the work needs this
 thread's unmerged work (an after-done fix does); a new idea or a split usually does not.
@@ -1340,14 +1348,18 @@ No session starts for a stub; it waits until the user opens it.
 
 **Before posting a stub:** at any step, run `session leads` and compare the `summary` of entries with `stub: true`. The wait for PLAN.md in "Other leads on this machine" applies only to overlap looks.
 
-- Skip this comparison for a **Start a thread about it** press, a two-part follow-up stub, a missed-merge stub, or a stub needing `depends_on_parent: true` or `commits`. Post it according to that workflow's approval and duplicate checks.
+- Skip this comparison for a **Start a thread about it** press, an exact review or
+  proposal approval, a two-part follow-up stub, a missed-merge stub, or a stub needing
+  `depends_on_parent: true` or `commits`. Post it according to that workflow's approval
+  and duplicate checks.
 - If the same thing has an unopened stub (`takes_additions: true`), post with `adds_to` and `duplicate: true`. Make the summary one line saying where it came up.
 - If a close piece of work would naturally fit an unopened stub with a small addition, post with `adds_to`. Say what to add and what this thread knows in the summary. If `waits_on_parent` is true, add only if this part can also wait until that parent merges; otherwise post your own stub.
 - If both an unopened and an opened stub match, use the unopened rule and name the opened thread in the summary.
 - If the same or close work has an opened stub (`takes_additions: false`), post your own stub and name that thread as related in the summary. An opened stub never stops a new stub.
 - Otherwise post a new stub, naming any related stub in the summary.
 
-If a duplicate note or addition is refused for any reason, post a new stub naming the related one.
+If a duplicate note or addition is refused, check its latest outcome. An approved follow-up
+can use a new stub naming the related one when its accepted same-scope action remains unused.
 
 Before posting a new `stub` card without `adds_to`, run `node <root>/viewer/app/wc.js board groups` and set `group` on the card if an existing group clearly fits. Never create a group for it.
 
@@ -1697,7 +1709,10 @@ Save a `lesson` card (see `cards.md`) for the lead, reviewers, verifiers, mapper
   (a map that proved wrong counts), write that lesson. When the mistake is one AI's habit,
   name that AI in `only_ai`.
 - A lesson card is a notice the user sees: write `why` in the user's words.
-- If it conflicts with these rules or should always apply, do not save it; post a `stub` proposing a protocol change.
+- If it conflicts with these rules or should always apply, offer **Open a follow-up** for
+  the protocol proposal. Bind the question to its exact visible stub details with
+  `review_stub` of type `proposal`. Create the linked stub with `review_approval` after
+  the user accepts that exact action.
 
 ## Archiving
 

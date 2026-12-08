@@ -279,8 +279,16 @@ test('explicit build handoff transfers every missed fix after unrelated chat', (
   assert.equal(await count(f), 2);
 }));
 
-for (const subset of [false, true]) test(`multi-repo build handoff transfers exactly ${subset ? 'changed members' : 'all saved commits'}`, () => ancestryFixture(async (f, lead) => {
+for (const mode of ['all saved commits', 'changed members', 'missed commits with another PR open']) test(`multi-repo build handoff transfers exactly ${mode}`, () => ancestryFixture(async (f, lead) => {
+  const subset = mode === 'changed members';
+  const openSibling = mode === 'missed commits with another PR open';
   const one = await f.repo('one'), two = await f.repo('two');
+  if (openSibling) {
+    const sibling = f.prs['o/two'].pr;
+    Object.assign(sibling, { merged: false, state: 'open' });
+    sibling.head.sha = two.head;
+    await f.savePrs();
+  }
   const initial = structuredClone(await f.read());
   initial.branch = `wc/${f.id}`;
   initial.multi_repo = { id: 'fixture', name: 'Fixture', primary: 'one', repos: [one, two].map(repo => ({ alias: repo.alias, path: repo.folder, worktree: repo.folder, origin_slug: `o/${repo.alias}`, default_branch: 'main' })) };
@@ -297,9 +305,12 @@ for (const subset of [false, true]) test(`multi-repo build handoff transfers exa
   const legacy = structuredClone(await f.read());
   delete legacy.cards.find(c => c.id === approval.id)._build_approved_at;
   await f.hub.save(legacy);
-  const stub = { kind: 'stub', title: 'Build', summary: 'Transfer', depends_on_parent: true, commits: subset ? [`one:${one.first}`, `one:${one.head}`] : [`two:${two.first}`, `two:${two.head}`, `one:${one.first}`, `one:${one.head}`], build_handoff: { approval: approval.id, result: result.id } };
+  const commits = [`one:${one.first}`, `one:${one.head}`];
+  if (!subset && !openSibling) commits.unshift(`two:${two.first}`, `two:${two.head}`);
+  const stub = { kind: 'stub', title: 'Build', summary: 'Transfer', depends_on_parent: !openSibling, commits, build_handoff: { approval: approval.id, result: result.id } };
   checked(await f.post(lead, { ...stub, commits: stub.commits.slice(1) }), 422, 'Refuse partial multi handoff');
   checked(await f.post(lead, { ...stub, commits: [...stub.commits, `one:${one.base}`] }), 422, 'Refuse extra multi commit');
+  if (openSibling) checked(await f.post(lead, { ...stub, commits: [...stub.commits, `two:${two.head}`] }), 422, 'Refuse an open sibling’s commit');
   const accepted = checked(await f.post(lead, stub), 202, 'Accept exact multi handoff');
   assert.deepEqual((await f.hub.thread(accepted.thread_id)).commits, stub.commits);
   checked(await f.post(lead, stub), 422, 'Refuse multi replay');

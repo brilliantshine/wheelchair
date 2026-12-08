@@ -216,7 +216,7 @@ async function buildHandoff(hub, thread, session, stub) {
     if (result.commit !== undefined || !aliases?.length || !aliases.every(alias => members.has(alias) && sha(result.commits[alias]))) return false;
     builds = aliases.map(alias => ({ ...thread.multi_repo.repos.find(repo => repo.alias === alias), head: result.commits[alias] }));
   } else {
-    if (result.commits !== undefined || !sha(result.commit)) return false;
+    if (!stub.depends_on_parent || result.commits !== undefined || !sha(result.commit)) return false;
     builds = [{ path: thread.project, worktree: thread.worktree, default_branch: thread.default_branch, head: result.commit }];
   }
   if (!Array.isArray(stub.commits) || await require('./remote-plan.js').isRemote(hub, thread)) return false;
@@ -230,21 +230,23 @@ async function buildHandoff(hub, thread, session, stub) {
       if (await run('git', ['rev-parse', '--is-shallow-repository']) !== 'false') return false;
       const origin = require('../../machine/lib/projects.js').parseGitHubRepo(await run('git', ['remote', 'get-url', 'origin']));
       if (!origin || (build.origin_slug && origin.slug !== build.origin_slug.toLowerCase())) return false;
-      const prs = JSON.parse(await run('gh', ['pr', 'list', '--repo', origin.slug, '--head', thread.branch, '--state', 'merged', '--limit', '100', '--json', 'url']));
+      const prs = JSON.parse(await run('gh', ['pr', 'list', '--repo', origin.slug, '--head', thread.branch, '--state', 'all', '--limit', '100', '--json', 'url']));
       if (!Array.isArray(prs) || prs.length !== 1) return false;
       const match = PR_URL.exec(prs[0]?.url || '');
       if (!match || `${match[1]}/${match[2]}`.toLowerCase() !== origin.slug) return false;
       const number = prs[0].url.match(/\/(\d+)$/)[1];
       const pr = JSON.parse(await run('gh', ['api', `repos/${origin.slug}/pulls/${number}`]));
-      const mergedHead = pr?.head?.sha, base = pr?.base?.sha;
-      if (pr?.merged !== true || pr.state !== 'closed' || pr.head?.ref !== thread.branch || pr.base?.ref !== build.default_branch
+      const observedHead = pr?.head?.sha, base = pr?.base?.sha;
+      if (pr?.head?.ref !== thread.branch || pr.base?.ref !== build.default_branch
         || pr.head?.repo?.full_name?.toLowerCase() !== origin.slug || pr.base?.repo?.full_name?.toLowerCase() !== origin.slug
-        || !sha(mergedHead) || !sha(base)) return false;
-      await run('git', ['merge-base', mergedHead, build.head]);
-      const commits = await run('git', ['rev-list', '--reverse', '--topo-order', '--no-merges', build.head, `^${mergedHead}`, `^${base}`]);
-      const ids = commits ? commits.split('\n') : [];
+        || !sha(observedHead) || !sha(base)) return false;
       const prefix = build.alias ? `${build.alias}:` : '';
       const supplied = build.alias ? stub.commits.filter(id => id.startsWith(prefix)) : stub.commits;
+      if (build.alias && pr.state === 'open' && pr.merged === false && observedHead === build.head && !supplied.length) continue;
+      if (pr.merged !== true || pr.state !== 'closed') return false;
+      await run('git', ['merge-base', observedHead, build.head]);
+      const commits = await run('git', ['rev-list', '--reverse', '--topo-order', '--no-merges', build.head, `^${observedHead}`, `^${base}`]);
+      const ids = commits ? commits.split('\n') : [];
       if (ids.length !== supplied.length || ids.some((id, index) => !sha(id) || `${prefix}${id}` !== supplied[index])) return false;
       matched += ids.length;
     }

@@ -69,6 +69,7 @@ One decision for the user. Also used to confirm IDEA.md.
 | `roadmap_rev` | integer | no | Coordinator confirmation: pressing the `confirm` option confirms this revision if current; a typed answer never confirms it |
 | `about_thread` | string | no | For an overlap card: the other thread's id, 12 lowercase hex characters. Stored on the card, never shown |
 | `consent` | `{record, proof?, actions}` | no | Makes this the consent card for one request (lead.md, "Following through"). `record` and `proof` come from the app's hidden bookkeeping on that request. `actions` maps every option id to `plan`, `fix`, `follow-up` or `none`, with at least one `none` (Leave it) and one offered action. Not stored on the card or shown. Refused when it offers `fix` and the pull request is no longer open |
+| `review_stub` | `{type, option, stub}` | no | Binds an exact proposed child to the saved answer. Use type `split`, `replacement` or `proposal`. Give the affirmative option id and the exact visible stub title, summary and dependency, plus any commits or group |
 | `decision` | `{record, proof}` | no | The recorded action this card carries out (see `disposition`). Not stored on the card or shown |
 
 A press comes back as `[card <id>] picked: <option label>`. Under the options the card has
@@ -311,7 +312,8 @@ New work that belongs in its own thread.
 | `duplicate` | boolean | no | Marks a duplicate note; allowed only with `adds_to` |
 | `decision` | `{record, proof}` | no | The recorded action this card carries out (see `disposition`). Not stored on the card or shown |
 | `done_row` | `{card, text}` | no | The accepted **Start a thread about it** press for this exact Done card id and row. Authorizes one child, excludes `adds_to` and `decision`, and stays private |
-| `build_handoff` | `{approval, result}` | no | Accepted Start building card id and matching sub-lead build result card id. Authorizes a single dependent missed-merge child with the full matching verified commit set. Excludes `adds_to`, `decision` and `done_row`. Kept private |
+| `build_handoff` | `{approval, result}` | no | Accepted Start building card id and matching sub-lead build result card id. Authorizes one missed-merge child with its complete verified commit set, dependent in a single repo. Excludes `adds_to`, `decision` and `done_row`. Kept private |
+| `review_approval` | string | no | The question card id for the exact affirmative `review_stub` choice. Creates one child with the saved details. Excludes `adds_to` and other approval fields |
 
 For a follow-up requested in ordinary chat at any stage, wait for the affirmative
 outcome on the exact consent card. Post a matching accepted `working`
