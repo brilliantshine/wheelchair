@@ -245,13 +245,10 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
 
     if (checked.card.kind === 'resolve') {
       // A resolve is an instruction, never a card: it marks its target and is not stored.
-      // Typed consent: the open-card check and the authorization are one step under the lock.
-      const typed = checked.card.record ? require('./follow-through-consent.js').typedResolve(hub, thread, session, checked.card) : null;
-      if (typed?.refusal) return { refusal: typed.refusal };
       const found = resolvable(thread, checked.card.card, 'lead');
       if (!found.ok) throw appError(422, found.reason);
+      if (require('./follow-through-consent.js').entryFor(thread, found.card.id)) throw appError(422, 'a consent card can only be answered on that card');
       resolveCard(found.card, session.name, checked.card.note);
-      typed?.apply();
       // A card closed while the lead is idle (a queued card arriving late) can release a wait.
       require('./follow-through.js').wake(hub, thread);
       if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
