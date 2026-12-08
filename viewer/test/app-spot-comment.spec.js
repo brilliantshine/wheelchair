@@ -10,6 +10,7 @@ const { makeTemp } = require('../../test-support/run-dir');
 let ctx;
 test.use({ viewport: { width: 390, height: 844 } });
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 test.afterAll(async () => { await ctx?.close(); });
 test.beforeEach(async ({ page }) => { await ctx.reset(); ctx.machine.uploadsDir = path.join(ctx.state, 'uploads'); await signIn(page, ctx); });
 test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
@@ -179,8 +180,8 @@ test('an open draft survives a poll that replaces its card node', async ({ page 
   const tap = await tapAt(page, 0.6, 0.5);
   await page.locator('.spot-text').fill('Still here');
   await page.evaluate(() => { window.__card = document.querySelector('.card-diagram'); });
-  // A change to a signature input (kept files) gives the card a new signature, so the node is replaced.
-  await ctx.patch(made.id, (t) => { t.kept_files = ['unrelated.txt']; });
+  // A member body change replaces its preview while retaining the draft.
+  await ctx.patch(made.id, (t) => { t.cards.find((c) => c.id === card.id).created_at = new Date().toISOString(); });
   await expect.poll(() => page.evaluate(() => window.__card.isConnected), { timeout: 8000 }).toBe(false);
   await expect(page.locator('.spot-text')).toHaveValue('Still here');
   await expect(page.locator('.spot-pin')).toBeVisible();
@@ -539,13 +540,14 @@ for (const legacy of LEGACY) {
       const up = path.join(ctx.machine.uploadsDir, made.id); await fs.mkdir(up, { recursive: true });
       const shot = path.join(up, '1-shot.png');
       await fs.writeFile(shot, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
-      await ctx.post(made.id, legacy.payload(shot));
+      const card = await ctx.post(made.id, legacy.payload(shot));
 
       const bodies = [];
       await page.route('**/messages', async (route) => { bodies.push(route.request().postDataJSON()); await route.continue(); });
       await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
       const iframe = page.locator(`${legacy.box} .mockup-box iframe`);
-      await expect(iframe).toHaveAttribute('src', `/wheelchair/artifact-html?path=${encodeURIComponent(file)}`);
+      const liveSrc = legacy.name === 'a legacy diagram mockup card' ? `/wheelchair/api/threads/${made.id}/mockups/${card.id}/html` : `/wheelchair/artifact-html?path=${encodeURIComponent(file)}`;
+      await expect(iframe).toHaveAttribute('src', liveSrc);
       const frame = page.frameLocator(`${legacy.box} .mockup-box iframe`);
       await expect(frame.locator('#proof')).toHaveText('Upgraded mockup');
       await sendSpot(page, legacy.host, bodies);
@@ -553,7 +555,7 @@ for (const legacy of LEGACY) {
 
       // With the checkout's copy gone, the archived view can only be reading the branch.
       await fs.rm(file);
-      const archived = `/wheelchair/api/threads/${made.id}/artifact-html?file=mockup-home.html&dir=artifacts`;
+      const archived = legacy.name === 'a legacy diagram mockup card' ? `/wheelchair/api/threads/${made.id}/mockups/${card.id}/html` : `/wheelchair/api/threads/${made.id}/artifact-html?file=mockup-home.html&dir=artifacts`;
       const loads = [];
       page.on('response', (r) => { const u = new URL(r.url()); if (u.pathname + u.search === archived) loads.push(r.status()); });
       // The hub may still be writing the thread after the send and undo a direct file edit, so edit until it sticks.
@@ -640,12 +642,12 @@ test('threshold, release without move, and return to start', async ({ page }) =>
 });
 
 test('card redraw cancels an active drag and keeps the committed draft', async ({ page }) => {
-  const { made } = await seed(); await open(page, made); await page.getByRole('button', { name: 'Comment on a spot' }).click();
+  const { made, card } = await seed(); await open(page, made); await page.getByRole('button', { name: 'Comment on a spot' }).click();
   const p = await tapAt(page, 0.4, 0.4); await page.locator('.spot-text').fill('Kept');
   const r = await page.locator('.spot-layer').boundingBox(); const x = r.x+r.width*0.5, y = r.y+r.height*0.4;
   await page.mouse.move(x,y); await page.mouse.down(); await page.mouse.move(x+30,y+30);
   await page.evaluate(() => { window.__oldCard = document.querySelector('.card-diagram'); });
-  await ctx.patch(made.id, t => { t.kept_files = ['changed.txt']; });
+  await ctx.patch(made.id, t => { t.cards.find(c => c.id === card.id).created_at = new Date().toISOString(); });
   await expect.poll(() => page.evaluate(() => window.__oldCard.isConnected), { timeout: 8000 }).toBe(false);
   await page.mouse.up(); await expect(page.locator('.spot-pin')).toBeVisible(); await expect(page.locator('.spot-rect')).toBeHidden(); await expect(page.locator('.spot-text')).toHaveValue('Kept');
   await page.locator('.spot-box').getByRole('button', { name: 'Send' }).click(); await expect(page.locator('#chat .human').last()).toContainText(TEXT(p.x,p.y,'Kept'));
