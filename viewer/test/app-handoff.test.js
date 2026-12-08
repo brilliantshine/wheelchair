@@ -546,3 +546,24 @@ test('member export resolves before a held coordinator lock and stamps its repos
   assert.deepEqual(Object.keys(exported).sort(), ['bytes', 'filename']);
   assert.equal((await f.hub.thread(coordinatorId)).package.repository, 'github.com/owner/repo');
 });
+
+function galleryFixture() {
+  const member = (id) => ({id, kind:'artifact', plan:'plan', artifact:id, title:id, format:'mockup', width:800, height:600, at});
+  const a = member('a'), b = member('b');
+  const version = {id:'A', label:null, origin:'publication', created_at:at, members:['a']};
+  const thread = {id, title:'Gallery', slug:'plan', cards:[a,b], gallery:{versions:[version], current:'A'}};
+  return {thread, a, b, version};
+}
+test('gallery export includes published and standalone members only when eligible', () => {
+  const {thread} = galleryFixture();
+  const file = buildHandoffFile(thread, {head:'a'.repeat(40),stage:'approved',repository:'github.com/owner/repo'});
+  assert.deepEqual(file.gallery.members.map(m => m.id), ['a','b']);
+  assert.deepEqual(file.gallery.versions.map(v => v.id), ['A']); assert.equal(file.gallery.current, 'A'); assert.ok(valid(file));
+  assert.equal(Object.hasOwn(sample(), 'gallery'), false);
+});
+test('malformed gallery payloads are refused', () => {
+  const {thread} = galleryFixture();
+  const file = buildHandoffFile(thread, {head:'a'.repeat(40),stage:'approved',repository:'github.com/owner/repo'});
+  const edits = [g => g.versions[0].members = ['missing'], g => g.members.push({...g.members[0]}), g => g.members = Array.from({length:501}, (_,i) => ({...g.members[0], id:String(i)})), g => g.members[0].artifact = 'a..b', g => g.members[0].format = 'graph', g => g.current = 'missing', g => {g.members = Array.from({length:51}, (_,i) => ({...g.members[0], id:String(i)})); g.versions[0].members = g.members.map(m => m.id);}];
+  for (const edit of edits) { const changed = structuredClone(file); edit(changed.gallery); assert.equal(valid(changed), false); }
+});

@@ -396,3 +396,64 @@ test('create rollback and cancel invoke State.deleteThread and remove relocated 
   await assert.rejects(fs.stat(hub.state.sentPath(id)), { code: 'ENOENT' });
   await assert.rejects(fs.stat(briefsDir), { code: 'ENOENT' });
 });
+
+function galleryData() {
+  const at = '2020-01-01T00:00:00.000Z';
+  const member = id => ({id,kind:'artifact',plan:'plan',artifact:id,title:id,format:'mockup',width:800,height:600,at});
+  const version = (id, member) => ({id,label:null,origin:'publication',created_at:at,members:[member]});
+  return {members:['a','b','d'].map(member), versions:[version('A','a'),version('B','b'),version('D','d')]};
+}
+function incoming(data) { return {members:data.members.slice(0,2),versions:data.versions.slice(0,2),current:'B'}; }
+test('fresh gallery install preserves ids and current view', () => {
+  const gallery = require('../app/gallery.js'), data = galleryData(), thread = {cards:[]};
+  gallery.install(thread,incoming(data)); assert.deepEqual(thread.cards.map(c => c.id), ['a','b']); assert.equal(gallery.view(thread).current,'B');
+});
+test('gallery advance merges equal and new versions once', () => {
+  const gallery = require('../app/gallery.js'), data = galleryData(), thread = {cards:[]};
+  gallery.install(thread,{members:[data.members[0]],versions:[data.versions[0]],current:'A'}); gallery.mergeIncoming(thread,incoming(data));
+  assert.deepEqual(thread.gallery.versions.map(v => v.id), ['A','B']); assert.equal(thread.gallery.current,'B'); assert.deepEqual(thread.cards.map(c => c.id),['a','b']);
+});
+test('gallery advance orders destination-only versions first', () => {
+  const gallery = require('../app/gallery.js'), data = galleryData(), thread = {cards:[]};
+  gallery.install(thread,{members:[data.members[2],data.members[0]],versions:[data.versions[0],data.versions[2]],current:'A'}); gallery.mergeIncoming(thread,incoming(data));
+  assert.deepEqual(thread.gallery.versions.map(v => v.id), ['D','A','B']);
+});
+test('gallery conflict refuses advance before claim without mutation', async () => {
+  const gallery = require('../app/gallery.js'), data = galleryData(), f = fixture();
+  delete f.thread.handoff_op; gallery.install(f.thread,{members:[data.members[0]],versions:[data.versions[0]],current:'A'});
+  const before = structuredClone(f.thread), payload = incoming(data); payload.members[0].title = 'different';
+  await assert.rejects(ops.advanceLocked(f.hub,f.thread,{head:parent,gallery:payload}), /handoff gallery conflicts/);
+  assert.deepEqual(f.thread,before); assert.deepEqual(f.calls,[]);
+});
+test('gallery merge retry does not duplicate cards or versions', () => {
+  const gallery = require('../app/gallery.js'), data = galleryData(), thread = {cards:[]};
+  gallery.mergeIncoming(thread,incoming(data)); assert.equal(thread.cards.length,2); assert.equal(thread.gallery.versions.length,2); const before = structuredClone(thread); gallery.mergeIncoming(thread,incoming(data)); assert.deepEqual(thread,before);
+});
+test('gallery advance with current clears warning', () => {
+  const gallery = require('../app/gallery.js'), data = galleryData(), thread = {cards:[]};
+  gallery.install(thread,{members:[data.members[0]],versions:[data.versions[0]],current:'A'}); thread.gallery.warning = {text:'old',at:data.members[0].at}; gallery.mergeIncoming(thread,incoming(data)); assert.equal(thread.gallery.warning,null);
+});
+test('fresh and advance operations rebase gallery anchor and preserve legacy gallery', async () => {
+  const {makeTemp} = require('../../test-support/run-dir.js'); const {Hub} = require('../app/hub.js');
+  const hub = new Hub({stateDir:await makeTemp('gallery-handoff-')}); await hub.state.init(); const data = galleryData();
+  hub.client.handoff = async (_, input) => ({inspect:{worktree_exists:false},known:{checked_out:[]},'claim-commit':{sha},'claim-push':{result:'landed'},running:{names:[]},'set-branch':{result:'ok'},reopen:{ok:true}})[input.action];
+  const file = {thread:{id,title:'Title',slug:'plan'},head:parent,stage:'approved',exported_at:data.members[0].at,history:[],gallery:incoming(data)};
+  await ops.createLocked(hub,{file,machine:'hub',project:'/repo'}); let thread = await hub.thread(id);
+  assert.ok(thread.cards[0].gallery_at >= thread.imported.at); assert.equal(thread.gallery.current,'B');
+  await ops.advanceLocked(hub,thread,file); thread = await hub.thread(id);
+  assert.ok(thread.cards[0].gallery_at >= thread.imported.at);
+  const legacy = {...file}; delete legacy.gallery; await ops.advanceLocked(hub,thread,legacy); thread = await hub.thread(id);
+  assert.equal(thread.gallery.current,'B'); assert.equal(thread.cards.length,2); assert.ok(thread.cards.every(c => !c.retracted_at)); assert.ok(thread.cards[0].gallery_at >= thread.imported.at);
+});
+test('gallery advance retry after saved merge keeps member and version counts', async () => {
+  const {makeTemp} = require('../../test-support/run-dir.js'); const {Hub} = require('../app/hub.js');
+  const hub = new Hub({stateDir:await makeTemp('gallery-retry-')}); await hub.state.init(); const data = galleryData();
+  const file = {thread:{id,title:'Title',slug:'plan'},head:parent,stage:'approved',exported_at:data.members[0].at,history:[],gallery:incoming(data)};
+  hub.client.handoff = async (_, input) => ({inspect:{worktree_exists:false},known:{checked_out:[]},'claim-commit':{sha},'claim-push':{result:'landed'},running:{names:[]},'set-branch':{result:'ok'},reopen:{ok:true}})[input.action];
+  const thread = {id,machine:'hub',project:'/repo',slug:'plan',sessions:[],cards:[],pinned:{}}; await hub.save(thread);
+  const save = hub.save.bind(hub); let failed = false;
+  hub.save = async t => { await save(t); if (t.handoff_op?.applied && !failed) { failed = true; throw new Error('lost save reply'); } };
+  await assert.rejects(ops.advanceLocked(hub,thread,file), /lost save reply/);
+  const saved = await hub.thread(id); assert.equal(saved.cards.length,2); assert.equal(saved.gallery.versions.length,2);
+  await ops.runOperation(hub,id); const retried = await hub.thread(id); assert.equal(retried.cards.length,2); assert.equal(retried.gallery.versions.length,2);
+});

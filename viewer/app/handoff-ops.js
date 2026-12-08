@@ -13,7 +13,7 @@ async function revokes(hub) {
 function revokeLock(hub, fn) { return hub.state.queued(revokePath(hub), fn); }
 async function writeRevokes(hub, entries) { await atomicWrite(revokePath(hub), `${JSON.stringify(entries, null, 2)}\n`); }
 function operation(kind, parent, file) {
-  return { kind, repository: file?.repository || null, carried: file ? { stage: file.stage, exported_at: file.exported_at, history: file.history, pr_url: file.pr_url || null, verification: file.thread?.verification || null } : null, package_fields: file?.version === 4 ? { package: file.package || null, package_of: file.package_of || null } : null, parent, claim_sha: null, last_error: null, claim_landed: false, applied: false, started_at: new Date().toISOString() };
+  return { kind, gallery: file?.gallery || null, repository: file?.repository || null, carried: file ? { stage: file.stage, exported_at: file.exported_at, history: file.history, pr_url: file.pr_url || null, verification: file.thread?.verification || null } : null, package_fields: file?.version === 4 ? { package: file.package || null, package_of: file.package_of || null } : null, parent, claim_sha: null, last_error: null, claim_landed: false, applied: false, started_at: new Date().toISOString() };
 }
 function request(hub, thread, action, fields = {}) {
   return hub.client.handoff(thread.machine, { action, thread_id: thread.id, project: thread.project, ...fields });
@@ -111,7 +111,9 @@ async function runLocked(hub, thread, reimport = false, prechecked = false) {
       }
       if (op.kind === 'advance') {
         require('./peer-log.js').dropHeld(thread);
-        for (const card of thread.cards || []) require('./cards.js').retractCard(card, 'import', 'Replaced by an import');
+        const gallery = require('./gallery.js');
+        const members = new Set((thread.gallery?.versions || []).flatMap(v => v.members));
+        for (const card of thread.cards || []) if (!gallery.isMockupCard(card) && !members.has(card.id)) require('./cards.js').retractCard(card, 'import', 'Replaced by an import');
         thread.pinned = {};
         thread.local_run_id = crypto.randomUUID();
         thread.private_secret_notice_keys = [];
@@ -123,6 +125,16 @@ async function runLocked(hub, thread, reimport = false, prechecked = false) {
             if (Array.isArray(q)) thread.queues[name] = q.filter((entry) => !entry.private_secret_notice);
           }
         }
+      }
+      if (op.gallery) {
+        const gallery = require('./gallery.js');
+        if (op.kind === 'create') gallery.install(thread, op.gallery);
+        else if (op.kind === 'advance') gallery.mergeIncoming(thread, op.gallery);
+      }
+      if (op.kind === 'create' || op.kind === 'advance') {
+        const anchor = require('./gallery.js').view(thread)?.anchor;
+        const card = (thread.cards || []).find(c => c.id === anchor);
+        if (card && card.at < op.started_at) card.gallery_at = op.started_at;
       }
       thread.handed_off = null; thread.archived = false; delete thread.archived_at; thread.checkout_sha = op.claim_sha; op.applied = true; op.last_error = null;
       await hub.save(thread);
@@ -157,6 +169,7 @@ async function runOperation(hub, id, { reimport = false } = {}) {
 async function createLocked(hub, { file, machine, project, lessons }) {
   const id = file.thread.id, now = new Date().toISOString();
   const thread = { id, local_run_id: crypto.randomUUID(), title: file.thread.title, slug: file.thread.slug, machine, project, branch: `wc/${id}`, stub: false, context: '', depends_on_parent: false, waiting_on_parent: false, sessions: [], cards: [], asides: [], pinned: {}, queues: {}, sent: [], archived: false, project_tools: require('./threads.js').defaultProjectTools(), created_at: now, updated_at: now };
+  if (file.gallery) require('./gallery.js').mergeIncoming(structuredClone(thread), file.gallery);
   await firstPreclaim(hub, thread, file.head);
   if (lessons) await require('./settings.js').mergeIncoming(hub, lessons, { source: 'handoff', targetProject: project });
   thread.handoff_op = operation('create', file.head, file);
@@ -164,6 +177,7 @@ async function createLocked(hub, { file, machine, project, lessons }) {
   return runLocked(hub, thread, false, true);
 }
 async function advanceLocked(hub, thread, file, { lessons, targetProject } = {}) {
+  if (file.gallery) require('./gallery.js').mergeIncoming(structuredClone(thread), file.gallery);
   await firstPreclaim(hub, thread, file.head);
   if (lessons) await require('./settings.js').mergeIncoming(hub, lessons, { source: 'handoff', targetProject });
   thread.handoff_op = operation('advance', file.head, file);
