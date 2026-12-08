@@ -6,13 +6,13 @@ A stub is a saved starting point for another thread. It waits until you open it.
 
 A follow-up becomes a stub when it needs its own thread, such as a new idea during a build, a split-off feature or a later problem. Its summary carries the request, what the original thread learned, and links to relevant plans and pull requests, proposals to merge changes. The stub's own lead does not start just because the stub was created. When a lead creates a stub in a project with groups, it can place the stub in a fitting group right away. If it is left ungrouped, its own lead tries to place it when opened.
 
-Source: `protocol/app/lead.md:1334`, `protocol/app/lead.md:263`, `protocol/app/lead.md:1314`, `protocol/app/lead.md:1317`, `protocol/app/lead.md:1321`, `viewer/app/threads.js:126-128`
+Source: `protocol/app/lead.md:1339`, `protocol/app/lead.md:263`, `protocol/app/lead.md:1319`, `protocol/app/lead.md:1322`, `protocol/app/lead.md:1326`, `viewer/app/threads.js:126-128`
 
 ### How do I start a thread about something left out?
 
 Press **Start a thread about it** on an item in the done card, the box reporting finished work, then open the resulting stub when you want to start. A follow-up needing its parent thread's unmerged work can wait for the parent, or you can choose to start it now.
 
-Source: `protocol/app/lead.md:793`, `protocol/app/lead.md:1319`, `viewer/app/threads.js:297`, `viewer/pages/thread.js:365`, `viewer/pages/thread.js:1351`
+Source: `protocol/app/lead.md:793`, `protocol/app/lead.md:1324`, `viewer/app/threads.js:297`, `viewer/pages/thread.js:365`, `viewer/pages/thread.js:1351`
 
 ### Can I save an idea without starting work?
 

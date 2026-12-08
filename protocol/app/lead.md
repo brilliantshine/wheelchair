@@ -807,24 +807,29 @@ choice, say so in the done card’s `note`.
 
 ### 9. After done
 
-For multi-repo, inspect every PR state first. If all are `MERGED`, post a dependent `stub`. If any is `CLOSED`, do not edit in place or replace `done`; report the closed PRs and, if follow-up is requested, post an independent `stub`. With at least one `OPEN` and none `CLOSED`, a fix touching a `MERGED` repo becomes a dependent `stub`; a fix touching only `OPEN` or untouched repos may be fixed in place, pushed and verified, then a new `done` retains all already-merged entries in `done.prs`.
+The thread stays open for replies and read-only investigation. Follow the approval rules
+in **Following through** before starting a fix or follow-up requested in chat. Check the
+pull request state with `gh pr view --json state`, then offer the action it allows. Keep
+the original branch and prior completion intact while approval is pending.
+
+For multi-repo, inspect every PR state. A fix touching a merged repo needs a dependent
+follow-up. A closed PR stays closed and its work stays in place. Offer an independent
+follow-up when needed. With at least one open PR and none closed, an approved in-place fix
+may touch open or untouched repos. Its new `done` retains the entries for already-merged PRs.
 
 See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rules.
 
-The thread stays open, with you, for questions about this work and reports that something
-is wrong. A question needs no change: answer it and touch nothing (`git status` stays clean
-and HEAD stays put). New work never happens here.
-
-When the user reports a problem, first run `gh pr view --json state`:
-
-- `MERGED`: the fix becomes a stub (a `stub` card, `depends_on_parent: true`).
-- `CLOSED`: say the pull request was closed and change nothing, unless they ask for a stub.
-- `OPEN`: fix it yourself, whatever the size, in this worktree and branch. Never start a
-  sub-lead after `done`. If the fix would need parallel workers,
-  say so in a `question` card offering a stub instead. Otherwise, post `progress` with
+- `MERGED`: offer **Open a follow-up** on a consent question. After the exact affirmative
+  choice, record the accepted `working` action and post a dependent `stub` with that
+  record’s `decision`. Link the same decision when adding to an existing stub.
+- `CLOSED`: explain the PR state. If a follow-up is needed, offer it on a consent card
+  first. An approved follow-up uses an independent `stub` with that exact `decision`.
+- `OPEN`: offer **Fix it**. When parallel workers would be needed, offer **Open a
+  follow-up** instead. After approval for an in-place fix, record the accepted `working`
+  action and fix it yourself in this worktree and branch. Post `progress` with
   `stage: build`, `done: 0`, `total: 1`, `machines: []` and `choice_waiting: false`
   when starting. When the verifier starts, post `stage: verify`, `pass: <attempt>`,
-  `phase: checking`, with `machines: []` and `choice_waiting: false`; post `phase: clean`
+  `phase: checking`, with `machines: []` and `choice_waiting: false`. Post `phase: clean`
   once the verifier and any required full run pass. Retract the active `progress` if the
   fix is dropped or reverted, handed off to a stub, or ends without a new `done` card.
   1. Commit the fix (`wc.js git commit`, exact paths).

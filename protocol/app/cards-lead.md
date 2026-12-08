@@ -302,12 +302,17 @@ New work that belongs in its own thread.
 |---|---|---|---|
 | `title` | string | yes | Short title of the stub thread |
 | `summary` | string | yes | Context for the next lead: what was asked, what this thread already knows, links to its plan documents and pull request. Written so a lead that has seen none of this thread can start |
-| `depends_on_parent` | boolean | yes | True when the work builds on this thread's unmerged work (an after-done fix always does) |
+| `depends_on_parent` | boolean | yes | True when the work builds on this thread, including a dependent follow-up after merge |
 | `commits` | array of strings | no | For a fix that missed the merge: the fix's own commit ids, not merge commits, for the stub's lead to cherry-pick; multi-repo entries are `<alias>:<sha>` |
 | `group` | string | no | Existing group on the project’s board; trimmed length 1–60, not `none` or `ungrouped` (case-insensitive) |
 | `adds_to` | string | no | Target stub thread id, 12 lowercase hex characters |
 | `duplicate` | boolean | no | Marks a duplicate note; allowed only with `adds_to` |
 | `decision` | `{record, proof}` | no | The recorded action this card carries out (see `disposition`). Not stored on the card or shown |
+
+For a follow-up requested in ordinary chat after a thread's completion, wait for the
+affirmative outcome on the exact consent card. Post a matching accepted `working`
+disposition and attach its `decision` before creating a stub or using `adds_to`. Existing
+workflow-owned Deferred and package stubs follow their own recorded workflow.
 
 Without `adds_to`, the app adds a stub thread to the list (same project and machine) and shows the card
 in this thread with a "Go to it" button. No session starts until the user opens it.

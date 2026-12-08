@@ -6,7 +6,7 @@ A pull request proposes the thread's changes for merging into the project. The d
 
 A thread normally makes one pull request; in a multi-repository project it makes one per changed repository and none for untouched repositories. The lead, the agent running the thread and talking to you, waits until GitHub reports the pull request ready to merge before posting done. The lead considers a blocked pull request ready if no check has failed or is pending, even if a review is still needed. Its readiness wait has a 30-minute window; the lead never merges the pull request. When no checks have appeared, each project’s **PR checks wait** setting controls the extra wait: **Auto** waits five minutes if the repository has files in `.github/workflows` or CI was previously seen on it. On the Projects page you can choose **Wait 5 min** or **No wait** instead.
 
-Source: `protocol/app/lead.md:790`, `protocol/app/lead.md:792`, `protocol/app/lead.md:1024`, `protocol/app/lead.md:1028`, `protocol/app/lead.md:1046`, `protocol/app/lead.md:1061`, `protocol/app/lead.md:1065`, `protocol/app/lead.md:1066`, `viewer/pages/projects.html:134-136`
+Source: `protocol/app/lead.md:790`, `protocol/app/lead.md:792`, `protocol/app/lead.md:1029`, `protocol/app/lead.md:1033`, `protocol/app/lead.md:1051`, `protocol/app/lead.md:1066`, `protocol/app/lead.md:1070`, `protocol/app/lead.md:1071`, `viewer/pages/projects.html:134-136`
 
 ### How do I turn on automatic merging?
 
@@ -18,7 +18,7 @@ Source: `viewer/app/settings.js:407`, `viewer/pages/settings.js:1368`, `viewer/p
 
 The app considers merging after a check card, the **Check it yourself** result, for the current done card. It quietly does nothing if the setting is off, the thread is an assistant or project-lead thread, verification is quick or skip, there is no check card or current done card, the check and done name different commits, the pull request is the thread's target pull request (someone else’s proposed change), that commit has already been tried, or a check step is broken. Quick and skip pull requests are left for you to merge. Skipping post-verification also omits the check card, so the app does not auto-merge and leaves merging to you. It also stops quietly if the current completion is already confirmed merged, or GitHub says the pull request is already merged or closed, or if the setting is switched off while it waits.
 
-Source: `protocol/app/lead.md:912-918`, `viewer/app/cards.js:471`, `viewer/app/auto-merge.js:28-36`, `viewer/app/auto-merge.js:70-71`, `viewer/app/auto-merge.js:89`
+Source: `protocol/app/lead.md:917-923`, `viewer/app/cards.js:471`, `viewer/app/auto-merge.js:28-36`, `viewer/app/auto-merge.js:70-71`, `viewer/app/auto-merge.js:89`
 
 ### When does the app tell me it cannot merge automatically?
 
@@ -44,6 +44,12 @@ Source: `viewer/app/auto-merge.js:130`, `viewer/app/auto-merge.js:155`, `viewer/
 
 ### What if I find a problem after done?
 
-Tell the lead in the same thread. While the pull request is open, the lead can fix and check the problem on the same branch; if parallel workers, agents implementing tasks, are needed, it offers a follow-up instead. After merge, the fix becomes a stub, a saved starting point for another thread. If the pull request is closed without merging, the lead leaves it unchanged and can create a stub if you ask. With several repositories, the result depends on which affected pull requests are open, merged or closed. See [stubs](stubs.md).
+Tell the lead in the same thread. It can check what happened and then ask how to proceed.
+While the pull request is open, it can offer an in-place fix on the same branch. If
+parallel work is needed or the pull request has merged, it offers **Open a follow-up**.
+Approve on that card to create a stub, a saved starting point for another thread. If
+the pull request was closed without merging, the lead can offer an independent follow-up.
+With several repositories, the lead checks which affected pull requests are open, merged
+or closed. See [stubs](stubs.md).
 
-Source: `protocol/app/lead.md:810`, `protocol/app/lead.md:820`, `protocol/app/lead.md:821`, `protocol/app/lead.md:822`, `protocol/app/lead.md:823`
+Source: `protocol/app/lead.md:810-818`, `protocol/app/lead.md:822-829`
