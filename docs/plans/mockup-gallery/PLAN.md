@@ -211,6 +211,8 @@ Agreed by Collin. The header shortcut is conditional on the presence of a publis
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | Major | Preserving the destination's current version unconditionally can hide a newer agreement from work done after handoff. | Upheld, major. An advance brings in a descendant of the destination's saved checkout (`viewer/app/handoff-import.js:36–61`). A newly recorded agreement along that change is a later explicit design choice. Merely failing to match a saved gallery ID does not prove it is new. | Compare the actual agreed set in the incoming commit with the agreement at the destination's pre-advance commit. |
+| Intent | Minor | History order and the current selection can disagree after a recovered version is saved. | Upheld, minor. Recovery time cannot determine which version opens by default. | Make the saved current-version ID authoritative for the default and shortcut. |
 
 ## Prior Work
 
