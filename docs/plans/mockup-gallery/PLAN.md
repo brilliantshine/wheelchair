@@ -195,6 +195,8 @@ Agreed by Collin. The header shortcut is conditional on the presence of a publis
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | Minor | Recovery is described as both preserving and replacing the destination's current version when a legacy advance has no gallery payload. | Upheld, minor. The two Spec clauses conflict. The user-facing rule is to preserve an existing current version when the incoming file cannot identify a newer publication. | Recover into history when an explicit current version already exists. |
+| Intent | Minor | A recovery warning can outlive the issue it describes. | Upheld, minor. The thread-level warning has no defined lifetime. | Clear it on successful recovery or publication, and allow it to be dismissed. |
 
 ## Prior Work
 
