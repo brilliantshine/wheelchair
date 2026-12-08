@@ -101,24 +101,32 @@ function publicSteps(steps) {
 // A machine label may cut the marker off. Match only a prefix of an actual saved
 // result notification, while it is still queued or after it has been dispatched.
 function privateResultStep(thread, step) {
-  const entries = [...(thread.sent || []), ...Object.values(thread.queues || {}).flatMap((queue) => Array.isArray(queue) ? queue : [])];
-  const notes = entries.filter((entry) => entry?.source === 'result' && /^\[wc:from [^\]\r\n]+\] result \[build-result-card [^\]\r\n]+\]/.test(entry.text || '')).map((entry) => entry.text);
-  return [step.label, step.key].some((value) => {
-    if (typeof value !== 'string') return false;
+  const fragments = [step.label, step.key].map((value) => {
+    if (typeof value !== 'string') return null;
     const start = value.indexOf('[wc:from ');
-    if (start < 0) return false;
-    const fragment = value.slice(start).replace(/…$/, '');
-    return notes.some((note) => note.startsWith(fragment));
-  });
+    return start < 0 ? null : value.slice(start).replace(/…$/, '');
+  }).filter(Boolean);
+  if (!fragments.length) return false;
+  const containsPrivateNote = entry => entry?.source === 'result' && BUILD_RESULT_NOTICE.test(entry.text || '')
+    && fragments.some(fragment => entry.text.startsWith(fragment));
+  return (thread.sent || []).some(containsPrivateNote)
+    || Object.values(thread.queues || {}).some(queue => Array.isArray(queue) && queue.some(containsPrivateNote));
 }
 
 // A restart or import context carries private follow-through state inside its text. Publish only
 // the marker and the few facts that name the restart.
 const LEAD_CONTEXT = /^\[wc:context (?:restart|import)\]/;
 const CONTEXT_FACTS = ['thread', 'title', 'assistant', 'project_lead', 'by'];
+const BUILD_RESULT_NOTICE = /^(\[wc:from [^\]\r\n]+\] result) \[build-result-card [^\]\r\n]+\]/;
 
 function publicContext(entry) {
-  if (typeof entry?.text === 'string' && entry.source === 'result') return { ...entry, text: entry.text.replace(/ \[build-result-card [^\]\r\n]+\]/g, '') };
+  if (typeof entry?.text === 'string' && entry.source === 'result') {
+    return {
+      ...entry,
+      text: entry.text.replace(BUILD_RESULT_NOTICE, '$1'),
+      ...(typeof entry.visible_text === 'string' ? { visible_text: entry.visible_text.replace(BUILD_RESULT_NOTICE, '$1') } : {}),
+    };
+  }
   if (entry?.source !== 'context' || typeof entry.text !== 'string') return entry;
   const marker = LEAD_CONTEXT.exec(entry.text)?.[0];
   if (!marker) return entry;
@@ -128,7 +136,7 @@ function publicContext(entry) {
     const facts = Object.entries(state).filter(([key]) => CONTEXT_FACTS.includes(key));
     if (facts.length) text = `${marker} Thread state:\n${JSON.stringify(Object.fromEntries(facts))}`;
   } catch { /* A context without readable state publishes its marker alone. */ }
-  return { ...entry, text };
+  return { ...entry, text, ...(typeof entry.visible_text === 'string' && LEAD_CONTEXT.test(entry.visible_text) ? { visible_text: text } : {}) };
 }
 
 function publicText(text, thread) {

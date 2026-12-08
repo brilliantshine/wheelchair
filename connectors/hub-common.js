@@ -9,7 +9,7 @@ const { createHash } = require('node:crypto');
 const FOLLOW_MARKER = '\n\n[wc:follow-through]\n';
 const FOLLOW_PROMPT = '[wc:context follow-through]';
 const FOLLOW_TOKEN = /wcft-[0-9a-f]{32}/g;
-const FOLLOW_CALL = /wcft-[0-9a-f]{32}|\bproof\\*["']?\s*:\s*\\*["']?[0-9a-f]{32}\b|card\.js\\*["']?\s+disposition\b/;
+const FOLLOW_CALL = /wcft-[0-9a-f]{32}|\bproof\\*["']?\s*:\s*\\*["']?[0-9a-f]{32}\b|card\.js\\*["']?\s+disposition\b|\[build-result-card [0-9a-f-]{36}\]/;
 
 function splitFollowTrailer(text) {
   const value = String(text || '').replace(/\r\n/g, '\n');

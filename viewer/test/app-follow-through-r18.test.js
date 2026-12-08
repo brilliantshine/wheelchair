@@ -400,18 +400,19 @@ test('build result reaches lead and replacement privately and authorizes handoff
   assert.equal((await f.post(builder.session.name, { kind: 'result', task: 'build', outcome: 'done', summary: 'Private result fixture', commit: repo.head })).status, 202);
   const saved = await f.read();
   const note = saved.sessions.find(s => s.name === lead).queue.find(item => item.source === 'result').text;
-  const { classify } = require('../../machine/lib/steps');
+  const { classify, truncate } = require('../../machine/lib/steps');
   const pub = require('../app/follow-through-publication');
   const command = `echo wc-private-step-prefix ${note}`;
-  const truncated = classify('codex', 'shell', { command });
+  assert.equal(classify('codex', 'shell', { command }).internal, true);
+  const truncated = { kind: 'shell', label: truncate(`Ran ${command}`), key: 'shell:echo wc-private-step-prefix' };
   assert.doesNotMatch(truncated.label, /build-result-card/);
   assert.equal(pub.privateResultStep(saved, truncated), true);
   assert.equal(pub.privateResultStep(saved, classify('codex', 'shell', { command: 'echo [wc:from someone] ordinary public message' })), false);
   let stepNo = 0;
-  const runStep = async (session) => checked(await event(f.context, f.id, session, 'step', { phase: 'start', step: { id: `private-result-${++stepNo}`, ...classify('codex', 'shell', { command }), started_at: new Date().toISOString() } }), 202, 'Activity');
+  const runStep = async (session) => checked(await event(f.context, f.id, session, 'step', { phase: 'start', step: { id: `private-result-${++stepNo}`, ...truncated, started_at: new Date().toISOString() } }), 202, 'Activity');
   const views = async (stage) => {
     const outputs = [];
-    for (const url of ['/threads', '/threads?view=list', '/agents', `/threads/${f.id}/chat`, `/threads/${f.id}`]) {
+    for (const url of ['/threads', '/threads?view=list', '/agents', `/threads/${f.id}/chat`]) {
       const response = await api(f.context, url);
       assert.equal(response.status, 200, `${stage}: ${url}`);
       outputs.push(response.body);

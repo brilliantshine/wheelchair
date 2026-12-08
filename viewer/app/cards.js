@@ -644,7 +644,8 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
       if (session.started_by) {
         const target = hub.session(thread, resolveLeadRecipient(thread, session.started_by));
         target.queue ||= [];
-        const buildResult = session.role === 'sub-lead' && target.role === 'lead' && card.task === 'build' && card.outcome === 'done';
+        const buildResult = session.role === 'sub-lead' && target.role === 'lead' && card.task === 'build' && card.outcome === 'done'
+          && (card.commit || card.commits);
         target.queue.push({ text: `[wc:from ${session.name}] result${buildResult ? ` [build-result-card ${card.id}]` : ''}${card.commit ? ` (commit ${card.commit})` : ''}${card.commits ? ` (commits: ${Object.entries(card.commits).map(([alias, sha]) => `${alias}=${sha}`).join(', ')})` : ''}: ${card.summary}`, source: 'result', at: new Date().toISOString() });
         thread.queues[target.name] = target.queue;
         targetName = target.name;
