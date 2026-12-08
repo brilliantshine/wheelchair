@@ -8,10 +8,10 @@ const {makeTemp} = require('../../test-support/run-dir.js');
 const sha = 'b'.repeat(40), parent = 'a'.repeat(40), before = 'c'.repeat(40), id = 'abcdef123456';
 const plan = names => `# Mockups\nAgreed.\n${names.map(n => `- ${n} — ${n} (800 x 600)`).join('\n')}\n`;
 const incoming = plan(['graphs/one.html','artifacts/two.html']);
-async function fixture({slug='demo', previous=incoming, failure, current=false, cards=[]} = {}) {
+async function fixture({slug='demo', previous=incoming, failure, current=false, cards=[], localHead} = {}) {
   const hub = new Hub({stateDir:await makeTemp('recovery-')}); await hub.state.init();
   const calls = []; let fail = failure;
-  hub.client.handoff = async (_, input) => ({inspect:{worktree_exists:false},known:{checked_out:[]},'claim-commit':{sha},'claim-push':{result:'landed'},running:{names:[]},'set-branch':{result:'ok'},reopen:{ok:true}})[input.action];
+  hub.client.handoff = async (_, input) => ({inspect:{worktree_exists:false,...(localHead?{local_head:localHead}:{})},known:{checked_out:[]},'claim-commit':{sha},'claim-push':{result:'landed'},running:{names:[]},'set-branch':{result:'ok'},reopen:{ok:true}})[input.action];
   hub.client.call = async (_, _path, _method, input) => { calls.push(input); if (fail && input.action === 'check-mockups') { const e = new Error('injected'); e.status=fail; fail=null; throw e; } if (input.action === 'read') { if (input.commit === before && previous instanceof Error) throw previous; return {content:input.commit === before ? previous : incoming}; } return {ok:true}; };
   hub.restartLead = async () => {};
   const thread = {id,machine:'hub',project:'/repo',slug,sessions:[],cards,pinned:{},checkout_sha:before,archived:true};
@@ -65,3 +65,12 @@ test('returning old export reuses destination card in the default view',async()=
   assert.equal(Object.values(v.members).filter(c=>gallery.fileKey(c)==='demo/graphs/one.html').length,1);
 });
 test('retry after successful apply adds no duplicate version or card',async()=>{const f=await fixture(); await advance(f); const t=await f.hub.thread(id); t.handoff_op=ops.operation('advance',parent,f.file); Object.assign(t.handoff_op,{claim_sha:sha,claim_landed:true,applied:true}); await f.hub.save(t); await ops.runOperation(f.hub,id); const after=await f.hub.thread(id); assert.equal(after.gallery.versions.length,1); assert.equal(after.cards.length,2);});
+test('advance compares against the machine-inspected local head, not the recorded checkout',async()=>{
+  const local='d'.repeat(40); const card=oldCard();
+  // The recorded checkout agreed a different set; the local head (after later local commits) agreed the incoming set.
+  const f=await fixture({current:true,cards:[card],localHead:local,previous:plan(['graphs/other.html'])});
+  const reads=[]; const read=f.hub.client.call; f.hub.client.call=async(m,p,me,input)=>{ if(input.action==='read') reads.push(input.commit); if(input.action==='read'&&input.commit===local) return {content:incoming}; return read(m,p,me,input); };
+  await advance(f); const t=await f.hub.thread(id);
+  assert.ok(reads.includes(local)); assert.ok(!reads.includes(before));
+  assert.equal(t.gallery.current,'existing'); assert.equal(t.gallery.versions.length,2);
+});
