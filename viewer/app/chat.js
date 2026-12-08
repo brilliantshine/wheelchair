@@ -50,6 +50,7 @@ const endedCheckedAt = new WeakMap();
 const ENDED_REVALIDATE_MS = 30_000;
 const EMPTY_HASH = createHash('sha256').update('').digest('hex');
 const publishedReads = new WeakMap();
+const parsedPublication = new WeakMap();
 let readSequence = 0;
 const sessionRows = new WeakMap();
 
@@ -63,7 +64,21 @@ function attachSession(row, name) {
 }
 
 function parsedKeyOf(session, thread) {
-  return session.cli + JSON.stringify([thread.parent, thread.parent_title, followThrough.publicationKey(thread)]);
+  return session.cli + JSON.stringify([thread.parent, thread.parent_title]);
+}
+
+// An appended input may add visibility without changing any cached turn. Only a change
+// to a trailer already seen in this transcript invalidates the parse.
+function compatibleParse(entry, parsedKey, thread) {
+  if (entry?.parsedKey !== parsedKey) return false;
+  for (const [hash, show] of parsedPublication.get(entry) || []) {
+    if (thread.follow_publication?.[hash] !== show) return false;
+  }
+  return true;
+}
+
+function trackPublication(thread, publication) {
+  return { ...thread, collectPublication(hash, show) { publication.set(hash, show); } };
 }
 
 // A trailer can reach the transcript after `thread` was read. Its visibility is saved before the
@@ -83,7 +98,7 @@ async function readLocalFallback(hub, session, store, key, expectedEntry, thread
   const text = await fs.readFile(session.transcript_path, 'utf8').catch(() => '');
   const latest = store.get(key);
   if (latest !== expectedEntry) {
-    if (latest && latest.parsedKey === parsedKey) {
+    if (compatibleParse(latest, parsedKey, thread)) {
       latest.lastRead = now();
       return { items: latest.parsed };
     }
@@ -104,7 +119,7 @@ async function sessionChatItemsWithProof(hub, thread, session) {
   const sequence = ++readSequence;
   try {
     const entry = store.get(key);
-    if (ended && entry && entry.parsedKey === parsedKey && endedCheckedAt.has(entry) && now() - endedCheckedAt.get(entry) < ENDED_REVALIDATE_MS) {
+    if (ended && compatibleParse(entry, parsedKey, thread) && endedCheckedAt.has(entry) && now() - endedCheckedAt.get(entry) < ENDED_REVALIDATE_MS) {
       if (entry.hash === EMPTY_HASH) {
         const fallback = await readLocalFallback(hub, session, store, key, entry, thread, parsedKey, now);
         if (fallback) return { items: fallback.items, proved: false };
@@ -114,8 +129,9 @@ async function sessionChatItemsWithProof(hub, thread, session) {
     }
     const adapter = connectors.manifest(session.cli) && connectors.hub(session.cli);
     const fullRoute = adapter?.createChatState ? route + '?tail=1' : route;
-    const tailSeed = entry?.state && entry.parsedKey === parsedKey && entry.gen && Number.isSafeInteger(entry.end) ? entry : null;
-    const conditional = entry?.gen && entry.parsedKey === parsedKey
+    const compatible = compatibleParse(entry, parsedKey, thread);
+    const tailSeed = compatible && entry.state && entry.gen && Number.isSafeInteger(entry.end) ? entry : null;
+    const conditional = compatible && entry.gen
       ? route + `?known=${encodeURIComponent(`${entry.gen}:${entry.end}`)}${adapter?.createChatState ? '&tail=1' : ''}${tailSeed ? `&offset=${entry.end}` : ''}`
       : fullRoute;
     let result = await hub.call(thread.machine, conditional, 'GET');
@@ -123,7 +139,7 @@ async function sessionChatItemsWithProof(hub, thread, session) {
       const current = store.get(key);
       if (
         current
-        && current.parsedKey === parsedKey
+        && compatibleParse(current, parsedKey, thread)
         && typeof current.gen === 'string'
         && current.gen.length > 0
         && typeof current.end === 'number'
@@ -141,19 +157,20 @@ async function sessionChatItemsWithProof(hub, thread, session) {
       result = await hub.call(thread.machine, fullRoute, 'GET');
     }
     if (typeof result?.data === 'string' && tailSeed && result.start !== 0) {
-      const current = store.get(key);
       const valid = result.start === tailSeed.end && result.gen === tailSeed.gen &&
         result.end === result.start + Buffer.byteLength(result.data) && (!result.data || result.data.endsWith('\n'));
-      const view = valid ? await publicationView(hub, thread, result.data, Boolean(thread.follow_publication)) : thread;
-      const latest = store.get(key);
+      const view = valid ? await publicationView(hub, thread, result.data, Boolean(parsedPublication.get(tailSeed)?.size)) : thread;
+      const current = store.get(key);
       // A visibility change can affect previously rendered turns. Reparse from the start in that case.
-      if (valid && latest === current && current?.state && current.gen === result.gen && current.parsedKey === parsedKey && current.end >= result.start && parsedKeyOf(session, view) === parsedKey) {
+      if (valid && current?.state && current.gen === result.gen && compatibleParse(current, parsedKey, view) && current.end >= result.start) {
         if (result.end <= current.end) return { items: current.parsed, proved: result.end === current.end };
         // A concurrent poll may have applied some of this proved range already.
         const suffix = current.end === result.start ? result.data
           : Buffer.from(result.data).subarray(current.end - result.start).toString('utf8');
-        const parsed = adapter.appendChat(current.state, suffix, current.end, view, session.name);
+        const publication = parsedPublication.get(current) || new Map();
+        const parsed = adapter.appendChat(current.state, suffix, current.end, trackPublication(view, publication), session.name);
         const stored = { ...current, end: result.end, hash: null, parsed, lastRead: now() };
+        if (publication.size) parsedPublication.set(stored, publication);
         publishedReads.set(stored, Math.max(sequence, publishedReads.get(current) || 0));
         store.set(key, stored);
         if (ended) endedCheckedAt.set(stored, now());
@@ -163,12 +180,14 @@ async function sessionChatItemsWithProof(hub, thread, session) {
     }
     if (typeof result?.data === 'string') {
       if (result.start !== 0 && result.start !== undefined) throw new Error('unproven transcript range');
+      const view = await publicationView(hub, thread, result.data);
       const current = store.get(key);
+      const currentCompatible = compatibleParse(current, parsedKey, view);
       if (current && publishedReads.get(current) > sequence &&
-          (current.gen !== result.gen || current.parsedKey !== parsedKey)) {
-        return { items: current.parsedKey === parsedKey ? current.parsed : [], proved: false };
+          (current.gen !== result.gen || !currentCompatible)) {
+        return { items: currentCompatible ? current.parsed : [], proved: false };
       }
-      if (current && current.parsedKey === parsedKey && current.gen === result.gen && typeof current.end === 'number' && typeof result.end === 'number' && result.end < current.end) {
+      if (currentCompatible && current.gen === result.gen && typeof current.end === 'number' && typeof result.end === 'number' && result.end < current.end) {
         current.lastRead = now();
         if (ended) endedCheckedAt.set(current, now());
         return { items: current.parsed, proved: true };
@@ -176,7 +195,7 @@ async function sessionChatItemsWithProof(hub, thread, session) {
       if (result.data === '') {
         // Preserve an existing populated entry against a no-gen empty receipt,
         // and keep consulting local transcript_path before caching an empty result.
-        if (current && current.hash !== EMPTY_HASH && !result.gen) {
+        if (currentCompatible && current.hash !== EMPTY_HASH && !result.gen) {
           current.lastRead = now();
           return { items: current.parsed, proved: false };
         }
@@ -184,18 +203,19 @@ async function sessionChatItemsWithProof(hub, thread, session) {
         if (fallback) return { items: fallback.items, proved: false };
       }
       const hash = createHash('sha256').update(result.data).digest('hex');
-      const view = await publicationView(hub, thread, result.data);
-      const viewKey = parsedKeyOf(session, view);
+      const publication = currentCompatible && current.hash === hash ? parsedPublication.get(current) || new Map() : new Map();
+      const parseView = trackPublication(view, publication);
       let state;
       let parsed;
-      if (current?.hash === hash && current.parsedKey === viewKey) {
+      if (currentCompatible && current.hash === hash) {
         state = current.state;
         parsed = current.parsed;
       } else if (adapter?.createChatState && result.data.endsWith('\n') && result.end === Buffer.byteLength(result.data) && (result.start === 0 || result.start === undefined)) {
         state = adapter.createChatState();
-        parsed = adapter.appendChat(state, result.data, 0, view, session.name);
-      } else parsed = module.exports.transcriptItems(session.cli, result.data, view, session.name);
-      const stored = { gen: result.gen, end: result.end, hash, parsedKey: viewKey, parsed, ...(state ? { state } : {}), lastRead: now(), thread: thread.id };
+        parsed = adapter.appendChat(state, result.data, 0, parseView, session.name);
+      } else parsed = module.exports.transcriptItems(session.cli, result.data, parseView, session.name);
+      const stored = { gen: result.gen, end: result.end, hash, parsedKey, parsed, ...(state ? { state } : {}), lastRead: now(), thread: thread.id };
+      if (publication.size) parsedPublication.set(stored, publication);
       publishedReads.set(stored, Math.max(sequence, publishedReads.get(current) || 0));
       store.set(key, stored);
       if (ended) endedCheckedAt.set(stored, now());
@@ -207,7 +227,7 @@ async function sessionChatItemsWithProof(hub, thread, session) {
     if (text) {
       const hash = createHash('sha256').update(text).digest('hex');
       const current = store.get(key);
-      if (current?.hash === hash && current.parsedKey === parsedKey) {
+      if (current?.hash === hash && compatibleParse(current, parsedKey, thread)) {
         current.lastRead = now();
         return { items: current.parsed, proved: false };
       }
@@ -215,7 +235,7 @@ async function sessionChatItemsWithProof(hub, thread, session) {
     }
   }
   const entry = store.get(key);
-  if (entry) { entry.lastRead = now(); return { items: entry.parsed, proved: false }; }
+  if (entry && compatibleParse(entry, entry.parsedKey, thread)) { entry.lastRead = now(); return { items: entry.parsed, proved: false }; }
   const text = session.transcript_path ? await fs.readFile(session.transcript_path, 'utf8').catch(() => '') : '';
   if (text || !connectors.manifest(session.cli)) return { items: await parseCurrent(hub, thread, session, text), proved: false };
   return { items: [], proved: false };

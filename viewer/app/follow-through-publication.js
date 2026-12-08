@@ -83,11 +83,6 @@ function transcriptEvidence(cli, raw, { ref, thread } = {}) {
   };
 }
 
-// Changes whenever the recorded visibility does, so parsed transcripts are not reused across it.
-function publicationKey(thread) {
-  return thread?.follow_publication ? followHash(JSON.stringify(thread.follow_publication)) : '';
-}
-
 function internalEntry(entry) {
   return Boolean(entry?.source === 'follow-through'
     || (entry?.source === 'app' && typeof entry.text === 'string' && entry.text.startsWith(FOLLOW_PROMPT)));
@@ -172,5 +167,5 @@ function publicEntries(entries, thread) {
 
 module.exports = {
   PRIVATE_KEYS, FOLLOW_MARKER, FOLLOW_PROMPT, appendTrailer, inputShow, internalEntry, newToken, publicContext, publicEntries,
-  privateResultStep, publicRecord, publicSteps, publicText, publicationKey, recordTrailer, redactTokens, transcriptEvidence, visibilityOf,
+  privateResultStep, publicRecord, publicSteps, publicText, recordTrailer, redactTokens, transcriptEvidence, visibilityOf,
 };

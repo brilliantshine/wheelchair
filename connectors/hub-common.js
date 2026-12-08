@@ -29,7 +29,9 @@ function followHash(trailer) {
 
 function publication(human, thread) {
   const split = splitFollowTrailer(human);
-  const show = split.trailer && thread?.follow_publication?.[followHash(split.trailer)];
+  const hash = split.trailer && followHash(split.trailer);
+  const show = hash && thread?.follow_publication?.[hash];
+  if (hash) thread?.collectPublication?.(hash, show);
   return show ? { text: split.text, show } : { text: String(human || ''), show: null };
 }
 
