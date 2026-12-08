@@ -11,7 +11,7 @@ const { validate } = require('../app/card.js');
 const { Hub } = require('../app/hub.js');
 const { GREEK } = require('../app/names.js');
 const { api, card, close, event, machinePost, setup, thread } = require('./helpers/app.js');
-const { startMachine } = require('./helpers/app-machine.js');
+const { startMachine, withoutAppTrailer } = require('./helpers/app-machine.js');
 const { ROOT, startServer } = require('./helpers/server.js');
 
 async function withContext(work, options = {}) {
@@ -2421,7 +2421,7 @@ test('deferred validates, stays pinned and accepts only valid pull-backs', async
   });
 });
 
-test('restart context preserves stub summary and all card kinds', async () => {
+test('restart preserves the queued stub input and all card kinds', async () => {
   await withContext(async (context) => {
     const parent = await thread(context);
     const stub = (await card(context, parent.id, parent.sessions[0].name, {
@@ -2438,9 +2438,15 @@ test('restart context preserves stub summary and all card kinds', async () => {
       await hub.pollDead();
       const restarted = await api(context, `/threads/${made.id}/restart`, { method: 'POST', body: {} });
       const after = await hub.thread(made.id);
-      const message = after.sessions.find((s) => s.name === restarted.body.name).queue.find((m) => m.source === 'context').text;
+      const queue = after.sessions.find((s) => s.name === restarted.body.name).queue;
+      const message = queue.find((m) => m.restart_context).text;
       const state = JSON.parse(message.replace(/^\[wc:context restart] Thread state:\n/, ''));
-      assert.equal(state.stub_summary, 'Summary only'); assert.equal(state.card_kinds[a.id], 'deferred'); assert.equal(state.card_kinds[b.id], 'deferred');
+      assert.equal(state.stub_history, 'Summary only');
+      assert.equal(state.first_message_unsent, true);
+      assert.equal(state.stub_summary, undefined);
+      assert.equal(queue.find((entry) => entry.follow?.kind === 'first').follow.text, 'Summary only');
+      assert.equal(state.card_kinds[a.id], 'deferred');
+      assert.equal(state.card_kinds[b.id], 'deferred');
       assert.doesNotMatch(message, /commits|cherry-pick/i);
     } finally { await hub.close(); }
   });
@@ -2755,7 +2761,7 @@ test('stale turn end preserves updates and holds queued work until a newer end',
     assert.equal((await require('../app/usage.js').readings(hub))[lead.account].five_hour, 12);
     assert.deepEqual(target.queue.map(x => x.text), ['Later.']); assert.equal(calls.length, 1);
     await hub.event({ thread_id: made.id, session: lead.name, type: 'turn-ended', turn_end_seq: 8 });
-    assert.equal(calls.length, 2); assert.equal(calls[1][3].text, 'Later.');
+    assert.equal(calls.length, 2); assert.equal(withoutAppTrailer(calls[1][3].text), 'Later.');
     // Report-producing sessions still route their report on a stale completion.
     stored = await hub.thread(made.id);
     const reviewer = { ...stored.sessions[0], name: 'reviewer-stale', role: 'reviewer', started_by: lead.name, min_turn_end_seq: 7, turn_ended: false, queue: [], finished: false };
@@ -3064,7 +3070,7 @@ test('applied trace persists turn end and delivery before next submit even when 
       });
       assert.deepEqual(result, { ok: true });
       assert.equal(calls.length, 1);
-      assert.equal(calls[0][3].text, 'Queued after end.');
+      assert.equal(withoutAppTrailer(calls[0][3].text), 'Queued after end.');
       assert.ok(persistedAtSubmit, 'submit must see persisted thread');
       assert.equal(persistedAtSubmit.sessions[0].turn_ended, true);
       assert.ok(persistedAtSubmit.delivered_ids.includes(deliveryId));

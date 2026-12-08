@@ -13,7 +13,7 @@ operation the key enables, then paste the key there. The thread and the lead rec
 update. Follow the [administrator setup guide](../../secret-helper/README.md) if the machine needs
 enrollment.
 
-Source: `viewer/app/private-secrets.js:461`, `secret-helper/broker_state.py:737`, `protocol/app/lead.md:1215-1216`, `viewer/pages/thread.js:2504-2528`
+Source: `viewer/app/private-secrets.js:461`, `secret-helper/broker_state.py:737`, `protocol/app/lead.md:1307-1308`, `viewer/pages/thread.js:2504-2528`
 
 ### Where do I get and how do I save the private entry address?
 
@@ -70,4 +70,4 @@ the lead so it can be delivered. Status notices stay with the run that requested
 A handoff can carry historical card status. The code, the grant and the private controls
 stay on the original machine.
 
-Source: `viewer/app/private-secrets.js:128`, `viewer/app/handoff.js:71`, `viewer/app/handoff.js:133`, `viewer/app/handoff-ops.js:116`
+Source: `viewer/app/private-secrets.js:128`, `viewer/app/handoff.js:71`, `viewer/app/handoff.js:135`, `viewer/app/handoff-ops.js:116`

@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Hub } = require('../app/hub.js');
 const sessions = require('../app/sessions.js');
+const { splitFollowTrailer, followHash } = require('../../connectors/hub-common.js');
 const { makeDir } = require('./helpers/server.js');
 
 async function fixture() {
@@ -262,11 +263,11 @@ test('late successful report uses its verified answer, and empty answers do not 
   assert.deepEqual(saved.sessions[1].queue.map(item => item.text), ['[wc:from agent] result: original report']);
 });
 
-test('same-ID acceptance on an empty queue survives restart and recovers the original ordinary limit', async () => {
+for (const [source, show] of [['user', 'replies'], ['result', 'private']]) test(`same-ID acceptance on an empty queue survives restart and recovers the original ordinary limit (${source} input)`, async () => {
   const { hub, thread, target } = await fixture();
   Object.assign(target, { role: 'lead', model: 'gpt-6.1-sol', hook_transport: 'structured-stop', turn_ended: true });
   delete target.managed_turn_generation;
-  target.queue.push({ text: 'original', source: 'user' });
+  target.queue.push({ text: 'original', source });
   await hub.save(thread);
   const texts = [];
   hub.call = async (machine, url, method, body) => {
@@ -303,7 +304,10 @@ test('same-ID acceptance on an empty queue survives restart and recovers the ori
   await sessions.retryQueues(restarted);
   await sessions.retryQueues(restarted);
   assert.deepEqual(recovering, [{ generation: 'accepted-turn' }, { generation: 'next' }]);
-  assert.deepEqual(submitting.map(item => item.text), ['Continue.']);
+  const continued = submitting.map(item => splitFollowTrailer(item.text));
+  assert.deepEqual(continued.map(item => item.text), ['Continue.']);
+  // The `Continue.` itself is never shown; its output keeps the interrupted turn's visibility.
+  assert.equal((await restarted.thread(thread.id)).follow_publication[followHash(continued[0].trailer)], show);
   assert.deepEqual(submitting[0].guard, { generation: 'accepted-turn', delivery_id: 'completion-new' });
 });
 

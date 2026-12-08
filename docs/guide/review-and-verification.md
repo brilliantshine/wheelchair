@@ -8,7 +8,7 @@ Fresh reviewers, agents who examine a plan for problems, examine the plan before
 
 The lead, the agent running the thread and talking to you, assesses findings. A round passes when the lead agrees with no finding serious enough to block the plan or require major changes, and no user decision remains open. A thread has a hard total of at most eight numbered review rounds (1 through 8). While rounds remain, after three triaged rounds without a clean result since your last decision, the soft check-in still lets you continue or discuss the objections. If the eighth round finishes clean and the candidate still preserves the reviewed scope and expected results, it goes straight to normal approval. **Move to build** is used at the eight-round limit only if another review round would otherwise be needed: no ninth round starts, the lead resolves any remaining design defects or forks with you (or offers a split, replacement thread, or pause), and once the design is safe to build offers **Move to build** or pause. Choosing **Move to build** carries any open implementation timing or behavior checks into **Check Once Built** for the build to validate, then still runs the **Ready** check and posts a separate **Start building** approval card before anything builds. A card is a box in the thread with buttons you press.
 
-Source: `viewer/pages/settings.js:1244`, `protocol/app/lead.md:382-385`, `protocol/app/lead.md:419-448`, `protocol/app/lead.md:501-508`, `protocol/app/lead.md:562-568`, `protocol/app/lead.md:587-612`, `protocol/app/lead.md:626-648`, `protocol/app/reviewer.md:39-51`
+Source: `viewer/pages/settings.js:1244`, `protocol/app/lead.md:444-447`, `protocol/app/lead.md:481-510`, `protocol/app/lead.md:563-570`, `protocol/app/lead.md:629-635`, `protocol/app/lead.md:654-682`, `protocol/app/lead.md:696-718`, `protocol/app/reviewer.md:39-51`
 
 ### What do full quick and skip verification mean?
 
@@ -16,22 +16,22 @@ Source: `viewer/pages/settings.js:1244`, `protocol/app/lead.md:382-385`, `protoc
 
 For quick to be recorded as passed, a passing result must name the checked commit, the done version, the commit reported as finished, may differ only in plan documents, and no surviving gap may have been pushed as it is. Otherwise the done card, the box reporting finished work, explains the limitation. Quick and skip normally omit Check it yourself and are left for you to merge.
 
-Source: `protocol/app/lead.md:164-178`, `protocol/app/lead.md:180-186`, `protocol/app/verifier.md:6`, `protocol/app/verifier.md:93`, `protocol/app/sub-lead.md:83-89`, `protocol/app/sub-lead.md:279-301`, `protocol/app/lead.md:798-801`, `viewer/app/auto-merge.js:32`
+Source: `protocol/app/lead.md:226-240`, `protocol/app/lead.md:242-248`, `protocol/app/verifier.md:6`, `protocol/app/verifier.md:93`, `protocol/app/sub-lead.md:83-89`, `protocol/app/sub-lead.md:279-301`, `protocol/app/lead.md:877-880`, `viewer/app/auto-merge.js:32`
 
 ### What happens when verification finds a gap?
 
 The build team fixes gaps and checks again, recording repair attempts in the plan. A gap surviving two fix attempts comes to you for a decision. In lighter plan modes suitable hardening can be deferred, but failed required validation and items you pulled back must be fixed; the done card identifies work pushed as it is.
 
-Source: `protocol/app/sub-lead.md:377-385`, `protocol/app/sub-lead.md:403-418`, `protocol/app/lead.md:704-718`, `protocol/app/lead.md:780`
+Source: `protocol/app/sub-lead.md:377-385`, `protocol/app/sub-lead.md:403-418`, `protocol/app/lead.md:774-791`, `protocol/app/lead.md:859`
 
 ### What is Check it yourself?
 
-Check it yourself is a check card giving you steps to try, expected results and how to pick up the change. For full verification, an agent normally tries the steps on the exact version before Done, while a Post-verification card shows progress and offers **Skip**. Once finished, the Done card appears, followed by the check card, which says what matched, was not tried or appeared broken. **Fix it now** asks the lead to address a broken step. Quick and skip verification normally omit the check.
+Check it yourself is a check card giving you steps to try, expected results and how to pick up the change. For full verification, an agent normally tries the steps on the exact version before Done, while a Post-verification card shows progress and offers **Skip**. Once finished, the Done card appears, followed by the check card, which says what matched, was not tried or appeared broken. **Fix it now** asks the lead to address a broken step on the checked version. If the pull request has merged, approve **Open a follow-up** to start a new thread for the issue. Quick and skip verification normally omit the check.
 
-Source: `protocol/app/lead.md:798-801`, `protocol/app/lead.md:839-844`, `protocol/app/lead.md:858-864`, `protocol/app/lead.md:873-876`, `protocol/app/cards-lead.md:210-213`, `protocol/app/cards-lead.md:216-224`, `viewer/pages/thread.js:3211-3218`
+Source: `protocol/app/lead.md:877-880`, `protocol/app/lead.md:918-923`, `protocol/app/lead.md:937-943`, `protocol/app/lead.md:952-955`, `protocol/app/cards-lead.md:250-253`, `protocol/app/cards-lead.md:256-264`, `viewer/pages/thread.js:3211-3218`
 
 ## How do I skip post-verification?
 
 Click **Skip** on the running Post-verification card to stop the agent trying the steps. The lead can post Done without waiting for the check. In a package, a check for reopened work keeps that part open after Resolve or Skip until the replacement Done is accepted. If you drop the reopened work, the member lead can withdraw the newer unbound check. The card keeps its **Finished** or **Skipped** label and shows the withdrawal reason. Skipping omits the check card used for auto-merge, leaving the pull request for you to merge.
 
-Source: `viewer/pages/thread.js:3211-3224`, `protocol/app/lead.md:848-856`, `viewer/app/package-completion.js:56-77`, `viewer/app/card.js:337-356`, `viewer/app/auto-merge.js:29-33`
+Source: `viewer/pages/thread.js:3211-3224`, `protocol/app/lead.md:927-935`, `viewer/app/package-completion.js:56-77`, `viewer/app/card.js:394-413`, `viewer/app/auto-merge.js:29-33`

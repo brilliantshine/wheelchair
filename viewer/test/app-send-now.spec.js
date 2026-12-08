@@ -7,9 +7,26 @@ const path = require('node:path');
 const { test, expect } = require('@playwright/test');
 const { isChatPoll, startWorld, signIn } = require('./helpers/app-threads-world');
 const { api, event } = require('./helpers/app');
+const { splitFollowTrailer } = require('../../connectors/hub-common.js');
 
 const row = (text, uuid = 'input-1') => JSON.stringify({ type: 'user', uuid, origin: { kind: 'human' }, timestamp: new Date().toISOString(), message: { role: 'user', content: text } }) + '\n';
 let ctx;
+function expectEnrolledSubmits(lead, messages, intents) {
+  const raw = ctx.machine.sessions.get(lead.name).raw_submits;
+  const calls = ctx.machine.calls.filter(call => call.method === 'POST'
+    && call.path === `/v1/lead-input/${lead.name}/submit`
+    && raw.includes(call.body.text));
+  const submitted = raw.map(splitFollowTrailer);
+  expect(submitted.map(input => input.text)).toEqual(messages);
+  expect(calls.map(call => call.body.intent)).toEqual(intents);
+  expect(calls.map(call => call.body.text)).toEqual(raw);
+  for (const [index, { trailer }] of submitted.entries()) {
+    expect(trailer).toContain(`\nref: ${calls[index].body.id}\n`);
+    expect(trailer).toMatch(/\nproof: wcft-[a-f0-9]{32}\n/);
+  }
+  return raw;
+}
+
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
 test.afterAll(async () => { await ctx?.close(); });
 test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
@@ -70,8 +87,8 @@ test('a regular composer send already shown by a poll does not get a queued dupl
   await page.route('**/messages', async (route) => {
     const response = await route.fetch();
     expect(response.status()).toBe(202);
-    expect(ctx.machine.sessions.get(made.sessions[0].name).submits).toEqual(['regular fast prompt']);
-    await fs.appendFile(file, row('regular fast prompt'));
+    const [input] = expectEnrolledSubmits(made.sessions[0], ['regular fast prompt'], ['ordinary']);
+    await fs.appendFile(file, row(input));
     await expect(page.locator('#chat .human:not(.pending)')).toHaveText('regular fast prompt');
     await route.fulfill({ response });
   });
@@ -88,7 +105,7 @@ test('an old queued message remains pending and can be sent now', async ({ page 
   await page.locator('.send-now').click();
   await expect(page.locator('#chat .human:not(.pending)')).toHaveText(['old queued message']);
   await expect(page.locator('#chat .pending')).toHaveCount(0);
-  expect(ctx.machine.sessions.get(made.sessions[0].name).submits).toContain('old queued message');
+  expectEnrolledSubmits(made.sessions[0], ['old queued message'], ['send_now']);
 });
 
 test('a busy lead on an older machine keeps Send now queued without a legacy submit', async ({ page }) => {
@@ -98,6 +115,7 @@ test('a busy lead on an older machine keeps Send now queued without a legacy sub
   expect(await (await response).json()).toEqual({ sent: false });
   await expect(page.locator('#chat .pending .tag')).toHaveText(['queued']);
   expect(ctx.machine.sessions.get(made.sessions[0].name).submits || []).toEqual([]);
+  expect(ctx.machine.sessions.get(made.sessions[0].name).raw_submits || []).toEqual([]);
 });
 
 test('Enter sends, Shift+Enter starts a new line, and the switch turns Enter-to-send off', async ({ page }) => {
@@ -112,7 +130,7 @@ test('Enter sends, Shift+Enter starts a new line, and the switch turns Enter-to-
   await msg.press('Enter');
   expect((await sent).status()).toBe(202);
   await expect(msg).toHaveValue('');
-  expect(ctx.machine.sessions.get(made.sessions[0].name).submits).toEqual(['first line\nsecond line']);
+  expectEnrolledSubmits(made.sessions[0], ['first line\nsecond line'], ['ordinary']);
 
   await page.goto(ctx.server.url + '/app/settings#you');
   const group = page.getByRole('radiogroup', { name: 'Enter to send' });
@@ -174,18 +192,19 @@ test('two distinct queued IDs with identical text remain visible while overlappi
     const afterSecond = page.waitForResponse((res) => res.url().endsWith('/send-now') && res.request().postDataJSON().at === at[1]);
     gates[1].release();
     await afterSecond;
-    expect(ctx.machine.sessions.get(made.sessions[0].name).submits).toEqual([text, text]);
+    const dispatched = expectEnrolledSubmits(made.sessions[0], [text, text], ['send_now', 'send_now']);
     await expect(page.locator('#chat .pending')).toHaveCount(0);
 
-    await fs.appendFile(file, row(text, 'input-1'));
+    await fs.appendFile(file, row(dispatched[0], 'input-1'));
     await expect(page.locator('#chat .human:not(.pending)')).toHaveCount(2, { timeout: 5000 });
 
-    await fs.appendFile(file, row(text, 'input-2'));
+    await fs.appendFile(file, row(dispatched[1], 'input-2'));
     await expect(page.locator('#chat .human:not(.pending)')).toHaveCount(2, { timeout: 5000 });
     await expect(page.locator('#chat .pending')).toHaveCount(0);
     const { body: chat } = await api(ctx, `/threads/${made.id}/chat`);
     expect(chat.items.filter(item => item.type === 'human' && item.text === text).map(item => item.id))
       .toEqual(['queued-0', 'queued-1']);
+    expect(JSON.stringify(chat)).not.toMatch(/\[wc:follow-through\]|wcft-[a-f0-9]{32}/);
   } finally {
     gates.forEach(({ release }) => release());
   }
@@ -293,7 +312,7 @@ test('local pending equal-text entries keep rejected earlier item queued across 
   expect(completion.status).toBe(202);
   await expect(page.locator('.send-now')).toHaveCount(0, { timeout: 5000 });
   await expect(page.locator('#chat .human:not(.pending)')).toHaveCount(2);
-  expect(ctx.machine.sessions.get(made.sessions[0].name).submits).toEqual([text, text]);
+  expectEnrolledSubmits(made.sessions[0], [text, text], ['send_now', 'ordinary']);
 
   await fs.appendFile(file, row(text, 'input-2'));
   await expect(page.locator('#chat .human:not(.pending)')).toHaveCount(2, { timeout: 5000 });

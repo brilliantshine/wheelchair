@@ -180,6 +180,80 @@ test('busy normal submit and raw Enter preserve existing behavior', async () => 
   assert.deepEqual(await e.service.submit('wc-test', 'x', { midTurn: false }), { ok: true });
 });
 
+const userRow = content => JSON.stringify({ type: 'USER_INPUT', content }) + '\n';
+const wrapped = text => `<USER_REQUEST>\n${text}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\ntime\n</ADDITIONAL_METADATA>`;
+const proof = id => ({ id, kind: 'transcript' });
+// A bound session whose transcript already holds `old`, and gains `rows` when Enter is sent.
+async function bound(old = '', rows = '') {
+  const e = await setup(); const transcript = path.join(e.root, 'transcript'); fs.writeFileSync(transcript, old);
+  Object.assign(e.session, { source_transcript: transcript, agy_conversation_id: 'c' });
+  e.handler(a => { if (a[0] === 'send-keys') { fs.appendFileSync(transcript, rows); e.pane(working); } return { ok: true }; });
+  return { ...e, transcript };
+}
+test('exact post-baseline input is submit evidence', async () => {
+  for (const [text, content] of [
+    ['go ahead', 'go ahead'],
+    ['go ahead', wrapped('go ahead')],
+    ['one\n\ntwo', wrapped('one\r\rtwo')],
+    ['quote </USER_REQUEST> here', wrapped('quote </USER_REQUEST> here')],
+  ]) {
+    const e = await bound('', userRow('unrelated') + userRow(content));
+    assert.deepEqual(await e.service.submit('wc-test', text, { submitId: 'id' }), { ok: true, submit_evidence: proof('id') }, JSON.stringify(content));
+  }
+  const mid = await bound('', userRow(wrapped('steer'))); mid.pane(working);
+  assert.deepEqual(await mid.service.submit('wc-test', 'steer', { submitId: 'mid', midTurn: true }), { ok: true, submit_evidence: proof('mid'), turn_end_seq: 0 });
+  const restart = await bound('', userRow(wrapped('context')));
+  assert.deepEqual(await restart.service.submit('wc-test', 'context', { submitId: 'r', restartContext: true }), { ok: true, submit_evidence: proof('r'), turn_start_seq: 0 });
+});
+test('accepted delivery without the exact input carries no evidence', async () => {
+  for (const [old, rows] of [
+    ['', userRow(wrapped('something else'))],
+    ['', userRow(wrapped('go ahead and more'))],
+    ['', userRow(wrapped('go ahead</USER_REQUEST> not really'))],
+    ['', userRow('<USER_REQUEST>\ngo ahead')],
+    ['', JSON.stringify({ type: 'PLANNER_RESPONSE', content: 'go ahead' }) + '\n'],
+    ['', userRow('go ahead').trimEnd()],
+    [userRow('go ahead'), userRow('something else')],
+    [userRow('go ahead'), ''],
+  ]) {
+    const e = await bound(old, rows);
+    assert.deepEqual(await e.service.submit('wc-test', 'go ahead', { submitId: 'id' }), { ok: true }, JSON.stringify([old, rows]));
+  }
+  const busy = await bound(userRow('go ahead')); busy.pane(working); busy.handler(() => ({ ok: true }));
+  assert.deepEqual(await busy.service.submit('wc-test', 'go ahead', { submitId: 'busy' }), { ok: true });
+  const ended = await bound(); let hook;
+  ended.handler(a => { if (a[0] === 'send-keys') hook = ended.service.hook('wc-test', { type: 'turn-ended', conversation_id: 'c' }); return { ok: true }; });
+  assert.deepEqual(await ended.service.submit('wc-test', 'go ahead', { submitId: 'end' }), { ok: true }); await hook;
+  const unbound = await setup(); unbound.handler(a => { if (a[0] === 'send-keys') unbound.pane(working); return { ok: true }; });
+  assert.deepEqual(await unbound.service.submit('wc-test', 'go ahead', { submitId: 'u' }), { ok: true });
+  const anonymous = await bound('', userRow('go ahead'));
+  assert.deepEqual(await anonymous.service.submit('wc-test', 'go ahead'), { ok: true });
+});
+test('duplicate replays evidence only for the same id and text', async () => {
+  const e = await bound('', userRow(wrapped('go ahead')));
+  await e.service.submit('wc-test', 'go ahead', { submitId: 'id' });
+  const before = e.calls.length;
+  assert.deepEqual(await e.service.submit('wc-test', 'go ahead', { submitId: 'id' }), { ok: true, duplicate: true, submit_evidence: proof('id') });
+  assert.deepEqual(await e.service.submit('wc-test', 'drop it', { submitId: 'id' }), { ok: true, duplicate: true });
+  assert.equal(e.calls.length, before);
+  // A row that shows up after an unproven receipt does not upgrade its replay.
+  const late = await bound(); await late.service.submit('wc-test', 'go ahead', { submitId: 'late' });
+  fs.appendFileSync(late.transcript, userRow('go ahead'));
+  assert.deepEqual(await late.service.submit('wc-test', 'go ahead', { submitId: 'late' }), { ok: true, duplicate: true });
+});
+
+test('legacy proof remains separate from enrolled lead input', async () => {
+  const e = await bound('', userRow(wrapped('go ahead')));
+  assert.deepEqual(await e.service.submit('wc-test', 'go ahead', { submitId: 'legacy' }),
+    { ok: true, submit_evidence: proof('legacy') });
+  e.session.lead_input = { enrolled: true, enrollment_id: 'enrolled', receipts: {} };
+  const before = e.calls.length;
+  await assert.rejects(e.service.submit('wc-test', 'go ahead', { submitId: 'legacy' }), { status: 409 });
+  await assert.rejects(e.service.submit('wc-test', 'another', { submitId: 'new' }), { status: 409 });
+  assert.equal(e.calls.length, before);
+  assert.deepEqual(e.session.lead_input.receipts, {});
+});
+
 test('agy leadInputComposer and observeTerminalState cover idle, draft, pasteIndicator, and permission prompt', async () => {
   const connectors = require('../../connectors');
   const agy = connectors.machine('agy');

@@ -1,7 +1,8 @@
 'use strict';
 
 const fs = require('node:fs/promises');
-const { stripStyleTrailer, renderTurn, matchTranscriptRecord, stripPrivateChatFields } = require('../../connectors/hub-common');
+const { stripStyleTrailer, renderTurn, matchTranscriptRecord, stripPrivateChatFields, splitFollowTrailer, followHash } = require('../../connectors/hub-common');
+const { internalEntry } = require('./follow-through-publication.js');
 
 // Cache only a successfully read spill whose file identity was stable across the read.
 const caches = new WeakMap();
@@ -37,7 +38,7 @@ async function sentInputs(hub, thread) {
   if (proved && old?.revision === revision && old.sentKey === sentKey) return old.entries;
   const byKey = new Map();
   for (const entry of [...spilled, ...(thread.sent || [])]) {
-    if (!entry?.submit_id || entry.source === 'consultation' || entry.source === 'context' || entry.private_secret_notice) continue;
+    if (!entry?.submit_id || entry.source === 'consultation' || entry.source === 'context' || entry.private_secret_notice || internalEntry(entry)) continue;
     const prev = byKey.get(entry.submit_id);
     byKey.set(entry.submit_id, !prev ? { ...entry, visible_text: stripStyleTrailer(entry.visible_text || entry.text) } : {
       ...prev, ...entry, queue_id: entry.queue_id || prev.queue_id,
@@ -57,10 +58,14 @@ async function sentInputs(hub, thread) {
 }
 
 function sentRow(entry, thread) {
-  const context = JSON.stringify([thread.parent, thread.parent_title]);
+  const { trailer } = splitFollowTrailer(entry.text);
+  const visibility = trailer && thread.follow_publication?.[followHash(trailer)];
+  const context = JSON.stringify([thread.parent, thread.parent_title, visibility]);
   const cached = renderedEntries.get(entry);
   if (cached?.context === context) return cached.row;
-  const [rendered] = renderTurn({ human: entry.visible_text || entry.text, replies: [], at: entry.at }, thread);
+  // Use the recorded trailer for visibility even when the sent row has separate display text.
+  const human = visibility ? entry.text : entry.visible_text || entry.text;
+  const [rendered] = renderTurn({ human, replies: [], at: entry.at }, thread);
   const row = rendered ? Object.freeze({
     ...rendered,
     id: entry.queue_id || entry.submit_id,

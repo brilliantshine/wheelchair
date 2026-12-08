@@ -3256,7 +3256,7 @@
         const cutoff = thread().imported && thread().imported.at;
         const curDone = [...data.cards].reverse().find((c) => c.kind === 'done' && !c.retracted_at
           && (!cutoff || Date.parse(c.created_at || c.at) > Date.parse(cutoff)));
-        if (steps.some((s) => s.agent === 'broken') && !off && curDone && curDone.head === card.head) {
+        if (steps.some((s) => s.agent === 'broken') && !off && (typeof card.check_current === 'boolean' ? card.check_current : curDone && curDone.head === card.head)) {
           const a = el('div', 'actions');
           a.appendChild(button('Fix it now', 'primary', () => press(live(card), 'fix')));
           a.appendChild(button('Leave it', '', () => press(live(card), 'leave')));

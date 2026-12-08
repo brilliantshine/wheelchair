@@ -8,11 +8,11 @@ const { execFile } = require('node:child_process');
 const execFileAsync = require('node:util').promisify(execFile);
 const { appError } = require('./state.js');
 const { special } = require('./assistant.js');
-const { resolvable, retractable, truncateTitle, validate } = require('./card.js');
+const { resolvable, retractable, truncateTitle, validate, reviewOptionMatches, reviewStubDetails } = require('./card.js');
 const { DESIGNER_FEEDBACK_MARKER, resolveLeadRecipient, isEligibleDesignerFeedback } = require('./lead-recipient.js');
 
 const REPLAY = Symbol('replay');
-const ASSISTANT_REFUSED_CARDS = new Set(['title', 'artifact', 'diagram', 'offer', 'idea', 'deferred', 'approval', 'progress', 'done', 'package_done', 'check', 'stub', 'sudo', 'command', 'reach', 'private_secret']);
+const ASSISTANT_REFUSED_CARDS = new Set(['title', 'artifact', 'diagram', 'offer', 'idea', 'deferred', 'approval', 'progress', 'done', 'package_done', 'check', 'stub', 'sudo', 'command', 'reach', 'private_secret', 'disposition']);
 const PROJECT_LEAD_CARDS = new Set(['question', 'needs', 'resolve', 'retract', 'file', 'image']);
 const SINGLETONS = new Set(['offer', 'idea', 'deferred', 'progress']);
 
@@ -126,6 +126,154 @@ function currentDone(thread) {
     && (!thread.imported?.at || Date.parse(card.created_at || card.at) > Date.parse(thread.imported.at)));
 }
 
+function deferredForStub(thread, done, stub) {
+  if (!done || !stub.depends_on_parent || stub.adds_to) return null;
+  const doneIndex = thread.cards.indexOf(done);
+  const deferred = thread.cards.slice(0, doneIndex).findLast(card =>
+    card.kind === 'deferred' && !card.retracted_at && !card.replaced);
+  return deferred?.locked === true && deferred.mode === 'two-part' && deferred.bullets?.length ? deferred : null;
+}
+
+function ownsDeferredStub(thread, done, stub, deferred, slug) {
+  if (!deferred || !slug) return false;
+  const doneIndex = thread.cards.indexOf(done);
+  const prefix = `Two-part follow-up for plan ${slug}.`;
+  return stub.summary.startsWith(prefix)
+    && stub.summary.includes(`docs/plans/${slug}/PLAN.md`)
+    && stub.summary.includes(`wc/${thread.id}`)
+    && deferred.bullets.every(item => stub.summary.includes(item.text))
+    && !thread.cards.slice(doneIndex + 1).some(card => card.kind === 'stub' && card.thread_id
+      && card.depends_on_parent && !card.adds_to && card.summary?.startsWith(prefix));
+}
+
+function visibleDone(card) {
+  return card.kind === 'done' && !card.retracted_at && !card.replaced;
+}
+
+// Match complete row occurrences, excluding a shorter row embedded in another row.
+function summaryHasRow(summary, text, rows) {
+  if (typeof summary !== 'string') return false;
+  for (let pos = summary.indexOf(text); pos !== -1; pos = summary.indexOf(text, pos + 1)) {
+    const end = pos + text.length;
+    if ((pos && /[\p{L}\p{N}]/u.test(summary[pos - 1]) && /[\p{L}\p{N}]/u.test(text[0]))
+      || (end < summary.length && /[\p{L}\p{N}]/u.test(summary[end]) && /[\p{L}\p{N}]/u.test(text[text.length - 1]))) continue;
+    const embedded = rows.some(row => row !== text && row.includes(text) && (() => {
+      for (let at = summary.indexOf(row); at !== -1; at = summary.indexOf(row, at + 1)) {
+        if (at <= pos && at + row.length >= end) return true;
+      }
+      return false;
+    })());
+    if (!embedded) return true;
+  }
+  return false;
+}
+
+// Build the trusted notification index lazily and at most once per card admission.
+function legacyDoneRowLookup(thread) {
+  let notices;
+  return (done, text) => {
+    if (done.answered && done.answered_action === 'start-thread' && done.answered_value === text && !done.answered_by) return true;
+    if (!notices) {
+      notices = new Set();
+      const collect = item => {
+        if (item.source !== 'card' || typeof item.text !== 'string') return;
+        const match = /^(?:\[wc:(?:assistant|project-lead)\] )?\[card ([^\]]+)\] start thread about: ([\s\S]*)$/.exec(item.text);
+        if (match) notices.add(JSON.stringify([match[1], match[2]]));
+      };
+      for (const item of thread.sent || []) collect(item);
+      for (const queue of Object.values(thread.queues || {})) for (const item of queue) collect(item);
+      for (const session of thread.sessions || []) for (const item of session.queue || []) collect(item);
+    }
+    return notices.has(JSON.stringify([done.id, text]));
+  };
+}
+
+function doneRowPress(thread, done, text, legacyPress) {
+  if (!done || (!done.can_do?.includes(text) && !done.left_as_is?.includes(text))) return null;
+  const saved = thread._done_row_presses?.find(item => item.card === done.id && item.text === text);
+  if (saved && !saved.legacy) return saved.used ? null : saved;
+  if (saved?.used || (!saved && !legacyPress(done, text))) return null;
+  const doneIndex = thread.cards.indexOf(done);
+  // Only an older press makes an ambiguous child summary evidence of replay.
+  const existing = thread.cards.slice(doneIndex + 1).some(card =>
+    card.kind === 'stub' && card.thread_id && !card.adds_to
+    && summaryHasRow(card.summary, text, [...(done.can_do || []), ...(done.left_as_is || [])]));
+  if (existing) return null;
+  if (saved) return saved.used ? null : saved;
+  return { card: done.id, text, legacy: true };
+}
+
+// A build result is the sub-lead's saved verified-build claim. Bind the exact
+// missed commits to it and to the approval under which the lead started that build.
+async function buildHandoff(hub, thread, session, stub) {
+  const binding = stub.build_handoff;
+  const cards = thread.cards || [];
+  const approval = cards.find(c => c.id === binding.approval && c.kind === 'approval'
+    && c.answered === true && c.answered_action === 'start-building' && !c.answered_by && !c.retracted_at && !c.replaced);
+  const result = cards.find(c => c.id === binding.result && c.kind === 'result' && c.task === 'build' && c.outcome === 'done');
+  const builder = result && (thread.sessions || []).find(s => s.name === result.session && s.role === 'sub-lead');
+  const starter = builder && (thread.sessions || []).find(s => s.name === builder.started_by && s.role === 'lead');
+  const approvalTime = card => Date.parse(card._build_approved_at || (thread.sent || []).find(item =>
+    item.to === starter?.name && item.source === 'card' && item.text?.endsWith(`[card ${card.id}] start building`))?.at);
+  const approvedAt = approval ? approvalTime(approval) : NaN;
+  const startAt = Date.parse(builder?.created_at), resultAt = Date.parse(result?.created_at || result?.at);
+  if (!approval || !result || !builder || !starter || !Number.isFinite(approvedAt) || !Number.isFinite(startAt)
+    || !Number.isFinite(resultAt) || approvedAt > startAt || startAt > resultAt || cards.indexOf(approval) >= cards.indexOf(result)
+    || currentDone(thread) || thread.imported?.stage === 'done'
+    || thread.sessions.findLast(s => s.live && s.role === 'lead') !== session
+    || (thread._build_handoffs || []).some(item => item.approval === approval.id || item.result === result.id)) return false;
+  // Do not attach an old approval to a build started under a newer accepted one.
+  if (cards.some(c => {
+    if (c.kind !== 'approval' || c.id === approval.id || c.answered !== true || c.answered_action !== 'start-building') return false;
+    const at = approvalTime(c);
+    return at > approvedAt && at <= startAt;
+  })) return false;
+  const sha = value => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value);
+  let builds;
+  if (require('./multi-repo.js').isMultiRepoThread(thread)) {
+    const members = new Set(thread.multi_repo.repos.map(repo => repo.alias));
+    const aliases = result.commits && Object.keys(result.commits).sort();
+    if (result.commit !== undefined || !aliases?.length || !aliases.every(alias => members.has(alias) && sha(result.commits[alias]))) return false;
+    builds = aliases.map(alias => ({ ...thread.multi_repo.repos.find(repo => repo.alias === alias), head: result.commits[alias] }));
+  } else {
+    if (!stub.depends_on_parent || result.commits !== undefined || !sha(result.commit)) return false;
+    builds = [{ path: thread.project, worktree: thread.worktree, default_branch: thread.default_branch, head: result.commit }];
+  }
+  if (!Array.isArray(stub.commits) || await require('./remote-plan.js').isRemote(hub, thread)) return false;
+  let matched = 0;
+  try {
+    for (const build of builds) {
+      if (!build.worktree || !path.isAbsolute(build.worktree) || !build.default_branch || !thread.branch) return false;
+      const cwd = await fs.realpath(build.worktree);
+      const run = async (program, args) => (await execFileAsync(program, args, { cwd, timeout: 15000, maxBuffer: 1024 * 1024, env: { ...process.env, GIT_NO_REPLACE_OBJECTS: '1' } })).stdout.trim();
+      if (await fs.realpath(await run('git', ['rev-parse', '--show-toplevel'])) !== cwd) return false;
+      if (await run('git', ['rev-parse', '--is-shallow-repository']) !== 'false') return false;
+      const origin = require('../../machine/lib/projects.js').parseGitHubRepo(await run('git', ['remote', 'get-url', 'origin']));
+      if (!origin || (build.origin_slug && origin.slug !== build.origin_slug.toLowerCase())) return false;
+      const prs = JSON.parse(await run('gh', ['pr', 'list', '--repo', origin.slug, '--head', thread.branch, '--state', 'all', '--limit', '100', '--json', 'url']));
+      if (!Array.isArray(prs) || prs.length !== 1) return false;
+      const match = PR_URL.exec(prs[0]?.url || '');
+      if (!match || `${match[1]}/${match[2]}`.toLowerCase() !== origin.slug) return false;
+      const number = prs[0].url.match(/\/(\d+)$/)[1];
+      const pr = JSON.parse(await run('gh', ['api', `repos/${origin.slug}/pulls/${number}`]));
+      const observedHead = pr?.head?.sha, base = pr?.base?.sha;
+      if (pr?.head?.ref !== thread.branch || pr.base?.ref !== build.default_branch
+        || pr.head?.repo?.full_name?.toLowerCase() !== origin.slug || pr.base?.repo?.full_name?.toLowerCase() !== origin.slug
+        || !sha(observedHead) || !sha(base)) return false;
+      const prefix = build.alias ? `${build.alias}:` : '';
+      const supplied = build.alias ? stub.commits.filter(id => id.startsWith(prefix)) : stub.commits;
+      if (build.alias && pr.state === 'open' && pr.merged === false && observedHead === build.head && !supplied.length) continue;
+      if (pr.merged !== true || pr.state !== 'closed') return false;
+      await run('git', ['merge-base', observedHead, build.head]);
+      const commits = await run('git', ['rev-list', '--reverse', '--topo-order', '--no-merges', build.head, `^${observedHead}`, `^${base}`]);
+      const ids = commits ? commits.split('\n') : [];
+      if (ids.length !== supplied.length || ids.some((id, index) => !sha(id) || `${prefix}${id}` !== supplied[index])) return false;
+      matched += ids.length;
+    }
+  } catch { return false; }
+  return matched > 0 && matched === stub.commits.length;
+}
+
 async function artifactFallback(plan, name, ext) {
   try { await fs.stat(path.join(plan, 'graphs', `${name}${ext}`)); return false; }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -236,13 +384,31 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
       if (stat.size > 2 * 1024 * 1024) throw appError(422, 'mockup file exceeds 2 MiB');
     }
 
+    // A card that carries out a recorded decision is checked before it has any effect.
+    const workflowDecision = checked.card.decision;
+    let linkWorkflow = null;
+    if (checked.card.decision) {
+      linkWorkflow = await require('./follow-through-consent.js').prepareWorkflowCard(thread, session, checked.card);
+      delete checked.card.decision;
+    }
+
     if (checked.card.kind === 'resolve') {
       // A resolve is an instruction, never a card: it marks its target and is not stored.
       const found = resolvable(thread, checked.card.card, 'lead');
       if (!found.ok) throw appError(422, found.reason);
+      if (require('./follow-through-consent.js').entryFor(thread, found.card.id)) throw appError(422, 'a consent card can only be answered on that card');
       resolveCard(found.card, session.name, checked.card.note);
+      // A card closed while the lead is idle (a queued card arriving late) can release a wait.
+      require('./follow-through.js').wake(hub, thread);
       if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
       return { card: { ok: true, resolved: found.card.id }, targetName: null };
+    }
+
+    if (checked.card.kind === 'disposition') {
+      // Like resolve, an instruction about a record and never a card.
+      await require('./follow-through-consent.js').applyDisposition(hub, thread, session, checked.card);
+      if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
+      return { card: { ok: true }, targetName: null };
     }
 
     if (checked.card.kind === 'retract') {
@@ -268,6 +434,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
         return { card: { ok: true, retracted: target.id }, targetName: null, _privateSecretCancel: admissionId };
       }
       retractCard(target, session.name, checked.card.note);
+      require('./follow-through.js').wake(hub, thread);
       if (thread.pinned[target.kind]?.id === target.id) delete thread.pinned[target.kind];
       if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
       return { card: { ok: true, retracted: target.id }, targetName: null };
@@ -347,6 +514,105 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
       checked.peerTitle = peers.threadName(target);
     }
 
+    if (checked.card.kind === 'question' && checked.card.review_stub && thread.sessions.findLast(item => item.live && item.role === 'lead') !== session) {
+      throw appError(409, 'the current lead must offer the review choice');
+    }
+    let reviewApproval = null;
+    if (checked.card.kind === 'stub' && checked.card.review_approval) {
+      const question = thread.cards.find(item => item.id === checked.card.review_approval && item.kind === 'question');
+      const approval = question?.review_stub;
+      const press = question?._review_press;
+      const details = reviewStubDetails(checked.card);
+      const author = thread.sessions.find(item => item.name === question?.session);
+      const option = question?.options?.find(item => question.answered_action === 'answered' ? item.id === approval?.option : item.label === question.answered_value);
+      const decision = workflowDecision;
+      const picked = question?.answered === true && question.answered_action === 'picked';
+      const visibleScope = approval && reviewOptionMatches(approval.type, option, approval.stub);
+      const recorded = picked && visibleScope && details === reviewStubDetails(approval.stub)
+        && press?.notification && press.option === approval.option && option?.id === press.option;
+      const typedRecord = decision && require('./follow-through.js').find(thread, decision.record);
+      const typedConsent = typedRecord && require('./follow-through-consent.js').consentOf(thread, typedRecord);
+      const typed = question?.answered_action === 'answered' && approval && visibleScope && details === reviewStubDetails(approval.stub)
+        && question._review_answer?.option === approval.option && typedRecord?.card_id === question.id
+        && typedConsent?.action === 'follow-up' && typedConsent.option === approval.option && Boolean(linkWorkflow);
+      // An old question has no private press record. Its saved answer and visible option
+      // can establish the same exact scope, but only when every child detail is explicit.
+      const legacy = !approval && picked
+        && question.options?.filter(item => item.label === question.answered_value).length === 1
+        && ['split', 'replacement'].some(type => reviewOptionMatches(type, option, checked.card));
+      const priorChild = question && thread.cards.slice(thread.cards.indexOf(question) + 1).some(item =>
+        item.kind === 'stub' && item.thread_id && !item.adds_to && reviewStubDetails(item) === details);
+      if (thread.sessions.findLast(item => item.live && item.role === 'lead') !== session || author?.role !== 'lead'
+        || question?.retracted_at || question?.replaced || question?._review_child || priorChild || !(legacy || recorded || typed)) {
+        throw appError(422, picked && (!approval || !visibleScope)
+          ? 'The saved choice does not establish an unused exact follow-up. Preserve the pending work and clarify its title, summary, dependency, commits and group before proceeding.'
+          : 'that review approval has no unused matching press and stub');
+      }
+      reviewApproval = question;
+      delete checked.card.review_approval;
+    }
+    let handoff = null;
+    if (checked.card.kind === 'stub' && checked.card.build_handoff) {
+      if (!require('./follow-through.js').eligible(thread, session) || !await buildHandoff(hub, thread, session, checked.card)) {
+        throw appError(422, 'that build handoff has no unused matching build or missed-merge evidence');
+      }
+      handoff = checked.card.build_handoff;
+      delete checked.card.build_handoff;
+    }
+    if (checked.card.kind === 'stub' && !linkWorkflow && !handoff && !reviewApproval && require('./follow-through.js').eligible(thread, session)) {
+      const stub = checked.card;
+      const row = stub.done_row;
+      let press = null;
+      const legacyPress = legacyDoneRowLookup(thread);
+      // Legacy queued requests contain no binding. Infer only an unambiguous saved press
+      // whose row exactly matches the title, never an approval from the stub text alone.
+      if (row) {
+        const done = thread.cards.find(card => card.id === row.card && visibleDone(card));
+        press = doneRowPress(thread, done, row.text, legacyPress);
+        if (!press || stub.adds_to || !stub.summary.includes(row.text)) {
+          throw appError(422, 'that done row has no unused matching press');
+        }
+      } else if (!stub.adds_to && stub.summary.includes(stub.title)) {
+        const candidates = thread.cards.filter(visibleDone)
+          .map(card => doneRowPress(thread, card, stub.title, legacyPress)).filter(Boolean);
+        if (candidates.length === 1) press = candidates[0];
+      }
+      if (press) {
+        if (thread.sessions.findLast(item => item.live && item.role === 'lead') !== session) {
+          throw appError(409, 'the current lead must carry out the done row press');
+        }
+        if (press.legacy) {
+          delete press.legacy;
+          (thread._done_row_presses ||= []).push(press);
+        }
+        press.used = true;
+        delete stub.done_row;
+      } else {
+        const done = currentDone(thread);
+        const deferred = deferredForStub(thread, done, stub);
+        const slug = deferred && (thread.slug || await require('./views.js').discoverSlug(thread, hub).catch(() => null));
+        const sent = thread.sent || [];
+        const queued = Object.values(thread.queues || {}).flat();
+        const tracked = thread.follow_through || [];
+        const chat = tracked.some(record => record.kind === 'chat') || sent.some(item => {
+          if (item.source !== 'user' || item.restart_context || item.auto_group) return false;
+          const record = tracked.find(r => r.input_id && r.input_id === item.queue_id);
+          return !record || record.kind === 'chat';
+        }) || queued.some(item => {
+          if (item.source !== 'user' || item.restart_context || item.auto_group || item.follow?.kind === 'first') return false;
+          const record = tracked.find(r => r.input_id && r.input_id === item.id);
+          return !record || record.kind === 'chat';
+        });
+        const review = thread.cards.some(item => item.kind === 'question' && item.review_stub);
+        if ((done || thread.imported?.stage === 'done' || chat || review) && !ownsDeferredStub(thread, done, stub, deferred, slug)) {
+          if (review) throw appError(422, 'this follow-up needs its linked review approval or another saved authorization');
+          throw appError(422, 'a follow-up needs the linked affirmative decision for this request');
+        }
+      }
+    } else if (checked.card.kind === 'stub' && checked.card.done_row) {
+      throw appError(422, 'that done row has no unused matching press');
+    }
+
     if (checked.card.kind === 'stub' && checked.card.adds_to !== undefined) {
       const peers = require('./peers.js');
       await hub.withThread(checked.card.adds_to, async () => {
@@ -383,6 +649,12 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
       if (!thread._completion_pending.some(p => completions.sameSnapshot(p, previousCompletion))) thread._completion_pending.push(previousCompletion);
     }
     if (checked.card.kind === 'done' && observations) for (const queued of [...completions.pending(thread)]) completions.record(thread, queued, observations);
+    // The proof and record binding stay in follow-through state, never on the card.
+    let linkConsent = null;
+    if (checked.card.consent) {
+      linkConsent = await require('./follow-through-consent.js').prepareConsentCard(hub, thread, session, checked.card);
+      delete checked.card.consent;
+    }
     const stored = ['image', 'file'].includes(checked.card.kind) ? { ...checked.card, file: path.basename(checked.card.path) } : checked.card;
     const card = addCard(thread, ['sudo', 'command'].includes(checked.card.kind) ? { ...stored, state: 'waiting' } : stored, { session: session.name, role: session.role, deliveryId: payload.delivery_id });
     if (crossThread) require('./peer-log.js').append(thread, { at: card.at, thread: crossThread, title: checked.peerTitle, session: card.to, direction: 'sent', text: card.text, ...(card.asks === true ? { question: card.id } : {}) });
@@ -392,6 +664,8 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
       for (const needs of thread.cards) if (needs.kind === 'needs' && needs.auto_merge === true && !needs.answered && needs.auto_merge_head !== card.head) resolveCard(needs, 'app', 'Replaced by a newer version');
     }
     if (card.kind === 'sudo') thread.sudo_index[card.request_id] = card.id;
+    linkConsent?.(card);
+    linkWorkflow?.(card);
     // A plain status message mid-task is not a reply the starter can act on: only a question or a result
     // clears the debt. A finished agent answering a follow-up has nothing left to do, so any message does.
     if ((card.kind === 'message' && (card.asks === true || session.finished === true)) || card.kind === 'result') { session.owes_reply = false; require('./quiet.js').reset(thread, session); }
@@ -419,7 +693,9 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
       if (session.started_by) {
         const target = hub.session(thread, resolveLeadRecipient(thread, session.started_by));
         target.queue ||= [];
-        target.queue.push({ text: `[wc:from ${session.name}] result${card.commit ? ` (commit ${card.commit})` : ''}${card.commits ? ` (commits: ${Object.entries(card.commits).map(([alias, sha]) => `${alias}=${sha}`).join(', ')})` : ''}: ${card.summary}`, source: 'result', at: new Date().toISOString() });
+        const buildResult = session.role === 'sub-lead' && target.role === 'lead' && card.task === 'build' && card.outcome === 'done'
+          && (card.commit || card.commits);
+        target.queue.push({ text: `[wc:from ${session.name}] result${buildResult ? ` [build-result-card ${card.id}]` : ''}${card.commit ? ` (commit ${card.commit})` : ''}${card.commits ? ` (commits: ${Object.entries(card.commits).map(([alias, sha]) => `${alias}=${sha}`).join(', ')})` : ''}: ${card.summary}`, source: 'result', at: new Date().toISOString() });
         thread.queues[target.name] = target.queue;
         targetName = target.name;
       }
@@ -427,6 +703,8 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
     if (card.kind === 'stub' && !card.adds_to) {
       const child = await hub.createStub(thread, card);
       card.thread_id = child.id;
+      if (reviewApproval) reviewApproval._review_child = card.id;
+      if (handoff) (thread._build_handoffs ||= []).push({ ...handoff, card: card.id });
     }
     if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
     // The card, queue and durable delivery id commit together. Delivery happens afterwards:
@@ -588,4 +866,4 @@ async function commandOutcome(hub, body) {
   });
 }
 
-module.exports = { permitConflict, permitContext, REPLAY, currentDone, SINGLETONS, addCard, acceptCard, isCommandExpired, applyCommandState, commandOutcome, terminalSafe, validCommandStatus, applySudoState, resolveCard, retractCard, sudoOutcome, validSudoStatus };
+module.exports = { permitConflict, permitContext, REPLAY, currentDone, legacyDoneRowLookup, SINGLETONS, addCard, acceptCard, isCommandExpired, applyCommandState, commandOutcome, terminalSafe, validCommandStatus, applySudoState, resolveCard, retractCard, sudoOutcome, validSudoStatus };

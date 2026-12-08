@@ -12,7 +12,7 @@ Source: `viewer/pages/new.js:539`, `viewer/pages/new.js:546`, `viewer/pages/new.
 
 The Ready check tests whether the thread's provider, the AI service, is left out, the machine service is reachable and current, and the thread's agent program is installed and signed in. The approval card's **Re-check** runs it again; **Start building** also rechecks it.
 
-Source: `viewer/app/ready.js:32`, `viewer/app/ready.js:35`, `viewer/app/ready.js:40`, `viewer/app/ready.js:48`, `viewer/app/ready.js:55`, `viewer/app/ready.js:63`, `protocol/app/cards-lead.md:91`, `protocol/app/cards-lead.md:92`
+Source: `viewer/app/ready.js:32`, `viewer/app/ready.js:35`, `viewer/app/ready.js:40`, `viewer/app/ready.js:48`, `viewer/app/ready.js:55`, `viewer/app/ready.js:63`, `protocol/app/cards-lead.md:124`, `protocol/app/cards-lead.md:125`
 
 ### Can I use a Mac?
 
@@ -36,10 +36,10 @@ Source: `machine/lib/win-sync.js:84`, `machine/lib/win-apps.js:340`, `protocol/a
 
 Yes, through WSL2 (untested; macOS Docker Desktop is not covered here). Turn on **Docker Desktop → Settings → Resources → WSL Integration** for your WSL2 distribution so `docker` and `docker compose` work natively inside WSL2, and keep repositories under your Linux home folder (`~/...`). Because each thread gets its own separate working copy (a git worktree), two threads running at once can collide on hardcoded ports or container names unless your Compose setup isolates them. You do not need the Windows bridge just for Docker Desktop. See [Docker Desktop on Windows](../../README.md#docker-desktop-on-windows).
 
-Source: `README.md:125`, `README.md:127`, `README.md:128`, `README.md:129`, `README.md:131`, `machine/service.js:1068`
+Source: `README.md:125`, `README.md:127`, `README.md:128`, `README.md:129`, `README.md:131`, `machine/service.js:1071`
 
 ### How does wheelchair clean up temporary files?
 
 Each session gets its own temporary folder. Wheelchair checks for ended sessions at startup and periodically, then removes their folders after a grace period; files in live sessions are kept except for stale Claude temporary output. It also sweeps stale (24 hours by default) `/tmp/claude-<uid>`, `wc-*`, `*-verifier*`, and `playwright*` leftovers. `WHEELCHAIR_TMP_ROOT`, `WHEELCHAIR_TMP_SWEEP_MS`, and `WHEELCHAIR_TMP_STALE_MS` configure the root and timing; `WHEELCHAIR_BROWSER_WORKERS_DIR` sets the shared browser worker coordination directory.
 
-Source: `machine/service.js:384`, `machine/service.js:397`, `machine/service.js:718`, `machine/service.js:1298`, `machine/service.js:1871`, `machine/lib/tmp-cleanup.js:25`, `machine/lib/tmp-cleanup.js:31`, `machine/lib/tmp-cleanup.js:363`, `machine/lib/tmp-cleanup.js:372`, `machine/lib/tmp-cleanup.js:427`, `machine/lib/tmp-cleanup.js:446`, `test-support/browser-workers.js:49`
+Source: `machine/service.js:387`, `machine/service.js:400`, `machine/service.js:721`, `machine/service.js:1301`, `machine/service.js:1874`, `machine/lib/tmp-cleanup.js:25`, `machine/lib/tmp-cleanup.js:31`, `machine/lib/tmp-cleanup.js:363`, `machine/lib/tmp-cleanup.js:372`, `machine/lib/tmp-cleanup.js:427`, `machine/lib/tmp-cleanup.js:446`, `test-support/browser-workers.js:49`

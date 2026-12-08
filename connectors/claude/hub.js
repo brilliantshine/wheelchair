@@ -44,7 +44,7 @@ function appendChat(state, raw, offset, thread, sessionName) {
     if (row.type === 'user' && row.origin?.kind === 'human') {
       state.turns.push({ human: unwrap(textOf(row.message?.content)), replies: [], at: itemAt(row), coord: claudeCoord(rec, row, state.ordinal++) });
     } else if (isClaudeMidTurnHuman(row)) {
-      state.turns.push({ human: unwrap(textOf(row.attachment.prompt)), replies: [], at: itemAt(row), coord: claudeCoord(rec, row, state.ordinal++) });
+      state.turns.push({ human: unwrap(textOf(row.attachment.prompt)), replies: [], at: itemAt(row), coord: claudeCoord(rec, row, state.ordinal++), after: state.turns.at(-1) });
     } else {
       for (const part of Array.isArray(row.message?.content) ? row.message.content : []) {
         if (part?.type === 'tool_result') {

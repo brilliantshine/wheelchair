@@ -4,6 +4,7 @@ const path = require('node:path');
 const { currentStatus } = require('./views.js');
 const { collectNeeds, resolveThreadStatus } = require('./status.js');
 const { publicSession, exactStopped } = require('./sessions.js');
+const { publicSteps } = require('./follow-through-publication.js');
 const internalAgents = require('./internal-agents.js');
 const { hasInheritedPermissionHold } = require('./lead-input.js');
 const { briefFallbackTitle, isValidBriefRef } = require('./session-briefs.js');
@@ -18,7 +19,7 @@ function displayTitle(session, thread) {
 }
 
 function activity(session) {
-  const steps = session.steps || [];
+  const steps = publicSteps(session.steps || []);
   const counts = Object.fromEntries(['files', 'shell', 'helpers', 'web', 'starter', 'thinking'].map(k => [k, session.step_counts?.[k] || 0]));
   const trail = [];
   for (const step of steps.slice(-5)) if (trail[trail.length - 1] !== step.kind) trail.push(step.kind);
@@ -215,4 +216,4 @@ async function agents(hub) {
   return { leads, machines, ...(stop_checks.length ? { stop_checks } : {}) };
 }
 
-module.exports = { buildAgents, agents, displayTitle };
+module.exports = { activity, buildAgents, agents, displayTitle };

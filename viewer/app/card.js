@@ -61,6 +61,7 @@ const roles = {
   private_secret: ['lead'],
   title: ['lead'],
   resolve: ['lead'],
+  disposition: ['lead'],
   retract: ['lead'],
   message: ['lead', 'sub-lead', 'worker', 'mapper', 'designer'],
   result: ['worker', 'mapper', 'sub-lead', 'designer'],
@@ -107,6 +108,12 @@ const privateSecretFields = {
   replaces_exposed_key: (value) => value === undefined || typeof value === 'boolean',
 };
 
+const consentActions = ['plan', 'fix', 'follow-up', 'none'];
+const optionalText = (value) => value === undefined || text(value);
+const decision = (value) => value === undefined || (object(value)
+  && Object.keys(value).every((key) => ['record', 'proof'].includes(key))
+  && text(value.record) && text(value.proof));
+
 const fields = {
   post_verify: { head: v => v === undefined || (typeof v === 'string' && /^[0-9a-f]{40}$/.test(v)), commits: v => v === undefined || (object(v) && Object.entries(v).every(([alias, sha]) => text(alias) && typeof sha === 'string' && /^[0-9a-f]{40}$/.test(sha))) },
   lesson: {
@@ -118,7 +125,7 @@ const fields = {
     only_ai: (v) => v === undefined || v === 'any' || (typeof v === 'string' && Object.hasOwn(PROVIDERS, v)),
     only_project: (v) => v === undefined || typeof v === 'boolean',
   },
-  offer: { summary: text, package: (v) => v === undefined || typeof v === 'boolean' },
+  offer: { decision, summary: text, package: (v) => v === undefined || typeof v === 'boolean' },
   idea: {
     bullets: (value) => array(value, (item) => object(item) && text(item.id) && text(item.text), 1),
   },
@@ -130,6 +137,8 @@ const fields = {
     locked: (value) => value === undefined || typeof value === 'boolean',
   },
   question: {
+    decision,
+    review_stub: (v) => v === undefined || (object(v) && Object.keys(v).length === 3 && ['split', 'replacement', 'proposal'].includes(v.type) && text(v.option) && object(v.stub) && Object.keys(v.stub).every(k => ['title', 'summary', 'depends_on_parent', 'commits', 'group'].includes(k)) && text(v.stub.title) && text(v.stub.summary) && typeof v.stub.depends_on_parent === 'boolean' && (v.stub.commits === undefined || array(v.stub.commits, text)) && (v.stub.group === undefined || (text(v.stub.group) && v.stub.group.trim().length <= 60 && !['none', 'ungrouped'].includes(v.stub.group.trim().toLowerCase())))),
     roadmap_rev: (v) => v === undefined || (Number.isInteger(v) && v >= 0),
     fits: text,
     about_thread: (value) => value === undefined || (typeof value === 'string' && /^[0-9a-f]{12}$/.test(value)),
@@ -144,10 +153,15 @@ const fields = {
     progress: (value) => value === undefined || text(value),
     passes_on: (value) => value === undefined || text(value),
     doc: (value) => value === undefined || ['MAP.md', 'IDEA.md', 'PLAN.md'].includes(value),
+    consent: (value) => value === undefined || (object(value)
+      && Object.keys(value).every((key) => ['record', 'proof', 'actions'].includes(key))
+      && text(value.record) && optionalText(value.proof) && object(value.actions)
+      && Object.values(value.actions).every((action) => consentActions.includes(action))),
   },
   reach: { thread: text, why: line },
   permit: { pr_url: text, why: line },
   approval: {
+    decision,
     objections: (value) => array(value, (item) => (
       object(item)
       && text(item.id)
@@ -182,6 +196,7 @@ const fields = {
   },
   package_done: { title: text, shipped: (v) => array(v, text), finished_at: (v) => v === undefined || text(v), note: (v) => v === undefined || text(v), abandoned: (v) => v === undefined || typeof v === 'boolean' },
   done: {
+    decision,
     title: text,
     can_do: (value) => array(value, text),
     left_as_is: (value) => array(value, text),
@@ -209,6 +224,10 @@ const fields = {
   image: { path: (value) => text(value) && path.isAbsolute(value), title: text, mockup: (value) => value === undefined || (object(value) && Object.keys(value).length === 3 && (Object.hasOwn(value, 'artifact') ? artifactName(value.artifact) : text(value.graph)) && dimension(value.width) && dimension(value.height)) },
   file: { path: (value) => text(value) && path.isAbsolute(value), title: text },
   stub: {
+    decision,
+    review_approval: optionalText,
+    done_row: (value) => value === undefined || (object(value) && Object.keys(value).length === 2 && text(value.card) && text(value.text)),
+    build_handoff: (value) => value === undefined || (object(value) && Object.keys(value).length === 2 && text(value.approval) && text(value.result)),
     title: text,
     summary: text,
     depends_on_parent: (value) => typeof value === 'boolean',
@@ -222,6 +241,17 @@ const fields = {
   private_secret: privateSecretFields,
   title: { title: text },
   resolve: { card: text, note: text },
+  disposition: {
+    id: text,
+    proof: optionalText,
+    outcome: (value) => ['answered', 'done', 'waiting', 'working', 'stopped'].includes(value),
+    reply: optionalText,
+    card: optionalText,
+    agent: optionalText,
+    action: (value) => value === undefined || ['plan', 'fix', 'follow-up'].includes(value),
+    consent: (value) => value === undefined || consentActions.includes(value),
+    head: (value) => value === undefined || (typeof value === 'string' && /^[0-9a-f]{40}$/.test(value)),
+  },
   retract: { card: text, note: (value) => text(value) && !/[\r\n]/.test(value) },
   message: { to: text, text, asks: (value) => value === undefined || typeof value === 'boolean', passes_on: (value) => value === undefined || text(value) },
   result: {
@@ -240,6 +270,19 @@ const approvalMachineFields = {
   ...fields.approval,
   warnings: (value) => value === undefined || (array(value, text, 1) && value.length <= 10),
 };
+
+// The visible consequence is also the durable evidence for older cards without metadata.
+// Keep the field labels unambiguous, including empty optional fields.
+function reviewStubDetails(stub) {
+  return `Title: ${JSON.stringify(stub.title)}\nSummary: ${JSON.stringify(stub.summary)}\nDepends on parent: ${stub.depends_on_parent ? 'yes' : 'no'}\nCommits: ${JSON.stringify(stub.commits ?? null)}\nGroup: ${JSON.stringify(stub.group ?? null)}`;
+}
+function reviewOptionMatches(type, option, stub) {
+  const labels = { split: 'Split it off', replacement: 'Open a replacement thread', proposal: 'Open a follow-up' };
+  if (!stub || option?.label !== labels[type] || typeof option?.consequence !== 'string') return false;
+  const fields = /^(Title|Summary|Depends on parent|Commits|Group):/;
+  const shown = option.consequence.split(/\r?\n/).filter(line => fields.test(line));
+  return shown.join('\n') === reviewStubDetails(stub);
+}
 
 // `options.machine` is true only where the hub accepts a card the machine service posted.
 function validate(kind, card, role, options = {}) {
@@ -267,12 +310,26 @@ function validate(kind, card, role, options = {}) {
   }
   if (kind === 'done' && card.verified === true && card.verification !== undefined) return { ok: false, reason: 'verified cannot be combined with verification' };
   if (['artifact', 'diagram'].includes(kind) && (card.format === 'mockup' ? !dimension(card.width) || !dimension(card.height) : card.width !== undefined || card.height !== undefined)) return { ok: false, reason: 'width and height are required only for mockup diagrams' };
+  if (kind === 'question' && card.review_stub && (card.consent || card.decision || new Set(card.options.map(o => o.id)).size !== card.options.length || new Set(card.options.map(o => o.label)).size !== card.options.length || !card.options.some(o => o.id === card.review_stub.option && reviewOptionMatches(card.review_stub.type, o, card.review_stub.stub)))) return { ok: false, reason: 'review_stub needs a supported affirmative option showing the exact child details' };
+  if (kind === 'stub' && card.review_approval && (card.adds_to !== undefined || card.done_row || card.build_handoff || card.duplicate !== undefined)) return { ok: false, reason: 'review_approval requires its own child' };
   if (kind === 'stub' && card.group !== undefined && card.adds_to !== undefined) return { ok: false, reason: 'group cannot be used with adds_to' };
   if (kind === 'stub' && card.duplicate !== undefined && card.adds_to === undefined) return { ok: false, reason: 'duplicate requires adds_to' };
+  if (kind === 'stub' && card.build_handoff && (card.adds_to !== undefined || card.decision !== undefined || card.done_row !== undefined)) return { ok: false, reason: 'build_handoff requires its own child' };
   if (kind === 'stub' && card.adds_to !== undefined && (card.depends_on_parent || card.commits !== undefined)) return { ok: false, reason: "an addition can't depend on this thread's unmerged work; post your own stub" };
   if (kind === 'lesson' && ((card.action !== 'remove' && card.text === undefined) || (card.action !== 'add' && card.lesson === undefined) || (card.action === 'add' && card.lesson !== undefined) || (card.action === 'remove' && (card.text !== undefined || card.only_ai !== undefined || card.only_project !== undefined)))) return { ok: false, reason: 'invalid fields for lesson action' };
   if (kind === 'question' && !card.options.some((option) => option.id === card.leaning)) {
     return { ok: false, reason: 'leaning must name an option' };
+  }
+  if (kind === 'question' && card.consent) {
+    const ids = card.options.map((option) => option.id);
+    const mapped = Object.keys(card.consent.actions);
+    const values = Object.values(card.consent.actions);
+    if (mapped.length !== ids.length || !ids.every((id) => mapped.includes(id))) return { ok: false, reason: 'consent actions must name every option' };
+    if (!values.includes('none') || values.every((action) => action === 'none')) return { ok: false, reason: 'consent needs an offered action and a none option' };
+  }
+  if (kind === 'question' && card.consent && card.decision) return { ok: false, reason: 'a consent card cannot carry out a decision; post them separately' };
+  if (kind === 'disposition' && ((card.outcome === 'answered' && !card.reply) || (card.outcome === 'waiting' && Boolean(card.card) === Boolean(card.agent)))) {
+    return { ok: false, reason: card.outcome === 'answered' ? 'answered needs reply, copied from your public answer' : 'waiting needs exactly one of card or agent' };
   }
   if (kind === 'progress' && (card.done < 0 || card.total < card.done)) {
     return { ok: false, reason: 'progress counts are invalid' };
@@ -474,7 +531,7 @@ async function main(argv) {
     throw new Error(`machine refused card (${result.status}): ${result.body}`);
   }
   const body = JSON.parse(result.body);
-  const receipt = ['title', 'resolve', 'retract'].includes(kind) ? { ok: true } : { id: body.id, kind };
+  const receipt = ['title', 'resolve', 'retract', 'disposition'].includes(kind) ? { ok: true } : { id: body.id, kind };
   // A lesson's receipt names the lesson, including a repeat the hub saved earlier (no new card id then).
   if (kind === 'done' && typeof body.head === 'string') receipt.head = body.head;
   if (kind === 'lesson' && typeof body.lesson === 'string') receipt.lesson = body.lesson;
@@ -490,4 +547,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { blockingNeeds, fields, legacyKinds, resolvable, retractable, roles, shown, truncateTitle, validate };
+module.exports = { blockingNeeds, fields, legacyKinds, resolvable, retractable, roles, shown, truncateTitle, validate, reviewStubDetails, reviewOptionMatches };

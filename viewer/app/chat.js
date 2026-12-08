@@ -10,6 +10,7 @@ const { PRIVATE_THREAD_FIELDS: privateLeadInputFields } = require('./lead-input.
 const connectors = require('../../connectors');
 const { mergeDurableSentItems } = require('./chat-sent.js');
 const { textOf, unwrap, stripStyleTrailer, cardBubble, stripPrivateChatFields } = require('../../connectors/hub-common');
+const followThrough = require('./follow-through-publication.js');
 
 function transcriptItems(cli, raw, thread, sessionName) {
   const parser = connectors.manifest(cli) && connectors.hub(cli).parseChat;
@@ -49,6 +50,7 @@ const endedCheckedAt = new WeakMap();
 const ENDED_REVALIDATE_MS = 30_000;
 const EMPTY_HASH = createHash('sha256').update('').digest('hex');
 const publishedReads = new WeakMap();
+const parsedPublication = new WeakMap();
 let readSequence = 0;
 const sessionRows = new WeakMap();
 
@@ -61,35 +63,65 @@ function attachSession(row, name) {
   return value;
 }
 
-async function readLocalFallback(session, store, key, expectedEntry, thread, parsedKey, now) {
+function parsedKeyOf(session, thread) {
+  return session.cli + JSON.stringify([thread.parent, thread.parent_title]);
+}
+
+// An appended input may add visibility without changing any cached turn. Only a change
+// to a trailer already seen in this transcript invalidates the parse.
+function compatibleParse(entry, parsedKey, thread) {
+  if (entry?.parsedKey !== parsedKey) return false;
+  for (const [hash, show] of parsedPublication.get(entry) || []) {
+    if (thread.follow_publication?.[hash] !== show) return false;
+  }
+  return true;
+}
+
+function trackPublication(thread, publication) {
+  return { ...thread, collectPublication(hash, show) { publication.set(hash, show); } };
+}
+
+// A trailer can reach the transcript after `thread` was read. Its visibility is saved before the
+// submit, so a transcript carrying one is parsed against the newest saved record.
+async function publicationView(hub, thread, raw, checkPrior = false) {
+  if ((!checkPrior && !raw.includes('[wc:follow-through]')) || typeof hub.readSnapshot !== 'function') return thread;
+  const latest = await hub.readSnapshot(thread.id, { locked: false }).catch(() => null);
+  return latest?.follow_publication ? { ...thread, follow_publication: latest.follow_publication } : thread;
+}
+
+async function parseCurrent(hub, thread, session, raw) {
+  return module.exports.transcriptItems(session.cli, raw, await publicationView(hub, thread, raw), session.name);
+}
+
+async function readLocalFallback(hub, session, store, key, expectedEntry, thread, parsedKey, now) {
   if (!session.transcript_path) return null;
   const text = await fs.readFile(session.transcript_path, 'utf8').catch(() => '');
   const latest = store.get(key);
   if (latest !== expectedEntry) {
-    if (latest && latest.parsedKey === parsedKey) {
+    if (compatibleParse(latest, parsedKey, thread)) {
       latest.lastRead = now();
       return { items: latest.parsed };
     }
-    return { items: module.exports.transcriptItems(session.cli, text, thread, session.name) };
+    return { items: await parseCurrent(hub, thread, session, text) };
   }
   if (!text) return null;
   if (expectedEntry?.hash === EMPTY_HASH) store.delete(key);
-  return { items: module.exports.transcriptItems(session.cli, text, thread, session.name) };
+  return { items: await parseCurrent(hub, thread, session, text) };
 }
 
 async function sessionChatItemsWithProof(hub, thread, session) {
   const key = `${thread.machine}/${session.name}`;
   const route = `/v1/sessions/${encodeURIComponent(session.name)}/transcript`;
   const store = hub.transcripts ??= new Map();
-  const parsedKey = session.cli + JSON.stringify([thread.parent, thread.parent_title]);
+  const parsedKey = parsedKeyOf(session, thread);
   const now = () => hub.now ? hub.now() : Date.now();
   const ended = session.live === false && Boolean(session.ended_at);
   const sequence = ++readSequence;
   try {
     const entry = store.get(key);
-    if (ended && entry && entry.parsedKey === parsedKey && endedCheckedAt.has(entry) && now() - endedCheckedAt.get(entry) < ENDED_REVALIDATE_MS) {
+    if (ended && compatibleParse(entry, parsedKey, thread) && endedCheckedAt.has(entry) && now() - endedCheckedAt.get(entry) < ENDED_REVALIDATE_MS) {
       if (entry.hash === EMPTY_HASH) {
-        const fallback = await readLocalFallback(session, store, key, entry, thread, parsedKey, now);
+        const fallback = await readLocalFallback(hub, session, store, key, entry, thread, parsedKey, now);
         if (fallback) return { items: fallback.items, proved: false };
       }
       entry.lastRead = now();
@@ -97,8 +129,9 @@ async function sessionChatItemsWithProof(hub, thread, session) {
     }
     const adapter = connectors.manifest(session.cli) && connectors.hub(session.cli);
     const fullRoute = adapter?.createChatState ? route + '?tail=1' : route;
-    const tailSeed = entry?.state && entry.parsedKey === parsedKey && entry.gen && Number.isSafeInteger(entry.end) ? entry : null;
-    const conditional = entry?.gen && entry.parsedKey === parsedKey
+    const compatible = compatibleParse(entry, parsedKey, thread);
+    const tailSeed = compatible && entry.state && entry.gen && Number.isSafeInteger(entry.end) ? entry : null;
+    const conditional = compatible && entry.gen
       ? route + `?known=${encodeURIComponent(`${entry.gen}:${entry.end}`)}${adapter?.createChatState ? '&tail=1' : ''}${tailSeed ? `&offset=${entry.end}` : ''}`
       : fullRoute;
     let result = await hub.call(thread.machine, conditional, 'GET');
@@ -106,7 +139,7 @@ async function sessionChatItemsWithProof(hub, thread, session) {
       const current = store.get(key);
       if (
         current
-        && current.parsedKey === parsedKey
+        && compatibleParse(current, parsedKey, thread)
         && typeof current.gen === 'string'
         && current.gen.length > 0
         && typeof current.end === 'number'
@@ -114,7 +147,7 @@ async function sessionChatItemsWithProof(hub, thread, session) {
         && current.end === result.end
       ) {
         if (current.hash === EMPTY_HASH) {
-          const fallback = await readLocalFallback(session, store, key, current, thread, parsedKey, now);
+          const fallback = await readLocalFallback(hub, session, store, key, current, thread, parsedKey, now);
           if (fallback) return { items: fallback.items, proved: false };
         }
         current.lastRead = now();
@@ -124,16 +157,20 @@ async function sessionChatItemsWithProof(hub, thread, session) {
       result = await hub.call(thread.machine, fullRoute, 'GET');
     }
     if (typeof result?.data === 'string' && tailSeed && result.start !== 0) {
-      const current = store.get(key);
       const valid = result.start === tailSeed.end && result.gen === tailSeed.gen &&
         result.end === result.start + Buffer.byteLength(result.data) && (!result.data || result.data.endsWith('\n'));
-      if (valid && current?.state && current.gen === result.gen && current.parsedKey === parsedKey && current.end >= result.start) {
+      const view = valid ? await publicationView(hub, thread, result.data, Boolean(parsedPublication.get(tailSeed)?.size)) : thread;
+      const current = store.get(key);
+      // A visibility change can affect previously rendered turns. Reparse from the start in that case.
+      if (valid && current?.state && current.gen === result.gen && compatibleParse(current, parsedKey, view) && current.end >= result.start) {
         if (result.end <= current.end) return { items: current.parsed, proved: result.end === current.end };
         // A concurrent poll may have applied some of this proved range already.
         const suffix = current.end === result.start ? result.data
           : Buffer.from(result.data).subarray(current.end - result.start).toString('utf8');
-        const parsed = adapter.appendChat(current.state, suffix, current.end, thread, session.name);
+        const publication = parsedPublication.get(current) || new Map();
+        const parsed = adapter.appendChat(current.state, suffix, current.end, trackPublication(view, publication), session.name);
         const stored = { ...current, end: result.end, hash: null, parsed, lastRead: now() };
+        if (publication.size) parsedPublication.set(stored, publication);
         publishedReads.set(stored, Math.max(sequence, publishedReads.get(current) || 0));
         store.set(key, stored);
         if (ended) endedCheckedAt.set(stored, now());
@@ -143,12 +180,14 @@ async function sessionChatItemsWithProof(hub, thread, session) {
     }
     if (typeof result?.data === 'string') {
       if (result.start !== 0 && result.start !== undefined) throw new Error('unproven transcript range');
+      const view = await publicationView(hub, thread, result.data);
       const current = store.get(key);
+      const currentCompatible = compatibleParse(current, parsedKey, view);
       if (current && publishedReads.get(current) > sequence &&
-          (current.gen !== result.gen || current.parsedKey !== parsedKey)) {
-        return { items: current.parsedKey === parsedKey ? current.parsed : [], proved: false };
+          (current.gen !== result.gen || !currentCompatible)) {
+        return { items: currentCompatible ? current.parsed : [], proved: false };
       }
-      if (current && current.parsedKey === parsedKey && current.gen === result.gen && typeof current.end === 'number' && typeof result.end === 'number' && result.end < current.end) {
+      if (currentCompatible && current.gen === result.gen && typeof current.end === 'number' && typeof result.end === 'number' && result.end < current.end) {
         current.lastRead = now();
         if (ended) endedCheckedAt.set(current, now());
         return { items: current.parsed, proved: true };
@@ -156,24 +195,27 @@ async function sessionChatItemsWithProof(hub, thread, session) {
       if (result.data === '') {
         // Preserve an existing populated entry against a no-gen empty receipt,
         // and keep consulting local transcript_path before caching an empty result.
-        if (current && current.hash !== EMPTY_HASH && !result.gen) {
+        if (currentCompatible && current.hash !== EMPTY_HASH && !result.gen) {
           current.lastRead = now();
           return { items: current.parsed, proved: false };
         }
-        const fallback = await readLocalFallback(session, store, key, current, thread, parsedKey, now);
+        const fallback = await readLocalFallback(hub, session, store, key, current, thread, parsedKey, now);
         if (fallback) return { items: fallback.items, proved: false };
       }
       const hash = createHash('sha256').update(result.data).digest('hex');
+      const publication = currentCompatible && current.hash === hash ? parsedPublication.get(current) || new Map() : new Map();
+      const parseView = trackPublication(view, publication);
       let state;
       let parsed;
-      if (current?.hash === hash && current.parsedKey === parsedKey) {
+      if (currentCompatible && current.hash === hash) {
         state = current.state;
         parsed = current.parsed;
       } else if (adapter?.createChatState && result.data.endsWith('\n') && result.end === Buffer.byteLength(result.data) && (result.start === 0 || result.start === undefined)) {
         state = adapter.createChatState();
-        parsed = adapter.appendChat(state, result.data, 0, thread, session.name);
-      } else parsed = module.exports.transcriptItems(session.cli, result.data, thread, session.name);
+        parsed = adapter.appendChat(state, result.data, 0, parseView, session.name);
+      } else parsed = module.exports.transcriptItems(session.cli, result.data, parseView, session.name);
       const stored = { gen: result.gen, end: result.end, hash, parsedKey, parsed, ...(state ? { state } : {}), lastRead: now(), thread: thread.id };
+      if (publication.size) parsedPublication.set(stored, publication);
       publishedReads.set(stored, Math.max(sequence, publishedReads.get(current) || 0));
       store.set(key, stored);
       if (ended) endedCheckedAt.set(stored, now());
@@ -185,17 +227,17 @@ async function sessionChatItemsWithProof(hub, thread, session) {
     if (text) {
       const hash = createHash('sha256').update(text).digest('hex');
       const current = store.get(key);
-      if (current?.hash === hash && current.parsedKey === parsedKey) {
+      if (current?.hash === hash && compatibleParse(current, parsedKey, thread)) {
         current.lastRead = now();
         return { items: current.parsed, proved: false };
       }
-      return { items: module.exports.transcriptItems(session.cli, text, thread, session.name), proved: false };
+      return { items: await parseCurrent(hub, thread, session, text), proved: false };
     }
   }
   const entry = store.get(key);
-  if (entry) { entry.lastRead = now(); return { items: entry.parsed, proved: false }; }
+  if (entry && compatibleParse(entry, entry.parsedKey, thread)) { entry.lastRead = now(); return { items: entry.parsed, proved: false }; }
   const text = session.transcript_path ? await fs.readFile(session.transcript_path, 'utf8').catch(() => '') : '';
-  if (text || !connectors.manifest(session.cli)) return { items: module.exports.transcriptItems(session.cli, text, thread, session.name), proved: false };
+  if (text || !connectors.manifest(session.cli)) return { items: await parseCurrent(hub, thread, session, text), proved: false };
   return { items: [], proved: false };
 }
 
@@ -367,7 +409,11 @@ function assembleChatFromDeps(hub, deps, sample) {
   // and a stub can link the one it waits on.
   const prOf = (item) => item ? require('./handoff.js').donePr(item, { includeReplaced: true }) : null;
   let expiresAt = null;
+  const sameCheckCompletion = require('./follow-through-consent.js').sameCheckCompletion;
+  let checkOrigin = null;
   const cards = thread.cards.map((card) => {
+    if (card.kind === 'done' && !card.retracted_at && !card.replaced) checkOrigin = card;
+    if (card.kind === 'check') return { ...card, check_current: Boolean(checkOrigin && checkOrigin.head === card.head && sameCheckCompletion(thread, checkOrigin)) };
     if (!card.replaced && card.kind === 'command' && card.state === 'starting') {
       const fresh = typeof card.starting_at === 'number' && now - card.starting_at < 10_000;
       if (fresh) {
@@ -380,16 +426,16 @@ function assembleChatFromDeps(hub, deps, sample) {
       return { ...card, blocking: true };
     }
     return card;
-  });
+  }).map(followThrough.publicRecord);
   const publicThread = {
-    ...thread,
+    ...followThrough.publicRecord(thread),
     ...(!isSpecial ? { board } : {}),
     status: require('./status.js').resolveThreadStatus(thread, planStatus),
     verification: thread.verification || null,
     project_verification: settingsStore.projectVerificationFor(settings, thread.project),
     effective_verification: settingsStore.effectiveVerification(thread, settings),
     verification_locked: Boolean(isSpecial || thread.archived || frozen || planStatus === 'verifying' || (thread.sessions || []).some(s => s.live && s.role === 'verifier')),
-    sessions: thread.sessions.filter((session) => !deps.compact || session.live || session.role === 'lead').map(publicSession),
+    sessions: thread.sessions.filter((session) => !deps.compact || session.live || session.role === 'lead').map(publicSession).map(followThrough.publicRecord).map((item) => (item.queue ? { ...item, queue: followThrough.publicEntries(item.queue, thread) } : item)),
     cards,
     pr_url: prOf(thread),
     ...(require('./multi-repo.js').isMultiRepoThread(thread) ? { prs: require('./cards.js').currentDone(thread)?.prs, pr_states: thread.pr_states_head === require('./cards.js').currentDone(thread)?.head ? thread.pr_states : undefined } : {}),
@@ -400,11 +446,11 @@ function assembleChatFromDeps(hub, deps, sample) {
     delete publicThread.queues;
     delete publicThread.sent;
   } else {
-    publicThread.queues = publicQueues(thread.queues || {});
-    publicThread.sent = (thread.sent || [])
-      .filter(entry => entry.source !== 'consultation')
-      .map(({ transcript_record, receipt_binding, ...rest }) => rest);
+    publicThread.queues = Object.fromEntries(Object.entries(publicQueues(thread.queues || {})).map(([name, queue]) => [name, Array.isArray(queue) ? followThrough.publicEntries(queue, thread) : queue]));
+    publicThread.sent = followThrough.publicEntries((thread.sent || []).filter(entry => entry.source !== 'consultation'), thread);
   }
+  if (publicThread.taken_back) publicThread.taken_back = followThrough.publicEntries(publicThread.taken_back, thread);
+  if (publicThread.pinned) publicThread.pinned = Object.fromEntries(Object.entries(publicThread.pinned).map(([name, card]) => [name, followThrough.publicRecord(card)]));
   delete publicThread._assistant_notices;
   delete publicThread._assistant_notice_episodes;
   delete publicThread.local_run_id;
@@ -418,15 +464,15 @@ function assembleChatFromDeps(hub, deps, sample) {
   const result = {
     thread: { ...publicThread, asides: (thread.asides || []).map(require('./asides.js').brief) },
     asides: (thread.asides || []).map(require('./asides.js').brief),
-    taken_back: thread.taken_back || [],
+    taken_back: followThrough.publicEntries(thread.taken_back || [], thread),
     documents,
     items: shown,
     cards: cards.filter((card) => !card.replaced),
-    pinned: shownPins(thread),
+    pinned: shownPins(thread).map((card) => cards.find((projected) => projected.id === card.id) || followThrough.publicRecord(card)),
     // Only messages waiting for a lead count: the note under the composer is about what the
     // user sent. Queues for workers, sub-leads or reviewers (often left behind by stopped ones)
     // are not the user's and never say the lead is busy.
-    queued: Object.entries(thread.queues || {}).flatMap(([name, queue]) => { const session = (thread.sessions || []).find((item) => item.name === name); if (!session) return queue.filter((entry) => entry.source !== 'app' && entry.source !== 'consultation'); return session.role === 'lead' ? queue.filter((entry) => entry.source !== 'app' && entry.source !== 'consultation' && !require('./peer-log.js').heldEntry(session, entry)) : []; }).length,
+    queued: Object.entries(thread.queues || {}).flatMap(([name, queue]) => { const session = (thread.sessions || []).find((item) => item.name === name); if (!session) return queue.filter((entry) => entry.source !== 'app' && entry.source !== 'consultation' && !followThrough.internalEntry(entry)); return session.role === 'lead' ? queue.filter((entry) => entry.source !== 'app' && entry.source !== 'consultation' && !followThrough.internalEntry(entry) && !require('./peer-log.js').heldEntry(session, entry)) : []; }).length,
   };
   return { result, thread, expiresAt };
 }

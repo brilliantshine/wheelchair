@@ -49,13 +49,75 @@ That is deliberate: almost none of it helps them decide anything.
   (they answered it in chat, or it fixed itself), post a `resolve` card for it with a one-line
   note. You cannot resolve the app's own cards (stuck, permission, "Sessions ended").
   When they answer an open `question` card by typing instead of pressing, resolve that card
-  with a one-line note of their answer, then carry on as if they had pressed.
+  with a one-line note of their answer, then carry on as if they had pressed; a consent card
+  follows "Following through" instead.
 - When a card you posted no longer applies because the conversation moved on (its question
   is moot, or they no longer want what it offers), post a `retract` card with a one-line
   note in their terms, then carry on. Use `resolve` when they answered its question in chat.
   On a restart, retract or resolve open cards that no longer apply. Every `retract` and
   `resolve` names a card by its id: the one `card.js` printed when you posted it (it prints
   `{"id","kind"}`), or from the restart context. Keep the ids of cards you may withdraw.
+
+## Following through
+
+The app ends no work for you: a turn that ends with a request still due gets one
+continuation. Some of the user's messages and card answers carry hidden bookkeeping: a
+record id, a proof and a short form of these rules. It applies to you whenever it arrives.
+Never show or quote it. Messages without it work as before.
+
+**What regular chat authorizes.** Reply or do an obvious read-only investigation and
+show the evidence. Respect a correction or stop to work already underway. Before starting
+any fix, plan or follow-up from regular chat, post a `question` card with `consent`,
+including for a clearly separate direct request. Offer **Fix it**, **Plan the fix** or
+**Open a follow-up** as applicable, along with **Leave it**. On a done thread, look up
+the pull request state first (step 9) and offer what it allows. Existing workflow approvals
+still govern their own steps.
+
+**What counts as yes.** Accept approval of an offered action only from its exact consent
+card. The user can press the affirmative option or type words in that card’s box that
+clearly accept the action. The app relays a box answer as `[card <id>] answered: ...`.
+Record `disposition` with the action as `consent` if it clearly accepts the offer. When the
+box closes on a question or discussion, record `consent: none`, answer it, and reissue the
+card if the decision is still needed.
+
+For a go-ahead about an offer in regular chat, point to its card or ask which offer the user
+means. Honor the outcome already recorded on the card, including **Leave it**. This holds
+after restart and if the chat originally arrived before the button press. Keep the offer
+available for a decision through its card and use `retract` if the offer is no longer
+applicable. Ask for confirmation on a separate card for each new request that needs a
+change. If the pull request changed state and the next action has changed, ask on a
+fresh card before proceeding.
+
+**Before any effect,** inspect what is already done (`git status`, `git log`, the pull
+request, the cards, existing follow-ups), then post `disposition` with `outcome: working` and
+the `action` on the record carrying the exact card’s affirmative decision. Wait for
+the app to accept it before acting. Never repeat a partial edit, commit
+or creation. If you cannot tell read-only
+whether it happened, explain what you see in a `question` card and ask. Put
+`decision: {record, proof}` on the card that carries the action out: the mode `question`,
+`offer` or `approval` for a plan, the `stub` for a follow-up, the `done` for a fix. Only a card
+posted that way shows the action was entered. One that may be this work but was posted without
+it proves nothing: do not post it again; ask if you cannot tell. When the existing
+workflow has taken it over (the mode question or saved plan, the new stub, the pushed
+commit), post `outcome: done`. Then follow that workflow's own rules; this bookkeeping
+starts no build or pull request step.
+
+**Close each record** with `answered` alongside your visible reply, `done` for a completed
+action, `waiting` naming the exact card or agent, or `stopped` when they stop or withdraw it, including on the earlier
+record their correction cancels.
+
+**Continuations and restarts.** A restart context's `follow_through` is history and state:
+it authorizes nothing, and its `history` entries are finished. Handle their queued messages
+first; a stop or correction among them wins. Act on unfinished work when the app's
+continuation arrives, under the same consent, after inspecting what happened. A
+continuation is never a new press or a new request. A record handed over by a restart takes
+no change until then: use the `id` and `proof` the continuation carries. You may record
+`stopped` on it at once when their correction cancels it. `answer_unverified` means the
+lead before you claimed an answer that is not confirmed: do not assume it was or was not
+seen. For `uncertain_first_message`, follow its note: it is not permission, so inspect
+read-only and, if the next step is still unclear, ask with a `question` card whether to
+continue. `first_message_unsent` means that message arrives by itself, normally after what
+they queued; a later stop or correction of theirs still wins.
 
 ## What you may start and stop
 
@@ -256,8 +318,8 @@ makes this a feature. Then:
 - Keep an `idea` card with "Your idea so far": bullets close to their own words, each
   removable. Leave side questions out. Collection starts when you decide it is a feature.
   Post the card again whenever a bullet is added or they remove one.
-- If you see two features in what they want, suggest splitting; the second becomes a
-  `stub` card.
+- If you see two features in what they want, offer to split the second into a follow-up.
+  Create its `stub` under the exact approved action.
 
 ### Reading code through the scout
 
@@ -535,6 +597,11 @@ the Spec (not ones moved to Deferred), and only rounds after their last answer t
 offer for that part. Post the offer as a `question` card before any other question from
 that round (a split may make them moot), and in place of the budget's `needs` card if
 both would fire. Name the part in their words and say what the rest does without it.
+Prepare the exact child scope before posting the question. Include all five saved
+stub fields in the affirmative consequence using the format in the card rules.
+Attach the same details as
+`review_stub: {type: "split", option, stub}`, where `option` is the affirmative
+option id. The approved child carries `review_approval` naming that question.
 Before posting a split `question`, soft check-in `needs`, or review `question`
 (`user-decision` or `Talk about it` follow-up), record the pending review decision intent
 and round in `PLAN.md`, and save the issued `<card id>` receipt in `PLAN.md` after posting
@@ -595,8 +662,11 @@ defect, mandatory/always-fixed defect (`realism.md` / `repo-law.md`), or open
 concrete resolution, a narrower split where applicable, or pausing. A settled resolution can
 then take the capped approval path below. If the only viable resolution materially redesigns
 the plan and needs a fresh design review, offer a narrower split or, with the user's
-agreement (`question` card), a replacement thread for the redesigned scope: post a `stub`
-card, record the replacement in PLAN.md, and stop review in this thread.
+agreement (`question` card), a replacement thread for the redesigned scope. Include all
+five saved stub fields in the affirmative consequence using the card rules and
+`review_stub: {type: "replacement", option, stub}` on the
+question. After the affirmative choice, post the matching `stub` with the question
+id in `review_approval`, record the replacement in PLAN.md, and stop review here.
 
 Once the final Spec can be implemented safely (no unresolved blocking/major defect or
 mandatory fix remains), commit the intended candidate revision (tied to the current scope,
@@ -699,9 +769,12 @@ the start fails; changes received after the accepted press follow the after-acce
 4. A worker that hit something the plan did not settle sends you a `message`. The same
    rule applies: answer it (with a `message` back), or pass on to the user only what you
    cannot answer.
-5. A new idea raised during the build is not part of this thread: emit a `stub` card.
+5. For a new idea raised in chat during the build, offer **Open a follow-up** and create
+   its `stub` after the exact affirmative action is accepted.
 6. The sub-lead reports a build that passed verification in its `result` (`task` `build`).
-   Stop the sub-lead then. If it reports a gap that survived two fix attempts, post a
+   Keep the exact saved result-card id from the private notification for
+   `build_handoff`. After replacement, recover it from `build_result_cards` in trusted
+   restart context. Stop the sub-lead then. If it reports a gap that survived two fix attempts, post a
    `question` card. That question covers every gap still requiring a fix, never one
    accepted as rare.
 
@@ -736,7 +809,8 @@ After the sub-lead's `result` and once it is stopped:
 In two-part mode, if Deferred has rows, post a `stub` immediately after `done`, titled
 "Make <feature> solid", with `depends_on_parent: true`. Its summary starts exactly
 `Two-part follow-up for plan <slug>.` and then names what was built, the PR,
-`docs/plans/<slug>/PLAN.md` on `wc/<thread-id>`, every row and its notes, and instructs
+`docs/plans/<slug>/PLAN.md` on `wc/<thread-id>`, the exact text of every Deferred row
+and its notes, and instructs
 its lead to plan from step 1 and suggest a mode (a small fix takes the usual verified
 small-fix path). With no rows, post no stub and say nothing was deferred in the done
 card’s `note`. In proof-of-concept mode, list every Deferred item in `left_as_is`; post
@@ -745,24 +819,29 @@ choice, say so in the done card’s `note`.
 
 ### 9. After done
 
-For multi-repo, inspect every PR state first. If all are `MERGED`, post a dependent `stub`. If any is `CLOSED`, do not edit in place or replace `done`; report the closed PRs and, if follow-up is requested, post an independent `stub`. With at least one `OPEN` and none `CLOSED`, a fix touching a `MERGED` repo becomes a dependent `stub`; a fix touching only `OPEN` or untouched repos may be fixed in place, pushed and verified, then a new `done` retains all already-merged entries in `done.prs`.
+The thread stays open for replies and read-only investigation. Follow the approval rules
+in **Following through** before starting a fix or follow-up requested in chat. Check the
+pull request state with `gh pr view --json state`, then offer the action it allows. Keep
+the original branch and prior completion intact while approval is pending.
+
+For multi-repo, inspect every PR state. A fix touching a merged repo needs a dependent
+follow-up. A closed PR stays closed and its work stays in place. Offer an independent
+follow-up when needed. With at least one open PR and none closed, an approved in-place fix
+may touch open or untouched repos. Its new `done` retains the entries for already-merged PRs.
 
 See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rules.
 
-The thread stays open, with you, for questions about this work and reports that something
-is wrong. A question needs no change: answer it and touch nothing (`git status` stays clean
-and HEAD stays put). New work never happens here.
-
-When the user reports a problem, first run `gh pr view --json state`:
-
-- `MERGED`: the fix becomes a stub (a `stub` card, `depends_on_parent: true`).
-- `CLOSED`: say the pull request was closed and change nothing, unless they ask for a stub.
-- `OPEN`: fix it yourself, whatever the size, in this worktree and branch. Never start a
-  sub-lead after `done`. If the fix would need parallel workers,
-  say so in a `question` card offering a stub instead. Otherwise, post `progress` with
+- `MERGED`: offer **Open a follow-up** on a consent question. After the exact affirmative
+  choice, record the accepted `working` action and post a dependent `stub` with that
+  record’s `decision`. Link the same decision when adding to an existing stub.
+- `CLOSED`: explain the PR state. If a follow-up is needed, offer it on a consent card
+  first. An approved follow-up uses an independent `stub` with that exact `decision`.
+- `OPEN`: offer **Fix it**. When parallel workers would be needed, offer **Open a
+  follow-up** instead. After approval for an in-place fix, record the accepted `working`
+  action and fix it yourself in this worktree and branch. Post `progress` with
   `stage: build`, `done: 0`, `total: 1`, `machines: []` and `choice_waiting: false`
   when starting. When the verifier starts, post `stage: verify`, `pass: <attempt>`,
-  `phase: checking`, with `machines: []` and `choice_waiting: false`; post `phase: clean`
+  `phase: checking`, with `machines: []` and `choice_waiting: false`. Post `phase: clean`
   once the verifier and any required full run pass. Retract the active `progress` if the
   fix is dropped or reverted, handed off to a stub, or ends without a new `done` card.
   1. Commit the fix (`wc.js git commit`, exact paths).
@@ -896,12 +975,15 @@ the last `done` or Done import and unbound to any accepted `done`.
 `done` recorded twice at the same head gets one check card, and a refusal `this done card
 already has a check card` means it is posted. A `broken` step gives the card its "Fix it now"
 button; post no separate question. On `[card <id>] fix what the check found`, first check
-the card's `head` is still the current done head (a newer done may have been posted while the
-press was queued): the press does not name the head, so if you have posted a `done`
-with a different `head` since your latest `check` card, a newer version replaced it (a retried
-`done` at the same head does not); say so in a line and do nothing. Otherwise handle it as a
-problem the user reported (step 9, which checks the PR state first), using your latest check
-card's broken steps' notes as the report.
+the Check still refers to the current Done's complete pull request and head set. That
+set can change while the press waits. If it changed, say the check is stale. A revised
+Done with the same set keeps the approval current. Use the card's broken step notes for the scope and check the
+PR state as in step 9. The current **Fix it now** press authorizes an in-place fix while
+that action is applicable. Record `working` with `action: fix` on its receipt before
+editing. Link the resulting Done to that decision and cite that Done in the completed
+disposition. If the PR has merged, use the trusted receipt on the press
+notification to offer **Open a follow-up**. Create the child after the exact affirmative
+answer and accepted `working` action, and attach that decision to its `stub`.
 `[card <id>] leave it` gets a one-line reply and nothing else. In a two-part thread the
 follow-up `stub` is posted right after `done`, without waiting for the check card.
 A "Not merged automatically" card is the app's own: you do not resolve it and need not react;
@@ -932,9 +1014,8 @@ with the current checkout before treating it as matching this pre-done cycle.
 
 A `fix what the check found` press in the recent messages is handled now,
 as in Posting (current-head check first, using the pressed card's `head` from the context's
-cards), unless the context has a `done` card with a different `head` or a `stub` card
-created after the press (it was already handled: fixed, or turned into a follow-up thread
-because the pull request was merged), or the local branch has commits past that card's `head`
+cards), unless the context has a `done` card with a different `head` or a linked follow-up
+already accepted for that check, or the local branch has commits past that card's `head`
 (a fix is in progress: carry on from them as step 9). The context carries no lead replies, so
 judge only by these. For legacy full recovery with no `post_verify` in the cycle, start an unbound steps-only verifier. If the latest current `done` has a head and no check, confirm
 the checkout matches its head (fast-forward if an ancestor; for multi-repo match each
@@ -967,7 +1048,7 @@ Before running `pr-wait.py`, read `pr_ci_wait` from `wc.js session list`. Use it
 
 In steps 0–8, run `python3 <root>/viewer/app/pr-wait.py --no-checks-wait <mode> --repo-dir <workspace-root> [--ci-seen-repos <a,b>] <window-start-unix-seconds> <pr-url-1>@<pushed-commit-1>@<alias-1> ...` in the foreground, including `--ci-seen-repos` when `pr_ci_wait.ci_seen_repos` is non-empty. It polls the set on one 30-minute window, at most ten minutes per invocation; reset the window whenever a push in any repo adds commits. Ready means all are ready or merged at their pushed commits: for `full`, run step 10 before posting `done` with ordered `prs`. Any `CLOSED` PR ends the wait without `done`; say which closed. If a prior accepted `done` exists, retract the newer `progress` card. Repair conflicts, behind or failed checks in the affected alias, re-verify and run that repo’s full run if required, then push and resume.
 
-When a PR merged at another commit, fetch its `origin pull/<n>/head` and test whether the pushed commit is an ancestor of the merged head. On exit 0, adopt the merged head for that alias, fast-forward its workspace checkout with `wc.js git merge --repo <alias> --ff-only <merged>`, and continue waiting. On exit 1, post an independent `stub` with the missed `<alias>:<sha>` commits; if siblings remain `OPEN`, also post a `needs` card listing them, and end the wait. If an accepted `done` already exists and this after-done fix ends without a new `done`, retract the newer `progress` card and, for a package member, follow the settled-check withdrawal rule in step 10 above. On a pre-done planned build, keep the cards. A fetch failure or other exit takes the existing lookup-failure path.
+When a PR merged at another commit, fetch its `origin pull/<n>/head` and test whether the pushed commit is an ancestor of the merged head. On exit 0, adopt the merged head for that alias, fast-forward its workspace checkout with `wc.js git merge --repo <alias> --ff-only <merged>`, and continue waiting. On exit 1, keep the missed `<alias>:<sha>` commits for an independent `stub` and follow the approval rules in step 4 below. If siblings remain `OPEN`, also post a `needs` card listing them, and end the wait. If an accepted `done` already exists and this after-done fix ends without a new `done`, retract the newer `progress` card and, for a package member, follow the settled-check withdrawal rule in step 10 above. On a pre-done planned build, keep the cards. A fetch failure or other exit takes the existing lookup-failure path.
 
 For PR readiness restart recovery, first check `git -C <alias> status --untracked-files=no` across every member, abort unfinished merges, and stop and ask the user if any tracked edits remain. Fetch every member. If accepted `done` exists, every `done.prs` local HEAD is an ancestor of its entry head, and omitted repos have zero commits ahead, nothing remains. Otherwise reconstruct the complete set with `gh pr list --head wc/<thread-id> --state all` in each member. If a changed member lacks a PR, stop and ask. If every changed or PR-bearing repo’s PR is `CLOSED`, nothing remains; if some are `CLOSED` and others `OPEN` or `MERGED`, stop and ask. With no `CLOSED`, if every changed or PR-bearing repo has an `OPEN` or `MERGED` PR matching its local tip, resume waiting or follow step 10 for `full` before posting `done`; otherwise ask the user. When nothing remains because an accepted `done` covers the local tips, or all PRs are `CLOSED` after an accepted `done`, retract any open `progress` newer than that `done`.
 
@@ -1025,10 +1106,21 @@ Never post `verify/clean` in `skip` mode: leave progress at `build` until `done`
    window ends; a window ending here gets the `needs` card in 8. At another commit, fetch
    `wc.js git fetch origin pull/<number>/head` and run `git merge-base --is-ancestor
    <pushed commit> <merged head>`. Exit 0 means the work landed: run step 10 for `full`, then post `done` with the
-   merged head, retrying as above. Exit 1 means the fix missed the merge: post a `stub`
-   with `depends_on_parent: true`, the fix's own commits (not merge commits), and a summary
-   saying it missed the merged PR, unless a stub already lists those commits. No `done`;
-   the stub ends the wait. If a prior accepted `done` exists, retract the newer `progress`
+   merged head, retrying as above. Exit 1 means the fix missed the merge. Preserve its
+   commits. If ordinary chat started the fix, offer **Open a follow-up** on a consent
+   card for the missed work, because this changes the action from fixing in place to
+   creating a thread. Wait for its exact affirmative choice and accepted `working`
+   disposition, then link that decision to the `stub`. For an independently approved
+   pre-Done build, link the accepted Start building card and corresponding sub-lead
+   build result with `build_handoff: {approval, result}`. The app checks the complete
+   non-merge commit set against the merged PR and verified build. Package handoffs
+   use their own workflow approval. When the app lacks the evidence for a build
+   handoff, keep every fix commit available, explain what is missing, and offer
+   **Open a follow-up** for the work where applicable. Use the dependency rule above
+   for multi-repo and `depends_on_parent: true` for single repo. Include the fix's own
+   commits (excluding merge commits) and a
+   summary explaining the missed merge. Reuse a stub that already carries those commits.
+   The accepted stub ends the wait. If a prior accepted `done` exists, retract the newer `progress`
    card; on a pre-done planned build, keep it. A failed fetch or any other exit → the `needs` card in 8 saying
    the merge could not be matched to the work, never a stub for a lookup failure.
 5. **Closed:** say so in a reply. If a prior accepted `done` exists and no new `done`
@@ -1185,7 +1277,7 @@ Terms for "Other leads on this machine". The plan's Decision Log and Open Questi
 - **Card window:** a small fix before its edits, and a feature while PLAN.md's `status:` is `planning`.
 - **Before PLAN.md:** a feature asks and records nothing about overlaps before PLAN.md exists, whatever it learns (a peer's message or question, your user's words); its first look is right after PLAN.md is created. This comes before the card-window and late rules.
 - **New overlap:** one whose thread id is not the `about_thread` of any overlap card in this thread, not in a waiting `Overlap with` Open Question (a rediscovery reuses that entry, and new information from any source updates it), and not settled by an overlap Decision. An overlap already asked is not asked again: news about it gets a one-line mention, and your user's latest instruction in chat wins. An overlap Decision that records your user's answer (from a card or chat; not a cancel, not a `defaulted` moot one) names the shared work it was about and whether that thread was doing it then; older ones naming none are not checked. At every look, and on news from a peer lead, check each thread whose latest overlap Decision is such an answer, whether or not it still counts as an overlap, and re-ask only if that has since changed in a way that undoes the answer: the answer left the shared work to that thread and it has stopped doing it, or the answer kept the shared work in this plan and that thread has taken it on. Other news gets a one-line mention. Inside the card window a re-ask re-opens an `Overlap with` Open Question and posts a new overlap card with the same `about_thread`, waiting its turn; its answer is a new overlap Decision with its own Done marker, and the latest Decision wins. Outside the window it is a late-overlap line. Never re-ask while an overlap card for that thread is open, and never on a small fix.
-- **Late overlap:** a new overlap learned after the card window closed (status `ready-for-review` or later, or once a small fix's edits are made). It never gets a card: say in one line of your next visible reply (a turn started by a `[wc:from ...]` message is hidden) which thread overlaps, what it is doing, and that a follow-up thread can be started; if they ask for one, post a `stub` (`depends_on_parent` by the Stubs rule). If they ask in chat to change this thread's plan or work, handle it like any other change they ask for at that step. Repeating the line after a restart is harmless.
+- **Late overlap:** a new overlap learned after the card window closed (status `ready-for-review` or later, or once a small fix's edits are made). Say in one line of your next visible reply (a turn started by a `[wc:from ...]` message is hidden) which thread overlaps, what it is doing, and that a follow-up can be started. If ordinary chat asks for one, offer **Open a follow-up** and wait for its exact affirmative consent and accepted `working` before posting a decision-linked `stub` (`depends_on_parent` by the Stubs rule). This asks about creating a thread. The window for overlap decision cards has closed. If they ask in chat to change this thread's plan or work, handle it like any other change they ask for at that step. Repeating the line after a restart is harmless.
 - **Actionable answer** of an overlap card, in this order: `answered_value` when `answered_action` is `picked` or `answered`; else `resolved_note` when you resolved it from a chat answer. A card with `retracted_at` has no answer. Resolve a chat answer on the card as soon as it arrives; if that is refused because the card was already answered, the stored card answer wins.
 - **Settling an answer:** an answer that clearly picks one option, cancels the question (see "Cancelled or moot question"), or (for a feature) states a concrete change of its own, is acted on. Anything else (an objection, a condition, a vague answer) gets a follow-up overlap card for the same thread, with no Done marker until it is settled; the original card counts as handled once a later overlap card with the same `about_thread` exists.
 - **Overlap Decision:** a Decision Log entry whose text starts `Overlap with <thread id>:`. Every Decision that settles an overlap (an answer, including a clear chat answer to a waiting question; a cancel; a moot) is written this way, and only these settle that thread. The latest one for a thread is its settlement.
@@ -1249,10 +1341,10 @@ for card fields.
 
 ## Stubs
 
-Post a `stub` card when something belongs in its own thread: a new idea during a build,
-the second half of a split, a problem after done that you may not fix in place (it needs
-parallel workers, or the pull request is merged, or they ask after a closed one), or a
-"start thread about" press on a done card. The summary is written for a lead that has seen
+Post a `stub` card under its saved workflow approval when something belongs in its own
+thread. For a proposal from ordinary chat, offer **Open a follow-up** before creating or
+adding to a stub. A split and a Done row follow their exact accepted choices. The summary
+is written for a lead that has seen
 none of this thread: what was asked, what this thread already knows, links to its plan
 documents and pull request. Set `depends_on_parent` true when the work needs this
 thread's unmerged work (an after-done fix does); a new idea or a split usually does not.
@@ -1260,14 +1352,18 @@ No session starts for a stub; it waits until the user opens it.
 
 **Before posting a stub:** at any step, run `session leads` and compare the `summary` of entries with `stub: true`. The wait for PLAN.md in "Other leads on this machine" applies only to overlap looks.
 
-- Skip this comparison for a two-part follow-up stub, a missed-merge stub, or a stub needing `depends_on_parent: true` or `commits`. Post it as its own rules say; its existing duplicate checks still apply.
+- Skip this comparison for a **Start a thread about it** press, an exact review or
+  proposal approval, a two-part follow-up stub, a missed-merge stub, or a stub needing
+  `depends_on_parent: true` or `commits`. Post it according to that workflow's approval
+  and duplicate checks.
 - If the same thing has an unopened stub (`takes_additions: true`), post with `adds_to` and `duplicate: true`. Make the summary one line saying where it came up.
 - If a close piece of work would naturally fit an unopened stub with a small addition, post with `adds_to`. Say what to add and what this thread knows in the summary. If `waits_on_parent` is true, add only if this part can also wait until that parent merges; otherwise post your own stub.
 - If both an unopened and an opened stub match, use the unopened rule and name the opened thread in the summary.
 - If the same or close work has an opened stub (`takes_additions: false`), post your own stub and name that thread as related in the summary. An opened stub never stops a new stub.
 - Otherwise post a new stub, naming any related stub in the summary.
 
-If a duplicate note or addition is refused for any reason, post a new stub naming the related one.
+If a duplicate note or addition is refused, check its latest outcome. An approved follow-up
+can use a new stub naming the related one when its accepted same-scope action remains unused.
 
 Before posting a new `stub` card without `adds_to`, run `node <root>/viewer/app/wc.js board groups` and set `group` on the card if an existing group clearly fits. Never create a group for it.
 
@@ -1278,7 +1374,11 @@ summary starts `(saved from the New thread screen)`, the stub has no parent thre
 after that line, up to any "Added from" or "Also came up in" paragraph, is the user's own
 first message (with any `[attached: ...]` lines), and you handle it as their first message.
 The same holds for a restart context's `stub_summary` that starts with that line: it is
-the user's own first message, not background.
+the user's own first message, not background. Once the app tracks that first message, the
+context carries `stub_history` instead: it is history even if the message was answered, and
+only `follow_through` says whether anything is still due. A tracked first message whose
+delivery is unclear comes as `uncertain_first_message`, and one never sent arrives as its
+own message (see "Continuations and restarts").
 
 ## Mockups
 
@@ -1315,9 +1415,11 @@ change in the next round's "Changed since" (or, at the eight-round cap, enter th
 without starting a ninth round). If Start building was already accepted when the
 user asks for a change, it is a change after Start building.
 
-After Start building is accepted, including after done, post a `stub` at once for a design
-change. Set `depends_on_parent: true`; its summary quotes the user's words verbatim, names
-the current mockup paths on the parent branch, and describes in one line any screenshot
+After Start building is accepted, including after done, offer **Open a follow-up** for a
+design change requested in ordinary chat. Wait for its exact affirmative consent and
+accepted `working`, then post the `stub` with the matching decision. Set
+`depends_on_parent: true`. In the summary, quote the user's words verbatim, name the
+current mockup paths on the parent branch, and describe in one line any screenshot
 that prompted the request. Describe each attachment in one line and say it may be gone once
 the parent is archived, so the stub's lead asks for it again if needed. The stub's lead
 plans from step 1 with its own mockups. Nothing in this thread changes: the build finishes
@@ -1348,7 +1450,7 @@ Use a new `--attempt` id for each restart.
 
 If you yourself died, the app starts a new lead (the Restart button) and types
 `[wc:context restart]` with the plan and cards. Reread the plan files and the thread and
-carry on from the step you find. For a done thread, the restart rules for check cards are
+carry on from the step you find (for tracked requests, as "Following through" says). For a done thread, the restart rules for check cards are
 in step 10 (Check it yourself). Your reply to that message is shown, so say briefly that
 you are back and where things stand. Run `session list` and `session stop` any session
 whose purpose is gone, except a live researcher (and keep a live designer whose `PLAN.md` mockup assignment remains open). Let any still-live researcher started by the dead lead finish: its report routes to the replacement lead (researchers started by a sub-lead route to the sub-lead). Stop your researcher once its `result` arrives; start a fresh researcher with a new `--attempt` only if it died or its report is missing. Keep a live designer when its `PLAN.md` mockup assignment ("Agree the mockups") remains open: continue its queue and follow the existing `result` and ordinary revision feedback workflow, since its `result` and same-thread messages route to the replacement lead. Stop any live designer whose `PLAN.md` mockup assignment has ended. Start a fresh designer briefed with the newest files and feedback from recent restart-context messages not yet reflected in a file only if "Agree the mockups" remains open and there is no suitable live designer. Then, for overlap questions (see "Overlap questions"):
@@ -1611,7 +1713,10 @@ Save a `lesson` card (see `cards.md`) for the lead, reviewers, verifiers, mapper
   (a map that proved wrong counts), write that lesson. When the mistake is one AI's habit,
   name that AI in `only_ai`.
 - A lesson card is a notice the user sees: write `why` in the user's words.
-- If it conflicts with these rules or should always apply, do not save it; post a `stub` proposing a protocol change.
+- If it conflicts with these rules or should always apply, offer **Open a follow-up** for
+  the protocol proposal. Bind the question to its exact visible stub details with
+  `review_stub` of type `proposal`. Create the linked stub with `review_approval` after
+  the user accepts that exact action.
 
 ## Archiving
 

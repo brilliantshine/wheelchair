@@ -304,7 +304,7 @@ async function openStub(hub, id, input = {}) {
   const lead = await startSession(hub, thread, { role: 'lead', cli: thread.cli, brief: '', tier: 'top' });
   const commits = stubCommits(thread);
   const context = `[wc:context stub] ${thread.parent ? '' : SAVED_IDEA + '\n'}${thread.context}${commits}`;
-  await hub.enqueue(thread, lead.name, context, 'context', true);
+  await hub.enqueue(thread, lead.name, context, 'context', true, { followThrough: { first: true, text: thread.context } });
   return thread;
 }
 
@@ -315,7 +315,15 @@ function isFirstImport(thread) {
   );
 }
 
+const UNCERTAIN_FIRST = 'Information only, not a request or permission: the app cannot tell whether the lead before you received or acted on this first message. Handle queued messages first. Look read-only at your checkout, the cards and any pull request. If that does not settle the next step, ask with a question card whether to continue, unless the cards or later messages already answer that. Never repeat anything that may already have been done.';
+
 function buildRestartContext(thread, by, queued = []) {
+  const tracked = special(thread) ? {} : require('./follow-through-consent.js').restartState(thread);
+  // A tracked first message is the authority on a saved idea: only without one is its summary a request.
+  const first = special(thread) ? null : require('./follow-through.js').firstState(thread, queued);
+  const summary = first?.state === 'uncertain' ? { uncertain_first_message: { note: UNCERTAIN_FIRST, request: first.request } }
+    : first ? { stub_history: thread.context, ...(first.state === 'unsent' ? { first_message_unsent: true } : {}) }
+      : (thread.stub && !thread.parent) ? { stub_summary: `${SAVED_IDEA}\n${thread.context}` } : { stub_summary: thread.context };
   const state = special(thread) ? {
     thread: thread.id,
     title: thread.project_lead ? thread.title : 'Personal assistant',
@@ -328,12 +336,19 @@ function buildRestartContext(thread, by, queued = []) {
       return { ...card, data };
     }),
     pinned: thread.pinned,
+    build_result_cards: thread.cards.filter((card) => {
+      const author = thread.sessions.find((session) => session.name === card.session);
+      const starter = thread.sessions.find((session) => session.name === author?.started_by);
+      return card.kind === 'result' && card.task === 'build' && card.outcome === 'done' && (card.commit || card.commits)
+        && author?.role === 'sub-lead' && starter?.role === 'lead';
+    }).map((card) => ({ id: card.id, ...(card.commit ? { commit: card.commit } : {}), ...(card.commits ? { commits: card.commits } : {}) })),
     card_kinds: Object.fromEntries(thread.cards.map((card) => [card.id, card.kind])),
-    ...((thread.stub && !thread.parent) ? { stub_summary: `${SAVED_IDEA}\n${thread.context}` } : thread.context ? { stub_summary: thread.context } : {}),
+    ...(thread.context ? summary : {}),
+    ...(tracked.follow_through ? { follow_through: tracked.follow_through } : {}),
     recent_messages: (thread.sent || [])
       .filter((message) => message.source === 'user' || message.source === 'card')
       .slice(-20)
-      .map(({ receipt_binding, transcript_record, ...message }) => message),
+      .map((message) => require('./follow-through-publication.js').publicEntries([message], thread)[0]).filter(Boolean),
   };
   if (by === 'assistant') state.by = 'assistant';
   const unacknowledged = queued.filter((message) => message.submit_id).map((message) => ({ id: message.id, at: message.at, text: message.text }));
@@ -377,8 +392,13 @@ function mergeQueuesByHead(queues) {
 }
 
 function filterLeadQueueItems(thread, raw) {
-  return (Array.isArray(raw) ? raw : []).filter((message) => message.restart_context !== true && message.source !== 'context'
-    && (!special(thread) || (message.source !== 'card' && message.auto_group !== true)));
+  // An old lead's continuation is not carried over: the guarded path decides again for the new one.
+  const followThrough = require('./follow-through.js');
+  const kept = (Array.isArray(raw) ? raw : []).filter((message) => followThrough.unsentFirst(thread, message)
+    || (message.restart_context !== true && message.source !== 'context' && message.source !== followThrough.SOURCE
+      && (!special(thread) || (message.source !== 'card' && message.auto_group !== true))));
+  for (const message of kept) if (followThrough.unsentFirst(thread, message)) message.follow.carried = true;
+  return kept;
 }
 
 function endedLeadQueueItems(thread, session) {
@@ -387,15 +407,18 @@ function endedLeadQueueItems(thread, session) {
 }
 
 function migrateEndedLeadQueues(hub, thread, targetLead, by = null) {
-  const { hasInheritedPermissionHold } = require('./lead-input.js');
+  const { hasInheritedPermissionHold, shouldPreserveOnEndedLead } = require('./lead-input.js');
   const endedLeads = thread.sessions.filter((session) => session.role === 'lead'
     && !session.live && session.name !== targetLead.name && !hasInheritedPermissionHold(thread, session));
   const endedLeadNames = new Set(endedLeads.map((session) => session.name));
-  const endedQueues = endedLeads.map((session) => endedLeadQueueItems(thread, session));
+  const endedQueues = endedLeads.map((session) => endedLeadQueueItems(thread, session).filter((entry) => !(entry._lead_input && shouldPreserveOnEndedLead(entry, session))));
+  // Unfinished requests move to the replacement with their budgets, behind what the user queued.
+  require('./follow-through.js').transfer(thread, targetLead.name);
   thread.queues ||= {};
   for (const session of endedLeads) {
-    session.queue = [];
-    delete thread.queues[session.name];
+    session.queue = (session.queue?.length ? session.queue : thread.queues[session.name] || []).filter((entry) => entry._lead_input && shouldPreserveOnEndedLead(entry, session));
+    if (session.queue.length) thread.queues[session.name] = session.queue;
+    else delete thread.queues[session.name];
   }
   for (const card of thread.cards) {
     if (
@@ -408,8 +431,9 @@ function migrateEndedLeadQueues(hub, thread, targetLead, by = null) {
     }
   }
   targetLead.queue ||= [];
-  const existingWithoutContext = targetLead.queue.filter((entry) => entry.restart_context !== true && entry.source !== 'context');
-  const allQueued = mergeQueuesByHead([...endedQueues, existingWithoutContext]);
+  const followThrough = require('./follow-through.js');
+  const existingWithoutContext = targetLead.queue.filter((entry) => followThrough.unsentFirst(thread, entry) || (entry.restart_context !== true && entry.source !== 'context'));
+  const allQueued = followThrough.firstLast(thread, mergeQueuesByHead([...endedQueues, existingWithoutContext]));
   const context = buildRestartContext(thread, by, allQueued);
   const contextEntry = { id: crypto.randomUUID(), text: context, source: 'context', ...(isFirstImport(thread) ? {} : { restart_context: true }), at: new Date().toISOString() };
   targetLead.queue = [contextEntry, ...allQueued];
@@ -448,6 +472,7 @@ async function restartLead(hub, id, by, options = {}) {
     } catch {}
   }
   if (!special(thread) && thread.stub && !thread.sessions.length) await require('./boards.js').setThreadLane(hub, thread, (thread.package_of || by === 'assistant') ? 'up_next' : 'active');
+  if (!special(thread)) await require('./follow-through.js').settleOutgoing(hub, thread);
   if (thread.imported) {
     const running = await hub.client.handoff(thread.machine, { action: 'running', thread_id: thread.id });
     const prefix = `wc-${thread.id}-lead`;
@@ -462,14 +487,18 @@ async function restartLead(hub, id, by, options = {}) {
     const sessionNames = new Set(thread.sessions.map((session) => session.name));
     const extraQueueNames = [...new Set([...names, ...Object.keys(thread.queues || {})])]
       .filter((name) => isExactLeadName(name) && !sessionNames.has(name));
-    const queued = mergeQueuesByHead([
-      ...ended.map((session) => endedLeadQueueItems(thread, session)),
+    const queued = require('./follow-through.js').firstLast(thread, mergeQueuesByHead([
+      ...ended.map((session) => endedLeadQueueItems(thread, session).filter((entry) => !leadInput.shouldPreserveOnEndedLead(entry, session))),
       ...extraQueueNames.map((name) => filterLeadQueueItems(thread, thread.queues?.[name])),
-    ]);
+    ]));
     const importContext = buildRestartContext(thread, by, queued);
     const firstImport = isFirstImport(thread);
     thread.queues ||= {};
-    for (const session of ended) { session.queue = []; delete thread.queues[session.name]; }
+    for (const session of ended) {
+      session.queue = (session.queue?.length ? session.queue : thread.queues[session.name] || []).filter((entry) => leadInput.shouldPreserveOnEndedLead(entry, session));
+      if (session.queue.length) thread.queues[session.name] = session.queue;
+      else delete thread.queues[session.name];
+    }
     for (const name of extraQueueNames) delete thread.queues[name];
     const contextEntry = {
       id: crypto.randomUUID(),
@@ -502,10 +531,12 @@ async function restartLead(hub, id, by, options = {}) {
     && !session.live && !leadInput.hasInheritedPermissionHold(thread, session));
   // Move, not copy: each ended lead's waiting messages go to the new lead once, and an older
   // restart's context note is dropped because the fresh one below replaces it.
-  const queued = mergeQueuesByHead(endedLeads.map((session) => endedLeadQueueItems(thread, session)));
+  const queued = require('./follow-through.js').firstLast(thread, mergeQueuesByHead(endedLeads.map((session) => endedLeadQueueItems(thread, session).filter((entry) => !(entry._lead_input && leadInput.shouldPreserveOnEndedLead(entry, session))))));
+  require('./follow-through.js').transfer(thread, lead.name);
   for (const session of endedLeads) {
-    session.queue = [];
-    delete thread.queues[session.name];
+    session.queue = (session.queue?.length ? session.queue : thread.queues[session.name] || []).filter((entry) => entry._lead_input && leadInput.shouldPreserveOnEndedLead(entry, session));
+    if (session.queue.length) thread.queues[session.name] = session.queue;
+    else delete thread.queues[session.name];
   }
   const activeSignInCardId = lead.status === 'waiting' ? lead.sign_in_request?.card_id : null;
   if (special(thread) && !(options.silent === true && thread.project_lead)) for (const card of thread.cards) {
@@ -947,7 +978,9 @@ async function press(hub, id, cardId, input, by) {
   if (card.kind === 'check') {
     if (!['fix', 'leave'].includes(input.action)) throw appError(400, 'a check card has no buttons');
     if (!card.steps.some((step) => step.agent === 'broken')) throw appError(400, 'this check card has nothing to fix');
-    if (require('./cards.js').currentDone(thread)?.head !== card.head) throw appError(422, 'a newer version was finished since');
+    const checkIndex = thread.cards.indexOf(card);
+    const checkDone = thread.cards.slice(0, checkIndex).findLast(item => item.kind === 'done' && !item.retracted_at && !item.replaced);
+    if (checkDone?.head !== card.head || !require('./follow-through-consent.js').sameCheckCompletion(thread, checkDone)) throw appError(422, 'a newer version was finished since');
     if (card.answered) throw appError(422, 'card is already answered');
     const lead = requireLiveLead(thread, [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live));
     card.answered = true;
@@ -955,7 +988,7 @@ async function press(hub, id, cardId, input, by) {
     card.answered_action = input.action;
     card.answered_value = input.value ?? null;
     const text = input.action === 'fix' ? 'fix what the check found' : 'leave it';
-    await hub.enqueue(thread, lead.name, `${prefix}[card ${card.id}] ${text}`, 'card');
+    await hub.enqueue(thread, lead.name, `${prefix}[card ${card.id}] ${text}`, 'card', false, input.action === 'fix' ? { followThrough: { card_id: card.id, choice: 'fix', check_done: checkDone.id } } : {});
     return { queued: true, text };
   }
   if (input.action === 'removed') {
@@ -995,7 +1028,20 @@ async function press(hub, id, cardId, input, by) {
     input = { ...input, value: typeof input.value === 'string' ? input.value.trim() : '' };
     if (!input.value) throw appError(400, 'a typed answer needs text');
   }
+  if (input.action === 'start-thread') {
+    if (by || card.kind !== 'done' || card.replaced
+      || typeof input.value !== 'string' || ![...(card.can_do || []), ...(card.left_as_is || [])].includes(input.value)) {
+      throw appError(400, 'start thread requires a row on a visible done card');
+    }
+  }
   const lead = requireLiveLead(thread, [...thread.sessions].reverse().find((item) => item.role === 'lead' && item.live));
+  if (input.action === 'start-thread') {
+    thread._done_row_presses ||= [];
+    if (!thread._done_row_presses.some(item => item.card === card.id && item.text === input.value)) {
+      const legacy = require('./cards.js').legacyDoneRowLookup(thread)(card, input.value);
+      thread._done_row_presses.push({ card: card.id, text: input.value, ...(legacy ? { legacy: true } : {}) });
+    }
+  }
   if (card.kind === 'offer' && card.package && input.action === 'picked' && input.value === 'take it on as a package') {
     if (!require('./packages.js').canConvert(thread)) throw appError(422, 'this thread cannot become a package');
     thread.package = { created_at: new Date().toISOString(), rev: 0, confirmed_rev: null, items: [], finished_at: null };
@@ -1013,6 +1059,8 @@ async function press(hub, id, cardId, input, by) {
     'start-thread': `start thread about: ${input.value}`,
   };
   if (!(input.action in suffixes)) throw appError(400, 'unknown card press');
+  const saveConsent = card.kind === 'question' && ['picked', 'answered'].includes(input.action)
+    ? require('./follow-through-consent.js').pressConsent(thread, card, input) : null;
   if (!(card.kind === 'approval' && input.action === 'talk') && !(card.kind === 'deferred' && input.action === 'removed')) {
     card.answered = true;
     attribute();
@@ -1028,9 +1076,18 @@ async function press(hub, id, cardId, input, by) {
     // Once building starts the idea list has done its job; it stays in the conversation.
     delete thread.pinned.idea;
   }
+  if (input.action === 'start-building') card._build_approved_at ||= new Date().toISOString();
   // An answered offer leaves the pin; it stays in the conversation.
   if (card.kind === 'offer' && thread.pinned.offer?.id === card.id) delete thread.pinned.offer;
-  await hub.enqueue(thread, lead.name, `${prefix}[card ${card.id}] ${suffixes[input.action]}`, 'card');
+  const notice = `${prefix}[card ${card.id}] ${suffixes[input.action]}`;
+  if (card.review_stub && input.action === 'answered') {
+    await hub.enqueue(thread, lead.name, notice, 'card', false, { followThrough: { card_id: card.id, choice: input.value }, onEnqueued: (message) => { card._review_answer = { option: card.review_stub.option, notification: message.id }; } });
+  } else if (card.review_stub && input.action === 'picked') {
+    const option = card.options.find(item => item.label === input.value);
+    if (!option) throw appError(400, 'that is not one of the card options');
+    await hub.enqueue(thread, lead.name, notice, 'card', false, { followThrough: { card_id: card.id, choice: input.value }, onEnqueued: (message) => { card._review_press = { option: option.id, notification: message.id }; } });
+  } else if (saveConsent) await hub.enqueue(thread, lead.name, notice, 'card', false, { followThrough: { card_id: card.id, choice: input.value }, onEnqueued: saveConsent });
+  else await hub.enqueue(thread, lead.name, notice, 'card');
   if (card.kind === 'question' && card.roadmap_rev !== undefined && thread.package) await require('./packages.js').recompute(hub, thread);
   return { queued: true, text: suffixes[input.action] };
 }

@@ -7,6 +7,71 @@ const line = value => JSON.stringify(value) + '\n';
 const human = text => line({ type: 'user', origin: { kind: 'human' }, message: { content: text }, timestamp: '2025-01-01T00:00:00Z' });
 const assistant = text => line({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } });
 
+test('a stale chat snapshot appends private and public tails using saved visibility', async () => {
+  const { appendTrailer } = require('../app/follow-through-publication.js');
+  const thread = { id: 'private-tail', machine: 'm' };
+  const session = { name: 'lead', cli: 'claude' };
+  const current = { ...thread };
+  let raw = human('Public request') + assistant('Public reply');
+  const reads = [];
+  const hub = {
+    readSnapshot: async () => current,
+    async call(_machine, route) {
+      const start = Number(new URL(route, 'http://test').searchParams.get('offset'));
+      reads.push(start);
+      return { gen: 'g', start, end: Buffer.byteLength(raw), data: Buffer.from(raw).subarray(start).toString() };
+    },
+  };
+  await sessionChatItemsWithProof(hub, thread, session);
+  const prefixBytes = Buffer.byteLength(raw);
+  raw += human(appendTrailer(current, 'Continue.', { show: 'private', ref: 'private-refill' })) + assistant('Private reply');
+  const result = await sessionChatItemsWithProof(hub, thread, session);
+  assert.deepEqual(reads, [0, prefixBytes]);
+  assert.deepEqual(result.items.map(item => item.text), ['Public request', 'Public reply']);
+
+  const updatedThread = { ...current, follow_publication: { ...current.follow_publication } };
+  const nextPrefix = Buffer.byteLength(raw);
+  const publicInput = appendTrailer(current, 'Next request', { show: 'chat', ref: 'public-input' });
+  raw += human(publicInput) + assistant('Next reply');
+  const next = await sessionChatItemsWithProof(hub, current, session);
+  assert.deepEqual(reads, [0, prefixBytes, nextPrefix]);
+  assert.deepEqual(next.items.map(item => item.text), ['Public request', 'Public reply', 'Next request', 'Next reply']);
+
+  // A change in a cached turn's own visibility, unlike a new trailer, requires a full read.
+  const previous = { ...updatedThread, follow_publication: { ...current.follow_publication } };
+  appendTrailer(current, 'Next request', { show: 'private', ref: 'public-input' });
+  const modified = await sessionChatItemsWithProof(hub, previous, session);
+  assert.equal(reads.at(-1), 0);
+  assert.deepEqual(modified.items.map(item => item.text), ['Public request', 'Public reply']);
+});
+
+test('a full read awaiting visibility cannot replace a newer transcript generation', async () => {
+  const { appendTrailer } = require('../app/follow-through-publication.js');
+  const thread = { id: 'private-reset', machine: 'm' };
+  const session = { name: 'lead', cli: 'claude' };
+  const older = human(appendTrailer(thread, 'Old request', { show: 'chat', ref: 'old-input' }));
+  const newer = human('Current request');
+  const frame = (gen, data) => ({ gen, data, start: 0, end: Buffer.byteLength(data) });
+  let enter;
+  let release;
+  let calls = 0;
+  const lookupStarted = new Promise(resolve => { enter = resolve; });
+  const lookupHeld = new Promise(resolve => { release = resolve; });
+  const hub = {
+    async call() { return ++calls === 1 ? frame('old', older) : frame('new', newer); },
+    async readSnapshot() { enter(); await lookupHeld; return thread; },
+  };
+  const delayed = sessionChatItemsWithProof(hub, thread, session);
+  await lookupStarted;
+  const current = await sessionChatItemsWithProof(hub, thread, session);
+  release();
+  const late = await delayed;
+  assert.equal(current.proved, true);
+  assert.equal(late.proved, false);
+  assert.deepEqual(late.items.map(item => item.text), ['Current request']);
+  assert.equal(hub.transcripts.get('m/lead').gen, 'new');
+});
+
 test('Claude tail equals fresh parsing at reported scale, including earlier tool results', async () => {
   const thread = { id: 't', machine: 'm' }, session = { name: 'lead', cli: 'claude' };
   const call = line({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'c', name: 'shell', input: 'x' }] } });

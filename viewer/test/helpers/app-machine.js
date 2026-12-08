@@ -178,11 +178,15 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
         if (leadInput.refuseBeforeInput) return send(response, 200, { id: input.id, disposition: 'no_effect', reason: 'composer_unfocused' });
         if (!submitOk) return send(response, 503, { error: 'temporarily unavailable' });
         session.submits ||= [];
-        session.submits.push(input.text);
+        (session.raw_submits ||= []).push(input.text);
+        session.submits.push(withoutAppTrailer(input.text));
+        const turnId = input.intent === 'send_now' && input.turn_id ? input.turn_id : `fixture-turn-${input.id}`;
+        leadInput.status.turn_id = turnId;
+        leadInput.status.idle_boundary = null;
         const receipt = {
           id: input.id,
-          disposition: 'accepted',
-          turn_id: leadInput.status.turn_id,
+          disposition: leadInput.pendingContinue && input.text.startsWith('Continue.') ? 'pending' : 'accepted',
+          turn_id: turnId,
           turn_state: 'active',
           transcript_record: { uuid: `input-${session.submits.length}` },
         };
@@ -336,12 +340,18 @@ function startSession(response, sessions, input) {
   if (response) send(response, 201, session);
 }
 
+const APP_TRAILER = /\n\n\[wc:follow-through\]\nref: [\w-]+(?:\nid: wcft-[0-9a-f]{32}\nproof: wcft-[0-9a-f]{32}\n[\s\S]*)?$/;
+
+const withoutAppTrailer = (text) => text.replace(APP_TRAILER, '');
+
 function submit(response, sessions, url, input, submitOk) {
   const name = decodeURIComponent(url.pathname.split('/')[3]);
   const session = sessions.get(name);
   if (!submitOk || session.submitFail) return send(response, 503, { error: 'temporarily unavailable' });
   session.submits ||= [];
-  session.submits.push(input.text);
+  // `raw_submits` is what was dispatched; `submits` leaves out the app's own terminal trailer.
+  (session.raw_submits ||= []).push(input.text);
+  session.submits.push(withoutAppTrailer(input.text));
   return send(response, 200, { ok: true });
 }
 
@@ -374,4 +384,4 @@ function archive(response, sessions, threadId, kept, uploadsRemoved, keptUploads
   });
 }
 
-module.exports = { startMachine };
+module.exports = { startMachine, withoutAppTrailer };

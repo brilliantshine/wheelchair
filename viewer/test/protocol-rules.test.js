@@ -31,7 +31,7 @@ for (const role of ['worker', 'mapper', 'designer', 'sub-lead', 'reviewer', 'ver
 }
 
 const roles = ['lead', 'sub-lead', 'worker', 'mapper', 'designer', 'reviewer', 'verifier', 'researcher'];
-const leadKinds = ['offer', 'idea', 'deferred', 'question', 'approval', 'needs', 'resolve', 'post_verify', 'done', 'package_done', 'check', 'merged', 'artifact', 'file', 'stub', 'sudo', 'command', 'private_secret', 'reach', 'permit', 'retract', 'title'];
+const leadKinds = ['offer', 'idea', 'deferred', 'question', 'approval', 'needs', 'resolve', 'post_verify', 'done', 'package_done', 'check', 'merged', 'artifact', 'file', 'stub', 'sudo', 'command', 'private_secret', 'reach', 'permit', 'retract', 'disposition', 'title'];
 const sharedKinds = ['progress', 'image', 'message', 'result', 'lesson'];
 const sections = text => [...text.matchAll(/^### `([^`]+)`$/gm)].map(match => match[1]);
 
@@ -325,4 +325,18 @@ test('PLAN.md template aligns review round state, baseline diffing, and Check On
   assert.match(plan, /list\s+what\s+changed\s+since\s+the\s+last\s+completed\s+round's\s+Input/);
   assert.match(plan, /\*\*Changed\s+since\s+Round\s+N-1:\*\*\s+n\/a\s+\(initial\s+whole-Spec\s+review\)/);
   assert.match(plan, /Applicable\s+rows\s+are\s+validated\s+by\s+the\s+assigned\s+task\s+or\s+by\s+the\s+sub-lead\s+on\s+the\s+integrated\s+build/);
+});
+
+test('lead consent policy covers refusal, the card box, inspection and workflow entry', () => {
+  const text = read('lead');
+  const start = text.indexOf('## Following through');
+  const section = text.slice(start, text.indexOf('## What you may start and stop'));
+  assert.ok(start >= 0);
+  assert.ok(paragraphHas(section, 'regular chat', 'Honor the outcome', 'Leave it', 'after restart'));
+  assert.ok(paragraphHas(section, 'exact consent', 'affirmative option', 'consent: none'));
+  assert.ok(paragraphHas(section, 'Before starting', 'regular chat', 'clearly separate direct request', 'question'));
+  assert.ok(paragraphHas(section, 'separate card for each new request', 'fresh card'));
+  assert.ok(paragraphHas(read('cards-lead'), 'exact notification', 'affirmative consent-card choice', 'separate direct request'));
+  assert.ok(paragraphHas(section, 'Before any effect', 'inspect', 'outcome: working', 'outcome: done'));
+  assert.ok(paragraphHas(section, 'authorizes nothing', 'queued messages'));
 });
