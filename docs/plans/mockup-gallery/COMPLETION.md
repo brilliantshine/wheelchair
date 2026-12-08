@@ -40,8 +40,8 @@ verified-by:
 |-----------|--------|----------------------------|--------------|
 | B1 No gallery or Mockups button with zero mockups; both appear together on the first; same eligibility | this run | `viewer/app/gallery.js:5-9`; `viewer/app/chat.js:470`; `viewer/pages/thread.js:949` (phone), `:955` (desktop) | `app-chat.test.js` "gallery projection 1: empty thread has no gallery"; `app-mockups.spec.js` "gallery appears by polling after the first mockup is posted", "Mockups shortcut follows eligible mockup cards" |
 | B2 Shortcut opens the gallery off-page and focuses its heading; first screen of the current version; polling keeps selection and focus | this run | `viewer/pages/thread.js:2906` (`galleryDefault`), `:2920` (`galleryShortcut`), `:210-252` (`focusChatTarget`, heading focus at 252) | `app-mockups.spec.js` "Mockups shortcut loads the old gallery and focuses its heading", "a new version by poll preserves selection focus and iframe", "old member link survives publication and shortcut opens the new version" |
-| B3 One preview; title and N of M; Previous/Next stop at the ends; history in reverse order with Return to latest; a switch starts on screen 1 | this run | `viewer/pages/thread.js:2932-2995` (gallery box, controls, `aria-disabled` at 2964, history at 2970-2984) | `app-mockups.spec.js` "gallery navigates one preview through three screens", "version history opens an earlier set and returns to latest", "gallery keeps one iframe during screen and version switches" |
-| B4 Named native buttons, visible focus, 44 px targets, announced screen changes, controls outside the iframe, narrow phones | this run | `viewer/pages/thread.js:2942-2947` (buttons, live region), `:2995`; `viewer/pages/thread.css:897-900` (controls, focus outline) | `app-mockups.spec.js` "gallery keyboard navigation announces screens and exposes focus", "gallery controls have phone touch targets and fit 320 pixels" |
+| B3 One preview; title and N of M; Previous/Next stop at the ends; history in reverse order with Return to latest; a switch starts on screen 1 | this run | `viewer/pages/thread.js:2932-3009` (gallery box; controls row with actions slot at 2944; `aria-disabled` at 2964; dated history rows with tags and inline Return to latest at 2970-2993; card actions moved into the controls row at 2999-3005) | `app-mockups.spec.js` "gallery navigates one preview through three screens", "version history opens an earlier set and returns to latest", "gallery keeps one iframe during screen and version switches" |
+| B4 Named native buttons, visible focus, 44 px targets, announced screen changes, controls outside the iframe, narrow phones | this run | `viewer/pages/thread.js:2942-2947` (buttons, live region), `:2995`; `viewer/pages/thread.css:897-910` (controls, focus outline) | `app-mockups.spec.js` "gallery keyboard navigation announces screens and exposes focus", "gallery controls have phone touch targets and fit 320 pixels" |
 | B5 Open full size and Comment on a spot act on the screen shown; drafts survive switches with file, size and point; full-size zoom, pan, download; archive restriction | this run | `viewer/pages/thread.js:674-677` (drafts by card and file); `viewer/pages/diagram.js:111-112`; `viewer/pages/picture.js:90-98` (spot on the full-size page), `:142` (HTML download) | `app-mockups.spec.js` "spot draft survives screen and version switches and sends its original point", "gallery member opens full size with download and archived comments hidden" |
 
 ### Mockups and validation items
@@ -126,4 +126,42 @@ The verifier runs the repository's full suite on the verified commit (`Full run:
 
 ## Remediation rounds
 
-None yet.
+### Remediation 1 (verification attempt 1 → 2)
+
+Verifier `wc-790005cdb228-verifier` (claude-opus-5-5) at `6754f85f7` found two gaps against the
+agreed mockups (`REMEDIATION-1.md`). Task R1-1 (standard, gpt-6.1-terra, `75c300659`) fixed both:
+
+- **Order and grouping**: the gallery still renders the member through `renderCard`, which keeps
+  the preview, sizing, sandbox, spot layer and drafts. It then moves the card's Open full size
+  link and Comment on a spot button into the controls row after Previous/Next and a spacer, and
+  removes the card's title bar (`viewer/pages/thread.js:2999-3005`). The title now appears once.
+- **Version history rows**: bold name, a `Latest` tag, a date line from `created_at` through
+  `clock()`, a `Viewing` tag on the viewed row, and an inline Return to latest on the Latest row
+  (`viewer/pages/thread.js:2974-2993`, `viewer/pages/thread.css:906-910`).
+
+Sub-lead follow-ups:
+- The keyboard test's Tab order now passes the Latest row's Return to latest button (`77f468df4`).
+- Two spot-comment specs now press the gallery's controls-row button instead of looking inside the card (`daec7018a`).
+- The guide's `Source:` references were remapped by script from `c129a62ea` (67 moved, two re-cited by hand).
+
+Evidence:
+
+```
+$ npx playwright test app-mockups.spec.js --repeat-each=3        (viewer/)
+  150 passed (2.9m)
+$ npm --prefix viewer run test:browser -- app-mockups.spec.js app-chat-stability.spec.js app-files.spec.js app-pictures.spec.js app-spot-comment.spec.js app-picture-zoom.spec.js app-handoff.spec.js
+  2 skipped
+  285 passed (3.7m)
+$ npm --prefix viewer test -- test/protocol-rules.test.js
+# pass 65
+# fail 0
+```
+
+Break checks:
+- Keeping the card's title bar fails "gallery controls row holds navigation then the screen's actions".
+- Dropping the date line fails "history rows show dates, tags and return to latest".
+
+Screenshots, posted beside the mockups: `/tmp/wc-1000/e049e309223d/mg/shots-r1/gallery-desktop.png`
+(desktop mockup) and `/tmp/wc-1000/e049e309223d/mg/shots-r1/gallery-phone.png` (phone mockup).
+At 390 px, Comment on a spot wraps to a second line so every control keeps its 44 px target.
+
