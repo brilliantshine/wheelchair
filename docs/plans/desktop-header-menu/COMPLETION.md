@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: GPT-6.2-sol
     checks: Standard Claude Sonnet 5.5
+  - round: 2
+    lane: GPT-6.2-sol
+    checks: Standard Claude Sonnet 5.5
 ---
 
 # Completion Report — Less crowded thread header on wide screens
@@ -78,6 +81,12 @@ The first independent verification on `d4d1f761f` passed Check Once Built row 1 
 |---|---|---|
 | The title disappeared and the asides chip clipped with both sidebars widened | Shrink horizontal spacing and tighten the bar controls with the actual header width. Preserve the full accessible asides name. `viewer/pages/thread.css:327` | The new `viewer/test/app-ui.spec.js:481` cases fail on the old CSS. With both sidebars at 320px, the 900px case keeps 59px for the title and reports zero header overflow. At 1100px both sidebars can reach 400px and the title and controls still fit. |
 | The 900px layout used the wrong insets | Restore the approved 16px insets at 900px and retain the 24px insets at 1280px. `viewer/pages/thread.css:333` | Both geometry tests fail at 900px when the 16px inset is removed. The focused rerun passed `12 passed (8.6s)`. |
-| Save completion could swallow a pressed Archive action | Defer the menu redraw through a wide pointer press on an action. `viewer/pages/thread.js:874` | The held-save cases at `viewer/test/app-chat-stability.spec.js:392` failed on the first candidate and passed with the fix in both browsers. The chat spec returned `56 passed (1.5m)` and the focused menu and redraw rerun returned `44 passed (50.3s)`. |
+| Save completion could swallow a pressed Archive action | Defer the menu redraw through a wide pointer press on an action. `viewer/pages/thread.js:874` | The held-save cases at `viewer/test/app-chat-stability.spec.js:429` failed on the first candidate and passed with the fix in both browsers. The chat spec returned `56 passed (1.5m)` and the focused menu and redraw rerun returned `44 passed (50.3s)`. |
 
 The integrated rerun of `npm --prefix viewer run test:browser -- app-ui.spec.js app-thread-header-menu.spec.js` returned `208 passed (2.3m)`. Check Once Built row 1 passed again in both browsers at `viewer/test/app-thread-header-menu.spec.js:722`. After remapping shifted guide citations, `npm --prefix viewer test -- test/protocol-rules.test.js` returned `# pass 65` and `# fail 0`.
+
+### Remediation 2
+
+The second independent verification on `b27f2c0df` confirmed all three prior fixes, matched the five mockups, and passed Check Once Built row 1. The verifier ran `769` passing browser tests with four existing skips, `65` passing protocol checks and `2` passing machine name-guard checks.
+
+The remaining gap was a wide menu close click interrupted by a Verification or Group save redraw. The guard at `viewer/pages/thread.js:870` now holds the redraw through the menu toggle and outside presses within the header while the menu is open. The new tests at `viewer/test/app-chat-stability.spec.js:438` cover both saves and both close interactions, alongside the Archive cases. I reran the chat spec and focused header cases in Chromium and Firefox. They returned `64 passed (1.5m)` and `44 passed (48.2s)`, including Check Once Built row 1.
