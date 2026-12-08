@@ -275,6 +275,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
 
     test('succession chain shows account positions and phone navigation', async ({ page }) => {
       const sessions = ['one', 'restart', 'three'].map((name, i) => ({ name, role: 'lead', display_title: `Lead ${i + 1}`, state: i === 2 ? 'working' : 'superseded', live: i === 2, account_name: ['First', 'Restart account', 'Switched account'][i], children: [] }));
+      sessions[0].account_name = 'Renamed account';
       sessions[0].children.push({ name: 'old-worker', role: 'mapper', display_title: 'Old work', state: 'finished', children: [] });
       sessions[2].children.push({ name: 'sub', role: 'sub-lead', display_title: 'Sub-lead', state: 'working', children: ['worker1', 'worker2'].map(name => ({ name, role: 'worker', display_title: name, state: 'working', children: [] })) }, { name: 'reviewer', role: 'reviewer', display_title: 'Reviewer', state: 'working', children: [] });
       const succession = sessions.map((session, i) => ({ session, account_name: ['First', 'Restart account', 'Switched account'][i], superseded_at: i < 2 ? '2026-01-01T14:12:00Z' : null, edge_from_previous: i ? { from_account_name: 'Original', to_account_name: 'Original next', at: '2026-01-01T14:12:00Z' } : null }));
@@ -308,13 +309,15 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
         }
         for (const card of cards) expect(await card.evaluate(el => { const r = el.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.agents-box') === el; })).toBe(true);
       } else {
+        const connector = await page.locator('.agents-succession-children').evaluate(el => { const pseudo = getComputedStyle(el, '::before'), rail = el.querySelector('.agents-children:not(.phone-hidden)').getBoundingClientRect(), rect = el.getBoundingClientRect(); return { bottom: rect.top + parseFloat(pseudo.height) + parseFloat(pseudo.borderTopWidth), top: rail.top }; });
+        expect(Math.abs(connector.bottom - connector.top)).toBeLessThanOrEqual(1);
         const box = await page.locator('[data-session="reviewer"]').boundingBox();
         expect(box.y).toBeGreaterThanOrEqual(0);
         expect(box.y + box.height).toBeLessThanOrEqual(844);
         expect(box.x).toBeGreaterThanOrEqual(0);
         expect(box.x + box.width).toBeLessThanOrEqual(390);
       }
-      if (process.env.SUCCESSION_SCREENSHOTS && test.info().project.name === 'chromium') await page.screenshot({ path: `../docs/plans/lead-account-succession/reports/R3b-${label}.png` });
+      if (process.env.SUCCESSION_SCREENSHOTS && test.info().project.name === 'chromium') await page.screenshot({ path: `../docs/plans/lead-account-succession/reports/R4b-${label === 'desktop' ? 'desktop-standard' : 'phone'}.png` });
       await current.click();
       await expect(page.getByRole('button', { name: 'Restart lead' })).toBeVisible();
       await expect(page.locator('.agents-activity')).toContainText('You');
@@ -346,6 +349,63 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
         await expect(page.locator('.agents-succession')).toContainText('Switched account');
         await page.locator('[data-session="one"]').click();
         await expect(page.locator('.agents-side')).toContainText('Superseded');
+        await expect(page.locator('.agents-side')).toContainText('Account: First');
+      }
+    });
+
+    test('dense succession children do not overlap or obstruct connectors', async ({ page }) => {
+      if (label !== 'desktop') test.skip();
+      const child = (name, role, children = [], state = 'working') => ({ name, role, display_title: name, state, children });
+      const sessions = [child('lead1', 'lead', [child('old1', 'mapper', [], 'finished'), child('old2', 'reviewer', [], 'finished')], 'superseded'), child('lead2', 'lead', [child('sub2', 'sub-lead', [child('w21', 'worker'), child('w22', 'worker')])], 'superseded'), child('lead3', 'lead', [child('sub3', 'sub-lead', [child('w31', 'worker'), child('w32', 'worker')]), child('rev3', 'reviewer')])];
+      const lead = { thread_id: 'a', thread_title: 'A thread', lead_name: 'Alpha', counts: { total: 11, finished: 2, superseded: 2 }, session: sessions[2], succession: sessions.map((session, i) => ({ session, account_name: `Account ${i}`, superseded_at: i < 2 ? '2026-01-01T14:12:00Z' : null })) };
+      await page.route('**/api/agents', route => route.fulfill({ json: { leads: [lead], machines: [] } }));
+      await openPage(page, context, '/app/agents?lead=a');
+      await page.locator('.agents-finished-toggle').click();
+      const cards = await page.locator('.agents-succession .agents-children .agents-box').all();
+      for (let i = 0; i < cards.length; i++) {
+        await cards[i].scrollIntoViewIfNeeded();
+        const hit = await cards[i].evaluate(el => { const r = el.getBoundingClientRect(); const target = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { name: el.dataset.session, x: r.x, y: r.y, hit: target?.outerHTML.slice(0, 150) || null, ok: target?.closest('.agents-box') === el }; });
+        expect(hit.ok, JSON.stringify(hit)).toBe(true);
+        for (let j = i + 1; j < cards.length; j++) { const a = await cards[i].boundingBox(), b = await cards[j].boundingBox(); expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y).toBe(true); }
+      }
+      const crossing = [];
+      for (const card of cards) {
+        await card.scrollIntoViewIfNeeded();
+        crossing.push(...await card.evaluate(card => {
+          const row = card.closest('.agents-succession');
+          const r = card.getBoundingClientRect(), hits = [];
+          for (const el of row.querySelectorAll('.agents-children, .agents-children > .agents-branch')) {
+            const endpointBranch = el.matches('.agents-children') ? el.parentElement : el;
+            const endpoint = endpointBranch.querySelector(':scope > .agents-box');
+            if (endpoint === card) continue;
+            for (const pseudo of ['::before', '::after']) {
+              const style = getComputedStyle(el, pseudo); if (style.display === 'none' || style.content === 'none') continue;
+              const base = el.getBoundingClientRect();
+              const x = base.left + (parseFloat(style.left) || 0), y = base.top + (parseFloat(style.top) || 0);
+              const width = parseFloat(style.width) || 0, height = parseFloat(style.height) || 0;
+              const segments = [];
+              if (parseFloat(style.borderLeftWidth)) segments.push([x, y, x, y + height]);
+              if (parseFloat(style.borderRightWidth)) segments.push([x + width, y, x + width, y + height]);
+              if (parseFloat(style.borderTopWidth)) segments.push([x, y, x + width, y]);
+              if (parseFloat(style.borderBottomWidth)) segments.push([x, y + height, x + width, y + height]);
+              for (const [x1, y1, x2, y2] of segments) {
+                if (Math.max(x1, x2) > r.left && Math.min(x1, x2) < r.right && Math.max(y1, y2) > r.top && Math.min(y1, y2) < r.bottom) {
+                  hits.push({ card: card.dataset.session, connector: endpoint.dataset.session, pseudo });
+                }
+              }
+            }
+          }
+          return hits;
+        }));
+      }
+      expect(crossing).toEqual([]);
+      if (process.env.SUCCESSION_SCREENSHOTS && test.info().project.name === 'chromium') {
+        await page.getByRole('button', { name: 'Fit', exact: true }).click();
+        await page.locator('.agents-tree').evaluate(tree => {
+          const firstLead = tree.querySelector('.agents-succession .agents-box');
+          tree.scrollTop += firstLead.getBoundingClientRect().top - tree.getBoundingClientRect().top - 10;
+        });
+        await page.screenshot({ path: '../docs/plans/lead-account-succession/reports/R4b-desktop-dense.png' });
       }
     });
 

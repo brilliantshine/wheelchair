@@ -665,13 +665,14 @@ html[data-theme-mode="light"] .activity-trail { stroke-opacity: .75; }
  .agents-overlap-adjusted .agents-children { margin-top: 20px; padding-top: 20px; }
  .agents-overlap-adjusted .agents-children:before, .agents-overlap-adjusted .agents-children > .agents-branch:before { height: 20px; top: -20px; }
  .agents-overlap-adjusted .agents-children > .agents-branch:after { top: -20px; }
- .agents-overlap-adjusted .agents-succession > .agents-branch:last-child > .agents-children { margin-top: calc(20px + var(--agents-child-offset, 0px)); }
- .agents-overlap-adjusted .agents-succession > .agents-branch:last-child > .agents-children:before { height: calc(20px + var(--agents-child-offset, 0px)); top: calc(-20px - var(--agents-child-offset, 0px)); }
+ .agents-overlap-adjusted .agents-succession > .agents-branch > .agents-shifted { margin-top: calc(20px + var(--agents-child-offset, 0px)); }
+ .agents-overlap-adjusted .agents-succession > .agents-branch > .agents-shifted:before { height: calc(20px + var(--agents-child-offset, 0px)); top: calc(-20px - var(--agents-child-offset, 0px)); }
+ .agents-overlap-adjusted .agents-succession > .agents-branch > .agents-routed:before { width: var(--agents-route-x); border-left: 0; border-top: 1px solid var(--line-2); border-right: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2); }
 }
 @media not all and (min-width: 900px) {
  .agents-succession-children .agents-box { min-height: 0 !important; padding: 8px 10px !important; gap: 4px; box-sizing: border-box; }
  .agents-succession-children .agents-children > .agents-branch { margin-bottom: 6px; }
- .agents-succession-children:not(:empty)::before { content: ''; display: block; height: 10px; margin-left: 12px; width: calc(75% - 12px); border-top: 1px solid var(--line-2); border-right: 1px solid var(--line-2); }
+ .agents-succession-children:not(:empty)::before { content: ''; display: block; height: 0; margin-left: 12px; width: calc(75% - 12px); border-top: 1px solid var(--line-2); border-right: 1px solid var(--line-2); }
 }
 @media (min-width: 900px) { .agents-layout:has(.agents-succession) { grid-template-columns: 270px minmax(0, 1fr) 360px; } }
 
