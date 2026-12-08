@@ -200,7 +200,7 @@ npm --prefix viewer test -- test/protocol-rules.test.js
 | T3 | Update existing browser specs for controls in the wide menu (tricky) | Affected viewer/test specs other than app-thread-header-menu.spec.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-3 | Other browser specs in §7, plus any affected specs found | done |
 | T4 | Update guide instructions and shifted source citations (tricky) | docs/guide/ | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-4 | Protocol rules test and scripted source citation remap | done |
 
-| T5 | Keep the wide header usable with resized sidebars (tricky) | viewer/pages/thread.css, viewer/test/app-ui.spec.js, docs/guide/ | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-8 | Sidebar resize, header menu and protocol cases | in_progress |
+| T5 | Keep the wide header usable with resized sidebars (tricky) | viewer/pages/thread.css, viewer/test/app-ui.spec.js, docs/guide/ | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-8 | Sidebar resize, header menu and protocol cases | done |
 | T6 | Match the approved 900px spacing (tricky) | viewer/pages/thread.css, viewer/test/app-thread-header-menu.spec.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-6 | Wide header geometry and mockup inset checks | done |
 | T7 | Defer save redraws through an action click (tricky) | viewer/pages/thread.js, viewer/test/app-chat-stability.spec.js | Standard (Claude Sonnet 5.5) | wc-366fb96a39bc-worker-7 | Verification save and menu behavior browser cases | done |
 
@@ -238,3 +238,9 @@ npm --prefix viewer test -- test/protocol-rules.test.js
 - 2026-12-08 — Choice: T7, thread.js: keep the existing toggle behavior outside the menu.
 - 2026-12-08 — Choice: T7, app-chat-stability.spec.js: exercise Group alongside Verification.
 - 2026-12-08 — T7 accepted (band: self): Archive clicks survive both save paths. The regression fails on the previous candidate. My clean reruns passed 56 chat and 44 header cases across Chromium and Firefox.
+- 2026-12-08 — Choice: T5, thread.css: use a narrow container threshold of 340px inside the header padding.
+- 2026-12-08 — Choice: T5, thread.css: use a 14px title, 56px asides chip and 32px menu toggle in the constrained column.
+- 2026-12-08 — Choice: T5, thread.css: cap the asides list to the constrained column.
+- 2026-12-08 — Choice: T5, app-ui.spec.js: require at least 56px of title space.
+- 2026-12-08 — Choice: T5, docs/guide: remap source lines while retaining user instructions.
+- 2026-12-08 — T5 accepted (band: self): Resized 900px and 1100px layouts retain the title and every control. Composed T5 and T7 tree passed 208 browser tests and 65 protocol tests.
