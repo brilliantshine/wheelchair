@@ -324,3 +324,72 @@ test('slugless coordinator import has no warning or gallery', async ({ page }) =
   await expect(page.locator('.gallery')).toHaveCount(0);
   expect(ctx.machine.calls.filter(c => c.path === '/v1/plan-files')).toHaveLength(0);
 });
+
+async function advanceFromPage(page, file) {
+  ctx.machine.handoffReplies.inspect = { ...ctx.machine.handoffReplies.inspect, relation: 'ahead' };
+  const response = await page.evaluate(async ({ url, file }) => {
+    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(file) });
+    return { status: r.status, body: await r.json() };
+  }, { url: `${ctx.server.url}/api/threads/import?machine=hub&project=%2Ftmp%2Fproject`, file });
+  expect(response.status, JSON.stringify(response.body)).toBe(200);
+  expect(response.body.outcome).toBe('advanced');
+}
+
+async function warningDestination(page) {
+  scriptImport(); await importLegacy(page);
+  await expect(page.locator('#gallery-warning')).toHaveText(recoveryWarning);
+  await ctx.patch('0123456789ab', t => { t.sessions = []; t.checkout_sha = 'c'.repeat(40); });
+}
+
+test('warning clears by poll after local publication', async ({ page }) => {
+  await warningDestination(page);
+  // The gallery operation writes the version, current and cleared warning together.
+  await ctx.patch('0123456789ab', t => { t.gallery.warning = null; });
+  await expect(page.locator('#gallery-warning')).toBeHidden({ timeout: 15000 });
+});
+
+test('warning clears after advance with a published current version', async ({ page }) => {
+  await warningDestination(page);
+  const member = { id: 'published-card', kind: 'artifact', plan: 'title', artifact: 'published', title: 'Published', format: 'mockup', width: 800, height: 600, at: '2026-01-01T00:00:00Z' };
+  const version = { id: 'published-version', label: null, origin: 'publication', created_at: member.at, members: [member.id] };
+  await advanceFromPage(page, { ...legacyExport(), version: 4, gallery: { members: [member], versions: [version], current: version.id } });
+  await expect(page.locator('#gallery-warning')).toBeHidden({ timeout: 15000 });
+});
+
+for (const [name, unchanged] of [['unchanged', true], ['new', false]]) {
+  test(`returning older export selects ${name} agreement in gallery and shortcut`, async ({ page }) => {
+    await warningDestination(page);
+    const id = '0123456789ab'; const before = 'c'.repeat(40);
+    const plan = name => `# Mockups\nAgreed.\n- graphs/${name}.html — ${name} (800 x 600)\n`;
+    const fake = require('./helpers/handoff-plan.js').call({
+      [before]: { 'PLAN.md': plan(unchanged ? 'incoming' : 'previous') },
+      [recoverySha]: { 'PLAN.md': plan('incoming'), 'graphs/incoming.html': '<h1>Incoming</h1>' },
+    });
+    for (const action of ['read', 'check-mockups']) ctx.machine.planReplies[action] = async input => {
+      try { return await fake(null, null, null, input); } catch (error) { return { status: error.status, body: { error: error.message } }; }
+    };
+    const old = { id: 'old-member', kind: 'diagram', plan: 'title', graph: 'old', title: 'Old member', format: 'mockup', width: 800, height: 600, at: '2025-01-01T00:00:00Z' };
+    await ctx.patch(id, t => { t.cards.push(old); t.gallery = { versions: [{ id: 'existing', label: null, origin: 'publication', members: [old.id], created_at: old.at }], current: 'existing', publications: {}, recoveries: {}, warning: null }; });
+    await advanceFromPage(page, legacyExport());
+    const chat = await page.evaluate(async id => (await (await fetch(`/api/threads/${id}/chat`)).json()).thread.gallery, id);
+    const current = chat.versions.find(v => v.id === chat.current);
+    expect(chat.current === 'existing').toBe(unchanged);
+    const title = unchanged ? 'Old member' : 'incoming';
+    expect(current.members).toHaveLength(1);
+    const fs = require('node:fs/promises'); const path = require('node:path');
+    const worktree = path.join(ctx.state, 'return-worktree');
+    const dir = path.join(worktree, 'docs/plans/title/graphs'); await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, 'old.html'), '<h1 id=old-picture>Old picture</h1>');
+    await ctx.patch(id, t => { t.worktree = worktree; });
+    await page.reload();
+    const gallery = page.locator('.gallery');
+    await expect(gallery.locator('.gallery-title')).toHaveText(title);
+    await expect(gallery.locator('.gallery-version')).toHaveText(unchanged ? 'Version 1 · Latest' : 'Agreed mockups · Latest');
+    await page.getByRole('button', { name: '▣ Mockups' }).click();
+    await expect(gallery.locator('.gallery-title')).toHaveText(title);
+    await expect(gallery.locator('.gallery-version')).toHaveText(unchanged ? 'Version 1 · Latest' : 'Agreed mockups · Latest');
+    await page.goto(`${ctx.server.url}/app/picture?thread=${id}&card=${old.id}`);
+    await expect(page.locator('#picture-title')).toHaveText('Old member');
+    await expect(page.frameLocator('#picture iframe').locator('#old-picture')).toHaveText('Old picture');
+  });
+}
