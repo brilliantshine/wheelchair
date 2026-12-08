@@ -873,8 +873,13 @@ Intent review reported no findings.
 | R15 | Align after-Done guidance and final verification | lead/card protocol, guide, composition and verification | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | rendered role, guide references and Spec validation | done |
 | R16 | tricky: Preserve existing approved after-Done handoffs and exact completion evidence | cold slug, Done row, completion evidence and HTTP tests | Standard / GPT / gpt-6.1-terra | wc-bb4dfa1a4674-worker-24 | follow-through, hub, restart, package and protocol fixture gates | done |
 | R17 | Align the role and guide with changed after-Done actions | role, card contract, guide and validation | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | machine-composed role, guide references and targeted checks | done |
+| R18 | tricky: Gate pre-Done chat handoffs and preserve legacy Done-row replay | stub effects, add-to and legacy child identity | Standard / GPT | — | pre-Done refusal or exact action, authorized build, legacy migration and viewer suites | pending |
+| R19 | tricky: Preserve exact current Check presses | check press tracking, consent evidence and stale checks | Standard / GPT | — | merged and open PR, separate follow-up approval and stale check HTTP fixtures | pending |
+| R20 | Align composed role and saved-idea validation | lead/card contracts, guide, restart fixture and integration | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | saved-idea, role, targeted and verification gates | in_progress |
 
 ## Log
+
+- 2026-12-07 — Attempt 8 verified the latest after-Done repairs and reported pre-Done chat effects, replay of an old Done-row child, merged-PR Check press compatibility, the Done-row overlap instruction and the old saved-idea restart assertion. The lead confirmed exact approved behavior for each in REMEDIATION-8.md.
 
 - 2026-12-07 — R16 accepted (band: self). The 436-test worker gate passed independently. The integrated HTTP tests cover older visible Done rows, one child across replacement, legacy replay, unlinked plan completion, cold and cached Deferred and the actions for a missed merge.
 - 2026-12-07 — Choice: R16, exact input: add private optional `done_row: {card, text}` to identify an accepted press. Use the saved card and row as authority, with one use per pair. Legacy code without the field works only for a uniquely identifiable saved press and an exact matching title. Identical row text in the same card uses the same approval.
