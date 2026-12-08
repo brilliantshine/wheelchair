@@ -1,6 +1,6 @@
 ---
 slug: lead-account-succession
-status: implementing
+status: verifying
 created: 2026-12-05
 ---
 
@@ -401,3 +401,4 @@ Show the succession links in order with the current lead on the right and earlie
 - 2026-12-07 T8 dispatched to worker-16 (Light) with a sub-lead-written remap script; dry run on the pre-T7 tree: 261 references checked, 127 to move, 5 flagged.
 - 2026-12-07 — Choice: T8, docs/guide: the nine flagged citations were re-pointed to the line now stating the same fact (`balancer.js:200` usage.rank, `sessions.js:2464` notifyEnded, `agents.js:312` tree filter, `sessions.js:871-912` canDeliver range extended); the `lead.md:201` and `machine/API.md:10` citations stay on the same line because the cited line was edited in place.
 - 2026-12-07 — T8 accepted (band: scout; checked mechanically instead of by a scout read): the sub-lead re-ran the remap dry run on the worker branch (107 checked, moved 0, flagged 0), confirmed the guide diff changes only Source: lines, and opened the re-pointed lines for the flagged citations.
+- 2026-12-07 All tasks done. Integrated checks on 908d52d42: viewer Node 2033/2033, machine 1406 pass (2 skipped), codex 217/217, browser app-views + app-needs 176 passed. CW1 and CW2 re-run on the integrated build and recorded in COMPLETION.md. Sub-lead added router rows to viewer/AGENTS.md and machine/AGENTS.md. Status set to verifying; verification attempt 1 started.
