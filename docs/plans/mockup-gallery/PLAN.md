@@ -167,6 +167,17 @@ Agreed by Collin. The header shortcut is conditional on the presence of a publis
 | Mechanics | Major | Permanently invalid recovered files can strand a handoff after its claim lands. | Upheld, major. A landed claim cannot be cancelled (`viewer/app/handoff-ops.js:201–205`) and retry would check the same commit. | Treat immutable validation failure as a completed import without reconstructed records. Keep transient transport failure retryable. |
 | Mechanics | Minor | The divergent-tip fixture leaves the source of recovered membership untested. | Upheld, minor. Import initially points the branch to the claim (`viewer/app/handoff-ops.js:101–103`) so differing content alone does not distinguish membership. | Use different agreed lists as well as different file content. |
 
+### Round 6 — 2026-12-07
+
+**Lanes:** intent and mechanics, requested from different providers.
+
+**Input:** `f2e62825c`. **State:** reserved.
+
+**Changed since Round 5:** Concrete older agreement formats, invalid committed data versus transient failure, local deduplication, and divergent-tip membership coverage.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
