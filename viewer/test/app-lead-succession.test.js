@@ -38,7 +38,22 @@ async function post(hub, route, body, expected = 202) {
 }
 
 async function fixture(t, { provider = 'claude', capability = 1, alternate = true, fallback = false } = {}) {
+  function prepareIdleStarts(fake) {
+    const register = fake.sessions.set.bind(fake.sessions);
+    t.mock.method(fake.sessions, 'set', (name, pane) => {
+      // Publish idle panes as starting before the fake machine sends the launch reply.
+      if (pane.idle_start && !fake.sessions.has(name)) {
+        pane.status = 'starting';
+        fake.leadInputs.set(name, { receipts: new Map(), status: {
+          protocol: 1, enrolled: false, account: pane.account.id, pane_generation: 1,
+          session_instance: name, turn_id: null, idle_boundary: 'candidate-idle',
+        } });
+      }
+      return register(name, pane);
+    });
+  }
   let machine = await startMachine();
+  prepareIdleStarts(machine);
   t.after(() => machine.stop());
   Object.assign(machine.status, { live_restart: 1, lead_succession: capability, lead_input_protocol: 1, pi: { installed: true, logged_in: true } });
   const cli = provider === 'openrouter' ? 'pi' : 'claude';
@@ -72,14 +87,6 @@ async function fixture(t, { provider = 'claude', capability = 1, alternate = tru
           throw appError(409, 'succession attempt aborted');
         }
         const started = await call(host, route, method, body, timeout);
-        if (body.idle_start) {
-          const pane = machine.sessions.get(body.name);
-          pane.status = 'starting';
-          machine.leadInputs.set(body.name, { receipts: new Map(), status: {
-            protocol: 1, enrolled: false, account: body.account.id, pane_generation: 1,
-            session_instance: body.name, turn_id: null, idle_boundary: 'candidate-idle',
-          } });
-        }
         if (f.loseLaunchReply) throw new Error('socket closed');
         return started;
       }
@@ -195,6 +202,7 @@ async function fixture(t, { provider = 'claude', capability = 1, alternate = tru
     machine = await startMachine();
     Object.assign(machine.status, old.status);
     for (const [name, session] of old.sessions) machine.sessions.set(name, structuredClone(session));
+    prepareIdleStarts(machine);
     machine.leadInputs.set(leadName, { status: admission, receipts });
     await registerMachine();
   };
@@ -982,7 +990,7 @@ test('a second handoff appends a second edge and Agents shows three lead positio
   await f.message('work after first handoff');
   const second = await f.op();
   assert.notEqual(second.attempt_id, first.attempt_id);
-  await until(() => f.machine.sessions.has(second.candidate));
+  await until(() => f.machine.sessions.get(second.candidate)?.restart_attempt === second.attempt_id);
   await finishPromotion(f, second);
   const saved = await f.saved();
   assert.deepEqual(saved.lead_succession.map(edge => [edge.from, edge.to]), [[leadName, first.candidate], [first.candidate, second.candidate]]);
