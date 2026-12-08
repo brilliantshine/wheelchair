@@ -58,7 +58,7 @@ If a key already appeared in chat, rotate it if possible and use private entry f
 replacement. A warning can show the confirmed replacement code once the lead makes a
 private request for it. A warning cannot erase an earlier message or catch every kind of key.
 
-Source: `viewer/pages/credential-guard.js:12`, `viewer/app/threads.js:78`
+Source: `viewer/pages/credential-guard.js:12`, `viewer/app/threads.js:80`
 
 ### Can I archive or hand off a thread with a private request?
 
