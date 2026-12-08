@@ -230,3 +230,4 @@ Agreed by Collin. The header shortcut is conditional on the presence of a publis
 ## Log
 
 Capped review candidate: `d0b886953`. The scope remains one mockup gallery per thread. The current-version rules for a return handoff are settled in that revision. Carry Check Once Built rows 1–3. No unresolved major or mandatory fixes remain.
+Capped review decision card for candidate `d0b886953` is `439aacfb-e61e-44c1-9f8c-6a4d7f9df0f6`.
