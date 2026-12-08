@@ -38,4 +38,4 @@ Source: `protocol/app/lead.md:1385-1387`, `protocol/app/lead.md:1395-1398`, `vie
 
 Once a mockup is published, the **Mockups** button in the thread header appears on desktop and phone. It opens the gallery at the first screen of the current version, even when the gallery is far up the chat. Files still lists each mockup.
 
-Source: `viewer/app/gallery.js:5-7`, `viewer/app/gallery.js:35-36`, `viewer/pages/thread.js:970-973`, `viewer/pages/thread.js:210-239`, `viewer/pages/thread.js:2933-2934`, `viewer/pages/thread.js:2947-2951`, `viewer/pages/thread.js:1332-1336`, `viewer/pages/thread.js:1364-1382`
+Source: `viewer/app/gallery.js:5-7`, `viewer/app/gallery.js:35-36`, `viewer/pages/thread.js:973-976`, `viewer/pages/thread.js:210-239`, `viewer/pages/thread.js:2933-2934`, `viewer/pages/thread.js:2947-2951`, `viewer/pages/thread.js:1332-1336`, `viewer/pages/thread.js:1364-1382`
