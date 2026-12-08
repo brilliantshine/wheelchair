@@ -138,7 +138,7 @@ const fields = {
   },
   question: {
     decision,
-    review_stub: (v) => v === undefined || (object(v) && Object.keys(v).length === 3 && ['split', 'replacement'].includes(v.type) && text(v.option) && object(v.stub) && Object.keys(v.stub).every(k => ['title', 'summary', 'depends_on_parent', 'commits', 'group'].includes(k)) && text(v.stub.title) && text(v.stub.summary) && typeof v.stub.depends_on_parent === 'boolean' && (v.stub.commits === undefined || array(v.stub.commits, text)) && (v.stub.group === undefined || (text(v.stub.group) && v.stub.group.trim().length <= 60 && !['none', 'ungrouped'].includes(v.stub.group.trim().toLowerCase())))),
+    review_stub: (v) => v === undefined || (object(v) && Object.keys(v).length === 3 && ['split', 'replacement', 'proposal'].includes(v.type) && text(v.option) && object(v.stub) && Object.keys(v.stub).every(k => ['title', 'summary', 'depends_on_parent', 'commits', 'group'].includes(k)) && text(v.stub.title) && text(v.stub.summary) && typeof v.stub.depends_on_parent === 'boolean' && (v.stub.commits === undefined || array(v.stub.commits, text)) && (v.stub.group === undefined || (text(v.stub.group) && v.stub.group.trim().length <= 60 && !['none', 'ungrouped'].includes(v.stub.group.trim().toLowerCase())))),
     roadmap_rev: (v) => v === undefined || (Number.isInteger(v) && v >= 0),
     fits: text,
     about_thread: (value) => value === undefined || (typeof value === 'string' && /^[0-9a-f]{12}$/.test(value)),
@@ -271,6 +271,16 @@ const approvalMachineFields = {
   warnings: (value) => value === undefined || (array(value, text, 1) && value.length <= 10),
 };
 
+// The visible consequence is also the durable evidence for older cards without metadata.
+// Keep the field labels unambiguous, including empty optional fields.
+function reviewStubDetails(stub) {
+  return `Title: ${JSON.stringify(stub.title)}\nSummary: ${JSON.stringify(stub.summary)}\nDepends on parent: ${stub.depends_on_parent ? 'yes' : 'no'}\nCommits: ${JSON.stringify(stub.commits ?? null)}\nGroup: ${JSON.stringify(stub.group ?? null)}`;
+}
+function reviewOptionMatches(type, option, stub) {
+  const labels = { split: 'Split it off', replacement: 'Open a replacement thread', proposal: 'Open a follow-up' };
+  return option?.label === labels[type] && option.consequence.includes(reviewStubDetails(stub));
+}
+
 // `options.machine` is true only where the hub accepts a card the machine service posted.
 function validate(kind, card, role, options = {}) {
   if (!fields[kind]) return { ok: false, reason: `unknown card kind: ${kind}` };
@@ -297,7 +307,7 @@ function validate(kind, card, role, options = {}) {
   }
   if (kind === 'done' && card.verified === true && card.verification !== undefined) return { ok: false, reason: 'verified cannot be combined with verification' };
   if (['artifact', 'diagram'].includes(kind) && (card.format === 'mockup' ? !dimension(card.width) || !dimension(card.height) : card.width !== undefined || card.height !== undefined)) return { ok: false, reason: 'width and height are required only for mockup diagrams' };
-  if (kind === 'question' && card.review_stub && (card.consent || card.decision || !card.options.some(o => o.id === card.review_stub.option && o.consequence.includes(card.review_stub.stub.title) && o.consequence.includes(card.review_stub.stub.summary)))) return { ok: false, reason: 'review_stub needs its own offered option' };
+  if (kind === 'question' && card.review_stub && (card.consent || card.decision || new Set(card.options.map(o => o.id)).size !== card.options.length || new Set(card.options.map(o => o.label)).size !== card.options.length || !card.options.some(o => o.id === card.review_stub.option && reviewOptionMatches(card.review_stub.type, o, card.review_stub.stub)))) return { ok: false, reason: 'review_stub needs a supported affirmative option showing the exact child details' };
   if (kind === 'stub' && card.review_approval && (card.adds_to !== undefined || card.decision || card.done_row || card.build_handoff || card.duplicate !== undefined)) return { ok: false, reason: 'review_approval requires its own child' };
   if (kind === 'stub' && card.group !== undefined && card.adds_to !== undefined) return { ok: false, reason: 'group cannot be used with adds_to' };
   if (kind === 'stub' && card.duplicate !== undefined && card.adds_to === undefined) return { ok: false, reason: 'duplicate requires adds_to' };
@@ -534,4 +544,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { blockingNeeds, fields, legacyKinds, resolvable, retractable, roles, shown, truncateTitle, validate };
+module.exports = { blockingNeeds, fields, legacyKinds, resolvable, retractable, roles, shown, truncateTitle, validate, reviewStubDetails, reviewOptionMatches };

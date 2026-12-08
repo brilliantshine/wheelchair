@@ -8,7 +8,7 @@ const { execFile } = require('node:child_process');
 const execFileAsync = require('node:util').promisify(execFile);
 const { appError } = require('./state.js');
 const { special } = require('./assistant.js');
-const { resolvable, retractable, truncateTitle, validate } = require('./card.js');
+const { resolvable, retractable, truncateTitle, validate, reviewOptionMatches } = require('./card.js');
 const { DESIGNER_FEEDBACK_MARKER, resolveLeadRecipient, isEligibleDesignerFeedback } = require('./lead-recipient.js');
 
 const REPLAY = Symbol('replay');
@@ -493,14 +493,29 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
       checked.peerTitle = peers.threadName(target);
     }
 
+    if (checked.card.kind === 'question' && checked.card.review_stub && thread.sessions.findLast(item => item.live && item.role === 'lead') !== session) {
+      throw appError(409, 'the current lead must offer the review choice');
+    }
     let reviewApproval = null;
     if (checked.card.kind === 'stub' && checked.card.review_approval) {
       const question = thread.cards.find(item => item.id === checked.card.review_approval && item.kind === 'question');
       const approval = question?.review_stub;
       const press = question?._review_press;
       const fields = ['title', 'summary', 'depends_on_parent', 'commits', 'group'];
-      if (thread.sessions.findLast(item => item.live && item.role === 'lead') !== session || !approval || !press?.notification || press.option !== approval.option || question.answered_action !== 'picked' || question.options.find(item => item.id === press.option)?.label !== question.answered_value || question._review_child || fields.some(key => JSON.stringify(checked.card[key]) !== JSON.stringify(approval.stub[key]))) {
-        throw appError(422, 'that review approval has no unused matching press and stub');
+      const author = thread.sessions.find(item => item.name === question?.session);
+      const option = question?.options?.find(item => item.label === question.answered_value);
+      const matches = fields.every(key => JSON.stringify(checked.card[key]) === JSON.stringify(approval?.stub?.[key]));
+      // An old question has no private press record. Its saved answer and visible option
+      // can establish the same exact scope, but only when every child detail is explicit.
+      const legacy = !approval && question?.answered_action === 'picked' &&
+        question.options.filter(item => item.label === question.answered_value).length === 1 &&
+        ['split', 'replacement'].some(type => reviewOptionMatches(type, option, checked.card));
+      const priorChild = question && thread.cards.some(item => item.kind === 'stub' && item.thread_id &&
+        Date.parse(item.at) >= Date.parse(question.at) && fields.every(key => JSON.stringify(item[key]) === JSON.stringify(checked.card[key])));
+      if (thread.sessions.findLast(item => item.live && item.role === 'lead') !== session || author?.role !== 'lead' || question?._review_child || priorChild || !(legacy || (approval && matches && reviewOptionMatches(approval.type, option, approval.stub) && press?.notification && press.option === approval.option && question.answered_action === 'picked' && option?.id === press.option))) {
+        throw appError(422, question?.answered_action === 'picked' && (!approval || !reviewOptionMatches(approval.type, option, approval.stub))
+          ? 'The saved choice does not establish an unused exact follow-up. Preserve the pending work and clarify its title, summary, dependency, commits and group before proceeding.'
+          : 'that review approval has no unused matching press and stub');
       }
       reviewApproval = question;
       delete checked.card.review_approval;
@@ -515,6 +530,10 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
     }
     if (checked.card.kind === 'stub' && !linkWorkflow && !handoff && !reviewApproval && require('./follow-through.js').eligible(thread, session)) {
       const stub = checked.card;
+      if (!stub.done_row && thread.cards.some(item => item.kind === 'question' && item.review_stub &&
+        ['title', 'summary', 'depends_on_parent', 'commits', 'group'].every(key => JSON.stringify(item.review_stub.stub[key]) === JSON.stringify(stub[key])))) {
+        throw appError(422, 'this follow-up needs its linked review approval');
+      }
       const row = stub.done_row;
       let press = null;
       // Legacy queued requests contain no binding. Infer only an unambiguous saved press
