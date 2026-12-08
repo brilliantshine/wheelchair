@@ -798,7 +798,8 @@ After the sub-lead's `result` and once it is stopped:
 In two-part mode, if Deferred has rows, post a `stub` immediately after `done`, titled
 "Make <feature> solid", with `depends_on_parent: true`. Its summary starts exactly
 `Two-part follow-up for plan <slug>.` and then names what was built, the PR,
-`docs/plans/<slug>/PLAN.md` on `wc/<thread-id>`, every row and its notes, and instructs
+`docs/plans/<slug>/PLAN.md` on `wc/<thread-id>`, the exact text of every Deferred row
+and its notes, and instructs
 its lead to plan from step 1 and suggest a mode (a small fix takes the usual verified
 small-fix path). With no rows, post no stub and say nothing was deferred in the done
 card’s `note`. In proof-of-concept mode, list every Deferred item in `left_as_is`; post

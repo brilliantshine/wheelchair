@@ -689,10 +689,12 @@ test('R14 completed thread requires the exact follow-up decision before mutation
       let state = structuredClone(await f.read());
       state.slug = 'total';
       state.cards.push({ id: 'prior-done', kind: 'done', title: 'Done', pr_url: PR, head: OLD, created_at: '2026-01-01T00:00:00Z' });
-      state.cards.push({ id: 'old-stub', kind: 'stub', title: 'Old', summary: 'Old', created_at: '2026-12-31T00:00:00Z' });
       await f.hub.save(state);
       await f.say('Please fix the total.');
       const request = await f.deliver(lead, 'Please fix the total.');
+      state = structuredClone(await f.read());
+      state.cards.push({ id: 'unlinked-stub', kind: 'stub', title: 'Unlinked', summary: 'Unlinked', created_at: new Date().toISOString() });
+      await f.hub.save(state);
       const post = value => f.post(lead, value);
       const base = { kind: 'stub', title: 'Follow-up', summary: 'Fix total', depends_on_parent: true };
       assert.equal((await post({ kind: 'disposition', ...request, outcome: 'working', action: 'follow-up' })).status, 422);
@@ -700,12 +702,17 @@ test('R14 completed thread requires the exact follow-up decision before mutation
       assert.equal(check.status, 202);
       const target = await f.hub.createStub(await f.read(), { title: 'Existing', summary: 'Original', depends_on_parent: false });
       const before = (await f.read()).cards.length;
+      const children = () => f.hub.state.allThreads().then(threads => threads.filter(thread => thread.parent === f.id).length);
+      const childCount = await children();
       assert.equal((await post(base)).status, 422);
-      assert.equal((await post({ ...base, adds_to: target.id })).status, 422);
+      const addition = await post({ ...base, depends_on_parent: false, adds_to: target.id });
+      assert.equal(addition.status, 422);
+      assert.match(addition.body.detail, /linked affirmative decision/);
       assert.equal((await post({ ...base, title: 'Make total solid', summary: 'Two-part follow-up for plan total. docs/plans/total/PLAN.md wc/' + f.id })).status, 422);
       assert.equal((await f.read()).cards.length, before);
+      assert.equal(await children(), childCount);
       assert.equal((await f.hub.thread(target.id)).context, 'Original');
-      assert.equal((await post({ kind: 'disposition', ...request, outcome: 'done', card: 'old-stub' })).status, 422);
+      assert.equal((await post({ kind: 'disposition', ...request, outcome: 'done', card: 'unlinked-stub' })).status, 422);
       const options = [{ id: 'open', label: 'Open a follow-up', consequence: 'Creates a thread' }, { id: 'leave', label: 'Leave it', consequence: 'No change' }];
       const offer = await post(question(request.id, { proof: request.proof }, { open: 'follow-up', leave: 'none' }, options));
       assert.equal(offer.status, 202);
@@ -717,6 +724,7 @@ test('R14 completed thread requires the exact follow-up decision before mutation
       assert.equal(child.status, 202);
       assert.ok(child.body.thread_id);
       assert.equal((await post(linked)).status, 409);
+      assert.equal(await children(), childCount + 1);
       assert.equal((await post({ kind: 'disposition', ...yes, outcome: 'done', card: child.body.id })).status, 202);
       assert.equal(followThrough.find(await f.read(), yes.id).outcome, 'done');
     });
@@ -731,11 +739,13 @@ test('R14 locked two-part Deferred owns one child for each Done', () => run([], 
   const value = { kind: 'stub', title: 'Make total solid', summary: 'Two-part follow-up for plan total. docs/plans/total/PLAN.md wc/one Harden total', depends_on_parent: true };
   const child = await f.post(value);
   assert.ok(child.thread_id);
+  // Older completed threads may have a canonical stub summary without the plan details.
+  thread = structuredClone(await f.read());
+  thread.cards.find(c => c.id === child.id).summary = 'Two-part follow-up for plan total. Legacy handoff';
+  await f.hub.save(thread);
   await assert.rejects(f.post(value), /linked affirmative decision/);
-  thread = await f.read();
-  assert.equal(thread.cards.filter(c => c.deferred_completion === 'done-1').length, 1);
+  assert.equal((await f.read()).cards.filter(c => c.kind === 'stub').length, 1);
 }));
-
 
 test('R14 imported completion is gated and system stub creation retains its own path', () => run([], async f => {
   const thread = structuredClone(await f.read());

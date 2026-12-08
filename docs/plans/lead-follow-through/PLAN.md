@@ -869,10 +869,15 @@ Intent review reported no findings.
 | R12 | tricky: Require exact card confirmation before an ordinary workflow action | ordinary lead authority gates, trusted instructions and C2 fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-22 | workflow, hub, transport, restart and consent suites | done |
 | R13 | Update release scope, card contract and guide for Confirm chat changes | IDEA, PLAN, protocol and guide, integrated verification | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | rendered role, guide references, Spec and full verification | done |
 
-| R14 | tricky: Apply exact-card approval to ordinary after-Done follow-ups | stub persistence and completion evidence, dedicated fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-23 | HTTP after-Done refusal and approved paths, Deferred/package compatibility | in_progress |
+| R14 | tricky: Apply exact-card approval to ordinary after-Done follow-ups | stub persistence and completion evidence, dedicated fixtures | Standard / gpt / gpt-6.1-terra | wc-bb4dfa1a4674-worker-23 | HTTP after-Done refusal and approved paths, Deferred/package compatibility | done |
 | R15 | Align after-Done guidance and final verification | lead/card protocol, guide, composition and verification | Sub-lead / GPT / gpt-6.2-sol | wc-bb4dfa1a4674-sub-lead | rendered role, guide references, Spec and full verification | in_progress |
 
 ## Log
+
+- 2026-12-07 — R14 accepted (band: self). Re-ran the 431-test worker gate. The HTTP fixture exercises the prior merged-PR thread, refuses an unapproved stub or addition and accepts exactly one linked child.
+- 2026-12-07 — Choice: R14, Deferred authority: use the most recent locked nonempty two-part list before the current Done and bind the handoff to the canonical plan, branch and row text. The integration recognizes existing canonical children from older completions and uses the release's ordinary-lead eligibility rule.
+- 2026-12-07 — Choice: R14, completion evidence: exclude unlinked stub, Done and offer cards and cards claimed by another workflow. Preserve genuine read-only check cards and ordinary approvals.
+- 2026-12-07 — Choice: R14, validation: isolate GitHub as a merged PR with a local fixture. Exercise child creation, a valid adds-to input and its content, decision evidence, imported Done, legacy canonical stubs and the direct system path. Run the existing package suite for package-owned creation.
 
 - 2026-12-07 — The lead authorized finishing the ordinary after-Done follow-up path under F46. Attempt 6 demonstrated that the tracked workflow gate held but an unlinked stub could still create a child and serve as completion evidence.
 
