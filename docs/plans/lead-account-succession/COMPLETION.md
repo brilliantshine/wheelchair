@@ -9,7 +9,7 @@ verified-by: []
 
 Written for a hostile reviewer: every claim checkable, no claim without evidence.
 
-Comparison commit (merge-base with origin/main): `cee63a8aa6dd8a54e6ae0f47c17f3859c10ece22`. Integrated checks below ran on `908d52d42`; later commits on the branch change only `docs/plans/`.
+Comparison commit (merge-base with origin/main): `cee63a8aa6dd8a54e6ae0f47c17f3859c10ece22`. Integrated checks below ran on `908d52d42`; later commits on the branch change only `docs/plans/` and the `viewer/AGENTS.md` and `machine/AGENTS.md` router rows.
 
 ## Spec coverage
 
