@@ -493,6 +493,18 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
       checked.peerTitle = peers.threadName(target);
     }
 
+    let reviewApproval = null;
+    if (checked.card.kind === 'stub' && checked.card.review_approval) {
+      const question = thread.cards.find(item => item.id === checked.card.review_approval && item.kind === 'question');
+      const approval = question?.review_stub;
+      const press = question?._review_press;
+      const fields = ['title', 'summary', 'depends_on_parent', 'commits', 'group'];
+      if (thread.sessions.findLast(item => item.live && item.role === 'lead') !== session || !approval || !press?.notification || press.option !== approval.option || question.answered_action !== 'picked' || question.options.find(item => item.id === press.option)?.label !== question.answered_value || question._review_child || fields.some(key => JSON.stringify(checked.card[key]) !== JSON.stringify(approval.stub[key]))) {
+        throw appError(422, 'that review approval has no unused matching press and stub');
+      }
+      reviewApproval = question;
+      delete checked.card.review_approval;
+    }
     let handoff = null;
     if (checked.card.kind === 'stub' && checked.card.build_handoff) {
       if (!require('./follow-through.js').eligible(thread, session) || !await buildHandoff(hub, thread, session, checked.card)) {
@@ -501,7 +513,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
       handoff = checked.card.build_handoff;
       delete checked.card.build_handoff;
     }
-    if (checked.card.kind === 'stub' && !linkWorkflow && !handoff && require('./follow-through.js').eligible(thread, session)) {
+    if (checked.card.kind === 'stub' && !linkWorkflow && !handoff && !reviewApproval && require('./follow-through.js').eligible(thread, session)) {
       const stub = checked.card;
       const row = stub.done_row;
       let press = null;
@@ -641,6 +653,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
     if (card.kind === 'stub' && !card.adds_to) {
       const child = await hub.createStub(thread, card);
       card.thread_id = child.id;
+      if (reviewApproval) reviewApproval._review_child = card.id;
       if (handoff) (thread._build_handoffs ||= []).push({ ...handoff, card: card.id });
     }
     if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);

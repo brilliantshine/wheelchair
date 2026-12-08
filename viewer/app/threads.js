@@ -1076,7 +1076,11 @@ async function press(hub, id, cardId, input, by) {
   // An answered offer leaves the pin; it stays in the conversation.
   if (card.kind === 'offer' && thread.pinned.offer?.id === card.id) delete thread.pinned.offer;
   const notice = `${prefix}[card ${card.id}] ${suffixes[input.action]}`;
-  if (saveConsent) await hub.enqueue(thread, lead.name, notice, 'card', false, { followThrough: { card_id: card.id, choice: input.value }, onEnqueued: saveConsent });
+  if (card.review_stub && input.action === 'picked') {
+    const option = card.options.find(item => item.label === input.value);
+    if (!option) throw appError(400, 'that is not one of the card options');
+    await hub.enqueue(thread, lead.name, notice, 'card', false, { followThrough: { card_id: card.id, choice: input.value }, onEnqueued: (message) => { card._review_press = { option: option.id, notification: message.id }; } });
+  } else if (saveConsent) await hub.enqueue(thread, lead.name, notice, 'card', false, { followThrough: { card_id: card.id, choice: input.value }, onEnqueued: saveConsent });
   else await hub.enqueue(thread, lead.name, notice, 'card');
   if (card.kind === 'question' && card.roadmap_rev !== undefined && thread.package) await require('./packages.js').recompute(hub, thread);
   return { queued: true, text: suffixes[input.action] };
