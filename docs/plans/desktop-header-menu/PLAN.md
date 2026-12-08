@@ -1,6 +1,6 @@
 ---
 slug: desktop-header-menu
-status: verifying
+status: done
 created: 2026-12-08
 ---
 
