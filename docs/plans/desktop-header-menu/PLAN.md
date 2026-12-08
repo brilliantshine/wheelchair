@@ -1,6 +1,6 @@
 ---
 slug: desktop-header-menu
-status: planning
+status: ready-for-review
 created: 2026-12-08
 ---
 
@@ -10,7 +10,7 @@ created: 2026-12-08
 
 ## Open Questions
 
-### Q3: Agree the mockups
+(none)
 
 ## Watch List
 
@@ -25,17 +25,106 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 |---|----------|-----------|--------|
 | 1 | Plan mode is thorough. | Collin picked it on the mode card. | user |
 | 2 | This reverses thread-header-menu's "desktop unchanged" decision (its Decision 4 / Spec §1) for wide screens; the phone header keeps its current behaviour. | The point of this thread; IDEA.md Not doing excludes phone changes. | defaulted |
+| 3 | `docs/guide/threads.md` (and `asides-diagrams-mockups.md` where it cites the header) is updated with the code. | `CONTRIBUTING.md:43` requires user docs to change with behaviour. | defaulted |
 | 4 | On wide screens only Mockups stays in the bar; Group, the pull request link, Open in terminal, Verification, Agents, Export and Archive all move into a ⋯ menu. | Collin picked "Only Mockups" (Q1, card 1197629c) after seeing the mockups. | user |
 | 5 | On wide screens the title and the info line each stay on one line: a long title ends in … with the full title on hover; the info line scrolls sideways, as on phones. Status badge and lead chip sit on the second line before the info (as in the mockups). | Collin picked "One line, cut with …" (Q2, card 3526a21f). | user |
-| 3 | `docs/guide/threads.md` (and `asides-diagrams-mockups.md` where it cites the header) is updated with the code. | `CONTRIBUTING.md:43` requires user docs to change with behaviour. | defaulted |
+| 6 | The mockups are agreed: `mockup-c-1280-closed-v2`, `mockup-c-1280-menu-open`, `mockup-c-1280-archive-confirm`, `mockup-c-900-closed`, `mockup-c-900-menu-open` (gallery version gv-b1c4f01b). Earlier option A/B/C files in `artifacts/` are history, not targets. | Collin pressed "Agree them" (card b6865241). | user |
+| 7 | Wide reuses the phone menu's state and mechanics (`menuOpen`, `archiveAsk`, `exportAsk`, Escape, outside click, focus and scroll survival, amber dot, reopen after a failed save) by removing the width gates, rather than building a second menu. | One menu, one set of behaviours to test; MAP.md item 3 shows only the gates stop it working on wide. | defaulted |
+| 8 | On wide, the Group picker goes inside ⋯ (top of the menu) and gets the same reopen-after-failed-save and redraw deferral as Verification; on phones Group keeps its own row. | Collin's pick puts every action but Mockups in ⋯; the phone is out of scope (IDEA.md Not doing). | defaulted |
+| 9 | On wide, `stub`/`archived` badges move to the second line beside the status badge; the asides chip stays in the bar as today (appended after the controls). | Badges are state, not actions; the asides chip is its own dropdown and not in Collin's list. | defaulted |
+| 10 | Verification options drop the `Verification: ` prefix on every width, because the menu shows its own Verification label. | Avoids repeating the label inside the menu (MAP.md). | defaulted |
+| 11 | ⋯ on wide is at least 32px tall (mouse sizing, as in the mockups); phones keep 44px touch targets. | Matches the agreed mockups. | defaulted |
 
 ## Spec
 
-### Wide-screen bar contents (>=900px)
+### Mockups
 
-- In view: title, status badge, lead chip, info line, Mockups (when the thread has mockups), ⋯.
-- In ⋯: Group, Pull request #N, Open in terminal, Verification, Agents, Export, Archive.
-- Title one line with … (full title on hover); second line: status badge, lead chip, then the info line, one line that scrolls sideways.
+- `docs/plans/desktop-header-menu/artifacts/mockup-c-1280-closed-v2.html` — wide header, menu closed, Mockups and amber-dot ⋯ in the bar, 1280×800
+- `docs/plans/desktop-header-menu/artifacts/mockup-c-1280-menu-open.html` — wide header with ⋯ open (Group, Pull request, Open in terminal, Verification, Agents, Export, Archive), 1280×800
+- `docs/plans/desktop-header-menu/artifacts/mockup-c-1280-archive-confirm.html` — ⋯ open with the Archive confirmation, 1280×800
+- `docs/plans/desktop-header-menu/artifacts/mockup-c-900-closed.html` — narrowest wide window, menu closed, 900×800
+- `docs/plans/desktop-header-menu/artifacts/mockup-c-900-menu-open.html` — narrowest wide window, ⋯ open, 900×800
+
+Code areas: `viewer/pages/thread.js` (`renderHead`, `menuToggle`, `setMenuOpen`, `setVerification`, `setGroup`, `doArchive`, outside-click handler, `wideScreen` change handler), `viewer/pages/thread.css`, docs under `docs/guide/`, tests under `viewer/test/`. Reference: `docs/maps/thread-header-actions.md`.
+
+### 1. Scope
+
+- Applies when `wideScreen` (`(min-width: 900px)`) matches. Phones (`max-width: 899px`) keep today's header, menu, Group row and Files sheet unchanged, except the Verification prefix change in §4.
+- Every action reachable from the header today stays reachable, with the same server calls, confirmations, disabled states and reasons. No new actions.
+- Assistant and project-lead threads (`special(t)`) are unchanged: no ⋯, no actions, same title and meta.
+- The Files sidebar, the thread list column, and their resize/hide tabs are unchanged.
+
+### 2. Wide bar layout (closed)
+
+Match `mockup-c-1280-closed-v2` and `mockup-c-900-closed`.
+
+- One row: title block on the left (grows, `min-width: 0`), then on the right, not shrinking: Mockups (only when `data.gallery`), ⋯, then the asides chip when `aside.js` adds one. Back stays hidden on wide as today.
+- Title block line 1: the `h1` alone, one line, `overflow: hidden; text-overflow: ellipsis; white-space: nowrap`, with `title` set to the full title so hovering shows it.
+- Title block line 2, one line: status badge, lead chip, `Package` / `Part of …` chips, `stub` / `archived` badge, then the meta text. The line does not wrap; it scrolls sideways with a hidden scrollbar like the phone meta line. Chips do not shrink below their text; the meta text takes the rest.
+- Multi-repo chips (`.mr-chips`) stay below line 2 as today (an accepted extra row for multi-repo threads only).
+- Size: with default sidebars, a live lead, a 60-character title, Group set, a PR link and Mockups present, no asides and not multi-repo, the closed `#head` is at most 80px tall at window widths 900, 1100, 1280 and 1920, and has no horizontal overflow (`scrollWidth <= clientWidth`).
+- `--head-h` keeps being measured by the existing ResizeObserver; pins and scroll offsets follow it as today.
+
+### 3. ⋯ on wide
+
+Match `mockup-c-1280-menu-open`, `mockup-c-1280-archive-confirm` and `mockup-c-900-menu-open`.
+
+- ⋯ (`#head-menu-toggle`) shows on wide whenever the menu has at least one control, as on phones. It keeps its accessible name, `aria-controls="head-menu"`, `aria-expanded`, and the amber dot plus "Thread actions · Verification: Quick/Skip" label when the effective level is Quick or Skip. On wide it is at least 32px tall (mouse sizing, matching the mockups); phones keep 44px.
+- Menu (`#head-menu`), in order: Group picker (when shown today: not archived, project has groups) with its label and any `group-error`; `Pull request #N` link (single-repo with `pr_url`); Open in terminal; Verification (label, select, helper line, any `verify-error`); Agents; Export (with its disabled reason line); Archive (or its confirmation). Separators as on phone.
+- It floats below ⋯, right-aligned to the header's right edge, above the chat, with the phone menu's look (panel, border, shadow, full-width rows). Width 300px, never wider than the header column minus 24px; height capped like the phone menu with its own scrolling. Opening or closing it never changes `#head`'s height or moves the chat.
+- Links (PR, Open in terminal, Agents) open as today; clicking terminal or Agents closes the menu after the click, as on phones. The PR link also closes it.
+- Behaviour shared with phones, now on every width: Escape closes and returns focus to ⋯; a click outside `#head-menu` and ⋯ closes it; closing clears pending Export/Archive confirmations; Export and Archive confirmations, and Verification and Group changes, keep it open; focus and menu scroll survive redraws; a failed Verification save reopens it and shows the error inside; the picker-focused and pointer-down redraw deferral applies.
+- Group on wide: changing it keeps the menu open; a failed save reopens the menu with the `Group not changed: …` error inside, focus returns to the picker if it had focus. Phones keep Group in its own row (no change).
+- Archive confirm: Confirm archive / Cancel inside the menu as on phones; a failed archive closes the menu and shows the page error, as phones do today (`thread.js:1436` gate removed). Export failure likewise uses the phone path.
+- Verification save on wide parks focus on `#head-menu` while saving (the phone's menu-open path), then returns to the select.
+- Crossing 900px either way closes the menu (existing handler) and redraws; nothing stays open in the wrong form.
+
+### 4. Verification label
+
+- The select's options read `Full (default)`, `Full`, `Quick`, `Skip` (no `Verification: ` prefix) on every width, since the menu shows its own `Verification` label. The `.menu-only` label, helper line and export reason show on wide inside the menu (the `display: none` at ≥900px rule no longer applies to them inside `#head-menu`).
+
+### 5. Archived, stub, multi-repo, package threads
+
+- Archived: ⋯ holds PR link, Verification (locked), Agents and disabled Export with its reason; `archived` badge on line 2.
+- Unopened stub: `stub` badge on line 2; no terminal link; Archive confirmation omits the warning line as today.
+- Multi-repo: no PR link; Export disabled with its reason; repo chips below line 2.
+- Package parent / member: chips on line 2 as described in §2.
+
+### 6. Docs
+
+- `docs/guide/threads.md:80`: say ⋯ holds Group, Pull request, Open in terminal, Verification, Agents, Export and Archive on desktop as well; on phones Group keeps its own row and Files opens a sheet; Mockups stays in view on both. Update its `Source:` lines.
+- `docs/guide/asides-diagrams-mockups.md` ("How do I get back to the mockups?"): keep the claim that Mockups shows in the header on desktop and phone; fix any `thread.js` line references this change moves.
+- `docs/guide/README.md` only if an entry's wording becomes false.
+
+### 7. Tests and validation
+
+Update tests that assumed wide controls are inline (MAP.md "Tests": `app-thread-header-menu`, `app-ui`, `app-verification-options`, `app-threads`, `app-assistant`, `app-handoff`, and any other spec the targeted run shows failing because it clicks a header action directly on wide) to open ⋯ first. Add wide-screen cases to `viewer/test/app-thread-header-menu.spec.js` (it runs in Chromium and Firefox) covering:
+
+1. Closed-header height ≤ 80px and no horizontal overflow at 900, 1100, 1280, 1920 under the §2 setup; Mockups and ⋯ visible; Group, PR, terminal, Verification, Agents, Export, Archive not visible until ⋯ is opened.
+2. Long title is cut with an ellipsis and its `title` attribute holds the full text.
+3. ⋯ opens the menu with the §3 order; opening does not change `#head` height.
+4. Escape closes and focuses ⋯; outside click closes; terminal and Agents clicks close it.
+5. Amber dot and label on ⋯ for Quick/Skip; none for Full.
+6. Verification change keeps the menu open; a failed save (route returning 500) reopens it with the error.
+7. Group change keeps it open; a failed save reopens it with the error.
+8. Archive → Confirm archive / Cancel inside the menu; Cancel keeps the menu open with Archive restored.
+9. Export confirmation inside the menu.
+10. Resizing from 1280 to 800 and back with the menu open closes it each time.
+11. Special (assistant) thread at 1280: no ⋯.
+12. Phone header at 390 unchanged: existing phone cases still pass.
+
+Validation commands:
+
+```bash
+npm --prefix viewer run test:browser -- app-thread-header-menu.spec.js app-ui.spec.js app-mockups.spec.js app-verification-options.spec.js app-threads.spec.js app-handoff.spec.js app-assistant.spec.js app-project-lead.spec.js app-multi-repo.spec.js app-packages.spec.js app-files.spec.js app-private-secret-card.spec.js
+npm --prefix viewer test -- test/protocol-rules.test.js
+```
+
+### Non-goals
+
+- Phone header changes beyond the §4 option text.
+- Reordering or restyling the Files sidebar, thread list or top navigation.
+- Remembering whether the menu was open across page loads.
 
 ## Accepted Risks
 
@@ -48,6 +137,17 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 |---|---------------|-------|
 
 ## Review Rounds
+
+### Round 1 — 2026-12-08
+
+**Lanes:** pending.
+
+**Input:** Spec as committed in the round-1 reservation commit. **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Implementation Tasks
 
