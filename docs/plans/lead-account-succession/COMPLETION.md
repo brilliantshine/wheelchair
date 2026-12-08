@@ -415,3 +415,9 @@ suite secret-helper exit 0 seconds 33
 - `app-accounts.spec.js` "lead waiting line" tests at :747, :755, :762 and :770 (Chromium; :747 also on Firefox). They depend on the clock: when "now + 3 hours" crosses local midnight, the page prints a weekday ("about Tue 02:52 AM"), which the test's `/about \d/` pattern rejects. With `TZ=Pacific/Honolulu` (22:13 local), all four fail identically at `cee63a8aa` and at this branch ("Waiting for GPT to refill, about Tue 01:13 AM").
 - `app-project-board.spec.js:398` "keyboard visibility save restores focus only when focus is lost" (Firefox) is flaky: `toBeDisabled` received "enabled" at :403. At `cee63a8aa` it failed 2 of 40 runs (`--repeat-each=40 --workers=8`) with the same error. This branch does not change that spec or the board code.
 
+
+## PR #348 integration verification
+
+The merge from `main` combines automatic succession with lead follow-through, incremental chat, and internal-agent stacking. The first integration verifier found that stacks disappeared in succession views because the parent index used a different copy of the tree. The fix indexes the rendered nodes and keeps each stack with its original parent.
+
+Independent verification passed on `ffbb86be8`, including CW1, CW2, and the new stacking regression in Chromium and Firefox at both phone and desktop widths. The full run on the same commit passed all nine suites, with zero failures. Browser tests recorded 2,840 passes and 49 skips. Viewer Node tests recorded 2,252 passes. Machine tests recorded 1,414 passes and two skips.
