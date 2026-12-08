@@ -368,14 +368,15 @@ test('spot draft survives screen and version switches and sends its original poi
   const g = page.locator('.gallery');
   await g.getByRole('button', { name: 'Comment on a spot' }).click();
   const layer = g.locator('.spot-layer'); await layer.evaluate(n => n.scrollIntoView({ block: 'center' }));
-  const box = await layer.boundingBox(); await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  // Click high on the short screen: the floating comment box covers its middle, as in app-spot-comment.spec.js.
+  const box = await layer.boundingBox(); await page.mouse.click(box.x + box.width / 2, box.y + 52);
   await g.locator('.spot-text').fill('Keep this draft');
   await g.locator('.gallery-next').click(); await g.locator('summary').click();
   await g.getByRole('button', { name: 'Version 1', exact: true }).click();
   await g.getByRole('button', { name: /Version 2 · Latest/ }).click();
   await expect(g.locator('.spot-pin')).toBeVisible(); await expect(g.locator('.spot-text')).toHaveValue('Keep this draft');
   await g.locator('.spot-box').getByRole('button', { name: 'Send' }).click();
-  await expect(page.locator('#chat .human').last()).toContainText('Comment on mockup "Screen 1" (docs/plans/dark/graphs/screen1.html, 390x260) at x=195, y=130: Keep this draft');
+  await expect(page.locator('#chat .human').last()).toContainText(/Comment on mockup "Screen 1" \(docs\/plans\/dark\/graphs\/screen1\.html, 390x260\) at x=195, y=5[12]: Keep this draft/); // Firefox delivers subpixel clientY
 });
 
 test('gallery member opens full size with download and archived comments hidden', async ({ page }) => {
@@ -394,7 +395,7 @@ test('gallery member opens full size with download and archived comments hidden'
   await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 30, y + 20, { steps: 4 }); await page.mouse.up();
   expect(await viewport.evaluate(n => [Number(n.dataset.tx), Number(n.dataset.ty)])).not.toEqual(position);
   const download = page.locator('#download-html'); await expect(download).toHaveAttribute('href', new RegExp(`/mockups/${cards[1].id}/download`));
-  const res = await page.request.get(await download.getAttribute('href')); expect(res.status()).toBe(200); expect(res.headers()['content-disposition']).toContain('attachment');
+  const res = await download.evaluate(async (a) => { const r = await fetch(a.href, { credentials: 'same-origin' }); return { status: r.status, disposition: r.headers.get('content-disposition') || '' }; }); expect(res.status).toBe(200); expect(res.disposition).toContain('attachment');
   await ctx.patch(made.id, t => { t.archived = true; t.branch = 'gone'; t.kept_files = []; });
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   await expect(page.locator('.gallery .spot-btn')).toBeHidden();
