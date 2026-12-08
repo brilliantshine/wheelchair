@@ -116,7 +116,7 @@ Agreed by Collin. The header shortcut is conditional on the presence of a publis
 
 ### Round 3 — 2026-12-07
 
-**Lanes:** intent and mechanics, requested from different providers.
+**Lanes:** intent GPT (gpt-6.2-sol), mechanics GPT (gpt-6.2-sol), cross-family: no.
 
 **Input:** `92f7530b9`. **State:** reserved.
 
