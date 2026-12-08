@@ -12,7 +12,7 @@ Source: `viewer/app/handoff.js:159`, `viewer/app/handoff-ops.js:27`, `viewer/app
 
 The file holds the thread's stage, its point in the workflow, and readable history, along with branch details, lessons saved from the thread and its package links, if any. Export pushes the branch to GitHub; committed code and plan documents travel there. The handoff carries the mockup gallery. If a file from an older wheelchair has agreed mockups that could not be restored, the thread shows a short notice. The file does not contain code, live cards or sessions.
 
-Source: `viewer/app/handoff.js:128`, `viewer/app/handoff.js:137`, `viewer/app/handoff.js:102`, `viewer/app/handoff.js:116`, `viewer/app/handoff.js:117`, `viewer/app/handoff.js:247`, `viewer/app/handoff.js:118-123`, `viewer/app/handoff-ops.js:77-86`, `viewer/app/handoff-ops.js:155`, `viewer/app/chat.js:469`, `viewer/app/handoff-ops.js:94-95`, `viewer/pages/thread.js:1064-1067`
+Source: `viewer/app/handoff.js:128`, `viewer/app/handoff.js:137`, `viewer/app/handoff.js:102`, `viewer/app/handoff.js:116`, `viewer/app/handoff.js:117`, `viewer/app/handoff.js:247`, `viewer/app/handoff.js:118-123`, `viewer/app/handoff-ops.js:77-86`, `viewer/app/handoff-ops.js:155`, `viewer/app/chat.js:469`, `viewer/app/handoff-ops.js:94-95`, `viewer/pages/thread.js:1070-1073`
 
 ### How do I import a handoff?
 
@@ -36,7 +36,7 @@ Source: `viewer/app/handoff-import.js:52`, `viewer/app/handoff-import.js:58`, `v
 
 Yes, if nobody has picked it up. The original is marked handed off and frozen, so work cannot continue there; you can download its file again or press **Undo hand-off** to continue.
 
-Source: `viewer/app/handoff.js:153`, `viewer/app/handoff.js:156`, `viewer/app/handoff.js:304`, `viewer/app/handoff-ops.js:71`, `viewer/pages/thread.js:1055`
+Source: `viewer/app/handoff.js:153`, `viewer/app/handoff.js:156`, `viewer/app/handoff.js:304`, `viewer/app/handoff-ops.js:71`, `viewer/pages/thread.js:1061`
 
 ### What is the claim commit?
 
