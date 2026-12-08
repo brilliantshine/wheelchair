@@ -763,3 +763,11 @@ test('R14 a read-only check can settle a chat record', () => run([record('r1')],
   await f.post({ kind: 'disposition', id: 'r1', outcome: 'done', card: 'check-new' });
   assert.deepEqual((await f.records()).r1.evidence, { card: 'check-new' });
 }));
+
+test('R14 package coordinator retains its ordinary stub path', () => run([], async f => {
+  const thread = structuredClone(await f.read());
+  thread.package = { items: [] };
+  await f.hub.save(thread);
+  const child = await f.post({ kind: 'stub', title: 'Package work', summary: 'Work', depends_on_parent: true });
+  assert.ok(child.thread_id);
+}));

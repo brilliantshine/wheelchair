@@ -16,6 +16,7 @@ verified-by: []
 | Direct requests, corrections and investigation-only authority | This run | `protocol/app/lead.md:61`, `viewer/app/follow-through-consent.js:253` | Direct request, correction, consent-card fixtures and machine-composed prompt |
 | Exact-card buttons and affirmative box answers | This run | `viewer/app/follow-through-consent.js:114`, `viewer/app/follow-through-consent.js:17` | C1, revised C2, affirmative card input, referential chat and winning Leave it cases |
 | Workflow intent, current PR state and later entry evidence | This run | `viewer/app/follow-through-consent.js:168`, `viewer/app/follow-through-consent.js:253` | Changed PR state, pre-existing Done, plan entry and follow-up already created |
+| Follow-up after Done and existing workflow-owned stubs | This run | `viewer/app/cards.js:129`, `viewer/app/cards.js:386`, `viewer/app/follow-through-consent.js:249`, `protocol/app/lead.md:809` | Prior merged-PR HTTP repro, adds-to and completion refusal, exact linked child once, real Deferred evidence, legacy child, package and system fixtures |
 | Stable identity before submit, exact connector evidence and receiving-lead proof | This run | `viewer/app/sessions.js:1016`, `viewer/app/follow-through.js:169`, `connectors/agy/machine.js:355` | Antigravity exact and unmatched transcripts, Codex rollout with and without registered proof, C1 and stale lead |
 | Dispositions, attributable public replies, stops and exact waits | This run | `viewer/app/follow-through.js:220`, `viewer/app/follow-through.js:384`, `viewer/app/follow-through.js:238` | Answered, interim, failed, stopped, linked wait and stale receipt fixtures |
 | Quiet grace, user-queue priority, one attempt and bounded retry work | This run | `viewer/app/follow-through.js:298`, `viewer/app/follow-through.js:360`, `viewer/app/follow-through.js:466` | Interim, budget, priority, thread-work and quiet tests |
@@ -238,3 +239,22 @@ The ordinary workflow gate now requires the affirmative outcome on the exact car
 | C2 | Both exact independent-verifier probes passed. All four formerly accepted chat inputs were refused, including the post-replacement case with Leave it saved. The 364-test worker gate passed independently and includes separate direct requests, affirmative buttons and box answers, declined cards, old workflow state and ordinary restart. |
 | C3 | Saved-idea history and queued-correction precedence passed. |
 | F46 role | The machine-composed lead prompt includes exact-card approval before workflow effects, read-only and stop behavior, Leave it, and the existing workflow approvals. |
+
+### Remediation 6
+
+Attempt 6 checked `e8e6972b85dcd7db6118983dcbe83e588b843876`. Claude passed. GPT confirmed F46 for tracked workflow entry and reproduced an ordinary after-Done stub that bypassed it. The lead approved applying the existing F46 rule to that route. [REMEDIATION-6.md](REMEDIATION-6.md) records the repro and scope.
+
+Ordinary after-Done follow-ups require the exact affirmative card decision before creating a child or adding content to a stub. The same approval can create one linked follow-up and show completion through that card. An unlinked workflow effect cannot settle a regular chat request. The two-part workflow keeps its one follow-up from the locked Deferred list for the current completion. Existing canonical Deferred children count toward that limit, including children from older builds. System and package-owned paths retain their original rules.
+
+```text
+$ node --test viewer/test/app-follow-through*.test.js viewer/test/app-hub.test.js viewer/test/app-handoff-restart.test.js viewer/test/protocol-rules.test.js viewer/test/app-packages.test.js
+# tests 431
+# pass 431
+# fail 0
+$ node --test --test-name-pattern=R14 viewer/test/app-follow-through-consent.test.js
+# tests 5
+# pass 5
+# fail 0
+```
+
+The 431-test integrated run included the actual merged-PR HTTP path, refusal before effects, a valid adds-to input, a decision-linked child and read-only completion evidence. The focused integration run also passed the package coordinator fixture. The machine-composed lead role directs the lead to check PR state and wait for the matching accepted action before a fix, follow-up or stub addition. The picker selected the full suites for the starter.
