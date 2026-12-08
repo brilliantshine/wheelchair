@@ -197,3 +197,36 @@ test('Start building press after intervening chat authorizes the build', () => l
   checked(await api(f.context, `/threads/${f.id}/cards/${approval.id}/press`, { method: 'POST', body: { action: 'start-building' } }), 202, 'Press after chat');
   checked(await f.post(lead, { kind: 'stub', title: 'Build handoff', summary: 'Approved build', depends_on_parent: true }), 202, 'Approved handoff');
 }));
+
+test('old saved and queued regular chat requires consent without a tracked record', () => live(async f => {
+  const made = await makeThread(f.context); f.id = made.id;
+  const lead = made.sessions[0].name;
+  const state = structuredClone(await f.read());
+  state.sent = [{ to: lead, source: 'user', text: 'Please open a follow-up', at: '2026-01-02T00:00:00Z' }];
+  delete state.follow_through;
+  await f.hub.save(state);
+  const stub = { kind: 'stub', title: 'Later', summary: 'Later', depends_on_parent: false };
+  checked(await f.post(lead, stub), 422, 'Old saved chat refused');
+  const queued = structuredClone(await f.read());
+  queued.sent = [{ source: 'app', text: 'Continue.', at: '2026-01-02T00:00:00Z' }];
+  (queued.queues[lead] ||= []).push({ id: 'old-chat', source: 'user', text: 'Please open a follow-up', at: '2026-01-02T00:00:00Z' });
+  await f.hub.save(queued);
+  checked(await f.post(lead, stub), 422, 'Old queued chat refused');
+  const generated = structuredClone(await f.read());
+  generated.queues[lead] = generated.queues[lead].filter(item => item.id !== 'old-chat');
+  await f.hub.save(generated);
+  checked(await f.post(lead, stub), 202, 'Generated input is not chat');
+}));
+
+test('Start building after old saved chat authorizes the build', () => live(async f => {
+  const made = await makeThread(f.context); f.id = made.id;
+  const lead = made.sessions[0].name;
+  const state = structuredClone(await f.read());
+  state.sent = [{ to: lead, source: 'user', text: 'Earlier question', at: '2026-01-02T00:00:00Z' }];
+  delete state.follow_through;
+  await f.hub.save(state);
+  f.context.machine.status.version = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const approval = checked(await f.post(lead, { kind: 'approval', objections: [], ready: { ok: true, missing: [] } }), 202, 'Approval after old chat');
+  checked(await api(f.context, `/threads/${f.id}/cards/${approval.id}/press`, { method: 'POST', body: { action: 'start-building' } }), 202, 'Press after old chat');
+  checked(await f.post(lead, { kind: 'stub', title: 'Build', summary: 'Approved build', depends_on_parent: true }), 202, 'Build after old chat');
+}));

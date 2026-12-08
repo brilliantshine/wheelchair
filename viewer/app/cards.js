@@ -461,13 +461,28 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
           && item.text?.endsWith(`[card ${approval.id}] start building`);
         const sent = thread.sent || [];
         const noticeIndex = approval ? sent.findIndex(matchesNotice) : -1;
-        const queuedNotice = approval && Object.values(thread.queues || {}).flat().find(matchesNotice);
+        const queued = Object.values(thread.queues || {}).flat();
+        const queuedNotice = approval && queued.find(matchesNotice);
         const approvalAt = queuedNotice?.at || (noticeIndex >= 0 && sent[noticeIndex].at) || approval?.created_at;
-        const chat = (thread.follow_through || []).some(record => {
+        const tracked = thread.follow_through || [];
+        const chat = tracked.some(record => {
           if (record.kind !== 'chat') return false;
           const chatIndex = sent.findIndex(item => item.queue_id === record.input_id);
           if (!queuedNotice && noticeIndex >= 0 && chatIndex >= 0) return chatIndex > noticeIndex;
           return !approvalAt || !record.at || record.at >= approvalAt;
+        }) || sent.some((item, index) => {
+          if (item.source !== 'user' || item.restart_context || item.auto_group) return false;
+          const record = tracked.find(r => r.input_id && r.input_id === item.queue_id);
+          if (record && record.kind !== 'chat') return false;
+          if (!queuedNotice && noticeIndex >= 0) return index > noticeIndex;
+          return !approvalAt || !item.at || item.at >= approvalAt;
+        }) || queued.some(item => {
+          if (item.source !== 'user' || item.restart_context || item.auto_group || item.follow?.kind === 'first') return false;
+          const record = tracked.find(r => r.input_id && r.input_id === item.id);
+          if (record && record.kind !== 'chat') return false;
+          // Delivery time cannot prove when a still-queued message was typed.
+          if (!queuedNotice && noticeIndex >= 0) return true;
+          return !approvalAt || !item.at || item.at >= approvalAt;
         });
         if ((done || thread.imported?.stage === 'done' || chat) && !ownsDeferredStub(thread, done, stub, deferred, slug)) {
           throw appError(422, 'a follow-up needs the linked affirmative decision for this request');
