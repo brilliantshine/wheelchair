@@ -37,7 +37,10 @@ test('new cards and a lead-state change leave mockups loaded and the reader in p
   await mockupCard(made, 'Mockup two', at(4));
   await ctx.patch(made.id, (t) => t.cards.push(needs('n3', 'Third note', at(5))));
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
-  await expect(page.locator('.card-diagram iframe')).toHaveCount(2);
+  await expect(page.locator('.card-diagram iframe')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Next ›' }).click();
+  await expect(page.locator('.gallery-title')).toHaveText('Mockup two');
+  await page.getByRole('button', { name: '‹ Previous' }).click();
   for (const f of await page.locator('.card-diagram iframe').elementHandles()) {
     const frame = await f.contentFrame();
     await frame.waitForSelector('#proof');
@@ -46,14 +49,14 @@ test('new cards and a lead-state change leave mockups loaded and the reader in p
   // Count loads from now on, and make the browser's own scroll anchoring unable to hide a missing fix.
   await page.addStyleTag({ content: 'html, body { overflow-anchor: none !important; }' });
   await page.evaluate(() => {
-    window.__frames = [...document.querySelectorAll('.card-diagram iframe')]; window.__loads = [0, 0];
+    window.__frames = [...document.querySelectorAll('.card-diagram iframe')]; window.__loads = [0];
     window.__frames.forEach((f, i) => f.addEventListener('load', () => { window.__loads[i] += 1; }));
   });
   // Scroll into the middle of the first mockup.
   await page.evaluate(() => { const r = document.querySelector('.card-diagram').getBoundingClientRect(); window.scrollTo(0, window.scrollY + r.top + 150); });
   const before = await page.evaluate(() => {
-    const top = [...document.querySelectorAll('#chat > *')].find((n) => n.getBoundingClientRect().bottom > 5 && n.dataset.card);
-    return { id: top.dataset.card, top: top.getBoundingClientRect().top, y: window.scrollY };
+    const top = document.querySelector('[data-key=gallery]');
+    return { id: top.dataset.key, top: top.getBoundingClientRect().top, y: window.scrollY };
   });
   expect(before.y).toBeGreaterThan(300);
   // An older card slots in above the reader, a new one at the end, and the lead's name changes.
@@ -67,9 +70,9 @@ test('new cards and a lead-state change leave mockups loaded and the reader in p
   const after = await page.evaluate(() => {
     return { same: [...document.querySelectorAll('.card-diagram iframe')].map((f, i) => f === window.__frames[i]), loads: window.__loads };
   });
-  expect(after.same).toEqual([true, true]);
-  expect(after.loads).toEqual([0, 0]);
-  const moved = await page.evaluate((id) => document.querySelector('#chat [data-card="' + id + '"]').getBoundingClientRect().top, before.id);
+  expect(after.same).toEqual([true]);
+  expect(after.loads).toEqual([0]);
+  const moved = await page.evaluate((id) => document.querySelector('#chat [data-key="' + id + '"]').getBoundingClientRect().top, before.id);
   expect(Math.abs(moved - before.top)).toBeLessThanOrEqual(2);
 });
 
@@ -91,7 +94,7 @@ test('a mockup box has its final height before the iframe loads', async ({ page 
   await mockupCard(made, 'Mockup one', new Date(Date.now() - 60000).toISOString());
   // Hold the mockup's HTML back so the iframe has not loaded when the box is measured.
   let release; const gate = new Promise((r) => { release = r; });
-  await page.route('**/artifact-html**', async (route) => { await gate; await route.continue(); });
+  await page.route('**/mockups/*/html', async (route) => { await gate; await route.continue(); });
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   await expect(page.locator('.card-diagram .mockup-box')).toHaveCount(1);
   const h = await page.locator('.card-diagram .mockup-box').evaluate((n) => ({ h: n.clientHeight, w: n.clientWidth, loaded: Boolean(n.querySelector('iframe').contentDocument && n.querySelector('iframe').contentDocument.getElementById('proof')) }));
@@ -151,12 +154,15 @@ test('an entry hidden behind the composer is not the scroll anchor', async ({ pa
   await mockupCard(made, 'Next mockup', at(3));
   for (let i = 0; i < 3; i++) await ctx.patch(made.id, (t) => t.cards.push(needs('tail' + i, 'Tail note ' + i, at(4 + i))));
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
-  await expect(page.locator('.card-diagram iframe')).toHaveCount(2);
+  await expect(page.locator('.card-diagram iframe')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Next ›' }).click();
+  await expect(page.locator('.gallery-title')).toHaveText('Next mockup');
+  await page.getByRole('button', { name: '‹ Previous' }).click();
   await page.addStyleTag({ content: 'html, body { overflow-anchor: none !important; scroll-padding: 0 !important; }' });
   // The first mockup's bottom 4px above the composer, so the row after it starts behind the composer
   // and the first mockup is the only entry between the top bars and the composer.
   const setup = await page.evaluate((id) => {
-    const card = document.getElementById('card-' + id);
+    const card = document.getElementById('card-' + id).closest('.gallery');
     const composerTop = () => document.getElementById('composer').getBoundingClientRect().top;
     window.scrollTo(0, window.scrollY + card.getBoundingClientRect().bottom - (composerTop() - 4));
     const covered = document.getElementById('head').getBoundingClientRect().bottom;

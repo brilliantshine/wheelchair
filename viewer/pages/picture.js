@@ -133,13 +133,13 @@
       messageEl.hidden = true;
       const spec = { plan: card.kind === 'image' ? thread.slug : card.plan, artifact: m.artifact, graph: m.graph };
       const file = window.WCDiagram.artifactName(spec);
-      const src = window.WCDiagram.source({ format: 'mockup', ...spec }, ctx);
+      const src = window.WCDiagram.source({ format: 'mockup', id: card.kind === 'image' ? null : card.id, ...spec }, ctx);
       const f = document.createElement('iframe'); f.className = 'picture-mockup'; f.src = src; f.title = titleEl.textContent; f.setAttribute('sandbox', '');
       f.style.width = m.width + 'px'; f.style.height = m.height + 'px'; f.setAttribute('scrolling', 'no'); f.tabIndex = -1;
       const wrap = document.createElement('div'); wrap.className = 'picture-mockup-wrap'; wrap.appendChild(f);
       // Mounts the viewport and moves the wrapper into it.
       offerSpotComment(wrap, thread, { ...spec, width: m.width, height: m.height, title: card.title || file }, card.id);
-      const htmlEl = $('download-html'); htmlEl.hidden = false; htmlEl.href = src + '&download=1';
+      const htmlEl = $('download-html'); htmlEl.hidden = false; htmlEl.href = card.kind === 'image' ? src + '&download=1' : T() + '/mockups/' + encodeURIComponent(card.id) + '/download';
       offerPng(file, () => window.WCPictureExport.mockupCanvas(src, m.width, m.height),
         'This browser could not make a PNG of this mockup. Download HTML instead.');
       return;
