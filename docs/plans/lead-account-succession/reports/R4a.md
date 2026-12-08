@@ -4,7 +4,7 @@ Implemented card and session-action initialization gates (`viewer/app/cards.js:1
 
 Credential decline records its decision time (`viewer/app/private-secrets.js:552`); retract uses `retractCard`, which sets `retracted_at` (`viewer/app/cards.js:118`). Promoted and gated recovery leads retain their initialization context as readable briefs (`viewer/app/succession.js:430`, `:979`).
 
-The requested git gate cannot be implemented at the named hub route: wc.js sends to machine `/v1/agent/git`, handled directly in `machine/service.js:4936`. This is outside the ownership boundary; notified the sub-lead. Existing `cards.js:481` and `:565` outcome fallbacks omit the failed-candidate exclusion; these are also outside the owned acceptCard gate, and the sub-lead was notified.
+The sub-lead decided to drop the git-write gate from R4a and record ungated git writes during initialization as a residual risk. `wc.js git` sends directly to machine `/v1/agent/git`, handled in `machine/service.js:4936`. Existing `cards.js:481` and `:565` outcome fallbacks omit the failed-candidate exclusion; these are also outside the owned acceptCard gate, and the sub-lead was notified.
 
 | Brief test | Test and location |
 | --- | --- |
@@ -114,7 +114,7 @@ Ran `grep -n "role === 'lead'" viewer/app/*.js`. Package, assistant, project-lea
 
 ## Choices
 
-none
+- Git gate: the sub-lead directed this task to gate card posts and session start/stop only, and to record ungated git writes during initialization as a residual risk.
 
 ## Validation
 
