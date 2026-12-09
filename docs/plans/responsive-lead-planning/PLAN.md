@@ -127,9 +127,9 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky — Provision and retire detached planning snapshots | machine/, connectors/ if needed, protocol/app/planning-sub-lead.md | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker | name-guard and planning-sub-lead machine fixtures | done |
-| T2 | tricky — Reserve planning starts, return private drafts, recover across restarts | viewer/app/, viewer/AGENTS.md, targeted hub fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-4 | app-hub, restart-routing, follow-through; C1–C3 | in_progress |
+| T2 | tricky — Reserve planning starts, return private drafts, recover across restarts | viewer/app/, viewer/AGENTS.md, targeted hub fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-4 | app-hub, restart-routing, follow-through; C1–C3 | done |
 | T3 | Update delegated planning and build-transition guidance | protocol/app/ lead, sub-lead, cards, router; docs/guide/; protocol-rules fixture | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-3 | protocol-rules and guide source references | done |
-| T4 | Exercise the end-to-end planning conversation | viewer/test/app-planning-experience.test.js and integrated evidence | Sub-lead (GPT-6.2 Sol) | wc-6461754a2edb-sub-lead | S4 and integrated C1–C3 | in_progress |
+| T4 | Exercise the end-to-end planning conversation | viewer/test/app-planning-experience.test.js and integrated evidence | Sub-lead (GPT-6.2 Sol) | wc-6461754a2edb-sub-lead | S4 and integrated C1–C3 | done |
 
 ## Log
 
@@ -157,3 +157,20 @@ flowchart TD
 - 2026-12-08 — Choice: T1, `planning-sub-lead.md`: the result's `report` is the draft text itself.
 - 2026-12-08 — Choice: T1, `planning-sub-lead.md`: shared `cards.md`, `realism.md` and `repo-law.md` stay in the drafter's prompt; the role file says which rules win.
 - 2026-12-08 — T2 candidate `1b28d8ca8` passed its own viewer gate. Acceptance found that cancellation used the older name-only handoff path, so a pending launch could appear settled without T1's exact retirement. Reassigned T2 on the same worker branch with the exact route, C2 restart-plus-retirement scenario, CLI supersession contract, remote discovery, and unlocked slow preparation in its brief.
+- 2026-12-08 — T2 accepted (band: self), revised at `b71bde565`. Independently reran the 218 targeted viewer checks. The integrated build passed 288 targeted viewer checks and S4; C2 now waits through explicit pending retirements after restart and admits the replacement only after exact retirement.
+- 2026-12-08 — Choice: T2, Result text: `report` is inline text, not a repository path (card contract, T1/T3 told).
+- 2026-12-08 — Choice: T2, Storage: a planning result lives on its session record, never in `thread.cards`, so card projections cannot leak it (`planning.js`).
+- 2026-12-08 — Choice: T2, Limits: summary is one line of at most 300 characters (`planning-contract.js`).
+- 2026-12-08 — Choice: T2, Invalidation: `session stop` keeps a saved result; a separate `planning-close` ends it (`wc.js`, `planning.js`).
+- 2026-12-08 — Choice: T2, Invalidation: an approval or done card supersedes every draft; a new planning start does not (`cards.js`).
+- 2026-12-08 — Choice: T2, Admission: after Start building, planning is refused until the plan is back in `planning` (`planning.js` `approvalHolds`).
+- 2026-12-08 — Choice: T2, Admission: only the current lead may start, read, close or supersede (`planning.js`).
+- 2026-12-08 — Choice: T2, Notice: carries the result id and lookup command, no summary (`planning.js`).
+- 2026-12-08 — Choice: T2, Adoption: every replacement lead gets one notice for each unclosed draft, even if its predecessor read it (`planning.js` `adopt`).
+- 2026-12-08 — Choice: T2, Archive: refused with 409 until every live drafter is retired; the drafter is retired before the machine's own archive checks, so a later refusal leaves it stopped (`planning.js` `retireForArchive`).
+- 2026-12-08 — Choice: T2, Launch errors: a placement or preflight error fails the attempt with a notice; only an unanswered machine start is retried (`planning.js` `launch`).
+- 2026-12-08 — Choice: T2, Supersede: accepts a session name or result id, and overrides an `adopted` or `set-aside` mark (`planning.js` `supersede`).
+- 2026-12-08 — Choice: T2, Retirement: a vanished pane goes through the same exact retirement, and each dead sweep repeats a pending one (`planning.js` `exited`).
+- 2026-12-08 — Choice: T2, Cards: "both boundaries" read as the machine's token limit (T1, already done) plus the hub's card admission; `card.js` cannot tell a session's purpose, so it is unchanged (`cards.js`).
+- 2026-12-08 — Choice: T2, Discovery: a remote machine that does not answer discovery gives 503, retryable (`planning.js` `discoverRemoteSlug`).
+- 2026-12-08 — T4 passed on the integrated build. A scripted provider drove the actual isolated viewer and machine services through held provisioning, a substantive correction, stale result refusal, current adoption, a lead restart, review-ready current input and separately approved build startup. The stock pane shim uses legacy admission; the receipt-ordering fixtures cover enrolled delivery.
