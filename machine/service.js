@@ -5013,7 +5013,7 @@ class MachineService {
         const unavailable = { error: 'could not confirm acceptance; run the same command again' };
         if (!this.config.hub_url) return send(response, 503, unavailable);
         try {
-          const payload = { session: agent.name, thread_id: agent.thread_id, op: input.op, ...(input.result_id !== undefined ? { result_id: input.result_id } : {}), ...(input.set !== undefined ? { set: input.set } : {}) };
+          const payload = { session: agent.name, thread_id: agent.thread_id, op: input.op, ...Object.fromEntries(['result_id', 'set', 'caption', 'reply_to', 'notes', 'question_id', 'decision', 'message_id'].filter(key => input[key] !== undefined).map(key => [key, input[key]])) };
           const relay = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/gallery`, 'POST', { [HUB_HEADER]: await this.secret() }, payload, 30000);
           if (relay.status >= 500) return send(response, 503, unavailable);
           let body; try { body = JSON.parse(relay.body || '{}'); } catch { body = { error: relay.body || 'hub returned invalid JSON' }; }
