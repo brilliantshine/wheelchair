@@ -215,12 +215,15 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 **Lanes:** Intent claude / claude-opus-5-5. Mechanics gpt / gpt-6.2-sol. Cross-family: yes.
 
-**Input:** `0bb47bcd0d083d7568d3c360b0abb873c0c56dde`. **State:** reserved.
+**Input:** `0bb47bcd0d083d7568d3c360b0abb873c0c56dde`. **Outcome:** unclean.
 
 **Changed since Round 5:** Spec from `8b3203c284e491a513088d9a7d0ba21be3e98fa2` to `0bb47bcd0d083d7568d3c360b0abb873c0c56dde`. Bind local run identity on authenticated machine launch and define older session registration. Finalize bytes in the existing upload location before relay and serve comparison uploads only after a matching card is published.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | Live registration adds upgrade-only work and a hub dependency | declined | Same legacy session path as the higher-severity mechanics finding. Assign one screenshot workflow before intake. |
+| Mechanics | blocking | The ordinary upload copier can expose a private comparison file | upheld | Deny comparison storage as a source for ordinary image and file copies at the machine boundary. |
+| Mechanics | major | An unbound sharing session can lose its report while waiting for a hub lookup | upheld | Use the existing screenshot workflow for pre-upgrade unbound attempts. Comparison attempts already have the trusted launch binding and do not need a lookup at sharing. |
 
 ## Prior Work
 
