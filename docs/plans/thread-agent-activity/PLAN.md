@@ -223,3 +223,4 @@ Build accepted: approval d63345a9-ff8e-41a1-a162-75910a9881e6
 - 2026-12-09 — Choice: T1, session state: excluded finished and superseded nodes even when a stale card remains.
 - 2026-12-09 — Choice: T1, route test: checked that machine-secret access matches chat and that anonymous requests get the same refusal.
 - 2026-12-09 — T1 accepted (band: self): reviewed the route, selector and test diff, and reran the targeted command, 12 passed and 0 failed. Merged a7189f1da.
+- 2026-12-09 — Superseded T1’s card allowlist and fixed title fallback during integration. The first open app-posted needs card that names the session supplies its title, with the Spec’s quiet exception. The targeted route and Agents suites passed again, 32 tests.
