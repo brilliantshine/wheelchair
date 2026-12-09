@@ -95,11 +95,19 @@ function internalEntry(entry) {
 const REPORT_BLOCK = 200;
 // A report shorter than this must be a whole input or result, so a phrase hides nothing else.
 const REPORT_PHRASE = 24;
+// A line or excerpt at least this long is distinctive enough to be recognized on its own.
+const REPORT_LINE = 40;
 const reportPrints = new Map();
 const checkedTools = new WeakMap();
 
 function comparable(text) {
   return text.replace(/\\+[nrt]/g, '\n').replace(/\\+"/g, '"').replace(/^[ \t]*\d+(?:\t|→)/gm, '').replace(/\s+/g, ' ').trim();
+}
+
+// The lines of a text, each without escapes, Read-style or grep -n prefixes and extra whitespace.
+function comparableLines(text) {
+  return text.replace(/\\+[nrt]/g, '\n').replace(/\\+"/g, '"').split('\n')
+    .map((line) => line.replace(/^[ \t]*\d+(?:\t|→|:)/, '').replace(/\s+/g, ' ').trim()).filter(Boolean);
 }
 
 // The report in consecutive blocks, so a long report is recognized from its clipped start or from
@@ -111,7 +119,7 @@ function reportPrint(report) {
   const blocks = [];
   for (let at = 0; at + REPORT_BLOCK <= text.length; at += REPORT_BLOCK) blocks.push(text.slice(at, at + REPORT_BLOCK));
   blocks.push(text.length > REPORT_BLOCK ? text.slice(-REPORT_BLOCK) : text);
-  print = { text, blocks };
+  print = { text, blocks, lines: comparableLines(report).filter((line) => line.length >= REPORT_LINE) };
   if (reportPrints.size >= 64) reportPrints.delete(reportPrints.keys().next().value);
   reportPrints.set(report, print);
   return print;
@@ -124,13 +132,18 @@ function savedReports(...threads) {
 
 // `detail` is what chat would publish: the clipped input and result of one call.
 function repeatsReport(detail, report) {
-  const { text, blocks } = reportPrint(report);
+  const print = reportPrint(report);
+  const { text, blocks } = print;
   const sections = detail.split(/(?:^|\n\n)(?:Input|Result):\n/).filter(Boolean);
   return sections.some((section) => {
     const cut = /\n\[cut: \d+ more characters\]$/.test(section);
     const shown = comparable(section.replace(/\n\[cut: \d+ more characters\]$/, ''));
     if (text.length < REPORT_PHRASE) return shown === text;
     if (blocks.some((block) => shown.includes(block))) return true;
+    // A standalone report line, or an excerpt clipped anywhere in the report, even behind other output.
+    const shownLines = comparableLines(section.replace(/\n\[cut: \d+ more characters\]$/, ''));
+    if (print.lines.some((line) => shown.includes(line))) return true;
+    if (shownLines.some((line) => line.length >= REPORT_LINE && text.includes(line))) return true;
     // Other output came first and the clip left only the report's opening.
     const opening = cut ? shown.lastIndexOf(text.slice(0, REPORT_PHRASE)) : -1;
     return opening >= 0 && text.startsWith(shown.slice(opening));

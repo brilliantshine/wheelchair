@@ -2455,6 +2455,13 @@ test('keeps a saved planning report out of tool steps that repeat its text', () 
     tail: long.slice(-700),
     numbered: long.split('\n').map((line, n) => `${n + 1}\t${line}`).join('\n'),
     edge: 'x'.repeat(1900) + '\n' + long,
+    line: long.split('\n')[17] + '\n',
+    numberedLine: `18\t${long.split('\n')[17]}`,
+    grep: `saved.txt:18:${long.split('\n')[17]}\nsaved.txt:19:${long.split('\n')[18]}`,
+    grepLine: `18:${long.split('\n')[17]}`,
+    midLine: long.split('\n')[30].slice(25, 135),
+    midBehindOutput: `ok\n${long.split('\n')[31].slice(10, 90)}\nmore`,
+    shortExcerpt: long.slice(1234, 1300),
   };
   for (const [cli, p] of Object.entries(providers)) {
     for (const [name, output] of Object.entries(outputs)) {
@@ -2467,6 +2474,10 @@ test('keeps a saved planning report out of tool steps that repeat its text', () 
       assert.equal(shown.filter((item) => item.type === 'human').length, 1, `${cli} ${name}`);
     }
   }
+  // Different text, and a short common phrase, stay visible; a clipped excerpt hides only at 40 characters.
+  const other = { type: 'tool', text: 'Bash', detail: 'Input:\ndiff a.txt b.txt\n\nResult:\n3c3\n< Section 3: a different line about volunteer rounds that is not in the report\n> ok' };
+  const common = { type: 'tool', text: 'Bash', detail: 'Input:\ngrep -n Section saved.txt\n\nResult:\n3:Section 3' };
+  assert.deepEqual(withoutReportSteps([other, common], [long]), [other, common]);
   // A person's own message may quote the report, and a one-word report hides no step that contains it.
   const human = { type: 'human', text: short, detail: short };
   const step = { type: 'tool', text: 'Bash', detail: 'Input:\ngit status\n\nResult:\nDone. Nothing to commit.' };
