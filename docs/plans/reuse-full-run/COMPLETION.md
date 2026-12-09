@@ -2,7 +2,19 @@
 slug: reuse-full-run
 date: 2026-12-08
 implemented-by: Standard Claude Sonnet 5.5, GPT-6.2 Sol integration
-verified-by: []
+verified-by:
+  - round: 1
+    lane: GPT-6.2 Sol
+    checks: Standard Claude Sonnet 5.5 build and integration
+  - round: 2
+    lane: GPT-6.2 Sol
+    checks: Standard Claude Sonnet 5.5 restart dispatch correction and integration
+  - round: 3
+    lane: GPT-6.2 Sol
+    checks: Standard Claude Sonnet 5.5 saved-result guard and integration
+  - round: 4
+    lane: GPT-6.2 Sol
+    checks: Standard Claude Sonnet 5.5 committed-status check and integrated main
 ---
 
 # Completion Report — Reuse passing tests after docs and prompt edits
@@ -69,7 +81,24 @@ Ran isolated Git repositories with thread branches, local HEADs, and local bare 
 
 ### Full run and later checks
 
-The full-run summary will be appended after independent verification.
+Independent verification passed on `d7b506f0173a03ff32048bd709e1539ca5023b0d`. The combined Spec command exited 0 with 108 passing tests. The targeted repo-law checks exited 0 with nine passing tests. The verifier reproduced all three Check Once Built outcomes against scratch Git repositories and supplied PR states.
+
+The full runner's `summary.txt` for that commit follows verbatim.
+
+```text
+commit d7b506f0173a03ff32048bd709e1539ca5023b0d
+suite viewer-browser exit 0 seconds 1262
+suite viewer-node exit 0 seconds 399
+suite machine exit 0 seconds 767
+suite test-support exit 0 seconds 78
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 15
+suite install exit 0 seconds 35
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 34
+```
+
+Focused checks on later commits: none.
 
 ## Known gaps / residual risks
 
