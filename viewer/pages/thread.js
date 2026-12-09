@@ -4082,6 +4082,7 @@
     const place = chatPlace();
     const t = thread();
     renderHandoff();
+    syncHelpers();
     // Re-read on load, on each new card (the thread may have gained commits) and when the page comes back into view.
     const lastCard = data.cards.length ? data.cards[data.cards.length - 1].id : null;
     if (special(t)) { /* a conversation thread has no copy panel */ }
@@ -4586,7 +4587,121 @@
     window.addEventListener('resize', () => syncAria());
   }
 
+  // ---- Helper agents strip, inside the composer ----
+  // Its own read-only route, fetched on the chat poller's tick whether or not the chat came back 304.
+  // A failed fetch keeps the last strip; nothing is shown as an error. The chat never waits for it.
+  const helpersEl = $('helpers'), helpersToggle = $('helpers-toggle'), helpersSummary = $('helpers-summary'), helpersList = $('helpers-list');
+  const HELPERS_KEY = 'wc-helpers-open:' + id;
+  let helpers = [], helpersSig = null, helpersFetching = false, helpersSeq = 0;
+  let helpersOpen = false;
+  try { helpersOpen = sessionStorage.getItem(HELPERS_KEY) === '1'; } catch (e) { /* storage blocked */ }
+  const ACCOUNT_STEP = 'Waiting for an account';
+  function helperElapsed(since) {
+    const t = Date.parse(since); if (!Number.isFinite(t)) return '';
+    const m = Math.max(0, Math.floor((Date.now() - t) / 60000));
+    return m < 1 ? '<1m' : m < 60 ? m + 'm' : Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
+  }
+  // Counts: working = working or waiting on its own children (the route only lists those), held = a start
+  // waiting for an account. Any other not-started helper is a row in the expanded list only, not in the summary.
+  function helperSummary() {
+    const open = helpers.filter((h) => !h.stuck);
+    const working = open.filter((h) => h.state === 'working' || h.state === 'waiting');
+    const held = open.filter((h) => h.state === 'not-started' && h.step === ACCOUNT_STEP);
+    const stuck = helpers.filter((h) => h.stuck);
+    const parts = [];
+    if (working.length) parts.push(working.length + (working.length === 1 ? ' agent working' : ' agents working'));
+    if (held.length) parts.push(held.length + ' waiting for an account');
+    if (stuck.length) parts.push(stuck.length + ' may be stuck');
+    // The latest step belongs to the helper that began its turn last among those actually working.
+    let latest = null, latestAt = -Infinity;
+    for (const h of open) {
+      if (h.state !== 'working') continue;
+      const at = Date.parse(h.since), rank = Number.isFinite(at) ? at : -Infinity;
+      if (!latest || rank >= latestAt) { latest = h; latestAt = rank; }
+    }
+    return { text: parts.join(' · '), step: latest && latest.step || '', stuck: stuck.length > 0 };
+  }
+  function helperHref(h) { return '/wheelchair/app/agents?lead=' + encodeURIComponent(id) + '&agent=' + encodeURIComponent(h.name); }
+  // The strip belongs to a thread that is open, not in a lead handoff (the composer is hidden then) and lists a live
+  // session other than a lead. Read from the chat's own data each time, so it follows the chat at once.
+  function helpersEligible() {
+    const t = data && data.thread;
+    return !!t && !t.archived && !t.handoff_op && (t.sessions || []).some((s) => s.live && s.role !== 'lead');
+  }
+  // Forgets every helper and refuses any answer still in flight.
+  function dropHelpers() {
+    helpersSeq++; helpers = []; helpersSig = null;
+    if (helpersEl.hidden) return;
+    const place = chatPlace();
+    helpersEl.hidden = true; helpersList.textContent = ''; helpersSummary.textContent = '';
+    if (place.near) window.scrollTo(0, document.body.scrollHeight); else restorePlace(place);
+  }
+  function renderHelpers() {
+    if (!helpersEligible() || !helpers.length) { dropHelpers(); return; }
+    const sum = helperSummary();
+    const sig = JSON.stringify([helpersOpen, helpers.map((h) => [h.name, h.title, h.role, h.state, h.step, h.since, h.stuck && h.stuck.reason])]);
+    if (sig === helpersSig && !helpersEl.hidden) { for (const n of helpersList.querySelectorAll('[data-since]')) n.textContent = helperElapsed(n.dataset.since); return; }
+    const place = chatPlace();
+    const focusName = document.activeElement && helpersList.contains(document.activeElement) ? document.activeElement.dataset.name : null;
+    const keepTop = helpersList.scrollTop;
+    helpersSig = sig;
+    helpersEl.hidden = false;
+    helpersEl.classList.toggle('amber', sum.stuck);
+    const dot = helpersToggle.querySelector('.hdot'); dot.classList.toggle('stuck', sum.stuck);
+    helpersSummary.textContent = '';
+    helpersSummary.appendChild(el('b', '', sum.text));
+    if (sum.step) helpersSummary.appendChild(el('em', '', ' · ' + sum.step));
+    // With no summary text the toggle would have no accessible name, so it gets one; a populated summary names it.
+    if (sum.text || sum.step) helpersToggle.removeAttribute('aria-label');
+    else helpersToggle.setAttribute('aria-label', 'Show helper agents');
+    helpersToggle.setAttribute('aria-expanded', helpersOpen ? 'true' : 'false');
+    helpersList.hidden = !helpersOpen;
+    helpersList.textContent = '';
+    for (const h of helpers) {
+      const row = el('a', 'hrow' + (h.stuck ? ' stuck' : ''));
+      row.href = helperHref(h); row.dataset.name = h.name;
+      row.appendChild(el('i', 'hdot' + (h.stuck ? ' stuck' : '')));
+      const text = el('div', 'htext'); text.appendChild(el('b', '', h.title || h.name));
+      if (h.step) text.appendChild(el('span', '', h.step));
+      row.appendChild(text);
+      row.appendChild(el('span', 'hrole', h.role || ''));
+      if (h.stuck) row.appendChild(el('span', 'hbadge', h.stuck.reason || 'May be stuck'));
+      else { const tm = el('span', 'htime', helperElapsed(h.since)); tm.dataset.since = h.since || ''; row.appendChild(tm); }
+      row.appendChild(el('span', 'hchev', '›'));
+      helpersList.appendChild(row);
+    }
+    helpersList.scrollTop = keepTop;
+    if (focusName) { const again = [...helpersList.children].find((r) => r.dataset.name === focusName); if (again) again.focus({ preventScroll: true }); }
+    if (place.near) window.scrollTo(0, document.body.scrollHeight); else restorePlace(place);
+  }
+  // Called from every chat render: the strip leaves with the last live helper, an archive or a handoff, and an
+  // answer already on its way back cannot bring it back.
+  function syncHelpers() { if (!helpersEligible()) dropHelpers(); }
+  helpersToggle.addEventListener('click', () => {
+    helpersOpen = !helpersOpen;
+    try { sessionStorage.setItem(HELPERS_KEY, helpersOpen ? '1' : '0'); } catch (e) { /* storage blocked */ }
+    renderHelpers();
+  });
+  async function pollHelpers() {
+    if (!data || !data.thread) return;
+    if (!helpersEligible()) { dropHelpers(); return; }
+    if (helpersFetching) return;
+    helpersFetching = true; const seq = ++helpersSeq;
+    try {
+      const res = await fetch(T + '/helpers');
+      if (!res.ok) return;
+      const out = await res.json();
+      if (seq !== helpersSeq || !out || !Array.isArray(out.helpers)) return;
+      // The chat may have changed while this was in flight: read what it says now, not what it said at the start.
+      if (!helpersEligible()) { dropHelpers(); return; }
+      helpers = out.helpers.filter((h) => h && typeof h.name === 'string');
+      renderHelpers();
+    } catch (e) { /* keep the last strip */ }
+    finally { helpersFetching = false; }
+  }
+  function tick() { poll(); pollHelpers(); }
+
   poll();
   loadAccountNames();
-  window.wcPoller(poll, POLL_MS);
+  window.wcPoller(tick, POLL_MS);
 })();
