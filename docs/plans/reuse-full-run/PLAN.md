@@ -45,9 +45,11 @@ Map role prompts and templates with known readers to their focused tests, includ
 
 Use the same decision in the lead and sub-lead flows for small fixes, planned builds, after-Done fixes, and pull request repair or merge commits. Keep steps-only verification and the conditions for a verified Done card governed by their existing verifier rules. Apply the reuse rule per repository that opts in. Projects without the reuse query retain their existing full-run coverage rule. Quick and Skip keep their existing rules.
 
-Define coverage once in the shared role guidance. Apply the query from the actual full-run commit to the commit about to be pushed, and require acceptable focused results for the covered delta. Replace blanket statements that plan-file commits stay covered. For a planned build, the same rule applies after completion evidence and the lead's `status: done` commit. If those final edits add focused checks, verify them on the final tip. If they make the tip ineligible, verify the affected edits and use the normal full-run path on that tip. Hold the push on failure under the existing verification and repair budget. If the tip changes again, apply the same rule to the new tip.
+Define coverage once in the shared role guidance. Apply the query from the actual full-run commit to the commit about to be pushed, and require acceptable focused results for the covered delta. Replace blanket statements that plan-file commits stay covered. For a planned build, the same rule applies after completion evidence and the lead's `status: done` commit. If those final edits add focused checks, verify them on the final tip. If they make the tip ineligible, verify the affected edits and use the normal full-run path on that tip. Hold the push on failure under the existing verification and repair budget. If the tip changes again, apply the same rule to the new tip. An existing decision to ship a surviving gap still governs the authorized build and its ordinary completion bookkeeping. Preserve its existing push and reporting behavior. Any additional code or fixture change still follows the applicable verification rules.
 
-Reuse requires a runner summary for an actual passing full run naming the exact tested commit. Apply the existing pass rule: the suite exits are all zero or every failure is confirmed on the comparison commit by the same test and error. Reuse always traces back to the actual full run, including across repeated prose repairs. A verifier pass or a Done badge alone cannot stand in for a full-run summary. When evidence is absent, untrusted, or out of scope for this thread and repository, follow the normal full-run path.
+On restart, a lead with a saved build result and committed `status: done` may still have an unpublished push. Read the current local tip, the remote branch, the associated PR, and the trusted build result and decision records. If the planned build has no PR, resume the final-tip gate on the pending local commit using any existing evidence. Push only if it has not already reached the remote branch, then open the PR if it is still missing. Once a PR exists, follow the ordinary readiness or repair path. Recover the existing ship-as-is decision with the saved build result, and never infer authorization from the plan status alone.
+
+Reuse requires a runner summary for an actual passing full run naming the exact tested commit. Check that the summary is complete for the runner at the tested commit, with one finished result per suite. Then apply the existing pass rule: the suite exits are all zero or every failure is confirmed on the comparison commit by the same test and error. A truncated summary is missing evidence. Reuse always traces back to the actual full run, including across repeated prose repairs. A verifier pass or a Done badge alone cannot stand in for a full-run summary. When evidence is absent, untrusted, or out of scope for this thread and repository, follow the normal full-run path.
 
 Use the summary and baseline evidence for this thread and repository from the existing run logs or the planned build's `COMPLETION.md`. Preserve the summary and its actual tested commit when updating planned completion evidence. In completion evidence and user-visible test summaries, distinguish the full run from focused checks on a later commit. After a restart, use the same existing evidence if available and follow the normal full-run path when it cannot be recovered.
 
@@ -57,7 +59,9 @@ Update the shared role guidance and the root test instructions where they descri
 
 - Run `node test-support/supervised-run.js --timeout-ms 600000 --label full-run-reuse -- node --test test-support/test/pick-tests.test.js test-support/test/full-run.test.js viewer/test/protocol-rules.test.js`.
 - Exercise the reuse query in real-tree picker fixtures with a README or guide edit, a prompt edit with focused readers, a sensitivity edit, a documented test fixture, a rename across the eligible boundary, a mixed prompt and code delta, and an unrelated commit. Check that the candidate's selected commands are observable and that ordinary picker and full mode remain compatible.
-- Exercise verification handoff using a passing summary at one commit and a later prompt correction. Check reuse from the running thread's summary and from `COMPLETION.md`. Confirm that missing or failed evidence, or an additional code change, calls for the normal full run. Check that a baseline-confirmed focused failure can carry forward the passing run and that a final edit to a Markdown fixture such as `docs/plans/mockup-gallery/PLAN.md` prevents a push on the earlier result alone.
+- Exercise verification handoff using a passing summary at one commit and a later prompt correction. Check reuse from the running thread's summary and from `COMPLETION.md`. Confirm that missing, incomplete or failed evidence, or an additional code change, calls for the normal full run. Check that a baseline-confirmed focused failure can carry forward the passing run and that a final edit to a Markdown fixture such as `docs/plans/mockup-gallery/PLAN.md` prevents a push on the earlier result alone.
+
+- Exercise the final-tip gate after an accepted ship-as-is decision and after a lead stops with the done-status commit saved, both before the first push and after the first push but before PR creation. Check that the restart resumes the pending action without repeating a completed push or opening a second PR.
 
 ## Accepted Risks
 
@@ -92,7 +96,7 @@ Update the shared role guidance and the root test instructions where they descri
 ### Round 2 — 2026-12-08
 
 **Lanes:** Claude Opus 5.5 (intent), GPT-6.2 Sol (mechanics). Cross-family: yes.
-**Input:** `720e8cdd18ff462d888d46817b074f4475181273`. **State:** reserved.
+**Input:** `720e8cdd18ff462d888d46817b074f4475181273`. **Outcome:** unclean.
 
 **Changed since Round 1:** Existing run evidence replaces the new store. Section 2 settles focused baseline failures, section 3 gates the actual push tip and names the guide upkeep, and section 4 covers the revised handoff.
 
@@ -101,6 +105,9 @@ Update the shared role guidance and the root test instructions where they descri
 | Intent | minor | A separate lead procedure could leave the blanket plan-file exemption in place. | Upheld. Lead and sub-lead both describe that exemption today. | Define coverage once and remove the blanket wording. |
 | Intent | minor | No real PLAN.md serves as a test fixture. | Declined. The agreed-mockups test loads six tracked PLAN.md files. | Name mockup-gallery/PLAN.md in the scenario. |
 | Intent | minor | The heading could imply a new restart-recovery mechanism. | Upheld. Section 3 now relies on existing evidence. | Rename the section and state the restart fallback. |
+| Mechanics | major | The final-tip gate can override a choice to ship a surviving gap. | Upheld. Sub-lead already delivers that decision without requiring a passing run. | Preserve the authorization and its reporting for the authorized build. |
+| Mechanics | major | The new check can leave a done-status commit before the first PR. | Upheld. The existing PR-readiness restart step assumes an open PR. | Resume the final-tip gate before the first push or PR creation. |
+| Mechanics | minor | A summary missing a suite row could be mistaken for a pass. | Upheld. The runner writes individual rows after the header. | Require completed evidence while keeping the existing passing conditions. |
 
 ## Prior Work
 
