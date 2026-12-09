@@ -12,6 +12,10 @@ created: 2026-12-08
 
 ## Open Questions
 
+### Overlap with eb389bd51e6a (Reuse passing tests after docs and prompt edits): shared role guidance
+
+Both plans will edit the lead and sub-lead guidance. This plan changes planning and how a build starts. The other plan changes verification and publication. Keep the changes focused on their respective stages, or sequence this plan's role edits after the other thread lands.
+
 ## Watch List
 
 ## Decision Log
