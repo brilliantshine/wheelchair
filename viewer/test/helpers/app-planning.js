@@ -156,6 +156,12 @@ async function withPlanning(body) {
     world.post = (name, value) => card(context, world.id, name, value);
     world.result = (name, extra = {}) => world.post(name, { kind: 'result', task: 'planning', outcome: 'done', summary: 'A draft is ready.', report: 'Draft text.', ...extra });
     world.say = (text) => api(context, `/threads/${world.id}/messages`, { method: 'POST', body: { text } });
+    // The user's Start building press on an approval card.
+    world.press = async (card) => {
+      const pressed = await api(context, `/threads/${world.id}/cards/${card}/press`, { method: 'POST', body: { action: 'start-building' } });
+      assert.equal(pressed.status, 202, JSON.stringify(pressed.body));
+      assert.equal(pressed.body.queued, true, JSON.stringify(pressed.body));
+    };
     world.end = (name) => event(context, world.id, name, 'turn-ended');
     world.submits = (name) => context.machine.sessions.get(name)?.submits || [];
     world.public = async () => {

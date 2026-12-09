@@ -16,8 +16,10 @@ const { REPORT_MAX, NOTICE_TAG } = require('./planning-contract.js');
 const STATUSES = new Set(['planning', 'ready-for-review']);
 const CLOSINGS = new Set(['adopted', 'set-aside']);
 const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+// Input from the user, which a replacement lead takes over from its predecessor.
+const FROM_USER = new Set(['user', 'card']);
 // Entries a replacement lead must have dealt with before it is asked to adopt a draft.
-const INHERITED = new Set(['context', 'initialize', 'user', 'card']);
+const inherited = (entry) => entry.inherited === true || entry.restart_context === true || ['context', 'initialize'].includes(entry.source);
 
 const is = (session) => session?.purpose === 'planning' && Boolean(session.planning);
 const unsettled = (session) => is(session) && ['reserved', 'sent'].includes(session.planning.launch);
@@ -119,6 +121,17 @@ function approvalHolds(thread, status) {
   if (!approval.answered) return true;
   // Pressed Start building, and nothing has sent the plan back to planning since.
   return approval.answered_action === 'start-building' && status !== 'planning' && !require('./cards.js').currentDone(thread);
+}
+
+// Once a thread has delegated planning, a build needs the user's press on the plan as it now
+// stands: the latest approval, pressed Start building after the last assignment was reserved.
+function buildAccepted(thread) {
+  const drafts = list(thread);
+  if (!drafts.length) return true;
+  const approval = (thread.cards || []).findLast((card) => card.kind === 'approval' && !card.replaced && !card.retracted_at);
+  if (approval?.answered_action !== 'start-building') return false;
+  const pressed = Date.parse(approval._build_approved_at || approval.answered_at);
+  return drafts.every((session) => Date.parse(session.created_at) <= pressed);
 }
 
 async function inputSnapshot(hub, thread, inputCommit) {
@@ -443,7 +456,7 @@ function acceptResult(hub, thread, session, card, deliveryId) {
   const recipient = resolveLeadRecipient(thread, session.started_by);
   const lead = currentLiveLead(thread);
   // A replacement lead still working through what it inherited hears of this afterwards.
-  if (lead && lead.name === recipient && recipient !== session.started_by && !inheritedSettled(thread, lead)) return { card: { ok: true, id, kind: 'result' }, targetName: null };
+  if (lead && lead.name === recipient && !inheritanceSettled(thread, lead)) return { card: { ok: true, id, kind: 'result' }, targetName: null };
   const targetName = notice(thread, recipient, session.name,
     `planning result ${id} (${card.outcome}). Read it with \`${command(hub, `planning-result ${id}`)}\` and check the current idea and decisions before using it.`,
     { kind: 'result', session: session.name, result: id });
@@ -451,16 +464,31 @@ function acceptResult(hub, thread, session, card, deliveryId) {
   return { card: { ok: true, id, kind: 'result' }, targetName };
 }
 
-function inheritedSettled(thread, lead) {
+// Marks a replacement lead, and the user's input it takes over. Its restart context counts too.
+function inherit(lead, entries) {
+  lead.inheriting = true;
+  for (const entry of entries) if (FROM_USER.has(entry.source)) entry.inherited = true;
+}
+
+// Ends the inheritance at the first boundary after its last input: that input has left the queue,
+// its turn has completed and every receipt has settled. Anything sent later is ordinary.
+function inheritanceSettled(thread, lead) {
+  if (!lead.inheriting) return true;
   const leadInput = require('./lead-input.js');
-  return Boolean(lead.live && lead.ready && lead.turn_ended === true && !lead.restart_hold
+  // A predecessor's input whose receipt settled as unsent still has to move here.
+  const unmoved = () => thread.sessions.some((item) => item.role === 'lead' && !item.live && item.name !== lead.name
+    && !leadInput.hasInheritedPermissionHold(thread, item) && (item.queue || []).some((entry) => FROM_USER.has(entry.source)));
+  const settled = lead.live && lead.ready && lead.turn_ended === true && !lead.restart_hold
     && !require('./succession.js').gateClosed(lead)
-    && !(lead.queue || []).some((entry) => entry.restart_context === true || INHERITED.has(entry.source))
+    && !(lead.queue || []).some(inherited)
+    && !unmoved()
     && !leadInput.hasUnresolvedOtherLead(thread, lead.name)
     && !leadInput.hasUnresolvedSessionReceipt(thread, lead)
     && !leadInput.hasUnsettledCompletionHold(thread, lead)
     && !Number.isInteger(lead.awaiting_turn_end_seq)
-    && !Number.isInteger(lead.awaiting_restart_context_start_seq));
+    && !Number.isInteger(lead.awaiting_restart_context_start_seq);
+  if (settled) delete lead.inheriting;
+  return Boolean(settled);
 }
 
 // A saved draft this lead has not been told about.
@@ -468,12 +496,15 @@ function awaiting(thread, lead) {
   return list(thread).filter((session) => session.planning.result && !session.planning.closed && session.planning.noticed !== lead.name);
 }
 
-// The caller holds the thread lock and saves. Queues one adoption notice per draft and lead.
+// The caller holds the thread lock and saves. Ends a settled inheritance, then queues one
+// adoption notice per draft and lead. True when either changed the thread.
 function adopt(hub, thread) {
   const lead = currentLiveLead(thread);
   if (!lead || thread.archived) return false;
+  const ending = Boolean(lead.inheriting);
+  if (!inheritanceSettled(thread, lead)) return false;
+  if (lead.restart_hold || require('./succession.js').gateClosed(lead)) return ending;
   const waiting = awaiting(thread, lead);
-  if (!waiting.length || !inheritedSettled(thread, lead)) return false;
   for (const session of waiting) {
     const { id } = session.planning.result;
     session.planning.noticed = lead.name;
@@ -482,7 +513,7 @@ function adopt(hub, thread) {
       `planning result ${id} from ${session.name} is still waiting for you. Read it with \`${command(hub, `planning-result ${id}`)}\`, check it against the latest decisions, then close it with \`session planning-close ${id} --as adopted|set-aside\`.`,
       { kind: 'adopt', session: session.name, result: id });
   }
-  return true;
+  return ending || waiting.length > 0;
 }
 
 function needsWork(thread) {
@@ -543,6 +574,6 @@ async function supersede(hub, thread, caller, id) {
 }
 
 module.exports = {
-  acceptResult, adopt, assignments, closeAll, closeRequest, exited, is, launch, lookup, metadata,
-  needsWork, reconcile, retireForArchive, start, stop, supersede, unsentNotice, unsettled,
+  acceptResult, adopt, assignments, buildAccepted, closeAll, closeRequest, exited, inherit, is, launch,
+  lookup, metadata, needsWork, reconcile, retireForArchive, start, stop, supersede, unsentNotice, unsettled,
 };
