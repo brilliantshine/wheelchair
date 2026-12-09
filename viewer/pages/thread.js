@@ -3197,11 +3197,14 @@
     const main = el('div', 'mg-main');
     const stage = el('div', 'mg-stage');
     const list = el('ol', 'mg-list'); list.setAttribute('aria-label', 'Screens');
+    // A visible "Screens" heading (the overlay on a wide screen) and a phone hint on how to use a long list.
+    const listHead = el('div', 'mg-list-head', 'Screens'); listHead.setAttribute('aria-hidden', 'true');
+    const listHint = el('p', 'mg-list-hint');
     const noteEl = el('div', 'mg-note');
     const actions = el('div', 'mg-actions');
     const spotHost = el('div', 'mg-spot');
     const live = el('div', 'mg-live'); live.setAttribute('aria-live', 'polite');
-    main.append(stage, list, noteEl, actions, spotHost);
+    main.append(stage, listHead, list, listHint, noteEl, actions, spotHost);
     if (opts.actions === false) actions.hidden = true;
     node.append(top, main, live);
     let mountedSig = null, rows = [];
@@ -3219,6 +3222,7 @@
       rows = screenRows(ids);
       list.textContent = '';
       list.hidden = ids.length < 2;
+      listHint.textContent = ids.length > 4 ? 'Tap a name to show it above. Scroll for more names.' : 'Tap a name to show it above.';
       node.classList.toggle('multi', ids.length > 1);
       rows.forEach((r, i) => {
         const li = el('li', 'mg-row');
@@ -3271,6 +3275,7 @@
           bar?.remove();
           if (focusedAction) actions.querySelector(focusedAction)?.focus();
         }
+        if (opts.onFullSize) opts.onFullSize(actions.querySelector('a.btn'));
       }
       if (announce && id) live.textContent = (rows[i]?.name || '') + ', ' + (i + 1) + ' of ' + ids.length;
     }
@@ -3443,7 +3448,9 @@
     historyBtn.setAttribute('aria-expanded', 'false');
     const filesBtn = button('Files', 'mo-files', () => { closeMockups({ focus: false }); if (!wideScreen.matches) setPanel(true); else filesEl.querySelector('a, button')?.focus(); });
     const close = button('✕ Back to chat', 'mo-close primary', () => closeMockups());
-    head.append(titles, historyBtn, filesBtn, close);
+    // On a phone this link stands in the footer beside Version history; it mirrors the one in the body.
+    const fullBtn = el('a', 'btn mo-fullsize', 'Open full size'); fullBtn.hidden = true;
+    head.append(titles, fullBtn, historyBtn, filesBtn, close);
     const warning = el('p', 'mo-warning'); warning.hidden = true;
     const historyPanel = el('div', 'mo-history'); historyPanel.hidden = true;
     const body = el('div', 'mo-body');
@@ -3460,7 +3467,7 @@
     const inertBefore = behindSheet().filter(Boolean).map((n) => [n, n.inert]);
     for (const [n] of inertBefore) n.inert = true;
     document.body.classList.add('mockups-open');
-    overlay = { wrap, dialog, title, eyebrow, historyBtn, historyPanel, warning, body, hint, state: overlayDefault(opts), history: false, group: null, groupKey: null,
+    overlay = { wrap, dialog, title, eyebrow, historyBtn, fullBtn, historyPanel, warning, body, hint, state: overlayDefault(opts), history: false, group: null, groupKey: null,
       place, opener, openerRow: opts.row || null, marked, inertBefore, markedKey: marked?.dataset.key || null };
     updateOverlay();
     title.focus({ preventScroll: true });
@@ -3510,7 +3517,8 @@
     const sig = JSON.stringify([vid, set.members, changedOf(set), setLabel(set), g.versions.length]);
     if (!o.group) {
       o.group = buildGroup({ occ: groupOcc, kind: 'overlay', ids: set.members, label: 'Current mockups', back: 'mockups', backVersion: () => overlay?.state.version || '',
-        head: () => ({ eyebrow: '', title: '' }), rowChip: (id) => o.rowChip(id), onPick: (id) => { o.state.member = id; } });
+        head: () => ({ eyebrow: '', title: '' }), rowChip: (id) => o.rowChip(id), onPick: (id) => { o.state.member = id; },
+        onFullSize: (link) => { o.fullBtn.hidden = !link; if (link) o.fullBtn.href = link.href; } });
       o.body.replaceChildren(o.group.node);
       // The return hint sits with the list and actions, not at the foot of the dialog.
       o.group.node.querySelector('.mg-main').append(o.hint);
