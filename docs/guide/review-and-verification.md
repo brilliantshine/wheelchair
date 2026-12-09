@@ -20,13 +20,13 @@ Source: `protocol/app/lead.md:226-240`, `protocol/app/lead.md:242-248`, `protoco
 
 ### Does a docs or prompt fix run the full test suite again?
 
-Not necessarily. On **Full**, a project that offers a reuse check, as wheelchair does, can carry an earlier passing full run forward when everything changed since the tested version is documentation or prompt text: for example a README, the guide, plan notes, contributor instructions or an agent prompt. The comparison starts at the version the full run actually tested and ends at the exact version about to be pushed. Tests that read the changed files still run on that final version, with a verifier checking them; a failure also found on the main branch is recorded and does not block. If no test reads them, there are none to add. The test summary says which version had the full run and which checks ran later.
+On **Full**, a project that offers a reuse check, as wheelchair does, can carry an earlier passing full run forward when only eligible documentation or prompt text has changed. Examples include a README, the guide, plan notes, contributor instructions and agent prompts. The comparison starts at the commit the full run tested and ends at the exact commit about to be pushed. The verifier runs the focused tests that read the changed files. If the lead makes another edit that selects a focused test, a verifier runs the focused checks again on the final commit. An identical test failure on the main branch is recorded and counts toward coverage. The test summary says which commit had the full run and which checks ran later.
 
 Changes to code, tests, test data, settings the program reads, or documents that tests run or load as data take the normal path: verification, then a full run where required. So does a missing, incomplete or failed record of the earlier run. Projects without a reuse check keep the earlier rule, and Quick and Skip are unchanged.
 
 For a planned feature, the lead checks this again after marking the plan done and before pushing, meaning uploading the commits for the pull request. With several repositories, every changed one passes before any is first pushed. A failed check holds the push; after two fix attempts you choose whether to push as it is or leave it unpublished. A restarted lead reuses a run only if it can still find its saved results.
 
-Source: `AGENTS.md:85`, `AGENTS.md:93`, `protocol/app/repo-law.md:112-117`, `protocol/app/repo-law.md:119-150`, `protocol/app/repo-law.md:152-180`, `protocol/app/lead.md:809-823`
+Source: `AGENTS.md:85`, `AGENTS.md:93`, `test-support/pick-tests.js:33-47`, `protocol/app/repo-law.md:112-117`, `protocol/app/repo-law.md:119-150`, `protocol/app/repo-law.md:152-180`, `protocol/app/lead.md:809-823`
 
 ### What happens when verification finds a gap?
 
