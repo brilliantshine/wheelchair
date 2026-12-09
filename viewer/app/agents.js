@@ -227,4 +227,49 @@ async function agents(hub) {
   return { leads, machines, ...(stop_checks.length ? { stop_checks } : {}) };
 }
 
-module.exports = { activity, buildAgents, agents, displayTitle };
+// The thread page's helper strip: the managed, non-lead sessions that are busy or stuck. Read-only.
+const STUCK_TITLES = { permission_prompt: 'Permission needed', startup_stuck: 'Session stuck at startup', quiet_agent: 'An agent stopped without reporting' };
+const STUCK_ORDER = ['permission_prompt', 'startup_stuck', 'quiet_agent'];
+function helpers(thread, now = Date.now()) {
+  // Checked on the record itself: buildAgents keeps archived package coordinators.
+  if (!thread || thread.archived) return { helpers: [] };
+  const row = buildAgents([thread], {}, [], {})[0];
+  if (!row) return { helpers: [] };
+  const nodes = [], seen = new Set();
+  const walk = (node) => {
+    if (!node || node.kind === 'internal' || !node.name || seen.has(node.name)) return;
+    seen.add(node.name);
+    if (node.role !== 'lead') nodes.push(node);
+    for (const child of node.children || []) walk(child);
+  };
+  // Helpers a retired lead started hang under that lead's node, not the current lead's.
+  for (const position of row.succession || []) for (const child of position.session.children || []) walk(child);
+  for (const child of row.session.children || []) walk(child);
+  const cards = (thread.cards || []).filter((c) => c.kind === 'needs' && c.system === true && !c.answered && !c.retracted_at && !c.replaced);
+  const out = [];
+  for (const node of nodes) {
+    const onChildren = Boolean(node.waiting_on?.names);
+    if (node.state === 'waiting' && !onChildren) continue;
+    const accountHeld = node.state === 'not-started' && node.status === 'waiting';
+    const quietNow = (node.quiet_stage || 0) >= 1 && node.turn_ended === true && !onChildren;
+    let stuck = null;
+    if (!accountHeld) {
+      const open = STUCK_ORDER.map((reason) => cards.find((c) => c.session === node.name && c.reason === reason)).find((c) => c && (c.reason !== 'quiet_agent' || quietNow));
+      if (open) stuck = { reason: open.title || STUCK_TITLES[open.reason] };
+      else if (quietNow) {
+        const ended = Date.parse(node.turn_ended_at || node.created_at);
+        stuck = { reason: `Quiet ${Number.isFinite(ended) ? Math.max(0, Math.floor((now - ended) / 60000)) : 0}m` };
+      }
+    }
+    if (!(['working', 'not-started', 'waiting'].includes(node.state) || (node.state === 'idle' && stuck))) continue;
+    out.push({
+      name: node.name, title: node.display_title, role: node.role, state: node.state,
+      step: accountHeld ? 'Waiting for an account' : node.activity?.current?.label || null,
+      since: node.turn_started_at || node.created_at || null, stuck,
+    });
+  }
+  out.sort((a, b) => String(a.since || '').localeCompare(String(b.since || '')) || a.name.localeCompare(b.name));
+  return { helpers: out };
+}
+
+module.exports = { activity, buildAgents, agents, displayTitle, helpers };
