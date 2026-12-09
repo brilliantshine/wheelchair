@@ -25,6 +25,7 @@ Review the grouped chat replies, the current design overlay, final mockup approv
 |---|---------|-------------------------|-----------------|---------|
 | 1 | The current gallery has one timeline row | Preserve old links and comment anchors when timeline entries gain stable group identities | | |
 | 2 | Handoffs carry gallery members today | Decide what grouped entries and their references need to retain across handoff | | |
+| 3 | The revised mockups show a second Mockups button in the reply | Check the layout with a single header entry point and no note listing unchanged screens when the next mockups are prepared | | |
 
 ## Decision Log
 
