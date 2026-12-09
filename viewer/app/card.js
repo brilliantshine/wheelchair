@@ -516,13 +516,14 @@ function checkGraphFile(card) {
 
 // Builds the gallery request; options are the lead's public caption, reply target and notes.
 function galleryInput(kind, file, rest) {
-  const flags = { 'publish-mockups': ['--caption', '--reply-to', '--notes-file'], 'agree-mockups': ['--decision', '--chat-message'], 'recover-mockups': [], 'restore-mockups': [] }[kind];
+  const flags = { 'publish-mockups': ['--caption', '--reply-to', '--notes-file'], 'agree-mockups': ['--decision', '--chat-message'], 'recover-mockups': [], 'restore-mockups': [], 'restore-baseline': ['--group'] }[kind];
   const given = {};
   for (let i = 0; i < rest.length; i += 2) {
-    if (!flags.includes(rest[i]) || rest[i + 1] === undefined || Object.hasOwn(given, rest[i])) throw new Error(`usage: card.js ${kind} <${kind === 'recover-mockups' ? 'json-file' : kind === 'publish-mockups' ? 'result-card-id' : 'question-card-id'}>${flags.map(f => ` [${f} <value>]`).join('')}`);
+    if (!flags.includes(rest[i]) || rest[i + 1] === undefined || Object.hasOwn(given, rest[i])) throw new Error(`usage: card.js ${kind} <${kind === 'recover-mockups' ? 'json-file' : kind === 'publish-mockups' ? 'result-card-id' : kind === 'restore-baseline' ? 'agreed-version-id' : 'question-card-id'}>${flags.map(f => ` [${f} <value>]`).join('')}`);
     given[rest[i]] = rest[i + 1];
   }
   if (kind === 'recover-mockups') return { op: 'recover', set: JSON.parse(fs.readFileSync(file, 'utf8')).set };
+  if (kind === 'restore-baseline') return { op: 'restore-baseline', version_id: file, ...(given['--group'] !== undefined ? { group_id: given['--group'] } : {}) };
   if (kind === 'restore-mockups') return { op: 'restore-agreed', question_id: file };
   if (kind === 'agree-mockups') return { op: 'agree', question_id: file, ...(given['--decision'] !== undefined ? { decision: given['--decision'] } : {}), ...(given['--chat-message'] !== undefined ? { message_id: given['--chat-message'] } : {}) };
   let notes;
@@ -533,7 +534,7 @@ function galleryInput(kind, file, rest) {
 async function main(argv) {
   const [kind, file] = argv;
   if (!kind || !file) throw new Error('usage: card.js <kind> <json-file>');
-  if (['publish-mockups', 'recover-mockups', 'agree-mockups', 'restore-mockups'].includes(kind)) {
+  if (['publish-mockups', 'recover-mockups', 'agree-mockups', 'restore-mockups', 'restore-baseline'].includes(kind)) {
     const token = process.env.WHEELCHAIR_SESSION_TOKEN;
     if (!token) throw new Error('WHEELCHAIR_SESSION_TOKEN is required');
     const input = galleryInput(kind, file, argv.slice(2));
@@ -580,7 +581,7 @@ async function main(argv) {
   if (kind === 'question' && (body.mockups || body.group_id)) {
     // An exact-set question reports its frozen group; a repeat of the same retry key says replay.
     const m = body.mockups;
-    Object.assign(receipt, { group_id: m ? m.group_id : body.group_id, version_id: (m ? m.version_id : body.version_id) ?? null, members: m ? m.members.map(x => x.id) : body.members, replay: body.replay === true });
+    Object.assign(receipt, { group_id: m ? m.group_id : body.group_id, version_id: (m ? m.version_id : body.version_id) ?? null, members: m ? m.members.map(x => x.id) : body.members, ...((m ? m.files : body.files) ? { files: m ? m.files : body.files } : {}), replay: body.replay === true });
   }
   if (body.spooled === true) receipt.queued = true;
   if (body.held === true) receipt.held = true;

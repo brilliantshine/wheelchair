@@ -4542,6 +4542,8 @@ test('gallery relay is synchronous, lead-only and never spooled', async () => {
     assert.deepEqual(lastBody(), { session: lead.name, thread_id: 't', op: 'agree', question_id: 'q', decision: 'D6', message_id: 'u-2' });
     await api(env, 'POST', '/v1/agent/gallery', { op: 'restore-agreed', question_id: 'q' }, agentHeader('alpha'));
     assert.deepEqual(lastBody(), { session: lead.name, thread_id: 't', op: 'restore-agreed', question_id: 'q' });
+    await api(env, 'POST', '/v1/agent/gallery', { op: 'restore-baseline', version_id: 'gv-1', group_id: 'ga-1', bogus: 1 }, agentHeader('alpha'));
+    assert.deepEqual(lastBody(), { session: lead.name, thread_id: 't', op: 'restore-baseline', version_id: 'gv-1', group_id: 'ga-1' });
     const count = hub.calls.length; for (const token of ['worker-token', 'designer-token']) assert.equal((await post(token)).status, 403); assert.equal(hub.calls.length, count);
     hub.setStatus(422); assert.deepEqual(await post('alpha'), { status: 422, body: { version_id: 'v1', error: 'refused by hub' } }); hub.setStatus(500); assert.equal((await post('alpha')).status, 503); await hub.close(); assert.equal((await post('alpha')).status, 503);
     async function files(dir) { const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []); return (await Promise.all(entries.map(entry => entry.isDirectory() ? files(path.join(dir, entry.name)) : [entry.name]))).flat(); }
