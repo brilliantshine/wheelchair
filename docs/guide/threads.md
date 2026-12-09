@@ -23,7 +23,7 @@ An amber **may be stuck** count means the app has flagged a helper. Open the str
 
 Each helper disappears when its session finishes or stops. The strip goes away when there are no helpers left to show.
 
-Source: `viewer/pages/thread.html:67`, `viewer/pages/thread.js:5138`, `viewer/pages/thread.js:5148`, `viewer/pages/thread.js:5150`, `viewer/pages/thread.js:5205`, `viewer/app/agents.js:256`, `viewer/app/agents.js:260`, `viewer/app/agents.js:263`
+Source: `viewer/pages/thread.html:67`, `viewer/pages/thread.js:5150`, `viewer/pages/thread.js:5160`, `viewer/pages/thread.js:5162`, `viewer/pages/thread.js:5217`, `viewer/app/agents.js:256`, `viewer/app/agents.js:260`, `viewer/app/agents.js:263`
 
 ## How do I try a thread in my own copy?
 
@@ -61,7 +61,7 @@ If the message was already delivered, the app tells you. If delivery already sta
 
 While a live lead restart is in progress (including when no live lead is running yet), you can still write messages and upload attachments into the held queue. Card actions that require a live lead stay unavailable until one is running. If sending a message fails after attachments have uploaded, your thread draft keeps both the text and the uploaded attachment chips across a reload or retry.
 
-Source: `viewer/pages/thread.js:2182`, `viewer/app/sessions.js:1740`, `viewer/app/sessions.js:1745`, `viewer/pages/thread.js:2347`, `viewer/pages/thread.js:2350-2352`, `viewer/pages/thread.js:2357`, `viewer/pages/thread.js:2359`, `viewer/pages/thread.js:4865-4877`, `viewer/pages/thread.js:4952-4966`, `viewer/pages/assistant-popup.js:514`, `viewer/pages/assistant-popup.js:516`, `viewer/pages/thread.js:2382`, `viewer/pages/assistant-popup.js:551`, `viewer/pages/thread.js:2184`, `viewer/pages/assistant-popup.js:293`
+Source: `viewer/pages/thread.js:2182`, `viewer/app/sessions.js:1740`, `viewer/app/sessions.js:1745`, `viewer/pages/thread.js:2347`, `viewer/pages/thread.js:2350-2352`, `viewer/pages/thread.js:2357`, `viewer/pages/thread.js:2359`, `viewer/pages/thread.js:4877-4889`, `viewer/pages/thread.js:4964-4978`, `viewer/pages/assistant-popup.js:514`, `viewer/pages/assistant-popup.js:516`, `viewer/pages/thread.js:2382`, `viewer/pages/assistant-popup.js:551`, `viewer/pages/thread.js:2184`, `viewer/pages/assistant-popup.js:293`
 
 ### How do I copy a code block from chat?
 
@@ -125,7 +125,7 @@ Source: `viewer/pages/threads.js:54`, `viewer/pages/threads.js:170`
 
 Yes. On screens 900px and wider, drag the inner edge of the thread list or the right-hand Files sidebar with the mouse to resize it, or focus the divider and use Left/Right arrows. Double-click the divider (or press Home) to reset it to its default width. Each browser remembers your chosen widths.
 
-Source: `viewer/pages/threads.js:484`, `viewer/pages/thread.js:5016`, `viewer/pages/app.css:123`
+Source: `viewer/pages/threads.js:484`, `viewer/pages/thread.js:5028`, `viewer/pages/app.css:123`
 
 ### What files does a planned feature leave behind?
 
@@ -189,4 +189,4 @@ Source: `connectors/codex/machine.js:498`, `machine/lib/structured-turns.js:192`
 
 The thread shows **The new lead could not finish starting** and holds queued work. Press **Stop and restart** to stop that attempt and start recovery.
 
-Source: `viewer/app/succession.js:900-916`, `viewer/pages/thread.js:3821`
+Source: `viewer/app/succession.js:900-916`, `viewer/pages/thread.js:3833`
