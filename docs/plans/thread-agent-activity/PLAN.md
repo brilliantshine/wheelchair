@@ -214,7 +214,7 @@ The other mockup files in `artifacts/` (A finished, B, C) are not targets. Where
 | T4 | Use the agreed starting-only summary behavior (remediation, tricky) | viewer/pages/thread.js and existing count test | Light / claude-haiku-5-5 | wc-c19bd4f9435e-worker-5 | `npm --prefix viewer run test:browser -- test/app-thread-helpers.spec.js --grep "only working and waiting helpers"` | done |
 
 | T5 | Preserve chat with a multiline draft at keyboard height (tricky) | viewer/pages/thread.css and phone pin test | Light / claude-haiku-5-5 xhigh | wc-c19bd4f9435e-worker-8 | Browser phone pin check | done |
-| T6 | Keep long stuck reasons readable (tricky) | viewer/pages/thread.css and stuck browser test | Light / claude-haiku-5-5 | wc-c19bd4f9435e-worker-9 | Browser stuck badge check | in_progress |
+| T6 | Keep long stuck reasons readable (tricky) | viewer/pages/thread.css and stuck browser test | Light / claude-haiku-5-5 | wc-c19bd4f9435e-worker-9 | Browser stuck badge check | done |
 | T7 | Reuse the quiet detector’s waiting exemption (tricky) | viewer/app/agents.js and helper unit tests | Light / claude-haiku-5-5 | wc-c19bd4f9435e-worker-7 | Helpers and Agents Node tests | done |
 
 ## Log
@@ -259,3 +259,6 @@ Build accepted: approval d63345a9-ff8e-41a1-a162-75910a9881e6
 - 2026-12-09 — Choice: T5, layout: reserved 88 px for the pin’s surrounding controls and a visible conversation line, with separate vh and dvh forms. The package roadmap is outside the scrollable pin-list region and was outside the tested build-pin composition.
 - 2026-12-09 — Choice: T5, test: checked computed and rendered heights before the draft, tested the rendered 52 px limit again after the draft grew, and reset inner scroll position before checking movement.
 - 2026-12-09 — T5 accepted (band: self): corrected the selector for the sibling layout and reran the required phone test in Chromium and Firefox with an empty and a multiline draft.
+- 2026-12-09 — Choice: T6, badge: retained the 40% width allowance and wrapped longer reasons in the same pill.
+- 2026-12-09 — Choice: T6, test: reloaded after changing the mocked reason and checked its own scroll and client widths.
+- 2026-12-09 — T6 accepted (band: self): reviewed the badge diff and reran the full-reason assertion on Chromium and Firefox.
