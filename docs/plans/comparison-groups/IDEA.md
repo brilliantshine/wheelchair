@@ -33,3 +33,5 @@ A report can share screenshots for several screens. Separate images make it hard
 - Carry forward the parent plan's comparison publication and retry decisions. Keep existing screenshot links usable when their files are available.
 
 Parent references: [plan and Review Rounds](../mockup-replies/PLAN.md), [phone mockup](../mockup-replies/artifacts/mockup-compare-phone-v3.html), and [desktop mockup](../mockup-replies/artifacts/mockup-compare-desktop-v3.html).
+
+<!-- Approval card 8dc345b5-612c-40f7-97bb-2c4dc3db3ec3 is bound to PLAN.md revision 4961db9c072db5c197d6c3c8d90e7bf6f620682a. Ready check passed for the hub machine, matching service version, and Codex preflight. -->
