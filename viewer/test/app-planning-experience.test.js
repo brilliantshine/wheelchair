@@ -272,11 +272,25 @@ test('S4 answers during a held draft, adopts the corrected proposal, and resumes
   await reply(inherited, 'The offline guarantee remains in the plan.');
   await adopt('paper-restart', recovered, 'What would change if we switched back to online-first?', paper,
     'We would reopen the delivery decision. An online-first portal would require network access, so it would replace an offline guarantee.');
+  const setPlanStatus = async (from, to) => {
+    const currentPlan = await fs.readFile(planFile, 'utf8');
+    assert.ok(currentPlan.includes(`status: ${from}\n`));
+    await fs.writeFile(planFile, currentPlan.replace(`status: ${from}\n`, `status: ${to}\n`));
+    git('add', 'docs/plans');
+    git('commit', '-m', `Set fixture plan status to ${to}`);
+  };
+  await setPlanStatus('planning', 'ready-for-review');
+  const review = await session('start', '--role', 'reviewer', '--provider', 'claude', '--tier', 'top',
+    '--brief-file', brief, '--round', '1', '--attempt', 'review-paper', '--title', 'Review offline reminders');
+  const reviewedPlan = await fs.readFile(path.join(review.session.worktree, 'docs', 'plans', slug, 'PLAN.md'), 'utf8');
+  assert.match(reviewedPlan, /status: ready-for-review/);
+  assert.match(reviewedPlan, /Print the schedule in large type on each offline card/);
+  assert.ok(!reviewedPlan.includes(onlineProposal));
+  await session('stop', review.session.name);
+
   const builderStarts = () => Object.values(context.instance.sessions).filter(s => s.role === 'sub-lead' && s.purpose !== 'planning');
   assert.equal(builderStarts().length, 0);
-  await fs.writeFile(planFile, (await fs.readFile(planFile, 'utf8')).replace('status: planning', 'status: approved'));
-  git('add', 'docs/plans');
-  git('commit', '-m', 'Approve current offline proposal');
+  await setPlanStatus('ready-for-review', 'approved');
   const approval = ok(await machinePost(context, '/machine/cards', {
     thread_id: id, session: lead, kind: 'approval', objections: [], ready: { ok: true, missing: [] },
   }), 202);
