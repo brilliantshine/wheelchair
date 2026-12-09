@@ -10,11 +10,6 @@ created: 2026-12-09
 
 ## Open Questions
 
-### How should people switch screens inside a mockup group?
-
-- **Context:** The options mockup shows a thumbnail strip, a previous/next stepper, and side-by-side previews with a stacked layout on phones.
-- **Recommendation:** Use the thumbnail strip with one large preview. People can see the available screens and jump directly to one while keeping the group compact.
-
 ### Agree the mockups
 
 Review the grouped chat replies, the current design overlay, final mockup approval, and grouped build comparisons on phone and desktop.
@@ -33,10 +28,12 @@ Review the grouped chat replies, the current design overlay, final mockup approv
 |---|----------|-----------|--------|
 | 1 | Plan in Thorough mode | The user selected Thorough | user |
 | 2 | Keep the Mockups button and open the full current design over the thread | A reply can show only the screens that changed. The button gives people access to the full set from wherever they are in chat. | user |
+| 3 | Use a thumbnail strip with one large preview | After seeing 12-screen examples, the user chose a strip with direct selection and horizontal overflow. | user |
 
 ## Spec
 
 - Each designer update appears in conversation order as one compact reply group containing only the screens relevant to the change. A phone-only change can leave desktop out of that reply.
+- A group with several screens shows one large preview and a labeled thumbnail strip. A large set scrolls horizontally inside the group with an indication that more screens are available. Browsing thumbnails preserves the current preview until a different screen is selected and keeps the chat in place. A single-screen group shows its preview and relevant actions.
 - The thread header's Mockups button opens the full current design set over the thread. It includes earlier screens still in the current design. Closing the view returns you to the same place in chat.
 - Final mockup approval shows one group of selected designs and can reuse the exact images from earlier replies.
 - Built versus mockup comparisons appear in compact groups during build and verification.
