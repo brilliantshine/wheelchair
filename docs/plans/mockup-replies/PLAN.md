@@ -203,6 +203,8 @@ Focused commands (extend these existing fixtures):
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | A queued comparison refused after the sub-lead ends can leave no visible result | upheld | Define terminal delivery evidence and preserve valid entries when a comparison reference is refused. The machine's ordinary spool moves 4xx refusals aside. |
+| Intent | minor | A current agreement version has no defined overlay labels | upheld | Label the set “Agreed mockups” and omit revision-change markers for that version. |
 
 ## Prior Work
 
