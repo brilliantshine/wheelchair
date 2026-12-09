@@ -316,3 +316,39 @@ the stale press launched no builder. C1, C2 and the scripted S4 conversation pas
 C3's standalone-line extraction still appeared in full and compact chat. GPT also
 reproduced remote multi-repo admission failing before provisioning. See
 [REMEDIATION-3.md](REMEDIATION-3.md) for the evidence.
+
+### Remediation 3
+
+Collin selected Fix both on card `73c220f8-c048-4566-80c5-cd6c645410bb`. Public
+tool-step projection now checks the normalized saved reports for recognizable
+excerpts wherever they occur, including full standalone lines of 12 or more
+characters and shared runs of 24 characters. Collin accepted hiding unrelated tool
+output if it repeats recognizable draft text. The fixture keeps a comparison
+whose text differs.
+
+The S4 fixture uses the replacement lead's actual private lookup response after
+the drafter is stopped and its checkout is gone. With Tool steps Show, it
+exercises the lookup itself, saved JSON, extracted report, a standalone line,
+numbered grep output and clipped excerpts in both full and compact chat. The
+differing comparison remains visible. The chat regression also covers a
+short standalone multiword line and a distinctive filename-and-line-prefixed tag.
+
+`npm --prefix viewer test -- test/app-chat.test.js test/app-planning-experience.test.js test/app-follow-through-r18.test.js`
+
+```text
+exit 0
+# C1: question reached browser reply in 106 ms while provisioning was held before a pane existed
+# S4: question reached browser reply in 88 ms with the drafter running and its result held
+# paper: adoption 288 ms, question-to-visible-reply 151 ms, one source read
+# paper-restart: adoption 178 ms, question-to-visible-reply 149 ms, one source read
+# tests 97
+# pass 97
+# fail 0
+```
+
+These are queueing and visibility measurements from scripted panes with
+legacy input admission. The scenario checks a committed correction before
+the stale draft becomes usable, a current adoption before the next queued
+question, and repeat adoption after restart. A live provider's response time,
+draft interpretation, and ability to explain or redirect the design still
+need live confirmation.
