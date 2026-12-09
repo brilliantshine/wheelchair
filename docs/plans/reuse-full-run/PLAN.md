@@ -78,6 +78,7 @@ Update the shared role guidance and the root test instructions where they descri
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| Stale remote tracking ref after a successful push, branch deletion and restart before the PR exists | Requires branch deletion in the push-to-PR window and an interrupted lead. No ordinary first-publication path loses that branch. | verification-1 |
 
 ## Check Once Built
 
@@ -178,6 +179,7 @@ Update the shared role guidance and the root test instructions where they descri
 | T1 | Implement and test the committed-tree reuse query and focused reader map (tricky) | Picker, map, and picker tests under test-support/ | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker | Picker and runner tests | done |
 | T2 | Apply shared coverage, completion, publication, and restart rules (tricky) | Root AGENTS.md, scoped role files, router and completion template, viewer protocol test | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker-3 | Protocol tests and all three Check Once Built scenarios | done |
 | T3 | Update verification guide, index, and affected Source references (tricky) | docs/guide/ | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker-4 | Remap against the comparison commit and confirm citations | done |
+| T4 | Preserve Quick and Skip readiness dispatch on restart (tricky) | Restart dispatcher, protocol test | Standard Claude Sonnet 5.5 | | Protocol rules test and guide citation alignment | pending |
 
 ## Log
 

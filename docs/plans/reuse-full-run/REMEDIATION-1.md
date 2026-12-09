@@ -1,0 +1,10 @@
+# Verification attempt 1
+
+COMMIT: f65977dd303ed2a6a2218301c36536c83f913480  
+VERDICT: FAIL  
+GAP: Spec 3, preserve Quick and Skip restart behavior — the restart dispatcher sends every planned build with committed `status: done` and no accepted Done card to a section restricted to Full. A Quick or Skip build interrupted with an existing PR has no explicit route from that dispatcher back to ordinary readiness — `protocol/app/lead.md:1681–1683`, `:825–827`, `:1201–1217`.  
+GAP: Spec 3, single-repo first-publication recovery — Rare path: if the remote thread branch is deleted after the push and before PR creation, the prescribed fetch can leave `origin/wc/<thread-id>` equal to local HEAD. Recovery then attempts PR creation for an absent branch — `protocol/app/lead.md:830–843`, `machine/service.js:4041`. In a local bare-remote rehearsal, the tracking ref still matched HEAD after fetch, while `git ls-remote --exit-code` returned 2.
+
+## T4 — Preserve ordinary Quick and Skip readiness on restart
+
+Remediate reuse-full-run T4 for wc-eb389bd51e6a-lead. Read PLAN.md and REMEDIATION-1.md. Own protocol/app/lead.md's end-of-restart dispatcher only, viewer/test/protocol-rules.test.js, and docs/plans/reuse-full-run/reports/T4.md. Require Full and its saved active build result when dispatching pre-Done first publication. Route Quick or Skip to their existing readiness behavior, and mention ordinary readiness fallback when no saved Full result is available. Preserve after-Done approved-fix routing, the Start building handoff and the restart sub-lead selection. Keep the edited three-line paragraph at three lines to preserve guide Source references. Add a regression assertion targeting the dispatcher. The stale remote ref finding is accepted as rare and is out of scope. Run node test-support/supervised-run.js --timeout-ms 600000 --label full-run-reuse-protocol -- node --test viewer/test/protocol-rules.test.js and git diff --check. List each decision you made that this brief did not settle, one line each, naming the file or piece of the design it affected. Write 'none' if there were none.
