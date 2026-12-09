@@ -762,8 +762,8 @@ current `question` card and candidate while `status:` is `ready-for-review`:
    carried Check Once Built row IDs.
 2. Commit any new carry rows and the Decision Log entry with the final PLAN.md.
 3. Run step 6 (Approval and the Ready check) with the closing record, committing the intended
-   approval candidate revision in PLAN.md before posting and saving the `approval` card ID
-   with it after posting. Retract any still-pinned `review` `progress` card on capped
+   approval candidate revision in PLAN.md before posting, then recording the approval receipt
+   as directed in step 6. Retract any still-pinned `review` `progress` card on capped
    approval and leave the round's recorded `**Outcome:**` intact.
 
 ### 6. Approval and the Ready check
@@ -775,9 +775,7 @@ list` that no planning sub-lead is live or still starting. A saved planning resu
 itself free the slot. Start no planning assignment while an approval card is open.
 
 After a thread delegates planning, an approval applies to the committed PLAN.md revision
-at posting. A change to PLAN.md requires a fresh approval card and press. For a capped
-candidate, record the posted approval card ID and its candidate revision in IDEA.md for
-that thread. Use that record for receipt recovery.
+at posting. A change to PLAN.md requires a fresh approval card and press.
 
 1. Draw or refresh the Spec's Mermaid diagram (see Diagrams below), then set
    `status: approved` (and for a capped candidate, include the intended approval candidate
@@ -789,9 +787,10 @@ that thread. Use that record for receipt recovery.
    tells you whether the hub and service answer. Record what you found.
 3. Post one `approval` card: every finding a reviewer rated blocking or major that you
    declined or downgraded, each with your reason, and the Ready result with exactly what
-   is missing if it is not ready. For a capped candidate, record the `approval` card ID with
-   the saved candidate revision in PLAN.md (using existing card fields with no second
-   workflow gate). Nothing builds until they press Start building; the app
+   is missing if it is not ready. For a capped candidate, record the `approval` card ID and
+   its saved candidate revision in IDEA.md if the thread delegated planning, or in PLAN.md
+   otherwise. Use this as the approval receipt on restart. Nothing builds until they press
+   Start building; the app
    enables it only when the result is Ready, and reruns the check when they press it.
    If `card.js` refuses it with a message containing `unknown field: warnings`, post a
    `needs` card saying the app's hub is older than this machine and needs updating before
@@ -1575,7 +1574,8 @@ or doubt leaves it open. If never posted, post it.
 
 First recognize durable `Build accepted:` and existing build ownership: if `status:` is
 `implementing` or `verifying`, a sub-lead was already started, or `Build accepted: approval <card id>`
-is already in the Log after the last plan change, build ownership is already established. Do
+is already committed after the last plan change, build ownership is already established.
+Find that entry in IDEA.md for a thread that delegated planning or in PLAN.md otherwise. Do
 not replay earlier pending plan changes or `Move to build` / `start building` presses;
 changes received after `Build accepted:` follow the after-acceptance rules. Lock the
 `deferred` pin with `locked: true` if in a lighter mode and the pin needs locking. Check `session list`
@@ -1589,7 +1589,8 @@ started yet, start the sub-lead once.
 Otherwise (before `Build accepted:` and with no existing build ownership), reconcile the pin
 with IDEA.md: retract it for thorough; in a lighter mode repost it from Deferred rows, empty
 if PLAN.md or rows do not exist. Recover issued `question`, `approval`, or soft check-in `needs` card IDs from
-restart context (`cards`) if the lead stopped before recording a receipt in PLAN.md, correlating
+restart context (`cards`) if the receipt was never recorded. Look for the capped approval
+receipt in the file named in step 6 and the question or check-in receipt in PLAN.md. Correlate
 receipt recovery with the durable intent/round (for a capped candidate: candidate revision,
 scope, expected results, and carried checks; for a below-cap review decision: the pending
 split, soft check-in, or review-question intent and round saved in PLAN.md before posting)
