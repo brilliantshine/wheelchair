@@ -1,6 +1,6 @@
 ---
 slug: comparison-groups
-status: ready-for-review
+status: approved
 created: 2026-12-09
 ---
 
@@ -50,6 +50,23 @@ None pending.
 ## Spec
 
 At the existing screenshot sharing step, queue one comparison row for each passing task or planned-verification report with screenshot evidence. The row keeps its screens and original report label together through retries and restart in the originating thread. The reader can select a screen, compare the two available halves and reopen the exact evidence later. This implements the confirmed chat scope and the chat and publication portions of the parent comparison decisions and Review Rounds 1–4. Decision 14 assigns the archive and handoff portions to the follow-up. Read with `fe4d80e22:docs/plans/mockup-replies/PLAN.md:62–81,97–105`. Designer publications, the Mockups overlay, design agreement, task acceptance and verification decisions keep their existing contract.
+
+### From report to chat
+
+```mermaid
+flowchart TD
+  A["Worker or verifier reports evidence"] --> B["Save the screenshot source before cleanup"]
+  A --> C["Deliver the result to the sub-lead"]
+  B --> D["Keep captures private while the report is prepared"]
+  C --> E{"Does the report reach the existing sharing step?"}
+  E -- "Yes" --> F["Save all eligible reports on the machine"]
+  E -- "No" --> G["Keep unshared evidence out of chat"]
+  F --> H["Continue task merge or verification triage"]
+  D --> I["Copy available screenshots"]
+  F --> J["Deliver each report when its files are accounted for"]
+  I --> J
+  J --> K["Show one group with the selected Built and Mockup"]
+```
 
 ### Mockups
 
@@ -314,3 +331,5 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 - Capped review candidate after Round 8: Spec revision `90cae46ccf8b3fd6a149baceef9802e52f1ed4b2`. Scope is grouped Built | Mockup reports in build and verification chat. Proposed checks to carry: Check Once Built 1, 3, 4 and 5. Pending Move to build or Pause here.
 
 - Capped review choice for `90cae46ccf8b3fd6a149baceef9802e52f1ed4b2`: card `dcd71eaa-6a8f-4485-aa16-1b7a84f00505`.
+
+- Intended approval candidate: capped Spec `90cae46ccf8b3fd6a149baceef9802e52f1ed4b2`, with the report-to-chat diagram and Check Once Built 1, 3, 4 and 5. This committed approved PLAN.md is the revision to show on the Start building card.
