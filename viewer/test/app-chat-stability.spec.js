@@ -4,7 +4,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
-const { isChatPoll, startWorld, signIn } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const latestChat = (id) => (url) => isChatPoll(url, id);
@@ -370,6 +370,7 @@ test('out-of-order chat response during verification save does not apply data or
   });
 
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await page.locator('#head-menu-toggle').click();
   await expect(page.locator('#verification')).toBeVisible();
 
   await heldStartedPromise;
@@ -384,6 +385,66 @@ test('out-of-order chat response during verification save does not apply data or
   expect(seenIfNoneMatch).not.toContain('"v-stale"');
   expect(seenIfNoneMatch.slice(2)).toContain('"v1"');
 });
+
+const menuSaves = [
+  { name: 'verification', picker: '#verification', value: 'skip', endpoint: (id) => `/api/threads/${id}/verification` },
+  { name: 'group', picker: '#thread-group', value: 'two', endpoint: (id) => `/api/boards/items/${id}` },
+];
+
+// Chooses a value in the wide menu, then finishes that save while the mouse is held on `target`.
+async function finishSaveWhilePressing(page, { name, picker, value, endpoint }, target) {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const made = await ctx.make({ cli: 'claude' });
+  const board = { group: 'one', group_explicit: true, groups: [{ id: 'one', name: 'One' }, { id: 'two', name: 'Two' }] };
+  await page.route(latestChat(made.id), async (route) => {
+    const { response, json } = await fetchUnconditionalChat(route);
+    json.thread.board = board;
+    await fulfillChatJson(route, response, json);
+  });
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  await page.route(`**${endpoint(made.id)}`, async (route) => {
+    await gate;
+    if (name !== 'group') return route.continue();
+    board.group = value; // the board write is answered here
+    await route.fulfill({ json: {} });
+  });
+  try {
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.locator('#head-menu-toggle').click();
+    await page.locator(picker).selectOption(value);
+    await expect(page.locator(picker)).toBeDisabled();
+    await target.hover();
+    await page.mouse.down();
+    const saved = page.waitForResponse((r) => r.url().endsWith(endpoint(made.id)));
+    release();
+    await (await saved).finished();
+    // Let the page's own save handler run before letting go.
+    await page.waitForTimeout(300);
+    await page.mouse.up();
+  } finally { release(); }
+}
+
+for (const save of menuSaves) {
+  test(`a ${save.name} save finishing while Archive is held down keeps the click`, async ({ page }) => {
+    const menu = page.locator('#head-menu');
+    await finishSaveWhilePressing(page, save, menu.getByRole('button', { name: 'Archive', exact: true }));
+    await expect(menu.getByRole('button', { name: 'Confirm archive' })).toBeVisible();
+    await expect(page.locator(save.picker)).toBeEnabled();
+    await expect(page.locator(save.picker)).toHaveValue(save.value);
+  });
+
+  for (const [what, selector] of [['the menu toggle', '#head-menu-toggle'], ['the title', '#head h1']]) {
+    test(`a ${save.name} save finishing while ${what} is held down keeps the click`, async ({ page }) => {
+      await finishSaveWhilePressing(page, save, page.locator(selector));
+      // The picker enabling shows the deferred redraw has happened.
+      await expect(page.locator(save.picker)).toBeEnabled();
+      await expect(page.locator(save.picker)).toHaveValue(save.value);
+      await expect(page.locator('#head-menu-toggle')).toHaveAttribute('aria-expanded', 'false');
+      await expect(page.locator('#head-menu')).toBeHidden();
+    });
+  }
+}
 
 test('package polls skip full chat comparison on unchanged and unrelated changes, but update relevant roadmap', async ({ page }) => {
   const pkg = await ctx.make({ cli: 'claude' });

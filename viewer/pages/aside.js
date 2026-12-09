@@ -104,6 +104,9 @@
   for (const event of ['selectionchange', 'mouseup', 'touchend']) document.addEventListener(event, selected);
   function panelChatSig(value) { if (!value) return ''; const card = (value.cards || []).find(c => ['question', 'needs', 'approval'].includes(c.kind) && !c.answered); const leads = (value.thread.sessions || []).filter(s => s.role === 'lead'); return JSON.stringify([card && [card.id, card.kind, card.question, card.title, card.answered], leads.at(-1)?.turn_ended, value.thread.archived]); }
   window.WCAside = {
+    // The header's action menu and this list never show together on a wide screen: thread.js closes
+    // the list when the menu opens, and its outside-click handler closes the menu on a chip click.
+    closeList() { if (listOpen) { listOpen = false; renderChip(); } },
     update(next, rebuilt) { const panelChanged = panelChatSig(data) !== panelChatSig(next); data = next; if (data.thread.archived) bar.hidden = true; const sig = JSON.stringify([data.asides || [], !!data.thread.archived]); if (rebuilt || sig !== marksSig) { decorate(); marksSig = sig; } renderChip(); if (current) { files.hidden = true; if (panelChanged) renderPanel(); } },
     openByNumber(number) {
       const aside = (data?.asides || []).find((a) => String(a.number) === number || a.id === number);

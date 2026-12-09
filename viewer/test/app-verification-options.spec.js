@@ -144,43 +144,43 @@ test.describe('New thread', () => {
 test.describe('Thread page', () => {
   const control = (page) => page.locator('#head select#verification');
   const shown = (page) => control(page).locator('option:checked');
-  const open = async (page, id) => { await go(page, `thread?id=${id}`); if (page.viewportSize().width < 900) await page.locator('#head-menu-toggle').click(); await expect(control(page)).toBeVisible(); };
+  const open = async (page, id) => { await go(page, `thread?id=${id}`); await page.locator('#head-menu-toggle').click(); await expect(control(page)).toBeVisible(); };
 
   test('shows an inherited level, then an override, amber for Quick and Skip', async ({ page }) => {
     const made = await ctx.make({ project: STARFALL });
     await setDefault(STARFALL, 'quick');
     await open(page, made.id);
-    await expect(shown(page)).toHaveText('Verification: Quick (default)');
+    await expect(shown(page)).toHaveText('Quick (default)');
     await expect(control(page)).toHaveClass(/amber/);
     await expect(control(page)).toHaveAttribute('title', "Inherited from the project's default");
 
     const request = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith(`/api/threads/${made.id}/verification`));
     await control(page).selectOption('full');
     expect((await request).postDataJSON()).toEqual({ verification: 'full' });
-    await expect(shown(page)).toHaveText('Verification: Full');
+    await expect(shown(page)).toHaveText('Full');
     await expect(control(page)).not.toHaveClass(/amber/);
     await expect(control(page)).toHaveAttribute('title', 'Set for this thread');
     await expect.poll(async () => (await stored(made.id)).verification).toBe('full');
 
     await expect(control(page)).toBeEnabled();
     await control(page).selectOption('skip');
-    await expect(shown(page)).toHaveText('Verification: Skip');
+    await expect(shown(page)).toHaveText('Skip');
     await expect(control(page)).toHaveClass(/amber/);
     await expect.poll(async () => (await stored(made.id)).verification).toBe('skip');
 
     await expect(control(page)).toBeEnabled();
     await control(page).selectOption('');
-    await expect(shown(page)).toHaveText('Verification: Quick (default)');
+    await expect(shown(page)).toHaveText('Quick (default)');
     await expect.poll(async () => (await stored(made.id)).verification).toBeNull();
     await page.reload();
-    await expect(shown(page)).toHaveText('Verification: Quick (default)');
+    await expect(shown(page)).toHaveText('Quick (default)');
   });
 
   test('a poll that lands while the save is pending does not undo the new level', async ({ page }) => {
     const made = await ctx.make({ project: STARFALL });
     await setDefault(STARFALL, 'quick');
     await open(page, made.id);
-    await expect(shown(page)).toHaveText('Verification: Quick (default)');
+    await expect(shown(page)).toHaveText('Quick (default)');
 
     let release; const gate = new Promise((resolve) => { release = resolve; });
     await page.route(`**/api/threads/${made.id}/verification`, async (route) => { await gate; await route.continue(); });
@@ -207,13 +207,13 @@ test.describe('Thread page', () => {
         expect(res.status()).toBe(200);
         expect((await res.json()).thread.effective_verification).toBe('quick');
       }
-      await expect(shown(page)).toHaveText('Verification: Full');
+      await expect(shown(page)).toHaveText('Full');
 
       release();
       await expect(control(page)).toBeEnabled();
       await page.waitForResponse(isChat);
-      await expect(shown(page)).toHaveText('Verification: Full');
-      expect([...new Set(await page.evaluate(() => window.__shown))]).toEqual(['Verification: Full']);
+      await expect(shown(page)).toHaveText('Full');
+      expect([...new Set(await page.evaluate(() => window.__shown))]).toEqual(['Full']);
     } finally {
       release();
       await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -226,7 +226,7 @@ test.describe('Thread page', () => {
     await page.route(`**/api/threads/${made.id}/verification`, (route) => route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ detail: "can't change verification while verification is running" }) }));
     await control(page).selectOption('skip');
     await expect(page.locator('#head .verify-error')).toHaveText("Verification not changed: can't change verification while verification is running");
-    await expect(shown(page)).toHaveText('Verification: Full (default)');
+    await expect(shown(page)).toHaveText('Full (default)');
     await expect(control(page)).not.toHaveClass(/amber/);
   });
 
@@ -272,7 +272,7 @@ test.describe('Thread page', () => {
     await expect(page.locator('.card-done')).toContainText('Dash feel updated');
     await expect(page.locator('.done-status')).toHaveCount(0);
     await control(page).selectOption('quick');
-    await expect(shown(page)).toHaveText('Verification: Quick');
+    await expect(shown(page)).toHaveText('Quick');
     await page.reload();
     await expect(page.locator('.card-done')).toBeVisible();
     await expect(page.locator('.done-status')).toHaveCount(0);
