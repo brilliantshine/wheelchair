@@ -133,7 +133,7 @@ flowchart TD
 | T5 | tricky — Enforce approval and the inherited-input boundary | viewer/app planning, sessions, threads and succession; app hub and lead succession fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-5 | Approval and Send/result/Send regressions | done |
 | T6 | tricky — Hide private lookup transcript output | connectors/, viewer chat projection and S4/chat fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-6 | C3 with Tool steps Show | done |
 | T7 | Use the shared planning-result contract | planning-sub-lead prompt and protocol tests | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-7 | protocol-rules and planning-sub-lead | done |
-| T8 | tricky — Check canonical plan status before build admission | viewer planning and session admission; matching hub fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-8 | Earlier correction followed by stale press | in_progress |
+| T8 | tricky — Check canonical plan status before build admission | viewer planning and session admission; matching hub fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-8 | Earlier correction followed by stale press | done |
 | T9 | tricky — Keep extracted report text out of public tool steps | connector or chat projection paths, chat and S4 fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-9 | C3 with extracted report and visible tool steps | done |
 
 ## Log
@@ -205,3 +205,9 @@ flowchart TD
 - 2026-12-08 — Choice: T9, `follow-through-publication.js`: a step is dropped whole, as the existing lookup filter does.
 - 2026-12-08 — Choice: T9, `follow-through-publication.js`: every saved report counts, including adopted and set-aside ones, so a later edit or read that repeats a block of one verbatim is hidden too.
 - 2026-12-08 — Choice: T9, `follow-through-publication.js`: only tool steps are filtered; user messages and lead replies are untouched.
+- 2026-12-08 — T8 accepted (band: self) at `e668a7657`. Independently reran 229 viewer checks. Fresh build admission checks canonical plan status, including on a remote machine and when a cached status still says approved.
+- 2026-12-08 — Choice: T8, `planning.js` `assertBuild`: a replacement builder under the same press may start at `implementing` or `verifying`, because requiring `approved` alone would break dead sub-lead recovery (`protocol/app/sub-lead.md` Resuming).
+- 2026-12-08 — Choice: T8, `planning.js` `assertBuild`: `done` is refused, so an old press cannot start another build after the thread finished.
+- 2026-12-08 — Choice: T8, `planning.js` `assertBuild`: the 409 for a stale status names the status, or says it could not be read.
+- 2026-12-08 — Choice: T8, `sessions.js` admission: no second check when a waiting-for-room build later launches.
+- 2026-12-08 — Integrated remediation 2 checks passed (nine focused hub and succession scenarios, 148 chat, experience and protocol checks, 207 adjacent chat and cache checks, eight machine checks). S4 now includes a separate question while the drafter pane is live and the result is held. Reverification uses `e13a1c79b` as picker base.

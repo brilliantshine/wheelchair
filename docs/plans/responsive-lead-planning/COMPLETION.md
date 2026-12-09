@@ -12,18 +12,18 @@ verified-by: []
 | Spec item | Origin | Implemented at | Validated by |
 |-----------|--------|----------------|--------------|
 | S1.1 Delegate substantial drafting and keep the lead available | this run | `protocol/app/lead.md:395`, `viewer/test/app-planning-experience.test.js:177` | T3, T4 |
-| S1.2 Admit the saved planning purpose, input and title | this run | `viewer/app/planning.js:163`, `viewer/app/planning.js:138`, `machine/service.js:4866` | T1, T2, T4 |
-| S1.3 Reserve before provisioning, retry the exact attempt and report failures | this run | `viewer/app/planning.js:312`, `viewer/app/planning.js:223`, `viewer/test/app-hub.test.js:4711` | C1, C2 |
+| S1.2 Admit the saved planning purpose, input and title | this run | `viewer/app/planning.js:171`, `viewer/app/planning.js:146`, `machine/service.js:4866` | T1, T2, T4 |
+| S1.3 Reserve before provisioning, retry the exact attempt and report failures | this run | `viewer/app/planning.js:320`, `viewer/app/planning.js:231`, `viewer/test/app-hub.test.js:4712` | C1, C2 |
 | S1.4 Provision single and multi-repo detached snapshots and enforce role limits | this run | `machine/service.js:1112`, `machine/service.js:1276`, `machine/service.js:5000` | T1 |
-| S1.5 Settle the planning slot before approval and identify a fresh build | this run | `viewer/app/cards.js:332`, `viewer/app/succession.js:113`, `viewer/test/app-planning-experience.test.js:317` | T2, T4 |
-| S2.1 Save one private, bounded planning result with a current-lead lookup | this run | `viewer/app/planning.js:440`, `viewer/app/planning.js:548`, `viewer/app/sessions.js:308` | C3 |
-| S2.2 Queue and deduplicate private draft notices in normal order | this run | `viewer/app/planning.js:57`, `viewer/app/planning.js:445`, `viewer/app/follow-through-publication.js:11` | T2, T4 |
-| S2.3 Check source once and keep adoption and user decisions with the lead | this run | `protocol/app/lead.md:430`, `viewer/test/app-planning-experience.test.js:221` | T3, T4 |
-| S3.1 Preserve substantive corrections and supersede stale work | this run | `protocol/app/lead.md:420`, `viewer/app/planning.js:565`, `viewer/test/app-planning-experience.test.js:213` | T2, T4 |
-| S3.2 Resume metadata first, adopt after inherited input and settle child lifecycle | this run | `viewer/app/threads.js:354`, `viewer/app/planning.js:476`, `viewer/app/planning.js:429` | C2, C3, T4 |
+| S1.5 Settle the planning slot before approval and identify a fresh build | this run | `viewer/app/cards.js:332`, `viewer/app/planning.js:131`, `viewer/app/succession.js:113`, `viewer/test/app-planning-experience.test.js:339` | T2, T4 |
+| S2.1 Save one private, bounded planning result with a current-lead lookup | this run | `viewer/app/planning.js:448`, `viewer/app/planning.js:556`, `viewer/app/sessions.js:308` | C3 |
+| S2.2 Queue and deduplicate private draft notices in normal order | this run | `viewer/app/planning.js:57`, `viewer/app/planning.js:453`, `viewer/app/follow-through-publication.js:87` | T2, T4 |
+| S2.3 Check source once and keep adoption and user decisions with the lead | this run | `protocol/app/lead.md:430`, `viewer/test/app-planning-experience.test.js:229` | T3, T4 |
+| S3.1 Preserve substantive corrections and supersede stale work | this run | `protocol/app/lead.md:420`, `viewer/app/planning.js:573`, `viewer/test/app-planning-experience.test.js:221` | T2, T4 |
+| S3.2 Resume metadata first, adopt after inherited input and settle child lifecycle | this run | `viewer/app/threads.js:354`, `viewer/app/planning.js:484`, `viewer/app/planning.js:437` | C2, C3, T4 |
 | S4.1 Document roles, workflow and the private result | this run | `protocol/app/cards.md:226`, `docs/guide/threads.md:74`, `protocol/app/AGENTS.md:14` | T3 |
-| S4.2 Run the specified viewer and machine fixtures | this run | `viewer/test/app-hub.test.js:4685`, `viewer/test/app-hub.test.js:4957`, `machine/test/planning-sub-lead.test.js:289` | Integrated targeted checks |
-| S4.3 Exercise the correction, current adoption, restart and build approval | this run | `viewer/test/app-planning-experience.test.js:76`, `viewer/test/app-planning-experience.test.js:246` | T4 |
+| S4.2 Run the specified viewer and machine fixtures | this run | `viewer/test/app-hub.test.js:4686`, `viewer/test/app-hub.test.js:4958`, `machine/test/planning-sub-lead.test.js:289` | Integrated targeted checks |
+| S4.3 Exercise the correction, current adoption, restart and build approval | this run | `viewer/test/app-planning-experience.test.js:76`, `viewer/test/app-planning-experience.test.js:254` | T4 |
 
 ## Deviations from plan
 
@@ -230,6 +230,76 @@ ok 79 - a promoted lead finishes inherited user and card input before it is told
 exit 0
 ok 7 - a multi-repo drafter pins every repository at the admitted revisions
 ok 8 - archiving settles a start in flight and refuses later ones
+# tests 8
+# pass 8
+# fail 0
+```
+
+
+### Attempt 2
+
+Claude Opus 5.5 passed and GPT-6.2 Sol reproduced two remaining cases at
+`e13a1c79b10bdd2ca705267549b7e276d2bbef0b`. [REMEDIATION-2.md](REMEDIATION-2.md)
+records both probes.
+
+- T8 checks the current canonical plan before a fresh build starts in a delegated
+  thread. A previously accepted press cannot start a builder once a correction sends
+  the plan back to review. The focused tests cover local and remote status, a stale
+  cached status, a valid new approval and recovery of a builder that already began
+  under the same press.
+- T9 compares public tool details with the saved planning report. The tests cover
+  extracted report text, quoted and clipped output, and full and compact browser
+  responses. The comparison tool output and user messages still appear. S4 now also
+  checks a visible reply while the drafter has a running pane and the draft is held.
+
+### Integrated rerun after remediation 2
+
+`npm --prefix viewer test -- --test-name-pattern 'C[123]:|a press that follows an unhandled correction|a delegated build|a builder replacement|once a replacement lead has finished|a promoted lead finishes' test/app-hub.test.js test/app-lead-succession.test.js`
+
+```text
+exit 0
+ok 1 - C1: the lead answers a question while planning is still being provisioned
+ok 2 - C2: a hub restart during provisioning keeps one attempt until its exact retirement
+ok 3 - C3: a replacement lead reads a stopped drafter's report after inherited input, privately
+ok 4 - a press that follows an unhandled correction starts no build once the plan returns to review
+ok 5 - a delegated build is refused when the plan status cannot be read
+ok 6 - a delegated build on a remote machine reads the plan status from that machine
+ok 7 - a builder replacement under the same press may find the build under way
+ok 8 - once a replacement lead has finished what it inherited, a result keeps its place between new messages
+ok 9 - a promoted lead finishes inherited user and card input before it is told of a waiting draft
+# tests 9
+# pass 9
+# fail 0
+```
+
+`npm --prefix viewer test -- test/app-chat.test.js test/app-planning-experience.test.js test/protocol-rules.test.js`
+
+```text
+exit 0
+ok 77 - keeps a saved planning report out of tool steps that repeat its text
+ok 78 - S4 answers during a held draft, adopts the corrected proposal, and resumes after a lead restart
+# C1: question reached browser reply in 108 ms while provisioning was held before a pane existed
+# S4: question reached browser reply in 90 ms with the drafter running and its result held
+# paper: adoption 309 ms, question-to-visible-reply 158 ms, one source read
+# paper-restart: adoption 173 ms, question-to-visible-reply 148 ms, one source read
+# tests 148
+# pass 148
+# fail 0
+```
+
+`npm test -- test/app-chat-*.test.js test/app-compaction.test.js test/app-follow-through*.test.js test/connectors*.test.js (from viewer/)`
+
+```text
+exit 0
+# tests 207
+# pass 207
+# fail 0
+```
+
+`node --test machine/test/name-guard.test.js machine/test/planning-sub-lead.test.js`
+
+```text
+exit 0
 # tests 8
 # pass 8
 # fail 0
