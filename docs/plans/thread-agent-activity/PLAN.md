@@ -208,7 +208,7 @@ The other mockup files in `artifacts/` (A finished, B, C) are not targets. Where
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 | T1 | Define and test the authenticated helper projection (tricky) | viewer/app/routes.js, viewer/app/agents.js or local selector, viewer/test/app-thread-helpers.test.js | Standard / claude-sonnet-5-5 | wc-c19bd4f9435e-worker | `node --test viewer/test/app-thread-helpers.test.js` | done |
-| T2 | Render and test the thread activity strip (tricky) | viewer/pages/thread.{html,css,js}, viewer/test/app-thread-helpers.spec.js, viewer/test/firefox-specs.js | Standard / claude-sonnet-5-5 xhigh | wc-c19bd4f9435e-worker-3 | `npm --prefix viewer run test:browser -- test/app-thread-helpers.spec.js` | in_progress |
+| T2 | Render and test the thread activity strip (tricky) | viewer/pages/thread.{html,css,js}, viewer/test/app-thread-helpers.spec.js, viewer/test/firefox-specs.js | Standard / claude-sonnet-5-5 xhigh | wc-c19bd4f9435e-worker-3 | `npm --prefix viewer run test:browser -- test/app-thread-helpers.spec.js` | done |
 
 ## Log
 
@@ -225,3 +225,14 @@ Build accepted: approval d63345a9-ff8e-41a1-a162-75910a9881e6
 - 2026-12-09 — T1 accepted (band: self): reviewed the route, selector and test diff, and reran the targeted command, 12 passed and 0 failed. Merged a7189f1da.
 - 2026-12-09 — Superseded T1’s card allowlist and fixed title fallback during integration. The first open app-posted needs card that names the session supplies its title, with the Spec’s quiet exception. The targeted route and Agents suites passed again, 32 tests.
 - 2026-12-09 — T2 attempt 1 did not pass review (band: self). A same-step new turn could keep stale elapsed time and latest step, ordinary not-started helpers counted as working, and an in-flight fetch could render after chat lost its last live helper. Rewritten brief preserves the working candidate, adds regression checks, and escalates the Standard lane from CLI default effort to xhigh.
+- 2026-12-09 — Choice: T2, layout: used the native thread column at desktop widths and lowered the four-row cap when expanded pins take phone space.
+- 2026-12-09 — Choice: T2, polling: reused the chat tick, started the two requests independently, and paused helpers while the composer is hidden by a handoff.
+- 2026-12-09 — Choice: T2, elapsed time: used <1m, whole minutes, and hours plus minutes.
+- 2026-12-09 — Choice: T2, summary: added Helper starting or Helpers starting only when a regular start is all there is to show.
+- 2026-12-09 — Choice: T2, latest step: used the newest actual working turn even if its step is empty, with later rows breaking ties and unparseable times ranked oldest.
+- 2026-12-09 — Choice: T2, chat synchronization: hid the strip in the chat render after the handoff update and discarded pending answers after eligibility was lost.
+- 2026-12-09 — Choice: T2, scroll and focus: kept list scroll and row focus across redraws, and kept bottom-following readers at the bottom through strip size changes.
+- 2026-12-09 — Choice: T2, hidden state: cleared the summary and rows when hiding the strip.
+- 2026-12-09 — Choice: T2, test fixtures: used live waiting sessions to avoid the fake machine reaping them and seeded a fresh helper after handoff.
+- 2026-12-09 — Choice: T2, browser coverage: added the spec to Firefox, observed windowing and amber states, and strengthened 304 and chevron assertions before comparing screenshots.
+- 2026-12-09 — T2 accepted (band: self): reviewed the corrected implementation and test diff, reran Chromium and Firefox with screenshot mode, and compared all four approved mockups. Merged 7a586227e.
