@@ -121,22 +121,12 @@ async function readPlan(hub, thread) {
   if (!thread.slug) return { status: null, revision: null };
   const pinned = (answer) => (typeof answer?.plan_head === 'string'
     ? { status: answer.status ?? null, revision: answer.revision ?? null } : null);
-  if (remote && isMultiRepoThread(thread)) {
-    // The machine's handoff status validates its worktree against the workspace root, which a
-    // multi-repo primary checkout is not: read the committed primary plan instead.
+  if (remote) {
+    // The committed plan-files read needs no origin and no workspace-root worktree, so one call
+    // serves single and multi-repo threads alike: status and revision come from one pinned head.
     const listed = await remotePlan.call(hub, thread, 'list', { slug: thread.slug, revision: true }).catch(() => null);
     if (!listed) throw unreadable();
     const answer = pinned({ plan_head: listed.plan_head, status: listed.status, revision: listed.plan_revision });
-    if (!answer) throw outdated();
-    return answer;
-  }
-  if (remote) {
-    const snapshot = await hub.client.handoff(thread.machine, {
-      action: 'status', thread_id: thread.id, project: primaryRepo(thread).path,
-      worktree: primaryRepo(thread).worktree, slug: thread.slug, plan_revision: true,
-    }).catch(() => null);
-    if (!snapshot || snapshot.result === 'failed') throw unreadable();
-    const answer = pinned({ plan_head: snapshot.plan_head, status: snapshot.plan_status, revision: snapshot.plan_revision });
     if (!answer) throw outdated();
     return answer;
   }

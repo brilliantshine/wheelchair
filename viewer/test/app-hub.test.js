@@ -4828,7 +4828,7 @@ test('slow placement for a saved reservation leaves chat free and a stop wins ov
 test('a first planning start on a remote machine discovers the plan itself', async () => {
   await withPlanning(async (f) => {
     f.context.machine.planReplies.discover = { slug: 'draft' };
-    f.context.machine.handoffReplies.status = { plan_status: 'planning', plan_head: 'a'.repeat(40), plan_revision: 'b'.repeat(40) };
+    f.context.machine.planReplies.list = { files: ['PLAN.md'], status: 'planning', plan_head: 'a'.repeat(40), plan_revision: 'b'.repeat(40) };
     await f.remote();
     assert.equal((await f.read()).slug, undefined);
     const name = await f.drafter('plan-remote');
@@ -5351,7 +5351,7 @@ test('a waiting builder whose remote plan cannot be read stays one waiting reser
     await f.until(async () => (await f.record(name)).status === 'waiting', 'waiting');
     remote.fail = true;
     await room.back();
-    await f.until(() => f.machine.calls.some((call) => call.path === '/v1/handoff' && call.body.action === 'status' && call.body.plan_revision), 'a read attempt');
+    await f.until(() => f.machine.calls.some((call) => call.path === '/v1/plan-files' && call.body.action === 'list' && call.body.revision), 'a read attempt');
     await new Promise((resolve) => setTimeout(resolve, 300));
     const held = await f.record(name);
     assert.equal(held.live, true);
@@ -5466,21 +5466,21 @@ test('a remote machine that reports no plan revision fails closed, keeping a wai
     f.context.machine.planReplies.discover = { slug: 'draft' };
     await f.remote();
     const remote = f.remoteReads();
-    const real = f.context.machine.handoffReplies.status;
-    f.context.machine.handoffReplies.status = { plan_status: 'approved' };
+    const real = f.context.machine.planReplies.list;
+    f.context.machine.planReplies.list = { files: ['PLAN.md'], status: 'approved' };
     const direct = await buildStart(f, 'build-direct');
     assert.equal(direct.status, 503, JSON.stringify(direct.body));
     assert.match(direct.body.detail, /update the machine service/);
-    f.context.machine.handoffReplies.status = real;
+    f.context.machine.planReplies.list = real;
     await room.out();
     const name = (await buildStart(f, 'build-wait')).body.session.name;
     await f.until(async () => (await f.record(name)).status === 'waiting', 'waiting');
-        f.context.machine.handoffReplies.status = { plan_status: 'approved' };
+    f.context.machine.planReplies.list = { files: ['PLAN.md'], status: 'approved' };
     await room.back();
     await new Promise((resolve) => setTimeout(resolve, 300));
     assert.equal((await f.record(name)).status, 'waiting');
     assert.equal(f.context.machine.sessions.has(name), false);
-    f.context.machine.handoffReplies.status = real;
+    f.context.machine.planReplies.list = real;
     await room.back(3000);
     await f.until(() => f.context.machine.sessions.has(name), 'the wait launches once reporting works');
     assert.ok(remote);

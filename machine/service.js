@@ -4411,7 +4411,6 @@ class MachineService {
     for (const field of ['branch']) if (input[field] !== undefined && (typeof input[field] !== 'string' || !/^wc\/[0-9a-f]{12}$/.test(input[field]))) invalid(`invalid ${field}`);
     for (const field of ['sha', 'parent', 'head', 'fallback_head']) if (input[field] !== undefined && (typeof input[field] !== 'string' || !/^[0-9a-f]{40}$/.test(input[field]))) invalid(`invalid ${field}`);
     if (input.slug !== undefined && (typeof input.slug !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(input.slug))) invalid('invalid slug');
-    if (input.plan_revision !== undefined && input.plan_revision !== true) invalid('invalid plan_revision');
     if (input.message !== undefined && (typeof input.message !== 'string' || !input.message.trim())) invalid('invalid message');
     if (input.pr_url !== undefined && (typeof input.pr_url !== 'string' || !/^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/[0-9]+$/.test(input.pr_url))) invalid('invalid pr_url');
     if (action === 'kill' && (!Array.isArray(input.names) || input.names.some(name => typeof name !== 'string' || !name.startsWith(`wc-${id}-`)))) invalid('invalid names');
@@ -4568,13 +4567,7 @@ class MachineService {
         if (gh.ok) { try { pr_state = JSON.parse(gh.stdout).state || null; } catch { pr_error = 'Invalid pull request response.'; } }
         else pr_error = gh.stderr.trim() || 'Could not check pull request.';
       }
-      // Additive: the committed plan revision, read from the same head as plan_status.
-      let revision = {};
-      if (input.plan_revision === true && slug) {
-        const pinned = await planState(async (...args) => run(...args), actualHead, slug);
-        revision = { plan_head: pinned.head, plan_revision: pinned.revision };
-      }
-      return { dirty, branch: current, head: actualHead, ...remote, ...await statuses(actualHead, slug), ...revision, repository: await repository(), pr_state, ...(pr_error ? { pr_error } : {}) };
+      return { dirty, branch: current, head: actualHead, ...remote, ...await statuses(actualHead, slug), repository: await repository(), pr_state, ...(pr_error ? { pr_error } : {}) };
     }
     if (action === 'push') {
       await run('-C', worktree, 'push', 'origin', `${input.sha}:refs/heads/${branch}`);
