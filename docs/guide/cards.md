@@ -6,7 +6,7 @@ A card is a panel in a thread, the conversation and work for one request. It sho
 
 Cards can ask a question, offer planning, request approval or help, show progress, or report done and check steps. The Post-verification card shows an agent trying the steps and offers **Skip**. **Your idea so far** collects your idea; the deferred list shows items saved for a follow-up or skipped in a proof of concept. You can also see pictures, diagrams, files, follow-up stubs, merged notices and lessons. A stub saves a starting point for another thread; a lesson is guidance saved for agents. A result passed between agents is not shown as a card.
 
-Source: `viewer/pages/thread.js:3919-3926`, `protocol/app/cards.md:50`, `protocol/app/cards.md:60`, `protocol/app/cards.md:71`, `protocol/app/cards.md:77`, `protocol/app/cards.md:140`, `protocol/app/cards.md:159`, `protocol/app/cards-lead.md:33`, `protocol/app/cards-lead.md:51`, `protocol/app/cards-lead.md:271`, `protocol/app/cards-lead.md:277`, `protocol/app/cards-lead.md:342`, `protocol/app/cards-lead.md:354`
+Source: `viewer/pages/thread.js:3927-3934`, `protocol/app/cards.md:50`, `protocol/app/cards.md:60`, `protocol/app/cards.md:71`, `protocol/app/cards.md:77`, `protocol/app/cards.md:140`, `protocol/app/cards.md:159`, `protocol/app/cards-lead.md:33`, `protocol/app/cards-lead.md:51`, `protocol/app/cards-lead.md:271`, `protocol/app/cards-lead.md:277`, `protocol/app/cards-lead.md:343`, `protocol/app/cards-lead.md:355`
 
 ### How do I answer a question?
 
@@ -18,7 +18,7 @@ Source: `protocol/app/cards-lead.md:76`, `protocol/app/cards-lead.md:77`, `proto
 
 When the latest open decision card is out of view, tap **Jump to decision** above the message box to return to it.
 
-Source: `viewer/pages/thread.js:4982-4993`, `viewer/pages/thread.js:228`
+Source: `viewer/pages/thread.js:4990-5001`, `viewer/pages/thread.js:228`
 
 ### What does an approval card do?
 
@@ -36,7 +36,7 @@ Source: `viewer/pages/nav.js:164`, `protocol/app/cards-lead.md:134`, `protocol/a
 
 These cards ask you to decide whether to run a root command, allow a lead to talk to a lead in another project, or allow a thread to push its fix to someone else's pull request, a proposed change for review. 
 
-Source: `protocol/app/cards-lead.md:385`, `protocol/app/cards-lead.md:469`, `protocol/app/cards-lead.md:490`
+Source: `protocol/app/cards-lead.md:386`, `protocol/app/cards-lead.md:470`, `protocol/app/cards-lead.md:491`
 
 ### What does choice for you mean on the progress line?
 
@@ -48,10 +48,10 @@ Source: `protocol/app/cards.md:102`, `protocol/app/cards.md:98`, `protocol/app/c
 
 During a build, click the arrow on the progress card to see each task's status. The pinned card updates when the sub-lead commits the task table. In progress includes tasks awaiting review or checks, even after a worker stops. Done means the sub-lead accepted the task after its required checks passed.
 
-Source: `protocol/app/cards.md:113-119`, `viewer/pages/thread.js:3780`, `viewer/pages/thread.js:3794`
+Source: `protocol/app/cards.md:113-119`, `viewer/pages/thread.js:3788`, `viewer/pages/thread.js:3802`
 
 ### What do done check and merged cards tell me?
 
 The Post-verification card appears before Done while an agent tries the steps; its **Skip** button skips that check. Done describes what you can do, what was left out and where to review the pull request, a proposed change for review. **Check it yourself** gives steps and expected results and says when an agent could not try a step or found it broken. A merged card appears when the completion’s pull requests are confirmed merged at their recorded commits; for multiple repositories all listed requests must match. A merge of earlier work keeps newer progress visible.
 
-Source: `viewer/pages/thread.js:3919-3926`, `protocol/app/cards-lead.md:217`, `protocol/app/cards-lead.md:218`, `protocol/app/cards-lead.md:219`, `protocol/app/cards-lead.md:259`, `protocol/app/cards-lead.md:261`, `protocol/app/cards-lead.md:271`, `protocol/app/cards-lead.md:272`
+Source: `viewer/pages/thread.js:3927-3934`, `protocol/app/cards-lead.md:217`, `protocol/app/cards-lead.md:218`, `protocol/app/cards-lead.md:219`, `protocol/app/cards-lead.md:259`, `protocol/app/cards-lead.md:261`, `protocol/app/cards-lead.md:271`, `protocol/app/cards-lead.md:272`
