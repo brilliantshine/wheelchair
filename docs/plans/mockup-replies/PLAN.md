@@ -157,6 +157,11 @@ Focused commands (extend these existing fixtures):
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | Restart language could reuse an interrupted verification attempt to decide the result | upheld | Make evidence recovery independent of verdicts. Preserve the existing restart rule in `protocol/app/sub-lead.md:43–62`. |
+| Intent | major | The lead has no stated source for a reply target | upheld | Use the existing user IDs in `wc.js session history` and supply the target only when publishing. History projects the ID and speaker in `viewer/app/history.js:33–37`. |
+| Intent | minor | Comparison byline and summary lack public inputs | upheld | Use the explicit report type and an optional author-approved public caption. Keep private report text outside the projection. |
+| Intent | minor | Separate gap prose can conflict with comparison badges | upheld | Link any public gap badge to the report's identified gap evidence and distinguish reported observations from the verification decision. |
+| Intent | minor | Overlay status wording differs from the approved mockup | upheld | Display “changed” and “unchanged” and define when to omit an unknown label. |
 
 ## Prior Work
 
