@@ -181,6 +181,7 @@ Update the shared role guidance and the root test instructions where they descri
 | T3 | Update verification guide, index, and affected Source references (tricky) | docs/guide/ | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker-4 | Remap against the comparison commit and confirm citations | done |
 | T4 | Preserve Quick and Skip readiness dispatch on restart (tricky) | Restart dispatcher, protocol test | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker-5 | Protocol rules test and guide citation alignment | done |
 | T5 | Align the multi-repo readiness entry with the saved build result guard (tricky) | Readiness entry guard and protocol test | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker-6 | Protocol rules test and guide citation alignment | done |
+| T6 | Require committed done status in restart dispatcher (tricky) | Restart dispatcher and protocol test | Standard Claude Sonnet 5.5 | | Protocol rules test and guide citation alignment | pending |
 
 ## Log
 
