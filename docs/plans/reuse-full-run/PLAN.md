@@ -176,3 +176,5 @@ Update the shared role guidance and the root test instructions where they descri
 |---|-----------|--------------------|------|------------|------------|--------|
 
 ## Log
+
+- Ready check: hub and machine service reachable, both running from the installed checkout. Codex preflight passed and Claude is signed in. The app rechecks on Start building.
