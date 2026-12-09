@@ -293,11 +293,13 @@ test('only working and waiting helpers count as working; starting and account-he
   await expect(strip(page)).not.toHaveClass(/amber/);
   await expect(rows(page)).toHaveCount(1);
   state.helpers = [helper('w-3', 'Build the strip', null, { state: 'not-started' }), helper('w-4', 'Map the tracker', 'Opening files', { state: 'not-started' })];
+  await expect(rows(page)).toHaveCount(2);
   await expect(page.locator('#helpers-summary')).toHaveText('', { timeout: 6000 });
   await expect(page.getByRole('button', { name: 'Show helper agents', exact: true })).toHaveAttribute('id', 'helpers-toggle');
   // Beside an account hold it is the hold that is counted; beside a stuck one, the stuck count.
   state.helpers = [helper('w-3', 'Build the strip', null, { state: 'not-started' }), helper('w-5', 'Start the review', 'Waiting for an account', { state: 'not-started' })];
   await expect(page.locator('#helpers-summary')).toHaveText('1 waiting for an account', { timeout: 6000 });
+  await expect(page.getByRole('button', { name: '1 waiting for an account', exact: true })).toHaveAttribute('id', 'helpers-toggle');
   state.helpers = [helper('w-3', 'Build the strip', null, { state: 'not-started' }), helper('w-2', 'Review the plan', null, { role: 'reviewer', state: 'idle', stuck: { reason: 'Quiet 12m' } })];
   await expect(page.locator('#helpers-summary')).toHaveText('1 may be stuck', { timeout: 6000 });
   await expect(strip(page)).toHaveClass(/amber/);
