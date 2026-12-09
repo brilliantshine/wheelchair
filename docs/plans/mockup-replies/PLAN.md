@@ -172,6 +172,17 @@ Focused commands (extend these existing fixtures):
 | Mechanics | minor | Existing mockup files have no stable screen key for classifying revision versus removal | upheld | Base changed/unchanged on exact member identity and use neutral copy for mixed membership changes. |
 | Mechanics | minor | Focused validation omits the package and assistant fixtures mapped to role edits | upheld | Add both machine fixture files to the targeted command. |
 
+### Round 3 — 2026-12-09
+
+**Lanes:** Pending.
+
+**Input:** `2e68497519f31ca7b9b1765711e6d91f8e9d299b`. **State:** reserved.
+
+**Changed since Round 2:** Spec from `c80d38edc3af9e293709de17d65a6012449a701e` to `2e68497519f31ca7b9b1765711e6d91f8e9d299b`. Preserve verification restart decisions and recover screenshot evidence by original attempt. Define exact feedback targets, public comparison evidence and captions, reopened agreement membership, recoverable pair refusals, overlay terminology and focused tests.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
