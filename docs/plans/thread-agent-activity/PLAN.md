@@ -208,7 +208,7 @@ The other mockup files in `artifacts/` (A finished, B, C) are not targets. Where
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 | T1 | Define and test the authenticated helper projection (tricky) | viewer/app/routes.js, viewer/app/agents.js or local selector, viewer/test/app-thread-helpers.test.js | Standard / claude-sonnet-5-5 | wc-c19bd4f9435e-worker | `node --test viewer/test/app-thread-helpers.test.js` | done |
-| T2 | Render and test the thread activity strip (tricky) | viewer/pages/thread.{html,css,js}, viewer/test/app-thread-helpers.spec.js, viewer/test/firefox-specs.js | Standard / claude-sonnet-5-5 | wc-c19bd4f9435e-worker-2 | `npm --prefix viewer run test:browser -- test/app-thread-helpers.spec.js` | in_progress |
+| T2 | Render and test the thread activity strip (tricky) | viewer/pages/thread.{html,css,js}, viewer/test/app-thread-helpers.spec.js, viewer/test/firefox-specs.js | Standard / claude-sonnet-5-5 | wc-c19bd4f9435e-worker-2 | `npm --prefix viewer run test:browser -- test/app-thread-helpers.spec.js` | pending |
 
 ## Log
 
@@ -224,3 +224,4 @@ Build accepted: approval d63345a9-ff8e-41a1-a162-75910a9881e6
 - 2026-12-09 — Choice: T1, route test: checked that machine-secret access matches chat and that anonymous requests get the same refusal.
 - 2026-12-09 — T1 accepted (band: self): reviewed the route, selector and test diff, and reran the targeted command, 12 passed and 0 failed. Merged a7189f1da.
 - 2026-12-09 — Superseded T1’s card allowlist and fixed title fallback during integration. The first open app-posted needs card that names the session supplies its title, with the Spec’s quiet exception. The targeted route and Agents suites passed again, 32 tests.
+- 2026-12-09 — T2 attempt 1 did not pass review (band: self). A same-step new turn could keep stale elapsed time and latest step, ordinary not-started helpers counted as working, and an in-flight fetch could render after chat lost its last live helper. Rewritten brief preserves the working candidate, adds regression checks, and escalates the Standard lane from CLI default effort to xhigh.
