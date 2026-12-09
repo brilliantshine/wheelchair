@@ -176,6 +176,17 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | Mechanics | major | Archive lacks a durable operation-specific keep list and recovery receipt | upheld | Persist the keep list and operation before destructive work. Recover the exact kept result after an uncertain response. Moved to the archive and handoff follow-up by Decision 14. |
 | Mechanics | minor | A crash may occur after a worktree removal but before its flag is written | check-once-built | Reconcile one removed member before attempting the rest, with the current cleanup safeguards. |
 
+### Round 4 — 2026-12-09
+
+**Lanes:** Intent and Mechanics, provider assignments pending.
+
+**Input:** `20f88a96a9f3f55872ab44cc4fabfae0e1d7b385`. **State:** reserved.
+
+**Changed since Round 3:** Spec from `ed5957a7d1e5c51d34b4bd3bd1adde35f49e917e` to `20f88a96a9f3f55872ab44cc4fabfae0e1d7b385`. Move comparison-specific archive and handoff lifecycle work to the approved follow-up. Scope this plan to grouping, media and delivery in build and verification chat, with the existing archive and handoff behavior. Remove the unrelated general restart cleanup rule.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
