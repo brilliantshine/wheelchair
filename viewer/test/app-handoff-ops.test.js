@@ -473,24 +473,27 @@ test('fresh import and advance project the restored gallery at the boundary', as
   }
 });
 
-// Mockup reply and approval groups through Create, re-export, Advance and Undo.
+
+// Mockup replies and approvals through Create, re-export, Advance and Undo (T1 gallery storage).
 const { buildHandoffFile, validateHandoffFile } = require('../app/handoff.js');
 const stamp = (n) => new Date(Date.parse('2020-01-01T00:00:00.000Z') + n * 1000).toISOString();
 function sourceThread({ extra = false } = {}) {
   const member = (name) => ({ id: name, kind: 'artifact', plan: 'plan', artifact: name, title: name, format: 'mockup', width: 390, height: 844, at: stamp(0) });
   const versions = [
     { id: 'L', label: null, origin: 'publication', created_at: stamp(1), members: ['d'] },
-    { id: 'A', label: null, origin: 'publication', created_at: stamp(2), members: ['a', 'b'], changed_members: ['a', 'b'], previous: 'L' },
-    { id: 'B', label: null, origin: 'publication', created_at: stamp(3), members: ['b', 'c'], changed_members: ['c'], previous: 'A' },
+    { id: 'A', label: null, origin: 'publication', created_at: stamp(2), members: ['a', 'b'], prev_version_id: 'L', baseline: 'known', delta: { added: ['a', 'b'], removed: ['d'], reordered: false, order: ['a', 'b'] }, reply_id: 'r1' },
+    { id: 'B', label: null, origin: 'publication', created_at: stamp(3), members: ['b', 'c'], prev_version_id: 'A', baseline: 'known', delta: { added: ['c'], removed: ['a'], reordered: false, order: ['b', 'c'] }, reply_id: 'r2' },
   ];
   const replies = [
-    { id: 'r1', version_id: 'A', at: stamp(10), members: ['a', 'b'], caption: 'First', reply_to: { id: 'row-1', at: stamp(9) }, change: 'added' },
-    { id: 'r2', version_id: 'B', at: stamp(20), members: ['c'], notes: { c: 'Wider' } },
+    { id: 'r1', version_id: 'A', result_id: 'x1', accepted_at: stamp(10), seq: 1, kind: 'mixed', caption: 'First', reply_to: 'queue-1', notes: {} },
+    { id: 'r2', version_id: 'B', result_id: 'x2', accepted_at: stamp(20), seq: 2, kind: 'revision', caption: null, reply_to: null, notes: { c: 'Wider' } },
   ];
-  const approvals = [{ id: 'p1', question_id: 'q1', version_id: null, at: stamp(30), members: ['c', 'a'], sources: { c: { version_id: 'B', label: null }, a: { version_id: 'A', label: null } } }];
-  if (extra) { versions.push({ id: 'C', label: null, origin: 'publication', created_at: stamp(60), members: ['c', 'a'], changed_members: ['a'], previous: 'B' }); replies.push({ id: 'r3', version_id: 'C', at: stamp(60), members: ['a'] }); }
-  const question = { id: 'q1', kind: 'question', created_at: stamp(30), at: stamp(30), question: 'Agree?', options: [{ label: 'Approve' }], answered: true, answered_value: 'Approve', answered_at: stamp(31) };
-  return { id, title: 'Title', slug: 'plan', sent: [{ at: stamp(9), source: 'user', text: 'wider' }], cards: ['a', 'b', 'c', 'd'].map(member).concat(question), gallery: { versions, current: extra ? 'C' : 'B', replies, approvals } };
+  let current = 'B';
+  if (extra) { versions.push({ id: 'C', label: null, origin: 'publication', created_at: stamp(60), members: ['c', 'a'], prev_version_id: 'B', baseline: 'known', delta: { added: ['a'], removed: ['b'], reordered: false, order: ['c', 'a'] }, reply_id: 'r3' }); replies.push({ id: 'r3', version_id: 'C', result_id: 'x3', accepted_at: stamp(60), seq: 3, kind: 'mixed', caption: null, reply_to: null, notes: {} }); current = 'C'; }
+  const question = { id: 'q1', kind: 'question', created_at: stamp(30), at: stamp(30), question: 'Agree?', options: [{ id: 'ok', label: 'Approve' }, { id: 'swap', label: 'Swap' }], answered: true, answered_action: 'picked', answered_value: 'Approve', answered_at: stamp(31),
+    mockups: { group_id: 'ga-1', retry_key: 'k', mode: 'members', version_id: null, current_at: 'B', approve: 'ok', swap: 'swap', members: [{ id: 'c', version_id: 'B' }, { id: 'a', version_id: 'A' }], proposed_at: stamp(30), request: {} } };
+  return { id, title: 'Title', slug: 'plan', sent: [{ at: stamp(9), source: 'user', to: 'lead', text: 'wider', queue_id: 'queue-1' }], cards: ['a', 'b', 'c', 'd'].map(member).concat(question),
+    gallery: { versions, current, replies, seq: replies.length, agreements: { q1: { question_id: 'q1', group_id: 'ga-1', version_id: 'B', decision: 'ok', evidence: { type: 'press', message_id: null }, at: stamp(32), promoted: false } } } };
 }
 const exportFile = (thread, head = parent) => validateHandoffFile(JSON.stringify(buildHandoffFile(thread, { head, stage: 'approved', repository: 'github.com/o/r' }))).file;
 async function groupHub(prefix) {
@@ -501,40 +504,47 @@ async function groupHub(prefix) {
   hub.restartLead = async () => {};
   return { hub, calls };
 }
-const stripped = (list) => list.map(({ imported, ...rest }) => rest);
+const localThread = (edit = () => {}) => { const t = sourceThread(); t.machine = 'hub'; t.project = '/repo'; t.sessions = []; t.pinned = {}; edit(t); return t; };
+const strip = (list) => list.map(({ imported, result_id, ...rest }) => rest);
 
-test('mixed legacy and new gallery keeps groups through Create, re-export and Advance', async () => {
+test('mixed legacy and new gallery keeps replies and approvals through Create, re-export and Advance', async () => {
   const { hub } = await groupHub('groups-flow-');
   const file1 = exportFile(sourceThread());
   assert.equal(file1.version, 5);
   await hub.withThread(id, () => ops.createLocked(hub, { file: file1, machine: 'hub', project: '/repo' }));
   let thread = await hub.thread(id);
   assert.deepEqual(thread.gallery.versions.map(v => v.id), ['L', 'A', 'B']);
-  assert.deepEqual(thread.gallery.replies.map(r => [r.id, r.imported]), [['r1', true], ['r2', true]]);
-  assert.deepEqual(thread.gallery.approvals.map(a => [a.id, a.read_only, a.imported, a.settlement.state, a.settlement.value]), [['p1', true, true, 'answered', 'Approve']]);
-  assert.equal(thread.gallery.current, 'B'); assert.equal(thread.cards.length, 4); assert.ok(thread.cards.every(c => !c.retracted_at));
-  // A live reply at the destination follows the imported ones; the re-export carries all of them in order.
-  thread.gallery.replies.push({ id: 'live', version_id: 'B', at: new Date(Date.parse(thread.imported.at) + 5000).toISOString(), members: ['b'] });
+  assert.equal(thread.gallery.versions[0].delta, undefined, 'the legacy version stays plain');
+  assert.deepEqual(thread.gallery.versions[1].delta.removed, ['d']);
+  assert.deepEqual(thread.gallery.replies.map(r => [r.id, r.imported, r.reply_to, r.seq]), [['r1', true, 'queue-1', 1], ['r2', true, null, 2]]);
+  assert.equal(thread.gallery.seq, 2);
+  const q = thread.cards.find(c => c.id === 'q1');
+  assert.deepEqual([q.kind, q.mockups.read_only, q.mockups.group_id, q.answered_value, q.mockups.members.map(m => m.id)], ['question', true, 'ga-1', 'Approve', ['c', 'a']]);
+  assert.equal(q.mockups.retry_key, undefined); assert.equal(thread.gallery.agreements.q1.version_id, 'B');
+  assert.ok(thread.cards.filter(c => c.kind === 'artifact').every(c => !c.retracted_at));
+  assert.equal(thread.imported.history.find(e => e.id === 'queue-1').who, 'user');
+  // A live reply here follows the imported ones, and the re-export carries everything in native order.
+  thread.gallery.replies.push({ id: 'live', version_id: 'B', accepted_at: new Date(Date.parse(thread.imported.at) + 5000).toISOString(), seq: 3, kind: 'revision', caption: null, reply_to: null, notes: {} });
+  thread.gallery.versions.find(v => v.id === 'B').reply_id = 'r2';
   await hub.save(thread);
+  const live = await hub.thread(id); live.gallery.versions.push({ id: 'LV', label: null, origin: 'publication', created_at: stamp(900), members: ['b'], prev_version_id: 'B', baseline: 'known', delta: { added: [], removed: ['c'], reordered: false, order: ['b'] }, reply_id: 'live' }); live.gallery.replies.find(r => r.id === 'live').version_id = 'LV'; await hub.save(live);
   const reexport = exportFile(await hub.thread(id), 'c'.repeat(40));
   assert.deepEqual(reexport.gallery.groups.replies.map(r => r.id), ['r1', 'r2', 'live']);
   assert.deepEqual(reexport.gallery.groups.approvals, file1.gallery.groups.approvals);
   assert.deepEqual(reexport.gallery.groups.replies.slice(0, 2), file1.gallery.groups.replies);
-  // Advance from the source machine's newer export merges each group once.
+  assert.equal(reexport.history.find(e => e.id === 'queue-1').text, 'wider');
+  // Advance from the source machine's newer export adds each group once.
   const file2 = exportFile(sourceThread({ extra: true }), parent);
   await hub.withThread(id, async () => ops.advanceLocked(hub, await hub.thread(id), file2));
   thread = await hub.thread(id);
-  assert.deepEqual(thread.gallery.replies.map(r => r.id), ['r1', 'r2', 'r3', 'live']);
-  assert.deepEqual(thread.gallery.versions.map(v => v.id), ['L', 'A', 'B', 'C']);
-  assert.equal(thread.gallery.current, 'C'); assert.equal(thread.gallery.approvals.length, 1);
-  assert.equal(thread.gallery.replies.find(r => r.id === 'live').imported, undefined);
-  assert.deepEqual(stripped(thread.gallery.replies.slice(0, 2)), file1.gallery.groups.replies);
+  assert.deepEqual(thread.gallery.replies.map(r => r.id).sort(), ['live', 'r1', 'r2', 'r3']);
+  assert.deepEqual(thread.gallery.replies.filter(r => r.imported).map(r => r.id), ['r1', 'r2', 'r3']); assert.equal(thread.gallery.current, 'C'); assert.equal(thread.cards.filter(c => c.id === 'q1').length, 1);
+  assert.deepEqual(strip(thread.gallery.replies.filter(r => r.imported).slice(0, 2)), file1.gallery.groups.replies.map(r => ({ ...r })));
 });
 
-test('retry after apply and Undo keep trusted cards, group order and ids', async () => {
+test('retry after apply and Undo keep trusted approval cards, group order and ids', async () => {
   const { hub } = await groupHub('groups-retry-');
-  const local = sourceThread(); local.machine = 'hub'; local.project = '/repo'; local.sessions = []; local.pinned = {};
-  local.cards.push({ id: 'stale', kind: 'question', created_at: stamp(5), at: stamp(5), question: 'old', options: [], answered: false });
+  const local = localThread(t => { t.cards.push({ id: 'stale', kind: 'question', created_at: stamp(5), at: stamp(5), question: 'old', options: [], answered: false }); });
   await hub.save(structuredClone(local));
   const file = exportFile(sourceThread({ extra: true }));
   const save = hub.save.bind(hub); let failed = false;
@@ -543,61 +553,64 @@ test('retry after apply and Undo keep trusted cards, group order and ids', async
   const once = await hub.thread(id);
   await ops.runOperation(hub, id);
   const retried = await hub.thread(id);
-  assert.deepEqual(retried.gallery.replies, once.gallery.replies); assert.deepEqual(retried.gallery.approvals, once.gallery.approvals);
-  assert.deepEqual(retried.gallery.replies.map(r => r.id), ['r1', 'r2', 'r3']);
-  assert.equal(retried.cards.find(c => c.id === 'q1').retracted_at, undefined, 'trusted approval question stays');
+  assert.deepEqual(retried.gallery.replies, once.gallery.replies); assert.deepEqual(retried.gallery.agreements, once.gallery.agreements);
+  assert.deepEqual(retried.gallery.replies.map(r => r.id), ['r1', 'r2', 'r3']); assert.equal(retried.cards.filter(c => c.id === 'q1').length, 1);
+  assert.equal(retried.cards.find(c => c.id === 'q1').retracted_at, undefined, 'the matching approval question stays');
   assert.ok(retried.cards.find(c => c.id === 'stale').retracted_at, 'other cards are still replaced');
-  // Undo on the posting machine leaves groups and cards exactly as they were.
   hub.save = save;
   const posted = await hub.thread(id); posted.handed_off = { head: parent }; await hub.save(posted);
-  const before = structuredClone((await hub.thread(id)).gallery), cards = structuredClone((await hub.thread(id)).cards);
+  const before = structuredClone(await hub.thread(id));
   assert.equal((await ops.undo(hub, id)).outcome, 'undone');
   const after = await hub.thread(id);
-  assert.deepEqual(after.gallery, before); assert.deepEqual(after.cards, cards);
+  assert.deepEqual(after.gallery, before.gallery); assert.deepEqual(after.cards, before.cards);
 });
 
-test('imported approval settlement is read-only and survives a conflicting local card', async () => {
-  const { hub } = await groupHub('groups-readonly-');
-  const file = exportFile(sourceThread());
-  await hub.withThread(id, () => ops.createLocked(hub, { file, machine: 'hub', project: '/repo' }));
-  const thread = await hub.thread(id);
-  // A later local card with the same id as the approval question is not trusted to change what was imported.
-  thread.cards.push({ id: 'q1', kind: 'question', created_at: stamp(900), at: stamp(900), question: 'Agree?', options: [], answered: false, retracted_at: stamp(901) });
-  await hub.save(thread);
-  const again = exportFile(await hub.thread(id), 'd'.repeat(40));
-  assert.deepEqual(again.gallery.groups.approvals[0].settlement, { state: 'answered', value: 'Approve', at: stamp(31) });
-  assert.equal(again.gallery.groups.approvals[0].read_only, true);
-  const merged = await hub.thread(id);
-  assert.equal(merged.gallery.approvals[0].settlement.state, 'answered');
+test('imported approvals are read-only whatever their original state, and keep it exactly', async () => {
+  for (const [name, edit, state] of [
+    ['pending', q => { q.answered = false; delete q.answered_action; delete q.answered_value; delete q.answered_at; }, 'pending'],
+    ['withdrawn', q => { q.answered = false; q.retracted_at = stamp(35); }, 'withdrawn'],
+    ['replaced', q => { q.answered = false; q.replaced = true; }, 'replaced'],
+    ['answered', () => {}, 'answered'],
+  ]) {
+    const { hub } = await groupHub('groups-readonly-');
+    const src = sourceThread(); edit(src.cards.find(c => c.id === 'q1'));
+    const file = exportFile(src);
+    assert.equal(file.gallery.groups.approvals[0].state, state, name);
+    await hub.withThread(id, () => ops.createLocked(hub, { file, machine: 'hub', project: '/repo' }));
+    const thread = await hub.thread(id), q = thread.cards.find(c => c.id === 'q1');
+    assert.equal(q.mockups.read_only, true, name);
+    if (state === 'pending') assert.ok(q.answered || q.resolved_at || q.replaced, 'a pending import can never be pressed');
+    if (state === 'answered') assert.equal(q.answered_value, 'Approve');
+    // A later local change to the card cannot alter what the re-export says about the imported choice.
+    Object.assign(q, { answered: true, retracted_at: stamp(901) }); await hub.save(thread);
+    assert.equal(exportFile(await hub.thread(id), 'd'.repeat(40)).gallery.groups.approvals[0].state, state, name);
+  }
 });
 
 test('a group id reused with different members is refused before the branch claim', async () => {
   const file = exportFile(sourceThread());
   const cases = [
-    ['reply', (t) => { t.gallery.replies[0].members = ['a']; }],
-    ['reply version', (t) => { t.gallery.replies[0].version_id = 'B'; t.gallery.replies[0].members = ['b', 'c']; }],
-    ['approval', (t) => { t.gallery.approvals[0].members = ['a']; t.gallery.approvals[0].sources = { a: { version_id: 'A', label: null } }; }],
-    ['reply id used by an approval', (t) => { t.gallery.approvals[0].id = 'r1'; }],
-    ['approval id used by a reply', (t) => { t.gallery.replies[0].id = 'p1'; }],
-    ['same members under the other kind', (t) => { t.gallery.replies = t.gallery.replies.filter(r => r.id !== 'r2'); Object.assign(t.gallery.approvals[0], { id: 'r2', question_id: null, members: ['c'], sources: { c: { version_id: 'B', label: null } } }); }],
+    ['reply members', t => { t.gallery.versions[1].delta.added = ['b']; t.gallery.versions[1].delta.removed = ['d']; }],
+    ['reply version', t => { t.gallery.replies[0].version_id = 'B'; t.gallery.versions[1].reply_id = 'r1'; t.gallery.versions[2].reply_id = 'r2'; }],
+    ['reply caption', t => { t.gallery.replies[0].caption = 'Different'; }],
+    ['reply target', t => { t.gallery.replies[0].reply_to = 'queue-2'; }],
+    ['approval members', t => { t.cards.find(c => c.id === 'q1').mockups.members = [{ id: 'a', version_id: 'A' }, { id: 'c', version_id: 'B' }]; }],
+    ['approval group id', t => { t.cards.find(c => c.id === 'q1').mockups.group_id = 'ga-other'; }],
+    ['approval group under another question', t => { t.cards.find(c => c.id === 'q1').id = 'q9'; }],
+    ['reply id used as an approval group', t => { t.cards.find(c => c.id === 'q1').mockups.group_id = 'r1'; }],
+    ['approval group id used as a reply', t => { t.gallery.replies[0].id = 'ga-1'; t.gallery.versions[1].reply_id = 'ga-1'; }],
+    ['agreement', t => { t.gallery.agreements.q1.version_id = 'A'; }],
   ];
   for (const [name, edit] of cases) {
     const { hub, calls } = await groupHub('groups-conflict-');
-    const local = sourceThread(); local.machine = 'hub'; local.project = '/repo'; local.sessions = []; local.pinned = {}; edit(local);
-    await hub.save(local);
+    await hub.save(localThread(edit));
     const before = structuredClone(await hub.thread(id));
-    await assert.rejects(hub.withThread(id, async () => ops.advanceLocked(hub, await hub.thread(id), file)), /mockup groups conflict/, name);
+    await assert.rejects(hub.withThread(id, async () => ops.advanceLocked(hub, await hub.thread(id), file)), /conflict/, name);
     assert.deepEqual(await hub.thread(id), before, name); assert.deepEqual(calls, [], `${name}: no claim`);
   }
-  // A thread that already holds the id with other members refuses it as an advance, never reaching the claim.
-  const { hub, calls } = await groupHub('groups-conflict-create-');
-  const live = sourceThread(); live.machine = 'hub'; live.project = '/repo'; live.sessions = []; live.pinned = {}; live.gallery.replies[0].members = ['b'];
-  await hub.save(live);
-  await assert.rejects(hub.withThread(id, async () => ops.advanceLocked(hub, await hub.thread(id), file)), /mockup groups conflict/);
-  assert.deepEqual(calls, []);
 });
 
-test('member cards from an imported group resolve through the existing file resolver', async () => {
+test('member cards from imported groups resolve through the existing file resolver', async () => {
   const { hub } = await groupHub('groups-access-');
   const file = exportFile(sourceThread());
   await hub.withThread(id, () => ops.createLocked(hub, { file, machine: 'hub', project: '/repo' }));
@@ -606,25 +619,24 @@ test('member cards from an imported group resolve through the existing file reso
   const requests = [];
   hub.client.call = async (_machine, _path, _method, input) => { requests.push(input); return { content: `<p>${input.file}</p>` }; };
   const { resolveMember } = require('../app/mockup-files.js');
-  for (const group of [...thread.gallery.replies, ...thread.gallery.approvals]) for (const memberId of group.members) {
-    const card = thread.cards.find(c => c.id === memberId);
-    const resolved = await resolveMember(hub, thread, memberId);
+  const ids = new Set([...thread.cards.find(c => c.id === 'q1').mockups.members.map(m => m.id), ...thread.gallery.versions.flatMap(v => v.members)]);
+  for (const memberId of ids) {
+    const card = thread.cards.find(c => c.id === memberId), resolved = await resolveMember(hub, thread, memberId);
     assert.deepEqual([resolved.name, resolved.width, resolved.height, resolved.title], [card.artifact, 390, 844, card.title]);
   }
-  assert.ok(requests.every(r => r.slug === 'plan' && r.source === 'commit' && r.commit === sha && /^artifacts\/[abc]\.html$/.test(r.file)));
-  // A member the file did not carry stays unavailable.
+  assert.ok(requests.every(r => r.slug === 'plan' && r.source === 'commit' && r.commit === sha && /^artifacts\/[abcd]\.html$/.test(r.file)));
   await assert.rejects(resolveMember(hub, thread, 'not-carried'), { status: 404 });
 });
 
-test('a version 4 file without groups leaves existing groups and warns only through recovery', async () => {
+test('a version 4 file leaves existing replies and approvals alone', async () => {
   const { hub } = await groupHub('groups-v4-');
-  const local = sourceThread(); local.machine = 'hub'; local.project = '/repo'; local.sessions = []; local.pinned = {};
-  await hub.save(local);
+  await hub.save(localThread());
   const legacy = exportFile(sourceThread());
-  legacy.version = 4; delete legacy.gallery.groups; legacy.gallery.versions = legacy.gallery.versions.map(({ id, label, origin, created_at, members }) => ({ id, label, origin, created_at, members }));
+  legacy.version = 4; delete legacy.gallery.groups; legacy.history = legacy.history.map(({ id: _id, ...rest }) => rest);
+  legacy.gallery.versions = legacy.gallery.versions.map(({ id, label, origin, created_at, members }) => ({ id, label, origin, created_at, members }));
   assert.equal(validateHandoffFile(JSON.stringify(legacy)).ok, true);
   await hub.withThread(id, async () => ops.advanceLocked(hub, await hub.thread(id), legacy));
   const thread = await hub.thread(id);
-  assert.deepEqual(thread.gallery.replies.map(r => r.id), ['r1', 'r2']); assert.deepEqual(thread.gallery.approvals.map(a => a.id), ['p1']);
+  assert.deepEqual(thread.gallery.replies.map(r => r.id), ['r1', 'r2']); assert.equal(thread.cards.filter(c => c.id === 'q1').length, 1);
   assert.equal(thread.gallery.warning, null);
 });

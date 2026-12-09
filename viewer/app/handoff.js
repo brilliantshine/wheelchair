@@ -57,22 +57,22 @@ function validateHandoffFile(bytesOrString) {
       ids.add(m.id);
     }
     for (const v of g.versions) {
-      if (!keys(v, ['id', 'label', 'origin', 'created_at', 'members'], file.version >= 5 ? ['changed_members', 'previous'] : []) || typeof v.id !== 'string' || !v.id.length || versions.has(v.id) || ![null, 'Agreed mockups'].includes(v.label) || !['publication', 'recovery'].includes(v.origin) || !iso(v.created_at) || !Array.isArray(v.members) || !v.members.length || v.members.length > 50 || new Set(v.members).size !== v.members.length || !v.members.every(id => ids.has(id))) return fail('invalid gallery version');
+      if (!keys(v, ['id', 'label', 'origin', 'created_at', 'members'], file.version >= 5 ? ['prev_version_id', 'baseline', 'delta', 'reply_id', 'question_id'] : []) || typeof v.id !== 'string' || !v.id.length || versions.has(v.id) || ![null, 'Agreed mockups'].includes(v.label) || !['publication', 'recovery', ...(file.version >= 5 ? ['agreement'] : [])].includes(v.origin) || !iso(v.created_at) || !Array.isArray(v.members) || !v.members.length || v.members.length > 50 || new Set(v.members).size !== v.members.length || !v.members.every(id => ids.has(id))) return fail('invalid gallery version');
       versions.add(v.id);
     }
     if (g.current !== null && !versions.has(g.current)) return fail('invalid gallery current');
     if (file.version >= 5) {
-      for (const v of g.versions) {
-        if (Object.hasOwn(v, 'changed_members') && !(Array.isArray(v.changed_members) && new Set(v.changed_members).size === v.changed_members.length && v.changed_members.every(id => v.members.includes(id)))) return fail('invalid gallery version');
-        if (Object.hasOwn(v, 'previous') && !(v.previous === null || typeof v.previous === 'string' && v.previous !== v.id && versions.has(v.previous))) return fail('invalid gallery version');
-      }
-      const bad = require('./handoff-groups.js').validate(g.groups, { members: ids, versions: new Map(g.versions.map(v => [v.id, v.members])) });
+      const bad = require('./handoff-groups.js').validate(g.groups, { members: ids, versions: new Map(g.versions.map(v => [v.id, v])) });
       if (bad) return fail(bad);
     }
   }
-  if (!Array.isArray(file.history) || file.history.length > 2000 || !file.history.every((entry) => keys(entry, ['at', 'who', 'kind', 'text'])
+  if (!Array.isArray(file.history) || file.history.length > 2000 || !file.history.every((entry) => keys(entry, ['at', 'who', 'kind', 'text'], file.version >= 5 ? ['id'] : [])
     && iso(entry.at) && (file.version === 1 ? ['collin', 'lead', 'app'] : ['user', 'lead', 'app']).includes(entry.who) && KINDS.has(entry.kind)
     && typeof entry.text === 'string' && entry.text.length <= 20000)) return fail('invalid history');
+  if (file.version >= 5) {
+    const seenIds = new Set();
+    for (const entry of file.history) if (Object.hasOwn(entry, 'id')) { if (typeof entry.id !== 'string' || !entry.id || entry.id.length > 200 || entry.who !== 'user' || seenIds.has(entry.id)) return fail('invalid history'); seenIds.add(entry.id); }
+  }
   if (file.version === 1) for (const entry of file.history) if (entry.who === 'collin') entry.who = 'user';
   return { ok: true, file };
 }
@@ -105,12 +105,12 @@ function handoffFileName(title) {
   return `${stem || 'thread'}.wheelchair.json`;
 }
 
-function buildHandoffFile(thread, { head, stage, repository, pr_url, lessons = {}, threadsById = new Map() }) {
+function buildHandoffFile(thread, { head, stage, repository, pr_url, lessons = {}, threadsById = new Map(), publicUsers = new Map() }) {
   const since = thread.imported?.at;
   const newer = (at) => !since || at > since;
   const history = (thread.imported?.history || []).map((entry) => ({ ...entry }));
   for (const sent of thread.sent || []) {
-    if (!sent.private_secret_notice && ['user', 'card'].includes(sent.source) && newer(sent.at)) history.push({ at: sent.at, who: 'user', kind: sent.source === 'card' ? 'press' : 'message', text: require('./follow-through-publication.js').publicText(sent.text, thread) });
+    if (!sent.private_secret_notice && ['user', 'card'].includes(sent.source) && newer(sent.at)) history.push({ at: sent.at, who: 'user', kind: sent.source === 'card' ? 'press' : 'message', text: require('./follow-through-publication.js').publicText(sent.text, thread), ...(sent.source === 'user' && (sent.queue_id || sent.submit_id) ? { id: sent.queue_id || sent.submit_id } : {}) });
   }
   for (const card of thread.cards || []) {
     const at = card.created_at || card.at;
@@ -128,14 +128,26 @@ function buildHandoffFile(thread, { head, stage, repository, pr_url, lessons = {
   let groups = null;
   if (gallery.view(thread)) {
     const versions = thread.gallery?.versions || [], referenced = new Set(versions.flatMap(v => v.members));
+    const extras = v => { const { origin, ...rest } = require('./handoff-groups.js').versionFields(v); return rest; };
     groups = require('./handoff-groups.js').collect(thread);
     for (const id of require('./handoff-groups.js').memberIds(groups)) referenced.add(id);
+    if (groups) {
+      // A reply target the sent receipts did not carry comes from the public thread history, by its exact id.
+      const have = new Set(history.map(e => e.id).filter(Boolean));
+      for (const reply of groups.replies) {
+        const found = reply.reply_to !== null && !have.has(reply.reply_to) ? publicUsers.get(reply.reply_to) : null;
+        if (!found) continue;
+        have.add(reply.reply_to);
+        history.push({ at: found.at, who: 'user', kind: 'message', id: reply.reply_to, text: redactTokens(require('./follow-through-publication.js').publicText(found.text, thread)).slice(0, 20000) });
+      }
+      history.sort((x, y) => String(x.at).localeCompare(String(y.at)));
+    }
     file.gallery = {
       members: (thread.cards || []).filter(c => referenced.has(c.id) || gallery.isMockupCard(c)).map(c => ({ id:c.id, kind:c.kind, plan:c.plan, [c.kind === 'artifact' ? 'artifact' : 'graph']:c.kind === 'artifact' ? c.artifact : c.graph, title:c.title, format:'mockup', width:c.width, height:c.height, at:c.at })),
-      versions: versions.map(({id,label,origin,created_at,members,changed_members,previous}) => ({id,label,origin,created_at,members:[...members],...(Array.isArray(changed_members) ? {changed_members:[...changed_members]} : {}),...(previous !== undefined ? {previous} : {})})), current: thread.gallery?.current || null,
+      versions: versions.map(v => ({id:v.id,label:v.label,origin:v.origin,created_at:v.created_at,members:[...v.members],...extras(v)})), current: thread.gallery?.current || null,
     };
   }
-  if (file.gallery && (groups || file.gallery.versions.some(v => Object.hasOwn(v, 'changed_members') || Object.hasOwn(v, 'previous')))) {
+  if (file.gallery && (groups || require('./handoff-groups.js').upgrades(file.gallery.versions))) {
     file.version = 5; file.gallery.groups = groups || require('./handoff-groups.js').empty();
   }
   const packages = require('./packages.js');
@@ -161,6 +173,7 @@ function buildHandoffFile(thread, { head, stage, repository, pr_url, lessons = {
   }
   if (dropped && history.length) history.unshift(omission());
   if (groups) require('./handoff-groups.js').trimTargets(groups, history);
+  if (file.version < 5) for (const entry of history) delete entry.id;
   if (file.version >= 5) {
     const checked = validateHandoffFile(Buffer.from(JSON.stringify(file)));
     if (!checked.ok) throw require('./state.js').appError(422, `The mockup history is too large or invalid to hand off: ${checked.what}`);
@@ -259,7 +272,18 @@ async function exportThread(hub, id) {
     const pr_url = donePr(thread);
     const settings = await require('./settings.js').load(hub);
     const threadsById = new Map((await hub.allThreads()).map(t => [t.id, t]));
-    const file = buildHandoffFile(thread, { head: status.head, stage, repository: status.repository, pr_url, lessons: settings.lessons, threadsById });
+    const publicUsers = new Map();
+    if ((thread.gallery?.replies || []).some(r => r.reply_to)) {
+      const history = require('./history.js');
+      let before;
+      for (let page = 0; page < 200; page++) {
+        const result = await history.threadHistory(hub, thread, { before, limit: 200 });
+        for (const item of result.items) if (item.who === 'user') publicUsers.set(item.id, { at: item.at, text: item.text });
+        if (!result.next_before) break;
+        before = result.next_before;
+      }
+    }
+    const file = buildHandoffFile(thread, { head: status.head, stage, repository: status.repository, pr_url, lessons: settings.lessons, threadsById, publicUsers });
     const bytes = Buffer.from(JSON.stringify(file));
     const checked = validateHandoffFile(bytes);
     if (!checked.ok) throw appError(500, `Could not build the handoff file: ${checked.what}`);
