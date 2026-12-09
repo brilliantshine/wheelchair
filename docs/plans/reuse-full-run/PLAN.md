@@ -47,7 +47,7 @@ Use the same decision in the lead and sub-lead flows for small fixes, planned bu
 
 Define coverage once in the shared role guidance. Apply the query from the actual full-run commit to the commit about to be pushed, and require acceptable focused results for the covered delta. Replace blanket statements that plan-file commits stay covered. For a planned build, the same rule applies after completion evidence and the lead's `status: done` commit. If those final edits add focused checks, verify them on the final tip. If they make the tip ineligible, verify the affected edits and use the normal full-run path on that tip. Hold the push on failure under the existing verification and repair budget. If the tip changes again, apply the same rule to the new tip. An existing decision to ship a surviving gap still governs the authorized build and its ordinary completion bookkeeping. Preserve its existing push and reporting behavior. Any additional code or fixture change still follows the applicable verification rules.
 
-On restart, a lead with a saved build result and committed `status: done` may still have an unpublished push. Read the current local tip, the remote branch, the associated PR, and the trusted build result and decision records. If the planned build has no PR, resume the final-tip gate on the pending local commit using any existing evidence. Push only if it has not already reached the remote branch, then open the PR if it is still missing. Once a PR exists, follow the ordinary readiness or repair path. Recover the existing ship-as-is decision with the saved build result, and never infer authorization from the plan status alone.
+On restart, a lead with a saved build result and committed `status: done` may still have an unpublished push. Read the trusted build result and decision records. For each changed repository, inspect the current local tip, the remote branch and the associated PR. For each pending member, resume its final-tip gate using existing evidence, push only a tip that has yet to reach its remote branch, and open a PR only if that member still lacks one. Leave already-published members in the PR set. Begin the ordinary readiness or repair path once the complete set exists. A single-repo build follows the same rule with one member. Keep existing safeguards for conflicting heads or closed PRs. Recover the existing ship-as-is decision with the saved build result, and never infer authorization from the plan status alone.
 
 Reuse requires a runner summary for an actual passing full run naming the exact tested commit. Check that the summary is complete for the runner at the tested commit, with one finished result per suite. Then apply the existing pass rule: the suite exits are all zero or every failure is confirmed on the comparison commit by the same test and error. A truncated summary is missing evidence. Reuse always traces back to the actual full run, including across repeated prose repairs. A verifier pass or a Done badge alone cannot stand in for a full-run summary. When evidence is absent, untrusted, or out of scope for this thread and repository, follow the normal full-run path.
 
@@ -61,7 +61,7 @@ Update the shared role guidance and the root test instructions where they descri
 - Exercise the reuse query in real-tree picker fixtures with a README or guide edit, a prompt edit with focused readers, a sensitivity edit, a documented test fixture, a rename across the eligible boundary, a mixed prompt and code delta, and an unrelated commit. Check that the candidate's selected commands are observable and that ordinary picker and full mode remain compatible.
 - Exercise verification handoff using a passing summary at one commit and a later prompt correction. Check reuse from the running thread's summary and from `COMPLETION.md`. Confirm that missing, incomplete or failed evidence, or an additional code change, calls for the normal full run. Check that a baseline-confirmed focused failure can carry forward the passing run and that a final edit to a Markdown fixture such as `docs/plans/mockup-gallery/PLAN.md` prevents a push on the earlier result alone.
 
-- Exercise the final-tip gate after an accepted ship-as-is decision and after a lead stops with the done-status commit saved, both before the first push and after the first push but before PR creation. Check that the restart resumes the pending action without repeating a completed push or opening a second PR.
+- Exercise the final-tip gate after an accepted ship-as-is decision and after a lead stops with the done-status commit saved, both before the first push and after the first push but before PR creation. Also exercise a multi-repo restart with one member already published and another still pending. Check that the restart resumes the pending action without repeating a completed push or opening a second PR.
 
 ## Accepted Risks
 
@@ -72,6 +72,7 @@ Update the shared role guidance and the root test instructions where they descri
 
 | # | What to check | Round |
 |---|---------------|-------|
+| 1 | Restart after the first PR exists and before Done. When every changed member has a PR at its published tip, the lead resumes readiness without pushing or creating another PR. | review-round-3 |
 
 ## Review Rounds
 
@@ -112,12 +113,14 @@ Update the shared role guidance and the root test instructions where they descri
 ### Round 3 — 2026-12-08
 
 **Lanes:** Claude Opus 5.5 (intent), GPT-6.2 Sol (mechanics). Cross-family: yes.
-**Input:** `61eef0da688e4342cb5b0f09c1c949ca86f64885`. **State:** reserved.
+**Input:** `61eef0da688e4342cb5b0f09c1c949ca86f64885`. **Outcome:** unclean.
 
 **Changed since Round 2:** Section 3 defines coverage once and records the existing ship-as-is exception and first-push restart path. Sections 3 and 4 clarify complete evidence and name a tracked Markdown fixture.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Mechanics | major | A restart between member PRs needs to recover unpublished repositories. | Upheld. The existing multi-repo readiness path expects a complete set. | Resume each pending member's publication before starting readiness. |
+| Mechanics | minor | Verify restart after the PR exists but before Done. | Check once built. The outcome depends on the integration of the new gate and existing readiness. | Added scenario 1. |
 
 ## Prior Work
 
