@@ -213,7 +213,7 @@ The other mockup files in `artifacts/` (A finished, B, C) are not targets. Where
 | T3 | Preserve chat at keyboard height (remediation, tricky) | viewer/pages/thread.css and existing phone pin test | Light / claude-haiku-5-5 | wc-c19bd4f9435e-worker-4 | `npm --prefix viewer run test:browser -- test/app-thread-helpers.spec.js --grep "phone with the build pin"` | done |
 | T4 | Use the agreed starting-only summary behavior (remediation, tricky) | viewer/pages/thread.js and existing count test | Light / claude-haiku-5-5 | wc-c19bd4f9435e-worker-5 | `npm --prefix viewer run test:browser -- test/app-thread-helpers.spec.js --grep "only working and waiting helpers"` | done |
 
-| T5 | Preserve chat with a multiline draft at keyboard height (tricky) | viewer/pages/thread.css and phone pin test | Light / claude-haiku-5-5 xhigh | wc-c19bd4f9435e-worker-8 | Browser phone pin check | in_progress |
+| T5 | Preserve chat with a multiline draft at keyboard height (tricky) | viewer/pages/thread.css and phone pin test | Light / claude-haiku-5-5 xhigh | wc-c19bd4f9435e-worker-8 | Browser phone pin check | done |
 | T6 | Keep long stuck reasons readable (tricky) | viewer/pages/thread.css and stuck browser test | Light / Claude | — | Browser stuck badge check | pending |
 | T7 | Reuse the quiet detector’s waiting exemption (tricky) | viewer/app/agents.js and helper unit tests | Light / claude-haiku-5-5 | wc-c19bd4f9435e-worker-7 | Helpers and Agents Node tests | done |
 
@@ -256,3 +256,6 @@ Build accepted: approval d63345a9-ff8e-41a1-a162-75910a9881e6
 - 2026-12-09 — Choice: T7, predicate binding: used a local alias for the shared quiet predicate. The regression sits next to the positive quiet exemption test it complements.
 - 2026-12-09 — T7 accepted (band: self): reviewed the predicate and fixture, and reran the helpers and Agents suites with 33 passing tests.
 - 2026-12-09 — T5 candidate did not pass acceptance (band: self). The first draft used a selector that could not match the sibling helper strip and Firefox measured 17 px, below the 20 px test minimum. The rewritten brief corrects the selector and reserves another 16 px. Escalated the Light lane from CLI default to xhigh within this remediation attempt.
+- 2026-12-09 — Choice: T5, layout: reserved 88 px for the pin’s surrounding controls and a visible conversation line, with separate vh and dvh forms. The package roadmap is outside the scrollable pin-list region and was outside the tested build-pin composition.
+- 2026-12-09 — Choice: T5, test: checked computed and rendered heights before the draft, tested the rendered 52 px limit again after the draft grew, and reset inner scroll position before checking movement.
+- 2026-12-09 — T5 accepted (band: self): corrected the selector for the sibling layout and reran the required phone test in Chromium and Firefox with an empty and a multiline draft.
