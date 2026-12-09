@@ -362,3 +362,42 @@ test('mockup manifest and publication rules agree across role and card contracts
   assert.match(lead, /accepted_publications/);
   assert.match(cardsLead, /Earlier mockups/);
 });
+
+test('full-run coverage has one definition and no blanket plan-file exemption', () => {
+  const law = read('repo-law');
+  assert.match(law, /^## Full-run coverage$/m);
+  assert.match(law, /picker selects nothing for X\.\.Y/);
+  for (const role of ['lead', 'sub-lead', 'verifier']) {
+    const text = read(role);
+    assert.match(text, /Full-run\s+coverage/, role);
+    assert.doesNotMatch(text, /picker\s+selects\s+nothing\s+for\s+X\.\.Y/, role);
+    assert.doesNotMatch(text, /(?:plan-file\s+commits|COMPLETION\.md-only\s+commit)\s+stays?\s+covered/, role);
+  }
+});
+
+test('the reuse query is opted into in AGENTS.md as the shared rule runs it', () => {
+  const section = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8').split('## Test picker and full run')[1].split('\n## ')[0];
+  assert.match(section, /node test-support\/pick-tests\.js --reuse --base <tested commit> --head <candidate> --json/);
+  assert.match(read('repo-law'), /node test-support\/pick-tests\.js --reuse --base <T> --head <candidate> --json/);
+  const template = fs.readFileSync(path.join(root, 'protocol/templates/COMPLETION.md'), 'utf8');
+  assert.match(template, /`summary\.txt`, pasted unedited/);
+  assert.match(template, /\| Tested commit \| Candidate commit \| Command \| Result/);
+});
+
+test('verifier may run a focused whole suite and cannot pass without it', () => {
+  const verifier = read('verifier');
+  assert.match(verifier, /whole suite not named by a Spec validation command, a retry brief or the\s+brief's `Focused commands`/);
+  assert.match(verifier, /If you cannot run one,\s+the verdict is `BLOCKED`, never `PASS`/);
+});
+
+test('planned build gates the final tip and limits publication recovery to before done', () => {
+  const lead = read('lead');
+  assert.match(lead, /commit it, pass the \*\*Final-tip gate\*\* below, push/);
+  assert.match(lead, /every changed member's final tip passes its gate\s+before the first push in any member/);
+  const restart = lead.split("**Restart before the build's `done`.**")[1].split('In two-part mode')[0];
+  assert.match(restart, /no `done` card for it was accepted/);
+  assert.match(restart, /Every changed member has a PR:[\s\S]*?Push nothing and open no PR/);
+  assert.match(restart, /PR set incomplete:\*\*[\s\S]*?Publish no pending member/);
+  assert.match(lead, /naming each member without a PR and any `CLOSED` PR; leave the unpublished members unpublished/);
+  assert.match(lead, /approved fix \(step 9\) that has not reached any member's remote resumes in step 9[\s\S]*?including in a member the fix first touches/);
+});
