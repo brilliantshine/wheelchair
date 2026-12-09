@@ -328,6 +328,8 @@ test('a mixed current proposal is frozen, replays by key and survives a later pu
   assert.equal(card.mockups.mode, 'version'); assert.equal(card.mockups.version_id, b.version_id); assert.match(card.mockups.group_id, /^ga-/);
   const replay = await post(ctx, question({version: b.version_id})); assert.equal(replay.id, q.id); assert.equal(replay.group_id, card.mockups.group_id);
   await assert.rejects(post(ctx, question({members: [a.members[0]]})), e => e.status === 409, 'conflicting reuse of a key');
+  for (const change of [{question: 'Ship these instead?'}, {why: 'Different reason'}, {fits: 'Another idea'}, {options: [{id: 'approve', label: 'Looks right', consequence: 'Locks them'}, {id: 'swap', label: 'Swap a screen', consequence: 'Keeps planning'}]}, {options: [{id: 'approve', label: 'Approve these mockups', consequence: 'Ships immediately'}, {id: 'swap', label: 'Swap a screen', consequence: 'Keeps planning'}]}])
+    await assert.rejects(post(ctx, question({version: b.version_id}, change)), e => e.status === 409, 'same key with changed displayed proposal: ' + Object.keys(change));
   assert.equal((await ctx.h.thread(ctx.id)).cards.filter(c => c.kind === 'question').length, 1);
   const c = await publishVia(ctx, 'rc', [entry('phone3'), {card: a.members[1]}]);
   assert.equal((await post(ctx, question({version: b.version_id}))).id, q.id, 'exact replay after a later publication returns the same question');

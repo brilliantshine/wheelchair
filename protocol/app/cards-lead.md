@@ -81,6 +81,8 @@ also type in the thread instead; that arrives as an ordinary message, and you an
 like one. When `doc` is present, the card shows an "Open <doc>" link to that document's
 in-app page.
 
+For a question with `mockups`, `card.js` prints `{"id","kind","group_id","version_id","members","replay"}` (`version_id` is `null` for a `members` selection; `members` are the frozen ordered card ids). Reusing a `key` returns the same card with `"replay":true`, but only for the same selection and the same displayed `fits`, `question`, `why`, `leaning` and options (ids, labels, consequences); changing any of them under the same key is refused, so use a new `key` after retracting the old question. If the hub is unreachable the machine queues the card and `card.js` prints only `{"id","kind","queued":true}` with no group fields: repeat the same command with the same `key` until the full receipt appears, which returns that one card and never a second question.
+
 For `review_stub`, put the exact stub details in the affirmative option's consequence,
 one line per field. Use JSON strings for title and summary, `yes` or `no` for dependency,
 and a JSON array/string or `null` for commits and group:

@@ -18,8 +18,11 @@ function introducingVersion(t, id) {
 }
 
 // The request as the lead made it, normalized so a retry can be compared with it.
-function requestOf(m) {
-  return { ...(m.version !== undefined ? { version: m.version } : { members: [...m.members] }), approve: m.approve, swap: m.swap ?? null };
+function requestOf(card) {
+  const m = card.mockups;
+  // The selection and every displayed part of the proposal: a retry that changes any of them is a different request.
+  return { ...(m.version !== undefined ? { version: m.version } : { members: [...m.members] }), approve: m.approve, swap: m.swap ?? null,
+    fits: card.fits, question: card.question, why: card.why, leaning: card.leaning, options: card.options.map(o => [o.id, o.label, o.consequence]) };
 }
 
 // Called from card admission before the card is stored. Returns {replay} for a repeat
@@ -27,7 +30,7 @@ function requestOf(m) {
 function admit(t, card, session) {
   const fail = (status, reason) => { throw appError(status, reason); };
   if (!isLive(t, session)) fail(409, 'the current lead must present the mockup approval');
-  const input = card.mockups, request = requestOf(input);
+  const input = card.mockups, request = requestOf(card);
   if (!card.options.some(o => o.id === input.approve)) fail(422, 'approve must name an option');
   if (input.swap !== undefined && (input.swap === input.approve || !card.options.some(o => o.id === input.swap))) fail(422, 'swap must name a different option');
   const existing = t.cards.find(c => c.kind === 'question' && c.mockups?.retry_key === input.key);
