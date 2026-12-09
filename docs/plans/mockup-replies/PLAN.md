@@ -251,6 +251,7 @@ Focused commands (extend these existing fixtures):
 | T9 | tricky — Resolve second-pass approval, reply and overlay visual findings | Thread JS/CSS and mockups Playwright fixture | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-9 | Three browser specs, eight exact captures, and four anchor cases | done |
 | T10 | tricky — Refresh the exact history return for a shared member and fit the entire preview | Thread JS/CSS and mockups Playwright fixture | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-10 | Three browser specs, same-card four browser/viewport cases and eight complete-stage captures | done |
 | T11 | tricky — Restore nested public gallery version compatibility | Shared full and compact chat projection and focused Node fixture | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-11 | Handoff browser spec and five Node fixtures | done |
+| T13 | routine — Correct mockup reply placement and legacy receipt descriptions | Canonical cards-lead.md | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-13 | Protocol rules fixture and exact legacy receipt | done |
 
 ## Log
 
@@ -359,3 +360,6 @@ Focused commands (extend these existing fixtures):
 - 2026-12-09 — T11 accepted (band: self): merged `c6493693f322a6b98862e0f63aa54cbd22ca3a1f`. Five Node fixtures passed 238 tests. The full handoff browser spec passed 25 tests, including both older export agreement cases. The integrated browser rerun passed all four real transcript anchor and focus cases and both mixed standalone comparison cases.
 
 - 2026-12-09 — Independent attempt 5 failed at `3f1bf7d16a38b652a316457d8b26ff7da47f94a7`. All original suites, the picker-selected files and the full handoff browser spec passed. Legacy compatibility, exact historical return and Check Once Built row 1 passed independently. REMEDIATION-5.md assigns the two twelve-screen findings to T12 (tricky) and the two stale protocol descriptions to T13 (routine). Full remains pending.
+
+- 2026-12-09 — Choice: T13, canonical gallery paragraph: keep the “Earlier mockups” label for older standalone members available through the overlay.
+- 2026-12-09 — T13 accepted (band: scout): merged `244157b15c1a44de79a49d43494740af29a6155e` after the protocol rules fixture passed 77 tests and the diff check was clean. The scout cross-checked designer reply placement, current/history overlay, no reply for an unchanged set and the exact legacy `graphs/` receipt against the implementation.
