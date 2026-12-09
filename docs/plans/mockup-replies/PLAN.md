@@ -205,3 +205,5 @@ Focused commands (extend these existing fixtures):
 ## Log
 
 - Pending review decision, Round 3: soft check-in titled “The mockup plan needs another pass”. Keep going reviews the revised Spec at `3716c9c05`. Talk about it opens a discussion before proceeding.
+
+- Round 3 soft check-in card: `0c954590-fa2e-424d-8795-7c6f76bbf793`.
