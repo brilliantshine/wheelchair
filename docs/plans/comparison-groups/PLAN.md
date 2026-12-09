@@ -117,6 +117,7 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 | # | What to check | Round |
 |---|---------------|-------|
+| 1 | End a verifier after it reports a screenshot in its TMPDIR. Hold intake through the normal cleanup grace period, then resume it. The source survives the sweep and the original screenshot appears once when shared. | 1 |
 
 ## Review Rounds
 
@@ -124,12 +125,20 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 **Lanes:** Intent claude / claude-opus-5-5. Mechanics gpt / gpt-6.2-sol. Cross-family: yes.
 
-**Input:** `108156bc619ba846411b9061c8cba9e223880791`. **State:** reserved.
+**Input:** `108156bc619ba846411b9061c8cba9e223880791`. **Outcome:** unclean.
 
 **Changed since previous round:** n/a (initial whole-Spec review).
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | A hub receipt before sharing can block task merge and verifier triage | declined | Same checkpoint gate as the blocking mechanics finding. Resolve it once there. |
+| Intent | minor | Copy retries can delay delivery of the result itself | upheld | Deliver results independently and fence only source cleanup while custody is pending. |
+| Intent | minor | The byline differs from the static example | upheld | Record that real task and attempt labels replace example copy. |
+| Intent | minor | Preflight of one pair can block the entire report set | upheld | Record eligible reports before validation and resolve references per report. |
+| Mechanics | blocking | Hub acknowledgement and completed custody are new workflow gates | upheld | Save the sharing checkpoint locally, including entries still awaiting copy. Relay independently of merge and triage. |
+| Mechanics | major | A worker result retry can allocate another delivery ID and copy | upheld | Reserve a comparison result receipt before relay or copying and replay it by stable worker result key. |
+| Mechanics | major | A nonportable mockup omission can conflict with trusted local metadata on Advance | upheld | Preserve the matching local binding on omission. Continue refusing different asserted refs. |
+| Mechanics | minor | The TMPDIR sweeper may reap an intake source after verifier exit | check-once-built | Exercise the cleanup grace period with an active intake hold. |
 
 ## Prior Work
 
