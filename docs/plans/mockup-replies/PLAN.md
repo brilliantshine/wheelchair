@@ -193,6 +193,17 @@ Focused commands (extend these existing fixtures):
 | Mechanics | major | Stopping a verifier can remove screenshots before the report is ready to share | upheld | Take durable custody of every available capture at report intake before stopping its session, with no chat publication at intake. |
 | Mechanics | major | The active-sub-lead guard can strand an authorized batch when the build finishes | upheld | Let the authenticated machine finish relaying the immutable batch already submitted at the sharing step, including after ordinary build completion. |
 
+### Round 4 — 2026-12-09
+
+**Lanes:** Pending.
+
+**Input:** `3716c9c05b00480c3b8ef8920f5a5fe6a117c8c6`. **State:** reserved.
+
+**Changed since Round 3:** Spec from `2e68497519f31ca7b9b1765711e6d91f8e9d299b` to `3716c9c05b00480c3b8ef8920f5a5fe6a117c8c6`. Use one public reply identity, one current agreed-design baseline, explicit public difference captions, durable capture custody before cleanup and continued delivery of an admitted batch after build completion. Resume only batches submitted at the existing sharing step.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
