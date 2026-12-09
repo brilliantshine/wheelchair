@@ -134,7 +134,7 @@ flowchart TD
 | T6 | tricky — Hide private lookup transcript output | connectors/, viewer chat projection and S4/chat fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-6 | C3 with Tool steps Show | done |
 | T7 | Use the shared planning-result contract | planning-sub-lead prompt and protocol tests | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-7 | protocol-rules and planning-sub-lead | done |
 | T8 | tricky — Check canonical plan status before build admission | viewer planning and session admission; matching hub fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-8 | Earlier correction followed by stale press | in_progress |
-| T9 | tricky — Keep extracted report text out of public tool steps | connector or chat projection paths, chat and S4 fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-9 | C3 with extracted report and visible tool steps | in_progress |
+| T9 | tricky — Keep extracted report text out of public tool steps | connector or chat projection paths, chat and S4 fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-9 | C3 with extracted report and visible tool steps | done |
 
 ## Log
 
@@ -199,3 +199,9 @@ flowchart TD
 - 2026-12-08 — Choice: T6 integration marks planning lookup JSON so a later tool read of the saved lookup stays private as well as direct command output. The S4 regression tests both.
 - 2026-12-08 — Integrated remediation reruns passed (295 targeted viewer checks, 77 chat and S4 checks, 135 succession and receipt checks, eight machine checks). Reverification uses `2ff339f23` as picker base.
 - 2026-12-08 — Verification attempt 2 checked `e13a1c79b`. Claude passed. GPT confirmed the ordering and prompt fixes and found two remaining cases: a previously accepted press after the current plan returned to review, and an extracted report field in tool output. Both go to remediation before a full run.
+- 2026-12-08 — T9 accepted (band: self) at `8f6a1a06e`. The independent 78-test chat and experience gate passed. Full and compact chat both hide the actual extracted report while showing the ordinary comparison tool output.
+- 2026-12-08 — Choice: T9, `follow-through-publication.js`: filter at final public assembly rather than in the connectors, so cached parses are checked against current thread state.
+- 2026-12-08 — Choice: T9, `follow-through-publication.js`: a report is compared in 200-character blocks, ignoring whitespace, JSON escapes and line numbers; a report under 200 characters must appear whole, and under 24 must be the entire input or result.
+- 2026-12-08 — Choice: T9, `follow-through-publication.js`: a step is dropped whole, as the existing lookup filter does.
+- 2026-12-08 — Choice: T9, `follow-through-publication.js`: every saved report counts, including adopted and set-aside ones, so a later edit or read that repeats a block of one verbatim is hidden too.
+- 2026-12-08 — Choice: T9, `follow-through-publication.js`: only tool steps are filtered; user messages and lead replies are untouched.
