@@ -19,16 +19,17 @@ A report can share screenshots for several screens. Separate images make it hard
 
 - Each shared report with screenshots gets one group. Separate reports and attempts remain easy to tell apart.
 - A named screen list lets you switch between pairs. Chat shows one pair at a time and any comparison status comes from that report's evidence.
-- If one file is missing, the other file and the other screens are still useful. A retry does not duplicate the report in chat. Archive and handoff preserve the comparison history and show which files are available.
+- If one file is missing, the other file and the other screens are still useful. A retry does not duplicate the report in chat.
 
 ## Not doing
 
 - Redesigning designer replies, the Mockups overlay, or design approval.
 - Changing when tasks are accepted, when verification runs, or how a verification result is decided.
+- Preserving comparison group history through archive and handoff. That work moves to **Keep comparison groups through archive and handoff**, approved on the scope card.
 
 ## Constraints
 
 - Follow the approved phone and desktop comparison mockups and reuse the screen list from the parent feature.
-- Carry forward the parent plan's comparison publication, retry, archive, and handoff decisions. Keep existing screenshot links usable when their files are available.
+- Carry forward the parent plan's comparison publication and retry decisions. Keep existing screenshot links usable when their files are available.
 
 Parent references: [plan and Review Rounds](../mockup-replies/PLAN.md), [phone mockup](../mockup-replies/artifacts/mockup-compare-phone-v3.html), and [desktop mockup](../mockup-replies/artifacts/mockup-compare-desktop-v3.html).
