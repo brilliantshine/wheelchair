@@ -213,6 +213,10 @@ The other mockup files in `artifacts/` (A finished, B, C) are not targets. Where
 | T3 | Preserve chat at keyboard height (remediation, tricky) | viewer/pages/thread.css and existing phone pin test | Light / claude-haiku-5-5 | wc-c19bd4f9435e-worker-4 | `npm --prefix viewer run test:browser -- test/app-thread-helpers.spec.js --grep "phone with the build pin"` | done |
 | T4 | Use the agreed starting-only summary behavior (remediation, tricky) | viewer/pages/thread.js and existing count test | Light / claude-haiku-5-5 | wc-c19bd4f9435e-worker-5 | `npm --prefix viewer run test:browser -- test/app-thread-helpers.spec.js --grep "only working and waiting helpers"` | done |
 
+| T5 | Preserve chat with a multiline draft at keyboard height (tricky) | viewer/pages/thread.css and phone pin test | Light / Claude | — | Browser phone pin check | pending |
+| T6 | Keep long stuck reasons readable (tricky) | viewer/pages/thread.css and stuck browser test | Light / Claude | — | Browser stuck badge check | pending |
+| T7 | Reuse the quiet detector’s waiting exemption (tricky) | viewer/app/agents.js and helper unit tests | Light / Claude | — | Helpers and Agents Node tests | pending |
+
 ## Log
 
 Build accepted: approval d63345a9-ff8e-41a1-a162-75910a9881e6
@@ -248,3 +252,4 @@ Build accepted: approval d63345a9-ff8e-41a1-a162-75910a9881e6
 - 2026-12-09 — Choice: T4, test: identified the exact button by accessible name and verified its id.
 - 2026-12-09 — Choice: T4, summary comment: clarified that ordinary starts remain visible as rows.
 - 2026-12-09 — T4 accepted (band: self): reviewed the plain-text and toggle changes, and reran the targeted Chromium and Firefox cases. The starting-only fallback wording was removed as the lead directed.
+- 2026-12-09 — Verification 2 passed both Check Once Built rows and confirmed the starting-only wording and desktop layout. The lead directed a second fix for conversation space with a growing draft and first fixes for a long clipped stuck reason and a quiet sub-lead whose child is waiting on it.
