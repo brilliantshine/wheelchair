@@ -137,6 +137,7 @@ flowchart TD
 | T9 | tricky — Keep extracted report text out of public tool steps | connector or chat projection paths, chat and S4 fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-9 | C3 with extracted report and visible tool steps | done |
 | T10 | tricky — Read committed primary plan status on remote multi-repo machines | viewer/app/planning.js, machine service/API as needed, isolated remote multi-repo fixture | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-11 | Real remote multi-repo machine route, S1 | done |
 | T11 | tricky — Hide standalone draft lines and excerpts in public tools | follow-through publication, chat and S4 fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-10 | C3 full and compact tool output after lead replacement | done |
+| T12 | tricky — Recheck a waiting builder before first machine launch | viewer planning and session retry paths; hub fixture | Standard (claude, claude-sonnet-5-5) | — | Capacity retry with a corrected plan and fresh approval | pending |
 
 ## Log
 
@@ -222,3 +223,4 @@ flowchart TD
 - 2026-12-08 — T10 accepted (band: self) at `3a96b1ef0`. Independently reran the remote multi-repo and hub tests (195 passed), the name guard and machine planning tests (8 passed), and the integrated remote fixture (2 passed).
 - 2026-12-08 — Choice: T10, `planning.js`: use the existing machine plan-files list route with the primary repo. Keep the single-repo status path. Discover the slug through the real machine route in the new fixture.
 - 2026-12-08 — Choice: T10, remote multi-repo fixture: make the hub reserve a snapshot without provider accounts, then provision it through the real machine route using its admitted revisions. The integrated assertion reads the plan in the resulting checkout. Provider placement is covered by the separate S4 fixture.
+- 2026-12-08 — Verification 4 independently confirmed both REMEDIATION-3 fixes at `e86bdb4f1`. A builder that has not reached the machine can still be waiting for capacity when a correction invalidates approval. T12 covers that first launch path. The Claude start fell back to GPT, so the run used that verifier alone.
