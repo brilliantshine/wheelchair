@@ -124,7 +124,7 @@ Focused commands (extend these existing fixtures):
 
 ### Round 1 — 2026-12-09
 
-**Lanes:** Intent and mechanics pending.
+**Lanes:** Intent claude / claude-opus-5-5. Mechanics gpt / gpt-6.2-sol. Cross-family: yes.
 
 **Input:** `8b804f1f8a6261e286077c5e59ede7b978899294`. **State:** reserved.
 
