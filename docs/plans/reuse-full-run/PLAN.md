@@ -41,15 +41,15 @@ Keep the fresh verifier on the candidate commit when existing rules require one.
 
 Map role prompts and templates with known readers to their focused tests, including the viewer protocol rules and the machine prompt assembly tests where they read the changed file. Map root `AGENTS.md` and `CONTRIBUTING.md` to the protocol rules test, and plans used as data to their actual reader. Preserve or add normal-picker coverage for the runnable Markdown and fixtures excluded from reuse. Keep the map narrow enough that a guide or README with no known reader selects no focused tests. Name both the tested commit and the candidate in the evidence when reusing a run.
 
-### 3. Carry evidence through completion, repair and restart
+### 3. Apply coverage to the commit being pushed
 
 Use the same decision in the lead and sub-lead flows for small fixes, planned builds, after-Done fixes, and pull request repair or merge commits. Keep steps-only verification and the conditions for a verified Done card governed by their existing verifier rules. Apply the reuse rule per repository that opts in. Projects without the reuse query retain their existing full-run coverage rule. Quick and Skip keep their existing rules.
 
-Apply coverage to the actual commit about to be pushed. For a planned build, the lead checks the tip after the sub-lead's completion evidence and the lead's `status: done` commit. When that tip differs from the build result, the lead checks the complete delta from the actual full-run commit and also checks for focused commands made necessary by the final edits. If those edits introduce focused checks or invalidate reuse, verify the affected edits on the final tip before pushing, then run the full suite there if coverage still cannot carry forward. Keep the push on hold on failure and use the existing verification and repair budget. Recheck the decision if the tip changes again before pushing. An ordinary plan bookkeeping edit with no affected checks can still use the prior result.
+Define coverage once in the shared role guidance. Apply the query from the actual full-run commit to the commit about to be pushed, and require acceptable focused results for the covered delta. Replace blanket statements that plan-file commits stay covered. For a planned build, the same rule applies after completion evidence and the lead's `status: done` commit. If those final edits add focused checks, verify them on the final tip. If they make the tip ineligible, verify the affected edits and use the normal full-run path on that tip. Hold the push on failure under the existing verification and repair budget. If the tip changes again, apply the same rule to the new tip.
 
 Reuse requires a runner summary for an actual passing full run naming the exact tested commit. Apply the existing pass rule: the suite exits are all zero or every failure is confirmed on the comparison commit by the same test and error. Reuse always traces back to the actual full run, including across repeated prose repairs. A verifier pass or a Done badge alone cannot stand in for a full-run summary. When evidence is absent, untrusted, or out of scope for this thread and repository, follow the normal full-run path.
 
-Use the summary and baseline evidence for this thread and repository from the existing run logs or the planned build's `COMPLETION.md`. Preserve the summary and its actual tested commit when updating planned completion evidence. In completion evidence and user-visible test summaries, distinguish the full run from focused checks on a later commit.
+Use the summary and baseline evidence for this thread and repository from the existing run logs or the planned build's `COMPLETION.md`. Preserve the summary and its actual tested commit when updating planned completion evidence. In completion evidence and user-visible test summaries, distinguish the full run from focused checks on a later commit. After a restart, use the same existing evidence if available and follow the normal full-run path when it cannot be recovered.
 
 Update the shared role guidance and the root test instructions where they describe a full run on each push. Keep the rule for the coverage decision authoritative and have individual workflow steps point to it. Update the guide and its index with the user-visible behavior, and repair affected `Source:` line references.
 
@@ -57,7 +57,7 @@ Update the shared role guidance and the root test instructions where they descri
 
 - Run `node test-support/supervised-run.js --timeout-ms 600000 --label full-run-reuse -- node --test test-support/test/pick-tests.test.js test-support/test/full-run.test.js viewer/test/protocol-rules.test.js`.
 - Exercise the reuse query in real-tree picker fixtures with a README or guide edit, a prompt edit with focused readers, a sensitivity edit, a documented test fixture, a rename across the eligible boundary, a mixed prompt and code delta, and an unrelated commit. Check that the candidate's selected commands are observable and that ordinary picker and full mode remain compatible.
-- Exercise verification handoff using a passing summary at one commit and a later prompt correction. Check reuse from the running thread's summary and from `COMPLETION.md`. Confirm that missing or failed evidence, or an additional code change, calls for the normal full run. Check that a baseline-confirmed focused failure can carry forward the passing run and that a final PLAN.md edit used as test data prevents a push on the earlier result alone.
+- Exercise verification handoff using a passing summary at one commit and a later prompt correction. Check reuse from the running thread's summary and from `COMPLETION.md`. Confirm that missing or failed evidence, or an additional code change, calls for the normal full run. Check that a baseline-confirmed focused failure can carry forward the passing run and that a final edit to a Markdown fixture such as `docs/plans/mockup-gallery/PLAN.md` prevents a push on the earlier result alone.
 
 ## Accepted Risks
 
@@ -98,6 +98,9 @@ Update the shared role guidance and the root test instructions where they descri
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | A separate lead procedure could leave the blanket plan-file exemption in place. | Upheld. Lead and sub-lead both describe that exemption today. | Define coverage once and remove the blanket wording. |
+| Intent | minor | No real PLAN.md serves as a test fixture. | Declined. The agreed-mockups test loads six tracked PLAN.md files. | Name mockup-gallery/PLAN.md in the scenario. |
+| Intent | minor | The heading could imply a new restart-recovery mechanism. | Upheld. Section 3 now relies on existing evidence. | Rename the section and state the restart fallback. |
 
 ## Prior Work
 
