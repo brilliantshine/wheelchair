@@ -82,7 +82,7 @@ function addCard(thread, card, meta = {}) {
     if (card.kind === 'progress' && (card.stage === undefined || card.stage === 'build')
         && old && (old.stage === undefined || old.stage === 'build') && Array.isArray(old.tasks)
         && (meta.role === 'lead' || (thread.sessions || []).some((session) => session.name === meta.session && session.role === 'lead'))
-        && card.tasks === undefined && (thread.sessions || []).some((session) => session.role === 'sub-lead' && session.live)) {
+        && card.tasks === undefined && (thread.sessions || []).some((session) => session.role === 'sub-lead' && session.live && session.purpose !== 'planning')) {
       record.done = old.done;
       record.total = old.total;
       record.machines = [...old.machines];
@@ -215,7 +215,7 @@ async function buildHandoff(hub, thread, session, stub) {
   const approval = cards.find(c => c.id === binding.approval && c.kind === 'approval'
     && c.answered === true && c.answered_action === 'start-building' && !c.answered_by && !c.retracted_at && !c.replaced);
   const result = cards.find(c => c.id === binding.result && c.kind === 'result' && c.task === 'build' && c.outcome === 'done');
-  const builder = result && (thread.sessions || []).find(s => s.name === result.session && s.role === 'sub-lead');
+  const builder = result && (thread.sessions || []).find(s => s.name === result.session && s.role === 'sub-lead' && s.purpose !== 'planning');
   const starter = builder && (thread.sessions || []).find(s => s.name === builder.started_by && s.role === 'lead');
   const approvalTime = card => Date.parse(card._build_approved_at || (thread.sent || []).find(item =>
     item.to === starter?.name && item.source === 'card' && item.text?.endsWith(`[card ${card.id}] start building`))?.at);
@@ -317,6 +317,19 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
       if (currentBuild && fields.every(field => JSON.stringify(checked.card[field]) === JSON.stringify(currentBuild[field]))) {
         return { replay: { ok: true, id: currentBuild.id } };
       }
+    }
+    const planning = require('./planning.js');
+    if (planning.is(session)) {
+      if (checked.card.kind !== 'result') throw appError(422, `a planning assignment may not post ${checked.card.kind}; it posts only its planning result`);
+      const accepted = planning.acceptResult(hub, thread, session, checked.card, payload.delivery_id);
+      if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
+      return accepted;
+    } else if (checked.card.kind === 'result' && checked.card.task === 'planning') {
+      throw appError(422, 'only a planning assignment may report task planning');
+    }
+    // Both run under the thread lock, so a draft cannot claim the slot once approval opens.
+    if (checked.card.kind === 'approval' && thread.sessions.some((item) => planning.is(item) && item.live)) {
+      throw appError(422, 'stop the planning assignment and wait for it to settle before asking for approval');
     }
     const activePostVerify = c => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at;
     if (checked.card.kind === 'post_verify') {
@@ -660,14 +673,18 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
       linkConsent = await require('./follow-through-consent.js').prepareConsentCard(hub, thread, session, checked.card);
       delete checked.card.consent;
     }
+    // An approval on a delegated thread is bound to the committed plan revision shown with it.
+    const planRevision = checked.card.kind === 'approval' ? await planning.captureRevision(hub, thread) : null;
     const stored = ['image', 'file'].includes(checked.card.kind) ? { ...checked.card, file: path.basename(checked.card.path) } : checked.card;
     const card = addCard(thread, ['sudo', 'command'].includes(checked.card.kind) ? { ...stored, state: 'waiting' } : stored, { session: session.name, role: session.role, deliveryId: payload.delivery_id });
+    if (planRevision) card._plan_revision = planRevision;
     if (crossThread) require('./peer-log.js').append(thread, { at: card.at, thread: crossThread, title: checked.peerTitle, session: card.to, direction: 'sent', text: card.text, ...(card.asks === true ? { question: card.id } : {}) });
     if (card.kind === 'done') {
       const snapshot = completions.canonical(thread);
       if (snapshot && observations) completions.record(thread, snapshot, observations);
       for (const needs of thread.cards) if (needs.kind === 'needs' && needs.auto_merge === true && !needs.answered && needs.auto_merge_head !== card.head) resolveCard(needs, 'app', 'Replaced by a newer version');
     }
+    if (['approval', 'done'].includes(card.kind)) planning.closeAll(thread, 'superseded');
     if (card.kind === 'sudo') thread.sudo_index[card.request_id] = card.id;
     linkConsent?.(card);
     linkWorkflow?.(card);

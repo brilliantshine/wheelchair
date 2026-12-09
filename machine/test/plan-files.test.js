@@ -34,6 +34,31 @@ test('plan files use committed refs and enforce input and size limits', async ()
     assert.equal((await e.post('/v1/plan-files', { ...req, action: 'read', slug: 'missing', file: 'PLAN.md' })).status, 404);
   } finally { await e.close(); }
 });
+test('plan files report the committed plan revision, which any PLAN.md change moves', async () => {
+  const e = await setup(); try {
+    const repo = path.join(e.root, 'repo'); await fs.mkdir(repo); git(repo, 'init', '-b', 'main'); git(repo, 'config', 'user.name', 'Test'); git(repo, 'config', 'user.email', 'test@example.com');
+    await write(path.join(repo, 'README'), 'base'); git(repo, 'add', '.'); git(repo, 'commit', '-m', 'base'); git(repo, 'checkout', '-b', 'wc/abcdef123456');
+    const file = path.join(repo, 'docs/plans/example/PLAN.md');
+    const commit = async (message, content, other) => { if (content !== undefined) await write(file, content); if (other) await write(path.join(repo, other), message); git(repo, 'add', '.'); git(repo, 'commit', '-m', message); return git(repo, 'rev-parse', 'HEAD').toString().trim(); };
+    const approved = await commit('approve', '---\nstatus: approved\n---\n');
+    const req = { thread_id: 'abcdef123456', project: repo, default_branch: 'main', action: 'list', slug: 'example', revision: true };
+    const ask = async () => (await e.post('/v1/plan-files', req)).body;
+    // Without `revision`, the list answer is unchanged.
+    assert.deepEqual(Object.keys((await e.post('/v1/plan-files', { ...req, revision: undefined })).body).sort(), ['files', 'status']);
+    let answer = await ask();
+    assert.deepEqual([answer.status, answer.plan_revision], ['approved', approved]);
+    // Commits that leave PLAN.md alone, including an IDEA.md audit record, are not a new revision.
+    const head = await commit('unrelated', undefined, 'IDEA.md');
+    answer = await ask();
+    assert.deepEqual([answer.plan_head, answer.plan_revision], [head, approved]);
+    // Any PLAN.md change is a new revision, and restoring the old text is another one.
+    const changed = await commit('log line', '---\nstatus: approved\n---\n\n## Log\n\n- Build accepted: approval x\n');
+    assert.equal((await ask()).plan_revision, changed);
+    const restored = await commit('restore', '---\nstatus: approved\n---\n');
+    assert.deepEqual([(await ask()).plan_revision === approved, (await ask()).plan_revision], [false, restored]);
+    for (const bad of [{ revision: 'yes' }]) assert.equal((await e.post('/v1/plan-files', { ...req, ...bad })).status, 400, JSON.stringify(bad));
+  } finally { await e.close(); }
+});
 test('archive keeps selected regular uploads, retries and reserves numbers', async () => {
   const e = await setup(); try {
     const id = 'thread'; const dir = path.join(e.state, 'uploads', id); await write(path.join(dir, '4-keep.txt'), 'kept'); await write(path.join(dir, '5-drop.txt'), 'drop'); await write(path.join(dir, 'bad'), 'bad'); await fs.symlink(path.join(dir, '4-keep.txt'), path.join(dir, '6-link.txt'));

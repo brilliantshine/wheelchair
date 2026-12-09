@@ -8,8 +8,9 @@
 const crypto = require('node:crypto');
 const connectors = require('../../connectors');
 const { FOLLOW_MARKER, FOLLOW_PROMPT, splitFollowTrailer, followHash, redactTokens, isFollowThroughTool } = require('../../connectors/hub-common');
+const { isPlanningNotice } = require('./planning-contract.js');
 
-const PRIVATE_KEYS = ['review_stub', '_review_answer', '_review_press', '_review_child', '_done_row_presses', '_build_approved_at', '_build_handoffs', 'follow_through', 'follow_publication', 'follow', 'follow_id', '_lead_input', 'receipt_binding', 'transcript_record', '_receipt_transcript_records'];
+const PRIVATE_KEYS = ['review_stub', '_review_answer', '_review_press', '_review_child', '_done_row_presses', '_build_approved_at', '_plan_revision', '_plan_revision_pressed', '_build_handoffs', 'follow_through', 'follow_publication', 'follow', 'follow_id', '_lead_input', 'receipt_binding', 'transcript_record', '_receipt_transcript_records'];
 const SHOWS = ['chat', 'replies', 'input', 'private'];
 
 function newToken() {
@@ -84,8 +85,71 @@ function transcriptEvidence(cli, raw, { ref, thread } = {}) {
 }
 
 function internalEntry(entry) {
-  return Boolean(entry?.source === 'follow-through'
+  return Boolean(entry?.source === 'follow-through' || isPlanningNotice(entry)
     || (entry?.source === 'app' && typeof entry.text === 'string' && entry.text.startsWith(FOLLOW_PROMPT)));
+}
+
+// A saved planning report stays private however a later tool reads it: a field extraction carries
+// neither the lookup command nor its marker, so chat also compares tool details with the saved text.
+// Both sides are normalized the same way: JSON escapes, Read and `grep -n` prefixes (with or without
+// a file name) and whitespace differences are dropped, and lines are joined with one space.
+// A tool section is recognized when it shares any REPORT_RUN contiguous characters with the report,
+// wherever they sit and whatever same-line text wraps them. The report's windows are a Set, so a
+// check is linear in the section. Planning result admission bounds each report's size.
+const REPORT_RUN = 24;
+const REPORT_LINE = 12;
+const reportPrints = new Map();
+const checkedTools = new WeakMap();
+
+function comparableLines(text) {
+  return text.replace(/\\+[nrt]/g, '\n').replace(/\\+"/g, '"').split('\n')
+    .map((line) => line.replace(/^[ \t]*(?:[^\s:]+:)?\d+(?:\t|→|:)/, '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+}
+
+function reportPrint(report) {
+  let print = reportPrints.get(report);
+  if (print) return print;
+  const lines = comparableLines(report);
+  const text = lines.join(' ');
+  const windows = new Set();
+  for (let at = 0; at + REPORT_RUN <= text.length; at++) windows.add(text.slice(at, at + REPORT_RUN));
+  const shortLines = new Set(lines.filter((line) => line.length >= REPORT_LINE && line.length < REPORT_RUN));
+  print = { text, windows, shortLines };
+  if (reportPrints.size >= 16) reportPrints.delete(reportPrints.keys().next().value);
+  reportPrints.set(report, print);
+  return print;
+}
+
+function savedReports(...threads) {
+  return [...new Set(threads.flatMap((thread) => (thread?.sessions || []).map((session) => session.planning?.result?.report))
+    .filter((report) => typeof report === 'string' && report.trim()))];
+}
+
+// `detail` is what chat would publish: the clipped input and result of one call.
+function repeatsReport(detail, report) {
+  const { text, windows, shortLines } = reportPrint(report);
+  const sections = detail.split(/(?:^|\n\n)(?:Input|Result):\n/).filter(Boolean);
+  return sections.some((section) => {
+    const lines = comparableLines(section.replace(/\n\[cut: \d+ more characters\]$/, ''));
+    const shown = lines.join(' ');
+    if (text.length < REPORT_RUN && shown === text) return true;
+    for (let at = 0; at + REPORT_RUN <= shown.length; at++) if (windows.has(shown.slice(at, at + REPORT_RUN))) return true;
+    return lines.some((line) => shortLines.has(line));
+  });
+}
+
+function withoutReportSteps(items, reports) {
+  if (!reports.length) return items;
+  const key = JSON.stringify(reports.map((report) => followHash(report)));
+  return items.filter((item) => {
+    if (item.type !== 'tool' || !item.detail) return true;
+    let checked = checkedTools.get(item);
+    if (checked?.key !== key || checked.detail !== item.detail) {
+      checked = { key, detail: item.detail, repeats: reports.some((report) => repeatsReport(item.detail, report)) };
+      checkedTools.set(item, checked);
+    }
+    return !checked.repeats;
+  });
 }
 
 // `internal` is set by the machine for bookkeeping and by the hub for a private turn's activity.
@@ -102,7 +166,7 @@ function privateResultStep(thread, step) {
     return start < 0 ? null : value.slice(start).replace(/…$/, '');
   }).filter(Boolean);
   if (!fragments.length) return false;
-  const containsPrivateNote = entry => entry?.source === 'result' && BUILD_RESULT_NOTICE.test(entry.text || '')
+  const containsPrivateNote = entry => entry?.source === 'result' && (BUILD_RESULT_NOTICE.test(entry.text || '') || isPlanningNotice(entry))
     && fragments.some(fragment => entry.text.startsWith(fragment));
   return (thread.sent || []).some(containsPrivateNote)
     || Object.values(thread.queues || {}).some(queue => Array.isArray(queue) && queue.some(containsPrivateNote));
@@ -167,5 +231,6 @@ function publicEntries(entries, thread) {
 
 module.exports = {
   PRIVATE_KEYS, FOLLOW_MARKER, FOLLOW_PROMPT, appendTrailer, inputShow, internalEntry, newToken, publicContext, publicEntries,
-  privateResultStep, publicRecord, publicSteps, publicText, recordTrailer, redactTokens, transcriptEvidence, visibilityOf,
+  privateResultStep, publicRecord, publicSteps, publicText, recordTrailer, redactTokens, savedReports, transcriptEvidence, visibilityOf,
+  withoutReportSteps,
 };

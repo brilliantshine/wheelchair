@@ -912,6 +912,33 @@ test('user messages, card answers and child reports retain order across promotio
   assert.ok(f.inputs.every(input => input.name === op.candidate));
 });
 
+test('a promoted lead finishes inherited user and card input before it is told of a waiting draft', async t => {
+  const f = await fixture(t);
+  await f.change(thread => {
+    thread.cards.push({ id: 'choice', kind: 'question' });
+    thread.sessions.push({ name: 'wc-t1-sub-lead', role: 'sub-lead', purpose: 'planning', live: false, status: 'stopped',
+      started_by: leadName, attempt_id: 'draft', created_at: new Date().toISOString(), queue: [],
+      planning: { launch: 'launched', input_commit: 'c'.repeat(40), noticed: leadName,
+        result: { id: 'draft-result', outcome: 'done', summary: 'Ready.', report: 'Text.' } } });
+  });
+  await f.low();
+  await f.message('inherited message');
+  await post(f.hub, 'cards/choice/press', { action: 'answered', value: 'yes' });
+  await f.waitStart();
+  const op = await f.op();
+  await finishPromotion(f, op);
+  const turn = async () => { await f.complete(op.candidate); await f.hub.retryQueues(); };
+  await turn(); // initialization
+  await f.message('newer message');
+  await turn(); // inherited message
+  await turn(); // inherited card answer
+  await turn(); // newer message
+  const sent = f.inputs.slice(1).map(input => input.text.split('\n')[0]);
+  assert.deepEqual(sent.slice(0, 3), ['inherited message', '[card choice] answered: yes', 'newer message']);
+  assert.equal(sent.length, 4, JSON.stringify(sent));
+  assert.match(sent[3], /\[planning-notice\] planning result draft-result /);
+});
+
 test('hub restart after decision resumes activation, initialization and stop with one effect each', async t => {
   const f = await fixture(t);
   const op = await preparing(f);

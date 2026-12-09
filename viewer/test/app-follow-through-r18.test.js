@@ -486,3 +486,53 @@ test('legacy exact notification binds an earlier row after another answer and re
   checked(await f.post(lead, stub), 422, 'Migrated notification replay refused');
   assert.equal(await count(f), 1);
 }));
+
+// --- A planning sub-lead is never build evidence and its notices stay private ---------
+
+test('planning notices stay out of public entries and activity, and are never tracked as the user\'s', () => {
+  const publication = require('../app/follow-through-publication.js');
+  const { publicQueues, publicSession } = require('../app/sessions.js');
+  const notice = { source: 'result', text: '[wc:from sub-1] [planning-notice] planning result r1 (done). Read it.', at: '2026-01-01T00:00:00Z' };
+  const own = { source: 'user', text: '[planning-notice] is what I typed', at: '2026-01-01T00:00:01Z' };
+  const ordinary = { source: 'result', text: '[wc:from worker-1] result: done', at: '2026-01-01T00:00:02Z' };
+  assert.deepEqual(publication.publicEntries([notice, own, ordinary], {}).map((entry) => entry.source), ['user', 'result']);
+  assert.deepEqual(publicQueues({ lead: [notice, own] }).lead, [own]);
+  assert.equal(publication.privateResultStep({ sent: [notice] }, { label: `Input ${notice.text.slice(0, 40)}…` }), true);
+  const session = publicSession({ name: 'sub-1', role: 'sub-lead', purpose: 'planning', planning: { result: { report: 'DRAFT-PLATYPUS' } }, queue: [notice] });
+  assert.equal(session.purpose, 'planning');
+  assert.doesNotMatch(JSON.stringify(session), /DRAFT-PLATYPUS|planning-notice/);
+});
+
+test('a planning sub-lead is not a build owner or a build result in restart state', () => {
+  const { restartContextState } = require('../app/threads.js');
+  const record = (purpose) => ({
+    id: 'p'.repeat(12), project: '/one', pinned: {}, sent: [],
+    sessions: [{ name: 'lead-1', role: 'lead' }, { name: 'sub-1', role: 'sub-lead', started_by: 'lead-1', ...(purpose ? { purpose, planning: { launch: 'launched', input_commit: OLD } } : {}) }],
+    cards: [{ id: 'r1', kind: 'result', task: 'build', outcome: 'done', commit: NEW, session: 'sub-1' }],
+  });
+  assert.equal(restartContextState(record()).build_result_cards.length, 1, 'a legacy sub-lead start still means a build');
+  assert.equal(restartContextState(record('planning')).build_result_cards.length, 0);
+});
+
+test('only a build sub-lead keeps its task snapshot under the lead\'s progress', () => {
+  const { addCard } = require('../app/cards.js');
+  const progressAfter = (purpose) => {
+    const state = { cards: [], pinned: {}, sessions: [{ name: 'lead-1', role: 'lead', live: true }, { name: 'sub-1', role: 'sub-lead', live: true, ...(purpose ? { purpose } : {}) }] };
+    const base = { kind: 'progress', done: 1, total: 1, machines: ['hub'], choice_waiting: false };
+    addCard(state, { ...base, tasks: [{ id: 'T1', title: 'One', status: 'done' }] }, { session: 'sub-1' });
+    return addCard(state, base, { session: 'lead-1', role: 'lead' }).tasks;
+  };
+  assert.equal(progressAfter().length, 1);
+  assert.equal(progressAfter('planning'), undefined);
+});
+
+test('a planning sub-lead started after approval is not the build owner', async () => {
+  const { assessApproval } = require('../app/succession.js');
+  const owner = async (purpose) => (await assessApproval({}, {
+    id: 'o'.repeat(12), project: '/one', pinned: {},
+    cards: [{ id: 'a1', kind: 'approval', session: 'lead-1', answered: true, answered_action: 'start-building', answered_at: '2026-01-01T00:00:00Z' }],
+    sessions: [{ name: 'sub-1', role: 'sub-lead', started_by: 'lead-1', ready: true, created_at: '2026-01-02T00:00:00Z', ...(purpose ? { purpose } : {}) }],
+  })).build_owner;
+  assert.equal(await owner(), true);
+  assert.equal(await owner('planning'), false);
+});

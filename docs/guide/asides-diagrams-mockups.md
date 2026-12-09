@@ -18,7 +18,7 @@ Source: `viewer/pages/aside.js:70`, `viewer/pages/aside.js:75`, `protocol/app/as
 
 Once a feature has a plan directory, the lead draws or updates a proposed flow, a sequence or arrangement of steps, when a turn discusses that design. Under Settings, You, Diagrams, Ask draws only when you ask or a lead draws a proposed flow, Default draws when the arrangement itself is the answer, and High draws whenever the answer has a shape. A shape means three or more related things, a branch, or an order that matters; an answer without one gets no picture at any setting.
 
-Source: `protocol/app/lead.md:1729`, `viewer/pages/settings.js:479`, `viewer/pages/settings.js:480`, `viewer/pages/settings.js:481`, `protocol/sensitivity.md:28`, `protocol/sensitivity.md:29`
+Source: `protocol/app/lead.md:1822`, `viewer/pages/settings.js:479`, `viewer/pages/settings.js:480`, `viewer/pages/settings.js:481`, `protocol/sensitivity.md:28`, `protocol/sensitivity.md:29`
 
 ### Where can I find pictures?
 
@@ -32,7 +32,7 @@ Source: `viewer/pages/thread.js:1379`, `viewer/pages/thread.js:1380`, `viewer/pa
 
 Yes. For a feature that changes something visible, a designer normally makes mockups during planning. A trivial visible part may be skipped, and planning stays open until you agree. Mockups appear in one gallery in chat, at the first mockup's place. The gallery shows the screen title, its position as N of M, and a version line. **Previous** and **Next** change the screen shown. **Open full size** and **Comment on a spot** act on that screen. Choose Comment on a spot, then click or tap a spot or drag a rectangle and send feedback. On a phone, open the mockup full size to drag an area; inline cards remain scrollable. Spot comments name the exact file shown. **Version history** lists earlier versions and offers **Return to latest**.
 
-Source: `protocol/app/lead.md:1428-1430`, `protocol/app/lead.md:1438-1441`, `viewer/app/gallery.js:9-10`, `viewer/app/gallery.js:18`, `viewer/app/compact.js:101-105`, `viewer/pages/thread.js:2983-2987`, `viewer/pages/thread.js:3012-3017`, `viewer/pages/thread.js:3003-3007`, `viewer/pages/thread.js:3031-3050`, `viewer/pages/thread.js:3058-3064`, `viewer/pages/thread.js:3479-3481`, `viewer/pages/thread.js:3491-3494`, `viewer/pages/diagram.js:98-103`, `viewer/pages/diagram.js:111`, `viewer/pages/diagram.js:175-176`, `viewer/pages/diagram.js:195-201`, `viewer/pages/diagram.js:206-212`, `viewer/pages/picture.js:98`, `viewer/pages/thread.css:607`
+Source: `protocol/app/lead.md:1506-1508`, `protocol/app/lead.md:1516-1519`, `viewer/app/gallery.js:9-10`, `viewer/app/gallery.js:18`, `viewer/app/compact.js:101-105`, `viewer/pages/thread.js:2975-2979`, `viewer/pages/thread.js:3004-3009`, `viewer/pages/thread.js:2995-2999`, `viewer/pages/thread.js:3023-3042`, `viewer/pages/thread.js:3050-3056`, `viewer/pages/thread.js:3471-3473`, `viewer/pages/thread.js:3483-3486`, `viewer/pages/diagram.js:98-103`, `viewer/pages/diagram.js:111`, `viewer/pages/diagram.js:175-176`, `viewer/pages/diagram.js:195-201`, `viewer/pages/diagram.js:206-212`, `viewer/pages/picture.js:98`, `viewer/pages/thread.css:605`
 
 ### How do I get back to the mockups?
 

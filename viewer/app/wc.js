@@ -87,12 +87,16 @@ function gitRequest(operation, tail) {
 }
 
 function sessionRequest(operation, tail) {
-  if (!['start', 'stop', 'list', 'leads', 'history'].includes(operation)) {
+  if (!['start', 'stop', 'list', 'leads', 'history', 'planning-result', 'planning-close', 'planning-supersede'].includes(operation)) {
     throw new Error('unsupported session operation');
   }
   if (operation === 'leads') return { path: '/session', body: { action: 'leads', all_projects: tail.includes('--all-projects') } };
   const parsed = flags(tail);
   if (operation === 'history') return { path: '/session', body: { action: 'history', before: parsed.before, limit: parsed.limit } };
+  if (['planning-result', 'planning-close', 'planning-supersede'].includes(operation)) {
+    if (!parsed._[0] || (operation === 'planning-close' && !parsed.as)) throw new Error('usage: session planning-result <id> | planning-close <id> --as adopted|set-aside | planning-supersede <name>');
+    return { path: '/session', body: { action: operation, id: parsed._[0], ...(operation === 'planning-close' ? { as: parsed.as } : {}) } };
+  }
   if (operation !== 'start') return { path: '/session', body: { action: operation, name: parsed._[0] } };
   if (!parsed.role || !parsed.attempt || !parsed['brief-file']) {
     throw new Error('start requires --role --brief-file --attempt');
@@ -103,6 +107,8 @@ function sessionRequest(operation, tail) {
     body: {
       action: operation,
       role: parsed.role,
+      ...(parsed.purpose !== undefined ? { purpose: parsed.purpose } : {}),
+      ...(parsed['input-commit'] !== undefined ? { input_commit: parsed['input-commit'] } : {}),
       ...(parsed['post-verify'] !== undefined ? { post_verify: parsed['post-verify'] } : {}),
       provider: parsed.provider,
       not_provider: parsed['not-provider'],
@@ -203,7 +209,7 @@ function winRequest(operation, tail) {
   return { path: '/win', body: { op: operation, args: tail } };
 }
 
-const compactFields = ['name', 'role', 'provider', 'model', 'status', 'live', 'ready', 'started_by', 'attempt_id', 'round', 'title', 'branch', 'worktree', 'project_tools'];
+const compactFields = ['name', 'role', 'purpose', 'assignment', 'provider', 'model', 'status', 'live', 'ready', 'started_by', 'attempt_id', 'round', 'title', 'branch', 'worktree', 'project_tools'];
 function compact(session) {
   return Object.fromEntries(compactFields.filter(key => Object.hasOwn(session, key)).map(key => [key, session[key]]));
 }

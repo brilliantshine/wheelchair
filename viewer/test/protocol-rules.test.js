@@ -363,6 +363,62 @@ test('mockup manifest and publication rules agree across role and card contracts
   assert.match(cardsLead, /Earlier mockups/);
 });
 
+const section = (text, heading) => {
+  const start = text.indexOf(`\n${heading}\n`);
+  assert.ok(start >= 0, heading);
+  const rest = text.slice(start + heading.length + 2);
+  const end = rest.search(/^##+ /m);
+  return end < 0 ? rest : rest.slice(0, end);
+};
+
+test('lead hands off planning on a committed input and ends the turn', () => {
+  const text = section(read('lead'), '### Handing long planning work to a sub-lead');
+  assert.match(text, /--role sub-lead --tier top --purpose planning \\\n\s+--input-commit <full-sha> --brief-file <path> --attempt <id> --title "<title>"/);
+  assert.match(text, /end your turn/);
+  assert.match(text, /`planning`\s+or\s+`ready-for-review`/);
+});
+
+test('lead supersedes a corrected draft and adopts a current one in one turn', () => {
+  const text = section(read('lead'), '### Handing long planning work to a sub-lead');
+  assert.match(text, /Record\s+a\s+correction[\s\S]*?session planning-supersede <name>[\s\S]*?Never\s+apply\s+a\s+superseded\s+draft/);
+  assert.match(text, /`session stop`\s+keeps\s+the\s+result\s+usable/);
+  assert.match(text, /session planning-result <id>/);
+  assert.match(text, /at\s+most\s+this\s+one\s+turn/);
+  assert.match(text, /check\s+source\s+evidence/);
+  assert.match(text, /in\s+your\s+own\s+words/);
+  assert.match(text, /stays\s+usable\s+after[\s\S]*?plain\s+`session stop`[\s\S]*?superseded/);
+  assert.match(text, /session planning-close <id> --as adopted/);
+  assert.match(text, /--as set-aside/);
+});
+
+test('approval waits for the sub-lead slot and the build starts fresh', () => {
+  const lead = read('lead');
+  assert.match(section(lead, '### 6. Approval and the Ready check'), /no\s+planning\s+sub-lead\s+is\s+live\s+or\s+still\s+starting/);
+  assert.match(section(lead, '### 7. Start building'), /fresh\s+sub-lead[\s\S]*?no\s+`--purpose`/);
+  assert.match(lead, /means\s+a\s+sub-lead\s+started\s+without\s+`--purpose planning`/);
+  assert.match(read('sub-lead'), /planning\s+session,\s+its\s+result\s+or\s+its\s+stop\s+is\s+never\s+an\s+earlier\s+build/);
+});
+
+test('a replacement lead recovers planning metadata and adopts after inherited input', () => {
+  const text = section(read('lead'), '## Restarting what died');
+  assert.match(text, /adopt\s+no\s+draft/);
+  assert.match(text, /restart\s+a\s+dead\s+build\s+sub-lead[\s\S]*?dead\s+planning\s+sub-lead\s+goes\s+through/);
+  assert.match(text, /after\s+the\s+restart\s+context\s+and\s+the\s+last\s+inherited\s+message\s+or\s+card\s+answer/);
+});
+
+test('planning result contract is private and bounded', () => {
+  const text = section(read('cards'), '### `result`');
+  for (const phrase of ['`task: planning`', '24 KiB as UTF-8', '`commit` and `commits` are not allowed', 'wc.js session planning-result <id>', 'never appear in the thread']) {
+    assert.ok(text.includes(phrase), phrase);
+  }
+  const role = read('planning-sub-lead');
+  const finishing = role.slice(role.indexOf('\n## Finishing\n'));
+  assert.match(finishing, /exactly\s+one\s+`result`\s+card[\s\S]*?`task: planning`\s+variant[\s\S]*?`cards\.md`/);
+  assert.match(finishing, /design\s+evidence/);
+  assert.match(finishing, /what\s+stopped\s+you/);
+  assert.doesNotMatch(role, /```json|KiB|`summary`|`report`|`commits?`|`outcome`/);
+});
+
 test('full-run coverage has one definition and no blanket plan-file exemption', () => {
   const law = read('repo-law');
   assert.match(law, /^## Full-run coverage$/m);

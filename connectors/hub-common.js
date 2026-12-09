@@ -39,8 +39,18 @@ function redactTokens(text) {
   return typeof text === 'string' ? text.replace(FOLLOW_TOKEN, '[private]') : text;
 }
 
+// The command a lead reads a private planning report with. Between its words a transcript may hold
+// quotes, argv commas, or the escapes of a command nested in JSON or a script.
+const PLANNING_CALL = /\bwc\.js(?:[\\"',\s]|(?<=\\)[nrt])+session(?:[\\"',\s]|(?<=\\)[nrt])+planning-result\b/;
+const PRIVATE_PLANNING_RESULT = 'wc_private_planning_result';
+const PLANNING_OUTPUT = new RegExp('"' + PRIVATE_PLANNING_RESULT + /\\?"\s*:\s*true\b/.source);
+
+function callText(value) { return typeof value === 'string' ? value : JSON.stringify(value ?? ''); }
+
+// For a call's input or step label. Naming the planning command in output does not hide the step.
 function privateCall(value) {
-  return FOLLOW_CALL.test(typeof value === 'string' ? value : JSON.stringify(value ?? ''));
+  const text = callText(value);
+  return FOLLOW_CALL.test(text) || PLANNING_CALL.test(text);
 }
 
 function publicReplies(replies) {
@@ -155,9 +165,10 @@ function foldResults(calls, found) {
   for (const [id, result] of found) {
     const call = calls.get(id);
     if (call) {
-      if (privateCall(resultText(result))) call.item.internal = true;
+      const output = resultText(result);
+      if (FOLLOW_CALL.test(output) || PLANNING_OUTPUT.test(output)) call.item.internal = true;
       if (call.item.text === 'Project lead consultation' || /consultation_result\\*[\"']\s*:\s*true/.test(resultText(result))) consultationTool(call.item);
-      else call.item.detail = toolDetail(call.input, resultText(result));
+      else call.item.detail = toolDetail(call.input, output);
     }
   }
   return found.length > 0;
@@ -280,4 +291,4 @@ function renderTurn(turn, thread) {
 
 
 
-module.exports = { FOLLOW_MARKER, FOLLOW_PROMPT, splitFollowTrailer, followHash, redactTokens, isFollowThroughTool: privateCall, textOf, unwrap, stripStyleTrailer, cardBubble, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, renderTurn, snapshotTurn, makeTool, consultationTool, consultationCall, transcriptRowRecords, stripPrivateChatFields, matchTranscriptRecord };
+module.exports = { FOLLOW_MARKER, FOLLOW_PROMPT, PRIVATE_PLANNING_RESULT, splitFollowTrailer, followHash, redactTokens, isFollowThroughTool: privateCall, textOf, unwrap, stripStyleTrailer, cardBubble, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, renderTurn, snapshotTurn, makeTool, consultationTool, consultationCall, transcriptRowRecords, stripPrivateChatFields, matchTranscriptRecord };

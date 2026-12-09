@@ -346,10 +346,12 @@ function restartContextState(thread, by, queued = []) {
       const author = thread.sessions.find((session) => session.name === card.session);
       const starter = thread.sessions.find((session) => session.name === author?.started_by);
       return card.kind === 'result' && card.task === 'build' && card.outcome === 'done' && (card.commit || card.commits)
-        && author?.role === 'sub-lead' && starter?.role === 'lead';
+        && author?.role === 'sub-lead' && author.purpose !== 'planning' && starter?.role === 'lead';
     }).map((card) => ({ id: card.id, ...(card.commit ? { commit: card.commit } : {}), ...(card.commits ? { commits: card.commits } : {}) })),
     card_kinds: Object.fromEntries(thread.cards.map((card) => [card.id, card.kind])),
     ...(thread.context ? summary : {}),
+    // Metadata only: a draft is read after inherited messages, never from this context.
+    ...(require('./planning.js').assignments(thread).length ? { planning_assignments: require('./planning.js').assignments(thread) } : {}),
     ...(tracked.follow_through ? { follow_through: tracked.follow_through } : {}),
     recent_messages: (thread.sent || [])
       .filter((message) => message.source === 'user' || message.source === 'card')
@@ -407,7 +409,7 @@ function filterLeadQueueItems(thread, raw) {
   // An old lead's continuation is not carried over: the guarded path decides again for the new one.
   const followThrough = require('./follow-through.js');
   const kept = (Array.isArray(raw) ? raw : []).filter((message) => followThrough.unsentFirst(thread, message)
-    || (message.restart_context !== true && !['context', 'initialize', followThrough.SOURCE].includes(message.source)
+    || (!require('./planning.js').unsentNotice(message) && message.restart_context !== true && !['context', 'initialize', followThrough.SOURCE].includes(message.source)
       && (!special(thread) || (message.source !== 'card' && message.auto_group !== true))));
   for (const message of kept) if (followThrough.unsentFirst(thread, message)) message.follow.carried = true;
   return kept;
@@ -461,6 +463,7 @@ function migrateEndedLeadQueues(hub, thread, targetLead, by = null, { contextEnt
   const allQueued = followThrough.firstLast(thread, mergeQueuesByHead([...endedQueues, existingWithoutContext]));
   const context = buildRestartContext(thread, by, allQueued);
   const contextEntry = { id: crypto.randomUUID(), text: context, source: 'context', ...(isFirstImport(thread) ? {} : { restart_context: true }), at: new Date().toISOString() };
+  require('./planning.js').inherit(targetLead, endedQueues.flat());
   targetLead.queue = includeContext ? [contextEntry, ...allQueued] : allQueued;
   thread.queues[targetLead.name] = targetLead.queue;
   return { context, queued: allQueued };
@@ -538,6 +541,7 @@ async function restartLead(hub, id, by, options = {}) {
     };
     thread.local_run_id ||= crypto.randomUUID();
     const pending = { name: newSessionName(thread, 'lead'), role: 'lead', token: crypto.randomBytes(32).toString('hex'), started_by: null, attempt_id: null, local_run_id: thread.local_run_id, status: 'pending', live: false, ready: false, created_at: new Date().toISOString(), queue: [contextEntry, ...queued] };
+    require('./planning.js').inherit(pending, queued);
     thread.sessions.push(pending);
     thread.queues[pending.name] = pending.queue;
     for (const card of thread.cards) if (card.kind === 'needs' && ['Sessions ended', "The lead's turn failed"].includes(card.title) && !card.answered) card.answered = true;
@@ -578,6 +582,7 @@ async function restartLead(hub, id, by, options = {}) {
   for (const card of thread.cards) {
     if (card.kind === 'needs' && ['Sessions ended', "The lead's turn failed"].includes(card.title) && !card.answered) card.answered = true;
   }
+  require('./planning.js').inherit(lead, queued);
   lead.queue.push(...queued);
   thread.queues[lead.name] = lead.queue;
   if (options.silent === true && thread.project_lead && !queued.some((message) => message.source === 'user')) {
@@ -609,6 +614,7 @@ async function archive(hub, id, by) {
     ...(thread.asides || []).map((aside) => aside.turn?.id).filter((turnId) => typeof turnId === 'string' && turnId),
   ])];
   const archiveBody = { thread_id: thread.id, keep, ...(asideTurnIds.length ? { aside_turn_ids: asideTurnIds } : {}) };
+  if (!await require('./planning.js').retireForArchive(hub, thread)) throw appError(409, 'A planning assignment is still stopping; try again in a minute');
   const cancelAttempts = await require('./succession.js').cancelForArchive(hub, thread);
   if (cancelAttempts.length) archiveBody.cancel_attempts = cancelAttempts;
   if (thread.slug) {
@@ -722,6 +728,7 @@ async function archive(hub, id, by) {
     if (card.kind === 'command' && !card.replaced && card.state === 'starting') card.state = 'declined';
   }
   for (const card of thread.cards) if (card.kind === 'post_verify' && card.state === 'running' && !card.answered && !card.retracted_at) require('./cards.js').retractCard(card, 'app', 'Thread archived');
+  require('./planning.js').closeAll(thread, 'cancelled');
   thread.archived = true;
   if (cancelAttempts.length) require('./succession.js').finishArchiveCancellation(thread, cancelAttempts);
   thread.archived_at = new Date().toISOString();
@@ -1044,6 +1051,7 @@ async function press(hub, id, cardId, input, by) {
     return { queued: false, ready: card.ready };
   }
   if (input.action === 'start-building' && thread.package) throw appError(422, 'this thread is a package');
+  let pressedRevision = null;
   if (input.action === 'start-building') {
     if (card.kind !== 'approval') throw appError(400, 'start building requires an approval card');
     const ready = await readyCheck(hub, thread);
@@ -1053,6 +1061,8 @@ async function press(hub, id, cardId, input, by) {
       return { queued: false, ready };
     }
     if (!ready.ok) return { queued: false, ready };
+    // On a delegated thread the press accepts only the plan revision this card was posted on.
+    pressedRevision = await require('./planning.js').bindPress(hub, thread, card);
   }
   if (card.kind === 'needs' && (card.system || card.answered)) {
     throw appError(422, card.system ? 'a system needs card closes itself' : 'card is already answered');
@@ -1117,7 +1127,10 @@ async function press(hub, id, cardId, input, by) {
     // Once building starts the idea list has done its job; it stays in the conversation.
     delete thread.pinned.idea;
   }
-  if (input.action === 'start-building') card._build_approved_at ||= new Date().toISOString();
+  if (input.action === 'start-building') {
+    card._build_approved_at ||= new Date().toISOString();
+    if (pressedRevision) card._plan_revision_pressed = pressedRevision;
+  }
   // An answered offer leaves the pin; it stays in the conversation.
   if (card.kind === 'offer' && thread.pinned.offer?.id === card.id) delete thread.pinned.offer;
   const notice = `${prefix}[card ${card.id}] ${suffixes[input.action]}`;

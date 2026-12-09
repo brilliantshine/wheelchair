@@ -6,7 +6,7 @@ Some tasks need you to run a command. A root command has administrator privilege
 
 The lead can post a Run a command card when an agent cannot run a command itself or needs your say-so. The card shows the command, what it does and why it is needed. Workers and sub-leads ask the lead to bring the request to you.
 
-Source: `protocol/app/lead.md:1371`, `protocol/app/lead.md:1373`, `protocol/app/worker.md:42`, `protocol/app/sub-lead.md:173`, `protocol/app/cards-lead.md:430`, `protocol/app/cards-lead.md:434`, `protocol/app/cards-lead.md:435`, `protocol/app/cards-lead.md:436`, `viewer/pages/thread.js:3596`, `viewer/pages/thread.js:3597`, `viewer/pages/thread.js:3600`, `viewer/pages/thread.js:3602`
+Source: `protocol/app/lead.md:1449`, `protocol/app/lead.md:1451`, `protocol/app/worker.md:42`, `protocol/app/sub-lead.md:178`, `protocol/app/cards-lead.md:430`, `protocol/app/cards-lead.md:434`, `protocol/app/cards-lead.md:435`, `protocol/app/cards-lead.md:436`, `viewer/pages/thread.js:3597`, `viewer/pages/thread.js:3598`, `viewer/pages/thread.js:3601`, `viewer/pages/thread.js:3603`
 
 ### What can I do with a Run a command card?
 
@@ -20,13 +20,13 @@ If the reply is lost or times out, the card stays in that starting state across 
 
 **Decline** asks the machine first. If the command never started, the machine blocks it and declines the card; if it already started or finished, the card adopts its real state. If the machine cannot be reached to confirm, **Decline** tells you roughly how many minutes remain until 11 minutes after the latest Run attempt. After 11 minutes, **Decline** succeeds locally as a final outcome; any late result arriving if the machine reconnects is ignored.
 
-Source: `protocol/app/lead.md:1371`, `protocol/app/lead.md:1375`, `protocol/app/assistant.md:72`, `viewer/app/status.js:12`, `protocol/app/cards-lead.md:438`, `protocol/app/cards-lead.md:440`, `protocol/app/cards-lead.md:442`, `protocol/app/cards-lead.md:443`, `protocol/app/cards-lead.md:448`, `protocol/app/cards-lead.md:449`, `viewer/pages/thread.js:3620`, `viewer/pages/thread.js:3621`, `viewer/pages/thread.js:3624`, `viewer/pages/thread.js:3630`, `viewer/pages/thread.js:3634`, `viewer/pages/thread.js:3642`, `viewer/pages/thread.js:3646`, `viewer/pages/thread.js:3647`, `viewer/pages/thread.js:3650`, `viewer/pages/thread.js:3654`, `viewer/app/threads.js:845`, `viewer/app/threads.js:846`, `viewer/app/threads.js:863`, `viewer/app/threads.js:867`, `viewer/app/threads.js:871`, `viewer/app/threads.js:879`, `viewer/app/threads.js:882`, `viewer/app/cards.js:748`, `viewer/app/settings.js:102`, `viewer/pages/settings.js:1393`, `machine/lib/commands.js:80`, `machine/lib/commands.js:98`, `machine/lib/commands.js:101`, `viewer/app/chat.js:418`
+Source: `protocol/app/lead.md:1449`, `protocol/app/lead.md:1453`, `protocol/app/assistant.md:72`, `viewer/app/status.js:12`, `protocol/app/cards-lead.md:438`, `protocol/app/cards-lead.md:440`, `protocol/app/cards-lead.md:442`, `protocol/app/cards-lead.md:443`, `protocol/app/cards-lead.md:448`, `protocol/app/cards-lead.md:449`, `viewer/pages/thread.js:3612`, `viewer/pages/thread.js:3613`, `viewer/pages/thread.js:3616`, `viewer/pages/thread.js:3622`, `viewer/pages/thread.js:3626`, `viewer/pages/thread.js:3634`, `viewer/pages/thread.js:3638`, `viewer/pages/thread.js:3639`, `viewer/pages/thread.js:3642`, `viewer/pages/thread.js:3646`, `viewer/app/threads.js:852`, `viewer/app/threads.js:853`, `viewer/app/threads.js:870`, `viewer/app/threads.js:874`, `viewer/app/threads.js:878`, `viewer/app/threads.js:886`, `viewer/app/threads.js:889`, `viewer/app/cards.js:765`, `viewer/app/settings.js:102`, `viewer/pages/settings.js:1393`, `machine/lib/commands.js:80`, `machine/lib/commands.js:98`, `machine/lib/commands.js:101`, `viewer/app/chat.js:425`
 
 ### How does an agent ask to run a root command?
 
 The lead, the agent running your thread, posts a sudo card with the exact command, what it changes and why it is needed. Workers and sub-leads, agents that build and coordinate work, ask the lead to bring a request to you. If the separate helper is not installed, the card cannot be posted and the lead tells you how to install it.
 
-Source: `protocol/app/lead.md:1357`, `protocol/app/lead.md:1363`, `protocol/app/cards-lead.md:374`, `protocol/app/cards-lead.md:386`
+Source: `protocol/app/lead.md:1435`, `protocol/app/lead.md:1441`, `protocol/app/cards-lead.md:374`, `protocol/app/cards-lead.md:386`
 
 ### What can I do with a sudo card?
 
@@ -44,4 +44,4 @@ Source: `sudo-helper/AGENTS.md:3`
 
 No. The lead asks you through a sudo card instead. Agents must not run sudo themselves, and a card's command must not run a script or file an agent wrote or can edit; the card warns about editable files named in the command.
 
-Source: `protocol/app/worker.md:40`, `protocol/app/lead.md:1357`, `protocol/app/lead.md:1361`, `protocol/app/cards-lead.md:379`, `protocol/app/cards-lead.md:385`
+Source: `protocol/app/worker.md:40`, `protocol/app/lead.md:1435`, `protocol/app/lead.md:1439`, `protocol/app/cards-lead.md:379`, `protocol/app/cards-lead.md:385`

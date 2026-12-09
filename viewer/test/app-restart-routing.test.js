@@ -422,3 +422,152 @@ test('child report, turn-failed, and session-ended notices route via resolveLead
   assert.equal(saved.sessions.find((s) => s.name === 'worker-child').started_by, 'lead-1');
   assert.ok(saved.sessions.find((s) => s.name === 'lead-2').queue.some((m) => m.text.includes('worker-child ended: crashed')));
 });
+
+// --- Planning drafts across lead replacement (responsive-lead-planning S3) -------------
+
+const planning = require('../app/planning.js');
+const threads = require('../app/threads.js');
+
+function drafting({ inherited = [], result = true } = {}) {
+  const notice = { id: 'n1', source: 'result', text: '[wc:from sub-1] [planning-notice] planning result r1 (done).', at: '2026-01-01T00:00:00Z', planning: { kind: 'result', session: 'sub-1', result: 'r1' } };
+  const lead = { name: 'lead-2', role: 'lead', live: true, ready: true, turn_ended: true, queue: [] };
+  const old = { name: 'lead-1', role: 'lead', live: false, queue: [...inherited, notice] };
+  const sub = { name: 'sub-1', role: 'sub-lead', purpose: 'planning', live: false, started_by: 'lead-1', attempt_id: 'a1', queue: [],
+    planning: { launch: 'launched', input_commit: 'c'.repeat(40), noticed: 'lead-1', ...(result ? { result: { id: 'r1', outcome: 'done', summary: 'SUMMARY-ZEBRA', report: 'DRAFT-PLATYPUS', at: '2026-01-01T00:00:00Z' } } : {}) } };
+  const thread = { id: 't'.repeat(12), project: '/one', machine: 'hub', cards: [], pinned: {}, sessions: [old, lead, sub], queues: { 'lead-1': old.queue, 'lead-2': lead.queue } };
+  return { thread, lead, old, sub, hub: { root: '/root' } };
+}
+const adoptions = (lead) => lead.queue.filter((entry) => entry.planning?.kind === 'adopt');
+
+test('an inherited correction is handled before a replacement lead is asked to adopt a draft', () => {
+  const correction = { id: 'u1', source: 'user', text: 'keep the old name', at: '2026-01-01T00:00:01Z' };
+  const { thread, lead, hub } = drafting({ inherited: [correction] });
+  threads.migrateEndedLeadQueues(hub, thread, lead);
+  assert.deepEqual(lead.queue.map((entry) => entry.source), ['context', 'user'], 'the early notice does not jump the correction');
+  assert.match(lead.queue[0].text, /"planning_assignments":\[\{"session":"sub-1"/);
+  assert.doesNotMatch(lead.queue[0].text, /DRAFT-PLATYPUS|SUMMARY-ZEBRA/);
+  assert.equal(planning.adopt(hub, thread), false, 'context still queued');
+  lead.queue.shift();
+  lead.turn_ended = false;
+  assert.equal(planning.adopt(hub, thread), false, 'context turn running');
+  lead.turn_ended = true;
+  assert.equal(planning.adopt(hub, thread), false, 'correction still queued');
+  lead.queue.shift();
+  lead.turn_ended = false;
+  assert.equal(planning.adopt(hub, thread), false, 'correction turn running');
+  lead.turn_ended = true;
+  assert.equal(planning.needsWork(thread), true);
+  assert.equal(planning.adopt(hub, thread), true);
+  assert.equal(adoptions(lead).length, 1);
+  lead.queue.length = 0;
+  assert.equal(planning.adopt(hub, thread), false, 'once per replacement lead');
+  assert.equal(planning.needsWork(thread), false);
+});
+
+test('an unresolved planning notice stays for its receipt and holds back adoption', () => {
+  const { thread, lead, old, hub } = drafting();
+  Object.assign(old.queue[0], { submit_id: 's1', _lead_input: { protocol: 'enrolled', state: 'unknown', session: 'lead-1' } });
+  thread.lead_succession = [{ from: 'lead-1', to: 'lead-2' }];
+  threads.migrateEndedLeadQueues(hub, thread, lead);
+  assert.equal(old.queue.length, 1);
+  lead.queue.length = 0;
+  assert.equal(planning.adopt(hub, thread), false);
+  old.queue.length = 0;
+  assert.equal(planning.adopt(hub, thread), true);
+});
+
+test('a closed or missing draft is never offered to a replacement lead', () => {
+  const closed = drafting();
+  closed.sub.planning.closed = { as: 'set-aside' };
+  assert.equal(planning.adopt(closed.hub, closed.thread), false);
+  const lost = drafting({ result: false });
+  assert.equal(planning.adopt(lost.hub, lost.thread), false);
+  assert.equal(planning.metadata(lost.sub).state, 'lost');
+});
+
+test('a result that lands while a replacement lead is still on inherited input waits', () => {
+  const { thread, lead, sub, hub } = drafting({ result: false });
+  Object.assign(sub, { live: true });
+  delete sub.planning.noticed;
+  thread.sessions[0].queue = [{ id: 'u1', source: 'user', text: 'keep the old name', at: '2026-01-01T00:00:01Z' }];
+  threads.migrateEndedLeadQueues(hub, thread, lead);
+  lead.queue.shift();
+  const accepted = planning.acceptResult(hub, thread, sub, { task: 'planning', outcome: 'done', summary: 'Ready.', report: 'Text.' }, 'r2');
+  assert.equal(accepted.targetName, null);
+  assert.deepEqual(lead.queue.map((entry) => entry.source), ['user']);
+  lead.queue.shift();
+  assert.equal(planning.adopt(hub, thread), true);
+  assert.equal(adoptions(lead).length, 1);
+});
+
+test('only the current live lead reads, closes or supersedes a draft after succession', async () => {
+  const { thread, old, lead, hub } = drafting();
+  old.live = true;
+  thread.active_lead = 'lead-2';
+  assert.equal(planning.lookup(thread, lead, 'r1').report, 'DRAFT-PLATYPUS');
+  assert.throws(() => planning.lookup(thread, old, 'r1'), /only the current lead/);
+  await assert.rejects(planning.closeRequest(hub, thread, old, 'r1', 'adopted'), /only the current lead/);
+  await assert.rejects(planning.supersede(hub, thread, old, 'sub-1'), /only the current lead/);
+});
+
+const draft = { task: 'planning', outcome: 'done', summary: 'Ready.', report: 'Text.' };
+const sources = (lead) => lead.queue.map((entry) => entry.source);
+
+test('new messages on a replacement lead never hold back a later result', () => {
+  const { thread, lead, sub, hub } = drafting({ result: false });
+  Object.assign(sub, { live: true });
+  delete sub.planning.noticed;
+  thread.sessions[0].queue = [];
+  threads.migrateEndedLeadQueues(hub, thread, lead);
+  lead.queue.shift();
+  assert.equal(planning.adopt(hub, thread), true, 'inheritance ends with no draft waiting');
+  lead.turn_ended = false;
+  lead.queue.push({ id: 'new', source: 'user', text: 'a new question', at: '2026-01-01T00:00:02Z' });
+  assert.equal(planning.acceptResult(hub, thread, sub, draft, 'r2').targetName, 'lead-2');
+  assert.deepEqual(sources(lead), ['user', 'result']);
+});
+
+test('a gated restart still counts its predecessor messages and held context as inherited', () => {
+  const { thread, lead, hub } = drafting({ inherited: [{ id: 'u1', source: 'card', text: '[card c1] picked: A', at: '2026-01-01T00:00:01Z' }] });
+  threads.migrateEndedLeadQueues(hub, thread, lead, null, { contextEntry: false });
+  lead.init_gate = { submit_id: 'init', state: 'pending', restart_entry: { id: 'ctx', source: 'context', restart_context: true, text: 'context' } };
+  assert.equal(planning.adopt(hub, thread), false, 'initializing');
+  require('../app/succession.js').applyInitializationEvent(thread, lead, { type: 'turn-ended' }, { appliedTurnEnd: true, receiptSubmitId: 'init' });
+  assert.deepEqual(sources(lead), ['context', 'card']);
+  assert.equal(planning.adopt(hub, thread), false, 'context and card answer still queued');
+  lead.queue.shift();
+  assert.equal(planning.adopt(hub, thread), false, 'card answer still queued');
+  lead.queue.shift();
+  assert.equal(planning.adopt(hub, thread), true);
+  assert.equal(adoptions(lead).length, 1);
+});
+
+test('input a predecessor releases late is inherited, and adoption waits for it to move', () => {
+  const { thread, lead, old, hub } = drafting();
+  old.queue.length = 0;
+  threads.migrateEndedLeadQueues(hub, thread, lead);
+  lead.queue.length = 0;
+  // Its receipt settled as unsent, and the sweep has not moved it yet.
+  old.queue = [{ id: 'late', source: 'user', text: 'late', at: '2026-01-01T00:00:01Z' }];
+  assert.equal(planning.adopt(hub, thread), false);
+  require('../app/sessions.js').migrateSettledEndedLeadQueues(hub, thread);
+  assert.deepEqual(lead.queue.map((entry) => entry.id), ['late']);
+  assert.equal(planning.adopt(hub, thread), false, 'the released message is still queued');
+  lead.queue.shift();
+  assert.equal(planning.adopt(hub, thread), true);
+});
+
+test('the first newer delivery ends the inheritance even when no turn end announced it', async () => {
+  const { thread, lead, sub } = drafting({ result: false });
+  const { hub } = await fixture();
+  Object.assign(thread, { sent: [], delivered_ids: [], asides: [] });
+  Object.assign(lead, { inheriting: true, queue: [{ id: 'new', source: 'user', text: 'a new question', at: '2026-01-01T00:00:02Z' }] });
+  thread.queues = { 'lead-2': lead.queue };
+  thread.sessions[0].queue = [];
+  hub.call = async () => ({ ok: true });
+  assert.equal(await require('../app/sessions.js').deliver(hub, thread, lead), true);
+  assert.equal(lead.inheriting, undefined);
+  Object.assign(sub, { live: true });
+  delete sub.planning.noticed;
+  assert.equal(planning.acceptResult(hub, thread, sub, draft, 'r2').targetName, 'lead-2');
+});

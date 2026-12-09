@@ -2343,3 +2343,152 @@ test('gallery warning without mockups reaches chat and changes revision when cle
   assert.equal(after.gallery_warning, undefined);
   assert.notEqual(after.page.revision, before.page.revision);
 });
+
+const planningLookup = (() => {
+  const command = 'node "/opt/wheelchair/viewer/app/wc.js" session planning-result wc-x-sub-lead-2';
+  const report = JSON.stringify({ ok: true, report: 'PRIVATE-PLANNING-REPORT', current: true });
+  const codexStart = [
+    { type: 'turn_context', payload: {} },
+    { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Go.' }] } },
+  ];
+  const codexCall = (id, name, input) => ({ type: 'response_item', payload: { type: 'function_call', name, call_id: id, arguments: JSON.stringify(input) } });
+  const codexResult = (id, output) => ({ type: 'response_item', payload: { type: 'function_call_output', call_id: id, output } });
+  const kimiEvent = (event) => ({ type: 'context.append_loop_event', event });
+  // Each provider: the input, then [call, result] rows for the lookup and for an ordinary call after it.
+  const providers = {
+    claude: {
+      start: [{ type: 'user', origin: { kind: 'human' }, message: { role: 'user', content: 'Go.' } }],
+      call: (id, input) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'Bash', input: { command: input } }] } }),
+      result: (id, output) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: output }] } }),
+    },
+    codex: { start: codexStart, call: (id, cmd) => codexCall(id, 'exec_command', { cmd }), result: codexResult },
+    pi: {
+      start: [{ type: 'message', message: { role: 'user', content: 'Go.' } }],
+      call: (id, command) => ({ type: 'message', message: { role: 'assistant', content: [{ type: 'toolCall', id, name: 'bash', arguments: { command } }] } }),
+      result: (id, content) => ({ type: 'message', message: { role: 'toolResult', toolCallId: id, content } }),
+    },
+    kimi: {
+      start: [{ type: 'turn.prompt', origin: { kind: 'user' }, input: 'Go.' }],
+      call: (id, command) => kimiEvent({ type: 'tool.call', toolCallId: id, name: 'Bash', args: { command } }),
+      result: (id, output) => kimiEvent({ type: 'tool.result', toolCallId: id, result: { output } }),
+    },
+    agy: {
+      start: [{ type: 'USER_INPUT', content: 'Go.' }],
+      call: (id, command) => ({ type: 'PLANNER_RESPONSE', tool_calls: [{ name: 'run_command', args: { CommandLine: JSON.stringify(command) } }] }),
+      result: (id, content) => ({ type: 'GENERIC', content }),
+    },
+  };
+  return { command, report, providers, codexStart, codexCall, codexResult };
+})();
+
+// Feeds one row per chunk, the way a growing transcript reaches an incremental parser.
+function chunked(cli, rows) {
+  const adapter = require('../../connectors').hub(cli);
+  const state = adapter.createChatState();
+  let offset = 0;
+  return rows.map((row) => {
+    const chunk = JSON.stringify(row) + '\n';
+    const items = adapter.appendChat(state, chunk, offset, {}, 'wc-x-lead');
+    offset += Buffer.byteLength(chunk);
+    return items;
+  });
+}
+
+test('keeps a planning-result lookup and its report out of every provider\'s tool steps', () => {
+  const { command, report, providers } = planningLookup;
+  for (const [cli, p] of Object.entries(providers)) {
+    const rows = [...p.start, p.call('c1', command), p.result('c1', report), p.call('c2', 'ls /tmp'), p.result('c2', 'ordinary-output')];
+    const whole = transcriptItems(cli, lines(rows), {});
+    for (const items of [whole, ...chunked(cli, rows)]) {
+      assert.doesNotMatch(JSON.stringify(items), /PRIVATE-PLANNING-REPORT|planning-result/, cli);
+    }
+    const tools = whole.filter((item) => item.type === 'tool');
+    assert.equal(tools.length, 1, cli);
+    assert.match(tools[0].detail, /ordinary-output/, cli);
+  }
+});
+
+test('keeps a planning report out of Codex calls that poll a yielded lookup', () => {
+  const { command, report, codexStart, codexCall, codexResult } = planningLookup;
+  const script = { type: 'response_item', payload: { type: 'custom_tool_call', name: 'exec', call_id: 's1', input: `text(await tools.exec_command({cmd: ${JSON.stringify(command)}}))` } };
+  const journeys = [
+    [codexCall('c1', 'exec_command', { cmd: command }), codexResult('c1', 'Process running with session ID 4711'),
+      codexCall('c2', 'write_stdin', { session_id: 4711 }), codexResult('c2', 'Process running with session ID 4711'),
+      codexCall('c3', 'write_stdin', { session_id: 4711 }), codexResult('c3', report)],
+    [script, { type: 'response_item', payload: { type: 'custom_tool_call_output', call_id: 's1', output: 'Script running with cell ID 9' } },
+      codexCall('c4', 'wait', { cell_id: '9' }), codexResult('c4', report)],
+  ];
+  for (const journey of journeys) {
+    const rows = [...codexStart, ...journey, codexCall('o', 'write_stdin', { session_id: 12 }), codexResult('o', 'ordinary-output')];
+    for (const items of [transcriptItems('codex', lines(rows), {}), ...chunked('codex', rows)]) {
+      assert.doesNotMatch(JSON.stringify(items), /PRIVATE-PLANNING-REPORT/);
+    }
+    const tools = transcriptItems('codex', lines(rows), {}).filter((item) => item.type === 'tool');
+    assert.equal(tools.length, 1);
+    assert.match(tools[0].detail, /ordinary-output/);
+  }
+});
+
+test('keeps tool steps that only mention the planning-result command in their output', () => {
+  const { providers } = planningLookup;
+  const p = providers.claude;
+  const items = transcriptItems('claude', lines([...p.start, p.call('c1', 'cat protocol/app/lead.md'),
+    p.result('c1', 'node <root>/viewer/app/wc.js session planning-result <id>')]), {});
+  assert.equal(items.filter((item) => item.type === 'tool').length, 1);
+});
+
+test('keeps a saved planning report out of tool steps that repeat its text', () => {
+  const { withoutReportSteps, savedReports } = require('../app/follow-through-publication.js');
+  const { providers } = planningLookup;
+  const paragraph = (n) => `Section ${n}: deliver printed reminder cards to resident group ${n}, "large type" included, `
+    + `and record on the round sheet which volunteer for group ${n} confirmed that the card arrived before the week began.`;
+  const long = Array.from({ length: 40 }, (_, n) => paragraph(n)).join('\n');
+  const short = 'Deliver paper reminders first.\nPrint the schedule in large type.';
+  const tagged = 'Overview of the plan.\nDRAFT-PLATYPUS-TAG\nAdjust river sensors\nClosing remarks follow.';
+  const reports = savedReports({ sessions: [{ planning: { result: { report: short } } }, { planning: { result: { report: long } } }, { planning: { result: { report: tagged } } }, {}] });
+  assert.deepEqual(reports, [short, long, tagged]);
+  const outputs = {
+    raw: short + '\n',
+    quoted: JSON.stringify(short),
+    clipped: long + '\n',
+    headed: `Wall time: 0.1 seconds\nOutput:\n${long}`,
+    range: long.split('\n').slice(20, 24).join('\n'),
+    tail: long.slice(-700),
+    numbered: long.split('\n').map((line, n) => `${n + 1}\t${line}`).join('\n'),
+    edge: 'x'.repeat(1900) + '\n' + long,
+    line: long.split('\n')[17] + '\n',
+    numberedLine: `18\t${long.split('\n')[17]}`,
+    grep: `saved.txt:18:${long.split('\n')[17]}\nsaved.txt:19:${long.split('\n')[18]}`,
+    grepLine: `18:${long.split('\n')[17]}`,
+    midLine: long.split('\n')[30].slice(25, 135),
+    midBehindOutput: `ok\n${long.split('\n')[31].slice(10, 90)}\nmore`,
+    shortExcerpt: long.slice(1234, 1300),
+    tag: 'DRAFT-PLATYPUS-TAG\n',
+    tagGrep: '2:DRAFT-PLATYPUS-TAG',
+    tagFileGrep: 'saved-report.txt:2:DRAFT-PLATYPUS-TAG',
+    shortLineGrep: '3:Adjust river sensors',
+    wrapped: `saved.txt:31:>> ${long.split('\n')[30].slice(40, 40 + 26)} <<`,
+    wrappedMid: `[${long.split('\n')[5].slice(12, 12 + 25)}]`,
+  };
+  for (const [cli, p] of Object.entries(providers)) {
+    for (const [name, output] of Object.entries(outputs)) {
+      const rows = [...p.start, p.call('c1', 'jq -r .report saved.json'), p.result('c1', output),
+        p.call('c2', 'head -n 1 notes.txt'), p.result('c2', 'Notes: volunteers prefer mornings.')];
+      const items = transcriptItems(cli, lines(rows), {});
+      assert.equal(items.filter((item) => item.type === 'tool').length, 2, `${cli} ${name}`);
+      const shown = withoutReportSteps(items, reports);
+      assert.deepEqual(shown.filter((item) => item.type === 'tool').map((item) => item.detail.includes('notes.txt')), [true], `${cli} ${name}`);
+      assert.equal(shown.filter((item) => item.type === 'human').length, 1, `${cli} ${name}`);
+    }
+  }
+  // Different text, including a short common phrase, stays visible.
+  const unmatched = { type: 'tool', text: 'Bash', detail: 'Input:\ngrep -n DRAFT saved.txt\n\nResult:\n2:DRAFT-OTHER-TAG and Section 3: deliver' };
+  assert.deepEqual(withoutReportSteps([unmatched], [tagged, long]), [unmatched]);
+  const other = { type: 'tool', text: 'Bash', detail: 'Input:\ndiff a.txt b.txt\n\nResult:\n3c3\n< Section 3: a different line about volunteer rounds that is not in the report\n> ok' };
+  const common = { type: 'tool', text: 'Bash', detail: 'Input:\ngrep -n Section saved.txt\n\nResult:\n3:Section 3' };
+  assert.deepEqual(withoutReportSteps([other, common], [long]), [other, common]);
+  // A person's own message may quote the report, and a one-word report hides no step that contains it.
+  const human = { type: 'human', text: short, detail: short };
+  const step = { type: 'tool', text: 'Bash', detail: 'Input:\ngit status\n\nResult:\nDone. Nothing to commit.' };
+  assert.deepEqual(withoutReportSteps([human, step], [short, 'Done.']), [human, step]);
+});

@@ -46,7 +46,7 @@ If sign-in is confirmed when an ordinary thread first starts waiting, the assist
 
 Notices are recorded only while the assistant is on; turning it on does not backfill earlier events. Earlier notices stay in history across restarts and archiving, and are hidden while the assistant is off. Recording does not start an agent or call a model. Each notice has a time, reason, project and link to its source thread, where you can see the latest state and, for Done, PR and verification details. The notice describes the event as it was recorded.
 
-Source: `viewer/app/assistant-notices.js:7-17`, `viewer/app/assistant-notices.js:20-58`, `viewer/app/assistant-notices.js:60-115`, `viewer/app/cards.js:664-670`, `viewer/app/threads.js:1201-1208`, `viewer/app/state.js:510`, `viewer/app/state.js:541`, `viewer/app/chat.js:404-407`, `viewer/pages/nav.js:28-34`, `connectors/kimi/machine.js:73-81`, `connectors/kimi/manifest.js:4`, `viewer/app/balancer.js:44-81`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-117`, `viewer/app/sessions.js:443-485`, `viewer/pages/settings.js:2471-2479`, `viewer/pages/thread.js:3938`
+Source: `viewer/app/assistant-notices.js:7-17`, `viewer/app/assistant-notices.js:20-58`, `viewer/app/assistant-notices.js:60-115`, `viewer/app/cards.js:679-686`, `viewer/app/threads.js:1214-1221`, `viewer/app/state.js:510`, `viewer/app/state.js:541`, `viewer/app/chat.js:411-414`, `viewer/pages/nav.js:28-34`, `connectors/kimi/machine.js:73-81`, `connectors/kimi/manifest.js:4`, `viewer/app/balancer.js:44-81`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-117`, `viewer/app/sessions.js:445-487`, `viewer/pages/settings.js:2471-2479`, `viewer/pages/thread.js:3930`
 
 ### When does the assistant consult a project lead?
 
@@ -100,7 +100,7 @@ Source: `protocol/app/project-lead.md:52`, `protocol/app/lead.md:27`, `viewer/pa
 
 It waits in the project lead’s saved queue, so it is still there after you reload the page, and it shows once as **queued**, in the thread and in the pop-up. The thread says how many are waiting and whether the lead must start first. Once the lead starts, it can receive the queued messages. **Take back** is available for messages you typed while they are still waiting; if a message already started dispatching and its delivery outcome is still uncertain, **Take back** stays unavailable until the machine settles whether the lead received it.
 
-Source: `viewer/pages/thread.js:2102`, `viewer/pages/thread.js:2117`, `viewer/pages/thread.js:4076-4078`, `viewer/pages/thread.js:2112`, `viewer/pages/assistant-popup.js:280-292`, `viewer/pages/assistant-popup.js:574`, `viewer/app/sessions.js:1680-1681`
+Source: `viewer/pages/thread.js:2094`, `viewer/pages/thread.js:2109`, `viewer/pages/thread.js:4068-4070`, `viewer/pages/thread.js:2104`, `viewer/pages/assistant-popup.js:280-292`, `viewer/pages/assistant-popup.js:574`, `viewer/app/sessions.js:1698-1699`
 
 ### What happens if a project lead stops unexpectedly?
 
@@ -110,10 +110,10 @@ If **Permission needed** stays open after an update and the prompt has disappear
 
 A project lead that needs sign-in shows **Waiting for sign-in** and posts its request in the project-lead thread. Use the provider, account, and machine named there in **Settings → AI providers → Accounts → Sign in**. The personal assistant records sign-in notices for ordinary threads.
 
-Source: `viewer/app/sessions.js:2723`, `viewer/app/project-lead.js:239-250`, `viewer/app/project-lead.js:253-274`, `viewer/app/threads.js:558-578`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:3938`, `viewer/pages/settings.js:2478`
+Source: `viewer/app/sessions.js:2765`, `viewer/app/project-lead.js:239-250`, `viewer/app/project-lead.js:253-274`, `viewer/app/threads.js:562-582`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:3930`, `viewer/pages/settings.js:2478`
 
 ### Where do I see a failed start, and how do I restart?
 
 If the automatic start fails, the queue stays intact and the thread and the pop-up show **Could not start the lead** with the reason, still there after a reload. A newer failure from a message or Restart replaces the reason, and a successful start clears it. Press **Restart lead** in the thread, or **Restart** in the pop-up.
 
-Source: `viewer/app/project-lead.js:191-198`, `viewer/app/hub.js:487`, `viewer/app/hub.js:492`, `viewer/pages/thread.js:1641`, `viewer/pages/thread.js:1650`, `viewer/pages/assistant-popup.js:463`, `viewer/pages/assistant-popup.js:470`
+Source: `viewer/app/project-lead.js:191-198`, `viewer/app/hub.js:488`, `viewer/app/hub.js:493`, `viewer/pages/thread.js:1633`, `viewer/pages/thread.js:1642`, `viewer/pages/assistant-popup.js:463`, `viewer/pages/assistant-popup.js:470`
