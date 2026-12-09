@@ -68,6 +68,16 @@ Update the shared role guidance and the root test instructions where they descri
 
 ## Review Rounds
 
+### Round 1 — 2026-12-08
+
+**Lanes:** Intent and mechanics.  
+**Input:** `49cf8a44f1bb43a67816ea4b5dbcfcaacd6cfad5`. **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
