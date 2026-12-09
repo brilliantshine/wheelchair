@@ -18,7 +18,6 @@ Review the split offer and its later confirmation on phone and desktop. Check bo
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| 1 | Both screenshots repeat the same follow-up brief | Confirm how a later consent card can reference the saved scope and still carry its own approval | Yes | Open |
 
 ## Decision Log
 
@@ -26,19 +25,24 @@ Review the split offer and its later confirmation on phone and desktop. Check bo
 |---|----------|-----------|--------|
 | 1 | Use Thorough mode | Plan for both displays, existing cards and exact approval. | user |
 | 2 | Cover split offers and follow-up confirmations, including older cards with a saved brief | The phone and desktop screenshots show the same long brief across two different question paths. | user |
+| 3 | A confirmation of the same proposal references the saved scope on the original question and keeps its own consent receipt | The same brief stays readable on both cards, and each approval can be checked against what that card displayed. | defaulted |
 
 ## Spec
 
 ### Decision copy and full scope
 
-- Keep the visible explanation to one or two short sentences per choice. Make the exact scope available before choosing, including the follow-up title, full summary, dependency, commits and group when applicable. Use the same frozen scope for a confirmation that repeats an earlier offer. Expanding the scope never submits an answer.
-- Apply the same presentation on the thread page and in its assistant popup. Preserve other question behavior, including mockup approvals and the option to answer in your own words.
-- Update the agent rules and the user guide. Explain how to write the short decision text and how to make the full scope available on both paths.
+- Keep the visible explanation to one or two short sentences per choice. Provide the exact scope before choosing, including the follow-up title, full summary, dependency, commits and group when applicable. Toggling the scope never submits an answer. Read-only cards with that scope keep it accessible. Render the brief as text with readable breaks and wrapping.
+- Apply the same behavior on the thread page and in its assistant popup. Preserve other question behavior, including mockup approvals, picked state and the option to answer in your own words. Keep the details control keyboard-operable and preserve its open state across refreshes of the same card.
+- Update the agent rules in `protocol/app/lead.md` and `protocol/app/cards-lead.md`, the relevant user guide entry and index, and the page-facing API description as needed. The short copy explains what choosing means. The full brief comes from the saved proposal.
+- Browser checks: `npm --prefix viewer run test:browser -- app-threads.spec.js app-assistant-popup.spec.js`. Cover phone and desktop, both card types, an already answered card, keyboard open/close, a refresh while open, accessible full text, and the separate choice and answer controls.
 
 ### Exact scope and saved cards
 
-- Bind new split and follow-up confirmations to the same scope the card displays. A later confirmation still needs its own accepted answer where today's flow requires it. Preserve the rules for typed answers, existing approvals and one child per accepted decision.
-- Read full details from verifiable saved scope or the exact fields on an older card. When old data cannot establish exact scope, keep the original text and existing recovery behavior. Displaying old text grants no new authority.
+- For structured review offers, keep the validated child fields as the record of scope. Accept short option copy for the new format, while keeping the existing inline exact-field submission format valid for older agents and stored cards. Separate the validation of a valid saved proposal and option from parsing exact fields in old visible text. Missing evidence on a legacy record cannot qualify as a new-format offer.
+- For a new consent confirmation of a saved proposal, accept an explicit reference to the earlier question in this thread. Resolve it server-side before storing the card, freeze the same normalized child fields and bind them to the designated affirmative follow-up choice. Reject missing, cross-thread, mismatched or ambiguous sources and invalid choice bindings. Both questions show the same saved scope after reload, lead replacement or restart. If scope changes, offer the new scope for approval on its own card.
+- At stub creation, check the accepted decision and exact match of all five fields before creating or changing a child. Keep the current review and ordinary consent paths distinct. Preserve typed answers, current authority checks, unused approval, retry safety and one child per decision. A question, condition, change to scope or decline does not approve the saved child. Preserve the rules for unscoped ordinary consent and existing independent workflow authority. Opening the details, an earlier answer or display of saved details does not authorize the later confirmation.
+- Project only the data the user needs to read the brief. Keep approval receipts, tokens, ledgers, and source bookkeeping private. Read verifiable older five-field content conservatively for display on both the original split and its later confirmation, preserving the short option prose where present. Malformed, incomplete or ambiguous older text stays readable as originally saved, and existing recovery and authorization rules still apply. No state migration or inferred approval from the display.
+- Targeted Node checks: `npm --prefix viewer test -- viewer/test/app-follow-through-r21.test.js viewer/test/app-follow-through-r25.test.js viewer/test/app-follow-through-r19-check.test.js viewer/test/protocol-rules.test.js`. Cover acceptance and rejection at the normal card and stub entry points, exact-field changes, restart and retry, no public internal fields, authorization boundaries for legacy questions and compatibility with ordinary cards.
 
 ## Accepted Risks
 
