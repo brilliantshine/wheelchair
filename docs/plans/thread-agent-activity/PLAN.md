@@ -1,6 +1,6 @@
 ---
 slug: thread-agent-activity
-status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
+status: approved   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-09
 ---
 
@@ -42,6 +42,19 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 ## Spec
 
 A strip just above the thread page's composer that lists the thread's helper agents that are busy or stuck, and nothing else. It disappears when none are.
+
+### Flow
+
+```mermaid
+flowchart LR
+  S[thread sessions] --> P["buildAgents([thread])[0]"]
+  P --> F{shown?}
+  F -- "working / not-started / waiting on own children / stuck" --> R["GET /threads/:id/helpers"]
+  F -- "idle / waiting on starter / finished" --> X[left out]
+  R --> T[thread page poll, every 2 s]
+  T --> U[strip inside the composer]
+  U -- tap row --> A["Agents screen ?lead=&agent="]
+```
 
 ### Who is shown
 
