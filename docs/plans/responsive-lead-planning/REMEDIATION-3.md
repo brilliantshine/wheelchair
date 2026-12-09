@@ -26,3 +26,22 @@ read from the committed primary plan with a multi-repo-aware route. Its remediat
 awaits the decision on the surviving gap.
 
 The full run is gated on independent verification.
+
+## Approved remediation
+
+Collin chose **Fix both** on card `73c220f8-c048-4566-80c5-cd6c645410bb`.
+Collin accepted that tool-step output repeating recognizable draft text may be
+hidden even when the tool obtained it independently. Comparisons with different
+text must stay visible.
+
+- **T10 (S1), Claude Standard.** Correct the canonical committed primary plan read
+  used by remote multi-repo planning and delegated build admission. Own the viewer
+  planning route and machine status route or API as needed, plus the isolated remote
+  multi-repo fixture. Exercise the real hub-to-machine request and verify admission
+  uses the committed primary plan. Rerun the hub and machine planning tests.
+- **T11 (S2/C3), Claude Standard.** Keep recognizable standalone saved-draft lines
+  and shorter excerpts, including numbered output, out of public tool steps after
+  lead replacement. Own the public chat projection and its chat and S4 fixtures.
+  Use the replacement lead's actual lookup output with Tool steps Show, exercising
+  the full and compact routes and keeping the different comparison output visible.
+  Rerun the chat, S4 and follow-through tests.
