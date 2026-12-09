@@ -1,0 +1,9 @@
+# Verification attempt 2
+
+COMMIT: ac825f61bcc730a2c37f9dfacbbd02261877cb00
+VERDICT: FAIL
+GAP: Spec 3, Full restart without a saved build result — The dispatcher sends a pre-Done multi-repo build without a saved result to ordinary readiness. The readiness entry point sends it back to step 8, which requires that result. With both PRs open at their published tips, the guidance still gives conflicting directions before it reaches PR reconciliation — `protocol/app/lead.md:1681–1683`, `:1092`, `:825–829`. The regression test checks the dispatcher paragraph alone (`viewer/test/protocol-rules.test.js:417–424`).
+
+## T5 — Require the saved Full build result at both restart entry points
+
+Remediate reuse-full-run T5 for wc-eb389bd51e6a-lead. Read PLAN.md and REMEDIATION-2.md. Own only protocol/app/lead.md's multi-repo readiness entry guard at the start of the long paragraph near line 1092, viewer/test/protocol-rules.test.js, and reports/T5.md. Align that guard with the end-of-restart dispatcher and step 8. Only a Full planned build with committed status: done, its saved active build result, and no accepted Done qualifies, while no saved result continues ordinary readiness; keep the no-return rule when step 8 sends you back. Other paragraph content, Start building and its restart selection are out of scope. Keep the long paragraph on one source line as before, to preserve guide citations. Extend the dispatcher test to cover both entry points and prove it fails against the previous incomplete guard. Run node test-support/supervised-run.js --timeout-ms 600000 --label full-run-reuse-protocol -- node --test viewer/test/protocol-rules.test.js and git diff --check. List each decision you made that this brief did not settle, one line each, naming the file or piece of the design it affected. Write 'none' if there were none.
