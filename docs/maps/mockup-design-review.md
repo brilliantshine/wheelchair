@@ -3,6 +3,8 @@
 Checked against: `4e7226ebdd2578e1fb5812706a81974d953319db` (origin/main).
 Files covered: `protocol/app/designer.md`, `protocol/app/lead.md` (Mockups), `protocol/app/cards.md`, `protocol/app/cards-lead.md`, `protocol/app/sub-lead.md`, `protocol/app/verifier.md`, `viewer/app/gallery.js`, `viewer/app/compact.js`, `viewer/app/cards.js`, `viewer/app/card.js`, `viewer/app/chat.js`, `viewer/app/mockup-files.js`, `viewer/app/lead-recipient.js`, `viewer/app/threads.js`, `viewer/app/handoff.js`, `viewer/app/handoff-ops.js`, `viewer/pages/thread.js`, `viewer/pages/picture.js`, `viewer/pages/diagram.js`.
 
+> Build and verification screenshots (the "build:" line below) rechecked at `be105cff311f4e3129934264e79c6c69a27b378f`: see [build and verification screenshots](comparison-evidence.md). Other claims retain their historical checked commit.
+
 This supersedes the "what is missing" parts of [mockup-gallery MAP](../plans/mockup-gallery/MAP.md) (written before the gallery was built; it is `done`) and the thread-rebuild diagnosis in [mockup-viewer-flow](mockup-viewer-flow.md). Code below is what runs.
 
 ```text
