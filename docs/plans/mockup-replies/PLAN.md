@@ -10,15 +10,9 @@ created: 2026-12-09
 
 ## Open Questions
 
-### Keep a Mockups button?
-
-- **Context:** Each design update has its own place in chat. People may also want a way to revisit the current design while reading elsewhere.
-- **Options:** Keep the button and open the current design set over the thread, or remove the button and use the groups in chat.
-- **Recommendation:** Keep the button. A phone-only reply is intentionally narrow, and the button offers a way to see the whole current design together.
-
 ### Agree the mockups
 
-Review the grouped chat replies, the current design view if retained, final mockup approval, and grouped build comparisons on phone and desktop.
+Review the grouped chat replies, the current design overlay, final mockup approval, and grouped build comparisons on phone and desktop.
 
 ## Watch List
 
@@ -32,10 +26,12 @@ Review the grouped chat replies, the current design view if retained, final mock
 | # | Decision | Rationale | Source |
 |---|----------|-----------|--------|
 | 1 | Plan in Thorough mode | The user selected Thorough | user |
+| 2 | Keep the Mockups button and open the full current design over the thread | A reply can show only the screens that changed. The button gives people access to the full set from wherever they are in chat. | user |
 
 ## Spec
 
 - Each designer update appears in conversation order as one compact reply group containing only the screens relevant to the change. A phone-only change can leave desktop out of that reply.
+- The thread header's Mockups button opens the full current design set over the thread. It includes earlier screens still in the current design. Closing the view returns you to the same place in chat.
 - Final mockup approval shows one group of selected designs and can reuse the exact images from earlier replies.
 - Built versus mockup comparisons appear in compact groups during build and verification.
 - Older shared mockups and their comments remain reachable.
