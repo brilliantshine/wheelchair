@@ -158,7 +158,7 @@ test('S1: a builder waiting for capacity does not start under a press that preda
   const stale = await record(waiting);
   assert.equal(stale.live, false);
   assert.equal(stale.status, 'stopped');
-  assert.match(stale.error || '', /superseded|no longer approved|revision/i, 'the stale press was not refused as stale');
+  assert.match(stale.error || '', /plan changed after the approval/i, 'the stale press was not refused for a changed plan');
   assert.ok(!starts.includes(waiting), 'a start request for the stale reservation reached the machine service');
   assert.equal(stale.pending_start, undefined, 'the old slot was not cleared');
   assert.equal(corrected, git('rev-parse', 'HEAD'));
