@@ -1678,9 +1678,9 @@ completion evidence (a bare started marker never implies completion):
       meets the criteria, route through the normal split-first (**Offer a split**) and soft
       check-in (**Budget**) logic before starting another numbered round.
 
-A planned build with `status: done` and no accepted `done` card publishes by **Restart before the
-build's `done`** (step 8). After an accepted `done`, an approved fix resumes as **Making the pull
-request mergeable** says.
+A `full` planned build with `status: done`, its saved active build result and no accepted `done` takes
+**Restart before the build's `done`** (step 8); `quick`, `skip` or no saved `full` result takes ordinary
+readiness (**Making the pull request mergeable**). After an accepted `done`, an approved fix resumes there.
 
 In a done two-part thread, finish push, PR and done card first; then check for a stub whose
 summary starts with `Two-part follow-up for plan <slug>.` and post it only if rows exist and
