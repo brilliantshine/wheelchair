@@ -507,3 +507,65 @@ stale-approval fixture exercises the full fresh builder launch.
 | Independent T15 real-machine approval and remote route tests | Exit 0, 5 passed |
 | Integrated real-machine approval, both remote route files, S4 and protocol rules | Exit 0, 76 passed |
 | Machine name guard, planning and plan-files | Exit 0, 12 passed |
+
+### Independent verification 7
+
+Claude Opus 5.5 and GPT-6.2 Sol both passed
+`9e4c64848c3f372110ab8db3250de32c3e09504e`. Each passed the combined
+viewer Spec gate with 314 tests. Name guard and planning sub-lead passed
+eight machine tests, and the plan-files suite passed four more. The real
+approval and remote fixtures passed five tests, and the standalone S4 test
+passed. The chat, S4 and lead-succession gate passed 136 tests.
+
+The real-machine restart probe replayed the same unreconciled planning
+attempt, held its slot through pending retirement, and launched only the
+replacement after retirement. The real-machine approval fixture blocked
+the stale first launch after the corrected plan was committed as approved
+and started a new builder after a new card and press. Capped approval
+receipt and acceptance records committed in IDEA.md preserved the exact
+approved revision and allowed a fresh builder.
+
+The scripted C1 reply appeared after 114 ms before pane registration.
+S4 delivered the committed correction before the stale report became
+usable, adopted a current report in one turn, then delivered the queued
+question and reply. After lead replacement it repeated adoption and reply.
+Adoption took 307 ms and 171 ms, with the queued replies browser-visible
+after 155 ms and 151 ms. C3 checked the stopped drafter's actual report
+lookup and hiding of extracted excerpts in both chat views while unrelated
+output stayed visible. These fixtures used scripted panes with legacy
+input admission. Separate fixtures covered receipt-based ordering. Live
+provider responsiveness, draft interpretation, and explanation still need
+live confirmation.
+
+### Full run
+
+`bash test-support/full-run.sh <scratch-log-dir>` ran on the exact verified
+commit. The runner exited 1 with eight baseline browser failures. Its
+summary follows.
+
+```text
+commit 9e4c64848c3f372110ab8db3250de32c3e09504e
+suite viewer-browser exit 1 seconds 1079
+suite viewer-node exit 0 seconds 334
+suite machine exit 0 seconds 681
+suite test-support exit 0 seconds 78
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 14
+suite install exit 0 seconds 36
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 33
+```
+
+Viewer Node passed 2,422 tests. Browser passed 2,879 with 49 skipped and eight
+failures. The four “lead waiting line” assertions in
+`viewer/test/app-accounts.spec.js` at 747, 755, 762 and 770 failed in Chromium
+and Firefox. Each expects a digit immediately after “about”, but the refill
+crosses midnight and the displayed time begins with a weekday.
+
+I reran that describe block in Chromium and Firefox from clean sources for
+comparison commit `5740e2dca56dfffe03eefc73489458154fe2e993`.
+The focused command used `--project chromium --project firefox --workers 2
+--grep 'lead waiting line' test/app-accounts.spec.js`. The comparison had
+the same eight failing test identities, expected regexes and received
+weekday-first labels; two other tests passed. The current full run satisfies
+the repo gate under its documented rule for failures confirmed on main.
