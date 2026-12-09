@@ -251,6 +251,7 @@ Focused commands (extend these existing fixtures):
 | T9 | tricky — Resolve second-pass approval, reply and overlay visual findings | Thread JS/CSS and mockups Playwright fixture | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-9 | Three browser specs, eight exact captures, and four anchor cases | done |
 | T10 | tricky — Refresh the exact history return for a shared member and fit the entire preview | Thread JS/CSS and mockups Playwright fixture | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-10 | Three browser specs, same-card four browser/viewport cases and eight complete-stage captures | done |
 | T11 | tricky — Restore nested public gallery version compatibility | Shared full and compact chat projection and focused Node fixture | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-11 | Handoff browser spec and five Node fixtures | done |
+| T12 | tricky — Match the twelve-screen desktop list and phone scrolling guidance | Shared group renderer, styles and mockups Playwright fixture | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-12 | Three browser specs, matched captures, four real row and focus cases | done |
 | T13 | routine — Correct mockup reply placement and legacy receipt descriptions | Canonical cards-lead.md | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-13 | Protocol rules fixture and exact legacy receipt | done |
 
 ## Log
@@ -363,3 +364,8 @@ Focused commands (extend these existing fixtures):
 
 - 2026-12-09 — Choice: T13, canonical gallery paragraph: keep the “Earlier mockups” label for older standalone members available through the overlay.
 - 2026-12-09 — T13 accepted (band: scout): merged `244157b15c1a44de79a49d43494740af29a6155e` after the protocol rules fixture passed 77 tests and the diff check was clean. The scout cross-checked designer reply placement, current/history overlay, no reply for an unchanged set and the exact legacy `graphs/` receipt against the implementation.
+
+- 2026-12-09 — Choice: T12, dense reply layout: at seven or more screens, use the 398 CSS px desktop stage and 32 CSS px rows for fine pointers. Retain 44 CSS px rows on touch, wrapping long labels and scrolling lists that need more space.
+- 2026-12-09 — Choice: T12, phone hint: count names fully above the visible scrolling area, including zero. Short lists explain preview placement without the count.
+- 2026-12-09 — Choice: T12, reading position: use the reply in view when measuring the list and actions. At the approved viewport, the app's existing chrome and composer leave less room than the static references. A normal scroll is needed to show both actions if earlier feedback is also in the viewport.
+- 2026-12-09 — T12 accepted (band: self): merged `af31bde1c9ce458143566aa40d281c081f9a0a57`. The worker's three-browser-spec command passed 261 tests with one existing Firefox touch skip. The acceptance subset passed 12 tests, including all four real transcript anchor and focus checks. Posted both twelve-screen captures. Remapped 56 guide citations.
