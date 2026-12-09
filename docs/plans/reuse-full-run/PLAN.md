@@ -175,7 +175,7 @@ Update the shared role guidance and the root test instructions where they descri
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 
-| T1 | Implement and test the committed-tree reuse query and focused reader map (tricky) | Picker, map, and picker tests under test-support/ | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker | Picker and runner tests | in_progress |
+| T1 | Implement and test the committed-tree reuse query and focused reader map (tricky) | Picker, map, and picker tests under test-support/ | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker | Picker and runner tests | done |
 | T2 | Apply shared coverage, completion, publication, and restart rules (tricky) | Root AGENTS.md, scoped role files, router and completion template, viewer protocol test | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker-3 | Protocol tests and all three Check Once Built scenarios | done |
 | T3 | Update verification guide, index, and affected Source references (tricky) | docs/guide/ | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker-4 | Remap against the comparison commit and confirm citations | done |
 
@@ -198,3 +198,12 @@ Update the shared role guidance and the root test instructions where they descri
 - 2026-12-08 — Choice: T3, `review-and-verification.md`: included one sentence on restarts (reuse needs the saved results) because it changes the new answer; left out publication recovery after a restart.
 - 2026-12-08 — Choice: T3, `review-and-verification.md`: mentioned the multi-repo order and the push-or-leave-unpublished choice there only, without editing `multi-repo.md` or `pull-requests.md` prose.
 - 2026-12-08 — T3 accepted (band: self): independently compared 133 pre-existing citations for changed files. 130 resolve to identical text and three cite reworded passages that still support their claims. Checked the new index link and wording.
+- 2026-12-08 — Choice: T1, `pick-tests.js`: a non-descendant candidate is an ineligible result, not a command error.
+- 2026-12-08 — Choice: T1, `pick-tests.js`: `--reuse` requires `--head` and `--json`, so an empty plain listing can never read as eligible.
+- 2026-12-08 — Choice: T1, `pick-tests.js`: only mode `100644` (or absent) qualifies, so an executable Markdown file is refused even if its mode did not change.
+- 2026-12-08 — Choice: T1, `pick-tests.js`: all other Markdown under `docs/` (maps, proposals, known issues, other plan notes) counts as prose.
+- 2026-12-08 — Choice: T1, `pick-tests.js`: `viewer/app/API.md` and Markdown outside the named areas are ineligible.
+- 2026-12-08 — Choice: T1, `test-map.json`: a `reader` flag separates focused readers from the broad whole-suite globs.
+- 2026-12-08 — Choice: T1, `test-map.json`: `secret-helper/README.md` names the whole secret-helper suite, which has no smaller map target.
+- 2026-12-08 — Choice: T1, `test-map.json`: added `project-lead.test.js` and `pi-guard.test.js` as readers beyond those MAP.md lists.
+- 2026-12-08 — T1 accepted (band: self): 37 picker and runner checks passed independently. The new completion template reader from T2 is wired on the integrated branch.
