@@ -129,7 +129,7 @@ flowchart TD
 | T1 | tricky — Provision and retire detached planning snapshots | machine/, connectors/ if needed, protocol/app/planning-sub-lead.md | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker | name-guard and planning-sub-lead machine fixtures | in_progress |
 | T2 | tricky — Reserve planning starts, return private drafts, recover across restarts | viewer/app/, viewer/AGENTS.md, targeted hub fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-2 | app-hub, restart-routing, follow-through; C1–C3 | in_progress |
 | T3 | Update delegated planning and build-transition guidance | protocol/app/ lead, sub-lead, cards, router; docs/guide/; protocol-rules fixture | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-3 | protocol-rules and guide source references | done |
-| T4 | Exercise the end-to-end planning conversation | integrated isolated fixture and evidence | Standard | | S4 and integrated C1–C3 | pending |
+| T4 | Exercise the end-to-end planning conversation | viewer/test/app-planning-experience.test.js and integrated evidence | Sub-lead (GPT-6.2 Sol) | wc-6461754a2edb-sub-lead | S4 and integrated C1–C3 | in_progress |
 
 ## Log
 
@@ -141,3 +141,4 @@ flowchart TD
 - 2026-12-08 — Choice: T3, `protocol/app/lead.md`: a failed planning sub-lead is replaced by a new assignment only if still needed and no usable result exists.
 - 2026-12-08 — Choice: T3, `protocol/app/cards.md`: `report` is optional on a `blocked` planning result, with the reason in `summary`.
 - 2026-12-08 — Choice: T3, `docs/guide/threads.md`: the user-facing answer lives on the Threads page.
+- 2026-12-08 — T4 is the sub-lead’s integrated check across both services. T2 retains task-owned evidence for C1–C3, which will also be rerun on the integrated build.
