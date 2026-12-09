@@ -63,6 +63,17 @@ created: 2026-12-08
 
 ## Review Rounds
 
+### Round 1 — 2026-12-08
+
+**Lanes:** intent and mechanics requested. Actual providers recorded after dispatch.
+
+**Input:** `ae7a65bdf8a9096d24df27e1bf353647a6a8ddf9`. **State:** reserved.
+
+**Changed since prior round:** n/a (initial whole-Spec review).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
