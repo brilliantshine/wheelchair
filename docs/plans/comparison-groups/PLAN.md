@@ -211,6 +211,17 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | Mechanics | major | Archive can race final file promotion after publication | upheld | Finalize bytes in the archive-readable location before the relay. Gate public reads by the committed card binding. |
 | Mechanics | minor | A stored image owner can leak through nested public projections | check-once-built | Check full and compact chat and Files with an ended sub-lead's grouped image. |
 
+### Round 6 — 2026-12-09
+
+**Lanes:** Intent and Mechanics, provider assignments pending.
+
+**Input:** `0bb47bcd0d083d7568d3c360b0abb873c0c56dde`. **State:** reserved.
+
+**Changed since Round 5:** Spec from `8b3203c284e491a513088d9a7d0ba21be3e98fa2` to `0bb47bcd0d083d7568d3c360b0abb873c0c56dde`. Bind local run identity on authenticated machine launch and define older session registration. Finalize bytes in the existing upload location before relay and serve comparison uploads only after a matching card is published.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
