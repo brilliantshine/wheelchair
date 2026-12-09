@@ -122,6 +122,16 @@ Update the shared role guidance and the root test instructions where they descri
 | Mechanics | major | A restart between member PRs needs to recover unpublished repositories. | Upheld. The existing multi-repo readiness path expects a complete set. | Resume each pending member's publication before starting readiness. |
 | Mechanics | minor | Verify restart after the PR exists but before Done. | Check once built. The outcome depends on the integration of the new gate and existing readiness. | Added scenario 1. |
 
+### Round 4 — 2026-12-08
+
+**Lanes:** Intent and mechanics.
+**Input:** `7ce68acb0080363d8a94792e4f3c5b1d77c82a89`. **State:** reserved.
+
+**Changed since Round 3:** Clarify per-repository publication recovery and verification when only part of the PR set exists.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
