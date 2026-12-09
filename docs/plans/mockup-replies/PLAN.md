@@ -248,7 +248,7 @@ Focused commands (extend these existing fixtures):
 | T6 | tricky — Fix handoff reply ordering, settlement, agreement validation and local receipt retention | Gallery and handoff server modules and focused Node fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-6 | Nine focused gallery, chat and handoff fixtures | done |
 | T7 | tricky — Match the eight approved screen layouts and keep controls visible | Thread JS/CSS and mockups Playwright fixture | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-7 | Three focused Playwright specs, eight dimensions, Check Once Built row 1 | done |
 | T8 | tricky — Fence superseded approvals, restore imported baseline and expose exact files | Gallery/approval CLI and relay, canonical protocol and focused fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-8 | Spec Node and machine commands plus handoff reopening reproduction | done |
-| T9 | tricky — Resolve second-pass approval, reply and overlay visual findings | Thread JS/CSS and mockups Playwright fixture | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-9 | Three browser specs, eight exact captures, and four anchor cases | in_progress |
+| T9 | tricky — Resolve second-pass approval, reply and overlay visual findings | Thread JS/CSS and mockups Playwright fixture | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-9 | Three browser specs, eight exact captures, and four anchor cases | done |
 
 ## Log
 
@@ -340,3 +340,7 @@ Focused commands (extend these existing fixtures):
 - 2026-12-09 — Choice: T8, proposal receipt: freeze the ordered member file paths, titles and dimensions with the question. The lead records the Decision first and confirms the same details after agreement. Replay returns that saved list, with a compatibility lookup for older records.
 - 2026-12-09 — Choice: T8, supersession: newer accepted local proposals permanently fence older unpromoted ones, even if the newer question is later withdrawn. Replaying an already recorded agreement stays idempotent.
 - 2026-12-09 — T8 accepted (band: self): merged `a929487c741d437962a4868ffa8acebf3c756b62` and preserved saved file metadata on exact retry in `cef2ad120`. The integrated viewer gate passed 334 tests. The unchanged machine relay implementation passed 200 tests during acceptance. The verifier will rerun the machine suite on the final integrated commit.
+
+- 2026-12-09 — Choice: T9, desktop responsive width: fill the existing chat column and keep the app's Files panes and composer geometry. The resulting reply and approval stages are 732 and 360 CSS px wide at 1440 × 900. The approved simplified chrome leaves room for 782 and 388. The twelve-screen stage is 402 CSS px wide and 334 high, keeping both actions above the composer.
+- 2026-12-09 — Choice: T9, phone controls: mirror the original preview link in the overlay footer beside Version history, leaving Files reachable. Use short selection and scrolling guidance for the name list.
+- 2026-12-09 — T9 accepted (band: self): merged `3b4ce02d7`. Focused browser rerun exited 0, 251 passed and one existing skip. Phone overlay stage y=219 and action positions matched the reference. The four real transcript anchor and focus cases passed. The updated eight screenshots are posted. The independently reviewed integrated build will disclose the remaining responsive size differences.
