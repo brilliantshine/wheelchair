@@ -247,6 +247,8 @@ Focused commands (extend these existing fixtures):
 | T5 | Update ownership routers and user guide | Viewer router and docs/guide | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-5 | Guide source audit, git diff --check and test picker | done |
 | T6 | tricky — Fix handoff reply ordering, settlement, agreement validation and local receipt retention | Gallery and handoff server modules and focused Node fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-6 | Nine focused gallery, chat and handoff fixtures | done |
 | T7 | tricky — Match the eight approved screen layouts and keep controls visible | Thread JS/CSS and mockups Playwright fixture | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-7 | Three focused Playwright specs, eight dimensions, Check Once Built row 1 | done |
+| T8 | tricky — Fence superseded approvals, restore imported baseline and expose exact files | Gallery/approval CLI and relay, canonical protocol and focused fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-8 | Spec Node and machine commands plus handoff reopening reproduction | in_progress |
+| T9 | tricky — Resolve second-pass approval, reply and overlay visual findings | Thread JS/CSS and mockups Playwright fixture | Standard | — | Three browser specs, eight exact captures, and four anchor cases | pending |
 
 ## Log
 
@@ -331,3 +333,5 @@ Focused commands (extend these existing fixtures):
 - 2026-12-09 — Choice: T7, overlay: match the 112 CSS px phone inset and put the return hint with the group controls.
 - 2026-12-09 — Choice: T7, tests: use reference viewport geometry. Allow the scaled Firefox preview three design pixels of rounding in the spot fixture. The desktop twelve-screen bound uses the shorter fixture’s natural height.
 - 2026-12-09 — T7 accepted (band: self): merged `62ccedd0dcdf136356709b9686d3d19c32b42fad`. The three browser specs passed 251 tests and skipped the existing Firefox touch-only case. The real transcript anchor check passed at phone and desktop sizes in both browsers. Posted eight updated layout comparisons. Remapped 56 shifted guide citations and resolved two changed references.
+
+- 2026-12-09 — Verification attempt 2 failed at `5efa7e7dc3c05ca032ffea8de46eee744ccf2902`. The four handoff fixes passed independently. All required suites and the four anchor checks passed. REMEDIATION-2.md records three approval workflow and five visual gaps. No rare paths were accepted.
