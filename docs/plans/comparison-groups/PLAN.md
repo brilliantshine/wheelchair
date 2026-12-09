@@ -120,6 +120,17 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Review Rounds
 
+### Round 1 — 2026-12-09
+
+**Lanes:** Intent and Mechanics, provider assignments pending.
+
+**Input:** `108156bc619ba846411b9061c8cba9e223880791`. **State:** reserved.
+
+**Changed since previous round:** n/a (initial whole-Spec review).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
