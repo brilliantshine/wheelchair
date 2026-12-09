@@ -4674,6 +4674,7 @@ test('a planning sub-lead cannot act as a build and holds the slot until stopped
     assert.equal((await f.record(name)).planning.closed.as, 'superseded');
     assert.equal((await f.request({ action: 'start', role: 'sub-lead', attempt_id: 'build-1' })).status, 409, 'an unanswered approval');
     assert.equal((await f.read()).sessions.filter((item) => item.role === 'sub-lead' && item.purpose !== 'planning').length, 0);
+    await f.status('approved');
     await f.press(approval.body.id);
     const build = await f.request({ action: 'start', role: 'sub-lead', attempt_id: 'build-1' });
     assert.equal(build.status, 200, JSON.stringify(build.body));
@@ -5043,15 +5044,114 @@ test('a press accepts only the plan it was pressed on, and threads without plann
     assert.equal((await f.request({ action: 'stop', name: legacy.body.session.name })).status, 200);
     await f.request({ action: 'stop', name: await f.drafter() });
     const approval = await f.post(f.lead, APPROVAL);
+    await f.status('approved');
     await f.press(approval.body.id);
     // The plan went back to planning and was delegated again: the old press does not carry over.
     await new Promise((resolve) => setTimeout(resolve, 20));
+    await f.status('planning');
     await f.request({ action: 'stop', name: await f.drafter('plan-again') });
+    await f.status('approved');
     assert.equal((await build('stale-press')).status, 409);
     const fresh = await f.post(f.lead, APPROVAL);
     assert.equal((await build('stale-press')).status, 409);
     await f.press(fresh.body.id);
     assert.equal((await build('stale-press')).status, 200);
+  });
+});
+
+// A delegated thread whose drafter is stopped and whose approved plan has an approval card.
+async function approvable(f) {
+  await f.request({ action: 'stop', name: await f.drafter() });
+  await f.status('approved');
+  const approval = await f.post(f.lead, APPROVAL);
+  assert.equal(approval.status, 202, JSON.stringify(approval.body));
+  return approval.body.id;
+}
+const buildStart = (f, attempt) => f.request({ action: 'start', role: 'sub-lead', attempt_id: attempt });
+const builders = async (f) => (await f.read()).sessions.filter((item) => item.role === 'sub-lead' && item.purpose !== 'planning');
+async function refused(f, attempt, why) {
+  const before = (await builders(f)).length;
+  const answer = await buildStart(f, attempt);
+  assert.equal(answer.status, 409, JSON.stringify(answer.body));
+  assert.match(answer.body.detail, why);
+  assert.equal((await builders(f)).length, before);
+}
+
+test('a press that follows an unhandled correction starts no build once the plan returns to review', async () => {
+  await withPlanning(async (f) => {
+    const approval = await approvable(f);
+    await f.say('Correction: use the synthetic path instead.');
+    await f.until(() => f.submits(f.lead).some((text) => text.includes('Correction:')), 'the correction');
+    await f.press(approval);
+    // The lead handles the correction first and delegates nothing again.
+    for (const status of ['ready-for-review', 'planning']) {
+      await f.status(status);
+      await refused(f, 'build-1', new RegExp(`no longer approved \\(${status}\\)`));
+    }
+    // Acceptance bookkeeping appended to an approved plan is not a change of plan.
+    await f.status('approved');
+    const fresh = await f.post(f.lead, APPROVAL);
+    await f.press(fresh.body.id);
+    await fs.appendFile(f.plan, '\n## Log\n\n- Build accepted: approval synthetic\n');
+    const build = await buildStart(f, 'build-1');
+    assert.equal(build.status, 200, JSON.stringify(build.body));
+  });
+});
+
+test('a delegated build is refused when the plan status cannot be read', async () => {
+  await withPlanning(async (f) => {
+    await f.press(await approvable(f));
+    await fs.rm(f.plan);
+    await f.cacheStatus('approved');
+    await refused(f, 'build-1', /could not be read/);
+    await f.status('approved');
+    assert.equal((await buildStart(f, 'build-1')).status, 200);
+  });
+});
+
+test('a delegated build on a remote machine reads the plan status from that machine', async () => {
+  await withPlanning(async (f) => {
+    await f.press(await approvable(f));
+    // The hub's own checkout and cache both still say approved.
+    f.context.machine.planReplies.discover = { slug: 'draft' };
+    await f.remote();
+    await f.cacheStatus('approved');
+    f.context.machine.handoffReplies.status = { plan_status: 'ready-for-review' };
+    await refused(f, 'build-1', /ready-for-review/);
+    f.context.machine.handoffReplies.status = { result: 'failed', error: 'unreadable' };
+    await refused(f, 'build-1', /could not be read/);
+    f.context.machine.handoffReplies.status = { plan_status: 'approved' };
+    const build = await buildStart(f, 'build-1');
+    assert.equal(build.status, 200, JSON.stringify(build.body));
+  });
+});
+
+test('a builder replacement under the same press may find the build under way', async () => {
+  await withPlanning(async (f) => {
+    await f.press(await approvable(f));
+    await f.status('implementing');
+    await refused(f, 'build-1', /implementing/);
+    await f.status('approved');
+    let build = await buildStart(f, 'build-1');
+    assert.equal(build.status, 200, JSON.stringify(build.body));
+    for (const [attempt, status] of [['build-2', 'implementing'], ['build-3', 'verifying']]) {
+      assert.equal((await f.request({ action: 'stop', name: build.body.session.name })).status, 200);
+      await f.status(status);
+      build = await buildStart(f, attempt);
+      assert.equal(build.status, 200, JSON.stringify(build.body));
+    }
+    assert.equal((await f.request({ action: 'stop', name: build.body.session.name })).status, 200);
+    for (const status of ['ready-for-review', 'done']) {
+      await f.status(status);
+      await refused(f, 'build-4', new RegExp(status));
+    }
+    // An earlier press's builder does not carry over to a newer approval.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await f.status('approved');
+    const fresh = await f.post(f.lead, APPROVAL);
+    await f.press(fresh.body.id);
+    await f.status('implementing');
+    await refused(f, 'build-4', /implementing/);
   });
 });
 

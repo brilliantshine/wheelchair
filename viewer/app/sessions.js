@@ -2433,9 +2433,9 @@ async function sessionRequest(hub, payload) {
   if (payload.role === 'sub-lead' && thread.sessions.some((item) => item.role === 'sub-lead' && item.live)) {
     throw appError(409, 'a live sub-lead already exists');
   }
-  if (payload.role === 'sub-lead' && !planning.buildAccepted(thread)) {
-    throw appError(409, 'this thread delegated planning, so a build needs an approval card on which the user pressed Start building');
-  }
+  // After delegated planning, an accepted press holds only while the plan still reads approved.
+  // Duplicate and unanswered attempts have returned above, so this admits new builds only.
+  if (payload.role === 'sub-lead') await planning.assertBuild(hub, thread);
   const started = await startSession(hub, thread, {
     role: payload.role,
     post_verify: payload.post_verify,

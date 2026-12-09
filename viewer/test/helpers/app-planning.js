@@ -137,6 +137,12 @@ async function withPlanning(body) {
       await hub.state.save(record);
     };
     world.read = () => hub.thread(world.id);
+    // The status the hub last saw, which must never stand in for reading the plan.
+    world.cacheStatus = async (status) => {
+      const record = await hub.thread(world.id);
+      record.last_status = status;
+      await hub.state.save(record);
+    };
     // The ten-second dead-session sweep, run now. Call it only while the server is idle.
     world.sweep = () => hub.pollDead();
     world.record = async (name) => (await world.read()).sessions.find((item) => item.name === name);

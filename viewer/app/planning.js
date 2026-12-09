@@ -125,14 +125,22 @@ function approvalHolds(thread, status) {
 }
 
 // Once a thread has delegated planning, a build needs the user's press on the plan as it now
-// stands: the latest approval, pressed Start building after the last assignment was reserved.
-function buildAccepted(thread) {
+// stands: the latest approval, pressed Start building after the last assignment was reserved,
+// and a plan that still reads approved. A correction handled after the press resets that status.
+// Replacing a builder started under the same press may find the status its build wrote.
+async function assertBuild(hub, thread) {
   const drafts = list(thread);
-  if (!drafts.length) return true;
+  if (!drafts.length) return;
   const approval = (thread.cards || []).findLast((card) => card.kind === 'approval' && !card.replaced && !card.retracted_at);
-  if (approval?.answered_action !== 'start-building') return false;
-  const pressed = Date.parse(approval._build_approved_at || approval.answered_at);
-  return drafts.every((session) => Date.parse(session.created_at) <= pressed);
+  const pressed = Date.parse(approval?._build_approved_at || approval?.answered_at);
+  if (approval?.answered_action !== 'start-building' || !drafts.every((session) => Date.parse(session.created_at) <= pressed)) {
+    throw appError(409, 'this thread delegated planning, so a build needs an approval card on which the user pressed Start building');
+  }
+  const status = await planStatus(hub, thread);
+  const began = () => thread.sessions.some((session) => session.role === 'sub-lead' && !is(session)
+    && session.status !== 'failed' && Date.parse(session.created_at) >= pressed);
+  if (status === 'approved' || (['implementing', 'verifying'].includes(status) && began())) return;
+  throw appError(409, `the plan is no longer approved (${status || 'its status could not be read'}), so the earlier Start building press does not start a build`);
 }
 
 async function inputSnapshot(hub, thread, inputCommit) {
@@ -575,6 +583,6 @@ async function supersede(hub, thread, caller, id) {
 }
 
 module.exports = {
-  acceptResult, adopt, assignments, buildAccepted, closeAll, closeRequest, exited, inherit, is, launch,
+  acceptResult, adopt, assertBuild, assignments, closeAll, closeRequest, exited, inherit, is, launch,
   lookup, metadata, needsWork, reconcile, retireForArchive, start, stop, supersede, unsentNotice, unsettled,
 };
