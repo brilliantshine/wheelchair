@@ -3237,6 +3237,10 @@
     function paintSelection(announce) {
       const id = selected();
       list.querySelectorAll('.mg-item').forEach((b) => { if (b.dataset.member === id) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
+      // The selected row carries its own badge (e.g. Changed), so it stays beside the name whichever row is scrolled into view.
+      list.querySelectorAll('.mg-sel-chip').forEach((c) => c.remove());
+      const selChip = ids.length > 1 && id && opts.selectedChip ? opts.selectedChip(id) : null;
+      if (selChip) { selChip.classList.add('mg-sel-chip'); list.querySelector('.mg-item[aria-current="true"]')?.append(selChip); }
       const i = ids.indexOf(id), card = id && memberOf(id);
       const head = opts.head(id, i);
       eyebrowEl.textContent = head.eyebrow || ''; titleEl.textContent = head.title || '';
@@ -3355,11 +3359,14 @@
         chip: ids.length > 1 ? (i + 1) + ' of ' + ids.length : replyScope(reply) }),
       note: (id) => {
         const text = reply.notes?.[id];
+        // With a list, the badge sits on the selected row; the note keeps only its words.
+        if (ids.length > 1 && !text) return null;
         const wrap = el('div', 'mg-note-line');
-        wrap.append(chip(reply.change === 'initial' ? 'New' : 'Changed', 'ok'));
+        if (ids.length < 2) wrap.append(chip(reply.change === 'initial' ? 'New' : 'Changed', 'ok'));
         if (text) wrap.append(el('span', '', text));
         return wrap;
       },
+      selectedChip: () => chip(reply.change === 'initial' ? 'New' : 'Changed', 'ok'),
     });
     box.append(group.node);
     if (reply.change === 'mixed' || (reply.change === 'removed' && reply.removed_names?.length)) {
@@ -3505,6 +3512,8 @@
       o.group = buildGroup({ occ: groupOcc, kind: 'overlay', ids: set.members, label: 'Current mockups', back: 'mockups', backVersion: () => overlay?.state.version || '',
         head: () => ({ eyebrow: '', title: '' }), rowChip: (id) => o.rowChip(id), onPick: (id) => { o.state.member = id; } });
       o.body.replaceChildren(o.group.node);
+      // The return hint sits with the list and actions, not at the foot of the dialog.
+      o.group.node.querySelector('.mg-main').append(o.hint);
     } else if (o.sig !== sig) { o.group.update(set.members); o.group.refresh(); }
     else o.group.update(set.members);
     o.sig = sig;
