@@ -214,7 +214,7 @@ The other mockup files in `artifacts/` (A finished, B, C) are not targets. Where
 | T4 | Use the agreed starting-only summary behavior (remediation, tricky) | viewer/pages/thread.js and existing count test | Light / claude-haiku-5-5 | wc-c19bd4f9435e-worker-5 | `npm --prefix viewer run test:browser -- test/app-thread-helpers.spec.js --grep "only working and waiting helpers"` | done |
 
 | T5 | Preserve chat with a multiline draft at keyboard height (tricky) | viewer/pages/thread.css and phone pin test | Light / claude-haiku-5-5 xhigh | wc-c19bd4f9435e-worker-8 | Browser phone pin check | done |
-| T6 | Keep long stuck reasons readable (tricky) | viewer/pages/thread.css and stuck browser test | Light / Claude | — | Browser stuck badge check | pending |
+| T6 | Keep long stuck reasons readable (tricky) | viewer/pages/thread.css and stuck browser test | Light / claude-haiku-5-5 | wc-c19bd4f9435e-worker-9 | Browser stuck badge check | in_progress |
 | T7 | Reuse the quiet detector’s waiting exemption (tricky) | viewer/app/agents.js and helper unit tests | Light / claude-haiku-5-5 | wc-c19bd4f9435e-worker-7 | Helpers and Agents Node tests | done |
 
 ## Log
