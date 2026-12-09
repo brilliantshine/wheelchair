@@ -262,3 +262,5 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 - Archive and handoff follow-up saved. Stub card: `b2daceb9-32e0-41c0-933a-8734afbdb7f3`.
 
 - Pending review check-in after Round 6. Three rounds since the archive and handoff split have refined how comparison files stay private and how builds already running during an upgrade share screenshots. Offer Keep going to review the revised chat plan, or Talk about it to pause and discuss it.
+
+- Round 6 review check-in card: `1b297eb2-f042-4790-876c-8bd6b041ccd7`.
