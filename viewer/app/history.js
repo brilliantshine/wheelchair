@@ -1,6 +1,5 @@
 'use strict';
 
-const { createHash } = require('node:crypto');
 const { appError } = require('./state.js');
 
 function decisionText(card, entry) {
@@ -33,7 +32,7 @@ async function threadHistory(hub, thread, { before, limit } = {}) {
   const items = result.items.filter(item => leads.has(item.session || item.to) && ['human', 'assistant'].includes(item.type)).map(item => {
     const text = item.text || '';
     const session = item.session || item.to;
-    const id = item.id || item.queue_id || item.submit_id || `m:${createHash('sha1').update(`${session}|${item.at}|${item.type}|${item.text}`).digest('hex').slice(0, 16)}`;
+    const id = require('./chat-mockups.js').publicMessageId(item);
     return { id, who: item.type === 'human' ? 'user' : 'lead', text: text.slice(0, 4000), ...(text.length > 4000 ? { truncated: true } : {}), at: item.at, order_at: item.at };
   });
   const queues = [...Object.entries(thread.queues || {}).filter(([name]) => leads.has(name)).flatMap(([, queue]) => queue),

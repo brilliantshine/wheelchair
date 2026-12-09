@@ -535,6 +535,10 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
     if (checked.card.kind === 'question' && checked.card.review_stub && thread.sessions.findLast(item => item.live && item.role === 'lead') !== session) {
       throw appError(409, 'the current lead must offer the review choice');
     }
+    if (checked.card.kind === 'question' && checked.card.mockups) {
+      const admitted = require('./gallery-approval.js').admit(thread, checked.card, session);
+      if (admitted) return admitted;
+    }
     let reviewApproval = null;
     if (checked.card.kind === 'stub' && checked.card.review_approval) {
       const question = thread.cards.find(item => item.id === checked.card.review_approval && item.kind === 'question');

@@ -11,7 +11,7 @@ test('handoff validator checks schema, limits and unknown fields', () => {
   assert.equal(valid(file), true);
   assert.equal(validateHandoffFile('{').ok, false);
   for (const edit of [
-    (f) => { f.thread.id = 'bad'; }, (f) => { f.version = 5; }, (f) => { f.extra = 1; },
+    (f) => { f.thread.id = 'bad'; }, (f) => { f.version = 6; }, (f) => { f.extra = 1; },
     (f) => { f.thread.extra = 1; }, (f) => { f.history = [{ at, who: 'lead', kind: 'question', text: 'x', extra: 1 }]; },
     (f) => { f.history = [{ at, who: 'nobody', kind: 'question', text: 'x' }]; },
     (f) => { f.branch = 'wc/other'; }, (f) => { f.pr_url = 'url'; }, (f) => { f.stage = 'done'; },
@@ -423,7 +423,7 @@ test('handoff versions translate v1 and enforce their history labels', () => {
   assert.equal(validateHandoffFile(JSON.stringify(v2)).ok, true);
   const translated = validateHandoffFile(JSON.stringify(old));
   assert.equal(translated.file.history[0].who, 'user');
-  for (const [version, who, what] of [[1, 'user', 'invalid history'], [2, 'collin', 'invalid history'], [5, 'user', 'unknown format or version']]) {
+  for (const [version, who, what] of [[1, 'user', 'invalid history'], [2, 'collin', 'invalid history'], [6, 'user', 'unknown format or version']]) {
     const bad = structuredClone(version === 1 ? old : v2); bad.version = version; bad.history[0].who = who;
     assert.equal(validateHandoffFile(JSON.stringify(bad)).what, what);
   }
@@ -566,4 +566,157 @@ test('malformed gallery payloads are refused', () => {
   const file = buildHandoffFile(thread, {head:'a'.repeat(40),stage:'approved',repository:'github.com/owner/repo'});
   const edits = [g => g.versions[0].members = ['missing'], g => g.members.push({...g.members[0]}), g => g.members = Array.from({length:501}, (_,i) => ({...g.members[0], id:String(i)})), g => g.members[0].artifact = 'a..b', g => g.members[0].format = 'graph', g => g.current = 'missing', g => {g.members = Array.from({length:51}, (_,i) => ({...g.members[0], id:String(i)})); g.versions[0].members = g.members.map(m => m.id);}];
   for (const edit of edits) { const changed = structuredClone(file); edit(changed.gallery); assert.equal(valid(changed), false); }
+});
+
+// Mockup replies and approvals (handoff version 5), as the gallery stores them.
+const T = (n) => new Date(Date.parse(at) + n * 1000).toISOString();
+function groupThread() {
+  const member = (name) => ({id:name, kind:'artifact', plan:'plan', artifact:name, title:name, format:'mockup', width:390, height:844, at});
+  const versions = [
+    {id:'A', label:null, origin:'publication', created_at:T(1), members:['a', 'b'], prev_version_id:null, baseline:'initial', delta:{added:['a', 'b'], removed:[], reordered:false, order:['a', 'b']}, reply_id:'r1', result_id:'secret-result', publication_meta:{caption:'x', reply_to:null, notes:{}}},
+    {id:'B', label:null, origin:'publication', created_at:T(2), members:['b', 'c'], prev_version_id:'A', baseline:'known', delta:{added:['c'], removed:['a'], reordered:false, order:['b', 'c']}, reply_id:'r2'},
+    {id:'G', label:'Agreed mockups', origin:'agreement', created_at:T(32), members:['c', 'a'], question_id:'q1', prev_version_id:'B'},
+  ];
+  const replies = [
+    {id:'r2', version_id:'B', result_id:'secret-2', accepted_at:T(20), seq:2, kind:'revision', caption:'Second', reply_to:null, notes:{c:'Wider'}},
+    {id:'r1', version_id:'A', result_id:'secret-1', accepted_at:T(10), seq:1, kind:'initial', caption:null, reply_to:'queue-7', notes:{}},
+  ];
+  const question = {id:'q1', kind:'question', created_at:T(30), at:T(30), question:'Agree?', options:[{id:'ok', label:'Approve'}, {id:'swap', label:'Swap a screen'}], answered:true, answered_action:'picked', answered_value:'Approve', answered_at:T(31),
+    mockups:{group_id:'ga-1', retry_key:'secret-key', mode:'members', version_id:null, current_at:'B', approve:'ok', swap:'swap', members:[{id:'c', version_id:'B'}, {id:'a', version_id:'A'}], proposed_at:T(30), request:{secret:true}}};
+  const thread = {id, title:'Gallery', slug:'plan', sent:[{at:T(9), source:'user', text:'make it wider', queue_id:'queue-7', to:'lead'}], cards:[...['a', 'b', 'c'].map(member), question],
+    gallery:{versions, current:'G', replies, seq:2, agreements:{q1:{question_id:'q1', group_id:'ga-1', version_id:'G', decision:'Use these', evidence:{type:'press', message_id:null}, at:T(32), promoted:true}}}};
+  return {thread};
+}
+const build = (thread, extra = {}) => buildHandoffFile(thread, {head:'a'.repeat(40), stage:'approved', repository:'github.com/owner/repo', ...extra});
+test('v5 export projects replies, agreements, approvals and version provenance without private fields', () => {
+  const file = build(groupThread().thread);
+  assert.equal(file.version, 5);
+  const g = file.gallery.groups;
+  assert.deepEqual(g.replies.map(r => r.id), ['r1', 'r2']);
+  assert.equal(g.replies[0].reply_to, 'queue-7'); assert.equal(file.history.find(e => e.id === 'queue-7').text, 'make it wider');
+  assert.deepEqual(g.approvals[0].members, [{id:'c', version_id:'B'}, {id:'a', version_id:'A'}]);
+  assert.deepEqual([g.approvals[0].state, g.approvals[0].answered_value], ['answered', 'Approve']);
+  assert.deepEqual(g.agreements, [{question_id:'q1', group_id:'ga-1', version_id:'G', at:T(32)}]);
+  assert.deepEqual(Object.keys(g.approvals[0]).sort(), ['answered_value', 'at', 'group_id', 'id', 'members', 'mode', 'options', 'proposed_at', 'question', 'settled_version_id', 'state', 'version_id']);
+  assert.deepEqual(file.gallery.versions[1].delta, {added:['c'], removed:['a'], reordered:false, order:['b', 'c']});
+  assert.equal(file.gallery.versions[2].origin, 'agreement');
+  const text = JSON.stringify(file);
+  for (const secret of ['secret-result', 'secret-1', 'secret-key', 'publication_meta', 'retry_key', 'Use these', 'evidence', 'decision', 'promoted', 'answered_action']) assert.equal(text.includes(secret), false, secret);
+  assert.equal(validateHandoffFile(text).ok, true);
+  const plain = groupThread().thread; plain.gallery = {versions:[{id:'A', label:null, origin:'publication', created_at:T(1), members:['a']}], current:'A'}; plain.cards = plain.cards.filter(c => c.kind !== 'question'); plain.sent = [{at:T(9), source:'user', text:'hi', queue_id:'x', to:'lead'}];
+  const legacy = build(plain); assert.equal(legacy.version, 4); assert.equal(legacy.history.some(e => 'id' in e), false);
+});
+test('a pending approval keeps its state, and imported read-only approvals re-export unchanged', () => {
+  const {thread} = groupThread();
+  const q = thread.cards.find(c => c.id === 'q1'); q.answered = false; delete q.answered_action; delete q.answered_value;
+  assert.equal(build(thread).gallery.groups.approvals[0].state, 'pending');
+  Object.assign(q, {retracted_at:T(35)});
+  assert.deepEqual([build(thread).gallery.groups.approvals[0].state, build(thread).gallery.groups.approvals[0].answered_value], ['withdrawn', null]);
+  const first = build(groupThread().thread), again = groupThread().thread;
+  Object.assign(again.cards.find(c => c.id === 'q1'), {answered:true, replaced:true, mockups:{...again.cards.find(c => c.id === 'q1').mockups, read_only:true, original_state:'pending', original_at:null}});
+  assert.equal(build(again).gallery.groups.approvals[0].state, 'pending'); assert.equal(first.gallery.groups.approvals[0].state, 'answered');
+});
+test('reply target keeps its exact public id, comes from public history when the receipt lacks it, and is omitted when unavailable', () => {
+  const {thread} = groupThread();
+  thread.sent = [{at:T(9), source:'user', text:'make it wider'}]; // no exact id on the receipt
+  assert.equal(build(thread).gallery.groups.replies[0].reply_to, null);
+  const found = build(thread, {publicUsers:new Map([['queue-7', {at:T(9), text:'make it wider'}], ['other', {at:T(9), text:'make it wider'}]])});
+  assert.equal(found.gallery.groups.replies[0].reply_to, 'queue-7');
+  assert.deepEqual(found.history.filter(e => e.id).map(e => e.id), ['queue-7']);
+  // The same time and text with another id never counts.
+  thread.sent = [{at:T(9), source:'user', text:'make it wider', queue_id:'queue-8'}];
+  assert.equal(build(thread).gallery.groups.replies[0].reply_to, null);
+  // Trimming the entry that bore the id drops the link instead of guessing another.
+  const many = Array.from({length:2100}, (_, i) => ({at:T(100 + i), who:'user', kind:'message', text:String(i)}));
+  const trimmed = groupThread().thread; trimmed.imported = {at:T(0), history:[{at:T(9), who:'user', kind:'message', text:'make it wider', id:'queue-7'}, ...many]}; trimmed.sent = [];
+  const out = build(trimmed);
+  assert.ok(out.history.length <= 2000); assert.equal(out.gallery.groups.replies[0].reply_to, null); assert.equal(valid(out), true);
+  trimmed.imported.history = [{at:T(9), who:'user', kind:'message', text:'make it wider', id:'queue-7'}];
+  assert.equal(build(trimmed).gallery.groups.replies[0].reply_to, 'queue-7');
+});
+test('malformed groups, ids, versions and envelope are refused', () => {
+  const file = build(groupThread().thread);
+  const bad = [
+    f => { f.gallery.groups.extra = 1; }, f => { delete f.gallery.groups; }, f => { delete f.gallery.groups.agreements; }, f => { f.gallery.groups.replies = {}; },
+    f => { f.gallery.groups.replies[0].extra = 1; }, f => { f.gallery.groups.replies[1].id = f.gallery.groups.replies[0].id; },
+    f => { f.gallery.groups.replies[0].id = 'other'; }, f => { f.gallery.groups.replies[0].version_id = 'B'; },
+    f => { f.gallery.groups.replies[0].seq = 2; }, f => { f.gallery.groups.replies[0].kind = 'sideways'; },
+    f => { f.gallery.groups.replies[0].accepted_at = 'yesterday'; }, f => { f.gallery.groups.replies[1].caption = 'x\ny'; }, f => { f.gallery.groups.replies[1].caption = 'x'.repeat(141); },
+    f => { f.gallery.groups.replies[0].reply_to = ''; }, f => { f.gallery.groups.replies[1].notes = {a:'not an added preview'}; }, f => { f.gallery.groups.replies[1].notes = {c:'x\ny'}; },
+    f => { f.gallery.groups.approvals[0].group_id = f.gallery.groups.replies[0].id; }, f => { f.gallery.groups.approvals[0].approve = 'ok'; }, f => { f.gallery.groups.agreements[0].decision = 'x'; },
+    f => { f.gallery.groups.approvals[0].state = 'maybe'; }, f => { f.gallery.groups.approvals[0].mode = 'version'; },
+    f => { f.gallery.groups.approvals[0].members = [{id:'c', version_id:'A'}, {id:'a', version_id:'A'}]; }, f => { f.gallery.groups.approvals[0].members = [{id:'c', version_id:null}, {id:'c', version_id:null}]; },
+    f => { f.gallery.groups.approvals[0].members = [{id:'missing', version_id:null}]; }, f => { f.gallery.groups.approvals[0].members = []; },
+    f => { f.gallery.groups.agreements[0].question_id = 'nope'; }, f => { f.gallery.groups.agreements[0].version_id = 'nope'; }, f => { f.gallery.groups.agreements[0].evidence = {type:'press'}; },
+    f => { f.gallery.groups.agreements.push({...f.gallery.groups.agreements[0]}); },
+    f => { f.gallery.versions[1].delta.order = ['c', 'b']; }, f => { f.gallery.versions[1].delta.added = ['a']; }, f => { f.gallery.versions[1].delta.removed = ['b']; },
+    f => { f.gallery.versions[1].baseline = 'guess'; }, f => { f.gallery.versions[1].prev_version_id = 'B'; }, f => { f.gallery.versions[1].reply_id = 'missing'; }, f => { f.gallery.versions[0].reply_id = null; },
+    f => { f.gallery.versions[2].origin = 'other'; }, f => { f.gallery.versions[0].result_id = 'leak'; },
+    f => { f.history[0].id = 'dup'; f.history.push({...f.history[0]}); }, f => { f.history.push({at, who:'lead', kind:'message', text:'x', id:'lead-id'}); }, f => { f.history[0].id = ''; },
+    f => { f.gallery.groups.replies = Array.from({length:201}, (_, i) => ({...f.gallery.groups.replies[0], id:`g${i}`, seq:i + 10})); },
+  ];
+  for (const [i, edit] of bad.entries()) { const changed = structuredClone(file); edit(changed); assert.equal(valid(changed), false, `edit ${i}`); }
+  const v4 = structuredClone(file); v4.version = 4; assert.equal(validateHandoffFile(JSON.stringify(v4)).what, 'invalid gallery');
+  const v4plain = structuredClone(file); v4plain.version = 4; delete v4plain.gallery.groups; v4plain.history = v4plain.history.map(({id: _id, ...rest}) => rest);
+  v4plain.gallery.versions = v4plain.gallery.versions.map(({id, label, origin, created_at, members}) => ({id, label, origin: origin === 'agreement' ? 'recovery' : origin, created_at, members}));
+  assert.equal(valid(v4plain), true);
+  v4plain.version = 3; assert.equal(valid(v4plain), false);
+  const noGallery = structuredClone(file); delete noGallery.gallery; assert.equal(valid(noGallery), false);
+});
+test('structured group data that cannot fit is refused visibly instead of being cut', () => {
+  const {thread} = groupThread();
+  const ids = Array.from({length:50}, (_, i) => `m${i}`.padEnd(100, 'x'));
+  thread.cards = ids.map((mid, i) => ({id:mid, kind:'artifact', plan:'plan', artifact:`s${i}`, title:`s${i}`, format:'mockup', width:390, height:844, at}));
+  thread.gallery = {versions:[{id:'V', label:null, origin:'publication', created_at:T(1), members:ids}], current:'V', replies:[], agreements:{}, seq:0};
+  for (let i = 0; i < 199; i++) {
+    thread.gallery.versions.push({id:`V${i}`, label:null, origin:'publication', created_at:T(2 + i), members:ids, prev_version_id:null, baseline:'initial', delta:{added:ids, removed:[], reordered:false, order:ids}, reply_id:`r${i}`});
+    thread.gallery.replies.push({id:`r${i}`, version_id:`V${i}`, accepted_at:T(2 + i), seq:i + 1, kind:'initial', caption:null, reply_to:null, notes:Object.fromEntries(ids.map(m => [m, 'n'.repeat(200)]))});
+  }
+  for (let i = 0; i < 200; i++) thread.cards.push({id:`q${i}`, kind:'question', created_at:T(i), at:T(i), question:'q'.repeat(20000), options:[{id:'ok', label:'Approve'}, {id:'swap', label:'Swap'}], answered:false,
+    mockups:{group_id:`ga-${i}`, mode:'members', version_id:null, approve:'ok', swap:'swap', members:ids.map(m => ({id:m, version_id:'V'})), proposed_at:T(i)}});
+  assert.throws(() => build(thread), (error) => error.status === 422 && /too large or invalid to hand off/.test(error.message));
+  thread.cards = thread.cards.filter(c => c.kind !== 'question' || Number(c.id.slice(1)) < 5);
+  assert.equal(valid(build(thread)), true);
+});
+test('a provisional recovered set keeps its marker in v5 and only recoveries may carry it', () => {
+  const thread = {id, title:'Gallery', slug:'plan', sent:[], cards:[{id:'a', kind:'artifact', plan:'plan', artifact:'a', title:'a', format:'mockup', width:390, height:844, at}],
+    gallery:{versions:[{id:'R', label:'Agreed mockups', origin:'recovery', provisional:true, created_at:T(1), members:['a']}], current:'R'}};
+  const file = build(thread);
+  assert.equal(file.version, 5); assert.equal(file.gallery.versions[0].provisional, true); assert.equal(valid(file), true);
+  delete thread.gallery.versions[0].provisional;
+  assert.equal(build(thread).version, 4);
+  const bad = structuredClone(file); bad.gallery.versions[0].origin = 'publication'; assert.equal(valid(bad), false);
+  const falsy = structuredClone(file); falsy.gallery.versions[0].provisional = false; assert.equal(valid(falsy), false);
+});
+test('a typed approval answer is never copied, while settled status and version are carried', () => {
+  const {thread} = groupThread();
+  const q = thread.cards.find(c => c.id === 'q1'); Object.assign(q, {answered_action:'answered', answered_value:'my private typed words'});
+  const file = build(thread), a = file.gallery.groups.approvals[0];
+  assert.deepEqual([a.state, a.answered_value, a.settled_version_id], ['answered', null, 'G']);
+  assert.equal(JSON.stringify(file.gallery).includes('private typed words'), false);
+  q.answered_value = 'Approve'; assert.equal(build(thread).gallery.groups.approvals[0].answered_value, 'Approve');
+  const bad = structuredClone(file); bad.gallery.groups.approvals[0].answered_value = 'free text'; assert.equal(valid(bad), false);
+  const missing = structuredClone(file); missing.gallery.groups.approvals[0].settled_version_id = 'nope'; assert.equal(valid(missing), false);
+});
+test('a v5 file can carry package fields', () => {
+  const file = build(groupThread().thread);
+  file.package = {created_at:at, rev:0, confirmed_rev:null, items:[], finished_at:null};
+  assert.equal(valid(file), true);
+});
+test('only the exact reply target keeps its message id; a proof-only message keeps its text without an id', () => {
+  const {thread} = groupThread();
+  thread.sent = [{at:T(8), source:'user', text:'yes, approve these', queue_id:'proof-9', to:'lead'}, {at:T(9), source:'user', text:'make it wider', queue_id:'queue-7', to:'lead'}];
+  const file = build(thread);
+  assert.deepEqual(file.history.filter(e => 'id' in e).map(e => [e.id, e.text]), [['queue-7', 'make it wider']]);
+  assert.ok(file.history.some(e => e.text === 'yes, approve these' && !('id' in e)));
+  assert.equal(JSON.stringify(file).includes('proof-9'), false);
+  assert.equal(valid(file), true);
+  const extra = structuredClone(file); extra.history.find(e => e.text === 'yes, approve these').id = 'proof-9'; assert.equal(valid(extra), false);
+  const missing = structuredClone(file); delete missing.history.find(e => e.id === 'queue-7').id; assert.equal(valid(missing), false);
+  // An id inherited from an earlier import is dropped unless a retained reply still targets it.
+  const again = groupThread().thread; again.sent = [];
+  again.imported = {at:T(0), history:[{at:T(8), who:'user', kind:'message', text:'old proof', id:'proof-9'}, {at:T(9), who:'user', kind:'message', text:'make it wider', id:'queue-7'}]};
+  assert.deepEqual(build(again).history.filter(e => 'id' in e).map(e => e.id), ['queue-7']);
+  again.gallery.replies.forEach(r => { r.reply_to = null; });
+  const none = build(again); assert.equal(none.history.some(e => 'id' in e), false); assert.equal(valid(none), true);
 });
