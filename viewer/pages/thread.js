@@ -114,13 +114,13 @@
       while (next < notices.length) rows.push(noticeRow(notices[next++]));
     }
     const items = rows.filter((r) => r.item).map((r) => r.item);
-    const timelineCards = rows.map((r) => r.gallery ? { id: 'gallery', kind: 'gallery', at: out.gallery?.members[out.gallery.anchor]?.at } : bodies[r.card_id]).filter(Boolean);
+    const timelineCards = rows.map((r) => r.gallery ? { id: 'gallery', kind: 'gallery', at: out.gallery?.members[out.gallery.anchor]?.at } : r.mockup_reply ? { id: r.key, kind: 'mockup_reply', reply: r.mockup_reply, at: r.at } : bodies[r.card_id]).filter(Boolean);
     const keys = new Set(rows.map((r) => r.key));
     const pins = new Set(out.pinned);
     for (const [cardId, target] of Object.entries(out.replacement_targets || {})) {
       if (!keys.has(target) || dismissedExposedWarnings[target]) pins.add(cardId);
     }
-    const ids = [...new Set([...timelineCards.filter((c) => c.kind !== 'gallery').map((c) => c.id), ...out.active, ...pins])];
+    const ids = [...new Set([...timelineCards.filter((c) => c.kind !== 'gallery' && c.kind !== 'mockup_reply').map((c) => c.id), ...out.active, ...pins])];
     ids.sort((a, b) => (order[a] ?? Infinity) - (order[b] ?? Infinity));
     return { ...out, items, cards: ids.map((id) => bodies[id]).filter(Boolean), pinned: [...pins].map((id) => bodies[id]).filter(Boolean),
       _rows: rows, _moreNotices: moreNotices, _timelineCards: timelineCards, _activeCards: out.active.map((id) => bodies[id]).filter(Boolean) };
@@ -205,25 +205,47 @@
   olderButton.addEventListener('click', loadOlder);
   function chatTarget(mode, value) {
     if (mode === 'card') return document.getElementById('card-' + value);
+    // A row's node key is its server key, with "#n" added when two rows share it.
+    if (mode === 'row') return chatEl.querySelector('[data-key="' + CSS.escape(value) + '"], [data-key="' + CSS.escape(value + '#1') + '"]');
     return chatEl.querySelector('[data-message-id="' + CSS.escape(value) + '"]');
   }
+  // The first reply that presented a design card: {key, member}, from rows this page already holds (the full chat fallback).
+  function localMockupTarget(member) {
+    // Like the compact projection: a card introduced by a version without a reply keeps its legacy home; reuse never moves it.
+    const g = data?.gallery, src = g?.sources?.[member], from = src && g.versions.find((v) => v.id === src);
+    if ((data?.mockup_replies || []).length && !from?.reply_id && (data.cards || []).some((c) => c.id === member)) return null;
+    const reply = (data?.mockup_replies || []).find((r) => (r.mockup_reply.members || []).includes(member));
+    return reply ? { key: reply.key, member } : null;
+  }
+  // Selects a member inside a group node that is already drawn.
+  function selectInGroup(node, member) {
+    const occ = node.querySelector('[data-group]')?.dataset.group || node.dataset.group;
+    const item = occ && node.querySelector('.mg-item[data-member="' + CSS.escape(member) + '"]');
+    if (!item) return;
+    groupPicks.set(occ, member);
+    item.click();
+  }
   async function focusChatTarget(mode, value, defaultGallery = false) {
+    let mockupTarget = null;
     if (mode === 'card' && data?.gallery) {
       const gallery = data.gallery;
       const member = gallery.aliases?.[value] || value;
+      if (!compactView) mockupTarget = localMockupTarget(member);
+      const legacyHere = !compactView && !mockupTarget;
       const versions = [...gallery.versions].reverse();
       const version = versions.find((v) => v.members.includes(member));
       if (defaultGallery) gallerySelection = galleryDefault(gallery);
-      else if (version) gallerySelection = { version: version.id, index: version.members.indexOf(member) };
-      else if (gallery.earlier?.members.includes(member)) gallerySelection = { version: 'earlier', index: gallery.earlier.members.indexOf(member) };
-      if (defaultGallery || version || gallery.earlier?.members.includes(member)) {
+      else if (legacyHere && version) gallerySelection = { version: version.id, index: version.members.indexOf(member) };
+      else if (legacyHere && gallery.earlier?.members.includes(member)) gallerySelection = { version: 'earlier', index: gallery.earlier.members.indexOf(member) };
+      if (legacyHere && (defaultGallery || version || gallery.earlier?.members.includes(member))) {
         updateGallery(true);
         value = gallery.anchor;
       }
     }
     const token = ++navigationToken;
-    let node = mode === 'card' && data?.gallery?.anchor === value ? chatEl.querySelector('[data-key=gallery]') : chatTarget(mode, value);
-    if (!node && compactView) {
+    let node = mockupTarget ? chatTarget('row', mockupTarget.key) : mode === 'card' && data?.gallery?.anchor === value && !compactView ? chatEl.querySelector('[data-key=gallery]') : chatTarget(mode, value);
+    const wanted = mode === 'card' && data?.gallery ? (data.gallery.aliases?.[value] || value) : null;
+    if ((!node || (compactView && wanted && data.gallery.members[wanted])) && compactView) {
       const cutoff = compactView.cutoff;
       supersedeView();
       try {
@@ -235,9 +257,14 @@
             supersedeView();
             installView(pageView(out));
             render({ keepPlace: true });
-            if (!defaultGallery && out.gallery_target) gallerySelection = { version: out.gallery_target.version, index: out.gallery_target.index };
-            node = out.gallery_target || (defaultGallery && out.gallery) ? chatEl.querySelector('[data-key=gallery]') : chatTarget(mode, value);
-            updateGallery(true);
+            if (out.mockup_target) {
+              mockupTarget = out.mockup_target;
+              node = chatTarget('row', out.mockup_target.key);
+            } else {
+              if (!defaultGallery && out.gallery_target) gallerySelection = { version: out.gallery_target.version, index: out.gallery_target.index };
+              node = out.gallery_target || (defaultGallery && out.gallery) ? chatEl.querySelector('[data-key=gallery]') : chatTarget(mode, value);
+              updateGallery(true);
+            }
             break;
           }
           if (attempt === 2) throw new Error('The thread changed while opening the entry. Please try again.');
@@ -248,8 +275,17 @@
         if (token === navigationToken) showError('Could not open the chat entry: ' + e.message);
       }
     }
+    if (!node && mode === 'card' && data?.gallery && token === navigationToken && !chatEl.querySelector('[data-key=gallery]')) {
+      // No legacy row to land on: the card still names a saved version, so open exactly that version and screen in the overlay.
+      const g = data.gallery, member = g.aliases?.[value] || value;
+      const v = [...g.versions].reverse().find((x) => x.members.includes(member));
+      if (v) { openMockups({ version: v.id, member, opener: null }); return overlay?.dialog || null; }
+    }
     if (!node || token !== navigationToken) return null;
-    if (node.dataset.key === 'gallery') node = node.querySelector('.gallery-heading');
+    if (mockupTarget) {
+      selectInGroup(node, mockupTarget.member);
+      node = node.querySelector('.mg-item[aria-current="true"]') || node.querySelector('.mg-eyebrow') || node;
+    } else if (node.dataset.key === 'gallery') node = node.querySelector('.gallery-heading');
     node.tabIndex = -1;
     node.focus({ preventScroll: true });
     node.scrollIntoView({ block: 'center' });
@@ -260,11 +296,24 @@
   let initialHash = true;
   function followChatHash() {
     if (!data) return;
-    const match = /^#(card|message|aside)-(.+)$/.exec(location.hash);
+    // `#mockups-<screen>` is where a full-size picture returns to the Mockups overlay.
+    const overlayHash = /^#mockups(?:-(.+))?$/.exec(location.hash);
+    if (overlayHash) {
+      let member = null, version = null;
+      try { const [m, v] = (overlayHash[1] || '').split('&version='); member = m ? decodeURIComponent(m) : null; version = v ? decodeURIComponent(v) : null; } catch { /* no member */ }
+      history.replaceState(null, '', location.pathname + location.search);
+      openMockups({ member, version, opener: null });
+      return;
+    }
+    const match = /^#(card|message|aside|row)-(.+)$/.exec(location.hash);
     if (!match) return;
-    let target;
-    try { target = decodeURIComponent(match[2]); } catch { return; }
+    let target, member = null;
+    try {
+      const [raw, picked] = match[2].split('&member=');
+      target = decodeURIComponent(raw); if (picked) member = decodeURIComponent(picked);
+    } catch { return; }
     if (match[1] === 'aside') window.WCAside?.openByNumber(target);
+    else if (match[1] === 'row') void focusChatTarget('row', target).then((node) => { const row = member && node && node.closest('[data-key]'); if (row) selectInGroup(row, member); });
     else void focusChatTarget(match[1] === 'message' ? 'item' : 'card', target);
   }
   window.addEventListener('hashchange', () => { navigationToken++; followChatHash(); });
@@ -674,9 +723,10 @@
   }
   // A mockup's "Comment on a spot" button. Its drafts are kept outside the card's DOM (WCDiagram), keyed by card and file.
   // `file` holds the card's own `artifact` or legacy `graph` field, so the comment names the right directory.
-  function spotButton(frame, card, plan, file, width, height, title) {
+  // `owner` names the group occurrence that shows the card, so two controls on one screen never share a draft.
+  function spotButton(frame, card, plan, file, width, height, title, owner) {
     const btn = window.WCDiagram.spot(frame, frame, { plan, artifact: file.artifact, graph: file.graph, width, height, title }, {
-      key: card.id + '|' + window.WCDiagram.artifactName(file),
+      key: (owner ? owner + '|' : '') + card.id + '|' + window.WCDiagram.artifactName(file),
       canSend: canSendNow,
       send: async (text) => {
         const why = cantSendWhy();
@@ -1454,6 +1504,19 @@
     ev.preventDefault();
     items[ev.shiftKey ? items.length - 1 : 0].focus();
   }
+  // The Mockups overlay: Escape closes it and Tab stays inside it, unless an aside or the assistant is on top.
+  document.addEventListener('keydown', (ev) => {
+    if (!overlay || !filesSheet.hidden) return;
+    if (document.querySelector('.wc-asst-panel:not([hidden]), #aside-panel:not([hidden])')) return;
+    if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); closeMockups(); return; }
+    if (ev.key !== 'Tab') return;
+    const items = [...overlay.dialog.querySelectorAll('a[href], button:not(:disabled), textarea:not(:disabled), [tabindex="0"]')].filter((n) => n.getClientRects().length && !n.closest('[hidden]'));
+    if (!items.length) return;
+    const first = items[0], last = items[items.length - 1], active = document.activeElement;
+    if (!overlay.dialog.contains(active) || active === overlay.title) { ev.preventDefault(); (ev.shiftKey ? last : first).focus(); return; }
+    if (ev.shiftKey && active === first) { ev.preventDefault(); last.focus(); }
+    else if (!ev.shiftKey && active === last) { ev.preventDefault(); first.focus(); }
+  }, true);
   document.addEventListener('keydown', (ev) => {
     if (!filesSheet.hidden) {
       if (document.querySelector('.wc-asst-panel:not([hidden]), #aside-panel:not([hidden])')) return;
@@ -1650,6 +1713,18 @@
   // ---- chat ----
   // Without compact rows, show the same single gallery row: mockup cards give way to one entry at the anchor's place.
   function fallbackTimeline(d) {
+    const timeline = fallbackGallery(d);
+    const replies = (d.mockup_replies || []).map((r) => ({ id: r.key, kind: 'mockup_reply', reply: r.mockup_reply, at: r.at }));
+    if (!replies.length) return timeline;
+    const out = [...timeline];
+    for (const reply of replies) {
+      const when = Date.parse(reply.at);
+      const at = out.findIndex((c) => Date.parse(c.at) > when);
+      out.splice(at < 0 ? out.length : at, 0, reply);
+    }
+    return out;
+  }
+  function fallbackGallery(d) {
     if (!d.gallery) return d.cards;
     const isMockup = (c) => (c.kind === 'artifact' || c.kind === 'diagram') && c.format === 'mockup';
     const anchor = d.gallery.members[d.gallery.anchor];
@@ -1865,8 +1940,8 @@
     const used = new Map();
     const uniq = (base) => { const n = (used.get(base) || 0) + 1; used.set(base, n); return base + '#' + n; };
     const rowKey = new Map((data._rows || []).filter((r) => r.item).map((r) => [r.item, r.key]));
-    const rowOrder = new Map((data._rows || []).map((r, i) => [r.item || (r.gallery ? 'gallery' : r.card_id), i]));
-    const itemKey = (item) => rowKey.get(item) || item.type + ':' + (item.id || '') + item.at + ':' + String(item.text || item.title || '').slice(0, 60);
+    const rowOrder = new Map((data._rows || []).map((r, i) => [r.item || (r.gallery ? 'gallery' : r.mockup_reply ? r.key : r.card_id), i]));
+    const itemKey = (item) => rowKey.get(item) || item._rowKey || item.type + ':' + (item.id || '') + item.at + ':' + String(item.text || item.title || '').slice(0, 60);
     const leadName = () => thread().assistant ? 'Assistant' : thread().project_lead ? thread().title : thread().lead_name || 'Lead';
     // Who wrote the next message: the lead's first letter in a circle, then its name.
     // A sibling, not inside the bubble: asides measure offsets in the bubble's text.
@@ -1888,6 +1963,10 @@
         if (card.kind === 'gallery') {
           if (!lastAssistant) leadBy('gallery:' + data.gallery.anchor);
           add('gallery', gallerySignature(), () => renderGallery());
+          continue;
+        }
+        if (card.kind === 'mockup_reply') {
+          add(card.id, JSON.stringify([card.reply, (card.reply.members || []).map((id) => memberOf(id) || id), data.gallery?.versions.find((v) => v.id === card.reply.version_id)]), () => renderMockupReply(card.reply, card.id));
           continue;
         }
         if (!CARD_KINDS.has(card.kind) || inlineReplacements.has(card.id)) continue;
@@ -2949,11 +3028,8 @@
   }
   function gallerySignature() { return JSON.stringify(galleryMember()); }
   function galleryShortcut() {
-    return headControl(button('▣ Mockups', 'btn small gallery-shortcut', () => {
-      gallerySelection = galleryDefault(data.gallery);
-      updateGallery(true);
-      void focusChatTarget('card', data.gallery.anchor, true);
-    }), 'gallery');
+    const shortcut = headControl(button('▣ Mockups', 'btn small gallery-shortcut', () => openMockups({ opener: shortcut })), 'gallery');
+    return shortcut;
   }
   function selectGallery(version, index) {
     gallerySelection = { version, index };
@@ -3062,7 +3138,410 @@
     if (box && data?.gallery) populateGallery(box, replacePreview || box._sig !== gallerySignature(), announce);
   }
 
-  function renderCard(card, { inPinned = false } = {}) {
+  // ---- design groups: a reply's screens, the screens proposed for approval, and the Mockups overlay ----
+  // One preview per group, a list of screen names beside or beneath it. A pick is kept by occurrence and member id,
+  // outside the node, so polling, paging and redraws keep it. Spot drafts are owned by occurrence + card + file.
+  const groupPicks = new Map();
+  const LABELLED_SETS = new Set(['Agreed mockups', 'Recovered mockups']);
+  const setLabel = (v) => v.display_label || v.label || null;
+  // The ordered ids a version added to the set before it; null when that is not known (agreed, recovered or older sets).
+  const changedOf = (v) => v.changed_members || (v.baseline === 'known' || v.baseline === 'initial' ? v.changed : null) || null;
+  const memberOf = (id) => data?.gallery?.members?.[id] || (data?.cards || []).find((c) => c.id === id && isArtifact(c) && c.format === 'mockup' && !c.retracted_at) || null;
+  const versionAt = (vid) => data?.gallery?.versions.findIndex((v) => v.id === vid) ?? -1;
+  function versionName(v) {
+    if (!v) return '';
+    return v.display_label || v.label || 'Version ' + (versionAt(v.id) + 1);
+  }
+  // The version a screen first appeared in, walking back from `index` while the screen stays in every set.
+  function sourceVersion(id, index) {
+    const versions = data.gallery.versions;
+    // The server names the version that first introduced each exact card; it wins over any inference.
+    const known = data.gallery.sources?.[id], at0 = known ? versions.findIndex((v) => v.id === known) : -1;
+    if (at0 >= 0) return at0 + 1;
+    let at = index;
+    while (at >= 0 && (LABELLED_SETS.has(setLabel(versions[at])) || !versions[at].members.includes(id))) at--;
+    if (at < 0) return null;
+    while (at > 0 && !LABELLED_SETS.has(setLabel(versions[at - 1])) && versions[at - 1].members.includes(id)) at--;
+    return at + 1;
+  }
+  const cap = (s) => s ? s[0].toUpperCase() + s.slice(1) : s;
+  // "Today · phone" names the screen Today with a phone label. Names that still match get their size, then their file.
+  function screenRows(ids) {
+    const rows = ids.map((id) => {
+      const card = memberOf(id);
+      const parts = card ? String(card.title || '').split(' · ').map((x) => x.trim()).filter(Boolean) : [];
+      return { id, card, name: card ? (parts[0] || card.title || window.WCDiagram.artifactName(card)) : 'Unavailable screen', chips: parts.slice(1).map(cap) };
+    });
+    for (const extra of [(r) => r.card.width + '×' + r.card.height, (r) => window.WCDiagram.artifactName(r.card)]) {
+      const count = new Map();
+      const key = (r) => r.name + '|' + r.chips.join('|');
+      for (const r of rows) count.set(key(r), (count.get(key(r)) || 0) + 1);
+      for (const r of rows) if (r.card && count.get(key(r)) > 1) r.chips.push(extra(r));
+    }
+    return rows;
+  }
+  function chip(text, cls) { return el('span', 'mg-chip' + (cls ? ' ' + cls : ''), text); }
+  const groupSigOf = (ids) => JSON.stringify(ids.map((id) => memberOf(id) || id));
+
+  // opts: occ, ids, kind, back (return fragment for full-size links), actions, head(selectedId) -> {eyebrow, title, chip},
+  // rowChip(id) -> node|null, note(id) -> node|null. Returns {node, update(ids), selected()}.
+  function buildGroup(opts) {
+    const { occ, kind } = opts;
+    let ids = [...opts.ids];
+    const node = el('section', 'mgroup mgroup-' + kind);
+    node.dataset.group = occ;
+    node.setAttribute('aria-label', opts.label || 'Mockups');
+    const top = el('div', 'mg-top'), titles = el('div', 'mg-titles'), eyebrowEl = el('div', 'mg-eyebrow'), titleEl = el('div', 'mg-title');
+    const chipHost = el('span', 'mg-top-chip');
+    titles.append(eyebrowEl, titleEl); top.append(titles, chipHost);
+    const main = el('div', 'mg-main');
+    const stage = el('div', 'mg-stage');
+    const list = el('ol', 'mg-list'); list.setAttribute('aria-label', 'Screens');
+    const noteEl = el('div', 'mg-note');
+    const actions = el('div', 'mg-actions');
+    const spotHost = el('div', 'mg-spot');
+    const live = el('div', 'mg-live'); live.setAttribute('aria-live', 'polite');
+    main.append(stage, list, noteEl, actions, spotHost);
+    if (opts.actions === false) actions.hidden = true;
+    node.append(top, main, live);
+    let mountedSig = null, rows = [];
+    const selected = () => {
+      const want = groupPicks.get(occ);
+      return ids.includes(want) ? want : ids[0] || null;
+    };
+    function scrollToItem(item) {
+      if (!item || list.scrollHeight <= list.clientHeight) return;
+      if (item.offsetTop < list.scrollTop) list.scrollTop = item.offsetTop;
+      else if (item.offsetTop + item.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = item.offsetTop + item.offsetHeight - list.clientHeight;
+    }
+    function paintList() {
+      const focused = list.contains(document.activeElement) ? document.activeElement.dataset.member : null;
+      rows = screenRows(ids);
+      list.textContent = '';
+      list.hidden = ids.length < 2;
+      node.classList.toggle('multi', ids.length > 1);
+      rows.forEach((r, i) => {
+        const li = el('li', 'mg-row');
+        const b = button('', 'mg-item', () => pick(r.id, { focus: true, announce: true }));
+        b.dataset.member = r.id;
+        const label = el('span', 'mg-label');
+        label.append(el('span', 'mg-num', String(i + 1)), el('span', 'mg-name', r.name));
+        for (const c of r.chips) label.append(chip(c, 'mut'));
+        b.append(label);
+        const extra = opts.rowChip && opts.rowChip(r.id);
+        if (extra) b.append(extra);
+        li.append(b); list.append(li);
+      });
+      if (focused) list.querySelector('.mg-item[data-member="' + CSS.escape(focused) + '"]')?.focus({ preventScroll: true });
+    }
+    function paintSelection(announce) {
+      const id = selected();
+      list.querySelectorAll('.mg-item').forEach((b) => { if (b.dataset.member === id) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
+      const i = ids.indexOf(id), card = id && memberOf(id);
+      const head = opts.head(id, i);
+      eyebrowEl.textContent = head.eyebrow || ''; titleEl.textContent = head.title || '';
+      chipHost.replaceChildren(...[head.chip ? chip(head.chip, 'blue') : null].filter(Boolean));
+      const n = opts.note && id ? opts.note(id) : null;
+      noteEl.replaceChildren(...[n].filter(Boolean)); noteEl.hidden = !n;
+      const sig = id && JSON.stringify([id, card]);
+      if (sig !== mountedSig) {
+        mountedSig = sig;
+        const focusedAction = actions.contains(document.activeElement) ? (document.activeElement.matches('.spot-btn') ? '.spot-btn' : 'a.btn') : null;
+        spotHost.replaceChildren();
+        if (!id) { stage.replaceChildren(el('p', 'mg-unavailable', 'There are no screens to show.')); actions.replaceChildren(); }
+        else if (!card) {
+          stage.replaceChildren(el('p', 'mg-unavailable', 'This screen is no longer available. It may have been retracted or removed. The other screens still open.'));
+          actions.replaceChildren();
+        } else {
+          const rendered = renderCard(card, { owner: occ });
+          stage.replaceChildren(rendered);
+          for (const f of stage.querySelectorAll('iframe')) f.tabIndex = -1; // the picture is not a tab stop that would take keys away from the group
+          const bar = rendered.querySelector('.diagram-bar');
+          const link = bar?.querySelector('a.btn'), spot = bar?.querySelector('.spot-btn');
+          if (link && opts.back) link.href += '&back=' + encodeURIComponent(opts.back) + (opts.backVersion ? '&version=' + encodeURIComponent(opts.backVersion()) : '');
+          const mb = rendered.querySelector('.mockup-box');
+          if (mb && card.width > 0 && card.height > 0) { mb.style.setProperty('--mw', card.width + 'px'); mb.style.setProperty('--ar', String(card.width / card.height)); }
+          actions.replaceChildren(...[link, spot].filter(Boolean));
+          // The comment box opens under the actions, not inside the light preview stage.
+          spotHost.replaceChildren(...[rendered.querySelector('.spot-box')].filter(Boolean));
+          bar?.remove();
+          if (focusedAction) actions.querySelector(focusedAction)?.focus();
+        }
+      }
+      if (announce && id) live.textContent = (rows[i]?.name || '') + ', ' + (i + 1) + ' of ' + ids.length;
+    }
+    function pick(id, how = {}) {
+      if (!ids.includes(id)) return;
+      groupPicks.set(occ, id);
+      paintSelection(how.announce);
+      const item = list.querySelector('.mg-item[data-member="' + CSS.escape(id) + '"]');
+      if (how.focus && item) item.focus({ preventScroll: true });
+      scrollToItem(item);
+      if (opts.onPick) opts.onPick(id);
+    }
+    paintList(); paintSelection(false);
+    queueMicrotask(() => scrollToItem(list.querySelector('.mg-item[aria-current="true"]')));
+    return {
+      node, pick, selected,
+      update(next) {
+        const changed = next.join('\n') !== ids.join('\n');
+        ids = [...next];
+        if (changed) paintList();
+        paintSelection(false);
+        scrollToItem(list.querySelector('.mg-item[aria-current="true"]'));
+      },
+      refresh() { paintList(); paintSelection(false); },
+    };
+  }
+
+  // ---- a designer reply in the chat ----
+  function replyEyebrow(reply, n) {
+    const v = data.gallery?.versions.find((x) => x.id === reply.version_id), vn = v ? versionName(v) : '';
+    if (reply.change === 'initial') return 'Mockups' + (vn ? ' · ' + vn : '');
+    if (n === 1) return 'Updated mockup' + (vn ? ' · ' + vn : '');
+    return 'Updated mockups · ' + (v && n === v.members.length ? 'all ' + n + ' screens changed' : n + ' screens changed');
+  }
+  // "Phone only": the changed screens share one label that the rest of the set does not.
+  function replyScope(reply) {
+    const v = data.gallery?.versions.find((x) => x.id === reply.version_id);
+    if (!v || reply.members.length === v.members.length) return '';
+    const labels = (ids) => new Set(screenRows(ids).flatMap((r) => r.chips.slice(0, 1)));
+    const mine = labels(reply.members), rest = labels(v.members.filter((id) => !reply.members.includes(id)));
+    const only = mine.size === 1 ? [...mine][0] : '';
+    return only && !rest.has(only) ? only + ' only' : '';
+  }
+  function replyByline(reply, key) {
+    const row = el('div', 'lead-by mg-byline');
+    row.append(el('span', 'lead-avatar', 'D'), el('span', 'lead-by-name', reply.byline || 'Designer'));
+    if (reply.reply_to) {
+      row.append(document.createTextNode(' · '));
+      const link = button('reply to your message', 'mg-reply-link', () => { void focusChatTarget('row', reply.reply_to); });
+      link.title = 'Show the message this answers';
+      row.append(link);
+    }
+    return row;
+  }
+  function renderMockupReply(reply, key) {
+    const box = el('div', 'mockup-reply');
+    box.append(replyByline(reply, key));
+    if (reply.caption) box.append(el('p', 'mg-caption', reply.caption));
+    const ids = reply.members || [];
+    const openVersion = (label) => {
+      const b = button(label, 'btn small mg-open-version', () => openMockups({ version: reply.version_id, member: ids[0], opener: b, row: key }));
+      return b;
+    };
+    if (!ids.length) {
+      const sec = el('section', 'mgroup mgroup-reply mgroup-summary');
+      sec.dataset.group = 'reply:' + reply.id; sec.setAttribute('aria-label', 'Mockups');
+      const v = data.gallery?.versions.find((x) => x.id === reply.version_id);
+      const top = el('div', 'mg-top'), titles = el('div', 'mg-titles');
+      titles.append(el('div', 'mg-eyebrow', 'Mockups updated' + (v ? ' · ' + versionName(v) : '')),
+        el('div', 'mg-title', reply.change === 'removed' ? 'Screens removed' : reply.change === 'reordered' ? 'Screen order changed' : 'Set changed'));
+      top.append(titles); sec.append(top);
+      const body = el('div', 'mg-summary');
+      if (reply.change === 'removed' && reply.removed_names?.length) body.append(el('p', '', 'Removed: ' + reply.removed_names.join(', ')));
+      if (reply.change === 'reordered' && v) {
+        const ol = el('ol', 'mg-order');
+        for (const r of screenRows(reply.order?.length ? reply.order : v.members)) ol.append(el('li', '', [r.name, ...r.chips].join(' · ')));
+        body.append(el('p', '', 'The screens are now in this order:'), ol);
+      }
+      body.append(openVersion('Open this version'));
+      sec.append(body); box.append(sec);
+      return box;
+    }
+    const group = buildGroup({
+      occ: 'reply:' + reply.id, kind: 'reply', ids, back: 'row-' + key, label: 'Updated mockups',
+      head: (id, i) => ({ eyebrow: replyEyebrow(reply, ids.length), title: ids.length > 1 ? (screenRows(ids)[i]?.name || '') : (memberOf(id)?.title || 'Unavailable screen'),
+        chip: ids.length > 1 ? (i + 1) + ' of ' + ids.length : replyScope(reply) }),
+      note: (id) => {
+        const text = reply.notes?.[id];
+        const wrap = el('div', 'mg-note-line');
+        wrap.append(chip(reply.change === 'initial' ? 'New' : 'Changed', 'ok'));
+        if (text) wrap.append(el('span', '', text));
+        return wrap;
+      },
+    });
+    box.append(group.node);
+    if (reply.change === 'mixed' || (reply.change === 'removed' && reply.removed_names?.length)) {
+      const extra = el('p', 'mg-extra dim', reply.change === 'removed' ? 'Also removed: ' + reply.removed_names.join(', ') : 'The set or its order also changed.');
+      extra.append(document.createTextNode(' '), openVersion('Open this version'));
+      box.append(extra);
+    }
+    return box;
+  }
+
+  // ---- the screens proposed at the "Agree the mockups" question ----
+  function approvalLabel(approval, id) {
+    const s = approval.sources?.[id];
+    if (!s) return null;
+    if (typeof s === 'string') { const v = data.gallery?.versions.find((x) => x.id === s); return v ? versionName(v) : null; }
+    if (s.label) return s.label;
+    if (Number.isFinite(s.version)) return 'Version ' + s.version;
+    const v = s.version_id && data.gallery?.versions.find((x) => x.id === s.version_id);
+    return v ? versionName(v) : null;
+  }
+  // The public state and settled version come from the server's `mockup_approval`; the card's own answered flag is only a fallback.
+  function approvalStatus(card) {
+    const a = card.mockup_approval, st = a.state;
+    if (st === 'withdrawn' || (!st && card.retracted_at)) return 'Withdrawn';
+    if (st === 'replaced') return 'Replaced';
+    if (st === 'settled' || (!st && card.answered)) {
+      const v = a.agreement?.version_id && data?.gallery?.versions.find((x) => x.id === a.agreement.version_id);
+      return v ? 'Agreed · ' + versionName(v) : (card.answered_value || 'Agreed');
+    }
+    return a.read_only ? 'Read-only' : 'Final';
+  }
+  const approvalClosed = (card) => { const a = card.mockup_approval; return Boolean(a.read_only) || (a.state ? a.state !== 'pending' : false); };
+  function renderApprovalGroup(card, inPinned) {
+    const approval = card.mockup_approval, ids = approval.members || [];
+    const group = buildGroup({
+      occ: 'approval:' + card.id + (inPinned ? ':pin' : ''), kind: 'approval', ids, actions: false, label: 'Approve mockups',
+      head: () => ({ eyebrow: 'Approve mockups', title: 'Selected set · ' + ids.length + (ids.length === 1 ? ' screen' : ' screens'),
+        chip: approvalStatus(card) }),
+      rowChip: (id) => { const t = approvalLabel(approval, id); return t ? chip(t, 'mut') : null; },
+    });
+    return group.node;
+  }
+
+  // ---- the Mockups overlay: the full current set over the thread ----
+  let overlay = null;
+  function overlayVersions() {
+    const g = data?.gallery; if (!g) return [];
+    const sets = [...g.versions].reverse();
+    if (g.earlier) sets.push({ ...g.earlier, id: 'earlier' });
+    return sets;
+  }
+  const overlaySet = (vid) => vid === 'earlier' ? data.gallery.earlier : data.gallery.versions.find((v) => v.id === vid);
+  function overlayDefault(want = {}) {
+    const g = data.gallery;
+    const version = want.version && overlaySet(want.version) ? want.version : (g.current && overlaySet(g.current) ? g.current : g.versions.at(-1)?.id || 'earlier');
+    const set = overlaySet(version);
+    return { version, member: want.member && set?.members.includes(want.member) ? want.member : set?.members[0] || null };
+  }
+  function openMockups(opts = {}) {
+    if (!data?.gallery) return;
+    if (overlay) { overlay.state = overlayDefault(opts); updateOverlay(); return; }
+    if (!asidePanel.hidden || document.body.classList.contains('aside-open') || !filesSheet.hidden) return;
+    const place = chatPlace(true);
+    const opener = opts.opener || (document.activeElement !== document.body ? document.activeElement : null);
+    const wrap = el('div', 'mo');
+    const scrim = el('div', 'mo-scrim'); scrim.addEventListener('click', closeMockups);
+    const dialog = el('div', 'mo-dialog'); dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true'); dialog.setAttribute('aria-labelledby', 'mo-title');
+    const head = el('div', 'mo-head');
+    const titles = el('div', 'mo-titles');
+    const eyebrow = el('div', 'mg-eyebrow', 'Current mockups'); eyebrow.id = 'mo-eyebrow';
+    const title = el('h2', 'mo-title'); title.id = 'mo-title'; title.tabIndex = -1;
+    titles.append(eyebrow, title);
+    const historyBtn = button('Version history', 'mo-history-toggle', () => { overlay.history = !overlay.history; updateOverlay(); });
+    historyBtn.setAttribute('aria-expanded', 'false');
+    const filesBtn = button('Files', 'mo-files', () => { closeMockups({ focus: false }); if (!wideScreen.matches) setPanel(true); else filesEl.querySelector('a, button')?.focus(); });
+    const close = button('✕ Back to chat', 'mo-close primary', () => closeMockups());
+    head.append(titles, historyBtn, filesBtn, close);
+    const warning = el('p', 'mo-warning'); warning.hidden = true;
+    const historyPanel = el('div', 'mo-history'); historyPanel.hidden = true;
+    const body = el('div', 'mo-body');
+    const hint = el('p', 'mo-hint dim'); hint.hidden = true;
+    dialog.append(head, warning, historyPanel, body, hint);
+    wrap.append(scrim, dialog);
+    document.body.append(wrap);
+    // The chat row nearest the middle of the screen is the one the return marker names.
+    const mid = window.innerHeight / 2;
+    const rowsSeen = place.seen.map(([key]) => chatEl.querySelector('[data-key="' + CSS.escape(key) + '"]')).filter(Boolean);
+    const marked = rowsSeen.find((n) => { const r = n.getBoundingClientRect(); return r.top <= mid && r.bottom >= mid; }) || rowsSeen[0] || null;
+    if (marked) marked.classList.add('return-mark');
+    hint.textContent = 'Closing returns you to the spot marked “You were here”.'; hint.hidden = !marked;
+    const inertBefore = behindSheet().filter(Boolean).map((n) => [n, n.inert]);
+    for (const [n] of inertBefore) n.inert = true;
+    document.body.classList.add('mockups-open');
+    overlay = { wrap, dialog, title, eyebrow, historyBtn, historyPanel, warning, body, hint, state: overlayDefault(opts), history: false, group: null, groupKey: null,
+      place, opener, openerRow: opts.row || null, marked, inertBefore, markedKey: marked?.dataset.key || null };
+    updateOverlay();
+    title.focus({ preventScroll: true });
+  }
+  function closeMockups(how = {}) {
+    if (!overlay) return;
+    const o = overlay; overlay = null;
+    o.wrap.remove();
+    for (const [n, was] of o.inertBefore) n.inert = was;
+    document.body.classList.remove('mockups-open');
+    chatEl.querySelectorAll('.return-mark').forEach((n) => n.classList.remove('return-mark'));
+    restorePlace({ near: false, seen: o.place.seen });
+    if (how.focus === false) return;
+    const opener = o.opener && o.opener.isConnected ? o.opener
+      : (o.openerRow && chatEl.querySelector('[data-key="' + CSS.escape(o.openerRow) + '"] .mg-open-version')) || null;
+    if (opener && opener.getClientRects().length) opener.focus({ preventScroll: true });
+    else if (!focusHead('gallery')) headEl.focus({ preventScroll: true });
+  }
+  function updateOverlay() {
+    const o = overlay; if (!o) return;
+    const g = data?.gallery;
+    if (!g) { closeMockups(); return; }
+    if (!overlaySet(o.state.version)) o.state = overlayDefault();
+    const set = overlaySet(o.state.version);
+    const vid = o.state.version, isCurrent = vid === g.current, i = g.versions.findIndex((v) => v.id === vid);
+    const labelled = LABELLED_SETS.has(setLabel(set));
+    o.eyebrow.textContent = vid === 'earlier' ? 'Earlier mockups' : isCurrent ? 'Current mockups' : 'Earlier version';
+    const count = set.members.length + (set.members.length === 1 ? ' screen' : ' screens');
+    o.title.textContent = vid === 'earlier' ? count : count + ' · ' + (isCurrent ? (labelled ? setLabel(set) : 'latest ' + versionName(set)) : versionName(set));
+    o.warning.hidden = !data.gallery_warning; o.warning.textContent = data.gallery_warning?.text || '';
+    o.historyBtn.setAttribute('aria-expanded', String(o.history));
+    o.historyBtn.textContent = o.history ? 'Hide history' : 'Version history';
+    // A member of the viewed set: its source version and, with known provenance, whether it changed.
+    const rowChip = (id) => {
+      if (vid === 'earlier') return null;
+      const delta = labelled ? null : changedOf(set);
+      if (!delta) {
+        const n = sourceVersion(id, i);
+        return n ? chip('V' + n, 'mut') : null;
+      }
+      const changed = delta.includes(id), n = sourceVersion(id, i) || (changed ? i + 1 : null);
+      return chip((n ? 'V' + n + ' · ' : '') + (changed ? 'changed' : 'unchanged'), changed ? 'ok' : 'mut');
+    };
+    o.rowChip = rowChip;
+    const groupOcc = 'overlay';
+    if (o.state.member) groupPicks.set(groupOcc, o.state.member);
+    const sig = JSON.stringify([vid, set.members, changedOf(set), setLabel(set), g.versions.length]);
+    if (!o.group) {
+      o.group = buildGroup({ occ: groupOcc, kind: 'overlay', ids: set.members, label: 'Current mockups', back: 'mockups', backVersion: () => overlay?.state.version || '',
+        head: () => ({ eyebrow: '', title: '' }), rowChip: (id) => o.rowChip(id), onPick: (id) => { o.state.member = id; } });
+      o.body.replaceChildren(o.group.node);
+    } else if (o.sig !== sig) { o.group.update(set.members); o.group.refresh(); }
+    else o.group.update(set.members);
+    o.sig = sig;
+    o.state.member = o.group.selected();
+    // History: every saved version, "Earlier mockups" and the way back to the latest.
+    o.historyPanel.hidden = !o.history;
+    if (o.history) {
+      const hsig = JSON.stringify([g.versions, g.earlier, g.current, vid]);
+      if (o.historyPanel.dataset.sig !== hsig) {
+        o.historyPanel.dataset.sig = hsig;
+        const focusedVersion = o.historyPanel.contains(document.activeElement) ? document.activeElement.dataset.version : null;
+        const focusedReturn = o.historyPanel.contains(document.activeElement) && document.activeElement.matches('.mo-return');
+        o.historyPanel.textContent = '';
+        for (const v of overlayVersions()) {
+          const name = v.id === 'earlier' ? 'Earlier mockups' : versionName(v);
+          const row = el('div', 'mo-history-row');
+          const item = button('', 'mo-history-item', () => { o.state = { version: v.id, member: v.members[0] || null }; groupPicks.set('overlay', o.state.member); updateOverlay(); });
+          item.dataset.version = v.id;
+          const heading = el('span', 'mo-history-heading'); heading.append(el('strong', '', name));
+          if (v.id === g.current) heading.append(el('span', 'mo-tag', 'Latest'));
+          item.append(heading);
+          if (v.created_at) item.append(el('small', '', historyDate(v.created_at, v.id === g.current)));
+          row.append(item);
+          if (v.id === vid) row.append(el('span', 'mo-tag', 'Viewing'));
+          else if (v.id === g.current) {
+            const latest = button('Return to current', 'btn small mo-return', () => { o.state = overlayDefault(); groupPicks.set('overlay', o.state.member); updateOverlay(); });
+            latest.dataset.version = g.current; row.append(latest);
+          }
+          o.historyPanel.append(row);
+        }
+        const restore = focusedReturn && o.historyPanel.querySelector('.mo-return');
+        if (restore) restore.focus(); else if (focusedVersion) o.historyPanel.querySelector('.mo-history-item[data-version="' + CSS.escape(focusedVersion) + '"]')?.focus();
+      }
+    }
+  }
+
+  function renderCard(card, { inPinned = false, owner = '' } = {}) {
     const box = el('div', 'card card-' + card.kind);
     box.id = 'card-' + card.id; box.dataset.card = card.id; box.dataset.kind = card.kind;
     const off = card.answered || card.retracted_at || thread().archived || frozen();
@@ -3128,6 +3607,26 @@
           box.appendChild(doc);
         }
         let n = 0;
+        if (card.mockup_approval) {
+          box.classList.add('has-mockup-approval');
+          const group = renderApprovalGroup(card, inPinned);
+          const ctl = el('div', 'mg-controls');
+          const approve = (card.options || []).find((o) => o.id === card.leaning) || (card.options || []).find((o) => /^approve/i.test(o.label));
+          for (const o of card.options || []) {
+            const picked = card.answered && card.answered_action !== 'answered' && card.answered_value != null && o.label === card.answered_value;
+            const b = button('', 'opt mg-opt' + (o === approve ? ' primary' : '') + (picked ? ' picked' : ''), () => press(live(card), 'picked', o.label), off || approvalClosed(card));
+            b.dataset.option = o.id;
+            if (picked) { b.appendChild(icon(ICON.check, 12)); b.appendChild(document.createTextNode(' ')); }
+            b.appendChild(document.createTextNode(o.label));
+            if (o.consequence) b.title = o.consequence;
+            ctl.appendChild(b);
+          }
+          group.append(ctl);
+          box.appendChild(group);
+          if (card.why) box.appendChild(el('div', 'fits', 'Why the lean: ' + card.why));
+          if (!off && !approvalClosed(card)) box.appendChild(ownWords(card));
+          break;
+        }
         for (const o of card.options || []) {
           const lean = o.id === card.leaning;
           const picked = card.answered && card.answered_action !== 'answered' && card.answered_value != null && o.label === card.answered_value;
@@ -3479,7 +3978,7 @@
             box.style.setProperty('--mockup-w', card.width + 'px');
           }
           const m = box.querySelector('.mockup-box');
-          if (m) bar.appendChild(spotButton(m, card, card.plan, card, card.width, card.height, card.title));
+          if (m) bar.appendChild(spotButton(m, card, card.plan, card, card.width, card.height, card.title, owner));
         }
         break;
       }
@@ -4123,6 +4622,7 @@
     let changed = false;
     if (!skipChat) {
       updateGallery();
+      updateOverlay();
       const leadNow = leadSession();
       // Preserve chat text selections until they clear. A double click can select a card's
       // text while submitting it, and that card still needs to show the saved answer.
@@ -4306,6 +4806,12 @@
         if (compactView) resetCompactNotices();
         compactView = compactLatest = null;
         compactBehind = false;
+        // Exact imported messages that replies point at come beside the items by time, each under its own row key.
+        if (out.mockup_history_rows?.length && Array.isArray(out.items)) {
+          const have = new Set(out.items.map((i) => i.id).filter(Boolean));
+          const extra = out.mockup_history_rows.filter((r) => !have.has(r.item.id)).map((r) => ({ ...r.item, _rowKey: r.key }));
+          if (extra.length) out.items = [...out.items, ...extra].sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
+        }
         data = out;
         updateOlderButton();
       }
