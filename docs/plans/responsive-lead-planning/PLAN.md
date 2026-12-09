@@ -1,6 +1,6 @@
 ---
 slug: responsive-lead-planning
-status: ready-for-review
+status: approved
 created: 2026-12-08
 ---
 
@@ -28,6 +28,17 @@ created: 2026-12-08
 | D8 | Keep the existing sub-lead role for plan drafts and retain the researcher for independent investigations. | The agreed assignment includes drafting and revising plan material. Reuse private reporting while giving the planning sub-lead its own bounded purpose. | review-round-1 |
 
 ## Spec
+
+```mermaid
+flowchart TD
+    Assign[Lead hands off a planning task] --> Draft[Sub-lead drafts from the saved plan]
+    Assign --> Chat[Lead stays available for questions and corrections]
+    Chat -->|On a correction| Record[Lead records the change of direction]
+    Draft --> Check{Does the draft still fit the agreed direction?}
+    Record -->|Latest decisions| Check
+    Check -->|Direction changed| Revise[Lead sets the draft aside and requests an update if needed]
+    Check -->|It still fits| Adopt[Lead checks the reasoning and updates the plan]
+```
 
 ### S1. Assign long planning work in the background
 
