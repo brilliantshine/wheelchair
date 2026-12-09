@@ -91,28 +91,36 @@ function internalEntry(entry) {
 
 // A saved planning report stays private however a later tool reads it: a field extraction carries
 // neither the lookup command nor its marker, so chat also compares tool details with the saved text.
-// Both sides drop JSON escapes, line numbers and whitespace differences first.
-const REPORT_BLOCK = 200;
-// A report shorter than this must be a whole input or result, so a phrase hides nothing else.
-const REPORT_PHRASE = 24;
+// Both sides are normalized the same way: JSON escapes, Read and `grep -n` prefixes (with or without
+// a file name) and whitespace differences are dropped, and lines are joined with one space.
+// A tool section is recognized when it shares any REPORT_RUN contiguous characters with the report,
+// wherever they sit and whatever same-line text wraps them. The report's windows are a Set, so a
+// check is linear in the section; a report is indexed once, up to REPORT_WINDOWS windows.
+const REPORT_RUN = 24;
+const REPORT_WINDOWS = 100000;
+const REPORT_TOKEN = 12;
 const reportPrints = new Map();
 const checkedTools = new WeakMap();
 
-function comparable(text) {
-  return text.replace(/\\+[nrt]/g, '\n').replace(/\\+"/g, '"').replace(/^[ \t]*\d+(?:\t|→)/gm, '').replace(/\s+/g, ' ').trim();
+function comparableLines(text) {
+  return text.replace(/\\+[nrt]/g, '\n').replace(/\\+"/g, '"').split('\n')
+    .map((line) => line.replace(/^[ \t]*(?:[^\s:]+:)?\d+(?:\t|→|:)/, '').replace(/\s+/g, ' ').trim()).filter(Boolean);
 }
 
-// The report in consecutive blocks, so a long report is recognized from its clipped start or from
-// a range read out of its middle or end.
+// A report line shorter than a window is recognized alone only as one marked token, e.g. DRAFT-TAG.
+function distinctiveToken(line) {
+  return line.length >= REPORT_TOKEN && line.length < REPORT_RUN && !/\s/.test(line) && /[-_\d]/.test(line);
+}
+
 function reportPrint(report) {
   let print = reportPrints.get(report);
   if (print) return print;
-  const text = comparable(report);
-  const blocks = [];
-  for (let at = 0; at + REPORT_BLOCK <= text.length; at += REPORT_BLOCK) blocks.push(text.slice(at, at + REPORT_BLOCK));
-  blocks.push(text.length > REPORT_BLOCK ? text.slice(-REPORT_BLOCK) : text);
-  print = { text, blocks };
-  if (reportPrints.size >= 64) reportPrints.delete(reportPrints.keys().next().value);
+  const lines = comparableLines(report);
+  const text = lines.join(' ');
+  const windows = new Set();
+  for (let at = 0; at + REPORT_RUN <= text.length && windows.size < REPORT_WINDOWS; at++) windows.add(text.slice(at, at + REPORT_RUN));
+  print = { text, windows, tokens: new Set(lines.filter(distinctiveToken)) };
+  if (reportPrints.size >= 16) reportPrints.delete(reportPrints.keys().next().value);
   reportPrints.set(report, print);
   return print;
 }
@@ -124,16 +132,15 @@ function savedReports(...threads) {
 
 // `detail` is what chat would publish: the clipped input and result of one call.
 function repeatsReport(detail, report) {
-  const { text, blocks } = reportPrint(report);
+  const { text, windows, tokens } = reportPrint(report);
   const sections = detail.split(/(?:^|\n\n)(?:Input|Result):\n/).filter(Boolean);
   return sections.some((section) => {
-    const cut = /\n\[cut: \d+ more characters\]$/.test(section);
-    const shown = comparable(section.replace(/\n\[cut: \d+ more characters\]$/, ''));
-    if (text.length < REPORT_PHRASE) return shown === text;
-    if (blocks.some((block) => shown.includes(block))) return true;
-    // Other output came first and the clip left only the report's opening.
-    const opening = cut ? shown.lastIndexOf(text.slice(0, REPORT_PHRASE)) : -1;
-    return opening >= 0 && text.startsWith(shown.slice(opening));
+    const lines = comparableLines(section.replace(/\n\[cut: \d+ more characters\]$/, ''));
+    const shown = lines.join(' ');
+    // A report shorter than a window must be a whole input or result, so a phrase hides nothing else.
+    if (text.length < REPORT_RUN) return shown === text || lines.some((line) => tokens.has(line));
+    for (let at = 0; at + REPORT_RUN <= shown.length; at++) if (windows.has(shown.slice(at, at + REPORT_RUN))) return true;
+    return lines.some((line) => tokens.has(line));
   });
 }
 

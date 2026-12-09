@@ -288,6 +288,8 @@ test('S4 answers during a held draft, adopts the corrected proposal, and resumes
   const extracted = execFileSync(process.execPath, ['-e',
     'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).report + "\\n")', savedLookup], { encoding: 'utf8' });
   assert.equal(extracted, lookup.report + '\n');
+  const reportLines = lookup.report.split('\n');
+  const differing = 'Reminder cards differ from the printed handout only in margin width.';
   const timestamp = new Date().toISOString();
   const call = (callId, command) => ({ type: 'assistant', timestamp, message: { role: 'assistant', content: [{ type: 'tool_use', id: callId, name: 'Bash', input: { command } }] } });
   const answer = (callId, content) => ({ type: 'user', timestamp, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: callId, content }] } });
@@ -301,18 +303,24 @@ test('S4 answers during a held draft, adopts the corrected proposal, and resumes
     answer('saved-lookup', await fs.readFile(savedLookup, 'utf8')),
     call('extracted', 'jq -r .report saved-lookup.json'),
     answer('extracted', extracted),
-    call('source', 'cat paper-reminders.txt'),
-    answer('source', sourceFact + '\n'),
+    // Standalone lines and excerpts of the saved draft, as a replacement lead might read them.
+    call('line', 'sed -n 2p saved-report.txt'), answer('line', reportLines[1] + '\n'),
+    call('grep', 'grep -n Evidence saved-report.txt'), answer('grep', `2:${reportLines[1]}\n`),
+    call('excerpt', 'cut -c13-72 saved-report.txt'), answer('excerpt', reportLines[1].slice(12, 72) + '\n'),
+    call('wrapped', 'grep -n Evidence saved-report.txt | cut -c1-80'), answer('wrapped', `saved-report.txt:2:>> ${reportLines[1].slice(30, 56)} <<\n`),
+    call('source', 'diff paper-reminders.txt saved-report.txt'), answer('source', `1d0\n< ${differing}\n`),
   ].map(row => JSON.stringify(row)).join('\n') + '\n');
   context.instance.sessions[lead].source_transcript = transcript;
   await end();
   await until(async () => JSON.stringify(ok(await browser('/chat'), 200)).includes('ORDINARY-TOOL-OUTPUT'), 'the restart turn\'s tool steps did not reach chat');
   await assertPrivate();
   for (const query of ['', '?compact=1']) {
-    // The source line the report quotes is still an ordinary public step.
+    // Standalone lines and excerpts of the draft stay out of both views; a differing comparison stays.
     const body = ok(await browser(`/chat${query}`), 200);
     const tools = (body.items || body.page.rows.map(row => row.item).filter(Boolean)).filter(item => item.type === 'tool');
-    assert.deepEqual(tools.map(item => item.detail.includes('ORDINARY-TOOL-OUTPUT') || item.detail.includes(sourceFact)), [true, true], query);
+    assert.deepEqual(tools.map(item => item.detail.includes('ORDINARY-TOOL-OUTPUT') || item.detail.includes(differing)), [true, true], query);
+    assert.ok(!JSON.stringify(body).includes(reportLines[1].slice(12, 72)), query);
+    assert.ok(!JSON.stringify(body).includes(reportLines[1].slice(30, 56)), query);
   }
   await see(inherited);
   assert.ok(!submitted.some(item => item.name === lead && item.text?.includes(recovered)

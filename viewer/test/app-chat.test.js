@@ -2444,8 +2444,9 @@ test('keeps a saved planning report out of tool steps that repeat its text', () 
     + `and record on the round sheet which volunteer for group ${n} confirmed that the card arrived before the week began.`;
   const long = Array.from({ length: 40 }, (_, n) => paragraph(n)).join('\n');
   const short = 'Deliver paper reminders first.\nPrint the schedule in large type.';
-  const reports = savedReports({ sessions: [{ planning: { result: { report: short } } }, { planning: { result: { report: long } } }, {}] });
-  assert.deepEqual(reports, [short, long]);
+  const tagged = 'Overview of the plan.\nDRAFT-PLATYPUS-TAG\nClosing remarks follow.';
+  const reports = savedReports({ sessions: [{ planning: { result: { report: short } } }, { planning: { result: { report: long } } }, { planning: { result: { report: tagged } } }, {}] });
+  assert.deepEqual(reports, [short, long, tagged]);
   const outputs = {
     raw: short + '\n',
     quoted: JSON.stringify(short),
@@ -2455,11 +2456,23 @@ test('keeps a saved planning report out of tool steps that repeat its text', () 
     tail: long.slice(-700),
     numbered: long.split('\n').map((line, n) => `${n + 1}\t${line}`).join('\n'),
     edge: 'x'.repeat(1900) + '\n' + long,
+    line: long.split('\n')[17] + '\n',
+    numberedLine: `18\t${long.split('\n')[17]}`,
+    grep: `saved.txt:18:${long.split('\n')[17]}\nsaved.txt:19:${long.split('\n')[18]}`,
+    grepLine: `18:${long.split('\n')[17]}`,
+    midLine: long.split('\n')[30].slice(25, 135),
+    midBehindOutput: `ok\n${long.split('\n')[31].slice(10, 90)}\nmore`,
+    shortExcerpt: long.slice(1234, 1300),
+    tag: 'DRAFT-PLATYPUS-TAG\n',
+    tagGrep: '2:DRAFT-PLATYPUS-TAG',
+    tagFileGrep: 'saved-report.txt:2:DRAFT-PLATYPUS-TAG',
+    wrapped: `saved.txt:31:>> ${long.split('\n')[30].slice(40, 40 + 26)} <<`,
+    wrappedMid: `[${long.split('\n')[5].slice(12, 12 + 25)}]`,
   };
   for (const [cli, p] of Object.entries(providers)) {
     for (const [name, output] of Object.entries(outputs)) {
       const rows = [...p.start, p.call('c1', 'jq -r .report saved.json'), p.result('c1', output),
-        p.call('c2', 'head -n 1 notes.txt'), p.result('c2', 'Print the schedule in large type.')];
+        p.call('c2', 'head -n 1 notes.txt'), p.result('c2', 'Notes: volunteers prefer mornings.')];
       const items = transcriptItems(cli, lines(rows), {});
       assert.equal(items.filter((item) => item.type === 'tool').length, 2, `${cli} ${name}`);
       const shown = withoutReportSteps(items, reports);
@@ -2467,6 +2480,12 @@ test('keeps a saved planning report out of tool steps that repeat its text', () 
       assert.equal(shown.filter((item) => item.type === 'human').length, 1, `${cli} ${name}`);
     }
   }
+  // Different text, and a short common phrase, stay visible; a clipped excerpt hides only at 40 characters.
+  const unmatched = { type: 'tool', text: 'Bash', detail: 'Input:\ngrep -n DRAFT saved.txt\n\nResult:\n2:DRAFT-OTHER-TAG and Section 3: deliver' };
+  assert.deepEqual(withoutReportSteps([unmatched], [tagged, long]), [unmatched]);
+  const other = { type: 'tool', text: 'Bash', detail: 'Input:\ndiff a.txt b.txt\n\nResult:\n3c3\n< Section 3: a different line about volunteer rounds that is not in the report\n> ok' };
+  const common = { type: 'tool', text: 'Bash', detail: 'Input:\ngrep -n Section saved.txt\n\nResult:\n3:Section 3' };
+  assert.deepEqual(withoutReportSteps([other, common], [long]), [other, common]);
   // A person's own message may quote the report, and a one-word report hides no step that contains it.
   const human = { type: 'human', text: short, detail: short };
   const step = { type: 'tool', text: 'Bash', detail: 'Input:\ngit status\n\nResult:\nDone. Nothing to commit.' };
