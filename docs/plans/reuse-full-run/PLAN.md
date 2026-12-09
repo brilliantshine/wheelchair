@@ -176,10 +176,21 @@ Update the shared role guidance and the root test instructions where they descri
 |---|-----------|--------------------|------|------------|------------|--------|
 
 | T1 | Implement and test the committed-tree reuse query and focused reader map (tricky) | Picker, map, and picker tests under test-support/ | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker | Picker and runner tests | in_progress |
-| T2 | Apply shared coverage, completion, publication, and restart rules (tricky) | Root AGENTS.md, scoped role files, router and completion template, viewer protocol test | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker-3 | Protocol tests and all three Check Once Built scenarios | in_progress |
+| T2 | Apply shared coverage, completion, publication, and restart rules (tricky) | Root AGENTS.md, scoped role files, router and completion template, viewer protocol test | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker-3 | Protocol tests and all three Check Once Built scenarios | done |
 | T3 | Update verification guide, index, and affected Source references (tricky) | docs/guide/ | Standard | | Remap against the comparison commit and confirm citations | pending |
 
 ## Log
 
 - Ready check: hub and machine service reachable, both running from the installed checkout. Codex preflight passed and Claude is signed in. The app rechecks on Start building.
 - T2 attempt 1 returned 69 passing protocol checks. Acceptance found a grouped-command case that could carry stale focused evidence across the final tip. Sent for correction before merge.
+- 2026-12-08 — Choice: T2, `repo-law.md`: the shared section says it is a wheelchair rule that applies even with no law file.
+- 2026-12-08 — Choice: T2, `repo-law.md`: "plan-file commits stay covered" survives only for projects without a reuse query; the summary-completeness and evidence-source rules apply only to reuse.
+- 2026-12-08 — Choice: T2, `repo-law.md`, `verifier.md`: a focused command the verifier cannot run gives `BLOCKED`.
+- 2026-12-08 — Choice: T2, `lead.md` Final-tip gate: "verify" added checks means a fresh verifier, not the lead running them.
+- 2026-12-08 — Choice: T2, `lead.md` Final-tip gate: two attempts, then ask: push as is or leave unpublished.
+- 2026-12-08 — Choice: T2, `lead.md` restart: first-publication recovery is limited to `full` threads (Quick and Skip keep their rules) and applies there with or without the picker heading.
+- 2026-12-08 — Choice: T2, `lead.md` restart: a single-repo remote holding commits the local branch lacks is asked about.
+- 2026-12-08 — Choice: T2, `lead.md` partial-set recovery: its question now names unpublished members and closed PRs.
+- 2026-12-08 — Choice: T2, `lead.md` partial-set recovery: the pointer to step 8 is limited to `full` restarts, matching step 8's own scope.
+- 2026-12-08 — Choice: T2, `lead.md` push-rejection bullet: dropped its "step 8" pointer to partial-set recovery.
+- 2026-12-08 — T2 accepted (band: self): 70 protocol checks passed on the corrected branch. Confirmed all three required scenarios in the report and replayed the rules against isolated Git publication states.
