@@ -605,6 +605,13 @@ async function injectDesign(page, made, { replies = [], after = 'card:fill-1:1',
     await fulfillChatJson(route, response, json);
   });
 }
+// Reading-position helpers for the approved-mockup geometry checks: scroll a node to a fixed offset under the sticky header,
+// and measure boxes in CSS pixels against the composer that covers the foot of the viewport.
+const showFromTop = (node, y) => node.evaluate((n, top) => window.scrollBy(0, n.getBoundingClientRect().top - top), y);
+const boxOf = (node) => node.evaluate((n) => { const r = n.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height }; });
+const composerTop = (page) => page.evaluate(() => document.querySelector('#composer').getBoundingClientRect().top);
+// Approved stage heights (outer, CSS px) from the reference mockups, with a few pixels of rounding room.
+const near = (actual, want, slack = 4) => { expect(Math.abs(actual - want), `${actual} should be within ${slack}px of ${want}`).toBeLessThanOrEqual(slack); };
 const designGroup = (page, key) => page.locator(`[data-key="mockup:${key}"]`);
 
 async function phoneOnlyReply(made) {
@@ -637,6 +644,11 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
       await g.getByRole('button', { name: 'reply to your message' }).click();
       await expect(page.locator('#chat .bubble.human')).toBeFocused();
       await g.scrollIntoViewIfNeeded(); await expect(page.frameLocator('[data-key="mockup:r2"] iframe').locator('#screen')).toBeVisible();
+      // Approved reading position: the stage is short (reference 199 phone / 298 desktop) and both actions end above the composer.
+      await showFromTop(g.locator('.mg-byline'), label === 'phone' ? 200 : 226);
+      const stage = await boxOf(g.locator('.mg-stage')), actions = await boxOf(g.locator('.mg-actions'));
+      near(stage.height, label === 'phone' ? 199 : 298);
+      expect(actions.bottom).toBeLessThanOrEqual(await composerTop(page)); expect(actions.top).toBeGreaterThan(stage.bottom);
       await shot(page, `reply-${label}`);
     });
 
@@ -661,6 +673,12 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
       await expect(page.locator('.return-mark')).toHaveCount(1);
       await expect(o.getByRole('button', { name: 'Files' })).toBeVisible();
       await expect(o.getByRole('button', { name: 'Version history' })).toBeVisible();
+      // Approved overlay: a phone sheet starts at 112px; the stage is 248 / 398 tall; the return hint follows the actions in the list column.
+      const dialog = await boxOf(o), stage = await boxOf(o.locator('.mg-stage')), list = await boxOf(o.locator('.mg-list')), actions = await boxOf(o.locator('.mg-actions')), hint = await boxOf(o.locator('.mo-hint'));
+      if (label === 'phone') near(dialog.top, 112, 1);
+      near(stage.height, label === 'phone' ? 248 : 398);
+      expect(hint.top - actions.bottom).toBeLessThanOrEqual(16); expect(hint.top).toBeGreaterThanOrEqual(actions.bottom);
+      if (label === 'desktop') { expect(hint.left).toBeGreaterThanOrEqual(list.left - 1); expect(hint.right).toBeLessThanOrEqual(list.right + 1); }
       await shot(page, `view-${label}`);
       await rows.nth(1).click();
       await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText('Today · desktop');
@@ -859,6 +877,15 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
       expect(await g.locator('.mg-list').evaluate((l) => l.scrollTop)).toBeGreaterThan(0); // the list scrolled, not the page
       expect(await page.evaluate(() => window.scrollY)).toBe(before);
       await expect(g.locator('.mg-live')).toHaveText('Invoice detail and receipt, 11 of 12');
+      // The selected row carries its own Changed badge (and no other row has one); on a phone the stage is the approved 120 tall,
+      // so the reply header, selected row and actions fit between the header and the composer.
+      await expect(items.nth(10).locator('.mg-sel-chip')).toHaveText('Changed'); await expect(g.locator('.mg-sel-chip')).toHaveCount(1);
+      await expect(g.locator('.mg-note-line')).toHaveCount(0);
+      await showFromTop(g.locator('.mg-byline'), label === 'phone' ? 190 : 226);
+      const stage = await boxOf(g.locator('.mg-stage')), top = await boxOf(g.locator('.mg-top')), sel = await boxOf(items.nth(10)), list = await boxOf(g.locator('.mg-list')), cTop = await composerTop(page);
+      if (label === 'phone') near(stage.height, 120); else expect(stage.height).toBeLessThanOrEqual(398);
+      expect(sel.top).toBeGreaterThanOrEqual(list.top); expect(sel.bottom).toBeLessThanOrEqual(list.bottom + 1);
+      if (label === 'phone') { expect(top.top).toBeGreaterThan(0); expect(sel.bottom).toBeLessThanOrEqual(cTop); expect(await boxOf(g.locator('.mg-actions'))).toMatchObject({ bottom: expect.any(Number) }); expect((await boxOf(g.locator('.mg-actions'))).bottom).toBeLessThanOrEqual(cTop); }
       await shot(page, `labels-${label}`);
       // An ordinary poll and an older page both leave the pick and the mounted preview alone.
       const frame = await g.locator('iframe').elementHandle();
@@ -930,7 +957,9 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
     test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
     // The scaled preview maps a click to the screen's own CSS pixels, the same way the older cards do.
     const own = (box, px, py, w = 390, h = 260) => ({ x: Math.round((px - box.x) / (box.width / w)), y: Math.round((py - box.y) / (box.height / h)) });
-    const near = (text, re, expected) => { const m = re.exec(text); expect(m, text).toBeTruthy(); [...m].slice(1, 1 + expected.length).forEach((v, i) => expect(Math.abs(Number(v) - expected[i])).toBeLessThanOrEqual(1)); };
+    // The phone preview is now drawn at about 0.68 scale (the approved short stage), so one screen pixel is 1.5 screen-CSS pixels and
+    // Firefox's rounding of the box edge can add one more: allow 3 CSS pixels (about 2 screen pixels), still far under a misplaced point.
+    const near = (text, re, expected) => { const m = re.exec(text); expect(m, text).toBeTruthy(); [...m].slice(1, 1 + expected.length).forEach((v, i) => expect(Math.abs(Number(v) - expected[i])).toBeLessThanOrEqual(3)); };
     test('a point and a rectangle name the exact file and size; the same screen in the overlay keeps its own draft', async ({ page }) => {
       const made = await seed(); const { a2, b2, reply } = await twoScreenReply(made, 4);
       await injectDesign(page, made, { replies: [reply], dropLegacy: true, after: 'card:fill-1:1' });
@@ -1021,7 +1050,7 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
     test.use({ viewport: { width, height } });
     test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
     async function approvalWorld(page, made, extra = {}, readOnly = false) {
-      const [a1, b1, a2, b2] = await designCards(made, [['Today · phone', 390, 300], ['Today · desktop', 390, 300], ['Settings · phone', 390, 300], ['Settings · desktop', 390, 300]]);
+      const [a1, b1, a2, b2] = await designCards(made, [['Today · phone', 390, 844], ['Today · desktop', 390, 844], ['Settings · phone', 390, 844], ['Settings · desktop', 390, 844]]);
       await setDesign(made, [{ members: [a1, b1] }, { members: [a2, b2] }], 2);
       await ctx.patch(made.id, (t) => { t.cards.push({ id: 'q-approve', kind: 'question', question: "This is the set I'll build. Approve it, or tell me what to swap.", progress: 'Agree the mockups',
         options: [{ id: 'swap', label: 'Swap a screen', consequence: 'Tell me which screen to swap.' }, { id: 'approve', label: 'Approve these mockups', consequence: 'I build exactly this set.' }], leaning: 'approve', at: new Date(Date.now() + 1000).toISOString(), answered: false, ...extra }); });
@@ -1053,7 +1082,12 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
       await expect(items.nth(3)).toHaveAttribute('aria-current', 'true');
       await expect(page.frameLocator('#card-q-approve iframe').locator('#screen')).toHaveText('Today · desktop');
       expect(presses).toEqual([]); // choosing a screen to look at is not an answer
-      await card.evaluate((n) => n.scrollIntoView({ block: 'start' })); await shot(page, `approval-${label}`);
+      // Approved question reading position: Swap and Approve are fully above the composer; stage is 129 phone / 229 desktop.
+      await showFromTop(card, label === 'phone' ? 121 : 162);
+      const stage = await boxOf(g.locator('.mg-stage')), cTop = await composerTop(page);
+      near(stage.height, label === 'phone' ? 129 : 229);
+      for (const name of ['Swap a screen', 'Approve these mockups']) { const b = await boxOf(g.getByRole('button', { name })); expect(b.top).toBeGreaterThan(0); expect(b.bottom).toBeLessThanOrEqual(cTop); }
+      await shot(page, `approval-${label}`);
       await g.getByRole('button', { name: 'Approve these mockups' }).click();
       await expect.poll(() => presses.length).toBe(1);
       expect(presses[0]).toEqual({ action: 'picked', value: 'Approve these mockups' });

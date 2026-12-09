@@ -969,9 +969,10 @@ textarea.has-cred-warn::placeholder { color: var(--ink-2); opacity: 1; }
 .mg-chip.mut { border-color: var(--line-2); background: var(--panel); color: var(--dim); }
 .mg-top-chip { flex: none; }
 .mg-main { display: grid; gap: 10px; padding: 0 14px 12px; grid-template-columns: minmax(0, 1fr); min-width: 0; }
-.mg-stage { grid-column: 1 / -1; display: flex; justify-content: center; align-items: flex-start; min-width: 0; padding: 10px; background: #e9edf0; border: 1px solid var(--line-2); border-radius: 6px; overflow: hidden; --stage-h: 340px; }
+.mg-stage { grid-column: 1 / -1; display: flex; justify-content: center; align-items: flex-start; min-width: 0; padding: 10px; background: #e9edf0; border: 1px solid var(--line-2); border-radius: 6px; overflow: hidden; --stage-h: 276px; --crop-w: 190px; max-height: calc(var(--stage-h) + 22px); }
+.mgroup-approval .mg-stage { --stage-h: 207px; --crop-w: 120px; }
 .mg-stage > .card { display: block; flex: 1 1 100%; padding: 0; border: 0; background: none; width: 100%; max-width: 100%; min-width: 0; overflow: visible; }
-.mg-stage .mockup-box { max-width: min(var(--mw, 100%), calc(var(--stage-h) * var(--ar, 1))) !important; margin: 0 auto; }
+.mg-stage .mockup-box { max-width: min(var(--mw, 100%), max(calc(var(--stage-h) * var(--ar, 1)), var(--crop-w))) !important; margin: 0 auto; }
 .mg-stage .mockup-box { flex: none; }
 .mg-spot { grid-column: 1 / -1; min-width: 0; }
 .mg-spot:empty { display: none; }
@@ -1004,13 +1005,16 @@ textarea.has-cred-warn::placeholder { color: var(--ink-2); opacity: 1; }
   .mgroup.multi .mg-main { grid-template-columns: minmax(0, 1fr) minmax(240px, 380px); align-items: stretch; }
   .mgroup.multi .mg-stage { grid-column: 1; }
   .mgroup.multi .mg-list { grid-column: 2; max-height: none; height: 100%; min-height: 0; }
-  .mgroup.multi .mg-stage { --stage-h: 380px; }
+  .mgroup-reply.multi .mg-stage { --stage-h: 375px; --crop-w: 160px; }
   .mgroup.multi .mg-note, .mgroup.multi .mg-actions { grid-column: 1 / -1; }
   .mgroup.multi .mg-main > .mg-list { max-height: 400px; }
 }
 @media (max-width: 599px) {
   .mockup-reply { width: 100%; }
-  .mg-stage { --stage-h: 300px; }
+  .mg-stage { --stage-h: 176px; --crop-w: 131px; }
+  .mgroup-approval .mg-stage { --stage-h: 107px; --crop-w: 91px; }
+  .mgroup-reply.multi .mg-stage { --stage-h: 98px; --crop-w: 91px; }
+  .mgroup-reply.multi .mg-list { max-height: 200px; }
   .mg-top, .mg-main { padding-left: 12px; padding-right: 12px; }
   .mg-main { padding-top: 0; }
   .mg-controls { padding-left: 12px; padding-right: 12px; }
@@ -1034,13 +1038,13 @@ body.mockups-open { overflow: clip; }
 .mo-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px; }
 .mo-body > .mgroup { border: 0; background: none; border-radius: 0; overflow: visible; }
 .mo-body .mg-top, .mo-body .mg-note { display: none; }
-.mo-body .mgroup .mg-main { padding: 0; grid-template-columns: minmax(0, 1fr) minmax(240px, 360px); grid-template-areas: 'stage list' 'stage actions' 'stage spot'; grid-template-rows: auto auto 1fr; align-items: start; }
-.mo-body .mgroup .mg-stage { grid-area: stage; --stage-h: min(560px, calc(100vh - 300px)); }
+.mo-body .mgroup .mg-main { padding: 0; grid-template-columns: minmax(0, 1fr) minmax(240px, 360px); grid-template-areas: 'stage list' 'stage actions' 'stage hint' 'stage spot'; grid-template-rows: auto auto auto 1fr; align-items: start; }
+.mo-body .mgroup .mg-stage { grid-area: stage; --stage-h: min(376px, calc(100vh - 330px)); --crop-w: 181px; }
 .mo-body .mgroup .mg-list { grid-area: list; max-height: min(420px, calc(100vh - 380px)); height: auto; }
 .mo-body .mgroup .mg-actions { grid-area: actions; }
 .mo-body .mgroup .mg-spot { grid-area: spot; }
-.mo-body .mgroup:not(.multi) .mg-main { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'stage' 'actions' 'spot'; grid-template-rows: auto; }
-.mo-hint { margin: 0; padding: 0 18px 14px; font-size: 12px; }
+.mo-body .mgroup:not(.multi) .mg-main { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'stage' 'actions' 'hint' 'spot'; grid-template-rows: auto; }
+.mo-hint { grid-area: hint; margin: 0; padding: 0; font-size: 12px; }
 .mo-history { flex: none; max-height: 40%; overflow-y: auto; padding: 4px 16px 8px; border-bottom: 1px solid var(--line); }
 .mo-history-row { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); }
 .mo-history-row:first-child { border-top: 0; }
@@ -1051,21 +1055,19 @@ body.mockups-open { overflow: clip; }
 .mo button:focus-visible, .mo a:focus-visible { outline: 2px solid var(--accent-vis); outline-offset: 2px; }
 @media (max-width: 899px) { .mo-dialog { inset: 40px 24px 24px 24px; } }
 @media (max-width: 599px) {
-  .mo-dialog { inset: 56px 0 0 0; border-radius: 14px 14px 0 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
-    grid-template-areas: 'titles close' 'warning warning' 'history history' 'body body' 'hint hint' 'toggle files'; }
+  .mo-dialog { inset: 112px 0 0 0; border-radius: 14px 14px 0 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+    grid-template-areas: 'titles close' 'warning warning' 'history history' 'body body' 'toggle files'; }
   .mo-head { display: contents; }
   .mo-titles { grid-area: titles; padding: 12px 0 10px 12px; }
   .mo-close { grid-area: close; align-self: center; margin: 0 12px 0 8px; }
   .mo-warning { grid-area: warning; }
   .mo-history { grid-area: history; }
   .mo-body { grid-area: body; padding: 12px; border-top: 1px solid var(--line); }
-  .mo-hint { grid-area: hint; }
   .mo-history-toggle { grid-area: toggle; margin: 0 0 12px 12px; justify-self: start; }
   .mo-files { grid-area: files; margin: 0 12px 12px 0; justify-self: end; }
-  .mo-body .mgroup .mg-main, .mo-body .mgroup:not(.multi) .mg-main { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'stage' 'list' 'actions' 'spot'; grid-template-rows: auto; }
-  .mo-body .mgroup .mg-stage { --stage-h: min(300px, calc(100vh - 460px)); }
+  .mo-body .mgroup .mg-main, .mo-body .mgroup:not(.multi) .mg-main { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'stage' 'list' 'actions' 'hint' 'spot'; grid-template-rows: auto; }
+  .mo-body .mgroup .mg-stage { --stage-h: min(226px, calc(100vh - 460px)); --crop-w: 130px; }
   .mo-body .mgroup .mg-list { max-height: 200px; }
-  .mo-hint { padding: 0 12px 12px; }
 }
 
 
