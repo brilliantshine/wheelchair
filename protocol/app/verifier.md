@@ -54,11 +54,19 @@ Spec validation command as written, plus individual test files the picker prints
 picker command the project's `AGENTS.md` names with the picker base, against the commit you
 check (in wheelchair: `--base <picker base> --head <the commit you check>`), and any failing test
 file(s) or suite command the starter's brief explicitly names from a prior failed check. Never run
-the full-run command or a whole suite not named by a Spec validation command or retry brief: a Spec
-command always runs as written, even when it is a whole suite. A whole suite selected only by the
-picker is skipped, because the starter runs the full run on the same commit after verifiers pass;
+the full-run command or a whole suite not named by a Spec validation command, a retry brief or the
+brief's `Focused commands`: a Spec command always runs as written, even when it is a whole suite.
+A whole suite selected only by the
+picker is skipped, because the starter runs the full run on the same commit after verifiers pass
+or reuses an earlier run under `repo-law.md` (Full-run coverage) with your brief's focused commands;
 say so in your report, name the
 picker base, the comparison commit and the picked commands.
+
+**Focused commands.** When your brief lists `Focused commands`, run each as written, even a
+whole suite, running a command that is also a Spec, retry, picker or repo-law command once. The
+starter may push on these in place of a new full run, so report each one by name as passed, failed
+here and on main (the comparison below) or failed on this branch (a `GAP`). If you cannot run one,
+the verdict is `BLOCKED`, never `PASS`.
 
 **Comparing a failure with main** (same condition). Re-run only the failing test files at the
 comparison commit your brief names (default: `git merge-base origin/<default branch> HEAD`),

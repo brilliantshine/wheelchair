@@ -82,15 +82,18 @@ Every spec runs in Chromium; the specs in `viewer/test/firefox-specs.js` also ru
 
 The pre-push full-run requirement applies to `full` verification threads; `quick` and `skip` threads do not run it.
 
-Verifiers and workers run the tests that cover a change; one full run covers each pushed commit. On machines with `flock`, `full-run.sh` queues behind another full run and prints its holder PID and commit to stderr; a background run may wait before writing `summary.txt`, and killing a stuck holder PID frees the queue.
+Verifiers and workers run the tests that cover a change. Each pushed commit needs full-run coverage, from its own full run or from an earlier one that the reuse query says still applies, plus its focused checks. [`protocol/app/repo-law.md`](protocol/app/repo-law.md), Full-run coverage, is the rule. On machines with `flock`, `full-run.sh` queues behind another full run and prints its holder PID and commit to stderr; a background run may wait before writing `summary.txt`, and killing a stuck holder PID frees the queue.
 
 ```bash
 node test-support/pick-tests.js --base <commit>   # prints the commands that cover base..HEAD; --head <commit>, --json
 bash test-support/full-run.sh <log-dir>           # every suite above except smoke, live and install.sh; writes <log-dir>/summary.txt
+node test-support/pick-tests.js --reuse --base <tested commit> --head <candidate> --json   # reuse query: does that full run still apply?
 ```
 
+The reuse query is this project's opt-in to reusing a full run. It prints JSON with a boolean `eligible`, the `changed` paths and `suites` records holding the focused commands (empty when ineligible). A nonzero exit is an error and grants nothing.
+
 `summary.txt` starts with `commit <sha>`, then one `suite <name> exit <n> seconds <s>` line per suite. The
-role rules in `protocol/app/` use these two commands because this heading exists.
+role rules in `protocol/app/` use these commands because this heading exists.
 
 ## Maintaining routers
 

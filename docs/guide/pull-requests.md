@@ -6,7 +6,7 @@ A pull request proposes the thread's changes for merging into the project. The d
 
 A thread normally makes one pull request; in a multi-repository project it makes one per changed repository and none for untouched repositories. The lead, the agent running the thread and talking to you, waits until GitHub reports the pull request ready to merge before posting done. The lead considers a blocked pull request ready if no check has failed or is pending, even if a review is still needed. Its readiness wait has a 30-minute window; the lead never merges the pull request. When no checks have appeared, each project’s **PR checks wait** setting controls the extra wait: **Auto** waits five minutes if the repository has files in `.github/workflows` or CI was previously seen on it. On the Projects page you can choose **Wait 5 min** or **No wait** instead.
 
-Source: `protocol/app/lead.md:879`, `protocol/app/lead.md:881`, `protocol/app/lead.md:1121`, `protocol/app/lead.md:1125`, `protocol/app/lead.md:1143`, `protocol/app/lead.md:1158`, `protocol/app/lead.md:1162`, `protocol/app/lead.md:1163`, `viewer/pages/projects.html:134-136`
+Source: `protocol/app/lead.md:879`, `protocol/app/lead.md:881`, `protocol/app/lead.md:1158`, `protocol/app/lead.md:1162`, `protocol/app/lead.md:1182`, `protocol/app/lead.md:1197`, `protocol/app/lead.md:1201`, `protocol/app/lead.md:1202`, `viewer/pages/projects.html:134-136`
 
 ### How do I turn on automatic merging?
 
@@ -18,7 +18,7 @@ Source: `viewer/app/settings.js:407`, `viewer/pages/settings.js:1368`, `viewer/p
 
 The app considers merging after a check card, the **Check it yourself** result, for the current done card. It quietly does nothing if the setting is off, the thread is an assistant or project-lead thread, verification is quick or skip, there is no check card or current done card, the check and done name different commits, the pull request is the thread's target pull request (someone else’s proposed change), that commit has already been tried, or a check step is broken. Quick and skip pull requests are left for you to merge. Skipping post-verification also omits the check card, so the app does not auto-merge and leaves merging to you. It also stops quietly if the current completion is already confirmed merged, or GitHub says the pull request is already merged or closed, or if the setting is switched off while it waits.
 
-Source: `protocol/app/lead.md:1007-1013`, `viewer/app/cards.js:688`, `viewer/app/auto-merge.js:28-36`, `viewer/app/auto-merge.js:70-71`, `viewer/app/auto-merge.js:89`
+Source: `protocol/app/lead.md:1044-1050`, `viewer/app/cards.js:688`, `viewer/app/auto-merge.js:28-36`, `viewer/app/auto-merge.js:70-71`, `viewer/app/auto-merge.js:89`
 
 ### When does the app tell me it cannot merge automatically?
 
@@ -54,4 +54,4 @@ If an in-place fix misses the merge, the lead saves the fix's commits and offers
 With several repositories, the lead checks which affected pull requests are open, merged
 or closed. See [stubs](stubs.md).
 
-Source: `protocol/app/lead.md:900-908`, `protocol/app/lead.md:912-919`, `protocol/app/lead.md:1187-1201`
+Source: `protocol/app/lead.md:937-945`, `protocol/app/lead.md:949-956`, `protocol/app/lead.md:1226-1240`

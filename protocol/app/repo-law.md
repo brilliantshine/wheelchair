@@ -23,8 +23,10 @@ rules and name the clash in your report or result; a verifier does not report it
 A PR's title, description and checklist follow the law as far as `wc.js git pr` allows;
 name what it cannot do in the done card's `note`. In a project whose root `AGENTS.md` has a
 `Test picker and full run` heading, a whole suite the law requires is covered by the full
-run before each push: it goes in no Spec or verifier brief, and leaving it out is not a
-finding or a gap. The law's targeted commands still go in.
+run before each push, or by a run reused under **Full-run coverage** below: it goes in no
+Spec or verifier brief, and leaving it out is not a finding or a gap. The law's targeted
+commands still go in. A whole suite the reuse query lists as a focused command is different:
+it does go in the verifier brief.
 
 The pre-push full-run coverage rule under `Test picker and full run` applies to `full` verification threads; `quick` and `skip` threads do not run the pre-push full run.
 
@@ -104,3 +106,75 @@ When a sub-lead receives a verifier's `VERDICT: BLOCKED` or a worker's blocked r
 a missing or rejected configured file, do not start a fresh verifier. Relay the repository
 and path to the lead in a `message` with `asks: true` and pause retries until the lead says
 to resume.
+
+## Full-run coverage
+
+This section is wheelchair's own rule, not repo law: it applies with or without a law file.
+It is the one definition of whether a commit may be pushed without a new full run. It applies
+in `full` verification threads, separately to each repository whose root `AGENTS.md` has a
+`Test picker and full run` heading. `quick` and `skip` threads and the steps-only verifier
+keep their own rules. It exists so that a docs or prompt fix does not repeat every suite, and
+so that no commit is pushed on a result that does not apply to it.
+
+**Passing full run.** The runner's `summary.txt` names the commit tested and every suite exit
+is 0, or every failure was confirmed on the comparison commit by the same test and error (the
+verifier's method).
+
+**Which rule.** A repository opts into reuse when that `AGENTS.md` section names a reuse
+query.
+
+- **With a reuse query.** The evidence rules below apply. The commit about to be pushed is covered when it has its own
+  passing full run. Reuse requires an earlier commit T with a passing full run, an
+  `eligible: true` answer from the query for T to the candidate, and acceptable results
+  on the candidate for every focused command the query lists. T is always the commit the full run
+  actually tested, never a commit that was itself covered by reuse, so a chain of prose fixes
+  cannot hide a code change. No plan-file, docs or merge commit is covered without the query.
+- **Without one.** A commit with a passing full run is covered, and so is any descendant Y of
+  a covered commit X when the picker selects nothing for X..Y; plan-file commits stay
+  covered. Every other push, including a conflict-free merge of the default branch, gets a
+  full run. The rest of this section's reuse steps do not apply.
+
+**Reuse evidence.** Reuse needs the summary of an actual full run that is complete for the
+runner at the tested commit: one finished result for every suite its script runs there. A
+truncated or partial summary is missing evidence. A verifier pass or a Done badge is not a
+summary. Use only this thread's evidence for this repository: its run logs (`summary.txt`,
+with `baseline.txt` beside it) or the planned build's `COMPLETION.md`. After a restart, use
+the same evidence if it is still there. Evidence that is absent, incomplete, failed,
+untrusted or from another thread or repository means the normal full run.
+
+**The query** is the command the `AGENTS.md` section names (in wheelchair
+`node test-support/pick-tests.js --reuse --base <T> --head <candidate> --json`). On success it
+prints JSON with the boolean `eligible`, the `changed` paths and `suites` records holding the
+focused commands (`suites` is empty when ineligible). A nonzero exit is an error with no
+eligibility answer: it never grants reuse. Ineligible or error means the candidate needs the
+normal path: verification of the edits as usual, then a full run on that commit.
+
+**Focused commands.** Before starting a verifier on a candidate, the starter runs the query
+from T and puts every listed command in the brief under `Focused commands`, with T and the
+candidate. The list covers the whole delta from T, including changes older than the last
+verifier attempt. The verifier runs them with the Spec, retry and targeted repo-law
+commands, each command once. A command has an acceptable result when it passed, or its
+failure was confirmed on the comparison commit by the same test and error. An omitted command
+or a surviving branch failure leaves the gate open, under the existing retry, budget and
+escalation rules. A result from an earlier commit C counts for the candidate only when the
+query from C to the candidate is eligible and selects no focused command at all. If it selects
+any, run every command the query from T to the candidate lists, on the exact final tip, even
+the ones the later edits seem not to touch: a project may group several test files in one
+command, so a delta that selects only some of them makes the earlier result stale without
+repeating its command string. So when final edits select a focused command, start a fresh
+verifier on the final commit. A verifier the existing rules require still runs when the query
+lists nothing.
+
+**At the push.** Decide coverage for the commit actually being pushed. If the tip changes
+after the decision (a new commit, a merge), decide again.
+
+**Recording it.** Keep the full run's summary and its tested commit unchanged when updating
+`COMPLETION.md`. In completion evidence and in test summaries the user reads, say which
+commit the full run tested and which focused checks ran on which later commit, including
+any failure also on main. Never describe focused checks as a full run of the later commit.
+
+**Shipping a surviving gap.** When the user chose to ship a surviving gap as it is, that
+decision still covers that build or fix and its ordinary completion bookkeeping (such as the
+`status: done` commit): no full run or focused check is required for it, and the existing
+push and reporting rules apply. Any further code or fixture change is verified and covered as
+above.

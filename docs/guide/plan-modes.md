@@ -12,7 +12,7 @@ Source: `protocol/app/lead.md:313`, `protocol/app/lead.md:316`, `protocol/app/le
 
 The Deferred list records hardening left out of a lighter-mode build, with evidence and notes for later. A card, a box in the thread with buttons, shows the list as it changes. It is labelled **Saved for the follow-up** in two-part mode and **Skipped for this proof of concept** in proof-of-concept mode; its hint explains that the items go into a new thread or are accepted as risks. Review or verification can add suitable hardening; failed required validation and items you pulled back cannot be deferred.
 
-Source: `viewer/pages/thread.js:3061`, `viewer/pages/thread.js:3063`, `protocol/app/lead.md:480`, `protocol/app/lead.md:483`, `protocol/app/lead.md:583`, `protocol/app/lead.md:861`
+Source: `viewer/pages/thread.js:3094`, `viewer/pages/thread.js:3096`, `protocol/app/lead.md:480`, `protocol/app/lead.md:483`, `protocol/app/lead.md:583`, `protocol/app/lead.md:861`
 
 ### Can I pull a deferred item back into the build?
 
@@ -30,4 +30,4 @@ Source: `protocol/app/lead.md:468`, `protocol/app/lead.md:470`, `protocol/app/le
 
 Two-part creates a follow-up stub, a saved starting point for another thread, if items remain; proof of concept lists them on the done card, the box reporting finished work, without creating a follow-up automatically. You can start a thread about an item yourself. See [stubs](stubs.md).
 
-Source: `protocol/app/lead.md:887`, `protocol/app/lead.md:894`
+Source: `protocol/app/lead.md:924`, `protocol/app/lead.md:931`

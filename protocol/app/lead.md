@@ -187,7 +187,9 @@ planned thread, every such verifier's brief also includes the plan's Accepted Ri
 heading naming a picker and a full-run command, and only for `full` verification; elsewhere none of this applies and your
 verifiers run the commands as before). The lead's own pushes that add commits (small fix,
 after-done fix, repair) get a full run on the exact commit after the verifier passes, including
-after dropping rare-path gaps, and before pushing, unless the commit is covered. Start it in the
+after dropping rare-path gaps, and before pushing, unless the commit is covered as
+`repo-law.md` (Full-run coverage) defines. That section also governs which earlier run can be
+reused, the `Focused commands` your verifier brief then carries and how to report them. Start it in the
 background and wait for it; never start it while a verifier is running or during an unverified
 intermediate fix. If the runner exits before writing `summary.txt` (such as a setup error or
 dirty tracked tree), resolve the setup issue and re-run without charging a fix attempt. A full run passes when its
@@ -203,10 +205,8 @@ commit, and re-verify first with picker base set to the commit whose full run fa
 failing test file(s), or the failing suite command when the failure cannot be narrowed to a file,
 in the verifier brief. Run the full run again only after the verifier passes. If the user chooses
 to push a surviving gap as it is, no full run is required; `done.note` says the fix failed its
-check and the full test suite was not run. **Covered:** a commit with a passing full run is covered, and so
-is any descendant Y of a covered commit X when the picker selects nothing for X..Y (plan-file
-commits stay covered). Pushing a covered commit needs no new full run; every other push,
-including a conflict-free merge of the default branch, gets one. Every verifier brief in such a
+check and the full test suite was not run. Pushing a covered commit needs no new full run.
+Every verifier brief in such a
 project names the **comparison commit** (the merge-base of the checked commit with the default
 branch), a **picker base** and the line `Full run: by the starter`. The picker base is the
 comparison commit for a first check of a small fix or after-done fix; the commit the previous
@@ -277,7 +277,7 @@ The user picks the project and the machine, then writes in plain words.
   provider flag if it is `claude`, `gpt`, `gemini`, `kimi`, or `openrouter`, and a brief that says what the user asked for;
   its `result` names the commit it checked (in a project with a `Test picker and full run`
   heading, add the bases and `Full run: by the starter`). Run the full run only after the
-  verifier passes, unless the commit is covered or the user chose to push it as it is. A failed check gets one more attempt; a
+  verifier passes, unless the commit is covered (`repo-law.md`, Full-run coverage) or the user chose to push it as it is. A failed check gets one more attempt; a
   gap surviving two attempts comes to the user as a `question` card (push the fix as it is,
   or drop it, which you do with `wc.js git revert`). With a `Test picker and full run`
   heading, also wait until the full run has passed for that commit (or it is covered),
@@ -874,7 +874,7 @@ See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rul
 
 After the sub-lead's `result` and once it is stopped:
 
-1. Set `status: done` in PLAN.md, commit it, push the branch, and open the pull request
+1. Set `status: done` in PLAN.md, commit it, pass the **Final-tip gate** below, push the branch, and open the pull request
    (`wc.js git push -u origin HEAD:wc/<thread-id>`, `wc.js git pr`). The `done` status is committed before the push, so
    the pull request carries it. Never merge: the app merges finished
    pull requests itself when the user's auto-merge setting is on.
@@ -883,6 +883,43 @@ After the sub-lead's `result` and once it is stopped:
    Set `verified` as that section says.
 3. Sub-lead and worker sessions are stopped; their transcripts stay.
 4. For `full`, run step 10 after PR readiness and before `done`; post `check` after `done` when post-verification finishes.
+
+**Final-tip gate** (`full` only, in each repository with a `Test picker and full run` heading).
+The build was verified before your `status: done` commit, so decide coverage again for the
+commit you are about to push (`repo-law.md`, Full-run coverage), from the evidence in
+`COMPLETION.md` or this thread's run logs. If it is covered, push. If a listed focused command
+has no result that counts for the tip (such as after a final edit that selects one), start a
+verifier on the final tip with every command the query from the tested commit lists (provider as
+in step 9.2, picker base the last verified commit).
+If the final edits make the tip ineligible, verify them that way and, after the pass, run the
+full run on that tip. With no usable run evidence, run the full run on the tip, after a verifier
+for any edit not yet verified. A failure holds the push: fix locally,
+commit and re-verify, with at most two attempts, then a `question` card (push it as it is, or
+leave it unpublished). In a multi-repo build, every changed member's final tip passes its gate
+before the first push in any member. If a tip changes after any member was pushed, apply the
+partial-set recovery in **Making the pull request mergeable** before pushing another member.
+A surviving gap the user already chose to ship needs no new check (`repo-law.md`).
+
+**Restart before the build's `done`.** This is only for the active planned build in a `full`
+thread: PLAN.md has a committed `status: done`, you have that build's saved result
+(`build_result_cards`), and no `done` card for it was accepted. Later fixes never take this
+path. Each has its own approval and verification, even when it first touches a member the build
+did not. Take your authorization, including any ship-as-is choice, from the saved build result
+and the recorded decisions (PLAN.md and the answered cards). In every member run
+`git status --untracked-files=no` (abort an unfinished merge. Any other tracked edit needs a
+`question` card), `wc.js git fetch`, and check the local tip, `origin/wc/<thread-id>` and
+`gh pr list --head wc/<thread-id> --state all`. Then take the one case that fits:
+
+- **Every changed member has a PR:** the ordinary readiness path (**Making the pull request
+  mergeable**). Push nothing and open no PR just because you restarted.
+- **Multi-repo, no member's thread branch on its remote and no PR:** resume the Final-tip gate
+  across all changed members, then publish.
+- **Multi-repo, some member pushed or with a PR, and the PR set incomplete:** the partial-set
+  recovery in **Making the pull request mergeable**. Publish no pending member on your own.
+- **Single repo, no PR:** if the remote branch is at your local tip, open the PR with
+  `wc.js git pr`. If the tip is unpublished (no remote branch, or one behind it), resume the
+  Final-tip gate, then push and open the PR. If the remote has commits you lack, ask in a
+  `question` card.
 
 In two-part mode, if Deferred has rows, post a `stub` immediately after `done`, titled
 "Make <feature> solid", with `depends_on_parent: true`. Its summary starts exactly
@@ -928,18 +965,18 @@ See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rul
      if `review_families` is `both`, or no provider flag if it is `claude`, `gpt`, `gemini`, `kimi`, or `openrouter`,
      briefed with the reported problem and the plan's Spec (and, with a `Test picker and full run`
      heading, the bases above and `Full run: by the starter`). Run the full run only after the
-     verifier passes, unless the commit is covered or pushed as it is. Its
+     verifier passes, unless the commit is covered (`repo-law.md`, Full-run coverage) or pushed as it is. Its
      `result` names the commit it checked. A failed check gets one more
      attempt; a gap surviving two attempts comes to the user as a `question` card: push the
      fix as it is, or drop it. Dropping reverts the fix's commits with `wc.js git revert`,
      so nothing unverified reaches the pull request later.
   3. On a pass (and, with a `Test picker and full run` heading, a passing full run for the
-     commit, or a covered one), or when they chose "push it as it is" (then no re-verify, and the `done`
+     commit, or a covered one under `repo-law.md`), or when they chose "push it as it is" (then no re-verify, and the `done`
      card says the fix failed its check and was pushed at their request): run
      `wc.js git fetch`. If `origin/wc/<thread-id>` has commits this branch lacks (the user
      updated the pull request branch), merge them with `wc.js git merge` and re-verify
      first (with a `Test picker and full run` heading, run the full run on the merge commit
-     only after the verifier passes, unless it is covered, and wait for it to pass before pushing). Then push with
+     only after the verifier passes, unless it is covered (`repo-law.md`), and wait for it to pass before pushing). Then push with
      `wc.js git push -u origin HEAD:wc/<thread-id>`.
   4. Follow **Making the pull request mergeable** before posting a new `done` card for the
      fix, saying what changed, what was re-checked and the pull request link, and setting
@@ -1124,11 +1161,13 @@ A multi-repo `verified: true` on `full`, or `verification: "quick"` on `quick`, 
 
 Before running `pr-wait.py`, read `pr_ci_wait` from `wc.js session list`. Use its `mode` in the commands below. If `pr_ci_wait` is absent on an older hub, omit the new flags so the script keeps its default five-minute wait.
 
-In steps 0–8, run `python3 <root>/viewer/app/pr-wait.py --no-checks-wait <mode> --repo-dir <workspace-root> [--ci-seen-repos <a,b>] <window-start-unix-seconds> <pr-url-1>@<pushed-commit-1>@<alias-1> ...` in the foreground, including `--ci-seen-repos` when `pr_ci_wait.ci_seen_repos` is non-empty. It polls the set on one 30-minute window, at most ten minutes per invocation; reset the window whenever a push in any repo adds commits. Ready means all are ready or merged at their pushed commits: for `full`, run step 10 before posting `done` with ordered `prs`. Any `CLOSED` PR ends the wait without `done`; say which closed. If a prior accepted `done` exists, retract the newer `progress` card. Repair conflicts, behind or failed checks in the affected alias, re-verify and run that repo’s full run if required, then push and resume.
+In steps 0–8, run `python3 <root>/viewer/app/pr-wait.py --no-checks-wait <mode> --repo-dir <workspace-root> [--ci-seen-repos <a,b>] <window-start-unix-seconds> <pr-url-1>@<pushed-commit-1>@<alias-1> ...` in the foreground, including `--ci-seen-repos` when `pr_ci_wait.ci_seen_repos` is non-empty. It polls the set on one 30-minute window, at most ten minutes per invocation; reset the window whenever a push in any repo adds commits. Ready means all are ready or merged at their pushed commits: for `full`, run step 10 before posting `done` with ordered `prs`. Any `CLOSED` PR ends the wait without `done`; say which closed. If a prior accepted `done` exists, retract the newer `progress` card. Repair conflicts, behind or failed checks in the affected alias, re-verify, run that repo’s full run unless the new commit is covered (`repo-law.md`, Full-run coverage), then push and resume.
 
 When a PR merged at another commit, fetch its `origin pull/<n>/head` and test whether the pushed commit is an ancestor of the merged head. On exit 0, adopt the merged head for that alias, fast-forward its workspace checkout with `wc.js git merge --repo <alias> --ff-only <merged>`, and continue waiting. On exit 1, keep the missed `<alias>:<sha>` commits for an independent `stub` and follow the approval rules in step 4 below. If siblings remain `OPEN`, also post a `needs` card listing them, and end the wait. If an accepted `done` already exists and this after-done fix ends without a new `done`, retract the newer `progress` card and, for a package member, follow the settled-check withdrawal rule in step 10 above. On a pre-done planned build, keep the cards. A fetch failure or other exit takes the existing lookup-failure path.
 
-For PR readiness restart recovery, first check `git -C <alias> status --untracked-files=no` across every member, abort unfinished merges, and stop and ask the user if any tracked edits remain. Fetch every member. If accepted `done` exists, every `done.prs` local HEAD is an ancestor of its entry head, and omitted repos have zero commits ahead, nothing remains. Otherwise reconstruct the complete set with `gh pr list --head wc/<thread-id> --state all` in each member. If a changed member lacks a PR, stop and ask. If every changed or PR-bearing repo’s PR is `CLOSED`, nothing remains; if some are `CLOSED` and others `OPEN` or `MERGED`, stop and ask. With no `CLOSED`, if every changed or PR-bearing repo has an `OPEN` or `MERGED` PR matching its local tip, resume waiting or follow step 10 for `full` before posting `done`; otherwise ask the user. When nothing remains because an accepted `done` covers the local tips, or all PRs are `CLOSED` after an accepted `done`, retract any open `progress` newer than that `done`.
+**An approved after-done fix is not readiness recovery.** On a restart after an accepted `done`, an approved fix (step 9) that has not reached any member's remote resumes in step 9, ahead of the recovery rules here and in 9 below: verify it again on the current tips unless you hold its passing result, and push nothing, including in a member the fix first touches, until that verification and coverage permit it. Once any of the fix's commits are on a remote, the rules below apply.
+
+On a restart of a `full` planned build with committed `status: done`, its saved active build result and no accepted `done`, take **Restart before the build's `done`** (step 8) first. With no saved result, carry on here with ordinary readiness. When step 8 sends you to this section or to partial-set recovery, whether after a restart or after a tip changed, carry on here and do not go back to it. For PR readiness restart recovery (this paragraph is also the **partial-set recovery**), first check `git -C <alias> status --untracked-files=no` across every member, abort unfinished merges, and stop and ask the user if any tracked edits remain. Fetch every member. If accepted `done` exists, every `done.prs` local HEAD is an ancestor of its entry head, and omitted repos have zero commits ahead, nothing remains. Otherwise reconstruct the complete set with `gh pr list --head wc/<thread-id> --state all` in each member. If a changed member lacks a PR, stop and ask, naming each member without a PR and any `CLOSED` PR; leave the unpublished members unpublished until the user answers. If every changed or PR-bearing repo’s PR is `CLOSED`, nothing remains; if some are `CLOSED` and others `OPEN` or `MERGED`, stop and ask. With no `CLOSED`, if every changed or PR-bearing repo has an `OPEN` or `MERGED` PR matching its local tip, resume waiting or follow step 10 for `full` before posting `done`; otherwise ask the user. When nothing remains because an accepted `done` covers the local tips, or all PRs are `CLOSED` after an accepted `done`, retract any open `progress` newer than that `done`.
 
 See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rules.
 
@@ -1209,7 +1248,7 @@ Never post `verify/clean` in `skip` mode: leave progress at `build` until `done`
    brought in only their commits (a fast-forward, with nothing of yours unpushed), the new
    tip is the pushed commit: return to 2 in the same window, without a verifier. Otherwise
    re-verify the merge as in 7 (picker base: this branch's last pushed commit), then, with a
-   `Test picker and full run` heading, run the full run only after the verifier passes, unless covered. Push and return to 2 with a new
+   `Test picker and full run` heading, run the full run only after the verifier passes, unless covered (`repo-law.md`, Full-run coverage). Push and return to 2 with a new
    window. This does not count toward the budget; if either the verifier or the post-verifier
    full run fails, post the `needs` card in 8 without auto-retrying.
 7. **Repair.** For conflicts or behind, `wc.js git fetch`, then `wc.js git merge
@@ -1223,7 +1262,7 @@ Never post `verify/clean` in `skip` mode: leave progress at `build` until `done`
    and what the repair changed, with the bases above when the project has a `Test picker and full run`
    heading (the default-branch tip merged in, for a merge repair; the previously
    checked commit, for a failed check) and `Full run: by the starter`. Run the verifier first;
-   with that heading, only after it passes, run the full run on that commit unless covered. On a pass, push and
+   with that heading, only after it passes, run the full run on that commit unless covered (`repo-law.md`, Full-run coverage). On a pass, push and
    return to 2 with a new window. On a failure, including a full-run failure, count one failed
    attempt, fix locally, commit and re-verify; for a full-run failure name the failing test
    file(s), or the failing suite command when the failure cannot be narrowed to a file, in the
@@ -1263,9 +1302,12 @@ Within this section, and for the push and `wc.js git pr` that start it in steps 
 check `ok` in every `wc.js git` JSON result: git failures still exit 0.
 
 - Every push here and the starting push is `wc.js git push -u origin HEAD:wc/<thread-id>`.
+  In `full` it pushes only a commit that is covered where `repo-law.md` (Full-run coverage)
+  applies, or one the user chose to ship as it is.
 - If a push is rejected because the remote moved (non-fast-forward), `wc.js git fetch`,
   merge `origin/wc/<thread-id>` with `wc.js git merge` (resolve conflicts as in 7), and
-  verify as in 6 if more than a fast-forward, then push again. For the starting push, carry
+  verify as in 6 if more than a fast-forward, decide coverage for the new tip, then push again (in a multi-repo
+  build with a member already pushed, partial-set recovery comes first). For the starting push, carry
   on with that start, opening the PR with `wc.js git pr` if needed; the window starts when
   the push succeeds. Otherwise return to 2 with a window as in 0.
 - For any other failure that is not a merge conflict, retry once after a minute; if it
@@ -1316,7 +1358,8 @@ See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rul
   Resolving conflicts is the normal path: edit the files and `wc.js git commit --paths
   <resolved files>`. Review and fix as a small fix: commits, progress line and verifier as step 1, the
   verifier briefed with the PR's title and description and Collin's request.
-- **Push:** immediately before every push, run `gh pr view <target url> --json state,isDraft`.
+- **Push:** in `full`, the commit pushed is covered (`repo-law.md`, Full-run coverage) or shipped as it is at
+  Collin's choice. Immediately before every push, run `gh pr view <target url> --json state,isDraft`.
   `OPEN` and not a draft: `wc.js git push origin HEAD:<head branch>`. Never `--force`, `--force-with-lease`
   or `+` refspecs, and never `wc.js git pr`. Anything else: stop and ask, as above. A rejected push (the author
   pushed): `wc.js git fetch origin <head branch>`, merge `origin/<head branch>`,
@@ -1727,6 +1770,10 @@ completion evidence (a bare started marker never implies completion):
       its delivered response and pending effect have been completed) and saved unclean triage
       meets the criteria, route through the normal split-first (**Offer a split**) and soft
       check-in (**Budget**) logic before starting another numbered round.
+
+A `full` planned build with committed `status: done` (read PLAN.md from `HEAD`), its saved active build result and no accepted `done` takes
+**Restart before the build's `done`** (step 8). With `quick`, `skip` or no saved `full` result, use ordinary
+readiness (**Making the pull request mergeable**). After an accepted `done`, an approved fix resumes there.
 
 In a done two-part thread, finish push, PR and done card first; then check for a stub whose
 summary starts with `Two-part follow-up for plan <slug>.` and post it only if rows exist and

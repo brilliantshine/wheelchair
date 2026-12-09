@@ -33,7 +33,7 @@ To restore backed-up files at your computer, use the shown ref in place of `<ref
 
 Never run `git checkout <ref> -- .`: it would overwrite unrelated tracked files on your branch.
 
-Source: `viewer/pages/thread.js:1080`, `viewer/pages/thread.js:1087`, `viewer/pages/thread.js:1101`, `viewer/pages/thread.js:1117`, `viewer/pages/thread.js:1204`, `viewer/pages/thread.js:1205`, `viewer/pages/thread.js:1206`, `viewer/pages/thread.js:1208`, `viewer/pages/thread.js:1209`, `viewer/pages/thread.js:1215`, `viewer/pages/thread.js:1216`, `viewer/pages/thread.js:1220`, `viewer/pages/thread.js:1229`, `viewer/pages/thread.js:1235`, `viewer/pages/thread.js:1236`, `viewer/pages/thread.js:1238`, `viewer/pages/thread.js:1243`, `viewer/app/routes.js:1079`, `viewer/app/routes.js:1110`, `machine/lib/try.js:372`, `machine/lib/try.js:378`, `machine/lib/try.js:388`, `machine/lib/try.js:406`, `machine/lib/try.js:408`, `machine/lib/try.js:430`, `machine/lib/try.js:452`, `machine/lib/try.js:480`, `machine/lib/try.js:486`, `machine/lib/try.js:559`, `machine/lib/try.js:569`, `machine/lib/try.js:573`, `machine/lib/try.js:548`, `machine/lib/try.js:570`, `machine/lib/try.js:628`, `machine/lib/try.js:631`, `machine/lib/try.js:651`, `machine/lib/try.js:255`
+Source: `viewer/pages/thread.js:1119`, `viewer/pages/thread.js:1126`, `viewer/pages/thread.js:1140`, `viewer/pages/thread.js:1156`, `viewer/pages/thread.js:1245`, `viewer/pages/thread.js:1246`, `viewer/pages/thread.js:1247`, `viewer/pages/thread.js:1249`, `viewer/pages/thread.js:1250`, `viewer/pages/thread.js:1256`, `viewer/pages/thread.js:1257`, `viewer/pages/thread.js:1261`, `viewer/pages/thread.js:1270`, `viewer/pages/thread.js:1276`, `viewer/pages/thread.js:1277`, `viewer/pages/thread.js:1279`, `viewer/pages/thread.js:1284`, `viewer/app/routes.js:1079`, `viewer/app/routes.js:1110`, `machine/lib/try.js:372`, `machine/lib/try.js:378`, `machine/lib/try.js:388`, `machine/lib/try.js:406`, `machine/lib/try.js:408`, `machine/lib/try.js:430`, `machine/lib/try.js:452`, `machine/lib/try.js:480`, `machine/lib/try.js:486`, `machine/lib/try.js:559`, `machine/lib/try.js:569`, `machine/lib/try.js:573`, `machine/lib/try.js:548`, `machine/lib/try.js:570`, `machine/lib/try.js:628`, `machine/lib/try.js:631`, `machine/lib/try.js:651`, `machine/lib/try.js:255`
 
 ### What does Send now do?
 
@@ -51,7 +51,7 @@ If the message was already delivered, the app tells you. If delivery already sta
 
 While a live lead restart is in progress (including when no live lead is running yet), you can still write messages and upload attachments into the held queue. Card actions that require a live lead stay unavailable until one is running. If sending a message fails after attachments have uploaded, your thread draft keeps both the text and the uploaded attachment chips across a reload or retry.
 
-Source: `viewer/pages/thread.js:2080`, `viewer/app/sessions.js:1740`, `viewer/app/sessions.js:1745`, `viewer/pages/thread.js:2245`, `viewer/pages/thread.js:2248-2250`, `viewer/pages/thread.js:2255`, `viewer/pages/thread.js:2257`, `viewer/pages/thread.js:4315-4327`, `viewer/pages/thread.js:4402-4416`, `viewer/pages/assistant-popup.js:514`, `viewer/pages/assistant-popup.js:516`, `viewer/pages/thread.js:2280`, `viewer/pages/assistant-popup.js:551`, `viewer/pages/thread.js:2082`, `viewer/pages/assistant-popup.js:293`
+Source: `viewer/pages/thread.js:2113`, `viewer/app/sessions.js:1740`, `viewer/app/sessions.js:1745`, `viewer/pages/thread.js:2278`, `viewer/pages/thread.js:2281-2283`, `viewer/pages/thread.js:2288`, `viewer/pages/thread.js:2290`, `viewer/pages/thread.js:4348-4360`, `viewer/pages/thread.js:4435-4449`, `viewer/pages/assistant-popup.js:514`, `viewer/pages/assistant-popup.js:516`, `viewer/pages/thread.js:2313`, `viewer/pages/assistant-popup.js:551`, `viewer/pages/thread.js:2115`, `viewer/pages/assistant-popup.js:293`
 
 ### How do I copy a code block from chat?
 
@@ -77,7 +77,7 @@ Yes. For a long piece of planning, such as comparing options or writing a first 
 
 If you change direction, the lead records it and sets aside a draft written for the old direction, asking for a new one if needed. A restarted lead picks up from the recorded decisions and handles your waiting messages before using a returned draft. A new sub-lead starts the build after you press **Start building** for the saved plan. If the plan changes before that sub-lead starts, the lead needs a fresh approval.
 
-Source: `protocol/app/lead.md:397-402`, `protocol/app/lead.md:415-416`, `protocol/app/lead.md:420-427`, `protocol/app/lead.md:444-454`, `protocol/app/lead.md:773-775`, `protocol/app/lead.md:833-834`, `protocol/app/lead.md:1557-1565`
+Source: `protocol/app/lead.md:397-402`, `protocol/app/lead.md:415-416`, `protocol/app/lead.md:420-427`, `protocol/app/lead.md:444-454`, `protocol/app/lead.md:773-775`, `protocol/app/lead.md:833-834`, `protocol/app/lead.md:1600-1608`
 
 ### How do I find my way around the app?
 
@@ -85,13 +85,13 @@ The top bar's **Needs you** gathers open questions, needs, approvals, reach and 
 
 Select text in a lead's message and choose **Ask about this**, **Say it simpler**, or **Draw it**, or use **Ask about this message**, to open an aside, a side conversation. **This changes my answer** drafts what you settled for you to edit and press **Send**; **Done, back to …** closes it without sending. The Files list includes pictures; **Open full size** opens one on its own page. See [asides and pictures](asides-diagrams-mockups.md).
 
-On screens narrower than 900px, open **⋯** in the thread header and choose **Files** to open the files sheet. The same menu holds **Open in terminal**, **Verification**, **Agents**, **Export** and **Archive** when available. An amber dot marks the menu when Verification is Quick or Skip or when Your copy needs attention. On desktop (900px and wider), the actions stay inline and Files stays in the right-hand sidebar. Hover a vertical divider edge to reveal a tab you can click to hide the thread list or Files panel; once hidden, hover the outer edge of the screen to reveal the tab and show it again.
+The thread header's **⋯** menu holds **Open in terminal**, **Verification**, **Agents**, **Export** and **Archive** when available, on desktop and phone. On desktop (900px and wider) it also holds the **Group** picker and the **Pull request** link; on phones (narrower than 900px) Group keeps its own row and the pull request link sits beside the title. An amber dot marks the menu when Verification is Quick or Skip; on phones it also lights when Your copy needs attention. **Mockups**, when there are any, stays in view on both. On phones, choose **Files** in the ⋯ menu to open the files sheet; on desktop Files stays in the right-hand sidebar. Hover a vertical divider edge to reveal a tab you can click to hide the thread list or Files panel; once hidden, hover the outer edge of the screen to reveal the tab and show it again.
 
-The Thread page header has a **Group** picker for open, non-special threads when the project has groups. It shows **Auto (ungrouped)** while auto-placement is still eligible. Choosing a group or **Ungrouped** turns off auto-placement; deleting the chosen group clears the pin so the thread is eligible again.
+The Thread page has a **Group** picker for open, non-special threads when the project has groups: at the top of the header's **⋯** menu on desktop, and in its own header row on phones. It shows **Auto (ungrouped)** while auto-placement is still eligible. Choosing a group or **Ungrouped** turns off auto-placement; deleting the chosen group clears the pin so the thread is eligible again.
 
 A project's **Work** tab lists features by stage; **Settings** holds its verification default and Tools, and the project page lists machines. **Agents** lists sessions and opens their browser terminals. See [projects and tools](projects-and-tools.md) and [agents](agents-and-models.md).
 
-Source: `viewer/pages/thread.js:931`, `viewer/pages/thread.js:936`, `viewer/pages/thread.js:938`, `viewer/pages/thread.js:942`, `viewer/pages/thread.js:820`, `viewer/app/boards.js:124`, `viewer/pages/thread.html:25`, `viewer/pages/thread.html:88`, `viewer/pages/thread.css:537`, `viewer/pages/thread.css:544`, `viewer/pages/app.css:152`, `viewer/pages/thread.css:545`, `viewer/pages/thread.css:546`, `viewer/pages/app.css:164`, `viewer/pages/thread.js:453`, `viewer/pages/thread.js:462`, `viewer/pages/thread.js:470`, `viewer/pages/thread.js:471`, `viewer/pages/nav.js:164`, `viewer/pages/projects.js:19`, `viewer/app/status.js:11`, `viewer/app/status.js:12`, `viewer/app/status.js:13`, `viewer/pages/thread.js:858`, `viewer/pages/thread.js:863`, `viewer/pages/thread.js:927`, `viewer/pages/thread.js:953`, `viewer/pages/thread.js:958`, `viewer/pages/thread.js:969`, `viewer/pages/thread.js:981`, `viewer/pages/thread.js:881`, `viewer/pages/thread.js:962`, `viewer/pages/thread.js:1407`, `viewer/pages/thread.html:97`, `viewer/pages/thread.css:261`, `viewer/pages/thread.css:263`, `viewer/pages/thread.css:291`, `viewer/pages/thread.css:330`, `viewer/pages/aside.js:70`, `viewer/pages/aside.js:75`, `viewer/pages/aside.js:91`, `viewer/pages/aside.js:103`, `viewer/pages/thread.js:1339`, `viewer/pages/projects.html:54`, `viewer/pages/projects.html:46`, `viewer/pages/agents.js:294`, `viewer/pages/agents.js:313`, `viewer/pages/agents.js:478`, `viewer/pages/agents.js:90`, `viewer/pages/projects.html:110`, `viewer/pages/projects.js:293`
+Source: `viewer/pages/thread.js:967`, `viewer/pages/thread.js:972`, `viewer/pages/thread.js:974`, `viewer/pages/thread.js:978`, `viewer/pages/thread.js:824`, `viewer/app/boards.js:124`, `viewer/pages/thread.html:25`, `viewer/pages/thread.html:88`, `viewer/pages/thread.css:585`, `viewer/pages/thread.css:592`, `viewer/pages/app.css:152`, `viewer/pages/thread.css:593`, `viewer/pages/thread.css:594`, `viewer/pages/app.css:164`, `viewer/pages/thread.js:453`, `viewer/pages/thread.js:462`, `viewer/pages/thread.js:470`, `viewer/pages/thread.js:471`, `viewer/pages/nav.js:164`, `viewer/pages/projects.js:19`, `viewer/app/status.js:11`, `viewer/app/status.js:12`, `viewer/app/status.js:13`, `viewer/pages/thread.js:889-906`, `viewer/pages/thread.js:982`, `viewer/pages/thread.js:986`, `viewer/pages/thread.js:989-991`, `viewer/pages/thread.js:996-1000`, `viewer/pages/thread.js:1002-1005`, `viewer/pages/thread.js:1007-1015`, `viewer/pages/thread.js:1030`, `viewer/pages/thread.js:1035`, `viewer/pages/thread.js:1048`, `viewer/pages/thread.js:1166`, `viewer/pages/thread.html:97`, `viewer/pages/thread.css:260`, `viewer/pages/thread.css:264-265`, `viewer/pages/thread.css:301`, `viewer/pages/thread.css:349`, `viewer/pages/thread.css:352`, `viewer/pages/thread.css:374`, `viewer/pages/thread.css:382`, `viewer/pages/aside.js:70`, `viewer/pages/aside.js:75`, `viewer/pages/aside.js:91`, `viewer/pages/aside.js:103`, `viewer/pages/thread.js:1380`, `viewer/pages/projects.html:54`, `viewer/pages/projects.html:46`, `viewer/pages/agents.js:294`, `viewer/pages/agents.js:313`, `viewer/pages/agents.js:478`, `viewer/pages/agents.js:90`, `viewer/pages/projects.html:110`, `viewer/pages/projects.js:293`
 
 ### How do I collapse projects, search, or sort the thread list?
 
@@ -115,7 +115,7 @@ Source: `viewer/pages/threads.js:54`, `viewer/pages/threads.js:170`
 
 Yes. On screens 900px and wider, drag the inner edge of the thread list or the right-hand Files sidebar with the mouse to resize it, or focus the divider and use Left/Right arrows. Double-click the divider (or press Home) to reset it to its default width. Each browser remembers your chosen widths.
 
-Source: `viewer/pages/threads.js:484`, `viewer/pages/thread.js:4458`, `viewer/pages/app.css:123`
+Source: `viewer/pages/threads.js:484`, `viewer/pages/thread.js:4499`, `viewer/pages/app.css:123`
 
 ### What files does a planned feature leave behind?
 
@@ -131,7 +131,7 @@ The feature's records live under `docs/plans/<slug>/` in the project:
 
 The `status:` in `PLAN.md` tracks `planning → ready-for-review → approved → implementing → verifying → done`. With verification set to skip, it goes directly from `implementing` to `done`.
 
-Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:63`, `protocol/app/mapper.md:64`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:357`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:48`, `protocol/templates/PLAN.md:83`, `protocol/templates/PLAN.md:132`, `protocol/app/lead.md:1768`, `protocol/app/sub-lead.md:312`, `protocol/app/sub-lead.md:318`, `protocol/app/sub-lead.md:418`, `protocol/app/lead.md:362`, `protocol/app/lead.md:384`, `protocol/app/lead.md:781`, `protocol/app/lead.md:832`, `protocol/app/sub-lead.md:295`, `protocol/app/lead.md:877`, `protocol/app/lead.md:240`, `protocol/app/sub-lead.md:291-295`
+Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:63`, `protocol/app/mapper.md:64`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:357`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:48`, `protocol/templates/PLAN.md:83`, `protocol/templates/PLAN.md:132`, `protocol/app/lead.md:1815`, `protocol/app/sub-lead.md:313`, `protocol/app/sub-lead.md:319`, `protocol/app/sub-lead.md:423`, `protocol/app/lead.md:362`, `protocol/app/lead.md:384`, `protocol/app/lead.md:781`, `protocol/app/lead.md:832`, `protocol/app/sub-lead.md:296`, `protocol/app/lead.md:877`, `protocol/app/lead.md:240`, `protocol/app/sub-lead.md:292-296`
 
 ### What if the lead stops or I am finished with a thread?
 
@@ -143,7 +143,7 @@ If **Permission needed** is still open after an update, Wheelchair may be waitin
 
 A package coordinator can archive once every linked part owned here is archived or has merged its current work. A reopened part or a linked part still starting blocks archive. A finished confirmed roadmap also needs its current closing summary card.
 
-Source: `viewer/pages/thread.js:1609`, `viewer/pages/thread.js:1435`, `protocol/app/lead.md:1546`, `viewer/pages/thread.js:997`, `viewer/app/threads.js:600`, `viewer/app/threads.js:602`, `protocol/app/lead.md:1833`, `viewer/app/threads.js:632-667`, `viewer/app/threads.js:695`, `viewer/app/threads.js:709`, `viewer/app/threads.js:727`, `viewer/app/threads.js:736`, `viewer/pages/threads.js:229`, `viewer/app/views.js:40`, `machine/service.js:3116`, `machine/service.js:3118`, `machine/service.js:3119`, `machine/service.js:3372`, `machine/service.js:3394`, `machine/service.js:3397`, `machine/service.js:3401`, `machine/service.js:3406`, `machine/service.js:3409`, `machine/service.js:3412`
+Source: `viewer/pages/thread.js:1642`, `viewer/pages/thread.js:1468`, `protocol/app/lead.md:1589`, `viewer/pages/thread.js:1029`, `viewer/app/threads.js:600`, `viewer/app/threads.js:602`, `protocol/app/lead.md:1880`, `viewer/app/threads.js:632-667`, `viewer/app/threads.js:695`, `viewer/app/threads.js:709`, `viewer/app/threads.js:727`, `viewer/app/threads.js:736`, `viewer/pages/threads.js:229`, `viewer/app/views.js:40`, `machine/service.js:3116`, `machine/service.js:3118`, `machine/service.js:3119`, `machine/service.js:3372`, `machine/service.js:3394`, `machine/service.js:3397`, `machine/service.js:3401`, `machine/service.js:3406`, `machine/service.js:3409`, `machine/service.js:3412`
 
 ### What if the lead ends a turn before finishing my request?
 
@@ -172,11 +172,11 @@ When a successful turn uses the last of the ordinary quota, waiting messages res
 
 Scanner recovery requires an enrolled turn with an existing session record. If a pre-upgrade lead is already stuck, let it exit cleanly and press **Restart lead** to move its waiting queue to a replacement.
 
-Source: `connectors/codex/machine.js:498`, `machine/lib/structured-turns.js:192`, `connectors/codex/stop-evidence.js:158`, `viewer/app/sessions.js:963`, `viewer/app/sessions.js:1010`, `machine/lib/managed-turns.js:349`, `viewer/pages/thread.js:1609`
+Source: `connectors/codex/machine.js:498`, `machine/lib/structured-turns.js:192`, `connectors/codex/stop-evidence.js:158`, `viewer/app/sessions.js:963`, `viewer/app/sessions.js:1010`, `machine/lib/managed-turns.js:349`, `viewer/pages/thread.js:1642`
 
 
 ### What if the new lead cannot finish starting?
 
 The thread shows **The new lead could not finish starting** and holds queued work. Press **Stop and restart** to stop that attempt and start recovery.
 
-Source: `viewer/app/succession.js:900-916`, `viewer/pages/thread.js:3279`
+Source: `viewer/app/succession.js:900-916`, `viewer/pages/thread.js:3312`

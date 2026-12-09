@@ -48,6 +48,22 @@ section is not.
 
 Commands run and their pasted output (tests, builds, manual checks).
 
+### Full run and later checks
+
+Only for `full` verification in a project with a `Test picker and full run` heading. Otherwise
+delete this subsection. The lead and a restarted agent read it to decide whether the run still
+applies (`protocol/app/repo-law.md`, Full-run coverage), so keep it when updating this report.
+
+- Full run: the runner's whole `summary.txt`, pasted unedited (its `commit <sha>` line is the
+  tested commit), then each failure confirmed on main with its comparison commit, test and error.
+
+Focused checks on later commits, which are not full runs (write "None" if the run's commit is
+the verified one):
+
+| Tested commit | Candidate commit | Command | Result (passed, or also on main with evidence) |
+|---------------|------------------|---------|------------------------------------------------|
+|               |                  |         |                                                |
+
 ## Known gaps / residual risks
 
 ## Remediation rounds
