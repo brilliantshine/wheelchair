@@ -33,7 +33,7 @@ function admit(t, card, session) {
   const existing = t.cards.find(c => c.kind === 'question' && c.mockups?.retry_key === input.key);
   if (existing) {
     if (JSON.stringify(existing.mockups.request) !== JSON.stringify(request)) fail(409, 'this retry key was used for a different mockup selection');
-    return { replay: { id: existing.id, kind: 'question', group_id: existing.mockups.group_id, version_id: existing.mockups.version_id } };
+    return { replay: { id: existing.id, kind: 'question', group_id: existing.mockups.group_id, version_id: existing.mockups.version_id, members: existing.mockups.members.map(m => m.id), replay: true } };
   }
   const gallery = t.gallery;
   if (!gallery?.versions?.length) fail(422, 'there is no saved mockup version; publish or recover one first');
@@ -67,7 +67,7 @@ function receiptOf(a, version, replay, promoted) {
 
 // The lead-only transitions: `agree` promotes the exact snapshot; `restore-agreed`
 // makes a recorded agreed set current again for a reopened revision (no reply).
-async function transition(hub, t, payload, ctx, userIds) {
+async function transition(hub, t, payload, ctx, userMessages) {
   const fail = (status, reason) => { throw appError(status, reason); };
   const q = t.cards.find(c => c.id === payload.question_id && c.kind === 'question' && c.mockups);
   if (!q) fail(422, 'no mockup approval question with that id');
@@ -99,7 +99,15 @@ async function transition(hub, t, payload, ctx, userIds) {
       if (!(answered && q.answered_action === 'answered')) fail(422, 'that question has no typed answer');
       evidence = { type: 'typed', message_id: id };
     } else {
-      if (!(ctx.userIds || await userIds(hub, t)).has(id)) fail(422, 'chat message id names no user message in this thread');
+      const rows = ctx.userIds ? new Map([...ctx.userIds].map(x => [x, null])) : await userMessages(hub, t);
+      if (!rows.has(id)) fail(422, 'chat message id names no user message in this thread');
+      // Ordinary chat agreement must come after this exact proposal and after any Swap answer on it.
+      const floor = [q.mockups.proposed_at, q.answered_action === 'picked' && q.mockups.swap && q.answered_value === label(q.mockups.swap) ? q.answered_at : null].filter(Boolean).sort().at(-1);
+      const at = rows.get(id);
+      if (at && floor && at < floor) fail(409, 'that chat message predates this approval; ask the user again');
+      // A newer approval question supersedes this one for chat agreement.
+      const index = t.cards.indexOf(q);
+      if (t.cards.slice(index + 1).some(c => c.kind === 'question' && c.mockups && !c.retracted_at && !c.mockups.read_only)) fail(409, 'a newer mockup approval supersedes this question');
       if (answered && q.answered_action === 'picked' && q.answered_value === label(q.mockups.approve)) evidence = { type: 'press', message_id: null };
       else if (answered && !(q.answered_action === 'picked' && q.mockups.swap && q.answered_value === label(q.mockups.swap))) fail(422, 'that question was answered another way; present a new approval');
       else evidence = { type: 'chat', message_id: id };

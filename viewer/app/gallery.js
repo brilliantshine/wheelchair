@@ -132,17 +132,18 @@ async function recoverAt(hub, t, set, {commit, makeCurrent}) {
   t.gallery.warning = null;
   return result;
 }
-async function userIds(hub, t) {
-  const history = require('./history.js'), ids = new Set();
+async function userMessages(hub, t) {
+  const history = require('./history.js'), rows = new Map();
   let before;
   for (let page = 0; page < 200; page++) {
     const result = await history.threadHistory(hub, t, {before, limit:200});
-    for (const item of result.items) if (item.who === 'user') ids.add(item.id);
+    for (const item of result.items) if (item.who === 'user') rows.set(item.id, item.at);
     if (!result.next_before) break;
     before = result.next_before;
   }
-  return ids;
+  return rows;
 }
+async function userIds(hub, t) { return new Set((await userMessages(hub, t)).keys()); }
 const META_KEYS = ['caption', 'reply_to', 'notes'];
 async function accept(hub, t, payload, ctx = {}) {
   const fail = reason => { throw appError(422,reason); };
@@ -151,7 +152,7 @@ async function accept(hub, t, payload, ctx = {}) {
   if (!t.slug) fail('thread has no plan slug');
   let entries, key, result, meta = {};
   if (payload.op !== 'publish' && META_KEYS.some(k => payload[k] !== undefined)) fail('caption, reply_to and notes belong to publication only');
-  if (payload.op === 'agree' || payload.op === 'restore-agreed') return require('./gallery-approval.js').transition(hub, t, payload, ctx, userIds);
+  if (payload.op === 'agree' || payload.op === 'restore-agreed') return require('./gallery-approval.js').transition(hub, t, payload, ctx, userMessages);
   if (payload.op === 'publish') {
     meta = normalizeMeta(payload, fail);
     result = t.cards.find(c => c.id === payload.result_id && c.kind === 'result');
@@ -220,4 +221,4 @@ function mergeIncoming(thread, payload) {
   gallery.versions = [...gallery.versions.filter(v => !ids.has(v.id)), ...structuredClone(payload.versions)];
   if (payload.current !== null) { gallery.current = payload.current; gallery.warning = null; }
 }
-module.exports = {replyList,userIds,diff,isMockupCard,fileKey,eligible,view,selectionFor,publish,recover,recoverAt,accept,install,mergeIncoming};
+module.exports = {replyList,userIds,userMessages,diff,isMockupCard,fileKey,eligible,view,selectionFor,publish,recover,recoverAt,accept,install,mergeIncoming};

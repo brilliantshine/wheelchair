@@ -377,7 +377,7 @@ test('a presented set is approved by its own question: promote exact snapshot, e
 test('Swap, chat approval after Swap, open-question chat agreement and stale presses', async () => {
   const ctx = await approvalHub(); const {a, b} = await mixedSet(ctx);
   const userIds = new Set(['u-9']); const chat = require('../app/chat.js'); const original = chat.chatWithSnapshot;
-  chat.chatWithSnapshot = async () => ({result: {items: [{id: 'u-9', session: 'lead', type: 'human', at: '2026-01-01T00:00:01.000Z', text: 'looks good, approve'}]}});
+  chat.chatWithSnapshot = async () => ({result: {items: [{id: 'u-9', session: 'lead', type: 'human', at: '2099-01-01T00:00:01.000Z', text: 'looks good, approve'}]}});
   try {
     const q = await post(ctx, question({version: b.version_id}));
     await require('../app/threads.js').press(ctx.h, ctx.id, q.id, {action: 'picked', value: 'Swap a screen'});
@@ -461,4 +461,35 @@ test('historical agreed recovery stays Agreed; only explicit recover is provisio
   assert.equal(gallery.view(th).versions[0].display_label, 'Agreed mockups');
   await gallery.accept(hub, th, {session: 'lead', op: 'recover', set: [{path: 'docs/plans/demo/artifacts/o.html', title: 'o', width: 800, height: 600}, {path: 'docs/plans/demo/artifacts/p.html', title: 'p', width: 800, height: 600}]});
   const v = gallery.view(th).versions; assert.equal(v[1].display_label, 'Recovered mockups'); assert.equal(v[1].label, 'Agreed mockups');
+});
+
+test('chat agreement is fenced by time and by a newer approval', async () => {
+  const ctx = await approvalHub(); const {b} = await mixedSet(ctx); const chat = require('../app/chat.js'); const original = chat.chatWithSnapshot;
+  let at = '2000-01-01T00:00:00.000Z';
+  chat.chatWithSnapshot = async () => ({result: {items: [{id: 'u-old', session: 'lead', type: 'human', at, text: 'ok'}]}});
+  try {
+    const q = await post(ctx, question({version: b.version_id}));
+    await assert.rejects(agree(ctx, {question_id: q.id, decision: 'D', message_id: 'u-old'}), e => e.status === 409 && /predates/.test(e.message), 'a message from before the proposal is not agreement');
+    assert.equal((await ctx.h.thread(ctx.id)).gallery.agreements?.[q.id], undefined);
+    at = '2099-01-01T00:00:00.000Z';
+    const c = await publishVia(ctx, 'rc', [entry('p3')]); // header moved on; the old question is still open
+    await ctx.h.updateThread(ctx.id, t => { require('../app/cards.js').retractCard(t.cards.find(x => x.id === q.id), 'lead', 'x'); });
+    const q2 = await post(ctx, question({version: c.version_id, key: 'k2'}));
+    await ctx.h.updateThread(ctx.id, t => { delete t.cards.find(x => x.id === q.id).retracted_at; t.cards.find(x => x.id === q.id).answered = false; });
+    await assert.rejects(agree(ctx, {question_id: q.id, decision: 'D', message_id: 'u-old'}), e => e.status === 409 && /supersedes/.test(e.message));
+    assert.equal((await agree(ctx, {question_id: q2.id, decision: 'D', message_id: 'u-old'})).replay, false);
+  } finally { chat.chatWithSnapshot = original; }
+  await ctx.h.close();
+});
+test('CLI prints exact initial and replay question receipts', async () => {
+  const http = require('node:http'), {spawn} = require('node:child_process'), path = require('node:path'), fs = require('node:fs');
+  const dir = await require('../../test-support/run-dir').makeTemp('q-receipt-'); const file = path.join(dir, 'q.json'); fs.writeFileSync(file, JSON.stringify(question({version: 'gv-current'})));
+  const bodies = [{id: 'q1', kind: 'question', mockups: {group_id: 'ga-1', version_id: 'gv-current', members: [{id: 'c1', version_id: 'gv-current'}, {id: 'c2', version_id: 'gv-old'}]}}, {id: 'q1', kind: 'question', group_id: 'ga-1', version_id: 'gv-current', members: ['c1', 'c2'], replay: true}];
+  const server = http.createServer((req, res) => { req.resume(); res.writeHead(200); res.end(JSON.stringify(bodies.shift())); }); await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const run = () => new Promise(resolve => { const p = spawn(process.execPath, [path.resolve(__dirname, '../app/card.js'), 'question', file], {env: {...process.env, WHEELCHAIR_SESSION_TOKEN: 't', WHEELCHAIR_MACHINE_URL: `http://127.0.0.1:${server.address().port}`}}); let out = '', err = ''; p.stdout.on('data', x => out += x); p.stderr.on('data', x => err += x); p.on('close', code => resolve({code, out, err})); });
+  try {
+    const first = await run(), again = await run(); assert.equal(first.code, 0, first.err);
+    assert.deepEqual(JSON.parse(first.out), {id: 'q1', kind: 'question', group_id: 'ga-1', version_id: 'gv-current', members: ['c1', 'c2'], replay: false});
+    assert.deepEqual(JSON.parse(again.out), {id: 'q1', kind: 'question', group_id: 'ga-1', version_id: 'gv-current', members: ['c1', 'c2'], replay: true});
+  } finally { await new Promise(r => server.close(r)); }
 });
