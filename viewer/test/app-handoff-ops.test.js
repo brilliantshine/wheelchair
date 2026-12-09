@@ -491,7 +491,7 @@ function sourceThread({ extra = false } = {}) {
   let current = 'B';
   if (extra) { versions.push({ id: 'C', label: null, origin: 'publication', created_at: stamp(60), members: ['c', 'a'], prev_version_id: 'B', baseline: 'known', delta: { added: ['a'], removed: ['b'], reordered: false, order: ['c', 'a'] }, reply_id: 'r3' }); replies.push({ id: 'r3', version_id: 'C', result_id: 'x3', accepted_at: stamp(60), seq: 3, kind: 'mixed', caption: null, reply_to: null, notes: {} }); current = 'C'; }
   const question = { id: 'q1', kind: 'question', created_at: stamp(30), at: stamp(30), question: 'Agree?', options: [{ id: 'ok', label: 'Approve' }, { id: 'swap', label: 'Swap' }], answered: true, answered_action: 'picked', answered_value: 'Approve', answered_at: stamp(31),
-    mockups: { group_id: 'ga-1', retry_key: 'k', mode: 'members', version_id: null, current_at: 'B', approve: 'ok', swap: 'swap', members: [{ id: 'c', version_id: 'B' }, { id: 'a', version_id: 'A' }], proposed_at: stamp(30), request: {} } };
+    mockups: { group_id: 'ga-1', retry_key: 'k', mode: 'members', version_id: null, current_at: 'B', approve: 'ok', swap: 'swap', members: [{ id: 'b', version_id: 'A' }, { id: 'c', version_id: 'B' }], proposed_at: stamp(30), request: {} } };
   return { id, title: 'Title', slug: 'plan', sent: [{ at: stamp(9), source: 'user', to: 'lead', text: 'wider', queue_id: 'queue-1' }], cards: ['a', 'b', 'c', 'd'].map(member).concat(question),
     gallery: { versions, current, replies, seq: replies.length, agreements: { q1: { question_id: 'q1', group_id: 'ga-1', version_id: 'B', decision: 'ok', evidence: { type: 'press', message_id: null }, at: stamp(32), promoted: false } } } };
 }
@@ -519,11 +519,11 @@ test('mixed legacy and new gallery keeps replies and approvals through Create, r
   assert.deepEqual(thread.gallery.replies.map(r => [r.id, r.imported, r.reply_to, r.seq]), [['r1', true, 'queue-1', 1], ['r2', true, null, 2]]);
   assert.equal(thread.gallery.seq, 2);
   const q = thread.cards.find(c => c.id === 'q1');
-  assert.deepEqual([q.kind, q.mockups.read_only, q.mockups.group_id, q.answered_value, q.mockups.members.map(m => m.id)], ['question', true, 'ga-1', 'Approve', ['c', 'a']]);
+  assert.deepEqual([q.kind, q.mockups.read_only, q.mockups.group_id, q.answered_value, q.mockups.members.map(m => m.id)], ['question', true, 'ga-1', 'Approve', ['b', 'c']]);
   assert.equal(q.mockups.retry_key, undefined); assert.equal(thread.gallery.agreements.q1.version_id, 'B');
   assert.deepEqual(Object.keys(thread.gallery.agreements.q1).sort(), ['at', 'group_id', 'imported', 'question_id', 'read_only', 'version_id']);
   assert.deepEqual([q.mockups.approve, q.mockups.swap, q.mockups.request], [null, null, undefined]);
-  assert.deepEqual(q.mockups.members.map(m => [m.id, m.version_id]), [['c', 'B'], ['a', 'A']]);
+  assert.deepEqual(q.mockups.members.map(m => [m.id, m.version_id]), [['b', 'A'], ['c', 'B']]);
   assert.ok(thread.cards.filter(c => c.kind === 'artifact').every(c => !c.retracted_at));
   assert.equal(thread.imported.history.find(e => e.id === 'queue-1').who, 'user');
   // A live reply here follows the imported ones, and the re-export carries everything in native order.
@@ -662,4 +662,51 @@ test('a trimmed reply target does not conflict, two different ones do', async ()
     if (ok) { await run; assert.equal((await hub.thread(id)).gallery.replies.find(r => r.id === 'r1').reply_to, local, name); }
     else { await assert.rejects(run, /conflict/, name); assert.deepEqual(calls, []); }
   }
+});
+
+test('Advance renumbers a colliding reply sequence, keeps each source order and exports once', async () => {
+  const { hub } = await groupHub('groups-seq-');
+  await hub.withThread(id, () => ops.createLocked(hub, { file: exportFile(sourceThread()), machine: 'hub', project: '/repo' }));
+  const local = await hub.thread(id);
+  // A live reply here shares seq 3 and the acceptance time with the other replica's r3.
+  local.gallery.versions.push({ id: 'LV', label: null, origin: 'publication', created_at: stamp(60), members: ['b'], prev_version_id: 'B', baseline: 'known', delta: { added: [], removed: ['c'], reordered: false, order: ['b'] }, reply_id: 'live' });
+  local.gallery.replies.push({ id: 'live', version_id: 'LV', accepted_at: stamp(60), seq: 3, kind: 'removal', caption: null, reply_to: null, notes: {} });
+  local.gallery.seq = 3; await hub.save(local);
+  const newer = exportFile(sourceThread({ extra: true }));
+  await hub.withThread(id, async () => ops.advanceLocked(hub, await hub.thread(id), newer));
+  let after = await hub.thread(id);
+  const seqs = after.gallery.replies.map(r => r.seq);
+  assert.equal(new Set(seqs).size, seqs.length); assert.equal(after.gallery.seq, Math.max(...seqs));
+  assert.equal(after.gallery.replies.find(r => r.id === 'live').seq, 3, 'the local reply keeps its number');
+  assert.equal(after.gallery.replies.find(r => r.id === 'r3').imported, true);
+  const first = exportFile(after).gallery.groups.replies.map(r => r.id);
+  assert.deepEqual(first, ['r1', 'r2', 'live', 'r3'], 'local first on equal time, then the imported one');
+  await hub.withThread(id, async () => ops.advanceLocked(hub, await hub.thread(id), newer));
+  after = await hub.thread(id);
+  assert.equal(after.gallery.replies.filter(r => r.id === 'r3').length, 1);
+  assert.deepEqual(exportFile(after).gallery.groups.replies.map(r => r.id), first);
+});
+
+test('Advance refreshes a matching imported approval to its newer settlement and never back', async () => {
+  const { hub } = await groupHub('groups-settle-');
+  const pending = sourceThread();
+  const q = pending.cards.find(c => c.id === 'q1');
+  q.answered = false; delete q.answered_action; delete q.answered_at; delete q.answered_value; delete pending.gallery.agreements.q1;
+  const pendingFile = exportFile(pending);
+  assert.equal(pendingFile.gallery.groups.approvals[0].state, 'pending');
+  await hub.withThread(id, () => ops.createLocked(hub, { file: pendingFile, machine: 'hub', project: '/repo' }));
+  const settledFile = exportFile(sourceThread());
+  assert.equal(settledFile.gallery.groups.approvals[0].settled_version_id, 'B');
+  for (let i = 0; i < 2; i++) await hub.withThread(id, async () => ops.advanceLocked(hub, await hub.thread(id), settledFile));
+  let thread = await hub.thread(id);
+  let card = thread.cards.find(c => c.id === 'q1');
+  assert.deepEqual([thread.cards.filter(c => c.id === 'q1').length, card.mockups.read_only, card.mockups.group_id, card.mockups.approve, card.mockups.swap, card.mockups.settled_version_id, card.answered_value], [1, true, 'ga-1', null, null, 'B', 'Approve']);
+  const out = exportFile(thread).gallery.groups;
+  assert.deepEqual([out.approvals[0].state, out.approvals[0].settled_version_id, out.approvals[0].answered_value], ['answered', 'B', 'Approve']);
+  assert.deepEqual(out.approvals, settledFile.gallery.groups.approvals);
+  // An older matching snapshot cannot take it back to pending.
+  await hub.withThread(id, async () => ops.advanceLocked(hub, await hub.thread(id), pendingFile));
+  thread = await hub.thread(id);
+  assert.deepEqual(exportFile(thread).gallery.groups.approvals, settledFile.gallery.groups.approvals);
+  assert.equal(thread.gallery.agreements.q1.version_id, 'B');
 });

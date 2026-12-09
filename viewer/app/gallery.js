@@ -218,7 +218,14 @@ function mergeIncoming(thread, payload) {
   addMembers(thread, payload);
   const gallery = thread.gallery ||= {versions:[], current:null, publications:{}, recoveries:{}, warning:null};
   const ids = new Set(payload.versions.map(v => v.id));
-  gallery.versions = [...gallery.versions.filter(v => !ids.has(v.id)), ...structuredClone(payload.versions)];
+  // A version this thread already holds keeps its local-only fields (result link, receipt-bound publication metadata).
+  const local = new Map(gallery.versions.map(v => [v.id, v]));
+  const merged = payload.versions.map(v => {
+    const out = structuredClone(v), have = local.get(v.id);
+    if (have) for (const k of Object.keys(have)) if (!Object.hasOwn(out, k)) out[k] = have[k];
+    return out;
+  });
+  gallery.versions = [...gallery.versions.filter(v => !ids.has(v.id)), ...merged];
   if (payload.current !== null) { gallery.current = payload.current; gallery.warning = null; }
 }
 module.exports = {replyList,userIds,userMessages,diff,isMockupCard,fileKey,eligible,view,selectionFor,publish,recover,recoverAt,accept,install,mergeIncoming};

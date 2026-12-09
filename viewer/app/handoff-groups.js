@@ -81,8 +81,12 @@ function validate(groups, ctx) {
   for (const g of groups.agreements) {
     if (!exactKeys(g, ['question_id', 'group_id', 'version_id', 'at']) || !questions.has(g.question_id) || agreed.has(g.question_id)
       || groups.approvals.find(a => a.id === g.question_id).group_id !== g.group_id || !ctx.versions.has(g.version_id) || !iso(g.at)) return 'invalid mockup agreement';
+    // The agreed version is exactly the proposal: the same screens in the same order, and the question's settled version.
+    const q = groups.approvals.find(a => a.id === g.question_id);
+    if (!same(ctx.versions.get(g.version_id).members, q.members.map(m => m.id)) || q.settled_version_id !== g.version_id) return 'invalid mockup agreement';
     agreed.add(g.question_id);
   }
+  for (const a of groups.approvals) if (a.settled_version_id !== null && !agreed.has(a.id)) return 'invalid mockup agreement';
   return null;
 }
 
@@ -109,7 +113,7 @@ function collect(thread) {
     const intro = id => (g.versions || []).find(v => v.members.includes(id))?.id ?? null;
     return { id: c.id, group_id: m.group_id, question: c.question || '', options: (c.options || []).map(o => ({ id: o.id, label: o.label })), mode: m.mode, version_id: m.version_id ?? null,
       members: m.members.map(x => ({ id: x.id, version_id: intro(x.id) })), proposed_at: m.proposed_at, state,
-      settled_version_id: m.read_only ? (m.settled_version_id ?? null) : (g.agreements?.[c.id]?.version_id ?? null),
+      settled_version_id: g.agreements?.[c.id]?.version_id ?? (m.read_only ? (m.settled_version_id ?? null) : null),
       // Only a picked option's own label is public; a typed answer is never copied.
       answered_value: state === 'answered' && (c.options || []).some(o => o.label === c.answered_value) ? c.answered_value : null, at: read ? (m.original_at ?? null) : cardAt(c) };
   }).sort((a, b) => a.proposed_at < b.proposed_at ? -1 : a.proposed_at > b.proposed_at ? 1 : 0);
@@ -155,6 +159,7 @@ function check(thread, file) {
     for (const c of new Set([byQuestion, byGroup].filter(Boolean))) {
       if (c.id !== a.id || c.mockups.group_id !== a.group_id || !same(c.mockups.members.map(m => m.id), a.members.map(m => m.id)) || !same(c.mockups.version_id ?? null, a.version_id)) throw conflict();
     }
+    if (byQuestion?.mockups.imported && a.settled_version_id && byQuestion.mockups.settled_version_id && a.settled_version_id !== byQuestion.mockups.settled_version_id) throw conflict();
     if (!byQuestion && (mine.some(r => r.id === a.group_id || r.id === a.id) || (thread.cards || []).some(c => c.id === a.id))) throw conflict();
   }
   for (const a of incoming.agreements) {
@@ -178,14 +183,30 @@ function apply(thread, incoming) {
   if (!incoming || isEmpty(incoming)) return;
   const g = thread.gallery ||= { versions: [], current: null, publications: {}, recoveries: {}, warning: null };
   const known = new Set(replyRecords(thread).map(r => r.id));
-  const added = incoming.replies.filter(r => !known.has(r.id)).map(r => ({ ...structuredClone(r), result_id: null, imported: true }));
+  const added = incoming.replies.filter(r => !known.has(r.id)).sort((a, b) => a.accepted_at < b.accepted_at ? -1 : a.accepted_at > b.accepted_at ? 1 : a.seq - b.seq)
+    .map(r => ({ ...structuredClone(r), result_id: null, imported: true }));
+  // Another replica may have used the same sequence number for a different reply: renumber the
+  // imported ones after every local one, keeping their own order.
+  const used = new Set(replyRecords(thread).map(r => r.seq));
+  if (added.some(r => used.has(r.seq))) {
+    let next = Math.max(g.seq || 0, 0, ...used);
+    for (const r of added) r.seq = ++next;
+  }
   g.replies = [...replyRecords(thread), ...added];
   g.seq = Math.max(g.seq || 0, ...g.replies.map(r => r.seq || 0));
   g.agreements ||= {};
   for (const a of incoming.agreements) if (!g.agreements[a.question_id]) g.agreements[a.question_id] = { question_id: a.question_id, group_id: a.group_id, version_id: a.version_id, at: a.at, read_only: true, imported: true };
   thread.cards ||= [];
-  for (const a of incoming.approvals) if (!thread.cards.some(c => c.id === a.id)) thread.cards.push(restoredCard(a));
+  for (const a of incoming.approvals) {
+    const index = thread.cards.findIndex(c => c.id === a.id);
+    if (index === -1) thread.cards.push(restoredCard(a));
+    else if (thread.cards[index].mockups?.imported && greater(rank(a), rank(importedView(thread.cards[index])))) thread.cards[index] = restoredCard(a);
+  }
 }
+// How far an approval has settled: a closed state beats open, then a settled version, then the later time.
+const importedView = c => ({ state: c.mockups.original_state, settled_version_id: c.mockups.settled_version_id ?? null, at: c.mockups.original_at ?? null });
+const rank = a => [a.state === 'pending' ? 0 : 1, a.settled_version_id ? 1 : 0, a.at || ''];
+const greater = (x, y) => { for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
 
 // Question cards whose approval this thread holds and the incoming file matches: Advance keeps them.
 function trustedCardIds(thread, incoming) {
