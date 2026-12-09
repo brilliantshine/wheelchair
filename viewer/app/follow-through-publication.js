@@ -95,10 +95,9 @@ function internalEntry(entry) {
 // a file name) and whitespace differences are dropped, and lines are joined with one space.
 // A tool section is recognized when it shares any REPORT_RUN contiguous characters with the report,
 // wherever they sit and whatever same-line text wraps them. The report's windows are a Set, so a
-// check is linear in the section; a report is indexed once, up to REPORT_WINDOWS windows.
+// check is linear in the section. Planning result admission bounds each report's size.
 const REPORT_RUN = 24;
-const REPORT_WINDOWS = 100000;
-const REPORT_TOKEN = 12;
+const REPORT_LINE = 12;
 const reportPrints = new Map();
 const checkedTools = new WeakMap();
 
@@ -107,19 +106,15 @@ function comparableLines(text) {
     .map((line) => line.replace(/^[ \t]*(?:[^\s:]+:)?\d+(?:\t|→|:)/, '').replace(/\s+/g, ' ').trim()).filter(Boolean);
 }
 
-// A report line shorter than a window is recognized alone only as one marked token, e.g. DRAFT-TAG.
-function distinctiveToken(line) {
-  return line.length >= REPORT_TOKEN && line.length < REPORT_RUN && !/\s/.test(line) && /[-_\d]/.test(line);
-}
-
 function reportPrint(report) {
   let print = reportPrints.get(report);
   if (print) return print;
   const lines = comparableLines(report);
   const text = lines.join(' ');
   const windows = new Set();
-  for (let at = 0; at + REPORT_RUN <= text.length && windows.size < REPORT_WINDOWS; at++) windows.add(text.slice(at, at + REPORT_RUN));
-  print = { text, windows, tokens: new Set(lines.filter(distinctiveToken)) };
+  for (let at = 0; at + REPORT_RUN <= text.length; at++) windows.add(text.slice(at, at + REPORT_RUN));
+  const shortLines = new Set(lines.filter((line) => line.length >= REPORT_LINE && line.length < REPORT_RUN));
+  print = { text, windows, shortLines };
   if (reportPrints.size >= 16) reportPrints.delete(reportPrints.keys().next().value);
   reportPrints.set(report, print);
   return print;
@@ -132,15 +127,14 @@ function savedReports(...threads) {
 
 // `detail` is what chat would publish: the clipped input and result of one call.
 function repeatsReport(detail, report) {
-  const { text, windows, tokens } = reportPrint(report);
+  const { text, windows, shortLines } = reportPrint(report);
   const sections = detail.split(/(?:^|\n\n)(?:Input|Result):\n/).filter(Boolean);
   return sections.some((section) => {
     const lines = comparableLines(section.replace(/\n\[cut: \d+ more characters\]$/, ''));
     const shown = lines.join(' ');
-    // A report shorter than a window must be a whole input or result, so a phrase hides nothing else.
-    if (text.length < REPORT_RUN) return shown === text || lines.some((line) => tokens.has(line));
+    if (text.length < REPORT_RUN && shown === text) return true;
     for (let at = 0; at + REPORT_RUN <= shown.length; at++) if (windows.has(shown.slice(at, at + REPORT_RUN))) return true;
-    return lines.some((line) => tokens.has(line));
+    return lines.some((line) => shortLines.has(line));
   });
 }
 
