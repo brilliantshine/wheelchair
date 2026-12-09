@@ -204,6 +204,14 @@ test('S4 answers during a held draft, adopts the corrected proposal, and resumes
   }
   await until(() => context.instance.sessions[old]?.status === 'ready', 'initial drafter did not start after releasing provisioning');
 
+  const draftingQuestion = 'What is the benefit of using the reminders portal?';
+  const draftingSent = await send(draftingQuestion);
+  await see(draftingQuestion);
+  const draftingReply = await reply(draftingQuestion, 'A portal would keep the schedule in one online place.');
+  assert.ok(panes.has(old));
+  assert.equal((await session('list')).sessions.find(item => item.name === old).assignment.result_id, undefined);
+  t.diagnostic(`S4: question reached browser reply in ${Math.round(draftingReply - draftingSent)} ms with the drafter running and its result held`);
+
   const correction = 'Use paper reminders first. Residents must be able to read them without internet.';
   await send(correction);
   await see(correction);
