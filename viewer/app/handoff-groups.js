@@ -5,13 +5,13 @@
 //
 //   thread.gallery.versions[]    gain origin/prev_version_id/baseline/delta/reply_id/question_id
 //   thread.gallery.replies[]     {id, version_id, result_id, accepted_at, seq, kind, caption, reply_to, notes}
-//   thread.gallery.agreements{}  {[questionId]: {question_id, group_id, version_id, decision, evidence, at, promoted}}
+//   thread.gallery.agreements{}  {[questionId]: {question_id, group_id, version_id, decision, evidence, at, promoted}} (only ids, version, time exported)
 //   approvals                    question cards carrying card.mockups (no thread.gallery.approvals)
 //
 // File shape: gallery.groups = {replies, agreements, approvals}. Group members are card ids that
 // travel in gallery.members, so the existing mockup file resolver authenticates them. Private
-// replay data (result_id, retry key, request, publication_meta, evidence of a chat press beyond
-// its type) is never exported. Restored approvals are read-only question cards.
+// replay and proof data (result_id, retry key, request, publication_meta, decision text, evidence,
+// message ids, approve/swap actions, promoted) is never exported. Restored approvals are read-only question cards.
 const { appError } = require('./state.js');
 
 const LIMITS = { replies: 200, approvals: 200, agreements: 200, members: 50, id: 200, caption: 140, note: 200, notes: 50, reply_to: 200, decision: 200, question: 20000, label: 200, options: 20, key: 128 };
@@ -66,22 +66,20 @@ function validate(groups, ctx) {
   for (const v of ctx.versions.values()) if (v.reply_id && !groups.replies.some(r => r.id === v.reply_id)) return 'invalid gallery version';
   const questions = new Set(), agreed = new Set();
   for (const a of groups.approvals) {
-    if (!exactKeys(a, ['id', 'group_id', 'question', 'options', 'approve', 'swap', 'mode', 'version_id', 'members', 'proposed_at', 'state', 'answered_action', 'answered_value', 'at'])
+    if (!exactKeys(a, ['id', 'group_id', 'question', 'options', 'mode', 'version_id', 'members', 'proposed_at', 'state', 'answered_value', 'at'])
       || !sid(a.id) || questions.has(a.id) || !sid(a.group_id) || ids.has(a.group_id) || typeof a.question !== 'string' || !a.question.trim() || a.question.length > LIMITS.question
-      || !Array.isArray(a.options) || a.options.length < 2 || a.options.length > LIMITS.options
+      || !Array.isArray(a.options) || a.options.length < 1 || a.options.length > LIMITS.options
       || !a.options.every(o => exactKeys(o, ['id', 'label']) && sid(o.id) && line(o.label, LIMITS.label)) || new Set(a.options.map(o => o.id)).size !== a.options.length
-      || !a.options.some(o => o.id === a.approve) || !(a.swap === null || a.swap !== a.approve && a.options.some(o => o.id === a.swap))
       || !['version', 'members'].includes(a.mode) || !(a.version_id === null || ctx.versions.has(a.version_id)) || (a.mode === 'version') !== (a.version_id !== null)
-      || !iso(a.proposed_at) || !STATES.includes(a.state) || !nullable(a.answered_action, x => line(x, 100)) || !nullable(a.answered_value, x => typeof x === 'string' && x.length <= 20000) || !nullable(a.at, iso)) return 'invalid mockup approval';
+      || !iso(a.proposed_at) || !STATES.includes(a.state) || !nullable(a.answered_value, x => typeof x === 'string' && x.length <= 20000) || !nullable(a.at, iso)) return 'invalid mockup approval';
     questions.add(a.id); ids.add(a.group_id);
     if (!Array.isArray(a.members) || !a.members.length || a.members.length > LIMITS.members || new Set(a.members.map(m => m?.id)).size !== a.members.length
       || !a.members.every(m => exactKeys(m, ['id', 'version_id']) && ctx.members.has(m.id) && nullable(m.version_id, x => ctx.versions.get(x)?.members.includes(m.id)))) return 'invalid mockup approval members';
     if (a.version_id !== null && !same(a.members.map(m => m.id), ctx.versions.get(a.version_id).members)) return 'invalid mockup approval members';
   }
   for (const g of groups.agreements) {
-    if (!exactKeys(g, ['question_id', 'group_id', 'version_id', 'decision', 'evidence_type', 'at', 'promoted']) || !questions.has(g.question_id) || agreed.has(g.question_id)
-      || groups.approvals.find(a => a.id === g.question_id).group_id !== g.group_id || !ctx.versions.has(g.version_id) || !line(g.decision, LIMITS.decision)
-      || !['press', 'chat', 'typed'].includes(g.evidence_type) || !iso(g.at) || typeof g.promoted !== 'boolean') return 'invalid mockup agreement';
+    if (!exactKeys(g, ['question_id', 'group_id', 'version_id', 'at']) || !questions.has(g.question_id) || agreed.has(g.question_id)
+      || groups.approvals.find(a => a.id === g.question_id).group_id !== g.group_id || !ctx.versions.has(g.version_id) || !iso(g.at)) return 'invalid mockup agreement';
     agreed.add(g.question_id);
   }
   return null;
@@ -106,12 +104,14 @@ function collect(thread) {
   const cards = approvalCards(thread);
   const approvals = cards.map(c => {
     const m = c.mockups, state = cardState(c), read = m.read_only;
-    return { id: c.id, group_id: m.group_id, question: c.question || '', options: (c.options || []).map(o => ({ id: o.id, label: o.label })), approve: m.approve, swap: m.swap ?? null, mode: m.mode, version_id: m.version_id ?? null,
-      members: m.members.map(x => ({ id: x.id, version_id: x.version_id ?? null })), proposed_at: m.proposed_at, state,
-      answered_action: state === 'answered' ? (c.answered_action ?? null) : null, answered_value: state === 'answered' ? (c.answered_value ?? null) : null, at: read ? (m.original_at ?? null) : cardAt(c) };
+    // A member's source is the version that introduced it, whatever later version also holds it.
+    const intro = id => (g.versions || []).find(v => v.members.includes(id))?.id ?? null;
+    return { id: c.id, group_id: m.group_id, question: c.question || '', options: (c.options || []).map(o => ({ id: o.id, label: o.label })), mode: m.mode, version_id: m.version_id ?? null,
+      members: m.members.map(x => ({ id: x.id, version_id: intro(x.id) })), proposed_at: m.proposed_at, state,
+      answered_value: state === 'answered' && typeof c.answered_value === 'string' ? c.answered_value : null, at: read ? (m.original_at ?? null) : cardAt(c) };
   }).sort((a, b) => a.proposed_at < b.proposed_at ? -1 : a.proposed_at > b.proposed_at ? 1 : 0);
   const known = new Set(approvals.map(a => a.id));
-  const agreements = Object.values(g.agreements || {}).filter(a => known.has(a.question_id)).map(a => ({ question_id: a.question_id, group_id: a.group_id, version_id: a.version_id, decision: a.decision, evidence_type: a.evidence?.type || 'press', at: a.at, promoted: !!a.promoted }));
+  const agreements = Object.values(g.agreements || {}).filter(a => known.has(a.question_id)).map(a => ({ question_id: a.question_id, group_id: a.group_id, version_id: a.version_id, at: a.at }));
   const out = { replies, agreements, approvals };
   return isEmpty(out) ? null : out;
 }
@@ -163,9 +163,9 @@ function check(thread, file) {
 // ---- the one merge ----
 function restoredCard(a) {
   const base = { id: a.id, kind: 'question', question: a.question, options: a.options.map(o => ({ ...o })), created_at: a.proposed_at, at: a.proposed_at, session: null, system: false };
-  const mockups = { group_id: a.group_id, mode: a.mode, version_id: a.version_id, current_at: null, approve: a.approve, swap: a.swap, members: a.members.map(m => ({ ...m })), proposed_at: a.proposed_at, read_only: true, imported: true, original_state: a.state, original_at: a.at };
+  const mockups = { group_id: a.group_id, mode: a.mode, version_id: a.version_id, current_at: null, approve: null, swap: null, members: a.members.map(m => ({ ...m })), proposed_at: a.proposed_at, read_only: true, imported: true, original_state: a.state, original_at: a.at };
   const card = { ...base, mockups, answered: true, answered_at: a.at || a.proposed_at };
-  if (a.state === 'answered') Object.assign(card, { answered_action: a.answered_action, answered_value: a.answered_value });
+  if (a.state === 'answered') Object.assign(card, { answered_action: 'imported', answered_value: a.answered_value });
   else if (a.state === 'withdrawn') Object.assign(card, { retracted_at: a.at || a.proposed_at, retracted_by: 'import', retracted_note: 'Imported' });
   else if (a.state === 'replaced') Object.assign(card, { replaced: true });
   else Object.assign(card, { resolved_at: a.proposed_at, resolved_note: 'Imported from a handoff; this choice was still open' });
@@ -179,7 +179,7 @@ function apply(thread, incoming) {
   g.replies = [...replyRecords(thread), ...added];
   g.seq = Math.max(g.seq || 0, ...g.replies.map(r => r.seq || 0));
   g.agreements ||= {};
-  for (const a of incoming.agreements) if (!g.agreements[a.question_id]) g.agreements[a.question_id] = { question_id: a.question_id, group_id: a.group_id, version_id: a.version_id, decision: a.decision, evidence: { type: a.evidence_type, message_id: null }, at: a.at, promoted: a.promoted, imported: true };
+  for (const a of incoming.agreements) if (!g.agreements[a.question_id]) g.agreements[a.question_id] = { question_id: a.question_id, group_id: a.group_id, version_id: a.version_id, at: a.at, read_only: true, imported: true };
   thread.cards ||= [];
   for (const a of incoming.approvals) if (!thread.cards.some(c => c.id === a.id)) thread.cards.push(restoredCard(a));
 }

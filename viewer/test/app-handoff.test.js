@@ -595,12 +595,13 @@ test('v5 export projects replies, agreements, approvals and version provenance w
   assert.deepEqual(g.replies.map(r => r.id), ['r1', 'r2']);
   assert.equal(g.replies[0].reply_to, 'queue-7'); assert.equal(file.history.find(e => e.id === 'queue-7').text, 'make it wider');
   assert.deepEqual(g.approvals[0].members, [{id:'c', version_id:'B'}, {id:'a', version_id:'A'}]);
-  assert.deepEqual([g.approvals[0].state, g.approvals[0].answered_value, g.approvals[0].approve, g.approvals[0].swap], ['answered', 'Approve', 'ok', 'swap']);
-  assert.deepEqual(g.agreements.map(a => [a.question_id, a.version_id, a.evidence_type]), [['q1', 'G', 'press']]);
+  assert.deepEqual([g.approvals[0].state, g.approvals[0].answered_value], ['answered', 'Approve']);
+  assert.deepEqual(g.agreements, [{question_id:'q1', group_id:'ga-1', version_id:'G', at:T(32)}]);
+  assert.deepEqual(Object.keys(g.approvals[0]).sort(), ['answered_value', 'at', 'group_id', 'id', 'members', 'mode', 'options', 'proposed_at', 'question', 'state', 'version_id']);
   assert.deepEqual(file.gallery.versions[1].delta, {added:['c'], removed:['a'], reordered:false, order:['b', 'c']});
   assert.equal(file.gallery.versions[2].origin, 'agreement');
   const text = JSON.stringify(file);
-  for (const secret of ['secret-result', 'secret-1', 'secret-key', 'publication_meta', 'retry_key']) assert.equal(text.includes(secret), false, secret);
+  for (const secret of ['secret-result', 'secret-1', 'secret-key', 'publication_meta', 'retry_key', 'Use these', 'evidence', 'decision', 'promoted', 'answered_action']) assert.equal(text.includes(secret), false, secret);
   assert.equal(validateHandoffFile(text).ok, true);
   const plain = groupThread().thread; plain.gallery = {versions:[{id:'A', label:null, origin:'publication', created_at:T(1), members:['a']}], current:'A'}; plain.cards = plain.cards.filter(c => c.kind !== 'question'); plain.sent = [{at:T(9), source:'user', text:'hi', queue_id:'x', to:'lead'}];
   const legacy = build(plain); assert.equal(legacy.version, 4); assert.equal(legacy.history.some(e => 'id' in e), false);
@@ -642,11 +643,11 @@ test('malformed groups, ids, versions and envelope are refused', () => {
     f => { f.gallery.groups.replies[0].seq = 2; }, f => { f.gallery.groups.replies[0].kind = 'sideways'; },
     f => { f.gallery.groups.replies[0].accepted_at = 'yesterday'; }, f => { f.gallery.groups.replies[1].caption = 'x\ny'; }, f => { f.gallery.groups.replies[1].caption = 'x'.repeat(141); },
     f => { f.gallery.groups.replies[0].reply_to = ''; }, f => { f.gallery.groups.replies[1].notes = {a:'not an added preview'}; }, f => { f.gallery.groups.replies[1].notes = {c:'x\ny'}; },
-    f => { f.gallery.groups.approvals[0].group_id = f.gallery.groups.replies[0].id; }, f => { f.gallery.groups.approvals[0].approve = 'missing'; }, f => { f.gallery.groups.approvals[0].swap = 'ok'; },
+    f => { f.gallery.groups.approvals[0].group_id = f.gallery.groups.replies[0].id; }, f => { f.gallery.groups.approvals[0].approve = 'ok'; }, f => { f.gallery.groups.agreements[0].decision = 'x'; },
     f => { f.gallery.groups.approvals[0].state = 'maybe'; }, f => { f.gallery.groups.approvals[0].mode = 'version'; },
     f => { f.gallery.groups.approvals[0].members = [{id:'c', version_id:'A'}, {id:'a', version_id:'A'}]; }, f => { f.gallery.groups.approvals[0].members = [{id:'c', version_id:null}, {id:'c', version_id:null}]; },
     f => { f.gallery.groups.approvals[0].members = [{id:'missing', version_id:null}]; }, f => { f.gallery.groups.approvals[0].members = []; },
-    f => { f.gallery.groups.agreements[0].question_id = 'nope'; }, f => { f.gallery.groups.agreements[0].version_id = 'nope'; }, f => { f.gallery.groups.agreements[0].evidence_type = 'guess'; },
+    f => { f.gallery.groups.agreements[0].question_id = 'nope'; }, f => { f.gallery.groups.agreements[0].version_id = 'nope'; }, f => { f.gallery.groups.agreements[0].evidence = {type:'press'}; },
     f => { f.gallery.groups.agreements.push({...f.gallery.groups.agreements[0]}); },
     f => { f.gallery.versions[1].delta.order = ['c', 'b']; }, f => { f.gallery.versions[1].delta.added = ['a']; }, f => { f.gallery.versions[1].delta.removed = ['b']; },
     f => { f.gallery.versions[1].baseline = 'guess'; }, f => { f.gallery.versions[1].prev_version_id = 'B'; }, f => { f.gallery.versions[1].reply_id = 'missing'; }, f => { f.gallery.versions[0].reply_id = null; },

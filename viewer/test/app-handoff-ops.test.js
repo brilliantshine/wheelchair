@@ -521,6 +521,9 @@ test('mixed legacy and new gallery keeps replies and approvals through Create, r
   const q = thread.cards.find(c => c.id === 'q1');
   assert.deepEqual([q.kind, q.mockups.read_only, q.mockups.group_id, q.answered_value, q.mockups.members.map(m => m.id)], ['question', true, 'ga-1', 'Approve', ['c', 'a']]);
   assert.equal(q.mockups.retry_key, undefined); assert.equal(thread.gallery.agreements.q1.version_id, 'B');
+  assert.deepEqual(Object.keys(thread.gallery.agreements.q1).sort(), ['at', 'group_id', 'imported', 'question_id', 'read_only', 'version_id']);
+  assert.deepEqual([q.mockups.approve, q.mockups.swap, q.mockups.request], [null, null, undefined]);
+  assert.deepEqual(q.mockups.members.map(m => [m.id, m.version_id]), [['c', 'B'], ['a', 'A']]);
   assert.ok(thread.cards.filter(c => c.kind === 'artifact').every(c => !c.retracted_at));
   assert.equal(thread.imported.history.find(e => e.id === 'queue-1').who, 'user');
   // A live reply here follows the imported ones, and the re-export carries everything in native order.
