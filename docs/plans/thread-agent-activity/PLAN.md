@@ -130,7 +130,7 @@ The other mockup files in `artifacts/` (A finished, B, C) are not targets.
 
 ### Round 1 — 2026-12-09
 
-**Lanes:** intent (pending); mechanics (pending); cross-family: pending.
+**Lanes:** intent claude; mechanics gpt; cross-family: yes.
 
 **Input:** `479f339aa`. **State:** reserved.
 
