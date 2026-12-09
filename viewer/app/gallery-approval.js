@@ -9,7 +9,7 @@ const { appError } = require('./state.js');
 
 const isLive = (t, session) => !!session && session.role === 'lead' && session.live && t.sessions.findLast(s => s.role === 'lead' && s.live) === session;
 const fresh = c => c && !c.retracted_at && !c.replaced;
-const open = c => fresh(c) && !c.answered;
+const open = c => fresh(c) && !c.answered && !c.mockups?.read_only;
 const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 function lastVersionHolding(t, id) {
@@ -82,6 +82,7 @@ async function transition(hub, t, payload, ctx, userIds) {
     return { ...receiptOf(known, version, !restored, false), restored };
   }
   if (known) return receiptOf(known, gallery.versions.find(v => v.id === known.version_id), true, false);
+  if (q.mockups.read_only) fail(409, 'an imported approval is read-only');
   if (q.retracted_at) fail(409, 'that approval question was withdrawn');
   if (q.replaced) fail(409, 'that approval question was superseded');
   const decision = payload.decision;
@@ -121,4 +122,13 @@ async function transition(hub, t, payload, ctx, userIds) {
   return receiptOf(agreements[q.id], version, false, promoted);
 }
 
-module.exports = { admit, transition };
+// The one public projection of a question card's frozen snapshot. Lifecycle stays on the card
+// itself (answered / retracted_at / replaced); read_only is set by import and never pressable.
+function publicApproval(card) {
+  const m = card?.mockups;
+  if (card?.kind !== 'question' || !m) return null;
+  const sources = Object.fromEntries(m.members.map(x => [x.id, x.version_id]));
+  return { id: m.group_id, key: `approval:${m.group_id}`, question_id: card.id, version_id: m.version_id || null, members: m.members.map(x => x.id), sources, approve: m.approve, swap: m.swap || null, proposed_at: m.proposed_at, read_only: m.read_only === true };
+}
+
+module.exports = { admit, transition, publicApproval };

@@ -440,3 +440,14 @@ test('non-leads and invalid agreement shapes are refused and the question card v
   await assert.rejects(ctx.h.gallery({thread_id: ctx.id, session: 'designer', op: 'agree', question_id: q.id, decision: 'x'}), e => e.status === 403);
   await ctx.h.close();
 });
+
+test('public approval projection and imported read-only approvals', async () => {
+  const ctx = await approvalHub(); const {b} = await mixedSet(ctx); const q = await post(ctx, question({version: b.version_id}));
+  const t = await ctx.h.thread(ctx.id), card = t.cards.find(c => c.id === q.id), pa = require('../app/gallery-approval.js').publicApproval(card);
+  assert.deepEqual(pa.members, b.members); assert.equal(pa.read_only, false); assert.equal(pa.key, `approval:${card.mockups.group_id}`); assert.equal(pa.sources[b.members[0]], b.version_id);
+  assert.equal(JSON.stringify(pa).includes('k1'), false, 'retry key stays private');
+  await ctx.h.updateThread(ctx.id, th => { th.cards.find(c => c.id === q.id).mockups.read_only = true; });
+  await assert.rejects(agree(ctx, {question_id: q.id, decision: 'D', message_id: `card:${q.id}`}), e => e.status === 409);
+  const next = await post(ctx, question({version: b.version_id, key: 'k2'})); assert.notEqual(next.id, q.id, 'an imported pending question does not block a new approval');
+  await ctx.h.close();
+});
