@@ -207,3 +207,5 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 - Scope split approved on `d9e7ae1c-3095-447f-aab9-fa02f843ea40` and confirmed on `fdae3bd5-9df3-499a-9852-4ad18813e39c`. The full pre-split Archive and handoff Spec remains available at `b6de045dee36a35d840c85267f3f4bdf672bb18f:docs/plans/comparison-groups/PLAN.md`. Review Rounds preserve the lifecycle findings.
 - Outstanding archive and handoff follow-up: post the exact saved child above with review approval `d9e7ae1c-3095-447f-aab9-fa02f843ea40`.
+
+- Archive and handoff follow-up saved. Stub card: `b2daceb9-32e0-41c0-933a-8734afbdb7f3`.

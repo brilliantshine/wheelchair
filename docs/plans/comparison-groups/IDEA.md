@@ -25,7 +25,7 @@ A report can share screenshots for several screens. Separate images make it hard
 
 - Redesigning designer replies, the Mockups overlay, or design approval.
 - Changing when tasks are accepted, when verification runs, or how a verification result is decided.
-- Preserving comparison group history through archive and handoff. That work moves to **Keep comparison groups through archive and handoff**, approved on the scope card.
+- Preserving comparison group history through archive and handoff. That work moves to **Keep comparison groups through archive and handoff**, saved on follow-up card `b2daceb9-32e0-41c0-933a-8734afbdb7f3`.
 
 ## Constraints
 
