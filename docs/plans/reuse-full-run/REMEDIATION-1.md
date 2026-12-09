@@ -1,8 +1,8 @@
 # Verification attempt 1
 
-COMMIT: f65977dd303ed2a6a2218301c36536c83f913480  
-VERDICT: FAIL  
-GAP: Spec 3, preserve Quick and Skip restart behavior — the restart dispatcher sends every planned build with committed `status: done` and no accepted Done card to a section restricted to Full. A Quick or Skip build interrupted with an existing PR has no explicit route from that dispatcher back to ordinary readiness — `protocol/app/lead.md:1681–1683`, `:825–827`, `:1201–1217`.  
+COMMIT: f65977dd303ed2a6a2218301c36536c83f913480
+VERDICT: FAIL
+GAP: Spec 3, preserve Quick and Skip restart behavior — the restart dispatcher sends every planned build with committed `status: done` and no accepted Done card to a section restricted to Full. A Quick or Skip build interrupted with an existing PR has no explicit route from that dispatcher back to ordinary readiness — `protocol/app/lead.md:1681–1683`, `:825–827`, `:1201–1217`.
 GAP: Spec 3, single-repo first-publication recovery — Rare path: if the remote thread branch is deleted after the push and before PR creation, the prescribed fetch can leave `origin/wc/<thread-id>` equal to local HEAD. Recovery then attempts PR creation for an absent branch — `protocol/app/lead.md:830–843`, `machine/service.js:4041`. In a local bare-remote rehearsal, the tracking ref still matched HEAD after fetch, while `git ls-remote --exit-code` returned 2.
 
 ## T4 — Preserve ordinary Quick and Skip readiness on restart

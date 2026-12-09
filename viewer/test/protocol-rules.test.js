@@ -425,5 +425,5 @@ test('both restart entry points send only a Full saved build to first publicatio
   const entry = read('lead').split('\n')
     .filter((line) => line.includes('this paragraph is also the **partial-set recovery**'));
   assert.equal(entry.length, 1);
-  assert.ok(entry[0].startsWith("On a restart of a `full` planned build with committed `status: done`, its saved active build result and no accepted `done`, take **Restart before the build's `done`** (step 8) first; with no saved result, carry on here with ordinary readiness. When step 8 sends you"));
+  assert.ok(entry[0].startsWith("On a restart of a `full` planned build with committed `status: done`, its saved active build result and no accepted `done`, take **Restart before the build's `done`** (step 8) first. With no saved result, carry on here with ordinary readiness. When step 8 sends you"));
 });

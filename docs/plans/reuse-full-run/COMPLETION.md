@@ -14,7 +14,7 @@ verified-by: []
 | 1. Determine which edits can carry forward a passing run | this run, extending existing picker path and command selection | `test-support/pick-tests.js:33-47`, `:71-113`, `:177-181`, `AGENTS.md:85-93` | Real-tree picker cases and combined test command |
 | 2. Recheck the changed content | this run | `test-support/test-map.json:187-290`, `protocol/app/repo-law.md:152-168`, `protocol/app/verifier.md:50-69` | Reader selection, actual focused comparison in a scratch tree, and protocol tests |
 | 3. Apply coverage to the commit being pushed | this run, extending existing verification and readiness rules | `protocol/app/repo-law.md:110-180`, `protocol/app/lead.md:809-844`, `:1090-1092`, `protocol/app/sub-lead.md:355-371`, `protocol/templates/COMPLETION.md:51-65`, `docs/guide/review-and-verification.md:21-29`, `docs/guide/README.md:37` | Git publication state rehearsal, protocol tests, and source reference audit |
-| 4. Validate the change | this run | `test-support/test/pick-tests.test.js:157-274`, `viewer/test/protocol-rules.test.js:366-415` | Combined command and scenario evidence below |
+| 4. Validate the change | this run | `test-support/test/pick-tests.test.js:157-274`, `viewer/test/protocol-rules.test.js:366-429` | Combined command and scenario evidence below |
 
 ## Deviations from plan
 
@@ -82,3 +82,7 @@ See the scope of the isolated restart rehearsal above. The first verifier demons
 The first independent verifier ran the combined command on `f65977dd303ed2a6a2218301c36536c83f913480` with 107 passes. It found a Quick and Skip restart dispatch error. T4 restricts first publication to a Full build with a saved active result and no accepted Done. Other verification levels go to ordinary readiness, and after-Done fixes still resume their own verification. The correction preserved the three-line dispatcher and the guide references.
 
 The protocol command exited 0 with 71 passes on the integration tree. The new test fails if the previous dispatcher is restored. The independent verifier also repeated the three Check Once Built traces on isolated Git and supplied PR states and confirmed the outcomes in the table.
+
+### Remediation 2
+
+The second independent verifier ran the combined command on `ac825f61bcc730a2c37f9dfacbbd02261877cb00` with 108 passes. All three Check Once Built traces passed with the saved build result present. It found that a Full pre-Done multi-repo restart without a saved result could still enter first publication from the readiness section. T5 added the same entry conditions to that section and extended the regression test to check both dispatch points. The protocol command exited 0 with 71 passes.

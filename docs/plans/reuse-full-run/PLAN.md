@@ -180,7 +180,7 @@ Update the shared role guidance and the root test instructions where they descri
 | T2 | Apply shared coverage, completion, publication, and restart rules (tricky) | Root AGENTS.md, scoped role files, router and completion template, viewer protocol test | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker-3 | Protocol tests and all three Check Once Built scenarios | done |
 | T3 | Update verification guide, index, and affected Source references (tricky) | docs/guide/ | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker-4 | Remap against the comparison commit and confirm citations | done |
 | T4 | Preserve Quick and Skip readiness dispatch on restart (tricky) | Restart dispatcher, protocol test | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker-5 | Protocol rules test and guide citation alignment | done |
-| T5 | Align the multi-repo readiness entry with the saved build result guard (tricky) | Readiness entry guard and protocol test | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker-6 | Protocol rules test and guide citation alignment | in_progress |
+| T5 | Align the multi-repo readiness entry with the saved build result guard (tricky) | Readiness entry guard and protocol test | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker-6 | Protocol rules test and guide citation alignment | done |
 
 ## Log
 
@@ -213,3 +213,5 @@ Update the shared role guidance and the root test instructions where they descri
 - 2026-12-08 — Choice: T4, `protocol/app/lead.md` dispatcher: "ordinary readiness" points to **Making the pull request mergeable**, whose step 9 already holds the Quick, Skip and Full restart rules.
 - 2026-12-08 — Choice: T4, `protocol/app/lead.md` dispatcher: shortened the after-Done sentence to "resumes there" to keep three lines.
 - 2026-12-08 — T4 accepted (band: self): 71 protocol tests passed independently. The three-line edit preserves later guide citations and leaves the build-selection paths untouched.
+- 2026-12-08 — Choice: T5, `viewer/test/protocol-rules.test.js`: renamed the dispatcher test, since it now covers both entry points.
+- 2026-12-08 — T5 accepted (band: self): 71 protocol tests passed independently. Both restart entry points now require the saved active build result for first publication.
