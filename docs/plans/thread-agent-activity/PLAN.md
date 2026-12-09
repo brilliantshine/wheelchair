@@ -1,6 +1,6 @@
 ---
 slug: thread-agent-activity
-status: implementing   # planning | ready-for-review | approved | implementing | verifying | done
+status: verifying   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-09
 ---
 
@@ -236,3 +236,4 @@ Build accepted: approval d63345a9-ff8e-41a1-a162-75910a9881e6
 - 2026-12-09 — Choice: T2, test fixtures: used live waiting sessions to avoid the fake machine reaping them and seeded a fresh helper after handoff.
 - 2026-12-09 — Choice: T2, browser coverage: added the spec to Firefox, observed windowing and amber states, and strengthened 304 and chevron assertions before comparing screenshots.
 - 2026-12-09 — T2 accepted (band: self): reviewed the corrected implementation and test diff, reran Chromium and Firefox with screenshot mode, and compared all four approved mockups. Merged 7a586227e.
+- 2026-12-09 — Integrated Check Once Built #2 passed on Chromium and Firefox against the real route and Agents page. The final height formula keeps 30dvh as a hard limit even when the viewport is shorter than one row divided by the cap. The focused overflow and expanded-pin checks passed in both browsers. Added the API route entry and remapped shifted guide references from the comparison commit.
