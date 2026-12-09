@@ -248,7 +248,7 @@ Focused commands (extend these existing fixtures):
 | T6 | tricky — Fix handoff reply ordering, settlement, agreement validation and local receipt retention | Gallery and handoff server modules and focused Node fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-6 | Nine focused gallery, chat and handoff fixtures | done |
 | T7 | tricky — Match the eight approved screen layouts and keep controls visible | Thread JS/CSS and mockups Playwright fixture | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-7 | Three focused Playwright specs, eight dimensions, Check Once Built row 1 | done |
 | T8 | tricky — Fence superseded approvals, restore imported baseline and expose exact files | Gallery/approval CLI and relay, canonical protocol and focused fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-8 | Spec Node and machine commands plus handoff reopening reproduction | in_progress |
-| T9 | tricky — Resolve second-pass approval, reply and overlay visual findings | Thread JS/CSS and mockups Playwright fixture | Standard | — | Three browser specs, eight exact captures, and four anchor cases | pending |
+| T9 | tricky — Resolve second-pass approval, reply and overlay visual findings | Thread JS/CSS and mockups Playwright fixture | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-9 | Three browser specs, eight exact captures, and four anchor cases | in_progress |
 
 ## Log
 
