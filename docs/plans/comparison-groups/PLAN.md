@@ -169,7 +169,7 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ### Round 3 — 2026-12-09
 
-**Lanes:** Intent and Mechanics, provider assignments pending.
+**Lanes:** Intent claude / claude-opus-5-5. Mechanics gpt / gpt-6.2-sol. Cross-family: yes.
 
 **Input:** `ed5957a7d1e5c51d34b4bd3bd1adde35f49e917e`. **State:** reserved.
 
