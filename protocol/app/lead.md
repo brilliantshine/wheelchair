@@ -405,7 +405,7 @@ the decision to show it for approval.
 commit:
 
 ```bash
-node <root>/viewer/app/wc.js session start --role sub-lead --purpose planning \
+node <root>/viewer/app/wc.js session start --role sub-lead --tier top --purpose planning \
   --input-commit <full-sha> --brief-file <path> --attempt <id> --title "<title>"
 ```
 
@@ -433,9 +433,10 @@ ID. Read the recorded report and its input commit with
 still live. Stopping keeps the saved result. Handle one draft per notice:
 
 1. Check that it still fits: the current `status:`, the relevant parts of IDEA.md and PLAN.md,
-   and any scope decision still waiting. A result for a superseded or closed assignment cannot
-   update the plan. While a review round is running, adoption waits until the review rules
-   allow Spec edits.
+   and any scope decision still waiting. A saved result stays usable after the assignment ends
+   or a plain `session stop`. It cannot update the plan once you have superseded the assignment
+   or already acted on its draft, or once the work it was for has closed. While a review round
+   is running, adoption waits until the review rules allow Spec edits.
 2. Read the current idea, the relevant decisions and the report itself, and check source
    evidence for the design claims you rely on. Do not rerun its investigation. Spend at most
    this one turn adopting it: if you need a fresh investigation to decide, hand that back as a
@@ -1523,7 +1524,8 @@ session is live. A planning sub-lead is not resumed from Implementation Tasks: i
 still needed and it left no usable result, start a new assignment.
 
 The hub tells the session that started a dead one, as a `message` from the app. As lead you
-restart a dead sub-lead, mapper, designer or reviewer. A new sub-lead resumes from PLAN.md's
+restart a dead build sub-lead, mapper, designer or reviewer; a dead planning sub-lead goes
+through **Planning assignments after a restart or succession** below instead. A new build sub-lead resumes from PLAN.md's
 Implementation Tasks and the committed `reports/` (see `sub-lead.md`); say so in its brief.
 A dead researcher is started fresh with a new `--attempt`. A dead verifier you started is started fresh. A verifier reporting `VERDICT: BLOCKED` has a
 problem with its setup, not a gap: fix it or raise it, then start a fresh verifier (except a missing or rejected configured repo law file: do not auto-restart; surface it in a `needs` card per `repo-law.md`); it

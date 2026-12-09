@@ -373,7 +373,7 @@ const section = (text, heading) => {
 
 test('lead hands off planning on a committed input and ends the turn', () => {
   const text = section(read('lead'), '### Handing long planning work to a sub-lead');
-  assert.match(text, /--role sub-lead --purpose planning \\\n\s+--input-commit <full-sha> --brief-file <path> --attempt <id> --title "<title>"/);
+  assert.match(text, /--role sub-lead --tier top --purpose planning \\\n\s+--input-commit <full-sha> --brief-file <path> --attempt <id> --title "<title>"/);
   assert.match(text, /end your turn/);
   assert.match(text, /`planning`\s+or\s+`ready-for-review`/);
 });
@@ -386,6 +386,7 @@ test('lead supersedes a corrected draft and adopts a current one in one turn', (
   assert.match(text, /at\s+most\s+this\s+one\s+turn/);
   assert.match(text, /check\s+source\s+evidence/);
   assert.match(text, /in\s+your\s+own\s+words/);
+  assert.match(text, /stays\s+usable\s+after[\s\S]*?plain\s+`session stop`[\s\S]*?superseded/);
 });
 
 test('approval waits for the sub-lead slot and the build starts fresh', () => {
@@ -399,6 +400,7 @@ test('approval waits for the sub-lead slot and the build starts fresh', () => {
 test('a replacement lead recovers planning metadata and adopts after inherited input', () => {
   const text = section(read('lead'), '## Restarting what died');
   assert.match(text, /adopt\s+no\s+draft/);
+  assert.match(text, /restart\s+a\s+dead\s+build\s+sub-lead[\s\S]*?dead\s+planning\s+sub-lead\s+goes\s+through/);
   assert.match(text, /after\s+the\s+restart\s+context\s+and\s+the\s+last\s+inherited\s+message\s+or\s+card\s+answer/);
 });
 
