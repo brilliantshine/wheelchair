@@ -817,8 +817,7 @@
 
   async function setGroup(value) {
     const t = thread(); const before = { ...t.board };
-    // On a wide screen the picker is inside the menu, so it gets the verification picker's treatment.
-    const refocus = wideScreen.matches && groupFocused();
+    const refocus = groupFocused();
     let failed = false;
     groupSaving = true; groupError = ''; groupSeq++;
     t.board = { ...t.board, group: value === 'none' ? null : value, group_explicit: true };
@@ -829,9 +828,7 @@
       if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
     } catch (e) { failed = true; t.board = before; groupError = 'Group not changed: ' + e.message; }
     groupSaving = false; groupSeq++;
-    const wide = wideScreen.matches;
-    if ((wide && document.activeElement?.id === 'verification') || holdingMenuAction()) headDirty = true; else renderHead();
-    if (!wide) return;
+    if (document.activeElement?.id === 'verification' || holdingMenuAction()) headDirty = true; else renderHead();
     if (failed) setMenuOpen(true);
     const select = $('thread-group');
     // While saving, renderHead parks focus on the menu; only take it back from there.
@@ -861,6 +858,7 @@
     }
     const menu = $('head-menu'); if (menu) menu.classList.toggle('menu-open', menuOpen);
     const toggle = $('head-menu-toggle'); if (toggle) toggle.setAttribute('aria-expanded', String(menuOpen));
+    if (!menuOpen && menu?.contains(document.activeElement)) focusHead('menu-toggle');
   }
   function flushHead() {
     if (!headDirty || pointerDownInHead || (document.activeElement && document.activeElement.id === 'verification') || groupFocused()) return;
@@ -870,8 +868,8 @@
     pointerDownInHead = true;
     pressedMenuAction = !!e.target.closest('#head-menu-toggle, #head-menu button:not(:disabled), #head-menu a[href]') || (menuOpen && !e.target.closest('#head-menu'));
   });
-  // Wide screens: a redraw now, even a save finishing, would swallow a menu action or the click closing the menu.
-  function holdingMenuAction() { return wideScreen.matches && pointerDownInHead && pressedMenuAction; }
+  // A redraw now, even a save finishing, would swallow a menu action or the click closing the menu.
+  function holdingMenuAction() { return pointerDownInHead && pressedMenuAction; }
   // Held until after the click, so a redraw never removes the control being pressed.
   const pointerReleased = () => { if (pointerDownInHead) setTimeout(() => { pointerDownInHead = false; flushHead(); }, 0); };
   window.addEventListener('pointerup', pointerReleased, true);
@@ -897,7 +895,6 @@
   function updateMenuIndicator(toggle, level) {
     const hints = [];
     if (level === 'quick' || level === 'skip') hints.push('Verification: ' + LEVELS[level]);
-    if (filesToggle.classList.contains('needs-you')) hints.push('Your copy needs you');
     toggle.title = ['Thread actions', ...hints].join(' \u00b7 ');
     toggle.setAttribute('aria-label', toggle.title);
     const dot = toggle.querySelector('.menu-dot');
@@ -963,7 +960,13 @@
       block.appendChild(chips);
     }
     headEl.appendChild(block);
-    let groupControl;
+    const barControls = el('div', 'head-phone-controls');
+    if (!wide && !special(t)) barControls.appendChild(filesToggle);
+    if (data.gallery) barControls.appendChild(galleryShortcut());
+    headEl.appendChild(barControls);
+
+    const line = el('div', 'head-actions' + (archiveAsk ? ' asking' : '') + (menuOpen ? ' menu-open' : '')); let verifyGroup;
+    line.id = 'head-menu'; line.tabIndex = -1; line.dataset.headFocus = 'head-menu';
     if (!t.archived && !special(t) && t.board?.groups?.length) {
       const group = el('div', 'thread-group-control');
       const label = el('label', '', 'Group'); label.htmlFor = 'thread-group';
@@ -978,25 +981,14 @@
       select.addEventListener('change', () => setGroup(select.value));
       group.append(label, select);
       if (groupError) { const error = el('span', 'group-error', groupError); error.setAttribute('role', 'alert'); group.appendChild(error); }
-      groupControl = group;
-      if (!wide) headEl.appendChild(group);
+      line.appendChild(group);
     }
-    // The controls that stay in the bar. Files is inside the menu on phones and in the sidebar on wide screens.
-    const barControls = el('div', 'head-phone-controls');
-    if (data.gallery) barControls.appendChild(galleryShortcut());
-    headEl.appendChild(barControls);
-
-    const line = el('div', 'head-actions' + (archiveAsk ? ' asking' : '') + (menuOpen ? ' menu-open' : '')); let verifyGroup;
-    if (wide && groupControl) line.appendChild(groupControl);
-    line.id = 'head-menu'; line.tabIndex = -1; line.dataset.headFocus = 'head-menu';
-    if (!wide && !special(t)) line.appendChild(filesToggle);
-    // The PR link is an action: in the menu on a wide screen, beside the title on a phone.
     const wideSep = wide ? ' menu-sep' : '';
     // A multi-repo thread has several pull requests: its done card lists them.
     if (t.pr_url && !special(t) && !isMulti(t)) {
-      const pr = prLink(t.pr_url, 'btn small' + (wide ? ' menu-link menu-sep' : '')); pr.prepend(icon(ICON.pr, 13));
-      if (wide) { headControl(pr, 'pr').addEventListener('click', closeMenuSoon); line.appendChild(pr); }
-      else titleLine.appendChild(pr);
+      const pr = prLink(t.pr_url, 'btn small menu-link menu-sep'); pr.prepend(icon(ICON.pr, 13));
+      headControl(pr, 'pr').addEventListener('click', closeMenuSoon);
+      line.appendChild(pr);
     }
     if (lead && !t.archived && !special(t)) {
       const term = headControl(el('a', 'btn small menu-link' + wideSep, 'Open in terminal'), 'terminal');
@@ -1194,8 +1186,6 @@
       filesToggle.setAttribute('aria-label', 'Files \u00b7 Your copy needs you');
       filesToggle.title = 'Your copy needs you';
     } else { filesToggle.removeAttribute('aria-label'); filesToggle.removeAttribute('title'); }
-    const toggle = $('head-menu-toggle');
-    if (toggle) updateMenuIndicator(toggle, thread().effective_verification);
     if (empty) setPanel(false);
   }
   wideScreen.addEventListener('change', () => {
@@ -1449,7 +1439,7 @@
     filesToggle.setAttribute('aria-expanded', String(next));
     for (const n of behindSheet()) if (n) n.inert = next;
     if (next) { filesClose.focus(); copyFresh(); }
-    else if (!wideScreen.matches) focusHead('menu-toggle');
+    else if (!wideScreen.matches && !focusHead('files-toggle')) focusHead('menu-toggle');
   }
   filesToggle.addEventListener('click', () => setPanel(filesSheet.hidden));
   filesClose.addEventListener('click', () => setPanel(false));

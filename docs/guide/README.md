@@ -14,7 +14,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What if the new lead cannot finish starting?](threads.md#what-if-the-new-lead-cannot-finish-starting)
 - [What happens when a feature goes into planning?](threads.md#what-happens-when-a-feature-goes-into-planning)
 - [Can I keep talking while the plan is being drafted?](threads.md#can-i-keep-talking-while-the-plan-is-being-drafted) Covers corrections, restarts, and why building still waits for you.
-- [How do I find my way around the app?](threads.md#how-do-i-find-my-way-around-the-app) Includes what the thread header's ⋯ menu holds on desktop and phone, where Group is, and where to find Files on a phone.
+- [How do I find my way around the app?](threads.md#how-do-i-find-my-way-around-the-app) Find Group in the thread header's ⋯ menu and Files in the header on a phone.
 - [How do I show priority groups, see where working threads and stubs appear, collapse projects, search, or sort the thread list?](threads.md#how-do-i-collapse-projects-search-or-sort-the-thread-list)
 - [Does the thread list remember collapsed packages?](threads.md#does-the-thread-list-remember-collapsed-packages)
 - [Can I resize the sidebars on desktop?](threads.md#can-i-resize-the-sidebars-on-desktop)

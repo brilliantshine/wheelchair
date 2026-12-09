@@ -38,8 +38,8 @@ for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
     await page.setViewportSize(size);
     const made = await seed({ title: 'A very long thread title that must remain on one line even on a narrow phone screen' });
     await open(page, made.id);
-    await expect(menu(page).locator('#files-toggle')).toBeHidden();
-    const boxes = await Promise.all(['#head .back', '#head h1', '#head-menu-toggle'].map(s => page.locator(s).boundingBox()));
+    await expect(page.locator('#files-toggle')).toBeVisible();
+    const boxes = await Promise.all(['#head .back', '#head h1', '#files-toggle', '#head-menu-toggle'].map(s => page.locator(s).boundingBox()));
     const center = b => b.y + b.height / 2;
     expect(Math.max(...boxes.map(center)) - Math.min(...boxes.map(center))).toBeLessThan(30);
     for (const b of boxes.slice(2)) { expect(b.width).toBeGreaterThanOrEqual(44); expect(b.height).toBeGreaterThanOrEqual(44); }
@@ -49,25 +49,22 @@ for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
 }
 
 for (const { width, height, minTitle } of [{ width: 320, height: 568, minTitle: 100 }, { width: 390, height: 844, minTitle: 105 }]) {
-  test(`${width}px header fits a live lead and PR link`, async ({ page }) => {
+  test(`${width}px header fits a live lead and puts the PR link in the menu`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     const made = await seed({ title: 'A very long thread title that must remain compact alongside the lead and pull request' });
     await ctx.patch(made.id, t => { t.sessions[0].live = true; t.lead_name = 'Nova'; });
     await overrideThread(page, made.id, { pr_url: 'https://github.com/org/repo/pull/42' });
     await open(page, made.id);
     const lead = page.locator('#head a.lead-chip');
-    const pr = page.locator('#head a[href="https://github.com/org/repo/pull/42"]');
-    const block = page.locator('#head .title-block');
-    await expect(lead).toBeVisible(); await expect(pr).toBeVisible();
+    const pr = menu(page).locator('a[href="https://github.com/org/repo/pull/42"]');
+    await expect(lead).toBeVisible(); await expect(pr).toBeHidden();
     expect(await lead.evaluate(e => !!e.closest('.title-block'))).toBe(true);
-    const [titleBox, prBox, blockBox] = await Promise.all([page.locator('#head h1').boundingBox(), pr.boundingBox(), block.boundingBox()]);
+    const titleBox = await page.locator('#head h1').boundingBox();
     expect(titleBox.width).toBeGreaterThanOrEqual(minTitle);
-    expect(prBox.width).toBeGreaterThanOrEqual(60);
-    expect(prBox.x).toBeGreaterThanOrEqual(blockBox.x - 1); expect(prBox.x + prBox.width).toBeLessThanOrEqual(blockBox.x + blockBox.width + 1);
-    expect(prBox.y).toBeGreaterThanOrEqual(blockBox.y - 1); expect(prBox.y + prBox.height).toBeLessThanOrEqual(blockBox.y + blockBox.height + 1);
-    if (width === 390) expect(Math.abs(prBox.y - titleBox.y)).toBeLessThan(10);
     expect(await page.locator('#head').evaluate(e => e.offsetHeight)).toBeLessThanOrEqual(90);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await openMenu(page);
+    await expect(pr).toBeVisible();
   });
 }
 
@@ -238,7 +235,7 @@ test('Files sheet traps focus, locks scroll, survives redraw and restores focus 
     const panel = sheet.locator('#files-panel'); expect(await panel.evaluate(e => e.scrollHeight > e.clientHeight)).toBe(true);
     await panel.evaluate(e => { e.scrollTop = 200; }); expect(await panel.evaluate(e => e.scrollTop)).toBeGreaterThan(0); expect(await page.evaluate(() => window.scrollY)).toBe(beforeOpenY);
     if (close === 'button') await page.locator('#files-close').click(); else if (close === 'backdrop') await sheet.locator('.files-sheet-backdrop').click({ position: { x: 2, y: 2 } }); else await page.keyboard.press('Escape');
-    await expect(sheet).toBeHidden(); await expect(toggle(page)).toBeFocused(); expect(await page.evaluate(() => window.scrollY)).toBe(beforeOpenY);
+    await expect(sheet).toBeHidden(); await expect(page.locator('#files-toggle')).toBeFocused(); expect(await page.evaluate(() => window.scrollY)).toBe(beforeOpenY);
   }
 });
 
@@ -305,7 +302,10 @@ test('group picker saves explicit ungrouped and group changes, and reverts error
   await page.route((url) => isChatPoll(url, made.id), async route => { const { response, json } = await fetchUnconditionalChat(route); json.thread.board = board; await fulfillChatJson(route, response, json); });
   await page.route(`**/api/boards/items/${made.id}`, async route => { const body = route.request().postDataJSON(); writes.push(body); if (fail) return route.fulfill({ status: 500, json: { error: 'failed' } }); board = { ...board, group: body.group, group_explicit: true }; await route.fulfill({ json: {} }); });
   await open(page, made.id);
-  const picker = page.locator('#thread-group'); await expect(picker).toHaveValue('auto');
+  const picker = menu(page).getByLabel('Group', { exact: true });
+  await expect(picker).toBeHidden();
+  await openMenu(page);
+  await expect(picker).toHaveValue('auto');
   await picker.selectOption('none'); await expect(picker).toHaveValue('none'); await expect(picker.locator('option[value=auto]')).toHaveCount(0);
   expect(writes[0]).toMatchObject({ machine: 'hub', project: '/tmp/project', group: null });
   await picker.selectOption('one'); await expect(picker).toHaveValue('one');
@@ -324,7 +324,12 @@ test('group picker hides for empty, archived and special threads', async ({ page
 test('grouped header screenshots', async ({ page }) => {
   const made = await seed(); await overrideThread(page, made.id, { board: { group: 'board', group_explicit: true, groups: [{ id: 'board', name: 'Board & Groups' }] } });
   for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
-    await page.setViewportSize(size); await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`); await expect(page.locator('#thread-group')).toHaveValue('board');
+    await page.setViewportSize(size); await open(page, made.id);
+    const group = menu(page).getByLabel('Group', { exact: true });
+    await expect(group).toBeHidden();
+    await openMenu(page);
+    await expect(group).toBeVisible();
+    await expect(group).toHaveValue('board');
     await page.screenshot({ path: `/tmp/t5-thread-${size.width}.png` });
   }
 });
@@ -337,13 +342,13 @@ test('verification and export completion preserve group focus and close phone me
   await page.route(`**/api/threads/${made.id}/verification`, async route => { await verifyGate; await route.fulfill({ json: { verification: 'quick', effective_verification: 'quick', project_verification: 'full', verification_locked: false } }); });
   await page.route(`**/api/threads/${made.id}/export`, async route => { await exportGate; await route.fulfill({ status: 200, body: '{}' }); });
   try {
-    await open(page, made.id); await openMenu(page); await page.locator('#verification').selectOption('quick'); await toggle(page).click();
+    await open(page, made.id); await openMenu(page); await page.locator('#verification').selectOption('quick');
     await page.locator('#thread-group').focus(); releaseVerify(); await expect(page.locator('#thread-group')).toBeFocused();
     await page.waitForTimeout(200); await expect(page.locator('#thread-group')).toBeFocused();
-    await openMenu(page); await menu(page).getByRole('button', { name: 'Export', exact: true }).click();
+    await menu(page).getByRole('button', { name: 'Export', exact: true }).click();
     await menu(page).getByRole('button', { name: 'Confirm', exact: true }).click();
     await page.locator('#thread-group').focus(); releaseExport();
-    await expect(page.locator('#thread-group')).toBeFocused(); await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false'); await expect(menu(page)).not.toHaveClass(/menu-open/);
+    await expect(toggle(page)).toBeFocused(); await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false'); await expect(menu(page)).not.toHaveClass(/menu-open/);
   } finally { releaseVerify(); releaseExport(); }
 });
 
