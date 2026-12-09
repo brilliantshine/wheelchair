@@ -32,6 +32,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/peer-log.js` | Peer message limits, log retention and held-queue cleanup. |
 | `app/peers.js` | Same-machine peer and linked-thread discovery and lead summaries. |
 | `app/sessions.js`, `wc.js` | Session policy, queues, lifecycle events, and the agent-side CLI (including `wc.js git`, the git writes, and `wc.js screen`, the invisible-screen commands). |
+| `app/planning.js`, `app/planning-contract.js` | Background planning assignments (a sub-lead with `purpose: planning`): admission and slot, placement and launch outside the thread lock and their reconciliation, stop, supersede, archive and exact retirement, the private result, lead notices and adoption after a lead is replaced. The contract file holds the result limits and notice marker shared with `card.js` and the public projections. |
 | `app/follow-through.js`, `app/follow-through-consent.js` | Confirmed lead requests, bounded follow-through after accepted turn end, and linked consent, disposition and restart policy. |
 | `app/follow-through-publication.js` | Trusted follow-through transcript attribution, private input visibility and public projection filters. |
 | `app/lead-input.js` | Lead input enrollment, queue receipts, original-session reconciliation, and delivery holds used by Archive and Handoff. |
@@ -126,7 +127,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 
 | Directory | What it holds |
 |---|---|
-| `test/` | The node and Playwright suites; `fixtures/` holds the graph files they open, `helpers/server.js` starts a server on a free port with its own cache root, separate temporary hub state and cache directories from `test-support/run-dir.js`, and `hooks/` holds fault seams selected by an environment variable, used only by tests |
+| `test/` | The node and Playwright suites; `fixtures/` holds the graph files they open, `helpers/server.js` starts a server on a free port with its own cache root, `helpers/app-planning.js` puts a holdable proxy with the planning start and retirement contract in front of the machine double, separate temporary hub state and cache directories from `test-support/run-dir.js`, and `hooks/` holds fault seams selected by an environment variable, used only by tests |
 
 ## Tests
 

@@ -8,6 +8,7 @@ const https = require('node:https');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { PROVIDERS } = require('./providers.js');
+const { REPORT_MAX, SUMMARY_MAX } = require('./planning-contract.js');
 
 const shown = new Set([
   'lesson',
@@ -360,6 +361,12 @@ function validate(kind, card, role, options = {}) {
         || (card.phase === 'clean' && card.found !== undefined && card.fixed !== card.found)) {
       return { ok: false, reason: 'progress counts are invalid' };
     }
+  }
+  if (kind === 'result' && card.task === 'planning') {
+    if (!line(card.summary) || card.summary.length > SUMMARY_MAX) return { ok: false, reason: `a planning summary is one line of at most ${SUMMARY_MAX} characters` };
+    if (card.commit !== undefined || card.commits !== undefined || card.manifest !== undefined) return { ok: false, reason: 'a planning result carries no commit or manifest' };
+    if (card.outcome === 'done' && !text(card.report)) return { ok: false, reason: 'a planning result needs its report text' };
+    if (Buffer.byteLength(card.report || '', 'utf8') > REPORT_MAX) return { ok: false, reason: `a planning report is at most ${REPORT_MAX} bytes` };
   }
   if (role && !roles[kind].includes(role)) {
     return { ok: false, reason: `${role} may not post ${kind}` };

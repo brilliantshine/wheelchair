@@ -110,7 +110,7 @@ async function assessApproval(hub, thread) {
   }
   const after = Date.parse(approval.answered_at || approval.created_at || approval.at);
   const buildOwner = approval.answered_action === 'start-building' && (thread.sessions || []).some(session =>
-    session.role === 'sub-lead' && session.started_by === approval.session && session.ready
+    session.role === 'sub-lead' && session.purpose !== 'planning' && session.started_by === approval.session && session.ready
     && Date.parse(session.created_at) >= after);
   return { approval_card: approval, plan_status: status, build_owner: buildOwner };
 }
@@ -387,7 +387,8 @@ async function promote(hub, threadId, attemptId) {
       if (leadInput.shouldPreserveOnEndedLead(entry, predecessor)) pinned.push(entry);
       else {
         if (entry._lead_input?.state === 'unsent') leadInput.clearEntryReservation(entry, { preservePriority: Boolean(entry.send_now_priority) });
-        moving.push(entry);
+        // The new lead is told about a waiting draft after what it inherits.
+        if (!require('./planning.js').unsentNotice(entry)) moving.push(entry);
       }
     }
     predecessor.queue = pinned;

@@ -8,6 +8,7 @@
 const crypto = require('node:crypto');
 const connectors = require('../../connectors');
 const { FOLLOW_MARKER, FOLLOW_PROMPT, splitFollowTrailer, followHash, redactTokens, isFollowThroughTool } = require('../../connectors/hub-common');
+const { isPlanningNotice } = require('./planning-contract.js');
 
 const PRIVATE_KEYS = ['review_stub', '_review_answer', '_review_press', '_review_child', '_done_row_presses', '_build_approved_at', '_build_handoffs', 'follow_through', 'follow_publication', 'follow', 'follow_id', '_lead_input', 'receipt_binding', 'transcript_record', '_receipt_transcript_records'];
 const SHOWS = ['chat', 'replies', 'input', 'private'];
@@ -84,7 +85,7 @@ function transcriptEvidence(cli, raw, { ref, thread } = {}) {
 }
 
 function internalEntry(entry) {
-  return Boolean(entry?.source === 'follow-through'
+  return Boolean(entry?.source === 'follow-through' || isPlanningNotice(entry)
     || (entry?.source === 'app' && typeof entry.text === 'string' && entry.text.startsWith(FOLLOW_PROMPT)));
 }
 
@@ -102,7 +103,7 @@ function privateResultStep(thread, step) {
     return start < 0 ? null : value.slice(start).replace(/…$/, '');
   }).filter(Boolean);
   if (!fragments.length) return false;
-  const containsPrivateNote = entry => entry?.source === 'result' && BUILD_RESULT_NOTICE.test(entry.text || '')
+  const containsPrivateNote = entry => entry?.source === 'result' && (BUILD_RESULT_NOTICE.test(entry.text || '') || isPlanningNotice(entry))
     && fragments.some(fragment => entry.text.startsWith(fragment));
   return (thread.sent || []).some(containsPrivateNote)
     || Object.values(thread.queues || {}).some(queue => Array.isArray(queue) && queue.some(containsPrivateNote));

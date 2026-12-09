@@ -346,10 +346,12 @@ function restartContextState(thread, by, queued = []) {
       const author = thread.sessions.find((session) => session.name === card.session);
       const starter = thread.sessions.find((session) => session.name === author?.started_by);
       return card.kind === 'result' && card.task === 'build' && card.outcome === 'done' && (card.commit || card.commits)
-        && author?.role === 'sub-lead' && starter?.role === 'lead';
+        && author?.role === 'sub-lead' && author.purpose !== 'planning' && starter?.role === 'lead';
     }).map((card) => ({ id: card.id, ...(card.commit ? { commit: card.commit } : {}), ...(card.commits ? { commits: card.commits } : {}) })),
     card_kinds: Object.fromEntries(thread.cards.map((card) => [card.id, card.kind])),
     ...(thread.context ? summary : {}),
+    // Metadata only: a draft is read after inherited messages, never from this context.
+    ...(require('./planning.js').assignments(thread).length ? { planning_assignments: require('./planning.js').assignments(thread) } : {}),
     ...(tracked.follow_through ? { follow_through: tracked.follow_through } : {}),
     recent_messages: (thread.sent || [])
       .filter((message) => message.source === 'user' || message.source === 'card')
@@ -407,7 +409,7 @@ function filterLeadQueueItems(thread, raw) {
   // An old lead's continuation is not carried over: the guarded path decides again for the new one.
   const followThrough = require('./follow-through.js');
   const kept = (Array.isArray(raw) ? raw : []).filter((message) => followThrough.unsentFirst(thread, message)
-    || (message.restart_context !== true && !['context', 'initialize', followThrough.SOURCE].includes(message.source)
+    || (!require('./planning.js').unsentNotice(message) && message.restart_context !== true && !['context', 'initialize', followThrough.SOURCE].includes(message.source)
       && (!special(thread) || (message.source !== 'card' && message.auto_group !== true))));
   for (const message of kept) if (followThrough.unsentFirst(thread, message)) message.follow.carried = true;
   return kept;
@@ -609,6 +611,7 @@ async function archive(hub, id, by) {
     ...(thread.asides || []).map((aside) => aside.turn?.id).filter((turnId) => typeof turnId === 'string' && turnId),
   ])];
   const archiveBody = { thread_id: thread.id, keep, ...(asideTurnIds.length ? { aside_turn_ids: asideTurnIds } : {}) };
+  if (!await require('./planning.js').retireForArchive(hub, thread)) throw appError(409, 'A planning assignment is still stopping; try again in a minute');
   const cancelAttempts = await require('./succession.js').cancelForArchive(hub, thread);
   if (cancelAttempts.length) archiveBody.cancel_attempts = cancelAttempts;
   if (thread.slug) {
@@ -722,6 +725,7 @@ async function archive(hub, id, by) {
     if (card.kind === 'command' && !card.replaced && card.state === 'starting') card.state = 'declined';
   }
   for (const card of thread.cards) if (card.kind === 'post_verify' && card.state === 'running' && !card.answered && !card.retracted_at) require('./cards.js').retractCard(card, 'app', 'Thread archived');
+  require('./planning.js').closeAll(thread, 'cancelled');
   thread.archived = true;
   if (cancelAttempts.length) require('./succession.js').finishArchiveCancellation(thread, cancelAttempts);
   thread.archived_at = new Date().toISOString();
