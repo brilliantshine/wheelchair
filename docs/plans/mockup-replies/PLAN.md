@@ -240,13 +240,15 @@ Focused commands (extend these existing fixtures):
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | tricky — Persist published design replies and exact planning agreement through existing ingress | Gallery and agreement state, CLI/relay/routes, question lifecycle, lead restart context, canonical role/card/API rules and related fixtures | Standard / Claude Sonnet 5.5 | wc-eddd9bc09298-worker | Gallery, mockup access/cards, protocol rules and five machine fixtures | in_progress |
-| T2 | tricky — Project stable design rows and resolve paged targets | Chat/compact projection and cache plus app-chat fixtures | Standard | — | Node app-chat, gallery and mockup-cards fixtures | pending |
-| T3 | tricky — Render replies, selected approvals and the current design overlay | Browser thread and picture/spot helpers and Playwright fixtures | Standard | — | Mockups, chat stability and spot-comment Playwright specs in configured browsers. Check Once Built row 1 | pending |
-| T4 | tricky — Carry design groups through versioned handoff, Advance and Undo | Handoff modules and separate gallery handoff adapter as needed plus handoff fixtures | Standard | — | Node handoff, handoff-ops, gallery-recovery and mockup-access fixtures | pending |
-| T5 | Update ownership routers and user guide | Viewer router and docs/guide | Standard | — | Guide source audit, git diff --check and test picker | pending |
+| T1 | tricky — Persist published design replies and exact planning agreement through existing ingress | Gallery and agreement state, CLI/relay/routes, question lifecycle, lead restart context, canonical role/card/API rules and related fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker | Gallery, mockup access/cards, protocol rules and five machine fixtures | done |
+| T2 | tricky — Project stable design rows and resolve paged targets | Chat/compact projection and cache plus app-chat fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-3 | Node app-chat, gallery and mockup-cards fixtures | in_progress |
+| T3 | tricky — Render replies, selected approvals and the current design overlay | Browser thread and picture/spot helpers and Playwright fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-2 | Mockups, chat stability and spot-comment Playwright specs in configured browsers. Check Once Built row 1 | in_progress |
+| T4 | tricky — Carry design groups through versioned handoff, Advance and Undo | Handoff modules and separate gallery handoff adapter as needed plus handoff fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-4 | Node handoff, handoff-ops, gallery-recovery and mockup-access fixtures | done |
+| T5 | Update ownership routers and user guide | Viewer router and docs/guide | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-5 | Guide source audit, git diff --check and test picker | in_progress |
 
 ## Log
+
+- 2026-12-09 — Began the build against approval 0e5703f9-37c6-48f7-813a-20631a026f44 at `f2a1cafd4`. T3 owns Check Once Built row 1. Independent verification will repeat the check on the integrated build.
 
 - Pending review decision, Round 3: soft check-in titled “The mockup plan needs another pass”. Keep going reviews the revised Spec at `3716c9c05`. Talk about it opens a discussion before proceeding.
 
@@ -268,3 +270,26 @@ Focused commands (extend these existing fixtures):
 - Comparison follow-up handoff complete. Stub card: `4cd242ec-4974-4406-bf79-f27bf484a4aa`.
 
 - Ready check: Hub and machine responded. The review sessions passed version admission, Claude reported a valid login, and Codex preflight passed. No planning assignment was active.
+
+- 2026-12-09 — Acceptance review is in progress. The first publication fixture run passed 151 viewer and 200 machine tests. An isolated CLI receipt probe showed that the machine returned the proposal group, version and member IDs but the CLI printed only the question ID and kind. T1 stays in progress. The first handoff fixture run passed 109 tests against its provisional shape. Its committed collector used gallery approval records rather than the actual question snapshots and matched reply history by timestamp. T4 stays in progress while its adapter is aligned with the native records. The shared adapter contract and validation evidence are in `/tmp/wc-eddd9bc09298-mockup-replies/`.
+
+- 2026-12-09 — Relayed the lead’s handoff and provenance clarification to T1 through T4. Handoff carries allowlisted public group and version data. A reply retains its target only while the exact human row travels. Imported approvals show historical status without private proof or active controls. Overlay and approval label reused members with their original introduction version. Visible provisional recovery reads “Recovered mockups”.
+
+- 2026-12-09 — Choice: T1, recovery: preserve the compatibility label on disk and display provisional recovery separately.
+- 2026-12-09 — Choice: T1, delta summary: count a one-file replacement as a revision and use a mixed summary for reordered or larger simultaneous removals.
+- 2026-12-09 — Choice: T1, ingress: key public notes by manifest artifact or reused card ID and allow them only for changed previews.
+- 2026-12-09 — Choice: T1, publication: save an unchanged ordered version with a receipt and omit a visible reply.
+- 2026-12-09 — Choice: T1, source: use the version introducing a card and preserve it when a later version retains the card.
+- 2026-12-09 — Choice: T1, evidence: use the exact Approve press, answered question ID, or canonical chat row ID. Fence ordinary chat approval at the proposal or Swap time and against newer proposals.
+- 2026-12-09 — Choice: T1, agreement: reuse the current version if its exact order matches the agreed set. Refuse an additional open proposal until the current one is retired.
+- 2026-12-09 — Choice: T1, CLI: add agree/restore commands, explicit public publication flags, and an exact proposal receipt through the existing question command.
+- 2026-12-09 — T1 accepted (band: self): merged `dae62c947167da5cfc43b05c2011cab3a141b880` after focused review, 155 viewer tests, 200 machine tests on the immediately preceding receipt fix, and clean diff check. The final amendment touched retry identity, its fixture and documentation. The integrated verifier will rerun the required machine and viewer commands on one commit.
+
+- 2026-12-09 — Choice: T4, imported card: retain historical pending state for display and resolve the card to remove live actions.
+- 2026-12-09 — Choice: T4, public projection: allowlist settled question, group, version and time. Exclude private evidence and retry state. The handoff keeps only exact reply target history IDs.
+- 2026-12-09 — Choice: T4, collision validation: reject cross-kind stable group collisions and conflicting membership, relevant version provenance or agreement IDs before branch claim. A trimmed missing target is compatible.
+- 2026-12-09 — Choice: T4, envelope: bound each group type to 200, each set to 50 members, captions to 140 characters, notes to 200 and questions to 20,000. Use v5 only when carrying new metadata. Existing v1–v4 reading remains available.
+- 2026-12-09 — Choice: T4, reply history: supplement sent receipts without an exact ID from public history. In exceptional cases it repeats readable text that was already carried without an ID.
+- 2026-12-09 — T4 accepted (band: self): merged `b3a3e9ac25a449bd52c061f419925972733845a6` after checking native record adaptation, allowlist, legacy and collision checks. Six focused Node fixtures passed 168 tests and the diff check was clean.
+
+- 2026-12-09 — T1 and T4 passed 238 focused viewer tests together at `61a23c89b`. T5 started the guide and router update. Final Source references depend on the merged projection and browser files.

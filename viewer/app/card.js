@@ -140,6 +140,10 @@ const fields = {
   question: {
     decision,
     review_stub: (v) => v === undefined || (object(v) && Object.keys(v).length === 3 && ['split', 'replacement', 'proposal'].includes(v.type) && text(v.option) && object(v.stub) && Object.keys(v.stub).every(k => ['title', 'summary', 'depends_on_parent', 'commits', 'group'].includes(k)) && text(v.stub.title) && text(v.stub.summary) && typeof v.stub.depends_on_parent === 'boolean' && (v.stub.commits === undefined || array(v.stub.commits, text)) && (v.stub.group === undefined || (text(v.stub.group) && v.stub.group.trim().length <= 60 && !['none', 'ungrouped'].includes(v.stub.group.trim().toLowerCase())))),
+    mockups: (v) => v === undefined || (object(v) && Object.keys(v).every(k => ['version', 'members', 'key', 'approve', 'swap'].includes(k))
+      && (v.version === undefined) !== (v.members === undefined) && (v.version === undefined || text(v.version))
+      && (v.members === undefined || (array(v.members, text, 1) && v.members.length <= 50 && new Set(v.members).size === v.members.length))
+      && text(v.key) && v.key.length <= 100 && text(v.approve) && (v.swap === undefined || text(v.swap))),
     roadmap_rev: (v) => v === undefined || (Number.isInteger(v) && v >= 0),
     fits: text,
     about_thread: (value) => value === undefined || (typeof value === 'string' && /^[0-9a-f]{12}$/.test(value)),
@@ -510,13 +514,29 @@ function checkGraphFile(card) {
   }
 }
 
+// Builds the gallery request; options are the lead's public caption, reply target and notes.
+function galleryInput(kind, file, rest) {
+  const flags = { 'publish-mockups': ['--caption', '--reply-to', '--notes-file'], 'agree-mockups': ['--decision', '--chat-message'], 'recover-mockups': [], 'restore-mockups': [] }[kind];
+  const given = {};
+  for (let i = 0; i < rest.length; i += 2) {
+    if (!flags.includes(rest[i]) || rest[i + 1] === undefined || Object.hasOwn(given, rest[i])) throw new Error(`usage: card.js ${kind} <${kind === 'recover-mockups' ? 'json-file' : kind === 'publish-mockups' ? 'result-card-id' : 'question-card-id'}>${flags.map(f => ` [${f} <value>]`).join('')}`);
+    given[rest[i]] = rest[i + 1];
+  }
+  if (kind === 'recover-mockups') return { op: 'recover', set: JSON.parse(fs.readFileSync(file, 'utf8')).set };
+  if (kind === 'restore-mockups') return { op: 'restore-agreed', question_id: file };
+  if (kind === 'agree-mockups') return { op: 'agree', question_id: file, ...(given['--decision'] !== undefined ? { decision: given['--decision'] } : {}), ...(given['--chat-message'] !== undefined ? { message_id: given['--chat-message'] } : {}) };
+  let notes;
+  if (given['--notes-file'] !== undefined) { try { notes = JSON.parse(fs.readFileSync(given['--notes-file'], 'utf8')); } catch { throw new Error('notes file is not valid JSON'); } }
+  return { op: 'publish', result_id: file, ...(given['--caption'] !== undefined ? { caption: given['--caption'] } : {}), ...(given['--reply-to'] !== undefined ? { reply_to: given['--reply-to'] } : {}), ...(notes !== undefined ? { notes } : {}) };
+}
+
 async function main(argv) {
   const [kind, file] = argv;
   if (!kind || !file) throw new Error('usage: card.js <kind> <json-file>');
-  if (kind === 'publish-mockups' || kind === 'recover-mockups') {
+  if (['publish-mockups', 'recover-mockups', 'agree-mockups', 'restore-mockups'].includes(kind)) {
     const token = process.env.WHEELCHAIR_SESSION_TOKEN;
     if (!token) throw new Error('WHEELCHAIR_SESSION_TOKEN is required');
-    const input = kind === 'publish-mockups' ? {op:'publish', result_id:file} : {op:'recover', set:JSON.parse(fs.readFileSync(file, 'utf8')).set};
+    const input = galleryInput(kind, file, argv.slice(2));
     const origin = process.env.WHEELCHAIR_MACHINE_ORIGIN || 'http://127.0.0.1:7374';
     const endpoint = process.env.WHEELCHAIR_MACHINE_URL ? new URL('/v1/agent/gallery', process.env.WHEELCHAIR_MACHINE_URL).toString() : `${origin}/v1/agent/gallery`;
     let response;
@@ -557,6 +577,11 @@ async function main(argv) {
   // A lesson's receipt names the lesson, including a repeat the hub saved earlier (no new card id then).
   if (kind === 'done' && typeof body.head === 'string') receipt.head = body.head;
   if (kind === 'lesson' && typeof body.lesson === 'string') receipt.lesson = body.lesson;
+  if (kind === 'question' && (body.mockups || body.group_id)) {
+    // An exact-set question reports its frozen group; a repeat of the same retry key says replay.
+    const m = body.mockups;
+    Object.assign(receipt, { group_id: m ? m.group_id : body.group_id, version_id: (m ? m.version_id : body.version_id) ?? null, members: m ? m.members.map(x => x.id) : body.members, replay: body.replay === true });
+  }
   if (body.spooled === true) receipt.queued = true;
   if (body.held === true) receipt.held = true;
   process.stdout.write(`${JSON.stringify(receipt)}\n`);
@@ -569,4 +594,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { blockingNeeds, fields, legacyKinds, resolvable, retractable, roles, shown, truncateTitle, validate, reviewStubDetails, reviewOptionMatches };
+module.exports = { galleryInput, blockingNeeds, fields, legacyKinds, resolvable, retractable, roles, shown, truncateTitle, validate, reviewStubDetails, reviewOptionMatches };
