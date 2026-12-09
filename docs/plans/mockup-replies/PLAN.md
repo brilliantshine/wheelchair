@@ -261,3 +261,5 @@ Focused commands (extend these existing fixtures):
 - Outstanding comparison follow-up handoff: post the exact saved child with review approval `181a6be1-8653-4bb4-a9cd-24ee0ea59f28`.
 
 - Comparison follow-up handoff complete. Stub card: `4cd242ec-4974-4406-bf79-f27bf484a4aa`.
+
+- Ready check: Hub and machine responded. The review sessions passed version admission, Claude reported a valid login, and Codex preflight passed. No planning assignment was active.
