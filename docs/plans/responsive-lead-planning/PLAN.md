@@ -133,6 +133,8 @@ flowchart TD
 | T5 | tricky — Enforce approval and the inherited-input boundary | viewer/app planning, sessions, threads and succession; app hub and lead succession fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-5 | Approval and Send/result/Send regressions | done |
 | T6 | tricky — Hide private lookup transcript output | connectors/, viewer chat projection and S4/chat fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-6 | C3 with Tool steps Show | done |
 | T7 | Use the shared planning-result contract | planning-sub-lead prompt and protocol tests | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-7 | protocol-rules and planning-sub-lead | done |
+| T8 | tricky — Check canonical plan status before build admission | viewer planning and session admission; matching hub fixtures | Standard | | Earlier correction followed by stale press | pending |
+| T9 | tricky — Keep extracted report text out of public tool steps | connector or chat projection paths, chat and S4 fixtures | Standard | | C3 with extracted report and visible tool steps | pending |
 
 ## Log
 
@@ -196,3 +198,4 @@ flowchart TD
 - 2026-12-08 — Choice: T5, `sessions.js` `migrateSettledEndedLeadQueues`: input released late by a predecessor reopens the inheritance.
 - 2026-12-08 — Choice: T6 integration marks planning lookup JSON so a later tool read of the saved lookup stays private as well as direct command output. The S4 regression tests both.
 - 2026-12-08 — Integrated remediation reruns passed (295 targeted viewer checks, 77 chat and S4 checks, 135 succession and receipt checks, eight machine checks). Reverification uses `2ff339f23` as picker base.
+- 2026-12-08 — Verification attempt 2 checked `e13a1c79b`. Claude passed. GPT confirmed the ordering and prompt fixes and found two remaining cases: a previously accepted press after the current plan returned to review, and an extracted report field in tool output. Both go to remediation before a full run.
