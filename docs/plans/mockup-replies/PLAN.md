@@ -357,3 +357,5 @@ Focused commands (extend these existing fixtures):
 
 - 2026-12-09 — Choice: T11, gallery projection: keep reply-backed versions in the legacy list so the current ID still resolves. Emit a null label when stored metadata has no label. The legacy list carries only ID, label, creation time and member IDs.
 - 2026-12-09 — T11 accepted (band: self): merged `c6493693f322a6b98862e0f63aa54cbd22ca3a1f`. Five Node fixtures passed 238 tests. The full handoff browser spec passed 25 tests, including both older export agreement cases. The integrated browser rerun passed all four real transcript anchor and focus cases and both mixed standalone comparison cases.
+
+- 2026-12-09 — Independent attempt 5 failed at `3f1bf7d16a38b652a316457d8b26ff7da47f94a7`. All original suites, the picker-selected files and the full handoff browser spec passed. Legacy compatibility, exact historical return and Check Once Built row 1 passed independently. REMEDIATION-5.md assigns the two twelve-screen findings to T12 (tricky) and the two stale protocol descriptions to T13 (routine). Full remains pending.
