@@ -199,6 +199,17 @@ Focused commands (extend these existing fixtures):
 | Mechanics | major | Handoff or archive can drop an already-submitted comparison | upheld | Resolve submitted evidence at the existing handoff and archive boundaries so it is accounted for and usable files are retained. |
 | Mechanics | minor | Approving the exact same set in chat after Swap needs a path | upheld | Apply agreement to the unchanged, still-proposed snapshot, using the existing chat agreement and avoiding a second press. |
 
+### Round 5 — 2026-12-09
+
+**Lanes:** Pending.
+
+**Input:** `9caca13a694892b4ab786c5451c5a6e2a8f939e5`. **State:** reserved.
+
+**Changed since Round 4:** Spec from `3716c9c05b00480c3b8ef8920f5a5fe6a117c8c6` to `9caca13a694892b4ab786c5451c5a6e2a8f939e5`. Move comparison groups and their delivery lifecycle to the approved follow-up. Retain designer replies, the current design overlay and approval. Clarify the agreed overlay label and chat agreement after Swap.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
