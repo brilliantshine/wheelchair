@@ -246,7 +246,7 @@ Focused commands (extend these existing fixtures):
 | T4 | tricky — Carry design groups through versioned handoff, Advance and Undo | Handoff modules and separate gallery handoff adapter as needed plus handoff fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-4 | Node handoff, handoff-ops, gallery-recovery and mockup-access fixtures | done |
 | T5 | Update ownership routers and user guide | Viewer router and docs/guide | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-5 | Guide source audit, git diff --check and test picker | done |
 | T6 | tricky — Fix handoff reply ordering, settlement, agreement validation and local receipt retention | Gallery and handoff server modules and focused Node fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-6 | Nine focused gallery, chat and handoff fixtures | done |
-| T7 | tricky — Match the eight approved screen layouts and keep controls visible | Thread JS/CSS and mockups Playwright fixture | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-7 | Three focused Playwright specs, eight dimensions, Check Once Built row 1 | in_progress |
+| T7 | tricky — Match the eight approved screen layouts and keep controls visible | Thread JS/CSS and mockups Playwright fixture | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-7 | Three focused Playwright specs, eight dimensions, Check Once Built row 1 | done |
 
 ## Log
 
@@ -326,3 +326,8 @@ Focused commands (extend these existing fixtures):
 - 2026-12-09 — Choice: T6, historical state: prefer a closed snapshot, a settled version and then the later settlement time when refreshing matching imported approvals. Match each settled version to its agreement and exact ordered proposal.
 - 2026-12-09 — Choice: T6, version history: sort the merged version union by creation time and preserve the existing local-only priority for equal times. An ordinary Advance with a later local reuse retains the original introducing version label.
 - 2026-12-09 — T6 accepted (band: self): merged `74891ecfdcdc1f58999621157cf33a8767b94024`. The nine-file Node gate passed 307 tests. The verifier reproduction now re-exports four distinct replies, shows the settled imported version, rejects reordered agreement members, and preserves both the 409 conflict and successful exact publication replay after Advance.
+
+- 2026-12-09 — Choice: T7, preview: crop portrait stages to the approved frame and retain existing Open full size and spot actions. Use the selected list row for the Changed or New badge.
+- 2026-12-09 — Choice: T7, overlay: match the 112 CSS px phone inset and put the return hint with the group controls.
+- 2026-12-09 — Choice: T7, tests: use reference viewport geometry. Allow the scaled Firefox preview three design pixels of rounding in the spot fixture. The desktop twelve-screen bound uses the shorter fixture’s natural height.
+- 2026-12-09 — T7 accepted (band: self): merged `62ccedd0dcdf136356709b9686d3d19c32b42fad`. The three browser specs passed 251 tests and skipped the existing Firefox touch-only case. The real transcript anchor check passed at phone and desktop sizes in both browsers. Posted eight updated layout comparisons. Remapped 56 shifted guide citations and resolved two changed references.
