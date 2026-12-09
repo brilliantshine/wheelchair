@@ -416,3 +416,7 @@ with a live drafter and its result held appeared in 89 ms. The current draft
 adoptions took 292 ms and 177 ms after lead restart, with the waiting
 question's reply visible in 151 ms and 150 ms, respectively. These were
 scripted pane measurements using isolated services and legacy input admission.
+
+The follow-up worker commit added a positive capacity-retry case for a
+replacement under an already started build. After merging that case, all
+four focused waiting-builder and replacement cases passed.
