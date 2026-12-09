@@ -17,11 +17,6 @@ get buried as this file grows. Source map: `MAP.md`.
 - **Options:** from the mockups.
 - **Recommendation:** pending mockups.
 
-### Q3: Overlap with cedee46aa532 (Tidy up thread header controls): it is changing the thread header controls, where the lead's working spinner sits.
-- **Context:** Small fix, in verification. Asked its lead what it changes.
-- **Options:** keep the plan as it is; or avoid the header.
-- **Recommendation:** pending its answer.
-
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
@@ -38,6 +33,8 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 3 | Tapping an agent in the view opens the Agents screen focused on that agent. | Named in IDEA.md "What good looks like". | defaulted |
 | 4 | The data comes from the same projection as the Agents screen (`viewer/app/agents.js`), reused, not re-derived on the thread page. | MAP.md: the thread's compact chat lacks derived states, titles and activity; duplicating that logic would drift. | defaulted |
 | 5 | The view includes every managed agent in the thread (lead's helpers, the sub-lead and each worker); internal in-process helpers are left out. | Collin picked "All real agents"; internal helpers often report no status. | user |
+| 6 | Placement A: a strip just above the composer, collapsed to a count plus the latest step, tap to expand the list of agents. | Collin picked A on the placement card. | user |
+| 7 | Overlap with cedee46aa532: moot. That thread tidies the header controls; placement A leaves the header and lead spinner untouched, so nothing shared remains. Shared work: thread header; that thread was doing it then. | Decision 6 moved this feature out of the header. | defaulted |
 
 ## Spec
 
@@ -46,6 +43,10 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 ### Who is shown
 
 Every managed session in this thread except the lead itself: mapper, designer, reviewers, verifiers, researchers, the sub-lead and its workers. Internal (in-process, terminal-less) subagents are not shown. Data comes from the Agents screen's projection (`viewer/app/agents.js`), so titles and states match that screen.
+
+### Placement
+
+A strip pinned just above the composer on the thread page (phone and desktop). Collapsed: a count of busy agents and the latest step text. Tapped: expands to one row per agent (title, state, current step); each row opens that agent on the Agents screen. The header and the lead's working spinner are unchanged. Exact look: see Mockups (to be listed once agreed).
 
 ## Deferred
 
