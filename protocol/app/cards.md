@@ -215,13 +215,26 @@ ending never does.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `task` | string | yes | The task id from your brief (`T3`); `map` for a mapping session; `build` for a sub-lead |
+| `task` | string | yes | The task id from your brief (`T3`); `map` for a mapping session; `build` for a sub-lead's build; `planning` for its planning assignment |
 | `outcome` | string | yes | `done` or `blocked` |
 | `summary` | string | yes | Two or three sentences |
 | `report` | string | no | Path of the report file in the repository, when you wrote one |
 | `commit` | string | no | The commit the result is about, when there is one |
 | `commits` | object | no | Multi-repo result: `{ [alias]: sha }` for the commits the result is about |
 | `manifest` | array | no | Designer result with task `mockups`: 1–50 ordered entries, each exactly `{artifact, title, width, height}` for a new `artifacts/<artifact>.html` file (title one line, dimensions 200–2560), or `{card}` with an existing gallery mockup card id to reuse its stored file and metadata |
+
+A planning assignment's result (`task: planning`) differs from the table:
+
+- `summary` is one short line.
+- `report` is the draft's text itself, not a path: suggested wording, trade-offs and file
+  references. It is required with `outcome: done`, at most 24 KiB as UTF-8. A `blocked`
+  result says what stopped it.
+- `commit` and `commits` are not allowed.
+
+The app saves the result with the assignment's purpose and input commit before acknowledging
+it. The lead gets a short notice carrying the result's id and reads the report with
+`wc.js session planning-result <id>`, which only a lead of the same thread may do, including a
+replacement lead. The card and its report never appear in the thread or its browser data.
 
 Reviewers, verifiers and researchers never run `card.js`. Their report is the last assistant message of
 their turn; the app reads it from the transcript when the turn ends and delivers it to the

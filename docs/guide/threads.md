@@ -63,13 +63,21 @@ Source: `viewer/pages/md.js:161`
 
 The lead chooses based on the size and nature of the work. A small fix usually touches a couple of files and has nothing to divide among agents; the lead makes it without plan documents and checks it at the chosen verification level. Bigger work gets a card, a box with buttons, offering **Take it into planning** or **Keep talking first**.
 
-Source: `protocol/app/lead.md:265`, `protocol/app/lead.md:286`
+Source: `protocol/app/lead.md:267`, `protocol/app/lead.md:288`
 
 ### What happens when a feature goes into planning?
 
 You agree on the idea, answer design questions, review the plan and decide when to start building. A mapper, an agent that examines the project, investigates while you discuss the idea; the lead confirms the goal before design questions. Independent reviewers examine the plan, and you can discuss objections before pressing **Start building**. A sub-lead, an agent coordinating the build, directs workers, agents that implement tasks; the result is checked and the lead opens a pull request. See [plan modes](plan-modes.md), [review and verification](review-and-verification.md), and [pull requests](pull-requests.md).
 
-Source: `protocol/app/lead.md:340`, `protocol/app/lead.md:355`, `protocol/app/lead.md:365`, `protocol/app/lead.md:481`, `protocol/app/lead.md:713`, `protocol/app/lead.md:725`, `protocol/app/lead.md:752`, `protocol/app/lead.md:799`
+Source: `protocol/app/lead.md:342`, `protocol/app/lead.md:357`, `protocol/app/lead.md:367`, `protocol/app/lead.md:545`, `protocol/app/lead.md:781`, `protocol/app/lead.md:793`, `protocol/app/lead.md:820`, `protocol/app/lead.md:868`
+
+### Can I keep talking while the plan is being drafted?
+
+Yes. For a long piece of planning, such as comparing options or writing a first draft, the lead can hand the work to a sub-lead, which appears on **Agents** under a title saying what it is doing. The lead can then answer your questions and take corrections while the draft is underway. The draft goes to the lead and stays out of your chat; the lead checks it, updates the plan and tells you the resulting proposal or choice in its own words. Decisions about the design stay between you and the lead.
+
+If you change direction, the lead records it and sets aside a draft written for the old direction, asking for a new one if needed. A restarted lead picks up from the recorded decisions and handles your waiting messages before using a returned draft. Building is separate: it starts only after you press **Start building**, with a new sub-lead.
+
+Source: `protocol/app/lead.md:397-402`, `protocol/app/lead.md:415-416`, `protocol/app/lead.md:420-427`, `protocol/app/lead.md:444-450`, `protocol/app/lead.md:769-771`, `protocol/app/lead.md:824-825`, `protocol/app/lead.md:1548-1556`
 
 ### How do I find my way around the app?
 
@@ -123,7 +131,7 @@ The feature's records live under `docs/plans/<slug>/` in the project:
 
 The `status:` in `PLAN.md` tracks `planning → ready-for-review → approved → implementing → verifying → done`. With verification set to skip, it goes directly from `implementing` to `done`.
 
-Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:63`, `protocol/app/mapper.md:64`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:355`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:48`, `protocol/templates/PLAN.md:83`, `protocol/templates/PLAN.md:132`, `protocol/app/lead.md:1675`, `protocol/app/sub-lead.md:307`, `protocol/app/sub-lead.md:313`, `protocol/app/sub-lead.md:413`, `protocol/app/lead.md:360`, `protocol/app/lead.md:382`, `protocol/app/lead.md:706`, `protocol/app/lead.md:755`, `protocol/app/sub-lead.md:290`, `protocol/app/lead.md:799`, `protocol/app/lead.md:238`, `protocol/app/sub-lead.md:286-290`
+Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:63`, `protocol/app/mapper.md:64`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:357`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:48`, `protocol/templates/PLAN.md:83`, `protocol/templates/PLAN.md:132`, `protocol/app/lead.md:1756`, `protocol/app/sub-lead.md:312`, `protocol/app/sub-lead.md:318`, `protocol/app/sub-lead.md:418`, `protocol/app/lead.md:362`, `protocol/app/lead.md:384`, `protocol/app/lead.md:774`, `protocol/app/lead.md:823`, `protocol/app/sub-lead.md:295`, `protocol/app/lead.md:868`, `protocol/app/lead.md:240`, `protocol/app/sub-lead.md:291-295`
 
 ### What if the lead stops or I am finished with a thread?
 
@@ -135,7 +143,7 @@ If **Permission needed** is still open after an update, Wheelchair may be waitin
 
 A package coordinator can archive once every linked part owned here is archived or has merged its current work. A reopened part or a linked part still starting blocks archive. A finished confirmed roadmap also needs its current closing summary card.
 
-Source: `viewer/pages/thread.js:1609`, `viewer/pages/thread.js:1435`, `protocol/app/lead.md:1466`, `viewer/pages/thread.js:997`, `viewer/app/threads.js:595`, `viewer/app/threads.js:597`, `protocol/app/lead.md:1740`, `viewer/app/threads.js:626-661`, `viewer/app/threads.js:689`, `viewer/app/threads.js:703`, `viewer/app/threads.js:721`, `viewer/app/threads.js:729`, `viewer/pages/threads.js:229`, `viewer/app/views.js:40`, `machine/service.js:3022`, `machine/service.js:3024`, `machine/service.js:3025`, `machine/service.js:3270`, `machine/service.js:3292`, `machine/service.js:3295`, `machine/service.js:3299`, `machine/service.js:3304`, `machine/service.js:3307`, `machine/service.js:3310`
+Source: `viewer/pages/thread.js:1609`, `viewer/pages/thread.js:1435`, `protocol/app/lead.md:1537`, `viewer/pages/thread.js:997`, `viewer/app/threads.js:595`, `viewer/app/threads.js:597`, `protocol/app/lead.md:1821`, `viewer/app/threads.js:626-661`, `viewer/app/threads.js:689`, `viewer/app/threads.js:703`, `viewer/app/threads.js:721`, `viewer/app/threads.js:729`, `viewer/pages/threads.js:229`, `viewer/app/views.js:40`, `machine/service.js:3022`, `machine/service.js:3024`, `machine/service.js:3025`, `machine/service.js:3270`, `machine/service.js:3292`, `machine/service.js:3295`, `machine/service.js:3299`, `machine/service.js:3304`, `machine/service.js:3307`, `machine/service.js:3310`
 
 ### What if the lead ends a turn before finishing my request?
 

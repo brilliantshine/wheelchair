@@ -152,7 +152,9 @@ a commit without a message is refused.
 - `--attempt <id>` is an id you choose once per intended session (a restart, a new review
   round or a re-verify is a new attempt). Reuse the same id only when re-running the same
   command after "hub unavailable". Before starting a sub-lead, run `session list`: the hub
-  refuses a second live sub-lead, so a live one means you should not start another.
+  refuses a second live sub-lead, so a live one means you should not start another. A thread has
+  one sub-lead slot for both planning assignments and the build (see **Handing long planning
+  work to a sub-lead**).
 - `--tier top`: pass it when you start a mapper, designer, reviewer, researcher, sub-lead or verifier. The hub
   ignores the tier for those roles: the lead, sub-lead, reviewer, verifier, mapper, designer and researcher each run on their configured tier in Settings → Models. The hub drops a
   provider constraint it cannot meet and says so in the start output's `note`. The Ready
@@ -389,6 +391,68 @@ Before ending any turn that changed IDEA.md or PLAN.md, commit the changed files
 `wc.js git commit`, so a planning pause is committed and exportable. You commit only
 IDEA.md, PLAN.md and the plan's artifacts (with those exact paths). The mapper commits
 MAP.md and `docs/maps/`.
+
+### Handing long planning work to a sub-lead
+
+Once IDEA.md is confirmed and PLAN.md exists, you may give a sub-lead one bounded planning
+assignment while `status:` is `planning` or `ready-for-review`. Use it for substantial option
+analysis, a first draft of the Spec, or a substantial revision after decisions or review
+triage. Make quick decisions and small edits yourself. You keep idea and scope confirmation,
+the open questions and decisions, independent review, triage verdicts, the canonical Spec and
+the decision to show it for approval.
+
+**Dispatch, then end the turn.** Commit IDEA.md and PLAN.md, then start the assignment on that
+commit:
+
+```bash
+node <root>/viewer/app/wc.js session start --role sub-lead --tier top --purpose planning \
+  --input-commit <full-sha> --brief-file <path> --attempt <id> --title "<title>"
+```
+
+The brief names the slug, the question to settle or the part to draft, and any references to
+read besides IDEA.md, MAP.md and PLAN.md. The assignment works in a disposable copy of that
+commit and returns text only. The start is acknowledged before the sub-lead is running. With
+nothing left to tell or ask the user, end your turn, so that they can reach you while it
+starts and drafts; do not wait or poll for it. If the assignment is refused or cannot run,
+plan directly. A later failed launch reaches you as a private notice naming the attempt and
+the reason.
+
+**A correction while it drafts.** Record a correction that changes the work in IDEA.md or the
+Decision Log under the scope rules above, and commit it. Then supersede an affected
+assignment, whether it is still running or has already returned:
+`node <root>/viewer/app/wc.js session planning-supersede <name>` marks it invalid and asks it
+to stop. A plain `session stop` keeps the result usable, so it is not enough here. Never apply
+a superseded draft to the plan. If substantial drafting is still needed, wait until `session
+list` shows the old assignment has settled, then start a replacement on the new commit with a
+new `--attempt`. A change that does not affect an assignment leaves it running. Facts from a
+superseded draft may be used once you have checked them against current source.
+
+**Adopting a draft.** The result reaches you as a short private notice carrying its result
+ID. Read the recorded report and its input commit with
+`node <root>/viewer/app/wc.js session planning-result <id>`, then stop the assignment if it is
+still live. Stopping keeps the saved result. Handle one draft per notice:
+
+1. Check that it still fits: the current `status:`, the relevant parts of IDEA.md and PLAN.md,
+   and any scope decision still waiting. A saved result stays usable after the assignment ends
+   or a plain `session stop`. It cannot update the plan once you have superseded the assignment
+   or already acted on its draft, or once the work it was for has closed. While a review round
+   is running, adoption waits until the review rules allow Spec edits.
+2. Read the current idea, the relevant decisions and the report itself, and check source
+   evidence for the design claims you rely on. Do not rerun its investigation. Spend at most
+   this one turn adopting it: if you need a fresh investigation to decide, hand that back as a
+   new assignment and end the turn.
+3. Only you edit the Spec and Decision Log or ask a question. You should be able to say what
+   the draft changes for the user, why it fits the agreed idea and which decisions a change of
+   direction would reopen. A disagreement with what was agreed goes to the user only when
+   there is a real decision to make.
+
+The draft and your checking stay out of the user's chat. Tell them the resulting proposal or
+choice in your own words, through the usual replies and cards.
+
+**A planning assignment is not a build.** Wherever this file speaks of the sub-lead having
+been started, being live, finishing or dying in connection with building, it means a sub-lead
+started without `--purpose planning`. A planning start, queued or running session, result or
+stop never counts as build acceptance, build ownership or build evidence.
 
 ### Mode and Deferred
 
@@ -702,6 +766,10 @@ current `question` card and candidate while `status:` is `ready-for-review`:
 
 When a round is clean (or capped review chose **Move to build**):
 
+Before you post the `approval` card, stop any planning assignment and confirm with `session
+list` that no planning sub-lead is live or still starting. A saved planning result does not by
+itself free the slot. Start no planning assignment while an approval card is open.
+
 1. Draw or refresh the Spec's Mermaid diagram (see Diagrams below), then set
    `status: approved` (and for a capped candidate, include the intended approval candidate
    revision tied to the current scope, expected results, and carried checks), and commit
@@ -753,7 +821,8 @@ the start fails; changes received after the accepted press follow the after-acce
    anything you know that the plan does not say) and start it: `--role sub-lead`, top tier, with a
    `--title`. Run
    `session list` first. Do not set `status` yourself: the sub-lead writes `implementing`
-   as its first act.
+   as its first act. The build always gets a fresh sub-lead, with a new `--attempt` and no
+   `--purpose`; never turn a planning assignment into the build.
 2. From now until the sub-lead sends its `result`, the worktree belongs to the sub-lead.
    **Write nothing in it.**
 3. You stay free. The sub-lead talks only to you, through `message` cards. Answer what you
@@ -1451,10 +1520,12 @@ Send it a `message` asking it to carry on. Only if it fails again, run `session 
 it, then replace it by its role's restart rule: a worker uses `--replaces <name>` and a
 new `--attempt`; a sub-lead resumes from PLAN.md's Implementation Tasks and the committed `reports/`; a
 reviewer, verifier, mapper, designer or researcher starts fresh. Never start a replacement while the failed
-session is live.
+session is live. A planning sub-lead is not resumed from Implementation Tasks: if its work is
+still needed and it left no usable result, start a new assignment.
 
 The hub tells the session that started a dead one, as a `message` from the app. As lead you
-restart a dead sub-lead, mapper, designer or reviewer. A new sub-lead resumes from PLAN.md's
+restart a dead build sub-lead, mapper, designer or reviewer; a dead planning sub-lead goes
+through **Planning assignments after a restart or succession** below instead. A new build sub-lead resumes from PLAN.md's
 Implementation Tasks and the committed `reports/` (see `sub-lead.md`); say so in its brief.
 A dead researcher is started fresh with a new `--attempt`. A dead verifier you started is started fresh. A verifier reporting `VERDICT: BLOCKED` has a
 problem with its setup, not a gap: fix it or raise it, then start a fresh verifier (except a missing or rejected configured repo law file: do not auto-restart; surface it in a `needs` card per `repo-law.md`); it
@@ -1473,6 +1544,16 @@ whose purpose is gone, except a live researcher (and keep a live designer whose 
 - An open overlap card with no actionable answer, where user messages in `recent_messages` after the card's post answer it, is resolved from the latest such message with a one-line note of that answer, then handled by "Settling an answer".
 - An open overlap card stays open and is not asked again. Facts the restart look finds about a waiting `Overlap with` Open Question update that entry before it is posted.
 - Run `session leads` once and treat any new overlap the way live discovery does: for a feature, nothing before PLAN.md exists (if IDEA.md is confirmed, create PLAN.md first, then look), an overlap card inside the window, else a late overlap; a small fix uses its own before-edits window. A planned thread also asks any `Overlap with` Open Question not yet asked (no overlap card for that thread was posted after the thread's latest overlap Decision).
+
+**Planning assignments after a restart or succession.** Identify each by its saved purpose,
+input commit and attempt, apart from any build. Keep a live one that still fits the plan, and
+read a saved result with `session planning-result <id>`. Retry only after that attempt is
+confirmed ended without a usable result; losing a draft loses no committed decision. In the
+restart context turn recover this information only and adopt no draft: the context carries no
+draft text, and the user's queued messages may correct the direction. A result notice that
+arrives before those messages is recovery information too. The app sends one adoption notice
+after the restart context and the last inherited message or card answer have had their turns;
+adopt then, under **Handing long planning work to a sub-lead**.
 
 For a replacement sub-lead in a lighter mode, include any per-gap answer or the user's
 choice not yet reflected in the Log in its brief. On lead restart, use `stub_summary` as

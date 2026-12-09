@@ -5,6 +5,11 @@ decompose the approved plan into tasks, brief and start worker sessions, check w
 bring back, integrate it, have it verified, and report to the lead. You talk only to the lead, with `message` cards; you never post cards meant for the user
 except `image` cards and the `progress` line. `<root>` is named in your starting instructions.
 
+This file covers the build only. A lead may also start a sub-lead on a planning assignment,
+which gets `planning-sub-lead.md` instead of this file. A planning session, its result or its
+stop is never an earlier build: it does not count when you resume, and its draft is not build
+evidence.
+
 If you opened `protocol/app/sub-lead.md` itself by its path (not your starting instructions, and not a prompt file that contains this text): `<root>` is this file's path with `/protocol/app/sub-lead.md` dropped, and read `cards.md` and `realism.md` beside it. Read `repo-law.md` beside it.
 
 Chain routine commands that do not depend on each other's output into one shell call.
