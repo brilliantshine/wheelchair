@@ -10,6 +10,7 @@ const { hasInheritedPermissionHold } = require('./lead-input.js');
 const { briefFallbackTitle, isValidBriefRef } = require('./session-briefs.js');
 const liveRestart = require('./live-restart.js');
 const { POLLING_FACTS } = require('./polling.js');
+const { waiting: sessionWaitingOnStarters } = require('./quiet.js');
 
 function displayTitle(session, thread) {
   if (session.role === 'lead') return thread.title;
@@ -249,7 +250,7 @@ function helpers(thread, now = Date.now()) {
     const onChildren = Boolean(node.waiting_on?.names);
     if (node.state === 'waiting' && !onChildren) continue;
     const accountHeld = node.state === 'not-started' && node.status === 'waiting';
-    const quietNow = (node.quiet_stage || 0) >= 1 && node.turn_ended === true && !onChildren;
+    const quietNow = (node.quiet_stage || 0) >= 1 && node.turn_ended === true && !sessionWaitingOnStarters(thread, node);
     let stuck = null;
     if (!accountHeld) {
       const open = cards.find((card) => card.session === node.name && (card.reason !== 'quiet_agent' || quietNow));
