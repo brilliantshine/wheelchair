@@ -91,7 +91,6 @@ esac
   const entry = { address: '127.0.0.1', secret: SECRET };
   write(path.join(hubState, 'machines.json'), JSON.stringify({ hub: { ...entry, name: 'hub', port: await freePort() }, far: { ...entry, name: 'far', port: machine.server.address().port } }));
   server = await startServer({ stateDir: hubState, port: hubPort, env: { WHEELCHAIR_AGY: '' } });
-  f.server = server;
   f.start = async (attempt, input_commit) => {
     const url = new URL(`${server.url}/api/machine/session`);
     const { response, text } = await fetchTextWithTimeout(url, {
@@ -128,7 +127,7 @@ test('a remote multi-repo planning start reads the committed primary plan, not t
   assert.equal(git(path.join(checkout, 'a'), 'rev-parse', 'HEAD'), committed);
   assert.equal(git(path.join(checkout, 'b'), 'rev-parse', 'HEAD'), member);
   for (const alias of ['a', 'b']) assert.equal(git(path.join(checkout, alias), 'branch', '--show-current'), '', `${alias} is detached`);
-  assert.match(git(f.primary, 'show', `${committed}:docs/plans/${SLUG}/PLAN.md`), /^status: planning$/m);
+  assert.match(fs.readFileSync(path.join(checkout, 'a', 'docs/plans', SLUG, 'PLAN.md'), 'utf8'), /^status: planning$/m);
   assert.match(fs.readFileSync(path.join(f.primary, 'docs/plans', SLUG, 'PLAN.md'), 'utf8'), /status: approved/, 'the dirty copy differs from the committed plan');
 
   // The machine's own route still refuses anything but a recorded checkout and a real project.
