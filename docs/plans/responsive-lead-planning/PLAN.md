@@ -1,6 +1,6 @@
 ---
 slug: responsive-lead-planning
-status: planning
+status: ready-for-review
 created: 2026-12-08
 ---
 
@@ -11,10 +11,6 @@ created: 2026-12-08
 **Map:** [MAP.md](MAP.md)
 
 ## Open Questions
-
-### Overlap with eb389bd51e6a (Reuse passing tests after docs and prompt edits): shared role guidance
-
-Both plans will edit the lead and sub-lead guidance. This plan changes planning and how a build starts. The other lead confirmed that their approved plan covers verification, publication, and restart recovery from a trusted build result and committed `status: done` through the first Done card. Its scope excludes planning assignments, Start building, and selecting the build sub-lead. Keep the changes focused on their respective stages, or sequence this plan's role edits after the other thread lands.
 
 ## Watch List
 
@@ -27,6 +23,7 @@ Both plans will edit the lead and sub-lead guidance. This plan changes planning 
 | D3 | Give the existing sub-lead an explicit planning assignment, started separately from a build assignment. | The app must distinguish drafting from approved implementation. A fresh build session preserves the approval boundary. | defaulted |
 | D4 | Give the drafting sub-lead a disposable snapshot and return its draft to the lead as a private result. | The lead retains sole ownership of the plan, and a draft is based on a known version that the lead can check. | defaulted |
 | D5 | Prioritize already waiting user input over an unstarted draft notification. Keep the notice short. | A result should not force Collin to wait for another full planning turn before the lead sees a question or correction. | defaulted |
+| D6 | Overlap with eb389bd51e6a: Keep the plan as it is. Both threads will edit the lead and sub-lead guidance. The other thread covers verification and publication, including restart after a trusted build result and `status: done`. This thread covers planning and starting the build. (overlap card 23b1cffa-61bb-4908-90c8-f078d77ebe02) | The two changes concern different stages and can proceed in parallel. | user |
 
 ## Spec
 
