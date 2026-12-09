@@ -130,6 +130,9 @@ flowchart TD
 | T2 | tricky — Reserve planning starts, return private drafts, recover across restarts | viewer/app/, viewer/AGENTS.md, targeted hub fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-4 | app-hub, restart-routing, follow-through; C1–C3 | done |
 | T3 | Update delegated planning and build-transition guidance | protocol/app/ lead, sub-lead, cards, router; docs/guide/; protocol-rules fixture | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-3 | protocol-rules and guide source references | done |
 | T4 | Exercise the end-to-end planning conversation | viewer/test/app-planning-experience.test.js and integrated evidence | Sub-lead (GPT-6.2 Sol) | wc-6461754a2edb-sub-lead | S4 and integrated C1–C3 | done |
+| T5 | tricky — Enforce approval and the inherited-input boundary | viewer/app planning, sessions, threads and succession; app hub fixtures | Standard | | Approval and Send/result/Send regressions | pending |
+| T6 | tricky — Hide private lookup transcript output | connectors/, viewer chat projection and S4/chat fixtures | Standard | | C3 with Tool steps Show | pending |
+| T7 | Use the shared planning-result contract | planning-sub-lead prompt and protocol tests | Standard | | protocol-rules and planning-sub-lead | pending |
 
 ## Log
 
@@ -174,3 +177,4 @@ flowchart TD
 - 2026-12-08 — Choice: T2, Cards: "both boundaries" read as the machine's token limit (T1, already done) plus the hub's card admission; `card.js` cannot tell a session's purpose, so it is unchanged (`cards.js`).
 - 2026-12-08 — Choice: T2, Discovery: a remote machine that does not answer discovery gives 503, retryable (`planning.js` `discoverRemoteSlug`).
 - 2026-12-08 — T4 passed on the integrated build. A scripted provider drove the actual isolated viewer and machine services through held provisioning, a substantive correction, stale result refusal, current adoption, a lead restart, review-ready current input and separately approved build startup. The stock pane shim uses legacy admission; the receipt-ordering fixtures cover enrolled delivery.
+- 2026-12-08 — Verification attempt 1 checked `2ff339f23`. Claude passed; GPT found two normal-flow defects, a C3 transcript projection leak, and a duplicated card contract. All four go to remediation. The full run waits for a passing independent attempt.
