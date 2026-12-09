@@ -45,6 +45,10 @@ function scriptPane(context) {
   const service = context.instance;
   service.config.hub_url = context.server.url;
   const handle = service.handle.bind(service);
+  // Every POST /v1/sessions body the route hands to the real service, recorded before it is handled.
+  const starts = [];
+  const begin = service.start.bind(service);
+  service.start = (body, ...rest) => { starts.push(body?.name); return begin(body, ...rest); };
   service.handle = (request, response) => {
     if (request.url.startsWith('/v1/lead-input/')) {
       response.writeHead(404, { 'content-type': 'application/json' });
@@ -66,13 +70,13 @@ function scriptPane(context) {
     if (args[0] === 'kill-session') panes.delete(args[args.indexOf('-t') + 1].replace(/^=/, '').replace(/:$/, ''));
     return tmux(args, options);
   };
-  return { panes };
+  return { panes, starts };
 }
 
 test('S1: a builder waiting for capacity does not start under a press that predates a corrected, re-approved plan', { timeout: 120_000 }, async t => {
   const context = await setupRealMachine();
   t.after(() => context.close());
-  const { panes } = scriptPane(context);
+  const { panes, starts } = scriptPane(context);
   const made = await thread(context, { project: context.project, cli: 'claude' });
   const id = made.id;
   assert.ok(id, JSON.stringify(made));
@@ -153,6 +157,9 @@ test('S1: a builder waiting for capacity does not start under a press that preda
   assert.ok(settled, 'the stale reservation never finished');
   const stale = await record(waiting);
   assert.equal(stale.live, false);
+  assert.equal(stale.status, 'stopped');
+  assert.match(stale.error || '', /superseded|no longer approved|revision/i, 'the stale press was not refused as stale');
+  assert.ok(!starts.includes(waiting), 'a start request for the stale reservation reached the machine service');
   assert.equal(stale.pending_start, undefined, 'the old slot was not cleared');
   assert.equal(corrected, git('rev-parse', 'HEAD'));
 
@@ -166,4 +173,6 @@ test('S1: a builder waiting for capacity does not start under a press that preda
   assert.ok(panes.has(fresh));
   assert.deepEqual(builders().map(item => item.name), [fresh]);
   assert.equal(context.instance.sessions[waiting], undefined);
+  assert.ok(starts.includes(fresh), 'the fresh builder start request reached the machine service');
+  assert.ok(!starts.includes(waiting));
 });
