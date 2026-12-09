@@ -648,6 +648,9 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
       await showFromTop(g.locator('.mg-byline'), label === 'phone' ? 200 : 226);
       const stage = await boxOf(g.locator('.mg-stage')), actions = await boxOf(g.locator('.mg-actions'));
       near(stage.height, label === 'phone' ? 199 : 298);
+      // The reply takes the whole chat column: the stage is the column less the group's 30px inset (732 of the 762px column on desktop, where the approved 812px column gives 782), never the old 90% width.
+      const column = await boxOf(page.locator('#chat')), groupBox = await boxOf(g.locator('.mgroup'));
+      near(groupBox.right - groupBox.left, column.right - column.left, 1); near(stage.right - stage.left, label === 'phone' ? 340 : 732, 2);
       expect(actions.bottom).toBeLessThanOrEqual(await composerTop(page)); expect(actions.top).toBeGreaterThan(stage.bottom);
       await shot(page, `reply-${label}`);
     });
@@ -677,6 +680,26 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
       const dialog = await boxOf(o), stage = await boxOf(o.locator('.mg-stage')), list = await boxOf(o.locator('.mg-list')), actions = await boxOf(o.locator('.mg-actions')), hint = await boxOf(o.locator('.mo-hint'));
       if (label === 'phone') near(dialog.top, 112, 1);
       near(stage.height, label === 'phone' ? 248 : 398);
+      if (label === 'phone') {
+        // Approved sheet: a subtle 40x4 grip, the stage at y=219, and Open full size beside Version history in the footer (Files and the spot action stay reachable).
+        near(stage.top, 219, 1);
+        const grip = await o.evaluate((n) => { const s = getComputedStyle(n, '::before'); return { content: s.content, w: parseFloat(s.width), h: parseFloat(s.height), top: parseFloat(s.top) }; });
+        expect(grip).toMatchObject({ w: 40, h: 4 }); expect(grip.content).not.toBe('none'); near(grip.top, 9, 1);
+        const full = await boxOf(o.getByRole('link', { name: 'Open full size' })), history = await boxOf(o.getByRole('button', { name: 'Version history' })), files = await boxOf(o.getByRole('button', { name: 'Files' }));
+        near(full.top, history.top, 1); near(full.bottom, history.bottom, 1);
+        expect(history.left - full.right).toBeGreaterThanOrEqual(0); expect(history.left - full.right).toBeLessThanOrEqual(12);
+        expect(files.left).toBeGreaterThanOrEqual(history.right); near(dialog.bottom - full.bottom, 10, 2); expect(full.left).toBeGreaterThanOrEqual(dialog.left);
+        expect(full.top).toBeGreaterThan(list.bottom); expect(files.right).toBeLessThanOrEqual(dialog.right);
+        await expect(o.locator('.mo-body .mg-actions a.btn')).toBeHidden(); // one visible link, not two
+        await expect(o.getByRole('button', { name: 'Comment on a spot' })).toBeVisible();
+      } else {
+        // Approved wide overlay: a visible Screens heading sits above the list in its column, and Open full size stays with the list actions.
+        const heading = await boxOf(o.locator('.mg-list-head'));
+        await expect(o.locator('.mg-list-head')).toHaveText('Screens');
+        near(heading.bottom, list.top, 14); expect(heading.bottom).toBeLessThanOrEqual(list.top); near(heading.left, list.left + 0, 2);
+        near(list.top, 198, 4);
+        await expect(o.locator('.mo-fullsize')).toBeHidden(); await expect(o.getByRole('link', { name: 'Open full size' })).toHaveCount(1);
+      }
       expect(hint.top - actions.bottom).toBeLessThanOrEqual(16); expect(hint.top).toBeGreaterThanOrEqual(actions.bottom);
       if (label === 'desktop') { expect(hint.left).toBeGreaterThanOrEqual(list.left - 1); expect(hint.right).toBeLessThanOrEqual(list.right + 1); }
       await shot(page, `view-${label}`);
@@ -883,7 +906,16 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
       await expect(g.locator('.mg-note-line')).toHaveCount(0);
       await showFromTop(g.locator('.mg-byline'), label === 'phone' ? 190 : 226);
       const stage = await boxOf(g.locator('.mg-stage')), top = await boxOf(g.locator('.mg-top')), sel = await boxOf(items.nth(10)), list = await boxOf(g.locator('.mg-list')), cTop = await composerTop(page);
-      if (label === 'phone') near(stage.height, 120); else expect(stage.height).toBeLessThanOrEqual(398);
+      if (label === 'phone') near(stage.height, 120); else { near(stage.height, 334, 2); near(stage.right - stage.left, 402, 2); near(list.right - list.left, 320, 2); near(list.height, stage.height, 1); }
+      // On desktop both actions end above the composer at the approved reading position; on a phone guidance below the bounded list says how to pick a name and scroll.
+      expect((await boxOf(g.locator('.mg-actions'))).bottom).toBeLessThanOrEqual(cTop);
+      for (const name of ['Open full size', 'Comment on a spot']) { const b = await boxOf(g.getByRole(name === 'Open full size' ? 'link' : 'button', { name })); expect(b.top).toBeGreaterThan(list.bottom - 1); expect(b.bottom).toBeLessThanOrEqual(cTop); }
+      if (label === 'phone') {
+        const hint = g.locator('.mg-list-hint'), hb = await boxOf(hint);
+        await expect(hint).toBeVisible(); await expect(hint).toHaveText('Tap a name to show it above. Scroll for more names.');
+        expect(hb.top).toBeGreaterThanOrEqual(list.bottom); expect(hb.top - list.bottom).toBeLessThanOrEqual(14); expect(hb.height).toBeLessThanOrEqual(20);
+        expect(hb.bottom).toBeLessThanOrEqual((await boxOf(g.locator('.mg-actions'))).top);
+      } else await expect(g.locator('.mg-list-hint')).toBeHidden();
       expect(sel.top).toBeGreaterThanOrEqual(list.top); expect(sel.bottom).toBeLessThanOrEqual(list.bottom + 1);
       if (label === 'phone') { expect(top.top).toBeGreaterThan(0); expect(sel.bottom).toBeLessThanOrEqual(cTop); expect(await boxOf(g.locator('.mg-actions'))).toMatchObject({ bottom: expect.any(Number) }); expect((await boxOf(g.locator('.mg-actions'))).bottom).toBeLessThanOrEqual(cTop); }
       await shot(page, `labels-${label}`);
@@ -1086,6 +1118,12 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
       await showFromTop(card, label === 'phone' ? 121 : 162);
       const stage = await boxOf(g.locator('.mg-stage')), cTop = await composerTop(page);
       near(stage.height, label === 'phone' ? 129 : 229);
+      if (label === 'desktop') {
+        // Approved split: preview and ordered list share the row nearly evenly (reference 388 / 378), the card holding the full column.
+        const list = await boxOf(g.locator('ol.mg-list'));
+        near(stage.right - stage.left, 360, 4); near(list.right - list.left, 328, 4); expect(Math.abs((stage.right - stage.left) - (list.right - list.left))).toBeLessThanOrEqual(40);
+        expect(stage.right).toBeLessThan(list.left); near(list.height, stage.height, 1);
+      }
       for (const name of ['Swap a screen', 'Approve these mockups']) { const b = await boxOf(g.getByRole('button', { name })); expect(b.top).toBeGreaterThan(0); expect(b.bottom).toBeLessThanOrEqual(cTop); }
       await shot(page, `approval-${label}`);
       await g.getByRole('button', { name: 'Approve these mockups' }).click();
