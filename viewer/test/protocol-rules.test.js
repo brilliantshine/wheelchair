@@ -414,7 +414,7 @@ test('planned build gates the final tip and limits publication recovery to befor
   assert.match(lead, /approved fix \(step 9\) that has not reached any member's remote resumes in step 9[\s\S]*?including in a member the fix first touches/);
 });
 
-test('end-of-restart dispatcher sends only a Full saved build to first publication', () => {
+test('both restart entry points send only a Full saved build to first publication', () => {
   const dispatcher = read('lead').split('\n\n')
     .filter((p) => /\(step 8\)[\s\S]*an approved fix resumes/.test(p));
   assert.equal(dispatcher.length, 1);
@@ -422,4 +422,8 @@ test('end-of-restart dispatcher sends only a Full saved build to first publicati
   assert.match(text, /^A `full` planned build with `status: done`, its saved active build result and no accepted `done` takes \*\*Restart before the build's `done`\*\* \(step 8\)\./);
   assert.match(text, /With `quick`, `skip` or no saved `full` result, use ordinary readiness \(\*\*Making the pull request mergeable\*\*\)\./);
   assert.match(text, /After an accepted `done`, an approved fix resumes there\./);
+  const entry = read('lead').split('\n')
+    .filter((line) => line.includes('this paragraph is also the **partial-set recovery**'));
+  assert.equal(entry.length, 1);
+  assert.ok(entry[0].startsWith("On a restart of a `full` planned build with committed `status: done`, its saved active build result and no accepted `done`, take **Restart before the build's `done`** (step 8) first; with no saved result, carry on here with ordinary readiness. When step 8 sends you"));
 });
