@@ -132,7 +132,7 @@ flowchart TD
 | T4 | Exercise the end-to-end planning conversation | viewer/test/app-planning-experience.test.js and integrated evidence | Sub-lead (GPT-6.2 Sol) | wc-6461754a2edb-sub-lead | S4 and integrated C1–C3 | done |
 | T5 | tricky — Enforce approval and the inherited-input boundary | viewer/app planning, sessions, threads and succession; app hub fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-5 | Approval and Send/result/Send regressions | in_progress |
 | T6 | tricky — Hide private lookup transcript output | connectors/, viewer chat projection and S4/chat fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-6 | C3 with Tool steps Show | in_progress |
-| T7 | Use the shared planning-result contract | planning-sub-lead prompt and protocol tests | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-7 | protocol-rules and planning-sub-lead | in_progress |
+| T7 | Use the shared planning-result contract | planning-sub-lead prompt and protocol tests | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-7 | protocol-rules and planning-sub-lead | done |
 
 ## Log
 
@@ -178,3 +178,7 @@ flowchart TD
 - 2026-12-08 — Choice: T2, Discovery: a remote machine that does not answer discovery gives 503, retryable (`planning.js` `discoverRemoteSlug`).
 - 2026-12-08 — T4 passed on the integrated build. A scripted provider drove the actual isolated viewer and machine services through held provisioning, a substantive correction, stale result refusal, current adoption, a lead restart, review-ready current input and separately approved build startup. The stock pane shim uses legacy admission; the receipt-ordering fixtures cover enrolled delivery.
 - 2026-12-08 — Verification attempt 1 checked `2ff339f23`. Claude passed; GPT found two normal-flow defects, a C3 transcript projection leak, and a duplicated card contract. All four go to remediation. The full run waits for a passing independent attempt.
+- 2026-12-08 — T7 accepted (band: scout) at `4492c3982`. The role now points to the canonical card contract. Independently reran 70 protocol checks and six machine planning checks.
+- 2026-12-08 — Choice: T7, `protocol/app/planning-sub-lead.md`: kept the advice to cut detail before reasons or open choices, naming "the shared size limit" without the number.
+- 2026-12-08 — Choice: T7, `protocol/app/planning-sub-lead.md`: kept "carry the draft in the card itself" with its reason (the checkout is removed), as role guidance.
+- 2026-12-08 — Choice: T7, `viewer/test/protocol-rules.test.js`: added the role assertions to the existing contract test instead of a new test.
