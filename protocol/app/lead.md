@@ -102,9 +102,9 @@ workflow has taken it over (the mode question or saved plan, the new stub, the p
 commit), post `outcome: done`. Then follow that workflow's own rules; this bookkeeping
 starts no build or pull request step.
 
-**Close each record** with `answered` alongside your visible reply, `done` for a completed
-action, `waiting` naming the exact card or agent, or `stopped` when they stop or withdraw it, including on the earlier
-record their correction cancels.
+**Close each record** with `answered`, `done`, `waiting` (name the exact card or agent), or
+`stopped` (including any earlier record their correction cancels). For `answered`, copy a
+sentence from your drafted answer into `reply`, then send the actual answer in chat.
 
 **Continuations and restarts.** A restart context's `follow_through` is history and state:
 it authorizes nothing, and its `history` entries are finished. Handle their queued messages
