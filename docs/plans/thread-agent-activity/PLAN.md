@@ -162,6 +162,24 @@ The other mockup files in `artifacts/` (A finished, B, C) are not targets. Where
 | mechanics | minor | 304 / failed helpers fetch behaviour | check-once-built | Check Once Built 1 |
 | mechanics | minor | Helper of a previous lead after succession | check-once-built | Check Once Built 2 |
 
+### Round 2 — 2026-12-09
+
+**Lanes:** intent claude; mechanics gpt; cross-family: yes.
+
+**Input:** `7fbaabb17`. **State:** reserved.
+
+**Changed since Round 1** (diff `479f339aa..7fbaabb17` of the Spec):
+- Who is shown: `waiting` only when waiting on its own children; waiting on the starter excluded.
+- Stuck: quiet needs `turn_ended === true`; account-held start no longer stuck, shown with step `Waiting for an account`.
+- Data: `step` field; projection via `buildAgents([thread])[0]`, no refactor.
+- Placement: strip inside `#composer`; summary wording; badge replaces time for stuck rows; list cap `min(40vh, 6 rows)`.
+- Updating: independent of chat 304; skip fetch with no live non-lead session.
+- Validation: new selection/stuck tests, scroll and overflow checks, Firefox list.
+- Mockups note: Spec wins over mockup text. New Check Once Built section.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
