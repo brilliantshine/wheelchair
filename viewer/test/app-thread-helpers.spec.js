@@ -222,6 +222,26 @@ test('phone with the build pin and the strip both expanded still shows conversat
   await expect(page.locator('#helpers-list')).toBeVisible();
   const list = await page.locator('#helpers-list').evaluate((e) => ({ ch: e.clientHeight, sh: e.scrollHeight, oy: getComputedStyle(e).overflowY }));
   expect(list.sh).toBeGreaterThan(list.ch); expect(list.oy).toBe('auto');
+  // The short-phone cap holds the helper list to one row (52px) while both panels are open.
+  expect(list.ch).toBeLessThanOrEqual(52);
+  expect(await page.locator('#helpers-list').evaluate((e) => parseFloat(getComputedStyle(e).maxHeight))).toBeLessThanOrEqual(52);
+  await page.locator('#helpers-list').evaluate((e) => { e.scrollTop = 200; });
+  await expect.poll(() => page.locator('#helpers-list').evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
+  // The draft grows to its 120px limit: both panels stay open and the chat still shows a line between them.
+  await page.locator('#composer textarea').fill(Array.from({ length: 10 }, (_, i) => 'Draft line ' + (i + 1)).join('\n'));
+  await expect.poll(() => page.locator('#composer textarea').evaluate((e) => e.offsetHeight)).toBe(120);
+  await expect(page.locator('#pinned .progress-toggle')).toHaveAttribute('aria-expanded', 'true');
+  await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#helpers-list')).toBeVisible();
+  // The cap still holds at the grown draft: the helper list stays at one row, so the chat line below is not squeezed.
+  expect(await page.locator('#helpers-list').evaluate((e) => e.clientHeight)).toBeLessThanOrEqual(52);
+  await expect.poll(async () => {
+    const p = await page.locator('#pinned').boundingBox(), c = await page.locator('#composer').boundingBox();
+    return c.y - (p.y + p.height);
+  }).toBeGreaterThanOrEqual(20);
+  const full = await page.locator('#helpers-list').evaluate((e) => ({ ch: e.clientHeight, sh: e.scrollHeight, oy: getComputedStyle(e).overflowY }));
+  expect(full.sh).toBeGreaterThan(full.ch); expect(full.oy).toBe('auto');
+  await page.locator('#helpers-list').evaluate((e) => { e.scrollTop = 0; });
   await page.locator('#helpers-list').evaluate((e) => { e.scrollTop = 200; });
   await expect.poll(() => page.locator('#helpers-list').evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
 });
