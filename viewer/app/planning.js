@@ -134,7 +134,7 @@ function approvalHolds(thread, status) {
 // stands: the latest approval, pressed Start building after the last assignment was reserved,
 // and a plan that still reads approved. A correction handled after the press resets that status.
 // Replacing a builder started under the same press may find the status its build wrote.
-async function assertBuild(hub, thread) {
+async function assertBuild(hub, thread, { waiting } = {}) {
   const drafts = list(thread);
   if (!drafts.length) return;
   const approval = (thread.cards || []).findLast((card) => card.kind === 'approval' && !card.replaced && !card.retracted_at);
@@ -143,9 +143,15 @@ async function assertBuild(hub, thread) {
     throw appError(409, 'this thread delegated planning, so a build needs an approval card on which the user pressed Start building');
   }
   const status = await planStatus(hub, thread);
-  const began = () => thread.sessions.some((session) => session.role === 'sub-lead' && !is(session)
+  // A builder still waiting for capacity was never sent to the machine: it neither counts as a
+  // build under way nor survives a new press, which supersedes the input it was reserved with.
+  if (waiting && (waiting.build_press?.card !== approval.id || waiting.build_press?.at !== (approval._build_approved_at || approval.answered_at))) {
+    throw appError(409, 'the Start building press this build waited under has been superseded, so the waiting build does not start');
+  }
+  const press = { card: approval.id, at: approval._build_approved_at || approval.answered_at };
+  const began = () => thread.sessions.some((session) => session !== waiting && session.role === 'sub-lead' && !is(session)
     && session.status !== 'failed' && Date.parse(session.created_at) >= pressed);
-  if (status === 'approved' || (['implementing', 'verifying'].includes(status) && began())) return;
+  if (status === 'approved' || (['implementing', 'verifying'].includes(status) && began())) return press;
   throw appError(409, `the plan is no longer approved (${status || 'its status could not be read'}), so the earlier Start building press does not start a build`);
 }
 

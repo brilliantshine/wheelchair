@@ -5126,6 +5126,54 @@ test('a delegated build on a remote machine reads the plan status from that mach
   });
 });
 
+test('a builder waiting for capacity is not launched after its press is reset or superseded', async () => {
+  await withPlanning(async (f) => {
+    const reset = new Date(Date.now() + 3_600_000).toISOString();
+    const reading = (used, offset) => ({ account: 'default-claude', at: new Date(Date.now() + offset).toISOString(), five_hour: null, week: { used, resets_at: reset } });
+    const approval = await approvable(f);
+    await f.press(approval);
+    await event(f.context, f.id, f.lead, 'usage', { reading: reading(100, -1000) });
+    const first = await buildStart(f, 'build-wait');
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    const name = first.body.session.name;
+    await f.until(async () => (await f.record(name)).status === 'waiting', 'waiting');
+    assert.equal(f.context.machine.sessions.has(name), false);
+    // A committed correction returns the plan to review before capacity comes back.
+    await f.status('ready-for-review');
+    await event(f.context, f.id, f.lead, 'usage', { reading: reading(0, 1000) });
+    await f.until(async () => !(await f.record(name)).live, 'stale reservation finished');
+    assert.equal(f.context.machine.sessions.has(name), false, 'no machine start without a fresh approval');
+    assert.equal((await f.record(name)).pending_start, undefined);
+    // A fresh press then starts a fresh request, not the old one.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await f.status('approved');
+    const fresh = await f.post(f.lead, APPROVAL);
+    await f.press(fresh.body.id);
+    const again = await buildStart(f, 'build-fresh');
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.notEqual(again.body.session.name, name);
+    assert.equal(f.context.machine.sessions.has(again.body.session.name), true);
+    assert.equal(f.context.machine.sessions.has(name), false);
+  });
+});
+
+test('a builder waiting for capacity under an older press does not start when a newer press arrives', async () => {
+  await withPlanning(async (f) => {
+    const reset = new Date(Date.now() + 3_600_000).toISOString();
+    const reading = (used, offset) => ({ account: 'default-claude', at: new Date(Date.now() + offset).toISOString(), five_hour: null, week: { used, resets_at: reset } });
+    await f.press(await approvable(f));
+    await event(f.context, f.id, f.lead, 'usage', { reading: reading(100, -1000) });
+    const name = (await buildStart(f, 'build-wait')).body.session.name;
+    await f.until(async () => (await f.record(name)).status === 'waiting', 'waiting');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const fresh = await f.post(f.lead, APPROVAL);
+    await f.press(fresh.body.id);
+    await event(f.context, f.id, f.lead, 'usage', { reading: reading(0, 1000) });
+    await f.until(async () => !(await f.record(name)).live, 'superseded reservation finished');
+    assert.equal(f.context.machine.sessions.has(name), false);
+  });
+});
+
 test('a builder replacement under the same press may find the build under way', async () => {
   await withPlanning(async (f) => {
     await f.press(await approvable(f));
