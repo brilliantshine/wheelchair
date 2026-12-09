@@ -159,11 +159,6 @@ async function withPlanning(body) {
       const machine = context.machine;
       const answer = async () => planState(async (...args) => git(...args), 'HEAD', 'draft');
       const gate = { fail: false };
-      machine.handoffReplies.status = async (input) => {
-        if (gate.fail) return { status: 503, body: { error: 'machine unreachable' } };
-        const state = await answer();
-        return { plan_status: state.status, plan_head: state.head, plan_revision: state.revision };
-      };
       machine.planReplies.list = async (input) => {
         if (gate.fail) return { status: 503, body: { error: 'machine unreachable' } };
         const state = await answer();
