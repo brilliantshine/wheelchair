@@ -2444,7 +2444,7 @@ test('keeps a saved planning report out of tool steps that repeat its text', () 
     + `and record on the round sheet which volunteer for group ${n} confirmed that the card arrived before the week began.`;
   const long = Array.from({ length: 40 }, (_, n) => paragraph(n)).join('\n');
   const short = 'Deliver paper reminders first.\nPrint the schedule in large type.';
-  const tagged = 'Overview of the plan.\nDRAFT-PLATYPUS-TAG\nClosing remarks follow.';
+  const tagged = 'Overview of the plan.\nDRAFT-PLATYPUS-TAG\nAdjust river sensors\nClosing remarks follow.';
   const reports = savedReports({ sessions: [{ planning: { result: { report: short } } }, { planning: { result: { report: long } } }, { planning: { result: { report: tagged } } }, {}] });
   assert.deepEqual(reports, [short, long, tagged]);
   const outputs = {
@@ -2466,6 +2466,7 @@ test('keeps a saved planning report out of tool steps that repeat its text', () 
     tag: 'DRAFT-PLATYPUS-TAG\n',
     tagGrep: '2:DRAFT-PLATYPUS-TAG',
     tagFileGrep: 'saved-report.txt:2:DRAFT-PLATYPUS-TAG',
+    shortLineGrep: '3:Adjust river sensors',
     wrapped: `saved.txt:31:>> ${long.split('\n')[30].slice(40, 40 + 26)} <<`,
     wrappedMid: `[${long.split('\n')[5].slice(12, 12 + 25)}]`,
   };
@@ -2480,7 +2481,7 @@ test('keeps a saved planning report out of tool steps that repeat its text', () 
       assert.equal(shown.filter((item) => item.type === 'human').length, 1, `${cli} ${name}`);
     }
   }
-  // Different text, and a short common phrase, stay visible; a clipped excerpt hides only at 40 characters.
+  // Different text, including a short common phrase, stays visible.
   const unmatched = { type: 'tool', text: 'Bash', detail: 'Input:\ngrep -n DRAFT saved.txt\n\nResult:\n2:DRAFT-OTHER-TAG and Section 3: deliver' };
   assert.deepEqual(withoutReportSteps([unmatched], [tagged, long]), [unmatched]);
   const other = { type: 'tool', text: 'Bash', detail: 'Input:\ndiff a.txt b.txt\n\nResult:\n3c3\n< Section 3: a different line about volunteer rounds that is not in the report\n> ok' };
