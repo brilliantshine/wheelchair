@@ -47,8 +47,8 @@ For multi-repo lighter-mode “Defer them and finish”, persist the target map 
    for a legacy line without a hash (including `Deferred and finished at Collin's choice`),
    use the commit that added the line. Only if HEAD is that target or a `docs/plans/`-only
    descendant (no code commits since the target), finish as described in step 4a, running
-   the full run first if required and not yet covered (`repo-law.md`, Full-run coverage; earlier
-   run evidence is in `COMPLETION.md`). If remediation committed code past
+   the full run first if required and not yet covered (`repo-law.md`, Full-run coverage). Earlier
+   run evidence is in `COMPLETION.md`. If remediation committed code past
    the target, leave `verifying` in place and start a fresh attempt on HEAD. If your brief
    carries that choice, save the rows and target in that Log line, commit and message the
    lead, then finish under the same condition.
@@ -396,7 +396,7 @@ already run, not a whole-suite run; elsewhere run the full validation):
    the rows with `Deferred and finished at the user's choice (<commit>)` in the same commit,
    naming the current commit before that Log commit as the target, and messages the lead.
    In an opted-in project, if that commit
-   is not covered (`repo-law.md`, Full-run coverage), run the full run on it before sending the build `result`; a non-baseline
+   is not covered (`repo-law.md`, Full-run coverage), run the full run on it before sending the build `result`. A non-baseline
    failure is `must-fix` and triggers remediation as in step 4. Record the evidence in
    COMPLETION.md as in step 4. On pass, send the result
    with outcome `done`, that commit, and a summary saying the gaps were deferred at the

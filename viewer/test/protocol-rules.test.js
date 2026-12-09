@@ -419,7 +419,7 @@ test('end-of-restart dispatcher sends only a Full saved build to first publicati
     .filter((p) => /\(step 8\)[\s\S]*an approved fix resumes/.test(p));
   assert.equal(dispatcher.length, 1);
   const text = dispatcher[0].replace(/\s+/g, ' ');
-  assert.match(text, /^A `full` planned build with `status: done`, its saved active build result and no accepted `done` takes \*\*Restart before the build's `done`\*\* \(step 8\);/);
-  assert.match(text, /; `quick`, `skip` or no saved `full` result takes ordinary readiness \(\*\*Making the pull request mergeable\*\*\)\./);
+  assert.match(text, /^A `full` planned build with `status: done`, its saved active build result and no accepted `done` takes \*\*Restart before the build's `done`\*\* \(step 8\)\./);
+  assert.match(text, /With `quick`, `skip` or no saved `full` result, use ordinary readiness \(\*\*Making the pull request mergeable\*\*\)\./);
   assert.match(text, /After an accepted `done`, an approved fix resumes there\./);
 });

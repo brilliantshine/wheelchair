@@ -24,7 +24,7 @@ On **Full**, a project that offers a reuse check, as wheelchair does, can carry 
 
 Changes to code, tests, test data, settings the program reads, or documents that tests run or load as data take the normal path: verification, then a full run where required. So does a missing, incomplete or failed record of the earlier run. Projects without a reuse check keep the earlier rule, and Quick and Skip are unchanged.
 
-For a planned feature, the lead checks this again after marking the plan done and before pushing, meaning uploading the commits for the pull request. With several repositories, every changed one passes before any is first pushed. A failed check holds the push; after two fix attempts you choose whether to push as it is or leave it unpublished. A restarted lead reuses a run only if it can still find its saved results.
+For a planned feature, the lead checks this again after marking the plan done and before pushing, meaning uploading the commits for the pull request. With several repositories, every changed one passes before any is first pushed. A failed check holds the push. After two fix attempts you choose whether to push as it is or leave it unpublished. A restarted lead reuses a run only if it can still find its saved results.
 
 Source: `AGENTS.md:85`, `AGENTS.md:93`, `test-support/pick-tests.js:33-47`, `protocol/app/repo-law.md:112-117`, `protocol/app/repo-law.md:119-150`, `protocol/app/repo-law.md:152-180`, `protocol/app/lead.md:809-823`
 

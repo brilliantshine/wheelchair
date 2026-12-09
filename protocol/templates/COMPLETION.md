@@ -50,7 +50,7 @@ Commands run and their pasted output (tests, builds, manual checks).
 
 ### Full run and later checks
 
-Only for `full` verification in a project with a `Test picker and full run` heading; otherwise
+Only for `full` verification in a project with a `Test picker and full run` heading. Otherwise
 delete this subsection. The lead and a restarted agent read it to decide whether the run still
 applies (`protocol/app/repo-law.md`, Full-run coverage), so keep it when updating this report.
 

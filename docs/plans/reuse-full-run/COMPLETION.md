@@ -58,12 +58,12 @@ Ran isolated Git repositories with thread branches, local HEADs, and local bare 
 
 | Scenario | Observed setup | Required outcome traced through the implemented rules |
 |----------|----------------|---------------------------------------------------------|
-| Check Once Built #1 | Both changed members were ahead and their remote thread branches matched their tips; both PRs supplied as open at those tips; no accepted Done | Enter ordinary readiness with the two existing PRs. No push or PR creation. |
+| Check Once Built #1 | Both changed members were ahead and their remote thread branches matched their tips. Both PRs supplied as open at those tips; no accepted Done | Enter ordinary readiness with the two existing PRs. No push or PR creation. |
 | Check Once Built #2 | Primary thread branch matched its local tip and its PR was supplied as closed; the changed secondary had no remote thread branch or PR | Enter the existing partial-set recovery, name the closed PR and the unpublished secondary, and leave the secondary pending. |
-| Check Once Built #3 | Accepted Done was supplied for primary and secondary. A later approved fix added a local commit to an omitted member; it had no thread branch on its remote and no PR | Resume the fix's verification. Leave the new member unpublished until its own push gate permits publication. |
-| Saved status before first push | Local single-repo done-status tip with saved active build result; no remote branch or PR | Resume final-tip checks before pushing. |
+| Check Once Built #3 | Accepted Done was supplied for primary and secondary. A later approved fix added a local commit to an omitted member. It had no thread branch on its remote and no PR | Resume the fix's verification. Leave the new member unpublished until its own push gate permits publication. |
+| Saved status before first push | Local single-repo done-status tip with saved active build result. No remote branch or PR | Resume final-tip checks before pushing. |
 | Saved status after first push | That local tip had reached the remote branch with no associated PR | Continue with PR creation for the authorized tip. |
-| Unpublished multi-repo restart | Each member had local commits ahead and neither had a remote thread branch or PR; one member's gate was still pending | Hold the first push until every changed member is covered. |
+| Unpublished multi-repo restart | Each member had local commits ahead and neither had a remote thread branch or PR. One member's gate was still pending | Hold the first push until every changed member is covered. |
 | Already partial multi-repo restart or later changed tip | One remote branch already exists while publication is still incomplete | Use partial-set recovery before another member can be pushed. |
 | Accepted ship-as-is choice | Saved build result and recorded authorization, followed by ordinary completion bookkeeping | Preserve the authorized push and existing reporting. Further code or fixture changes use the normal check. |
 
@@ -73,8 +73,12 @@ The full-run summary will be appended after independent verification.
 
 ## Known gaps / residual risks
 
-See the scope of the isolated restart rehearsal above.
+See the scope of the isolated restart rehearsal above. The first verifier demonstrated a stale tracking ref if a freshly pushed branch is deleted before PR creation and the lead restarts. PLAN.md records this as an accepted rare path.
 
 ## Remediation rounds
 
-None.
+### Remediation 1
+
+The first independent verifier ran the combined command on `f65977dd303ed2a6a2218301c36536c83f913480` with 107 passes. It found a Quick and Skip restart dispatch error. T4 restricts first publication to a Full build with a saved active result and no accepted Done. Other verification levels go to ordinary readiness, and after-Done fixes still resume their own verification. The correction preserved the three-line dispatcher and the guide references.
+
+The protocol command exited 0 with 71 passes on the integration tree. The new test fails if the previous dispatcher is restored. The independent verifier also repeated the three Check Once Built traces on isolated Git and supplied PR states and confirmed the outcomes in the table.

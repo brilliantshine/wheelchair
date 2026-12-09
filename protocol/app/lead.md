@@ -186,7 +186,7 @@ heading naming a picker and a full-run command, and only for `full` verification
 verifiers run the commands as before). The lead's own pushes that add commits (small fix,
 after-done fix, repair) get a full run on the exact commit after the verifier passes, including
 after dropping rare-path gaps, and before pushing, unless the commit is covered as
-`repo-law.md` (Full-run coverage) defines; that section also governs which earlier run can be
+`repo-law.md` (Full-run coverage) defines. That section also governs which earlier run can be
 reused, the `Focused commands` your verifier brief then carries and how to report them. Start it in the
 background and wait for it; never start it while a verifier is running or during an unverified
 intermediate fix. If the runner exits before writing `summary.txt` (such as a setup error or
@@ -825,10 +825,10 @@ A surviving gap the user already chose to ship needs no new check (`repo-law.md`
 **Restart before the build's `done`.** This is only for the active planned build in a `full`
 thread: PLAN.md has a committed `status: done`, you have that build's saved result
 (`build_result_cards`), and no `done` card for it was accepted. Later fixes never take this
-path; each has its own approval and verification, even when it first touches a member the build
+path. Each has its own approval and verification, even when it first touches a member the build
 did not. Take your authorization, including any ship-as-is choice, from the saved build result
 and the recorded decisions (PLAN.md and the answered cards). In every member run
-`git status --untracked-files=no` (abort an unfinished merge; any other tracked edit → a
+`git status --untracked-files=no` (abort an unfinished merge. Any other tracked edit needs a
 `question` card), `wc.js git fetch`, and check the local tip, `origin/wc/<thread-id>` and
 `gh pr list --head wc/<thread-id> --state all`. Then take the one case that fits:
 
@@ -1679,7 +1679,7 @@ completion evidence (a bare started marker never implies completion):
       check-in (**Budget**) logic before starting another numbered round.
 
 A `full` planned build with `status: done`, its saved active build result and no accepted `done` takes
-**Restart before the build's `done`** (step 8); `quick`, `skip` or no saved `full` result takes ordinary
+**Restart before the build's `done`** (step 8). With `quick`, `skip` or no saved `full` result, use ordinary
 readiness (**Making the pull request mergeable**). After an accepted `done`, an approved fix resumes there.
 
 In a done two-part thread, finish push, PR and done card first; then check for a stub whose

@@ -124,9 +124,9 @@ verifier's method).
 query.
 
 - **With a reuse query.** The evidence rules below apply. The commit about to be pushed is covered when it has its own
-  passing full run, or when all of these hold: an earlier commit T has a passing full run;
-  the query from T to the candidate answers `eligible: true`; and every focused command it
-  lists has an acceptable result on the candidate. T is always the commit the full run
+  passing full run. Reuse requires an earlier commit T with a passing full run, an
+  `eligible: true` answer from the query for T to the candidate, and acceptable results
+  on the candidate for every focused command the query lists. T is always the commit the full run
   actually tested, never a commit that was itself covered by reuse, so a chain of prose fixes
   cannot hide a code change. No plan-file, docs or merge commit is covered without the query.
 - **Without one.** A commit with a passing full run is covered, and so is any descendant Y of
