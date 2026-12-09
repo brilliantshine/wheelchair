@@ -140,7 +140,7 @@ flowchart TD
 | T12 | tricky — Recheck a waiting builder before first machine launch | viewer planning and session retry paths; hub fixture | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-12 | Capacity retry with a corrected plan and fresh approval | done |
 | T13 | tricky — Bind the approval to the committed plan and keep temporary reads retryable | viewer planning, card actions, launch paths and hub fixtures; machine plan revision route and contract as needed | Standard (Claude) | wc-6461754a2edb-worker-13 | Approval revision, reopened review, transient remote status, existing replay | done |
 | T14 | tricky — Reproduce the corrected approved plan sequence on the isolated real machine | standalone real-machine regression fixture | Standard (Claude) | wc-6461754a2edb-worker-14 | S1 stale press rejected before new card, fresh press launches | done |
-| T15 | tricky — Read remote committed plans without a Git origin | viewer planning route and related fixtures, machine status route/API as needed | Standard (Claude) | — | Isolated no-origin remote single-repo assignment and approval | pending |
+| T15 | tricky — Read remote committed plans without a Git origin | viewer planning route and related fixtures, machine status route/API as needed | Standard (Claude) | wc-6461754a2edb-worker-15 | Isolated no-origin remote single-repo assignment and approval | in_progress |
 
 ## Log
 
