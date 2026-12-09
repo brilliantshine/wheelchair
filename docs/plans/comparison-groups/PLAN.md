@@ -247,6 +247,17 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | Mechanics | major | Resuming a build can choose a different screenshot mode | upheld | Pin the mode to the original approved build and local run. Replacements inherit it and a missing record on a previously started build means standalone. |
 | Mechanics | blocking | The copy guard also needs to protect machine credentials | upheld | Factor the existing state-folder protection into source validation shared by image, file and comparison copies. Protect configured credential paths outside that folder. |
 
+### Round 8 — 2026-12-09
+
+**Lanes:** Intent and Mechanics, provider assignments pending.
+
+**Input:** `82945640b400e8f486ef6f1dddce9e2907fd58a0`. **State:** reserved.
+
+**Changed since Round 7:** Spec from `aeb4088cde6a7e7c78240843968ef70b9cff11c9` to `82945640b400e8f486ef6f1dddce9e2907fd58a0`. Keep the launch version gate intact. Pin standalone or comparison sharing to the approved build and its local run. Share protected source validation across upload paths while preserving authorized report sources.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
