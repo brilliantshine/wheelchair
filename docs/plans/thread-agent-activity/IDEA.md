@@ -14,7 +14,7 @@ created: 2026-12-09
 ## Why — the problem
 
 When the lead hands work to helper agents and waits, the thread goes silent. Collin can't
-tell whether anything is happening, so he opens terminals to check.
+tell whether anything is happening, so they open terminals to check.
 
 ## What good looks like
 
