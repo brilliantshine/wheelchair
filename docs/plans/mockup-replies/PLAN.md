@@ -243,7 +243,7 @@ Focused commands (extend these existing fixtures):
 | T1 | tricky — Persist published design replies and exact planning agreement through existing ingress | Gallery and agreement state, CLI/relay/routes, question lifecycle, lead restart context, canonical role/card/API rules and related fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker | Gallery, mockup access/cards, protocol rules and five machine fixtures | done |
 | T2 | tricky — Project stable design rows and resolve paged targets | Chat/compact projection and cache plus app-chat fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-3 | Node app-chat, gallery and mockup-cards fixtures | in_progress |
 | T3 | tricky — Render replies, selected approvals and the current design overlay | Browser thread and picture/spot helpers and Playwright fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-2 | Mockups, chat stability and spot-comment Playwright specs in configured browsers. Check Once Built row 1 | in_progress |
-| T4 | tricky — Carry design groups through versioned handoff, Advance and Undo | Handoff modules and separate gallery handoff adapter as needed plus handoff fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-4 | Node handoff, handoff-ops, gallery-recovery and mockup-access fixtures | in_progress |
+| T4 | tricky — Carry design groups through versioned handoff, Advance and Undo | Handoff modules and separate gallery handoff adapter as needed plus handoff fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-4 | Node handoff, handoff-ops, gallery-recovery and mockup-access fixtures | done |
 | T5 | Update ownership routers and user guide | Viewer router and docs/guide | Standard | — | Guide source audit, git diff --check and test picker | pending |
 
 ## Log
@@ -284,3 +284,10 @@ Focused commands (extend these existing fixtures):
 - 2026-12-09 — Choice: T1, agreement: reuse the current version if its exact order matches the agreed set. Refuse an additional open proposal until the current one is retired.
 - 2026-12-09 — Choice: T1, CLI: add agree/restore commands, explicit public publication flags, and an exact proposal receipt through the existing question command.
 - 2026-12-09 — T1 accepted (band: self): merged `dae62c947167da5cfc43b05c2011cab3a141b880` after focused review, 155 viewer tests, 200 machine tests on the immediately preceding receipt fix, and clean diff check. The final amendment touched retry identity, its fixture and documentation. The integrated verifier will rerun the required machine and viewer commands on one commit.
+
+- 2026-12-09 — Choice: T4, imported card: retain historical pending state for display and resolve the card to remove live actions.
+- 2026-12-09 — Choice: T4, public projection: allowlist settled question, group, version and time. Exclude private evidence and retry state. The handoff keeps only exact reply target history IDs.
+- 2026-12-09 — Choice: T4, collision validation: reject cross-kind stable group collisions and conflicting membership, relevant version provenance or agreement IDs before branch claim. A trimmed missing target is compatible.
+- 2026-12-09 — Choice: T4, envelope: bound each group type to 200, each set to 50 members, captions to 140 characters, notes to 200 and questions to 20,000. Use v5 only when carrying new metadata. Existing v1–v4 reading remains available.
+- 2026-12-09 — Choice: T4, reply history: supplement sent receipts without an exact ID from public history. In exceptional cases it repeats readable text that was already carried without an ID.
+- 2026-12-09 — T4 accepted (band: self): merged `b3a3e9ac25a449bd52c061f419925972733845a6` after checking native record adaptation, allowlist, legacy and collision checks. Six focused Node fixtures passed 168 tests and the diff check was clean.
