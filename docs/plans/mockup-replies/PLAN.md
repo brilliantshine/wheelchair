@@ -209,6 +209,10 @@ Focused commands (extend these existing fixtures):
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | Historical approval and comparison decisions can be read as active parent scope | upheld | Append a scope clarification identifying the eight active mockups and the historical comparison decisions carried into the follow-up. Keep the append-only decision records. |
+| Intent | minor | A recovered proposal can appear as agreed before approval | upheld | Use a neutral recovery label until there is explicit evidence of agreement. The existing recovery CLI can run while agreement remains open. |
+| Intent | minor | The design-reply privacy statement names a generic report | upheld | Name the private designer result fields, the actual source for a designer update. |
+| Intent | minor | The saved child summary uses the parent title from before the split | declined | The child has already been created from the exact accepted description. Its branch and plan path still identify the parent, and changing the saved approved text would break that match. |
 
 ## Prior Work
 
