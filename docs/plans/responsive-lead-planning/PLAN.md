@@ -130,7 +130,7 @@ flowchart TD
 | T2 | tricky — Reserve planning starts, return private drafts, recover across restarts | viewer/app/, viewer/AGENTS.md, targeted hub fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-4 | app-hub, restart-routing, follow-through; C1–C3 | done |
 | T3 | Update delegated planning and build-transition guidance | protocol/app/ lead, sub-lead, cards, router; docs/guide/; protocol-rules fixture | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-3 | protocol-rules and guide source references | done |
 | T4 | Exercise the end-to-end planning conversation | viewer/test/app-planning-experience.test.js and integrated evidence | Sub-lead (GPT-6.2 Sol) | wc-6461754a2edb-sub-lead | S4 and integrated C1–C3 | done |
-| T5 | tricky — Enforce approval and the inherited-input boundary | viewer/app planning, sessions, threads and succession; app hub fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-5 | Approval and Send/result/Send regressions | in_progress |
+| T5 | tricky — Enforce approval and the inherited-input boundary | viewer/app planning, sessions, threads and succession; app hub and lead succession fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-5 | Approval and Send/result/Send regressions | done |
 | T6 | tricky — Hide private lookup transcript output | connectors/, viewer chat projection and S4/chat fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-6 | C3 with Tool steps Show | done |
 | T7 | Use the shared planning-result contract | planning-sub-lead prompt and protocol tests | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-7 | protocol-rules and planning-sub-lead | done |
 
@@ -187,3 +187,12 @@ flowchart TD
 - 2026-12-08 — Choice: T6, `connectors/hub-common.js`: the whole tool step is dropped, matching how other private calls are treated, rather than showing it with empty detail.
 - 2026-12-08 — Choice: T6, `connectors/codex/hub.js`: polls of any yielded private call are hidden, not only planning lookups.
 - 2026-12-08 — Choice: T6, `viewer/test/app-planning-experience.test.js`: the lookup is recorded in the restart turn, where the verifier saw the leak, without adding turn ends.
+- 2026-12-08 — T5 accepted (band: self) at `7752a626f`. The independent reruns passed 225 targeted checks and 269 neighbouring checks. A promoted lead must finish inherited user and card inputs before adoption, and a new message after inheritance keeps its ordinary place. Build starts in a delegated thread require an accepted Start building press.
+- 2026-12-08 — Choice: T5, `planning.js` `buildAccepted`: a press stops counting once a later planning assignment is reserved; plan status is not read.
+- 2026-12-08 — Choice: T5, `planning.js` `buildAccepted`: a press passed on by the assistant or project lead counts, as the user's press.
+- 2026-12-08 — Choice: T5, `planning.js` `buildAccepted`: any assignment, including a failed or cancelled one, puts the thread under the press rule.
+- 2026-12-08 — Choice: T5, `planning.js` `acceptResult`: the inheritance hold applies to any current lead still inheriting, whoever started the drafter.
+- 2026-12-08 — Choice: T5, `planning.js` `inherit`: only entries taken from a predecessor are marked; messages already addressed to the replacement are ordinary.
+- 2026-12-08 — Choice: T5, `sessions.js` `migrateSettledEndedLeadQueues`: input released late by a predecessor reopens the inheritance.
+- 2026-12-08 — Choice: T6 integration marks planning lookup JSON so a later tool read of the saved lookup stays private as well as direct command output. The S4 regression tests both.
+- 2026-12-08 — Integrated remediation reruns passed (295 targeted viewer checks, 77 chat and S4 checks, 135 succession and receipt checks, eight machine checks). Reverification uses `2ff339f23` as picker base.
