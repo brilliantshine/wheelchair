@@ -10,12 +10,6 @@ created: 2026-12-09
 
 ## Open Questions
 
-### How should the screen names appear in a group?
-
-- **Context:** Small previews can look alike, and long names can be hard to read in a thumbnail strip. Phone and desktop mockups show the same 12 screens in two treatments.
-- **Options:** A horizontal strip with names up front, or a compact list of names alongside the selected preview on desktop and beneath it on phone.
-- **Recommendation:** Use the name list. Full titles and a short device or state label distinguish similar screens before selection.
-
 ### Agree the mockups
 
 Review the grouped chat replies, the current design overlay, final mockup approval, and grouped build comparisons on phone and desktop.
@@ -35,11 +29,12 @@ Review the grouped chat replies, the current design overlay, final mockup approv
 | 2 | Keep the Mockups button and open the full current design over the thread | A reply can show only the screens that changed. The button gives people access to the full set from wherever they are in chat. | user |
 | 3 | Use a thumbnail strip with one large preview | After seeing 12-screen examples, the user chose a strip with direct selection and horizontal overflow. | user |
 | 4 | Use one Mockups button in the header | The revised replies retain the header entry point and show just the updated screen and its actions. | defaulted |
+| 5 | Use a screen-name list with one large preview, superseding Decision 3 | Collin chose the list after comparing how long and similar names read on phone and desktop. | user |
 
 ## Spec
 
 - Each designer update appears in conversation order as one compact reply group containing only the screens relevant to the change. A phone-only change can leave desktop out of that reply.
-- A group with several screens shows one large preview and a labeled thumbnail strip. A large set scrolls horizontally inside the group with an indication that more screens are available. Browsing thumbnails preserves the current preview until a different screen is selected and keeps the chat in place. A single-screen group shows its preview and relevant actions.
+- A group with several screens shows one large preview and a compact list of screen names, alongside the preview on desktop and beneath it on phone. Show readable names and use device or state labels to distinguish look-alike names. Keep the selected row clear and preserve the current preview and chat position while browsing the list. A single-screen group shows its preview and relevant actions.
 - The thread header's Mockups button opens the full current design set over the thread. It includes earlier screens still in the current design. Closing the view returns you to the same place in chat.
 - Final mockup approval shows one group of selected designs and can reuse the exact images from earlier replies.
 - Built versus mockup comparisons appear in compact groups during build and verification.
