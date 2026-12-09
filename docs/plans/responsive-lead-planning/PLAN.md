@@ -137,7 +137,7 @@ flowchart TD
 | T9 | tricky — Keep extracted report text out of public tool steps | connector or chat projection paths, chat and S4 fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-9 | C3 with extracted report and visible tool steps | done |
 | T10 | tricky — Read committed primary plan status on remote multi-repo machines | viewer/app/planning.js, machine service/API as needed, isolated remote multi-repo fixture | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-11 | Real remote multi-repo machine route, S1 | done |
 | T11 | tricky — Hide standalone draft lines and excerpts in public tools | follow-through publication, chat and S4 fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-10 | C3 full and compact tool output after lead replacement | done |
-| T12 | tricky — Recheck a waiting builder before first machine launch | viewer planning and session retry paths; hub fixture | Standard (claude, claude-sonnet-5-5) | — | Capacity retry with a corrected plan and fresh approval | pending |
+| T12 | tricky — Recheck a waiting builder before first machine launch | viewer planning and session retry paths; hub fixture | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-12 | Capacity retry with a corrected plan and fresh approval | in_progress |
 
 ## Log
 
