@@ -23,7 +23,7 @@ An amber **may be stuck** count means the app has flagged a helper. Open the str
 
 Each helper disappears when its session finishes or stops. The strip goes away when there are no helpers left to show.
 
-Source: `viewer/pages/thread.html:67`, `viewer/pages/thread.js:4623`, `viewer/pages/thread.js:4634`, `viewer/pages/thread.js:4636`, `viewer/pages/thread.js:4688`, `viewer/app/agents.js:255`, `viewer/app/agents.js:259`, `viewer/app/agents.js:262`
+Source: `viewer/pages/thread.html:67`, `viewer/pages/thread.js:4622`, `viewer/pages/thread.js:4632`, `viewer/pages/thread.js:4634`, `viewer/pages/thread.js:4689`, `viewer/app/agents.js:255`, `viewer/app/agents.js:259`, `viewer/app/agents.js:262`
 
 ## How do I try a thread in my own copy?
 
