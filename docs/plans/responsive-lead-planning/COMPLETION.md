@@ -445,3 +445,28 @@ can hold delegation after a return to review. A failed status read can stop an
 otherwise approved waiting builder permanently. See
 [REMEDIATION-5.md](REMEDIATION-5.md). The required full run is awaiting a
 passing independent verification.
+
+### Remediation 5
+
+Collin approved all three fixes on card `4a311243-3b20-4e9d-a5c1-3d4e2135ea58`.
+An approval in a delegated thread records the committed primary PLAN.md
+revision at posting. The latest unanswered card can be pressed while that
+revision is still current and reads approved. A first launch checks it
+again before the machine request, including after waiting for capacity.
+A later restore is a separate plan revision. Unrelated commits do not
+change the revision. The lead records delegated approval audit entries in
+IDEA.md, preserving the approved PLAN.md revision and its exact comparison.
+
+A superseded answered approval no longer holds an unbuilt thread at
+reopened review. A temporary remote plan read failure keeps the same
+reservation and pending launch until it can be verified. A machine request
+already sent retains its existing replay path. Recovery of an actually
+started build still works while the build is implementing or verifying.
+
+The new S1 fixture uses the real isolated hub and machine with scripted
+panes and actual Git commits. It reserves an approved builder with no
+provider capacity, commits a substantive correction at ready-for-review,
+then commits the revised plan as approved before its next card. Restoring
+capacity stops the old reservation before a start request reaches the
+machine. A new card and press reaches a fresh builder pane. The same
+fixture reproduced a stale first launch on the prior code.
