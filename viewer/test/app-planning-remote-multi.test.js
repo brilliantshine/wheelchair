@@ -81,7 +81,7 @@ esac
   f.lead = lead.body; f.primary = lead.body.primary_worktree; f.second = path.join(lead.body.worktree, 'b');
 
   // The hub thread: on a machine the hub treats as remote, started from the multi-repo project.
-  const hub = new Hub({ stateDir: hubState }); await hub.state.init();
+  const hub = new Hub({ stateDir: hubState }); await hub.state.init(); f.hub = hub;
   const repos = f.multi.repos.map((repo) => ({ ...repo, worktree: repo.alias === 'a' ? f.primary : f.second, default_branch: 'main' }));
   await hub.save({
     id: THREAD, local_run_id: 'run-1', project: 'multi:m', machine: 'far', multi_repo: { ...f.multi, repos }, worktree: lead.body.worktree, primary_worktree: f.primary,
@@ -91,6 +91,7 @@ esac
   const entry = { address: '127.0.0.1', secret: SECRET };
   write(path.join(hubState, 'machines.json'), JSON.stringify({ hub: { ...entry, name: 'hub', port: await freePort() }, far: { ...entry, name: 'far', port: machine.server.address().port } }));
   server = await startServer({ stateDir: hubState, port: hubPort, env: { WHEELCHAIR_AGY: '' } });
+  f.server = server;
   f.start = async (attempt, input_commit) => {
     const url = new URL(`${server.url}/api/machine/session`);
     const { response, text } = await fetchTextWithTimeout(url, {
@@ -106,12 +107,29 @@ test('a remote multi-repo planning start reads the committed primary plan, not t
   const f = await fixture(t);
   // Committed status: planning. A dirty working copy that claims approved must not replace it.
   const committed = commit(f.primary, plan('planning'));
-  commit(f.second, { member: 'x\n' });
+  const member = commit(f.second, { member: 'x\n' });
   write(path.join(f.primary, 'docs/plans', SLUG, 'PLAN.md'), doc('approved'));
   const started = await f.start('attempt-1', committed);
   assert.equal(started.status, 200, JSON.stringify(started.body));
   assert.equal(started.body.session.purpose, 'planning', JSON.stringify(started.body));
   assert.ok(!/missing|invalid worktree/.test(JSON.stringify(started.body)));
+
+  // The hub reserved the snapshot the real machine admitted; the machine then pins a detached checkout at it.
+  const reserved = (await f.hub.thread(THREAD)).sessions.find((item) => item.purpose === 'planning');
+  assert.deepEqual(reserved.planning.input_members, { a: committed, b: member });
+  const name = started.body.session.name;
+  const drafter = await f.call('POST', '/v1/sessions', {
+    name, role: 'sub-lead', cli: 'claude', thread_id: THREAD, token: 'draft-token', attempt_id: 'attempt-1', purpose: 'planning',
+    input_commit: reserved.planning.input_commit, input_members: reserved.planning.input_members, plan_slug: SLUG,
+    project: 'multi:m', project_dir: f.a, multi_repo: f.multi,
+  });
+  assert.equal(drafter.status, 201, JSON.stringify(drafter.body));
+  const checkout = drafter.body.worktree;
+  assert.equal(git(path.join(checkout, 'a'), 'rev-parse', 'HEAD'), committed);
+  assert.equal(git(path.join(checkout, 'b'), 'rev-parse', 'HEAD'), member);
+  for (const alias of ['a', 'b']) assert.equal(git(path.join(checkout, alias), 'branch', '--show-current'), '', `${alias} is detached`);
+  assert.match(git(f.primary, 'show', `${committed}:docs/plans/${SLUG}/PLAN.md`), /^status: planning$/m);
+  assert.match(fs.readFileSync(path.join(f.primary, 'docs/plans', SLUG, 'PLAN.md'), 'utf8'), /status: approved/, 'the dirty copy differs from the committed plan');
 
   // The machine's own route still refuses anything but a recorded checkout and a real project.
   const outside = await f.call('POST', '/v1/plan-files', { thread_id: THREAD, project: f.root, default_branch: 'main', action: 'list', slug: SLUG });
