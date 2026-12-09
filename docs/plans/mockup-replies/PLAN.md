@@ -244,7 +244,7 @@ Focused commands (extend these existing fixtures):
 | T2 | tricky — Project stable design rows and resolve paged targets | Chat/compact projection and cache plus app-chat fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-3 | Node app-chat, gallery and mockup-cards fixtures | done |
 | T3 | tricky — Render replies, selected approvals and the current design overlay | Browser thread and picture/spot helpers and Playwright fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-2 | Mockups, chat stability and spot-comment Playwright specs in configured browsers. Check Once Built row 1 | done |
 | T4 | tricky — Carry design groups through versioned handoff, Advance and Undo | Handoff modules and separate gallery handoff adapter as needed plus handoff fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-4 | Node handoff, handoff-ops, gallery-recovery and mockup-access fixtures | done |
-| T5 | Update ownership routers and user guide | Viewer router and docs/guide | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-5 | Guide source audit, git diff --check and test picker | blocked |
+| T5 | Update ownership routers and user guide | Viewer router and docs/guide | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-5 | Guide source audit, git diff --check and test picker | in_progress |
 
 ## Log
 
@@ -310,3 +310,5 @@ Focused commands (extend these existing fixtures):
 - 2026-12-09 — Choice: T3, focus and comments: keep the preview frame out of the Tab order, mount the comment box outside the stage, and mark the chat row nearest the viewport centre on opening.
 - 2026-12-09 — Choice: T3, coverage: use fixture responses for controlled UI cases and real server projection for row 1, legacy fallback and imported feedback links.
 - 2026-12-09 — T3 accepted (band: self): merged `04285168cb655cb4e6d0ae62c95f4d9a16c6c01a`. The three-browser-spec command returned exit 0 with 251 passed and one existing Firefox touch case skipped. Check Once Built row 1 passed on phone and desktop in both Chromium and Firefox after a new assistant message arrived with history open. The standalone comparison target and both full-size links passed in both browsers. Published eight matching-layout screenshot cards. A previous earlier branch rerun printed 247 passes and one skip but its wrapper terminated with 143. The final rerun ended normally.
+
+- 2026-12-09 — Notified T5 that projection and browser work were accepted at `de0abcef1`. T5 resumed final guide and router validation against the integrated checkout.
