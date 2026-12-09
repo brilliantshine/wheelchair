@@ -91,7 +91,7 @@ Update the shared role guidance and the root test instructions where they descri
 
 ### Round 2 — 2026-12-08
 
-**Lanes:** Intent and mechanics.
+**Lanes:** Claude Opus 5.5 (intent), GPT-6.2 Sol (mechanics). Cross-family: yes.
 **Input:** `720e8cdd18ff462d888d46817b074f4475181273`. **State:** reserved.
 
 **Changed since Round 1:** Existing run evidence replaces the new store. Section 2 settles focused baseline failures, section 3 gates the actual push tip and names the guide upkeep, and section 4 covers the revised handoff.
