@@ -111,7 +111,7 @@ Update the shared role guidance and the root test instructions where they descri
 
 ### Round 3 — 2026-12-08
 
-**Lanes:** Intent and mechanics.
+**Lanes:** Claude Opus 5.5 (intent), GPT-6.2 Sol (mechanics). Cross-family: yes.
 **Input:** `61eef0da688e4342cb5b0f09c1c949ca86f64885`. **State:** reserved.
 
 **Changed since Round 2:** Section 3 defines coverage once and records the existing ship-as-is exception and first-push restart path. Sections 3 and 4 clarify complete evidence and name a tracked Markdown fixture.
