@@ -132,6 +132,11 @@ Focused commands (extend these existing fixtures):
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | Comparison mockups require per-screen status and differences with no defined report source | upheld | Define explicit per-entry evidence and an unknown state for older reports. The approved compare mockups show both match status and a selected difference. |
+| Intent | major | Reply mockups show a relationship, public designer text and per-screen notes without corresponding inputs | upheld | Define explicit reply context and public copy. MAP item 1 confirms the existing publication has no message relationship. |
+| Intent | minor | Current-design mockups show changed and retained screen labels and a return marker | upheld | Specify which version labels and return marker are visible in the approved overlay and what they refer to. |
+| Intent | minor | Private staged image cards and sealing add unnecessary publication state | upheld | Define one batch admission and keep recoverable copies on the machine. The existing sub-lead shares one report at a time. |
+| Intent | minor | Publishing a chosen approval set would add a second, near-identical chat group | upheld | Let agreement present previously published members without a separate revision reply. Both groups currently originate from the extra publication. |
 
 ## Prior Work
 
