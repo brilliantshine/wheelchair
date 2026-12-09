@@ -1085,3 +1085,51 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
     });
   });
 }
+
+// The same Check Once Built row, on the real projection: the reply is stored in the thread's gallery (no injected rows).
+async function storeRealReply(made, fillers) {
+  const [a1, b1, a2] = await designCards(made, [['Today · phone', 390, 260], ['Today · desktop', 390, 260], ['Today · phone', 390, 260]]);
+  const at = new Date(Date.now() + 1000).toISOString();
+  await ctx.patch(made.id, (t) => {
+    t.gallery = { versions: [
+      { id: 'v1', label: null, origin: 'publication', result_id: 'r1', created_at: new Date(Date.now()).toISOString(), members: [a1.id, b1.id], baseline: 'initial', delta: { added: [a1.id, b1.id], removed: [], reordered: false, order: [a1.id, b1.id] } },
+      { id: 'v2', label: null, origin: 'publication', result_id: 'r2', created_at: at, members: [a2.id, b1.id], baseline: 'known', prev_version_id: 'v1', reply_id: 'rep2', delta: { added: [a2.id], removed: [a1.id], reordered: false, order: [a2.id, b1.id] } },
+    ], current: 'v2', publications: {}, recoveries: {}, warning: null,
+    replies: [{ id: 'rep2', version_id: 'v2', result_id: 'r2', accepted_at: at, seq: 1, kind: 'revision', caption: 'Made the phone buttons bigger.', reply_to: null, notes: { [a2.id]: 'Buttons are 48px' } }] };
+  });
+  await fillerCards(made, fillers, 0);
+  return { a2 };
+}
+for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900]]) {
+  test.describe(`Check once built on the real chat, ${label}`, () => {
+    test.use({ viewport: { width, height } });
+    test('the stored reply renders and, from an older row, Mockups, history and new messages keep the row and focus', async ({ page }) => {
+      const made = await seed(); const { a2 } = await storeRealReply(made, 80);
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      await expect(page.locator('[data-key="card:fill-79:1"], [data-key="card:fill-79"]')).toBeAttached();
+      // The reply is projected by the server, on its own row, and its screens come from the gallery view.
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}#card-${a2.id}`);
+      const g = page.locator('[data-key="reply:rep2"]');
+      await expect(g.locator('.mg-caption')).toHaveText('Made the phone buttons bigger.');
+      await expect(g.locator(`.mg-item, .mg-title`).first()).toBeAttached();
+      await expect(g.getByRole('button', { name: 'Comment on a spot' })).toBeVisible();
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      const row = page.locator('[data-key="card:fill-45"]');
+      await row.evaluate((n) => n.scrollIntoView({ block: 'center' }));
+      await page.waitForTimeout(500);
+      const before = await row.evaluate((n) => n.getBoundingClientRect().top);
+      const opener = page.getByRole('button', { name: '▣ Mockups' });
+      const at = await opener.boundingBox(); await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+      const o = page.locator('.mo-dialog'); await expect(o).toBeVisible();
+      await expect(o.locator('.mg-item').first()).toContainText('V2 · changed');
+      await o.getByRole('button', { name: 'Version history' }).click();
+      await o.locator('.mo-history-item').filter({ hasText: 'Version 1' }).click();
+      await fillerCards(made, 5, 80);
+      await expect(page.locator('[data-key="card:fill-84"]')).toBeAttached({ timeout: 20000 });
+      await o.getByRole('button', { name: '✕ Back to chat' }).click();
+      await expect(page.locator('.mo-dialog')).toHaveCount(0);
+      expect(Math.abs(await row.evaluate((n) => n.getBoundingClientRect().top) - before)).toBeLessThanOrEqual(1);
+      await expect(opener).toBeFocused();
+    });
+  });
+}

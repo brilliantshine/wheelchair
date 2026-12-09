@@ -1931,7 +1931,7 @@
     const uniq = (base) => { const n = (used.get(base) || 0) + 1; used.set(base, n); return base + '#' + n; };
     const rowKey = new Map((data._rows || []).filter((r) => r.item).map((r) => [r.item, r.key]));
     const rowOrder = new Map((data._rows || []).map((r, i) => [r.item || (r.gallery ? 'gallery' : r.mockup_reply ? r.key : r.card_id), i]));
-    const itemKey = (item) => rowKey.get(item) || item.type + ':' + (item.id || '') + item.at + ':' + String(item.text || item.title || '').slice(0, 60);
+    const itemKey = (item) => rowKey.get(item) || item._rowKey || item.type + ':' + (item.id || '') + item.at + ':' + String(item.text || item.title || '').slice(0, 60);
     const leadName = () => thread().assistant ? 'Assistant' : thread().project_lead ? thread().title : thread().lead_name || 'Lead';
     // Who wrote the next message: the lead's first letter in a circle, then its name.
     // A sibling, not inside the bubble: asides measure offsets in the bubble's text.
@@ -3299,7 +3299,7 @@
   }
   function replyByline(reply, key) {
     const row = el('div', 'lead-by mg-byline');
-    row.append(el('span', 'lead-avatar', 'D'), el('span', 'lead-by-name', 'Designer'));
+    row.append(el('span', 'lead-avatar', 'D'), el('span', 'lead-by-name', reply.byline || 'Designer'));
     if (reply.reply_to) {
       row.append(document.createTextNode(' · '));
       const link = button('reply to your message', 'mg-reply-link', () => { void focusChatTarget('row', reply.reply_to); });
@@ -3329,7 +3329,7 @@
       if (reply.change === 'removed' && reply.removed_names?.length) body.append(el('p', '', 'Removed: ' + reply.removed_names.join(', ')));
       if (reply.change === 'reordered' && v) {
         const ol = el('ol', 'mg-order');
-        for (const r of screenRows(v.members)) ol.append(el('li', '', [r.name, ...r.chips].join(' · ')));
+        for (const r of screenRows(reply.order?.length ? reply.order : v.members)) ol.append(el('li', '', [r.name, ...r.chips].join(' · ')));
         body.append(el('p', '', 'The screens are now in this order:'), ol);
       }
       body.append(openVersion('Open this version'));
@@ -4781,6 +4781,12 @@
         if (compactView) resetCompactNotices();
         compactView = compactLatest = null;
         compactBehind = false;
+        // Exact imported messages that replies point at come beside the items by time, each under its own row key.
+        if (out.mockup_history_rows?.length && Array.isArray(out.items)) {
+          const have = new Set(out.items.map((i) => i.id).filter(Boolean));
+          const extra = out.mockup_history_rows.filter((r) => !have.has(r.item.id)).map((r) => ({ ...r.item, _rowKey: r.key }));
+          if (extra.length) out.items = [...out.items, ...extra].sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
+        }
         data = out;
         updateOlderButton();
       }
