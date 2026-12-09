@@ -1,0 +1,57 @@
+<!doctype html><meta charset="utf-8"><title>A 3</title><style>
+:root{--bg:#14161a;--panel:#1c1f25;--panel-2:#23262d;--line:#2a2f38;--line-2:#3a3f48;--ink:#e6e8ec;--ink-2:#c5cad3;--dim:#8b929e;--accent:#5b9dd9;--accent-ink:#0e1114;--accent-soft:#1a2230;--accent-line:#3a5778;--accent-text:#7fb4e6;--good:#4ea87b;--good-text:#8fd0ad;--good-soft:#1d2a23;--good-line:#3f7a5c;--warn:#d9a441;--warn-bg:#241f15;--warn-line:#5c4a24;--human:#23303f;--sans:Inter,system-ui,sans-serif;--mono:ui-monospace,Menlo,Consolas,monospace}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--sans);overflow:hidden}
+.page{position:relative;display:flex;flex-direction:column;overflow:hidden}
+nav{display:flex;align-items:center;gap:12px;height:56px;padding:0 14px;background:var(--panel);border-bottom:1px solid var(--line);flex:none}
+.logo{width:26px;height:26px;border-radius:7px;background:var(--accent);flex:none}
+.seg{display:flex;gap:2px;color:var(--ink-2);font-size:13px}.seg span{padding:6px 10px;border-radius:8px}.seg .on{background:var(--panel-2);color:var(--ink)}
+.needs{margin-left:auto;font-size:12px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;color:var(--dim)}
+.body{display:flex;flex:1;min-height:0}
+.list{width:250px;flex:none;border-right:1px solid var(--line);padding:14px;display:flex;flex-direction:column;gap:8px}
+.list .new{color:var(--accent-text);font-size:13px;margin-bottom:6px}
+.li{padding:9px 10px;border-radius:8px;font-size:13px;color:var(--ink-2);border:1px solid transparent}.li small{display:block;color:var(--dim);font-size:11px}
+.li.on{background:var(--panel);border-color:var(--line)}
+.main{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
+.head{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);flex:none;background:var(--bg)}
+.back{font-size:24px;color:var(--ink-2);width:30px;line-height:1}
+.tb{flex:1;min-width:0}.tb h1{font-size:16px;font-weight:600;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.meta{font:11px var(--mono);color:var(--dim)}
+.menu{width:34px;height:32px;border:1px solid var(--line);border-radius:8px;display:grid;place-items:center;color:var(--ink-2);flex:none}
+.pins{padding:6px 14px 4px;flex:none;display:flex;flex-direction:column;gap:6px}
+.chat{flex:1;min-height:0;overflow:hidden;padding:12px 14px;display:flex;flex-direction:column;gap:10px;justify-content:flex-end}
+.b{max-width:88%;padding:9px 12px;border-radius:12px;font-size:14px}.b.h{align-self:flex-end;background:var(--human)}.b.l{background:var(--panel);border:1px solid var(--line)}
+.working{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:13px;padding:2px}
+.bottom{flex:none}
+.composer{padding:10px 14px 14px;border-top:1px solid var(--line);background:var(--bg)}
+.cbox{border:1px solid var(--line-2);background:var(--panel);border-radius:12px;padding:12px;display:flex;justify-content:space-between;align-items:center;color:var(--dim);max-width:820px;margin:0 auto}
+.send{width:34px;height:34px;border-radius:8px;background:var(--accent);flex:none}
+.wheel{display:inline-block;flex:none}
+/* agent bits */
+.dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none}.dot.p{animation:p 1.4s infinite}@keyframes p{50%{opacity:.35}}
+.dot.stuck{background:var(--warn)}.dot.done{background:var(--good)}
+.row{display:flex;align-items:center;gap:10px;padding:10px 12px;min-height:52px;border-top:1px solid var(--line);color:inherit}
+.row:first-child{border-top:0}
+.rt{flex:1;min-width:0}.rt b{display:block;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rt span{display:block;font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row.stuck .rt span{color:var(--warn)}
+.role{font-size:10.5px;color:var(--dim);border:1px solid var(--line);border-radius:999px;padding:1px 7px;flex:none}
+.tm{font-size:11.5px;color:var(--dim);flex:none}.chev{color:var(--dim);font-size:16px;flex:none}
+.badge{font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid var(--warn-line);background:var(--warn-bg);color:var(--warn);flex:none}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.panel.amber{border-color:var(--warn-line)}
+.strip{display:flex;align-items:center;gap:10px;padding:0 12px;min-height:44px;font-size:13px}
+.strip .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.strip .t em{font-style:normal;color:var(--dim)}
+.strip.done .t{color:var(--dim)}
+.chip{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 11px;border-radius:999px;border:1px solid var(--accent-line);background:var(--accent-soft);color:var(--accent-text);font-size:12.5px;white-space:nowrap;flex:none}
+.chip.stuck{border-color:var(--warn-line);background:var(--warn-bg);color:var(--warn)}
+.chip.done{border-color:var(--good-line);background:var(--good-soft);color:var(--good-text)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line-2);border-radius:16px 16px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.5);z-index:5}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.45);z-index:4}
+.pop{position:absolute;top:60px;right:14px;width:380px;background:var(--panel);border:1px solid var(--line-2);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.5);z-index:5;overflow:hidden}
+.sh{display:flex;align-items:center;padding:12px 14px 6px;font-weight:600;font-size:14px}.sh small{margin-left:auto;font-weight:400;color:var(--dim);font-size:12px}
+.grab{width:36px;height:4px;border-radius:2px;background:var(--line-2);margin:8px auto 0}
+.foot{padding:9px 14px;border-top:1px solid var(--line);font-size:12px;color:var(--accent-text)}
+.prog{padding:9px 12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}.prog b{font-size:13px}.prog span{font-size:12px;color:var(--dim)}
+.sub{padding:6px 12px 4px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--dim);border-top:1px solid var(--line)}
+.note{font-size:11.5px;color:var(--dim);padding:0 14px 6px}
+ .page{width:1280px;height:800px}</style><div class="page"><nav><i class="logo"></i><div class="seg"><span class="on">Threads</span><span>Agents</span><span>Projects</span></div><span class="needs">Needs you</span></nav><div class="body"><aside class="list"><div class="new">+ New thread</div><div class="li on">Show helper agents in thread<small>Planning</small></div><div class="li">Fix quiet reminders<small>Building</small></div><div class="li">Dark theme polish<small>Done</small></div></aside><div class="main"><div class="head"><div class="tb"><h1>Show helper agents in thread</h1><div class="meta">thread-agent-activity · planning</div></div><span class="menu">⋯</span></div><div class="chat"><div class="b h">Can the thread show what the helper agents are doing?</div>
+<div class="b l">Yes. I've sent the mapper and the plan reviewer off and will pick up when they report back.</div></div><div class="bottom"><div class="pins"><div class="panel"><div class="strip done"><i class="dot done"></i><span class="t">All helpers finished · <em>Mapper</em> done 2 min ago</span><span class="chev">×</span></div></div></div><div class="composer"><div class="cbox"><span>Message the lead…</span><i class="send"></i></div></div></div></div></div></div>
