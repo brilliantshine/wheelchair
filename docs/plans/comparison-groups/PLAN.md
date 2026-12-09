@@ -144,6 +144,17 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | Mechanics | major | A nonportable mockup omission can conflict with trusted local metadata on Advance | upheld | Preserve the matching local binding on omission. Continue refusing different asserted refs. |
 | Mechanics | minor | The TMPDIR sweeper may reap an intake source after verifier exit | check-once-built | Exercise the cleanup grace period with an active intake hold. |
 
+### Round 2 — 2026-12-09
+
+**Lanes:** Intent and Mechanics, provider assignments pending.
+
+**Input:** `6af5f1daf411ac645075ec537dbe725875c41245`. **State:** reserved.
+
+**Changed since Round 1:** Spec from `108156bc619ba846411b9061c8cba9e223880791` to `6af5f1daf411ac645075ec537dbe725875c41245`. Move the sharing checkpoint to the source machine and separate delivery from task and verification decisions. Decouple capture retries and per-report pairing. Make worker result retries durable, record dynamic bylines, and keep trusted local mockup references on handoff omission.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
