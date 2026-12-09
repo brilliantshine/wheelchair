@@ -482,9 +482,10 @@
   let verifySaving = false;  // a verification change is in flight
   let verifySeq = 0;         // bumped around each change, so a poll that overlaps one never undoes it
   let verifyError = '';
-  let menuOpen = false;      // the phone's header action menu
+  let menuOpen = false;      // the header's action menu
   let headDirty = false;     // a header redraw waiting for the Verification picker to lose focus
   let pointerDownInHead = false;
+  let pressedMenuAction = false; // that pointer went down on ⋯, a menu action, or outside the open menu
   let verifyRefocus = false; // Verification had focus when its change was sent
   let handoffState = null;
   let handoffKey = null;
@@ -760,15 +761,15 @@
 
   // ---- head: verification level ----
   const LEVELS = { full: 'Full', quick: 'Quick', skip: 'Skip' };
-  // The closed control reads "Verification: Quick" (phone: "Quick", under its label); "(default)" marks a level inherited from the project.
+  // The control sits under the menu's own "Verification" label; "(default)" marks a level inherited from the project.
   function verificationControl(t) {
     const amber = t.effective_verification === 'quick' || t.effective_verification === 'skip';
     const select = el('select', 'btn small verify-select' + (amber ? ' amber' : ''));
     select.id = 'verification';
     select.setAttribute('aria-label', 'Verification');
-    const option = (value, text) => { const o = el('option', '', text); o.value = value; select.appendChild(o); }; const prefix = wideScreen.matches ? 'Verification: ' : '';
-    option('', prefix + (LEVELS[t.project_verification] || 'Full') + ' (default)');
-    for (const [value, label] of Object.entries(LEVELS)) option(value, prefix + label);
+    const option = (value, text) => { const o = el('option', '', text); o.value = value; select.appendChild(o); };
+    option('', (LEVELS[t.project_verification] || 'Full') + ' (default)');
+    for (const [value, label] of Object.entries(LEVELS)) option(value, label);
     select.value = t.verification || '';
     select.disabled = !!t.verification_locked || verifySaving;
     if (t.verification_locked) select.title = t.archived ? 'Archived' : frozen() ? 'Handoff in progress' : 'Locked while verifying';
@@ -789,7 +790,7 @@
     // The picker is disabled while saving: park focus on something that stays focusable.
     let parked = null;
     if (verifyRefocus) {
-      parked = !wideScreen.matches && !menuOpen ? 'menu-toggle' : 'head-menu';
+      parked = menuOpen ? 'head-menu' : 'menu-toggle';
       focusHead(parked);
     }
     let failed = false;
@@ -804,8 +805,8 @@
       verifyError = 'Verification not changed: ' + e.message;
     }
     verifySaving = false; verifySeq++;
-    if (groupFocused()) headDirty = true; else renderHead();
-    if (failed && !wideScreen.matches) setMenuOpen(true); // the reason is inside the menu
+    if (groupFocused() || holdingMenuAction()) headDirty = true; else renderHead();
+    if (failed) setMenuOpen(true); // the reason is inside the menu
     const select = $('verification');
     const active = document.activeElement;
     if (verifyRefocus && select && !select.disabled && active && headEl.contains(active) && active.dataset.headFocus === parked) select.focus({ preventScroll: true });
@@ -816,6 +817,9 @@
 
   async function setGroup(value) {
     const t = thread(); const before = { ...t.board };
+    // On a wide screen the picker is inside the menu, so it gets the verification picker's treatment.
+    const refocus = wideScreen.matches && groupFocused();
+    let failed = false;
     groupSaving = true; groupError = ''; groupSeq++;
     t.board = { ...t.board, group: value === 'none' ? null : value, group_explicit: true };
     renderHead();
@@ -823,8 +827,15 @@
       const res = await fetch(API + '/boards/items/' + encodeURIComponent(t.id), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: t.machine, project: t.project, group: value === 'none' ? null : value }) });
       const out = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
-    } catch (e) { t.board = before; groupError = 'Group not changed: ' + e.message; }
-    groupSaving = false; groupSeq++; renderHead();
+    } catch (e) { failed = true; t.board = before; groupError = 'Group not changed: ' + e.message; }
+    groupSaving = false; groupSeq++;
+    const wide = wideScreen.matches;
+    if ((wide && document.activeElement?.id === 'verification') || holdingMenuAction()) headDirty = true; else renderHead();
+    if (!wide) return;
+    if (failed) setMenuOpen(true);
+    const select = $('thread-group');
+    // While saving, renderHead parks focus on the menu; only take it back from there.
+    if (refocus && select && !select.disabled && document.activeElement?.id === 'head-menu') select.focus({ preventScroll: true });
   }
 
   // ---- head ----
@@ -832,7 +843,7 @@
     const all = leads();
     return all.find((x) => x.live) || all[all.length - 1] || null;
   }
-  // ---- head: focus, the phone action menu, deferred redraws ----
+  // ---- head: focus, the action menu, deferred redraws ----
   function focusHead(key) {
     const target = headEl.querySelector('[data-head-focus="' + key + '"]');
     if (target) target.focus({ preventScroll: true });
@@ -840,9 +851,9 @@
   }
   function groupFocused() { return document.activeElement?.id === 'thread-group'; }
   function setMenuOpen(open) {
-    if (!open && !menuOpen) return; // desktop's inline confirmations are never touched
+    if (!open && !menuOpen) return;
     menuOpen = open;
-    if (open) setPanel(false);
+    if (open) { setPanel(false); if (wideScreen.matches) window.WCAside?.closeList(); }
     else {
       const asking = archiveAsk || exportAsk;
       archiveAsk = false; exportAsk = false;
@@ -855,14 +866,19 @@
     if (!headDirty || pointerDownInHead || (document.activeElement && document.activeElement.id === 'verification') || groupFocused()) return;
     sigs.head = null; renderHead();
   }
-  headEl.addEventListener('pointerdown', () => { pointerDownInHead = true; });
+  headEl.addEventListener('pointerdown', (e) => {
+    pointerDownInHead = true;
+    pressedMenuAction = !!e.target.closest('#head-menu-toggle, #head-menu button:not(:disabled), #head-menu a[href]') || (menuOpen && !e.target.closest('#head-menu'));
+  });
+  // Wide screens: a redraw now, even a save finishing, would swallow a menu action or the click closing the menu.
+  function holdingMenuAction() { return wideScreen.matches && pointerDownInHead && pressedMenuAction; }
   // Held until after the click, so a redraw never removes the control being pressed.
   const pointerReleased = () => { if (pointerDownInHead) setTimeout(() => { pointerDownInHead = false; flushHead(); }, 0); };
   window.addEventListener('pointerup', pointerReleased, true);
   window.addEventListener('pointercancel', pointerReleased, true);
   // composedPath: Export, Archive and Cancel redraw the header, detaching their own target.
   document.addEventListener('click', (e) => {
-    if (!menuOpen || wideScreen.matches) return;
+    if (!menuOpen) return;
     if (e.composedPath().some((n) => n.id === 'head-menu' || n.id === 'head-menu-toggle')) return;
     setMenuOpen(false);
   });
@@ -895,30 +911,44 @@
     const active = document.activeElement;
     const focusKey = active && headEl.contains(active) ? active.dataset.headFocus : '';
     headDirty = false; sigs.head = headSignature();
+    // Wide screens: a one-line title over one line of chips and details. Special threads keep theirs.
+    const wide = wideScreen.matches;
+    const compact = wide && !special(t);
+    headEl.classList.toggle('compact', compact);
+    // aside.js owns this chip; on wide screens a redraw carries it (and its open list) over.
+    const asideChip = wide ? headEl.querySelector('.aside-chip-wrap') : null;
     const menuScrollTop = $('head-menu')?.scrollTop || 0; headEl.textContent = '';
     const back = el('a', 'back', '\u2039');
     back.href = '/wheelchair/app/threads'; back.setAttribute('aria-label', 'Back to threads');
     headEl.appendChild(back);
     const block = el('div', 'title-block');
     const titleLine = el('div', 'thread-title-line');
-    titleLine.appendChild(el('h1', '', titleOf(t)));
+    const heading = el('h1', '', titleOf(t));
+    if (compact) heading.title = titleOf(t);
+    titleLine.appendChild(heading);
+    const subLine = compact ? el('div', 'thread-sub-line') : null;
+    const chipLine = subLine || titleLine;
     if (!special(t) && !t.package && t.status?.label != null) {
       const tone = t.status.needs_you ? 'warn' : ['done', 'merged'].includes(t.status.key) ? 'good' : 'accent';
-      titleLine.appendChild(el('span', 'badge status-badge ' + tone, t.status.label));
+      chipLine.appendChild(el('span', 'badge status-badge ' + tone, t.status.label));
     }
     if (t.lead_name && !special(t)) {
       const newest = leads().reduce((a, b) => !a || (b.created_at || '') > (a.created_at || '') ? b : a, null);
       const chip = el(newest && newest.live ? 'a' : 'span', 'lead-chip', t.lead_name);
       if (newest && newest.live) chip.href = '/wheelchair/app/agents?lead=' + encodeURIComponent(id);
-      titleLine.appendChild(chip);
+      chipLine.appendChild(chip);
     }
-    if (t.package) titleLine.appendChild(el('span', 'badge package-badge', 'Package'));
-    if (t.package_of) { const parent = packageSummaries.find(x => x.id === t.package_of); const linked = packageSummariesLoaded && parent && !parent.handed_off; const away = packageSummariesLoaded && !linked; const chip = el(linked ? 'a' : 'span', 'lead-chip package-badge', 'Part of ' + (parent?.title || t.package_of_info?.title || 'package') + (away ? ' · on another machine' : '')); if (linked) chip.href = '/wheelchair/app/thread?id=' + encodeURIComponent(t.package_of); titleLine.appendChild(chip); }
+    if (t.package) chipLine.appendChild(el('span', 'badge package-badge', 'Package'));
+    if (t.package_of) { const parent = packageSummaries.find(x => x.id === t.package_of); const linked = packageSummariesLoaded && parent && !parent.handed_off; const away = packageSummariesLoaded && !linked; const chip = el(linked ? 'a' : 'span', 'lead-chip package-badge', 'Part of ' + (parent?.title || t.package_of_info?.title || 'package') + (away ? ' · on another machine' : '')); if (linked) chip.href = '/wheelchair/app/thread?id=' + encodeURIComponent(t.package_of); chipLine.appendChild(chip); }
+    // Badges are state, so they sit with the chips, ahead of the details.
+    if (t.stub && !t.sessions.length) chipLine.appendChild(el('span', 'badge', 'stub'));
+    if (t.archived) chipLine.appendChild(el('span', 'badge', t.archived_by === 'assistant' ? 'Archived by your assistant' : 'archived'));
     block.appendChild(titleLine);
+    if (subLine) block.appendChild(subLine);
     const where = slug() ? projectName(t) + ' / ' + slug() : projectName(t);
     if (t.assistant) block.appendChild(el('div', 'meta', 'Across your projects'));
     else if (t.project_lead) block.appendChild(el('div', 'meta', projectName(t) + ' on ' + t.machine));
-    else block.appendChild(el('div', 'meta', [
+    else (subLine || block).appendChild(el('div', 'meta', [
       where, lead ? 'lead' : '', PROVIDER_LABEL[t.provider] || t.cli, lead && lead.model, t.machine, lead && 'tmux ' + lead.name,
     ].filter(Boolean).join(' \u00b7 ')));
     if (isMulti(t)) {
@@ -949,25 +979,27 @@
       group.append(label, select);
       if (groupError) { const error = el('span', 'group-error', groupError); error.setAttribute('role', 'alert'); group.appendChild(error); }
       groupControl = group;
-      if (!wideScreen.matches) headEl.appendChild(group);
+      if (!wide) headEl.appendChild(group);
     }
-    const phoneControls = el('div', 'head-phone-controls');
-    if (data.gallery) phoneControls.appendChild(galleryShortcut());
-    headEl.appendChild(phoneControls);
+    // The controls that stay in the bar. Files is inside the menu on phones and in the sidebar on wide screens.
+    const barControls = el('div', 'head-phone-controls');
+    if (data.gallery) barControls.appendChild(galleryShortcut());
+    headEl.appendChild(barControls);
 
     const line = el('div', 'head-actions' + (archiveAsk ? ' asking' : '') + (menuOpen ? ' menu-open' : '')); let verifyGroup;
-    if (wideScreen.matches && groupControl) line.appendChild(groupControl);
-    if (wideScreen.matches && data.gallery) line.appendChild(galleryShortcut());
+    if (wide && groupControl) line.appendChild(groupControl);
     line.id = 'head-menu'; line.tabIndex = -1; line.dataset.headFocus = 'head-menu';
-    if (!wideScreen.matches && !special(t)) line.appendChild(filesToggle);
-    // Badges and the PR link sit with the buttons on a wide screen, beside the title on a phone.
-    const marks = wideScreen.matches ? line : titleLine;
-    if (t.stub && !t.sessions.length) marks.appendChild(el('span', 'badge', 'stub'));
-    if (t.archived) marks.appendChild(el('span', 'badge', t.archived_by === 'assistant' ? 'Archived by your assistant' : 'archived'));
+    if (!wide && !special(t)) line.appendChild(filesToggle);
+    // The PR link is an action: in the menu on a wide screen, beside the title on a phone.
+    const wideSep = wide ? ' menu-sep' : '';
     // A multi-repo thread has several pull requests: its done card lists them.
-    if (t.pr_url && !special(t) && !isMulti(t)) { const pr = prLink(t.pr_url, 'btn small'); pr.prepend(icon(ICON.pr, 13)); marks.appendChild(pr); }
+    if (t.pr_url && !special(t) && !isMulti(t)) {
+      const pr = prLink(t.pr_url, 'btn small' + (wide ? ' menu-link menu-sep' : '')); pr.prepend(icon(ICON.pr, 13));
+      if (wide) { headControl(pr, 'pr').addEventListener('click', closeMenuSoon); line.appendChild(pr); }
+      else titleLine.appendChild(pr);
+    }
     if (lead && !t.archived && !special(t)) {
-      const term = headControl(el('a', 'btn small menu-link', 'Open in terminal'), 'terminal');
+      const term = headControl(el('a', 'btn small menu-link' + wideSep, 'Open in terminal'), 'terminal');
       term.href = '/wheelchair/app/terminal?name=' + encodeURIComponent(lead.name) + (id ? '&thread=' + encodeURIComponent(id) : '');
       term.addEventListener('click', closeMenuSoon);
       line.appendChild(term);
@@ -977,7 +1009,7 @@
       const label = el('label', 'menu-only', 'Verification'); label.htmlFor = 'verification';
       const select = verificationControl(t);
       group.append(label, select, el('div', 'menu-helper menu-only', select.title));
-      const agents = headControl(el('a', 'btn small menu-link', 'Agents'), 'agents');
+      const agents = headControl(el('a', 'btn small menu-link' + wideSep, 'Agents'), 'agents');
       agents.href = '/wheelchair/app/agents?lead=' + encodeURIComponent(id);
       agents.addEventListener('click', closeMenuSoon);
       line.append(group, agents);
@@ -985,7 +1017,7 @@
       if (exportAsk) {
         const done = () => { exportAsk = false; setMenuOpen(false); sigs.head = null; if (groupFocused()) headDirty = true; else renderHead(); };
         wrap.append(el('span', 'dim', 'Export and hand off? This thread stops taking work here.'),
-          headControl(button('Confirm', 'primary small', async () => { try { await download(T + '/export', 'POST'); done(); await poll(); } catch (e) { done(); showError(e.message); if (!wideScreen.matches) errorEl.scrollIntoView({ block: 'nearest' }); } }), 'export-confirm'),
+          headControl(button('Confirm', 'primary small', async () => { try { await download(T + '/export', 'POST'); done(); await poll(); } catch (e) { done(); showError(e.message); errorEl.scrollIntoView({ block: 'nearest' }); } }), 'export-confirm'),
           headControl(button('Cancel', 'small', () => { exportAsk = false; renderHead(); }), 'export-cancel'));
       } else {
         const exportButton = headControl(button('Export', 'small', () => { exportAsk = true; renderHead(); }, isMulti(t) || !(t.export && t.export.ok) || t.archived || frozen()), 'export');
@@ -1013,8 +1045,9 @@
       err.setAttribute('role', 'alert');
       verifyGroup.appendChild(err);
     }
-    if (!special(t) && line.querySelector('a, button, select')) phoneControls.appendChild(menuToggle(t));
+    if (!special(t) && line.querySelector('a, button, select')) barControls.appendChild(menuToggle(t));
     headEl.appendChild(line);
+    if (asideChip) headEl.appendChild(asideChip);
     // Back to the same control; in the open menu, a replaced one (Export to Confirm) leaves focus on the menu.
     if (focusKey && !focusHead(focusKey) && menuOpen) { if (!focusHead('head-menu')) focusHead('menu-toggle'); } if (menuOpen && menuScrollTop) line.scrollTop = menuScrollTop;
     const reason = $('export-reason');
@@ -1441,7 +1474,7 @@
 
   async function doArchive() {
     try { await post(T + '/archive'); menuOpen = false; archiveAsk = false; exportAsk = false; sigs.head = null; renderHead(); await poll(); }
-    catch (e) { if (!wideScreen.matches) setMenuOpen(false); showError('Archive failed: ' + e.message); if (!wideScreen.matches) errorEl.scrollIntoView({ block: 'nearest' }); }
+    catch (e) { setMenuOpen(false); showError('Archive failed: ' + e.message); errorEl.scrollIntoView({ block: 'nearest' }); }
   }
 
   // ---- stub opening, dead lead ----
@@ -4080,7 +4113,7 @@
     const headSig = headSignature();
     if (sigs.head !== headSig) {
       // Redrawing would close an open Verification picker or cancel a click in #head: wait until pointer/focus settles.
-      if (groupFocused() || (!verifySaving && (pointerDownInHead || (document.activeElement && document.activeElement.id === 'verification')))) headDirty = true;
+      if (groupFocused() || holdingMenuAction() || (!verifySaving && (pointerDownInHead || (document.activeElement && document.activeElement.id === 'verification')))) headDirty = true;
       else { sigs.head = headSig; renderHead(); }
     }
     if (!skipChat) sync('files', [planRoot(t), slug(), t.archived, data.cards.filter(isArtifact), data.documents, t.imported && t.imported.at, data.cards.filter((c) => c.kind === 'file' || c.kind === 'image').map((c) => [c.id, c.title, c.file, c.name, c.size, c.retracted_at, c.created_at]), t.kept_files, (data.asides || []).map((a) => [a.id, a.anchor && a.anchor.quote, a.graphs])], renderFiles);

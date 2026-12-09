@@ -437,7 +437,10 @@ test.describe('thread page layout', () => {
     expect(Math.round((await page.locator('.col-list').boundingBox()).width)).toBe(400);
     expect(Math.round((await side.boundingBox()).width)).toBe(400);
     const sideBoxAt1100 = await side.boundingBox();
-    const verifyBox = await page.locator('#head select').boundingBox();
+    const toggleBox = await page.locator('#head-menu-toggle').boundingBox();
+    expect(toggleBox.x + toggleBox.width).toBeLessThanOrEqual(sideBoxAt1100.x + 1);
+    await page.locator('#head-menu-toggle').click();
+    const verifyBox = await page.locator('#head select#verification').boundingBox();
     expect(verifyBox.x + verifyBox.width).toBeLessThanOrEqual(sideBoxAt1100.x + 1);
     await page.evaluate(() => { localStorage.removeItem('wheelchair.listWidth'); });
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -474,6 +477,74 @@ test.describe('thread page layout', () => {
     await expect(page.locator('.col-side-resize')).toBeHidden();
     await noSideScroll(page);
   });
+  for (const [width, sidebar] of [[900, 320], [1100, 400]]) {
+    test(`desktop: the header fits the centre column left by ${sidebar}px sidebars at ${width}px`, async ({ page }) => {
+      const fs = require('node:fs/promises'); const path = require('node:path');
+      await page.setViewportSize({ width, height: 800 });
+      const title = 'Move the less used header actions of a thread into one menu.';
+      const made = await ctx.make({ cli: 'claude', title });
+      const worktree = path.join(ctx.state, 'worktree'); const graphs = path.join(worktree, 'docs/plans/dark/graphs');
+      await fs.mkdir(graphs, { recursive: true });
+      await fs.writeFile(path.join(graphs, 'home.html'), '<h1>Mockup home</h1>');
+      await ctx.patch(made.id, (t) => { t.worktree = worktree; t.slug = 'dark'; t.title = title; });
+      await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: 'home', title: 'Home mockup', format: 'mockup', width: 390, height: 260 });
+      const aside = { id: 'a1', number: 1, anchor: { message_id: 'none', start: 0, end: 5, quote: 'Words' }, created_at: new Date().toISOString(), status: 'open', slot: 'standard', cli_id: 'cli', history: [], turn: null, failed: null };
+      await page.route(isChatPoll, async (route) => {
+        const { response, json } = await fetchUnconditionalChat(route);
+        json.asides = [aside]; await fulfillChatJson(route, response, json);
+      });
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      const chip = page.getByRole('button', { name: '1 asides open', exact: true });
+      const mockups = page.locator('#head .gallery-shortcut:visible'); const toggle = page.locator('#head-menu-toggle');
+      await expect(chip).toBeVisible(); await expect(mockups).toBeVisible(); await expect(toggle).toBeVisible();
+      // At the default sidebar widths nothing is tightened or cut.
+      expect(await page.locator('#head h1').evaluate((e) => getComputedStyle(e).fontSize)).toBe('16px');
+      expect(await chip.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+      expect(await page.locator('#head').evaluate((e) => getComputedStyle(e).paddingLeft)).toBe(width === 900 ? '16px' : '24px');
+
+      for (const [selector, x] of [['.col-list-resize', sidebar + 80], ['.col-side-resize', width - sidebar - 80]]) {
+        const box = await page.locator(selector).boundingBox();
+        await page.mouse.move(box.x + box.width / 2, 400); await page.mouse.down();
+        await page.mouse.move(x, 400, { steps: 6 }); await page.mouse.up();
+      }
+      expect(Math.round((await page.locator('.col-list').boundingBox()).width)).toBe(sidebar);
+      expect(Math.round((await page.locator('.col-side').boundingBox()).width)).toBe(sidebar);
+
+      const column = await page.locator('.col-main').boundingBox(); const right = column.x + column.width;
+      const heading = page.locator('#head h1');
+      await expect(heading).toHaveAttribute('title', title);
+      const [block, h1, gallery, more, asides, head] = await Promise.all(
+        [page.locator('#head .title-block'), heading, mockups, toggle, chip, page.locator('#head')].map((l) => l.boundingBox()));
+      expect(h1.width, 'title width').toBeGreaterThanOrEqual(56);
+      expect(head.height).toBeLessThanOrEqual(80);
+      expect(block.x).toBeGreaterThanOrEqual(column.x);
+      expect(gallery.x).toBeGreaterThanOrEqual(block.x + block.width);
+      expect(more.x).toBeGreaterThanOrEqual(gallery.x + gallery.width);
+      expect(asides.x).toBeGreaterThanOrEqual(more.x + more.width);
+      expect(asides.x + asides.width).toBeLessThanOrEqual(right);
+      for (const control of [gallery, more, asides]) expect(Math.abs(control.y + control.height / 2 - (head.y + head.height / 2))).toBeLessThan(6);
+      expect(await mockups.evaluate((e) => e.scrollWidth - e.clientWidth), 'Mockups label cut').toBeLessThanOrEqual(0);
+      expect(await page.locator('#head').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+
+      const inColumn = async (locator) => {
+        const box = await locator.boundingBox();
+        expect(box.x).toBeGreaterThanOrEqual(column.x);
+        expect(box.x + box.width).toBeLessThanOrEqual(right);
+      };
+      await chip.click();
+      await expect(page.locator('#head .aside-list-item')).toBeVisible();
+      await inColumn(page.locator('#head .aside-list'));
+      await toggle.click();
+      await expect(page.locator('#head-menu')).toBeVisible(); await expect(page.locator('#head .aside-list')).toHaveCount(0);
+      await inColumn(page.locator('#head-menu'));
+      await expect(page.getByRole('button', { name: 'Archive', exact: true })).toBeVisible();
+      await toggle.click(); await expect(page.locator('#head-menu')).toBeHidden();
+      await mockups.click();
+      await expect(page.locator('#chat .gallery')).toBeInViewport();
+      await noSideScroll(page);
+    });
+  }
+
   test('the thread header stays put with Archive in reach after a long chat', async ({ page }) => {
     for (const [width, height] of [[1280, 800], [390, 844]]) {
       await page.setViewportSize({ width, height });
@@ -487,19 +558,23 @@ test.describe('thread page layout', () => {
       await expect(page.locator('#chat')).toContainText('message number 59');
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
       const archive = page.getByRole('button', { name: 'Archive', exact: true });
-      if (width < 900) {
-        await expect(page.locator('#head-menu-toggle')).toBeInViewport({ ratio: 1 });
-        expect((await page.locator('#head').boundingBox()).height).toBeLessThanOrEqual(90);
-      } else await expect(archive).toBeInViewport({ ratio: 1 });
+      const toggle = page.locator('#head-menu-toggle');
+      await expect(toggle).toBeInViewport({ ratio: 1 });
+      if (width < 900) expect((await page.locator('#head').boundingBox()).height).toBeLessThanOrEqual(90);
+      else {
+        await toggle.click();
+        await expect(archive).toBeInViewport({ ratio: 1 });
+        await toggle.click();
+        await expect(archive).toBeHidden();
+      }
       const nav = await page.locator('#app-nav').boundingBox();
       const head = await page.locator('#head').boundingBox();
       expect(Math.abs(head.y - (nav.y + nav.height))).toBeLessThan(2);
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.evaluate(() => window.scrollTo(0, 600));
-      if (width < 900) {
-        await expect(page.locator('#head-menu-toggle')).toBeInViewport({ ratio: 1 });
-        await page.locator('#head-menu-toggle').click();
-      } else await expect(archive).toBeInViewport({ ratio: 1 });
+      await expect(toggle).toBeInViewport({ ratio: 1 });
+      await toggle.click();
+      await expect(archive).toBeInViewport({ ratio: 1 });
       await expect(page.locator('#head a', { hasText: 'Agents' })).toHaveAttribute('href', `/wheelchair/app/agents?lead=${made.id}`);
       await expect(page.locator('#head a', { hasText: 'Open in terminal' })).toHaveAttribute(
         'href', `/wheelchair/app/terminal?name=${encodeURIComponent(ctx.lead(made.id).name)}&thread=${encodeURIComponent(made.id)}`);

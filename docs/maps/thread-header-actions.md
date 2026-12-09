@@ -1,25 +1,83 @@
 # Map: thread header actions
 
-> Live-restart follow-up checked against `6fc1699d72b8e42e85d09eb05460b6cb9bb76ccc` (`origin/main`) in [restart-live-lead/MAP.md](../plans/restart-live-lead/MAP.md); the rest of this map retains its historical checked-against commit below.
+Checked against: `9023d4dee36b65fb9b746309b015d87119253533` (origin/main).
+Files covered: `viewer/pages/thread.js` (header, menu, Files toggle, sticky heights), `viewer/pages/thread.css`, `viewer/pages/thread.html`, `viewer/pages/app.css` (shell columns, buttons), `viewer/pages/aside.js` (header chip), `viewer/app/gallery.js` (Mockups eligibility), `viewer/test/app-thread-header-menu.spec.js`, `viewer/test/app-ui.spec.js`, `viewer/test/app-verification-options.spec.js`.
 
-Checked against: `69dc43d49aa6ba6d85d09eb05460b6cb9bb76ccc` (origin/main). Files covered: `viewer/pages/thread.html`, `viewer/pages/thread.css`, `viewer/pages/thread.js`, `viewer/pages/app.css`, `viewer/pages/nav.js`, `viewer/test/app-ui.spec.js`, `viewer/test/app-threads.spec.js`, `viewer/test/app-verification-options.spec.js`, `viewer/test/app-verification-options.test.js`, `viewer/test/app-handoff.spec.js`, `viewer/test/app-files.spec.js`, `viewer/test/app-try.spec.js`, `viewer/test/app-assistant.spec.js`, `viewer/test/app-project-lead.spec.js`, `viewer/test/app-multi-repo.spec.js`, `viewer/test/firefox-specs.js`.
+> An earlier live-restart follow-up is recorded in [restart-live-lead/MAP.md](../plans/restart-live-lead/MAP.md).
+
+## Flow
 
 ```text
-chat poll -> thread data -> render header -> actions or confirmations
-                              |                    |
-                              v                    v
-                         resize observer      action request -> poll
-                              |
-                              v
-                   sticky offsets for dead banner and pins
+2s chat poll -> header signature changed? -> renderHead() rebuilds #head
+                    | picker focused or pointer down: redraw waits
+                    v
+        width >= 900px?
+           yes -> every control goes in .head-actions, drawn inline, wraps
+           no  -> Mockups + Files + "..." in the title row;
+                  .head-actions is a hidden popover opened by "..."
+                    v
+        header height -> --head-h -> offsets for pins and scrolling
 ```
 
-1. The page loads shared navigation and thread scripts; `#head` is a sticky section, while the phone Files button and panel are separate siblings below it (`viewer/pages/thread.html:10`, `viewer/pages/thread.html:13`, `viewer/pages/thread.html:18`, `viewer/pages/thread.html:32-35`). Every two seconds a chat poll replaces `data` and renders; the head is rebuilt only when its signature changes, but `renderHead()` also clears and rebuilds it directly for action changes (`viewer/pages/thread.js:8`, `viewer/pages/thread.js:311-315`, `viewer/pages/thread.js:1872-1888`, `viewer/pages/thread.js:1939-1947`, `viewer/pages/thread.js:1967-1972`, `viewer/pages/thread.js:2063-2065`). Archive and export confirmation flags live outside that DOM, so their content survives a redraw; the current header has no menu state or header-specific keyboard/focus restoration (`viewer/pages/thread.js:72-75`, `viewer/pages/thread.js:349-380`).
-2. The header draws title, live lead chip, package or parent chip, project/session metadata and multi-repo chips; special assistant and project-lead threads have distinct metadata and suppress the ordinary actions (`viewer/pages/thread.js:311-345`, `viewer/pages/thread.js:349-374`). Ordinary threads can show stub or archive badges, a single-repo PR link, terminal link for an existing lead on an unarchived thread, verification, Agents, Export and Archive. Archived threads retain verification and Agents but lose terminal and Archive; export is disabled. Export is also disabled for multi-repo, unavailable export, or handoff, with a separate reason below the pins; confirmation downloads a POST response. Archive confirmation warns about sessions and worktree except for an unopened stub, and posts archive (`viewer/pages/thread.js:349-391`, `viewer/pages/thread.js:394-400`, `viewer/pages/thread.js:719-721`). The lead chip and PR link are separate navigational links that also occupy the header (`viewer/pages/thread.js:321-328`, `viewer/pages/thread.js:352-353`).
-3. Verification is a native labeled select with inherited/default and explicit levels, amber for Quick/Skip, and a disabled title for locked state. It optimistically updates, disables while saving, rolls back and alerts on failure; a sequence guard discards polls overlapping the write (`viewer/pages/thread.js:265-303`, `viewer/pages/thread.js:1941-1947`).
-4. Files are rendered into both the desktop sidebar and phone panel; the separate button appears only when files or the phone copy panel exist, exposes `aria-expanded`, opens/closes the panel and refreshes copy status on opening; following a panel link closes it (`viewer/pages/thread.js:499-512`, `viewer/pages/thread.js:708-718`). At 900px and wider CSS hides the phone controls; below 900px it shows them, sets a 44px toggle minimum, and rearranges header actions with `display: contents` and ordering, keeping Archive beside the title (`viewer/pages/thread.css:258-277`).
-5. Navigation measures its height into `--nav-h`; header, dead banner, pins and composer are measured by a ResizeObserver into separate variables. Dead and pins stick below preceding elements and scroll padding accounts for all three and the composer (`viewer/pages/nav.js:106-111`, `viewer/pages/thread.js:1810-1825`, `viewer/pages/thread.css:6-7`, `viewer/pages/thread.css:27-43`). The shared CSS defines button/select and visible focus styles, with no shared menu/popover class in the inspected styles (`viewer/pages/app.css:68-85`).
+1. `#head` is one sticky section (`viewer/pages/thread.html:49`, `viewer/pages/thread.css:6-7`). A poll redraws it only when `headSignature()` changes, and defers the redraw while Group or Verification has focus or a pointer is down (`viewer/pages/thread.js:3936-3938`, `4072-4076`, `854-862`). Actions also call `renderHead()` directly.
+2. `renderHead()` clears `#head` and appends, in order: Back (hidden on wide, `thread.css:8`); title block (title, status badge, lead chip, package chips, meta line, multi-repo chips) (`thread.js:886-929`); on narrow only, Group (`930-947`); `.head-phone-controls` holding Mockups, Files and `...` (`948-951`, `1008`); then `.head-actions`, which is `id="head-menu"` (`953-956`, `1011`).
+3. On wide, `.head-actions` holds, in order: Group, Mockups, `stub`/`archived` badge, `Pull request #N`, Open in terminal, Verification, Agents, Export, Archive (`954-1001`). On narrow the badges and PR link sit in the title line instead (`957-963`).
+4. The aside script appends a separate `N asides` chip to the end of `#head`, with its own dropdown (`viewer/pages/aside.js:78-82`, `thread.css:396-398`). `renderHead()` wipes it; it returns on the next page render (`thread.js:4114`).
+5. `#head`'s height is measured into `--head-h` by a ResizeObserver (`thread.js:3873-3885`), which places the pins and scroll padding (`thread.css:40-46`).
 
-Tests: desktop and phone sticky placement, terminal/Agents links, archive confirmation and horizontal overflow are in `viewer/test/app-ui.spec.js:168-194`; lead-chip links and archive flow in `viewer/test/app-threads.spec.js:191-232` and `viewer/test/app-threads.spec.js:700-707`. Verification selection, polling race, error and locks are in `viewer/test/app-verification-options.spec.js:144-231`, with server state and lock coverage in `viewer/test/app-verification-options.test.js:40-90`. Phone export availability, reason placement, confirmation and download are in `viewer/test/app-handoff.spec.js:21-52`; phone Files panel, touch height and empty state in `viewer/test/app-files.spec.js:102-137`; copy-specific phone Files behavior in `viewer/test/app-try.spec.js:223-224`. Special/archived headers are checked in `viewer/test/app-assistant.spec.js:71-101` and `viewer/test/app-project-lead.spec.js:128`; multi-repo export reason in `viewer/test/app-multi-repo.spec.js:277`. Firefox runs the UI, threads, verification and multi-repo specs but the list does not include the handoff or files specs (`viewer/test/firefox-specs.js:3-36`).
+## Controls and their live state
 
-Not checked: server implementation of archive, handoff or verification; unrelated thread content, other app pages' individual menus, and tests beyond the header-related searches and cited cases.
+| Control | Shown when | Live state | Code |
+|---|---|---|---|
+| Status badge | not special, not a package | `t.status.label`; amber when it needs you | `thread.js:901-904` |
+| Lead chip | has `lead_name`, not special | link to Agents while the newest lead is live | `906-911` |
+| Group | not archived, not special, project has groups | selected group or Auto; disabled while saving; inline error | `930-947`, save `814-828` |
+| Mockups | `data.gallery` exists | appears with the first published mockup; no count or badge | `2920-2925`, `viewer/app/gallery.js:7-9` |
+| Pull request | `pr_url`, not special, not multi-repo | link | `962-963` |
+| Open in terminal | has a lead, not archived, not special | link to that lead's terminal | `964-969` |
+| Verification | not special | select; amber for Quick/Skip; "(default)" when inherited; disabled while saving or locked; error after a failed save. Label has `Verification: ` prefix on wide only | `764-812`, `970-975` |
+| Agents | not special | link, same target as the lead chip | `973-975` |
+| Export | not special | disabled for multi-repo, no stopping point, archived or handoff; two-step confirm | `977-992`, reason `1014-1016` |
+| Archive | not archived, not special | two-step confirm; the warning line is omitted for an unopened stub | `994-1004`, post `1434-1437` |
+| asides chip | thread has asides, not special | count, plus "open" | `aside.js:78-82` |
+| Files (narrow) | files or "Your copy" exist, not special | amber dot when Your copy needs you; wide uses the right sidebar | `1139-1157` |
+
+By thread type: assistant and project-lead threads get no Group, PR, terminal, Verification, Agents, Export, Archive or `...`. Archived threads keep Verification (locked), Agents and a disabled Export, plus the badge and PR link. Unopened stubs have no terminal. Multi-repo threads add repo chips, drop the PR link and disable Export. Package threads drop the status badge; package children get a `Part of ...` chip.
+
+## The narrow-screen menu
+
+- State is `menuOpen`, `archiveAsk`, `exportAsk` outside the DOM (`thread.js:477-488`). `setMenuOpen` toggles classes; closing also clears both confirmations, and opening closes the Files sheet (`842-853`).
+- Closes on outside click (`863-868`), Escape (`1424-1432`), terminal/Agents click (`869-870`), width crossing 900px (`1160-1165`), Export completion (`980-982`), archive.
+- Stays open for Export/Archive confirmations and Verification changes; a failed save reopens it (`808`). Focus and scroll position survive redraws (`889-892`, `1013`).
+- Popover styling: `thread.css:288-319`, `366`, `374`; menu-only labels and helper text are hidden on wide (`thread.css:261`). The `...` button gets an amber dot and label for Quick/Skip (`thread.js:873-884`).
+
+**What stops it working on wide today** (each is a deliberate width gate):
+
+- `...` lives in `.head-phone-controls`, `display: none !important` at >=900px (`thread.css:261`).
+- All popover CSS is inside `@media (max-width: 899px)` (`thread.css:263-375`).
+- Outside-click close is skipped on wide (`thread.js:865`); so are reopen-on-failed-save (`808`), focus parking (`792`), the archive/export failure handling (`982`, `1436`).
+- There is one container: `.head-actions` is both the wide inline row and the whole menu. Showing some controls inline and others in a menu needs a second container or moving nodes by width.
+
+Open/close, confirmations, Escape, redraw survival and the amber dot do not depend on width and can be reused.
+
+## Layout and wrapping
+
+- Wide: `.thread-head` wraps; the title block is `flex: 1 1 280px`; `.head-actions` is content-sized and wraps inside itself (`thread.css:6-18`). Title and meta wrap freely.
+- The header gets only the middle column: the list (310px) and Files sidebar (320px) take the rest, 250px each between 900 and 1099px (`viewer/pages/app.css:123-125`, `241-244`); both can be resized or hidden (`thread.css:538-543`). Special threads have no Files column (`thread.css:581-586`).
+- Narrow: one non-wrapping row, one-line title and meta (`thread.css:269-285`); a Group picker adds a second row (`264-268`).
+
+Measured in headless Chromium with default sidebars, title "Move less-used header actions into a menu", one live lead, export disabled, no asides. "All" adds Group, PR link and Mockups.
+
+| Window | Header column | Header height, plain | Header height, all |
+|---|---|---|---|
+| 900 | 400px | 186px (actions 2 rows) | 270px (actions 4 rows) |
+| 1100 | 470px | 159px (2) | 205px (3) |
+| 1280 | 650px | 105px (1, below title) | 151px (2) |
+| 1440 | 810px | 105px (1, below title) | 151px (2) |
+| 1920 | 1290px | 67px (beside title) | 113px (1, below title) |
+
+Control widths: Group 171, Verification 184, PR 140, terminal 117, Mockups 90, Archive 68, Agents 63, Export 61px.
+
+## Not checked
+
+Server code for archive, export, verification and groups; whether a special thread can ever have a gallery (the Mockups button has no `special` guard, `thread.js:949`, `955`); Firefox or screenshots; no test suite was run.
