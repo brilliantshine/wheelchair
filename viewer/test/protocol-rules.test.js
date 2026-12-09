@@ -387,6 +387,8 @@ test('lead supersedes a corrected draft and adopts a current one in one turn', (
   assert.match(text, /check\s+source\s+evidence/);
   assert.match(text, /in\s+your\s+own\s+words/);
   assert.match(text, /stays\s+usable\s+after[\s\S]*?plain\s+`session stop`[\s\S]*?superseded/);
+  assert.match(text, /session planning-close <id> --as adopted/);
+  assert.match(text, /--as set-aside/);
 });
 
 test('approval waits for the sub-lead slot and the build starts fresh', () => {

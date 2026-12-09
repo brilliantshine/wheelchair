@@ -445,6 +445,10 @@ still live. Stopping keeps the saved result. Handle one draft per notice:
    the draft changes for the user, why it fits the agreed idea and which decisions a change of
    direction would reopen. A disagreement with what was agreed goes to the user only when
    there is a real decision to make.
+4. After committing the adopted changes, run
+   `node <root>/viewer/app/wc.js session planning-close <id> --as adopted`. If you finish
+   considering the draft without using it, close it with `--as set-aside`. Keep a draft
+   pending when review rules still require you to wait before using it.
 
 The draft and your checking stay out of the user's chat. Tell them the resulting proposal or
 choice in your own words, through the usual replies and cards.
