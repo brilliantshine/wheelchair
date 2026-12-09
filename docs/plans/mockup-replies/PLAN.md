@@ -240,10 +240,10 @@ Focused commands (extend these existing fixtures):
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | tricky — Persist published design replies and exact planning agreement through existing ingress | Gallery and agreement state, CLI/relay/routes, question lifecycle, lead restart context, canonical role/card/API rules and related fixtures | Standard / Claude Sonnet 5.5 | wc-eddd9bc09298-worker | Gallery, mockup access/cards, protocol rules and five machine fixtures | in_progress |
-| T2 | tricky — Project stable design rows and resolve paged targets | Chat/compact projection and cache plus app-chat fixtures | Standard / Claude Sonnet 5.5 | wc-eddd9bc09298-worker-3 | Node app-chat, gallery and mockup-cards fixtures | in_progress |
-| T3 | tricky — Render replies, selected approvals and the current design overlay | Browser thread and picture/spot helpers and Playwright fixtures | Standard / Claude Sonnet 5.5 | wc-eddd9bc09298-worker-2 | Mockups, chat stability and spot-comment Playwright specs in configured browsers. Check Once Built row 1 | in_progress |
-| T4 | tricky — Carry design groups through versioned handoff, Advance and Undo | Handoff modules and separate gallery handoff adapter as needed plus handoff fixtures | Standard / Claude Sonnet 5.5 | wc-eddd9bc09298-worker-4 | Node handoff, handoff-ops, gallery-recovery and mockup-access fixtures | in_progress |
+| T1 | tricky — Persist published design replies and exact planning agreement through existing ingress | Gallery and agreement state, CLI/relay/routes, question lifecycle, lead restart context, canonical role/card/API rules and related fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker | Gallery, mockup access/cards, protocol rules and five machine fixtures | in_progress |
+| T2 | tricky — Project stable design rows and resolve paged targets | Chat/compact projection and cache plus app-chat fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-3 | Node app-chat, gallery and mockup-cards fixtures | in_progress |
+| T3 | tricky — Render replies, selected approvals and the current design overlay | Browser thread and picture/spot helpers and Playwright fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-2 | Mockups, chat stability and spot-comment Playwright specs in configured browsers. Check Once Built row 1 | in_progress |
+| T4 | tricky — Carry design groups through versioned handoff, Advance and Undo | Handoff modules and separate gallery handoff adapter as needed plus handoff fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-4 | Node handoff, handoff-ops, gallery-recovery and mockup-access fixtures | in_progress |
 | T5 | Update ownership routers and user guide | Viewer router and docs/guide | Standard | — | Guide source audit, git diff --check and test picker | pending |
 
 ## Log
@@ -270,3 +270,5 @@ Focused commands (extend these existing fixtures):
 - Comparison follow-up handoff complete. Stub card: `4cd242ec-4974-4406-bf79-f27bf484a4aa`.
 
 - Ready check: Hub and machine responded. The review sessions passed version admission, Claude reported a valid login, and Codex preflight passed. No planning assignment was active.
+
+- 2026-12-09 — Acceptance review is in progress. The first publication fixture run passed 151 viewer and 200 machine tests. An isolated CLI receipt probe showed that the machine returned the proposal group, version and member IDs but the CLI printed only the question ID and kind. T1 stays in progress. The first handoff fixture run passed 109 tests against its provisional shape. Its committed collector used gallery approval records rather than the actual question snapshots and matched reply history by timestamp. T4 stays in progress while its adapter is aligned with the native records. The shared adapter contract and validation evidence are in `/tmp/wc-eddd9bc09298-mockup-replies/`.
