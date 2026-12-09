@@ -140,7 +140,7 @@ Update the shared role guidance and the root test instructions where they descri
 
 ### Round 5 — 2026-12-08
 
-**Lanes:** Intent and mechanics.
+**Lanes:** Claude Opus 5.5 (intent), GPT-6.2 Sol (mechanics). Cross-family: yes.
 **Input:** `87cfa6208697a7f9ac68ee0f7cc6fb32d71792d7`. **State:** reserved.
 
 **Changed since Round 4:** Finish all planned-build gates before the first push. Keep existing recovery for partial multi-repo publication. Bind the new restart path to the active pre-Done build.
