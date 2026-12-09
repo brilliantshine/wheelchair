@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: gpt / gpt-6.2-sol
     checks: claude / claude-sonnet-5-5
+  - round: 2
+    lane: gpt / gpt-6.2-sol
+    checks: claude / claude-sonnet-5-5
 ---
 
 # Completion Report — Mockup replies and approval groups
@@ -75,7 +78,7 @@ Pending independent verification of the integrated commit.
 
 ## Known gaps / residual risks
 
-Verification attempt 1 found eight gaps. All eight fixes passed acceptance. The second independent check is pending. The fallback that opens a saved historical version when a legacy row is unavailable was reviewed in source. The explicit browser regressions exercise the legacy home and the carried historical message route.
+Verification attempt 2 found three approval workflow gaps and five visual differences. Remediation is in progress. The fallback that opens a saved historical version when a legacy row is unavailable was reviewed in source. The explicit browser regressions exercise the legacy home and the carried historical message route.
 
 ## Remediation rounds
 
@@ -99,3 +102,9 @@ The mixed paged standalone comparison card resolved its own row, decoded the Bui
 - Visual fixes at `62ccedd0dcdf136356709b9686d3d19c32b42fad` passed the three Playwright specs, exit 0, 251 passed and one existing Firefox touch skip. The phone reply stage measured 198 CSS px against 199 in the reference. The desktop stage measured 298 CSS px. The overlay used the approved 112 CSS px phone inset, stage heights 248 and 398 CSS px, and a return hint beside the list and actions. Approval stage heights 129 and 229 CSS px kept both actions above the composer at the measured reading position. The twelve-screen reply places Changed in the selected row. The phone stage measured 120 CSS px with the selected row visible under the reply heading. Native thread chrome and composer spacing vary from the static references.
 - Check Once Built row 1 passed with a real newly polled assistant transcript message on Chromium and Firefox at 390 × 844 and 1440 × 900. The console reports all four real-chat cases passing. The standalone comparison link fixture passed in both projects.
 - Remapped 56 shifted guide citations and verified two revised citations against the changed rendering and handoff code. `git diff --check` passed.
+
+### Attempt 2
+
+Independent verification at `5efa7e7dc3c05ca032ffea8de46eee744ccf2902` reported FAIL. Viewer Node exited 0 with 330 passed. Machine exited 0 with 200 passed. Playwright exited 0 with 251 passed and one existing Firefox touch skip. The picker-selected machine name guard passed two tests. Check Once Built row 1 again passed after two transcript messages and five new rows arrived while the overlay showed Version 1. Measured row positions were unchanged across all four Chromium and Firefox viewport cases. The standalone Built and Mockup links passed.
+
+All four first-attempt handoff failures passed the independent reproduction. REMEDIATION-2.md records the remaining proposal/restore/receipt workflow and visual findings. The eight second-attempt comparisons and four anchor captures were posted in the thread. Full-run coverage is still pending an independent PASS.
