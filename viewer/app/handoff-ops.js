@@ -134,7 +134,8 @@ async function runLocked(hub, thread, reimport = false, prechecked = false) {
         require('./peer-log.js').dropHeld(thread);
         const gallery = require('./gallery.js');
         const members = new Set((thread.gallery?.versions || []).flatMap(v => v.members));
-        for (const card of thread.cards || []) if (!gallery.isMockupCard(card) && !members.has(card.id)) require('./cards.js').retractCard(card, 'import', 'Replaced by an import');
+        const trusted = require('./handoff-groups.js').trustedCardIds(thread, op.gallery?.groups);
+        for (const card of thread.cards || []) if (!gallery.isMockupCard(card) && !members.has(card.id) && !trusted.has(card.id)) require('./cards.js').retractCard(card, 'import', 'Replaced by an import');
         thread.pinned = {};
         thread.local_run_id = crypto.randomUUID();
         thread.private_secret_notice_keys = [];
@@ -151,6 +152,7 @@ async function runLocked(hub, thread, reimport = false, prechecked = false) {
         const gallery = require('./gallery.js');
         if (op.kind === 'create') gallery.install(thread, op.gallery);
         else if (op.kind === 'advance') gallery.mergeIncoming(thread, op.gallery);
+        require('./handoff-groups.js').apply(thread, op.gallery.groups);
       }
       await recoverLegacy(hub, thread, op);
       if (op.kind === 'create' || op.kind === 'advance') {
@@ -191,7 +193,7 @@ async function runOperation(hub, id, { reimport = false } = {}) {
 async function createLocked(hub, { file, machine, project, lessons }) {
   const id = file.thread.id, now = new Date().toISOString();
   const thread = { id, local_run_id: crypto.randomUUID(), title: file.thread.title, slug: file.thread.slug, machine, project, branch: `wc/${id}`, stub: false, context: '', depends_on_parent: false, waiting_on_parent: false, sessions: [], cards: [], asides: [], pinned: {}, queues: {}, sent: [], archived: false, project_tools: require('./threads.js').defaultProjectTools(), created_at: now, updated_at: now };
-  if (file.gallery) require('./gallery.js').mergeIncoming(structuredClone(thread), file.gallery);
+  if (file.gallery) { require('./gallery.js').mergeIncoming(structuredClone(thread), file.gallery); require('./handoff-groups.js').check(thread, file.gallery.groups); }
   await firstPreclaim(hub, thread, file.head);
   if (lessons) await require('./settings.js').mergeIncoming(hub, lessons, { source: 'handoff', targetProject: project });
   thread.handoff_op = operation('create', file.head, file);
@@ -199,7 +201,7 @@ async function createLocked(hub, { file, machine, project, lessons }) {
   return runLocked(hub, thread, false, true);
 }
 async function advanceLocked(hub, thread, file, { lessons, targetProject } = {}) {
-  if (file.gallery) require('./gallery.js').mergeIncoming(structuredClone(thread), file.gallery);
+  if (file.gallery) { require('./gallery.js').mergeIncoming(structuredClone(thread), file.gallery); require('./handoff-groups.js').check(thread, file.gallery.groups); }
   const seen = {};
   await firstPreclaim(hub, thread, file.head, seen);
   if (lessons) await require('./settings.js').mergeIncoming(hub, lessons, { source: 'handoff', targetProject });

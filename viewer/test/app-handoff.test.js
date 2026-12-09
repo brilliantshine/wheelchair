@@ -11,7 +11,7 @@ test('handoff validator checks schema, limits and unknown fields', () => {
   assert.equal(valid(file), true);
   assert.equal(validateHandoffFile('{').ok, false);
   for (const edit of [
-    (f) => { f.thread.id = 'bad'; }, (f) => { f.version = 5; }, (f) => { f.extra = 1; },
+    (f) => { f.thread.id = 'bad'; }, (f) => { f.version = 6; }, (f) => { f.extra = 1; },
     (f) => { f.thread.extra = 1; }, (f) => { f.history = [{ at, who: 'lead', kind: 'question', text: 'x', extra: 1 }]; },
     (f) => { f.history = [{ at, who: 'nobody', kind: 'question', text: 'x' }]; },
     (f) => { f.branch = 'wc/other'; }, (f) => { f.pr_url = 'url'; }, (f) => { f.stage = 'done'; },
@@ -423,7 +423,7 @@ test('handoff versions translate v1 and enforce their history labels', () => {
   assert.equal(validateHandoffFile(JSON.stringify(v2)).ok, true);
   const translated = validateHandoffFile(JSON.stringify(old));
   assert.equal(translated.file.history[0].who, 'user');
-  for (const [version, who, what] of [[1, 'user', 'invalid history'], [2, 'collin', 'invalid history'], [5, 'user', 'unknown format or version']]) {
+  for (const [version, who, what] of [[1, 'user', 'invalid history'], [2, 'collin', 'invalid history'], [6, 'user', 'unknown format or version']]) {
     const bad = structuredClone(version === 1 ? old : v2); bad.version = version; bad.history[0].who = who;
     assert.equal(validateHandoffFile(JSON.stringify(bad)).what, what);
   }
@@ -566,4 +566,136 @@ test('malformed gallery payloads are refused', () => {
   const file = buildHandoffFile(thread, {head:'a'.repeat(40),stage:'approved',repository:'github.com/owner/repo'});
   const edits = [g => g.versions[0].members = ['missing'], g => g.members.push({...g.members[0]}), g => g.members = Array.from({length:501}, (_,i) => ({...g.members[0], id:String(i)})), g => g.members[0].artifact = 'a..b', g => g.members[0].format = 'graph', g => g.current = 'missing', g => {g.members = Array.from({length:51}, (_,i) => ({...g.members[0], id:String(i)})); g.versions[0].members = g.members.map(m => m.id);}];
   for (const edit of edits) { const changed = structuredClone(file); edit(changed.gallery); assert.equal(valid(changed), false); }
+});
+
+// Mockup reply and approval groups (handoff version 5).
+const T = (n) => new Date(Date.parse(at) + n * 1000).toISOString();
+function groupThread() {
+  const member = (name) => ({id:name, kind:'artifact', plan:'plan', artifact:name, title:name, format:'mockup', width:390, height:844, at});
+  const cards = ['a', 'b', 'c'].map(member);
+  const versions = [
+    {id:'A', label:null, origin:'publication', created_at:T(1), members:['a', 'b'], changed_members:['a', 'b'], previous:null},
+    {id:'B', label:null, origin:'publication', created_at:T(2), members:['b', 'c'], changed_members:['c'], previous:'A'},
+  ];
+  const replies = [
+    {id:'r2', version_id:'B', at:T(20), members:['c'], caption:'Second', notes:{c:'Wider'}, change:'mixed'},
+    {id:'r1', version_id:'A', at:T(10), members:['a', 'b'], caption:'First', reply_to:{id:'row-7', at:T(9)}, change:'initial', removed_names:['Old']},
+  ];
+  const approvals = [{id:'p1', question_id:'q1', version_id:null, at:T(30), members:['c', 'a'], sources:{c:{version_id:'B', label:null}, a:{version_id:'A', label:'Version A'}}}];
+  const question = {id:'q1', kind:'question', created_at:T(30), at:T(30), question:'Agree?', options:[{label:'Approve'}], answered:true, answered_value:'Approve', answered_at:T(31)};
+  const thread = {id, title:'Gallery', slug:'plan', sent:[{at:T(9), source:'user', text:'make it wider'}], cards:[...cards, question], gallery:{versions, current:'B', replies, approvals}};
+  return {thread, versions, replies, approvals};
+}
+const build = (thread) => buildHandoffFile(thread, {head:'a'.repeat(40), stage:'approved', repository:'github.com/owner/repo'});
+test('v5 export carries ordered groups, read-only settled approvals and member cards, and validates', () => {
+  const {thread} = groupThread();
+  const file = build(thread);
+  assert.equal(file.version, 5);
+  assert.deepEqual(file.gallery.groups.replies.map(r => r.id), ['r1', 'r2']);
+  const [approval] = file.gallery.groups.approvals;
+  assert.equal(approval.read_only, true); assert.deepEqual(approval.members, ['c', 'a']);
+  assert.deepEqual(approval.settlement, {state:'answered', value:'Approve', at:T(31)});
+  assert.deepEqual(file.gallery.versions[1].changed_members, ['c']);
+  assert.equal(file.gallery.groups.replies[0].reply_to.id, 'row-7');
+  assert.equal(validateHandoffFile(JSON.stringify(file)).ok, true);
+  // No groups and no provenance: the file stays a version 4 file.
+  const plain = groupThread().thread; delete plain.gallery.replies; delete plain.gallery.approvals; for (const v of plain.gallery.versions) { delete v.changed_members; delete v.previous; }
+  assert.equal(build(plain).version, 4);
+});
+test('re-export keeps imported groups in their original order with exact settlement', () => {
+  const {thread} = groupThread();
+  const first = build(thread);
+  const imported = structuredClone(thread);
+  imported.imported = {at:T(40), history:first.history};
+  imported.cards = imported.cards.filter(c => c.kind !== 'question');
+  imported.gallery.replies = first.gallery.groups.replies.map(r => ({...r, imported:true}));
+  imported.gallery.approvals = first.gallery.groups.approvals.map(a => ({...a, imported:true}));
+  imported.gallery.replies.push({id:'r3', version_id:'B', at:T(50), members:['b']});
+  const again = build(imported);
+  assert.deepEqual(again.gallery.groups.replies.map(r => r.id), ['r1', 'r2', 'r3']);
+  assert.deepEqual(again.gallery.groups.approvals, first.gallery.groups.approvals);
+  for (const g of [...again.gallery.groups.replies, ...again.gallery.groups.approvals]) assert.equal(Object.hasOwn(g, 'imported'), false);
+  assert.equal(validateHandoffFile(JSON.stringify(again)).ok, true);
+});
+test('a withdrawn or replaced approval keeps that settlement in the export', () => {
+  for (const [patch, expected] of [[{retracted_at:T(35)}, {state:'withdrawn', value:null, at:T(35)}], [{answered:false, answered_value:undefined, replaced:true}, {state:'replaced', value:null, at:null}]]) {
+    const {thread} = groupThread(); Object.assign(thread.cards.find(c => c.id === 'q1'), patch);
+    assert.deepEqual(build(thread).gallery.groups.approvals[0].settlement, expected);
+  }
+});
+test('malformed groups, targets, members and envelope are refused', () => {
+  const file = build(groupThread().thread);
+  const bad = [
+    f => { f.gallery.groups.extra = 1; }, f => { delete f.gallery.groups; }, f => { f.gallery.groups.replies = {}; },
+    f => { f.gallery.groups.replies[0].extra = 1; }, f => { f.gallery.groups.replies[0].id = 'has space'; },
+    f => { f.gallery.groups.replies[1].id = f.gallery.groups.replies[0].id; },
+    f => { f.gallery.groups.approvals[0].id = f.gallery.groups.replies[0].id; },
+    f => { f.gallery.groups.replies[0].version_id = 'missing'; },
+    f => { f.gallery.groups.replies[0].members = ['c']; },
+    f => { f.gallery.groups.replies[0].members = ['a', 'a']; },
+    f => { f.gallery.groups.replies[0].members = []; },
+    f => { f.gallery.groups.replies[0].at = 'yesterday'; },
+    f => { f.gallery.groups.replies[0].caption = 'x\ny'; },
+    f => { f.gallery.groups.replies[0].caption = 'x'.repeat(301); },
+    f => { f.gallery.groups.replies[0].change = 'sideways'; },
+    f => { f.gallery.groups.replies[1].notes = {a:'not a member of this reply'}; },
+    f => { f.gallery.groups.replies[1].notes = {c:''}; },
+    f => { f.gallery.groups.replies[0].reply_to = {id:'row-7'}; },
+    f => { f.gallery.groups.replies[0].reply_to = {id:'', at}; },
+    f => { f.gallery.groups.replies[0].removed_names = []; },
+    f => { f.gallery.groups.replies[0].removed_names = Array.from({length:51}, () => 'n'); },
+    f => { f.gallery.groups.approvals[0].read_only = false; },
+    f => { delete f.gallery.groups.approvals[0].settlement; },
+    f => { f.gallery.groups.approvals[0].settlement.state = 'maybe'; },
+    f => { f.gallery.groups.approvals[0].sources.c.version_id = 'A'; },
+    f => { delete f.gallery.groups.approvals[0].sources.a; },
+    f => { f.gallery.groups.approvals[0].members = ['c', 'missing']; },
+    f => { f.gallery.groups.approvals[0].version_id = 'A'; },
+    f => { f.gallery.versions[1].changed_members = ['a']; },
+    f => { f.gallery.versions[1].previous = 'B'; },
+    f => { f.gallery.versions[1].previous = 'missing'; },
+    f => { f.gallery.groups.replies = Array.from({length:201}, (_, i) => ({...f.gallery.groups.replies[0], id:`g${i}`})); },
+    f => { f.gallery.groups.replies[0].members = Array.from({length:51}, (_, i) => String(i)); },
+  ];
+  for (const [i, edit] of bad.entries()) { const changed = structuredClone(file); edit(changed); assert.equal(valid(changed), false, `edit ${i}`); }
+  // Version 4 files cannot carry the new section; versions 1 to 3 never carried a gallery.
+  const v4 = structuredClone(file); v4.version = 4; assert.equal(validateHandoffFile(JSON.stringify(v4)).what, 'invalid gallery');
+  const v4plain = structuredClone(file); v4plain.version = 4; delete v4plain.gallery.groups; v4plain.gallery.versions = v4plain.gallery.versions.map(({id, label, origin, created_at, members}) => ({id, label, origin, created_at, members}));
+  assert.equal(valid(v4plain), true);
+  v4plain.version = 3; assert.equal(valid(v4plain), false);
+  const noGallery = structuredClone(file); delete noGallery.gallery; assert.equal(valid(noGallery), false);
+});
+test('trimmed history keeps a reply link only when exactly one carried user entry has its time', () => {
+  const {thread} = groupThread();
+  const early = thread.gallery.replies.find(r => r.id === 'r1');
+  const many = Array.from({length:2100}, (_, i) => ({at:T(100 + i), who:'user', kind:'message', text:String(i)}));
+  thread.imported = {at:T(0), history:[{at:T(9), who:'user', kind:'message', text:'make it wider'}, ...many]};
+  thread.sent = [];
+  const trimmed = build(thread);
+  assert.ok(trimmed.history.length <= 2000);
+  assert.equal(Object.hasOwn(trimmed.gallery.groups.replies.find(r => r.id === 'r1'), 'reply_to'), false);
+  assert.deepEqual(trimmed.gallery.groups.replies.map(r => r.id), ['r1', 'r2']);
+  assert.equal(valid(trimmed), true);
+  // Kept when the target survives, dropped when two entries share its time.
+  early.reply_to = {id:'row-9', at:T(9)};
+  thread.imported.history = [{at:T(9), who:'user', kind:'message', text:'make it wider'}];
+  assert.equal(build(thread).gallery.groups.replies[0].reply_to.id, 'row-9');
+  thread.imported.history.push({at:T(9), who:'user', kind:'message', text:'make it wider'});
+  assert.equal(Object.hasOwn(build(thread).gallery.groups.replies[0], 'reply_to'), false);
+  thread.imported.history = [{at:T(9), who:'lead', kind:'message', text:'not a user message'}];
+  assert.equal(Object.hasOwn(build(thread).gallery.groups.replies[0], 'reply_to'), false);
+});
+test('structured group data that cannot fit is refused visibly instead of being cut', () => {
+  const {thread} = groupThread();
+  const long = (p, i) => `${p}${i}`.padEnd(100, 'x');
+  const cards = Array.from({length:50}, (_, i) => ({id:long('m', i), kind:'artifact', plan:'plan', artifact:`s${i}`, title:`s${i}`, format:'mockup', width:390, height:844, at}));
+  const ids = cards.map(c => c.id);
+  thread.cards = [...cards];
+  thread.gallery.versions = [{id:'V', label:null, origin:'publication', created_at:T(1), members:ids}];
+  thread.gallery.current = 'V';
+  thread.gallery.replies = Array.from({length:200}, (_, i) => ({id:`r${i}`, version_id:'V', at:T(i), members:ids, notes:Object.fromEntries(ids.map(m => [m, 'n'.repeat(500)])), removed_names:Array.from({length:50}, () => 'r'.repeat(200))}));
+  thread.gallery.approvals = Array.from({length:200}, (_, i) => ({id:`p${i}`, question_id:`q${i}`, version_id:'V', at:T(i), members:ids, sources:Object.fromEntries(ids.map(m => [m, {version_id:'V', label:'L'.repeat(100)}])), settlement:{state:'answered', value:'v'.repeat(2000), at:T(i)}}));
+  assert.throws(() => build(thread), (error) => error.status === 422 && /too large or invalid to hand off/.test(error.message));
+  thread.gallery.replies = thread.gallery.replies.slice(0, 20); thread.gallery.approvals = thread.gallery.approvals.slice(0, 20);
+  assert.equal(valid(build(thread)), true);
 });

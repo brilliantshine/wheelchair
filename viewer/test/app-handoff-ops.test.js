@@ -472,3 +472,159 @@ test('fresh import and advance project the restored gallery at the boundary', as
     assert.deepEqual(p.page.rows.map(r => r.key), ['gallery','item:assistant:after:1']); assert.equal(p.gallery.anchor,'a');
   }
 });
+
+// Mockup reply and approval groups through Create, re-export, Advance and Undo.
+const { buildHandoffFile, validateHandoffFile } = require('../app/handoff.js');
+const stamp = (n) => new Date(Date.parse('2020-01-01T00:00:00.000Z') + n * 1000).toISOString();
+function sourceThread({ extra = false } = {}) {
+  const member = (name) => ({ id: name, kind: 'artifact', plan: 'plan', artifact: name, title: name, format: 'mockup', width: 390, height: 844, at: stamp(0) });
+  const versions = [
+    { id: 'L', label: null, origin: 'publication', created_at: stamp(1), members: ['d'] },
+    { id: 'A', label: null, origin: 'publication', created_at: stamp(2), members: ['a', 'b'], changed_members: ['a', 'b'], previous: 'L' },
+    { id: 'B', label: null, origin: 'publication', created_at: stamp(3), members: ['b', 'c'], changed_members: ['c'], previous: 'A' },
+  ];
+  const replies = [
+    { id: 'r1', version_id: 'A', at: stamp(10), members: ['a', 'b'], caption: 'First', reply_to: { id: 'row-1', at: stamp(9) }, change: 'added' },
+    { id: 'r2', version_id: 'B', at: stamp(20), members: ['c'], notes: { c: 'Wider' } },
+  ];
+  const approvals = [{ id: 'p1', question_id: 'q1', version_id: null, at: stamp(30), members: ['c', 'a'], sources: { c: { version_id: 'B', label: null }, a: { version_id: 'A', label: null } } }];
+  if (extra) { versions.push({ id: 'C', label: null, origin: 'publication', created_at: stamp(60), members: ['c', 'a'], changed_members: ['a'], previous: 'B' }); replies.push({ id: 'r3', version_id: 'C', at: stamp(60), members: ['a'] }); }
+  const question = { id: 'q1', kind: 'question', created_at: stamp(30), at: stamp(30), question: 'Agree?', options: [{ label: 'Approve' }], answered: true, answered_value: 'Approve', answered_at: stamp(31) };
+  return { id, title: 'Title', slug: 'plan', sent: [{ at: stamp(9), source: 'user', text: 'wider' }], cards: ['a', 'b', 'c', 'd'].map(member).concat(question), gallery: { versions, current: extra ? 'C' : 'B', replies, approvals } };
+}
+const exportFile = (thread, head = parent) => validateHandoffFile(JSON.stringify(buildHandoffFile(thread, { head, stage: 'approved', repository: 'github.com/o/r' }))).file;
+async function groupHub(prefix) {
+  const { makeTemp } = require('../../test-support/run-dir.js'); const { Hub } = require('../app/hub.js');
+  const hub = new Hub({ stateDir: await makeTemp(prefix) }); await hub.state.init(); hub.client.call = require('./helpers/handoff-plan.js').call();
+  const calls = [];
+  hub.client.handoff = async (_, input) => { calls.push(input.action); return ({ inspect: { worktree_exists: false }, known: { checked_out: [] }, 'claim-commit': { sha }, 'claim-push': { result: 'landed' }, running: { names: [] }, 'set-branch': { result: 'ok' }, reopen: { ok: true } })[input.action]; };
+  hub.restartLead = async () => {};
+  return { hub, calls };
+}
+const stripped = (list) => list.map(({ imported, ...rest }) => rest);
+
+test('mixed legacy and new gallery keeps groups through Create, re-export and Advance', async () => {
+  const { hub } = await groupHub('groups-flow-');
+  const file1 = exportFile(sourceThread());
+  assert.equal(file1.version, 5);
+  await hub.withThread(id, () => ops.createLocked(hub, { file: file1, machine: 'hub', project: '/repo' }));
+  let thread = await hub.thread(id);
+  assert.deepEqual(thread.gallery.versions.map(v => v.id), ['L', 'A', 'B']);
+  assert.deepEqual(thread.gallery.replies.map(r => [r.id, r.imported]), [['r1', true], ['r2', true]]);
+  assert.deepEqual(thread.gallery.approvals.map(a => [a.id, a.read_only, a.imported, a.settlement.state, a.settlement.value]), [['p1', true, true, 'answered', 'Approve']]);
+  assert.equal(thread.gallery.current, 'B'); assert.equal(thread.cards.length, 4); assert.ok(thread.cards.every(c => !c.retracted_at));
+  // A live reply at the destination follows the imported ones; the re-export carries all of them in order.
+  thread.gallery.replies.push({ id: 'live', version_id: 'B', at: new Date(Date.parse(thread.imported.at) + 5000).toISOString(), members: ['b'] });
+  await hub.save(thread);
+  const reexport = exportFile(await hub.thread(id), 'c'.repeat(40));
+  assert.deepEqual(reexport.gallery.groups.replies.map(r => r.id), ['r1', 'r2', 'live']);
+  assert.deepEqual(reexport.gallery.groups.approvals, file1.gallery.groups.approvals);
+  assert.deepEqual(reexport.gallery.groups.replies.slice(0, 2), file1.gallery.groups.replies);
+  // Advance from the source machine's newer export merges each group once.
+  const file2 = exportFile(sourceThread({ extra: true }), parent);
+  await hub.withThread(id, async () => ops.advanceLocked(hub, await hub.thread(id), file2));
+  thread = await hub.thread(id);
+  assert.deepEqual(thread.gallery.replies.map(r => r.id), ['r1', 'r2', 'r3', 'live']);
+  assert.deepEqual(thread.gallery.versions.map(v => v.id), ['L', 'A', 'B', 'C']);
+  assert.equal(thread.gallery.current, 'C'); assert.equal(thread.gallery.approvals.length, 1);
+  assert.equal(thread.gallery.replies.find(r => r.id === 'live').imported, undefined);
+  assert.deepEqual(stripped(thread.gallery.replies.slice(0, 2)), file1.gallery.groups.replies);
+});
+
+test('retry after apply and Undo keep trusted cards, group order and ids', async () => {
+  const { hub } = await groupHub('groups-retry-');
+  const local = sourceThread(); local.machine = 'hub'; local.project = '/repo'; local.sessions = []; local.pinned = {};
+  local.cards.push({ id: 'stale', kind: 'question', created_at: stamp(5), at: stamp(5), question: 'old', options: [], answered: false });
+  await hub.save(structuredClone(local));
+  const file = exportFile(sourceThread({ extra: true }));
+  const save = hub.save.bind(hub); let failed = false;
+  hub.save = async t => { await save(t); if (t.handoff_op?.applied && !failed) { failed = true; throw new Error('lost save reply'); } };
+  await assert.rejects(hub.withThread(id, async () => ops.advanceLocked(hub, await hub.thread(id), file)), /lost save reply/);
+  const once = await hub.thread(id);
+  await ops.runOperation(hub, id);
+  const retried = await hub.thread(id);
+  assert.deepEqual(retried.gallery.replies, once.gallery.replies); assert.deepEqual(retried.gallery.approvals, once.gallery.approvals);
+  assert.deepEqual(retried.gallery.replies.map(r => r.id), ['r1', 'r2', 'r3']);
+  assert.equal(retried.cards.find(c => c.id === 'q1').retracted_at, undefined, 'trusted approval question stays');
+  assert.ok(retried.cards.find(c => c.id === 'stale').retracted_at, 'other cards are still replaced');
+  // Undo on the posting machine leaves groups and cards exactly as they were.
+  hub.save = save;
+  const posted = await hub.thread(id); posted.handed_off = { head: parent }; await hub.save(posted);
+  const before = structuredClone((await hub.thread(id)).gallery), cards = structuredClone((await hub.thread(id)).cards);
+  assert.equal((await ops.undo(hub, id)).outcome, 'undone');
+  const after = await hub.thread(id);
+  assert.deepEqual(after.gallery, before); assert.deepEqual(after.cards, cards);
+});
+
+test('imported approval settlement is read-only and survives a conflicting local card', async () => {
+  const { hub } = await groupHub('groups-readonly-');
+  const file = exportFile(sourceThread());
+  await hub.withThread(id, () => ops.createLocked(hub, { file, machine: 'hub', project: '/repo' }));
+  const thread = await hub.thread(id);
+  // A later local card with the same id as the approval question is not trusted to change what was imported.
+  thread.cards.push({ id: 'q1', kind: 'question', created_at: stamp(900), at: stamp(900), question: 'Agree?', options: [], answered: false, retracted_at: stamp(901) });
+  await hub.save(thread);
+  const again = exportFile(await hub.thread(id), 'd'.repeat(40));
+  assert.deepEqual(again.gallery.groups.approvals[0].settlement, { state: 'answered', value: 'Approve', at: stamp(31) });
+  assert.equal(again.gallery.groups.approvals[0].read_only, true);
+  const merged = await hub.thread(id);
+  assert.equal(merged.gallery.approvals[0].settlement.state, 'answered');
+});
+
+test('a group id reused with different members is refused before the branch claim', async () => {
+  const file = exportFile(sourceThread());
+  const cases = [
+    ['reply', (t) => { t.gallery.replies[0].members = ['a']; }],
+    ['reply version', (t) => { t.gallery.replies[0].version_id = 'B'; t.gallery.replies[0].members = ['b', 'c']; }],
+    ['approval', (t) => { t.gallery.approvals[0].members = ['a']; t.gallery.approvals[0].sources = { a: { version_id: 'A', label: null } }; }],
+    ['reply id used by an approval', (t) => { t.gallery.approvals[0].id = 'r1'; }],
+    ['approval id used by a reply', (t) => { t.gallery.replies[0].id = 'p1'; }],
+    ['same members under the other kind', (t) => { t.gallery.replies = t.gallery.replies.filter(r => r.id !== 'r2'); Object.assign(t.gallery.approvals[0], { id: 'r2', question_id: null, members: ['c'], sources: { c: { version_id: 'B', label: null } } }); }],
+  ];
+  for (const [name, edit] of cases) {
+    const { hub, calls } = await groupHub('groups-conflict-');
+    const local = sourceThread(); local.machine = 'hub'; local.project = '/repo'; local.sessions = []; local.pinned = {}; edit(local);
+    await hub.save(local);
+    const before = structuredClone(await hub.thread(id));
+    await assert.rejects(hub.withThread(id, async () => ops.advanceLocked(hub, await hub.thread(id), file)), /mockup groups conflict/, name);
+    assert.deepEqual(await hub.thread(id), before, name); assert.deepEqual(calls, [], `${name}: no claim`);
+  }
+  // A thread that already holds the id with other members refuses it as an advance, never reaching the claim.
+  const { hub, calls } = await groupHub('groups-conflict-create-');
+  const live = sourceThread(); live.machine = 'hub'; live.project = '/repo'; live.sessions = []; live.pinned = {}; live.gallery.replies[0].members = ['b'];
+  await hub.save(live);
+  await assert.rejects(hub.withThread(id, async () => ops.advanceLocked(hub, await hub.thread(id), file)), /mockup groups conflict/);
+  assert.deepEqual(calls, []);
+});
+
+test('member cards from an imported group resolve through the existing file resolver', async () => {
+  const { hub } = await groupHub('groups-access-');
+  const file = exportFile(sourceThread());
+  await hub.withThread(id, () => ops.createLocked(hub, { file, machine: 'hub', project: '/repo' }));
+  const thread = await hub.thread(id);
+  thread.machine = 'remote'; thread.worktree = null; thread.checkout_sha = sha;
+  const requests = [];
+  hub.client.call = async (_machine, _path, _method, input) => { requests.push(input); return { content: `<p>${input.file}</p>` }; };
+  const { resolveMember } = require('../app/mockup-files.js');
+  for (const group of [...thread.gallery.replies, ...thread.gallery.approvals]) for (const memberId of group.members) {
+    const card = thread.cards.find(c => c.id === memberId);
+    const resolved = await resolveMember(hub, thread, memberId);
+    assert.deepEqual([resolved.name, resolved.width, resolved.height, resolved.title], [card.artifact, 390, 844, card.title]);
+  }
+  assert.ok(requests.every(r => r.slug === 'plan' && r.source === 'commit' && r.commit === sha && /^artifacts\/[abc]\.html$/.test(r.file)));
+  // A member the file did not carry stays unavailable.
+  await assert.rejects(resolveMember(hub, thread, 'not-carried'), { status: 404 });
+});
+
+test('a version 4 file without groups leaves existing groups and warns only through recovery', async () => {
+  const { hub } = await groupHub('groups-v4-');
+  const local = sourceThread(); local.machine = 'hub'; local.project = '/repo'; local.sessions = []; local.pinned = {};
+  await hub.save(local);
+  const legacy = exportFile(sourceThread());
+  legacy.version = 4; delete legacy.gallery.groups; legacy.gallery.versions = legacy.gallery.versions.map(({ id, label, origin, created_at, members }) => ({ id, label, origin, created_at, members }));
+  assert.equal(validateHandoffFile(JSON.stringify(legacy)).ok, true);
+  await hub.withThread(id, async () => ops.advanceLocked(hub, await hub.thread(id), legacy));
+  const thread = await hub.thread(id);
+  assert.deepEqual(thread.gallery.replies.map(r => r.id), ['r1', 'r2']); assert.deepEqual(thread.gallery.approvals.map(a => a.id), ['p1']);
+  assert.equal(thread.gallery.warning, null);
+});
