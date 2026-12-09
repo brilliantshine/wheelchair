@@ -23,6 +23,7 @@ created: 2026-12-08
 | 1 | Use Thorough mode | The same rule needs to work when finishing a build and when repairing a pull request. | user |
 | 2 | Keep focused verification separate from full-run coverage | A test that reads a prompt should run on the new version without invalidating the rest of the passing run. | defaulted |
 | 3 | Classify by the files that changed since the actual full run | An intermediate prose fix must not hide code changes since the tested version. | defaulted |
+| 4 | Use existing full-run evidence | The running thread already has its summary, and planned work records it in COMPLETION.md. | review-round-1 |
 
 ## Spec
 
@@ -44,9 +45,9 @@ Map role prompts and templates with known readers to their focused tests, includ
 
 Use the same decision in the lead and sub-lead flows for small fixes, planned builds, after-Done fixes, and pull request repair or merge commits. Keep steps-only verification and the conditions for a verified Done card governed by their existing verifier rules. Apply the reuse rule per repository that opts in. Projects without the reuse query retain their existing full-run coverage rule. Quick and Skip keep their existing rules.
 
-Reuse requires a runner summary for an actual passing full run with the exact tested SHA and all expected suite results. A suite failure counts as passing evidence only with the existing recorded confirmation that the failure also occurred on the comparison commit. Reuse always traces back to the actual full run, including across repeated prose repairs. A verifier pass or a Done badge alone cannot stand in for a full-run summary. When evidence is absent, untrusted, or out of scope for this thread and repository, follow the normal full-run path.
+Reuse requires a runner summary for an actual passing full run naming the exact tested commit. Apply the existing pass rule: the suite exits are all zero or every failure is confirmed on the comparison commit by the same test and error. Reuse always traces back to the actual full run, including across repeated prose repairs. A verifier pass or a Done badge alone cannot stand in for a full-run summary. When evidence is absent, untrusted, or out of scope for this thread and repository, follow the normal full-run path.
 
-Save the summary and any baseline evidence at a documented machine-local path scoped to the thread and repository under `WHEELCHAIR_STATE_DIR`, outside the checkout and per-session scratch storage. Use the same location from lead and sub-lead, and separate attempts by their tested commit or unique run directory so a failed retry cannot overwrite a known pass. A replacement lead or sub-lead on that machine can recover a valid earlier run from the location. Keep planned completion evidence in `COMPLETION.md` with a clear distinction between the full run's commit and focused checks on a later commit. The same distinction applies to any test summary the user sees. A setup error or interrupted write must leave no usable receipt for that attempt.
+Use the summary and baseline evidence for this thread and repository from the existing run logs or the planned build's `COMPLETION.md`. Preserve the summary and its actual tested commit when updating planned completion evidence. In completion evidence and user-visible test summaries, distinguish the full run from focused checks on a later commit.
 
 Update the shared role guidance and the root test instructions where they describe a full run on each push. Keep the rule for the coverage decision authoritative and have individual workflow steps point to it. Update the guide with the user-visible behavior.
 
@@ -54,7 +55,7 @@ Update the shared role guidance and the root test instructions where they descri
 
 - Run `node test-support/supervised-run.js --timeout-ms 600000 --label full-run-reuse -- node --test test-support/test/pick-tests.test.js test-support/test/full-run.test.js viewer/test/protocol-rules.test.js`.
 - Exercise the reuse query in real-tree picker fixtures with a README or guide edit, a prompt edit with focused readers, a sensitivity edit, a documented test fixture, a rename across the eligible boundary, a mixed prompt and code delta, and an unrelated commit. Check that the candidate's selected commands are observable and that ordinary picker and full mode remain compatible.
-- Exercise verification handoff using a passing summary at one commit, a later prompt correction, and a replacement lead or sub-lead on the same machine. Check what each role reads and records, including an incomplete or failed summary, and confirm that an additional code change calls for the normal full run. Validate via focused regression tests for any executable receipt or coverage logic and source-backed role checks for the handoff.
+- Exercise verification handoff using a passing summary at one commit and a later prompt correction. Check reuse from the running thread's summary and from `COMPLETION.md`. Confirm that missing or failed evidence, or an additional code change, calls for the normal full run.
 
 ## Accepted Risks
 
@@ -77,6 +78,8 @@ Update the shared role guidance and the root test instructions where they descri
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | A new evidence store is beyond what the confirmed idea needs. | Upheld. Existing logs and COMPLETION.md can supply a passing run now. | Reuse the existing evidence. |
+| Intent | minor | Expected suite results could introduce a new pass criterion. | Upheld. The idea keeps the current definition of a passing full run. | State the existing commit, exit and baseline rules. |
 
 ## Prior Work
 
