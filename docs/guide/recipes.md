@@ -30,7 +30,7 @@ Source: `viewer/pages/new.html:116`, `viewer/pages/new.js:59`, `protocol/app/rep
 
 Hand it off: export a handoff at a quiet stopping point, then choose **Import a handoff** on the other machine or account and select the machine, project and file. The project must match the GitHub origin and its branch must contain the exported work. Multi-repo threads cannot be exported. See [handoff timing](handoffs.md#when-can-i-export-a-thread) and [importing a handoff](handoffs.md#how-do-i-import-a-handoff).
 
-Source: `viewer/app/handoff.js:151`, `viewer/app/handoff.js:162`, `viewer/app/handoff.js:227`, `viewer/pages/new.html:52`, `viewer/app/handoff-import.js:41`, `viewer/app/handoff-import.js:42`, `viewer/pages/new.html:20`
+Source: `viewer/app/handoff.js:188`, `viewer/app/handoff.js:199`, `viewer/app/handoff.js:264`, `viewer/pages/new.html:52`, `viewer/app/handoff-import.js:41`, `viewer/app/handoff-import.js:42`, `viewer/pages/new.html:20`
 
 ### How do I see where things stand across projects?
 
@@ -54,4 +54,4 @@ Source: `viewer/pages/settings.js:1243`, `viewer/pages/settings.js:1244`
 
 Approve it through a sudo card. Tell the lead what needs doing. The lead can present a sudo card with the exact command and why it is needed; read it and choose **Open to run**, **Decline**, or **Talk about it**. The separate root helper must be installed first. See [root command requests](sudo.md#how-does-an-agent-ask-to-run-a-root-command) and [sudo cards](sudo.md#what-can-i-do-with-a-sudo-card).
 
-Source: `protocol/app/lead.md:1435`, `protocol/app/cards-lead.md:374`, `protocol/app/cards-lead.md:387`, `protocol/app/cards-lead.md:393`
+Source: `protocol/app/lead.md:1435`, `protocol/app/cards-lead.md:385`, `protocol/app/cards-lead.md:398`, `protocol/app/cards-lead.md:404`
