@@ -132,6 +132,7 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | 2 | Archive, Export or Advance with a queued comparison relay. Moved to the archive and handoff follow-up by Decision 14. | 2 |
 | 3 | Restart the machine after deferred cleanup removes the first worker member worktree and before its removal flag is saved. The job recognizes the first removal and applies the stopped and merged checks to each remaining member. | 3 |
 | 4 | Publish a grouped Built image after the sharing sub-lead ends. Archive keeps the file by the stored image owner. Full chat, compact chat and Files omit the owner and local source path from their public image data. | 5 |
+| 5 | Share a still-available managed capture from a stopped verifier through a replacement sub-lead on the standalone path. The authorized capture works. Screen state and authentication files are refused without exposing private paths or contents. | 8 |
 
 ## Review Rounds
 
@@ -251,12 +252,19 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 **Lanes:** Intent gpt / gpt-6.2-sol. Mechanics gpt / gpt-6.2-sol. Cross-family: no.
 
-**Input:** `82945640b400e8f486ef6f1dddce9e2907fd58a0`. **State:** reserved.
+**Input:** `82945640b400e8f486ef6f1dddce9e2907fd58a0`. **Outcome:** unclean.
 
 **Changed since Round 7:** Spec from `aeb4088cde6a7e7c78240843968ef70b9cff11c9` to `82945640b400e8f486ef6f1dddce9e2907fd58a0`. Keep the launch version gate intact. Pin standalone or comparison sharing to the approved build and its local run. Share protected source validation across upload paths while preserving authorized report sources.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | blocking | A start retry can provision on a mismatched machine | declined | Same exact retry issue as the blocking mechanics finding. |
+| Intent | major | A pre-upgrade unanswered launch can be treated as a fresh build | upheld | Reconcile the saved launch first, keeping its pre-upgrade standalone identity. |
+| Intent | blocking | The project lead folder check can validate a different file than the copier opens | upheld | Apply the own-folder check to the opened file before copying it. |
+| Mechanics | blocking | A start retry can bypass the launch version gate | upheld | Recover the receipt without provisioning. Require matching versions for any new provisioning, including an exact retry. |
+| Mechanics | major | A build can bind a different approval after waiting for an account | upheld | Persist the original approval and mode before waiting or dispatch. Resume only under that saved binding. |
+| Mechanics | blocking | Default or named provider credentials can fall outside the protected source rule | upheld | Cover every supported provider's machine-managed default and named account credential roots. |
+| Mechanics | minor | Managed screenshot and private screen state should remain distinguishable | check-once-built | Verify an authorized saved capture through a replacement sub-lead and keep screen state and authentication private. |
 
 ## Prior Work
 
