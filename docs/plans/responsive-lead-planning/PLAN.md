@@ -138,8 +138,8 @@ flowchart TD
 | T10 | tricky — Read committed primary plan status on remote multi-repo machines | viewer/app/planning.js, machine service/API as needed, isolated remote multi-repo fixture | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-11 | Real remote multi-repo machine route, S1 | done |
 | T11 | tricky — Hide standalone draft lines and excerpts in public tools | follow-through publication, chat and S4 fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-10 | C3 full and compact tool output after lead replacement | done |
 | T12 | tricky — Recheck a waiting builder before first machine launch | viewer planning and session retry paths; hub fixture | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-12 | Capacity retry with a corrected plan and fresh approval | done |
-| T13 | tricky — Bind the approval to the committed plan and keep temporary reads retryable | viewer planning, card actions, launch paths and hub fixtures; machine plan revision route and contract as needed | Standard (Claude) | — | Approval revision, reopened review, transient remote status, existing replay | pending |
-| T14 | tricky — Reproduce the corrected approved plan sequence on the isolated real machine | standalone real-machine regression fixture | Standard (Claude) | — | S1 stale press rejected before new card, fresh press launches | pending |
+| T13 | tricky — Bind the approval to the committed plan and keep temporary reads retryable | viewer planning, card actions, launch paths and hub fixtures; machine plan revision route and contract as needed | Standard (Claude) | wc-6461754a2edb-worker-13 | Approval revision, reopened review, transient remote status, existing replay | in_progress |
+| T14 | tricky — Reproduce the corrected approved plan sequence on the isolated real machine | standalone real-machine regression fixture | Standard (Claude) | wc-6461754a2edb-worker-14 | S1 stale press rejected before new card, fresh press launches | in_progress |
 
 ## Log
 
