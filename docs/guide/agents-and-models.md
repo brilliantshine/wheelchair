@@ -16,7 +16,7 @@ On **Agents**, select an eligible live work-thread lead and press **Restart lead
 
 On success, **Agents** refreshes and selects the replacement lead (or shows it waiting for an account slot), keeping any selection change you made while waiting. On refusal or failure, the error stays visible in the tab that started the restart, even after reloading it. If the old lead has already stopped and no replacement started, **Open thread to restart** opens the thread page for the existing stopped-lead recovery.
 
-Source: `viewer/pages/agents.js:557`, `viewer/pages/agents.js:592`, `viewer/pages/agents.js:605`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:42`, `viewer/app/API.md:207`, `protocol/app/lead.md:1467`, `protocol/app/cards.md:205`, `protocol/app/cards.md:213`
+Source: `viewer/pages/agents.js:557`, `viewer/pages/agents.js:592`, `viewer/pages/agents.js:605`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:42`, `viewer/app/API.md:207`, `protocol/app/lead.md:1510`, `protocol/app/cards.md:205`, `protocol/app/cards.md:213`
 
 ### Which AI providers can I use?
 
