@@ -126,6 +126,10 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
+| T1 | tricky — Provision and retire detached planning snapshots | machine/, connectors/ if needed, protocol/app/planning-sub-lead.md | Standard | | name-guard and planning-sub-lead machine fixtures | pending |
+| T2 | tricky — Reserve planning starts, return private drafts, recover across restarts | viewer/app/, viewer/AGENTS.md, targeted hub fixtures | Standard | | app-hub, restart-routing, follow-through; C1–C3 | pending |
+| T3 | Update delegated planning and build-transition guidance | protocol/app/ lead, sub-lead, cards, router; docs/guide/; protocol-rules fixture | Standard | | protocol-rules and guide source references | pending |
+| T4 | Exercise the end-to-end planning conversation | integrated isolated fixture and evidence | Standard | | S4 and integrated C1–C3 | pending |
 
 ## Log
 
