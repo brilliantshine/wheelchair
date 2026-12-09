@@ -1178,6 +1178,9 @@ async function handleThreads(hub, request, response, url, bits, body) {
     response.end(download ? require('./html-download.js').htmlDownload(html) : html);
     return;
   }
+  if (request.method === 'GET' && bits[2] === 'helpers' && bits.length === 3) {
+    return send(response, 200, require('./agents.js').helpers(await hub.threadSnapshot(id)));
+  }
   if (request.method === 'GET' && bits[2] === 'chat') {
     const params = url.searchParams;
     const useCompact = params.get('compact') === '1';
