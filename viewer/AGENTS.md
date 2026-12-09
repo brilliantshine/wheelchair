@@ -52,12 +52,14 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `pages/theme-editor.js` | Settings → You Theme editor UI, saved custom themes and the inline Custom Theme Creator (create, edit, delete), live preview draft state, hex validation, low-contrast control safeguard, and revision-checked save/conflict handling. |
 | `app/settings.js` | The Settings store (`settings.json` in the hub state dir), templates and writing style, the `role_layers` text sent at session start, and the style preview; models are read and written only through `codex/model.sh`. |
 | `app/asides.js` | Aside records, prompts, turn lifecycle and graph handling. |
-| `app/handoff.js` | Thread handoffs: the export file format and its validator, history text, the export points and quiet test, the frozen guard, export itself, the handed-off banner, Download again and the `handoffs/` start-up sweep. |
+| `app/handoff.js` | Thread handoffs: the export file format (version 5 adds mockup groups) and its validator, history text, the export points and quiet test, the frozen guard, export itself, the handed-off banner, Download again and the `handoffs/` start-up sweep. |
+| `app/handoff-groups.js` | The version 5 handoff projection of mockup replies, agreements and read-only approval questions: export allowlist, strict import validation, pre-claim conflict check and idempotent restore. |
 | `app/handoff-ops.js` | Handoff operations (Create, Advance, Undo): the saved operation record, pre-claim checks, claims, Retry and Cancel, and the cancelled-claim revoke list and sweep. |
 | `app/handoff-import.js` | `POST /threads/import`: validation, repository, branch and stage checks, and the outcome table that opens, creates or advances a thread. |
 | `app/documents.js` | Plan document eligibility, listing and live reads. |
 | `app/agreed-mockups.js` | Parses explicitly agreed legacy mockup sets from plan Markdown. |
-| `app/gallery.js` | Mockup gallery versions, publication, recovery, and projection. |
+| `app/gallery.js` | Mockup gallery versions, publication (including designer replies with caption, notes and reply target), recovery, agreement acceptance, and the public projection of replies, approvals and per-screen source versions. |
+| `app/gallery-approval.js` | Exact mockup approval: admits a question carrying a frozen ordered set, and the `agree` and `restore-agreed` transitions that make an approved set current. |
 | `app/mockup-files.js` | Authenticated mockup member resolution from stored cards and thread checkout metadata. |
 | `app/remote-plan.js` | Remote document reads and background discovery cache. |
 | `app/zip.js`, `app/html-download.js` | Stored ZIP creation and inert HTML download transformation. |

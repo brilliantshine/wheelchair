@@ -10,9 +10,9 @@ Source: `viewer/app/handoff.js:196`, `viewer/app/handoff-ops.js:27`, `viewer/app
 
 ### What travels in a handoff?
 
-The file holds the thread's stage, its point in the workflow, and readable history, along with branch details, lessons saved from the thread and its package links, if any. Export pushes the branch to GitHub; committed code and plan documents travel there. The handoff carries the mockup gallery. If a file from an older wheelchair has agreed mockups that could not be restored, the thread shows a short notice. The file does not contain code, live cards or sessions.
+The file holds the thread's stage, its point in the workflow, and readable history, along with branch details, lessons saved from the thread and its package links, if any. Export pushes the branch to GitHub; committed code and plan documents travel there. The handoff carries the mockup gallery, including designer replies and the approvals you already made. An imported approval is history: it shows what was agreed but cannot be pressed again. Replies link back to your messages only when those messages travel in the file. If a file from an older wheelchair has agreed mockups that could not be restored, the thread shows a short notice. The file does not contain code, live cards or sessions.
 
-Source: `viewer/app/handoff.js:157`, `viewer/app/handoff.js:166`, `viewer/app/handoff.js:113`, `viewer/app/handoff.js:127`, `viewer/app/handoff.js:128`, `viewer/app/handoff.js:295`, `viewer/app/handoff.js:147-151`, `viewer/app/handoff-ops.js:77-86`, `viewer/app/handoff-ops.js:157`, `viewer/app/chat.js:476`, `viewer/app/handoff-ops.js:94-95`, `viewer/pages/thread.js:1062-1065`
+Source: `viewer/app/handoff.js:157`, `viewer/app/handoff.js:166`, `viewer/app/handoff.js:113`, `viewer/app/handoff.js:127`, `viewer/app/handoff.js:128`, `viewer/app/handoff.js:295`, `viewer/app/handoff.js:147-151`, `viewer/app/handoff-ops.js:77-86`, `viewer/app/handoff-ops.js:157`, `viewer/app/chat.js:476`, `viewer/app/handoff-ops.js:94-95`, `viewer/pages/thread.js:1062-1065`, `viewer/app/handoff-groups.js:93`, `viewer/app/handoff-groups.js:107-112`, `viewer/app/handoff.js:280`
 
 ### How do I import a handoff?
 

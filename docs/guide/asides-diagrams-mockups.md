@@ -39,3 +39,9 @@ Source: `protocol/app/lead.md:1506-1508`, `protocol/app/lead.md:1516-1519`, `vie
 Once a mockup is published, the **Mockups** button in the thread header appears on desktop and phone. It opens the gallery at the first screen of the current version, even when the gallery is far up the chat. Files still lists each mockup.
 
 Source: `viewer/app/gallery.js:5-7`, `viewer/app/gallery.js:86-87`, `viewer/pages/thread.js:963-966`, `viewer/pages/thread.js:210-239`, `viewer/pages/thread.js:2937-2938`, `viewer/pages/thread.js:2951-2955`, `viewer/pages/thread.js:1336-1340`, `viewer/pages/thread.js:1368-1386`
+
+### How do I see what a mockup update changed?
+
+A designer's update arrives in chat as a reply with a short note and only the screens that changed, each marked **Changed**. When it answers one of your messages, its byline says so and the link jumps back to that message. **Open full size** and **Comment on a spot** work on each screen as before. A reply that only removed or reordered screens says so instead of showing previews. **Mockups** in the header opens the full current set over the thread, with every screen labelled changed or unchanged since the previous version; **Back to chat** returns you to the place marked **You were here**. **Version history** shows an earlier version as it was and never changes the current set. When the lead asks you to approve, the question lists the exact screens and the version each comes from: **Approve these mockups** applies to that set only, **Swap a screen** asks the lead to change it, and approval makes the set current without adding a reply.
+
+Source: `viewer/app/gallery.js:30-36`, `viewer/app/gallery-approval.js:71-78`
