@@ -121,6 +121,16 @@ test('a stuck helper turns the panel and dot amber and its badge replaces the el
   await expect(rows(page).nth(1).locator('.htext span')).toHaveCount(0);   // reason is not repeated as a step
   await expect(rows(page).nth(0).locator('.htime')).toBeVisible();
   expect(amber).not.toBe(await page.locator('#composer .composer-box').evaluate((e) => getComputedStyle(e).borderTopColor));
+  // A longer reason at 390px wraps inside its badge and the row grows: no text is cut off and nothing clips sideways.
+  state.helpers[1].stuck = { reason: 'An agent stopped without reporting' };
+  await page.reload(); await expect(toggle(page)).toBeVisible();
+  if ((await toggle(page).getAttribute('aria-expanded')) !== 'true') await toggle(page).click();
+  const long = rows(page).nth(1);
+  await expect(long.locator('.hbadge')).toHaveText('An agent stopped without reporting');
+  await expect(long.locator('.htime')).toHaveCount(0);
+  await expect(long.locator('.htext span')).toHaveCount(0);
+  const fit = await long.locator('.hbadge').evaluate((e) => ({ sw: e.scrollWidth, cw: e.clientWidth }));
+  expect(fit.sw).toBeLessThanOrEqual(fit.cw);
 });
 
 test('a row opens the Agents screen with the exact query', async ({ page }) => {
