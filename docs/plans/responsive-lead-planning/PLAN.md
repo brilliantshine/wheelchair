@@ -128,3 +128,5 @@ flowchart TD
 |---|-----------|--------------------|------|------------|------------|--------|
 
 ## Log
+
+- Ready check on 2026-12-08. The hub and machine answered the session list. Both services started from the same canonical checkout revision, and the Codex preflight passed. Review and mapping sessions are stopped.
