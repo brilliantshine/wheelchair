@@ -211,7 +211,7 @@ The other mockup files in `artifacts/` (A finished, B, C) are not targets. Where
 | T2 | Render and test the thread activity strip (tricky) | viewer/pages/thread.{html,css,js}, viewer/test/app-thread-helpers.spec.js, viewer/test/firefox-specs.js | Standard / claude-sonnet-5-5 xhigh | wc-c19bd4f9435e-worker-3 | `npm --prefix viewer run test:browser -- test/app-thread-helpers.spec.js` | done |
 
 | T3 | Preserve chat at keyboard height (remediation, tricky) | viewer/pages/thread.css and existing phone pin test | Light / claude-haiku-5-5 | wc-c19bd4f9435e-worker-4 | `npm --prefix viewer run test:browser -- test/app-thread-helpers.spec.js --grep "phone with the build pin"` | done |
-| T4 | Use the agreed starting-only summary behavior (remediation, tricky) | viewer/pages/thread.js and existing count test | Light / claude-haiku-5-5 | wc-c19bd4f9435e-worker-5 | `npm --prefix viewer run test:browser -- test/app-thread-helpers.spec.js --grep "only working and waiting helpers"` | in_progress |
+| T4 | Use the agreed starting-only summary behavior (remediation, tricky) | viewer/pages/thread.js and existing count test | Light / claude-haiku-5-5 | wc-c19bd4f9435e-worker-5 | `npm --prefix viewer run test:browser -- test/app-thread-helpers.spec.js --grep "only working and waiting helpers"` | done |
 
 ## Log
 
@@ -244,3 +244,7 @@ Build accepted: approval d63345a9-ff8e-41a1-a162-75910a9881e6
 - 2026-12-09 — Choice: T3, pin cap: retained the existing vh fallback before the dvh rule.
 - 2026-12-09 — Choice: T3, test: verified actual inner scroll movement after resizing.
 - 2026-12-09 — T3 accepted (band: self): reviewed the conditional cap and reran the 390×844 and 390×550 browser assertions, both browser projects passed.
+- 2026-12-09 — Choice: T4, accessibility: named the toggle only when its count and step text are both empty.
+- 2026-12-09 — Choice: T4, test: identified the exact button by accessible name and verified its id.
+- 2026-12-09 — Choice: T4, summary comment: clarified that ordinary starts remain visible as rows.
+- 2026-12-09 — T4 accepted (band: self): reviewed the plain-text and toggle changes, and reran the targeted Chromium and Firefox cases. The starting-only fallback wording was removed as the lead directed.
