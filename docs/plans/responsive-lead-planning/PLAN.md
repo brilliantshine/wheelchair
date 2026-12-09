@@ -93,7 +93,7 @@ created: 2026-12-08
 
 ### Round 2 — 2026-12-08
 
-**Lanes:** intent and mechanics requested. Actual providers recorded after dispatch.
+**Lanes:** intent (Claude Opus 5.5), mechanics (GPT-6.2 Sol). Cross-family: yes.
 
 **Input:** `9251b7932d8fa551b94293ae3bcf833f2a03fffc`. **State:** reserved.
 
