@@ -673,8 +673,11 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
       linkConsent = await require('./follow-through-consent.js').prepareConsentCard(hub, thread, session, checked.card);
       delete checked.card.consent;
     }
+    // An approval on a delegated thread is bound to the committed plan revision shown with it.
+    const planRevision = checked.card.kind === 'approval' ? await planning.captureRevision(hub, thread) : null;
     const stored = ['image', 'file'].includes(checked.card.kind) ? { ...checked.card, file: path.basename(checked.card.path) } : checked.card;
     const card = addCard(thread, ['sudo', 'command'].includes(checked.card.kind) ? { ...stored, state: 'waiting' } : stored, { session: session.name, role: session.role, deliveryId: payload.delivery_id });
+    if (planRevision) card._plan_revision = planRevision;
     if (crossThread) require('./peer-log.js').append(thread, { at: card.at, thread: crossThread, title: checked.peerTitle, session: card.to, direction: 'sent', text: card.text, ...(card.asks === true ? { question: card.id } : {}) });
     if (card.kind === 'done') {
       const snapshot = completions.canonical(thread);

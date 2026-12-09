@@ -10,6 +10,8 @@ const http = require('node:http');
 const path = require('node:path');
 const { makeTemp } = require('../../../test-support/run-dir.js');
 const { closeHttpServer, trackHttpConnections } = require('../../../test-support/http-teardown.js');
+const { execFileSync } = require('node:child_process');
+const { planState } = require('../../../machine/lib/plan-revision.js');
 const { Hub } = require('../../app/hub.js');
 const { api, card, close, event, machinePost, setup, thread: makeThread } = require('./app.js');
 const { freePort, startServer } = require('./server.js');
@@ -117,7 +119,22 @@ async function withPlanning(body) {
     const worktree = await makeTemp('wheelchair-planning-');
     world.plan = path.join(worktree, 'docs', 'plans', 'draft', 'PLAN.md');
     await fs.mkdir(path.dirname(world.plan), { recursive: true });
-    world.status = (status) => fs.writeFile(world.plan, `---\nslug: draft\nstatus: ${status}\n---\n`);
+    // The plan is committed: the hub reads status and revision from the checkout's HEAD.
+    const git = (...args) => execFileSync('git', ['-C', worktree, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { encoding: 'utf8' });
+    git('init', '-q');
+    world.git = git;
+    world.commit = async (message = 'plan') => { git('add', '-A'); git('commit', '-q', '--allow-empty', '-m', message); return git('rev-parse', 'HEAD').trim(); };
+    // Writes PLAN.md with this status and commits it; returns the new plan revision.
+    world.status = async (status, extra = '') => {
+      await fs.writeFile(world.plan, `---\nslug: draft\nstatus: ${status}\n---\n${extra}`);
+      await world.commit(`plan ${status}`);
+      return world.revision();
+    };
+    // Appends to PLAN.md and commits (a substantive correction or acceptance bookkeeping).
+    world.edit = async (text) => { await fs.appendFile(world.plan, text); await world.commit('edit plan'); return world.revision(); };
+    // A commit that leaves PLAN.md alone.
+    world.unrelated = async () => { await fs.writeFile(path.join(worktree, 'other.txt'), `${Date.now()}${Math.random()}`); await world.commit('other work'); };
+    world.revision = () => git('log', '-1', '--format=%H', 'HEAD', '--', 'docs/plans/draft/PLAN.md').trim();
     await world.status('planning');
     const saved = await hub.thread(world.id);
     Object.assign(saved, { worktree, slug: 'draft' });
@@ -135,6 +152,24 @@ async function withPlanning(body) {
       record.multi_repo = { id: 'pair', name: 'pair', primary: 'one', repos: ['one', 'two'].map((alias) => ({ alias, path: `/tmp/${alias}`, worktree, default_branch: 'main' })) };
       record.primary_worktree = worktree;
       await hub.state.save(record);
+    };
+    // A remote machine that reads the committed plan from the same checkout; `fail` simulates an
+    // unreachable machine for the next reads.
+    world.remoteReads = () => {
+      const machine = context.machine;
+      const answer = async (input, since, card) => planState(async (...args) => git(...args), 'HEAD', 'draft', { since, card });
+      const gate = { fail: false };
+      machine.handoffReplies.status = async (input) => {
+        if (gate.fail) return { status: 503, body: { error: 'machine unreachable' } };
+        const state = await answer(input, input.plan_since, input.plan_card);
+        return { plan_status: state.status, plan_head: state.head, plan_revision: state.revision, ...(state.accepted === undefined ? {} : { plan_accepted: state.accepted }) };
+      };
+      machine.planReplies.list = async (input) => {
+        if (gate.fail) return { status: 503, body: { error: 'machine unreachable' } };
+        const state = await answer(input, input.since, input.card);
+        return { files: ['PLAN.md'], status: state.status, plan_head: state.head, plan_revision: state.revision, ...(state.accepted === undefined ? {} : { plan_accepted: state.accepted }) };
+      };
+      return gate;
     };
     world.read = () => hub.thread(world.id);
     // The status the hub last saw, which must never stand in for reading the plan.

@@ -34,6 +34,37 @@ test('plan files use committed refs and enforce input and size limits', async ()
     assert.equal((await e.post('/v1/plan-files', { ...req, action: 'read', slug: 'missing', file: 'PLAN.md' })).status, 404);
   } finally { await e.close(); }
 });
+test('plan files report the committed plan revision and whether it is still the approved one', async () => {
+  const e = await setup(); try {
+    const repo = path.join(e.root, 'repo'); await fs.mkdir(repo); git(repo, 'init', '-b', 'main'); git(repo, 'config', 'user.name', 'Test'); git(repo, 'config', 'user.email', 'test@example.com');
+    await write(path.join(repo, 'README'), 'base'); git(repo, 'add', '.'); git(repo, 'commit', '-m', 'base'); git(repo, 'checkout', '-b', 'wc/abcdef123456');
+    const file = path.join(repo, 'docs/plans/example/PLAN.md');
+    const commit = async (message, content) => { if (content !== undefined) await write(file, content); else await write(path.join(repo, 'other.txt'), message); git(repo, 'add', '.'); git(repo, 'commit', '-m', message); return git(repo, 'rev-parse', 'HEAD').toString().trim(); };
+    const approved = await commit('approve', '---\nstatus: approved\n---\n');
+    const req = { thread_id: 'abcdef123456', project: repo, default_branch: 'main', action: 'list', slug: 'example', revision: true };
+    const card = '0a1b2c3d-1111-2222-3333-444455556666';
+    const ask = async (extra = {}) => (await e.post('/v1/plan-files', { ...req, ...extra })).body;
+    // Without `revision`, the list answer is unchanged.
+    assert.deepEqual(Object.keys((await e.post('/v1/plan-files', { ...req, revision: undefined })).body).sort(), ['files', 'status']);
+    let answer = await ask({ since: approved, card });
+    assert.deepEqual([answer.status, answer.plan_revision, answer.plan_accepted], ['approved', approved, true]);
+    // A commit that leaves PLAN.md alone is not a new revision.
+    const head = await commit('unrelated');
+    answer = await ask({ since: approved, card });
+    assert.deepEqual([answer.plan_head, answer.plan_revision, answer.plan_accepted], [head, approved, true]);
+    // Acceptance bookkeeping for this card keeps the approval; another card's, or any other change, does not.
+    const bookkeeping = await commit('accepted', `---\nstatus: approved\n---\n\n## Log\n\n- Build accepted: approval ${card}\n`);
+    answer = await ask({ since: approved, card });
+    assert.deepEqual([answer.plan_revision, answer.plan_accepted], [bookkeeping, true]);
+    assert.equal((await ask({ since: approved, card: '9f9f9f9f-0000-0000-0000-000000000000' })).plan_accepted, false);
+    await commit('corrected', `---\nstatus: approved\n---\n\n## Log\n\n- Build accepted: approval ${card}\n- A substantive requirement.\n`);
+    assert.equal((await ask({ since: approved, card })).plan_accepted, false);
+    // The same text under a different revision is not the approved revision.
+    await commit('back', '---\nstatus: approved\n---\n');
+    assert.equal((await ask({ since: approved, card })).plan_accepted, false);
+    for (const bad of [{ since: 'abc' }, { card: 'x' }, { revision: 'yes' }]) assert.equal((await e.post('/v1/plan-files', { ...req, ...bad })).status, 400, JSON.stringify(bad));
+  } finally { await e.close(); }
+});
 test('archive keeps selected regular uploads, retries and reserves numbers', async () => {
   const e = await setup(); try {
     const id = 'thread'; const dir = path.join(e.state, 'uploads', id); await write(path.join(dir, '4-keep.txt'), 'kept'); await write(path.join(dir, '5-drop.txt'), 'drop'); await write(path.join(dir, 'bad'), 'bad'); await fs.symlink(path.join(dir, '4-keep.txt'), path.join(dir, '6-link.txt'));
