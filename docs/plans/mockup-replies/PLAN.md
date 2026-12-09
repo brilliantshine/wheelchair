@@ -122,6 +122,17 @@ Focused commands (extend these existing fixtures):
 
 ## Review Rounds
 
+### Round 1 — 2026-12-09
+
+**Lanes:** Intent and mechanics pending.
+
+**Input:** `8b804f1f8a6261e286077c5e59ede7b978899294`. **State:** reserved.
+
+**Changed since Round 0:** Initial whole-Spec review.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
