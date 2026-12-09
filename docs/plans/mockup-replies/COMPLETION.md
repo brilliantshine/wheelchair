@@ -1,0 +1,79 @@
+---
+slug: mockup-replies
+date: 2026-12-09
+implemented-by: standard workers, claude-sonnet-5-5
+verified-by: []
+---
+
+# Completion Report — Mockup replies and approval groups
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at (file:line) | Validated by |
+|-----------|--------|----------------------------|--------------|
+| Explicit designer publication, canonical feedback link, caption and per-screen notes | this run | viewer/app/gallery.js:67, viewer/app/gallery.js:148, viewer/app/chat-mockups.js:47 | T1 and T2 receipts, changed previews and repeated-text identity fixtures |
+| Ordered changed previews, removal/reorder, unchanged and restored members | this run | viewer/app/gallery.js:67, viewer/app/chat-mockups.js:47 | Gallery acceptance/delta/replay and projected member tests |
+| Current set, source labels, history and modal return | this run | viewer/app/gallery.js:8, viewer/pages/thread.js:3421, viewer/pages/thread.js:3461 | Mockups browser fixtures and Check Once Built row 1 |
+| Frozen planning proposal, round-trip exact receipts and stale press behavior | this run | viewer/app/gallery-approval.js:30, viewer/app/card.js:518, viewer/app/chat.js:445 | Mixed-version, lost receipt/restart, old question and exact CLI receipt fixtures |
+| Agreement, Swap, explicit chat acceptance, legacy recovery and reopen | this run | viewer/app/gallery-approval.js:73, viewer/app/gallery.js:148, protocol/app/lead.md:1518 | Approval evidence/reopened baseline fixtures and canonical protocol review |
+| Named selection and preview geometry, accessibility, focus and spot drafts | this run | viewer/pages/thread.js:3188, viewer/pages/thread.js:3395 | Eight visual states, keyboard, repeated selection and scaled point/rectangle tests |
+| Stable original IDs, merged row targeting, pagination/backfill, standalone comparison links and fallback | this run | viewer/app/compact.js:109, viewer/app/chat-mockups.js:32, viewer/pages/thread.js:225 | Mixed paged fixtures, revision/stale-response cases and standalone Built and Mockup link checks |
+| v5 transport, legacy recovery, exact history targets, allowlist, collisions and read-only history | this run | viewer/app/handoff.js:13, viewer/app/handoff.js:110, viewer/app/handoff-groups.js:101, viewer/app/handoff-groups.js:134, viewer/app/handoff-groups.js:177, viewer/app/handoff-ops.js:203 | Handoff/Create/Advance/Undo/re-export, bounds, collision and private-proof cases |
+| Protocol, machine and hub API, routers and guide | this run | viewer/app/card.js:518, viewer/AGENTS.md:56, docs/guide/asides-diagrams-mockups.md:43 | Focused protocol and machine fixtures, guide link/source audit and test picker |
+
+Each of the eight parent mockups has a browser capture in the thread. The image cards pair the captured reply, current overlay, approval and twelve-screen list at 390 × 844 and 1440 × 900 with their approved HTML. The existing standalone Built and Mockup card is covered by the mixed timeline and full-size link checks. Decision 19 assigns grouped build and verification comparisons to the dependent feature.
+
+## Deviations from plan
+
+The app keeps its existing header, side panels and question composer around the groups. Phone previews retain spot commenting and Files access from the Spec. The long list uses 44 px touch rows and preserves the approved internal scroll and selection layout. The fixture captures carry fixture mockup content, with production controls and spacing. See the browser report for the visual comparison against each approved view.
+
+## Routers
+
+The viewer router documents gallery publication and approval state, page and timeline projection, and versioned handoff ownership.
+
+## Validation evidence
+
+| Accepted work | Commit | Observed evidence |
+|---|---|---|
+| T1 publication and approval | `dae62c947167da5cfc43b05c2011cab3a141b880` | Exact gallery, recovery, mockup cards/access and protocol command exited 0 with 155 tests passed. The preceding receipt implementation ran the five machine fixtures, exit 0 with 200 tests passed. |
+| T4 handoff | `b3a3e9ac25a449bd52c061f419925972733845a6` | Six handoff, access and legacy recovery fixtures exited 0 with 168 tests passed. |
+| T1 and T4 integration | `61a23c89b` | Seven gallery, card, access, handoff and protocol fixtures exited 0 with 238 tests passed. |
+| T2 timeline projection | `1b7b0ad36f1598bceb203a3d2d85b02a8ccfa82d` | Six chat, gallery, card, history and handoff fixtures exited 0 with 228 tests passed. |
+| T3 interface with T1, T2 and T4 | `04285168cb655cb4e6d0ae62c95f4d9a16c6c01a` | `npm --prefix viewer run test:browser -- test/app-mockups.spec.js test/app-chat-stability.spec.js test/app-spot-comment.spec.js` exited 0 with 251 passed and 1 skipped. The skip is the existing Firefox inline phone touch case. |
+| T5 guide and routers | `8f965195455d41dc55e8caa1acc70a0596a5fb0d` and guide copy edit `1e00ab63e` | Diff check and picker exited 0. Of the changed guide files, 1,119 Source references resolved to valid lines and the new guide index target matched its heading. |
+
+### Check Once Built
+
+| Row | Owner | Result |
+|---|---|---|
+| 1 | T3, repeated at acceptance | PASS in Chromium and Firefox, each at 390 × 844 and 1440 × 900. Starting at an older row in a long thread, opening Mockups and choosing history held the reading position while a new assistant message arrived. After closing, the original row's top was within 1 CSS pixel of its starting position and the header opener had keyboard focus. |
+
+Browser acceptance evidence at `04285168cb655cb4e6d0ae62c95f4d9a16c6c01a`:
+
+```text
+✓ Chromium | Check once built on the real chat, phone
+✓ Chromium | Check once built on the real chat, desktop
+✓ Firefox | Check once built on the real chat, phone
+✓ Firefox | Check once built on the real chat, desktop
+✓ Chromium and Firefox | standalone Built and Mockup card in a mixed paged timeline keeps its own target and both full-size links
+✓ Chromium and Firefox | a legacy card reused by a later reply keeps its legacy home
+✓ Chromium and Firefox | a reply to a carried historical message links to its history row
+
+1 skipped
+251 passed (3.6m)
+exit 0
+```
+
+Prior browser rerun `b57b88e64` printed 247 passed and one skip before its supervisor returned 143. The later exact-revision rerun above completed with exit 0.
+
+### Full run and later checks
+
+Pending independent verification of the integrated commit.
+
+## Known gaps / residual risks
+
+No open acceptance gaps. The fallback that opens a saved historical version when a legacy row is unavailable was reviewed in source. The explicit browser regressions exercise the legacy home and the carried historical message route.
+
+## Remediation rounds
+
+None.
