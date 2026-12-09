@@ -243,10 +243,12 @@ Focused commands (extend these existing fixtures):
 | T1 | tricky — Persist published design replies and exact planning agreement through existing ingress | Gallery and agreement state, CLI/relay/routes, question lifecycle, lead restart context, canonical role/card/API rules and related fixtures | Standard / Claude Sonnet 5.5 | wc-eddd9bc09298-worker | Gallery, mockup access/cards, protocol rules and five machine fixtures | in_progress |
 | T2 | tricky — Project stable design rows and resolve paged targets | Chat/compact projection and cache plus app-chat fixtures | Standard / Claude Sonnet 5.5 | wc-eddd9bc09298-worker-3 | Node app-chat, gallery and mockup-cards fixtures | in_progress |
 | T3 | tricky — Render replies, selected approvals and the current design overlay | Browser thread and picture/spot helpers and Playwright fixtures | Standard / Claude Sonnet 5.5 | wc-eddd9bc09298-worker-2 | Mockups, chat stability and spot-comment Playwright specs in configured browsers. Check Once Built row 1 | in_progress |
-| T4 | tricky — Carry design groups through versioned handoff, Advance and Undo | Handoff modules and separate gallery handoff adapter as needed plus handoff fixtures | Standard | — | Node handoff, handoff-ops, gallery-recovery and mockup-access fixtures | pending |
+| T4 | tricky — Carry design groups through versioned handoff, Advance and Undo | Handoff modules and separate gallery handoff adapter as needed plus handoff fixtures | Standard / Claude Sonnet 5.5 | wc-eddd9bc09298-worker-4 | Node handoff, handoff-ops, gallery-recovery and mockup-access fixtures | in_progress |
 | T5 | Update ownership routers and user guide | Viewer router and docs/guide | Standard | — | Guide source audit, git diff --check and test picker | pending |
 
 ## Log
+
+- 2026-12-09 — Began the build against approval 0e5703f9-37c6-48f7-813a-20631a026f44 at `f2a1cafd4`. T3 owns Check Once Built row 1. Independent verification will repeat the check on the integrated build.
 
 - Pending review decision, Round 3: soft check-in titled “The mockup plan needs another pass”. Keep going reviews the revised Spec at `3716c9c05`. Talk about it opens a discussion before proceeding.
 
