@@ -127,3 +127,22 @@ Independent verification at `8c0232e049a8da0c5fdde680583aafaa3cbfc5ce` reported 
 - `71c7b6022b7b4d1aeee83a5acda5c68221ff192b` passed the three focused Playwright specs with exit 0, 259 passes and one existing Firefox touch skip. The original four same-card reproductions now show Version 1 in history, carry version v1 in the visible full-size link, and return to Version 1 at both sizes in Chromium and Firefox without remounting the preview.
 - The original eight-screen measurement detects complete aspect-fitted frames. The desktop reply iframe now ends at y=628 at the inner stage limit instead of y=764. The phone approval fits at y=399 instead of extending to y=490. Full screen bottom navigation is visible. The phone overlay still starts its stage at y=219 and the previously accepted desktop action positions were preserved.
 - Integrated cleanup at `b3d177fb9` removed superseded crop settings and discarded link references. A targeted rerun passed 12 cases in both configured browsers and the independent return script passed all four combinations. Check Once Built row 1 passed in each combination. Posted eight updated matches and remapped 56 shifted guide citations.
+
+### Attempt 4
+
+Independent verification at `15a68887d894612049182d48fd496f29ae16c13d` reported PASS. All three required commands ran as written. Viewer Node exited 0 with 334 passed. Machine exited 0 with 200 passed. Playwright exited 0 with 259 passed and one existing Firefox inline phone-touch skip. The picker-selected machine name guard exited 0 with two passed. The comparison commit was `4e7226ebdd2578e1fb5812706a81974d953319db` and the picker base was `8c0232e049a8da0c5fdde680583aafaa3cbfc5ce`.
+
+The same-card historical return passed in Chromium and Firefox at phone and desktop sizes. Selecting Version 1 retained the iframe and refreshed the visible link. Back to thread reopened Version 1 with the same selected member. The complete, aspect-fitted preview and its bottom navigation were visible in all eight approved states. The visual comparison accounted for the existing desktop panes and composer. The accepted reply and approval stages are 732 and 360 CSS px wide in the actual desktop chat column, and the twelve-screen preview is 402 × 334 CSS px with both actions visible.
+
+Check Once Built row 1 independently passed again on the integrated commit:
+
+| Browser | Viewport | Original row top before and after | Opener focus |
+|---------|----------|------------------------------------|--------------|
+| Chromium | 390 × 844 | 390.09 CSS px | restored |
+| Chromium | 1440 × 900 | 392.58 CSS px | restored |
+| Firefox | 390 × 844 | 390.30 CSS px | restored |
+| Firefox | 1440 × 900 | 391.80 CSS px | restored |
+
+The verifier waited for two transcript messages and five rows while history was open. The standalone Built and Mockup card focused its own row in the mixed paged timeline and both full-size links opened in all four cases. The protocol walkthrough matched the frozen question, recorded Decision and Spec. Exact, idempotent agreement and reopening survived restart and handoff. The verified image comparisons and anchor captures were posted in the thread.
+
+The Full run at this commit was interrupted with exit 143 before writing its suite summary. Viewer Node, machine, test-support and sensitivity had recorded exit 0. The browser log contained two legacy handoff failures. Isolated reruns reproduced both errors and the same cases passed at the comparison commit. REMEDIATION-4.md records the compatibility fix and required rechecks.

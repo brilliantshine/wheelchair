@@ -1,0 +1,7 @@
+# Full-run handoff remediation
+
+The fourth independent verifier passed `15a68887d894612049182d48fd496f29ae16c13d`. The starter's Full runner was interrupted with exit 143 before writing its final summary. The viewer browser log exposed a regression outside the three required focused specs. Viewer Node, machine, test-support and sensitivity each recorded exit 0. This run does not provide Full coverage.
+
+Both existing `returning older export selects … agreement in gallery and shortcut` cases in `viewer/test/app-handoff.spec.js` failed at line 375. The full chat response no longer contained the public legacy `thread.gallery.versions` list, so both cases threw a TypeError calling `find`. The same selectors passed at comparison commit `4e7226ebdd2578e1fb5812706a81974d953319db`. A scratch probe restoring the five public version fields passed both cases on the feature commit.
+
+T11 owns the public chat projection and its regression coverage. Restore the legacy nested version list on both compact and full responses with an allowlist that excludes private publication and approval metadata. Preserve version identities, order, agreement and recovery labels, and the gallery shortcut. Recheck the existing full handoff browser spec and the focused gallery/chat/handoff Node fixtures. Independent verification will use the fourth verified commit as its picker base, rerun the handoff browser spec, and retain the original three Spec commands, approved mockups and row 1 check. Run Full again on the corrected integrated commit after independent PASS.
