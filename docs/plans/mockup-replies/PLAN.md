@@ -10,9 +10,7 @@ created: 2026-12-09
 
 ## Open Questions
 
-### Agree the mockups
-
-Review gallery version `gv-bbfe8ee5-871e-4fb0-a2f8-f7721d9f979f`. The set shows one-screen replies (`mockup-reply-*-v3`), the current design overlay (`mockup-view-*-v3`), mockup approval (`mockup-approval-*-v3`), grouped build comparisons (`mockup-compare-*-v3`), and 12-screen navigation (`mockup-labels-list-*`) on phone and desktop.
+None.
 
 ## Watch List
 
@@ -30,6 +28,7 @@ Review gallery version `gv-bbfe8ee5-871e-4fb0-a2f8-f7721d9f979f`. The set shows 
 | 3 | Use a thumbnail strip with one large preview | After seeing 12-screen examples, the user chose a strip with direct selection and horizontal overflow. | user |
 | 4 | Use one Mockups button in the header | The revised replies retain the header entry point and show just the updated screen and its actions. | defaulted |
 | 5 | Use a screen-name list with one large preview, superseding Decision 3 | Collin chose the list after comparing how long and similar names read on phone and desktop. | user |
+| 6 | Approve gallery version `gv-bbfe8ee5-871e-4fb0-a2f8-f7721d9f979f` and all ten files listed under Mockups | The user approved the phone and desktop design set. | user |
 
 ## Spec
 
@@ -39,6 +38,21 @@ Review gallery version `gv-bbfe8ee5-871e-4fb0-a2f8-f7721d9f979f`. The set shows 
 - Final mockup approval shows one group of selected designs and can reuse the exact images from earlier replies.
 - Built versus mockup comparisons appear in compact groups during build and verification.
 - Older shared mockups and their comments remain reachable.
+
+### Mockups
+
+| Screen or state | File | Size |
+|-----------------|------|------|
+| Phone-only reply on phone | `artifacts/mockup-reply-phone-v3.html` | 390 × 844 |
+| Phone-only reply on desktop | `artifacts/mockup-reply-desktop-v3.html` | 1440 × 900 |
+| Current design overlay on phone | `artifacts/mockup-view-phone-v3.html` | 390 × 844 |
+| Current design overlay on desktop | `artifacts/mockup-view-desktop-v3.html` | 1440 × 900 |
+| Selected mockups for approval on phone | `artifacts/mockup-approval-phone-v3.html` | 390 × 844 |
+| Selected mockups for approval on desktop | `artifacts/mockup-approval-desktop-v3.html` | 1440 × 900 |
+| Grouped build comparison on phone | `artifacts/mockup-compare-phone-v3.html` | 390 × 844 |
+| Grouped build comparison on desktop | `artifacts/mockup-compare-desktop-v3.html` | 1440 × 900 |
+| Twelve-screen reply on phone | `artifacts/mockup-labels-list-phone.html` | 390 × 844 |
+| Twelve-screen reply on desktop | `artifacts/mockup-labels-list-desktop.html` | 1440 × 900 |
 
 ## Accepted Risks
 
