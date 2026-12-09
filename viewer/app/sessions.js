@@ -586,6 +586,20 @@ async function startSession(hub, thread, input) {
     return waiting;
   }
   const { selection, cli, resolved, settings, layers, sessionEffort } = placement;
+  // Capacity is here and nothing has gone to the machine yet: a delegated build that waited must still
+  // hold the press it waited under. Checked only now, so a capacity-limited sweep reads no plan status.
+  if (input._waiting && role === 'sub-lead' && !planning.is(input._waiting)) {
+    try { await planning.assertBuild(hub, thread, { waiting: input._waiting }); }
+    catch (error) {
+      if (error.status === 409) {
+        const target = input._waiting;
+        Object.assign(target, { live: false, status: 'stopped', ended_at: new Date().toISOString() });
+        delete target.pending_start; delete target.waiting_until; delete target.waiting_reason; delete target.waiting_provider;
+        await hub.save(thread);
+      }
+      throw error;
+    }
+  }
   // Spec "Machine service on the hub": no new sessions while that service runs another commit.
   // A service that can't be reached falls through to the start, which records the failure.
   const current = await hub.call(thread.machine, '/v1/status', 'GET').catch(() => null);
@@ -2782,18 +2796,6 @@ async function retryWaiting(hub) {
           await require('./threads.js').assertPackageMemberStartAllowed(hub, thread);
         }
         let started;
-        if (target.role === 'sub-lead' && !planning.is(target)) {
-          // Never sent to the machine: the press it waited under must still hold, as at admission.
-          try { await planning.assertBuild(hub, thread, { waiting: target }); }
-          catch (error) {
-            if (error.status === 409) {
-              Object.assign(target, { live: false, status: 'stopped', ended_at: new Date().toISOString() });
-              delete target.pending_start; delete target.waiting_until; delete target.waiting_reason; delete target.waiting_provider;
-              await hub.save(thread);
-            }
-            throw error;
-          }
-        }
         try { started = await startSession(hub, thread, { ...target.pending_start, _waiting: target }); }
         catch (error) { await projectLead.waitingStart(hub, thread.id, item.name, error).catch(() => {}); throw error; }
         await projectLead.waitingStart(hub, thread.id, item.name, null);

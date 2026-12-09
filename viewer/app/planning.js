@@ -145,12 +145,16 @@ async function assertBuild(hub, thread, { waiting } = {}) {
   const status = await planStatus(hub, thread);
   // A builder still waiting for capacity was never sent to the machine: it neither counts as a
   // build under way nor survives a new press, which supersedes the input it was reserved with.
-  if (waiting && (waiting.build_press?.card !== approval.id || waiting.build_press?.at !== (approval._build_approved_at || approval.answered_at))) {
+  // A record from before presses were stored is current only if it was reserved after the press.
+  const same = waiting?.build_press
+    ? waiting.build_press.card === approval.id && waiting.build_press.at === (approval._build_approved_at || approval.answered_at)
+    : Date.parse(waiting?.created_at) >= pressed;
+  if (waiting && !same) {
     throw appError(409, 'the Start building press this build waited under has been superseded, so the waiting build does not start');
   }
   const press = { card: approval.id, at: approval._build_approved_at || approval.answered_at };
   const began = () => thread.sessions.some((session) => session !== waiting && session.role === 'sub-lead' && !is(session)
-    && session.status !== 'failed' && Date.parse(session.created_at) >= pressed);
+    && session.status !== 'failed' && session.status !== 'waiting' && Date.parse(session.created_at) >= pressed);
   if (status === 'approved' || (['implementing', 'verifying'].includes(status) && began())) return press;
   throw appError(409, `the plan is no longer approved (${status || 'its status could not be read'}), so the earlier Start building press does not start a build`);
 }
