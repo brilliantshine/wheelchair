@@ -420,3 +420,28 @@ scripted pane measurements using isolated services and legacy input admission.
 The follow-up worker commit added a positive capacity-retry case for a
 replacement under an already started build. After merging that case, all
 four focused waiting-builder and replacement cases passed.
+
+### Attempt 5
+
+Both independent verifiers ran the combined Spec command (302 passed each),
+machine name guard (2 passed each), planning sub-lead (6 passed each),
+remote multi-repo fixture (2 passed each), S4 (1 passed each), and the chat,
+S4 and succession command (136 passed each). The picker commands passed
+1,054 viewer and 43 machine tests each. Both verified the original
+REMEDIATION-3 fixes and the waiting-builder cases for a plan still under
+review, a newer press, and recovery of a build that had already started.
+
+The real-machine C2 probe confirmed the same attempt after hub restart,
+pending supersession, and only the replacement pane. S4's scripted turns
+preserved the correction before the stale draft became usable, current draft
+adoption, and the next user question and reply before and after lead restart.
+The live provider's responsiveness and ability to interpret the draft still
+need confirmation.
+
+The verifiers found three launch and review cases that still need a decision.
+A stale press can start a waiting builder after the revised plan has been
+saved as approved and before its new card is posted. An old answered approval
+can hold delegation after a return to review. A failed status read can stop an
+otherwise approved waiting builder permanently. See
+[REMEDIATION-5.md](REMEDIATION-5.md). The required full run is awaiting a
+passing independent verification.
