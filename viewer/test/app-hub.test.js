@@ -5126,7 +5126,7 @@ test('a delegated build on a remote machine reads the plan status from that mach
   });
 });
 
-test('a builder waiting for capacity is not launched after its press is reset or superseded', async () => {
+test('a builder waiting for capacity is stopped if a correction sends its plan back to review', async () => {
   await withPlanning(async (f) => {
     const reset = new Date(Date.now() + 3_600_000).toISOString();
     const reading = (used, offset) => ({ account: 'default-claude', at: new Date(Date.now() + offset).toISOString(), five_hour: null, week: { used, resets_at: reset } });
@@ -5144,6 +5144,9 @@ test('a builder waiting for capacity is not launched after its press is reset or
     await f.until(async () => !(await f.record(name)).live, 'stale reservation finished');
     assert.equal(f.context.machine.sessions.has(name), false, 'no machine start without a fresh approval');
     assert.equal((await f.record(name)).pending_start, undefined);
+    // The stopped reservation provides no build to recover under that press.
+    await f.status('implementing');
+    await refused(f, 'unstarted-recovery', /implementing/);
     // A fresh press then starts a fresh request, not the old one.
     await new Promise((resolve) => setTimeout(resolve, 20));
     await f.status('approved');
