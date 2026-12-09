@@ -495,3 +495,35 @@ test('CLI prints exact initial and replay question receipts', async () => {
     assert.deepEqual(JSON.parse(again.out), {id: 'q1', kind: 'question', group_id: 'ga-1', version_id: 'gv-current', members: ['c1', 'c2'], replay: true});
   } finally { await new Promise(r => server.close(r)); }
 });
+test('Advance keeps local publication metadata, so replay and caption conflict still work', async () => {
+  const t = fixture(); result(t,'r1',[entry('one'),entry('two')]);
+  const first = await gallery.accept(hub,t,{...request('r1'),caption:'Original caption'});
+  result(t,'r2',[{card:first.members[0]},entry('three')]); const second = await gallery.accept(hub,t,request('r2'));
+  const v = t.gallery.versions.find(x => x.id === first.version_id), local = structuredClone(v);
+  assert.equal(v.publication_meta.caption,'Original caption'); assert.ok(v.result_id);
+  // The incoming file carries only the allowlisted public fields of the same two versions, and no private ones.
+  const payload = {members:t.cards.filter(gallery.isMockupCard).map(({id,kind,plan,artifact,title,width,height,at}) => ({id,kind,plan,artifact,title,width,height,format:'mockup',at})),
+    versions:t.gallery.versions.map(({id,label,origin,created_at,members,prev_version_id,baseline,delta,reply_id}) => ({id,label,origin,created_at,members,prev_version_id,baseline,delta,reply_id})), current:null};
+  const before = t.gallery.current; gallery.mergeIncoming(t,payload);
+  assert.deepEqual(t.gallery.versions.find(x => x.id === first.version_id),local); assert.equal(t.gallery.current,before);
+  assert.deepEqual(await gallery.accept(hub,t,{...request('r1'),caption:'Original caption'}),{...first,replay:true,reply_id:first.reply_id,reply_key:first.reply_key});
+  assert.equal(t.gallery.current,second.version_id,'a replay does not move the current pointer');
+  await assert.rejects(gallery.accept(hub,t,{...request('r1'),caption:'Different caption'}),{status:409});
+  // A version new to this thread carries nothing private.
+  const fresh = {id:'gv-new',label:null,origin:'publication',created_at:'2020-01-01T00:00:00.000Z',members:[first.members[0]]};
+  gallery.mergeIncoming(t,{members:payload.members,versions:[...payload.versions,fresh],current:null});
+  assert.deepEqual(Object.keys(t.gallery.versions.find(x => x.id === 'gv-new')).sort(),['created_at','id','label','members','origin']);
+});
+test('Advance orders the version union by time, so a reused screen keeps its introducing version', () => {
+  const card = id => ({id,kind:'artifact',plan:'demo',artifact:id,title:id,format:'mockup',width:800,height:600,at:'2020-01-01T00:00:00.000Z'});
+  const ver = (id, n, members, extra = {}) => ({id,label:null,origin:'publication',created_at:`2020-01-01T00:00:0${n}.000Z`,members,...extra});
+  const t = {cards:[], gallery:null};
+  const shared = ver('gv-shared',1,['old-screen']), later = ver('gv-local',2,['old-screen','local-screen'],{result_id:'private-result',publication_meta:{caption:'Mine',reply_to:null,notes:{}}}), newer = ver('gv-incoming',3,['old-screen','new-screen']);
+  const members = ['old-screen','local-screen','new-screen'].map(card);
+  gallery.install(t,{members,versions:[shared,later],current:'gv-local'});
+  gallery.mergeIncoming(t,{members,versions:[shared,newer],current:'gv-incoming'});
+  assert.deepEqual(t.gallery.versions.map(v => v.id),['gv-shared','gv-local','gv-incoming']);
+  assert.equal(gallery.view(t).sources['old-screen'],'gv-shared');
+  assert.equal(t.gallery.versions[1].result_id,'private-result'); assert.equal(t.gallery.versions[1].publication_meta.caption,'Mine');
+  assert.deepEqual(t.gallery.versions[1].members,['old-screen','local-screen']);
+});

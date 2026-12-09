@@ -720,3 +720,16 @@ test('only the exact reply target keeps its message id; a proof-only message kee
   again.gallery.replies.forEach(r => { r.reply_to = null; });
   const none = build(again); assert.equal(none.history.some(e => 'id' in e), false); assert.equal(valid(none), true);
 });
+test('an agreement must name exactly the proposed screens, in order, and settle the same version', () => {
+  const file = build(groupThread().thread);
+  assert.equal(valid(file), true);
+  const bad = [
+    ['wrong order of identical ids', f => { f.gallery.versions.find(v => v.id === 'G').members = ['a', 'c']; f.gallery.versions.find(v => v.id === 'G').delta = undefined; delete f.gallery.versions.find(v => v.id === 'G').delta; }],
+    ['proposal reordered', f => { f.gallery.groups.approvals[0].members.reverse(); }],
+    ['other version of other screens', f => { f.gallery.groups.agreements[0].version_id = 'B'; f.gallery.groups.approvals[0].settled_version_id = 'B'; }],
+    ['settled version differs', f => { f.gallery.groups.approvals[0].settled_version_id = 'B'; }],
+    ['settled version missing', f => { f.gallery.groups.approvals[0].settled_version_id = null; }],
+    ['settled without an agreement', f => { f.gallery.groups.agreements = []; }],
+  ];
+  for (const [name, edit] of bad) { const changed = structuredClone(file); edit(changed); assert.equal(valid(changed), false, name); }
+});
