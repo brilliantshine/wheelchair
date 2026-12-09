@@ -47,7 +47,7 @@ Use the same decision in the lead and sub-lead flows for small fixes, planned bu
 
 Define coverage once in the shared role guidance. Apply the query from the actual full-run commit to the commit about to be pushed, and require acceptable focused results for the covered delta. Replace blanket statements that plan-file commits stay covered. For a planned build, the same rule applies after completion evidence and the lead's `status: done` commit. If those final edits add focused checks, verify them on the final tip. If they make the tip ineligible, verify the affected edits and use the normal full-run path on that tip. Hold the push on failure under the existing verification and repair budget. For a planned multi-repo build, apply the final-tip gate in every changed repository before its first push in any repository. If a tip changes again before its push, apply the same rule to the new tip. An existing decision to ship a surviving gap still governs the authorized build and its ordinary completion bookkeeping. Preserve its existing push and reporting behavior. Any additional code or fixture change still follows the applicable verification rules.
 
-On restart before initial publication, a lead with a saved build result and committed `status: done` checks local tips, remote branches and associated PRs. If no member of a planned multi-repo build has begun publication, resume the final-tip gate across all changed members. If publication has already produced a partial multi-repo set, use the existing recovery rule in Making the pull request mergeable. For a single-repo build without a PR, resume the gate if the tip is still unpublished. If the authorized tip is already on the remote branch, continue with PR creation. Use the ordinary readiness path for a complete PR set. Recover the existing ship-as-is decision with the saved build result. Use the saved build result and decision records as authorization throughout.
+Use first-publication recovery only for the active planned build before its accepted Done card. On restart, a lead with that build’s saved result and committed `status: done` checks local tips, remote branches and associated PRs. Later fixes use their own approval and verification, including when a fix first touches a previously untouched member. If no member of a planned multi-repo build has begun publication, resume the final-tip gate across all changed members. If publication has already produced a partial multi-repo set, use the existing recovery rule in Making the pull request mergeable. For a single-repo build without a PR, resume the gate if the tip is still unpublished. If the authorized tip is already on the remote branch, continue with PR creation. Use the ordinary readiness path for a complete PR set. Recover the existing ship-as-is decision with the saved build result. Use the saved build result and decision records as authorization throughout.
 
 Reuse requires a runner summary for an actual passing full run naming the exact tested commit. Check that the summary is complete for the runner at the tested commit, with one finished result per suite. Then apply the existing pass rule: the suite exits are all zero or every failure is confirmed on the comparison commit by the same test and error. A truncated summary is missing evidence. Reuse always traces back to the actual full run, including across repeated prose repairs. A verifier pass or a Done badge alone cannot stand in for a full-run summary. When evidence is absent, untrusted, or out of scope for this thread and repository, follow the normal full-run path.
 
@@ -73,6 +73,8 @@ Update the shared role guidance and the root test instructions where they descri
 | # | What to check | Round |
 |---|---------------|-------|
 | 1 | Restart after the first PR exists and before Done. When every changed member has a PR at its published tip, the lead resumes readiness without pushing or creating another PR. | review-round-3 |
+| 2 | Restart during partial publication with one member’s PR closed. Surface the closed PR and leave the unpublished member pending under the existing partial-set recovery rule. | review-round-4 |
+| 3 | Restart after Done during an approved fix that adds a previously untouched member, before the fix passes verification. Resume the fix’s verification and leave the new member unpublished until its own gate permits a push. | review-round-4 |
 
 ## Review Rounds
 
@@ -125,7 +127,7 @@ Update the shared role guidance and the root test instructions where they descri
 ### Round 4 — 2026-12-08
 
 **Lanes:** Claude Opus 5.5 (intent), GPT-6.2 Sol (mechanics). Cross-family: yes.
-**Input:** `7ce68acb0080363d8a94792e4f3c5b1d77c82a89`. **State:** reserved.
+**Input:** `7ce68acb0080363d8a94792e4f3c5b1d77c82a89`. **Outcome:** unclean.
 
 **Changed since Round 3:** Clarify per-repository publication recovery and verification when only part of the PR set exists.
 
@@ -133,6 +135,8 @@ Update the shared role guidance and the root test instructions where they descri
 |------|----------|---------|--------------|------------|
 | Intent | minor | Per-member gating could introduce partial publication while another member is still checking. | Upheld. Existing multi-repo readiness expects the complete set. | Gate every planned-build member before publication begins. |
 | Intent | minor | Automatic recovery of a partial PR set widens the change and leaves small-fix recovery ambiguous. | Upheld. Existing partial-set recovery applies to both workflows. | Limit the new multi-repo restart path to before first publication. |
+| Mechanics | major | A later fix can be mistaken for first publication. | Upheld. Later fixes can touch a new member and require their own verifier. | Limit recovery to the active build before accepted Done. |
+| Mechanics | minor | Exercise restart when a member in a partial set has closed. | Check once built. Existing partial-set recovery must still apply. | Added scenario 2. |
 
 ## Prior Work
 
