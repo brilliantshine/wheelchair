@@ -136,7 +136,7 @@ flowchart TD
 | T8 | tricky — Check canonical plan status before build admission | viewer planning and session admission; matching hub fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-8 | Earlier correction followed by stale press | done |
 | T9 | tricky — Keep extracted report text out of public tool steps | connector or chat projection paths, chat and S4 fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-9 | C3 with extracted report and visible tool steps | done |
 | T10 | tricky — Read committed primary plan status on remote multi-repo machines | viewer/app/planning.js, machine service/API as needed, isolated remote multi-repo fixture | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-11 | Real remote multi-repo machine route, S1 | in_progress |
-| T11 | tricky — Hide standalone draft lines and excerpts in public tools | follow-through publication, chat and S4 fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-10 | C3 full and compact tool output after lead replacement | in_progress |
+| T11 | tricky — Hide standalone draft lines and excerpts in public tools | follow-through publication, chat and S4 fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-10 | C3 full and compact tool output after lead replacement | done |
 
 ## Log
 
@@ -216,3 +216,6 @@ flowchart TD
 - 2026-12-08 — Verification attempt 3 checked `1b200fb34`. Both lanes confirmed the remaining C3 line-extraction leak. GPT also reproduced a remote multi-repo status lookup failure. Held for the lead’s decision on the surviving C3 gap after two fix attempts. See REMEDIATION-3.md.
 
 - 2026-12-08 — Collin chose **Fix both** on card `73c220f8-c048-4566-80c5-cd6c645410bb`. Correct remote multi-repo status against the committed primary plan and hide recognizable saved draft lines and excerpts from public tool steps, including after lead replacement. Collin accepted suppression of unrelated tool output that repeats the same draft text. Different comparison output must remain visible.
+- 2026-12-08 — T11 accepted (band: self) at `d072a3364`. The targeted chat, S4 and follow-through gate passed 97/97 on the worker branch and after the integration refinement.
+- 2026-12-08 — Choice: T11, public tool steps: use exact 24-character windows after normalizing spaces, escapes and tool line prefixes. Keep a 16-report cache. Supersede the worker's separate window cap with the existing 24 KiB admission limit and include any exact 12–23-character standalone line, including multiword lines. Tiny whole reports are matched by exact section text. A different comparison and ordinary short output remain visible.
+- 2026-12-08 — Choice: T11, fixture: the unrelated tool comparison uses different source text, because Collin approved hiding distinctive reproduction from any tool.
