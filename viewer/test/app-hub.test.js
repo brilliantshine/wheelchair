@@ -4606,6 +4606,8 @@ test('planning CLI sends the purpose, input commit and result actions', () => {
   assert.equal(start.body.input_commit, INPUT);
   assert.deepEqual(cliSession('planning-result', ['r1']).body, { action: 'planning-result', id: 'r1' });
   assert.deepEqual(cliSession('planning-close', ['r1', '--as', 'adopted']).body, { action: 'planning-close', id: 'r1', as: 'adopted' });
+  assert.deepEqual(cliSession('planning-supersede', ['sub-1']).body, { action: 'planning-supersede', id: 'sub-1' });
+  assert.throws(() => cliSession('planning-supersede', []), /planning-supersede <name>/);
 });
 
 test('the card CLI bounds a planning result', () => {
@@ -4648,6 +4650,8 @@ test('a planning sub-lead cannot act as a build and holds the slot until stopped
     const name = await f.drafter();
     for (const value of [
       { kind: 'progress', done: 0, total: 1, machines: [], choice_waiting: false },
+      { kind: 'message', to: f.lead, text: 'A question.', asks: true },
+      { kind: 'lesson', action: 'add', for: 'sub-lead', text: 'Check first.', why: 'A check failed twice.' },
       { kind: 'result', task: 'build', outcome: 'done', summary: 'Built.', commit: INPUT },
     ]) assert.equal((await f.post(name, value)).status, 422, value.kind);
     for (const action of [{ action: 'start', role: 'worker', attempt_id: 'w1' }, { action: 'stop', name }]) {
@@ -4696,22 +4700,155 @@ test('C1: the lead answers a question while planning is still being provisioned'
   });
 });
 
-test('C2: a hub restart during provisioning keeps one attempt until it settles', async () => {
+test('C2: a hub restart during provisioning keeps one attempt until its exact retirement', async () => {
   await withPlanning(async (f) => {
     f.machine.hold = true;
     const name = (await f.start('plan-restart')).body.session.name;
     await f.until(() => f.machine.held.length === 1, 'held provisioning');
+    assert.equal(f.context.machine.sessions.has(name), false, 'the start is not registered');
     const first = (await f.record(name)).unanswered_start.body;
     await f.restartHub();
     await f.until(() => f.machine.held.length === 2, 'the retried start');
     const sent = f.machine.calls.filter((call) => call.method === 'POST' && call.path === '/v1/sessions' && call.body.name === name);
     assert.equal(sent.length, 2);
     assert.deepEqual([sent[1].body.name, sent[1].body.token, sent[1].body.attempt_id], [first.name, first.token, first.attempt_id]);
-    assert.equal((await f.start('plan-replacement')).status, 409, 'unsettled attempt holds the slot');
     assert.equal((await f.start('plan-restart')).body.session.name, name);
+    f.machine.retirePending = true;
+    const superseded = await f.request({ action: 'planning-supersede', id: name });
+    assert.equal(superseded.status, 200, JSON.stringify(superseded.body));
+    assert.deepEqual([superseded.body.pending, superseded.body.state], [true, 'superseded']);
+    assert.equal((await f.start('plan-replacement')).status, 409, 'a pending retirement holds the slot');
     f.machine.release();
-    await f.until(async () => (await f.record(name)).planning.launch === 'launched', 'launch');
+    // The start has ended; the machine still answers 202 for the retirement.
+    const exact = `/v1/sessions/${name}?thread_id=${f.id}&attempt_id=plan-restart`;
+    const asked = f.machine.retirements().length;
+    await f.until(() => f.machine.retirements().length >= asked + 2, 'repeated retirement');
+    assert.equal((await f.record(name)).live, true);
+    assert.equal((await f.start('plan-replacement')).status, 409);
+    f.machine.retirePending = false;
+    await f.until(async () => !(await f.record(name)).live, 'retirement');
+    assert.deepEqual([...new Set(f.machine.retirements().map((call) => call.path))], [exact]);
+    assert.equal(f.machine.calls.some((call) => call.path === '/v1/handoff' && call.body.action === 'kill'), false);
+    const next = await f.start('plan-replacement');
+    assert.equal(next.status, 200, JSON.stringify(next.body));
+    assert.notEqual(next.body.session.name, name);
+    await f.until(async () => (await f.record(next.body.session.name)).planning.launch === 'launched', 'launch');
+    assert.equal((await f.start('plan-third')).status, 409, 'one replacement');
     assert.equal([...f.context.machine.sessions.keys()].filter((key) => key.includes('sub-lead')).length, 1);
+  });
+});
+
+test('only an explicit retirement frees the slot of a sent planning attempt', async () => {
+  await withPlanning(async (f) => {
+    const name = await f.drafter('plan-exact');
+    for (const [status, body] of [[404, { error: 'unknown managed session' }], [409, { error: 'session identity mismatch' }], [200, { ok: true }], [202, { pending: true, state: 'unknown' }]]) {
+      f.machine.retireReply = { status, body };
+      const stopped = await f.request({ action: 'stop', name });
+      assert.deepEqual(stopped.body, { pending: true }, `${status} ${JSON.stringify(body)}`);
+      assert.equal((await f.record(name)).live, true);
+      assert.equal((await f.start('plan-next')).status, 409);
+    }
+    f.machine.retireReply = null;
+    await f.until(async () => !(await f.record(name)).live, 'the retried retirement');
+    assert.equal((await f.record(name)).status, 'stopped');
+    assert.equal((await f.start('plan-next')).status, 200);
+  });
+});
+
+test('a vanished drafter pane is retired before the slot frees and the lead is told', async () => {
+  await withPlanning(async (f) => {
+    const name = await f.drafter('plan-dead');
+    f.machine.retirePending = true;
+    f.context.machine.sessions.get(name).running = false;
+    await f.sweep();
+    await f.until(() => f.machine.retirements().length >= 1, 'retirement request');
+    assert.equal((await f.record(name)).live, true);
+    assert.equal((await f.start('plan-next')).status, 409);
+    f.machine.retirePending = false;
+    await f.sweep();
+    await f.until(async () => !(await f.record(name)).live, 'retirement');
+    assert.equal((await f.record(name)).status, 'ended');
+    await f.until(() => f.submits(f.lead).some((text) => text.includes(`your session ${name} ended`)), 'the lead notice');
+    assert.equal((await f.start('plan-next')).status, 200);
+  });
+});
+
+test('superseding invalidates a saved result, while a normal stop keeps it', async () => {
+  await withPlanning(async (f) => {
+    await f.say('busy');
+    await f.until(() => f.submits(f.lead).length === 1, 'busy lead');
+    const kept = await f.drafter('plan-kept');
+    const keptId = (await f.result(kept, { report: 'KEPT' })).body.id;
+    // One result per assignment: a replay is acknowledged, a different one is refused.
+    assert.equal((await f.result(kept, { report: 'KEPT' })).body.duplicate, true);
+    assert.equal((await f.result(kept, { report: 'DIFFERENT' })).status, 422);
+    assert.equal((await f.request({ action: 'stop', name: kept })).status, 200);
+    const read = await f.request({ action: 'planning-result', id: keptId });
+    assert.deepEqual([read.body.report, read.body.current], ['KEPT', true]);
+    const stale = await f.drafter('plan-stale');
+    const staleId = (await f.result(stale)).body.id;
+    assert.equal((await f.request({ action: 'planning-supersede', id: stale }, stale)).status, 403);
+    const superseded = await f.request({ action: 'planning-supersede', id: stale });
+    assert.deepEqual([superseded.body.state, superseded.body.live, superseded.body.pending], ['superseded', false, undefined], JSON.stringify(superseded.body));
+    assert.equal(f.machine.retirements().at(-1).path, `/v1/sessions/${stale}?thread_id=${f.id}&attempt_id=plan-stale`);
+    assert.equal((await f.request({ action: 'planning-result', id: staleId })).body.current, false);
+    assert.equal((await f.read()).queues[f.lead].some((entry) => entry.text.includes(staleId)), false, 'its unsent notice is withdrawn');
+    assert.equal((await f.request({ action: 'planning-supersede', id: kept })).body.state, 'superseded');
+    assert.equal((await f.request({ action: 'planning-result', id: keptId })).body.current, false);
+  });
+});
+
+test('slow placement for a saved reservation leaves chat free and a stop wins over it', async () => {
+  await withPlanning(async (f) => {
+    f.machine.holdStatus = true;
+    const name = (await f.start('plan-slow')).body.session.name;
+    await f.until(() => f.machine.statusHeld.length >= 1, 'held preflight');
+    assert.equal((await f.record(name)).planning.launch, 'reserved');
+    assert.equal((await f.say('Still there?')).status, 202);
+    await f.until(() => f.submits(f.lead).some((text) => text.includes('Still there?')), 'question delivery', 3000);
+    assert.ok(f.machine.statusHeld.length >= 1, 'preparation is still held');
+    assert.deepEqual((await f.request({ action: 'stop', name })).body, { ok: true });
+    f.machine.releaseStatus();
+    const next = await f.drafter('plan-after-slow');
+    assert.equal(f.machine.calls.some((call) => call.method === 'POST' && call.path === '/v1/sessions' && call.body.name === name), false, 'the stale preparation is dropped');
+    assert.equal((await f.record(name)).live, false);
+    assert.notEqual(next, name);
+  });
+});
+
+test('a first planning start on a remote machine discovers the plan itself', async () => {
+  await withPlanning(async (f) => {
+    f.context.machine.planReplies.discover = { slug: 'draft' };
+    f.context.machine.handoffReplies.status = { plan_status: 'planning' };
+    await f.remote();
+    assert.equal((await f.read()).slug, undefined);
+    const name = await f.drafter('plan-remote');
+    assert.equal((await f.read()).slug, 'draft');
+    const asked = f.machine.calls.find((call) => call.path === '/v1/planning-input').body;
+    assert.equal(asked.plan_slug, 'draft');
+    const discover = f.machine.calls.findIndex((call) => call.path === '/v1/plan-files' && call.body.action === 'discover');
+    assert.ok(discover >= 0 && discover < f.machine.calls.findIndex((call) => call.path === '/v1/planning-input'));
+    assert.equal((await f.record(name)).planning.plan_slug, 'draft');
+  });
+});
+
+test('a planning snapshot must pin the requested commit and every member', async () => {
+  await withPlanning(async (f) => {
+    const other = 'd'.repeat(40);
+    const refused = async (label, answer) => {
+      f.machine.snapshot = () => answer;
+      const started = await f.start(`plan-${label}`);
+      assert.equal(started.status, 409, label);
+      assert.match(JSON.stringify(started.body), /invalid planning snapshot/, label);
+    };
+    await refused('other-commit', { input_commit: other, input_members: {} });
+    await refused('unwanted-members', { input_commit: INPUT, input_members: { one: INPUT } });
+    await f.multiRepo();
+    await refused('missing-member', { input_commit: INPUT, input_members: { one: INPUT } });
+    await refused('wrong-member', { input_commit: INPUT, input_members: { one: INPUT, three: other } });
+    await refused('extra-member', { input_commit: INPUT, input_members: { one: INPUT, two: other, three: other } });
+    await refused('moved-primary', { input_commit: INPUT, input_members: { one: other, two: other } });
+    assert.equal((await f.read()).sessions.length, 1);
   });
 });
 

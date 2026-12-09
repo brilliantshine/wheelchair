@@ -87,14 +87,14 @@ function gitRequest(operation, tail) {
 }
 
 function sessionRequest(operation, tail) {
-  if (!['start', 'stop', 'list', 'leads', 'history', 'planning-result', 'planning-close'].includes(operation)) {
+  if (!['start', 'stop', 'list', 'leads', 'history', 'planning-result', 'planning-close', 'planning-supersede'].includes(operation)) {
     throw new Error('unsupported session operation');
   }
   if (operation === 'leads') return { path: '/session', body: { action: 'leads', all_projects: tail.includes('--all-projects') } };
   const parsed = flags(tail);
   if (operation === 'history') return { path: '/session', body: { action: 'history', before: parsed.before, limit: parsed.limit } };
-  if (operation === 'planning-result' || operation === 'planning-close') {
-    if (!parsed._[0] || (operation === 'planning-close' && !parsed.as)) throw new Error('usage: session planning-result <id> | planning-close <id> --as adopted|set-aside');
+  if (['planning-result', 'planning-close', 'planning-supersede'].includes(operation)) {
+    if (!parsed._[0] || (operation === 'planning-close' && !parsed.as)) throw new Error('usage: session planning-result <id> | planning-close <id> --as adopted|set-aside | planning-supersede <name>');
     return { path: '/session', body: { action: operation, id: parsed._[0], ...(operation === 'planning-close' ? { as: parsed.as } : {}) } };
   }
   if (operation !== 'start') return { path: '/session', body: { action: operation, name: parsed._[0] } };

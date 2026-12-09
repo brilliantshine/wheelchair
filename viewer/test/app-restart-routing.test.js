@@ -497,3 +497,13 @@ test('a result that lands while a replacement lead is still on inherited input w
   assert.equal(planning.adopt(hub, thread), true);
   assert.equal(adoptions(lead).length, 1);
 });
+
+test('only the current live lead reads, closes or supersedes a draft after succession', async () => {
+  const { thread, old, lead, hub } = drafting();
+  old.live = true;
+  thread.active_lead = 'lead-2';
+  assert.equal(planning.lookup(thread, lead, 'r1').report, 'DRAFT-PLATYPUS');
+  assert.throws(() => planning.lookup(thread, old, 'r1'), /only the current lead/);
+  await assert.rejects(planning.closeRequest(hub, thread, old, 'r1', 'adopted'), /only the current lead/);
+  await assert.rejects(planning.supersede(hub, thread, old, 'sub-1'), /only the current lead/);
+});

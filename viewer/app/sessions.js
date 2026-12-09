@@ -2373,10 +2373,11 @@ async function sessionRequest(hub, payload) {
   const thread = await hub.threadBySession(payload.calling_session);
   if (thread.project_lead) throw appError(403, "a project lead can't do that");
   const caller = session(thread, payload.calling_session);
-  if (['start', 'stop', 'planning-close'].includes(payload.action) && require('./succession.js').gateClosed(caller)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
+  if (['start', 'stop', 'planning-close', 'planning-supersede'].includes(payload.action) && require('./succession.js').gateClosed(caller)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
   if (['start', 'stop'].includes(payload.action) && planning.is(caller)) throw appError(403, 'a planning assignment cannot start or stop sessions');
   if (payload.action === 'planning-result') return planning.lookup(thread, caller, payload.id);
   if (payload.action === 'planning-close') return planning.closeRequest(hub, thread, caller, payload.id, payload.as);
+  if (payload.action === 'planning-supersede') return planning.supersede(hub, thread, caller, payload.id);
   if (payload.action === 'history') {
     if (caller.role !== 'lead' || (payload.thread && payload.thread !== thread.id)) throw appError(403, 'history is for the thread lead');
     return require('./history.js').threadHistory(hub, thread, { before: payload.before, limit: payload.limit });
@@ -2518,12 +2519,10 @@ async function stopManagedSession(hub, thread, target) {
   if (succession.gateClosed(target) && target.restart_attempt && require('./handoff.js').frozen(hub, thread)) {
     return { pending: true }; // The gated lifecycle owns exact retirement on Freeze.
   }
+  // A planning attempt is released only by its own exact retirement.
+  if (planning.is(target)) return planning.stop(hub, thread, target);
   const wasLive = target.live === true;
   const inheritedPermissionHold = leadInput.hasInheritedPermissionHold(thread, target);
-  if (planning.is(target)) {
-    const unsettled = await planning.stop(hub, thread, target);
-    if (unsettled) return unsettled;
-  }
   let result;
   if (target.status !== 'waiting') {
     result = await hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(target.name)}`, 'DELETE');
@@ -2722,6 +2721,10 @@ async function pollDead(hub) {
           const promotedExit = await succession.confirmPromotedExit(hub, thread, target);
           if (promotedExit === false) continue;
           if (legacyStopNeedsProof(thread, target) && !exactStopped(confirming, target.name)) continue;
+          if (planning.is(target)) {
+            if (planning.exited(hub, thread, target, confirming.find((item) => item.name === target.name)?.end_reason)) changed = true;
+            continue;
+          }
           if (thread.project_lead && target.role === 'lead') recover.push(thread.id);
           target.end_reason = confirming.find((item) => item.name === target.name)?.end_reason;
           target.ended_at = new Date().toISOString();
@@ -2755,7 +2758,8 @@ async function retryWaiting(hub) {
   const waiting = threads.flatMap((t) => t.sessions.filter((s) => s.live && s.status === 'waiting').map((s) => ({ thread: t.id, name: s.name, role: s.role, package_of: t.package_of || null, restart_attempt: s.restart_attempt || null, at: s.created_at }))).sort((a, b) => a.at.localeCompare(b.at));
   for (const item of waiting) {
     if (threads.some((t) => t.id === item.thread && t.sessions.some((s) => s.name === item.name && planning.is(s)))) {
-      await planning.launch(hub, item.thread, item.name).catch(() => {});
+      // Not awaited: slow placement must not hold up other waiting starts and queue retries.
+      planning.launch(hub, item.thread, item.name).catch(() => {});
       continue;
     }
     if (item.role === 'lead' && item.restart_attempt) {
@@ -3059,6 +3063,7 @@ module.exports = {
   applyProjectTools,
   refreshProjectTools,
   startOnMachine,
+  notifyEnded,
   sendNow,
   takeBack,
   isTakeBackableUserEntry,

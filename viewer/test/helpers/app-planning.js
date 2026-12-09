@@ -1,8 +1,9 @@
 'use strict';
 
-// A real hub server whose machine double also speaks the planning contract. A small proxy in
-// front of app-machine.js answers /v1/planning-input and can hold a planning start before any
-// pane exists, so a test can act while the machine is still provisioning.
+// A real hub server whose machine double also speaks the planning contract of machine/API.md.
+// A small proxy in front of app-machine.js answers /v1/planning-input, can hold a planning
+// start before any pane exists, and answers the exact-attempt DELETE: 202 while the start is in
+// progress or `retirePending` is set, 200 `retired` otherwise; a retired attempt never starts.
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const http = require('node:http');
@@ -16,7 +17,11 @@ const { freePort, startServer } = require('./server.js');
 const INPUT = 'c'.repeat(40);
 
 async function proxy(machine) {
-  const control = { supported: true, hold: false, refuse: null, members: {}, held: [], calls: [] };
+  const control = {
+    supported: true, hold: false, refuse: null, members: {}, held: [], calls: [], snapshot: null,
+    holdStatus: false, statusHeld: [], retirePending: false, retireReply: null,
+    drafts: new Map(), retired: new Set(),
+  };
   const server = http.createServer(async (request, response) => {
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
@@ -28,15 +33,32 @@ async function proxy(machine) {
       response.end(JSON.stringify(value));
     };
     control.calls.push({ method: request.method, path: request.url, body });
+    const url = new URL(request.url, 'http://machine');
     if (request.url === '/v1/planning-input') {
-      return control.supported ? reply(200, { input_commit: body.input_commit, input_members: control.members }) : reply(404, { error: 'not found' });
+      if (!control.supported) return reply(404, { error: 'not found' });
+      return reply(200, control.snapshot ? control.snapshot(body) : { input_commit: body.input_commit, input_members: control.members });
     }
-    if (request.url === '/v1/handoff' && body?.action === 'kill') {
-      for (const item of control.held) if (body.names.includes(item.name)) item.cancelled = true;
-      return reply(200, { names: control.held.filter((item) => body.names.includes(item.name)).map((item) => item.name) });
+    if (request.url === '/v1/status' && control.holdStatus) await new Promise((resolve) => control.statusHeld.push(resolve));
+    const target = url.pathname.match(/^\/v1\/sessions\/([^/]+)$/)?.[1];
+    if (request.method === 'DELETE' && target && (url.searchParams.has('attempt_id') || control.drafts.has(target))) {
+      const draft = control.drafts.get(target);
+      const thread = url.searchParams.get('thread_id') ?? draft?.thread_id;
+      const attempt = url.searchParams.get('attempt_id') ?? draft?.attempt_id;
+      if (!thread || !attempt) return reply(400, { error: 'attempt_id required' });
+      if (draft && (draft.thread_id !== thread || draft.attempt_id !== attempt)) return reply(409, { error: 'session identity mismatch' });
+      if (control.retireReply) return reply(control.retireReply.status, control.retireReply.body);
+      control.retired.add(`${target}\0${attempt}`);
+      const starting = control.held.filter((item) => item.name === target);
+      for (const item of starting) item.cancelled = true;
+      if (starting.length) return reply(202, { pending: true, state: 'starting' });
+      if (control.retirePending) return reply(202, { pending: true, state: 'cleanup' });
+      await fetch(`http://127.0.0.1:${machine.port}${url.pathname}`, { method: 'DELETE', headers: { 'x-wheelchair-machine-secret': request.headers['x-wheelchair-machine-secret'] } }).catch(() => {});
+      return reply(200, { ok: true, state: 'retired' });
     }
     if (request.method === 'POST' && request.url === '/v1/sessions' && body?.purpose === 'planning') {
+      if (control.retired.has(`${body.name}\0${body.attempt_id}`)) return reply(409, { error: 'this attempt was retired' });
       if (control.refuse) return reply(409, { error: control.refuse });
+      control.drafts.set(body.name, { thread_id: body.thread_id, attempt_id: body.attempt_id });
       if (control.hold) {
         const item = { name: body.name, cancelled: false };
         const gate = new Promise((resolve) => { item.release = resolve; });
@@ -60,7 +82,12 @@ async function proxy(machine) {
     control.hold = false;
     for (const item of control.held.splice(0)) item.release();
   };
-  control.stop = async () => { control.release(); await closeHttpServer(server); };
+  control.releaseStatus = () => {
+    control.holdStatus = false;
+    for (const resolve of control.statusHeld.splice(0)) resolve();
+  };
+  control.retirements = () => control.calls.filter((call) => call.method === 'DELETE' && call.path.startsWith('/v1/sessions/'));
+  control.stop = async () => { control.release(); control.releaseStatus(); await closeHttpServer(server); };
   return control;
 }
 
@@ -80,9 +107,9 @@ async function withPlanning(body) {
   const machine = await proxy(context.machine);
   const world = { context, machine, until };
   try {
-    await fs.writeFile(path.join(context.state, 'machines.json'), JSON.stringify({
-      hub: { name: 'hub', address: '127.0.0.1', port: machine.port, secret: context.machine.secret },
-    }));
+    // `far` is the same double under a second entry, which the hub treats as a remote machine.
+    const entry = { address: '127.0.0.1', port: machine.port, secret: context.machine.secret };
+    await fs.writeFile(path.join(context.state, 'machines.json'), JSON.stringify({ hub: { ...entry, name: 'hub' }, far: { ...entry, name: 'far' } }));
     const made = await makeThread(context, { cli: 'claude' });
     world.id = made.id;
     world.lead = made.sessions[0].name;
@@ -96,6 +123,13 @@ async function withPlanning(body) {
     Object.assign(saved, { worktree, slug: 'draft' });
     await hub.state.save(saved);
 
+    // The thread now lives on another machine (the same double) and no plan has been seen yet.
+    world.remote = async () => {
+      const record = await hub.thread(world.id);
+      record.machine = 'far';
+      delete record.slug;
+      await hub.state.save(record);
+    };
     world.multiRepo = async () => {
       const record = await hub.thread(world.id);
       record.multi_repo = { id: 'pair', name: 'pair', primary: 'one', repos: ['one', 'two'].map((alias) => ({ alias, path: `/tmp/${alias}`, worktree, default_branch: 'main' })) };

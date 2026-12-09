@@ -320,12 +320,10 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
     }
     const planning = require('./planning.js');
     if (planning.is(session)) {
-      if (!planning.CARD_KINDS.has(checked.card.kind)) throw appError(422, `a planning assignment may not post ${checked.card.kind}`);
-      if (checked.card.kind === 'result') {
-        const accepted = planning.acceptResult(hub, thread, session, checked.card, payload.delivery_id);
-        if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
-        return accepted;
-      }
+      if (checked.card.kind !== 'result') throw appError(422, `a planning assignment may not post ${checked.card.kind}; it posts only its planning result`);
+      const accepted = planning.acceptResult(hub, thread, session, checked.card, payload.delivery_id);
+      if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
+      return accepted;
     } else if (checked.card.kind === 'result' && checked.card.task === 'planning') {
       throw appError(422, 'only a planning assignment may report task planning');
     }
