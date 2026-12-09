@@ -397,6 +397,7 @@ async function promote(hub, threadId, attemptId) {
     delete successor.succession_candidate;
     successor.init_gate = { submit_id: submitId, deadline_at: new Date(now + INITIALIZATION_MS).toISOString(), state: 'pending' };
     const initialization = { id: submitId, source: 'initialize', at };
+    require('./planning.js').inherit(successor, moving);
     successor.queue = [initialization, ...moving, ...(successor.queue || [])];
     thread.queues ||= {};
     thread.queues[predecessor.name] = pinned;

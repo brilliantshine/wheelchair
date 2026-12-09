@@ -4664,9 +4664,17 @@ test('a planning sub-lead cannot act as a build and holds the slot until stopped
     // Reusing the planning attempt for a build is not a duplicate of it.
     assert.equal((await f.request({ action: 'start', role: 'sub-lead', attempt_id: 'plan-1' })).status, 409);
     assert.equal((await f.request({ action: 'stop', name })).status, 200);
-    assert.equal((await f.post(f.lead, APPROVAL)).status, 202);
+    // A retired drafter frees the slot, but only the press accepts a build.
+    const early = await f.request({ action: 'start', role: 'sub-lead', attempt_id: 'build-1' });
+    assert.equal(early.status, 409, 'before any approval');
+    assert.match(JSON.stringify(early.body), /Start building/);
+    const approval = await f.post(f.lead, APPROVAL);
+    assert.equal(approval.status, 202);
     assert.equal((await f.start('plan-2')).status, 409, 'an open approval keeps the slot for the build');
     assert.equal((await f.record(name)).planning.closed.as, 'superseded');
+    assert.equal((await f.request({ action: 'start', role: 'sub-lead', attempt_id: 'build-1' })).status, 409, 'an unanswered approval');
+    assert.equal((await f.read()).sessions.filter((item) => item.role === 'sub-lead' && item.purpose !== 'planning').length, 0);
+    await f.press(approval.body.id);
     const build = await f.request({ action: 'start', role: 'sub-lead', attempt_id: 'build-1' });
     assert.equal(build.status, 200, JSON.stringify(build.body));
     assert.equal(build.body.session.purpose, undefined);
@@ -5024,5 +5032,80 @@ test('a multi-repo planning start records every member revision and sends it to 
     assert.equal(asked.plan_slug, 'draft');
     assert.deepEqual(f.context.machine.sessions.get(name).input_members, f.machine.members);
     assert.deepEqual((await f.record(name)).planning.input_members, f.machine.members);
+  });
+});
+
+test('a press accepts only the plan it was pressed on, and threads without planning keep the old start', async () => {
+  await withPlanning(async (f) => {
+    const build = (attempt) => f.request({ action: 'start', role: 'sub-lead', attempt_id: attempt });
+    const legacy = await build('legacy');
+    assert.equal(legacy.status, 200, JSON.stringify(legacy.body));
+    assert.equal((await f.request({ action: 'stop', name: legacy.body.session.name })).status, 200);
+    await f.request({ action: 'stop', name: await f.drafter() });
+    const approval = await f.post(f.lead, APPROVAL);
+    await f.press(approval.body.id);
+    // The plan went back to planning and was delegated again: the old press does not carry over.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await f.request({ action: 'stop', name: await f.drafter('plan-again') });
+    assert.equal((await build('stale-press')).status, 409);
+    const fresh = await f.post(f.lead, APPROVAL);
+    assert.equal((await build('stale-press')).status, 409);
+    await f.press(fresh.body.id);
+    assert.equal((await build('stale-press')).status, 200);
+  });
+});
+
+// A lead that died and was replaced, with its restart context turn still running.
+async function replaced(f) {
+  f.context.machine.sessions.get(f.lead).running = false;
+  await f.sweep();
+  const restarted = await api(f.context, `/threads/${f.id}/restart`, { method: 'POST', body: {} });
+  assert.equal(restarted.status, 201, JSON.stringify(restarted.body));
+  const next = restarted.body.name;
+  await f.until(() => f.submits(next).length === 1, 'restart context');
+  return next;
+}
+const waiting = async (f, name) => ((await f.read()).queues[name] || []).map((entry) => (/planning-notice/.test(entry.text) ? 'notice' : entry.text));
+
+test('once a replacement lead has finished what it inherited, a result keeps its place between new messages', async () => {
+  await withPlanning(async (f) => {
+    const name = await f.drafter();
+    const next = await replaced(f);
+    await f.end(next);
+    await f.say('first new');
+    await f.until(() => f.submits(next).length === 2, 'first new message');
+    const id = (await f.result(name)).body.id;
+    await f.say('second new');
+    assert.deepEqual(await waiting(f, next), ['notice', 'second new']);
+    await f.end(next);
+    await f.until(() => f.submits(next).length === 3, 'the notice');
+    assert.match(f.submits(next)[2], new RegExp(id));
+    await f.end(next);
+    await f.until(() => f.submits(next).length === 4, 'second new message');
+    assert.equal(f.submits(next)[3], 'second new');
+  });
+});
+
+test('a result received during inherited input waits for its last turn, not for newer messages', async () => {
+  await withPlanning(async (f) => {
+    const name = await f.drafter();
+    await f.say('busy');
+    await f.until(() => f.submits(f.lead).length === 1, 'busy lead');
+    await f.say('inherited');
+    const next = await replaced(f);
+    await f.say('newer');
+    await f.end(next);
+    await f.until(() => f.submits(next).length === 2, 'inherited message');
+    assert.equal(f.submits(next)[1], 'inherited');
+    const id = (await f.result(name)).body.id;
+    assert.deepEqual(await waiting(f, next), ['newer'], 'pending while the inherited turn runs');
+    await f.end(next);
+    await f.until(() => f.submits(next).length === 3, 'newer message');
+    assert.equal(f.submits(next)[2], 'newer');
+    assert.deepEqual(await waiting(f, next), ['notice'], 'released at the last inherited boundary');
+    assert.doesNotMatch(await f.public(), /"inherit(ed|ing)":/);
+    await f.end(next);
+    await f.until(() => f.submits(next).length === 4, 'the notice');
+    assert.match(f.submits(next)[3], new RegExp(id));
   });
 });

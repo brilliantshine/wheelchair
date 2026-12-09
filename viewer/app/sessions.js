@@ -286,7 +286,7 @@ const isPublicEntry = (entry) => !['consultation', 'initialize', followThrough.S
 
 function publicQueueEntry(entry) {
   if (!entry || typeof entry !== 'object') return entry;
-  const { _managed_retry, _lead_input, _send_now_boundary, follow, follow_id, ...publicEntry } = entry;
+  const { _managed_retry, _lead_input, _send_now_boundary, follow, follow_id, inherited, ...publicEntry } = entry;
   if (leadInput.isPermanentNoEffect(_lead_input)) {
     publicEntry.permanent_refusal = true;
     if (_lead_input.reason) publicEntry.refusal_reason = _lead_input.reason;
@@ -305,7 +305,7 @@ function publicQueues(queues) {
 }
 
 function publicSession(session) {
-  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _legacy_untracked_prompt_card, _permission_stop_requested, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, limit_observed_at, brief_ref, brief_title, applied_structured_submit_ids, structured_model_reassessment, managed_turn_retry_generation, follow_check_at, turn_visibility, private_spans, planning: _assignment, ...value } = session;
+  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _legacy_untracked_prompt_card, _permission_stop_requested, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, limit_observed_at, brief_ref, brief_title, applied_structured_submit_ids, structured_model_reassessment, managed_turn_retry_generation, follow_check_at, turn_visibility, private_spans, planning: _assignment, inheriting, ...value } = session;
   if (value.init_gate) value.init_gate = { state: value.init_gate.state };
   if (value.steps) value.steps = publicSteps(value.steps);
   if (value.queue) value.queue = value.queue.filter(isPublicEntry).map(publicQueueEntry);
@@ -1339,6 +1339,8 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
     if (reserved) return false;
   }
   if (successionOnly || !canDeliver(hub, thread, target, midTurn)) return false;
+  // Newer input may start a turn only after the inheritance has been seen to end.
+  if (target.inheriting && !midTurn) planning.adopt(hub, thread);
   if (next.restart_context && !next.submit_id && !next._lead_input) {
     refreshRestartContextEntry(hub, thread, target);
   }
@@ -2431,6 +2433,9 @@ async function sessionRequest(hub, payload) {
   if (payload.role === 'sub-lead' && thread.sessions.some((item) => item.role === 'sub-lead' && item.live)) {
     throw appError(409, 'a live sub-lead already exists');
   }
+  if (payload.role === 'sub-lead' && !planning.buildAccepted(thread)) {
+    throw appError(409, 'this thread delegated planning, so a build needs an approval card on which the user pressed Start building');
+  }
   const started = await startSession(hub, thread, {
     role: payload.role,
     post_verify: payload.post_verify,
@@ -2871,6 +2876,7 @@ function migrateSettledEndedLeadQueues(hub, thread) {
     const hasRestartContext = liveLead.queue[0]?.restart_context === true || ['context', 'initialize'].includes(liveLead.queue[0]?.source);
     const insertAt = hasRestartContext ? 1 : 0;
     liveLead.queue.splice(insertAt, 0, ...filtered);
+    if (filtered.some((entry) => ['user', 'card'].includes(entry.source))) planning.inherit(liveLead, filtered);
     thread.queues[liveLead.name] = liveLead.queue;
     migrated = true;
   }
@@ -3089,5 +3095,6 @@ module.exports = {
   exactStopped,
   confirmOriginalStopped,
   restoreUnresolvedEntriesToOriginals,
+  migrateSettledEndedLeadQueues,
   refreshRestartContextEntry,
 };

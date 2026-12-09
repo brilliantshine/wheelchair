@@ -463,6 +463,7 @@ function migrateEndedLeadQueues(hub, thread, targetLead, by = null, { contextEnt
   const allQueued = followThrough.firstLast(thread, mergeQueuesByHead([...endedQueues, existingWithoutContext]));
   const context = buildRestartContext(thread, by, allQueued);
   const contextEntry = { id: crypto.randomUUID(), text: context, source: 'context', ...(isFirstImport(thread) ? {} : { restart_context: true }), at: new Date().toISOString() };
+  require('./planning.js').inherit(targetLead, endedQueues.flat());
   targetLead.queue = includeContext ? [contextEntry, ...allQueued] : allQueued;
   thread.queues[targetLead.name] = targetLead.queue;
   return { context, queued: allQueued };
@@ -540,6 +541,7 @@ async function restartLead(hub, id, by, options = {}) {
     };
     thread.local_run_id ||= crypto.randomUUID();
     const pending = { name: newSessionName(thread, 'lead'), role: 'lead', token: crypto.randomBytes(32).toString('hex'), started_by: null, attempt_id: null, local_run_id: thread.local_run_id, status: 'pending', live: false, ready: false, created_at: new Date().toISOString(), queue: [contextEntry, ...queued] };
+    require('./planning.js').inherit(pending, queued);
     thread.sessions.push(pending);
     thread.queues[pending.name] = pending.queue;
     for (const card of thread.cards) if (card.kind === 'needs' && ['Sessions ended', "The lead's turn failed"].includes(card.title) && !card.answered) card.answered = true;
@@ -580,6 +582,7 @@ async function restartLead(hub, id, by, options = {}) {
   for (const card of thread.cards) {
     if (card.kind === 'needs' && ['Sessions ended', "The lead's turn failed"].includes(card.title) && !card.answered) card.answered = true;
   }
+  require('./planning.js').inherit(lead, queued);
   lead.queue.push(...queued);
   thread.queues[lead.name] = lead.queue;
   if (options.silent === true && thread.project_lead && !queued.some((message) => message.source === 'user')) {
