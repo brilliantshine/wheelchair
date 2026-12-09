@@ -197,14 +197,18 @@ Focused commands (extend these existing fixtures):
 
 **Lanes:** Intent claude / claude-opus-5-5. Mechanics gpt / gpt-6.2-sol. Cross-family: yes.
 
-**Input:** `3716c9c05b00480c3b8ef8920f5a5fe6a117c8c6`. **State:** reserved.
+**Input:** `3716c9c05b00480c3b8ef8920f5a5fe6a117c8c6`. **Outcome:** unclean.
 
 **Changed since Round 3:** Spec from `2e68497519f31ca7b9b1765711e6d91f8e9d299b` to `3716c9c05b00480c3b8ef8920f5a5fe6a117c8c6`. Use one public reply identity, one current agreed-design baseline, explicit public difference captions, durable capture custody before cleanup and continued delivery of an admitted batch after build completion. Resume only batches submitted at the existing sharing step.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
-| Intent | minor | A queued comparison refused after the sub-lead ends can leave no visible result | upheld | Define terminal delivery evidence and preserve valid entries when a comparison reference is refused. The machine's ordinary spool moves 4xx refusals aside. |
+| Intent | minor | A queued comparison refused after the sub-lead ends can leave no visible result | declined | Same failure as the mechanics finding on a late pair refusal. Count and resolve it once at the higher severity. |
 | Intent | minor | A current agreement version has no defined overlay labels | upheld | Label the set “Agreed mockups” and omit revision-change markers for that version. |
+| Mechanics | major | A queued pair refusal can block valid screenshots after the build sub-lead ends | upheld | Preserve the Built entries when pair data is refused and record a terminal outcome for the batch. |
+| Mechanics | major | Restart during the sharing step can strand a verifier report whose batch was not yet checkpointed | upheld | Save the full set of eligible verification reports before publishing the first batch. |
+| Mechanics | major | Handoff or archive can drop an already-submitted comparison | upheld | Resolve submitted evidence at the existing handoff and archive boundaries so it is accounted for and usable files are retained. |
+| Mechanics | minor | Approving the exact same set in chat after Swap needs a path | upheld | Apply agreement to the unchanged, still-proposed snapshot, using the existing chat agreement and avoiding a second press. |
 
 ## Prior Work
 
