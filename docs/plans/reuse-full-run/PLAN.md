@@ -37,7 +37,7 @@ For Wheelchair, eligible files include README and guide prose, plan prose, repos
 
 ### 2. Recheck the changed content
 
-Keep the fresh verifier on the candidate commit when existing rules require one. In reuse cases the starter supplies the focused commands for the complete delta from the passing full run, including changes that predate the previous verifier attempt. The verifier runs them alongside the existing Spec, retry and targeted repo-law checks, with duplicate commands run once. A focused command may run the suite that directly reads the changed file when there is no smaller supported command, such as the sensitivity script for `protocol/sensitivity.md`. A missed or failing focused check cannot make the candidate covered. Existing baseline comparison, retry and escalation rules govern failures.
+Keep the fresh verifier on the candidate commit when existing rules require one. In reuse cases the starter supplies the focused commands for the complete delta from the passing full run, including changes that predate the previous verifier attempt. The verifier runs them alongside the existing Spec, retry and targeted repo-law checks, with duplicate commands run once. A focused command may run the suite that directly reads the changed file when there is no smaller supported command, such as the sensitivity script for `protocol/sensitivity.md`. Every focused command must have an acceptable result on the candidate. A failure confirmed by the existing same-test, same-error comparison with main satisfies that command and is recorded with the reuse evidence. An omitted command or a surviving branch failure leaves the verification gate open and uses the existing retry and escalation rules.
 
 Map role prompts and templates with known readers to their focused tests, including the viewer protocol rules and the machine prompt assembly tests where they read the changed file. Map root `AGENTS.md` and `CONTRIBUTING.md` to the protocol rules test, and plans used as data to their actual reader. Preserve or add normal-picker coverage for the runnable Markdown and fixtures excluded from reuse. Keep the map narrow enough that a guide or README with no known reader selects no focused tests. Name both the tested commit and the candidate in the evidence when reusing a run.
 
@@ -45,17 +45,19 @@ Map role prompts and templates with known readers to their focused tests, includ
 
 Use the same decision in the lead and sub-lead flows for small fixes, planned builds, after-Done fixes, and pull request repair or merge commits. Keep steps-only verification and the conditions for a verified Done card governed by their existing verifier rules. Apply the reuse rule per repository that opts in. Projects without the reuse query retain their existing full-run coverage rule. Quick and Skip keep their existing rules.
 
+Apply coverage to the actual commit about to be pushed. For a planned build, the lead checks the tip after the sub-lead's completion evidence and the lead's `status: done` commit. When that tip differs from the build result, the lead checks the complete delta from the actual full-run commit and also checks for focused commands made necessary by the final edits. If those edits introduce focused checks or invalidate reuse, verify the affected edits on the final tip before pushing, then run the full suite there if coverage still cannot carry forward. Keep the push on hold on failure and use the existing verification and repair budget. Recheck the decision if the tip changes again before pushing. An ordinary plan bookkeeping edit with no affected checks can still use the prior result.
+
 Reuse requires a runner summary for an actual passing full run naming the exact tested commit. Apply the existing pass rule: the suite exits are all zero or every failure is confirmed on the comparison commit by the same test and error. Reuse always traces back to the actual full run, including across repeated prose repairs. A verifier pass or a Done badge alone cannot stand in for a full-run summary. When evidence is absent, untrusted, or out of scope for this thread and repository, follow the normal full-run path.
 
 Use the summary and baseline evidence for this thread and repository from the existing run logs or the planned build's `COMPLETION.md`. Preserve the summary and its actual tested commit when updating planned completion evidence. In completion evidence and user-visible test summaries, distinguish the full run from focused checks on a later commit.
 
-Update the shared role guidance and the root test instructions where they describe a full run on each push. Keep the rule for the coverage decision authoritative and have individual workflow steps point to it. Update the guide with the user-visible behavior.
+Update the shared role guidance and the root test instructions where they describe a full run on each push. Keep the rule for the coverage decision authoritative and have individual workflow steps point to it. Update the guide and its index with the user-visible behavior, and repair affected `Source:` line references.
 
 ### 4. Validate the change
 
 - Run `node test-support/supervised-run.js --timeout-ms 600000 --label full-run-reuse -- node --test test-support/test/pick-tests.test.js test-support/test/full-run.test.js viewer/test/protocol-rules.test.js`.
 - Exercise the reuse query in real-tree picker fixtures with a README or guide edit, a prompt edit with focused readers, a sensitivity edit, a documented test fixture, a rename across the eligible boundary, a mixed prompt and code delta, and an unrelated commit. Check that the candidate's selected commands are observable and that ordinary picker and full mode remain compatible.
-- Exercise verification handoff using a passing summary at one commit and a later prompt correction. Check reuse from the running thread's summary and from `COMPLETION.md`. Confirm that missing or failed evidence, or an additional code change, calls for the normal full run.
+- Exercise verification handoff using a passing summary at one commit and a later prompt correction. Check reuse from the running thread's summary and from `COMPLETION.md`. Confirm that missing or failed evidence, or an additional code change, calls for the normal full run. Check that a baseline-confirmed focused failure can carry forward the passing run and that a final PLAN.md edit used as test data prevents a push on the earlier result alone.
 
 ## Accepted Risks
 
@@ -72,7 +74,7 @@ Update the shared role guidance and the root test instructions where they descri
 ### Round 1 — 2026-12-08
 
 **Lanes:** Claude Opus 5.5 (intent), GPT-6.2 Sol (mechanics). Cross-family: yes.
-**Input:** `49cf8a44f1bb43a67816ea4b5dbcfcaacd6cfad5`. **State:** reserved.
+**Input:** `49cf8a44f1bb43a67816ea4b5dbcfcaacd6cfad5`. **Outcome:** unclean.
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
 
@@ -80,6 +82,12 @@ Update the shared role guidance and the root test instructions where they descri
 |------|----------|---------|--------------|------------|
 | Intent | minor | A new evidence store is beyond what the confirmed idea needs. | Upheld. Existing logs and COMPLETION.md can supply a passing run now. | Reuse the existing evidence. |
 | Intent | minor | Expected suite results could introduce a new pass criterion. | Upheld. The idea keeps the current definition of a passing full run. | State the existing commit, exit and baseline rules. |
+
+| Mechanics | blocking | The proposed receipt path is outside some roles’ writable roots. | Declined for the revised plan. Section 3 already removed the store and uses existing evidence. | No new receipt path. |
+| Mechanics | blocking | Planned-build metadata can affect a fixture after verification. | Upheld. The lead writes the done status after the sub-lead's verification. | Gate the actual push tip, with rechecking when final edits require it. |
+| Mechanics | minor | The focused-check gate is ambiguous for baseline failures. | Upheld. The existing verifier can pass a matching failure on main. | State how that result counts and what gets recorded. |
+| Mechanics | minor | Another receipt attempt could replace a passing receipt. | Declined for the revised plan. The new receipt mechanism was removed. | Existing evidence only. |
+| Mechanics | minor | The documentation task omitted the index and moved line references. | Upheld. CONTRIBUTING.md requires both. | Add both to the documentation task. |
 
 ## Prior Work
 
