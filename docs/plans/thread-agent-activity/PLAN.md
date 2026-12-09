@@ -207,6 +207,11 @@ The other mockup files in `artifacts/` (A finished, B, C) are not targets. Where
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 
+| T1 | Define and test the authenticated helper projection (tricky) | viewer/app/routes.js, viewer/app/agents.js or local selector, viewer/test/app-thread-helpers.test.js | Standard | — | `node --test viewer/test/app-thread-helpers.test.js` | pending |
+| T2 | Render and test the thread activity strip (tricky) | viewer/pages/thread.{html,css,js}, viewer/test/app-thread-helpers.spec.js, viewer/test/firefox-specs.js | Standard | — | `npm --prefix viewer run test:browser -- test/app-thread-helpers.spec.js` | pending |
+
 ## Log
 
 Build accepted: approval d63345a9-ff8e-41a1-a162-75910a9881e6
+
+- 2026-12-09 — T2 owns Check Once Built #1. The sub-lead owns the integrated succession and agent link check in row #2, with a route regression from T1. The sub-lead owns the guide and source references.
