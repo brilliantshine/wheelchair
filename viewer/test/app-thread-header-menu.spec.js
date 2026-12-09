@@ -21,7 +21,7 @@ async function seed(extra = {}) {
 const PR = 'https://github.com/example/repo/pull/12';
 const BOARD = { group: 'one', group_explicit: true, groups: [{ id: 'one', name: 'One' }, { id: 'two', name: 'Two' }] };
 const FORMS = [{ form: 'phone', at: '', size: null }, { form: 'wide', at: ' on wide', size: { width: 1280, height: 800 } }];
-async function open(page, id) { await page.goto(`${ctx.server.url}/app/thread?id=${id}`); await expect(page.locator('#head h1')).toBeVisible(); await expect(page.locator(page.viewportSize().width < 900 ? '#files-toggle' : '#head-menu-toggle')).toBeVisible(); }
+async function open(page, id) { await page.goto(`${ctx.server.url}/app/thread?id=${id}`); await expect(page.locator('#head h1')).toBeVisible(); }
 const menu = page => page.locator('#head-menu');
 const toggle = page => page.locator('#head-menu-toggle');
 async function openMenu(page) { await toggle(page).click(); await expect(menu(page)).toBeVisible(); }
@@ -38,7 +38,8 @@ for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
     await page.setViewportSize(size);
     const made = await seed({ title: 'A very long thread title that must remain on one line even on a narrow phone screen' });
     await open(page, made.id);
-    const boxes = await Promise.all(['#head .back', '#head h1', '#files-toggle', '#head-menu-toggle'].map(s => page.locator(s).boundingBox()));
+    await expect(menu(page).locator('#files-toggle')).toBeHidden();
+    const boxes = await Promise.all(['#head .back', '#head h1', '#head-menu-toggle'].map(s => page.locator(s).boundingBox()));
     const center = b => b.y + b.height / 2;
     expect(Math.max(...boxes.map(center)) - Math.min(...boxes.map(center))).toBeLessThan(30);
     for (const b of boxes.slice(2)) { expect(b.width).toBeGreaterThanOrEqual(44); expect(b.height).toBeGreaterThanOrEqual(44); }
@@ -47,11 +48,11 @@ for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
   });
 }
 
-for (const { width, height, minTitle } of [{ width: 320, height: 568, minTitle: 100 }, { width: 390, height: 844, minTitle: 150 }]) {
+for (const { width, height, minTitle } of [{ width: 320, height: 568, minTitle: 100 }, { width: 390, height: 844, minTitle: 105 }]) {
   test(`${width}px header fits a live lead and PR link`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     const made = await seed({ title: 'A very long thread title that must remain compact alongside the lead and pull request' });
-    await ctx.patch(made.id, t => { t.sessions[0].live = true; });
+    await ctx.patch(made.id, t => { t.sessions[0].live = true; t.lead_name = 'Nova'; });
     await overrideThread(page, made.id, { pr_url: 'https://github.com/org/repo/pull/42' });
     await open(page, made.id);
     const lead = page.locator('#head a.lead-chip');
@@ -64,6 +65,7 @@ for (const { width, height, minTitle } of [{ width: 320, height: 568, minTitle: 
     expect(prBox.width).toBeGreaterThanOrEqual(60);
     expect(prBox.x).toBeGreaterThanOrEqual(blockBox.x - 1); expect(prBox.x + prBox.width).toBeLessThanOrEqual(blockBox.x + blockBox.width + 1);
     expect(prBox.y).toBeGreaterThanOrEqual(blockBox.y - 1); expect(prBox.y + prBox.height).toBeLessThanOrEqual(blockBox.y + blockBox.height + 1);
+    if (width === 390) expect(Math.abs(prBox.y - titleBox.y)).toBeLessThan(10);
     expect(await page.locator('#head').evaluate(e => e.offsetHeight)).toBeLessThanOrEqual(90);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
@@ -75,6 +77,7 @@ test('header and pinned offsets stay stable across both overlays', async ({ page
   const initial = await measure();
   await openMenu(page); expect(await measure()).toEqual(initial);
   await toggle(page).click(); expect(await measure()).toEqual(initial);
+  await openMenu(page);
   await page.locator('#files-toggle').click(); expect(await measure()).toEqual(initial);
   await page.locator('#files-close').click(); expect(await measure()).toEqual(initial);
 });
@@ -210,6 +213,9 @@ test('Files sheet traps focus, locks scroll, survives redraw and restores focus 
   await open(page, made.id); await expect(page.locator('#files-toggle')).toHaveText('Files');
   await page.evaluate(() => scrollTo(0, 1000)); const beforeOpenY = await page.evaluate(() => window.scrollY); expect(beforeOpenY).toBeGreaterThan(100);
   for (const close of ['button', 'backdrop', 'Escape']) {
+    const menuBox = await toggle(page).boundingBox(); await page.mouse.click(menuBox.x + menuBox.width / 2, menuBox.y + menuBox.height / 2);
+    await expect(menu(page)).toBeVisible();
+    expect(await page.evaluate(() => window.scrollY)).toBe(beforeOpenY);
     const tb = await page.locator('#files-toggle').boundingBox(); await page.mouse.click(tb.x + tb.width / 2, tb.y + tb.height / 2);
     const sheet = page.locator('#files-sheet'); await expect(sheet).toBeVisible(); expect(await page.evaluate(() => window.scrollY)).toBe(beforeOpenY);
     const box = await sheet.locator('.files-sheet-dialog').boundingBox(); expect(box.y).toBeGreaterThanOrEqual(0); expect(box.y + box.height).toBeLessThanOrEqual(844);
@@ -232,14 +238,14 @@ test('Files sheet traps focus, locks scroll, survives redraw and restores focus 
     const panel = sheet.locator('#files-panel'); expect(await panel.evaluate(e => e.scrollHeight > e.clientHeight)).toBe(true);
     await panel.evaluate(e => { e.scrollTop = 200; }); expect(await panel.evaluate(e => e.scrollTop)).toBeGreaterThan(0); expect(await page.evaluate(() => window.scrollY)).toBe(beforeOpenY);
     if (close === 'button') await page.locator('#files-close').click(); else if (close === 'backdrop') await sheet.locator('.files-sheet-backdrop').click({ position: { x: 2, y: 2 } }); else await page.keyboard.press('Escape');
-    await expect(sheet).toBeHidden(); await expect(page.locator('#files-toggle')).toBeFocused(); expect(await page.evaluate(() => window.scrollY)).toBe(beforeOpenY);
+    await expect(sheet).toBeHidden(); await expect(toggle(page)).toBeFocused(); expect(await page.evaluate(() => window.scrollY)).toBe(beforeOpenY);
   }
 });
 
 test('overlays are exclusive and an open aside blocks Files', async ({ page }) => {
   const made = await seed(); await open(page, made.id); await openMenu(page); await page.locator('#files-toggle').click(); await expect(menu(page)).toBeHidden(); await expect(page.locator('#files-sheet')).toBeVisible();
   await page.locator('#files-close').click(); await openMenu(page); await expect(page.locator('#files-sheet')).toBeHidden();
-  await toggle(page).click(); await page.evaluate(() => { document.querySelector('#aside-panel').hidden = false; document.querySelector('#files-toggle').click(); }); await expect(page.locator('#files-sheet')).toBeHidden();
+  await page.evaluate(() => { document.querySelector('#aside-panel').hidden = false; document.querySelector('#files-toggle').click(); }); await expect(page.locator('#files-sheet')).toBeHidden();
 });
 
 for (const special of ['assistant', 'project_lead']) test(`${special} has no phone controls`, async ({ page }) => {
@@ -257,7 +263,7 @@ for (const special of ['assistant', 'project_lead']) test(`wide ${special} threa
 
 for (const overlay of ['menu', 'files']) test(`resize to wide closes ${overlay} and moves marks to the second line`, async ({ page }) => {
   const made = await seed({ stub: true, sessions: [] }); await overrideThread(page, made.id, { pr_url: PR }); await open(page, made.id);
-  if (overlay === 'menu') await openMenu(page); else await page.locator('#files-toggle').click();
+  await openMenu(page); if (overlay === 'files') await page.locator('#files-toggle').click();
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(page.locator('#files-sheet')).toBeHidden(); await expect(toggle(page)).toBeVisible(); await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false');
   await expect(menu(page)).toBeHidden(); await expect(menu(page)).not.toHaveClass(/menu-open/);

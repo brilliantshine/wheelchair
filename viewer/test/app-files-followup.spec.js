@@ -115,6 +115,7 @@ test.describe('phone', () => {
   test('the Files panel has Download all and preview links', async ({ page }) => {
     const made = await seed();
     await open(page, made);
+    await page.locator('#head-menu-toggle').click();
     await page.getByRole('button', { name: 'Files', exact: true }).click();
     const panel = page.locator('#files-panel');
     await expect(panel.getByRole('link', { name: 'Download all' })).toHaveAttribute('href', `/wheelchair/api/threads/${made.id}/docs.zip`);
@@ -125,6 +126,7 @@ test.describe('phone', () => {
   test('no documents, no Download all in the panel', async ({ page }) => {
     const made = await seed({ docs: false });
     await open(page, made);
+    await page.locator('#head-menu-toggle').click();
     await page.getByRole('button', { name: 'Files', exact: true }).click();
     await expect(page.locator('#files-panel .sent-row').first()).toBeVisible();
     await expect(page.locator('#files-panel').getByRole('link', { name: 'Download all' })).toHaveCount(0);

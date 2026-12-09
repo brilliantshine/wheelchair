@@ -1002,10 +1002,21 @@ async function getLeadInputReceipt(service, name, id, { adapters, defaultAccount
     const li = ensureLeadInputState(session);
     const defaultAcct = defaultAccount(session.cli);
     const rec = Object.hasOwn(li.receipts, id) ? li.receipts[id] : null;
-    if (!rec) {
-      return formatReceipt(session, id, null, defaultAcct);
+    let changed = await reconcileReceiptLocked(service, session, rec, adapter, defaultAcct);
+    const stopped = !session.active_switch && session.status === 'stopped'
+      && isPaneDefinitivelyGone(service, session);
+    const noAcceptedReceipt = !rec || (rec.permanent && ['unsent', 'no_effect'].includes(rec.disposition));
+    if (stopped && noAcceptedReceipt && !rec?.completion) {
+      const receipt = formatReceipt(session, id, rec, defaultAcct);
+      if (!(await hasPendingStopCompletion(service, session))) receipt.completion_due = false;
+      return receipt;
     }
-    const changed = await reconcileReceiptLocked(service, session, rec, adapter, defaultAcct);
+    // Receipt lookup also repairs records already marked ended before the pane stopped.
+    if (stopped && needsEndedReceiptSettlement(rec)
+        && !rec.structured_recovery_cursor && !(await hasPendingStopCompletion(service, session, rec.turn_id))) {
+      settleStoppedReceipt(li, rec);
+      changed = true;
+    }
     if (changed) await service.persistSessions();
     return formatReceipt(session, id, rec, defaultAcct);
   }));
@@ -1447,8 +1458,8 @@ function preparedGenuineCompletion(session, turnId) {
   })?.event || null;
 }
 
-async function hasRawStructuredStop(service, session) {
-  const dir = path.join(service.stateDir, 'spool', 'structured-hooks');
+async function hasSpooledEvent(service, kind, matches) {
+  const dir = path.join(service.stateDir, 'spool', kind);
   try {
     for (const file of await fs.readdir(dir)) {
       if (!file.endsWith('.json')) continue;
@@ -1456,7 +1467,7 @@ async function hasRawStructuredStop(service, session) {
         if (error.code !== 'ENOENT') throw error;
         return null;
       });
-      if (body && JSON.parse(body).session === session.name) return true;
+      if (body && matches(JSON.parse(body))) return true;
     }
   } catch (error) {
     if (error.code !== 'ENOENT') return true;
@@ -1464,16 +1475,44 @@ async function hasRawStructuredStop(service, session) {
   return false;
 }
 
+function hasRawStructuredStop(service, session) {
+  return hasSpooledEvent(service, 'structured-hooks', event => event.session === session.name);
+}
+
+async function hasPendingStopCompletion(service, session, turnId = null) {
+  if (Object.keys(session.lead_input?.pending_candidates || {}).length
+      || Object.keys(session.structured_stops || {}).length) return true;
+  if (session.hook_transport === 'structured-stop') {
+    if (Object.values(session.structured_completions || {}).some(entry => !entry.acknowledged
+        && (turnId == null || entry.event?.receipt_turn_id === turnId))) return true;
+    if (await hasRawStructuredStop(service, session)) return true;
+  }
+  return hasSpooledEvent(service, 'events', event => {
+    if (event.session !== session.name || !TERMINAL_EVENT_TYPES.has(event.type)) return false;
+    const eventTurn = event.receipt_turn_id ?? event.turn_id;
+    return event.prepared !== true || turnId == null || eventTurn == null || String(eventTurn) === String(turnId);
+  });
+}
+
+function needsEndedReceiptSettlement(rec) {
+  return rec?.disposition === 'accepted' && rec.turn_state === 'ended'
+    && !rec.completion && rec.no_completion_due !== true;
+}
+
+function settleStoppedReceipt(li, rec, now = new Date().toISOString()) {
+  rec.turn_state = 'ended';
+  rec.no_completion_due = true;
+  rec.reason ||= 'pane_stopped';
+  delete rec.text;
+  rec.updated_at = now;
+  if (li.active_turn_id === rec.turn_id) li.active_turn_id = null;
+}
+
 async function finalizeOnStop(service, session, { adapter = null, stopConfirmed = true } = {}) {
   if (!session?.lead_input) return false;
   const li = ensureLeadInputState(session);
   let changed = false;
   const now = new Date().toISOString();
-  let hasPendingCandidates = Object.keys(li.pending_candidates || {}).length > 0
-    || Object.keys(session.structured_stops || {}).length > 0;
-  if (!hasPendingCandidates && session.hook_transport === 'structured-stop') {
-    hasPendingCandidates = await hasRawStructuredStop(service, session);
-  }
   for (const rec of Object.values(li.receipts || {})) {
     if (!rec) continue;
     if (rec.disposition === 'buffered' && !rec.enter_attempted) {
@@ -1484,18 +1523,15 @@ async function finalizeOnStop(service, session, { adapter = null, stopConfirmed 
       rec.updated_at = now;
       await service.leadTerminal?.clearOwnedDraftLocked?.(session, rec.id);
       changed = true;
-    } else if (rec.disposition === 'accepted' && rec.turn_state !== 'ended' && !hasPendingCandidates) {
+    } else if (rec.disposition === 'accepted'
+        && (rec.turn_state !== 'ended'
+          || (session.hook_transport !== 'structured-stop' && needsEndedReceiptSettlement(rec)))) {
       let noCompletionDue = stopConfirmed;
       if (adapter?.turnPoller && (!session.source_transcript || !session.kimi_log_id)) {
         noCompletionDue = false;
       }
-      if (!noCompletionDue) continue;
-      rec.turn_state = 'ended';
-      rec.no_completion_due = true;
-      rec.reason ||= 'pane_stopped';
-      delete rec.text;
-      rec.updated_at = now;
-      if (li.active_turn_id === rec.turn_id) li.active_turn_id = null;
+      if (!noCompletionDue || await hasPendingStopCompletion(service, session, rec.turn_id)) continue;
+      settleStoppedReceipt(li, rec, now);
       changed = true;
     }
   }

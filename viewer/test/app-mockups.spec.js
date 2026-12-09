@@ -4,7 +4,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 
 const SHOTS = process.env.MOCKUP_SHOTS || '';
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
@@ -492,11 +492,25 @@ test('gallery member opens full size with download and archived comments hidden'
 });
 
 test('Mockups shortcut follows eligible mockup cards', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
   const made = await seed(); await seedImage(made);
   await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: 'home', title: 'HTML artifact', format: 'html' });
+  await page.route(url => isChatPoll(url, made.id), async route => {
+    const { response, json } = await fetchUnconditionalChat(route);
+    json.thread.board = { group: 'ui', group_explicit: true, groups: [{ id: 'ui', name: 'Threads & app UI' }] };
+    await fulfillChatJson(route, response, json);
+  });
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const picker = page.locator('#thread-group');
+  await expect(picker).toHaveValue('ui');
   const shortcut = page.getByRole('button', { name: '▣ Mockups' }); await expect(shortcut).toHaveCount(0);
   const [card] = await galleryCards(made, 1); await expect(shortcut).toBeVisible({ timeout: 10000 });
+  const [pickerBox, shortcutBox] = await Promise.all([picker.boundingBox(), shortcut.boundingBox()]);
+  expect(Math.abs(pickerBox.y - shortcutBox.y)).toBeLessThan(10);
+  const files = page.locator('#head-menu #files-toggle');
+  await expect(files).toBeHidden();
+  await page.locator('#head-menu-toggle').click();
+  await expect(files).toBeVisible();
   await ctx.patch(made.id, t => { t.cards.find(c => c.id === card.id).retracted_at = new Date().toISOString(); });
   await expect(shortcut).toHaveCount(0, { timeout: 10000 });
 });

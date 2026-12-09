@@ -1530,7 +1530,7 @@ class MachineService {
     }
     let pane;
     try { pane = this.pane(name); } catch { throw Object.assign(new Error('session is not running'), { status: 409 }); }
-    if (adapter?.idleTurnState && adapter.idleTurnState(session, pane)?.state === 'busy') throw Object.assign(new Error('session is busy'), { status: 409 });
+    if ((await adapter?.idleTurnState?.(session, pane))?.state === 'busy') throw Object.assign(new Error('session is busy'), { status: 409 });
     if (!this.readyText(session, pane) || /\besc to interrupt\b/i.test(pane)) throw Object.assign(new Error('session is busy'), { status: 409 });
   }
   manifestFor(cli) {
@@ -2253,38 +2253,47 @@ class MachineService {
   async pollReadiness() {
     this.idleSince ||= new Map();
     const watched = Object.values(this.sessions);
+    // A receipt can observe a finished transcript before the hub receives its completion.
+    const mayNeedCompletion = s => s.turn_active || (isSessionEnrolled(s) &&
+      Object.values(s.lead_input.receipts || {}).some(r => r?.disposition === 'accepted' && !r.completion && !r.no_completion_due));
     await Promise.all([
       ...watched.filter(s => adapters[s.cli]?.idleTurnState).map(async s => {
-        if (s.status !== 'ready' || s.compacting || s.prompt_open || s.end_reason || this.submitting?.has(s.name) || !s.turn_active) { this.idleSince.delete(s.name); return; }
+        if (s.status !== 'ready' || s.compacting || s.prompt_open || s.end_reason || this.submitting?.has(s.name) || !mayNeedCompletion(s)) { this.idleSince.delete(s.name); return; }
         let check;
-        try { check = adapters[s.cli].idleTurnState(s, this.pane(s.name)); } catch { this.idleSince.delete(s.name); return; }
-        if (check?.state !== 'idle-finished' || !check.event) { this.idleSince.delete(s.name); return; }
+        try { check = await adapters[s.cli].idleTurnState(s, this.pane(s.name)); } catch { this.idleSince.delete(s.name); return; }
+        if (check?.state !== 'idle-finished' || !check.event || (!s.turn_active && !check.event.turn_id)) { this.idleSince.delete(s.name); return; }
         const enrolled = isSessionEnrolled(s);
-        const turnId = enrolled ? s.lead_input?.active_turn_id ?? null : null;
+        const activeTurnId = enrolled ? s.lead_input?.active_turn_id ?? null : null;
+        const turnId = check.event.turn_id ?? activeTurnId;
+        const tx = check.event.source_evidence?.transcript;
+        const checkpoint = tx ? `${tx.dev}:${tx.ino}:${tx.last_user_offset}:${tx.complete_offset}` : null;
         const paneGeneration = s.pane_generation;
         const now = Date.now();
         const idle = this.idleSince.get(s.name);
-        if (!idle || idle.enrolled !== enrolled || idle.turnId !== turnId || idle.paneGeneration !== paneGeneration) {
-          this.idleSince.set(s.name, { at: now, enrolled, turnId, paneGeneration });
+        if (!idle || idle.enrolled !== enrolled || idle.turnId !== turnId || idle.paneGeneration !== paneGeneration || idle.checkpoint !== checkpoint) {
+          this.idleSince.set(s.name, { at: now, enrolled, turnId, paneGeneration, checkpoint });
         } else if (now - idle.at >= (this.idleTurnGraceMs ?? 20_000)) {
           this.idleSince.delete(s.name);
           if (enrolled) {
             await this.withSessionLock(s.name, () => this.withHookLock(s.name, async () => {
               const cur = this.sessions[s.name];
-              if (cur !== s || !isSessionEnrolled(cur) || !cur.turn_active || cur.status !== 'ready' || cur.end_reason || cur.compacting || cur.prompt_open || this.submitting?.has(cur.name)) return;
-              if ((cur.lead_input?.active_turn_id ?? null) !== turnId || cur.pane_generation !== paneGeneration) return;
+              if (cur !== s || !isSessionEnrolled(cur) || !mayNeedCompletion(cur) || cur.status !== 'ready' || cur.end_reason || cur.compacting || cur.prompt_open || this.submitting?.has(cur.name)) return;
+              if ((cur.lead_input?.active_turn_id ?? null) !== activeTurnId || cur.pane_generation !== paneGeneration) return;
               const adapter = adapters[cur.cli];
               await this.prepareOfflineHooksForSession(s.name);
               await leadInput.revisitPendingCandidates(this, cur, { adapter });
               if (leadInput.hasApplicablePendingCandidate(cur, turnId) || leadInput.preparedGenuineCompletion(cur, turnId)) return;
               let fresh;
-              try { fresh = adapter.idleTurnState(cur, this.pane(cur.name)); } catch { return; }
-              if (fresh?.state !== 'idle-finished' || !fresh.event) return;
-              const sourceEvidence = await this.buildImplicitSourceEvidence(cur, turnId, adapter);
+              try { fresh = await adapter.idleTurnState(cur, this.pane(cur.name)); } catch { return; }
+              if (fresh?.state !== 'idle-finished' || !fresh.event || (!cur.turn_active && !fresh.event.turn_id) ||
+                  (fresh.event.turn_id ?? activeTurnId) !== turnId) return;
+              const freshTx = fresh.event.source_evidence?.transcript;
+              if (checkpoint !== (freshTx ? `${freshTx.dev}:${freshTx.ino}:${freshTx.last_user_offset}:${freshTx.complete_offset}` : null)) return;
+              const sourceEvidence = fresh.event.source_evidence || await this.buildImplicitSourceEvidence(cur, turnId, adapter);
               const result = await this.hook(s.name, { ...fresh.event, turn_id: turnId, source_evidence: sourceEvidence }, { spooled: true, lockHeld: true });
               if (result?.ok && result.event) await this.spool('events', result.event);
             }));
-          } else {
+          } else if (s.turn_active) {
             s.turn_active = false;
             await this.hook(s.name, check.event);
           }
