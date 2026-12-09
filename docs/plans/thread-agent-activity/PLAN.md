@@ -207,7 +207,7 @@ The other mockup files in `artifacts/` (A finished, B, C) are not targets. Where
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 
-| T1 | Define and test the authenticated helper projection (tricky) | viewer/app/routes.js, viewer/app/agents.js or local selector, viewer/test/app-thread-helpers.test.js | Standard | — | `node --test viewer/test/app-thread-helpers.test.js` | pending |
+| T1 | Define and test the authenticated helper projection (tricky) | viewer/app/routes.js, viewer/app/agents.js or local selector, viewer/test/app-thread-helpers.test.js | Standard / claude-sonnet-5-5 | wc-c19bd4f9435e-worker | `node --test viewer/test/app-thread-helpers.test.js` | in_progress |
 | T2 | Render and test the thread activity strip (tricky) | viewer/pages/thread.{html,css,js}, viewer/test/app-thread-helpers.spec.js, viewer/test/firefox-specs.js | Standard | — | `npm --prefix viewer run test:browser -- test/app-thread-helpers.spec.js` | pending |
 
 ## Log
