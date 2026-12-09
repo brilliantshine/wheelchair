@@ -45,6 +45,7 @@ None pending.
 | 23 | Apply the protected machine-state source guard across all machine card copy paths | Credential and comparison storage stay private even when an ordinary upload is requested. | review-round-7 |
 | 24 | Bind screenshot mode to the saved Start building press and recover unanswered launches without starting a new session | Account waits and upgrades cannot switch the screenshot workflow or bypass the launch version check. | review-round-8 |
 | 25 | Validate provider credential and project-folder boundaries against the opened upload source | All upload copy paths enforce the applicable access check on the file they actually read. | review-round-8 |
+| 26 | Advance the capped review candidate `90cae46ccf8b3fd6a149baceef9802e52f1ed4b2` to build approval (card `dcd71eaa-6a8f-4485-aa16-1b7a84f00505`) | Carry Check Once Built 1, 3, 4 and 5. Start building still needs a Ready check and an explicit press. | user |
 
 ## Spec
 
