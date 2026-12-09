@@ -384,6 +384,15 @@ test('the reuse query is opted into in AGENTS.md as the shared rule runs it', ()
   assert.match(template, /\| Tested commit \| Candidate commit \| Command \| Result/);
 });
 
+test('a later edit that selects any focused command invalidates all earlier focused results', () => {
+  // Commands group test files: A+B passing earlier must not survive a delta that selects only A.
+  const coverage = read('repo-law').split('## Full-run coverage')[1];
+  assert.match(coverage, /earlier commit C counts for the candidate only when the\s+query from C to the candidate is eligible and selects no focused command at all\./);
+  assert.match(coverage, /run every command the query from T to the candidate lists, on the exact final tip/);
+  assert.doesNotMatch(coverage, /does\s+not\s+list\s+that\s+command/);
+  assert.match(read('lead'), /verifier on the final tip with every command the query from the tested commit lists/);
+});
+
 test('verifier may run a focused whole suite and cannot pass without it', () => {
   const verifier = read('verifier');
   assert.match(verifier, /whole suite not named by a Spec validation command, a retry brief or the\s+brief's `Focused commands`/);
@@ -398,6 +407,9 @@ test('planned build gates the final tip and limits publication recovery to befor
   assert.match(restart, /no `done` card for it was accepted/);
   assert.match(restart, /Every changed member has a PR:[\s\S]*?Push nothing and open no PR/);
   assert.match(restart, /PR set incomplete:\*\*[\s\S]*?Publish no pending member/);
+  // Step 8 and partial-set recovery point at each other; the return pointer must not loop.
+  assert.match(lead, /On a restart of a `full` planned build[^\n]*When step 8 sends you to this section or to partial-set recovery[^\n]*do not go back to it\./);
+  assert.doesNotMatch(lead, /For a planned build before its accepted `done`, start with/);
   assert.match(lead, /naming each member without a PR and any `CLOSED` PR; leave the unpublished members unpublished/);
   assert.match(lead, /approved fix \(step 9\) that has not reached any member's remote resumes in step 9[\s\S]*?including in a member the fix first touches/);
 });

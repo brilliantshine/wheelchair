@@ -810,8 +810,9 @@ After the sub-lead's `result` and once it is stopped:
 The build was verified before your `status: done` commit, so decide coverage again for the
 commit you are about to push (`repo-law.md`, Full-run coverage), from the evidence in
 `COMPLETION.md` or this thread's run logs. If it is covered, push. If a listed focused command
-has no result that counts for the tip (such as one the final edits add), start a verifier on the
-final tip with those commands (provider as in step 9.2, picker base the last verified commit).
+has no result that counts for the tip (such as after a final edit that selects one), start a
+verifier on the final tip with every command the query from the tested commit lists (provider as
+in step 9.2, picker base the last verified commit).
 If the final edits make the tip ineligible, verify them that way and, after the pass, run the
 full run on that tip. With no usable run evidence, run the full run on the tip, after a verifier
 for any edit not yet verified. A failure holds the push: fix locally,
@@ -1088,7 +1089,7 @@ When a PR merged at another commit, fetch its `origin pull/<n>/head` and test wh
 
 **An approved after-done fix is not readiness recovery.** On a restart after an accepted `done`, an approved fix (step 9) that has not reached any member's remote resumes in step 9, ahead of the recovery rules here and in 9 below: verify it again on the current tips unless you hold its passing result, and push nothing, including in a member the fix first touches, until that verification and coverage permit it. Once any of the fix's commits are on a remote, the rules below apply.
 
-For a planned build before its accepted `done`, start with **Restart before the build's `done`** (step 8). For PR readiness restart recovery (this paragraph is also the **partial-set recovery**), first check `git -C <alias> status --untracked-files=no` across every member, abort unfinished merges, and stop and ask the user if any tracked edits remain. Fetch every member. If accepted `done` exists, every `done.prs` local HEAD is an ancestor of its entry head, and omitted repos have zero commits ahead, nothing remains. Otherwise reconstruct the complete set with `gh pr list --head wc/<thread-id> --state all` in each member. If a changed member lacks a PR, stop and ask, naming each member without a PR and any `CLOSED` PR; leave the unpublished members unpublished until the user answers. If every changed or PR-bearing repo’s PR is `CLOSED`, nothing remains; if some are `CLOSED` and others `OPEN` or `MERGED`, stop and ask. With no `CLOSED`, if every changed or PR-bearing repo has an `OPEN` or `MERGED` PR matching its local tip, resume waiting or follow step 10 for `full` before posting `done`; otherwise ask the user. When nothing remains because an accepted `done` covers the local tips, or all PRs are `CLOSED` after an accepted `done`, retract any open `progress` newer than that `done`.
+On a restart of a `full` planned build before its accepted `done`, take **Restart before the build's `done`** (step 8) first. When step 8 sends you to this section or to partial-set recovery, whether after a restart or after a tip changed, carry on here and do not go back to it. For PR readiness restart recovery (this paragraph is also the **partial-set recovery**), first check `git -C <alias> status --untracked-files=no` across every member, abort unfinished merges, and stop and ask the user if any tracked edits remain. Fetch every member. If accepted `done` exists, every `done.prs` local HEAD is an ancestor of its entry head, and omitted repos have zero commits ahead, nothing remains. Otherwise reconstruct the complete set with `gh pr list --head wc/<thread-id> --state all` in each member. If a changed member lacks a PR, stop and ask, naming each member without a PR and any `CLOSED` PR; leave the unpublished members unpublished until the user answers. If every changed or PR-bearing repo’s PR is `CLOSED`, nothing remains; if some are `CLOSED` and others `OPEN` or `MERGED`, stop and ask. With no `CLOSED`, if every changed or PR-bearing repo has an `OPEN` or `MERGED` PR matching its local tip, resume waiting or follow step 10 for `full` before posting `done`; otherwise ask the user. When nothing remains because an accepted `done` covers the local tips, or all PRs are `CLOSED` after an accepted `done`, retract any open `progress` newer than that `done`.
 
 See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rules.
 
@@ -1228,7 +1229,7 @@ check `ok` in every `wc.js git` JSON result: git failures still exit 0.
 - If a push is rejected because the remote moved (non-fast-forward), `wc.js git fetch`,
   merge `origin/wc/<thread-id>` with `wc.js git merge` (resolve conflicts as in 7), and
   verify as in 6 if more than a fast-forward, decide coverage for the new tip, then push again (in a multi-repo
-  build with a member already pushed, partial-set recovery comes first: step 8). For the starting push, carry
+  build with a member already pushed, partial-set recovery comes first). For the starting push, carry
   on with that start, opening the PR with `wc.js git pr` if needed; the window starts when
   the push succeeds. Otherwise return to 2 with a window as in 0.
 - For any other failure that is not a merge conflict, retry once after a minute; if it

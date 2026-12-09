@@ -157,9 +157,13 @@ commands, each command once. A command has an acceptable result when it passed, 
 failure was confirmed on the comparison commit by the same test and error. An omitted command
 or a surviving branch failure leaves the gate open, under the existing retry, budget and
 escalation rules. A result from an earlier commit C counts for the candidate only when the
-query from C to the candidate is eligible and does not list that command. So when final
-edits add focused commands, start a fresh verifier on the final commit with them. A verifier
-the existing rules require still runs when the query lists nothing.
+query from C to the candidate is eligible and selects no focused command at all. If it selects
+any, run every command the query from T to the candidate lists, on the exact final tip, even
+the ones the later edits seem not to touch: a project may group several test files in one
+command, so a delta that selects only some of them makes the earlier result stale without
+repeating its command string. So when final edits select a focused command, start a fresh
+verifier on the final commit. A verifier the existing rules require still runs when the query
+lists nothing.
 
 **At the push.** Decide coverage for the commit actually being pushed. If the tip changes
 after the decision (a new commit, a merge), decide again.
