@@ -1110,7 +1110,7 @@ async function storeRealReply(made, fillers) {
     replies: [{ id: 'rep2', version_id: 'v2', result_id: 'r2', accepted_at: at, seq: 1, kind: 'revision', caption: 'Made the phone buttons bigger.', reply_to: null, notes: { [a2.id]: 'Buttons are 48px' } }] };
   });
   await fillerCards(made, fillers, 0);
-  return { a2 };
+  return { a1, b1, a2 };
 }
 for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900]]) {
   test.describe(`Check once built on the real chat, ${label}`, () => {
@@ -1178,5 +1178,43 @@ test.describe('overlay provenance and history returns', () => {
     const o = page.locator('.mo-dialog');
     await expect(o.locator(`.mg-item[data-member="${b1.id}"]`)).toContainText('V1 · changed');
     await expect(o.locator(`.mg-item[data-member="${a2.id}"]`)).toContainText('V2 · unchanged');
+  });
+});
+
+async function realFull(page, made) {
+  await page.route((u) => u.pathname.endsWith(`/api/threads/${made.id}/chat`), async (route) => {
+    const url = new URL(route.request().url()); url.searchParams.delete('compact');
+    await route.continue({ url: url.toString() });
+  });
+}
+test.describe('full fallback targets on the real server', () => {
+  test('a legacy card reused by a later reply keeps its legacy home', async ({ page }) => {
+    const made = await seed(); const { b1: legacy, a2 } = await storeRealReply(made, 3);
+    // A later revision brings the legacy screen back as a changed member of a reply.
+    await ctx.patch(made.id, (t) => {
+      const at = new Date(Date.now() + 2000).toISOString();
+      t.gallery.versions.push({ id: 'v3', label: null, origin: 'publication', result_id: 'r3', created_at: at, members: [a2.id, legacy.id], baseline: 'known', prev_version_id: 'v2', reply_id: 'rep3', delta: { added: [legacy.id], removed: [], reordered: false, order: [a2.id, legacy.id] } });
+      t.gallery.current = 'v3';
+      t.gallery.replies.push({ id: 'rep3', version_id: 'v3', result_id: 'r3', accepted_at: at, seq: 2, kind: 'revision', caption: 'Brought it back.', reply_to: null, notes: {} });
+    });
+    await realFull(page, made);
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}#card-${legacy.id}`);
+    await expect(page.locator('[data-key="gallery"]')).toBeAttached();
+    await expect(page.locator('.gallery-heading')).toBeFocused();
+    await expect(page.locator('.mo-dialog')).toHaveCount(0);
+    void a2;
+  });
+  test('a reply to a carried historical message links to its history row', async ({ page }) => {
+    const made = await seed(); await storeRealReply(made, 3);
+    await ctx.patch(made.id, (t) => {
+      t.imported = { stage: 'idea', exported_at: new Date().toISOString(), history: [{ id: 'hist-1', who: 'user', text: 'Make the phone buttons bigger.', at: new Date(Date.now() - 600000).toISOString() }] };
+      t.gallery.replies[0].reply_to = 'hist-1';
+    });
+    await realFull(page, made);
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const g = page.locator('[data-key="reply:rep2"]');
+    await expect(g).toBeAttached();
+    await g.locator('a, button').filter({ hasText: /reply to your message/i }).first().click();
+    await expect(page.locator('[data-key="history:hist-1#1"]')).toBeFocused();
   });
 });

@@ -211,6 +211,9 @@
   }
   // The first reply that presented a design card: {key, member}, from rows this page already holds (the full chat fallback).
   function localMockupTarget(member) {
+    // Like the compact projection: a card introduced by a version without a reply keeps its legacy home; reuse never moves it.
+    const g = data?.gallery, src = g?.sources?.[member], from = src && g.versions.find((v) => v.id === src);
+    if ((data?.mockup_replies || []).length && !from?.reply_id && (data.cards || []).some((c) => c.id === member)) return null;
     const reply = (data?.mockup_replies || []).find((r) => (r.mockup_reply.members || []).includes(member));
     return reply ? { key: reply.key, member } : null;
   }
@@ -271,6 +274,12 @@
       } catch (e) {
         if (token === navigationToken) showError('Could not open the chat entry: ' + e.message);
       }
+    }
+    if (!node && mode === 'card' && data?.gallery && token === navigationToken && !chatEl.querySelector('[data-key=gallery]')) {
+      // No legacy row to land on: the card still names a saved version, so open exactly that version and screen in the overlay.
+      const g = data.gallery, member = g.aliases?.[value] || value;
+      const v = [...g.versions].reverse().find((x) => x.members.includes(member));
+      if (v) { openMockups({ version: v.id, member, opener: null }); return overlay?.dialog || null; }
     }
     if (!node || token !== navigationToken) return null;
     if (mockupTarget) {
