@@ -14,7 +14,7 @@ created: 2026-12-08
 
 ### Overlap with eb389bd51e6a (Reuse passing tests after docs and prompt edits): shared role guidance
 
-Both plans will edit the lead and sub-lead guidance. This plan changes planning and how a build starts. The other plan changes verification and publication. Keep the changes focused on their respective stages, or sequence this plan's role edits after the other thread lands.
+Both plans will edit the lead and sub-lead guidance. This plan changes planning and how a build starts. The other lead confirmed that their approved plan covers verification, publication, and restart recovery from a trusted build result and committed `status: done` through the first Done card. Its scope excludes planning assignments, Start building, and selecting the build sub-lead. Keep the changes focused on their respective stages, or sequence this plan's role edits after the other thread lands.
 
 ## Watch List
 
