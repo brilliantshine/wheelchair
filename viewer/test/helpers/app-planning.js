@@ -157,17 +157,17 @@ async function withPlanning(body) {
     // unreachable machine for the next reads.
     world.remoteReads = () => {
       const machine = context.machine;
-      const answer = async (input, since, card) => planState(async (...args) => git(...args), 'HEAD', 'draft', { since, card });
+      const answer = async () => planState(async (...args) => git(...args), 'HEAD', 'draft');
       const gate = { fail: false };
       machine.handoffReplies.status = async (input) => {
         if (gate.fail) return { status: 503, body: { error: 'machine unreachable' } };
-        const state = await answer(input, input.plan_since, input.plan_card);
-        return { plan_status: state.status, plan_head: state.head, plan_revision: state.revision, ...(state.accepted === undefined ? {} : { plan_accepted: state.accepted }) };
+        const state = await answer();
+        return { plan_status: state.status, plan_head: state.head, plan_revision: state.revision };
       };
       machine.planReplies.list = async (input) => {
         if (gate.fail) return { status: 503, body: { error: 'machine unreachable' } };
-        const state = await answer(input, input.since, input.card);
-        return { files: ['PLAN.md'], status: state.status, plan_head: state.head, plan_revision: state.revision, ...(state.accepted === undefined ? {} : { plan_accepted: state.accepted }) };
+        const state = await answer();
+        return { files: ['PLAN.md'], status: state.status, plan_head: state.head, plan_revision: state.revision };
       };
       return gate;
     };

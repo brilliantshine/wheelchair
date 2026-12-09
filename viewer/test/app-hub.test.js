@@ -5092,9 +5092,23 @@ test('a press that follows an unhandled correction starts no build once the plan
     await f.status('approved');
     const fresh = await f.post(f.lead, APPROVAL);
     await f.press(fresh.body.id);
-    await f.edit(`\n## Log\n\n- Build accepted: approval ${fresh.body.id}\n`);
+    // The lead's cap receipt and acceptance audit live in IDEA.md, so the approved PLAN revision is unchanged.
+    await fs.writeFile(path.join(path.dirname(f.plan), 'IDEA.md'), `- Build accepted: approval ${fresh.body.id}\n`);
+    await f.commit('record the acceptance');
     const build = await buildStart(f, 'build-1');
     assert.equal(build.status, 200, JSON.stringify(build.body));
+  });
+});
+
+test('any PLAN change after the press, even an audit line or a restore after a correction, invalidates it', async () => {
+  await withPlanning(async (f) => {
+    await f.press(await approvable(f));
+    const original = await fs.readFile(f.plan, 'utf8');
+    await f.edit('\n## Log\n\n- Build accepted: approval anything\n');
+    await refused(f, 'build-1', /changed after the approval/);
+    await fs.writeFile(f.plan, original);
+    await f.commit('restore the approved text');
+    await refused(f, 'build-1', /changed after the approval/);
   });
 });
 

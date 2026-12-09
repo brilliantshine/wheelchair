@@ -34,58 +34,29 @@ test('plan files use committed refs and enforce input and size limits', async ()
     assert.equal((await e.post('/v1/plan-files', { ...req, action: 'read', slug: 'missing', file: 'PLAN.md' })).status, 404);
   } finally { await e.close(); }
 });
-async function setup2(e, repo, name, content) {
-  // A single commit on top of the approved revision, in its own thread branch.
-  const base = git(repo, 'log', '-1', '--format=%H', '--grep=^approve$', 'wc/abcdef123456').toString().trim();
-  const id = `${Math.abs([...name].reduce((n, c) => n * 31 + c.charCodeAt(0), 7)) % 1e11}`.padStart(12, '0');
-  git(repo, 'checkout', '-q', '-b', `wc/${id}`, base);
-  await write(path.join(repo, 'docs/plans/example/PLAN.md'), content); git(repo, 'add', '.'); git(repo, 'commit', '-q', '-m', name);
-  const answer = (await e.post('/v1/plan-files', { thread_id: id, project: repo, default_branch: 'main', action: 'list', slug: 'example', revision: true, since: base, card: '0a1b2c3d-1111-2222-3333-444455556666' })).body.plan_accepted;
-  git(repo, 'checkout', '-q', 'wc/abcdef123456');
-  return answer;
-}
-test('plan files report the committed plan revision and whether it is still the approved one', async () => {
+test('plan files report the committed plan revision, which any PLAN.md change moves', async () => {
   const e = await setup(); try {
     const repo = path.join(e.root, 'repo'); await fs.mkdir(repo); git(repo, 'init', '-b', 'main'); git(repo, 'config', 'user.name', 'Test'); git(repo, 'config', 'user.email', 'test@example.com');
     await write(path.join(repo, 'README'), 'base'); git(repo, 'add', '.'); git(repo, 'commit', '-m', 'base'); git(repo, 'checkout', '-b', 'wc/abcdef123456');
     const file = path.join(repo, 'docs/plans/example/PLAN.md');
-    const commit = async (message, content) => { if (content !== undefined) await write(file, content); else await write(path.join(repo, 'other.txt'), message); git(repo, 'add', '.'); git(repo, 'commit', '-m', message); return git(repo, 'rev-parse', 'HEAD').toString().trim(); };
+    const commit = async (message, content, other) => { if (content !== undefined) await write(file, content); if (other) await write(path.join(repo, other), message); git(repo, 'add', '.'); git(repo, 'commit', '-m', message); return git(repo, 'rev-parse', 'HEAD').toString().trim(); };
     const approved = await commit('approve', '---\nstatus: approved\n---\n');
     const req = { thread_id: 'abcdef123456', project: repo, default_branch: 'main', action: 'list', slug: 'example', revision: true };
-    const card = '0a1b2c3d-1111-2222-3333-444455556666';
-    const ask = async (extra = {}) => (await e.post('/v1/plan-files', { ...req, ...extra })).body;
+    const ask = async () => (await e.post('/v1/plan-files', req)).body;
     // Without `revision`, the list answer is unchanged.
     assert.deepEqual(Object.keys((await e.post('/v1/plan-files', { ...req, revision: undefined })).body).sort(), ['files', 'status']);
-    let answer = await ask({ since: approved, card });
-    assert.deepEqual([answer.status, answer.plan_revision, answer.plan_accepted], ['approved', approved, true]);
-    // A commit that leaves PLAN.md alone is not a new revision.
-    const head = await commit('unrelated');
-    answer = await ask({ since: approved, card });
-    assert.deepEqual([answer.plan_head, answer.plan_revision, answer.plan_accepted], [head, approved, true]);
-    // Canonical audit lines for this card, inside the Log and each in its own commit, keep the approval.
-    const log = (...lines) => `---\nstatus: approved\n---\n\n## Log\n\n${lines.join('\n')}\n`;
-    const cardId = `- Approval card: ${card}`, accepted = `- Build accepted: approval ${card}`;
-    const first = await commit('card id', log(cardId));
-    answer = await ask({ since: approved, card });
-    assert.deepEqual([answer.plan_revision, answer.plan_accepted], [first, true]);
-    const second = await commit('accepted', log(cardId, accepted));
-    answer = await ask({ since: approved, card });
-    assert.deepEqual([answer.plan_revision, answer.plan_accepted], [second, true]);
-    assert.equal((await ask({ since: approved, card: '9f9f9f9f-0000-0000-0000-000000000000' })).plan_accepted, false);
-    // A substantive edit, even when later reverted to the same net text, is a change of plan.
-    await commit('corrected', log(cardId, accepted, '- A substantive requirement.'));
-    assert.equal((await ask({ since: approved, card })).plan_accepted, false);
-    await commit('reverted', log(cardId, accepted));
-    assert.equal((await ask({ since: approved, card })).plan_accepted, false, 'a revert does not restore the approval');
-    for (const [name, content] of [
-      ['text before the audit word', log(`- Requirement changed. Build accepted: approval ${card}`)],
-      ['outside the Log', `---\nstatus: approved\n---\n\n- Build accepted: approval ${card}\n\n## Log\n`],
-      ['a status change', `---\nstatus: implementing\n---\n\n## Log\n\n${accepted}\n`],
-    ]) {
-      const e2 = await setup2(e, repo, name, content);
-      assert.equal(e2, false, name);
-    }
-    for (const bad of [{ since: 'abc' }, { card: 'x' }, { revision: 'yes' }]) assert.equal((await e.post('/v1/plan-files', { ...req, ...bad })).status, 400, JSON.stringify(bad));
+    let answer = await ask();
+    assert.deepEqual([answer.status, answer.plan_revision], ['approved', approved]);
+    // Commits that leave PLAN.md alone, including an IDEA.md audit record, are not a new revision.
+    const head = await commit('unrelated', undefined, 'IDEA.md');
+    answer = await ask();
+    assert.deepEqual([answer.plan_head, answer.plan_revision], [head, approved]);
+    // Any PLAN.md change is a new revision, and restoring the old text is another one.
+    const changed = await commit('log line', '---\nstatus: approved\n---\n\n## Log\n\n- Build accepted: approval x\n');
+    assert.equal((await ask()).plan_revision, changed);
+    const restored = await commit('restore', '---\nstatus: approved\n---\n');
+    assert.deepEqual([(await ask()).plan_revision === approved, (await ask()).plan_revision], [false, restored]);
+    for (const bad of [{ revision: 'yes' }]) assert.equal((await e.post('/v1/plan-files', { ...req, ...bad })).status, 400, JSON.stringify(bad));
   } finally { await e.close(); }
 });
 test('archive keeps selected regular uploads, retries and reserves numbers', async () => {
