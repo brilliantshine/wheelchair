@@ -106,13 +106,12 @@ test.describe('phone', () => {
     const button = page.getByRole('button', { name: 'Files', exact: true });
     const menuToggle = page.locator('#head-menu-toggle');
     await expect(menuToggle).toBeVisible();
-    await expect(button).toBeHidden();
+    await expect(button).toBeVisible();
     await expect(page.locator('#files')).toBeHidden();
     const panel = page.locator('#files-panel');
     await expect(panel).toBeHidden();
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-    await menuToggle.click();
     expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(44);
     await button.click();
     await expect(page.locator('#files-sheet')).toBeVisible();
@@ -124,15 +123,12 @@ test.describe('phone', () => {
     }
     await page.locator('#files-close').click();
     await expect(panel).toBeHidden();
-    await menuToggle.click();
     await button.click();
     await page.locator('.files-sheet-backdrop').click({ position: { x: 2, y: 2 } });
     await expect(panel).toBeHidden();
-    await menuToggle.click();
     await button.click();
     await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
-    await menuToggle.click();
     await button.click();
     await panel.getByRole('link', { name: 'PLAN.md' }).click();
     await expect(page).toHaveURL(/\/app\/doc\?/);
@@ -146,7 +142,6 @@ test.describe('phone', () => {
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     await expect(page.locator('#head')).toBeVisible();
     await expect.poll(() => gets).toBeGreaterThan(0);
-    await page.locator('#head-menu-toggle').click();
     await expect(page.locator('#files-toggle')).toBeHidden();
   });
 });

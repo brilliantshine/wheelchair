@@ -492,7 +492,7 @@ test('gallery member opens full size with download and archived comments hidden'
 });
 
 test('Mockups shortcut follows eligible mockup cards', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 800 });
+  await page.setViewportSize({ width: 320, height: 800 });
   const made = await seed(); await seedImage(made);
   await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: 'home', title: 'HTML artifact', format: 'html' });
   await page.route(url => isChatPoll(url, made.id), async route => {
@@ -501,16 +501,22 @@ test('Mockups shortcut follows eligible mockup cards', async ({ page }) => {
     await fulfillChatJson(route, response, json);
   });
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
-  const picker = page.locator('#thread-group');
-  await expect(picker).toHaveValue('ui');
+  const picker = page.locator('#head-menu #thread-group');
+  await expect(picker).toBeHidden();
   const shortcut = page.getByRole('button', { name: '▣ Mockups' }); await expect(shortcut).toHaveCount(0);
-  const [card] = await galleryCards(made, 1); await expect(shortcut).toBeVisible({ timeout: 10000 });
-  const [pickerBox, shortcutBox] = await Promise.all([picker.boundingBox(), shortcut.boundingBox()]);
-  expect(Math.abs(pickerBox.y - shortcutBox.y)).toBeLessThan(10);
-  const files = page.locator('#head-menu #files-toggle');
-  await expect(files).toBeHidden();
-  await page.locator('#head-menu-toggle').click();
+  const files = page.getByRole('button', { name: 'Files', exact: true });
   await expect(files).toBeVisible();
+  const [card] = await galleryCards(made, 1); await expect(shortcut).toBeVisible({ timeout: 10000 });
+  const [filesBox, shortcutBox] = await Promise.all([files.boundingBox(), shortcut.boundingBox()]);
+  expect(Math.abs(filesBox.y - shortcutBox.y)).toBeLessThan(10);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await page.locator('#head-menu-toggle').click();
+  await expect(picker).toBeVisible();
+  await expect(picker).toHaveValue('ui');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(picker).toBeHidden();
+  await expect(files).toBeHidden();
+  await expect(shortcut).toBeVisible();
   await ctx.patch(made.id, t => { t.cards.find(c => c.id === card.id).retracted_at = new Date().toISOString(); });
   await expect(shortcut).toHaveCount(0, { timeout: 10000 });
 });
