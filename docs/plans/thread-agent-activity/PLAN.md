@@ -213,7 +213,7 @@ The other mockup files in `artifacts/` (A finished, B, C) are not targets. Where
 | T3 | Preserve chat at keyboard height (remediation, tricky) | viewer/pages/thread.css and existing phone pin test | Light / claude-haiku-5-5 | wc-c19bd4f9435e-worker-4 | `npm --prefix viewer run test:browser -- test/app-thread-helpers.spec.js --grep "phone with the build pin"` | done |
 | T4 | Use the agreed starting-only summary behavior (remediation, tricky) | viewer/pages/thread.js and existing count test | Light / claude-haiku-5-5 | wc-c19bd4f9435e-worker-5 | `npm --prefix viewer run test:browser -- test/app-thread-helpers.spec.js --grep "only working and waiting helpers"` | done |
 
-| T5 | Preserve chat with a multiline draft at keyboard height (tricky) | viewer/pages/thread.css and phone pin test | Light / claude-haiku-5-5 | wc-c19bd4f9435e-worker-6 | Browser phone pin check | pending |
+| T5 | Preserve chat with a multiline draft at keyboard height (tricky) | viewer/pages/thread.css and phone pin test | Light / claude-haiku-5-5 xhigh | wc-c19bd4f9435e-worker-8 | Browser phone pin check | in_progress |
 | T6 | Keep long stuck reasons readable (tricky) | viewer/pages/thread.css and stuck browser test | Light / Claude | — | Browser stuck badge check | pending |
 | T7 | Reuse the quiet detector’s waiting exemption (tricky) | viewer/app/agents.js and helper unit tests | Light / claude-haiku-5-5 | wc-c19bd4f9435e-worker-7 | Helpers and Agents Node tests | done |
 
