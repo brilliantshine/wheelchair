@@ -30,7 +30,7 @@ Under **Projects → Settings → Repo law file**, enter a relative file path in
 
 When a custom file is set, agents use only that file, with no fallback to `CONTRIBUTING.md`, and flag it if it is missing. Changes apply to new sessions and notify active threads automatically. In a multi-repo project, configure each member repository individually; its setting is shared with its standalone project settings.
 
-Source: `viewer/pages/projects.html:149`, `viewer/pages/projects.js:790`, `viewer/pages/projects.js:797`, `viewer/pages/projects.js:806`, `viewer/pages/projects.js:818`, `viewer/pages/projects.js:819`, `viewer/pages/projects.js:840`, `viewer/app/settings.js:74`, `protocol/app/repo-law.md:5-9`, `protocol/app/repo-law.md:70-72`
+Source: `viewer/pages/projects.html:149`, `viewer/pages/projects.js:790`, `viewer/pages/projects.js:797`, `viewer/pages/projects.js:806`, `viewer/pages/projects.js:818`, `viewer/pages/projects.js:819`, `viewer/pages/projects.js:840`, `viewer/app/settings.js:74`, `protocol/app/repo-law.md:5-9`, `protocol/app/repo-law.md:72-74`
 
 ### How do I search and manage the Projects Board?
 

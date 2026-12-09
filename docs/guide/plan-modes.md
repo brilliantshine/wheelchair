@@ -30,4 +30,4 @@ Source: `protocol/app/lead.md:400`, `protocol/app/lead.md:402`, `protocol/app/le
 
 Two-part creates a follow-up stub, a saved starting point for another thread, if items remain; proof of concept lists them on the done card, the box reporting finished work, without creating a follow-up automatically. You can start a thread about an item yourself. See [stubs](stubs.md).
 
-Source: `protocol/app/lead.md:809`, `protocol/app/lead.md:816`
+Source: `protocol/app/lead.md:846`, `protocol/app/lead.md:853`

@@ -123,7 +123,7 @@ The feature's records live under `docs/plans/<slug>/` in the project:
 
 The `status:` in `PLAN.md` tracks `planning → ready-for-review → approved → implementing → verifying → done`. With verification set to skip, it goes directly from `implementing` to `done`.
 
-Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:63`, `protocol/app/mapper.md:64`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:355`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:48`, `protocol/templates/PLAN.md:83`, `protocol/templates/PLAN.md:132`, `protocol/app/lead.md:1675`, `protocol/app/sub-lead.md:307`, `protocol/app/sub-lead.md:313`, `protocol/app/sub-lead.md:413`, `protocol/app/lead.md:360`, `protocol/app/lead.md:382`, `protocol/app/lead.md:706`, `protocol/app/lead.md:755`, `protocol/app/sub-lead.md:290`, `protocol/app/lead.md:799`, `protocol/app/lead.md:238`, `protocol/app/sub-lead.md:286-290`
+Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:63`, `protocol/app/mapper.md:64`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:355`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:48`, `protocol/templates/PLAN.md:83`, `protocol/templates/PLAN.md:132`, `protocol/app/lead.md:1722`, `protocol/app/sub-lead.md:308`, `protocol/app/sub-lead.md:314`, `protocol/app/sub-lead.md:418`, `protocol/app/lead.md:360`, `protocol/app/lead.md:382`, `protocol/app/lead.md:706`, `protocol/app/lead.md:755`, `protocol/app/sub-lead.md:291`, `protocol/app/lead.md:799`, `protocol/app/lead.md:238`, `protocol/app/sub-lead.md:287-291`
 
 ### What if the lead stops or I am finished with a thread?
 
@@ -135,7 +135,7 @@ If **Permission needed** is still open after an update, Wheelchair may be waitin
 
 A package coordinator can archive once every linked part owned here is archived or has merged its current work. A reopened part or a linked part still starting blocks archive. A finished confirmed roadmap also needs its current closing summary card.
 
-Source: `viewer/pages/thread.js:1650`, `viewer/pages/thread.js:1476`, `protocol/app/lead.md:1466`, `viewer/pages/thread.js:1035`, `viewer/app/threads.js:595`, `viewer/app/threads.js:597`, `protocol/app/lead.md:1740`, `viewer/app/threads.js:626-661`, `viewer/app/threads.js:689`, `viewer/app/threads.js:703`, `viewer/app/threads.js:721`, `viewer/app/threads.js:729`, `viewer/pages/threads.js:229`, `viewer/app/views.js:40`, `machine/service.js:3022`, `machine/service.js:3024`, `machine/service.js:3025`, `machine/service.js:3270`, `machine/service.js:3292`, `machine/service.js:3295`, `machine/service.js:3299`, `machine/service.js:3304`, `machine/service.js:3307`, `machine/service.js:3310`
+Source: `viewer/pages/thread.js:1650`, `viewer/pages/thread.js:1476`, `protocol/app/lead.md:1509`, `viewer/pages/thread.js:1035`, `viewer/app/threads.js:595`, `viewer/app/threads.js:597`, `protocol/app/lead.md:1787`, `viewer/app/threads.js:626-661`, `viewer/app/threads.js:689`, `viewer/app/threads.js:703`, `viewer/app/threads.js:721`, `viewer/app/threads.js:729`, `viewer/pages/threads.js:229`, `viewer/app/views.js:40`, `machine/service.js:3022`, `machine/service.js:3024`, `machine/service.js:3025`, `machine/service.js:3270`, `machine/service.js:3292`, `machine/service.js:3295`, `machine/service.js:3299`, `machine/service.js:3304`, `machine/service.js:3307`, `machine/service.js:3310`
 
 ### What if the lead ends a turn before finishing my request?
 

@@ -47,7 +47,8 @@ For multi-repo lighter-mode “Defer them and finish”, persist the target map 
    for a legacy line without a hash (including `Deferred and finished at Collin's choice`),
    use the commit that added the line. Only if HEAD is that target or a `docs/plans/`-only
    descendant (no code commits since the target), finish as described in step 4a, running
-   the full run first if required and not yet covered. If remediation committed code past
+   the full run first if required and not yet covered (`repo-law.md`, Full-run coverage). Earlier
+   run evidence is in `COMPLETION.md`. If remediation committed code past
    the target, leave `verifying` in place and start a fresh attempt on HEAD. If your brief
    carries that choice, save the rows and target in that Log line, commit and message the
    lead, then finish under the same condition.
@@ -270,7 +271,7 @@ and the step you propose, then wait for the answer.
 
 ## Finishing and verifying
 
-For multi-repo verification, use each changed repo’s own comparison and picker bases. On `full`, each changed repo whose own `AGENTS.md` has `Test picker and full run` gets its own pre-push full run, with `<log-dir>/<alias>/summary.txt`. Pass `result.commits` in `task: "build"`.
+For multi-repo verification, use each changed repo’s own comparison and picker bases. On `full`, each changed repo whose own `AGENTS.md` has `Test picker and full run` gets its own full-run coverage (`repo-law.md`), with `<log-dir>/<alias>/summary.txt` for each run and its evidence kept per alias in `COMPLETION.md`. Pass `result.commits` in `task: "build"`.
 
 Read `verification` from `wc.js session list` right when implementation tasks finish;
 missing means `full`. The following level rules override conflicting instructions in the
@@ -332,7 +333,9 @@ already run, not a whole-suite run; elsewhere run the full validation):
    in the brief. Keep these retry commands and base through later remediation rounds until
    the failure is resolved. In an opted-in project, do not start the full run while
    verifiers are running or during intermediate remediation rounds; start it only in step 4
-   after verifiers pass.
+   after verifiers pass. When `COMPLETION.md` or this thread's run logs already hold a passing
+   full run, the brief also carries the `Focused commands` that `repo-law.md` (Full-run
+   coverage) requires for this commit.
    Its brief gives it the PLAN.md and COMPLETION.md paths (its role rules are already in its
    starting instructions, so the brief never tells it to read its role file), and says nothing
    of this conversation. Its report arrives as a `result`; stop it
@@ -350,9 +353,8 @@ already run, not a whole-suite run; elsewhere run the full validation):
    count toward the two-attempt rule. When you cannot tell,
    `message` the lead with `asks: true` and decide the attempt's outcome after the answer.
 4. **PASS**: once the merged list is empty after rare-path judgment, in an opted-in
-   project check whether the verified commit is covered: a commit with a passing full run
-   is covered, as is any descendant Y of a covered commit X when the picker selects nothing
-   for X..Y. If it is not covered, start the full-run command named in root `AGENTS.md` on
+   project check whether the verified commit is covered, as `repo-law.md` (Full-run coverage)
+   defines. If it is not covered, start the full-run command named in root `AGENTS.md` on
    the verified commit in the background, with logs in a scratch directory outside the
    repository, and wait for it to finish. Never end a turn while waiting on background work.
    A full run passes when its `summary.txt` names that commit and every suite exit is 0,
@@ -360,9 +362,11 @@ already run, not a whole-suite run; elsewhere run the full validation):
    error at the comparison commit). If the runner exits before writing `summary.txt`, fix
    the setup issue and rerun on that commit without charging a fix attempt.
 
-   On pass, paste `summary.txt` and any failures confirmed on main into COMPLETION.md and
-   commit it; that PLAN.md/COMPLETION.md-only commit stays covered. Post `phase: clean`
-   only after the verifiers and required full run pass, then send the lead a `result`
+   On pass, record the evidence in COMPLETION.md and commit it: the full run's `summary.txt`
+   (with its tested commit) and any failures confirmed on main and, when the run was reused,
+   the candidate and each focused command's result, kept apart from the full run. The lead
+   decides coverage again for the commit it pushes. Post `phase: clean`
+   only after the verifiers pass and the verified commit is covered, then send the lead a `result`
    (`task` `build`, `outcome` `done`, `report` COMPLETION.md, `commit` the verified commit).
    A non-baseline full-run failure is always `must-fix`: never judge it a rare path or
    defer it as hardening in a lighter mode, including when a retry verifier reports it still
@@ -392,8 +396,9 @@ already run, not a whole-suite run; elsewhere run the full validation):
    the rows with `Deferred and finished at the user's choice (<commit>)` in the same commit,
    naming the current commit before that Log commit as the target, and messages the lead.
    In an opted-in project, if that commit
-   is not covered, run the full run on it before sending the build `result`; a non-baseline
-   failure is `must-fix` and triggers remediation as in step 4. On pass, send the result
+   is not covered (`repo-law.md`, Full-run coverage), run the full run on it before sending the build `result`. A non-baseline
+   failure is `must-fix` and triggers remediation as in step 4. Record the evidence in
+   COMPLETION.md as in step 4. On pass, send the result
    with outcome `done`, that commit, and a summary saying the gaps were deferred at the
    user's choice, with no further verification.
 
