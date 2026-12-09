@@ -994,7 +994,7 @@ textarea.has-cred-warn::placeholder { color: var(--ink-2); opacity: 1; }
 #helpers .htext span { font-size: 12px; color: var(--dim); }
 #helpers .hrole { font-size: 10.5px; color: var(--dim); border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; flex: none; }
 #helpers .htime { font-size: 11.5px; color: var(--dim); flex: none; }
-#helpers .hbadge { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--warn-line); background: var(--warn-bg); color: var(--warn); flex: none; max-width: 40%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#helpers .hbadge { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--warn-line); background: var(--warn-bg); color: var(--warn); flex: none; max-width: 40%; overflow-wrap: anywhere; }
 #helpers .hrow .hchev { color: var(--dim); font-size: 16px; flex: none; }
 @media (max-width: 760px) { #helpers { margin-bottom: 6px; } }
 /* A short phone with the keyboard up: the build pin and the helper list share the height left by the composer. */
