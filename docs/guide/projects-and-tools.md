@@ -6,7 +6,7 @@ Projects give threads a place to work. Tools give agents extra capabilities.
 
 A project is a Git repository, a folder with version history; setting up an existing folder also checks its GitHub origin remote when present. A [multi-repo project](multi-repo.md) brings several repositories together.
 
-Source: `machine/service.js:4362`, `machine/lib/projects.js:414`, `machine/lib/projects.js:528`, `viewer/app/multi-repo.js:21`
+Source: `machine/service.js:4369`, `machine/lib/projects.js:414`, `machine/lib/projects.js:528`, `viewer/app/multi-repo.js:21`
 
 ### What can I see on the Projects page?
 
@@ -58,7 +58,7 @@ Give agents tools by adding folder tools or project tool servers to the project.
 
 Codex and Antigravity are AI tools wheelchair can run. For `.mcp.json` servers, Codex sees each as `project_<name>`; give both names in project instructions. Calls are pre-approved. Codex accepts `Authorization: Bearer ${NAME}`, a whole header value `${NAME}`, and literal headers; an `env` value exactly `${KEY}` passes that variable through. It skips SSE servers (a streaming connection type), duplicate headers, unsupported `${...}` forms, and names outside letters, digits, `_` and `-`. A stdio server is a program communicating through standard input and output. Antigravity receives a private per-agent configuration file, removed after the agent ends; it accepts `${...}` only in a stdio `env` entry `KEY: ${KEY}` and skips the same SSE, duplicate-header and name cases. A missing stdio program is reported. A Project tools problem card lists skipped or broken tools and closes after a clean start; `wc.js session list` shows `project_tools.problems` on the lead's entry. The startup problems check covers configuration and whether programs exist.
 
-Source: `protocol/tools.md:3`, `machine/service.js:1892`, `machine/service.js:1900`, `machine/service.js:1928`, `viewer/pages/project-tools.js:156`, `viewer/pages/project-tools.js:342`, `machine/lib/project-tools.js:262`, `connectors/codex/machine.js:91`, `connectors/codex/machine.js:101`, `connectors/codex/machine.js:104`, `connectors/codex/machine.js:119`, `connectors/codex/machine.js:125`, `connectors/codex/machine.js:138`, `connectors/codex/machine.js:153`, `connectors/agy/machine.js:262`, `connectors/agy/machine.js:267`, `connectors/agy/machine.js:272`, `connectors/agy/machine.js:286`, `connectors/agy/machine.js:290`, `machine/API.md:11`, `machine/lib/project-programs.js:42`, `viewer/app/sessions.js:220`, `viewer/app/sessions.js:254`, `viewer/app/sessions.js:281`, `viewer/app/sessions.js:2403`, `viewer/app/sessions.js:2401`
+Source: `protocol/tools.md:3`, `machine/service.js:1899`, `machine/service.js:1907`, `machine/service.js:1935`, `viewer/pages/project-tools.js:156`, `viewer/pages/project-tools.js:342`, `machine/lib/project-tools.js:262`, `connectors/codex/machine.js:91`, `connectors/codex/machine.js:101`, `connectors/codex/machine.js:104`, `connectors/codex/machine.js:119`, `connectors/codex/machine.js:125`, `connectors/codex/machine.js:138`, `connectors/codex/machine.js:153`, `connectors/agy/machine.js:262`, `connectors/agy/machine.js:267`, `connectors/agy/machine.js:272`, `connectors/agy/machine.js:286`, `connectors/agy/machine.js:290`, `machine/API.md:11`, `machine/lib/project-programs.js:42`, `viewer/app/sessions.js:220`, `viewer/app/sessions.js:254`, `viewer/app/sessions.js:281`, `viewer/app/sessions.js:2404`, `viewer/app/sessions.js:2402`
 
 ### How do I add tools that come with wheelchair?
 
