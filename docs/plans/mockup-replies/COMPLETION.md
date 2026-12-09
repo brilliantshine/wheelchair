@@ -75,7 +75,7 @@ Pending independent verification of the integrated commit.
 
 ## Known gaps / residual risks
 
-Verification attempt 1 found eight gaps. Remediation is in progress. The fallback that opens a saved historical version when a legacy row is unavailable was reviewed in source. The explicit browser regressions exercise the legacy home and the carried historical message route.
+Verification attempt 1 found eight gaps. All eight fixes passed acceptance. The second independent check is pending. The fallback that opens a saved historical version when a legacy row is unavailable was reviewed in source. The explicit browser regressions exercise the legacy home and the carried historical message route.
 
 ## Remediation rounds
 
@@ -92,3 +92,10 @@ Independent verifier at `31a374b02abb49490bd214e9a00dd4475fd5cbf4` reported FAIL
 | Firefox | 1440 × 900 | 391.80 CSS px | restored |
 
 The mixed paged standalone comparison card resolved its own row, decoded the Built image and opened the original Mockup HTML in all four cases. The eight comparison captures and anchor screenshots were posted in the thread. The picker selected whole suites for the pre-push Full run, which will run after an independent PASS.
+
+### Remediation 1
+
+- Handoff fixes at `74891ecfdcdc1f58999621157cf33a8767b94024` passed 307 tests across the nine gallery, chat and handoff fixtures. Replaying the independent audit now yields reply sequence values 1, 2, 3 and 4 and allows re-export. A pending imported question refreshes to answered and settled version B. The validator refuses a reordered agreement set. A changed caption still returns HTTP 409 after Advance and an exact replay succeeds. Chronological version merge preserves the original introducing version when a later local version reuses a card.
+- Visual fixes at `62ccedd0dcdf136356709b9686d3d19c32b42fad` passed the three Playwright specs, exit 0, 251 passed and one existing Firefox touch skip. The phone reply stage measured 198 CSS px against 199 in the reference. The desktop stage measured 298 CSS px. The overlay used the approved 112 CSS px phone inset, stage heights 248 and 398 CSS px, and a return hint beside the list and actions. Approval stage heights 129 and 229 CSS px kept both actions above the composer at the measured reading position. The twelve-screen reply places Changed in the selected row. The phone stage measured 120 CSS px with the selected row visible under the reply heading. Native thread chrome and composer spacing vary from the static references.
+- Check Once Built row 1 passed with a real newly polled assistant transcript message on Chromium and Firefox at 390 × 844 and 1440 × 900. The console reports all four real-chat cases passing. The standalone comparison link fixture passed in both projects.
+- Remapped 56 shifted guide citations and verified two revised citations against the changed rendering and handoff code. `git diff --check` passed.
