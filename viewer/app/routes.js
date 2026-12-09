@@ -1064,7 +1064,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
       const effective = settings.effectiveVerification(thread, config);
       if (before !== effective) {
         const notice = `[wc:from app] Verification level changed to ${effective} (${thread.verification ? 'override' : 'project default'}).`;
-        for (const session of (thread.sessions || []).filter(s => s.live && ['lead', 'sub-lead'].includes(s.role))) await require('./sessions.js').enqueue(hub, thread, session.name, notice, 'app', false, { save: false, deliver: false });
+        for (const session of (thread.sessions || []).filter(s => s.live && ['lead', 'sub-lead'].includes(s.role) && s.purpose !== 'planning')) await require('./sessions.js').enqueue(hub, thread, session.name, notice, 'app', false, { save: false, deliver: false });
       }
       await hub.save(thread);
       if (before !== effective) for (const session of (thread.sessions || []).filter(s => s.live && ['lead', 'sub-lead'].includes(s.role))) await require('./sessions.js').deliver(hub, thread, session);

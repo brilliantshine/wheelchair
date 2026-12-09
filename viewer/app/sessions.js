@@ -12,6 +12,8 @@ const { promisify } = require('node:util');
 const { appError } = require('./state.js');
 const { special } = require('./assistant.js');
 const { outOfDate } = require('./ready.js');
+const planning = require('./planning.js');
+const { isPlanningNotice } = require('./planning-contract.js');
 const settingsStore = require('./settings.js');
 const projectLead = require('./project-lead.js');
 const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
@@ -280,7 +282,7 @@ function refreshProjectTools(thread) {
   stored.card_names = names;
 }
 
-const isPublicEntry = (entry) => !['consultation', 'initialize', followThrough.SOURCE].includes(entry.source);
+const isPublicEntry = (entry) => !['consultation', 'initialize', followThrough.SOURCE].includes(entry.source) && !isPlanningNotice(entry);
 
 function publicQueueEntry(entry) {
   if (!entry || typeof entry !== 'object') return entry;
@@ -303,7 +305,7 @@ function publicQueues(queues) {
 }
 
 function publicSession(session) {
-  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _legacy_untracked_prompt_card, _permission_stop_requested, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, limit_observed_at, brief_ref, brief_title, applied_structured_submit_ids, structured_model_reassessment, managed_turn_retry_generation, follow_check_at, turn_visibility, private_spans, ...value } = session;
+  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _legacy_untracked_prompt_card, _permission_stop_requested, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, limit_observed_at, brief_ref, brief_title, applied_structured_submit_ids, structured_model_reassessment, managed_turn_retry_generation, follow_check_at, turn_visibility, private_spans, planning: _assignment, ...value } = session;
   if (value.init_gate) value.init_gate = { state: value.init_gate.state };
   if (value.steps) value.steps = publicSteps(value.steps);
   if (value.queue) value.queue = value.queue.filter(isPublicEntry).map(publicQueueEntry);
@@ -708,7 +710,7 @@ async function deliverReport(hub, thread, target, payload) {
   if (target.role === 'researcher') {
     const starter = thread.sessions.find(session => session.name === recipient);
     if (starter?.role === 'sub-lead' && !starter.live) {
-      recipient = [...thread.sessions].reverse().find(session => session.role === 'sub-lead' && session.live)?.name || recipient;
+      recipient = [...thread.sessions].reverse().find(session => session.role === 'sub-lead' && session.live && !planning.is(session))?.name || recipient;
     }
   }
   return enqueue(
@@ -2334,6 +2336,8 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       }
     }
   }
+  // A replacement lead that has dealt with what it inherited now hears about a waiting draft.
+  if (appliedTurnEnd && target.role === 'lead' && !endedRestartIdentity) planning.adopt(hub, thread);
   await hub.save(thread);
   if (appliedTurnEnd) {
     emitAppliedTrace(hub, target, type, turnEnded, payload, nowIso());
@@ -2369,7 +2373,10 @@ async function sessionRequest(hub, payload) {
   const thread = await hub.threadBySession(payload.calling_session);
   if (thread.project_lead) throw appError(403, "a project lead can't do that");
   const caller = session(thread, payload.calling_session);
-  if (['start', 'stop'].includes(payload.action) && require('./succession.js').gateClosed(caller)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
+  if (['start', 'stop', 'planning-close'].includes(payload.action) && require('./succession.js').gateClosed(caller)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
+  if (['start', 'stop'].includes(payload.action) && planning.is(caller)) throw appError(403, 'a planning assignment cannot start or stop sessions');
+  if (payload.action === 'planning-result') return planning.lookup(thread, caller, payload.id);
+  if (payload.action === 'planning-close') return planning.closeRequest(hub, thread, caller, payload.id, payload.as);
   if (payload.action === 'history') {
     if (caller.role !== 'lead' || (payload.thread && payload.thread !== thread.id)) throw appError(403, 'history is for the thread lead');
     return require('./history.js').threadHistory(hub, thread, { before: payload.before, limit: payload.limit });
@@ -2381,7 +2388,8 @@ async function sessionRequest(hub, payload) {
   if (payload.action === 'list') {
     const problems = projectToolProblems(thread.project_tools && thread.project_tools.state, thread.sessions).map((line) => line.text);
     const leadEntry = require('./lead-recipient.js').currentLiveLead(thread) || [...thread.sessions].reverse().find((item) => item.role === 'lead' && !item.succession_candidate && !item.succession_failed);
-    const listed = thread.sessions.map((item) => (item === leadEntry ? { ...publicSession(item), project_tools: { problems } } : publicSession(item)));
+    const listed = thread.sessions.map((item) => (item === leadEntry ? { ...publicSession(item), project_tools: { problems } }
+      : caller.role === 'lead' && planning.is(item) ? { ...publicSession(item), assignment: planning.metadata(item) } : publicSession(item)));
     const config = await settingsStore.load(hub);
     const mode = settingsStore.projectPrCiWaitFor(config, thread.project);
     const pr_ci_wait = thread.multi_repo
@@ -2395,6 +2403,12 @@ async function sessionRequest(hub, payload) {
   if (payload.action === 'start' && payload.post_verify !== undefined && (payload.role !== 'verifier' || caller.role !== 'lead')) throw appError(422, 'post_verify is only allowed for a lead-started verifier');
   if (payload.action === 'start' && special(thread)) throw appError(403, 'the assistant starts threads, not helpers');
   if (payload.action === 'start') require('./handoff.js').refuseFrozen(hub, thread);
+  if (payload.action === 'start' && (payload.purpose !== undefined || payload.input_commit !== undefined)) {
+    if (payload.purpose !== 'planning') throw appError(400, 'the only purpose is planning, which takes --input-commit');
+    const result = await planning.start(hub, thread, caller, payload);
+    if (caller.quiet_card) { quiet.reset(thread, caller); await hub.save(thread); }
+    return result;
+  }
   if (payload.action === 'start' && payload.round !== undefined && (payload.role !== 'reviewer' || !((typeof payload.round === 'number' && Number.isInteger(payload.round)) || (typeof payload.round === 'string' && /^[0-9]+$/.test(payload.round))) || !Number.isSafeInteger(Number(payload.round)) || Number(payload.round) < 1)) throw appError(400, '--round requires a positive integer and is only allowed for reviewers');
   if (payload.action === 'start' && payload.effort !== undefined && (caller.role !== 'sub-lead' || payload.role !== 'worker')) throw appError(400, 'effort can only be set for a worker');
   if (payload.action !== 'start' || !ALLOWED_START[caller.role]?.has(payload.role)) {
@@ -2408,6 +2422,7 @@ async function sessionRequest(hub, payload) {
     if (caller.quiet_card) { quiet.reset(thread, caller); await hub.save(thread); }
     return result;
   };
+  if (thread.sessions.some((item) => sameAttempt(item) && planning.is(item))) throw appError(409, 'that attempt id already names a planning assignment');
   const duplicate = thread.sessions.find((item) => sameAttempt(item) && item.live);
   if (duplicate) return finishStart({ session: publicSession(duplicate), duplicate: true });
   const unanswered = thread.sessions.find((item) => sameAttempt(item) && item.unanswered_start);
@@ -2505,6 +2520,10 @@ async function stopManagedSession(hub, thread, target) {
   }
   const wasLive = target.live === true;
   const inheritedPermissionHold = leadInput.hasInheritedPermissionHold(thread, target);
+  if (planning.is(target)) {
+    const unsettled = await planning.stop(hub, thread, target);
+    if (unsettled) return unsettled;
+  }
   let result;
   if (target.status !== 'waiting') {
     result = await hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(target.name)}`, 'DELETE');
@@ -2581,7 +2600,7 @@ function needsQueueRetry(thread) {
   if (!thread || !Array.isArray(thread.sessions)) return false;
   if (succession.needsReconcile(thread) || succession.needsGatedReconcile(null, thread)) return true;
   if (thread.archived) return false;
-  if (thread._deferred_completions?.length) return true;
+  if (thread._deferred_completions?.length || planning.needsWork(thread)) return true;
   return thread.sessions.some((target) => {
     if (!target) return false;
     if (target.init_gate?.state === 'pending' || (target.name === thread.active_lead && target.init_gate?.state === 'recovering' && !target.init_gate.notice_id)) return true;
@@ -2668,7 +2687,7 @@ async function pollDead(hub) {
     }
     const early = liveNames(listed);
     const missing = (thread, live) => thread.sessions.filter((item) => (
-      item.live && item.status !== 'waiting' && !item.restart_hold && !item.succession_candidate && !item.superseded_at && !succession.ownsStartup(thread, item) && !live.has(item.name)
+      item.live && item.status !== 'waiting' && !planning.unsettled(item) && !item.restart_hold && !item.succession_candidate && !item.superseded_at && !succession.ownsStartup(thread, item) && !live.has(item.name)
     ));
     for (const listedThread of threads) {
       if (recovering(listedThread.id)) continue;
@@ -2735,6 +2754,10 @@ async function retryWaiting(hub) {
   const threads = await hub.allThreads();
   const waiting = threads.flatMap((t) => t.sessions.filter((s) => s.live && s.status === 'waiting').map((s) => ({ thread: t.id, name: s.name, role: s.role, package_of: t.package_of || null, restart_attempt: s.restart_attempt || null, at: s.created_at }))).sort((a, b) => a.at.localeCompare(b.at));
   for (const item of waiting) {
+    if (threads.some((t) => t.id === item.thread && t.sessions.some((s) => s.name === item.name && planning.is(s)))) {
+      await planning.launch(hub, item.thread, item.name).catch(() => {});
+      continue;
+    }
     if (item.role === 'lead' && item.restart_attempt) {
       await require('./live-restart.js').resumeWaiting(hub, item.thread, item.name, item.restart_attempt).catch(() => {});
       continue;
@@ -2944,6 +2967,9 @@ async function reconcileLeadThread(hub, thread) {
     }
   }
 
+  planning.reconcile(hub, thread);
+  if (planning.adopt(hub, thread)) changed = true;
+
   if (changed) await hub.save(thread);
   return changed;
 }
@@ -3032,6 +3058,7 @@ module.exports = {
   retryWaiting,
   applyProjectTools,
   refreshProjectTools,
+  startOnMachine,
   sendNow,
   takeBack,
   isTakeBackableUserEntry,

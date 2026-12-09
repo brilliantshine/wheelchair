@@ -73,6 +73,7 @@ class Hub {
     this.seenSaved = new Map();
     this.threadLocks = new Map();
     this.backgroundOps = new Set();
+    this.planningLaunches = new Set();
     this.projectLocks = new Map();
     this.projectDispatchLocks = new Map();
     this.removingProjects = new Set();
