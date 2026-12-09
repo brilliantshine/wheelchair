@@ -481,3 +481,29 @@ fixture reproduced a stale first launch on the prior code.
 The temporary combined-run failures were “multi-repo build handoff
 transfers exactly changed members” and “refuses a card a role may not emit.”
 Neither fixture delegates planning.
+
+### Attempt 6 and remediation
+
+Both independent verifiers passed all three REMEDIATION-5 cases on
+`372278d14d8e48b570e81c0423dee615a49ec7fd`. Each four-file Spec gate
+passed 314 tests. GPT independently passed all 453 tests in the combined
+gate at concurrency 2. The earlier setup and timing failures did not recur.
+
+The verifiers found inconsistent capped approval receipts in lead guidance
+and a remote single-repo plan read that required an unnecessary origin.
+The lead now records and recovers the delegated approval receipt and
+acceptance entries from IDEA.md. For remote planning and approval, both
+repository arrangements now use the same committed plan-files read.
+
+The independent no-origin baseline probe reproduced the prior 503.
+The corrected real-machine test removed origin after making the lead
+checkout, launched a planning assignment, and exercised a bound approval
+press. A second test refused a stale press. The existing build checkout
+path uses origin, so this fixture ends at the accepted press. The separate
+stale-approval fixture exercises the full fresh builder launch.
+
+| Check | Result |
+|---|---|
+| Independent T15 real-machine approval and remote route tests | Exit 0, 5 passed |
+| Integrated real-machine approval, both remote route files, S4 and protocol rules | Exit 0, 76 passed |
+| Machine name guard, planning and plan-files | Exit 0, 12 passed |
