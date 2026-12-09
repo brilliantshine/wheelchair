@@ -495,8 +495,10 @@ function assembleChatFromDeps(hub, deps, sample) {
   };
   // Design replies are assembled once here and by the compact projection from the same helper. The thread
   // keeps only the public gallery, never replies, receipts or result IDs.
-  const replies = require('./compact.js').mockupReplyRows(result);
+  const { replies, historical } = require('./compact.js').mockupReplyRows(result);
   if (replies.length) result.mockup_replies = replies.map(({ key, mockup_reply, at }) => ({ key, mockup_reply, at }));
+  // Carried historical messages a reply targets, as ordinary user-message rows ({key, item}) the fallback merges by time.
+  if (historical.length) result.mockup_history_rows = historical;
   if (result.thread.gallery) result.thread.gallery = require('./chat-mockups.js').publicGallery(result.thread.gallery);
   return { result, thread, expiresAt };
 }

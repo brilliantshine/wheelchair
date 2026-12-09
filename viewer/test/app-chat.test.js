@@ -2545,6 +2545,39 @@ test('reply projection 8: approval keeps its question row; imported groups come 
   assert.deepEqual(project(f, 'card=n1').mockup_target, { key: 'reply:r-old', member: 'n1' });
 });
 
+test('reply projection 9: a carried historical target becomes one row, deduped, off-page, and the same in the full fallback', () => {
+  const { assembleChatFromDeps } = require('../app/chat.js');
+  const { at, rv, base, project, item, card, human } = replyProjection;
+  const items = [human('u-dropped', 1, 'before the import'), human('u-live', 12, 'after the import'), ...Array.from({ length: 80 }, (_, i) => item(i + 20))];
+  const f = base([rv('r-old', 2.5, { added: ['n1'], reply_to: 'carried-1' }), rv('r-live', 100, { added: ['n2'], reply_to: 'u-live' }),
+    rv('r-dup', 101, { added: ['n3'], reply_to: 'u-live' }), rv('r-trim', 102, { added: ['n4'], reply_to: 'trimmed' }), rv('r-self', 103, { reply_to: 'u-dropped' })],
+    [], [card('n1', 2), card('n2', 99), card('n3', 99.1), card('n4', 99.2)], items);
+  f.thread.imported = { at: at(10), history: [
+    { at: at(1.5), who: 'user', kind: 'message', id: 'carried-1', text: 'make it taller' },
+    { at: at(1.6), who: 'user', kind: 'message', id: 'u-live', text: 'duplicate of a surviving row' },
+    { at: at(1.7), who: 'lead', kind: 'question', text: 'not a user entry', id: 'carried-2' },
+    { at: at(1.8), who: 'user', kind: 'message', id: 'unreferenced', text: 'carried but not targeted' }] };
+  const first = project(f);
+  const oldest = first.page.older ? (() => { let p = first; while (p.page.older) p = project(f, `older=${p.page.older}`); return p; })() : first;
+  assert.deepEqual(keysOf(oldest).slice(0, 3), ['history:carried-1', 'reply:r-old', 'item:human:u-live:1']);
+  assert.deepEqual(oldest.page.rows[0].item, { type: 'human', id: 'carried-1', text: 'make it taller', at: at(1.5), imported: true });
+  const replies = Object.fromEntries([first, ...[project(f, 'row=reply:r-old')]].flatMap((p) => p.page.rows).filter((r) => r.mockup_reply).map((r) => [r.mockup_reply.id, r.mockup_reply]));
+  assert.equal(replies['r-old'].reply_to, 'history:carried-1');
+  assert.equal(replies['r-live'].reply_to, 'item:human:u-live:1');
+  assert.equal(replies['r-dup'].reply_to, 'item:human:u-live:1');
+  assert.equal('reply_to' in replies['r-trim'], false);
+  assert.equal('reply_to' in replies['r-self'], false, 'a pre-cutoff target with no carried entry is unavailable');
+  const all = []; let p = first; all.push(...p.page.rows); while (p.page.older) { p = project(f, `older=${p.page.older}`); all.push(...p.page.rows); }
+  assert.equal(all.filter((r) => r.key.startsWith('history:')).length, 1);
+  assert.equal(first.page.rows.some((r) => r.key === 'history:carried-1'), false, 'the target is off-page');
+  assert.equal(project(f, 'row=history:carried-1').page.rows.some((r) => r.key === 'history:carried-1'), true);
+  // The full fallback carries the same reply rows and the same historical row.
+  const deps = { thread: { ...f.thread, sessions: [], queues: {}, sent: [], pinned: {}, asides: [], taken_back: [] }, sessionParsed: [items], items, settings: { tool_steps: 'show' }, notices: null, parent: null, isSpecial: true, planStatus: null, board: undefined, documents: [] };
+  const { result } = assembleChatFromDeps({ now: () => 0 }, deps, { now: 0, frozen: false });
+  assert.deepEqual(result.mockup_history_rows, [all.find((r) => r.key === 'history:carried-1')]);
+  assert.deepEqual(result.mockup_replies.map((r) => [r.key, r.mockup_reply.reply_to]), all.filter((r) => r.mockup_reply).map((r) => [r.key, r.mockup_reply.reply_to]).sort((a, b) => result.mockup_replies.findIndex((r) => r.key === a[0]) - result.mockup_replies.findIndex((r) => r.key === b[0])));
+});
+
 const planningLookup = (() => {
   const command = 'node "/opt/wheelchair/viewer/app/wc.js" session planning-result wc-x-sub-lead-2';
   const report = JSON.stringify({ ok: true, report: 'PRIVATE-PLANNING-REPORT', current: true });

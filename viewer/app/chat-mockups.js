@@ -26,11 +26,27 @@ const approvalOf = (card) => {
 };
 const approvalKey = (approval) => approval.key || `approval:${approval.id}`;
 
+// A reply can target a user message from before an import cutoff. T4 carries exactly those messages in
+// `thread.imported.history` with their public history ID. When no surviving timeline row has that ID, the
+// carried entry becomes one deterministic historical row (`history:<id>`), shaped like a user message.
+function historicalRows(thread, gallery, humanRows) {
+  const wanted = new Set((gallery?.replies || []).map((reply) => reply?.reply_to).filter((id) => typeof id === 'string' && id));
+  if (!wanted.size) return [];
+  const live = new Set(humanRows.filter(({ item }) => item.type === 'human' && !item.card).map(({ item }) => publicMessageId(item)));
+  const out = new Map();
+  for (const entry of Array.isArray(thread.imported?.history) ? thread.imported.history : []) {
+    if (entry?.who !== 'user' || typeof entry.id !== 'string' || !wanted.has(entry.id) || live.has(entry.id) || out.has(entry.id)) continue;
+    if (typeof entry.text !== 'string' || !Number.isFinite(Date.parse(entry.at))) continue;
+    out.set(entry.id, { key: `history:${entry.id}`, item: { type: 'human', id: entry.id, text: entry.text, at: entry.at, imported: true } });
+  }
+  return [...out.values()];
+}
+
 // `humanRows` are keyed user-message rows; a reply target resolves to a public chat row key here,
 // before any page is sliced, so it still works when that row is off-page.
-function replyRows(gallery, humanRows) {
+function replyRows(gallery, humanRows, historical = []) {
   const rowOfMessage = new Map();
-  for (const { key, item } of humanRows) {
+  for (const { key, item } of [...humanRows, ...historical]) {
     if (item.type !== 'human' || item.card) continue;
     const id = publicMessageId(item);
     if (!rowOfMessage.has(id)) rowOfMessage.set(id, key);
@@ -71,4 +87,4 @@ function publicGallery(gallery) {
   return out;
 }
 
-module.exports = { publicMessageId, approvalOf, approvalKey, replyRows, publicGallery };
+module.exports = { historicalRows, publicMessageId, approvalOf, approvalKey, replyRows, publicGallery };

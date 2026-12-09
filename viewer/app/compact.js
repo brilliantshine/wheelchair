@@ -90,7 +90,9 @@ function mockupReplyRows(result) {
     used.set(base, n);
     return { key: `${base}:${n}`, item };
   });
-  return mockups.replyRows(result.gallery !== undefined ? result.gallery : view(result.thread), humans);
+  const gallery = result.gallery !== undefined ? result.gallery : view(result.thread);
+  const historical = mockups.historicalRows(result.thread, gallery, humans);
+  return { replies: mockups.replyRows(gallery, humans, historical), historical };
 }
 // A card's home is legacy unless a version that carried a reply introduced it; reuse never moves it.
 const legacyCard = (gallery, card) => {
@@ -123,7 +125,8 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
     if (target) replacementTargets[card.id] = target.key;
   }
   const gallery = result.gallery !== undefined ? result.gallery : view(result.thread);
-  const replies = gallery ? mockups.replyRows(gallery, itemRows) : [];
+  const historical = gallery ? mockups.historicalRows(result.thread, gallery, itemRows) : [];
+  const replies = gallery ? mockups.replyRows(gallery, itemRows, historical) : [];
   const galleryWarning = result.thread.gallery?.warning;
   const target = query.mode === 'card' && gallery ? selectionFor(gallery, query.value) : null;
   // The first reply that presented a card is its target; a retracted or missing member keeps its shape.
@@ -139,6 +142,7 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
   const events = [...cards, ...importedApprovals].filter((card) => !isMockupCard(card)).map((card) => ({ card, at: card.at }));
   if (showGallery) events.push({ gallery: true, at: atBoundary && since(effectiveAt, cutoff) ? 0 : effectiveAt });
   events.forEach((event, index) => { event.rank = 0; event.order = index; });
+  for (const row of historical) events.push({ hist: row, at: row.item.at, rank: 0, order: events.length });
   for (const reply of replies) events.push({ reply, at: reply.at, rank: 1, order: reply.order });
   // Time first; at a tie, ordinary events keep their order and replies follow in saved acceptance order.
   events.sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0) || a.rank - b.rank || a.order - b.order);
@@ -147,6 +151,7 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
     while (next < events.length && (when === undefined || Date.parse(events[next].at) < when)) {
       const event = events[next++], card = event.card;
       if (event.gallery) rows.push({ key: 'gallery', gallery: true, galleryProof: legacy ? legacyProof(gallery, new Set(legacy.map((c) => c.id))) : gallery });
+      else if (event.hist) rows.push(event.hist);
       else if (event.reply) rows.push({ key: event.reply.key, mockup_reply: event.reply.mockup_reply });
       else if (KINDS.has(card.kind) && !replacementTargets[card.id]) rows.push({ key: unique(`card:${card.id}`), card_id: card.id, card });
     }
