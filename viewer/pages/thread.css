@@ -11,10 +11,6 @@
 .thread-title-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .thread-head h1 { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
 .thread-head .meta { font-family: var(--mono); font-size: 11px; color: var(--dim); overflow-wrap: anywhere; }
-.thread-group-control { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
-.thread-group-control label { color: var(--dim); font-size: 12px; margin-right: 4px; }
-.thread-group-control select { width: auto; max-width: 180px; }
-.group-error { flex-basis: 100%; font-size: 12px; color: var(--bad-text); }
 .head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .head-actions .confirm-note { font-size: 12px; }
 .head-actions .verify-select { width: auto; max-width: 100%; field-sizing: content; cursor: pointer; }
@@ -271,7 +267,12 @@ iframe.diagram { display: block; width: 100%; height: 340px; border: 0; backgrou
   padding: 10px; border: 0; border-radius: 0; font-size: 13px; color: var(--ink); }
 .head-actions.menu-open > button.danger { color: var(--bad-text); }
 .head-actions.menu-open > .menu-sep { border-top: 1px solid var(--line); }
+.head-actions.menu-open > .menu-sep:first-child { border-top: 0; }
 .head-actions.menu-open > .menu-link::after { content: '\2197'; content: '\2197' / ''; }
+.thread-group-control { padding: 10px; }
+.thread-group-control label { display: block; margin-bottom: 5px; font-size: 11px; color: var(--dim); }
+.thread-group-control select { width: 100%; min-height: 44px; font-size: 13px; }
+.group-error { display: block; margin-top: 6px; font-size: 12px; color: var(--bad-text); overflow-wrap: anywhere; }
 .head-actions.menu-open .verify-menu-group { display: block; padding: 10px; }
 .verify-menu-group label { margin-bottom: 5px; font-size: 11px; }
 .head-actions.menu-open .verify-select { width: 100%; min-height: 44px; field-sizing: fixed; font-size: 13px; }
@@ -315,11 +316,6 @@ iframe.diagram { display: block; width: 100%; height: 340px; border: 0; backgrou
   .head-phone-controls .head-menu-toggle[aria-expanded="true"] { background: var(--panel-2); border-color: var(--line-2); }
   .thread-head > .aside-chip-wrap { flex: none; }
   .head-actions.menu-open { right: 24px; width: min(300px, calc(100% - 24px)); }
-  .head-actions.menu-open > .menu-sep:first-child { border-top: 0; }
-  .head-actions.menu-open .thread-group-control { display: block; padding: 10px; }
-  .head-actions.menu-open .thread-group-control label { display: block; margin: 0 0 5px; font-size: 11px; }
-  .head-actions.menu-open .thread-group-control select { width: 100%; max-width: none; min-height: 44px; font-size: 13px; }
-  .head-actions.menu-open .group-error { display: block; margin-top: 6px; overflow-wrap: anywhere; }
 }
 /* Widened sidebars can leave a narrow centre column, so the insets and gap shrink with the header's own
    width (the percentages); the container query below tightens what is inside it. */
@@ -347,14 +343,6 @@ iframe.diagram { display: block; width: 100%; height: 340px; border: 0; backgrou
 }
 
 @media (max-width: 899px) {
-  .thread-head:has(.thread-group-control) { flex-wrap: wrap; }
-  .thread-head:has(.thread-group-control) .title-block { flex-basis: calc(100% - 40px); }
-  .thread-group-control { order: 2; margin-left: 36px; flex: 1 1 0; min-width: 0;
-    display: grid; grid-template-columns: max-content minmax(0, max-content); }
-  .thread-group-control .group-error { grid-column: 1 / -1; }
-  .thread-head:has(.thread-group-control) .head-phone-controls { order: 3; }
-  .thread-group-control select { min-height: 38px; min-width: 0; max-width: 210px; }
-  /* One row without a group picker: Back, title, Mockups and the actions menu. */
   .thread-head { padding: 8px 12px; gap: 8px; flex-wrap: nowrap; align-items: center; }
   .thread-head .back { display: inline-flex; flex: none; min-width: 28px; }
   .thread-head .title-block { flex: 1 1 0; min-width: 0; }
@@ -363,7 +351,6 @@ iframe.diagram { display: block; width: 100%; height: 340px; border: 0; backgrou
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .thread-title-line > .lead-chip, .thread-title-line > .badge { max-width: 100%; overflow: hidden;
     text-overflow: ellipsis; white-space: nowrap; }
-  .thread-title-line > .btn { min-height: 0; padding: 1px 6px; font-size: 11px; white-space: nowrap; }
   /* The details line stays one swipeable line so the sticky header does not grow. */
   .thread-head .meta { white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
   .head-phone-controls { flex: none; display: flex; align-items: center; gap: 6px; }
