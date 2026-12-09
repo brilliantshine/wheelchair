@@ -12,6 +12,15 @@ verified-by:
   - round: 3
     lane: gpt / gpt-6.2-sol
     checks: claude / claude-sonnet-5-5
+  - round: 4
+    lane: gpt / gpt-6.2-sol
+    checks: claude / claude-sonnet-5-5
+  - round: 5
+    lane: gpt / gpt-6.2-sol
+    checks: claude / claude-sonnet-5-5
+  - round: 6
+    lane: gpt / gpt-6.2-sol
+    checks: claude / claude-sonnet-5-5
 ---
 
 # Completion Report — Mockup replies and approval groups
@@ -77,11 +86,11 @@ Prior browser rerun `b57b88e64` printed 247 passed and one skip before its super
 
 ### Full run and later checks
 
-Pending independent verification of the integrated commit.
+Independent verification and all nine Full suites passed on `25b49bda8d6123fcd5c9e567c289f9256a8ed7e2`. See Attempt 6 and the two exact-commit Full summaries below.
 
 ## Known gaps / residual risks
 
-The third remediation passed acceptance. Independent verification of the integrated fixes is pending. The fallback that opens a saved historical version when a legacy row is unavailable was reviewed in source. The explicit browser regressions exercise the legacy home and the carried historical message route.
+No rare paths were accepted. The existing desktop chrome means the twelve-screen reply needs a short chat scroll to bring its actions above the composer when the earlier feedback is also in view. The verifier checked the complete stage, all 12 names and both actions together after scrolling. The fallback that opens a saved historical version when a legacy row is unavailable was reviewed in source. The browser regressions exercise the legacy home and the carried historical message route.
 
 ## Remediation rounds
 
@@ -163,3 +172,59 @@ Independent verification at `3f1bf7d16a38b652a316457d8b26ff7da47f94a7` confirmed
 - The twelve-screen desktop stage is 402 × 398 CSS px. All 12 named rows fit beside it, including the selected screen 11 and its Changed badge. Both actions fit above the composer when the reply is in view. At the capture position they end at y=698 and the composer begins at y=745. When earlier feedback is also at the top of the reading area, a short scroll is needed to bring the actions into view because of the existing panes and composer. The preview preserves its aspect ratio and includes all screen content.
 - The phone list keeps the preview above it and updates the number of names above its scroll position, from seven with the captured selection to zero when scrolled to the start. The phone's original touch target size is retained.
 - The worker's three-browser-spec run exited 0 with 261 passed and the existing Firefox inline phone-touch skip. The sub-lead's acceptance subset exited 0 with 12 passed in Chromium and Firefox. It covered the twelve-screen phone and desktop lists, Check Once Built row 1 against the real chat, and the mixed standalone comparison links. An earlier sub-lead rerun of the whole three-spec command was interrupted with exit 143 and supplied no suite result. The matching screenshots were posted in the thread.
+
+### Attempt 6
+
+Independent verification passed on `25b49bda8d6123fcd5c9e567c289f9256a8ed7e2`. The comparison commit was `4e7226ebdd2578e1fb5812706a81974d953319db` and the picker base was `3f1bf7d16a38b652a316457d8b26ff7da47f94a7`. The picker selected only whole suites. The worktree was clean.
+
+| Focused command | Exit | Result |
+|-----------------|------|--------|
+| Spec viewer Node, eight files | 0 | 335 passed |
+| Spec machine, five files | 0 | 200 passed |
+| Spec Playwright, three specs | 0 | 261 passed, one existing Firefox inline phone-touch skip |
+| Playwright handoff, one additional spec | 0 | 25 passed, including both former Full-only failures |
+
+All four attempt 5 findings passed. The verifier compared all eight approved states at their reference sizes. The desktop twelve-screen stage measured 402 × 398 CSS px with all 12 rows simultaneously visible at list scroll position zero. Its actions became visible above the composer after scrolling the live chat 95 CSS px from the equivalent earlier-feedback position. The phone retained its 120 CSS px stage above the separate 200 CSS px list, and wheel scrolling changed the count from seven to five, zero, two and seven without moving the preview or page. Both phone actions remained visible at the reply reading position. Full previews showed the bottom navigation, with the live panes, composer and required controls in place.
+
+For Check Once Built row 1 the verifier waited for two transcript messages and five additional rows while Version 1 was open, then measured the same older chat row and checked the Mockups opener's DOM focus.
+
+| Browser | Viewport | Original row top before and after | Opener focus |
+|---------|----------|------------------------------------|--------------|
+| Chromium | 390 × 844 | 390.09 CSS px | restored |
+| Chromium | 1440 × 900 | 392.58 CSS px | restored |
+| Firefox | 390 × 844 | 390.30 CSS px | restored |
+| Firefox | 1440 × 900 | 391.80 CSS px | restored |
+
+The original standalone comparison row and both of its full-size links passed in all four cases. The historical preview kept the shared member mounted and returned from the picture page to the exact viewed version and member. The canonical instructions matched the lead/designer walkthrough and returned the exact legacy `graphs/` path in both frozen receipts. Verified handoff cases included pre-claim membership checks, idempotent apply and Undo, public settlement refresh, read-only approvals and durable publication replay. The eight visual comparisons and four row-anchor captures were posted in the thread.
+
+### Full run on the verified commit
+
+The first complete Full run on the verified commit returned exit 1. Viewer browser passed 3,097 tests with 57 skips and viewer Node passed 2,499. The machine suite had 1,429 passes, two skips and one failure. The process-cancellation test at machine/test/commands.test.js:301 read a child process state that was neither absent nor zombie at its final assertion. The same test passed in isolation on the exact verified commit. It also passed isolated and parallel-fixture checks on the comparison commit, so the failure was not established as a comparison-baseline failure. Both handoff cases that failed on the earlier revision passed in the full browser run.
+
+```text
+commit 25b49bda8d6123fcd5c9e567c289f9256a8ed7e2
+suite viewer-browser exit 0 seconds 1199
+suite viewer-node exit 0 seconds 320
+suite machine exit 1 seconds 694
+suite test-support exit 0 seconds 78
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 14
+suite install exit 0 seconds 34
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 34
+```
+
+The complete retry ran `bash test-support/full-run.sh <log-dir>` on the same clean commit and returned exit 0. Its machine suite passed the cancellation test, with 1,430 passed, two skipped and zero failures. Viewer Node passed 2,499 and Playwright passed 3,097 with 57 skips. Test support passed 115. The runner's complete passing summary follows.
+
+```text
+commit 25b49bda8d6123fcd5c9e567c289f9256a8ed7e2
+suite viewer-browser exit 0 seconds 1218
+suite viewer-node exit 0 seconds 330
+suite machine exit 0 seconds 685
+suite test-support exit 0 seconds 79
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 14
+suite install exit 0 seconds 35
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 34
+```
