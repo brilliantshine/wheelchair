@@ -127,7 +127,7 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky — Provision and retire detached planning snapshots | machine/, connectors/ if needed, protocol/app/planning-sub-lead.md | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker | name-guard and planning-sub-lead machine fixtures | done |
-| T2 | tricky — Reserve planning starts, return private drafts, recover across restarts | viewer/app/, viewer/AGENTS.md, targeted hub fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-2 | app-hub, restart-routing, follow-through; C1–C3 | in_progress |
+| T2 | tricky — Reserve planning starts, return private drafts, recover across restarts | viewer/app/, viewer/AGENTS.md, targeted hub fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-4 | app-hub, restart-routing, follow-through; C1–C3 | in_progress |
 | T3 | Update delegated planning and build-transition guidance | protocol/app/ lead, sub-lead, cards, router; docs/guide/; protocol-rules fixture | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-3 | protocol-rules and guide source references | done |
 | T4 | Exercise the end-to-end planning conversation | viewer/test/app-planning-experience.test.js and integrated evidence | Sub-lead (GPT-6.2 Sol) | wc-6461754a2edb-sub-lead | S4 and integrated C1–C3 | in_progress |
 
@@ -156,3 +156,4 @@ flowchart TD
 - 2026-12-08 — Choice: T1, `service.js` stop: a drafter's pane is killed by exact name (a bare name can match a longer one).
 - 2026-12-08 — Choice: T1, `planning-sub-lead.md`: the result's `report` is the draft text itself.
 - 2026-12-08 — Choice: T1, `planning-sub-lead.md`: shared `cards.md`, `realism.md` and `repo-law.md` stay in the drafter's prompt; the role file says which rules win.
+- 2026-12-08 — T2 candidate `1b28d8ca8` passed its own viewer gate. Acceptance found that cancellation used the older name-only handoff path, so a pending launch could appear settled without T1's exact retirement. Reassigned T2 on the same worker branch with the exact route, C2 restart-plus-retirement scenario, CLI supersession contract, remote discovery, and unlocked slow preparation in its brief.
