@@ -175,6 +175,10 @@ Update the shared role guidance and the root test instructions where they descri
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 
+| T1 | Implement and test the committed-tree reuse query and focused reader map (tricky) | Picker, map, and picker tests under test-support/ | Standard | | Picker and runner tests | pending |
+| T2 | Apply shared coverage, completion, publication, and restart rules (tricky) | Root AGENTS.md, scoped role files and completion template, viewer protocol test | Standard | | Protocol tests and all three Check Once Built scenarios | pending |
+| T3 | Update verification guide, index, and affected Source references | docs/guide/ | Standard | | Remap against the comparison commit and confirm citations | pending |
+
 ## Log
 
 - Ready check: hub and machine service reachable, both running from the installed checkout. Codex preflight passed and Claude is signed in. The app rechecks on Start building.
