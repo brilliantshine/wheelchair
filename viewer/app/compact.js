@@ -90,15 +90,19 @@ function mockupReplyRows(result) {
     used.set(base, n);
     return { key: `${base}:${n}`, item };
   });
-  return mockups.replyRows(result.thread, humans);
+  return mockups.replyRows(result.gallery !== undefined ? result.gallery : view(result.thread), humans);
 }
-// A gallery row only stands for mockups no reply has presented; a thread without replies keeps its old row.
-function legacyProof(gallery, replies) {
-  const replied = new Set(replies.map((r) => r.mockup_reply.version_id));
-  const previewed = new Set(replies.flatMap((r) => r.mockup_reply.members));
+// A card's home is legacy unless a version that carried a reply introduced it; reuse never moves it.
+const legacyCard = (gallery, card) => {
+  const source = gallery.sources?.[card.id];
+  const version = source && gallery.versions.find((v) => v.id === source);
+  return !version?.reply_id;
+};
+// The gallery row stands for legacy mockups only; a thread without replies keeps its old row as it was.
+function legacyProof(gallery, legacyIds) {
   return [{ anchor: gallery.anchor, earlier: gallery.earlier, aliases: gallery.aliases, warning: gallery.warning,
-    versions: gallery.versions.filter((v) => !replied.has(v.id)),
-    members: Object.fromEntries(Object.entries(gallery.members).filter(([id]) => !previewed.has(id))) }];
+    versions: gallery.versions.filter((v) => !v.reply_id),
+    members: Object.fromEntries(Object.entries(gallery.members).filter(([id]) => legacyIds.has(id))) }];
 }
 function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
   const cutoff = result.thread.imported?.at || null;
@@ -109,8 +113,7 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
   const used = new Map();
   const unique = (base) => { const n = (used.get(base) || 0) + 1; used.set(base, n); return `${base}:${n}`; };
   const itemRows = items.map((item) => ({ key: unique(inspectItem(item).key), item }));
-  const replies = (result.mockup_replies || mockups.replyRows(result.thread, itemRows)).map((reply, index) => ({ ...reply, order: index }));
-  const replacementTargets = {};
+    const replacementTargets = {};
   const exposed = itemRows.filter(({ item }) => inspectItem(item).exposed);
   for (const card of cards) {
     const data = card.data && typeof card.data === 'object' ? card.data : card;
@@ -119,15 +122,16 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
     const target = exposed.findLast(({ item }) => !Number.isFinite(t) || !Number.isFinite(Date.parse(item.at)) || Date.parse(item.at) <= t);
     if (target) replacementTargets[card.id] = target.key;
   }
-  const gallery = view(result.thread);
+  const gallery = result.gallery !== undefined ? result.gallery : view(result.thread);
+  const replies = gallery ? mockups.replyRows(gallery, itemRows) : [];
   const galleryWarning = result.thread.gallery?.warning;
   const target = query.mode === 'card' && gallery ? selectionFor(gallery, query.value) : null;
   // The first reply that presented a card is its target; a retracted or missing member keeps its shape.
   const memberId = query.mode === 'card' ? gallery?.aliases?.[query.value] || query.value : null;
-  const presenting = memberId ? replies.find((r) => r.mockup_reply.members.includes(memberId)) : null;
+  const legacy = replies.length ? (result.thread.cards || []).filter((c) => isMockupCard(c) && legacyCard(gallery, c)).sort((a, b) => (a.at || '').localeCompare(b.at || '')) : null;
+  // A legacy card is never retargeted by later reuse; a new card goes to the first reply that added it.
+  const presenting = memberId && !(replies.length && result.thread.cards?.some((c) => c.id === memberId && legacyCard(gallery, c))) ? replies.find((r) => r.mockup_reply.members.includes(memberId)) : null;
   const mockupTarget = presenting ? { key: presenting.key, member: memberId } : null;
-  const previewed = new Set(replies.flatMap((r) => r.mockup_reply.members));
-  const legacy = replies.length ? [...(result.thread.cards || [])].filter((c) => isMockupCard(c) && !previewed.has(c.id)).sort((a, b) => (a.at || '').localeCompare(b.at || '')) : null;
   const showGallery = Boolean(gallery && (!legacy || legacy.length));
   const anchor = showGallery && result.thread.cards?.find((card) => card.id === (legacy ? legacy[0].id : gallery.anchor));
   const effectiveAt = anchor?.gallery_at || anchor?.at;
@@ -142,7 +146,7 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
   const addCards = (when) => {
     while (next < events.length && (when === undefined || Date.parse(events[next].at) < when)) {
       const event = events[next++], card = event.card;
-      if (event.gallery) rows.push({ key: 'gallery', gallery: true, galleryProof: legacy ? legacyProof(gallery, replies) : gallery });
+      if (event.gallery) rows.push({ key: 'gallery', gallery: true, galleryProof: legacy ? legacyProof(gallery, new Set(legacy.map((c) => c.id))) : gallery });
       else if (event.reply) rows.push({ key: event.reply.key, mockup_reply: event.reply.mockup_reply });
       else if (KINDS.has(card.kind) && !replacementTargets[card.id]) rows.push({ key: unique(`card:${card.id}`), card_id: card.id, card });
     }
@@ -153,8 +157,8 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
     if (inspectItem(item).visible) rows.push(row);
   }
   addCards();
-  const approvalCard = new Map(cards.concat(importedApprovals).flatMap((card) => { const a = mockups.approvalOf(card); return a ? [[a.id, card.id], [`mockup:${a.id}`, card.id]] : []; }));
-  const revision = revisionIndex ? revisionIndex.revision(result.thread.id, JSON.stringify(result.thread.imported || null), rows, sequence, [legacy && gallery ? legacyProof(gallery, replies) : gallery, galleryWarning]) : hash(JSON.stringify([cutoff, rows, gallery, galleryWarning]));
+  const approvalCard = new Map(cards.concat(importedApprovals).flatMap((card) => { const a = mockups.approvalOf(card); return a ? [[mockups.approvalKey(a), card.id]] : []; }));
+  const revision = revisionIndex ? revisionIndex.revision(result.thread.id, JSON.stringify(result.thread.imported || null), rows, sequence, [legacy && gallery ? legacyProof(gallery, new Set(legacy.map((c) => c.id))) : gallery, galleryWarning]) : hash(JSON.stringify([cutoff, rows, gallery, galleryWarning]));
   let start = Math.max(0, rows.length - 50), end = rows.length;
   if (query.mode !== 'latest') {
     const key = ['older', 'newer'].includes(query.mode) ? decodeCursor(query.value) : query.value;

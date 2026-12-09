@@ -434,6 +434,8 @@ function assembleChatFromDeps(hub, deps, sample) {
     }
     return card;
   }).map(followThrough.publicRecord);
+  // A question's frozen mockup snapshot reaches pages only as its public `mockup_approval`; the stored one carries retry keys.
+  const publicCards = cards.map((card) => { if (!card.mockups) return card; const { mockups, ...rest } = card; return { ...rest, mockup_approval: require('./gallery-approval.js').publicApproval(card) }; });
   const publicThread = {
     ...followThrough.publicRecord(thread),
     ...(!isSpecial ? { board } : {}),
@@ -443,7 +445,7 @@ function assembleChatFromDeps(hub, deps, sample) {
     effective_verification: settingsStore.effectiveVerification(thread, settings),
     verification_locked: Boolean(isSpecial || thread.archived || frozen || planStatus === 'verifying' || (thread.sessions || []).some(s => s.live && s.role === 'verifier')),
     sessions: thread.sessions.filter((session) => !deps.compact || session.live || session.role === 'lead').map(publicSession).map(followThrough.publicRecord).map((item) => (item.queue ? { ...item, queue: followThrough.publicEntries(item.queue, thread) } : item)),
-    cards,
+    cards: publicCards,
     pr_url: prOf(thread),
     ...(require('./multi-repo.js').isMultiRepoThread(thread) ? { prs: require('./cards.js').currentDone(thread)?.prs, pr_states: thread.pr_states_head === require('./cards.js').currentDone(thread)?.head ? thread.pr_states : undefined } : {}),
     parent_pr_url: prOf(parent),
@@ -468,16 +470,18 @@ function assembleChatFromDeps(hub, deps, sample) {
   for (const field of privateLeadInputFields) delete publicThread[field];
   for (const field of require('./packages.js').privateFields) delete publicThread[field];
   if (isSpecial) delete publicThread.board;
+  // The gallery view needs the stored snapshots (for approvals); everything else sees the public cards.
+  const galleryView = require('./gallery.js').view({ ...publicThread, cards });
   const result = {
     thread: { ...publicThread, asides: (thread.asides || []).map(require('./asides.js').brief) },
     asides: (thread.asides || []).map(require('./asides.js').brief),
     taken_back: followThrough.publicEntries(thread.taken_back || [], thread),
     documents,
     ...(thread.gallery?.warning ? { gallery_warning: thread.gallery.warning } : {}),
-    ...(require('./gallery.js').view(publicThread) ? { gallery: require('./gallery.js').view(publicThread) } : {}),
+    ...(galleryView ? { gallery: galleryView } : {}),
     items: shown,
-    cards: cards.filter((card) => !card.replaced),
-    pinned: shownPins(thread).map((card) => cards.find((projected) => projected.id === card.id) || followThrough.publicRecord(card)),
+    cards: publicCards.filter((card) => !card.replaced),
+    pinned: shownPins(thread).map((card) => publicCards.find((projected) => projected.id === card.id) || followThrough.publicRecord(card)),
     // Only messages waiting for a lead count: the note under the composer is about what the
     // user sent. Queues for workers, sub-leads or reviewers (often left behind by stopped ones)
     // are not the user's and never say the lead is busy.

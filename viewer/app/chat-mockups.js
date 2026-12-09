@@ -2,19 +2,18 @@
 
 // Public chat projection of published design replies and exact planning approvals.
 //
-// Stored shape read here (see the T1 adapter notes in the plan's report):
-//   thread.gallery.replies[] = { id, version_id, accepted_at, seq, caption, notes, reply_to, change,
-//                                removed_names, members? }
-//   thread.gallery.versions[].changed_members   (ordered exact delta IDs, when provenance is known)
-//   question card `mockup_approval` (or `data.mockup_approval`) = { id, version_id, members, sources, read_only }
-// Everything below whitelists public fields, so result IDs, receipts and other ingress metadata
-// never reach a page.
+// Input is T1's public gallery view (gallery.js `view`): `replies[]` {id, key, version_id, accepted_at,
+// seq, kind, caption, byline, reply_to, notes, added, removed[{id,title}], reordered, order} and, on a
+// question card, the public `mockup_approval` from gallery-approval.js `publicApproval`. Result IDs,
+// retry keys and approval evidence never appear in either, and the page only ever sees what is built here.
 const { createHash } = require('node:crypto');
 
-const CHANGES = new Set(['initial', 'added', 'removed', 'reordered', 'mixed']);
+// The browser's change names for T1's reply kinds.
+const CHANGE = { initial: 'initial', revision: 'added', removal: 'removed', reorder: 'reordered', mixed: 'mixed' };
 const strings = (value) => (Array.isArray(value) ? value.filter((entry) => typeof entry === 'string' && entry) : []);
 
-// The ID a user message has in `wc.js session history` (history.js), so a reply target is one public ID.
+// The ID a user message has in `wc.js session history` (history.js uses this same function), so a
+// reply target is one public ID for validation and navigation.
 function publicMessageId(item) {
   const session = item.session || item.to;
   return item.id || item.queue_id || item.submit_id
@@ -22,62 +21,54 @@ function publicMessageId(item) {
 }
 
 const approvalOf = (card) => {
-  const value = card?.kind === 'question' ? (card.mockup_approval ?? card.data?.mockup_approval) : null;
+  const value = card?.kind === 'question' ? card.mockup_approval : null;
   return value && typeof value === 'object' && typeof value.id === 'string' && value.id ? value : null;
 };
+const approvalKey = (approval) => approval.key || `approval:${approval.id}`;
 
-// Stored replies in persistent first-acceptance order (time, then the saved sequence).
-function storedReplies(gallery) {
-  const seen = new Set();
-  return (Array.isArray(gallery?.replies) ? gallery.replies : [])
-    .map((reply, index) => ({ reply, index }))
-    .filter(({ reply }) => reply && typeof reply === 'object' && typeof reply.id === 'string' && reply.id
-      && typeof reply.version_id === 'string' && Number.isFinite(Date.parse(reply.accepted_at)) && !seen.has(reply.id) && seen.add(reply.id))
-    .map(({ reply, index }) => ({ reply, order: Number.isFinite(reply.seq) ? reply.seq : index, time: Date.parse(reply.accepted_at) }))
-    .sort((a, b) => a.time - b.time || a.order - b.order);
-}
-
-// `humanRows` are the keyed user-message rows after the import cutoff; the reply target resolves to a
-// public chat row key here, before any page is sliced, so it still works when that row is off-page.
-function replyRows(thread, humanRows) {
-  const gallery = thread.gallery;
-  const versions = new Map((gallery?.versions || []).map((version) => [version.id, version]));
+// `humanRows` are keyed user-message rows; a reply target resolves to a public chat row key here,
+// before any page is sliced, so it still works when that row is off-page.
+function replyRows(gallery, humanRows) {
   const rowOfMessage = new Map();
   for (const { key, item } of humanRows) {
     if (item.type !== 'human' || item.card) continue;
     const id = publicMessageId(item);
     if (!rowOfMessage.has(id)) rowOfMessage.set(id, key);
   }
-  return storedReplies(gallery).map(({ reply, order, time }) => {
-    const members = [...new Set(strings(reply.members ?? versions.get(reply.version_id)?.changed_members))];
-    const notes = {};
-    if (reply.notes && typeof reply.notes === 'object') {
-      for (const id of members) if (typeof reply.notes[id] === 'string' && reply.notes[id]) notes[id] = reply.notes[id];
-    }
-    const target = typeof reply.reply_to === 'string' ? rowOfMessage.get(reply.reply_to) : undefined;
-    const removed = strings(reply.removed_names);
-    const mockup_reply = {
-      id: reply.id, version_id: reply.version_id, members,
-      ...(typeof reply.caption === 'string' && reply.caption ? { caption: reply.caption } : {}),
-      ...(Object.keys(notes).length ? { notes } : {}),
-      ...(target ? { reply_to: target } : {}),
-      ...(CHANGES.has(reply.change) ? { change: reply.change } : {}),
-      ...(removed.length ? { removed_names: removed } : {}),
-    };
-    return { key: `mockup:${reply.id}`, mockup_reply, at: reply.accepted_at, time, order };
-  });
+  const seen = new Set();
+  return (Array.isArray(gallery?.replies) ? gallery.replies : [])
+    .filter((reply) => reply && typeof reply.id === 'string' && reply.id && typeof reply.version_id === 'string'
+      && Number.isFinite(Date.parse(reply.accepted_at)) && !seen.has(reply.id) && seen.add(reply.id))
+    .map((reply, order) => {
+      const members = [...new Set(strings(reply.added))];
+      const notes = {};
+      if (reply.notes && typeof reply.notes === 'object') {
+        for (const id of members) if (typeof reply.notes[id] === 'string' && reply.notes[id]) notes[id] = reply.notes[id];
+      }
+      const target = typeof reply.reply_to === 'string' ? rowOfMessage.get(reply.reply_to) : undefined;
+      const change = CHANGE[reply.kind];
+      const removed = change === 'removed' ? (Array.isArray(reply.removed) ? reply.removed : []).map((entry) => entry?.title).filter((title) => typeof title === 'string' && title) : [];
+      const order_ids = change === 'reordered' || change === 'mixed' ? strings(reply.order) : [];
+      const mockup_reply = {
+        id: reply.id, version_id: reply.version_id, members,
+        ...(typeof reply.caption === 'string' && reply.caption ? { caption: reply.caption } : {}),
+        ...(typeof reply.byline === 'string' && reply.byline ? { byline: reply.byline } : {}),
+        ...(Object.keys(notes).length ? { notes } : {}),
+        ...(target ? { reply_to: target } : {}),
+        ...(change ? { change } : {}),
+        ...(removed.length ? { removed_names: removed } : {}),
+        ...(order_ids.length ? { order: order_ids } : {}),
+      };
+      return { key: typeof reply.key === 'string' && reply.key ? reply.key : `reply:${reply.id}`, mockup_reply, at: reply.accepted_at, order };
+    });
 }
 
-// What the thread keeps of the stored gallery: no replies, receipts or result IDs.
+// The thread keeps no gallery detail: the public view travels as the top-level `gallery`.
 function publicGallery(gallery) {
   if (!gallery || typeof gallery !== 'object') return gallery;
   const out = {};
   for (const field of ['current', 'warning']) if (field in gallery) out[field] = gallery[field];
-  if (Array.isArray(gallery.versions)) {
-    out.versions = gallery.versions.map(({ id, label, created_at, members, changed_members }) =>
-      ({ id, label, created_at, members, ...(Array.isArray(changed_members) ? { changed_members } : {}) }));
-  }
   return out;
 }
 
-module.exports = { publicMessageId, approvalOf, replyRows, publicGallery };
+module.exports = { publicMessageId, approvalOf, approvalKey, replyRows, publicGallery };
