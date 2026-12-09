@@ -72,6 +72,8 @@ function validateHandoffFile(bytesOrString) {
   if (file.version >= 5) {
     const seenIds = new Set();
     for (const entry of file.history) if (Object.hasOwn(entry, 'id')) { if (typeof entry.id !== 'string' || !entry.id || entry.id.length > 200 || entry.who !== 'user' || seenIds.has(entry.id)) return fail('invalid history'); seenIds.add(entry.id); }
+    const targets = new Set((file.gallery?.groups?.replies || []).map(r => r.reply_to).filter(Boolean));
+    if (seenIds.size !== targets.size || [...targets].some(id => !seenIds.has(id))) return fail('invalid history');
   }
   if (file.version === 1) for (const entry of file.history) if (entry.who === 'collin') entry.who = 'user';
   return { ok: true, file };
@@ -173,7 +175,9 @@ function buildHandoffFile(thread, { head, stage, repository, pr_url, lessons = {
   }
   if (dropped && history.length) history.unshift(omission());
   if (groups) require('./handoff-groups.js').trimTargets(groups, history);
-  if (file.version < 5) for (const entry of history) delete entry.id;
+  // An id stays only on the user row a retained reply targets; any other message id would be proof, not history.
+  const targets = new Set((groups?.replies || []).map(r => r.reply_to).filter(Boolean));
+  for (const entry of history) if (!(file.version >= 5 && targets.has(entry.id))) delete entry.id;
   if (file.version >= 5) {
     const checked = validateHandoffFile(Buffer.from(JSON.stringify(file)));
     if (!checked.ok) throw require('./state.js').appError(422, `The mockup history is too large or invalid to hand off: ${checked.what}`);

@@ -703,3 +703,20 @@ test('a v5 file can carry package fields', () => {
   file.package = {created_at:at, rev:0, confirmed_rev:null, items:[], finished_at:null};
   assert.equal(valid(file), true);
 });
+test('only the exact reply target keeps its message id; a proof-only message keeps its text without an id', () => {
+  const {thread} = groupThread();
+  thread.sent = [{at:T(8), source:'user', text:'yes, approve these', queue_id:'proof-9', to:'lead'}, {at:T(9), source:'user', text:'make it wider', queue_id:'queue-7', to:'lead'}];
+  const file = build(thread);
+  assert.deepEqual(file.history.filter(e => 'id' in e).map(e => [e.id, e.text]), [['queue-7', 'make it wider']]);
+  assert.ok(file.history.some(e => e.text === 'yes, approve these' && !('id' in e)));
+  assert.equal(JSON.stringify(file).includes('proof-9'), false);
+  assert.equal(valid(file), true);
+  const extra = structuredClone(file); extra.history.find(e => e.text === 'yes, approve these').id = 'proof-9'; assert.equal(valid(extra), false);
+  const missing = structuredClone(file); delete missing.history.find(e => e.id === 'queue-7').id; assert.equal(valid(missing), false);
+  // An id inherited from an earlier import is dropped unless a retained reply still targets it.
+  const again = groupThread().thread; again.sent = [];
+  again.imported = {at:T(0), history:[{at:T(8), who:'user', kind:'message', text:'old proof', id:'proof-9'}, {at:T(9), who:'user', kind:'message', text:'make it wider', id:'queue-7'}]};
+  assert.deepEqual(build(again).history.filter(e => 'id' in e).map(e => e.id), ['queue-7']);
+  again.gallery.replies.forEach(r => { r.reply_to = null; });
+  const none = build(again); assert.equal(none.history.some(e => 'id' in e), false); assert.equal(valid(none), true);
+});
