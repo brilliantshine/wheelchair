@@ -41,7 +41,7 @@ While a Claude, Codex, or Antigravity lead is working, tap **Send now** to try s
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`. To send a browser-terminal draft to an enrolled lead, copy it to chat, clear the terminal draft, and use **Send now** on the queued message. The terminal shows this guidance if you press Enter on a draft. On an older machine or an unenrolled session, terminal input follows the legacy path. Sessions started before the Antigravity setting need a restart to pick it up.
 
-Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:845-854`, `viewer/app/sessions.js:905-947`, `viewer/app/sessions.js:1035-1058`, `viewer/app/sessions.js:1742-1797`, `connectors/agy/machine.js:293`, `machine/lib/lead-terminal.js:1018-1029`, `viewer/pages/term-view.js:5-8`, `viewer/pages/term-view.js:94-100`
+Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:858-867`, `viewer/app/sessions.js:918-960`, `viewer/app/sessions.js:1048-1071`, `viewer/app/sessions.js:1755-1810`, `connectors/agy/machine.js:293`, `machine/lib/lead-terminal.js:1018-1029`, `viewer/pages/term-view.js:5-8`, `viewer/pages/term-view.js:94-100`
 
 ### Can I take back a queued message?
 
@@ -51,7 +51,7 @@ If the message was already delivered, the app tells you. If delivery already sta
 
 While a live lead restart is in progress (including when no live lead is running yet), you can still write messages and upload attachments into the held queue. Card actions that require a live lead stay unavailable until one is running. If sending a message fails after attachments have uploaded, your thread draft keeps both the text and the uploaded attachment chips across a reload or retry.
 
-Source: `viewer/pages/thread.js:2080`, `viewer/app/sessions.js:1726`, `viewer/app/sessions.js:1731`, `viewer/pages/thread.js:2245`, `viewer/pages/thread.js:2248-2250`, `viewer/pages/thread.js:2255`, `viewer/pages/thread.js:2257`, `viewer/pages/thread.js:4315-4327`, `viewer/pages/thread.js:4402-4416`, `viewer/pages/assistant-popup.js:514`, `viewer/pages/assistant-popup.js:516`, `viewer/pages/thread.js:2280`, `viewer/pages/assistant-popup.js:551`, `viewer/pages/thread.js:2082`, `viewer/pages/assistant-popup.js:293`
+Source: `viewer/pages/thread.js:2080`, `viewer/app/sessions.js:1739`, `viewer/app/sessions.js:1744`, `viewer/pages/thread.js:2245`, `viewer/pages/thread.js:2248-2250`, `viewer/pages/thread.js:2255`, `viewer/pages/thread.js:2257`, `viewer/pages/thread.js:4315-4327`, `viewer/pages/thread.js:4402-4416`, `viewer/pages/assistant-popup.js:514`, `viewer/pages/assistant-popup.js:516`, `viewer/pages/thread.js:2280`, `viewer/pages/assistant-popup.js:551`, `viewer/pages/thread.js:2082`, `viewer/pages/assistant-popup.js:293`
 
 ### How do I copy a code block from chat?
 
@@ -172,7 +172,7 @@ When a successful turn uses the last of the ordinary quota, waiting messages res
 
 Scanner recovery requires an enrolled turn with an existing session record. If a pre-upgrade lead is already stuck, let it exit cleanly and press **Restart lead** to move its waiting queue to a replacement.
 
-Source: `connectors/codex/machine.js:498`, `machine/lib/structured-turns.js:192`, `connectors/codex/stop-evidence.js:158`, `viewer/app/sessions.js:949`, `viewer/app/sessions.js:996`, `machine/lib/managed-turns.js:349`, `viewer/pages/thread.js:1609`
+Source: `connectors/codex/machine.js:498`, `machine/lib/structured-turns.js:192`, `connectors/codex/stop-evidence.js:158`, `viewer/app/sessions.js:962`, `viewer/app/sessions.js:1009`, `machine/lib/managed-turns.js:349`, `viewer/pages/thread.js:1609`
 
 
 ### What if the new lead cannot finish starting?
