@@ -135,6 +135,8 @@ flowchart TD
 | T7 | Use the shared planning-result contract | planning-sub-lead prompt and protocol tests | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-7 | protocol-rules and planning-sub-lead | done |
 | T8 | tricky — Check canonical plan status before build admission | viewer planning and session admission; matching hub fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-8 | Earlier correction followed by stale press | done |
 | T9 | tricky — Keep extracted report text out of public tool steps | connector or chat projection paths, chat and S4 fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-9 | C3 with extracted report and visible tool steps | done |
+| T10 | tricky — Read committed primary plan status on remote multi-repo machines | viewer/app/planning.js, machine service/API as needed, isolated remote multi-repo fixture | Standard (claude, claude-sonnet-5-5) | — | Real remote multi-repo machine route, S1 | pending |
+| T11 | tricky — Hide standalone draft lines and excerpts in public tools | follow-through publication, chat and S4 fixtures | Standard (claude, claude-sonnet-5-5) | — | C3 full and compact tool output after lead replacement | pending |
 
 ## Log
 
@@ -212,3 +214,5 @@ flowchart TD
 - 2026-12-08 — Choice: T8, `sessions.js` admission: no second check when a waiting-for-room build later launches.
 - 2026-12-08 — Integrated remediation 2 checks passed (nine focused hub and succession scenarios, 148 chat, experience and protocol checks, 207 adjacent chat and cache checks, eight machine checks). S4 now includes a separate question while the drafter pane is live and the result is held. Reverification uses `e13a1c79b` as picker base.
 - 2026-12-08 — Verification attempt 3 checked `1b200fb34`. Both lanes confirmed the remaining C3 line-extraction leak. GPT also reproduced a remote multi-repo status lookup failure. Held for the lead’s decision on the surviving C3 gap after two fix attempts. See REMEDIATION-3.md.
+
+- 2026-12-08 — Collin chose **Fix both** on card `73c220f8-c048-4566-80c5-cd6c645410bb`. Correct remote multi-repo status against the committed primary plan and hide recognizable saved draft lines and excerpts from public tool steps, including after lead replacement. Collin accepted suppression of unrelated tool output that repeats the same draft text. Different comparison output must remain visible.
