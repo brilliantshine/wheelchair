@@ -74,9 +74,20 @@ test('a quiet session starting a new turn, or an open quiet card while it works,
 test('a sub-lead at quiet stage 1 waiting on its workers is not stuck', () => {
   const thread = fixture([
     child('sub', { role: 'sub-lead', turn_ended: true, quiet_stage: 1, turn_ended_at: iso(20) }),
-    child('under', { started_by: 'sub' }),
+    child('under', { started_by: 'sub', owes_reply: true }),
   ], [card('sub', 'quiet_agent')]);
   assert.equal(one(thread, 'sub').state, 'waiting'); assert.equal(one(thread, 'sub').stuck, null);
+});
+
+test('a sub-lead whose live worker ended its turn awaiting the sub-lead answer shows its quiet card reason; the worker is not listed', () => {
+  const thread = fixture([
+    child('sub', { role: 'sub-lead', turn_ended: true, quiet_stage: 1, turn_ended_at: iso(20) }),
+    child('asker', { started_by: 'sub', turn_ended: true, quiet_stage: 1, turn_ended_at: iso(9) }),
+  ], [{ kind: 'message', session: 'asker', to: 'sub', asks: true }, card('sub', 'quiet_agent')]);
+  const result = Object.fromEntries(helpers(thread, NOW).helpers.map((h) => [h.name, h]));
+  assert.equal(result.sub.state, 'waiting');
+  assert.deepEqual(result.sub.stuck, { reason: 'An agent stopped without reporting' });
+  assert.equal(result.asker, undefined, 'waiting on its starter is excluded');
 });
 
 test('a start held for an account shows Waiting for an account and is not stuck', () => {
