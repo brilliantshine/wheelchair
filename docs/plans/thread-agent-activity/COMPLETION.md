@@ -1,7 +1,7 @@
 ---
 slug: thread-agent-activity
 date: 2026-12-09
-implemented-by: Standard Claude Sonnet 5.5 (backend and frontend, frontend retry at xhigh), GPT-6.2 Sol sub-lead (integration and guide)
+implemented-by: Claude Sonnet 5.5 Standard, Claude Haiku 5.5 Light, and GPT-6.2 Sol for integration and guide
 verified-by:
   - round: 1
     lane: GPT / GPT-6.2 Sol
@@ -9,6 +9,9 @@ verified-by:
   - round: 2
     lane: GPT / GPT-6.2 Sol
     checks: Claude Standard and Light workers and the integrated fixes
+  - round: 3
+    lane: GPT / GPT-6.2 Sol
+    checks: Claude Standard and Light workers and the final integrated build
 ---
 
 # Completion Report — See helper agents working from the thread
@@ -19,7 +22,7 @@ verified-by:
 |-----------|--------|----------------------------|--------------|
 | Flow and authenticated API | this run | `viewer/app/routes.js:1181`, `viewer/app/agents.js:235`, `viewer/pages/thread.js:4701` | 13 Node checks and the integrated Chromium/Firefox run |
 | Managed live helper selection, sorting and succession | this run | `viewer/app/agents.js:238`, `viewer/app/agents.js:245`, `viewer/app/agents.js:270` | Node selection, ordering and succession cases, plus row 2 below |
-| Open app needs cards and quiet exemptions | this run | `viewer/app/agents.js:252`, `viewer/app/agents.js:256`, `viewer/app/agents.js:259` | Node permission, startup, quiet, closed card, resumed turn and waiting-on-workers cases |
+| Open app needs cards and quiet exemptions | this run | `viewer/app/agents.js:253`, `viewer/app/agents.js:256`, `viewer/app/agents.js:259` | Node permission, startup, quiet, closed card, resumed turn and waiting-on-workers cases |
 | Account-held starts and public fields | this run | `viewer/app/agents.js:252`, `viewer/app/agents.js:266`, `viewer/app/agents.js:265` | Node field and account-held checks, plus browser account-only summary |
 | Empty and archived threads, unknown guard refusal | this run | `viewer/app/agents.js:234`, `viewer/app/routes.js:73`, `viewer/test/app-thread-helpers.spec.js:62` | Node archive and auth checks, plus browser no-request checks |
 | Sticky composer, expansion, overflow, phone pins and jump controls | this run | `viewer/pages/thread.html:67`, `viewer/pages/thread.css:986`, `viewer/pages/thread.js:4604` | Chromium and Firefox scroll and phone layout cases |
@@ -88,7 +91,24 @@ firefox: real helpers route returned one inherited helper, the strip showed one 
 
 ### Full run and later checks
 
-Pending the third verification attempt and full run.
+The third independent verifier passed the exact commit below. Its focused run passed 13 route tests and 44 browser checks with the screenshot capture enabled, confirmed both Check Once Built rows, and compared all four agreed mockups.
+
+The first full-run process stopped before writing a summary. The restarted full run completed on the same clean commit.
+
+```text
+commit 99d01ba246b4b3c04bcb7ff806018e4d8cfca51c
+suite viewer-browser exit 0 seconds 1169
+suite viewer-node exit 0 seconds 328
+suite machine exit 0 seconds 695
+suite test-support exit 0 seconds 78
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 14
+suite install exit 0 seconds 37
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 33
+```
+
+Focused checks on later commits: none.
 
 ## Known gaps / residual risks
 
