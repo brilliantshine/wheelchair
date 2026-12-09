@@ -2344,6 +2344,196 @@ test('gallery warning without mockups reaches chat and changes revision when cle
   assert.notEqual(after.page.revision, before.page.revision);
 });
 
+// Design reply rows (mockup-replies T2): stored replies project as stable `mockup:<id>` rows.
+const at0 = '2024-01-01T00:00:00Z';
+const replyProjection = (() => {
+  const { at, card, item, fixture, project } = galleryProjection;
+  const human = (id, n, text = 'change the phone') => ({ type: 'human', id, text, at: at(n), session: 'wc-x-lead' });
+  const reply = (id, n, extra = {}) => ({ id, version_id: `v-${id}`, accepted_at: at(n), seq: n, ...extra });
+  const base = (replies, versions, cards, items, extra = {}) => {
+    const f = fixture(cards, items, { current: versions.at(-1)?.id || null, versions, replies, publications: { 'RESULT-SECRET': 'v1' }, ...extra });
+    return f;
+  };
+  const newest = (key) => (p) => p.page.rows.filter((r) => r.key === key);
+  return { at, card, item, human, reply, base, fixture, project, newest };
+})();
+
+test('reply projection 1: a mixed timeline past 50 rows on both sides finds one unsplit group per target', () => {
+  const { at, card, item, human, reply, base, project } = replyProjection;
+  const before = Array.from({ length: 60 }, (_, i) => item(i + 1)), after = Array.from({ length: 60 }, (_, i) => item(i + 101));
+  const image = { id: 'img', kind: 'image', title: 'Built', path: '/p.png', mockup: { artifact: 'x', width: 390, height: 844 }, at: at(40.5) };
+  const question = { id: 'q1', kind: 'question', at: at(150.5), title: 'Agree?', mockup_approval: { id: 'g1', version_id: 'v-r1', members: ['n1', 'n2'], sources: {} } };
+  const cards = [card('legacy', 2.5), card('n1', 80), card('n2', 80.1), card('hidden', 80.2), image, question];
+  const f = base([reply('r1', 80.5, { members: ['n1', 'n2'], change: 'initial' })],
+    [{ id: 'v-r1', members: ['n1', 'n2', 'hidden'], changed_members: ['n1', 'n2'] }], cards, [...before, ...after]);
+  f.thread.cards = cards;
+  const pages = [project(f)];
+  while (pages.at(-1).page.older) pages.push(project(f, `older=${pages.at(-1).page.older}`));
+  const all = pages.flatMap((p) => p.page.rows);
+  assert.equal(new Set(all.map((r) => r.key)).size, all.length);
+  assert.equal(all.filter((r) => r.key === 'mockup:r1').length, 1);
+  assert.equal(all.filter((r) => r.gallery).length, 1);
+  assert.equal(all.filter((r) => r.card_id === 'q1').length, 1);
+  assert.equal(all.filter((r) => r.card_id === 'img').length, 1);
+  for (const q of ['row=mockup:r1', 'card=n1', 'card=n2']) {
+    const p = project(f, q);
+    assert.equal(p.page.rows.filter((r) => r.key === 'mockup:r1').length, 1, q);
+    assert.ok(p.page.rows.length <= 50, q);
+  }
+  const p = project(f, 'card=n2');
+  assert.deepEqual(p.mockup_target, { key: 'mockup:r1', member: 'n2' });
+  assert.deepEqual(p.gallery_target, { card: 'n2', version: 'v-r1', index: 1 });
+  const older = project(f, `older=${Buffer.from('mockup:r1').toString('base64url')}`);
+  assert.equal(older.page.rows.some((r) => r.key === 'mockup:r1'), false);
+  const newer = project(f, `newer=${Buffer.from('mockup:r1').toString('base64url')}`);
+  assert.equal(newer.page.rows.some((r) => r.key === 'mockup:r1'), false);
+  assert.equal(project(f, 'item=m105').page.rows.some((r) => r.key === 'mockup:r1'), true);
+  // The legacy card keeps its legacy home; a version member no reply showed opens only in history.
+  assert.equal(project(f, 'card=legacy').mockup_target, undefined);
+  assert.ok(project(f, 'card=legacy').page.rows.some((r) => r.gallery));
+  // A member no reply showed shares the legacy home while unpreviewed cards exist.
+  assert.deepEqual(project(f, 'card=hidden').gallery_target, { card: 'hidden', version: 'v-r1', index: 2 });
+  assert.ok(project(f, 'card=hidden').page.rows.some((r) => r.gallery));
+});
+
+test('reply projection 2: identical user text keeps distinct public IDs and an off-page target resolves', () => {
+  const { reply, base, project, human, item, card } = replyProjection;
+  const items = [human('u1', 1), human('u2', 2), ...Array.from({ length: 80 }, (_, i) => item(i + 10))];
+  const f = base([reply('r1', 95, { reply_to: 'u2', members: ['n1'] }), reply('r2', 96, { reply_to: 'u1', members: ['n1'] }), reply('r3', 97, { reply_to: 'unknown', members: [] })],
+    [{ id: 'v-r1', members: ['n1'] }], [card('n1', 94)], items);
+  const p = project(f);
+  const rows = Object.fromEntries(p.page.rows.filter((r) => r.mockup_reply).map((r) => [r.mockup_reply.id, r.mockup_reply]));
+  assert.equal(rows.r1.reply_to, 'item:human:u2:1');
+  assert.equal(rows.r2.reply_to, 'item:human:u1:1');
+  assert.equal('reply_to' in rows.r3, false);
+  assert.equal(p.page.rows.some((r) => r.key === rows.r1.reply_to), false, 'the target is off-page');
+  const target = project(f, `row=${rows.r1.reply_to}`);
+  assert.equal(target.page.rows.find((r) => r.key === rows.r1.reply_to).item.id, 'u2');
+  // The same public ID rule as session history, including a queued message that has no id yet.
+  const { publicMessageId } = require('../app/chat-mockups.js');
+  assert.equal(publicMessageId({ queue_id: 'q9', text: 'a' }), 'q9');
+  assert.match(publicMessageId({ type: 'human', session: 's', at: 'x', text: 'a' }), /^m:[0-9a-f]{16}$/);
+});
+
+test('reply projection 3: persistent order by first acceptance, ties and delayed publication', () => {
+  const { at, reply, base, project, item } = replyProjection;
+  const items = [item(1), item(3), item(5)];
+  // r-late was accepted after m5 although its result could have arrived long before; seq breaks the tie of tied times.
+  const f = base([reply('r-b', 3, { seq: 2 }), reply('r-a', 3, { seq: 1 }), reply('r-late', 6, { seq: 3 })], [{ id: 'v-r-a', members: [] }],
+    [{ id: 'c0', kind: 'needs', at: at(0.5) }, { id: 'c1', kind: 'needs', at: at(3) }], items);
+  const keys = () => project(f).page.rows.map((r) => r.key);
+  // A tied ordinary card stays ahead of the replies tied with it, whatever the replies' saved sequence.
+  const expected = ['card:c0:1', 'item:assistant:m1:1', 'item:assistant:m3:1', 'card:c1:1', 'mockup:r-a', 'mockup:r-b', 'item:assistant:m5:1', 'mockup:r-late'];
+  assert.deepEqual(keys(), expected);
+  f.thread.gallery.replies.reverse();
+  assert.deepEqual(keys(), expected);
+  const g = base([reply('dup', 2), reply('dup', 9), { id: 'bad' }, null], [], [], items);
+  assert.deepEqual(project(g).page.rows.filter((r) => r.mockup_reply).map((r) => r.key), ['mockup:dup']);
+});
+
+test('reply projection 4: append keeps the revision; authored changes, backfill and current-only moves behave', () => {
+  const { reply, base, project, item } = replyProjection;
+  const items = [item(1), item(2)];
+  const v = (id, members = []) => ({ id, members });
+  const f = base([reply('r1', 3, { caption: 'First' })], [v('v-r1')], [], items);
+  const first = project(f);
+  // A true append of a later reply (which also moves the current pointer) keeps the revision.
+  f.thread.gallery.replies.push(reply('r2', 4)); f.thread.gallery.versions.push(v('v-r2')); f.thread.gallery.current = 'v-r2';
+  const appended = project(f);
+  assert.equal(appended.page.revision, first.page.revision);
+  assert.deepEqual(appended.page.rows.map((r) => r.key).slice(-2), ['mockup:r1', 'mockup:r2']);
+  // The current pointer alone does not rewrite older reply rows.
+  f.thread.gallery.current = 'v-r1';
+  assert.equal(project(f).page.revision, first.page.revision);
+  // An authored change reconciles.
+  f.thread.gallery.replies[0].caption = 'Edited';
+  const edited = project(f);
+  assert.notEqual(edited.page.revision, first.page.revision);
+  // A backfilled row ahead of a surviving row reconciles too.
+  f.thread.gallery.replies.push(reply('r0', 2.5));
+  const backfilled = project(f);
+  assert.notEqual(backfilled.page.revision, edited.page.revision);
+  assert.deepEqual(backfilled.page.rows.map((r) => r.key), ['item:assistant:m1:1', 'item:assistant:m2:1', 'mockup:r0', 'mockup:r1', 'mockup:r2']);
+});
+
+test('reply projection 5: the full chat fallback carries the same rows as the compact pages', () => {
+  const { assembleChatFromDeps } = require('../app/chat.js');
+  const { reply, project, item, card, human } = replyProjection;
+  const thread = { id: 'full-t', cards: [card('n1', 5)], sessions: [], queues: {}, sent: [], pinned: {}, asides: [], taken_back: [], gallery: {
+    current: 'v-r1', versions: [{ id: 'v-r1', members: ['n1'], changed_members: ['n1'], origin: 'publication', result_id: 'RESULT-SECRET' }],
+    publications: { 'RESULT-SECRET': 'v-r1' }, replies: [reply('r1', 6, { caption: 'Phone', reply_to: 'u2', notes: { n1: 'Taller', other: 'dropped' }, change: 'added', result_id: 'RESULT-SECRET' })] } };
+  const items = [human('u1', 1), human('u2', 2), item(3)];
+  const deps = { thread, sessionParsed: [items], items, settings: { tool_steps: 'show' }, notices: null, parent: null, isSpecial: true, planStatus: null, board: undefined, documents: [] };
+  const { result } = assembleChatFromDeps({ now: () => 0 }, deps, { now: 0, frozen: false });
+  const compact = project({ thread: result.thread, cards: result.cards, items: result.items, pinned: [], asides: [], taken_back: [], documents: [], queued: 0, mockup_replies: result.mockup_replies });
+  assert.deepEqual(result.mockup_replies.map(({ key, mockup_reply }) => ({ key, mockup_reply })), compact.page.rows.filter((r) => r.mockup_reply));
+  assert.deepEqual(result.mockup_replies[0].mockup_reply, { id: 'r1', version_id: 'v-r1', members: ['n1'], caption: 'Phone', notes: { n1: 'Taller' }, reply_to: 'item:human:u2:1', change: 'added' });
+  // Neither shape carries the receipt, result ID or reply store.
+  assert.doesNotMatch(JSON.stringify(result) + JSON.stringify(compact), /RESULT-SECRET|publications|"replies"|origin/);
+  // Compact computed straight from the stored thread (no precomputed rows) gives the same rows.
+  const raw = project({ thread, cards: thread.cards, items, pinned: [], asides: [], taken_back: [], documents: [], queued: 0 });
+  assert.deepEqual(raw.page.rows.filter((r) => r.mockup_reply), compact.page.rows.filter((r) => r.mockup_reply));
+});
+
+test('reply projection 6: legacy aliases keep their home; a new member opens its first reply or history', () => {
+  const { reply, base, project, item, card } = replyProjection;
+  const items = Array.from({ length: 70 }, (_, i) => item(i + 1));
+  const f = base([reply('r1', 10.5, { members: ['n1'] })], [{ id: 'v-r1', members: ['n1', 'carried'] }, { id: 'v-agreed', label: 'Agreed mockups', members: ['agreed'] }],
+    [card('n1', 10), card('carried', 10.1, { artifact: 'same' }), card('old', 10.2, { artifact: 'same' }), card('agreed', 10.3, { artifact: 'same' })], items);
+  // 'carried' and 'agreed' are shown by no reply, so the legacy row exists and keeps the old alias target.
+  const alias = project(f, 'card=old');
+  assert.equal(alias.mockup_target, undefined);
+  assert.ok(alias.page.rows.some((r) => r.gallery));
+  assert.equal(alias.gallery_target.card, 'old');
+  assert.equal(alias.gallery_target.version, 'v-agreed');
+  const first = project(f, 'card=n1');
+  assert.deepEqual(first.mockup_target, { key: 'mockup:r1', member: 'n1' });
+  assert.equal(first.gallery_target.version, 'v-r1');
+  // A member that was retracted after a reply showed it still resolves to that reply, with its state in the card body.
+  const g = base([reply('r1', 10.5, { members: ['n1', 'gone'] })], [{ id: 'v-r1', members: ['n1', 'gone', 'solo'] }], [card('n1', 10), card('gone', 10.1, { retracted_at: at0 }), card('solo', 10.2, { retracted_at: at0 })], items);
+  const gone = project(g, 'card=gone');
+  assert.deepEqual(gone.mockup_target, { key: 'mockup:r1', member: 'gone' });
+  assert.equal(gone.card_bodies.gone.retracted_at, at0);
+  assert.deepEqual(gone.page.rows.find((r) => r.mockup_reply).mockup_reply.members, ['n1', 'gone']);
+  // A retracted version-only member keeps its own card row, which reports the retracted state; history gets it too.
+  const solo = project(g, 'card=solo');
+  assert.equal(solo.mockup_target, undefined);
+  assert.equal(solo.gallery_target.version, 'v-r1');
+  assert.ok(solo.page.rows.some((r) => r.card_id === 'solo'));
+});
+
+test('reply projection 7: a standalone Built | Mockup card keeps its own row and both identities', () => {
+  const { at, reply, base, project, item, card } = replyProjection;
+  const image = { id: 'img', kind: 'image', title: 'Login', path: '/shots/login.png', mockup: { artifact: 'login', width: 390, height: 844 }, at: at(2.5) };
+  const f = base([reply('r1', 4, { members: ['n1'] })], [{ id: 'v-r1', members: ['n1'] }], [card('n1', 1), image], [item(1), item(2), item(3), item(5)]);
+  const p = project(f);
+  assert.deepEqual(p.page.rows.filter((r) => r.card_id).map((r) => r.card_id), ['img']);
+  assert.equal(p.card_bodies.img.path, '/shots/login.png');
+  assert.deepEqual(p.card_bodies.img.mockup, { artifact: 'login', width: 390, height: 844 });
+  assert.equal(p.card_bodies.n1.artifact, 'n1');
+  const t = project(f, 'card=img');
+  assert.ok(t.page.rows.some((r) => r.card_id === 'img'));
+  assert.equal(t.mockup_target, undefined);
+});
+
+test('reply projection 8: approval keeps its question row; imported groups come first; private fields stay out', () => {
+  const { at, reply, base, project, item, card } = replyProjection;
+  const question = (id, n, approval, extra = {}) => ({ id, kind: 'question', title: 'Agree the mockups', at: at(n), options: ['Approve these mockups', 'Swap a screen'], mockup_approval: approval, ...extra });
+  const live = question('q-live', 6, { id: 'g-live', version_id: 'v-r1', members: ['n1', 'n2'], sources: { n1: { version_id: 'v-r1' } } });
+  const old = question('q-old', 1, { id: 'g-old', version_id: 'v-old', members: ['n1'], read_only: true }, { answered: true });
+  const f = base([reply('r1', 5, { members: ['n1', 'n2'] }), reply('r-old', 1.5, { members: ['n1'] })], [{ id: 'v-r1', members: ['n1', 'n2'] }], [card('n1', 4), card('n2', 4.1), live, old], [item(7), item(8)]);
+  f.thread.imported = { at: at(3) };
+  const p = project(f);
+  assert.deepEqual(p.page.rows.map((r) => r.key), ['card:q-old:1', 'mockup:r-old', 'mockup:r1', 'card:q-live:1', 'item:assistant:m7:1', 'item:assistant:m8:1']);
+  assert.equal(p.page.rows.filter((r) => r.card_id === 'q-live').length, 1);
+  assert.equal(p.card_bodies['q-old'].mockup_approval.read_only, true);
+  for (const q of ['row=mockup:g-live', 'card=q-live', 'row=card:q-live:1']) assert.ok(project(f, q).page.rows.some((r) => r.card_id === 'q-live'), q);
+  assert.ok(project(f, 'row=mockup:g-old').page.rows.some((r) => r.card_id === 'q-old'));
+  assert.doesNotMatch(JSON.stringify(p), /RESULT-SECRET|"replies"|publications/);
+  // Using a card in an approval claims no earlier target: it still leads to its first reply.
+  assert.deepEqual(project(f, 'card=n1').mockup_target, { key: 'mockup:r-old', member: 'n1' });
+});
+
 const planningLookup = (() => {
   const command = 'node "/opt/wheelchair/viewer/app/wc.js" session planning-result wc-x-sub-lead-2';
   const report = JSON.stringify({ ok: true, report: 'PRIVATE-PLANNING-REPORT', current: true });

@@ -483,6 +483,11 @@ function assembleChatFromDeps(hub, deps, sample) {
     // are not the user's and never say the lead is busy.
     queued: Object.entries(thread.queues || {}).flatMap(([name, queue]) => { const session = (thread.sessions || []).find((item) => item.name === name); if (!session) return queue.filter((entry) => entry.source !== 'app' && entry.source !== 'consultation' && !followThrough.internalEntry(entry)); return session.role === 'lead' ? queue.filter((entry) => entry.source !== 'app' && entry.source !== 'consultation' && !followThrough.internalEntry(entry) && !require('./peer-log.js').heldEntry(session, entry)) : []; }).length,
   };
+  // Design replies are assembled once here and by the compact projection from the same helper. The thread
+  // keeps only the public gallery, never replies, receipts or result IDs.
+  const replies = require('./compact.js').mockupReplyRows(result);
+  if (replies.length) result.mockup_replies = replies.map(({ key, mockup_reply, at }) => ({ key, mockup_reply, at }));
+  if (result.thread.gallery) result.thread.gallery = require('./chat-mockups.js').publicGallery(result.thread.gallery);
   return { result, thread, expiresAt };
 }
 
