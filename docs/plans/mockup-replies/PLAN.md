@@ -12,7 +12,7 @@ created: 2026-12-09
 
 ### Agree the mockups
 
-Review the grouped chat replies, the current design overlay, final mockup approval, and grouped build comparisons on phone and desktop.
+Review gallery version `gv-bbfe8ee5-871e-4fb0-a2f8-f7721d9f979f`. The set shows one-screen replies (`mockup-reply-*-v3`), the current design overlay (`mockup-view-*-v3`), mockup approval (`mockup-approval-*-v3`), grouped build comparisons (`mockup-compare-*-v3`), and 12-screen navigation (`mockup-labels-list-*`) on phone and desktop.
 
 ## Watch List
 
