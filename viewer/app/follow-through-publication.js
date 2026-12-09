@@ -95,8 +95,11 @@ function internalEntry(entry) {
 const REPORT_BLOCK = 200;
 // A report shorter than this must be a whole input or result, so a phrase hides nothing else.
 const REPORT_PHRASE = 24;
-// A line or excerpt at least this long is distinctive enough to be recognized on its own.
-const REPORT_LINE = 40;
+// Any contiguous run of this many normalized characters shared with a saved report is recognizable
+// draft text, wherever it sits in either text and whatever wraps it.
+const REPORT_RUN = 24;
+// A shorter standalone report line is recognized only if it is a single distinctive token.
+const REPORT_TOKEN = 12;
 const reportPrints = new Map();
 const checkedTools = new WeakMap();
 
@@ -110,6 +113,25 @@ function comparableLines(text) {
     .map((line) => line.replace(/^[ \t]*\d+(?:\t|→|:)/, '').replace(/\s+/g, ' ').trim()).filter(Boolean);
 }
 
+// A rolling hash of every REPORT_RUN-character window: linear in the text, constant work per window.
+function* runHashes(text) {
+  if (text.length < REPORT_RUN) return;
+  const base = 257;
+  let power = 1;
+  for (let i = 1; i < REPORT_RUN; i++) power = Math.imul(power, base) >>> 0;
+  let hash = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (i >= REPORT_RUN) hash = (hash - Math.imul(text.charCodeAt(i - REPORT_RUN), power)) >>> 0;
+    hash = (Math.imul(hash, base) + text.charCodeAt(i)) >>> 0;
+    if (i >= REPORT_RUN - 1) yield { hash, end: i + 1 };
+  }
+}
+
+// One short word-like token such as DRAFT-PLATYPUS-TAG: no spaces, a marker character, long enough.
+function distinctiveToken(line) {
+  return line.length >= REPORT_TOKEN && line.length < REPORT_RUN && !/\s/.test(line) && /[-_\d]/.test(line);
+}
+
 // The report in consecutive blocks, so a long report is recognized from its clipped start or from
 // a range read out of its middle or end.
 function reportPrint(report) {
@@ -119,7 +141,10 @@ function reportPrint(report) {
   const blocks = [];
   for (let at = 0; at + REPORT_BLOCK <= text.length; at += REPORT_BLOCK) blocks.push(text.slice(at, at + REPORT_BLOCK));
   blocks.push(text.length > REPORT_BLOCK ? text.slice(-REPORT_BLOCK) : text);
-  print = { text, blocks, lines: comparableLines(report).filter((line) => line.length >= REPORT_LINE) };
+  const runs = new Set();
+  for (const { hash } of runHashes(text)) runs.add(hash);
+  const tokens = new Set(comparableLines(report).filter((line) => distinctiveToken(line)));
+  print = { text, blocks, runs, tokens };
   if (reportPrints.size >= 64) reportPrints.delete(reportPrints.keys().next().value);
   reportPrints.set(report, print);
   return print;
@@ -140,10 +165,12 @@ function repeatsReport(detail, report) {
     const shown = comparable(section.replace(/\n\[cut: \d+ more characters\]$/, ''));
     if (text.length < REPORT_PHRASE) return shown === text;
     if (blocks.some((block) => shown.includes(block))) return true;
-    // A standalone report line, or an excerpt clipped anywhere in the report, even behind other output.
-    const shownLines = comparableLines(section.replace(/\n\[cut: \d+ more characters\]$/, ''));
-    if (print.lines.some((line) => shown.includes(line))) return true;
-    if (shownLines.some((line) => line.length >= REPORT_LINE && text.includes(line))) return true;
+    // Any 24-character run shared with the report, however it is wrapped; a hash hit is confirmed.
+    for (const { hash, end } of runHashes(shown)) {
+      if (print.runs.has(hash) && text.includes(shown.slice(end - REPORT_RUN, end))) return true;
+    }
+    // A short distinctive standalone line, with or without a grep or line-number prefix.
+    if (comparableLines(section.replace(/\n\[cut: \d+ more characters\]$/, '')).some((line) => print.tokens.has(line))) return true;
     // Other output came first and the clip left only the report's opening.
     const opening = cut ? shown.lastIndexOf(text.slice(0, REPORT_PHRASE)) : -1;
     return opening >= 0 && text.startsWith(shown.slice(opening));
