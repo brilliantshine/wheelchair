@@ -9,6 +9,9 @@ verified-by:
   - round: 2
     lane: gpt / gpt-6.2-sol
     checks: claude / claude-sonnet-5-5
+  - round: 3
+    lane: gpt / gpt-6.2-sol
+    checks: claude / claude-sonnet-5-5
 ---
 
 # Completion Report — Mockup replies and approval groups
@@ -78,7 +81,7 @@ Pending independent verification of the integrated commit.
 
 ## Known gaps / residual risks
 
-The second remediation passed focused acceptance. The next independent check will judge the responsive desktop dimensions against the approved layouts. The fallback that opens a saved historical version when a legacy row is unavailable was reviewed in source. The explicit browser regressions exercise the legacy home and the carried historical message route.
+Independent verification confirmed the responsive desktop geometry and the second remediation fixes. A shared-member version switch can retain a stale full-size link and constrained stages can clip the preview. Remediation is in progress. The fallback that opens a saved historical version when a legacy row is unavailable was reviewed in source. The explicit browser regressions exercise the legacy home and the carried historical message route.
 
 ## Remediation rounds
 
@@ -114,3 +117,7 @@ All four first-attempt handoff failures passed the independent reproduction. REM
 - Approval workflow at `a929487c741d437962a4868ffa8acebf3c756b62`, with frozen-file replay preserved in `cef2ad120`: integrated viewer Node passed 334 tests. The machine relay fixture gate passed 200 tests on the unchanged relay revision. The original protocol audit now returns HTTP 409 for the superseded pressed question and leaves the newer proposal pending. Ordered file details are available before recording the Decision and agree also returns the list. Version-based restore after v5 handoff uses a recorded agreement and exact validated membership, keeping every imported question action read-only. The new revision uses the restored agreement as its stored preceding baseline.
 - Browser work at `3b4ce02d7` passed the three Playwright specs, exit 0, 251 passed and one existing Firefox touch skip. The phone sheet starts at y=112, its stage starts at y=219 and its footer groups Open full size with Version history. Desktop shows Screens. The phone long-list guide is visible with the selected Changed badge. The desktop twelve-screen preview is 402 CSS px wide and 334 high, with both actions ending at y=729 above the actual composer at y=745. At 1440 × 900 the reply and approval stages are 732 and 360 CSS px wide in the actual 762 px chat column, compared with 782 and 388 in the approved captures. The app retains its existing desktop Files panes and composer. The eight revised captures show those dimensions. Check Once Built row 1 and standalone card links passed on phone and desktop in Chromium and Firefox.
 - Remapped 84 displaced guide citations and checked two edited ones against the current approval and visual code. `git diff --check` passed.
+
+### Attempt 3
+
+Independent verification at `8c0232e049a8da0c5fdde680583aafaa3cbfc5ce` reported FAIL on the two new gaps in REMEDIATION-3.md. All Spec commands exited 0. Viewer Node passed 334, machine passed 200, and Playwright passed 251 with one existing Firefox touch skip. Check Once Built row 1 and the original comparison card target and full-size links passed at both device sizes in both Chromium and Firefox. The exact receipt, supersession fence, version-based restore after v5 handoff and four original handoff reproductions passed independently. The eight browser comparisons and four anchor captures were posted in the thread. The full-run gate remains pending an independent PASS.
