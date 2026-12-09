@@ -386,3 +386,33 @@ tool output remained hidden in both public chat views.
 The independent verifier found that a never-launched builder could incorrectly
 start on a capacity retry after a committed correction sent the plan to review.
 See [REMEDIATION-4.md](REMEDIATION-4.md).
+
+### Remediation 4
+
+When placement can start a waiting builder, the hub checks the approval card
+and press that reserved it and reads the current plan before sending the
+first machine start. A committed correction back to review stops the
+reservation. A newer press also stops the old reservation. A new request
+under the new press starts a new builder. A stale reservation cannot count
+as a previously launched builder for recovery. Machine requests already
+sent retain their replay path.
+
+```text
+Independent capacity probe before patch: plan ready-for-review, machine session exists: true, exit 1
+Independent capacity probe after patch: stopped, machine session exists: false, exit 0, 1/1 passed
+```
+
+| Validation | Result |
+|---|---|
+| Worker hub, restart-routing, follow-through R18 and protocol rules | Exit 0, 301 passed |
+| Integrated rerun of those four files | Exit 1, 300 passed. Fresh Done rows failed during unrelated thread setup with no sessions array |
+| Rerun of the failing test, then all of follow-through R18 | Exit 0, 1 passed and 19 passed |
+| Integrated chat, planning experience, remote multi-repo and lead succession | Exit 0, 138 passed |
+| Machine name guard and planning sub-lead | Exit 0, 8 passed |
+| Real machine C2 restart probe rerun | Exit 0, 1 passed. Same start replayed, supersession pending, only replacement reached a pane |
+
+The C1 reply was visible in 110 ms while provisioning was held. The reply
+with a live drafter and its result held appeared in 89 ms. The current draft
+adoptions took 292 ms and 177 ms after lead restart, with the waiting
+question's reply visible in 151 ms and 150 ms, respectively. These were
+scripted pane measurements using isolated services and legacy input admission.
