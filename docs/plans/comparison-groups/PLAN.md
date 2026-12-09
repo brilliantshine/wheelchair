@@ -309,3 +309,5 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 - Round 6 review check-in card: `1b297eb2-f042-4790-876c-8bd6b041ccd7`.
 
 - Round 6 review discussion question: `928e1a47-c8a7-4aff-bb69-f3391b698254`.
+
+- Capped review candidate after Round 8: Spec revision `90cae46ccf8b3fd6a149baceef9802e52f1ed4b2`. Scope is grouped Built | Mockup reports in build and verification chat. Proposed checks to carry: Check Once Built 1, 3, 4 and 5. Pending Move to build or Pause here.
