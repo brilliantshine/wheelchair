@@ -126,7 +126,7 @@ Focused commands (extend these existing fixtures):
 
 **Lanes:** Intent claude / claude-opus-5-5. Mechanics gpt / gpt-6.2-sol. Cross-family: yes.
 
-**Input:** `8b804f1f8a6261e286077c5e59ede7b978899294`. **State:** reserved.
+**Input:** `8b804f1f8a6261e286077c5e59ede7b978899294`. **Outcome:** unclean.
 
 **Changed since Round 0:** Initial whole-Spec review.
 
@@ -137,6 +137,11 @@ Focused commands (extend these existing fixtures):
 | Intent | minor | Current-design mockups show changed and retained screen labels and a return marker | upheld | Specify which version labels and return marker are visible in the approved overlay and what they refer to. |
 | Intent | minor | Private staged image cards and sealing add unnecessary publication state | upheld | Define one batch admission and keep recoverable copies on the machine. The existing sub-lead shares one report at a time. |
 | Intent | minor | Publishing a chosen approval set would add a second, near-identical chat group | upheld | Let agreement present previously published members without a separate revision reply. Both groups currently originate from the extra publication. |
+| Mechanics | major | A replacement sub-lead would start fresh verification and strand existing screenshot evidence | upheld | Recover the report batch and its publication receipt before the existing fresh-attempt path. The restart rule currently goes straight to a new attempt. |
+| Mechanics | major | Existing image admission rejects the Built screenshot when Mockup is missing | upheld | Validate reference identity and access independently of file availability. Preserve Built for a valid but unavailable reference. |
+| Mechanics | major | An asynchronous spool refusal leaves the report with no terminal result | upheld | Use batch receipts with explicit pending, refused and unavailable outcomes. Remove the per-image spool dependency for groups. |
+| Mechanics | major | A legacy designer result may reach agreement before a current version exists | upheld | Recover the lead's exact proposed legacy set before presenting agreement. |
+| Mechanics | minor | Focused validation omits the role and machine documentation fixtures | upheld | Add the two picker-provided checks to the focused commands. |
 
 ## Prior Work
 
