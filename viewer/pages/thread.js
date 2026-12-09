@@ -3216,13 +3216,24 @@
       if (!item || list.scrollHeight <= list.clientHeight) return;
       if (item.offsetTop < list.scrollTop) list.scrollTop = item.offsetTop;
       else if (item.offsetTop + item.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = item.offsetTop + item.offsetHeight - list.clientHeight;
+      paintHint();
     }
+    // The phone hint: where the preview stays, and how many names are scrolled out of sight above the list.
+    function paintHint() {
+      if (ids.length < 2) { listHint.textContent = ''; return; }
+      if (ids.length <= 4) { listHint.textContent = 'Tap a name to jump to it. The preview stays above.'; return; }
+      let above = 0;
+      for (const li of list.children) if (li.offsetTop + li.offsetHeight <= list.scrollTop + 2) above++;
+      listHint.textContent = 'Tap a name to jump to it. The preview stays above and the list scrolls inside the group; ' + (above ? above + (above === 1 ? ' more name' : ' more names') + ' above.' : 'no names above.');
+    }
+    list.addEventListener('scroll', paintHint, { passive: true });
+    if (typeof ResizeObserver === 'function') new ResizeObserver(paintHint).observe(list);
     function paintList() {
       const focused = list.contains(document.activeElement) ? document.activeElement.dataset.member : null;
       rows = screenRows(ids);
       list.textContent = '';
       list.hidden = ids.length < 2;
-      listHint.textContent = ids.length > 4 ? 'Tap a name to show it above. Scroll for more names.' : 'Tap a name to show it above.';
+      node.classList.toggle('dense', ids.length > 6);
       node.classList.toggle('multi', ids.length > 1);
       rows.forEach((r, i) => {
         const li = el('li', 'mg-row');
@@ -3237,6 +3248,7 @@
         li.append(b); list.append(li);
       });
       if (focused) list.querySelector('.mg-item[data-member="' + CSS.escape(focused) + '"]')?.focus({ preventScroll: true });
+      paintHint();
     }
     function paintSelection(announce) {
       const id = selected();

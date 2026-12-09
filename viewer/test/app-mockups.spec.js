@@ -904,16 +904,27 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
       // so the reply header, selected row and actions fit between the header and the composer.
       await expect(items.nth(10).locator('.mg-sel-chip')).toHaveText('Changed'); await expect(g.locator('.mg-sel-chip')).toHaveCount(1);
       await expect(g.locator('.mg-note-line')).toHaveCount(0);
-      await showFromTop(g.locator('.mg-byline'), label === 'phone' ? 190 : 226);
+      await showFromTop(g.locator('.mg-byline'), label === 'phone' ? 165 : 100);
       const stage = await boxOf(g.locator('.mg-stage')), top = await boxOf(g.locator('.mg-top')), sel = await boxOf(items.nth(10)), list = await boxOf(g.locator('.mg-list')), cTop = await composerTop(page);
-      if (label === 'phone') near(stage.height, 120); else { near(stage.height, 334, 2); near(stage.right - stage.left, 402, 2); near(list.right - list.left, 320, 2); near(list.height, stage.height, 1); }
+      if (label === 'phone') near(stage.height, 120); else { near(stage.height, 398, 2); near(stage.right - stage.left, 402, 2); near(list.right - list.left, 320, 2); near(list.height, stage.height, 1); }
+      if (label === 'desktop') {
+        // All twelve compact rows are visible without scrolling, the selection is among them, and the list is not scrolled.
+        const rows = await g.locator('.mg-item').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
+        expect(rows.filter((h) => h === 32).length).toBeGreaterThanOrEqual(11); // the wrapped long name may be taller
+      }
       // On desktop both actions end above the composer at the approved reading position; on a phone guidance below the bounded list says how to pick a name and scroll.
       expect((await boxOf(g.locator('.mg-actions'))).bottom).toBeLessThanOrEqual(cTop);
       for (const name of ['Open full size', 'Comment on a spot']) { const b = await boxOf(g.getByRole(name === 'Open full size' ? 'link' : 'button', { name })); expect(b.top).toBeGreaterThan(list.bottom - 1); expect(b.bottom).toBeLessThanOrEqual(cTop); }
       if (label === 'phone') {
         const hint = g.locator('.mg-list-hint'), hb = await boxOf(hint);
-        await expect(hint).toBeVisible(); await expect(hint).toHaveText('Tap a name to show it above. Scroll for more names.');
-        expect(hb.top).toBeGreaterThanOrEqual(list.bottom); expect(hb.top - list.bottom).toBeLessThanOrEqual(14); expect(hb.height).toBeLessThanOrEqual(20);
+        await expect(hint).toBeVisible(); await expect(hint).toHaveText(/^Tap a name to jump to it\. The preview stays above and the list scrolls inside the group; \d+ more names above\.$/);
+        const above = async () => Number((await hint.textContent()).match(/(\d+) more/)[1]);
+        const a1 = await above(); expect(a1).toBeGreaterThan(0);
+        // Scrolling the list by hand to the top reports no names above; scrolling back down reports them again.
+        await g.locator('.mg-list').evaluate((l) => { l.scrollTop = 0; });
+        await expect(hint).toHaveText(/; no names above\.$/);
+        await items.nth(10).click(); await expect.poll(above).toBe(a1);
+        expect(hb.top).toBeGreaterThanOrEqual(list.bottom); expect(hb.top - list.bottom).toBeLessThanOrEqual(14); expect(hb.height).toBeLessThanOrEqual(40);
         expect(hb.bottom).toBeLessThanOrEqual((await boxOf(g.locator('.mg-actions'))).top);
       } else await expect(g.locator('.mg-list-hint')).toBeHidden();
       expect(sel.top).toBeGreaterThanOrEqual(list.top); expect(sel.bottom).toBeLessThanOrEqual(list.bottom + 1);
@@ -932,6 +943,26 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
     });
   });
 }
+
+test.describe('twelve screens, desktop reference', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('all twelve names, a 398px preview and both actions are visible together above the composer', async ({ page }) => {
+    const made = await seed(); const { reply } = await twelveScreens(made);
+    await injectDesign(page, made, { replies: [reply], dropLegacy: true, after: 'card:fill-58:1' });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const g = designGroup(page, 'r1'); const items = g.locator('.mg-item');
+    await expect(items).toHaveCount(12);
+    await items.nth(10).click(); await expect(items.nth(10)).toHaveAttribute('aria-current', 'true');
+    await showFromTop(g, 150);
+    const list = await boxOf(g.locator('.mg-list')), stage = await boxOf(g.locator('.mg-stage')), cTop = await composerTop(page);
+    near(stage.height, 398, 2); near(list.height, stage.height, 1);
+    expect(await g.locator('.mg-list').evaluate((l) => l.scrollHeight <= l.clientHeight + 1 && l.scrollTop === 0)).toBe(true);
+    for (let i = 0; i < 12; i++) { const b = await boxOf(items.nth(i)); expect(b.top).toBeGreaterThanOrEqual(list.top - 1); expect(b.bottom).toBeLessThanOrEqual(list.bottom + 1); near(b.height, 32, 1); }
+    await expect(items.nth(10).locator('.mg-sel-chip')).toHaveText('Changed');
+    for (const [role, name] of [['link', 'Open full size'], ['button', 'Comment on a spot']]) { const b = await boxOf(g.getByRole(role, { name })); expect(b.bottom).toBeLessThanOrEqual(cTop); expect(b.top).toBeGreaterThanOrEqual(list.bottom); }
+  });
+});
 
 test.describe('keyboard', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
