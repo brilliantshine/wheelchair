@@ -227,3 +227,5 @@ Focused commands (extend these existing fixtures):
 
 - Comparison split approved on `181a6be1-8653-4bb4-a9cd-24ee0ea59f28`. The comparison mockups stay available under `artifacts/` for the follow-up. The comparison Spec before the split is preserved at `fe4d80e22`.
 - Outstanding comparison follow-up handoff: post the exact saved child with review approval `181a6be1-8653-4bb4-a9cd-24ee0ea59f28`.
+
+- Comparison follow-up handoff complete. Stub card: `4cd242ec-4974-4406-bf79-f27bf484a4aa`.
