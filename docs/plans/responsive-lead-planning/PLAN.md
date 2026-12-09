@@ -128,7 +128,7 @@ flowchart TD
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky — Provision and retire detached planning snapshots | machine/, connectors/ if needed, protocol/app/planning-sub-lead.md | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker | name-guard and planning-sub-lead machine fixtures | in_progress |
 | T2 | tricky — Reserve planning starts, return private drafts, recover across restarts | viewer/app/, viewer/AGENTS.md, targeted hub fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-2 | app-hub, restart-routing, follow-through; C1–C3 | in_progress |
-| T3 | Update delegated planning and build-transition guidance | protocol/app/ lead, sub-lead, cards, router; docs/guide/; protocol-rules fixture | Standard | | protocol-rules and guide source references | pending |
+| T3 | Update delegated planning and build-transition guidance | protocol/app/ lead, sub-lead, cards, router; docs/guide/; protocol-rules fixture | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-3 | protocol-rules and guide source references | in_progress |
 | T4 | Exercise the end-to-end planning conversation | integrated isolated fixture and evidence | Standard | | S4 and integrated C1–C3 | pending |
 
 ## Log
