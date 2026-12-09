@@ -286,13 +286,15 @@ test('only working and waiting helpers count as working; starting and account-he
   await expect(rows(page)).toHaveCount(5);                                    // starting and waiting rows still have a row
   await expect(rows(page).nth(2)).toContainText('Build the strip');
   await expect(rows(page).nth(2).locator('.htime')).toBeVisible();
-  // Nothing but starting helpers: the toggle stays legible without claiming anyone works.
+  // Nothing but starting helpers: the summary is empty, and the toggle is named by its label instead of its text.
   state.helpers = [helper('w-3', 'Build the strip', null, { state: 'not-started', since: ago(0) })];
-  await expect(page.locator('#helpers-summary')).toHaveText('Helper starting', { timeout: 6000 });
+  await expect(page.locator('#helpers-summary')).toHaveText('', { timeout: 6000 });
+  await expect(page.getByRole('button', { name: 'Show helper agents', exact: true })).toHaveAttribute('id', 'helpers-toggle');
   await expect(strip(page)).not.toHaveClass(/amber/);
   await expect(rows(page)).toHaveCount(1);
   state.helpers = [helper('w-3', 'Build the strip', null, { state: 'not-started' }), helper('w-4', 'Map the tracker', 'Opening files', { state: 'not-started' })];
-  await expect(page.locator('#helpers-summary')).toHaveText('Helpers starting', { timeout: 6000 });
+  await expect(page.locator('#helpers-summary')).toHaveText('', { timeout: 6000 });
+  await expect(page.getByRole('button', { name: 'Show helper agents', exact: true })).toHaveAttribute('id', 'helpers-toggle');
   // Beside an account hold it is the hold that is counted; beside a stuck one, the stuck count.
   state.helpers = [helper('w-3', 'Build the strip', null, { state: 'not-started' }), helper('w-5', 'Start the review', 'Waiting for an account', { state: 'not-started' })];
   await expect(page.locator('#helpers-summary')).toHaveText('1 waiting for an account', { timeout: 6000 });

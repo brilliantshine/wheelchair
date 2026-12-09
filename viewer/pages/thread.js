@@ -4612,18 +4612,16 @@
     return m < 1 ? '<1m' : m < 60 ? m + 'm' : Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
   }
   // Counts: working = working or waiting on its own children (the route only lists those), held = a start
-  // waiting for an account, starting = any other not-started helper (a row, but not counted as working).
+  // waiting for an account. Any other not-started helper is a row in the expanded list only, not in the summary.
   function helperSummary() {
     const open = helpers.filter((h) => !h.stuck);
     const working = open.filter((h) => h.state === 'working' || h.state === 'waiting');
     const held = open.filter((h) => h.state === 'not-started' && h.step === ACCOUNT_STEP);
-    const starting = open.filter((h) => h.state === 'not-started' && h.step !== ACCOUNT_STEP);
     const stuck = helpers.filter((h) => h.stuck);
     const parts = [];
     if (working.length) parts.push(working.length + (working.length === 1 ? ' agent working' : ' agents working'));
     if (held.length) parts.push(held.length + ' waiting for an account');
     if (stuck.length) parts.push(stuck.length + ' may be stuck');
-    if (!parts.length && starting.length) parts.push(starting.length === 1 ? 'Helper starting' : 'Helpers starting');
     // The latest step belongs to the helper that began its turn last among those actually working.
     let latest = null, latestAt = -Infinity;
     for (const h of open) {
@@ -4663,6 +4661,9 @@
     helpersSummary.textContent = '';
     helpersSummary.appendChild(el('b', '', sum.text));
     if (sum.step) helpersSummary.appendChild(el('em', '', ' · ' + sum.step));
+    // With no summary text the toggle would have no accessible name, so it gets one; a populated summary names it.
+    if (sum.text || sum.step) helpersToggle.removeAttribute('aria-label');
+    else helpersToggle.setAttribute('aria-label', 'Show helper agents');
     helpersToggle.setAttribute('aria-expanded', helpersOpen ? 'true' : 'false');
     helpersList.hidden = !helpersOpen;
     helpersList.textContent = '';
