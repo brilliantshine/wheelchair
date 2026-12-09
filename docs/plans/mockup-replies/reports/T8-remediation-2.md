@@ -17,3 +17,10 @@
 - Fence ignores newer retracted and imported questions, as the old chat fence did; it applies to all evidence.
 - Lead flow: agree first (reserving a Decision id), then copy the receipt `files` into Decision and Spec — files live in the receipt, with `path` as `docs/plans/<slug>/...`.
 - `group_id` in the baseline receipt is null when several agreements share the version.
+
+## Amendment (sub-lead acceptance review)
+- The proposal receipt (first `question` post and exact same-key retry) now carries the frozen ordered `files`; the agreement receipt must equal it. `lead.md` restores the approved order: record the Decision with the files, run `agree-mockups`, confirm the agreement receipt's `files`, then write the Spec.
+- Supersession is permanent: any accepted newer local (non-imported) proposal fences the older unpromoted question, even if the newer one is later withdrawn; exact replay of a recorded agreement stays idempotent. Duplicate `read_only` guard removed.
+- `restore-baseline` docs say it relies only on the recorded sanitized agreement and validated version membership.
+- Tests: proposal/replay files, after-withdrawal fence (mutation: restoring `!retracted_at` fails it). Viewer gate 334/334, machine gate 200/200, `git diff --check` clean.
+- Choice: `files` is stored on the question's `mockups` snapshot at admission (replay of older cards recomputes it); the CLI prints `files` only when the hub returns it.

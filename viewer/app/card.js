@@ -581,7 +581,7 @@ async function main(argv) {
   if (kind === 'question' && (body.mockups || body.group_id)) {
     // An exact-set question reports its frozen group; a repeat of the same retry key says replay.
     const m = body.mockups;
-    Object.assign(receipt, { group_id: m ? m.group_id : body.group_id, version_id: (m ? m.version_id : body.version_id) ?? null, members: m ? m.members.map(x => x.id) : body.members, replay: body.replay === true });
+    Object.assign(receipt, { group_id: m ? m.group_id : body.group_id, version_id: (m ? m.version_id : body.version_id) ?? null, members: m ? m.members.map(x => x.id) : body.members, ...((m ? m.files : body.files) ? { files: m ? m.files : body.files } : {}), replay: body.replay === true });
   }
   if (body.spooled === true) receipt.queued = true;
   if (body.held === true) receipt.held = true;

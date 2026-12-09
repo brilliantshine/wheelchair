@@ -36,7 +36,7 @@ function admit(t, card, session) {
   const existing = t.cards.find(c => c.kind === 'question' && c.mockups?.retry_key === input.key);
   if (existing) {
     if (JSON.stringify(existing.mockups.request) !== JSON.stringify(request)) fail(409, 'this retry key was used for a different mockup selection');
-    return { replay: { id: existing.id, kind: 'question', group_id: existing.mockups.group_id, version_id: existing.mockups.version_id, members: existing.mockups.members.map(m => m.id), replay: true } };
+    return { replay: { id: existing.id, kind: 'question', group_id: existing.mockups.group_id, version_id: existing.mockups.version_id, members: existing.mockups.members.map(m => m.id), files: filesOf(t, { members: existing.mockups.members.map(m => m.id) }), replay: true } };
   }
   const gallery = t.gallery;
   if (!gallery?.versions?.length) fail(422, 'there is no saved mockup version; publish or recover one first');
@@ -61,6 +61,7 @@ function admit(t, card, session) {
     current_at: gallery.current || null, approve: input.approve, swap: input.swap ?? null,
     members: ids.map(id => ({ id, version_id: introducingVersion(t, id) })), proposed_at: new Date().toISOString(), request,
   };
+  card.mockups.files = filesOf(t, { members: ids });
   return null;
 }
 
@@ -77,7 +78,8 @@ function receiptOf(t, a, version, replay, promoted) {
   return { question_id: a.question_id, group_id: a.group_id, version_id: a.version_id, members: [...version.members], files: filesOf(t, version), replay, promoted };
 }
 
-// Lead-only: make a recorded, already-agreed version current again as the baseline of a reopened
+// Lead-only: make a recorded, already-agreed version current again (from the sanitized recorded agreement and the
+// validated version membership only; never through an imported question or any question action) as the baseline of a reopened
 // design, by version id. It never answers, reuses or promotes any (possibly imported) question.
 function restoreBaseline(t, payload) {
   const fail = (status, reason) => { throw appError(status, reason); };
@@ -121,12 +123,12 @@ async function transition(hub, t, payload, ctx, userMessages) {
     return { ...receiptOf(t, known, version, !restored, false), restored };
   }
   if (known) return receiptOf(t, known, gallery.versions.find(v => v.id === known.version_id), true, false);
-  if (q.mockups.read_only) fail(409, 'an imported approval is read-only');
   if (q.retracted_at) fail(409, 'that approval question was withdrawn');
   if (q.replaced) fail(409, 'that approval question was superseded');
-  // A newer local proposal supersedes this snapshot for every kind of evidence (press, typed or chat),
-  // even when an old Approve press already closed this question; current never rolls back through it.
-  if (t.cards.slice(t.cards.indexOf(q) + 1).some(c => c.kind === 'question' && c.mockups && !c.retracted_at && !c.mockups.read_only)) fail(409, 'a newer mockup approval supersedes this question');
+  // An accepted newer local proposal permanently supersedes this unpromoted snapshot for every kind of
+  // evidence (press, typed or chat), even if an old Approve press already closed this question or the
+  // newer proposal is later withdrawn; current never rolls back through it.
+  if (t.cards.slice(t.cards.indexOf(q) + 1).some(c => c.kind === 'question' && c.mockups && !c.mockups.read_only)) fail(409, 'a newer mockup approval supersedes this question');
   const decision = payload.decision;
   if (typeof decision !== 'string' || !decision.trim() || decision.length > 200 || /[\r\n]/.test(decision)) fail(422, 'decision is required: name the recorded design decision on one line');
   const label = id => q.options.find(o => o.id === id)?.label;

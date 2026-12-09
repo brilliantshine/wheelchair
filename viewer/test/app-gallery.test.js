@@ -486,13 +486,13 @@ test('chat agreement is fenced by time and by a newer approval', async () => {
 test('CLI prints exact initial and replay question receipts', async () => {
   const http = require('node:http'), {spawn} = require('node:child_process'), path = require('node:path'), fs = require('node:fs');
   const dir = await require('../../test-support/run-dir').makeTemp('q-receipt-'); const file = path.join(dir, 'q.json'); fs.writeFileSync(file, JSON.stringify(question({version: 'gv-current'})));
-  const bodies = [{id: 'q1', kind: 'question', mockups: {group_id: 'ga-1', version_id: 'gv-current', members: [{id: 'c1', version_id: 'gv-current'}, {id: 'c2', version_id: 'gv-old'}]}}, {id: 'q1', kind: 'question', group_id: 'ga-1', version_id: 'gv-current', members: ['c1', 'c2'], replay: true}];
+  const bodies = [{id: 'q1', kind: 'question', mockups: {group_id: 'ga-1', version_id: 'gv-current', members: [{id: 'c1', version_id: 'gv-current'}, {id: 'c2', version_id: 'gv-old'}], files: [{id: 'c1', path: 'p/c1.html', title: 'c1', width: 800, height: 600}]}}, {id: 'q1', kind: 'question', group_id: 'ga-1', version_id: 'gv-current', members: ['c1', 'c2'], files: [{id: 'c1', path: 'p/c1.html', title: 'c1', width: 800, height: 600}], replay: true}];
   const server = http.createServer((req, res) => { req.resume(); res.writeHead(200); res.end(JSON.stringify(bodies.shift())); }); await new Promise(r => server.listen(0, '127.0.0.1', r));
   const run = () => new Promise(resolve => { const p = spawn(process.execPath, [path.resolve(__dirname, '../app/card.js'), 'question', file], {env: {...process.env, WHEELCHAIR_SESSION_TOKEN: 't', WHEELCHAIR_MACHINE_URL: `http://127.0.0.1:${server.address().port}`}}); let out = '', err = ''; p.stdout.on('data', x => out += x); p.stderr.on('data', x => err += x); p.on('close', code => resolve({code, out, err})); });
   try {
     const first = await run(), again = await run(); assert.equal(first.code, 0, first.err);
-    assert.deepEqual(JSON.parse(first.out), {id: 'q1', kind: 'question', group_id: 'ga-1', version_id: 'gv-current', members: ['c1', 'c2'], replay: false});
-    assert.deepEqual(JSON.parse(again.out), {id: 'q1', kind: 'question', group_id: 'ga-1', version_id: 'gv-current', members: ['c1', 'c2'], replay: true});
+    assert.deepEqual(JSON.parse(first.out), {id: 'q1', kind: 'question', group_id: 'ga-1', version_id: 'gv-current', members: ['c1', 'c2'], files: [{id: 'c1', path: 'p/c1.html', title: 'c1', width: 800, height: 600}], replay: false});
+    assert.deepEqual(JSON.parse(again.out), {id: 'q1', kind: 'question', group_id: 'ga-1', version_id: 'gv-current', members: ['c1', 'c2'], files: [{id: 'c1', path: 'p/c1.html', title: 'c1', width: 800, height: 600}], replay: true});
   } finally { await new Promise(r => server.close(r)); }
 });
 test('Advance keeps local publication metadata, so replay and caption conflict still work', async () => {
@@ -549,22 +549,32 @@ test('a newer proposal fences press, typed and chat evidence on an older questio
     await threads.press(ctx.h, ctx.id, fresh.id, {action: 'answered', value: 'yes'});
     const newest = await publishVia(ctx, 'rd', [entry('p4')]); await post(ctx, question({version: newest.version_id, key: 'k3'}));
     await assert.rejects(agree(ctx, {question_id: fresh.id, decision: 'D', message_id: `card:${fresh.id}`}), e => e.status === 409);
-    // a retracted newer proposal lifts the fence; an exact replay of a settled receipt stays idempotent
+    const beforeWithdrawal = (await ctx.h.thread(ctx.id)).gallery.current;
+    // supersession is permanent: withdrawing the newer proposal does not revive the older unpromoted one
     await ctx.h.updateThread(ctx.id, th => { const n = th.cards.filter(x => x.kind === 'question' && x.mockups).at(-1); n.retracted_at = 'x'; });
-    const ok = await agree(ctx, {question_id: fresh.id, decision: 'D', message_id: `card:${fresh.id}`}); assert.equal(ok.replay, false);
+    await assert.rejects(agree(ctx, {question_id: fresh.id, decision: 'D', message_id: `card:${fresh.id}`}), e => e.status === 409 && /newer mockup approval/.test(e.message), 'after withdrawal');
+    assert.equal((await ctx.h.thread(ctx.id)).gallery.current, beforeWithdrawal);
+    // an exact replay of a previously recorded agreement stays idempotent despite later proposals
+    const last = await post(ctx, question({version: newest.version_id, key: 'k5'})); await threads.press(ctx.h, ctx.id, last.id, {action: 'picked', value: 'Approve these mockups'});
+    const ok = await agree(ctx, {question_id: last.id, decision: 'D'}); assert.equal(ok.replay, false);
     await post(ctx, question({version: ok.version_id, key: 'k4'}));
     const snapshot = JSON.stringify((await ctx.h.thread(ctx.id)).gallery);
-    const again = await agree(ctx, {question_id: fresh.id, decision: 'x'}); assert.equal(again.replay, true);
+    const again = await agree(ctx, {question_id: last.id, decision: 'x'}); assert.equal(again.replay, true);
     assert.equal(JSON.stringify((await ctx.h.thread(ctx.id)).gallery), snapshot, 'replay changes nothing');
   } finally { chat.chatWithSnapshot = original; }
   await ctx.h.close();
 });
-test('the agreement receipt lists ordered exact files and sizes', async () => {
+test('the proposal receipt and its exact replay list the same ordered files; the agreement receipt equals them', async () => {
   const ctx = await approvalHub(); const {a, b} = await mixedSet(ctx);
   const q = await post(ctx, question({members: [b.members[0], a.members[1], a.members[0]]}));
+  const expected = [[b.members[0], 'docs/plans/demo/artifacts/phone2.html', 'phone2'], [a.members[1], 'docs/plans/demo/artifacts/desktop.html', 'desktop'], [a.members[0], 'docs/plans/demo/artifacts/phone.html', 'phone']];
+  assert.deepEqual(q.mockups.files.map(f => [f.id, f.path, f.title]), expected); assert.deepEqual(q.mockups.files.map(f => [f.width, f.height]), [[800, 600], [800, 600], [800, 600]]);
+  assert.equal(JSON.stringify(q.mockups.files).includes('k1'), false, 'no retry key');
+  const replayed = await post(ctx, question({members: [b.members[0], a.members[1], a.members[0]]})); assert.equal(replayed.id, q.id); assert.deepEqual(replayed.files, q.mockups.files);
+  await publishVia(ctx, 'rz', [entry('later')]); assert.deepEqual((await post(ctx, question({members: [b.members[0], a.members[1], a.members[0]]}))).files, q.mockups.files, 'a later publication does not change a replayed proposal');
   await require('../app/threads.js').press(ctx.h, ctx.id, q.id, {action: 'picked', value: 'Approve these mockups'});
   const r = await agree(ctx, {question_id: q.id, decision: 'D'});
-  assert.deepEqual(r.files.map(f => [f.id, f.path, f.title, f.width, f.height]), [[b.members[0], 'docs/plans/demo/artifacts/phone2.html', 'phone2', 800, 600], [a.members[1], 'docs/plans/demo/artifacts/desktop.html', 'desktop', 800, 600], [a.members[0], 'docs/plans/demo/artifacts/phone.html', 'phone', 800, 600]]);
+  assert.deepEqual(r.files, q.mockups.files, 'the agreement receipt equals the proposal files');
   assert.deepEqual(Object.keys(r.files[0]).sort(), ['height', 'id', 'path', 'title', 'width']);
   assert.deepEqual((await agree(ctx, {question_id: q.id, decision: 'x'})).files, r.files, 'a replay carries the same files');
   await ctx.h.close();
