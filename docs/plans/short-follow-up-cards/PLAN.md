@@ -26,6 +26,7 @@ Review the split offer and its later confirmation on phone and desktop. Check bo
 | 1 | Use Thorough mode | Plan for both displays, existing cards and exact approval. | user |
 | 2 | Cover split offers and follow-up confirmations, including older cards with a saved brief | The phone and desktop screenshots show the same long brief across two different question paths. | user |
 | 3 | A confirmation of the same proposal references the saved scope on the original question and keeps its own consent receipt | The same brief stays readable on both cards, and each approval can be checked against what that card displayed. | defaulted |
+| 4 | Keep the change limited to follow-up questions and explicitly check the neighboring question workflows | Question cards carry decisions throughout wheelchair. A presentation change must preserve how answers and approvals advance those workflows. | user |
 
 ## Spec
 
@@ -43,6 +44,11 @@ Review the split offer and its later confirmation on phone and desktop. Check bo
 - At stub creation, check the accepted decision and exact match of all five fields before creating or changing a child. Keep the current review and ordinary consent paths distinct. Preserve typed answers, current authority checks, unused approval, retry safety and one child per decision. A question, condition, change to scope or decline does not approve the saved child. Preserve the rules for unscoped ordinary consent and existing independent workflow authority. Opening the details, an earlier answer or display of saved details does not authorize the later confirmation.
 - Project only the data the user needs to read the brief. Keep approval receipts, tokens, ledgers, and source bookkeeping private. Read verifiable older five-field content conservatively for display on both the original split and its later confirmation, preserving the short option prose where present. Malformed, incomplete or ambiguous older text stays readable as originally saved, and existing recovery and authorization rules still apply. No state migration or inferred approval from the display.
 - Targeted Node checks: `npm --prefix viewer test -- test/app-follow-through-r21.test.js test/app-follow-through-r25.test.js test/app-follow-through-r19-check.test.js test/protocol-rules.test.js`. Cover acceptance and rejection at the normal card and stub entry points, exact-field changes, restart and retry, no public internal fields, authorization boundaries for legacy questions and compatibility with ordinary cards.
+
+### Compatibility checks for other question cards
+
+- Only opt into the new rendering and exact-scope consent checks when the card has valid follow-up scope data. Keep the existing button, typed answer, dismissal and withdrawal paths for other cards. Use the existing routing for plan and fix consent, mockup approval, package roadmap confirmation and overlap questions. Review the unchanged callers of any shared helper touched by the implementation.
+- Run `npm --prefix viewer test -- test/app-questions.test.js test/app-follow-through-consent.test.js test/app-gallery.test.js test/app-packages.test.js`. In review and verification, explicitly check plain questions, plan and fix consent, mockup approval, and package roadmap confirmation. In the browser checks above, verify a plain question still submits its option and its own-words answer through the current controls without a scope disclosure.
 
 ## Accepted Risks
 
