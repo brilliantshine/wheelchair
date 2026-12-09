@@ -274,6 +274,8 @@ test('S4 answers during a held draft, adopts the corrected proposal, and resumes
   // The scripted provider records the real answer as its Bash result.
   const lookup = await session('planning-result', recovered);
   assert.match(lookup.report, new RegExp(draftToken('paper-restart')));
+  const savedLookup = path.join(context.root, 'saved-lookup.json');
+  await fs.writeFile(savedLookup, JSON.stringify(lookup));
   const timestamp = new Date().toISOString();
   const call = (callId, command) => ({ type: 'assistant', timestamp, message: { role: 'assistant', content: [{ type: 'tool_use', id: callId, name: 'Bash', input: { command } }] } });
   const answer = (callId, content) => ({ type: 'user', timestamp, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: callId, content }] } });
@@ -283,6 +285,8 @@ test('S4 answers during a held draft, adopts the corrected proposal, and resumes
     call('status', 'git status --short'), answer('status', 'ORDINARY-TOOL-OUTPUT'),
     call('lookup', `node "${path.join(root, 'viewer', 'app', 'wc.js')}" session planning-result ${recovered}`),
     answer('lookup', JSON.stringify(lookup)),
+    call('saved-lookup', 'cat saved-lookup.json'),
+    answer('saved-lookup', await fs.readFile(savedLookup, 'utf8')),
   ].map(row => JSON.stringify(row)).join('\n') + '\n');
   context.instance.sessions[lead].source_transcript = transcript;
   await end();

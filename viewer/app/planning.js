@@ -11,6 +11,7 @@ const crypto = require('node:crypto');
 const { appError } = require('./state.js');
 const { currentLiveLead, resolveLeadRecipient } = require('./lead-recipient.js');
 const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
+const { PRIVATE_PLANNING_RESULT } = require('../../connectors/hub-common.js');
 const { REPORT_MAX, NOTICE_TAG } = require('./planning-contract.js');
 
 const STATUSES = new Set(['planning', 'ready-for-review']);
@@ -517,7 +518,7 @@ function lookup(thread, caller, id) {
   requireCurrentLead(thread, caller, 'read a planning result');
   const session = find(thread, id);
   const { result, closed, plan_slug } = session.planning;
-  return { ...(result || {}), ...metadata(session), plan_slug, current: Boolean(result && !closed) };
+  return { [PRIVATE_PLANNING_RESULT]: true, ...(result || {}), ...metadata(session), plan_slug, current: Boolean(result && !closed) };
 }
 
 async function closeRequest(hub, thread, caller, id, as) {
