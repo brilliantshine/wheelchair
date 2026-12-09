@@ -12,7 +12,7 @@ Source: `viewer/app/handoff.js:159`, `viewer/app/handoff-ops.js:27`, `viewer/app
 
 The file holds the thread's stage, its point in the workflow, and readable history, along with branch details, lessons saved from the thread and its package links, if any. Export pushes the branch to GitHub; committed code and plan documents travel there. The handoff carries the mockup gallery. If a file from an older wheelchair has agreed mockups that could not be restored, the thread shows a short notice. The file does not contain code, live cards or sessions.
 
-Source: `viewer/app/handoff.js:128`, `viewer/app/handoff.js:137`, `viewer/app/handoff.js:102`, `viewer/app/handoff.js:116`, `viewer/app/handoff.js:117`, `viewer/app/handoff.js:247`, `viewer/app/handoff.js:118-123`, `viewer/app/handoff-ops.js:77-86`, `viewer/app/handoff-ops.js:155`, `viewer/app/chat.js:469`, `viewer/app/handoff-ops.js:94-95`, `viewer/pages/thread.js:1037-1040`
+Source: `viewer/app/handoff.js:128`, `viewer/app/handoff.js:137`, `viewer/app/handoff.js:102`, `viewer/app/handoff.js:116`, `viewer/app/handoff.js:117`, `viewer/app/handoff.js:247`, `viewer/app/handoff.js:118-123`, `viewer/app/handoff-ops.js:77-86`, `viewer/app/handoff-ops.js:155`, `viewer/app/chat.js:476`, `viewer/app/handoff-ops.js:94-95`, `viewer/pages/thread.js:1037-1040`
 
 ### How do I import a handoff?
 
