@@ -135,7 +135,7 @@ flowchart TD
 | T7 | Use the shared planning-result contract | planning-sub-lead prompt and protocol tests | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-7 | protocol-rules and planning-sub-lead | done |
 | T8 | tricky — Check canonical plan status before build admission | viewer planning and session admission; matching hub fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-8 | Earlier correction followed by stale press | done |
 | T9 | tricky — Keep extracted report text out of public tool steps | connector or chat projection paths, chat and S4 fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-9 | C3 with extracted report and visible tool steps | done |
-| T10 | tricky — Read committed primary plan status on remote multi-repo machines | viewer/app/planning.js, machine service/API as needed, isolated remote multi-repo fixture | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-11 | Real remote multi-repo machine route, S1 | in_progress |
+| T10 | tricky — Read committed primary plan status on remote multi-repo machines | viewer/app/planning.js, machine service/API as needed, isolated remote multi-repo fixture | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-11 | Real remote multi-repo machine route, S1 | done |
 | T11 | tricky — Hide standalone draft lines and excerpts in public tools | follow-through publication, chat and S4 fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-10 | C3 full and compact tool output after lead replacement | done |
 
 ## Log
@@ -219,3 +219,6 @@ flowchart TD
 - 2026-12-08 — T11 accepted (band: self) at `d072a3364`. The targeted chat, S4 and follow-through gate passed 97/97 on the worker branch and after the integration refinement.
 - 2026-12-08 — Choice: T11, public tool steps: use exact 24-character windows after normalizing spaces, escapes and tool line prefixes. Keep a 16-report cache. Supersede the worker's separate window cap with the existing 24 KiB admission limit and include any exact 12–23-character standalone line, including multiword lines. Tiny whole reports are matched by exact section text. A different comparison and ordinary short output remain visible.
 - 2026-12-08 — Choice: T11, fixture: the unrelated tool comparison uses different source text, because Collin approved hiding distinctive reproduction from any tool.
+- 2026-12-08 — T10 accepted (band: self) at `3a96b1ef0`. Independently reran the remote multi-repo and hub tests (195 passed), the name guard and machine planning tests (8 passed), and the integrated remote fixture (2 passed).
+- 2026-12-08 — Choice: T10, `planning.js`: use the existing machine plan-files list route with the primary repo. Keep the single-repo status path. Discover the slug through the real machine route in the new fixture.
+- 2026-12-08 — Choice: T10, remote multi-repo fixture: make the hub reserve a snapshot without provider accounts, then provision it through the real machine route using its admitted revisions. The integrated assertion reads the plan in the resulting checkout. Provider placement is covered by the separate S4 fixture.
