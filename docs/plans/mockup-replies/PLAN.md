@@ -38,6 +38,7 @@ None.
 | 15 | Make the agreed design the current set at agreement | The header, the designer's next revision and the stored delta then use the same design. Agreement alone adds no chat reply. | review-round-3 |
 | 16 | Recover comparison batches from the existing screenshot sharing step | Retain captures before cleanup and let the machine deliver a batch already submitted even if build work has finished. | review-round-3 |
 | 17 | Use the chat history identity for optional reply links | Use one public ID for validation and navigation. A reply still works when the exact source message is unclear. | review-round-3 |
+| 18 | Continue plan review after the Round 3 check-in, card `0c954590-fa2e-424d-8795-7c6f76bbf793` | The user chose Keep going. | user |
 
 ## Spec
 
