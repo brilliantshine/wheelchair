@@ -207,3 +207,5 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
   Group: "d7bba438"
 
 - Round 3 archive and handoff split card: `54764c72-6306-4ae0-949e-3e113fc37c9c`.
+
+- The Round 3 scope card closed on a request for clarification. The existing scope still applies. Reissue the same exact proposed child with the effect of the split stated plainly.
