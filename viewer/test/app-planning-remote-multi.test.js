@@ -1,0 +1,132 @@
+'use strict';
+// A remote multi-repo thread starts a planning assignment from its committed primary plan:
+// a real hub server in front of a real machine service with real git (tmux and the CLI are stand-ins).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { MachineService } = require('../../machine/service');
+const { Hub } = require('../app/hub.js');
+const { makeTempSync } = require('../../test-support/run-dir');
+const { closeHttpServer, fetchTextWithTimeout } = require('../../test-support/http-teardown');
+const { freePort, startServer } = require('./helpers/server.js');
+
+const THREAD = '123456789abc';
+const SLUG = 'a-plan';
+const LEAD = `wc-${THREAD}-lead`;
+const SECRET = 'correct-secret';
+const noWsl = { procRoot: __dirname, etcRoot: __dirname, runRoot: __dirname };
+const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const write = (file, body, mode) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, body, { mode }); };
+const doc = (status) => `---\nstatus: ${status}\n---\n\n# Document\n`;
+const plan = (status) => ({ [`docs/plans/${SLUG}/IDEA.md`]: doc('confirmed'), [`docs/plans/${SLUG}/MAP.md`]: '# Map\n', [`docs/plans/${SLUG}/PLAN.md`]: doc(status) });
+
+function repository(root, name) {
+  const bare = path.join(root, `${name}.git`), copy = path.join(root, name);
+  execFileSync('git', ['init', '--bare', '--initial-branch=main', bare], { stdio: 'ignore' });
+  execFileSync('git', ['clone', bare, copy], { stdio: 'ignore' });
+  git(copy, 'config', 'user.name', 'Test'); git(copy, 'config', 'user.email', 'test@example.test');
+  write(path.join(copy, 'readme'), 'base\n'); git(copy, 'add', 'readme'); git(copy, 'commit', '-m', 'base'); git(copy, 'push', 'origin', 'main');
+  git(copy, 'remote', 'set-url', 'origin', `https://github.com/example/${name}.git`);
+  git(copy, 'config', `url.file://${bare}.insteadOf`, `https://github.com/example/${name}.git`);
+  return copy;
+}
+function commit(dir, files) {
+  for (const [name, body] of Object.entries(files)) write(path.join(dir, name), body);
+  git(dir, 'add', ...Object.keys(files));
+  git(dir, '-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '-m', 'save');
+  return git(dir, 'rev-parse', 'HEAD');
+}
+
+async function fixture(t) {
+  const root = makeTempSync('planning-remote-multi-'), state = path.join(root, 'machine-state'), hubState = path.join(root, 'hub-state'), bin = path.join(root, 'bin');
+  const live = path.join(root, 'live');
+  fs.mkdirSync(live, { recursive: true }); fs.mkdirSync(hubState, { recursive: true });
+  write(path.join(bin, 'tmux'), `#!/bin/sh
+command=$1; shift
+target=
+while [ $# -gt 0 ]; do case "$1" in -s|-t) target=\${2#=}; shift ;; esac; shift; done
+case $command in
+  new-session) : > '${live}'/"$target" ;;
+  kill-session) rm -f '${live}'/"\${target%:}" ;;
+  list-sessions) ls '${live}' ;;
+esac
+`, 0o755);
+  write(path.join(bin, 'systemd-run'), '#!/bin/sh\nexit 1\n', 0o755);
+  write(path.join(bin, 'systemctl'), '#!/bin/sh\nexit 0\n', 0o755);
+  write(path.join(bin, 'claude'), '#!/bin/sh\necho "2.9.0 (Claude Code)"\n', 0o755);
+  const prior = { PATH: process.env.PATH, HOME: process.env.HOME };
+  process.env.PATH = `${bin}:${prior.PATH}`; process.env.HOME = path.join(root, 'home'); fs.mkdirSync(process.env.HOME);
+  const hubPort = await freePort();
+  write(path.join(root, 'secret'), `${SECRET}\n`, 0o600);
+  write(path.join(state, 'machine.json'), JSON.stringify({ secret_file: path.join(root, 'secret'), host: '127.0.0.1', port: 0, hub_url: `http://127.0.0.1:${hubPort}` }));
+  const machine = new MachineService({ win: noWsl, stateDir: state, host: '127.0.0.1', port: 0 });
+  await machine.listen();
+  const base = `http://127.0.0.1:${machine.server.address().port}`;
+  const f = { root, base, machine };
+  let server;
+  t.after(async () => {
+    try { await server?.stop(); await closeHttpServer(machine.server); while (machine.startingNames.size) await Promise.allSettled([...machine.startingNames.values()]); }
+    finally { Object.assign(process.env, prior); }
+  });
+  f.call = async (method, url, body) => {
+    const response = await fetch(`${base}${url}`, { method, headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': SECRET }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: response.status, body: await response.json() };
+  };
+  f.a = repository(root, 'a'); f.b = repository(root, 'b');
+  f.multi = { id: 'm', primary: 'a', repos: [{ alias: 'a', path: f.a }, { alias: 'b', path: f.b }] };
+  const lead = await f.call('POST', '/v1/sessions', { name: LEAD, role: 'lead', cli: 'claude', thread_id: THREAD, token: 'lead-token', project: 'multi:m', project_dir: f.a, multi_repo: f.multi });
+  assert.equal(lead.status, 201, JSON.stringify(lead.body));
+  f.lead = lead.body; f.primary = lead.body.primary_worktree; f.second = path.join(lead.body.worktree, 'b');
+
+  // The hub thread: on a machine the hub treats as remote, started from the multi-repo project.
+  const hub = new Hub({ stateDir: hubState }); await hub.state.init();
+  const repos = f.multi.repos.map((repo) => ({ ...repo, worktree: repo.alias === 'a' ? f.primary : f.second, default_branch: 'main' }));
+  await hub.save({
+    id: THREAD, local_run_id: 'run-1', project: 'multi:m', machine: 'far', multi_repo: { ...f.multi, repos }, worktree: lead.body.worktree, primary_worktree: f.primary,
+    stub: false, verification: null, context: '', sessions: [{ name: LEAD, role: 'lead', cli: 'claude', status: 'idle', live: true, ready: true, queue: [], token: 'lead-token', created_at: new Date().toISOString() }],
+    cards: [], asides: [], pinned: {}, queues: {}, sent: [], archived: false, created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+  });
+  const entry = { address: '127.0.0.1', secret: SECRET };
+  write(path.join(hubState, 'machines.json'), JSON.stringify({ hub: { ...entry, name: 'hub', port: await freePort() }, far: { ...entry, name: 'far', port: machine.server.address().port } }));
+  server = await startServer({ stateDir: hubState, port: hubPort, env: { WHEELCHAIR_AGY: '' } });
+  f.start = async (attempt, input_commit) => {
+    const url = new URL(`${server.url}/api/machine/session`);
+    const { response, text } = await fetchTextWithTimeout(url, {
+      method: 'POST', headers: { 'x-wheelchair-machine-secret': SECRET, 'content-type': 'application/json' },
+      body: JSON.stringify({ calling_session: LEAD, action: 'start', role: 'sub-lead', purpose: 'planning', input_commit, attempt_id: attempt, brief: 'Draft it.', title: 'Draft' }),
+    }, 15_000);
+    return { status: response.status, body: text ? JSON.parse(text) : null };
+  };
+  return f;
+}
+
+test('a remote multi-repo planning start reads the committed primary plan, not the workspace or the working tree', async (t) => {
+  const f = await fixture(t);
+  // Committed status: planning. A dirty working copy that claims approved must not replace it.
+  const committed = commit(f.primary, plan('planning'));
+  commit(f.second, { member: 'x\n' });
+  write(path.join(f.primary, 'docs/plans', SLUG, 'PLAN.md'), doc('approved'));
+  const started = await f.start('attempt-1', committed);
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  assert.equal(started.body.session.purpose, 'planning', JSON.stringify(started.body));
+  assert.ok(!/missing|invalid worktree/.test(JSON.stringify(started.body)));
+
+  // The machine's own route still refuses anything but a recorded checkout and a real project.
+  const outside = await f.call('POST', '/v1/plan-files', { thread_id: THREAD, project: f.root, default_branch: 'main', action: 'list', slug: SLUG });
+  assert.equal(outside.status, 400, JSON.stringify(outside.body));
+  const arbitrary = await f.call('POST', '/v1/plan-files', { thread_id: THREAD, project: path.join(f.root, 'nowhere'), default_branch: 'main', action: 'list', slug: SLUG });
+  assert.equal(arbitrary.status, 400, JSON.stringify(arbitrary.body));
+  const workspace = await f.call('POST', '/v1/handoff', { action: 'status', thread_id: THREAD, project: f.a, worktree: f.primary, slug: SLUG });
+  assert.notEqual(workspace.status, 200, 'the workspace-root binding of the handoff route stays');
+});
+
+test('a committed approved plan is not planning, whatever the working tree says', async (t) => {
+  const f = await fixture(t);
+  const committed = commit(f.primary, plan('approved'));
+  write(path.join(f.primary, 'docs/plans', SLUG, 'PLAN.md'), doc('planning'));
+  const started = await f.start('attempt-2', committed);
+  assert.equal(started.status, 409, JSON.stringify(started.body));
+  assert.match(JSON.stringify(started.body), /approved/);
+});

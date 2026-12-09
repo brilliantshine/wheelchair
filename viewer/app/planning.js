@@ -106,6 +106,12 @@ async function planStatus(hub, thread) {
   const remote = await require('./remote-plan.js').isRemote(hub, thread);
   if (!thread.slug) thread.slug = remote ? await discoverRemoteSlug(hub, thread) : await views.discoverSlug(thread, hub);
   if (!thread.slug) return null;
+  if (remote && isMultiRepoThread(thread)) {
+    // The machine's handoff status validates its worktree against the workspace root, which a
+    // multi-repo primary checkout is not: read the committed primary plan instead.
+    const listed = await require('./remote-plan.js').call(hub, thread, 'list', { slug: thread.slug }).catch(() => null);
+    return typeof listed?.status === 'string' ? listed.status : null;
+  }
   if (remote) {
     const snapshot = await hub.client.handoff(thread.machine, {
       action: 'status', thread_id: thread.id, project: primaryRepo(thread).path,
