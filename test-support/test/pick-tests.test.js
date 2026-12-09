@@ -131,3 +131,146 @@ test('test-support and viewer-node whole suites use supervised-run', () => {
   assert.ok(ts);
   assert.equal(ts.command, 'node test-support/supervised-run.js --timeout-ms 600000 --label test-support -- node --test test-support/test/*.test.js');
 });
+
+// The real tree, with the working map committed as the base of every scenario.
+function realTree() {
+  const root = path.resolve(__dirname, '../..');
+  const dir = makeTempSync('picker-reuse-');
+  execFileSync('git', ['clone', '--quiet', root, dir]);
+  const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: 'pipe' }).trim();
+  git('config', 'user.email', 'test@example.com'); git('config', 'user.name', 'Test'); git('config', 'core.fileMode', 'true'); git('config', 'core.symlinks', 'true');
+  fs.copyFileSync(path.join(root, 'test-support/test-map.json'), path.join(dir, 'test-support/test-map.json'));
+  git('add', 'test-support/test-map.json'); git('commit', '--quiet', '--allow-empty', '-m', 'map under test');
+  const tested = git('rev-parse', 'HEAD');
+  const run = (...args) => spawnSync(process.execPath, [picker, ...args], { cwd: dir, encoding: 'utf8' });
+  const json = (...args) => { const r = run(...args); assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout); };
+  const reuse = (base = tested, head = 'HEAD') => json('--reuse', '--base', base, '--head', head, '--json');
+  const normal = () => json('--base', 'HEAD~1', '--json');
+  const edit = (...files) => { for (const file of files) { fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true }); fs.appendFileSync(path.join(dir, file), '\n'); } git('add', '--', ...files); git('commit', '--quiet', '-m', 'edit'); };
+  const reset = () => { git('reset', '--quiet', '--hard', tested); git('clean', '-qfd'); };
+  return { dir, git, tested, run, reuse, normal, edit, reset };
+}
+const selected = r => r.suites.flatMap(s => s.files.length ? s.files : [s.suite]).sort();
+const rules = 'viewer/test/protocol-rules.test.js';
+const prompts = ['machine/test/assistant.test.js', 'machine/test/package.test.js', 'machine/test/service.test.js'];
+
+test('reuse carries a passing run over prose and prompts, naming only their readers', () => {
+  const t = realTree();
+  const cases = [
+    ['README.md', []],
+    ['docs/guide/review-and-verification.md', []],
+    ['docs/plans/reuse-full-run/PLAN.md', []],
+    ['docs/maps/full-test-runs.md', []],
+    ['machine/AGENTS.md', []],
+    ['codex/AGENTS.md', []],
+    ['connectors/README.md', []],
+    ['protocol/templates/MAP.md', []],
+    ['AGENTS.md', [rules]],
+    ['CONTRIBUTING.md', [rules]],
+    ['protocol/templates/PLAN.md', [rules]],
+    ['protocol/app/lead.md', [...prompts, rules]],
+    ['protocol/app/worker.md', ['machine/test/service.test.js', rules]],
+    ['protocol/app/project-lead.md', ['machine/test/project-lead.test.js', rules]],
+    ['protocol/app/aside.md', ['machine/test/pi-guard.test.js', rules]],
+    ['protocol/sensitivity.md', ['sensitivity']],
+    ['secret-helper/README.md', ['secret-helper']]
+  ];
+  for (const [file, expected] of cases) {
+    t.reset(); t.edit(file);
+    const r = t.reuse();
+    assert.deepEqual([r.eligible, r.changed, selected(r)], [true, [file], [...expected].sort()], file);
+  }
+  t.reset(); t.edit('protocol/app/worker.md');
+  assert.deepEqual(t.reuse().suites.map(s => s.command), [
+    `node test-support/supervised-run.js --timeout-ms 900000 --label viewer-node -- node --test ${rules}`,
+    'node test-support/supervised-run.js --timeout-ms 1200000 --label machine -- node --test machine/test/service.test.js'
+  ]);
+  t.reset(); t.edit('protocol/sensitivity.md');
+  assert.deepEqual(t.reuse().suites.map(s => s.command), ['bash sensitivity/test/run.sh']);
+  // The ordinary picker and full mode keep their broad selections and their shape.
+  const ordinary = t.normal();
+  assert.deepEqual([Object.keys(ordinary), ordinary.suites.length], [['changed', 'suites'], 9]);
+  assert.equal(t.run('--full').stdout.trim().split('\n').length, 11);
+});
+
+test('reuse refuses code, test data and runnable Markdown, and the ordinary picker names their readers', () => {
+  const t = realTree();
+  const mockups = 'viewer/test/app-agreed-mockups.test.js';
+  const cases = [
+    ['machine/API.md', ['machine/test/hook-timing-lookup.test.js']],
+    ['docs/plans/mockup-gallery/PLAN.md', [mockups]],
+    ['docs/plans/easy-tools/PLAN.md', [mockups]],
+    ['docs/plans/theme-options/PLAN.md', [mockups]],
+    ['docs/plans/edit-thread-stub/PLAN.md', [mockups]],
+    ['docs/plans/project-lead/PLAN.md', [mockups]],
+    ['docs/plans/personal-assistant/PLAN.md', [mockups]],
+    ['docs/plans/auto-group-threads/artifacts/mockup-new-phone.html', ['viewer/test/app-new-thread.spec.js']],
+    ['docs/plans/openrouter-harness/samples/README.md', ['machine/test/pi.test.js']],
+    ['docs/plans/kimi-code/samples/wire.jsonl', ['viewer/test/app-kimi-hub.test.js']],
+    ['docs/plans/example/artifacts/flow.json', ['viewer/test/browser.spec.js']],
+    ['viewer/test/fixtures/plan-doc/PLAN.md', []],
+    ['machine/test/fixtures/agy/README.md', []],
+    ['viewer/app/API.md', []],
+    ['docs/viewer.png', []],
+    ['.gitignore', []],
+    ['test-support/test-map.json', []]
+  ];
+  for (const [file, readers] of cases) {
+    t.reset(); t.edit(file);
+    const r = t.reuse();
+    assert.deepEqual([r.eligible, r.changed, r.suites], [false, [file], []], file);
+    const files = t.normal().suites.flatMap(s => s.files);
+    for (const reader of readers) assert.ok(files.includes(reader), `${file}: ${reader}`);
+  }
+});
+
+test('reuse judges the whole delta since the tested commit, both rename ends and tree modes', () => {
+  const t = realTree();
+  const refused = (label, changed) => { const r = t.reuse(); assert.deepEqual([r.eligible, r.suites], [false, []], label); if (changed) assert.deepEqual(r.changed, changed, label); };
+  const commit = () => { t.git('commit', '--quiet', '-m', 'change'); };
+  // A later prose fix cannot hide the code change before it.
+  t.edit('viewer/server.js'); t.edit('README.md');
+  refused('mixed', ['README.md', 'viewer/server.js']);
+  assert.equal(t.reuse('HEAD~1').eligible, true);
+  t.reset(); t.git('mv', 'docs/guide/cards.md', 'viewer/cards.txt'); commit();
+  refused('rename out', ['docs/guide/cards.md', 'viewer/cards.txt']);
+  t.reset(); t.git('mv', 'viewer/server.js', 'docs/server.md'); commit();
+  refused('rename in', ['docs/server.md', 'viewer/server.js']);
+  t.reset(); t.git('mv', 'docs/guide/cards.md', 'docs/guide/cards-moved.md'); commit();
+  assert.deepEqual([t.reuse().eligible, t.reuse().changed], [true, ['docs/guide/cards-moved.md', 'docs/guide/cards.md']]);
+  t.reset(); t.git('update-index', '--chmod=+x', 'README.md'); commit();
+  refused('mode', ['README.md']);
+  t.reset(); fs.symlinkSync('../README.md', path.join(t.dir, 'docs/link.md')); t.git('add', 'docs/link.md'); commit();
+  refused('added symlink', ['docs/link.md']);
+  const linked = t.git('rev-parse', 'HEAD');
+  t.git('rm', '--quiet', 'docs/link.md'); commit();
+  assert.equal(t.reuse(linked).eligible, false, 'removed symlink');
+  t.reset(); t.git('update-index', '--add', '--cacheinfo', `160000,${t.tested},docs/module.md`); commit();
+  refused('submodule', ['docs/module.md']);
+});
+
+test('reuse reads committed trees only, and separates errors from ineligibility', () => {
+  const t = realTree();
+  t.edit('README.md');
+  const clean = t.reuse();
+  fs.appendFileSync(path.join(t.dir, 'viewer/server.js'), '\n'); t.git('add', 'viewer/server.js');
+  fs.writeFileSync(path.join(t.dir, 'test-support/test-map.json'), 'not json');
+  assert.deepEqual(t.reuse(), clean);
+  assert.deepEqual(clean, { eligible: true, changed: ['README.md'], suites: [] });
+  assert.deepEqual(t.reuse(t.tested, t.tested), { eligible: true, changed: [], suites: [] });
+  // Same tree contents, but the tested commit is not an ancestor of the candidate.
+  const unrelated = t.git('commit-tree', `${t.tested}^{tree}`, '-m', 'unrelated');
+  assert.equal(t.reuse(unrelated).eligible, false);
+  assert.equal(t.reuse('HEAD', t.tested).eligible, false);
+  for (const args of [
+    ['--reuse', '--base', 'nonsense', '--head', 'HEAD', '--json'],
+    ['--reuse', '--base', t.tested, '--head', 'nonsense', '--json'],
+    ['--reuse', '--base', t.tested, '--json'],
+    ['--reuse', '--base', t.tested, '--head', 'HEAD'],
+    ['--reuse', '--full', '--head', 'HEAD', '--json']
+  ]) {
+    const r = t.run(...args);
+    assert.deepEqual([r.status, r.stdout], [1, ''], args.join(' '));
+    assert.match(r.stderr, /^test picker: /);
+  }
+});

@@ -184,5 +184,109 @@
     "tests": [
       "viewer/test/app-chat.test.js"
     ]
+  },
+  {
+    "glob": "protocol/app/*.md",
+    "additive": true,
+    "reader": true,
+    "tests": [
+      "viewer/test/protocol-rules.test.js"
+    ]
+  },
+  {
+    "glob": "protocol/templates/PLAN.md",
+    "additive": true,
+    "reader": true,
+    "tests": [
+      "viewer/test/protocol-rules.test.js"
+    ]
+  },
+  {
+    "glob": "{AGENTS.md,CONTRIBUTING.md}",
+    "additive": true,
+    "reader": true,
+    "tests": [
+      "viewer/test/protocol-rules.test.js"
+    ]
+  },
+  {
+    "glob": "protocol/app/{lead,sub-lead,worker,mapper,designer,reviewer,verifier,realism,repo-law,cards,cards-lead}.md",
+    "additive": true,
+    "reader": true,
+    "tests": [
+      "machine/test/service.test.js"
+    ]
+  },
+  {
+    "glob": "protocol/app/{lead,coordinator}.md",
+    "additive": true,
+    "reader": true,
+    "tests": [
+      "machine/test/package.test.js"
+    ]
+  },
+  {
+    "glob": "protocol/app/{assistant,cards-lead,lead}.md",
+    "additive": true,
+    "reader": true,
+    "tests": [
+      "machine/test/assistant.test.js"
+    ]
+  },
+  {
+    "glob": "protocol/app/project-lead.md",
+    "additive": true,
+    "reader": true,
+    "tests": [
+      "machine/test/project-lead.test.js"
+    ]
+  },
+  {
+    "glob": "protocol/app/aside.md",
+    "additive": true,
+    "reader": true,
+    "tests": [
+      "machine/test/pi-guard.test.js"
+    ]
+  },
+  {
+    "glob": "protocol/sensitivity.md",
+    "additive": true,
+    "reader": true,
+    "tests": [
+      "sensitivity"
+    ]
+  },
+  {
+    "glob": "secret-helper/README.md",
+    "additive": true,
+    "reader": true,
+    "tests": [
+      "secret-helper"
+    ]
+  },
+  {
+    "glob": "machine/API.md",
+    "additive": true,
+    "reader": true,
+    "tests": [
+      "machine/test/hook-timing-lookup.test.js"
+    ]
+  },
+  {
+    "glob": "docs/plans/{easy-tools,theme-options,edit-thread-stub,project-lead,personal-assistant,mockup-gallery}/PLAN.md",
+    "additive": true,
+    "reader": true,
+    "tests": [
+      "viewer/test/app-agreed-mockups.test.js"
+    ]
+  },
+  {
+    "glob": "docs/plans/auto-group-threads/artifacts/*.html",
+    "additive": true,
+    "reader": true,
+    "tests": [
+      "viewer/test/app-new-thread.spec.js"
+    ]
   }
 ]
