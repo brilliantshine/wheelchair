@@ -64,14 +64,49 @@ function admit(t, card, session) {
   return null;
 }
 
-function receiptOf(a, version, replay, promoted) {
-  return { question_id: a.question_id, group_id: a.group_id, version_id: a.version_id, members: [...version.members], replay, promoted };
+// Ordered exact files of a version, so the lead can write the Decision and Spec without a second lookup.
+// Only the safe public fields: card id, plan-relative path, title and dimensions (never any import proof).
+function filesOf(t, version) {
+  const byId = new Map((t.cards || []).map(c => [c.id, c]));
+  return version.members.map(id => {
+    const c = byId.get(id), file = c && ['artifact', 'diagram'].includes(c.kind) && c.plan ? `docs/plans/${c.plan}/${c.kind === 'artifact' ? 'artifacts' : 'graphs'}/${c.kind === 'artifact' ? c.artifact : c.graph}.html` : null;
+    return { id, path: file, title: c?.title ?? null, width: c?.width ?? null, height: c?.height ?? null };
+  });
+}
+function receiptOf(t, a, version, replay, promoted) {
+  return { question_id: a.question_id, group_id: a.group_id, version_id: a.version_id, members: [...version.members], files: filesOf(t, version), replay, promoted };
+}
+
+// Lead-only: make a recorded, already-agreed version current again as the baseline of a reopened
+// design, by version id. It never answers, reuses or promotes any (possibly imported) question.
+function restoreBaseline(t, payload) {
+  const fail = (status, reason) => { throw appError(status, reason); };
+  const gallery = t.gallery;
+  const id = payload.version_id;
+  if (typeof id !== 'string' || !id) fail(422, 'version_id is required: name the recorded agreed version');
+  if (payload.group_id !== undefined && (typeof payload.group_id !== 'string' || !payload.group_id)) fail(422, 'invalid group id');
+  const version = gallery?.versions?.find(v => v.id === id);
+  if (!version) fail(422, 'unknown mockup version');
+  const agreed = Object.values(gallery.agreements || {}).filter(a => a.version_id === version.id);
+  if (!agreed.length) fail(422, 'that version has no recorded agreement');
+  const matches = payload.group_id === undefined ? agreed : agreed.filter(a => a.group_id === payload.group_id);
+  if (!matches.length) fail(422, 'that agreement does not belong to that version');
+  const byId = new Map(t.cards.map(c => [c.id, c]));
+  for (const m of version.members) {
+    const c = byId.get(m);
+    if (!c || c.retracted_at || !['artifact', 'diagram'].includes(c.kind) || c.format !== 'mockup') fail(409, 'an agreed screen is missing or withdrawn; the baseline cannot be restored');
+  }
+  const restored = gallery.current !== version.id;
+  gallery.current = version.id; gallery.warning = null;
+  const a = matches[0];
+  return { version_id: version.id, group_id: matches.length === 1 ? a.group_id : null, members: [...version.members], files: filesOf(t, version), replay: !restored, restored };
 }
 
 // The lead-only transitions: `agree` promotes the exact snapshot; `restore-agreed`
 // makes a recorded agreed set current again for a reopened revision (no reply).
 async function transition(hub, t, payload, ctx, userMessages) {
   const fail = (status, reason) => { throw appError(status, reason); };
+  if (payload.op === 'restore-baseline') return restoreBaseline(t, payload);
   const q = t.cards.find(c => c.id === payload.question_id && c.kind === 'question' && c.mockups);
   if (!q) fail(422, 'no mockup approval question with that id');
   const gallery = t.gallery ||= { versions: [], current: null, publications: {}, recoveries: {}, warning: null };
@@ -83,12 +118,15 @@ async function transition(hub, t, payload, ctx, userMessages) {
     const version = gallery.versions.find(v => v.id === known.version_id);
     const restored = gallery.current !== version.id;
     gallery.current = version.id; gallery.warning = null;
-    return { ...receiptOf(known, version, !restored, false), restored };
+    return { ...receiptOf(t, known, version, !restored, false), restored };
   }
-  if (known) return receiptOf(known, gallery.versions.find(v => v.id === known.version_id), true, false);
+  if (known) return receiptOf(t, known, gallery.versions.find(v => v.id === known.version_id), true, false);
   if (q.mockups.read_only) fail(409, 'an imported approval is read-only');
   if (q.retracted_at) fail(409, 'that approval question was withdrawn');
   if (q.replaced) fail(409, 'that approval question was superseded');
+  // A newer local proposal supersedes this snapshot for every kind of evidence (press, typed or chat),
+  // even when an old Approve press already closed this question; current never rolls back through it.
+  if (t.cards.slice(t.cards.indexOf(q) + 1).some(c => c.kind === 'question' && c.mockups && !c.retracted_at && !c.mockups.read_only)) fail(409, 'a newer mockup approval supersedes this question');
   const decision = payload.decision;
   if (typeof decision !== 'string' || !decision.trim() || decision.length > 200 || /[\r\n]/.test(decision)) fail(422, 'decision is required: name the recorded design decision on one line');
   const label = id => q.options.find(o => o.id === id)?.label;
@@ -108,9 +146,6 @@ async function transition(hub, t, payload, ctx, userMessages) {
       const floor = [q.mockups.proposed_at, q.answered_action === 'picked' && q.mockups.swap && q.answered_value === label(q.mockups.swap) ? q.answered_at : null].filter(Boolean).sort().at(-1);
       const at = rows.get(id);
       if (at && floor && at < floor) fail(409, 'that chat message predates this approval; ask the user again');
-      // A newer approval question supersedes this one for chat agreement.
-      const index = t.cards.indexOf(q);
-      if (t.cards.slice(index + 1).some(c => c.kind === 'question' && c.mockups && !c.retracted_at && !c.mockups.read_only)) fail(409, 'a newer mockup approval supersedes this question');
       if (answered && q.answered_action === 'picked' && q.answered_value === label(q.mockups.approve)) evidence = { type: 'press', message_id: null };
       else if (answered && !(q.answered_action === 'picked' && q.mockups.swap && q.answered_value === label(q.mockups.swap))) fail(422, 'that question was answered another way; present a new approval');
       else evidence = { type: 'chat', message_id: id };
@@ -131,7 +166,7 @@ async function transition(hub, t, payload, ctx, userMessages) {
   const promoted = gallery.current !== version.id;
   gallery.current = version.id; gallery.warning = null;
   agreements[q.id] = { question_id: q.id, group_id: q.mockups.group_id, version_id: version.id, decision, evidence, at: now, promoted };
-  return receiptOf(agreements[q.id], version, false, promoted);
+  return receiptOf(t, agreements[q.id], version, false, promoted);
 }
 
 // The one public projection of a question card's frozen snapshot. Lifecycle stays on the card

@@ -152,7 +152,7 @@ async function accept(hub, t, payload, ctx = {}) {
   if (!t.slug) fail('thread has no plan slug');
   let entries, key, result, meta = {};
   if (payload.op !== 'publish' && META_KEYS.some(k => payload[k] !== undefined)) fail('caption, reply_to and notes belong to publication only');
-  if (payload.op === 'agree' || payload.op === 'restore-agreed') return require('./gallery-approval.js').transition(hub, t, payload, ctx, userMessages);
+  if (payload.op === 'agree' || payload.op === 'restore-agreed' || payload.op === 'restore-baseline') return require('./gallery-approval.js').transition(hub, t, payload, ctx, userMessages);
   if (payload.op === 'publish') {
     meta = normalizeMeta(payload, fail);
     result = t.cards.find(c => c.id === payload.result_id && c.kind === 'result');

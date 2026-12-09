@@ -495,12 +495,15 @@ test('mockup replies, exact agreement and reopen are specified once across the l
   // Agreement: exact set question, Decision plus Spec table, press/typed/chat evidence, no reply, then stop the designer.
   assert.match(mockups, /`question` card with `mockups`/); assert.match(mockups, /recover-mockups` for the proposed set first/);
   assert.match(mockups, /agree-mockups <question-card-id> --decision/); assert.match(mockups, /after a Swap press/);
-  assert.match(mockups, /record the Decision naming the agreed files and the question and group ids/); assert.match(mockups, /Spec's "Mockups" table/);
+  assert.match(mockups, /into the Decision together with the question and group ids/); assert.match(mockups, /Spec's "Mockups" table/);
   assert.match(cardsLead, /agree-mockups <question-card-id> --decision <text> \[--chat-message <id>\]/); assert.match(cardsLead, /adds no reply/);
   assert.match(cardsLead, /A withdrawn or superseded question, or one answered another way, is refused/);
   // Reopen: restore the agreed set before briefing; the first revision is compared with it.
   assert.match(mockups, /restore-mockups <question-card-id>/); assert.match(mockups, /compared with that set/);
   assert.match(cardsLead, /restore-mockups <question-card-id>/);
+  // Handed-off baseline, exact files for the Decision and Spec, and supersession.
+  assert.match(cardsLead, /restore-baseline <agreed-version-id> \[--group <group-id>\]/); assert.match(mockups, /restore-baseline <agreed-version-id>/);
+  assert.match(mockups, /ordered `files`/); assert.match(cardsLead, /"files"/); assert.match(cardsLead, /newer mockup approval question exists/);
   // Ready and Start building are untouched: neither the agreement text nor the card rules mention them as effects.
   assert.doesNotMatch(section(cardsLead, '#### Mockup publication and recovery'), /Start building|Ready/);
   assert.match(cardsLead, /Start building is enabled only when\s+`ready\.ok` is\s*true/);
