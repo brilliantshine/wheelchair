@@ -3207,7 +3207,7 @@
     main.append(stage, listHead, list, listHint, noteEl, actions, spotHost);
     if (opts.actions === false) actions.hidden = true;
     node.append(top, main, live);
-    let mountedSig = null, rows = [], fullLink = null, fullBase = '';
+    let mountedSig = null, rows = [], fullBase = '';
     const selected = () => {
       const want = groupPicks.get(occ);
       return ids.includes(want) ? want : ids[0] || null;
@@ -3266,7 +3266,7 @@
           for (const f of stage.querySelectorAll('iframe')) f.tabIndex = -1; // the picture is not a tab stop that would take keys away from the group
           const bar = rendered.querySelector('.diagram-bar');
           const link = bar?.querySelector('a.btn'), spot = bar?.querySelector('.spot-btn');
-          fullLink = link || null; fullBase = link ? link.getAttribute('href') : '';
+          fullBase = link ? link.getAttribute('href') : '';
           const mb = rendered.querySelector('.mockup-box');
           if (mb && card.width > 0 && card.height > 0) { mb.style.setProperty('--mw', card.width + 'px'); mb.style.setProperty('--ar', String(card.width / card.height)); }
           actions.replaceChildren(...[link, spot].filter(Boolean));
@@ -3277,8 +3277,9 @@
         }
       }
       // The return fragment names the version being viewed now, so it is rebuilt even when the same card (and iframe) stays mounted.
+      const fullLink = actions.querySelector('a.btn');
       if (fullLink && opts.back) fullLink.href = fullBase + '&back=' + encodeURIComponent(opts.back) + (opts.backVersion ? '&version=' + encodeURIComponent(opts.backVersion()) : '');
-      if (opts.onFullSize) opts.onFullSize(actions.querySelector('a.btn'));
+      if (opts.onFullSize) opts.onFullSize(fullLink);
       if (announce && id) live.textContent = (rows[i]?.name || '') + ', ' + (i + 1) + ' of ' + ids.length;
     }
     function pick(id, how = {}) {

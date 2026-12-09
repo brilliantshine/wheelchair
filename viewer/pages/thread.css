@@ -969,8 +969,8 @@ textarea.has-cred-warn::placeholder { color: var(--ink-2); opacity: 1; }
 .mg-chip.mut { border-color: var(--line-2); background: var(--panel); color: var(--dim); }
 .mg-top-chip { flex: none; }
 .mg-main { display: grid; gap: 10px; padding: 0 14px 12px; grid-template-columns: minmax(0, 1fr); min-width: 0; }
-.mg-stage { grid-column: 1 / -1; display: flex; justify-content: center; align-items: flex-start; min-width: 0; padding: 10px; background: #e9edf0; border: 1px solid var(--line-2); border-radius: 6px; overflow: hidden; --stage-h: 276px; --crop-w: 190px; max-height: calc(var(--stage-h) + 22px); }
-.mgroup-approval .mg-stage { --stage-h: 207px; --crop-w: 120px; }
+.mg-stage { grid-column: 1 / -1; display: flex; justify-content: center; align-items: flex-start; min-width: 0; padding: 10px; background: #e9edf0; border: 1px solid var(--line-2); border-radius: 6px; overflow: hidden; --stage-h: 276px; max-height: calc(var(--stage-h) + 22px); }
+.mgroup-approval .mg-stage { --stage-h: 207px; }
 .mg-stage > .card { display: block; flex: 1 1 100%; padding: 0; border: 0; background: none; width: 100%; max-width: 100%; min-width: 0; overflow: visible; }
 .mg-stage .mockup-box { max-width: min(var(--mw, 100%), calc((var(--stage-h) - 2px) * var(--ar, 1))) !important; margin: 0 auto; }
 .mg-stage .mockup-box { flex: none; }
@@ -1008,7 +1008,6 @@ textarea.has-cred-warn::placeholder { color: var(--ink-2); opacity: 1; }
   .mgroup.multi .mg-main { grid-template-columns: minmax(0, 1fr) minmax(240px, 380px); align-items: stretch; }
   .mgroup.multi .mg-stage { grid-column: 1; }
   .mgroup.multi .mg-list { grid-column: 2; max-height: none; height: 100%; min-height: 0; }
-  .mgroup-reply.multi .mg-stage { --stage-h: 375px; --crop-w: 160px; }
   .mgroup.multi .mg-note, .mgroup.multi .mg-actions { grid-column: 1 / -1; }
   .mgroup.multi .mg-main > .mg-list { max-height: 400px; }
   /* A reply with a list: the preview takes the room (list 320px) and stays short enough that both actions clear the composer. */
@@ -1021,9 +1020,9 @@ textarea.has-cred-warn::placeholder { color: var(--ink-2); opacity: 1; }
 }
 @media (max-width: 599px) {
   .mockup-reply { width: 100%; }
-  .mg-stage { --stage-h: 176px; --crop-w: 131px; }
-  .mgroup-approval .mg-stage { --stage-h: 107px; --crop-w: 91px; }
-  .mgroup-reply.multi .mg-stage { --stage-h: 98px; --crop-w: 91px; }
+  .mg-stage { --stage-h: 176px; }
+  .mgroup-approval .mg-stage { --stage-h: 107px; }
+  .mgroup-reply.multi .mg-stage { --stage-h: 98px; }
   .mgroup-reply.multi .mg-list { max-height: 200px; }
   .mgroup-reply.multi .mg-list-hint { display: block; }
   .mg-top, .mg-main { padding-left: 12px; padding-right: 12px; }
@@ -1052,7 +1051,7 @@ body.mockups-open { overflow: clip; }
 .mo-body .mgroup .mg-main { padding: 0; grid-template-columns: minmax(0, 1fr) minmax(240px, 360px); grid-template-areas: 'stage listhead' 'stage list' 'stage actions' 'stage hint' 'stage spot'; grid-template-rows: auto auto auto auto 1fr; align-items: start; }
 .mo-body .mgroup .mg-list-head { grid-area: listhead; }
 
-.mo-body .mgroup .mg-stage { grid-area: stage; --stage-h: min(376px, calc(100vh - 330px)); --crop-w: 181px; }
+.mo-body .mgroup .mg-stage { grid-area: stage; --stage-h: min(376px, calc(100vh - 330px)); }
 .mo-body .mgroup .mg-list { grid-area: list; max-height: min(420px, calc(100vh - 380px)); height: auto; }
 .mo-body .mgroup .mg-actions { grid-area: actions; }
 .mo-body .mgroup .mg-spot { grid-area: spot; }
@@ -1086,7 +1085,7 @@ body.mockups-open { overflow: clip; }
   .mo-files { grid-area: files; margin: 10px 12px 9px 0; justify-self: end; }
   .mo-body .mg-actions a.btn { display: none; }
   .mo-body .mgroup .mg-main, .mo-body .mgroup:not(.multi) .mg-main { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'stage' 'list' 'actions' 'hint' 'spot'; grid-template-rows: auto; }
-  .mo-body .mgroup .mg-stage { --stage-h: min(226px, calc(100vh - 460px)); --crop-w: 130px; }
+  .mo-body .mgroup .mg-stage { --stage-h: min(226px, calc(100vh - 460px)); }
   .mo-body .mgroup .mg-list { max-height: 200px; }
 }
 
