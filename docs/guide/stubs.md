@@ -12,7 +12,7 @@ Source: `protocol/app/lead.md:1489`, `protocol/app/lead.md:265`, `protocol/app/l
 
 Press **Start a thread about it** on an item in the done card, the box reporting finished work. The press approves a stub for that item. Open the stub when you want to start. A follow-up needing its parent thread's unmerged work can wait for the parent, or you can choose to start it now.
 
-Source: `protocol/app/lead.md:882`, `protocol/app/lead.md:1470`, `viewer/app/threads.js:299`, `viewer/pages/thread.js:585`, `viewer/pages/thread.js:1609`
+Source: `protocol/app/lead.md:882`, `protocol/app/lead.md:1470`, `viewer/app/threads.js:299`, `viewer/pages/thread.js:585`, `viewer/pages/thread.js:1599`
 
 ### Can I save an idea without starting work?
 
@@ -28,7 +28,7 @@ Source: `viewer/app/project-lead.js:288-312`, `viewer/app/project-lead.js:323-34
 
 Yes. On an unopened stub page, press **Edit** to change its title and text. Already-attached files stay untouched. Started, archived or handed-off threads and package parts cannot be edited this way.
 
-Source: `viewer/pages/thread.js:1488`, `viewer/pages/thread.js:1508-1509`, `viewer/pages/thread.js:1536`, `viewer/pages/thread.js:1622`, `viewer/app/threads.js:257-259`, `viewer/app/threads.js:274-279`
+Source: `viewer/pages/thread.js:1478`, `viewer/pages/thread.js:1498-1499`, `viewer/pages/thread.js:1526`, `viewer/pages/thread.js:1612`, `viewer/app/threads.js:257-259`, `viewer/app/threads.js:274-279`
 
 ### Does deferred work get a follow-up automatically?
 
