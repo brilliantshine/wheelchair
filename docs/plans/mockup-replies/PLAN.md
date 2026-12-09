@@ -245,6 +245,8 @@ Focused commands (extend these existing fixtures):
 | T3 | tricky — Render replies, selected approvals and the current design overlay | Browser thread and picture/spot helpers and Playwright fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-2 | Mockups, chat stability and spot-comment Playwright specs in configured browsers. Check Once Built row 1 | done |
 | T4 | tricky — Carry design groups through versioned handoff, Advance and Undo | Handoff modules and separate gallery handoff adapter as needed plus handoff fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-4 | Node handoff, handoff-ops, gallery-recovery and mockup-access fixtures | done |
 | T5 | Update ownership routers and user guide | Viewer router and docs/guide | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-5 | Guide source audit, git diff --check and test picker | done |
+| T6 | tricky — Fix handoff reply ordering, settlement, agreement validation and local receipt retention | Gallery and handoff server modules and focused Node fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-6 | Nine focused gallery, chat and handoff fixtures | in_progress |
+| T7 | tricky — Match the eight approved screen layouts and keep controls visible | Thread JS/CSS and mockups Playwright fixture | Standard | — | Three focused Playwright specs, eight dimensions, Check Once Built row 1 | pending |
 
 ## Log
 
@@ -317,3 +319,5 @@ Focused commands (extend these existing fixtures):
 - 2026-12-09 — Choice: T5, guide ownership: add new server module rows and keep thread and picture ownership in the existing pages row.
 - 2026-12-09 — Choice: T5, citations: use two scripted remaps with the initial source base and the T1/T4 source baseline. Correct citations intersecting edits against their current line text.
 - 2026-12-09 — T5 accepted (band: scout): merged `8f965195455d41dc55e8caa1acc70a0596a5fb0d` after checking the new index anchor, Source references in changed guide files and the picker. The sub-lead tightened the wording of historical question status and previous-set availability in `1e00ab63e`. Diff check clean.
+
+- 2026-12-09 — Independent verification attempt 1 failed at `31a374b02abb49490bd214e9a00dd4475fd5cbf4`. All specified commands passed. Check Once Built row 1 and standalone comparison links passed in both viewport sizes and browsers. The four handoff regressions and four approved visual differences are in REMEDIATION-1.md. No issue was accepted as a rare path. The pre-push Full run remains pending the independent pass.
