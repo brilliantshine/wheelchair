@@ -249,7 +249,7 @@ Focused commands (extend these existing fixtures):
 | T7 | tricky — Match the eight approved screen layouts and keep controls visible | Thread JS/CSS and mockups Playwright fixture | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-7 | Three focused Playwright specs, eight dimensions, Check Once Built row 1 | done |
 | T8 | tricky — Fence superseded approvals, restore imported baseline and expose exact files | Gallery/approval CLI and relay, canonical protocol and focused fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-8 | Spec Node and machine commands plus handoff reopening reproduction | done |
 | T9 | tricky — Resolve second-pass approval, reply and overlay visual findings | Thread JS/CSS and mockups Playwright fixture | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-9 | Three browser specs, eight exact captures, and four anchor cases | done |
-| T10 | tricky — Refresh the exact history return for a shared member and fit the entire preview | Thread JS/CSS and mockups Playwright fixture | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-10 | Three browser specs, same-card four browser/viewport cases and eight complete-stage captures | in_progress |
+| T10 | tricky — Refresh the exact history return for a shared member and fit the entire preview | Thread JS/CSS and mockups Playwright fixture | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-10 | Three browser specs, same-card four browser/viewport cases and eight complete-stage captures | done |
 
 ## Log
 
@@ -347,3 +347,7 @@ Focused commands (extend these existing fixtures):
 - 2026-12-09 — T9 accepted (band: self): merged `3b4ce02d7`. Focused browser rerun exited 0, 251 passed and one existing skip. Phone overlay stage y=219 and action positions matched the reference. The four real transcript anchor and focus cases passed. The updated eight screenshots are posted. The independently reviewed integrated build will disclose the remaining responsive size differences.
 
 - 2026-12-09 — Verification attempt 3 failed at `8c0232e049a8da0c5fdde680583aafaa3cbfc5ce`. All second-round approval and layout findings passed, including recorded-file receipts, imported baseline restore and measured action placement. The verifier reported two new issues documented in REMEDIATION-3.md. No rare paths were accepted.
+
+- 2026-12-09 — Choice: T10, full-size links: recalculate the exact viewed-version destination on every selection paint from the original href, without remounting the selected iframe.
+- 2026-12-09 — Choice: T10, fit: use the recorded screen aspect ratio and reserve two CSS pixels for the frame border within the approved stage height. The entire screen and its bottom navigation stay visible within the smaller phone stages.
+- 2026-12-09 — T10 accepted (band: self): merged `71c7b6022b7b4d1aeee83a5acda5c68221ff192b`. The three browser specs returned 259 passed and one existing Firefox touch skip. The sub-lead removed unused crop settings and stale link references in `b3d177fb9`. The integrated recheck passed 12 focused browser cases and all four same-card version-link reproductions. Posted eight complete-preview captures and remapped 56 shifted citations.
