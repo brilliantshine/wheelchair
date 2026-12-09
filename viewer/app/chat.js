@@ -337,6 +337,10 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
   }
   const items = await mergeDurableSentItems(hub, thread, sessionParsed.flatMap((rows, index) =>
     rows.map(item => attachSession(item, leadSessions[index].name))));
+  // A draft can be saved and read back after `thread` was taken, so compare with the newest record too.
+  const latest = hub.readSnapshot && items.some((item) => item.type === 'tool')
+    ? await hub.readSnapshot(id, { locked: false }).catch(() => null) : null;
+  const reports = followThrough.savedReports(thread, latest);
   const settingsStore = require('./settings.js');
   const settings = canUsePrefetched && prefetched.settings !== undefined
     ? prefetched.settings
@@ -379,6 +383,7 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
     sessionParsed,
     sessionProved,
     items,
+    reports,
     settings,
     notices,
     noticeVersion,
@@ -400,7 +405,9 @@ function assembleChatFromDeps(hub, deps, sample) {
   const items = deps.items || sessionParsed.flat();
   // Settings "Tool steps: Hide" drops the lead's tool calls (commands, file reads) entirely.
   const { tool_steps: toolSteps } = settings;
-  const shown = withPeerItems(toolSteps === 'hide' ? items.filter((item) => item.type !== 'tool') : items, thread).map(stripPrivateChatFields);
+  const published = toolSteps === 'hide' ? items.filter((item) => item.type !== 'tool')
+    : followThrough.withoutReportSteps(items, deps.reports || followThrough.savedReports(thread));
+  const shown = withPeerItems(published, thread).map(stripPrivateChatFields);
   if (thread.assistant && (notices || deps.compact)) {
     if (notices) shown.push(...notices);
     shown.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')) || String(a.id || '').localeCompare(String(b.id || '')) || String(a.thread || '').localeCompare(String(b.thread || '')));

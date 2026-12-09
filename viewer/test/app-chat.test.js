@@ -2436,3 +2436,39 @@ test('keeps tool steps that only mention the planning-result command in their ou
     p.result('c1', 'node <root>/viewer/app/wc.js session planning-result <id>')]), {});
   assert.equal(items.filter((item) => item.type === 'tool').length, 1);
 });
+
+test('keeps a saved planning report out of tool steps that repeat its text', () => {
+  const { withoutReportSteps, savedReports } = require('../app/follow-through-publication.js');
+  const { providers } = planningLookup;
+  const paragraph = (n) => `Section ${n}: deliver printed reminder cards to resident group ${n}, "large type" included, `
+    + `and record on the round sheet which volunteer for group ${n} confirmed that the card arrived before the week began.`;
+  const long = Array.from({ length: 40 }, (_, n) => paragraph(n)).join('\n');
+  const short = 'Deliver paper reminders first.\nPrint the schedule in large type.';
+  const reports = savedReports({ sessions: [{ planning: { result: { report: short } } }, { planning: { result: { report: long } } }, {}] });
+  assert.deepEqual(reports, [short, long]);
+  const outputs = {
+    raw: short + '\n',
+    quoted: JSON.stringify(short),
+    clipped: long + '\n',
+    headed: `Wall time: 0.1 seconds\nOutput:\n${long}`,
+    range: long.split('\n').slice(20, 24).join('\n'),
+    tail: long.slice(-700),
+    numbered: long.split('\n').map((line, n) => `${n + 1}\t${line}`).join('\n'),
+    edge: 'x'.repeat(1900) + '\n' + long,
+  };
+  for (const [cli, p] of Object.entries(providers)) {
+    for (const [name, output] of Object.entries(outputs)) {
+      const rows = [...p.start, p.call('c1', 'jq -r .report saved.json'), p.result('c1', output),
+        p.call('c2', 'head -n 1 notes.txt'), p.result('c2', 'Print the schedule in large type.')];
+      const items = transcriptItems(cli, lines(rows), {});
+      assert.equal(items.filter((item) => item.type === 'tool').length, 2, `${cli} ${name}`);
+      const shown = withoutReportSteps(items, reports);
+      assert.deepEqual(shown.filter((item) => item.type === 'tool').map((item) => item.detail.includes('notes.txt')), [true], `${cli} ${name}`);
+      assert.equal(shown.filter((item) => item.type === 'human').length, 1, `${cli} ${name}`);
+    }
+  }
+  // A person's own message may quote the report, and a one-word report hides no step that contains it.
+  const human = { type: 'human', text: short, detail: short };
+  const step = { type: 'tool', text: 'Bash', detail: 'Input:\ngit status\n\nResult:\nDone. Nothing to commit.' };
+  assert.deepEqual(withoutReportSteps([human, step], [short, 'Done.']), [human, step]);
+});

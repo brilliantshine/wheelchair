@@ -276,6 +276,10 @@ test('S4 answers during a held draft, adopts the corrected proposal, and resumes
   assert.match(lookup.report, new RegExp(draftToken('paper-restart')));
   const savedLookup = path.join(context.root, 'saved-lookup.json');
   await fs.writeFile(savedLookup, JSON.stringify(lookup));
+  // A field extraction carries neither the lookup command nor its marker.
+  const extracted = execFileSync(process.execPath, ['-e',
+    'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).report + "\\n")', savedLookup], { encoding: 'utf8' });
+  assert.equal(extracted, lookup.report + '\n');
   const timestamp = new Date().toISOString();
   const call = (callId, command) => ({ type: 'assistant', timestamp, message: { role: 'assistant', content: [{ type: 'tool_use', id: callId, name: 'Bash', input: { command } }] } });
   const answer = (callId, content) => ({ type: 'user', timestamp, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: callId, content }] } });
@@ -287,11 +291,21 @@ test('S4 answers during a held draft, adopts the corrected proposal, and resumes
     answer('lookup', JSON.stringify(lookup)),
     call('saved-lookup', 'cat saved-lookup.json'),
     answer('saved-lookup', await fs.readFile(savedLookup, 'utf8')),
+    call('extracted', 'jq -r .report saved-lookup.json'),
+    answer('extracted', extracted),
+    call('source', 'cat paper-reminders.txt'),
+    answer('source', sourceFact + '\n'),
   ].map(row => JSON.stringify(row)).join('\n') + '\n');
   context.instance.sessions[lead].source_transcript = transcript;
   await end();
   await until(async () => JSON.stringify(ok(await browser('/chat'), 200)).includes('ORDINARY-TOOL-OUTPUT'), 'the restart turn\'s tool steps did not reach chat');
   await assertPrivate();
+  for (const query of ['', '?compact=1']) {
+    // The source line the report quotes is still an ordinary public step.
+    const body = ok(await browser(`/chat${query}`), 200);
+    const tools = (body.items || body.page.rows.map(row => row.item).filter(Boolean)).filter(item => item.type === 'tool');
+    assert.deepEqual(tools.map(item => item.detail.includes('ORDINARY-TOOL-OUTPUT') || item.detail.includes(sourceFact)), [true, true], query);
+  }
   await see(inherited);
   assert.ok(!submitted.some(item => item.name === lead && item.text?.includes(recovered)
     && !item.text.startsWith('[wc:context restart]')), 'the replacement received adoption before its inherited input settled');

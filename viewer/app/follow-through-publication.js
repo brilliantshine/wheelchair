@@ -89,6 +89,68 @@ function internalEntry(entry) {
     || (entry?.source === 'app' && typeof entry.text === 'string' && entry.text.startsWith(FOLLOW_PROMPT)));
 }
 
+// A saved planning report stays private however a later tool reads it: a field extraction carries
+// neither the lookup command nor its marker, so chat also compares tool details with the saved text.
+// Both sides drop JSON escapes, line numbers and whitespace differences first.
+const REPORT_BLOCK = 200;
+// A report shorter than this must be a whole input or result, so a phrase hides nothing else.
+const REPORT_PHRASE = 24;
+const reportPrints = new Map();
+const checkedTools = new WeakMap();
+
+function comparable(text) {
+  return text.replace(/\\+[nrt]/g, '\n').replace(/\\+"/g, '"').replace(/^[ \t]*\d+(?:\t|→)/gm, '').replace(/\s+/g, ' ').trim();
+}
+
+// The report in consecutive blocks, so a long report is recognized from its clipped start or from
+// a range read out of its middle or end.
+function reportPrint(report) {
+  let print = reportPrints.get(report);
+  if (print) return print;
+  const text = comparable(report);
+  const blocks = [];
+  for (let at = 0; at + REPORT_BLOCK <= text.length; at += REPORT_BLOCK) blocks.push(text.slice(at, at + REPORT_BLOCK));
+  blocks.push(text.length > REPORT_BLOCK ? text.slice(-REPORT_BLOCK) : text);
+  print = { text, blocks };
+  if (reportPrints.size >= 64) reportPrints.delete(reportPrints.keys().next().value);
+  reportPrints.set(report, print);
+  return print;
+}
+
+function savedReports(...threads) {
+  return [...new Set(threads.flatMap((thread) => (thread?.sessions || []).map((session) => session.planning?.result?.report))
+    .filter((report) => typeof report === 'string' && report.trim()))];
+}
+
+// `detail` is what chat would publish: the clipped input and result of one call.
+function repeatsReport(detail, report) {
+  const { text, blocks } = reportPrint(report);
+  const sections = detail.split(/(?:^|\n\n)(?:Input|Result):\n/).filter(Boolean);
+  return sections.some((section) => {
+    const cut = /\n\[cut: \d+ more characters\]$/.test(section);
+    const shown = comparable(section.replace(/\n\[cut: \d+ more characters\]$/, ''));
+    if (text.length < REPORT_PHRASE) return shown === text;
+    if (blocks.some((block) => shown.includes(block))) return true;
+    // Other output came first and the clip left only the report's opening.
+    const opening = cut ? shown.lastIndexOf(text.slice(0, REPORT_PHRASE)) : -1;
+    return opening >= 0 && text.startsWith(shown.slice(opening));
+  });
+}
+
+function withoutReportSteps(items, reports) {
+  if (!reports.length) return items;
+  const key = JSON.stringify(reports.map((report) => followHash(report)));
+  return items.filter((item) => {
+    if (item.type !== 'tool' || !item.detail) return true;
+    let checked = checkedTools.get(item);
+    if (checked?.key !== key || checked.detail !== item.detail) {
+      checked = { key, detail: item.detail, repeats: reports.some((report) => repeatsReport(item.detail, report)) };
+      checkedTools.set(item, checked);
+    }
+    return !checked.repeats;
+  });
+}
+
 // `internal` is set by the machine for bookkeeping and by the hub for a private turn's activity.
 function publicSteps(steps) {
   return steps.filter((step) => !step.internal && !isFollowThroughTool(step.label));
@@ -168,5 +230,6 @@ function publicEntries(entries, thread) {
 
 module.exports = {
   PRIVATE_KEYS, FOLLOW_MARKER, FOLLOW_PROMPT, appendTrailer, inputShow, internalEntry, newToken, publicContext, publicEntries,
-  privateResultStep, publicRecord, publicSteps, publicText, recordTrailer, redactTokens, transcriptEvidence, visibilityOf,
+  privateResultStep, publicRecord, publicSteps, publicText, recordTrailer, redactTokens, savedReports, transcriptEvidence, visibilityOf,
+  withoutReportSteps,
 };
