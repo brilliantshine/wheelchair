@@ -106,43 +106,45 @@ async function discoverRemoteSlug(hub, thread) {
 }
 
 const unreadable = () => appError(503, 'the plan could not be read right now; try again');
+// The machine answered but does not report plan revisions: retryable once it is updated, never a launch.
+const outdated = () => appError(503, 'this machine service does not report committed plan revisions; update the machine service, then try again');
 
 // The committed primary plan, with its status and revision read from one fixed commit: the
 // primary checkout's HEAD locally, the machine's pinned head on a remote one. A read that fails
 // to reach the plan throws 503, so a caller keeps its reservation and retries; a plan that is
-// readable but absent answers `status: null`. `since` and `card` ask whether the plan is still at
-// the revision an approval was bound to (`accepted`).
-async function readPlan(hub, thread, { since, card } = {}) {
+// readable but absent answers `status: null`.
+async function readPlan(hub, thread) {
   const views = require('./views.js');
   const remotePlan = require('./remote-plan.js');
   const remote = await remotePlan.isRemote(hub, thread);
   if (!thread.slug) thread.slug = remote ? await discoverRemoteSlug(hub, thread) : await views.discoverSlug(thread, hub);
   if (!thread.slug) return { status: null, revision: null };
   const pinned = (answer) => (typeof answer?.plan_head === 'string'
-    ? { status: answer.status ?? null, revision: answer.revision ?? null, accepted: answer.accepted === true } : null);
+    ? { status: answer.status ?? null, revision: answer.revision ?? null } : null);
   if (remote && isMultiRepoThread(thread)) {
     // The machine's handoff status validates its worktree against the workspace root, which a
     // multi-repo primary checkout is not: read the committed primary plan instead.
-    const listed = await remotePlan.call(hub, thread, 'list', { slug: thread.slug, revision: true, ...(since ? { since } : {}), ...(card ? { card } : {}) }).catch(() => null);
-    const answer = listed && pinned({ plan_head: listed.plan_head, status: listed.status, revision: listed.plan_revision, accepted: listed.plan_accepted });
-    if (!answer) throw unreadable();
+    const listed = await remotePlan.call(hub, thread, 'list', { slug: thread.slug, revision: true }).catch(() => null);
+    if (!listed) throw unreadable();
+    const answer = pinned({ plan_head: listed.plan_head, status: listed.status, revision: listed.plan_revision });
+    if (!answer) throw outdated();
     return answer;
   }
   if (remote) {
     const snapshot = await hub.client.handoff(thread.machine, {
       action: 'status', thread_id: thread.id, project: primaryRepo(thread).path,
       worktree: primaryRepo(thread).worktree, slug: thread.slug, plan_revision: true,
-      ...(since ? { plan_since: since } : {}), ...(card ? { plan_card: card } : {}),
     }).catch(() => null);
-    const answer = snapshot && pinned({ plan_head: snapshot.plan_head, status: snapshot.plan_status, revision: snapshot.plan_revision, accepted: snapshot.plan_accepted });
-    if (!answer) throw unreadable();
+    if (!snapshot || snapshot.result === 'failed') throw unreadable();
+    const answer = pinned({ plan_head: snapshot.plan_head, status: snapshot.plan_status, revision: snapshot.plan_revision });
+    if (!answer) throw outdated();
     return answer;
   }
   const worktree = primaryRepo(thread).worktree;
   if (!worktree) return { status: null, revision: null };
   const git = async (...args) => (await execFileAsync('git', ['-C', worktree, ...args], { maxBuffer: 4 * 1024 * 1024 })).stdout;
-  const state = await planState(git, 'HEAD', thread.slug, { since, card }).catch(() => null);
-  return state ? { status: state.status, revision: state.revision, accepted: state.accepted === true } : { status: null, revision: null };
+  const state = await planState(git, 'HEAD', thread.slug).catch(() => null);
+  return state ? { status: state.status, revision: state.revision } : { status: null, revision: null };
 }
 
 const planStatus = async (hub, thread) => (await readPlan(hub, thread)).status;
@@ -170,17 +172,21 @@ const delegated = (thread) => list(thread).length > 0;
 // Called under the thread lock as the card is posted.
 async function captureRevision(hub, thread) {
   if (!delegated(thread)) return null;
-  const { revision } = await readPlan(hub, thread);
+  const { revision, status } = await readPlan(hub, thread);
   if (!revision) throw appError(409, 'the plan has no committed revision to approve; commit PLAN.md before asking for approval');
+  if (status !== 'approved') throw appError(409, `the committed plan reads ${status}, not approved; commit it as approved before asking for approval`);
   return revision;
 }
 
 // A press on a delegated thread's approval is accepted only for the revision the card was posted on.
 async function bindPress(hub, thread, card) {
   if (!delegated(thread)) return null;
+  const latest = (thread.cards || []).findLast((item) => item.kind === 'approval' && !item.replaced && !item.retracted_at);
+  if (latest?.id !== card.id || card.answered) throw appError(409, 'this is not the current approval card; press Start building on the newest one');
   if (!card._plan_revision) throw appError(409, 'this approval card was not bound to a plan revision; ask the lead for a new approval card');
-  const { revision } = await readPlan(hub, thread);
-  if (revision !== card._plan_revision) throw appError(409, 'the plan changed after this approval card was posted, so this press does not accept it; wait for the lead to post a new approval');
+  // Status and revision come from one read of one commit: the plan the user was shown must still read approved.
+  const { revision, status } = await readPlan(hub, thread);
+  if (revision !== card._plan_revision || status !== 'approved') throw appError(409, 'the plan changed after this approval card was posted, so this press does not accept it; wait for the lead to post a new approval');
   return revision;
 }
 
@@ -205,10 +211,10 @@ async function assertBuild(hub, thread, { waiting } = {}) {
   }
   const bound = approval._plan_revision_pressed;
   if (!bound) throw appError(409, 'this approval was not bound to a plan revision, so the earlier Start building press does not start a build; ask for a new approval card');
-  const { status, accepted } = await readPlan(hub, thread, { since: bound, card: approval.id });
+  const { status, revision } = await readPlan(hub, thread);
   // A stopped reservation never acquired a checkout, so it is no evidence that a build was under way.
   if (['implementing', 'verifying'].includes(status) && began(thread, pressed)) return press;
-  if (status === 'approved' && accepted) return press;
+  if (status === 'approved' && revision === bound) return press;
   if (status === 'approved') throw appError(409, 'the plan changed after the approval the user pressed Start building on, so the earlier press does not start a build');
   throw appError(409, `the plan is no longer approved (${status || 'its status could not be read'}), so the earlier Start building press does not start a build`);
 }

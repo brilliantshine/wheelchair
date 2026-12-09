@@ -5092,9 +5092,23 @@ test('a press that follows an unhandled correction starts no build once the plan
     await f.status('approved');
     const fresh = await f.post(f.lead, APPROVAL);
     await f.press(fresh.body.id);
-    await f.edit(`\n## Log\n\n- Build accepted: approval ${fresh.body.id}\n`);
+    // The lead's cap receipt and acceptance audit live in IDEA.md, so the approved PLAN revision is unchanged.
+    await fs.writeFile(path.join(path.dirname(f.plan), 'IDEA.md'), `- Build accepted: approval ${fresh.body.id}\n`);
+    await f.commit('record the acceptance');
     const build = await buildStart(f, 'build-1');
     assert.equal(build.status, 200, JSON.stringify(build.body));
+  });
+});
+
+test('any PLAN change after the press, even an audit line or a restore after a correction, invalidates it', async () => {
+  await withPlanning(async (f) => {
+    await f.press(await approvable(f));
+    const original = await fs.readFile(f.plan, 'utf8');
+    await f.edit('\n## Log\n\n- Build accepted: approval anything\n');
+    await refused(f, 'build-1', /changed after the approval/);
+    await fs.writeFile(f.plan, original);
+    await f.commit('restore the approved text');
+    await refused(f, 'build-1', /changed after the approval/);
   });
 });
 
@@ -5424,6 +5438,52 @@ test('a start already sent to the machine is replayed after the plan changed, an
     await f.status('implementing');
     const replacement = await buildStart(f, 'build-replacement');
     assert.equal(replacement.status, 200, JSON.stringify(replacement.body));
+  });
+});
+
+test('an older answered approval cannot be pressed again, and an approval needs a committed approved plan', async () => {
+  await withPlanning(async (f) => {
+    const old = await approvable(f);
+    await f.press(old);
+    await f.status('ready-for-review');
+    await f.status('approved');
+    const fresh = await f.post(f.lead, APPROVAL);
+    const again = await api(f.context, `/threads/${f.id}/cards/${old}/press`, { method: 'POST', body: { action: 'start-building' } });
+    assert.equal(again.status, 409, JSON.stringify(again.body));
+    assert.match(again.body.detail, /not the current approval/);
+    await f.status('ready-for-review');
+    const early = await f.post(f.lead, APPROVAL);
+    assert.equal(early.status, 409, JSON.stringify(early.body));
+    assert.match(early.body.detail, /not approved/);
+    assert.ok(fresh.body.id);
+  });
+});
+
+test('a remote machine that reports no plan revision fails closed, keeping a waiting build retryable', async () => {
+  await withPlanning(async (f) => {
+    const room = capacity(f);
+    await f.press(await approvable(f));
+    f.context.machine.planReplies.discover = { slug: 'draft' };
+    await f.remote();
+    const remote = f.remoteReads();
+    const real = f.context.machine.handoffReplies.status;
+    f.context.machine.handoffReplies.status = { plan_status: 'approved' };
+    const direct = await buildStart(f, 'build-direct');
+    assert.equal(direct.status, 503, JSON.stringify(direct.body));
+    assert.match(direct.body.detail, /update the machine service/);
+    f.context.machine.handoffReplies.status = real;
+    await room.out();
+    const name = (await buildStart(f, 'build-wait')).body.session.name;
+    await f.until(async () => (await f.record(name)).status === 'waiting', 'waiting');
+        f.context.machine.handoffReplies.status = { plan_status: 'approved' };
+    await room.back();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal((await f.record(name)).status, 'waiting');
+    assert.equal(f.context.machine.sessions.has(name), false);
+    f.context.machine.handoffReplies.status = real;
+    await room.back(3000);
+    await f.until(() => f.context.machine.sessions.has(name), 'the wait launches once reporting works');
+    assert.ok(remote);
   });
 });
 

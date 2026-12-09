@@ -1924,8 +1924,8 @@ test('handoff status, exact push, and inspect read committed state and ancestry'
     body = await call('status', { worktree }); assert.equal(body.idea_status, null); assert.equal(body.plan_status, null); assert.equal(body.map_committed, false);
     // Additive: with plan_revision the committed revision comes from the same head as plan_status.
     assert.equal(body.plan_revision, undefined);
-    body = await call('status', { worktree, slug: 'sample', plan_revision: true, plan_since: old });
-    assert.deepEqual([body.plan_status, body.plan_head, body.plan_revision, body.plan_accepted], ['approved', old, old, true], JSON.stringify(body));
+    body = await call('status', { worktree, slug: 'sample', plan_revision: true });
+    assert.deepEqual([body.plan_status, body.plan_head, body.plan_revision], ['approved', old, old], JSON.stringify(body));
     git(['-C', worktree, 'checkout', '--', 'docs/plans/sample/IDEA.md']);
     body = await call('push', { worktree, branch, sha: old }); assert.equal(body.head, old, JSON.stringify(body));
     await write(path.join(env.fake.bin, 'gh'), '#!/bin/sh\necho unavailable >&2\nexit 1\n', 0o755);
