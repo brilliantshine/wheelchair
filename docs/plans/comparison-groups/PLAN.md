@@ -40,6 +40,7 @@ None pending.
 | 18 | Keep attempts already launched without the comparison binding on the existing screenshot path | Existing builds can finish sharing screenshots without registering with the hub mid-build. | review-round-6 |
 | 19 | Keep private comparison files outside the ordinary image and file copy path | The stored screenshot can be published only through its own report's comparison receipt. | review-round-6 |
 | 20 | Discuss the review check-in for Round 6 (card `1b297eb2-f042-4790-876c-8bd6b041ccd7`) | Pending follow-up choice for Round 6: review the revised chat plan as written or leave it paused. | user |
+| 21 | Review the revised chat plan after Round 6 (card `928e1a47-c8a7-4aff-bb69-f3391b698254`) | Continue review of the screenshot privacy changes and the existing sharing path for builds already running during an upgrade. | user |
 
 ## Spec
 
