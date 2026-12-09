@@ -470,3 +470,14 @@ then commits the revised plan as approved before its next card. Restoring
 capacity stops the old reservation before a start request reaches the
 machine. A new card and press reaches a fresh builder pane. The same
 fixture reproduced a stale first launch on the prior code.
+
+| Integrated check | Result |
+|---|---|
+| Hub, restart-routing, R18, protocol rules, real-machine approval, remote multi-repo, S4, chat and lead succession | 451 of 453 passed. Two unrelated fixtures failed on thread setup or delivery timeout in this combined run |
+| Focused isolated retry of both failures | Exit 0, 2 passed |
+| Machine name guard, planning sub-lead and plan-files | Exit 0, 12 passed |
+| Machine handoff status revision fixture | Exit 0, 1 passed |
+
+The temporary combined-run failures were “multi-repo build handoff
+transfers exactly changed members” and “refuses a card a role may not emit.”
+Neither fixture delegates planning.
