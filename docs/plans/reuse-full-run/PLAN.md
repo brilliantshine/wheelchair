@@ -124,7 +124,7 @@ Update the shared role guidance and the root test instructions where they descri
 
 ### Round 4 — 2026-12-08
 
-**Lanes:** Intent and mechanics.
+**Lanes:** Claude Opus 5.5 (intent), GPT-6.2 Sol (mechanics). Cross-family: yes.
 **Input:** `7ce68acb0080363d8a94792e4f3c5b1d77c82a89`. **State:** reserved.
 
 **Changed since Round 3:** Clarify per-repository publication recovery and verification when only part of the PR set exists.
