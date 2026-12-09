@@ -91,6 +91,17 @@ created: 2026-12-08
 | Mechanics | minor | A hub restart during provisional launch can make a live attempt look dead. | Check once built. | C2; preserve the original attempt through reconciliation. |
 | Mechanics | minor | A hidden result can still expose text through a browser projection. | Check once built. | C3; filter the planning result at the public API boundary. |
 
+### Round 2 — 2026-12-08
+
+**Lanes:** intent and mechanics requested. Actual providers recorded after dispatch.
+
+**Input:** `9251b7932d8fa551b94293ae3bcf833f2a03fffc`. **State:** reserved.
+
+**Changed since Round 1:** S1 separates launch reservation from provisioning and confirms slot release before approval. S2 preserves normal queue order and explicitly keeps drafts private. S3 waits for inherited user input before applying a draft. S4 adds targeted tests, shared card documentation, and an observation of the draft adoption turn.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
