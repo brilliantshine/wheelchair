@@ -411,4 +411,10 @@ test('planning result contract is private and bounded', () => {
   for (const phrase of ['`task: planning`', '24 KiB as UTF-8', '`commit` and `commits` are not allowed', 'wc.js session planning-result <id>', 'never appear in the thread']) {
     assert.ok(text.includes(phrase), phrase);
   }
+  const role = read('planning-sub-lead');
+  const finishing = role.slice(role.indexOf('\n## Finishing\n'));
+  assert.match(finishing, /exactly\s+one\s+`result`\s+card[\s\S]*?`task: planning`\s+variant[\s\S]*?`cards\.md`/);
+  assert.match(finishing, /design\s+evidence/);
+  assert.match(finishing, /what\s+stopped\s+you/);
+  assert.doesNotMatch(role, /```json|KiB|`summary`|`report`|`commits?`|`outcome`/);
 });
