@@ -14,7 +14,7 @@ verified-by: []
 | 1. Determine which edits can carry forward a passing run | this run, extending existing picker path and command selection | `test-support/pick-tests.js:33-47`, `:71-113`, `:177-181`, `AGENTS.md:85-93` | Real-tree picker cases and combined test command |
 | 2. Recheck the changed content | this run | `test-support/test-map.json:187-290`, `protocol/app/repo-law.md:152-168`, `protocol/app/verifier.md:50-69` | Reader selection, actual focused comparison in a scratch tree, and protocol tests |
 | 3. Apply coverage to the commit being pushed | this run, extending existing verification and readiness rules | `protocol/app/repo-law.md:110-180`, `protocol/app/lead.md:809-844`, `:1090-1092`, `protocol/app/sub-lead.md:355-371`, `protocol/templates/COMPLETION.md:51-65`, `docs/guide/review-and-verification.md:21-29`, `docs/guide/README.md:37` | Git publication state rehearsal, protocol tests, and source reference audit |
-| 4. Validate the change | this run | `test-support/test/pick-tests.test.js:157-274`, `viewer/test/protocol-rules.test.js:366-429` | Combined command and scenario evidence below |
+| 4. Validate the change | this run | `test-support/test/pick-tests.test.js:157-274`, `viewer/test/protocol-rules.test.js:366-428` | Combined command and scenario evidence below |
 
 ## Deviations from plan
 
@@ -86,3 +86,9 @@ The protocol command exited 0 with 71 passes on the integration tree. The new te
 ### Remediation 2
 
 The second independent verifier ran the combined command on `ac825f61bcc730a2c37f9dfacbbd02261877cb00` with 108 passes. All three Check Once Built traces passed with the saved build result present. It found that a Full pre-Done multi-repo restart without a saved result could still enter first publication from the readiness section. T5 added the same entry conditions to that section and extended the regression test to check both dispatch points. The protocol command exited 0 with 71 passes.
+
+### Remediation 3
+
+The third independent verifier ran the combined command on `1a91a410232b5f2b2b389cebfe49474290340d34` with 108 passes and reproduced a restart with working-copy-only `status: done`. T6 makes the top-level dispatcher read PLAN.md from the committed tree, matching the first-publication and readiness rules. The protocol command exited 0 with 71 passes.
+
+Merged upstream `0c03a01cf88596244b5136946fba1cd716152b69` before the final check. A three-way guide merge remapped role citations against the integrated role files and kept the incoming desktop header content and page citations. The Start building and build sub-lead selection passages still match the comparison tree.

@@ -181,7 +181,7 @@ Update the shared role guidance and the root test instructions where they descri
 | T3 | Update verification guide, index, and affected Source references (tricky) | docs/guide/ | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker-4 | Remap against the comparison commit and confirm citations | done |
 | T4 | Preserve Quick and Skip readiness dispatch on restart (tricky) | Restart dispatcher, protocol test | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker-5 | Protocol rules test and guide citation alignment | done |
 | T5 | Align the multi-repo readiness entry with the saved build result guard (tricky) | Readiness entry guard and protocol test | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker-6 | Protocol rules test and guide citation alignment | done |
-| T6 | Require committed done status in restart dispatcher (tricky) | Restart dispatcher and protocol test | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker-7 | Protocol rules test and guide citation alignment | in_progress |
+| T6 | Require committed done status in restart dispatcher (tricky) | Restart dispatcher and protocol test | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker-7 | Protocol rules test and guide citation alignment | done |
 
 ## Log
 
@@ -216,3 +216,7 @@ Update the shared role guidance and the root test instructions where they descri
 - 2026-12-08 — T4 accepted (band: self): 71 protocol tests passed independently. The three-line edit preserves later guide citations and leaves the build-selection paths untouched.
 - 2026-12-08 — Choice: T5, `viewer/test/protocol-rules.test.js`: renamed the dispatcher test, since it now covers both entry points.
 - 2026-12-08 — T5 accepted (band: self): 71 protocol tests passed independently. Both restart entry points now require the saved active build result for first publication.
+- 2026-12-08 — Choice: T6, `protocol/app/lead.md`: worded the check as "committed `status: done` (read PLAN.md from `HEAD`, not the working file)", adding no separate sentence about a working-copy-only `done`.
+- 2026-12-08 — Choice: T6, `protocol/app/lead.md`: let the first of the three lines run longer rather than rewrapping the unchanged two.
+- 2026-12-08 — T6 accepted (band: self): 71 protocol tests passed on the worker branch. The dispatcher reads the committed PLAN.md status from HEAD.
+- 2026-12-08 — Merged main at 0c03a01cf. Reconciled desktop header and verification guide changes with both sets of Source references. No overlap in role handoff behavior.
