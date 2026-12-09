@@ -46,7 +46,7 @@ If sign-in is confirmed when an ordinary thread first starts waiting, the assist
 
 Notices are recorded only while the assistant is on; turning it on does not backfill earlier events. Earlier notices stay in history across restarts and archiving, and are hidden while the assistant is off. Recording does not start an agent or call a model. Each notice has a time, reason, project and link to its source thread, where you can see the latest state and, for Done, PR and verification details. The notice describes the event as it was recorded.
 
-Source: `viewer/app/assistant-notices.js:7-17`, `viewer/app/assistant-notices.js:20-58`, `viewer/app/assistant-notices.js:60-115`, `viewer/app/cards.js:679-686`, `viewer/app/threads.js:1214-1221`, `viewer/app/state.js:510`, `viewer/app/state.js:541`, `viewer/app/chat.js:411-414`, `viewer/pages/nav.js:28-34`, `connectors/kimi/machine.js:73-81`, `connectors/kimi/manifest.js:4`, `viewer/app/balancer.js:44-81`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-117`, `viewer/app/sessions.js:445-487`, `viewer/pages/settings.js:2471-2479`, `viewer/pages/thread.js:3920`
+Source: `viewer/app/assistant-notices.js:7-17`, `viewer/app/assistant-notices.js:20-58`, `viewer/app/assistant-notices.js:60-115`, `viewer/app/cards.js:683-690`, `viewer/app/threads.js:1218-1225`, `viewer/app/state.js:510`, `viewer/app/state.js:541`, `viewer/app/chat.js:411-414`, `viewer/pages/nav.js:28-34`, `connectors/kimi/machine.js:73-81`, `connectors/kimi/manifest.js:4`, `viewer/app/balancer.js:44-81`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-117`, `viewer/app/sessions.js:445-487`, `viewer/pages/settings.js:2471-2479`, `viewer/pages/thread.js:3920`
 
 ### When does the assistant consult a project lead?
 
@@ -110,7 +110,7 @@ If **Permission needed** stays open after an update and the prompt has disappear
 
 A project lead that needs sign-in shows **Waiting for sign-in** and posts its request in the project-lead thread. Use the provider, account, and machine named there in **Settings → AI providers → Accounts → Sign in**. The personal assistant records sign-in notices for ordinary threads.
 
-Source: `viewer/app/sessions.js:2765`, `viewer/app/project-lead.js:239-250`, `viewer/app/project-lead.js:253-274`, `viewer/app/threads.js:562-582`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:3920`, `viewer/pages/settings.js:2478`
+Source: `viewer/app/sessions.js:2765`, `viewer/app/project-lead.js:239-250`, `viewer/app/project-lead.js:253-274`, `viewer/app/threads.js:565-585`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:3920`, `viewer/pages/settings.js:2478`
 
 ### Where do I see a failed start, and how do I restart?
 
