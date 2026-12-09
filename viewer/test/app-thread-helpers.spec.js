@@ -213,6 +213,17 @@ test('phone with the build pin and the strip both expanded still shows conversat
   await expect(rows(page)).toHaveCount(5);
   const pins = await page.locator('#pinned').boundingBox(), comp = await page.locator('#composer').boundingBox();
   expect(comp.y - (pins.y + pins.height)).toBeGreaterThanOrEqual(60);   // open middle of the screen
+  // A short phone with the keyboard up: both panels still leave a line of chat, the helper list scrolls and the pin stays open.
+  await page.setViewportSize({ width: 390, height: 550 });
+  await expect(page.locator('#pinned .progress-toggle')).toHaveAttribute('aria-expanded', 'true');
+  await expect(rows(page)).toHaveCount(5);
+  const short = await page.locator('#pinned').boundingBox(), shortComp = await page.locator('#composer').boundingBox();
+  expect(shortComp.y - (short.y + short.height)).toBeGreaterThanOrEqual(20);
+  await expect(page.locator('#helpers-list')).toBeVisible();
+  const list = await page.locator('#helpers-list').evaluate((e) => ({ ch: e.clientHeight, sh: e.scrollHeight, oy: getComputedStyle(e).overflowY }));
+  expect(list.sh).toBeGreaterThan(list.ch); expect(list.oy).toBe('auto');
+  await page.locator('#helpers-list').evaluate((e) => { e.scrollTop = 200; });
+  await expect.poll(() => page.locator('#helpers-list').evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
 });
 
 test('a 304 chat poll with changed helpers updates the strip; a failed helpers fetch keeps it while chat still refreshes', async ({ page }) => {

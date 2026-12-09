@@ -51,6 +51,12 @@ html:has(.shell.on-thread) { scroll-padding-top: calc(var(--nav-h) + var(--head-
 .pin-bar .pin-toggle { flex: none; min-height: 28px; font-size: 12px; }
 .pin-list { display: flex; flex-direction: column; gap: 8px; max-height: calc(40vh - var(--dead-h, 0px));
   max-height: calc(40dvh - var(--dead-h, 0px)); overflow: auto; }
+/* A short phone with the keyboard up: the build pin and the helper list share the height left by the composer. */
+@media (max-width: 599px) and (max-height: 660px) {
+  html:has(#helpers:not([hidden]) #helpers-toggle[aria-expanded="true"]) #pinned:has(.progress-toggle[aria-expanded="true"]) .pin-list {
+    max-height: calc(25vh - var(--dead-h, 0px));
+    max-height: calc(25dvh - var(--dead-h, 0px)); }
+}
 .pin-list > .card { width: 100%; }
 .card-offer { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 12px; padding: 10px 14px;
   background: var(--accent-soft); border-color: var(--accent-line); }
