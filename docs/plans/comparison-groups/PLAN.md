@@ -194,6 +194,17 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | Mechanics | major | The keep list needs the sharing sub-lead and upload basename | upheld | Use those existing image card fields. Use the reporter role only for the group byline. |
 | Mechanics | minor | Old groups can appear alongside imported title history | upheld | Follow the import cutoff and image retraction while preserving title-only export. |
 
+### Round 5 — 2026-12-09
+
+**Lanes:** Intent and Mechanics, provider assignments pending.
+
+**Input:** `8b3203c284e491a513088d9a7d0ba21be3e98fa2`. **State:** reserved.
+
+**Changed since Round 4:** Spec from `20f88a96a9f3f55872ab44cc4fabfae0e1d7b385` to `8b3203c284e491a513088d9a7d0ba21be3e98fa2`. Distinguish the thread local run from a build session. Serialize group admission through commit with the existing thread lock. Use normal screenshot card ownership and file names and respect the existing import cutoff.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
