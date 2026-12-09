@@ -66,11 +66,11 @@ Source: `viewer/pages/thread.js:740-747`, `viewer/pages/thread.js:1759-1771`, `v
 
 The dot on the floating assistant button lights for new replies, context, cards, tool steps, lines about talking with another thread, or an unseen automatic notice. Your own messages do not light it. New activity in a previously seen "Talked with" line lights the dot again. The project lead has its own seen time and does not count tool steps or those lines.
 
-Source: `viewer/pages/assistant-popup.js:156-189`, `viewer/pages/assistant-popup.js:24-25`, `viewer/pages/assistant-popup.js:211-219`, `viewer/pages/assistant-popup.js:617-622`, `viewer/app/chat.js:267`, `viewer/app/chat.js:283`, `viewer/app/chat.js:285`, `viewer/pages/thread.js:4168-4176`
+Source: `viewer/pages/assistant-popup.js:156-189`, `viewer/pages/assistant-popup.js:24-25`, `viewer/pages/assistant-popup.js:211-219`, `viewer/pages/assistant-popup.js:617-622`, `viewer/app/chat.js:267`, `viewer/app/chat.js:283`, `viewer/app/chat.js:285`, `viewer/pages/thread.js:4169-4177`
 
 The popup and full assistant thread share a browser-local set of seen notice IDs. A notice becomes seen only when its row is visible in the active conversation's scroll viewport; a rendered row outside it stays unread, even if its timestamp precedes already-seen chat. Opening the conversation brings the first unseen notice into view if it would otherwise be above the initial position. New notices follow normal scrolling and stay unread until visible. Other chat activity uses the existing seen-time marker.
 
-Source: `viewer/pages/assistant-popup.js:161-188`, `viewer/pages/assistant-popup.js:234-236`, `viewer/pages/assistant-popup.js:482-487`, `viewer/pages/assistant-popup.js:592-606`, `viewer/pages/nav.js:16-27`, `viewer/pages/thread.js:3979-4059`, `viewer/pages/thread.js:4151-4156`, `viewer/pages/thread.js:4168-4176`
+Source: `viewer/pages/assistant-popup.js:161-188`, `viewer/pages/assistant-popup.js:234-236`, `viewer/pages/assistant-popup.js:482-487`, `viewer/pages/assistant-popup.js:592-606`, `viewer/pages/nav.js:16-27`, `viewer/pages/thread.js:3979-4059`, `viewer/pages/thread.js:4152-4157`, `viewer/pages/thread.js:4169-4177`
 
 ### What can a project lead do?
 

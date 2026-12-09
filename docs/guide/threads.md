@@ -13,7 +13,17 @@ Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.j
 
 A long thread opens with its recent messages. Press **Load older messages** to bring earlier messages into view, and repeat to read further back. Browser Find searches the messages currently loaded on the page. Use **Jump to the latest message** to return to recent activity.
 
-Source: `viewer/pages/thread.html:59`, `viewer/pages/thread.js:168`, `viewer/app/compact.js:123`, `viewer/pages/thread.html:69`
+Source: `viewer/pages/thread.html:59`, `viewer/pages/thread.js:168`, `viewer/app/compact.js:123`, `viewer/pages/thread.html:73`
+
+### How can I see what the thread’s helpers are doing?
+
+The strip above the message box shows how many helpers are working, whether any are waiting for an account, and the latest step from a working helper when available. Press the strip to see each helper’s title and current step. Press a helper’s row to open it in **Agents**.
+
+An amber **may be stuck** count means the app has flagged a helper. Open the strip to see the reason, such as a permission prompt, a startup problem, or a helper that ended its turn without sending the expected report and has stayed quiet after a reminder.
+
+Each helper disappears when its session finishes or stops. The strip goes away when there are no helpers left to show.
+
+Source: `viewer/pages/thread.html:67`, `viewer/pages/thread.js:4623`, `viewer/pages/thread.js:4634`, `viewer/pages/thread.js:4636`, `viewer/pages/thread.js:4688`, `viewer/app/agents.js:255`, `viewer/app/agents.js:259`, `viewer/app/agents.js:262`
 
 ## How do I try a thread in my own copy?
 
@@ -51,7 +61,7 @@ If the message was already delivered, the app tells you. If delivery already sta
 
 While a live lead restart is in progress (including when no live lead is running yet), you can still write messages and upload attachments into the held queue. Card actions that require a live lead stay unavailable until one is running. If sending a message fails after attachments have uploaded, your thread draft keeps both the text and the uploaded attachment chips across a reload or retry.
 
-Source: `viewer/pages/thread.js:2113`, `viewer/app/sessions.js:1740`, `viewer/app/sessions.js:1745`, `viewer/pages/thread.js:2278`, `viewer/pages/thread.js:2281-2283`, `viewer/pages/thread.js:2288`, `viewer/pages/thread.js:2290`, `viewer/pages/thread.js:4348-4360`, `viewer/pages/thread.js:4435-4449`, `viewer/pages/assistant-popup.js:514`, `viewer/pages/assistant-popup.js:516`, `viewer/pages/thread.js:2313`, `viewer/pages/assistant-popup.js:551`, `viewer/pages/thread.js:2115`, `viewer/pages/assistant-popup.js:293`
+Source: `viewer/pages/thread.js:2113`, `viewer/app/sessions.js:1740`, `viewer/app/sessions.js:1745`, `viewer/pages/thread.js:2278`, `viewer/pages/thread.js:2281-2283`, `viewer/pages/thread.js:2288`, `viewer/pages/thread.js:2290`, `viewer/pages/thread.js:4349-4361`, `viewer/pages/thread.js:4436-4450`, `viewer/pages/assistant-popup.js:514`, `viewer/pages/assistant-popup.js:516`, `viewer/pages/thread.js:2313`, `viewer/pages/assistant-popup.js:551`, `viewer/pages/thread.js:2115`, `viewer/pages/assistant-popup.js:293`
 
 ### How do I copy a code block from chat?
 
@@ -91,7 +101,7 @@ The Thread page has a **Group** picker for open, non-special threads when the pr
 
 A project's **Work** tab lists features by stage; **Settings** holds its verification default and Tools, and the project page lists machines. **Agents** lists sessions and opens their browser terminals. See [projects and tools](projects-and-tools.md) and [agents](agents-and-models.md).
 
-Source: `viewer/pages/thread.js:967`, `viewer/pages/thread.js:972`, `viewer/pages/thread.js:974`, `viewer/pages/thread.js:978`, `viewer/pages/thread.js:824`, `viewer/app/boards.js:124`, `viewer/pages/thread.html:25`, `viewer/pages/thread.html:88`, `viewer/pages/thread.css:585`, `viewer/pages/thread.css:592`, `viewer/pages/app.css:152`, `viewer/pages/thread.css:593`, `viewer/pages/thread.css:594`, `viewer/pages/app.css:164`, `viewer/pages/thread.js:453`, `viewer/pages/thread.js:462`, `viewer/pages/thread.js:470`, `viewer/pages/thread.js:471`, `viewer/pages/nav.js:164`, `viewer/pages/projects.js:19`, `viewer/app/status.js:11`, `viewer/app/status.js:12`, `viewer/app/status.js:13`, `viewer/pages/thread.js:889-906`, `viewer/pages/thread.js:982`, `viewer/pages/thread.js:986`, `viewer/pages/thread.js:989-991`, `viewer/pages/thread.js:996-1000`, `viewer/pages/thread.js:1002-1005`, `viewer/pages/thread.js:1007-1015`, `viewer/pages/thread.js:1030`, `viewer/pages/thread.js:1035`, `viewer/pages/thread.js:1048`, `viewer/pages/thread.js:1166`, `viewer/pages/thread.html:97`, `viewer/pages/thread.css:260`, `viewer/pages/thread.css:264-265`, `viewer/pages/thread.css:301`, `viewer/pages/thread.css:349`, `viewer/pages/thread.css:352`, `viewer/pages/thread.css:374`, `viewer/pages/thread.css:382`, `viewer/pages/aside.js:70`, `viewer/pages/aside.js:75`, `viewer/pages/aside.js:91`, `viewer/pages/aside.js:103`, `viewer/pages/thread.js:1380`, `viewer/pages/projects.html:54`, `viewer/pages/projects.html:46`, `viewer/pages/agents.js:294`, `viewer/pages/agents.js:313`, `viewer/pages/agents.js:478`, `viewer/pages/agents.js:90`, `viewer/pages/projects.html:110`, `viewer/pages/projects.js:293`
+Source: `viewer/pages/thread.js:967`, `viewer/pages/thread.js:972`, `viewer/pages/thread.js:974`, `viewer/pages/thread.js:978`, `viewer/pages/thread.js:824`, `viewer/app/boards.js:124`, `viewer/pages/thread.html:25`, `viewer/pages/thread.html:92`, `viewer/pages/thread.css:585`, `viewer/pages/thread.css:592`, `viewer/pages/app.css:152`, `viewer/pages/thread.css:593`, `viewer/pages/thread.css:594`, `viewer/pages/app.css:164`, `viewer/pages/thread.js:453`, `viewer/pages/thread.js:462`, `viewer/pages/thread.js:470`, `viewer/pages/thread.js:471`, `viewer/pages/nav.js:164`, `viewer/pages/projects.js:19`, `viewer/app/status.js:11`, `viewer/app/status.js:12`, `viewer/app/status.js:13`, `viewer/pages/thread.js:889-906`, `viewer/pages/thread.js:982`, `viewer/pages/thread.js:986`, `viewer/pages/thread.js:989-991`, `viewer/pages/thread.js:996-1000`, `viewer/pages/thread.js:1002-1005`, `viewer/pages/thread.js:1007-1015`, `viewer/pages/thread.js:1030`, `viewer/pages/thread.js:1035`, `viewer/pages/thread.js:1048`, `viewer/pages/thread.js:1166`, `viewer/pages/thread.html:101`, `viewer/pages/thread.css:260`, `viewer/pages/thread.css:264-265`, `viewer/pages/thread.css:301`, `viewer/pages/thread.css:349`, `viewer/pages/thread.css:352`, `viewer/pages/thread.css:374`, `viewer/pages/thread.css:382`, `viewer/pages/aside.js:70`, `viewer/pages/aside.js:75`, `viewer/pages/aside.js:91`, `viewer/pages/aside.js:103`, `viewer/pages/thread.js:1380`, `viewer/pages/projects.html:54`, `viewer/pages/projects.html:46`, `viewer/pages/agents.js:294`, `viewer/pages/agents.js:313`, `viewer/pages/agents.js:478`, `viewer/pages/agents.js:90`, `viewer/pages/projects.html:110`, `viewer/pages/projects.js:293`
 
 ### How do I collapse projects, search, or sort the thread list?
 
@@ -115,7 +125,7 @@ Source: `viewer/pages/threads.js:54`, `viewer/pages/threads.js:170`
 
 Yes. On screens 900px and wider, drag the inner edge of the thread list or the right-hand Files sidebar with the mouse to resize it, or focus the divider and use Left/Right arrows. Double-click the divider (or press Home) to reset it to its default width. Each browser remembers your chosen widths.
 
-Source: `viewer/pages/threads.js:484`, `viewer/pages/thread.js:4499`, `viewer/pages/app.css:123`
+Source: `viewer/pages/threads.js:484`, `viewer/pages/thread.js:4500`, `viewer/pages/app.css:123`
 
 ### What files does a planned feature leave behind?
 
