@@ -1,0 +1,148 @@
+{
+  "schema": 1,
+  "title": "When a passing full run can carry forward",
+  "source": "plan-proposal",
+  "source_detail": "docs/plans/reuse-full-run/PLAN.md",
+  "explanation": "Follow the reuse branch to see when focused checks on the later edits can stand alongside a passing full run. The picture covers the usual push and leaves out restart and ship-as-is handling.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "focused",
+      "label": "Check the later edits",
+      "kind": "step",
+      "exclusive": false,
+      "ref": "docs/plans/reuse-full-run/PLAN.md",
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "full",
+      "label": "Verify and run the full suite",
+      "kind": "step",
+      "exclusive": false,
+      "ref": "docs/plans/reuse-full-run/PLAN.md",
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 280
+    },
+    {
+      "id": "hold",
+      "label": "Hold the push for a fix",
+      "kind": "step",
+      "exclusive": false,
+      "ref": "docs/plans/reuse-full-run/PLAN.md",
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 420
+    },
+    {
+      "id": "push",
+      "label": "Push the checked commit",
+      "kind": "step",
+      "exclusive": false,
+      "ref": "docs/plans/reuse-full-run/PLAN.md",
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 420
+    },
+    {
+      "id": "reuse",
+      "label": "Passing full run still applies?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": "docs/plans/reuse-full-run/PLAN.md",
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 140
+    },
+    {
+      "id": "tip",
+      "label": "Check the final commit",
+      "kind": "step",
+      "exclusive": false,
+      "ref": "docs/plans/reuse-full-run/PLAN.md",
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 0
+    }
+  ],
+  "edges": [
+    {
+      "id": "focused->hold",
+      "from": "focused",
+      "to": "hold",
+      "label": "branch failure",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "focused->push",
+      "from": "focused",
+      "to": "push",
+      "label": "checks pass",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "full->hold",
+      "from": "full",
+      "to": "hold",
+      "label": "branch failure",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "full->push",
+      "from": "full",
+      "to": "push",
+      "label": "checks pass",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "reuse->focused",
+      "from": "reuse",
+      "to": "focused",
+      "label": "yes",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "reuse->full",
+      "from": "reuse",
+      "to": "full",
+      "label": "no",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "tip->reuse",
+      "from": "tip",
+      "to": "reuse",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

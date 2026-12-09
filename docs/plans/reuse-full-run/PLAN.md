@@ -1,6 +1,6 @@
 ---
 slug: reuse-full-run
-status: ready-for-review
+status: approved
 created: 2026-12-08
 ---
 
@@ -26,6 +26,17 @@ created: 2026-12-08
 | 4 | Use existing full-run evidence | The running thread already has its summary, and planned work records it in COMPLETION.md. | review-round-1 |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  tip[Check the final commit] --> reuse{Passing full run still applies?}
+  reuse -- Yes --> focused[Check the later edits]
+  reuse -- No --> full[Verify and run the full suite]
+  focused -- Checks pass --> push[Push the checked commit]
+  full -- Checks pass --> push
+  focused -- Branch failure --> hold[Hold the push for a fix]
+  full -- Branch failure --> hold
+```
 
 ### 1. Determine which edits can carry forward a passing run
 
@@ -141,7 +152,7 @@ Update the shared role guidance and the root test instructions where they descri
 ### Round 5 — 2026-12-08
 
 **Lanes:** Claude Opus 5.5 (intent), GPT-6.2 Sol (mechanics). Cross-family: yes.
-**Input:** `87cfa6208697a7f9ac68ee0f7cc6fb32d71792d7`. **State:** reserved.
+**Input:** `87cfa6208697a7f9ac68ee0f7cc6fb32d71792d7`. **Outcome:** clean.
 
 **Changed since Round 4:** Finish all planned-build gates before the first push. Keep existing recovery for partial multi-repo publication. Bind the new restart path to the active pre-Done build.
 
@@ -149,6 +160,8 @@ Update the shared role guidance and the root test instructions where they descri
 |------|----------|---------|--------------|------------|
 | Intent | minor | A changed tip during multi-repo publication can bypass the partial-set recovery boundary. | Upheld as a clarification. The all-members gate needs the same boundary in both paragraphs. | Use existing partial-set recovery after the first push. |
 | Intent | minor | Publication could be read as starting only once a PR exists. | Upheld. A push can complete before PR creation. | Define the boundary using the remote branch or associated PR. |
+
+| Mechanics | minor | A push can succeed before the first PR exists. | Duplicate of the intent finding about the start of publication. | The remote branch already triggers existing partial-set recovery. |
 
 ## Prior Work
 
