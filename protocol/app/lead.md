@@ -1678,7 +1678,7 @@ completion evidence (a bare started marker never implies completion):
       meets the criteria, route through the normal split-first (**Offer a split**) and soft
       check-in (**Budget**) logic before starting another numbered round.
 
-A `full` planned build with `status: done`, its saved active build result and no accepted `done` takes
+A `full` planned build with committed `status: done` (read PLAN.md from `HEAD`, not the working file), its saved active build result and no accepted `done` takes
 **Restart before the build's `done`** (step 8). With `quick`, `skip` or no saved `full` result, use ordinary
 readiness (**Making the pull request mergeable**). After an accepted `done`, an approved fix resumes there.
 
