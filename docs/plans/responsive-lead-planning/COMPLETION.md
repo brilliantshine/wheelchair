@@ -352,3 +352,24 @@ the stale draft becomes usable, a current adoption before the next queued
 question, and repeat adoption after restart. A live provider's response time,
 draft interpretation, and ability to explain or redirect the design still
 need live confirmation.
+
+The remote multi-repo admission fixture runs a real isolated hub and machine
+with Git repositories and stand-in tmux and model CLI. Slug discovery and status
+run through the machine's plan-files route for the primary repository. Committed
+planning status admits the assignment even when the working copy says approved.
+Committed approved status refuses it even when the working copy says planning.
+The hub reserves both revisions. The fixture submits those revisions to the
+real machine start route and checks that both detached HEADs match and that the
+primary checkout contains the committed plan. Provider placement in this
+remote multi-repo fixture is bypassed by starting from the reserved snapshot.
+The separate S4 fixture exercises automatic provider placement using its
+scripted provider.
+
+| Validation | Result |
+|---|---|
+| Remote-multi fixture and hub suite on T10 | Exit 0, 195 passed |
+| Remote-multi fixture after integration | Exit 0, 2 passed |
+| Machine name guard and planning sub-lead suite | Exit 0, 8 passed |
+
+C2 remains covered by the hub restart fixture with a machine double and the
+separate real-machine retirement and cleanup tests.
