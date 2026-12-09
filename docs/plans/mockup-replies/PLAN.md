@@ -1,6 +1,6 @@
 ---
 slug: mockup-replies
-status: ready-for-review
+status: approved
 created: 2026-12-09
 ---
 
@@ -45,6 +45,20 @@ None.
 ## Spec
 
 Implement the eight approved parent mockups listed below from gallery version `gv-bbfe8ee5-871e-4fb0-a2f8-f7721d9f979f`. Use the screen-name list from Decision 5 wherever a group has multiple screens. The two 12-screen mockups define list behavior for large sets. The other approved views define the reply, current-design overlay and selected set. Keep the existing planning agreement, review, Start building, build acceptance and verification decisions.
+
+```mermaid
+flowchart TD
+  Feedback[You ask for a phone-only change] --> Revise[The designer revises the phone mockup]
+  Revise --> Publish[The lead publishes the update]
+  Publish --> Reply[Chat shows the phone mockup in one reply group]
+  Publish --> Current[Mockups opens the full current set over the thread]
+  Current --> Return[Close the overlay to return to the same place in chat]
+  Reply --> Propose[The lead presents the selected screens for approval]
+  Propose --> Choose{Approve these screens?}
+  Choose -- Swap a screen --> Swap[Ask to swap a screen]
+  Swap --> Propose
+  Choose -- Approve --> Approved[The agreed screens become the current set]
+```
 
 ### Design replies and current mockups
 
