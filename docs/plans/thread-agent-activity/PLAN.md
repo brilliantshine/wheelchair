@@ -35,6 +35,9 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 10 | Supersedes part of 2: a session that died or was stopped leaves the strip like any finished one; the existing "session ended" needs card and the lead's restart cover it. Stuck = quiet detection has reminded it, it is waiting for an account, or an open system needs card names it. | Decision 8: nothing lingers after a session ends. | defaulted |
 | 11 | The strip gets its own small read-only endpoint, polled by the thread page alongside the chat poll, instead of adding fields to the compact chat body. | Keeps the chat cache and its ETag rules out of it (MAP.md: chat cache invalidation not traced); same 2-second cadence. | defaulted |
 | 12 | Idle live helpers (turn ended, not waiting on children, not stuck), e.g. a designer awaiting feedback, are not shown. | They are not working; showing them would make a quiet thread look busy. Quiet detection turns a helper that owes a report into "stuck". | defaulted |
+| 13 | A helper waiting on its starter's answer is not shown. | Round 1 (both lenses): it is not working; Collin's rule (decision 8) is that the lead's spinner covers the gap. | review-round-1 |
+| 14 | Quiet counts as stuck only while the helper's turn is still ended; a start held for an account is a normal row, not stuck. | Round 1: the reminder starts a new turn without resetting `quiet_stage`; account queuing is normal. Supersedes the account part of 10. | review-round-1 |
+| 15 | The strip lives inside the sticky composer, with the expanded list capped at min(40vh, 6 rows). | Round 1 mechanics: a sibling above the form would scroll away. | review-round-1 |
 
 ## Spec
 
@@ -46,19 +49,19 @@ A session of this thread appears on the strip when all of these hold:
 
 - It is not a lead (current or superseded) and it is a managed session. Internal in-process subagents (`viewer/app/internal-agents.js`) are never shown.
 - It is live and not finished, using the Agents projection's own `finished` rule (`viewer/app/agents.js:166`: `!live || finished === true`).
-- Its Agents state (`viewer/app/agents.js:166`) is `working`, `waiting` (waiting on its children), or `not-started`; **or** it is stuck (below).
+- Its Agents state (`viewer/app/agents.js:166`) is `working` or `not-started`, or `waiting` **because it waits on its own children** (`waiting_on` names a child, as for a sub-lead with workers running); **or** it is stuck (below).
+- A helper whose `waiting_on` is its starter (it asked a question and ended its turn, `viewer/app/agents.js:155-158`) is **not** shown: it is not working, and the lead (spinner) or a question card covers it.
 
-Everything else (idle, finished, stopped, died) is absent. Rows for the sub-lead and each of its workers appear as separate rows. Order: by start time (`turn_started_at`, else `created_at`), oldest first.
+Everything else (idle, waiting on its starter, finished, stopped, died) is absent. Rows for the sub-lead and each of its workers appear as separate rows. Order: by start time (`turn_started_at`, else `created_at`), oldest first.
 
 ### Stuck
 
-A shown session is stuck when any of these hold, first match giving the reason text:
+A shown session is stuck when either holds, first match giving the reason:
 
 1. An open app-posted `needs` card in the thread names that session (permission needed, stuck at startup, quiet agent). Reason: that card's title.
-2. `quiet_stage >= 1` (`viewer/app/quiet.js`: the app has reminded it after its turn ended without a report). Reason: `Quiet <N>m`, N = whole minutes since its turn ended.
-3. Its `status` is `waiting` (the start is held for an account). Reason: `Waiting for an account`.
+2. `quiet_stage >= 1` **and** `turn_ended === true` (`viewer/app/quiet.js`: the app has reminded it after its turn ended without a report, and it has not started a new turn since). Reason: `Quiet <N>m`, N = whole minutes since its turn ended. Once the reminder starts a new turn, rule 2 no longer applies (`quiet_stage` alone is not reset by a turn starting).
 
-An idle session that is stuck is shown (that is how a helper owing a report reappears). No new timers are added.
+An idle session that is stuck is shown (that is how a helper owing a report reappears). A start held for an account (`status: waiting`, Agents state `not-started`) is **not** stuck: it is shown as a normal row with the step text `Waiting for an account`. No new timers are added.
 
 ### Data
 
@@ -70,26 +73,27 @@ New route `GET /wheelchair/api/threads/:id/helpers`, behind the same thread guar
 | `title` | The Agents screen's `display_title` |
 | `role` | Session role |
 | `state` | `working`, `waiting`, `not-started` or `idle` |
-| `step` | The Agents activity's current step label (`activity.current.label`), or null |
+| `step` | `Waiting for an account` for a start held for an account; else the Agents activity's current step label (`activity.current.label`); else null |
 | `since` | ISO time of the current turn's start (`turn_started_at`, else `created_at`) |
 | `stuck` | null, or `{ reason }` per Stuck above |
 
-It reuses the Agents projection for that one thread (factor a per-thread builder out of `buildAgents` in `viewer/app/agents.js` so the `/agents` route and this route share it; `/agents` output must not change). An archived or unknown thread returns `{ helpers: [] }` / the guard's usual refusal respectively. The route is read-only.
+It calls the existing Agents projection for that one thread, `buildAgents([thread], {}, [], {})[0]` as `viewer/app/polling.js:24` already does, and walks that row's session tree; `/agents` is not changed. An archived thread (for which `buildAgents` returns no row, `viewer/app/agents.js:84`) returns `{ helpers: [] }`; an unknown thread gets the guard's usual refusal. The route is read-only.
 
 ### Placement and look
 
 Agreed mockups below are the target. In words:
 
-- Sits directly above `#composer` (`viewer/pages/thread.html:66`), inside the main column, on phone and desktop. The header and the lead's working spinner are unchanged.
+- It is the first child inside `#composer` (`viewer/pages/thread.html:66`), above the composer box, so it shares the composer's sticky bottom position (`viewer/pages/thread.css:224`) and stays visible while Collin scrolls back through older messages. The floating jump buttons stay above it. The header and the lead's working spinner are unchanged.
 - Hidden entirely when `helpers` is empty or the thread is archived.
-- Collapsed (default): one line, at least 44px tall, with a dot, a summary and a chevron. Summary: `N working` (N = shown helpers that are not stuck), with ` · M may be stuck` when M > 0, followed by the latest step: the `step` of the non-stuck helper with the most recent `since`, if any. The panel border and dot turn amber when M > 0.
-- Tapping the line expands it to one row per helper: pulsing dot (amber when stuck), title, then the step (or the stuck reason, in amber), a role pill, elapsed time since `since` (`4m`), and for a stuck helper a badge with the reason. Tapping again collapses. Expanded/collapsed is remembered per thread for the browser session.
+- Collapsed (default): one line, at least 44px tall, with a dot, a summary and a chevron. Summary: `N agents working` (`1 agent working`) (N = shown helpers that are not stuck), with ` · M may be stuck` when M > 0, followed by the latest step: the `step` of the non-stuck helper with the most recent `since`, if any. The panel border and dot turn amber when M > 0.
+- Tapping the line expands it to one row per helper: pulsing dot (amber when stuck), title, then the step under it (or nothing when `step` is null), a role pill, then on the right either elapsed time since `since` (`4m`) for a non-stuck helper or, for a stuck one, an amber badge with the stuck reason in place of the time. The reason appears only in the badge, never repeated in the step slot. Tapping again collapses.
+- The expanded list is capped at `min(40vh, 6 rows)` and scrolls inside itself beyond that, so a build with many workers leaves the conversation and composer usable. Expanded/collapsed is remembered per thread for the browser session.
 - Each row is a link to the Agents screen at `?lead=<thread id>&agent=<session name>` (`viewer/pages/agents.js:276`, `:283`).
 - Text is plain text, never HTML. Long titles and steps truncate with an ellipsis.
 
 ### Updating
 
-The thread page fetches the helpers route on the same poller and cadence as the chat poll (`viewer/pages/thread.js:4601`, every 2 s, paused while the page is hidden). A failed fetch leaves the last strip as it was; it never shows an error banner. A helper whose session finishes disappears on the next successful poll; when the last one goes, the strip goes.
+The thread page fetches the helpers route on the same poller and cadence as the chat poll (`viewer/pages/thread.js:4601`, every 2 s, paused while the page is hidden), independently of whether the chat poll got a `304`. It skips the fetch (and hides the strip) while the latest chat data lists no live session other than the lead (`viewer/app/chat.js:444`). A failed fetch leaves the last strip as it was; it never shows an error banner. A helper whose session finishes disappears on the next successful poll; when the last one goes, the strip goes.
 
 ### Docs
 
@@ -101,9 +105,8 @@ No finished line or lingering rows, no change to the header or lead spinner, no 
 
 ### Validation
 
-- `node --test viewer/test/app-thread-helpers.test.js` (new): the route's selection (lead excluded, internal subagents excluded, finished/stopped/idle excluded, working/waiting/not-started included, idle-but-quiet included), each stuck reason and its precedence, ordering, archived thread empty, unknown thread refused.
-- `node --test viewer/test/app-agents.test.js`: `/agents` output unchanged after the refactor.
-- `npm --prefix viewer run test:browser -- test/app-thread-helpers.spec.js` (new): strip hidden with no helpers; collapsed summary text and latest step; expand/collapse; stuck amber state and badge; row link target; strip disappears after the helper finishes; phone 390x844 and desktop 1280x800 screenshots compared by eye against the mockups.
+- `node --test viewer/test/app-thread-helpers.test.js` (new): the route's selection (lead excluded, internal subagents excluded, finished/stopped/idle excluded, waiting-on-children included, waiting-on-starter excluded, working/not-started included, idle-but-quiet included), each stuck reason and its precedence, quiet not stuck once a new turn starts (`quiet_stage` 1, `turn_ended` false), account-held start shown with `Waiting for an account` and not stuck, ordering, archived thread empty, unknown thread refused.
+- `npm --prefix viewer run test:browser -- test/app-thread-helpers.spec.js` (new): strip hidden with no helpers; collapsed summary text and latest step; expand/collapse; stuck amber state and badge; row link target; strip disappears after the helper finishes; with a long transcript scrolled up, the strip stays visible above the composer; with enough helpers to overflow, the expanded list scrolls inside its cap; phone 390x844 and desktop 1280x800 screenshots compared by eye against the mockups. Add the spec to `viewer/test/firefox-specs.js` (it covers scroll and layout).
 
 ### Mockups
 
@@ -114,12 +117,19 @@ No finished line or lingering rows, no change to the header or lead spinner, no 
 | docs/plans/thread-agent-activity/artifacts/mockup-a-strip-stuck-phone.html | Thread, one working, one may be stuck (expanded) | 390x844 |
 | docs/plans/thread-agent-activity/artifacts/mockup-a-strip-stuck-desktop.html | Thread, one working, one may be stuck | 1280x800 |
 
-The other mockup files in `artifacts/` (A finished, B, C) are not targets.
+The other mockup files in `artifacts/` (A finished, B, C) are not targets. Where the mockups and this Spec differ in text (the stuck mockup's `Waiting for an account` row is no longer stuck; the stuck badge replaces the elapsed time), the Spec wins; the mockups set layout, sizes and colours.
 
 ## Deferred
 
 | # | Item | Why it can wait | Source | Notes for the follow-up |
 |---|------|-----------------|--------|-------------------------|
+
+## Check Once Built
+
+| # | What to check | Round |
+|---|---------------|-------|
+| 1 | When the chat poll returns 304 and the helpers response changes, the strip updates; when the helpers request fails, the strip keeps its last state and chat still refreshes. | 1 |
+| 2 | After lead succession, a helper still working that was started by the previous lead appears exactly once, and its row opens that helper on the Agents screen. | 1 |
 
 ## Accepted Risks
 
@@ -132,12 +142,25 @@ The other mockup files in `artifacts/` (A finished, B, C) are not targets.
 
 **Lanes:** intent claude; mechanics gpt; cross-family: yes.
 
-**Input:** `479f339aa`. **State:** reserved.
+**Input:** `479f339aa`. **Outcome:** unclean (3 upheld major).
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | major | Quiet reminder leaves a working helper amber (`quiet_stage` not reset on turn start) | upheld | Stuck rule 2 requires `turn_ended === true`; test added; decision 14 |
+| intent | major | `waiting` also covers waiting on the starter; such a helper would show as working | upheld | Shown only when waiting on its own children; decision 13; test added |
+| intent | minor | Account-held start shouldn't be amber | upheld | Normal row with step `Waiting for an account` |
+| intent | minor | Wording differs from mockups; reason repeated in step and badge | upheld | `N agents working`; reason only in badge, replacing time; Spec wins over mockup text |
+| intent | minor | Refactor of buildAgents unnecessary | upheld | Use `buildAgents([thread])[0]` like polling.js |
+| intent | minor | Fetch every 2 s even with no helpers | upheld | Skip while chat lists no live non-lead session |
+| mechanics | major | Waiting-for-starter ambiguity | upheld (same as intent 2) | As above |
+| mechanics | major | Quiet stuck never clears | upheld (same as intent 1) | As above |
+| mechanics | major | Strip above sticky composer scrolls away; unbounded list | upheld | Strip inside `#composer`; list capped and scrolls; browser checks added; decision 15 |
+| mechanics | minor | Mockups vs row contract | upheld (same as intent 4) | As above |
+| mechanics | minor | Add spec to Firefox list | upheld | Added to Validation |
+| mechanics | minor | 304 / failed helpers fetch behaviour | check-once-built | Check Once Built 1 |
+| mechanics | minor | Helper of a previous lead after succession | check-once-built | Check Once Built 2 |
 
 ## Implementation Tasks
 
