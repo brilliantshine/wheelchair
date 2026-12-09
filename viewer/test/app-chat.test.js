@@ -2465,6 +2465,7 @@ test('keeps a saved planning report out of tool steps that repeat its text', () 
     shortExcerpt: long.slice(1234, 1300),
     tag: 'DRAFT-PLATYPUS-TAG\n',
     tagGrep: '2:DRAFT-PLATYPUS-TAG',
+    tagFileGrep: 'saved-report.txt:2:DRAFT-PLATYPUS-TAG',
     wrapped: `saved.txt:31:>> ${long.split('\n')[30].slice(40, 40 + 26)} <<`,
     wrappedMid: `[${long.split('\n')[5].slice(12, 12 + 25)}]`,
   };
