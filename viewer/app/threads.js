@@ -339,7 +339,10 @@ function restartContextState(thread, by, queued = []) {
     slug: thread.slug,
     cards: thread.cards.filter((card) => !card.replaced).map(hidePrivateCode),
     pinned: Object.fromEntries(Object.entries(thread.pinned || {}).filter(([, card]) => card).map(([kind, card]) => [kind, hidePrivateCode(card)])),
-    gallery: { current: thread.gallery?.current || null, versions: (thread.gallery?.versions || []).map(({id,label,members}) => ({id,label,members})) },
+    gallery: { current: thread.gallery?.current || null, versions: (thread.gallery?.versions || []).map(({id,label,members}) => ({id,label,members})),
+      replies: (thread.gallery?.replies || []).map(({id,version_id,caption,reply_to}) => ({id,version_id,caption,reply_to})),
+      agreements: Object.values(thread.gallery?.agreements || {}).map(({question_id,group_id,version_id,decision}) => ({question_id,group_id,version_id,decision})),
+      open_approvals: thread.cards.filter(card => card.kind === 'question' && card.mockups && !card.answered && !card.retracted_at && !card.replaced).map(card => ({question_id: card.id, group_id: card.mockups.group_id, version_id: card.mockups.version_id, members: card.mockups.members.map(m => m.id)})) },
     accepted_publications: Object.keys(thread.gallery?.publications || {}),
     unpublished_mockup_results: thread.cards.filter(card => card.kind === 'result' && card.task === 'mockups' && card.outcome === 'done' && Array.isArray(card.manifest) && !thread.gallery?.publications?.[card.id] && thread.sessions.some(s => s.name === card.session && s.role === 'designer')).map(({id,session,manifest}) => ({id,session,manifest})),
     build_result_cards: thread.cards.filter((card) => {

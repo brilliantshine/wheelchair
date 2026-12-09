@@ -142,7 +142,7 @@ test('lost receipt survives a fresh hub and restart context', async () => {
   const fresh = new Hub({stateDir:dir,codeVersion:''}); await fresh.state.init(); const stored = await fresh.thread(t.id);
   const raw = require('../app/threads').buildRestartContext(stored,'lead'); const context = JSON.parse(raw.slice(raw.indexOf('{')));
   assert.deepEqual(context.accepted_publications,['r']); assert.equal(context.gallery.versions.length,1); assert.deepEqual(context.gallery.versions[0].members,original.gallery.versions[0].members);
-  assert.deepEqual(await fresh.gallery({thread_id:t.id,...request('r')}),{version_id:original.gallery.current,members:original.gallery.versions[0].members,replay:true}); await fresh.close();
+  assert.deepEqual(await fresh.gallery({thread_id:t.id,...request('r')}),{version_id:original.gallery.current,members:original.gallery.versions[0].members,replay:true,reply_id:original.gallery.replies[0].id,reply_key:`reply:${original.gallery.replies[0].id}`}); await fresh.close();
 });
 
 test('hub refusals leave gallery and cards untouched', async () => {
@@ -202,4 +202,241 @@ test('hub replay preserves receipt and counts after restart', async () => {
   const {makeTemp} = require('../../test-support/run-dir'); const {Hub} = require('../app/hub'); const dir = await makeTemp('gallery-replay-');
   const h = new Hub({stateDir:dir,codeVersion:''}); await h.state.init(); const t = fixture(); result(t,'r',[entry('one')]); await h.state.save(t); h.client.call = async()=>({ok:true}); const first = await h.gallery({thread_id:t.id,...request('r')}); await h.close();
   const fresh = new Hub({stateDir:dir,codeVersion:''}); await fresh.state.init(); const before = await fresh.thread(t.id); assert.deepEqual(await fresh.gallery({thread_id:t.id,...request('r')}),{...first,replay:true}); const after = await fresh.thread(t.id); assert.equal(after.cards.length,before.cards.length); assert.equal(after.gallery.versions.length,before.gallery.versions.length); await fresh.close();
+});
+
+// ---- Replies: publication metadata, delta, ordering and replay (Spec item 1) ----
+const pub = (t, id, manifest, meta = {}, ctx) => { if (!t.cards.some(c => c.id === id)) result(t, id, manifest); return gallery.accept(hub, t, {...request(id), ...meta}, ctx); };
+const replyOf = (t, receipt) => t.gallery.replies.find(r => r.id === receipt.reply_id);
+test('initial, phone-only, removal, reorder and identical sets create the right replies', async () => {
+  const t = fixture();
+  const r1 = await pub(t, 'r1', [entry('phone'), entry('desktop')]); const [phone, desktop] = r1.members;
+  assert.equal(replyOf(t, r1).kind, 'initial'); assert.deepEqual(t.gallery.versions[0].delta.added, [phone, desktop]); assert.equal(t.gallery.versions[0].baseline, 'initial');
+  const r2 = await pub(t, 'r2', [entry('phone-v2'), {card: desktop}]); const phone2 = r2.members[0];
+  assert.equal(replyOf(t, r2).kind, 'revision'); assert.deepEqual(t.gallery.versions[1].delta, {added: [phone2], removed: [phone], reordered: false, order: [phone2, desktop]});
+  assert.equal(r2.members[1], desktop, 'unchanged screen keeps its card');
+  assert.equal(t.cards.filter(c => c.id === desktop).length, 1);
+  const r3 = await pub(t, 'r3', [{card: phone2}]); assert.equal(replyOf(t, r3).kind, 'removal'); assert.deepEqual(t.gallery.versions[2].delta.removed, [desktop]);
+  const r4 = await pub(t, 'r4', [{card: phone2}, {card: desktop}]); assert.equal(replyOf(t, r4).kind, 'revision'); assert.deepEqual(t.gallery.versions[3].delta.added, [desktop], 'an earlier card brought back is changed');
+  const r5 = await pub(t, 'r5', [{card: desktop}, {card: phone2}]); assert.equal(replyOf(t, r5).kind, 'reorder'); assert.equal(t.gallery.versions[4].delta.reordered, true); assert.deepEqual(t.gallery.versions[4].delta.order, [desktop, phone2]);
+  const before = t.gallery.replies.length;
+  const r6 = await pub(t, 'r6', [{card: desktop}, {card: phone2}]); assert.equal(r6.reply_id, null); assert.equal(r6.reply_key, null); assert.equal(t.gallery.replies.length, before); assert.equal(t.gallery.versions.length, 6);
+  const v = gallery.view(t); assert.deepEqual(v.replies.map(r => r.kind), ['initial', 'revision', 'removal', 'revision', 'reorder']);
+  assert.deepEqual(v.replies[2].removed, [{id: desktop, title: 'desktop'}]); assert.equal(v.replies[0].byline, 'Designer'); assert.equal(v.replies[0].caption, 'Design update');
+  assert.equal(JSON.stringify(v).includes('"r1"'), false, 'private result ids stay out of the public view');
+  assert.deepEqual(v.versions[1].changed, [phone2]); assert.equal(v.versions[1].baseline, 'known'); assert.equal(v.sources[desktop], t.gallery.versions[0].id);
+  assert.ok(v.replies.every((r, i) => r.key === `reply:${t.gallery.replies[i].id}`));
+});
+test('a mixed set change keeps previews and flags the set change', async () => {
+  const t = fixture(); const a = await pub(t, 'a', [entry('one'), entry('two'), entry('three')]);
+  const b = await pub(t, 'b', [{card: a.members[2]}, {card: a.members[0]}, entry('four')]);
+  assert.equal(replyOf(t, b).kind, 'mixed'); assert.deepEqual(t.gallery.versions[1].delta.removed, [a.members[1]]); assert.equal(t.gallery.versions[1].delta.reordered, true);
+});
+test('caption, notes and reply target bind to the receipt and replay conflicts are rejected', async () => {
+  const t = fixture(); const ctx = {userIds: new Set(['u-1', 'u-2'])};
+  await pub(t, 'seed', [entry('one')]);
+  const meta = {caption: 'Phone fixed', reply_to: 'u-2', notes: {two: 'Larger button'}};
+  const r = await pub(t, 'r', [entry('one-b'), entry('two')], meta, ctx); const reply = replyOf(t, r);
+  assert.equal(reply.caption, 'Phone fixed'); assert.equal(reply.reply_to, 'u-2'); assert.deepEqual(reply.notes, {[r.members[1]]: 'Larger button'});
+  const snapshot = JSON.stringify(t);
+  assert.deepEqual(await pub(t, 'r', null, meta, ctx), {...r, replay: true}); assert.deepEqual(await pub(t, 'r', null, {}, ctx), {...r, replay: true});
+  await assert.rejects(pub(t, 'r', null, {caption: 'Other'}, ctx), e => e.status === 409); await assert.rejects(pub(t, 'r', null, {reply_to: 'u-1'}, ctx), e => e.status === 409);
+  assert.equal(JSON.stringify(t), snapshot);
+  const view = gallery.view(t).replies.at(-1); assert.deepEqual([view.caption, view.reply_to, view.notes], ['Phone fixed', 'u-2', reply.notes]);
+});
+test('malformed metadata, unknown reply target and notes on unchanged screens are rejected without writes', async () => {
+  const ctx = {userIds: new Set(['u-1'])};
+  for (const [name, meta] of [['multiline caption', {caption: 'a\nb'}], ['long caption', {caption: 'x'.repeat(141)}], ['notes array', {notes: []}], ['long note', {notes: {two: 'x'.repeat(201)}}], ['unknown target', {reply_to: 'nope'}], ['note on unchanged', {notes: {one: 'still the same'}}], ['note names nothing', {notes: {zzz: 'x'}}]]) {
+    const t = fixture(); const first = await pub(t, 's', [entry('one')]); result(t, 'r', [{card: first.members[0]}, entry('two')]);
+    const before = JSON.stringify(t);
+    await assert.rejects(gallery.accept(hub, t, {...request('r'), ...meta}, ctx), e => e.status === 422, name); assert.equal(JSON.stringify(t), before, name);
+  }
+  const t = fixture(); await assert.rejects(gallery.accept(hub, t, {session: 'lead', op: 'recover', set: [], caption: 'x'}), e => e.status === 422);
+});
+test('reply target is validated against canonical user ids even when message text repeats', async t => {
+  const chat = require('../app/chat.js');
+  t.mock.method(chat, 'chatWithSnapshot', async () => ({result: {items: [
+    {id: 'u-1', session: 'lead', type: 'human', at: '2026-01-01T00:00:01.000Z', text: 'Make it bigger'},
+    {id: 'lead-1', session: 'lead', type: 'assistant', at: '2026-01-01T00:00:02.000Z', text: 'ok'},
+    {id: 'u-2', session: 'lead', type: 'human', at: '2026-01-01T00:00:03.000Z', text: 'Make it bigger'},
+  ]}}));
+  const th = fixture(); Object.assign(th, {queues: {}, sent: []});
+  const ids = await gallery.userIds({}, th); assert.deepEqual([...ids].sort(), ['u-1', 'u-2']);
+  const r = await pub(th, 'r', [entry('one')], {reply_to: 'u-2'}); assert.equal(replyOf(th, r).reply_to, 'u-2');
+  const bad = fixture(); await assert.rejects(pub(bad, 'r', [entry('one')], {reply_to: 'lead-1'}), e => e.status === 422);
+});
+test('ties, late older results and replays keep acceptance order and never mutate', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2026-01-01T00:00:00.000Z')});
+  const th = fixture(); result(th, 'older', [entry('one')]); result(th, 'newer', [entry('two')]);
+  const second = await gallery.accept(hub, th, request('newer')); const first = await gallery.accept(hub, th, request('older'));
+  th.gallery.replies.reverse(); // stored order must not decide ties; the persisted sequence does
+  const replies = gallery.view(th).replies; assert.equal(replies[0].accepted_at, replies[1].accepted_at);
+  assert.deepEqual(replies.map(r => r.id), [second.reply_id, first.reply_id], 'ties follow persisted acceptance order, not result age');
+  assert.equal(th.gallery.current, first.version_id, 'a delayed older result becomes current when accepted');
+  const delayed = th.gallery.versions[1]; assert.equal(delayed.prev_version_id, th.gallery.versions[0].id);
+  const snapshot = JSON.stringify(th); await pub(th, 'later', [entry('three')]);
+  const afterLater = JSON.stringify(th); assert.deepEqual(await gallery.accept(hub, th, request('older')), {...first, replay: true}); assert.equal(JSON.stringify(th), afterLater);
+  assert.notEqual(snapshot, afterLater);
+  const clone = JSON.parse(afterLater); assert.deepEqual(await gallery.accept(hub, clone, request('newer')), {...second, replay: true}); assert.equal(JSON.stringify(clone), afterLater);
+});
+test('a failed file check leaves no reply, version or card', async () => {
+  const th = fixture(); result(th, 'r', [entry('one'), entry('two')]); const before = JSON.stringify(th);
+  await assert.rejects(gallery.accept({client: {call: async () => ({ok: false})}}, th, {...request('r'), caption: 'x'})); assert.equal(JSON.stringify(th), before);
+});
+test('legacy receipts, manual members, recovery and warnings keep their behavior', async () => {
+  const th = fixture(); th.cards.push({id: 'manual', kind: 'artifact', format: 'mockup', plan: 'demo', artifact: 'manual', title: 'manual', width: 800, height: 600, at: '2000'});
+  th.gallery = {versions: [{id: 'old-v', label: null, origin: 'publication', result_id: 'legacy', members: ['manual'], created_at: '2000'}], current: 'old-v', publications: {legacy: 'old-v'}, recoveries: {}, warning: {text: 'warn', at: '2000'}};
+  result(th, 'legacy', [{card: 'manual'}]);
+  assert.deepEqual(await pub(th, 'legacy', null, {caption: 'late'}), {version_id: 'old-v', members: ['manual'], replay: true, reply_id: null, reply_key: null}); assert.equal(th.gallery.replies, undefined);
+  const v = gallery.view(th); assert.deepEqual(v.replies, []); assert.equal(v.versions[0].baseline, 'unavailable'); assert.deepEqual(v.versions[0].changed, []); assert.equal(v.warning.text, 'warn');
+  const next = await pub(th, 'next', [{card: 'manual'}, entry('fresh')]); assert.equal(th.gallery.versions[1].baseline, 'known'); assert.deepEqual(th.gallery.versions[1].delta.added, [next.members[1]]); assert.equal(th.gallery.warning, null);
+  const rec = await gallery.accept(hub, th, {session: 'lead', op: 'recover', set: [{path: 'docs/plans/demo/artifacts/manual.html', title: 'manual', width: 800, height: 600}]});
+  assert.equal(rec.reply_id, undefined); assert.equal(gallery.view(th).versions.at(-1).display_label, 'Recovered mockups'); assert.equal(th.gallery.replies.length, 1);
+  for (const [mode, mutate] of [['retracted', c => { c.retracted_at = 'x'; }], ['foreign', c => { c.id = 'foreign'; }]]) {
+    const bad = fixture(); bad.cards.push({id: 'm', kind: 'artifact', format: 'mockup', plan: 'demo', artifact: 'm', title: 'm', width: 800, height: 600}); result(bad, 'r', [{card: 'm'}]); mutate(bad.cards[0]);
+    const snap = JSON.stringify(bad); await assert.rejects(gallery.accept(hub, bad, request('r')), mode); assert.equal(JSON.stringify(bad), snap, mode);
+  }
+});
+test('CLI sends caption, reply target and notes with publication', async () => {
+  const {galleryInput} = require('../app/card.js'); const dir = await require('../../test-support/run-dir').makeTemp('notes-'); const file = require('node:path').join(dir, 'n.json');
+  require('node:fs').writeFileSync(file, JSON.stringify({two: 'Bigger'}));
+  assert.deepEqual(galleryInput('publish-mockups', 'r', ['--caption', 'Phone', '--reply-to', 'u-2', '--notes-file', file]), {op: 'publish', result_id: 'r', caption: 'Phone', reply_to: 'u-2', notes: {two: 'Bigger'}});
+  assert.deepEqual(galleryInput('publish-mockups', 'r', []), {op: 'publish', result_id: 'r'});
+  assert.deepEqual(galleryInput('agree-mockups', 'q', ['--decision', 'D1', '--chat-message', 'u-3']), {op: 'agree', question_id: 'q', decision: 'D1', message_id: 'u-3'});
+  assert.deepEqual(galleryInput('restore-mockups', 'q', []), {op: 'restore-agreed', question_id: 'q'});
+  assert.throws(() => galleryInput('publish-mockups', 'r', ['--bogus', 'x']), /usage/);
+});
+
+// ---- Exact mockup approval: snapshot admission, lifecycle and agreement (Spec item 2) ----
+async function approvalHub() {
+  const {makeTemp} = require('../../test-support/run-dir'); const {Hub} = require('../app/hub');
+  const h = new Hub({stateDir: await makeTemp('gallery-approval-'), codeVersion: ''}); await h.state.init(); h.deliver = async () => {}; h.client.call = async () => ({ok: true});
+  const t = fixture(); Object.assign(t, {pinned: {}, context: '', sent: [], queues: {lead: []}}); t.sessions[0].queue = t.queues.lead; await h.state.save(t);
+  return {h, id: t.id};
+}
+const question = (mockups, extra = {}) => ({kind: 'question', decision: undefined, fits: 'Agree the mockups', question: 'Approve these mockups?', options: [{id: 'approve', label: 'Approve these mockups', consequence: 'Locks them'}, {id: 'swap', label: 'Swap a screen', consequence: 'Keeps planning'}], leaning: 'approve', why: 'These are the chosen set', mockups: {key: 'k1', approve: 'approve', swap: 'swap', ...mockups}, ...extra});
+const post = (ctx, body) => { const {decision, ...rest} = body; return ctx.h.acceptCard({thread_id: ctx.id, session: 'lead', ...rest}); };
+const agree = (ctx, body) => ctx.h.gallery({thread_id: ctx.id, session: 'lead', op: 'agree', ...body});
+async function publishVia(ctx, rid, manifest, meta) { await ctx.h.updateThread(ctx.id, t => { result(t, rid, manifest); }); return ctx.h.gallery({thread_id: ctx.id, ...request(rid), ...meta}); }
+async function mixedSet(ctx) {
+  const a = await publishVia(ctx, 'ra', [entry('phone'), entry('desktop')]); const b = await publishVia(ctx, 'rb', [entry('phone2'), {card: a.members[1]}]);
+  return {a, b};
+}
+test('a mixed current proposal is frozen, replays by key and survives a later publication, restart and dropped receipt', async () => {
+  const ctx = await approvalHub(); const {a, b} = await mixedSet(ctx); let t = await ctx.h.thread(ctx.id);
+  const q = await post(ctx, question({version: b.version_id})); t = await ctx.h.thread(ctx.id); const card = t.cards.find(c => c.id === q.id);
+  assert.deepEqual(card.mockups.members, [{id: b.members[0], version_id: b.version_id}, {id: a.members[1], version_id: b.version_id}], 'source metadata names the latest version holding each member');
+  assert.equal(card.mockups.mode, 'version'); assert.equal(card.mockups.version_id, b.version_id); assert.match(card.mockups.group_id, /^ga-/);
+  const replay = await post(ctx, question({version: b.version_id})); assert.equal(replay.id, q.id); assert.equal(replay.group_id, card.mockups.group_id);
+  await assert.rejects(post(ctx, question({members: [a.members[0]]})), e => e.status === 409, 'conflicting reuse of a key');
+  assert.equal((await ctx.h.thread(ctx.id)).cards.filter(c => c.kind === 'question').length, 1);
+  const c = await publishVia(ctx, 'rc', [entry('phone3'), {card: a.members[1]}]);
+  assert.equal((await post(ctx, question({version: b.version_id}))).id, q.id, 'exact replay after a later publication returns the same question');
+  const raw = require('../app/threads').buildRestartContext(await ctx.h.thread(ctx.id), 'lead'); const restart = JSON.parse(raw.slice(raw.indexOf('{')));
+  assert.deepEqual(restart.gallery.open_approvals, [{question_id: q.id, group_id: card.mockups.group_id, version_id: b.version_id, members: b.members}]);
+  const view = gallery.view(await ctx.h.thread(ctx.id)); assert.deepEqual([view.approvals[0].state, view.approvals[0].members.length], ['pending', 2]); assert.equal(view.current, c.version_id);
+  await ctx.h.close();
+});
+test('admission fences stale versions and rejects bad selections and a second open approval', async () => {
+  const ctx = await approvalHub(); const {a, b} = await mixedSet(ctx);
+  const snapshot = JSON.stringify((await ctx.h.thread(ctx.id)).cards);
+  await assert.rejects(post(ctx, question({version: a.version_id})), e => e.status === 409, 'a noncurrent version is fenced');
+  await assert.rejects(post(ctx, question({version: 'gv-missing'})), e => e.status === 422);
+  await assert.rejects(post(ctx, question({members: ['nope']})), e => e.status === 422, 'missing member');
+  await assert.rejects(post(ctx, question({members: [b.members[0], b.members[0]]})), e => e.status === 422 || /invalid/.test(e.message), 'duplicate');
+  await assert.rejects(post(ctx, question({version: b.version_id, members: [b.members[0]]})), /mockups/, 'both modes');
+  assert.equal(JSON.stringify((await ctx.h.thread(ctx.id)).cards), snapshot, 'rejections leave no card');
+  await ctx.h.updateThread(ctx.id, t => { t.cards.push({id: 'plain', kind: 'message'}); });
+  await assert.rejects(post(ctx, question({members: ['plain']})), e => e.status === 422, 'non-member card');
+  const first = await post(ctx, question({members: [a.members[0], b.members[0], a.members[1]], key: 'ka'}));
+  await assert.rejects(post(ctx, question({version: b.version_id, key: 'kb'})), e => e.status === 409, 'only one open approval');
+  await ctx.h.updateThread(ctx.id, t => { require('../app/cards.js').retractCard(t.cards.find(c => c.id === first.id), 'lead', 'swapped'); });
+  const second = await post(ctx, question({version: b.version_id, key: 'kb'})); assert.notEqual(second.id, first.id);
+  await assert.rejects(agree(ctx, {question_id: first.id, decision: 'D1', message_id: 'x'}), e => e.status === 409, 'a withdrawn question cannot be agreed');
+  assert.equal(gallery.view(await ctx.h.thread(ctx.id)).approvals[0].state, 'withdrawn');
+  await ctx.h.close();
+});
+test('a presented set is approved by its own question: promote exact snapshot, evidence and replay', async () => {
+  const ctx = await approvalHub(); const {a, b} = await mixedSet(ctx);
+  const q = await post(ctx, question({members: [a.members[0], b.members[0], a.members[1]]}));
+  await publishVia(ctx, 'rc', [entry('later')]); // header moves on while the question is open
+  await assert.rejects(agree(ctx, {question_id: q.id, decision: 'D6'}), e => e.status === 422, 'no evidence yet');
+  await require('../app/threads.js').press(ctx.h, ctx.id, q.id, {action: 'picked', value: 'Approve these mockups'});
+  await assert.rejects(agree(ctx, {question_id: q.id}), e => e.status === 422, 'decision is required');
+  const before = (await ctx.h.thread(ctx.id)).cards.length, replies = (await ctx.h.thread(ctx.id)).gallery.replies.length;
+  const r = await agree(ctx, {question_id: q.id, decision: 'Decision 6'}); const t = await ctx.h.thread(ctx.id);
+  assert.deepEqual(r.members, [a.members[0], b.members[0], a.members[1]]); assert.equal(r.promoted, true); assert.equal(t.gallery.current, r.version_id);
+  assert.equal(t.cards.length, before); assert.equal(t.gallery.replies.length, replies, 'agreement adds no reply');
+  const v = t.gallery.versions.find(x => x.id === r.version_id); assert.equal(v.origin, 'agreement'); assert.equal(v.label, 'Agreed mockups');
+  assert.deepEqual(t.gallery.agreements[q.id].evidence, {type: 'press', message_id: null}); assert.equal(t.gallery.agreements[q.id].decision, 'Decision 6');
+  assert.equal(gallery.view(t).versions.find(x => x.id === r.version_id).display_label, 'Agreed mockups');
+  await publishVia(ctx, 'rd', [entry('after')]);
+  const again = await agree(ctx, {question_id: q.id, decision: 'ignored'}); assert.equal(again.replay, true); assert.equal(again.promoted, false);
+  assert.notEqual((await ctx.h.thread(ctx.id)).gallery.current, r.version_id, 'a replay never changes a newer current version');
+  await ctx.h.close();
+});
+test('Swap, chat approval after Swap, open-question chat agreement and stale presses', async () => {
+  const ctx = await approvalHub(); const {a, b} = await mixedSet(ctx);
+  const userIds = new Set(['u-9']); const chat = require('../app/chat.js'); const original = chat.chatWithSnapshot;
+  chat.chatWithSnapshot = async () => ({result: {items: [{id: 'u-9', session: 'lead', type: 'human', at: '2026-01-01T00:00:01.000Z', text: 'looks good, approve'}]}});
+  try {
+    const q = await post(ctx, question({version: b.version_id}));
+    await require('../app/threads.js').press(ctx.h, ctx.id, q.id, {action: 'picked', value: 'Swap a screen'});
+    await assert.rejects(agree(ctx, {question_id: q.id, decision: 'D'}), e => e.status === 422, 'Swap alone is not approval');
+    await assert.rejects(agree(ctx, {question_id: q.id, decision: 'D', message_id: 'not-a-user'}), e => e.status === 422);
+    const r = await agree(ctx, {question_id: q.id, decision: 'D7', message_id: 'u-9'}); let t = await ctx.h.thread(ctx.id);
+    assert.equal(t.cards.find(c => c.id === q.id).answered_value, 'Swap a screen', 'the Swap answer stays in history');
+    assert.deepEqual(t.gallery.agreements[q.id].evidence, {type: 'chat', message_id: 'u-9'}); assert.equal(r.version_id, b.version_id, 'identical to current: no new version'); assert.equal(r.promoted, false);
+    assert.equal(t.gallery.versions.filter(v => v.origin === 'agreement').length, 0);
+    assert.equal(gallery.view(t).versions.find(v => v.id === b.version_id).display_label, 'Agreed mockups');
+    // an open question settled by ordinary chat agreement, using the existing lifecycle
+    const c = await publishVia(ctx, 'rc', [entry('phone3'), {card: a.members[1]}]);
+    const q2 = await post(ctx, question({version: c.version_id, key: 'k2'})); await ctx.h.updateThread(ctx.id, th => { th.cards.find(x => x.id === q.id).retracted_at = 'x'; });
+    await agree(ctx, {question_id: q2.id, decision: 'D8', message_id: 'u-9'}); t = await ctx.h.thread(ctx.id);
+    const settled = t.cards.find(x => x.id === q2.id); assert.equal(settled.answered, true); assert.equal(settled.resolved_note, 'Approved in chat');
+    // a press on the old group cannot approve a later group: it stays bound to its own question id
+    await assert.rejects(require('../app/threads.js').press(ctx.h, ctx.id, q.id, {action: 'picked', value: 'Approve these mockups'}), e => e.status === 422, 'old closed question');
+    // typed answer evidence names the card's own history entry
+    const d = await publishVia(ctx, 'rd', [entry('p4')]); const q3 = await post(ctx, question({version: d.version_id, key: 'k3'}));
+    await require('../app/threads.js').press(ctx.h, ctx.id, q3.id, {action: 'answered', value: 'yes approve'});
+    assert.equal((await agree(ctx, {question_id: q3.id, decision: 'D9', message_id: `card:${q3.id}`})).replay, false);
+    assert.equal((await ctx.h.thread(ctx.id)).gallery.agreements[q3.id].evidence.type, 'typed');
+  } finally { chat.chatWithSnapshot = original; }
+  void userIds; await ctx.h.close();
+});
+test('reopen restores the agreed baseline and the first revision uses it for its delta', async () => {
+  const ctx = await approvalHub(); const {a, b} = await mixedSet(ctx);
+  const q = await post(ctx, question({members: [a.members[0], b.members[0], a.members[1]]}));
+  await require('../app/threads.js').press(ctx.h, ctx.id, q.id, {action: 'picked', value: 'Approve these mockups'});
+  const ag = await agree(ctx, {question_id: q.id, decision: 'D6'});
+  await publishVia(ctx, 'stray', [entry('stray')]); // moves current away from the agreed set
+  const restored = await ctx.h.gallery({thread_id: ctx.id, session: 'lead', op: 'restore-agreed', question_id: q.id});
+  let t = await ctx.h.thread(ctx.id); assert.equal(restored.restored, true); assert.equal(t.gallery.current, ag.version_id); const replies = t.gallery.replies.length;
+  assert.equal((await ctx.h.gallery({thread_id: ctx.id, session: 'lead', op: 'restore-agreed', question_id: q.id})).restored, false);
+  const next = await publishVia(ctx, 'reopen', [{card: a.members[0]}, entry('phone-final'), {card: a.members[1]}]); t = await ctx.h.thread(ctx.id);
+  const version = t.gallery.versions.find(v => v.id === next.version_id); assert.equal(version.prev_version_id, ag.version_id);
+  assert.deepEqual(version.delta.added, [next.members[1]]); assert.deepEqual(version.delta.removed, [b.members[0]]);
+  const view = gallery.view(t); assert.deepEqual(view.replies.at(-1).added, [next.members[1]]); assert.equal(t.gallery.replies.length, replies + 1);
+  assert.deepEqual(view.versions.find(v => v.id === next.version_id).changed, [next.members[1]], 'overlay labels come from the same stored delta');
+  await assert.rejects(ctx.h.gallery({thread_id: ctx.id, session: 'lead', op: 'restore-agreed', question_id: 'missing'}), e => e.status === 422);
+  await ctx.h.close();
+});
+test('legacy recovery precedes agreement and is labelled recovered until agreed', async () => {
+  const ctx = await approvalHub();
+  await ctx.h.updateThread(ctx.id, t => { t.cards.push({id: 'l1', kind: 'artifact', format: 'mockup', plan: 'demo', artifact: 'legacy', title: 'legacy', width: 800, height: 600, at: '2000'}); });
+  await assert.rejects(post(ctx, question({members: ['l1']})), e => e.status === 422, 'an unsaved standalone card cannot be proposed');
+  const rec = await ctx.h.gallery({thread_id: ctx.id, session: 'lead', op: 'recover', set: [{path: 'docs/plans/demo/artifacts/legacy.html', title: 'legacy', width: 800, height: 600}]});
+  let t = await ctx.h.thread(ctx.id); assert.equal(gallery.view(t).versions[0].display_label, 'Recovered mockups'); assert.equal(rec.reply_id, undefined);
+  const q = await post(ctx, question({version: rec.version_id}));
+  await require('../app/threads.js').press(ctx.h, ctx.id, q.id, {action: 'picked', value: 'Approve these mockups'});
+  await agree(ctx, {question_id: q.id, decision: 'D1'}); t = await ctx.h.thread(ctx.id);
+  assert.equal(gallery.view(t).versions[0].display_label, 'Agreed mockups'); assert.equal(t.gallery.replies?.length || 0, 0);
+  await ctx.h.close();
+});
+test('non-leads and invalid agreement shapes are refused and the question card validates its fields', async () => {
+  const {validate} = require('../app/card.js'); const ok = m => validate('question', question(m), 'lead');
+  assert.equal(ok({version: 'v'}).ok, true); assert.equal(ok({members: ['a', 'b']}).ok, true);
+  for (const bad of [{}, {version: 'v', members: ['a']}, {members: []}, {members: ['a', 'a']}, {version: 'v', key: ''}, {version: 'v', extra: 1}]) assert.equal(ok(bad).ok, false, JSON.stringify(bad));
+  const ctx = await approvalHub(); const {b} = await mixedSet(ctx); const q = await post(ctx, question({version: b.version_id}));
+  await assert.rejects(ctx.h.gallery({thread_id: ctx.id, session: 'designer', op: 'agree', question_id: q.id, decision: 'x'}), e => e.status === 403);
+  await ctx.h.close();
 });

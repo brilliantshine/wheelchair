@@ -71,6 +71,7 @@ One decision for the user. Also used to confirm IDEA.md.
 | `consent` | `{record, proof?, actions}` | no | Makes this the consent card for one request (lead.md, "Following through"). `record` and `proof` come from the app's hidden bookkeeping on that request. `actions` maps every option id to `plan`, `fix`, `follow-up` or `none`, with at least one `none` (Leave it) and one offered action. Not stored on the card or shown. Refused when it offers `fix` and the pull request is no longer open |
 | `review_stub` | `{type, option, stub}` | no | Binds an exact proposed child to its affirmative choice or classified text-box answer. Use `split` with **Split it off**, `replacement` with **Open a replacement thread**, or `proposal` with **Open a follow-up** |
 | `decision` | `{record, proof}` | no | The recorded action this card carries out (see `disposition`). Not stored on the card or shown |
+| `mockups` | `{version \| members, key, approve, swap?}` | no | Makes this the exact "Approve mockups" question (lead.md, "Mockups"). Give exactly one of `version` (the current gallery version id) or `members` (1–50 distinct card ids of existing published mockup members, in display order). `key` is your durable retry key (at most 100 characters), `approve` is the option id that approves the whole displayed set and `swap` the option id that asks to swap a screen. The app freezes the ordered members with the question in one write; see "Mockup publication and recovery". The card stores the frozen snapshot, not your input |
 
 A press comes back as `[card <id>] picked: <option label>`. Under the options the card has
 a box for their own words; sending it closes the card and comes back as
@@ -303,11 +304,19 @@ The thread shows all mockups in one gallery at the first mockup’s place in cha
 These synchronous commands are lead-only and are not spooled:
 
 ```bash
-node <root>/viewer/app/card.js publish-mockups <result-card-id>
+node <root>/viewer/app/card.js publish-mockups <result-card-id> [--caption <text>] [--reply-to <user-history-id>] [--notes-file <json-file>]
 node <root>/viewer/app/card.js recover-mockups <json-file>
+node <root>/viewer/app/card.js agree-mockups <question-card-id> --decision <text> [--chat-message <id>]
+node <root>/viewer/app/card.js restore-mockups <question-card-id>
 ```
 
-The recovery file contains `{ "set": [{ "path": "docs/plans/<slug>/(artifacts|graphs)/<name>.html", "title": "<title>", "width": 390, "height": 844 }] }` in current order. On success either command prints one JSON line: `{"version_id":"<id>","members":["<card-id>"],"replay":false}` (a replay has `"replay":true`). A network error, timeout or 5xx reports `could not confirm acceptance; run the same command again`; retry the same command. Other non-2xx responses report the refusal reason.
+The recovery file contains `{ "set": [{ "path": "docs/plans/<slug>/(artifacts|graphs)/<name>.html", "title": "<title>", "width": 390, "height": 844 }] }` in current order. On success `publish-mockups` and `recover-mockups` print one JSON line: `{"version_id":"<id>","members":["<card-id>"],"replay":false}`; `publish-mockups` adds `"reply_id"` and `"reply_key"` (`reply:<id>`), both `null` when the ordered set did not change, and a replay has `"replay":true` with the original values. A network error, timeout or 5xx reports `could not confirm acceptance; run the same command again`; retry the same command. Other non-2xx responses report the refusal reason.
+
+`--caption` is one public line of at most 140 characters; without it the reply reads "Design update". `--reply-to` is the id of one user row from `wc.js session history`, copied exactly; omit it when the feedback it answers is unclear. `--notes-file` holds `{ "<artifact name or reused card id>": "<one-line note>" }`, at most 200 characters each, for changed previews only. Caption, target and notes are public: never copy private designer result text into them. A retry with different caption, target or notes than the saved publication is refused. The reply is placed where the app first accepts the publication. A publication with an unchanged ordered set saves a version and no reply.
+
+`recover-mockups` creates no reply; its version reads "Recovered mockups" until an agreement is recorded.
+
+`agree-mockups` records agreement for the exact frozen set of a `question` card posted with `mockups`. `--decision` names the Decision you recorded in PLAN.md (one line). Evidence is required: the user pressed the approve option, or they typed an answer (`--chat-message card:<question-card-id>`), or they agreed in ordinary chat (`--chat-message <user-history-id>`), which also works after a Swap press while the same question stands. An open question is then resolved. It prints `{"question_id","group_id","version_id","members","replay","promoted"}`; it adds no reply, makes the agreed set current and shows it as "Agreed mockups". A withdrawn or superseded question, or one answered another way, is refused. `restore-mockups` makes the recorded agreed set current again before a reopened revision; it prints the same receipt plus `restored`.
 
 A `form` file has a top-level `form` and a required string `explanation`, shown above the
 picture. Strings are shown as text, never as HTML.

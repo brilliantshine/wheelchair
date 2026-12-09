@@ -4535,6 +4535,13 @@ test('gallery relay is synchronous, lead-only and never spooled', async () => {
     const post = token => api(env, 'POST', '/v1/agent/gallery', { op: 'publish', result_id: 'r1' }, agentHeader(token));
     assert.deepEqual(await post('alpha'), { status: 200, body: { version_id: 'v1', error: 'refused by hub' } });
     const call = hub.calls.find(c => c.path === '/api/machine/gallery'); assert.deepEqual(JSON.parse(call.body), { session: lead.name, thread_id: 't', op: 'publish', result_id: 'r1' });
+    const lastBody = () => JSON.parse(hub.calls.filter(c => c.path === '/api/machine/gallery').at(-1).body);
+    await api(env, 'POST', '/v1/agent/gallery', { op: 'publish', result_id: 'r2', caption: 'Phone', reply_to: 'u-1', notes: { two: 'Bigger' }, bogus: 1 }, agentHeader('alpha'));
+    assert.deepEqual(lastBody(), { session: lead.name, thread_id: 't', op: 'publish', result_id: 'r2', caption: 'Phone', reply_to: 'u-1', notes: { two: 'Bigger' } });
+    await api(env, 'POST', '/v1/agent/gallery', { op: 'agree', question_id: 'q', decision: 'D6', message_id: 'u-2', session: 'forged' }, agentHeader('alpha'));
+    assert.deepEqual(lastBody(), { session: lead.name, thread_id: 't', op: 'agree', question_id: 'q', decision: 'D6', message_id: 'u-2' });
+    await api(env, 'POST', '/v1/agent/gallery', { op: 'restore-agreed', question_id: 'q' }, agentHeader('alpha'));
+    assert.deepEqual(lastBody(), { session: lead.name, thread_id: 't', op: 'restore-agreed', question_id: 'q' });
     const count = hub.calls.length; for (const token of ['worker-token', 'designer-token']) assert.equal((await post(token)).status, 403); assert.equal(hub.calls.length, count);
     hub.setStatus(422); assert.deepEqual(await post('alpha'), { status: 422, body: { version_id: 'v1', error: 'refused by hub' } }); hub.setStatus(500); assert.equal((await post('alpha')).status, 503); await hub.close(); assert.equal((await post('alpha')).status, 503);
     async function files(dir) { const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []); return (await Promise.all(entries.map(entry => entry.isDirectory() ? files(path.join(dir, entry.name)) : [entry.name]))).flat(); }
