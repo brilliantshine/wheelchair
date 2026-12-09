@@ -29,7 +29,7 @@ const idList = (v, known, { min = 0 } = {}) => Array.isArray(v) && v.length >= m
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const empty = () => ({ replies: [], agreements: [], approvals: [] });
 const isEmpty = g => !g || (!g.replies?.length && !g.agreements?.length && !g.approvals?.length);
-const VERSION_EXTRAS = ['prev_version_id', 'baseline', 'delta', 'reply_id', 'question_id'];
+const VERSION_EXTRAS = ['prev_version_id', 'baseline', 'delta', 'reply_id', 'question_id', 'provisional'];
 const hasExtras = v => VERSION_EXTRAS.some(k => Object.hasOwn(v, k));
 
 // A version's provenance fields; ids must name carried members/versions.
@@ -39,6 +39,7 @@ function validateVersion(v, members, versions) {
   if (Object.hasOwn(v, 'baseline') && !BASELINES.includes(v.baseline)) return false;
   if (Object.hasOwn(v, 'reply_id') && !(v.reply_id === null || sid(v.reply_id))) return false;
   if (Object.hasOwn(v, 'question_id') && !sid(v.question_id)) return false;
+  if (Object.hasOwn(v, 'provisional') && !(v.provisional === true && v.origin === 'recovery')) return false;
   if (Object.hasOwn(v, 'delta')) {
     const d = v.delta;
     if (!exactKeys(d, ['added', 'removed', 'reordered', 'order']) || typeof d.reordered !== 'boolean'
@@ -66,12 +67,12 @@ function validate(groups, ctx) {
   for (const v of ctx.versions.values()) if (v.reply_id && !groups.replies.some(r => r.id === v.reply_id)) return 'invalid gallery version';
   const questions = new Set(), agreed = new Set();
   for (const a of groups.approvals) {
-    if (!exactKeys(a, ['id', 'group_id', 'question', 'options', 'mode', 'version_id', 'members', 'proposed_at', 'state', 'answered_value', 'at'])
+    if (!exactKeys(a, ['id', 'group_id', 'question', 'options', 'mode', 'version_id', 'members', 'proposed_at', 'state', 'settled_version_id', 'answered_value', 'at'])
       || !sid(a.id) || questions.has(a.id) || !sid(a.group_id) || ids.has(a.group_id) || typeof a.question !== 'string' || !a.question.trim() || a.question.length > LIMITS.question
       || !Array.isArray(a.options) || a.options.length < 1 || a.options.length > LIMITS.options
       || !a.options.every(o => exactKeys(o, ['id', 'label']) && sid(o.id) && line(o.label, LIMITS.label)) || new Set(a.options.map(o => o.id)).size !== a.options.length
       || !['version', 'members'].includes(a.mode) || !(a.version_id === null || ctx.versions.has(a.version_id)) || (a.mode === 'version') !== (a.version_id !== null)
-      || !iso(a.proposed_at) || !STATES.includes(a.state) || !nullable(a.answered_value, x => typeof x === 'string' && x.length <= 20000) || !nullable(a.at, iso)) return 'invalid mockup approval';
+      || !iso(a.proposed_at) || !STATES.includes(a.state) || !nullable(a.settled_version_id, x => ctx.versions.has(x)) || !nullable(a.answered_value, x => a.options.some(o => o.label === x)) || !nullable(a.at, iso)) return 'invalid mockup approval';
     questions.add(a.id); ids.add(a.group_id);
     if (!Array.isArray(a.members) || !a.members.length || a.members.length > LIMITS.members || new Set(a.members.map(m => m?.id)).size !== a.members.length
       || !a.members.every(m => exactKeys(m, ['id', 'version_id']) && ctx.members.has(m.id) && nullable(m.version_id, x => ctx.versions.get(x)?.members.includes(m.id)))) return 'invalid mockup approval members';
@@ -108,7 +109,9 @@ function collect(thread) {
     const intro = id => (g.versions || []).find(v => v.members.includes(id))?.id ?? null;
     return { id: c.id, group_id: m.group_id, question: c.question || '', options: (c.options || []).map(o => ({ id: o.id, label: o.label })), mode: m.mode, version_id: m.version_id ?? null,
       members: m.members.map(x => ({ id: x.id, version_id: intro(x.id) })), proposed_at: m.proposed_at, state,
-      answered_value: state === 'answered' && typeof c.answered_value === 'string' ? c.answered_value : null, at: read ? (m.original_at ?? null) : cardAt(c) };
+      settled_version_id: m.read_only ? (m.settled_version_id ?? null) : (g.agreements?.[c.id]?.version_id ?? null),
+      // Only a picked option's own label is public; a typed answer is never copied.
+      answered_value: state === 'answered' && (c.options || []).some(o => o.label === c.answered_value) ? c.answered_value : null, at: read ? (m.original_at ?? null) : cardAt(c) };
   }).sort((a, b) => a.proposed_at < b.proposed_at ? -1 : a.proposed_at > b.proposed_at ? 1 : 0);
   const known = new Set(approvals.map(a => a.id));
   const agreements = Object.values(g.agreements || {}).filter(a => known.has(a.question_id)).map(a => ({ question_id: a.question_id, group_id: a.group_id, version_id: a.version_id, at: a.at }));
@@ -143,7 +146,7 @@ function check(thread, file) {
   const groupIds = new Set([...mine.map(r => r.id), ...cards.map(c => c.mockups.group_id)]);
   for (const r of incoming.replies) {
     const have = mine.find(x => x.id === r.id);
-    if (have && (have.version_id !== r.version_id || have.kind !== r.kind || have.accepted_at !== r.accepted_at || !same(have.caption, r.caption) || !same(have.reply_to, r.reply_to) || !same(have.notes || {}, r.notes)
+    if (have && (have.version_id !== r.version_id || have.kind !== r.kind || have.accepted_at !== r.accepted_at || !same(have.caption, r.caption) || (have.reply_to && r.reply_to && have.reply_to !== r.reply_to) || !same(have.notes || {}, r.notes)
       || !same(addedOf(localVersions, have.version_id), addedOf(inVersions, r.version_id)))) throw conflict();
     if (!have && (groupIds.has(r.id) || cards.some(c => c.id === r.id))) throw conflict();
   }
@@ -163,7 +166,7 @@ function check(thread, file) {
 // ---- the one merge ----
 function restoredCard(a) {
   const base = { id: a.id, kind: 'question', question: a.question, options: a.options.map(o => ({ ...o })), created_at: a.proposed_at, at: a.proposed_at, session: null, system: false };
-  const mockups = { group_id: a.group_id, mode: a.mode, version_id: a.version_id, current_at: null, approve: null, swap: null, members: a.members.map(m => ({ ...m })), proposed_at: a.proposed_at, read_only: true, imported: true, original_state: a.state, original_at: a.at };
+  const mockups = { group_id: a.group_id, mode: a.mode, version_id: a.version_id, current_at: null, approve: null, swap: null, members: a.members.map(m => ({ ...m })), proposed_at: a.proposed_at, read_only: true, imported: true, settled_version_id: a.settled_version_id, original_state: a.state, original_at: a.at };
   const card = { ...base, mockups, answered: true, answered_at: a.at || a.proposed_at };
   if (a.state === 'answered') Object.assign(card, { answered_action: 'imported', answered_value: a.answered_value });
   else if (a.state === 'withdrawn') Object.assign(card, { retracted_at: a.at || a.proposed_at, retracted_by: 'import', retracted_note: 'Imported' });

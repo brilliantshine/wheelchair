@@ -597,7 +597,7 @@ test('v5 export projects replies, agreements, approvals and version provenance w
   assert.deepEqual(g.approvals[0].members, [{id:'c', version_id:'B'}, {id:'a', version_id:'A'}]);
   assert.deepEqual([g.approvals[0].state, g.approvals[0].answered_value], ['answered', 'Approve']);
   assert.deepEqual(g.agreements, [{question_id:'q1', group_id:'ga-1', version_id:'G', at:T(32)}]);
-  assert.deepEqual(Object.keys(g.approvals[0]).sort(), ['answered_value', 'at', 'group_id', 'id', 'members', 'mode', 'options', 'proposed_at', 'question', 'state', 'version_id']);
+  assert.deepEqual(Object.keys(g.approvals[0]).sort(), ['answered_value', 'at', 'group_id', 'id', 'members', 'mode', 'options', 'proposed_at', 'question', 'settled_version_id', 'state', 'version_id']);
   assert.deepEqual(file.gallery.versions[1].delta, {added:['c'], removed:['a'], reordered:false, order:['b', 'c']});
   assert.equal(file.gallery.versions[2].origin, 'agreement');
   const text = JSON.stringify(file);
@@ -677,4 +677,29 @@ test('structured group data that cannot fit is refused visibly instead of being 
   assert.throws(() => build(thread), (error) => error.status === 422 && /too large or invalid to hand off/.test(error.message));
   thread.cards = thread.cards.filter(c => c.kind !== 'question' || Number(c.id.slice(1)) < 5);
   assert.equal(valid(build(thread)), true);
+});
+test('a provisional recovered set keeps its marker in v5 and only recoveries may carry it', () => {
+  const thread = {id, title:'Gallery', slug:'plan', sent:[], cards:[{id:'a', kind:'artifact', plan:'plan', artifact:'a', title:'a', format:'mockup', width:390, height:844, at}],
+    gallery:{versions:[{id:'R', label:'Agreed mockups', origin:'recovery', provisional:true, created_at:T(1), members:['a']}], current:'R'}};
+  const file = build(thread);
+  assert.equal(file.version, 5); assert.equal(file.gallery.versions[0].provisional, true); assert.equal(valid(file), true);
+  delete thread.gallery.versions[0].provisional;
+  assert.equal(build(thread).version, 4);
+  const bad = structuredClone(file); bad.gallery.versions[0].origin = 'publication'; assert.equal(valid(bad), false);
+  const falsy = structuredClone(file); falsy.gallery.versions[0].provisional = false; assert.equal(valid(falsy), false);
+});
+test('a typed approval answer is never copied, while settled status and version are carried', () => {
+  const {thread} = groupThread();
+  const q = thread.cards.find(c => c.id === 'q1'); Object.assign(q, {answered_action:'answered', answered_value:'my private typed words'});
+  const file = build(thread), a = file.gallery.groups.approvals[0];
+  assert.deepEqual([a.state, a.answered_value, a.settled_version_id], ['answered', null, 'G']);
+  assert.equal(JSON.stringify(file.gallery).includes('private typed words'), false);
+  q.answered_value = 'Approve'; assert.equal(build(thread).gallery.groups.approvals[0].answered_value, 'Approve');
+  const bad = structuredClone(file); bad.gallery.groups.approvals[0].answered_value = 'free text'; assert.equal(valid(bad), false);
+  const missing = structuredClone(file); missing.gallery.groups.approvals[0].settled_version_id = 'nope'; assert.equal(valid(missing), false);
+});
+test('a v5 file can carry package fields', () => {
+  const file = build(groupThread().thread);
+  file.package = {created_at:at, rev:0, confirmed_rev:null, items:[], finished_at:null};
+  assert.equal(valid(file), true);
 });

@@ -57,7 +57,7 @@ function validateHandoffFile(bytesOrString) {
       ids.add(m.id);
     }
     for (const v of g.versions) {
-      if (!keys(v, ['id', 'label', 'origin', 'created_at', 'members'], file.version >= 5 ? ['prev_version_id', 'baseline', 'delta', 'reply_id', 'question_id'] : []) || typeof v.id !== 'string' || !v.id.length || versions.has(v.id) || ![null, 'Agreed mockups'].includes(v.label) || !['publication', 'recovery', ...(file.version >= 5 ? ['agreement'] : [])].includes(v.origin) || !iso(v.created_at) || !Array.isArray(v.members) || !v.members.length || v.members.length > 50 || new Set(v.members).size !== v.members.length || !v.members.every(id => ids.has(id))) return fail('invalid gallery version');
+      if (!keys(v, ['id', 'label', 'origin', 'created_at', 'members'], file.version >= 5 ? ['prev_version_id', 'baseline', 'delta', 'reply_id', 'question_id', 'provisional'] : []) || typeof v.id !== 'string' || !v.id.length || versions.has(v.id) || ![null, 'Agreed mockups'].includes(v.label) || !['publication', 'recovery', ...(file.version >= 5 ? ['agreement'] : [])].includes(v.origin) || !iso(v.created_at) || !Array.isArray(v.members) || !v.members.length || v.members.length > 50 || new Set(v.members).size !== v.members.length || !v.members.every(id => ids.has(id))) return fail('invalid gallery version');
       versions.add(v.id);
     }
     if (g.current !== null && !versions.has(g.current)) return fail('invalid gallery current');

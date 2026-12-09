@@ -643,3 +643,23 @@ test('a version 4 file leaves existing replies and approvals alone', async () =>
   assert.deepEqual(thread.gallery.replies.map(r => r.id), ['r1', 'r2']); assert.equal(thread.cards.filter(c => c.id === 'q1').length, 1);
   assert.equal(thread.gallery.warning, null);
 });
+
+test('a v5 file keeps its package fields in the operation', () => {
+  const file = exportFile(sourceThread());
+  file.package = { created_at: stamp(0), rev: 1, confirmed_rev: null, items: [], finished_at: null };
+  file.package_of = { id: 'abcdef123457', title: 'T', item: 'i', item_title: 'I', scope: 's' };
+  const op = ops.operation('advance', parent, file);
+  assert.equal(op.package_fields.package.rev, 1); assert.equal(op.package_fields.package_of.item, 'i');
+  const v3 = { ...file, version: 3 }; assert.equal(ops.operation('advance', parent, v3).package_fields, null);
+});
+test('a trimmed reply target does not conflict, two different ones do', async () => {
+  const file = exportFile(sourceThread());
+  for (const [name, local, incoming, ok] of [['local has none', null, 'queue-1', true], ['incoming trimmed', 'queue-1', null, true], ['both set and different', 'queue-2', 'queue-1', false]]) {
+    const { hub, calls } = await groupHub('groups-trim-');
+    await hub.save(localThread(t => { t.gallery.replies[0].reply_to = local; }));
+    const f = structuredClone(file); f.gallery.groups.replies[0].reply_to = incoming;
+    const run = hub.withThread(id, async () => ops.advanceLocked(hub, await hub.thread(id), f));
+    if (ok) { await run; assert.equal((await hub.thread(id)).gallery.replies.find(r => r.id === 'r1').reply_to, local, name); }
+    else { await assert.rejects(run, /conflict/, name); assert.deepEqual(calls, []); }
+  }
+});
