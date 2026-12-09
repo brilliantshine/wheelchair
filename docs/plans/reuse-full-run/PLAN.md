@@ -109,6 +109,16 @@ Update the shared role guidance and the root test instructions where they descri
 | Mechanics | major | The new check can leave a done-status commit before the first PR. | Upheld. The existing PR-readiness restart step assumes an open PR. | Resume the final-tip gate before the first push or PR creation. |
 | Mechanics | minor | A summary missing a suite row could be mistaken for a pass. | Upheld. The runner writes individual rows after the header. | Require completed evidence while keeping the existing passing conditions. |
 
+### Round 3 — 2026-12-08
+
+**Lanes:** Intent and mechanics.
+**Input:** `61eef0da688e4342cb5b0f09c1c949ca86f64885`. **State:** reserved.
+
+**Changed since Round 2:** Section 3 defines coverage once and records the existing ship-as-is exception and first-push restart path. Sections 3 and 4 clarify complete evidence and name a tracked Markdown fixture.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
