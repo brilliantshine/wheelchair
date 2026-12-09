@@ -176,9 +176,10 @@ Update the shared role guidance and the root test instructions where they descri
 |---|-----------|--------------------|------|------------|------------|--------|
 
 | T1 | Implement and test the committed-tree reuse query and focused reader map (tricky) | Picker, map, and picker tests under test-support/ | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker | Picker and runner tests | in_progress |
-| T2 | Apply shared coverage, completion, publication, and restart rules (tricky) | Root AGENTS.md, scoped role files and completion template, viewer protocol test | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker-2 | Protocol tests and all three Check Once Built scenarios | in_progress |
+| T2 | Apply shared coverage, completion, publication, and restart rules (tricky) | Root AGENTS.md, scoped role files and completion template, viewer protocol test | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker-2 | Protocol tests and all three Check Once Built scenarios | pending |
 | T3 | Update verification guide, index, and affected Source references (tricky) | docs/guide/ | Standard | | Remap against the comparison commit and confirm citations | pending |
 
 ## Log
 
 - Ready check: hub and machine service reachable, both running from the installed checkout. Codex preflight passed and Claude is signed in. The app rechecks on Start building.
+- T2 attempt 1 returned 69 passing protocol checks. Acceptance found a grouped-command case that could carry stale focused evidence across the final tip. Sent for correction before merge.
