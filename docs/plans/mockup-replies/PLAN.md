@@ -147,6 +147,17 @@ Focused commands (extend these existing fixtures):
 | Mechanics | major | A legacy designer result may reach agreement before a current version exists | upheld | Recover the lead's exact proposed legacy set before presenting agreement. |
 | Mechanics | minor | Focused validation omits the role and machine documentation fixtures | upheld | Add the two picker-provided checks to the focused commands. |
 
+### Round 2 — 2026-12-09
+
+**Lanes:** Pending.
+
+**Input:** `c80d38edc3af9e293709de17d65a6012449a701e`. **State:** reserved.
+
+**Changed since Round 1:** Spec from `8b804f1f8a6261e286077c5e59ede7b978899294` to `c80d38edc3af9e293709de17d65a6012449a701e`. Added explicit public reply text and targets, overlay provenance and return marker, mixed-card approval and legacy recovery, report-sourced comparison status, batch publication and restart recovery, and focused validation.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
