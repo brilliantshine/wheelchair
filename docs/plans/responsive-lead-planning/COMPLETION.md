@@ -373,3 +373,16 @@ scripted provider.
 
 C2 remains covered by the hub restart fixture with a machine double and the
 separate real-machine retirement and cleanup tests.
+
+### Attempt 4
+
+The verifier passed both remediation 3 cases. It also ran a real-machine C2
+probe: the isolated hub restarted before pane registration with the same
+planning attempt, supersession remained pending, and only the replacement
+reached a pane after retirement. The established hub-double and real-machine
+retirement tests also passed. C3's actual standalone line, numbered and clipped
+tool output remained hidden in both public chat views.
+
+The independent verifier found that a never-launched builder could incorrectly
+start on a capacity retry after a committed correction sent the plan to review.
+See [REMEDIATION-4.md](REMEDIATION-4.md).
