@@ -16,7 +16,7 @@ On **Agents**, select an eligible live work-thread lead and press **Restart lead
 
 On success, **Agents** refreshes and selects the replacement lead (or shows it waiting for an account slot), keeping any selection change you made while waiting. On refusal or failure, the error stays visible in the tab that started the restart, even after reloading it. If the old lead has already stopped and no replacement started, **Open thread to restart** opens the thread page for the existing stopped-lead recovery.
 
-Source: `viewer/pages/agents.js:557`, `viewer/pages/agents.js:592`, `viewer/pages/agents.js:605`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:42`, `viewer/app/API.md:207`, `protocol/app/lead.md:1542`, `protocol/app/cards.md:205`, `protocol/app/cards.md:213`
+Source: `viewer/pages/agents.js:557`, `viewer/pages/agents.js:592`, `viewer/pages/agents.js:605`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:42`, `viewer/app/API.md:209`, `protocol/app/lead.md:1542`, `protocol/app/cards.md:205`, `protocol/app/cards.md:213`
 
 ### Which AI providers can I use?
 
@@ -30,7 +30,7 @@ The app chooses an available account with room, or waits for a reset when no sui
 
 At a usage limit, Codex can run a GPT lead's turn on Luna. When Wheelchair detects the downgrade, it pauses queued messages and lets any newer input Codex already accepted finish. It resumes the same conversation on the assigned model using another eligible GPT account or waits for ordinary usage to become available on the current account. It restores the original reasoning effort when known. If the first turn fell back to Luna and Wheelchair has no record of the original effort, the continuation says Codex is using its default. The queued messages go through after recovery.
 
-Source: `viewer/app/balancer.js:111-128`, `viewer/app/sessions.js:2786-2796`, `connectors/codex/machine.js:437-477`, `viewer/app/lead-recovery.js:125-136`, `viewer/app/lead-recovery.js:251-358`, `viewer/app/lead-recovery.js:621-802`
+Source: `viewer/app/balancer.js:111-128`, `viewer/app/sessions.js:2813-2823`, `connectors/codex/machine.js:437-477`, `viewer/app/lead-recovery.js:125-136`, `viewer/app/lead-recovery.js:251-358`, `viewer/app/lead-recovery.js:621-802`
 
 
 ### What happens when a lead account nears its limit?
@@ -49,7 +49,7 @@ Source: `viewer/pages/agents.js:386-404`
 
 **Observed usage** is the freshest weekly reading per account. The provider bar combines those readings by account weight. **The weekly forecast** estimates whether the provider will run out before its first refill if the observed pace continues. A short burst counts toward usage. A forecast warning requires evidence of sustained use. **Provider limits** can end a turn and hold an account until its reset. Wheelchair also checks **Leave for you (%)** when choosing an account for a start or switch. Both checks apply independently of the forecast.
 
-Source: `viewer/pages/settings.js:2404`, `viewer/pages/settings.js:2410`, `viewer/pages/settings.js:2694`, `viewer/pages/settings.js:2731`, `viewer/app/usage.js:64-73`, `viewer/app/usage.js:149-182`, `viewer/app/usage.js:208-220`, `viewer/app/usage.js:46-49`, `viewer/app/sessions.js:2064-2075`
+Source: `viewer/pages/settings.js:2404`, `viewer/pages/settings.js:2410`, `viewer/pages/settings.js:2694`, `viewer/pages/settings.js:2731`, `viewer/app/usage.js:64-73`, `viewer/app/usage.js:149-182`, `viewer/app/usage.js:208-220`, `viewer/app/usage.js:46-49`, `viewer/app/sessions.js:2066-2077`
 
 ### How are models chosen?
 

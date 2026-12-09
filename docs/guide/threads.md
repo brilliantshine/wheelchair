@@ -6,7 +6,7 @@ A thread is a place to describe work and follow it through to a pull request, a 
 
 A thread has its own worktree, a separate checkout of the project, and branch, a separate line of changes. Choose a project and machine and describe your request. A project with several repositories has a checkout for each; see [multi-repo projects](multi-repo.md). When the project has board groups, choose a **Group** on the New thread screen: **Auto (let lead pick)** is the default, or choose a group or **Ungrouped**.
 
-Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:1189`, `viewer/pages/new.html:20`, `viewer/pages/new.html:22`, `viewer/pages/new.html:45`, `protocol/app/repo-law.md:3`
+Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:1253`, `viewer/pages/new.html:20`, `viewer/pages/new.html:22`, `viewer/pages/new.html:45`, `protocol/app/repo-law.md:3`
 
 
 ### How do I read older messages in a long thread?
@@ -41,7 +41,7 @@ While a Claude, Codex, or Antigravity lead is working, tap **Send now** to try s
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`. To send a browser-terminal draft to an enrolled lead, copy it to chat, clear the terminal draft, and use **Send now** on the queued message. The terminal shows this guidance if you press Enter on a draft. On an older machine or an unenrolled session, terminal input follows the legacy path. Sessions started before the Antigravity setting need a restart to pick it up.
 
-Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:843-852`, `viewer/app/sessions.js:903-945`, `viewer/app/sessions.js:1033-1056`, `viewer/app/sessions.js:1738-1793`, `connectors/agy/machine.js:293`, `machine/lib/lead-terminal.js:1018-1029`, `viewer/pages/term-view.js:5-8`, `viewer/pages/term-view.js:94-100`
+Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:845-854`, `viewer/app/sessions.js:905-947`, `viewer/app/sessions.js:1035-1058`, `viewer/app/sessions.js:1740-1795`, `connectors/agy/machine.js:293`, `machine/lib/lead-terminal.js:1018-1029`, `viewer/pages/term-view.js:5-8`, `viewer/pages/term-view.js:94-100`
 
 ### Can I take back a queued message?
 
@@ -51,7 +51,7 @@ If the message was already delivered, the app tells you. If delivery already sta
 
 While a live lead restart is in progress (including when no live lead is running yet), you can still write messages and upload attachments into the held queue. Card actions that require a live lead stay unavailable until one is running. If sending a message fails after attachments have uploaded, your thread draft keeps both the text and the uploaded attachment chips across a reload or retry.
 
-Source: `viewer/pages/thread.js:2080`, `viewer/app/sessions.js:1722`, `viewer/app/sessions.js:1727`, `viewer/pages/thread.js:2245`, `viewer/pages/thread.js:2248-2250`, `viewer/pages/thread.js:2255`, `viewer/pages/thread.js:2257`, `viewer/pages/thread.js:4315-4327`, `viewer/pages/thread.js:4402-4416`, `viewer/pages/assistant-popup.js:514`, `viewer/pages/assistant-popup.js:516`, `viewer/pages/thread.js:2280`, `viewer/pages/assistant-popup.js:551`, `viewer/pages/thread.js:2082`, `viewer/pages/assistant-popup.js:293`
+Source: `viewer/pages/thread.js:2080`, `viewer/app/sessions.js:1724`, `viewer/app/sessions.js:1729`, `viewer/pages/thread.js:2245`, `viewer/pages/thread.js:2248-2250`, `viewer/pages/thread.js:2255`, `viewer/pages/thread.js:2257`, `viewer/pages/thread.js:4315-4327`, `viewer/pages/thread.js:4402-4416`, `viewer/pages/assistant-popup.js:514`, `viewer/pages/assistant-popup.js:516`, `viewer/pages/thread.js:2280`, `viewer/pages/assistant-popup.js:551`, `viewer/pages/thread.js:2082`, `viewer/pages/assistant-popup.js:293`
 
 ### How do I copy a code block from chat?
 
@@ -143,7 +143,7 @@ If **Permission needed** is still open after an update, Wheelchair may be waitin
 
 A package coordinator can archive once every linked part owned here is archived or has merged its current work. A reopened part or a linked part still starting blocks archive. A finished confirmed roadmap also needs its current closing summary card.
 
-Source: `viewer/pages/thread.js:1609`, `viewer/pages/thread.js:1435`, `protocol/app/lead.md:1541`, `viewer/pages/thread.js:997`, `viewer/app/threads.js:595`, `viewer/app/threads.js:597`, `protocol/app/lead.md:1825`, `viewer/app/threads.js:626-661`, `viewer/app/threads.js:689`, `viewer/app/threads.js:703`, `viewer/app/threads.js:721`, `viewer/app/threads.js:729`, `viewer/pages/threads.js:229`, `viewer/app/views.js:40`, `machine/service.js:3022`, `machine/service.js:3024`, `machine/service.js:3025`, `machine/service.js:3270`, `machine/service.js:3292`, `machine/service.js:3295`, `machine/service.js:3299`, `machine/service.js:3304`, `machine/service.js:3307`, `machine/service.js:3310`
+Source: `viewer/pages/thread.js:1609`, `viewer/pages/thread.js:1435`, `protocol/app/lead.md:1541`, `viewer/pages/thread.js:997`, `viewer/app/threads.js:597`, `viewer/app/threads.js:599`, `protocol/app/lead.md:1825`, `viewer/app/threads.js:629-664`, `viewer/app/threads.js:692`, `viewer/app/threads.js:706`, `viewer/app/threads.js:724`, `viewer/app/threads.js:733`, `viewer/pages/threads.js:229`, `viewer/app/views.js:40`, `machine/service.js:3109`, `machine/service.js:3111`, `machine/service.js:3112`, `machine/service.js:3365`, `machine/service.js:3387`, `machine/service.js:3390`, `machine/service.js:3394`, `machine/service.js:3399`, `machine/service.js:3402`, `machine/service.js:3405`
 
 ### What if the lead ends a turn before finishing my request?
 
@@ -172,11 +172,11 @@ When a successful turn uses the last of the ordinary quota, waiting messages res
 
 Scanner recovery requires an enrolled turn with an existing session record. If a pre-upgrade lead is already stuck, let it exit cleanly and press **Restart lead** to move its waiting queue to a replacement.
 
-Source: `connectors/codex/machine.js:498`, `machine/lib/structured-turns.js:192`, `connectors/codex/stop-evidence.js:158`, `viewer/app/sessions.js:947`, `viewer/app/sessions.js:994`, `machine/lib/managed-turns.js:349`, `viewer/pages/thread.js:1609`
+Source: `connectors/codex/machine.js:498`, `machine/lib/structured-turns.js:192`, `connectors/codex/stop-evidence.js:158`, `viewer/app/sessions.js:949`, `viewer/app/sessions.js:996`, `machine/lib/managed-turns.js:349`, `viewer/pages/thread.js:1609`
 
 
 ### What if the new lead cannot finish starting?
 
 The thread shows **The new lead could not finish starting** and holds queued work. Press **Stop and restart** to stop that attempt and start recovery.
 
-Source: `viewer/app/succession.js:898-914`, `viewer/pages/thread.js:3279`
+Source: `viewer/app/succession.js:899-915`, `viewer/pages/thread.js:3279`
