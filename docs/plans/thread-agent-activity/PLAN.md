@@ -35,6 +35,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 5 | The view includes every managed agent in the thread (lead's helpers, the sub-lead and each worker); internal in-process helpers are left out. | Collin picked "All real agents"; internal helpers often report no status. | user |
 | 6 | Placement A: a strip just above the composer, collapsed to a count plus the latest step, tap to expand the list of agents. | Collin picked A on the placement card. | user |
 | 7 | Overlap with cedee46aa532: moot. That thread tidies the header controls; placement A leaves the header and lead spinner untouched, so nothing shared remains. Shared work: thread header; that thread was doing it then. | Decision 6 moved this feature out of the header. | defaulted |
+| 8 | No finished state: each agent leaves the strip as soon as its session finishes, and the strip disappears when none are left. A stuck agent stays (it has not finished). | Collin, in chat: if helpers aren't working and work remains, the lead is on it and its spinner shows, so nothing should linger after a session ends. | user |
 
 ## Spec
 
@@ -46,7 +47,7 @@ Every managed session in this thread except the lead itself: mapper, designer, r
 
 ### Placement
 
-A strip pinned just above the composer on the thread page (phone and desktop). Collapsed: a count of busy agents and the latest step text. Tapped: expands to one row per agent (title, state, current step); each row opens that agent on the Agents screen. The header and the lead's working spinner are unchanged. Exact look: see Mockups (to be listed once agreed).
+A strip pinned just above the composer on the thread page (phone and desktop). Collapsed: a count of busy agents and the latest step text. Tapped: expands to one row per agent (title, state, current step); each row opens that agent on the Agents screen. The header and the lead's working spinner are unchanged. When an agent's session finishes (result delivered, stopped or ended) its row is removed at once; with no rows left the strip is not shown at all. No "finished" line, no lingering rows. Exact look: see Mockups (to be listed once agreed).
 
 ## Deferred
 
