@@ -138,6 +138,16 @@ Update the shared role guidance and the root test instructions where they descri
 | Mechanics | major | A later fix can be mistaken for first publication. | Upheld. Later fixes can touch a new member and require their own verifier. | Limit recovery to the active build before accepted Done. |
 | Mechanics | minor | Exercise restart when a member in a partial set has closed. | Check once built. Existing partial-set recovery must still apply. | Added scenario 2. |
 
+### Round 5 — 2026-12-08
+
+**Lanes:** Intent and mechanics.
+**Input:** `87cfa6208697a7f9ac68ee0f7cc6fb32d71792d7`. **State:** reserved.
+
+**Changed since Round 4:** Finish all planned-build gates before the first push. Keep existing recovery for partial multi-repo publication. Bind the new restart path to the active pre-Done build.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
